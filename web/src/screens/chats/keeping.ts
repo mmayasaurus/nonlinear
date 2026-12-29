@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
-import { readPage, saves, type Change, type Page } from './layout.ts'
+import { readPage, REMEMBERED, saves, type Change, type Page } from './layout.ts'
 
 /** So long a change is watched, in milliseconds. Whatever another window wrote over it comes
     much sooner. */
 const WATCHED = 10_000
-/** So many of the last changes the page remembers. */
-const REMEMBERED = 60
 
 const aWord = () => crypto.randomUUID().slice(0, 8)
 
@@ -22,17 +20,30 @@ interface Keeping {
   now: () => number
 }
 
+interface Mine {
+  word: string
+  change: Change
+  at: number
+  /** The words of all writings that had it. */
+  within: Set<string>
+}
+const isIn = ({ word, within }: Mine, { last }: Page) => last.some((one) => one === word || within.has(one))
+
 /** Changes the page that is kept, while other windows change it too.
  *
  *  A preference is written as a whole, so of two windows that write at the same moment the later
  *  one would undo what the other did. So each change has a random word, and the page has the
  *  words of the last ones. If a page comes that doesn't have the word of a change from here,
  *  somebody wrote over it, and it is made once more, on top of what is there now. Whoever only
- *  hears of a page writes nothing. */
+ *  hears of a page writes nothing.
+ *
+ *  The page forgets a word after many changes. So each writing has a word too, the last one of
+ *  its page, and a change also counts as there if the page has the word of a writing that had
+ *  it. That the change was there once isn't enough: a third window can still write over it. */
 export class Keeper {
   readonly #to: Keeping
   #page: Page = readPage(undefined).page
-  #mine: { word: string; change: Change; at: number }[] = []
+  #mine: Mine[] = []
   /** Every word that was here. A page that ends with one of them is no news: a change was
       refused, or a backup came back. */
   readonly #seen = new Set<string>()
@@ -47,7 +58,7 @@ export class Keeper {
     // A press on the chat that is used, or a line that is at its end already.
     if (isSame(next, this.#page)) return
     const word = aWord()
-    this.#mine.push({ word, change, at: this.#to.now() })
+    this.#mine.push({ word, change, at: this.#to.now(), within: new Set() })
     this.#write(next, [word])
   }
 
@@ -63,8 +74,9 @@ export class Keeper {
     const isNews = newest !== undefined && !this.#seen.has(newest)
     for (const word of page.last) this.#seen.add(word)
     this.#mine = this.#mine.filter(({ at }) => this.#to.now() - at < WATCHED)
+    if (newest !== undefined) for (const one of this.#mine) if (isIn(one, page)) one.within.add(newest)
     if (!isNews) return
-    const lost = this.#mine.filter(({ word }) => !page.last.includes(word))
+    const lost = this.#mine.filter((one) => !isIn(one, page))
     if (lost.length === 0) return
     this.#write(lost.reduce((now, { change }) => change(now), page), lost.map(({ word }) => word))
   }
@@ -72,7 +84,9 @@ export class Keeper {
   /** At the end stands a new word each time, also when a change is made once more. By that one
       the other windows know that this page is news. */
   #write(page: Page, words: readonly string[]) {
-    const all = [...words, aWord()]
+    const writing = aWord()
+    const all = [...words, writing]
+    for (const one of this.#mine) if (words.includes(one.word) || isIn(one, page)) one.within.add(writing)
     this.#page = { ...page, last: [...page.last, ...all].slice(-REMEMBERED) }
     for (const word of all) this.#seen.add(word)
     this.#to.keep(saves(this.#page))

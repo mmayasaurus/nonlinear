@@ -2,6 +2,7 @@ import { createContext, use, useCallback, useEffect, useEffectEvent, useLayoutEf
 import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps } from 'dockview-react'
 import 'dockview-react/dist/styles/dockview.css'
 import { few } from '../../parts/listed.ts'
+import { putInOrder } from './in-order.ts'
 import { useLeadsTo } from './leads-to.ts'
 import { GAP, inTabs, leaves, LEAST, type Box, type Line, type Place, type Room, type View } from './layout.ts'
 import './places.css'
@@ -116,6 +117,8 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
         api.getPanel(String(chat))?.group.api.setConstraints({ minimumWidth: width, minimumHeight: height })
       }
       beQuiet(api)
+      // Each chat lies in a layer of Dockview's, and it sets where that is by numbers only.
+      putInOrder([...view.rects.keys()].flatMap((chat) => api.getPanel(String(chat))?.view.content.element.closest<HTMLElement>('.dv-render-overlay') ?? []))
       // After that a hand can make it smaller again. Dockview began to look at these boxes before
       // this does, so it hears of their size first.
       waiting.current?.disconnect()
@@ -124,7 +127,6 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
         requestAnimationFrame(() => { setLeast(api, 'floating') })
       })
       for (const one of box.current.querySelectorAll('.dv-resize-container > .dv-grid-view')) waiting.current.observe(one)
-
     }
     drawLines(box.current, view, nameOf)
     // Another window moved something while the keyboard was on a line: it stays on that one, or

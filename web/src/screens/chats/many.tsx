@@ -1,4 +1,4 @@
-import { useCallback, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -15,12 +15,12 @@ import { useCarry, type Carried, type Lands } from './carry.ts'
 import { Chats, type ChatsProps } from './chats.tsx'
 import { useKeptPage, type KeptPage } from './keeping.ts'
 import {
-  asTab, bringUp, closeTab, dockAgain, fillPage, floatAt, intoWindow, leaves, placeForNew, putAt, putAway, setLine, standsNow, viewOf, whereItStands, type Change,
+  asTab, bringUp, closeTab, dockAgain, fillPage, floatAt, intoWindow, leaves, placeForNew, putAt, putAway, setLine, standsNow, staying, viewOf, whereItStands, type Change,
 } from './layout.ts'
 import { Places, useRoom } from './places.tsx'
 import type { ChatProps } from './props.ts'
 import { Tabs, type TabHere, type TabSays } from './tabs.tsx'
-import { onChat, thingsFor, type Around } from './things.ts'
+import { backSays, canFill, fillOrBack, onChat, thingsFor, type Around } from './things.ts'
 import { useLeadsTo } from './leads-to.ts'
 import { chatName, placeIcon } from './words.ts'
 
@@ -55,11 +55,12 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   const [placesBox, places] = useRoom()
   const { room } = places
   const tabs = useRef<HTMLDivElement>(null)
-  /** The one that was used last in this window. Another window has another one. */
-  const [used, setUsed] = useState<number | null>(null)
+  /** The one that was used last in this window, and then those that showed here at that moment:
+      they stay if there isn't room for all. Another window has others. */
+  const [used, setUsed] = useState<readonly number[]>([])
   /** The one that was moved last, to say where it stands now. */
   const [moved, setMoved] = useState<{ chat: number; isClosed: boolean } | null>(null)
-  const { leadTo, leadFromTop, leadIfLost } = useLeadsTo()
+  const { leadTo, leadFromTop, leadIfLost, leadToTab } = useLeadsTo()
 
   const rows = useMemo(() => new Map(list.chats.map((chat) => [chat.id, chat])), [list.chats])
   const known = useMemo(() => new Set(rows.keys()), [rows])
@@ -67,17 +68,20 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
 
   const least = useMemo(() => room ?? { width: 1, height: 1 }, [room])
   const still = useMemo(() => viewOf(page, known, least, used), [page, known, least, used])
-  const act = (chat: number, by: Change, isClosed = false) => {
-    setMoved({ chat, isClosed })
-    setUsed(isClosed ? null : chat)
+  /** `goes`: the one that goes first if there isn't room for all. */
+  const act = (chat: number, by: Change, goes: number | null = null) => {
+    setMoved({ chat, isClosed: false })
+    setUsed(staying(still, [chat], goes))
     change(by)
   }
   /** The same for one that goes. Whoever was in it goes on in the one that was used last. */
   const goesAway = (chat: number, by: Change, isClosed: boolean) => {
-    const next = viewOf(by(page), known, least, chat === still.now ? null : still.now).now
-    act(chat, by, isClosed)
-    setUsed(next)
-    if (next !== null) leadIfLost(next)
+    const stay = staying(still, chat === still.now || still.now === null ? [] : [still.now]).filter((one) => one !== chat)
+    const { now: next } = viewOf(by(page), known, least, stay)
+    setMoved({ chat, isClosed })
+    setUsed(next === null ? [] : [next, ...stay.filter((one) => one !== next)])
+    change(by)
+    leadIfLost(next)
   }
   /** Only a tab: whoever is somewhere else stays there. */
   const onlyTab = (chat: number) => {
@@ -94,25 +98,35 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   const lifted = carried?.isFloat && carried.lands?.at === 'float' ? carried.lands.box : undefined
   const liftedChat = carried?.chat
   const view = useMemo(
-    () => (lifted && liftedChat !== undefined ? viewOf(floatAt(liftedChat, lifted)(page), known, least, liftedChat) : still),
+    () => (lifted && liftedChat !== undefined ? viewOf(floatAt(liftedChat, lifted)(page), known, least, staying(still, [liftedChat])) : still),
     // The box is a new one each time, with the same numbers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [still, page, known, least, liftedChat, lifted?.left, lifted?.top, lifted?.width, lifted?.height],
   )
-  const news = useNews(list.chats, view.rects)
+  const news = useNews(list.chats, useMemo(() => new Set([...view.rects.keys(), ...view.page.windows]), [view]))
 
   // Before anything was measured nobody knows what has room, but that something stands there.
   const open: ReadonlySet<number> = room ? new Set(view.rects.keys()) : new Set(leaves(still.page.places))
   const { now } = view
   const press = (chat: number) => {
-    act(chat, bringUp(chat, now))
+    act(chat, bringUp(chat, now), now)
     leadTo(chat)
   }
   const ownWindow = (chat: number) => {
     onOwnWindow(chat, () => { goesAway(chat, intoWindow(chat), false) })
   }
-  const around: Around = { view, room: least, nameOf, act, away: goesAway, goTo: (chat) => { setUsed(chat); leadTo(chat) }, onOwnWindow: ownWindow, off }
+  const around: Around = { view, room: least, nameOf, act, away: goesAway, goTo: (chat) => { setUsed(staying(still, [chat])); leadTo(chat) }, onOwnWindow: ownWindow, off }
   useImperativeHandle(ref, () => ({ commands: () => (now === null ? undefined : onChat(now, around)) }))
+
+  /** The chat that has the focus. If it goes from the list with it, here or in another window, the
+      keyboard goes on at one that is there. */
+  const inside = useRef<number | null>(null)
+  useEffect(() => {
+    const gone = inside.current
+    if (gone === null || known.has(gone)) return
+    inside.current = null
+    leadToTab(now, gone)
+  }, [known, now, leadToTab])
 
   const tabHere = (chat: number): TabHere[] => {
     const row = rows.get(chat)
@@ -125,7 +139,8 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
     // The line to write in would take it for a new line.
     event.preventDefault()
     event.stopPropagation()
-    act(now, view.page.fills === now ? dockAgain(now) : fillPage(now))
+    const by = fillOrBack(view, now)
+    if (by) act(now, by)
   }
   const onHead = (chat: number) => (event: PointerEvent<HTMLElement>) => {
     const target = event.target as HTMLElement
@@ -144,7 +159,11 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
         data-floats={isFloat || undefined}
         data-now={(chat === now && view.rects.size > 1) || undefined}
         data-carried={chat === carried?.chat || undefined}
-        onFocusCapture={() => { setUsed(chat) }}
+        onFocusCapture={() => {
+          inside.current = chat
+          if (used[0] !== chat) setUsed(staying(still, [chat]))
+        }}
+        onBlurCapture={() => { inside.current = null }}
         onPointerDown={onHead(chat)}
         onMouseDown={(event) => {
           // Whoever writes in another chat goes on there after moving this one.
@@ -155,9 +174,9 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
         {children(chat, {
           isNow: chat === now && view.rects.size > 1,
           panes: isFloat || isFilled
-            ? <IconButton icon="beside" label="Put it back beside the others" size={28} onPress={() => { act(chat, dockAgain(chat)) }} />
+            ? <IconButton icon="beside" label={backSays(view, chat)} size={28} onPress={() => { act(chat, dockAgain(chat)) }} />
             // Where there is little room, the menu beside it has it.
-            : view.rects.size > 1 && (view.rects.get(chat)?.width ?? 0) >= 400 && <IconButton icon="fills" label="Fill the page" size={28} onPress={() => { act(chat, fillPage(chat)) }} />,
+            : canFill(view, chat) && (view.rects.get(chat)?.width ?? 0) >= 400 && <IconButton icon="fills" label="Fill the page" size={28} onPress={() => { act(chat, fillPage(chat)) }} />,
           putAway: <IconButton icon="close" label="Put away, it stays in the tabs" size={28} onPress={() => { goesAway(chat, putAway(chat), false) }} />,
           moves: things.stands.map(asItem),
         })}
@@ -210,7 +229,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
                 view={view}
                 room={room}
                 nameOf={nameOf}
-                onLine={({ before, after }, share) => { change(setLine(before, after, share)) }}
+                onLine={(line, share) => { change(setLine(line, share)) }}
                 onFloat={(chat, box) => { act(chat, floatAt(chat, box)) }}
               >
                 {stands}
@@ -222,7 +241,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
       </Chats>
       {carried && !carried.isFloat && <Held carried={carried} row={rows.get(carried.chat)} />}
       <p className="unseen" role="status">
-        {moved && (moved.isClosed ? `${nameOf(moved.chat)} is closed. It is still in All chats.` : `${nameOf(moved.chat)}: ${standsNow(view, moved.chat, nameOf)}.`)}
+        {moved && (moved.isClosed ? `${nameOf(moved.chat)} is closed. It is still in All chats.` : `${nameOf(moved.chat)}: ${standsNow(view, moved.chat, least, nameOf)}.`)}
       </p>
     </div>
   )
@@ -268,10 +287,13 @@ function LandsHere({ lands, nameOf }: { lands: Lands | undefined; nameOf: (chat:
   )
 }
 
+/** As wide as `.chats-held` can get, in pixels. */
+const WIDEST = 420
 function Held({ carried, row }: { carried: Carried; row: Parameters<typeof chatName>[0] & Parameters<typeof placeIconOf>[0] | undefined }) {
   if (!row) return null
   return (
-    <div className="chats-held" aria-hidden="true" style={{ left: carried.x + 8, top: carried.y + 6 }}>
+    // Where there is no room at the right of the pointer, it goes to its left.
+    <div className="chats-held" aria-hidden="true" data-at-left={carried.x + 8 + WIDEST > window.innerWidth || undefined} style={{ left: carried.x, top: carried.y + 6 }}>
       {placeIconOf(row)}
       <Title lines={1}>{chatName(row)}</Title>
       {carried.lands?.at === 'tabs' && <span>Only in the tabs</span>}
@@ -287,8 +309,9 @@ function saysOf(state: ChatState, isAsking: boolean, isNew: boolean): TabSays | 
   return isNew ? 'new' : undefined
 }
 
-/** Those that ended an answer while they weren't in sight, until they are. */
-function useNews(chats: readonly { id: number; state: ChatState }[], shown: ReadonlyMap<number, unknown>): ReadonlySet<number> {
+/** Those that ended an answer while they weren't in sight, here or in a window of their own, until
+    they are. */
+function useNews(chats: readonly { id: number; state: ChatState }[], shown: ReadonlySet<number>): ReadonlySet<number> {
   const [seen, setSeen] = useState<{ busy: ReadonlySet<number>; news: ReadonlySet<number> }>({ busy: new Set(), news: new Set() })
   const busy = new Set(chats.flatMap(({ id, state }) => (state === 'writes' ? [id] : [])))
   const news = new Set([...seen.news, ...[...seen.busy].filter((id) => !busy.has(id))].filter((id) => !shown.has(id) && !busy.has(id)))

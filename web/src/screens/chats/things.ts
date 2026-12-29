@@ -2,7 +2,7 @@ import type { IconName } from '../../icons/icons.ts'
 import { capsFor } from '../../keys.ts'
 import type { Command, CommandGroup } from '../command/commands.tsx'
 import {
-  closeTab, directly, dockAgain, fillPage, floatAt, inTabs, leaves, moveFloat, putAt, putAway, targetHere, targetsFor, whereItStands,
+  closeTab, directly, dockAgain, fillPage, floatAt, inTabs, leaves, moveFloat, putAt, putAway, stepped, targetHere, targetsFor, whereItStands,
   type Box, type Change, type Room, type Side, type Target, type View,
 } from './layout.ts'
 
@@ -27,6 +27,8 @@ export interface Around {
 
 const ALONE = 'No other chat stands beside it'
 const NO_ROOM = 'There is no room for that'
+const AT_EDGE = 'It is at the edge already'
+const FILLED = 'Not while it fills the page'
 const ways: readonly { side: Side; words: string; by: Partial<Box> }[] = [
   { side: 'left', words: 'to the left', by: { left: -1 } },
   { side: 'right', words: 'to the right', by: { left: 1 } },
@@ -40,8 +42,15 @@ export function floatsAt({ page }: View, room: Room): Box {
   return { width: 510, height: 480, left: room.width - 560 - by, top: 150 + by }
 }
 
-/** Fills the page, or goes back beside the others. */
-export const fillOrBack = ({ page }: View, chat: number): Change => (page.fills === chat ? dockAgain(chat) : fillPage(chat))
+/** Whether one can fill the page: not if it does so already, with no other one beside it. */
+export const canFill = ({ page }: View, chat: number) => page.fills !== chat && (leaves(page.places).length > 1 || page.floats.some((one) => one.chat === chat))
+/** Fills the page, or goes back to where it was. */
+export function fillOrBack(view: View, chat: number): Change | undefined {
+  if (view.page.fills === chat) return dockAgain(chat)
+  return canFill(view, chat) ? fillPage(chat) : undefined
+}
+/** What going back does with one that floats, or that fills the page. */
+export const backSays = ({ page, floatsAgain }: View, chat: number) => (page.fills === chat && floatsAgain ? 'Let it float again' : 'Put it back beside the others')
 
 export interface Things {
   /** One step to a side, or bigger and smaller for one that floats. */
@@ -66,23 +75,29 @@ export function thingsFor(chat: number, { view, room, nameOf, act, away, goTo, o
     const reason = !target ? why : targetHere(view, chat, target, room).fits ? undefined : NO_ROOM
     return line(key, words, icon, () => { if (target) act(chat, putAt(chat, target)) }, { off: reason })
   }
+  const box = rects.get(chat)
+  /** One that floats: where a step leads, or why there is none. */
+  const step = (key: string, words: string, icon: IconName, by: Partial<Box>, why: string) => {
+    const next = box && stepped(box, by, room)
+    const isSame = next && (['left', 'top', 'width', 'height'] as const).every((side) => Math.abs(next[side] - box[side]) < 0.5)
+    return line(key, words, icon, () => { act(chat, moveFloat(chat, by, room)) }, { off: isSame ? why : undefined })
+  }
   const steps = ways.map(({ side, words, by }) => {
     if (isFloat) {
       const far = { left: (by.left ?? 0) * room.width * 0.05, top: (by.top ?? 0) * room.height * 0.05 }
-      return line(`move ${side}`, `Move this chat ${words}`, 'beside', () => { act(chat, moveFloat(chat, far, room)) })
+      return step(`move ${side}`, `Move this chat ${words}`, 'beside', far, AT_EDGE)
     }
-    const why = page.fills !== null ? 'Not while it fills the page' : docked.length < 2 ? ALONE : 'It is at the edge already'
+    const why = page.fills !== null ? FILLED : docked.length < 2 ? ALONE : AT_EDGE
     return to(`move ${side}`, `Move this chat ${words}`, 'beside', directly(view, chat, side), why)
   })
-  const box = rects.get(chat)
   if (isFloat && box) {
-    for (const [key, words, by] of [['bigger', 'Make this chat bigger', 0.1], ['smaller', 'Make this chat smaller', -0.1]] as const) {
-      steps.push(line(key, words, 'fills', () => { act(chat, moveFloat(chat, { width: box.width * by, height: box.height * by }, room)) }))
-    }
+    for (const [key, words, by, why] of [
+      ['bigger', 'Make this chat bigger', 0.1, 'It is as big as the page already'], ['smaller', 'Make this chat smaller', -0.1, 'No chat gets smaller than this'],
+    ] as const) steps.push(step(key, words, 'fills', { width: box.width * by, height: box.height * by }, why))
   }
-  const back = line('back', 'Put it back beside the others', 'beside', () => { act(chat, dockAgain(chat)) })
+  const back = line('back', backSays(view, chat), 'beside', () => { act(chat, dockAgain(chat)) })
   const fill = line('fill', 'Fill the page', 'fills', () => { act(chat, fillPage(chat)) }, {
-    caps: capsFor('fill-page'), off: rects.size < 2 ? 'It fills the page already' : undefined,
+    caps: capsFor('fill-page'), off: canFill(view, chat) ? undefined : 'It fills the page already',
   })
   const stands = [
     ...(isFloat || fills ? [back] : [line('float', 'Float over the others', 'float', () => { act(chat, floatAt(chat, floatsAt(view, room))) }, { off: docked.length < 2 ? ALONE : undefined })]),
@@ -102,9 +117,9 @@ export function thingsFor(chat: number, { view, room, nameOf, act, away, goTo, o
       to(`place ${target.side} ${target.of.join()}`, whereItStands(target, nameOf), 'beside', target, ALONE)),
     beside: inTabs(view).map((other) => {
       const near = { side: 'right', of: [chat] } as const
-      const isIn = !isFloat && page.fills === null && targetHere(view, other, near, room).fits
+      const why = page.fills !== null ? FILLED : isFloat ? 'Not while it floats' : targetHere(view, other, near, room).fits ? undefined : NO_ROOM
       return {
-        id: `beside chat ${String(chat)} chat ${String(other)}`, words: nameOf(other), icon: 'beside' as const, off: isIn ? undefined : NO_ROOM,
+        id: `beside chat ${String(chat)} chat ${String(other)}`, words: nameOf(other), icon: 'beside' as const, off: why,
         onDo: () => { act(other, putAt(other, near)) },
       }
     }),

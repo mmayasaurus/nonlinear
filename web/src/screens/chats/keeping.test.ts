@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { Keeper } from './keeping.ts'
-import { asTab, beside, bringUp, closeTab, leaves, readPage, saves, setLine, type Change } from './layout.ts'
+import { asTab, beside, bringUp, closeTab, floatAt, leaves, moveFloat, readPage, saves, setLine, type Change } from './layout.ts'
 
 /** A server with one preference, as the store shows it: each window sees its own change at once,
     until the server has taken it, and then what the server has. Nothing goes on by itself. */
@@ -138,6 +138,44 @@ test('a change that changes nothing isn’t written', () => {
   one.does(asTab(2))
   // Each of these makes a page of its own that says the same.
   one.does(bringUp(three.now ?? 0, null))
-  one.does(setLine([1], [2, 3], 0.5))
+  one.does(setLine({ along: 'across', row: [{ of: [1], size: 100 }, { of: [2, 3], size: 100 }], first: 0 }, 0.5))
   expect(one.saves()).toBe(0)
+})
+
+test('after many changes in a row, one of another window makes none of them again', () => {
+  const box = { left: 0, top: 0, width: 400, height: 400 }
+  const all = server(saves(floatAt(2, box)(three)))
+  const [one, other] = [all.open(), all.open()]
+  // As a key that is held down does it.
+  for (let step = 1; step <= 45; step++) {
+    one.does(floatAt(2, { ...box, left: step * 5 }))
+    all.goesOn([one, other])
+  }
+  other.does(asTab(7))
+  all.goesOn([one, other])
+  for (const window of [one, other]) expect(window.page()).toMatchObject({ floats: [{ chat: 2, left: 225 }], tabs: [1, 2, 3, 7] })
+  // The same if the many changes are the other window's: the one from here isn't made again on top.
+  one.does(floatAt(2, { ...box, left: 10 }))
+  all.goesOn([one, other])
+  for (let step = 1; step <= 45; step++) {
+    other.does(moveFloat(2, { left: 5 }, { width: 1_200, height: 800 }))
+    all.goesOn([one, other])
+  }
+  expect(one.page().floats).toMatchObject([{ left: 235 }])
+})
+
+test('a change that was written over is made again, also if it was heard of once before', () => {
+  const all = server(saves(three))
+  const [one, other, third] = [all.open(), all.open(), all.open()]
+  one.does(asTab(7))
+  // The third one writes on top of what was there before all that.
+  third.does(asTab(9))
+  all.line.push(...all.line.splice(1, 1))
+  all.goesOn([one, other], 1)
+  other.does(asTab(8))
+  all.line.push(...all.line.splice(0, 1))
+  all.goesOn([one, other, third], 1)
+  expect(one.page().tabs).toEqual([1, 2, 3, 7, 8])
+  all.goesOn([one, other, third])
+  for (const window of [one, other, third]) expect([...window.page().tabs].sort()).toEqual([1, 2, 3, 7, 8, 9])
 })

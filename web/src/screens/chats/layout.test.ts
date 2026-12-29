@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import {
   asTab, beside, bringUp, closeTab, directly, dockAgain, empty, fillPage, floatAt, GAP, inTabs, intoWindow, leaves, LEAST, mended, moveFloat, nextOf,
-  putAt, putAway, readPage, saves, setLine, targetsFor, whereItStands, type Page, type Room, type View,
+  putAt, putAway, readPage, saves, setLine, standsNow, staying, targetHere, targetsFor, viewOf, whereItStands, type Page, type Room, type View,
 } from './layout.ts'
 
 const BIG: Room = { width: 1194, height: 830 }
@@ -11,7 +11,13 @@ const all = (most: number) => new Set(Array.from({ length: most }, (_, i) => i +
 const names = (chat: number) => `Chat ${String(chat)}`
 /** Does all of it, one after the other. */
 const after = (...does: ((page: Page) => Page)[]) => does.reduce((page, one) => one(page), empty)
-const see = (page: Page, room = BIG, now: number | null = null): View => mended(saves(page), undefined, room, now)
+const see = (page: Page, room = BIG, ...used: number[]): View => mended(saves(page), undefined, room, used)
+/** Moves the line that has this chat right before it, and this one right behind it. */
+const line = (page: Page, before: number, behind: number, share: number) => {
+  const there = see(page).lines.find((one) => one.before.includes(before) && one.after.includes(behind))
+  if (!there) throw new Error('There is no such line.')
+  return setLine(there, share)(page)
+}
 /** 1 at the left, 2 above 3 at the right. */
 const three = after(bringUp(1, null), beside(2, { side: 'right', of: [1] }), beside(3, { side: 'below', of: [2] }))
 const six = after(
@@ -81,14 +87,14 @@ test('every chat that is left can be reached, and none is under another', () => 
       page = luck.of([
         bringUp(chat, 1 + luck.up(most)), asTab(chat), putAway(chat), closeTab(chat), putAt(chat, target), beside(chat, target), intoWindow(chat), dockAgain(chat), fillPage(chat),
         floatAt(chat, { left: luck.up(3000) - 500, top: luck.up(3000) - 500, width: luck.up(2500), height: luck.up(2500) }),
-        setLine([chat], others, luck.next()),
+        setLine({ along: luck.of(['across', 'down'] as const), row: [{ of: [chat], size: luck.up(900) }, { of: others, size: luck.up(900) }], first: 0 }, luck.next()),
       ])(page)
     }
     // What was made here can be read again as it was. A chat that stood twice would be mended there.
     expect(readPage(saves(page)).isBroken, JSON.stringify(saves(page))).toBe(false)
     const chats = new Set([...all(most)].filter(() => luck.next() > 0.3))
     for (const room of [BIG, SMALL, { width: 340, height: 310 }, { width: 200 + luck.up(2000), height: 200 + luck.up(1500) }]) {
-      expectShown(mended(saves(page), chats, room, luck.next() > 0.5 ? 1 + luck.up(most) : null), room, chats)
+      expectShown(mended(saves(page), chats, room, luck.next() > 0.5 ? [1 + luck.up(most)] : []), room, chats)
     }
   }
 })
@@ -97,7 +103,7 @@ test('a page that nobody can read gives an empty one, and says that it is broken
   const all: JsonValue[] = ['', 'x', 4, true, [], {}, { v: 2 }, { v: 1, tabs: 'all' }, { v: 1, tabs: [1, 'two'] }]
   for (const bad of all) {
     expect(readPage(bad).isBroken, JSON.stringify(bad)).toBe(true)
-    expectShown(mended(bad, undefined, BIG, null), BIG)
+    expectShown(mended(bad, undefined, BIG, []), BIG)
   }
   for (const none of [undefined, null]) expect(readPage(none)).toEqual({ page: empty, isBroken: false })
   expect(readPage(saves(six))).toEqual({ page: six, isBroken: false })
@@ -152,20 +158,19 @@ test('one more beside all of them gets as much room as each of the others', () =
 })
 
 test('no chat is narrower than 320 pixels', () => {
-  const wide = setLine([1], [2, 3], 0.01)(three)
-  expect(see(wide).rects.get(1)?.width).toBe(320)
-  expect(see(setLine([1], [2, 3], 0.99)(three)).rects.get(2)?.width).toBe(320)
+  expect(see(line(three, 1, 2, 0.01)).rects.get(1)?.width).toBe(320)
+  expect(see(line(three, 1, 2, 0.99)).rects.get(2)?.width).toBe(320)
 })
 
 test('a line moves only what is at its two sides', () => {
   const before = see(six).rects
-  const moved = see(setLine([1, 4], [2, 5], 0.6)(six)).rects
+  const moved = see(line(six, 1, 2, 0.6)).rects
   expect(moved.get(3)).toEqual(before.get(3))
   const [one = 0, two = 0] = [moved.get(1)?.width, moved.get(2)?.width]
   expect(one / (one + two)).toBeCloseTo(0.6)
   // It says itself how far it can go, so that the third one never has to give anything.
-  const line = see(six).lines.find(({ after: behind }) => behind.includes(2))
-  const far = see(setLine([1, 4], [2, 5], line?.most ?? 0)(six)).rects
+  const most = see(six).lines.find(({ after: behind }) => behind.includes(2))?.most ?? 0
+  const far = see(line(six, 1, 2, most)).rects
   expect(far.get(2)?.width).toBeCloseTo(320, 0)
   expect(far.get(3)?.width).toBeCloseTo(before.get(3)?.width ?? 0, 0)
 })
@@ -278,11 +283,198 @@ test('the next chat is the next one as one reads, and after the last one the fir
   expect(nextOf(see(after(bringUp(1, null))), 1, 1)).toBeUndefined()
 })
 
-test('a page never gets too big to be kept', () => {
+test('one that floats fills the page, and floats again at the same place after that', () => {
+  const box = { left: 300, top: 120, width: 510, height: 480 }
+  const page = floatAt(2, box)(three)
+  const filled = fillPage(2)(page)
+  expect([...see(filled).rects]).toEqual([[2, { left: 0, top: 0, ...BIG }]])
+  expect(see(filled).page.floats).toEqual([])
+  expect(see(dockAgain(2)(filled)).rects.get(2)).toEqual(box)
+  // Another one that is brought up takes its place, there and later.
+  const other = bringUp(7, 2)(asTab(7)(filled))
+  expect([...see(other).rects.keys()]).toEqual([7])
+  expect(see(dockAgain(7)(other)).rects.get(7)).toEqual(box)
+  expect(inTabs(see(other))).toContain(2)
+  expect(inTabs(see(bringUp(3, 2)(filled)))).toEqual([1])
+})
+
+test('one that is alone fills nothing: there is no other to go back to', () => {
+  const alone = after(bringUp(1, null), asTab(2))
+  expect(fillPage(1)(alone).fills).toBeNull()
+  expect(closeTab(2)(closeTab(3)(fillPage(1)(three))).fills).toBeNull()
+  expect(mended(saves(fillPage(1)(three)), new Set([1]), BIG, []).page.fills).toBeNull()
+})
+
+test('one that floats says its place and its size, and at the edge it says that', () => {
+  const says = (left: number, top: number, width = 510, height = 480) => standsNow(see(floatAt(2, { left, top, width, height })(three)), 2, BIG, names)
+  expect(says(300, 83)).toBe('It floats, 25 percent from the left and 10 percent from the top, 510 wide and 480 high')
+  expect(says(0, 83)).toBe('It floats, at the left edge and 10 percent from the top, 510 wide and 480 high')
+  expect(says(9_000, 9_000)).toBe('It floats, at the right edge and at the bottom, 510 wide and 480 high')
+  expect(says(300, 0)).toBe('It floats, 25 percent from the left and at the top, 510 wide and 480 high')
+  // Each step that moves it says something else.
+  let page = floatAt(2, { left: 600, top: 300, width: 510, height: 480 })(three)
+  for (const by of [{ left: -0.05 * BIG.width }, { top: -0.05 * BIG.height }, { width: -51, height: -48 }]) {
+    const next = moveFloat(2, by, BIG)(page)
+    expect(standsNow(see(next), 2, BIG, names)).not.toBe(standsNow(see(page), 2, BIG, names))
+    page = next
+  }
+})
+
+// ---------------------------------------------------------------- In a window that hides some
+
+/** Pages that somebody could have made, with chats that the window has no room for. */
+function madeUp(luck: ReturnType<typeof chance>): Page {
+  const most = 2 + luck.up(9)
+  let page = bringUp(1, null)(empty)
+  for (let chat = 2; chat <= most; chat++) {
+    const there = leaves(page.places)
+    const of = luck.next() > 0.7 ? there : [luck.of(there)]
+    page = putAt(chat, { side: luck.of(['left', 'right', 'above', 'below'] as const), of })(page)
+    if (luck.next() > 0.6) for (const one of luck.of([see(page).lines.slice(0, 1), []])) page = setLine(one, 0.2 + luck.next() * 0.6)(page)
+  }
+  if (luck.next() > 0.7) page = floatAt(1 + luck.up(most), { left: luck.up(900), top: luck.up(600), width: 320 + luck.up(400), height: 300 + luck.up(300) })(page)
+  return asTab(most + 1)(page)
+}
+const ROOMS: readonly Room[] = [BIG, { width: 954, height: 692 }, SMALL]
+const edges = (view: View, chats: readonly number[]) => {
+  const all = chats.flatMap((chat) => view.rects.get(chat) ?? [])
+  return {
+    left: Math.min(...all.map((one) => one.left)), right: Math.max(...all.map((one) => one.left + one.width)),
+    top: Math.min(...all.map((one) => one.top)), bottom: Math.max(...all.map((one) => one.top + one.height)),
+  }
+}
+
+test('in every window a chat lands where the page says, and nobody who showed goes away for it', () => {
+  const luck = chance(21)
+  let [tried, withHidden] = [0, 0]
+  for (let round = 0; round < 500; round++) {
+    const page = madeUp(luck)
+    for (const room of ROOMS) {
+      const view = viewOf(page, undefined, room, luck.next() > 0.5 ? [1 + luck.up(page.tabs.length)] : [])
+      const docked = leaves(view.page.places)
+      const chat = luck.of([...view.rects.keys(), ...inTabs(view)])
+      const others = docked.filter((one) => one !== chat)
+      const ways = [
+        ...targetsFor(view, chat, room),
+        // What the keys do, and the edges of the page.
+        ...(['left', 'right', 'above', 'below'] as const).flatMap((side) => directly(view, chat, side) ?? []),
+        ...(others.length > 1 ? (['left', 'right', 'below'] as const).map((side) => ({ side, of: others })) : []),
+      ].map(({ side, of }) => targetHere(view, chat, { side, of }, room))
+      for (const target of ways) {
+        if (!target.fits) continue
+        tried += 1
+        if (leaves(page.places).length > docked.length) withHidden += 1
+        const next = viewOf(putAt(chat, target)(page), undefined, room, staying(view, [chat]))
+        const what = `${JSON.stringify(saves(page))} ${JSON.stringify(room)} ${String(chat)} ${JSON.stringify(target)}`
+        const stay = [...view.rects.keys()].filter((one) => target.side !== 'instead' || !target.of.includes(one))
+        expect([...next.rects.keys()], what).toEqual(expect.arrayContaining([chat, ...stay]))
+        if (target.side === 'instead') continue
+        const [here, there] = [edges(next, [chat]), edges(next, target.of)]
+        const apart = { left: there.left - here.right, right: here.left - there.right, above: there.top - here.bottom, below: here.top - there.bottom }[target.side]
+        expect(apart, what).toBeCloseTo(GAP, 1)
+        // And as long as that side is, unless another one had room again beside them.
+        if ([...next.rects.keys()].some((one) => one !== chat && !view.rects.has(one))) continue
+        const [mine, theirs] = target.side === 'left' || target.side === 'right' ? [[here.top, here.bottom], [there.top, there.bottom]] : [[here.left, here.right], [there.left, there.right]]
+        mine.forEach((edge, i) => { expect(edge, what).toBeCloseTo(theirs[i] ?? 0, 1) })
+      }
+    }
+  }
+  expect(tried).toBeGreaterThan(3_000)
+  expect(withHidden).toBeGreaterThan(500)
+})
+
+test('in every window a line stands where it was moved to, and moves nothing else', () => {
+  const luck = chance(5)
+  let tried = 0
+  for (let round = 0; round < 500; round++) {
+    const page = madeUp(luck)
+    for (const room of ROOMS) {
+      const view = viewOf(page, undefined, room, [])
+      if (view.lines.length === 0) continue
+      const one = luck.of(view.lines)
+      const share = one.least + luck.next() * (one.most - one.least)
+      const next = viewOf(setLine(one, share)(page), undefined, room, staying(view, []))
+      const what = `${JSON.stringify(saves(page))} ${JSON.stringify(room)} ${JSON.stringify(one)} ${String(share)}`
+      tried += 1
+      expect([...next.rects.keys()], what).toEqual([...view.rects.keys()])
+      const there = next.lines.find(({ before, after: behind }) => before.join() === one.before.join() && behind.join() === one.after.join())
+      expect(there?.at, what).toBeCloseTo(share, 1)
+      expect(Math.abs((there?.at ?? 0) - share), what).toBeLessThan(0.004)
+      for (const [chat, box] of view.rects) {
+        if ([...one.before, ...one.after].includes(chat)) continue
+        for (const side of ['left', 'top', 'width', 'height'] as const) expect(Math.abs((next.rects.get(chat)?.[side] ?? 0) - box[side]), what).toBeLessThan(1)
+      }
+    }
+  }
+  expect(tried).toBeGreaterThan(1_000)
+})
+
+test('whoever only goes to another chat in a small window changes nothing there', () => {
+  const luck = chance(11)
+  for (let round = 0; round < 500; round++) {
+    const page = madeUp(luck)
+    for (const room of ROOMS) {
+      const view = viewOf(page, undefined, room, [])
+      for (const chat of view.rects.keys()) {
+        const next = viewOf(page, undefined, room, staying(view, [chat]))
+        expect(new Set(next.rects.keys()), JSON.stringify(saves(page))).toEqual(new Set(view.rects.keys()))
+        expect(next.now).toBe(chat)
+      }
+    }
+  }
+})
+
+test('a tab that is pressed in a small window comes up for the one that was used last', () => {
+  const view = see(six, SMALL)
+  const [one = 0, other = 0] = view.rects.keys()
+  const hidden = inTabs(view)[1] ?? 0
+  // It has a place on the page already, only no room.
+  const next = viewOf(bringUp(hidden, other)(six), undefined, SMALL, staying(view, [hidden], other))
+  expect(new Set(next.rects.keys())).toEqual(new Set([one, hidden]))
+})
+
+// ---------------------------------------------------------------- How much is kept
+
+/** 200 KB: `PREF` in `crates/core/src/sizes.rs`. */
+const MOST = 200 * 1024
+
+test('nobody who opens chats by hand meets an end', () => {
   let page = three
-  for (let chat = 10; chat < 3_000; chat++) page = asTab(9_007_199_254_740_991 - chat)(page)
-  expect(JSON.stringify(saves(page)).length).toBeLessThan(200_000)
-  expect(page.tabs.length).toBeLessThanOrEqual(500)
-  // Those on the page stay.
-  expect(page.tabs).toEqual(expect.arrayContaining([1, 2, 3]))
+  for (let chat = 10; chat < 2_000; chat++) page = asTab(chat)(page)
+  expect(page.tabs).toHaveLength(1_993)
+  for (let chat = 10; chat < 100; chat++) page = putAt(chat, { side: 'right', of: [] })(page)
+  for (let chat = 100; chat < 200; chat++) page = floatAt(chat, { left: 0, top: 0, width: 400, height: 400 })(page)
+  for (let chat = 200; chat < 300; chat++) page = intoWindow(chat)(page)
+  expect([leaves(page.places).length, page.floats.length, page.windows.length, page.tabs.length]).toEqual([93, 100, 100, 1_993])
+  expect(readPage(saves(page))).toMatchObject({ isBroken: false })
+})
+
+test('whatever is in a broken file, what is kept of it isn’t more than the server takes', () => {
+  const big = (i: number) => 9_007_199_254_740_991 - i
+  const many = (most: number) => Array.from({ length: most }, (_, i) => big(i))
+  const none = { v: 1, tabs: [], places: null, floats: [], windows: [], fills: null, now: null, last: [] }
+  const floats = many(4_000).map((chat) => ({ chat, left: -99_999, top: -99_999, width: 99_999, height: 99_999 }))
+  const nested = many(4_000).reduce<unknown>((is, chat, i) => ({ along: i % 2 ? 'across' : 'down', parts: [{ is: chat, share: 0.1234 }, { is, share: 0.8766 }] }), 1)
+  const pages = {
+    tabs: { ...none, tabs: many(12_000) },
+    windows: { ...none, windows: many(11_000) },
+    floats: { ...none, floats },
+    'chats beside each other': { ...none, places: { along: 'across', parts: many(5_000).map((is) => ({ is, share: 0.001 })) } },
+    'chats in each other': { ...none, places: nested },
+    'last words': { ...none, last: many(9_000).map((i) => `${String(i)} and more`) },
+    'one long word': { ...none, last: ['x'.repeat(190_000)] },
+    everything: { v: 1, tabs: many(4_000), windows: many(8_000).slice(6_000), floats: floats.slice(0, 1_500), places: { along: 'down', parts: many(9_900).slice(8_400).map((is) => ({ is, share: 0.001 })) }, fills: null, now: null, last: many(3_000).map(String) },
+  }
+  for (const [what, saved] of Object.entries(pages)) {
+    const { page, isBroken } = readPage(saved as never)
+    // What is left out is set aside with all the rest.
+    expect(isBroken, what).toBe(true)
+    expect(JSON.stringify(saves(page)).length, what).toBeLessThan(MOST)
+    let after = page
+    // And after the next changes it isn't more either.
+    for (let chat = 1; chat < 40; chat++) after = [asTab(chat), intoWindow(chat + 100), floatAt(chat + 200, { left: 0, top: 0, width: 400, height: 400 }), putAt(chat + 300, { side: 'right', of: [] })].reduce((now, one) => one(now), after)
+    expect(JSON.stringify(saves(after)).length, what).toBeLessThan(MOST)
+    expect(readPage(saves(after)).isBroken, what).toBe(false)
+    expectShown(mended(saved as never, undefined, BIG, []), BIG)
+  }
 })

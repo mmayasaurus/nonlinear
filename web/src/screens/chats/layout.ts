@@ -13,10 +13,12 @@ import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 export const LEAST = { width: 320, height: 300 }
 export const GAP = 9
 
-/** So many tabs are kept, and so many chats beside each other. More would only make the
-    preference big: 200 KB is the most that the server takes. */
-const MOST_TABS = 500
-const MOST_PLACES = 40
+/** So much of a page is kept, and all of it together is less than the 200 KB that the server
+    takes. Nobody gets there by hand: only a broken file has more, and it is set aside. */
+const MOST = { tabs: 5_000, places: 400, floats: 400, windows: 400 }
+/** So many of the last changes the page remembers, each by a word of at most so many letters. */
+export const REMEMBERED = 60
+const LONGEST = 36
 
 export type Side = 'left' | 'right' | 'above' | 'below'
 /** One chat, or several beside (`across`) or below (`down`) each other. */
@@ -39,7 +41,8 @@ export interface Page {
   floats: readonly Float[]
   /** Those that have a window of their own, and stand nowhere on the page. */
   windows: readonly number[]
-  /** The one that fills the page. The others keep their places meanwhile. */
+  /** The one that fills the page. All keep their places meanwhile, also this one: it can stand
+      beside the others or float. */
   fills: number | null
   /** The one that was used last. */
   now: number | null
@@ -59,6 +62,9 @@ export interface Line {
   along: Split['along']
   before: readonly number[]
   after: readonly number[]
+  /** Everything that stands in that row, with its size, and which of them is before the line. */
+  row: readonly { of: readonly number[]; size: number }[]
+  first: number
   /** How much the first part has of both, from 0 to 1, and how little and how much it can get. */
   at: number
   least: number
@@ -66,8 +72,11 @@ export interface Line {
 }
 
 export interface View {
-  /** The page with only what has room, and only the chats that there are. */
+  /** The page with only what has room, and only the chats that there are. One that fills it isn't
+      among those that float. */
   page: Page
+  /** Whether the one that fills the page floated before, and does so again after that. */
+  floatsAgain: boolean
   /** Where each chat stands that shows, as one reads: first those beside each other. */
   rects: ReadonlyMap<number, Box>
   lines: readonly Line[]
@@ -109,25 +118,25 @@ function without(place: Place | null, isGone: (chat: number) => boolean): Place 
 const replaced = (place: Place, chat: number, by: Place): Place =>
   isSplit(place) ? split(place.along, place.parts.map(({ is, share }) => ({ is: replaced(is, chat, by), share }))) ?? by : place === chat ? by : place
 
-/** The smallest part that has all of these in it. */
-function around(place: Place, chats: readonly number[]): Place {
-  const inner = isSplit(place) ? place.parts.find(({ is }) => chats.every((chat) => leaves(is).includes(chat))) : undefined
-  return inner ? around(inner.is, chats) : place
-}
-
-/** Puts one beside that part of the page. */
-function besides(place: Place, part: Place, chat: number, side: Side): Place {
+/** Puts one beside those in `of`: beside the smallest part of the page that has all of them. If
+    they are only some of a row, the others in it stay outside of that. */
+function besides(place: Place, of: readonly number[], chat: number, side: Side): Place {
   const along = side === 'left' || side === 'right' ? 'across' : 'down'
-  const isFirst = side === 'left' || side === 'above'
-  // As much as each of those that stand there in one row, or half beside anything else.
-  const share = isSplit(part) && part.along === along ? 1 / (part.parts.length + 1) : 1 / 2
-  const both = [{ is: part, share: 1 - share }, { is: chat, share }]
-  const next = split(along, isFirst ? both.reverse() : both) ?? chat
-  const inside = (here: Place): Place => {
-    if (here === part) return next
-    return isSplit(here) ? split(here.along, here.parts.map((one) => ({ is: inside(one.is), share: one.share }))) ?? next : here
+  const beside = (part: Place): Place => {
+    // As much as each of those that stand there in one row, or half beside anything else.
+    const share = isSplit(part) && part.along === along ? 1 / (part.parts.length + 1) : 1 / 2
+    const both = [{ is: part, share: 1 - share }, { is: chat, share }]
+    return split(along, side === 'left' || side === 'above' ? both.reverse() : both) ?? chat
   }
-  return inside(place)
+  if (!isSplit(place)) return beside(place)
+  const has = place.parts.map(({ is }) => leaves(is).some((one) => of.includes(one)))
+  const [first, last] = [has.indexOf(true), has.lastIndexOf(true)]
+  const some = place.parts.slice(first, last + 1)
+  if (first < 0 || some.length === place.parts.length) return beside(place)
+  const [one] = some
+  const next = some.length === 1 && one ? besides(one.is, of, chat, side) : beside(split(place.along, some) ?? chat)
+  const share = some.reduce((sum, part) => sum + part.share, 0)
+  return split(place.along, [...place.parts.slice(0, first), { is: next, share }, ...place.parts.slice(last + 1)]) ?? next
 }
 
 /** What the server is given. */
@@ -184,7 +193,7 @@ export function readPage(saved: JsonValue | undefined): { page: Page; isBroken: 
   const place = (value: JsonValue | undefined, depth: number): Place | null => {
     if (isChat(value)) return isNew(value) ? value : null
     const { along, parts } = asObject(value) ?? {}
-    if ((along !== 'across' && along !== 'down') || !Array.isArray(parts) || depth > MOST_PLACES) {
+    if ((along !== 'across' && along !== 'down') || !Array.isArray(parts) || depth > MOST.places) {
       broken()
       return null
     }
@@ -204,7 +213,10 @@ export function readPage(saved: JsonValue | undefined): { page: Page; isBroken: 
     return []
   })
   const windows = chats('windows').filter(isNew)
-  const last = list('last').filter((word) => typeof word === 'string')
+  const words = list('last')
+  const last = words.filter((word) => typeof word === 'string').filter((word) => word.length <= LONGEST).slice(-REMEMBERED)
+  if (last.length !== words.length) broken()
+  if (tabs.length > MOST.tabs || leaves(places).length > MOST.places || floats.length > MOST.floats || windows.length > MOST.windows) broken()
   const [fills, now] = [one('fills'), one('now')]
   // Of a broken page something shows, if anything can.
   const first = how.isBroken && places === null ? tabs.find((chat) => !seen.has(chat)) ?? null : places
@@ -220,19 +232,23 @@ function tidy(page: Page): Page {
     places = lowest.chat
     floats = floats.slice(1)
   }
-  const docked = leaves(places)
-  if (docked.length > MOST_PLACES) {
-    const few = new Set(docked.slice(0, MOST_PLACES))
+  floats = floats.slice(-MOST.floats)
+  const windows = page.windows.slice(-MOST.windows)
+  if (leaves(places).length > MOST.places) {
+    const few = new Set(leaves(places).slice(0, MOST.places))
     places = without(places, (chat) => !few.has(chat))
   }
-  const standing = [...leaves(places), ...floats.map(({ chat }) => chat)]
-  const all = [...new Set([...page.tabs, ...standing, ...page.windows])]
-  const needed = new Set([...standing, ...page.windows])
-  let tooMany = all.length - MOST_TABS
+  const docked = leaves(places)
+  const standing = [...docked, ...floats.map(({ chat }) => chat)]
+  const all = [...new Set([...page.tabs, ...standing, ...windows])]
+  const needed = new Set([...standing, ...windows])
+  let tooMany = all.length - MOST.tabs
   const tabs = tooMany <= 0 ? all : all.filter((chat) => needed.has(chat) || tooMany-- <= 0)
+  // One that stands there alone fills the page anyway, and has no others to go back to.
+  const canFill = page.fills !== null && (docked.length > 1 && docked.includes(page.fills) || floats.some(({ chat }) => chat === page.fills))
   return {
-    ...page, tabs, places, floats,
-    fills: page.fills !== null && docked.includes(page.fills) ? page.fills : null,
+    ...page, tabs, places, floats, windows,
+    fills: canFill ? page.fills : null,
     now: page.now !== null && standing.includes(page.now) ? page.now : null,
   }
 }
@@ -268,7 +284,7 @@ export const putAt = (chat: number, { side, of }: Target): Change => (page) => {
   if (places === null) return tidy({ ...next, places: chat })
   const [first] = stay
   if (side === 'instead' && first !== undefined) return tidy({ ...next, places: replaced(places, first, chat) })
-  return tidy({ ...next, places: first === undefined || side === 'instead' ? besides(places, places, chat, 'right') : besides(places, around(places, stay), chat, side) })
+  return tidy({ ...next, places: first === undefined || side === 'instead' ? besides(places, leaves(places), chat, 'right') : besides(places, stay, chat, side) })
 }
 
 /** The same for a chat that is new on the page. */
@@ -277,18 +293,17 @@ export const beside = putAt
 /** A press on its tab, or it was found. One that is on the page already only gets the keyboard.
     Any other comes up in the place of `now`, the one that was used last. */
 export const bringUp = (chat: number, now: number | null): Change => (page) => {
-  const isDocked = leaves(page.places).includes(chat)
-  if (isDocked) return tidy({ ...page, fills: page.fills === null ? null : chat, now: chat })
-  if (page.floats.some((one) => one.chat === chat)) return tidy({ ...page, now: chat })
+  const docked = leaves(page.places)
+  const floats = (one: number | null) => page.floats.some((float) => float.chat === one)
+  if (docked.includes(chat)) return tidy({ ...page, fills: page.fills === null ? null : chat, now: chat })
+  if (floats(chat)) return tidy({ ...page, now: chat })
   const tabs = page.tabs.includes(chat) ? page.tabs : [...page.tabs, chat]
   const next = { ...page, tabs, windows: page.windows.filter((one) => one !== chat), now: chat }
-  if (now !== null && page.floats.some((one) => one.chat === now)) {
-    return tidy({ ...next, floats: page.floats.map((one) => (one.chat === now ? { ...one, chat } : one)) })
-  }
-  if (page.places === null) return tidy({ ...next, places: chat })
-  const docked = leaves(page.places)
-  const goes = page.fills ?? (now !== null && docked.includes(now) ? now : docked.at(-1) ?? chat)
-  return tidy({ ...next, places: replaced(page.places, goes, chat), fills: page.fills === null ? null : chat })
+  const goes = now !== null && (floats(now) || (page.fills === null && docked.includes(now))) ? now : page.fills ?? docked.at(-1) ?? null
+  if (page.places === null || goes === null) return tidy({ ...next, places: chat })
+  const there = { ...next, fills: page.fills === goes ? chat : page.fills }
+  if (floats(goes)) return tidy({ ...there, floats: page.floats.map((one) => (one.chat === goes ? { ...one, chat } : one)) })
+  return tidy({ ...there, places: replaced(page.places, goes, chat) })
 }
 
 /** Only a tab, and nothing on the page changes. If there is nothing, it comes up. */
@@ -313,21 +328,25 @@ export const floatAt = (chat: number, box: Box): Change => (page) => {
   return tidy({ ...rest, fills: null, now: chat, tabs: page.tabs.includes(chat) ? page.tabs : [...page.tabs, chat], floats: [...rest.floats, { ...box, chat }] })
 }
 
-/** Goes on by so many pixels, or gets so much bigger. */
+/** Where one that floats is after it went on by so many pixels, or got so much bigger. */
+export const stepped = (box: Box, by: Partial<Box>, room: Room): Box => {
+  const { left, top, width, height } = inside(box, room)
+  return inside({ left: left + (by.left ?? 0), top: top + (by.top ?? 0), width: width + (by.width ?? 0), height: height + (by.height ?? 0) }, room)
+}
 export const moveFloat = (chat: number, by: Partial<Box>, room: Room): Change => (page) => {
   const one = page.floats.find((float) => float.chat === chat)
-  if (!one) return page
-  const { left, top, width, height } = inside(one, room)
-  return floatAt(chat, inside({ left: left + (by.left ?? 0), top: top + (by.top ?? 0), width: width + (by.width ?? 0), height: height + (by.height ?? 0) }, room))(page)
+  return one ? floatAt(chat, stepped(one, by, room))(page) : page
 }
 
-/** Fills the page. The others keep their places. */
+/** Fills the page. All keep their places, also this one if it stands beside the others or
+    floats. */
 export const fillPage = (chat: number): Change => (page) => {
-  if (leaves(page.places).includes(chat)) return tidy({ ...page, fills: chat, now: chat })
-  return tidy({ ...putAt(chat, { side: 'right', of: [] })(page), fills: chat })
+  const isThere = leaves(page.places).includes(chat) || page.floats.some((one) => one.chat === chat)
+  return tidy({ ...(isThere ? page : putAt(chat, { side: 'right', of: [] })(page)), fills: chat, now: chat })
 }
 
-/** Back beside the others: one that fills the page, that floats, or that has its own window. */
+/** Back from filling the page to where it was. One that floats, or that has its own window, goes
+    beside the others. */
 export const dockAgain = (chat: number): Change => (page) =>
   page.fills === chat ? tidy({ ...page, fills: null, now: chat }) : putAt(chat, { side: 'right', of: [] })(page)
 
@@ -337,17 +356,22 @@ export const intoWindow = (chat: number): Change => (page) => {
   return refilled({ ...rest, now: null, tabs, windows: [...rest.windows, chat] }, chat, tabs)
 }
 
-/** Moves the line between two parts: `share` is what the first one has of both. */
-export const setLine = (before: readonly number[], after: readonly number[], share: number): Change => (page) => {
-  const isIn = (place: Place, chats: readonly number[]) => leaves(place).some((chat) => chats.includes(chat))
+/** Moves the line between two parts: `share` is what the first one has of both. Everything else in
+    that row keeps its size. What the window has no room for can stand in between, or in a part
+    of the page that this window doesn't show as one, so each part gets what those in it have. */
+export const setLine = ({ along, row, first }: Pick<Line, 'along' | 'row' | 'first'>, share: number): Change => (page) => {
+  const both = (row[first]?.size ?? 0) + (row[first + 1]?.size ?? 0)
+  const has = both * Math.min(Math.max(share, 0.02), 0.98)
+  const sizes = row.map(({ of, size }, i) => ({ of, size: i === first ? has : i === first + 1 ? both - has : size }))
+  const inThere = (place: Place) => {
+    const there = new Set(leaves(place))
+    return sizes.filter(({ of }) => of.some((chat) => there.has(chat)))
+  }
   const inside = (place: Place): Place => {
-    if (!isSplit(place)) return place
-    const first = place.parts.findIndex(({ is }) => isIn(is, before))
-    const second = place.parts.findIndex(({ is }) => isIn(is, after))
-    if (first === second || first < 0 || second < 0) return { ...place, parts: place.parts.map((part) => ({ ...part, is: inside(part.is) })) }
-    const both = (place.parts[first]?.share ?? 0) + (place.parts[second]?.share ?? 0)
-    const has = both * Math.min(Math.max(share, 0.02), 0.98)
-    return { ...place, parts: place.parts.map((part, i) => ({ ...part, share: i === first ? has : i === second ? both - has : part.share })) }
+    if (!isSplit(place) || inThere(place).length < 2) return place
+    const parts = place.parts.map((part) => ({ is: inside(part.is), share: part.share, gets: inThere(part.is).reduce((sum, { size }) => sum + size, 0) }))
+    const [had, get] = [parts.reduce((sum, part) => sum + (part.gets > 0 ? part.share : 0), 0), parts.reduce((sum, { gets }) => sum + gets, 0)]
+    return { ...place, parts: parts.map(({ is, share: was, gets }) => ({ is, share: place.along === along && gets > 0 ? (had * gets) / get : was })) }
   }
   return page.places === null ? page : { ...page, places: inside(page.places) }
 }
@@ -369,20 +393,19 @@ const over = (place: Place, room: Room) => {
   return Math.max(width - room.width, 0) + Math.max(height - room.height, 0)
 }
 
-/** Takes out what has no room: whichever makes the most room, and of those the last one. The
-    one that was used last always stays. */
-function thatFits(all: Place | null, room: Room, now: number | null): Place | null {
-  let place = all
-  while (place !== null && isSplit(place) && over(place, room) > 0) {
-    const from: Place = place
-    let best: { place: Place | null; over: number } | undefined
-    for (const chat of leaves(from).reverse()) {
-      if (chat === now) continue
-      const rest = without(from, (one) => one === chat)
-      const still = rest === null ? 0 : over(rest, room)
-      if (!best || still < best.over) best = { place: rest, over: still }
-    }
-    place = best?.place ?? null
+/** As many as have room: first those in `first`, one after the other, and then the others as one
+    reads. The very first one always stays. None that is left out would have room as well, so
+    whoever goes from one chat that shows to another one changes nothing. */
+function thatFits(all: Place | null, room: Room, first: readonly number[]): Place | null {
+  if (all === null || over(all, room) <= 0) return all
+  const there = leaves(all)
+  const stay = new Set<number>()
+  let place: Place | null = null
+  for (const chat of new Set([...first.filter((one) => there.includes(one)), ...there])) {
+    stay.add(chat)
+    const next = without(all, (one) => !stay.has(one))
+    if (place === null || next === null || over(next, room) <= 0) place = next
+    else stay.delete(chat)
   }
   return place
 }
@@ -409,13 +432,19 @@ function inside(box: Box, room: Room): Box {
 }
 
 /** What a window shows of a page that was kept: only chats that there are (`chats`, or all of
-    them), and only what has room. `now`: the one that was used last in this window. It never
-    throws, whatever was kept. */
-export function mended(saved: JsonValue | undefined, chats: ReadonlySet<number> | undefined, room: Room, now: number | null): View {
-  return viewOf(readPage(saved).page, chats, room, now)
+    them), and only what has room. `used`: the one that was used last in this window, and then
+    those that are to stay if there isn't room for all: see `staying`. It never throws,
+    whatever was kept. */
+export function mended(saved: JsonValue | undefined, chats: ReadonlySet<number> | undefined, room: Room, used: readonly number[]): View {
+  return viewOf(readPage(saved).page, chats, room, used)
 }
 
-export function viewOf(kept: Page, chats: ReadonlySet<number> | undefined, room: Room, wasNow: number | null): View {
+/** Those that are to stay in a window, after something was done in it: first the ones that it was
+    about, then all the others that show, and at the end the one that can go. */
+export const staying = ({ rects }: View, first: readonly number[], last?: number | null): number[] =>
+  [...first, ...[...rects.keys()].filter((chat) => chat !== last && !first.includes(chat)), ...(last === undefined || last === null || first.includes(last) ? [] : [last])]
+
+export function viewOf(kept: Page, chats: ReadonlySet<number> | undefined, room: Room, used: readonly number[]): View {
   const isGone = (chat: number) => chats !== undefined && !chats.has(chat)
   const stay = (all: readonly number[]) => all.filter((chat) => !isGone(chat))
   let page = tidy({
@@ -424,12 +453,12 @@ export function viewOf(kept: Page, chats: ReadonlySet<number> | undefined, room:
   })
   // All that stood there are gone. If there was nothing, somebody put the last one away.
   if (page.places === null && kept.places !== null) page = tidy({ ...page, places: page.tabs.find((chat) => !page.windows.includes(chat)) ?? null })
-  const standing = [...leaves(page.places), ...page.floats.map(({ chat }) => chat)]
-  const wanted = [wasNow, page.now].find((chat) => chat !== null && standing.includes(chat)) ?? null
-  const isDocked = wanted !== null && leaves(page.places).includes(wanted)
-  const places = page.fills === null ? thatFits(page.places, room, isDocked ? wanted : leaves(page.places)[0] ?? null) : page.places
+  const standing = new Set([...leaves(page.places), ...page.floats.map(({ chat }) => chat)])
+  const wanted = [...used, page.now].find((chat) => chat !== null && standing.has(chat)) ?? null
+  const places = page.fills === null ? thatFits(page.places, room, wanted === null ? used : [wanted, ...used]) : page.places
   // The one that is used is above the others.
-  const floats = page.floats.map((one) => ({ chat: one.chat, ...inside(one, room) })).sort((a, b) => Number(a.chat === wanted) - Number(b.chat === wanted))
+  const floats = page.floats.filter(({ chat }) => chat !== page.fills)
+    .map((one) => ({ chat: one.chat, ...inside(one, room) })).sort((a, b) => Number(a.chat === wanted) - Number(b.chat === wanted))
   const rects = new Map<number, Box>()
   const lines: Line[] = []
   const lay = (place: Place, box: Box) => {
@@ -440,6 +469,7 @@ export function viewOf(kept: Page, chats: ReadonlySet<number> | undefined, room:
     const isAcross = place.along === 'across'
     const all = place.parts.map(({ is }) => ({ is, chats: leaves(is), least: leastOf(is)[isAcross ? 'width' : 'height'] }))
     const sizes = sizesOf(place.parts.map(({ share }) => share), all.map(({ least }) => least), isAcross ? box.width : box.height)
+    const row = all.map(({ chats: of }, i) => ({ of, size: sizes[i] ?? 0 }))
     let at = isAcross ? box.left : box.top
     all.forEach(({ is, chats: here, least }, i) => {
       const size = sizes[i] ?? 0
@@ -447,14 +477,14 @@ export function viewOf(kept: Page, chats: ReadonlySet<number> | undefined, room:
       at += size + GAP
       const next = all[i + 1]
       const both = size + (sizes[i + 1] ?? 0)
-      if (next && both > 0) lines.push({ along: place.along, before: here, after: next.chats, at: size / both, least: Math.min(least / both, 1), most: Math.max(1 - next.least / both, 0) })
+      if (next && both > 0) lines.push({ along: place.along, before: here, after: next.chats, row, first: i, at: size / both, least: Math.min(least / both, 1), most: Math.max(1 - next.least / both, 0) })
     })
   }
   const shown = page.fills ?? places
   if (shown !== null) lay(shown, { left: 0, top: 0, ...room })
   for (const { chat, ...box } of floats) rects.set(chat, box)
   const now = wanted !== null && rects.has(wanted) ? wanted : [...rects.keys()][0] ?? null
-  return { page: { ...page, places, floats, now }, rects, lines, now }
+  return { page: { ...page, places, floats, now }, floatsAgain: page.floats.some(({ chat }) => chat === page.fills), rects, lines, now }
 }
 
 /** Those that have a tab and stand nowhere: a press brings them up. */
@@ -519,12 +549,13 @@ const sides = { left: 'Left of', right: 'Right of', above: 'Above', below: 'Belo
 export const whereItStands = ({ side, of }: Target, nameOf: (chat: number) => string): string => `${sides[side]} ${few(of.map(nameOf))}`
 
 /** Where one stands now, for whoever can't see it. */
-export function standsNow(view: View, chat: number, nameOf: (chat: number) => string): string {
+export function standsNow(view: View, chat: number, room: Room, nameOf: (chat: number) => string): string {
   const { page, rects } = view
   if (page.windows.includes(chat)) return 'It has a window of its own'
   if (!rects.has(chat)) return 'It is in the tabs'
   if (page.fills === chat) return 'It fills the page'
-  if (page.floats.some((one) => one.chat === chat)) return 'It floats over the others'
+  const box = rects.get(chat)
+  if (box && page.floats.some((one) => one.chat === chat)) return `It floats, ${spotOf(box, room)}, ${String(Math.round(box.width))} wide and ${String(Math.round(box.height))} high`
   const docked = leaves(page.places)
   if (docked.length < 2) return 'It stands alone on the page'
   const near = (['left', 'right', 'above', 'below'] as const).flatMap((side) => {
@@ -532,6 +563,12 @@ export function standsNow(view: View, chat: number, nameOf: (chat: number) => st
     return next === undefined ? [] : [`${sides[opposite[side]].toLowerCase()} ${nameOf(next)}`]
   })
   return `Place ${String(docked.indexOf(chat) + 1)} of ${String(docked.length)}, ${near.join(', ')}`
+}
+function spotOf({ left, top, width, height }: Box, room: Room): string {
+  const percent = (part: number) => `${String(Math.max(Math.round(part * 100), 1))} percent`
+  const across = left < 0.5 ? 'at the left edge' : left + width > room.width - 0.5 ? 'at the right edge' : `${percent(left / room.width)} from the left`
+  const down = top < 0.5 ? 'at the top' : top + height > room.height - 0.5 ? 'at the bottom' : `${percent(top / room.height)} from the top`
+  return `${across} and ${down}`
 }
 const opposite = { left: 'right', right: 'left', above: 'below', below: 'above' } as const
 

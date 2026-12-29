@@ -161,6 +161,38 @@ test('where there is no room it says so, and nothing happens', async ({ page }) 
   expect(await kept(page)).toEqual(before)
 })
 
+test('in a small window that hides some, a chat lands where the page says, and the other one stays', async ({ page }) => {
+  for (const way of ['pointer', 'keys'] as const) {
+    await page.setViewportSize(BIG)
+    await open(page, 'many/runs+second,yarn+letter,code+writes')
+    await page.setViewportSize(SMALL)
+    await stands(page, [RUNS, YARN], isLeftOf, 'only these two have room')
+    await expect(page.getByRole('region', { name: /^Chat: / })).toHaveCount(2)
+    if (way === 'pointer') {
+      await carry(page, head(page, RUNS), chat(page, YARN), { x: 0.9, y: 0.5 })
+      await expect(landing(page)).toContainText(`Right of ${YARN}`)
+      await page.mouse.up()
+    } else {
+      await line(page, RUNS).focus()
+      await arrange(page, 'Move this chat to the right')
+    }
+    await stands(page, [YARN, RUNS], isLeftOf, `by the ${way}`)
+    await expect(page.getByRole('region', { name: /^Chat: / })).toHaveCount(2)
+  }
+})
+
+test('the name under the pointer can be read everywhere, also at the right edge', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await open(page, 'many/runs,second/letter')
+  await carry(page, head(page, RUNS), chat(page, SECOND), { x: 0.95, y: 0.5 })
+  const held = page.locator('.chats-held')
+  await expect(held).toBeInViewport({ ratio: 0.99 })
+  await expect(held).toHaveText(RUNS)
+  await expect.poll(() => held.locator('.title').evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+})
+
 test('a chat that is moved isn’t built anew: words, focus, the place in it and a slow answer go along', async ({ page }) => {
   await page.setViewportSize(BIG)
   const said = await open(page, 'many/writes,second/letter')
@@ -283,7 +315,7 @@ test('floating, filling the page, the next chat, putting away and closing go by 
   const now = nowSaid(page)
   await line(page, LETTER).focus()
   await arrange(page, 'Float over the others')
-  await expect(now).toHaveText(`${LETTER}: It floats over the others.`)
+  await expect(now).toHaveText(new RegExp(`^${LETTER}: It floats, \\d+ percent from the left and \\d+ percent from the top, \\d+ wide and \\d+ high\\.$`))
   await stands(page, [LETTER], ({ height }) => height < 500, 'it floats')
   const before = await boxOf(page, LETTER)
   await arrange(page, 'Move this chat to the left')
@@ -305,6 +337,130 @@ test('floating, filling the page, the next chat, putting away and closing go by 
   await arrange(page, 'Close its tab')
   await expect(page.getByRole('tab')).toHaveCount(2)
   await expect(now).toContainText('is closed. It is still in All chats.')
+  expect(said).toEqual([])
+})
+
+test('whoever moves a floating chat by the keyboard hears where it is each time, and that it is at the edge', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many', { kept: JSON.stringify({
+    v: 1, tabs: [5, 1], places: 5, floats: [{ chat: 1, left: 90, top: 100, width: 500, height: 420 }], windows: [], fills: null, now: 1, last: [],
+  }) })
+  await line(page, SECOND).focus()
+  const now = nowSaid(page)
+  const hears = async (what: string, words: RegExp) => {
+    const before = await now.count() > 0 ? await now.textContent() : ''
+    await arrange(page, what)
+    await expect(now).toHaveText(words)
+    expect(await now.textContent()).not.toBe(before)
+  }
+  await hears('Move this chat to the left', /: It floats, 3 percent from the left and 12 percent from the top, 500 wide and 420 high\.$/)
+  await hears('Move this chat to the left', /: It floats, at the left edge and 12 percent from the top/)
+  await hears('Make this chat bigger', /, 550 wide and 462 high\.$/)
+  await hears('Move this chat down', /at the left edge and 17 percent from the top/)
+  // There is no further left, and the line says so before.
+  await page.getByRole('button', { name: 'Arrange' }).focus()
+  await page.keyboard.press('Enter')
+  const left = page.getByRole('menuitem', { name: 'Move this chat to the left' })
+  await expect(left).toHaveAttribute('aria-disabled', 'true')
+  await left.focus()
+  await expect(page.getByText('It is at the edge already').first()).toBeVisible()
+})
+
+test('⇧⌘Enter: one that floats floats again after it filled the page, and one that is alone does nothing', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second/letter')
+  await line(page, RUNS).focus()
+  await arrange(page, 'Float over the others')
+  await stands(page, [RUNS], ({ height }) => height > 0 && height < 500, 'it floats')
+  const before = await boxOf(page, RUNS)
+  await line(page, RUNS).focus()
+  await page.keyboard.press('Shift+Meta+Enter')
+  await stands(page, [RUNS], ({ width }) => width > 1_000, 'it fills the page')
+  await expect(chat(page, RUNS).getByRole('button', { name: 'Let it float again' })).toBeVisible()
+  await page.keyboard.press('Shift+Meta+Enter')
+  await stands(page, [RUNS], ({ x, y, width, height }) => [x - before.x, y - before.y, width - before.width, height - before.height].every((by) => Math.abs(by) < 1.5), 'it floats where it was')
+  // Below it the other one has all of the page already.
+  await expect(chat(page, SECOND).getByRole('button', { name: 'Fill the page' })).toHaveCount(0)
+  // While one fills the page, nothing can stand beside it, and that is what the line says.
+  await open(page, 'many/runs,second/letter')
+  await line(page, SECOND).focus()
+  await page.keyboard.press('Shift+Meta+Enter')
+  await expect(chat(page, SECOND).getByRole('button', { name: 'Put it back beside the others' })).toBeVisible()
+  await arrange(page, 'Put another chat beside it')
+  await page.getByRole('menuitem', { name: LETTER }).focus()
+  await expect(page.getByText('Not while it fills the page').first()).toBeVisible()
+
+  await open(page, 'many/runs/letter')
+  const alone = await kept(page)
+  await line(page, RUNS).focus()
+  await page.keyboard.press('Shift+Meta+Enter')
+  await arrange(page, 'Put another chat beside it', LETTER)
+  await stands(page, [RUNS, LETTER], isLeftOf, 'there is room beside it')
+  expect((await did(page)).filter((one) => Array.isArray(one) && one[0] === 'keep')).toHaveLength(1)
+  expect(alone).toMatchObject({ fills: null })
+})
+
+/** The chats as Tab and a screen reader go through them. */
+const inOrder = (page: Page) => page.getByRole('region', { name: /^Chat: / }).evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')?.replace('Chat: ', '')))
+
+test('after a move Tab and a screen reader go through the chats as they stand, and nothing written or marked is lost', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/writes,second,letter')
+  const box = chat(page, WRITES).getByRole('group', { name: 'What was said' })
+  await tell(page, 'gallery-words', `${Array.from({ length: 90 }, (_, i) => `Line ${String(i)}.`).join('\n\n')}\n\n`)
+  await expect(box).toContainText('Line 89.')
+  await box.evaluate((one) => { one.scrollTop = 400 })
+  await expect.poll(() => box.evaluate((one) => Math.round(one.scrollTop))).toBe(400)
+  for (const name of [WRITES, LETTER, SECOND]) {
+    await line(page, name).fill('')
+    await page.keyboard.type(`For ${name}`)
+    await line(page, name).evaluate((one: HTMLTextAreaElement) => { one.setSelectionRange(1, 5) })
+    await mark(page, name)
+  }
+  await expect.poll(() => inOrder(page)).toEqual([WRITES, SECOND, LETTER])
+  const isAll = async (what: string) => {
+    for (const name of [WRITES, LETTER, SECOND]) {
+      expect(await isTheSame(page, name), what).toBe(true)
+      expect(await line(page, name).evaluate((one: HTMLTextAreaElement) => [one.value, one.selectionStart, one.selectionEnd]), what).toEqual([`For ${name}`, 1, 5])
+    }
+    await expect.poll(() => box.evaluate((one) => Math.round(one.scrollTop)), what).toBe(400)
+  }
+  // Another one than the one that is written in goes to the end.
+  await carry(page, head(page, WRITES), chat(page, LETTER), { x: 0.9, y: 0.5 })
+  await page.mouse.up()
+  await stands(page, [SECOND, LETTER, WRITES], (a, b, c) => isLeftOf(a, b) && isLeftOf(b, c), 'at the right')
+  await expect.poll(() => inOrder(page)).toEqual([SECOND, LETTER, WRITES])
+  await expect(line(page, SECOND)).toBeFocused()
+  await isAll('another one went')
+  // And now that one itself. An answer that is on its way goes on at the same place.
+  await carry(page, head(page, SECOND), chat(page, WRITES), { x: 0.9, y: 0.5 })
+  await page.mouse.up()
+  await stands(page, [LETTER, WRITES, SECOND], (a, b, c) => isLeftOf(a, b) && isLeftOf(b, c), 'at the right of that')
+  await expect.poll(() => inOrder(page)).toEqual([LETTER, WRITES, SECOND])
+  await expect(line(page, SECOND)).toBeFocused()
+  await isAll('the one that is written in went')
+  await tell(page, 'gallery-words', 'Word 1. ')
+  await expect(box).toContainText('Word 1.')
+  await isAll('the answer went on')
+  // Tab really goes like that.
+  await line(page, LETTER).focus()
+  const passed: string[] = []
+  for (let i = 0; i < 60 && passed.length < 2; i++) {
+    await page.keyboard.press('Tab')
+    const at = await page.evaluate(() => (document.activeElement?.matches('.chat-write textarea') ? document.activeElement.closest('[aria-label^="Chat: "]')?.getAttribute('aria-label') ?? '' : ''))
+    if (at !== '') passed.push(at)
+  }
+  expect(passed).toEqual([`Chat: ${WRITES}`, `Chat: ${SECOND}`])
+  // Words that are marked in an answer stay marked, also while the keyboard is among the tabs.
+  await tab(page, LETTER).focus()
+  await box.evaluate((one) => {
+    const there = Array.from(one.querySelectorAll('p')).find((p) => p.textContent === 'Line 20.')
+    if (there) document.getSelection()?.selectAllChildren(there)
+  })
+  await carry(page, head(page, WRITES), chat(page, LETTER), { x: 0.1, y: 0.5 })
+  await page.mouse.up()
+  await expect.poll(() => inOrder(page)).toEqual([WRITES, LETTER, SECOND])
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe('Line 20.')
   expect(said).toEqual([])
 })
 
@@ -404,8 +560,7 @@ test('the line between two chats is dragged, and moved by the arrow keys in step
   await page.keyboard.press('ArrowUp')
   await expect(flat).toHaveAttribute('aria-valuenow', '45')
   // What was dragged is kept, like what the keys did.
-  const page1 = JSON.stringify(await kept(page))
-  expect(page1).toContain('"share":0.45')
+  await expect.poll(async () => JSON.stringify(await kept(page))).toContain('"share":0.45')
   expect(said).toEqual([])
 })
 
@@ -450,7 +605,7 @@ test('the grip in the corner of a floating chat makes it bigger both ways', asyn
   await page.mouse.up()
   await stands(page, [SECOND], (box) => box.width > before.width + 200 && box.height > before.height + 200 && Math.abs(box.x - before.x) < 1 && Math.abs(box.y - before.y) < 1, 'bigger, at the same place')
   await expect(line(page, SECOND)).toBeFocused()
-  expect(((await kept(page)) as { floats: { width: number }[] }).floats[0]?.width).toBeGreaterThan(600)
+  await expect.poll(async () => ((await kept(page)) as { floats: { width: number }[] }).floats[0]?.width ?? 0).toBeGreaterThan(600)
   expect(said).toEqual([])
 })
 
@@ -531,6 +686,7 @@ test('after the last tab is closed, the page offers to begin a chat', async ({ p
   await page.keyboard.press('Delete')
   await expect(page.getByRole('tab')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New chat', exact: true })).toBeFocused()
   // And one that is begun there stands on the page.
   await page.getByRole('option').first().or(page.locator('.first-chat').getByRole('button').first()).first().click()
   await expect(chat(page, 'New chat')).toBeVisible()
@@ -580,9 +736,33 @@ test('a chat that goes to the trash leaves the page, and the focus goes to one t
   await expect(chat(page, RUNS)).toHaveCount(0)
   await expect(tab(page, RUNS)).toHaveCount(0)
   await stands(page, [SECOND], ({ width }) => width > 1_000, 'it has all of the page')
+  await expect(tab(page, SECOND)).toBeFocused()
   // Put back, it stands where it was.
   await page.getByRole('button', { name: 'Put it back' }).click()
   await stands(page, [RUNS, SECOND], isLeftOf, 'where it was')
+})
+
+test('whoever is writing when another window takes the chat away writes nothing into the next one', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second')
+  await line(page, SECOND).focus()
+  await page.keyboard.type('Half a sent')
+  await tell(page, 'gallery-chat-goes', '1')
+  await page.keyboard.type('ence')
+  await expect(chat(page, SECOND)).toHaveCount(0)
+  await expect(tab(page, RUNS)).toBeFocused()
+  await expect(line(page, RUNS)).toHaveValue('')
+})
+
+test('an answer that ended in a window of its own is nothing new', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/writes,second')
+  await line(page, WRITES).focus()
+  await arrange(page, 'Open in a window of its own')
+  const its = page.getByRole('tab', { name: WRITES })
+  await expect(its).toHaveAccessibleName(`${WRITES} In a window of its own Writing`)
+  await tell(page, 'gallery-end')
+  await expect(its).toHaveAccessibleName(`${WRITES} In a window of its own`)
 })
 
 // ---------------------------------------------------------------- Several windows
@@ -602,7 +782,7 @@ test('two windows change the page at the same moment, and nothing of either is l
     await tell(page, 'gallery-take')
     for (const window of [one, other]) await expect(window.getByRole('tab')).toHaveCount(2, { timeout: 200 })
   }).toPass()
-  expect(((await kept(page)) as { tabs: number[] }).tabs).toHaveLength(2)
+  await expect.poll(async () => ((await kept(page)) as { tabs: number[] }).tabs).toHaveLength(2)
 })
 
 test('the keyboard stays somewhere when another window takes away the line that it was on', async ({ page }) => {
@@ -630,12 +810,13 @@ test('a chat in a window of its own stands there only', async ({ page }) => {
   // Its menu went with it, so the keyboard goes on in the other chat.
   await expect(line(page, RUNS)).toBeFocused()
   await expect(page.getByRole('tab', { name: `${SECOND} In a window of its own` })).toHaveAttribute('aria-selected', 'false')
-  expect((await did(page)).flat()).toContain('/chat/1')
+  await expect.poll(async () => (await did(page)).flat()).toContain('/chat/1')
+  await expect.poll(async () => ((await kept(page)) as { windows: number[] }).windows).toEqual([1])
   const there = JSON.stringify(await kept(page))
   // A press on its tab brings it back.
   await tab(page, SECOND).click()
   await expect(chat(page, SECOND)).toBeVisible()
-  const back = JSON.stringify(await kept(page))
+  await expect.poll(async () => ((await kept(page)) as { windows: number[] }).windows).toEqual([])
 
   // Its own window: first as it was opened, then after it was brought back.
   await page.setViewportSize({ width: 620, height: 640 })
@@ -647,7 +828,6 @@ test('a chat in a window of its own stands there only', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'This chat is in the big window' })).toBeVisible()
   await page.getByRole('button', { name: 'Show it here' }).click()
   await expect(chat(page, SECOND)).toBeVisible()
-  expect(back).not.toBe(there)
 })
 
 test('a window that can’t be opened leaves the chat where it is, and says why', async ({ page }) => {
