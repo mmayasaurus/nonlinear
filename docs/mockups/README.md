@@ -472,17 +472,23 @@ The owner hasn't said yes to these yet. The sizes, the places and the free part 
 
 ### Stage 7: pages
 
-The owner hasn't said yes to these yet.
+The owner said yes on 2026-12-28 to the first five: `PageWrite`, `PageSlash`, `PageChosen`, `PagesEmpty`, `PageChanged`. The owner hasn't said yes to the others yet.
 
 | What | Drawings |
 |---|---|
 | A page that you write; the menu behind `/`; the bar over chosen words | `PageWrite`, `PageSlash`, `PageChosen` |
 | No page yet | `PagesEmpty` |
 | An agent has just changed 3 places, with the old words and the new ones | `PageChanged` |
+| A table's menu | `PageTable` |
+| What there is to know about a page, open beside it, while an agent reads it | `PageAbout` |
+| You and an agent changed the same paragraph; an agent took out what you wrote | `PageBoth`, `PageLeftOut` |
+| Two versions side by side; a page that needs a fresh look; a page that only you see | `PageVersions`, `PageCheck`, `PagePrivate` |
 
-- The page stands alone and wide. Who links here and its versions are behind "About this page". The approved `Docs` has them open beside the text.
-- The tabs of a project are those of [One page, several plans](../superpowers/plans/2026-12-28-one-page-several-plans.md): what was called Docs is Pages, and the shared brain is in Room. "At work" comes with stage 11.
+- The page stands alone and wide. "About this page" is closed at first (the owner, 2026-12-28). `PageAbout` has it open. The older `Docs` has it open, too.
+- The tabs of a project are those of [One page, several plans](../superpowers/plans/2026-12-28-one-page-several-plans.md): Issues, Plan, Room, Pages, Settings. "Pages" is the tab of one project, "Docs" the list of all projects together (the owner, 2026-12-28). The shared brain is in Room, and "At work" comes with stage 11.
 - The menu has nine things in sight and seven behind "More". What is typed after the `/` finds all of them.
+- What a page asks stands in the page, under its name or at its place, and never over the text. Only the menus lie over it.
+- Whoever is in a page now shows as a face at "About this page", also while that is closed.
 - A canvas and "Ask an agent to write" aren't in the menu yet. They come with their own stages.
 
 ### Stage 8: the canvas
