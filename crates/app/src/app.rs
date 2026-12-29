@@ -945,11 +945,14 @@ impl Nonlinear {
     /// that. Never on the main thread.
     fn go_back_to(self: &Arc<Self>, number: u64, ready: GoingBack, silent: Vec<String>) {
         // Somebody may have typed while the copy was being made.
-        if let Err(why) = self.check_pages(silent) {
-            ready.give_up();
-            self.say("Nonlinear didn’t go back to the backup", why);
-            return;
-        }
+        let silent = match self.check_pages(silent) {
+            Ok(silent) => silent,
+            Err(why) => {
+                ready.give_up();
+                self.say("Nonlinear didn’t go back to the backup", why);
+                return;
+            }
+        };
         let running = self.life().take_to_start_again(number);
         let Some(running) = running else {
             // Another start counts by now, and this one's folder isn't ours to change.
@@ -958,8 +961,9 @@ impl Nonlinear {
         };
         let stopped = running.stop();
         let went = self.change_places(ready, stopped);
-        // The windows of the server that has stopped show what is no longer so.
-        self.on_main(move |me| me.close_the_windows_of(number));
+        // The windows of the server that has stopped show what is no longer so. Before the next
+        // start, so that none of its windows is among them.
+        self.close_the_windows_of(number, &silent);
         self.start(true, false, went.err());
     }
 
@@ -987,13 +991,39 @@ impl Nonlinear {
         went.map(drop)
     }
 
-    /// Closes the windows that show the page of a server that has stopped for good.
-    fn close_the_windows_of(&self, number: u64) {
+    /// Closes the windows that show the page of a server that has stopped for good. Stopping can
+    /// take a while, and somebody can have written something since the pages were asked. So each
+    /// is asked once more, and one that isn't done stays until the owner closes it, as after a
+    /// server that ended by itself. `silent` are those that may go without an answer. Never on
+    /// the main thread.
+    fn close_the_windows_of(self: &Arc<Self>, number: u64, silent: &[String]) {
         let first = format!("{PAGE}{number}");
-        for (label, window) in self.app.webview_windows() {
-            if label == first || label.starts_with(MORE) {
-                let _ = window.destroy();
-            }
+        let all = self.app.webview_windows().into_iter();
+        let its = all.filter(|(label, _)| *label == first || label.starts_with(MORE));
+        // All at once: each may take as long as it has.
+        let asked: Vec<_> = its
+            .map(|(label, window)| {
+                let me = Arc::clone(self);
+                let may_be_silent = silent.contains(&label);
+                let ask = async move { me.ask_the_page(&label).await };
+                (window, may_be_silent, tauri::async_runtime::spawn(ask))
+            })
+            .collect();
+        for (window, may_be_silent, answer) in asked {
+            let goes = match tauri::async_runtime::block_on(answer) {
+                Ok(Left::Done) => true,
+                Ok(Left::Silent) => may_be_silent,
+                Ok(Left::NeedsYou | Left::TooLong) | Err(_) => false,
+            };
+            // It may be hidden, and nobody would know that something is in it.
+            self.on_main(move |me| {
+                if goes {
+                    let _ = window.destroy();
+                } else {
+                    let _ = window.eval(leaving::script(How::Stayed));
+                    let _ = me.bring_into_sight(&window);
+                }
+            });
         }
     }
 

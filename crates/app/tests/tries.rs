@@ -4210,6 +4210,47 @@ fn going_back_asks_every_window_before_preparing_and_again_before_stopping() {
     app.js("more-0", "delete window.says; window.says = 'done'; 1");
 }
 
+/// Both times the page was asked, all in it was saved. Then somebody wrote something while the
+/// server stopped, and going back came to nothing. That text is nowhere else.
+#[test]
+fn what_was_written_while_the_server_stopped_keeps_its_window() {
+    let (mac, backup) = with_a_backup();
+    let app = mac.start();
+    let page = app.page();
+    let new = json!({ "window": { "new_window": { "address": "/" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    app.loaded("more-0");
+    answers(&app, &page, "done");
+    answers(&app, "more-0", "done");
+    // Saved at the first two times that it is asked, and not after that.
+    app.js(
+        "more-0",
+        "window.hows = [];
+        Object.defineProperty(window, 'says', { configurable: true, get() {
+          return window.hows.filter(h => h === 'begin').length <= 2 ? 'done' : 'needs_you'
+        }}); 1",
+    );
+    // Something still waits for the disk, so the folder isn't free in time.
+    assert_eq!(app.send(json!({ "hold_the_store": true })), true);
+    let go = json!({ "window": { "go_back": { "backup": backup } } });
+    assert_eq!(app.call(&page, &go)["status"], 200);
+    let texts = app.alert()["texts"].to_string();
+    assert!(texts.contains("Nothing was changed"), "{texts}");
+    assert!(
+        app.windows().get("more-0").is_some(),
+        "a window with something unsaved was closed"
+    );
+    app.press("OK");
+    // The page there hears that it stays. The other window had everything saved, and goes.
+    until("the page to hear that it stays", || {
+        hows(&app, "more-0").ends_with("stayed").then_some(())
+    });
+    until("the other window to go", || {
+        app.windows().get(&page).is_none().then_some(())
+    });
+    app.send(json!({ "hold_the_store": false }));
+}
+
 /// The Mac must be able to shut down, and the owner to get out.
 #[test]
 fn quitting_asks_the_pages_first_and_a_second_quit_right_after_goes_through() {

@@ -358,8 +358,11 @@ Going back to a backup asks every page that can save, including hidden ones, bef
 the copy and again before stopping the server. Windows looking into a backup don't count.
 If anything isn't saved, the windows stay open and can save again. Only a page that stays
 silent on a second try within a minute can be passed over. It is asked again before the
-server stops, and if it answers, its answer counts. `crates/app/src/leaving.rs` says what was
-looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
+server stops, and if it answers, its answer counts. Once the server has stopped, each page is
+asked a last time, and a window with something written since then stays beside the new one, whether
+going back worked or not. The same goes for the red button while Nonlinear starts.
+`crates/app/src/leaving.rs` says what was looked up about this in tao, Tauri and AppKit. A
+screen has nothing to do for it.
 
 Nothing that a page saves in `pagehide` gets to the server when the app throws a window away.
 That was tried. So nothing may wait for `pagehide` to be saved in the app.
