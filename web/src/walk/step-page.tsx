@@ -102,16 +102,18 @@ export function StepPage(props: WalkProps & { step: Step }) {
         </Head>
       )}
       {!failed && (
-        <div className="walk-upper">
-          <div>
-            <GoButton go={go} says={step.go_says} company={company} onOpenMac={onOpenMac} />
-            <div className="walk-well walk-see">
-              <h2>{canDo !== null && !isIn ? 'What you’ll see there afterwards' : 'You should see this now'}</h2>
-              <p><Say explain>{see}</Say></p>
+        <Goes returnTo={headHere}>
+          <div className="walk-upper">
+            <div>
+              <GoButton go={go} says={step.go_says} company={company} onOpenMac={onOpenMac} />
+              <div className="walk-well walk-see">
+                <h2>{canDo !== null && !isIn ? 'What you’ll see there afterwards' : 'You should see this now'}</h2>
+                <p><Say explain>{see}</Say></p>
+              </div>
             </div>
+            {!isDifferent && picture}
           </div>
-          {!isDifferent && picture}
-        </div>
+        </Goes>
       )}
       {step.asks.length > 0 && (
         <div className="walk-asks">
@@ -150,20 +152,22 @@ export function StepPage(props: WalkProps & { step: Step }) {
           {theirs !== undefined && <Theirs company={company} text={theirs} onCopy={() => onCopy(id)} />}
         </>
       )}
-      {canDo !== null && !isIn && <DoIt {...props} isDoing={isDoing} />}
+      {canDo !== null && !isIn && <Goes returnTo={headHere}><DoIt {...props} isDoing={isDoing} /></Goes>}
       <Refused what={'you_say' in check ? 'Not saved.' : 'Nothing was done.'}>{isSaying || no === undefined ? undefined : <Say>{no}</Say>}</Refused>
       {failed ? (
         isDifferent && !asking && <section className="walk-fold walk-fold-inside" aria-label="It looks different here">{different}</section>
       ) : (
-        <Fold
-          title="It looks different here"
-          note={<TriedOn day={walk.went_through} />}
-          action={ask(true)}
-          isOpen={isDifferent}
-          onOpenChange={setIsDifferent}
-        >
-          {different}
-        </Fold>
+        <Goes returnTo={headHere}>
+          <Fold
+            title="It looks different here"
+            note={<TriedOn day={walk.went_through} />}
+            action={ask(true)}
+            isOpen={isDifferent}
+            onOpenChange={setIsDifferent}
+          >
+            {different}
+          </Fold>
+        </Goes>
       )}
     </Page>
   )

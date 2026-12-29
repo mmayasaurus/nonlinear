@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { Button } from '../parts/button.tsx'
+import { useGoesAway } from '../parts/hanging.ts'
 import { Scroller } from '../parts/scroller.tsx'
+import { headHere } from './pieces.tsx'
 import type { WalkProps } from './props.ts'
 
 /** One page of a walk: what is on it scrolls, and its foot stays where it is. */
@@ -43,5 +45,5 @@ export function Foot({ onLater, onBack, before, note, children }: FootProps) {
 
 /** The way to everything on one page. It is there from the first page on. */
 export function KnowHow({ onPage }: Pick<WalkProps, 'onPage'>) {
-  return <Button onPress={() => { onPage({ on: 'sheet' }) }}>I know how this works</Button>
+  return <Button ref={useGoesAway<HTMLButtonElement>(headHere)} onPress={() => { onPage({ on: 'sheet' }) }}>I know how this works</Button>
 }

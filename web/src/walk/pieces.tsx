@@ -25,7 +25,9 @@ export function Say({ children, explain = false }: { children: string; explain?:
       {wordsOf(clean(children)).map(({ is, text }, i) =>
         is === 'signs' ? <code key={i}><Words>{text}</Words></code> : <Words key={i}>{text}</Words>,
       )}
-      {explained.map(({ word, says }) => <About key={word} what={`What “${word}” means`}>{says}</About>)}
+      {explained.map(({ word, says }) => (
+        <Goes key={word} returnTo={headHere}><About what={`What “${word}” means`}>{says}</About></Goes>
+      ))}
     </>
   )
 }

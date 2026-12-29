@@ -1,9 +1,11 @@
+import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
+import type { ReturnTo } from '../parts/hanging.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import type { Go } from '../wire/Go.ts'
-import { fenced } from './failed.tsx'
-import { GoButton, Say } from './pieces.tsx'
+import { fenced, Theirs } from './failed.tsx'
+import { GoButton, Goes, headHere, Say } from './pieces.tsx'
 
 const nothing = () => undefined
 const shown = (go: Go, says: string | null = null) =>
@@ -41,4 +43,11 @@ test('no text can end the fence around it', () => {
 test('a long answer with many backticks still fits inside its fence', () => {
   const text = '` '.repeat(200_000) + '````'
   expect(fenced(text)).toBe(['`````', text, '`````'].join('\n'))
+})
+
+test('the company’s answer gives focus back even if only its words change', () => {
+  const answer: ReactElement<{ returnTo: ReturnTo }> = Theirs({ company: null, text: 'Status 403', onCopy: () => Promise.resolve() })
+  expect(answer.type).toBe(Goes)
+  expect(answer.props.returnTo).toBe(headHere)
+  expect(answer.key).toBe('Status 403')
 })

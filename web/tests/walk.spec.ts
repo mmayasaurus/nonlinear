@@ -263,6 +263,44 @@ for (const reply of ['not_yet', { cant_tell: 'There is no internet.' }] as const
   })
 }
 
+for (const [show, change, reply] of [
+  ['failed', 'not there yet', 'not_yet'],
+  ['failed', 'can’t tell', { cant_tell: 'There is no internet.' }],
+  ['failed', 'no words', { failed: { kind: 'no_right', theirs: null } }],
+  ['sheet-failed', 'no words', { failed: { kind: 'no_right', theirs: ' ' } }],
+] as const) {
+  test(`when Copy goes on ${show} (${change}), the head gets the focus and the keys rest`, async ({ page }) => {
+    await page.clock.install()
+    await open(page, show)
+    await page.clock.pauseAt(Date.now() + 60_000)
+    await button(page, 'Copy').focus()
+    await says(page, 'paste-key', reply)
+    await expect(button(page, 'Copy')).toHaveCount(0)
+    await expect(head(page, show === 'failed' ? 'Paste the key' : 'Set up Example Cloud')).toBeFocused()
+    await press(page, 'Later')
+    expect(await did(page)).toEqual([])
+    await page.clock.runFor(450)
+    await press(page, 'Later')
+    expect(await did(page)).toEqual(['later'])
+  })
+}
+
+test('when a look fails, the head takes the focus from the old link or fold', async ({ page }) => {
+  for (const control of [link(page, 'Open Example Cloud’s key page'), button(page, 'It looks different here')]) {
+    await open(page, 'paste')
+    await control.focus()
+    await says(page, 'paste-key', { failed: { kind: 'other', theirs: null } })
+    await expect(head(page, 'Paste the key')).toBeFocused()
+  }
+})
+
+test('when a failure changes, its explanation can go while the failure stays', async ({ page }) => {
+  await open(page, 'failed')
+  await page.getByRole('alert').getByRole('button', { name: 'What “Program Scripts” means' }).focus()
+  await says(page, 'paste-key', { failed: { kind: 'other', theirs: null } })
+  await expect(head(page, 'Paste the key')).toBeFocused()
+})
+
 test('a failed step says what came back, what it probably is, what to try first, and their words to copy', async ({ page }) => {
   await open(page, 'paste')
   await press(page, 'Look again')
@@ -316,6 +354,7 @@ test('what was copied before isn’t called copied when there is something new',
   await expect(page.locator('.walk-theirs')).toContainText('Status 500')
   await expect(button(page, 'Copy')).toBeVisible()
   await expect(button(page, 'Copied')).toHaveCount(0)
+  await expect(head(page, 'Paste the key')).toBeFocused()
 })
 
 test('a clipboard that says no is said', async ({ page }) => {
@@ -396,6 +435,15 @@ test('“Do it for me” says all that it would do, and does nothing before the 
   await expect(head(page, 'Check from outside')).toBeFocused()
   await says(page, 'from-outside', 'works')
   await expect(head(page, 'Example Cloud is connected')).toBeFocused()
+})
+
+test('when the chat keeps a step open, the head takes the focus from “Do it for me”', async ({ page }) => {
+  await open(page, 'step')
+  await press(page, 'Ask an agent')
+  await expect(page.getByRole('textbox', { name: 'Your question' })).toBeFocused()
+  await button(page, 'Do it for me').focus()
+  await says(page, 'put-up', 'works')
+  await expect(head(page, 'Put it up')).toBeFocused()
 })
 
 test('“Do it for me” is off as long as it can’t say what it would do', async ({ page }) => {
@@ -778,6 +826,25 @@ test('“Ask an agent” shows its whole first message before anything goes', as
   await page.keyboard.press('Escape')
   await expect(chat).toHaveCount(0)
   await expect(head(page, 'Paste the key')).toBeFocused()
+})
+
+test('the focus stays in the chat when it loses its form or replaces what can be copied', async ({ page }) => {
+  await open(page, 'ask')
+  await page.setViewportSize(sizes.narrow)
+  await expect(page.getByRole('textbox', { name: 'Your question' })).toBeFocused()
+  const nobody = (first: string) => page.evaluate((first) => {
+    const nothing = () => undefined
+    const asking: WalkProps['asking'] = {
+      step: 'paste-key', first, missing: 'No account is signed in.', models: [], model: null, onModel: nothing,
+      goesTo: '', question: '', onQuestion: nothing, onSend: nothing, isSending: false, onClose: nothing,
+    }
+    window.dispatchEvent(new CustomEvent('gallery-set', { detail: { asking } }))
+  }, first)
+  await nobody('The key was refused.')
+  await expect(button(page, 'Close the chat')).toBeFocused()
+  await button(page, 'Copy for somebody').focus()
+  await nobody('The key is gone.')
+  await expect(button(page, 'Close the chat')).toBeFocused()
 })
 
 test('with nobody to ask it says what is missing, and the text can still be copied', async ({ page }) => {

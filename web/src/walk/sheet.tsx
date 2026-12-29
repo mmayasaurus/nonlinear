@@ -36,7 +36,11 @@ export function Sheet(props: WalkProps) {
         <h1 tabIndex={-1}><Words>{title}</Words></h1>
         <Pill>All on one sheet</Pill>
         <span />
-        {!asking && firstOpen && <Button onPress={() => { onPage({ on: 'step', step: firstOpen.id }) }}>Use guided steps</Button>}
+        {!asking && firstOpen && (
+          <Goes returnTo={headHere}>
+            <Button onPress={() => { onPage({ on: 'step', step: firstOpen.id }) }}>Use guided steps</Button>
+          </Goes>
+        )}
       </header>
       <Page
         name={title}
@@ -156,7 +160,7 @@ function Check(props: WalkProps & { step: Step }) {
         <Goes returnTo={headHere}>
           <Failed step={step} kind={failed.kind}>
             <GoButton go={step.go} says={step.go_says} company={company} of={nameOf(does)} look="primary" onOpenMac={onOpenMac} />
-            {!asking && <Button onPress={() => { onAsk(id) }}>Ask an agent</Button>}
+            {!asking && <Goes returnTo={headHere}><Button onPress={() => { onAsk(id) }}>Ask an agent</Button></Goes>}
           </Failed>
           {theirs !== undefined && <Theirs company={company} text={theirs} onCopy={() => onCopy(id)} />}
         </Goes>

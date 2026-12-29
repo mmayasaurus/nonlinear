@@ -5,7 +5,7 @@ import { Words } from '../parts/long-words.tsx'
 import { Markdown } from '../parts/markdown.tsx'
 import type { Step } from '../wire/Step.ts'
 import { failOf, nameOf, restOf } from './how.ts'
-import { Pill, Say } from './pieces.tsx'
+import { Goes, headHere, Pill, Say } from './pieces.tsx'
 
 interface FailedProps {
   step: Step
@@ -65,18 +65,20 @@ interface TheirsProps {
 export function Theirs({ company, text, onCopy }: TheirsProps) {
   const what = company === null ? 'What came back, word for word' : `What ${company} said, word for word`
   return (
-    <section className="walk-theirs" aria-label={what}>
-      <header>
-        <h2><Words>{what}</Words></h2>
-        <span>Key and account details are left out when copied</span>
-        <Copies key={text} onCopy={onCopy}>Copy</Copies>
-      </header>
-      <Markdown text={fenced(text)} outside />
-    </section>
+    <Goes key={text} returnTo={headHere}>
+      <section className="walk-theirs" aria-label={what}>
+        <header>
+          <h2><Words>{what}</Words></h2>
+          <span>Key and account details are left out when copied</span>
+          <Copies onCopy={onCopy}>Copy</Copies>
+        </header>
+        <Markdown text={fenced(text)} outside />
+      </section>
+    </Goes>
   )
 }
 
-/** Copies something. The clipboard can say no, and then it says what to do. Give it a `key` by
+/** Copies something. The clipboard can say no, and then it says what to do. Key it or its parent by
     what is copied, or it says "Copied" of something that is new. */
 export function Copies({ onCopy, look = 'secondary', children }: { onCopy: () => Promise<void>; look?: 'secondary' | 'text'; children: string }) {
   const [is, setIs] = useState<'nothing' | 'copying' | 'copied' | 'refused'>('nothing')
