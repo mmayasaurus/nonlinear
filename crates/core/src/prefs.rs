@@ -294,6 +294,23 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
             .optional()?;
         return Ok(id.map_or(Absent, |id| Item(TrashKind::Team, id)));
     }
+    if matches!(kind, "template" | "rules") {
+        // `template-1-new`, `template-1-7` and `rules-1` begin with the number of the team.
+        let first = name.split('-').next().unwrap_or_default();
+        let Ok(id) = first.parse::<i64>() else {
+            return Ok(Unknown);
+        };
+        let is_there = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM teams WHERE id = ?1)",
+            [id],
+            |r| r.get::<_, bool>(0),
+        )?;
+        return Ok(if is_there {
+            Item(TrashKind::Team, id)
+        } else {
+            Absent
+        });
+    }
     let Ok(id) = name.parse::<i64>() else {
         return Ok(Unknown);
     };
@@ -415,6 +432,16 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.team-TST.new project mark",
                 "draft.team-TST.new project lead",
                 "draft.status-1.name",
+                "draft.template-1-new.Title",
+                "draft.template-1-new.Text",
+                "draft.template-1-new.Done means",
+                "draft.template-1-new.Sub-issues",
+                "draft.template-1-new.Name",
+                "draft.template-1-7.Text",
+                "draft.rules-1.new",
+                "draft.rules-1.7",
+                "draft.rules-1.other 7",
+                "draft.rules-1.hand on",
             ],
         ),
         (
@@ -445,6 +472,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.welcome.prefix",
                 "draft.welcome.folder",
                 "draft.welcome.agent",
+                "draft.template-99-new.Title",
+                "draft.rules-99.new",
             ],
         ),
         // New items and draftsOf's fallback for a new call.
