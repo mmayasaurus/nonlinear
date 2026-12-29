@@ -21,6 +21,8 @@ use crate::{AccountMove, HookDoes, NewAccount, Newest, Rows, TrashId, WhichAccou
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum WindowOp {
+    /// Only a window can see a chat or send a message.
+    Chats(crate::ChatOp),
     /// Answers a `RowsPage`.
     Rows(Rows),
     /// Answers `Basics`.
@@ -374,6 +376,8 @@ pub enum Since {
         issues: u32,
         /// Comments that were written since and aren't in the trash now, on such issues.
         comments: u32,
+        /// Messages the owner sent in chats that aren't in the trash now.
+        chat_messages: u32,
         /// Everything else in the history.
         others: u32,
     },
