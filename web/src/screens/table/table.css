@@ -121,8 +121,8 @@
     height: 100%;
     border-bottom: 1px solid var(--line);
     border-left: 1px solid var(--line);
-    /* The first ones stay in place, and the others pass behind them. */
-    background: inherit;
+    /* The ground of its row. The first ones stay in place, and the others pass behind them. */
+    background: var(--ko);
     outline: none;
 
     &:is([data-column='tick'], [data-column='id'], [data-column='add']) {

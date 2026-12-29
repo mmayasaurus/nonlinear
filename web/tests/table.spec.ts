@@ -108,9 +108,11 @@ test('it says itself to VoiceOver: headings, groups with their sums, and each va
         - checkbox "Select Bring issues over from another tracker"
       - gridcell "TST-21"
       - rowheader "Bring issues over from another tracker"
-      - gridcell "Stuck, In progress"
+      - gridcell "Stuck , In progress"
       - gridcell "agent-c"
-      - gridcell /, overdue$/
+      - gridcell /, overdue$/:
+        - time
+        - text: ", overdue"
       - gridcell "A lot"
       - gridcell "12"
       - gridcell "Show me first, TST-21":
@@ -263,7 +265,9 @@ test('a status that would end a claim is asked about first, and nothing goes on 
   await goTo(page, 'TST-14', 'status')
   await page.keyboard.press('Enter')
   await expect(menu(page)).toBeVisible()
-  await menu(page).getByRole('menuitemradio', { name: 'To do' }).focus()
+  // There are so many that they have a line to search with, and it has the keys.
+  await page.keyboard.insertText('To do')
+  await expect(menu(page).getByRole('menuitemradio')).toHaveCount(1)
   await page.keyboard.press('Enter')
   const question = page.getByRole('dialog', { name: /agent-a has this/ })
   await expect(question).toBeVisible()
@@ -456,12 +460,15 @@ test('an issue that is taken away while somebody types in it: the words are said
 
 test('the row in use stays where it is on the screen when others come, go and move', async ({ page }) => {
   await open(page, { rows: '400' })
+  const first = (await ids(page))[0] ?? ''
   await page.locator('.table').evaluate((one) => {
     one.scrollTop = 3000
   })
-  const middle = page.locator('[data-issue]').nth(12)
-  const id = (await middle.getAttribute('data-issue')) ?? ''
+  // What was in sight before isn't drawn any more.
+  await expect(row(page, first)).toHaveCount(0)
+  const id = (await page.locator('[data-issue]').nth(12).getAttribute('data-issue')) ?? ''
   await goTo(page, id, 'due')
+  await expect(row(page, id)).toBeInViewport()
   const before = await top(row(page, id))
   // Twelve issues from above it are taken away, so everything below comes up.
   await page.evaluate((mine) => {
@@ -714,6 +721,6 @@ test('while nothing can be changed, a cell says why and stays closed, and words 
   expect(await sent(page)).toEqual([['TST-14 own {"2":9}']])
   await give(page, { off: 'Not while Nonlinear doesn’t answer' })
   await cell(page, 'TST-14', 'own 1').click()
-  await expect(page.getByText('Not while Nonlinear doesn’t answer').first()).toBeVisible()
+  await expect(page.getByText('Not while Nonlinear doesn’t answer').filter({ visible: true }).first()).toBeVisible()
   await expect(menu(page)).toHaveCount(0)
 })

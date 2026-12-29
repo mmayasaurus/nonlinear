@@ -156,6 +156,8 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
   const openRow = open && rows.find(({ id }) => id === open.id)
   const openColumn = open && columns.find(({ id }) => id === open.column)
   if (open && (!openRow || !openColumn)) setOpen(null)
+  /** What is typed is typed in the cell itself. The others open beside the table. */
+  const isBeside = openColumn?.change !== undefined && ['one', 'some', 'day'].includes(openColumn.change.as)
 
   // What opened beside the table gives the focus back to its cell. Only then it goes on.
   const goOn = useEffectEvent((target: EventTarget | null) => {
@@ -303,7 +305,7 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
             </Virtualizer>
           </ResizableTableContainer>
         </div>
-        {open && !open.goes && openRow && openColumn?.change && (
+        {open && !open.goes && openRow && openColumn && isBeside && (
           <Editor
             key={cellKey({ row: open.id, column: open.column })}
             row={openRow}
