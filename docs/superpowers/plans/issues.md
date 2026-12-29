@@ -108,7 +108,7 @@ A question that was asked already keeps its words here. A new wording would be a
 | 6/8 | Talk with a project's orchestrator from the phone | |
 | 6/9 | | 6/7, 12/16, 3/2 to 5 |
 | 6/10 | Keep a goal and the plan for it | 6/9, 6c/29 |
-| 6/11 | Nothing happens for a goal that your yes doesn't cover | |
+| 6/11 | Nothing happens for a goal that your yes doesn't cover | 6/10, programs/3 |
 | 6/12 | Show the whole plan of a goal, and take your yes in the app's own pane | |
 | 6/13 | | 6/11, 12/12, 3/5 |
 | 6/14 | Carry out an approved plan, step by step | |
@@ -121,7 +121,7 @@ A question that was asked already keeps its words here. A new wording would be a
 | 6c/25 | Try how well a model can be picked for a question | |
 | 6c/26 | Say which agent does which job, and which accounts may get work | |
 | 6c/29 | Keep all rules in one store, and put together what an agent is told | |
-| 6c/30 | Hand your rules to every agent | |
+| 6c/30 | Hand your rules to every agent | 6c/29, 12/16 |
 | 6c/31 | Find out what may be read of the companies' own instructions | |
 | 6c/32 | Read a company's own instructions for the installed version | |
 | 6c/33 | Keep your changes to a company's instructions when a new version comes | |
@@ -132,6 +132,7 @@ A question that was asked already keeps its words here. A new wording would be a
 | 6c/39 | Use every plan before a key that costs money | |
 | 6c/40 | Agents hand questions on, and offer work with a button | |
 | 6c/42 | Attack the picking, prove it, and ask the owner | 6c/41 |
+| 6d/43 | | 6c/35, 6c/36, 6c/37, 6c/38, 6c/39, 11/4, 9c/2, 9c/3, 9c/4 |
 | 6d/45 | Check rules at each step, and let only you turn a protection off | |
 | 6d/47 | Say a rule to an agent when it matters | |
 | 6d/48 | Say which step of the work comes next | |
@@ -193,7 +194,7 @@ A question that was asked already keeps its words here. A new wording would be a
 | 9a/20 | Take turns in Triage, and initiatives that a team owns | 9a/19, 9f/13 |
 | 9b/1 | Draw automation and reports, and try what no page documents | nothing |
 | 9b/2 | Automations that begin with an event or at a time, tried on the past first | |
-| 9b/6 | Make, try and switch automations in the window | |
+| 9b/6 | Make, try and switch automations in the window | 9b/1, 9b/2, 9b/3, 9b/4, 9b/5, 9a/7 |
 | 9b/7 | Say when something urgent waits too long | |
 | 9b/8 | Show in the window how long something may wait | |
 | 9b/9 | Count everything about the work in one place | |
@@ -250,6 +251,7 @@ A question that was asked already keeps its words here. A new wording would be a
 | 9e/9 | | 9e/1, 1c/4 |
 | 9e/10 | | 9e/1, 1b/20 |
 | 9e/10b | Look through a text for secrets before it leaves this Mac | 1b/20, 9i/6 |
+| 9e/10c | | 9e/9, 9e/10, 9e/10b, 12/9 |
 | 9e/11 | | 9e/1, 4/16 |
 | 9e/12 | | 9e/4 |
 | 9e/13 | Bring in work from Jira, Asana and Shortcut | 9e/9 |
@@ -262,7 +264,7 @@ A question that was asked already keeps its words here. A new wording would be a
 | 9f/4 | | 9f/2 |
 | 9f/5 | | 9f/4, 2/15 |
 | 9f/6 | People, roles, and what each may do | 9f/5 |
-| 9f/6b | | 9f/6, runs/1b |
+| 9f/6b | | 9f/6, runs/1b, 7/13, 7/23, 12/9 |
 | 9f/7 | | 9f/13 |
 | 9f/7b | | 9f/6b |
 | 9f/7c | | 9f/7b, 9e/10b |
@@ -284,7 +286,7 @@ A question that was asked already keeps its words here. A new wording would be a
 | 9f/11b | Share with other people, in the same window "Share…" | 9f/7c, 7/9b |
 | 9f/11c | The pages for people whom you share with, and their rooms | 9f/7d, 9f/7e |
 | 9f/11d | Profiles in the window, for people and for agents | 9f/7j |
-| 9f/11e | | 9f/11d |
+| 9f/11e | | 9f/11d, 13/6 |
 | 9f/11f | | 9f/11 |
 | 9f/11g | Lead people through inviting, joining and leaving, step by step | |
 | 9f/12 | Attack sharing, and prove it | 9f/7f, 9f/7g, 9f/10e, 9f/11c, 9f/11e, 9f/11g |
@@ -328,6 +330,7 @@ A question that was asked already keeps its words here. A new wording would be a
 | 9i/8 | | 12/6 |
 | 9i/11 | | 12/12 |
 | 9i/12 | | 12/12 |
+| 9i/22 | | 9a/3, 7/4, 7/5, 7/8, 7/12, 4/4, 7/9b |
 | 9i/23 | | 7/12 |
 | 9i/24 | | 12/15b |
 | 9i/25 | | 6/4, 6/5, 9b/19 |
@@ -401,7 +404,7 @@ A question that was asked already keeps its words here. A new wording would be a
 | 13/9 | One press sets up everything, and the setup goes on where it stopped | 13/8 |
 | 13/10 | | 13/9 |
 | 13/11 | "Practice", filled with made-up issues | 13/9, 1c/5, 1c/7 |
-| 13/12 | The pages of the setup | 13/8b, 13/9, 2/10b |
+| 13/12 | The pages of the setup | 13/8b, 13/9, 2/10b, 12/15 |
 | 13/12b | "How am I set up?": what is connected and what isn't | 13/12 |
 | 13/13 | "Set it up for me": a setup from your own words | 13/12 |
 | 13/14 | The setup works for everybody: by keyboard, by voice, in large letters | 13/10, 13/11, 13/12b, 13/12c, 13/13 |

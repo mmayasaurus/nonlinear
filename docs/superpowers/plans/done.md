@@ -56,7 +56,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1b/18 | begun | #66, #86 | The core and the server follow pull requests. The page where a team's repositories are chosen comes with pull request 116, which is open. |
 | 1b/18b | begun | #68, #86 | The counting is there. The new form in which each allowance counts apart isn't built, and the page gets real data with pull request 117, which is open. |
 
-## A practice copy, the phone, GitHub, and make it yours
+## Practice, the phone, GitHub, and make it yours
 
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
