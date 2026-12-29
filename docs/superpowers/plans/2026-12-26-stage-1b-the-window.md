@@ -656,6 +656,8 @@ pub fn may_begin(allowances: &[Allowance], model: &str, family: &str, free: bool
 
 ### Task 19: Prove it
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 13 gives this proof real numbers: megabytes, percent of a processor when nothing happens, and gigabytes written in a day.*
+
 The five "It works when" points from section 2.12, in the real app.
 
 **Files:** Create: `web/tests/proof.spec.ts`, `docs/notes/stage-1b-results.md`
@@ -672,6 +674,8 @@ The five "It works when" points from section 2.12, in the real app.
 ---
 
 ### Task 20: First real use
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28, Step 3, has three to five people try the board alone right after this.*
 
 From here on there is work in the database that must not be lost.
 
