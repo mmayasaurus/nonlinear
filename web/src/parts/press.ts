@@ -89,6 +89,15 @@ interface Turn {
       page. A trackpad sends many wheel events, and after the last of them nothing may be left
       to scroll. So this stays from one to the next. */
   rolls: EventTarget | undefined
+  /** The next picture after it rolled, until the page has been drawn twice. Then its lines have
+      been drawn, too, and stand where they stay. */
+  drawing: number | undefined
+  /** What lay where when it stood still, until the pointer is on something again. */
+  lay: ReadonlyMap<Element, Lay> | undefined
+}
+interface Lay {
+  what: Under
+  box: DOMRect
 }
 /** The last turn. It may be over: `isByWheel` says so. The next one begins anew then. */
 let turn: Turn | undefined
@@ -145,7 +154,7 @@ export function isByWheel(): boolean {
     later than `WHEELED`. WebKit scrolls beside the page, so it can also be the picture after that. */
 function onWheel(event: WheelEvent) {
   if (!isByWheel()) turn = undefined
-  const its = (turn ??= { at: 0, picture: undefined, around: [], rolls: undefined })
+  const its = (turn ??= { at: 0, picture: undefined, around: [], rolls: undefined, drawing: undefined, lay: undefined })
   its.at = performance.now()
   its.around = event.composedPath()
   if (its.rolls && !its.around.includes(its.rolls)) its.rolls = undefined
@@ -166,7 +175,10 @@ function onRolled({ type, target }: Event) {
   if (!turn || !isByWheel() || !target || !turn.around.includes(target)) return
   if (type === 'scroll') {
     turn.rolls ??= target
-    if (turn.rolls === target) turn.at = performance.now()
+    if (turn.rolls === target) {
+      turn.at = performance.now()
+      noteWhatLies(turn, target)
+    }
   } else if (turn.rolls === target) {
     // What it brought still counts for a moment: WebKit says late what lies under the pointer.
     turn.around = []
@@ -174,12 +186,36 @@ function onRolled({ type, target }: Event) {
   }
 }
 
+/** A long list of React Aria lets the pointer through to its ground while it rolls, and for 0.3
+    seconds after. So WebKit says what lies there only when the turn is long over. Until then an
+    agent can bring something else there. This tells the two apart: what lay at that place when
+    the list stood still was brought by the wheel. `elementFromPoint` finds only the ground. */
+function noteWhatLies(its: Turn, list: EventTarget) {
+  its.lay = undefined
+  if (its.drawing !== undefined) cancelAnimationFrame(its.drawing)
+  its.drawing = requestAnimationFrame(() => {
+    its.drawing = requestAnimationFrame(() => {
+      its.drawing = undefined
+      if (!(list instanceof Element || list instanceof Document)) return
+      its.lay = new Map([...list.querySelectorAll(TAKES)].map((one) => [one, { what: whatTakes(one), box: one.getBoundingClientRect() }]))
+    })
+  })
+}
+
+/** Whether this lay where the pointer is when the list stood still after the wheel. */
+function hasLain(now: Under): boolean {
+  const lay = now.one && turn?.lay?.get(now.one)
+  if (!lay || !last || !isSame(lay.what, now)) return false
+  const { left, right, top, bottom } = lay.box
+  return last.x >= left && last.x <= right && last.y >= top && last.y <= bottom
+}
+
 /** After a key, the page scrolls by the key. One that is only held belongs to the next press.
     While the window is hidden nothing is drawn, so the pictures after a turn would only come when
     it is shown again. The wheel itself begins anew. */
 function endTurn(event: Event) {
   if (event instanceof KeyboardEvent && onlyHeld.has(event.key)) return
-  if (turn?.picture !== undefined) cancelAnimationFrame(turn.picture)
+  for (const picture of [turn?.picture, turn?.drawing]) if (picture !== undefined) cancelAnimationFrame(picture)
   turn = undefined
 }
 
@@ -190,9 +226,14 @@ function see(now: Under) {
   watching?.disconnect()
   const { one } = now
   if (!one) return
+  if (turn) turn.lay = undefined
   watching ??= new MutationObserver(() => {
     const again = whatTakes(under.one)
-    if (!isSame(again, under)) comeUp(again)
+    if (isSame(again, under)) return
+    // While a list rolls, the element of a line that goes out of sight is used again for another
+    // one. Nobody brought that one but the wheel. With other words it is the same line, though.
+    if (turn?.drawing !== undefined && again.line !== under.line) see(again)
+    else comeUp(again)
   })
   watching.observe(one, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-label', 'data-key', 'href'] })
   const line = one.closest('[data-key]')
@@ -200,9 +241,10 @@ function see(now: Under) {
 }
 
 function comeUp(now: Under, place = last) {
+  const isByHand = hasLain(now)
   see(now)
   // Nothing that takes a press: then there is nothing to hold back either.
-  if (now.one) came = { at: performance.now(), place }
+  if (now.one && !isByHand) came = { at: performance.now(), place }
 }
 
 /** The pointer says where it is, and over what. */

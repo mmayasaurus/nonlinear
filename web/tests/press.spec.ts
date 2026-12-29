@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { heldIn, middle, openGallery, openStill, pointAt, press, twice } from './gallery.ts'
+import { enter, heldIn, middle, openGallery, openStill, pointAt, press, twice } from './gallery.ts'
 
 // A press on what has just come up under a pointer that hasn't moved, and the second half of
 // a double press. The clock of the page only goes on when a test says so, so the times here
@@ -568,6 +568,44 @@ test.describe('after the wheel', () => {
     await expectByHand(page, said)
   })
 
+  test('a turn goes on after an earlier one there whose end comes only now', async ({ page }) => {
+    const { said, one } = await two(page, false)
+    await says(one, 'wheel', 'scroll')
+    await page.clock.runFor(1000)
+    await says(one, 'wheel', 'scrollend')
+    await scrollsOn(page, one)
+    await expectByHand(page, said)
+  })
+
+  // These never get another element under the pointer. The page writes something else into the same one.
+  test('a button that says something else while a list rolls takes no press at first', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    const box = await rolls(page)
+    await pointAt(page, page.locator('.gallery-row', { hasText: 'The same element with other words' }).getByRole('button'))
+    await says(box, 'wheel', 'scroll')
+    await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-words')))
+    await expect(button(page, 'Open it again')).toHaveCount(1)
+    await press(page)
+    await expect(pressed(page)).toHaveCount(0)
+    expect(heldIn(said)).toEqual(['came up: Open it again'])
+  })
+
+  test('an element that an agent makes another line right after the list stood still takes no press at first', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    const box = await rolls(page)
+    const first = page.getByRole('list', { name: 'Lines that are drawn anew' }).getByRole('button').first()
+    const lineOf = (one: Locator) => one.evaluate((one) => one.closest('[data-key]')?.getAttribute('data-key'))
+    const before = await lineOf(first)
+    await pointAt(page, first)
+    await says(box, 'wheel', 'scroll')
+    await page.clock.runFor(50)
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('gallery-agent-takes', { detail: 'lines' })))
+    await expect.poll(() => lineOf(first)).not.toBe(before)
+    await press(page)
+    await expect(pressed(page)).toHaveCount(0)
+    expect(heldIn(said)).toHaveLength(1)
+  })
+
   test('a turn goes on after an earlier one there that was followed by one in another list', async ({ page }) => {
     const { said, one, other } = await two(page, false)
     await says(one, 'wheel', 'scroll')
@@ -575,6 +613,140 @@ test.describe('after the wheel', () => {
     await says(one, 'scrollend', 'wheel', 'scrollend')
     await scrollsOn(page, one)
     await expectByHand(page, said)
+  })
+})
+
+// While a long list of React Aria rolls, and for 0.3 seconds after, its lines let the pointer
+// through. So WebKit says only then what lies there, long after the turn of the wheel.
+test.describe('after the wheel over a long list', () => {
+  test.use({ viewport: { width: 1280, height: 1000 } })
+
+  const lists = [
+    ['the board', { only: 'issues', layout: 'board', rows: '300' }, '.issue-card', '.issue-cards'],
+    ['the list', { only: 'issues', layout: 'list', rows: '300' }, '.issue-row', '.issue-list'],
+  ] as const
+  interface Place { x: number; y: number }
+  /** The line that lies there, also while the lines let the pointer through. */
+  const lineAt = (list: Locator, { x, y }: Place) =>
+    list.evaluate((list, { x, y }) => {
+      const at = [...list.querySelectorAll<HTMLElement>('[data-key]')].find((one) => {
+        const { left, right, top, bottom } = one.getBoundingClientRect()
+        return left <= x && x < right && top <= y && y < bottom
+      })
+      return at?.dataset['key'] ?? ''
+    }, { x, y })
+  /** Turns the real wheel over a list, with a pointer that rests there, until the list has come to
+      its end and has been drawn. Says where the pointer is, and which line lies there now. */
+  async function roll(page: Page, line: string, box: string, by: number) {
+    const at = await pointAt(page, page.locator(line).nth(3))
+    const index = await page.locator(box).evaluateAll((all, { x, y }) => all.findIndex((one) => one.contains(document.elementFromPoint(x, y))), at)
+    const list = page.locator(box).nth(index)
+    const before = await lineAt(list, at)
+    expect(before).not.toBe('')
+    const ends = list.evaluate((list) => new Promise<void>((done) => { list.addEventListener('scrollend', () => { done() }, { once: true }) }))
+    // Asked for after that, so the page listens by now.
+    await list.evaluate(() => undefined)
+    await page.mouse.wheel(0, by)
+    await ends
+    await page.clock.runFor(50)
+    const now = await lineAt(list, at)
+    expect(['', before]).not.toContain(now)
+    return { ...at, line: now, list }
+  }
+  /** The lines take the pointer again, and WebKit knows which one lies there. */
+  async function takesAgain(page: Page, list: Locator, at: Place) {
+    await page.clock.runFor(400)
+    await expect(list.locator(`[data-key="${await lineAt(list, at)}"]:hover`)).toHaveCount(1)
+  }
+  const opened = (page: Page) => page.evaluate(() => window.gallery.opened)
+  const takesAway = (page: Page, issue: string) =>
+    page.evaluate((issue) => { window.gallery.give({ rows: window.gallery.rows.filter(({ id }) => id !== issue) }) }, issue)
+
+  for (const [name, look, line, box] of lists) {
+    // By the longer way nearly every line that is drawn shows another issue, also the one under the pointer.
+    for (const by of [360, 4000]) {
+      test(`${name}, ${String(by)} pixels: what it brought takes the first press`, async ({ page }) => {
+        const said = await openStill(page, look)
+        const rest = await roll(page, line, box, by)
+        await takesAgain(page, rest.list, rest)
+        await press(page)
+        await expect.poll(() => opened(page)).toEqual([rest.line])
+        expect(heldIn(said)).toEqual([])
+      })
+    }
+
+    test(`${name}: so it does if the hand moved a little meanwhile`, async ({ page }) => {
+      const said = await openStill(page, look)
+      const { x, y, list } = await roll(page, line, box, 360)
+      const at = { x: x + 3, y: y + 3 }
+      await page.mouse.move(at.x, at.y)
+      await takesAgain(page, list, at)
+      await press(page)
+      await expect.poll(() => opened(page)).toEqual([await lineAt(list, at)])
+      expect(heldIn(said)).toEqual([])
+    })
+
+    for (const which of ['the line itself', 'the one above it'] as const) {
+      test(`${name}: what lies there because an agent took away ${which} takes no press at first`, async ({ page }) => {
+        const said = await openStill(page, look)
+        const rest = await roll(page, line, box, 360)
+        const drawn = await rest.list.locator('[data-issue]').evaluateAll((all) =>
+          all.map((one) => ({ id: one.getAttribute('data-issue') ?? '', top: one.getBoundingClientRect().top })).sort((a, b) => a.top - b.top).map(({ id }) => id))
+        const its = drawn.indexOf(rest.line)
+        await takesAway(page, drawn[which === 'the line itself' ? its : its - 1] ?? '')
+        await expect.poll(async () => { await page.clock.runFor(16); return lineAt(rest.list, rest) }).not.toBe(rest.line)
+        await takesAgain(page, rest.list, rest)
+        await press(page)
+        await page.clock.runFor(100)
+        expect(await opened(page)).toEqual([])
+        expect(heldIn(said)).toHaveLength(1)
+        // By now whoever sits here has seen it.
+        await page.clock.runFor(1500)
+        await press(page)
+        await expect.poll(() => opened(page)).toHaveLength(1)
+      })
+    }
+  }
+
+  test('what the wheel brought takes no press at first if an agent takes it away and brings it back', async ({ page }) => {
+    const [, look, line, box] = lists[0]
+    const said = await openStill(page, look)
+    const rest = await roll(page, line, box, 360)
+    await takesAgain(page, rest.list, rest)
+    const lies = (issue: string) => expect(rest.list.locator(`[data-key="${issue}"]:hover`)).toHaveCount(1)
+    const rows = await page.evaluateHandle(() => window.gallery.rows)
+    await takesAway(page, rest.line)
+    await expect.poll(async () => { await page.clock.runFor(16); return lineAt(rest.list, rest) }).not.toBe(rest.line)
+    await lies(await lineAt(rest.list, rest))
+    // So long that only what comes now can hold back the press.
+    await page.clock.runFor(1500)
+    await rows.evaluate((rows) => { window.gallery.give({ rows }) })
+    await expect.poll(async () => { await page.clock.runFor(16); return lineAt(rest.list, rest) }).toBe(rest.line)
+    await lies(rest.line)
+    await press(page)
+    await page.clock.runFor(100)
+    expect(await opened(page)).toEqual([])
+    expect(heldIn(said)).toHaveLength(1)
+  })
+
+  // The lines of a menu never let the pointer through, so WebKit says in time what lies there. Here
+  // it says nothing at all before the press, as on a Mac that is too busy.
+  test('a list in a window: what the wheel brought takes the first press, also if nothing said so before', async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 640 })
+    const said = await openStill(page)
+    await enter(page, 'Find or do something')
+    const menu = page.getByRole('dialog', { name: 'Command menu' })
+    await expect(menu).toBeVisible()
+    await page.clock.runFor(150)
+    await page.evaluate(() => {
+      for (const kind of ['pointerover', 'pointerout']) document.addEventListener(kind, (event) => { event.stopImmediatePropagation() }, true)
+    })
+    const rest = await roll(page, '[role=dialog] [role=menuitem]', '[role=dialog] .pop-lines', 102)
+    await page.clock.runFor(400)
+    await press(page)
+    await expect(page.getByText(/^It would do this|^This would open/)).toHaveCount(1)
+    expect(rest.line).not.toBe('')
+    expect(heldIn(said)).toEqual([])
   })
 })
 
