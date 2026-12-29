@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { JsonValue } from '../src/wire/serde_json/JsonValue.ts'
 import { expectNoBarriers, palettes } from './gallery.ts'
+import { undo } from './keys.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 // Many chats on one page, with made-up models: `#many/…` of `gallery.html?only=chats`. How the
@@ -472,6 +473,24 @@ test('after a move Tab and a screen reader go through the chats as they stand, a
   await expect.poll(() => inOrder(page)).toEqual([WRITES, LETTER, SECOND])
   expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(words)
   expect(said).toEqual([])
+})
+
+test('whoever moves the chat in which they were writing can still take back their words', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  for (const way of ['the pointer', '“Arrange”'] as const) {
+    await open(page, 'many/runs,second')
+    await line(page, RUNS).focus()
+    await page.keyboard.type('Half a sentence')
+    if (way === 'the pointer') {
+      await carry(page, head(page, RUNS), chat(page, SECOND), { x: 0.9, y: 0.5 })
+      await page.mouse.up()
+    } else await arrange(page, 'Move this chat to the right')
+    await stands(page, [SECOND, RUNS], isLeftOf, `by ${way}`)
+    await expect.poll(() => inOrder(page)).toEqual([SECOND, RUNS])
+    await line(page, RUNS).focus()
+    await page.keyboard.press(undo)
+    await expect(line(page, RUNS), `by ${way}`).toHaveValue('')
+  }
 })
 
 test('Tab leads to the tabs, to the chats and to the lines between them', async ({ page }) => {

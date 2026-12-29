@@ -2,8 +2,7 @@
 // and Dockview leaves each one where it was first. So after a move they are put in order here.
 // Whatever is taken out of the document and put in again is still the same thing, with every word
 // in it, but it loses the focus, the words that are marked and how far it was scrolled. So the
-// one that has the focus stays, the others go around it, and the rest is given back to them. Only
-// what ⌘Z could take back in those others is forgotten: WebKit has no way around that.
+// one that has the focus stays, the others go around it, and the rest is given back to them.
 
 interface Marked { from: Node; fromAt: number; to: Node; toAt: number }
 
