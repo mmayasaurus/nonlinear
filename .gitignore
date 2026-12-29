@@ -15,6 +15,7 @@ docs/mockups/static/
 # The window's packages and what its tools make
 /web/node_modules/
 /web/dist/
+/web/dist-phone/
 /web/test-results/
 /web/playwright-report/
 /web/.vitest/

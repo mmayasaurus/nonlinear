@@ -12,6 +12,7 @@ import { Issues } from './issues.tsx'
 import { Lines } from './lines.tsx'
 import { NewAndFindAlone } from './new-and-find.tsx'
 import { NamesPage } from './part.tsx'
+import { PhoneScreens } from './phone.tsx'
 import { PrefsScreens } from './prefs.tsx'
 import { Presses } from './presses.tsx'
 import { OneScreen, screens, WaitingList } from './screens-waiting.tsx'
@@ -32,6 +33,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   walk: { about: 'The guided way to whatever gets connected', show: () => <WalkGallery /> },
   waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },
   ...Object.fromEntries(Object.keys(screens).map((name) => [name, { about: 'One of “waiting”', show: () => <OneScreen name={name} /> }])),
+  phone: { about: 'The phone’s pages, each in a frame as big as an iPhone', show: () => <PhoneScreens /> },
   new: { about: 'New issue, the command menu, Search and the shortcuts', show: () => <NewAndFindAlone /> },
   icons: { about: 'Every icon in every set', show: () => <IconSets /> },
   shared: { about: 'What all screens share', show: () => <Shared /> },
