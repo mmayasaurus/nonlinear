@@ -76,15 +76,22 @@ let under = NOTHING
 /** When something came to lie under the pointer, and where the pointer was then. Without a
     place it counts everywhere. */
 let came: { at: number; place: Place | undefined } | undefined
-let wheeled = -Infinity
-/** The next picture that a turn of the wheel waits for, until the page has been drawn twice. */
-let turning: number | undefined
-/** Where the wheel was turned, and all that lies around it. One of these rolls. Nothing once
-    that has come to its end. */
-let turnedAt: readonly EventTarget[] = []
-/** The one of them that has rolled since. One turn of a trackpad sends many wheel events, and
-    after the last of them nothing may be left to scroll. */
-let rolled: EventTarget | undefined
+/** One turn of the wheel. All that is known of it is in here, and goes with it. */
+interface Turn {
+  /** When the page last heard of the wheel, or of what it rolls. */
+  at: number
+  /** The next picture that it waits for, until the page has been drawn twice. */
+  picture: number | undefined
+  /** Where the wheel was turned, and all that lies around it. One of these rolls. Nothing once
+      that has come to its end. */
+  around: readonly EventTarget[]
+  /** The one that rolls: the first of them that has scrolled. The others are scrolled by the
+      page. A trackpad sends many wheel events, and after the last of them nothing may be left
+      to scroll. So this stays from one to the next. */
+  rolls: EventTarget | undefined
+}
+/** The last turn. It may be over: `isByWheel` says so. The next one begins anew then. */
+let turn: Turn | undefined
 /** The press that is held back now, until its click. */
 let isHeld = false
 /** What the press that is on now began on, if it wasn't held back. */
@@ -131,20 +138,23 @@ function apart(a: Place, b: Place): number {
 
 /** Whether what scrolls now is moved by the hand, and not by the page. */
 export function isByWheel(): boolean {
-  return turning !== undefined || performance.now() - wheeled < WHEELED
+  return turn !== undefined && (turn.picture !== undefined || performance.now() - turn.at < WHEELED)
 }
 
 /** A page hears that it was scrolled right before its next picture, and on a slow Mac that can come
     later than `WHEELED`. WebKit scrolls beside the page, so it can also be the picture after that. */
 function onWheel(event: WheelEvent) {
-  wheeled = performance.now()
-  turnedAt = event.composedPath()
-  if (turning !== undefined) return
-  turning = requestAnimationFrame(() => {
-    turning = requestAnimationFrame(() => {
-      turning = undefined
+  if (!isByWheel()) turn = undefined
+  const its = (turn ??= { at: 0, picture: undefined, around: [], rolls: undefined })
+  its.at = performance.now()
+  its.around = event.composedPath()
+  if (its.rolls && !its.around.includes(its.rolls)) its.rolls = undefined
+  if (its.picture !== undefined) return
+  its.picture = requestAnimationFrame(() => {
+    its.picture = requestAnimationFrame(() => {
+      its.picture = undefined
       // Only now can the page hear of it. What it did in between isn't time that went by.
-      wheeled = performance.now()
+      its.at = performance.now()
     })
   })
 }
@@ -153,13 +163,14 @@ function onWheel(event: WheelEvent) {
     WebKit says once when it has come to its end. What scrolls after that is the page, and so is
     what scrolls elsewhere. An end without a scroll belongs to one from before the turn. */
 function onRolled({ type, target }: Event) {
-  if (!target || !turnedAt.includes(target)) return
+  if (!turn || !isByWheel() || !target || !turn.around.includes(target)) return
   if (type === 'scroll') {
-    rolled = target
-    if (isByWheel()) wheeled = performance.now()
-  } else if (rolled === target) {
-    turnedAt = []
-    rolled = undefined
+    turn.rolls ??= target
+    if (turn.rolls === target) turn.at = performance.now()
+  } else if (turn.rolls === target) {
+    // What it brought still counts for a moment: WebKit says late what lies under the pointer.
+    turn.around = []
+    turn.rolls = undefined
   }
 }
 
@@ -168,9 +179,8 @@ function onRolled({ type, target }: Event) {
     it is shown again. The wheel itself begins anew. */
 function endTurn(event: Event) {
   if (event instanceof KeyboardEvent && onlyHeld.has(event.key)) return
-  if (turning !== undefined) cancelAnimationFrame(turning)
-  turning = undefined
-  wheeled = -Infinity
+  if (turn?.picture !== undefined) cancelAnimationFrame(turn.picture)
+  turn = undefined
 }
 
 /** From now on this is what lies under the pointer. If it becomes something else while it

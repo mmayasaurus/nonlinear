@@ -333,9 +333,9 @@ test.describe('after the wheel', () => {
   const turns = (page: Page) => page.evaluate(() => document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true })))
   const held = ['came up: That’s not what I saidThe question is open again.']
   /** Something that scrolls, away from the pointer. It counts what it says. */
-  async function rolls(page: Page, id = 'rolls') {
-    await page.evaluate((id) => {
-      const box = document.body.appendChild(document.createElement('div'))
+  async function rolls(page: Page, id = 'rolls', inside = 'body') {
+    await page.evaluate(([id, inside]) => {
+      const box = (document.querySelector(inside) ?? document.body).appendChild(document.createElement('div'))
       box.id = id
       box.style.cssText = `position: fixed; right: ${String(document.querySelectorAll('[data-rolls]').length * 100)}px; bottom: 0; width: 100px; height: 100px; overflow: auto`
       box.dataset['rolls'] = ''
@@ -343,7 +343,7 @@ test.describe('after the wheel', () => {
       let [scrolls, ends] = [0, 0]
       box.addEventListener('scroll', () => { box.dataset['scrolls'] = String(++scrolls) })
       box.addEventListener('scrollend', () => { box.dataset['ends'] = String(++ends) })
-    }, id)
+    }, [id, inside] as const)
     return page.locator(`#${id}`)
   }
   /** One turn says once that it has come to its end, after its last scroll. Where a test takes
@@ -489,6 +489,92 @@ test.describe('after the wheel', () => {
     await pressWhatComesUp(page)
     await expect(pressed(page)).toHaveCount(0)
     expect(heldIn(said)).toEqual(held)
+  })
+
+  // What a list says here is made up, so that each order is sure. It never really scrolls.
+  type Said = 'wheel' | 'scroll' | 'scrollend'
+  const says = (box: Locator, ...kinds: Said[]) =>
+    box.evaluate((box, kinds) => {
+      for (const kind of kinds) box.dispatchEvent(kind === 'wheel' ? new WheelEvent(kind, { bubbles: true }) : new Event(kind))
+    }, kinds)
+  /** It scrolls on for longer than a turn counts by itself. */
+  async function scrollsOn(page: Page, box: Locator) {
+    for (let i = 0; i < 6; i++) {
+      await page.clock.runFor(100)
+      await says(box, 'scroll')
+    }
+  }
+  /** Two lists, the second one inside the first or beside it, and the pointer where an answer comes up. */
+  async function two(page: Page, isInside: boolean) {
+    const said = await openStill(page, { only: 'press' })
+    const [one, other] = [await rolls(page), await rolls(page, 'other', isInside ? '#rolls' : 'body')]
+    await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
+    return { said, one, other }
+  }
+  async function expectByHand(page: Page, said: string[]) {
+    await pressWhatComesUp(page)
+    await expect(pressed(page)).toHaveText(['that is not what I said'])
+    expect(heldIn(said)).toEqual([])
+  }
+  async function expectByPage(page: Page, said: string[]) {
+    await pressWhatComesUp(page)
+    await expect(pressed(page)).toHaveCount(0)
+    expect(heldIn(said)).toEqual(held)
+  }
+
+  test('a turn in a list inside another one goes on although the outer one comes to its end meanwhile', async ({ page }) => {
+    const { said, one: outer, other: inner } = await two(page, true)
+    await says(inner, 'wheel', 'scroll')
+    await says(outer, 'scroll', 'scrollend')
+    await scrollsOn(page, inner)
+    await expectByHand(page, said)
+  })
+
+  test('a turn in a list inside another one is over at its end, however long the outer one scrolls after it', async ({ page }) => {
+    const { said, one: outer, other: inner } = await two(page, true)
+    await says(inner, 'wheel', 'scroll')
+    await says(outer, 'scroll')
+    await says(inner, 'scrollend')
+    await scrollsOn(page, outer)
+    await expectByPage(page, said)
+  })
+
+  // In each of these the page scrolls a list by itself, and that comes to its end only after the
+  // wheel was turned there. It is no end of the turn, whatever was before.
+  test('a turn goes on after an earlier one that had nothing to scroll', async ({ page }) => {
+    const { said, one } = await two(page, false)
+    await says(one, 'wheel')
+    await page.clock.runFor(1000)
+    await says(one, 'scroll', 'wheel', 'scrollend')
+    await scrollsOn(page, one)
+    await expectByHand(page, said)
+  })
+
+  test('a turn goes on after an earlier one that a key has ended', async ({ page }) => {
+    const { said, one } = await two(page, false)
+    await says(one, 'wheel', 'scroll')
+    await page.keyboard.press('PageDown')
+    await says(one, 'scroll', 'wheel', 'scrollend')
+    await scrollsOn(page, one)
+    await expectByHand(page, said)
+  })
+
+  test('a turn goes on after an earlier one that hiding the window has ended', async ({ page }) => {
+    const { said, one } = await two(page, false)
+    await says(one, 'wheel', 'scroll')
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
+    await says(one, 'scroll', 'wheel', 'scrollend')
+    await scrollsOn(page, one)
+    await expectByHand(page, said)
+  })
+
+  test('a turn goes on after an earlier one there that was followed by one in another list', async ({ page }) => {
+    const { said, one, other } = await two(page, false)
+    await says(one, 'wheel', 'scroll')
+    await says(other, 'wheel')
+    await says(one, 'scrollend', 'wheel', 'scrollend')
+    await scrollsOn(page, one)
+    await expectByHand(page, said)
   })
 })
 
