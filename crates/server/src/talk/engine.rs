@@ -38,18 +38,18 @@ impl Door {
     }
 }
 
-/// The processes that Nonlinear started for one model: the program and what it started itself.
-/// Nobody belongs to it before the start and after the end.
+/// The program that Nonlinear started for one model, by its number. There is none before the
+/// start and after the end.
 #[derive(Debug, Default)]
-pub struct Group(AtomicI32);
+pub struct Begun(AtomicI32);
 
-impl Group {
-    pub(super) fn set(&self, group: i32) {
-        self.0.store(group, Ordering::SeqCst);
+impl Begun {
+    pub(super) fn set(&self, pid: i32) {
+        self.0.store(pid, Ordering::SeqCst);
     }
 
     pub fn now(&self) -> Option<i32> {
-        Some(self.0.load(Ordering::SeqCst)).filter(|group| *group > 1)
+        Some(self.0.load(Ordering::SeqCst)).filter(|pid| *pid > 1)
     }
 }
 
@@ -58,9 +58,9 @@ impl Group {
 pub struct Reach {
     pub door: Door,
     pub key: Option<Arc<Secret>>,
-    /// At a port, nothing is sent before one of these has taken the connection. A socket file
-    /// needs no such look: it is in a folder that only the owner can open.
-    pub only: Option<Arc<Group>>,
+    /// At a port, nothing is sent before this program or a child of it has taken the connection.
+    /// A socket file needs no such look: it is in a folder that only the owner can open.
+    pub only: Option<Arc<Begun>>,
 }
 
 /// Why an engine that runs already can't be asked.

@@ -20,12 +20,14 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
 
-use super::engine::{Door, Group, Reach};
+use super::engine::{Begun, Door, Reach};
 use super::who;
 
 /// The most that is read of an answer that isn't a model's.
 const SHORT: usize = 4 << 20;
 const AGAIN: Duration = Duration::from_millis(50);
+/// How long it may take until it is known who answers at a port.
+pub const SAYS_WHO: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoReach {
@@ -35,6 +37,8 @@ pub enum NoReach {
     BrokeOff,
     /// Another program has taken the place of the right one. It got nothing.
     SomebodyElse,
+    /// It couldn't be found out who answers there. Nothing was sent.
+    NotSaid,
 }
 
 /// What one thread needs to talk with an engine. Dropping it ends every connection of it.
@@ -58,17 +62,21 @@ pub async fn send(
         Door::Here(to) => {
             let stream = TcpStream::connect(to).await;
             let stream = stream.map_err(|_| NoReach::NotThere)?;
-            if let Some(group) = &reach.only {
-                is_at_the_other_end(&stream, group).await?;
+            if let Some(program) = &reach.only {
+                is_at_the_other_end(&stream, program, SAYS_WHO).await?;
             }
             over(stream, to.to_string(), reach, method, path, body).await
         }
     }
 }
 
-/// Waits until somebody has taken this connection, and only comes back well if it is one of
-/// these. An engine that is busy can take a while.
-async fn is_at_the_other_end(stream: &TcpStream, group: &Group) -> Result<(), NoReach> {
+/// Waits until somebody has taken this connection, and only comes back well if that is this
+/// program or a child of it. An engine that is busy can take a while, but not for ever.
+async fn is_at_the_other_end(
+    stream: &TcpStream,
+    program: &Begun,
+    patience: Duration,
+) -> Result<(), NoReach> {
     let broke = |_| NoReach::BrokeOff;
     let ends = (
         stream.local_addr().map_err(broke)?,
@@ -76,11 +84,11 @@ async fn is_at_the_other_end(stream: &TcpStream, group: &Group) -> Result<(), No
     );
     let look = async {
         loop {
-            // Its program has ended, so nobody can be the right one.
-            let ours = group.now().ok_or(NoReach::BrokeOff)?;
+            // It has ended, so nobody can be the right one.
+            let ours = program.now().ok_or(NoReach::BrokeOff)?;
             let has = spawn_blocking(move || who::has_the_other_end(ends.0, ends.1)).await;
             let has = has.ok().flatten().unwrap_or_default();
-            if has.iter().any(|one| one.group == ours) {
+            if has.iter().any(|one| one.pid == ours || one.parent == ours) {
                 return Ok(());
             }
             if !has.is_empty() {
@@ -92,22 +100,25 @@ async fn is_at_the_other_end(stream: &TcpStream, group: &Group) -> Result<(), No
     let mut early = [0; 1];
     tokio::select! {
         is = look => is,
-        // Nobody has asked for anything yet, so whatever comes is an end.
-        _ = stream.peek(&mut early) => Err(NoReach::BrokeOff),
+        // Nobody has asked for anything yet, so whatever comes is an end, and it can't be said
+        // any more who that was.
+        _ = stream.peek(&mut early) => Err(NoReach::NotSaid),
+        () = sleep(patience) => Err(NoReach::NotSaid),
     }
 }
 
 /// Whether the right program is behind a door, without a word to it. A door that is a socket
 /// file says so by itself.
-pub fn proves(reach: &Reach, stop: impl Fn() -> bool) -> Result<(), NoReach> {
-    let (Door::Here(to), Some(group)) = (&reach.door, &reach.only) else {
+pub fn proves(reach: &Reach, patience: Duration, stop: impl Fn() -> bool) -> Result<(), NoReach> {
+    let (Door::Here(to), Some(program)) = (&reach.door, &reach.only) else {
         return Ok(());
     };
     let runtime = runtime().map_err(|_| NoReach::BrokeOff)?;
     let is = runtime.block_on(async {
         let proof = async {
             let stream = TcpStream::connect(to).await;
-            is_at_the_other_end(&stream.map_err(|_| NoReach::NotThere)?, group).await
+            let stream = stream.map_err(|_| NoReach::NotThere)?;
+            is_at_the_other_end(&stream, program, patience).await
         };
         let stopped = async {
             while !stop() {
@@ -179,3 +190,7 @@ pub fn look(reach: &Reach, path: &str, patience: Duration) -> Option<(u16, Vec<u
     runtime.shutdown_background();
     said
 }
+
+#[cfg(test)]
+#[path = "reach_tests.rs"]
+mod reach_tests;

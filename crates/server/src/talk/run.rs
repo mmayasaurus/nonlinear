@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -28,10 +28,11 @@ use nonlinear_core::{ENGINES, MacModel, Ms, new_key};
 use nonlinear_wire::{Part, Tuning};
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 use tempfile::TempDir;
+use tokio::net::TcpSocket;
 use tokio::sync::watch;
 
 use super::engine::{Door, Engine, Reach, StartLine, Started};
-use super::reach::{self, NoReach};
+use super::reach::{self, NoReach, SAYS_WHO};
 use crate::App;
 use crate::log::Log;
 use crate::programs::{Asked, LAST_WORDS, never_waits};
@@ -299,10 +300,10 @@ impl Keeper {
         set(&app, &run, is);
     }
 
-    /// The processes that count as this program, for whoever asks who is behind its port.
-    fn group(&self, now: i32) {
-        if let Some(group) = &self.run.reach.only {
-            group.set(now);
+    /// Its number, for whoever asks who is behind its port. 0 once it has ended.
+    fn begun(&self, pid: i32) {
+        if let Some(begun) = &self.run.reach.only {
+            begun.set(pid);
         }
     }
 
@@ -332,11 +333,12 @@ impl Keeper {
             note.over();
             return Is::failed("The program is there but can't be started. Install it again.");
         };
-        self.group(program.program.id().cast_signed());
+        self.begun(program.program.id().cast_signed());
         let is_noted = note.has(&program).is_ok();
         let mut heard = Lines::of(&mut program, &self.never_shown());
         let mut is_ready = false;
         let mut asked: Option<Instant> = None;
+        let mut unknown: Option<Instant> = None;
         let is = loop {
             heard.hear();
             if !is_noted || self.is_to_end() {
@@ -352,7 +354,7 @@ impl Keeper {
             }
             if !is_ready && asked.is_none_or(|at| at.elapsed() >= AGAIN) {
                 asked = Some(Instant::now());
-                match self.answers() {
+                match self.answers(&mut unknown) {
                     Ok(true) => {
                         is_ready = true;
                         // From now on its lines could be about what somebody wrote.
@@ -368,7 +370,7 @@ impl Keeper {
         };
         // By force now, with everything that it has started.
         drop(program);
-        self.group(0);
+        self.begun(0);
         note.over();
         is
     }
@@ -443,7 +445,8 @@ impl Keeper {
 
     /// Whether it is there. Not yet is no error: that is only another program in its place.
     /// Asking needs no key, so none goes along.
-    fn answers(&self) -> Result<bool, String> {
+    /// `unknown`: since when somebody answers and nobody can say who.
+    fn answers(&self, unknown: &mut Option<Instant>) -> Result<bool, String> {
         let ready = self.engine.ours().map_or("/", Started::ready);
         let anybody = Reach {
             key: None,
@@ -453,18 +456,27 @@ impl Keeper {
         if !matches!(reach::look(&anybody, ready, PATIENCE), Some((200, _))) {
             return Ok(false);
         }
-        match reach::proves(&self.run.reach, || self.is_to_end()) {
+        let port = match &self.run.reach.door {
+            Door::Here(at) => at.port().to_string(),
+            Door::Socket(_) => String::new(),
+        };
+        // In between, what the program prints is read.
+        match reach::proves(&self.run.reach, SAYS_WHO / 6, || self.is_to_end()) {
             Ok(()) => Ok(true),
-            Err(NoReach::SomebodyElse) => {
-                let port = match &self.run.reach.door {
-                    Door::Here(at) => at.port().to_string(),
-                    Door::Socket(_) => String::new(),
-                };
+            Err(NoReach::NotSaid) => {
+                let since = unknown.get_or_insert_with(Instant::now);
+                if since.elapsed() < SAYS_WHO {
+                    return Ok(false);
+                }
                 Err(format!(
-                    "Another program took port {port} while this model started. It got nothing. \
-                     Set another port for this model, or none."
+                    "This Mac didn't say which program answers at port {port}, so nothing was \
+                     sent to it. Start the model again, or set no port for it."
                 ))
             }
+            Err(NoReach::SomebodyElse) => Err(format!(
+                "Another program took port {port} while this model started. It got nothing. \
+                     Set another port for this model, or none."
+            )),
             Err(NoReach::NotThere | NoReach::BrokeOff) => Ok(false),
         }
     }
@@ -513,7 +525,12 @@ fn set(app: &Weak<App>, run: &Run, is: Is) {
 /// would pass for the one that we start.
 fn is_free(at: SocketAddr) -> Result<(), String> {
     let (ip, port) = (at.ip(), at.port());
-    if let Err(error) = TcpListener::bind((ip, 0))
+    // It only takes the address, and doesn't listen: the Mac's firewall would ask about that.
+    let taken = match ip {
+        IpAddr::V4(_) => TcpSocket::new_v4(),
+        IpAddr::V6(_) => TcpSocket::new_v6(),
+    };
+    if let Err(error) = taken.and_then(|socket| socket.bind(SocketAddr::new(ip, 0)))
         && error.kind() == ErrorKind::AddrNotAvailable
     {
         return Err(format!(

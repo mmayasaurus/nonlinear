@@ -24,8 +24,8 @@ const PATIENCE: Duration = Duration::from_secs(10);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Has {
     pub pid: i32,
-    /// The group of processes that it belongs to.
-    pub group: i32,
+    /// The process that started it.
+    pub parent: i32,
 }
 
 /// `ours` is our end and `theirs` the other one. An empty list: nobody has taken the connection
@@ -38,7 +38,7 @@ pub fn has_the_other_end(ours: SocketAddr, theirs: SocketAddr) -> Option<Vec<Has
     let mut command = Command::new("/usr/sbin/lsof");
     // No names for numbers, no warnings, and nothing that could wait for a disk that is away.
     command
-        .args(["-nP", "-w", "-b", "-F", "pgn"])
+        .args(["-nP", "-w", "-b", "-F", "pRn"])
         .arg(format!("-iTCP@{ours}"))
         .env_clear();
     // It ends with 1 if there is nothing, too.
@@ -46,19 +46,19 @@ pub fn has_the_other_end(ours: SocketAddr, theirs: SocketAddr) -> Option<Vec<Has
     Some(in_lsof(&said.out, ours, theirs))
 }
 
-/// One line for each process, its group and each of its connections, by their first letter.
+/// One line for each process, its parent and each of its connections, by their first letter.
 fn in_lsof(said: &str, ours: SocketAddr, theirs: SocketAddr) -> Vec<Has> {
     // As that end names it: from there to here.
     let named = format!("{theirs}->{ours}");
-    let (mut pid, mut group) = (0, 0);
+    let (mut pid, mut parent) = (0, 0);
     let mut all = Vec::new();
     for line in said.lines() {
         if let Some(number) = line.strip_prefix('p') {
-            (pid, group) = (number.parse().unwrap_or(0), 0);
-        } else if let Some(number) = line.strip_prefix('g') {
-            group = number.parse().unwrap_or(0);
+            (pid, parent) = (number.parse().unwrap_or(0), 0);
+        } else if let Some(number) = line.strip_prefix('R') {
+            parent = number.parse().unwrap_or(0);
         } else if line.strip_prefix('n') == Some(&*named) {
-            all.push(Has { pid, group });
+            all.push(Has { pid, parent });
         }
     }
     all
@@ -96,11 +96,11 @@ fn in_proc(proc: &Path, ours: SocketAddr, theirs: SocketAddr) -> Option<Vec<Has>
         };
         if open.flatten().any(is_it) {
             let about = fs::read_to_string(one.path().join("stat")).unwrap_or_default();
-            // Behind its name, which can have anything in it: how it is, its parent, its group.
+            // Behind its name, which can have anything in it: how it is, and its parent.
             let behind = about.rsplit_once(')').map_or("", |(_, behind)| behind);
-            let group = behind.split_whitespace().nth(2);
-            let group = group.and_then(|group| group.parse().ok()).unwrap_or(0);
-            all.push(Has { pid, group });
+            let parent = behind.split_whitespace().nth(1);
+            let parent = parent.and_then(|parent| parent.parse().ok()).unwrap_or(0);
+            all.push(Has { pid, parent });
         }
     }
     Some(all)

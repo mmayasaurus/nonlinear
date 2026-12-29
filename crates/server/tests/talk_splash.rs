@@ -1025,13 +1025,22 @@ impl Stranger {
                 };
                 stream.set_nonblocking(false).unwrap();
                 stream
-                    .set_read_timeout(Some(Duration::from_millis(300)))
+                    .set_read_timeout(Some(Duration::from_millis(20)))
                     .unwrap();
-                let mut piece = [0; 64 * 1024];
-                while let Ok(count @ 1..) = stream.read(&mut piece) {
-                    let words = String::from_utf8_lossy(&piece[..count]).into_owned();
-                    hears.lock().unwrap().push_str(&words);
+                // It answers whoever asks, and holds on to whoever is silent.
+                let (mut asked, mut piece) = (String::new(), [0; 64 * 1024]);
+                while !asked.contains("\r\n\r\n") && !over.load(Ordering::SeqCst) {
+                    match stream.read(&mut piece) {
+                        Ok(0) => break,
+                        Ok(count) => asked.push_str(&String::from_utf8_lossy(&piece[..count])),
+                        Err(_) => {}
+                    }
                 }
+                // What stands behind the head comes right after it.
+                if let Ok(count) = stream.read(&mut piece) {
+                    asked.push_str(&String::from_utf8_lossy(&piece[..count]));
+                }
+                hears.lock().unwrap().push_str(&asked);
                 let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
             }
         });

@@ -23,9 +23,9 @@ fn a_connection_is_its_owners_once_it_was_taken() {
             break has;
         }
     };
-    let group = rustix::process::getpgrp().as_raw_nonzero().get();
+    let parent = std::os::unix::process::parent_id().cast_signed();
     let pid = std::process::id().cast_signed();
-    assert_eq!(has, [Has { pid, group }]);
+    assert_eq!(has, [Has { pid, parent }]);
     drop(taken);
 }
 
@@ -35,12 +35,12 @@ fn a_mac_names_each_process_with_its_connections() {
         "127.0.0.1:50".parse().unwrap(),
         "127.0.0.1:80".parse().unwrap(),
     );
-    let said = "p7\ng7\nf3\nn127.0.0.1:50->127.0.0.1:80\nf4\nn127.0.0.1:80\n\
-                p8\ng6\nf5\nn127.0.0.1:80->127.0.0.1:50\nf6\nn127.0.0.1:80->127.0.0.1:501\n";
-    assert_eq!(in_lsof(said, ours, theirs), [Has { pid: 8, group: 6 }]);
+    let said = "p7\nR7\nf3\nn127.0.0.1:50->127.0.0.1:80\nf4\nn127.0.0.1:80\n\
+                p8\nR6\nf5\nn127.0.0.1:80->127.0.0.1:50\nf6\nn127.0.0.1:80->127.0.0.1:501\n";
+    assert_eq!(in_lsof(said, ours, theirs), [Has { pid: 8, parent: 6 }]);
     let (ours, theirs) = ("[::1]:50".parse().unwrap(), "[::1]:80".parse().unwrap());
-    let said = "p8\ng6\nf5\nn[::1]:80->[::1]:50\n";
-    assert_eq!(in_lsof(said, ours, theirs), [Has { pid: 8, group: 6 }]);
+    let said = "p8\nR6\nf5\nn[::1]:80->[::1]:50\n";
+    assert_eq!(in_lsof(said, ours, theirs), [Has { pid: 8, parent: 6 }]);
     assert_eq!(in_lsof("", ours, theirs), []);
 }
 
@@ -58,8 +58,8 @@ fn linux_has_a_table_and_the_open_files_of_each_process() {
     };
     fs::create_dir_all(at("net")).unwrap();
     for (pid, about, link) in [
-        (7, "7 (a ) b) S 1 7 7 0", "socket:[11]"),
-        (8, "8 (c) S 1 6 7 0", "socket:[12]"),
+        (7, "7 (a ) b) S 7 1 7 0", "socket:[11]"),
+        (8, "8 (c) S 6 1 7 0", "socket:[12]"),
     ] {
         fs::create_dir_all(at(&format!("{pid}/fd"))).unwrap();
         fs::write(at(&format!("{pid}/stat")), about).unwrap();
@@ -70,7 +70,7 @@ fn linux_has_a_table_and_the_open_files_of_each_process() {
         fs::write(at("net/tcp"), format!("  sl  local_address\n{rows}")).unwrap();
         in_proc(proc.path(), ours, theirs)
     };
-    assert_eq!(table(12), Some(vec![Has { pid: 8, group: 6 }]));
+    assert_eq!(table(12), Some(vec![Has { pid: 8, parent: 6 }]));
     // Nobody has taken it yet.
     assert_eq!(table(0), Some(vec![]));
     assert_eq!(in_proc(&at("nowhere"), ours, theirs), None);

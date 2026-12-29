@@ -47,6 +47,8 @@ const LONGEST_ANSWER: &str = "max_tokens";
 const NO_FORM: &str = "It answers in no form that Nonlinear speaks. Choose another model.";
 const SOMEBODY_ELSE: &str = "Another program answers at the port of this model, so nothing was \
      sent to it. Stop the model, set another port, and start it again.";
+const NOT_SAID: &str = "This Mac didn't say which program answers at the port of this model, so \
+     nothing was sent to it. Ask again.";
 const LONGEST: &str =
     "This answer is as long as it may be. Press \"Go on\", or set a longer answer.";
 
@@ -471,6 +473,7 @@ impl Answer {
                 )),
                 NoReach::BrokeOff => Ended::BrokeOff,
                 NoReach::SomebodyElse => Ended::Says(SOMEBODY_ELSE.into()),
+                NoReach::NotSaid => Ended::Says(NOT_SAID.into()),
             })?;
             let status = answer.status().as_u16();
             if answer.status().is_success() {
