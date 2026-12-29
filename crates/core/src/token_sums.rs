@@ -67,11 +67,12 @@ impl Store {
         })
     }
 
-    /// How many session files were read until now, of those that are still looked at.
+    /// How many session files were read until now, of those that are still looked at. Not those
+    /// in a folder that is away: nobody reads it before it is back.
     pub fn session_files_read(&self) -> Result<i64, CoreError> {
         self.read(|conn| {
             let sql = "SELECT count(*) FROM token_files JOIN token_folders ON token_folders.id = folder_id
-                       WHERE skipped IS NULL AND left_at IS NULL";
+                       WHERE skipped IS NULL AND left_at IS NULL AND NOT is_away";
             Ok(conn.query_row(sql, [], |r| r.get(0))?)
         })
     }

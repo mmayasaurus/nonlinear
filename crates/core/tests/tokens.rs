@@ -168,6 +168,29 @@ fn claim(b: &Bench, agent: &Agent, id: &str) {
 
 // ---- Turned on or not ----
 
+/// The page says how many files have been read of those that are there. One on a disk that isn't
+/// connected isn't there, and nobody is reading it.
+#[test]
+fn files_in_a_folder_that_is_away_are_no_progress() {
+    let b = counting();
+    let now = b.clock.now();
+    save(&b, "a", &[answer(1, "one", now)]);
+    save(&b, "b", &[answer(2, "two", now)]);
+    read_all(&b, &["a", "b"]);
+    // Another account comes, and its files are read for the first time.
+    let other = folder_of(AiProgram::Codex, None, "folder-2");
+    keep_in(&b, &other, &[answer(3, "three", now)]);
+    assert!(tokens(&b).is_reading);
+    assert_eq!(b.store.session_files_read().unwrap(), 3);
+    b.store.tokens_are_away(&folder()).unwrap();
+    assert!(tokens(&b).is_reading);
+    assert_eq!(b.store.session_files_read().unwrap(), 1);
+    // What was counted in there stays, and so do the files once it is back.
+    assert_eq!(all(&b), 33);
+    read_all(&b, &["a", "b"]);
+    assert_eq!(b.store.session_files_read().unwrap(), 3);
+}
+
 #[test]
 fn nothing_is_counted_until_the_owner_turns_it_on() {
     let b = Bench::quick();
