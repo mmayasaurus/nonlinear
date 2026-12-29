@@ -69,3 +69,7 @@ export const changes: OutsideChange[] = [
   change(9, 'Ideas for the phone', 'note', now - 4 * MIN, { lines_added: 2 }), change(8, 'costs.csv', 'table', now - 5 * MIN, { rows_changed: 1 }), change(7, 'Colors', 'note', now - 6 * MIN, { named: 'Colours' }),
   change(6, 'Old list', 'note', now - DAY, 'trashed'), change(5, 'What I told the others', 'note', now - DAY - 73 * MIN, { ticked: 3 }),
 ]
+export const manyChanges = (count: number): OutsideChange[] =>
+  Array.from({ length: count }, (_, i) => change(count - i, `Note ${String(i + 1)}`, 'note', now - (i + 1) * 60 * MIN, { lines_added: 1 }))
+export const manyEntries = (count: number): FolderEntry[] =>
+  Array.from({ length: count }, (_, i) => ({ path: `Work/Note ${String(i + 1)}.md`, name: `Note ${String(i + 1)}`, kind: 'note', at: now - DAY, count: null }))

@@ -13,7 +13,7 @@ import { useLook } from '../theme/look.ts'
 import { asked, howMany } from './asked.ts'
 import { about, compared, crew, now, projects } from './docs-data.ts'
 import { Said, useAgents, useWriting } from './docs.tsx'
-import { changes as allChanges, code, costs, ideas, ideasOut, ideasWhole, keys, manyRows, notes, oldNotes, out, seen as firstSeen, seenOld, unseen } from './folders-data.ts'
+import { changes as allChanges, code, costs, ideas, ideasOut, ideasWhole, keys, manyChanges, manyEntries, manyRows, notes, oldNotes, out, seen as firstSeen, seenOld, unseen } from './folders-data.ts'
 import { madeUp } from './made-up-store.ts'
 import './screens-waiting.css'
 
@@ -21,6 +21,7 @@ import './screens-waiting.css'
 // - `open=Work` or `open=Work/costs.csv` opens something, and `open=` the folder itself
 // - `add`: adding a folder. `changes`: what Nonlinear changed there. `out`: another program took out two lines
 // - `away`: its disk isn't here. `look`: Nonlinear may only look. `rows=20000`: a long table
+// - `changes=150` and `entries=150`: many changes, and many notes in the folder "Work"
 // - `off`, `slow` and `fails`, as in the other pages
 // A test says what happens meanwhile with the event `gallery-do`.
 
@@ -40,13 +41,13 @@ export function FolderScreens() {
   const [store] = useState(madeUp)
   const isAway = from.has('away')
   const [folder, setFolder] = useState(() => ({ ...(isAway ? oldNotes : notes), ...(from.has('look') && { write: false }) }))
-  const [seen, setSeen] = useState<Seen>(isAway ? seenOld : firstSeen)
+  const [seen, setSeen] = useState<Seen>(isAway ? seenOld : howMany(from.get('entries')) > 0 ? { ...firstSeen, Work: manyEntries(howMany(from.get('entries'))) } : firstSeen)
   const [open, setOpen] = useState(from.get('open') ?? '')
   const [isAtChanges, setAtChanges] = useState(from.has('changes'))
   const [isAdding, setAdding] = useState(from.has('add'))
   const [isAboutOpen, setAbout] = useState(false)
   const [off, setOff] = useState(from.has('off') ? AWAY : undefined)
-  const [changes, setChanges] = useState(allChanges)
+  const [changes, setChanges] = useState(() => (howMany(from.get('changes')) > 0 ? manyChanges(howMany(from.get('changes'))) : allChanges))
   const [texts, setTexts] = useState<Readonly<Record<string, string>>>({ [IDEAS]: from.has('out') ? ideasOut : ideas, 'Work/count-words.js': code, 'Work/keys.env': keys })
   const [views, setViews] = useState<Readonly<Record<string, Partial<PageView>>>>({
     [IDEAS]: from.has('out') ? { left_out: { by: 'outside', at: now - 5_000, version: 4, pieces: out.texts.map((text) => ({ line: out.line, text, written_at: now - 4 * 60_000 })) } } : {},

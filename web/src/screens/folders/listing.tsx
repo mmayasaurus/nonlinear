@@ -111,7 +111,9 @@ function LastChange({ at }: { at: number }) {
   return <When at={at} form={isToday ? 'line' : 'day'} />
 }
 
-function More({ count, onPress, returnTo }: { count: number; onPress: () => void; returnTo: ReturnTo }) {
+/** The button for more of a list. With the last of them it goes, and `returnTo` says which new line
+    has the focus then. */
+export function More({ count, onPress, returnTo }: { count: number; onPress: () => void; returnTo: ReturnTo }) {
   const box = useGoesAway<HTMLDivElement>(returnTo)
   return (
     <div ref={box} className="folder-more"><Button again onPress={onPress}>{`Show ${String(count)} more`}</Button></div>

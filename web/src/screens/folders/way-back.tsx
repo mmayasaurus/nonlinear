@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock, when, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -12,6 +12,7 @@ import { toast } from '../../parts/toast.tsx'
 import { Quiet } from '../panes/panes.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
+import { More } from './listing.tsx'
 import type { OutsideChange } from './made-of.ts'
 import { changeInWords, iconOf } from './words.ts'
 
@@ -34,6 +35,7 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set())
   const [most, setMost] = useState(FIRST)
   const list = useNextLine()
+  const all = useRef<HTMLDivElement>(null)
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('back')
   const said = useClock((now) => JSON.stringify((changes ?? []).slice(0, most).map(({ at }) => when(at, now, 'day'))))
@@ -64,7 +66,7 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
   const rest = changes.length - most
   return (
     <Scroller label={CHANGED} className="folder-scroll">
-      <div className="folder-column" data-narrow>
+      <div ref={all} className="folder-column" data-narrow>
         <h2>{CHANGED}</h2>
         <p className="way-back-intro">Before each change, Nonlinear kept the file as it was.</p>
         <div ref={list}>
@@ -104,7 +106,15 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
             </section>
           ))}
         </div>
-        {rest > 0 && <Button again onPress={() => { setMost(most + FIRST) }}>{`Show ${String(Math.min(rest, FIRST))} more`}</Button>}
+        {rest > 0 && (
+          <More
+            count={Math.min(rest, FIRST)}
+            onPress={() => {
+              setMost(most + FIRST)
+            }}
+            returnTo={() => all.current?.querySelectorAll<HTMLElement>('li input')[most]}
+          />
+        )}
         <div className="folder-go">
           <Button
             look="primary"

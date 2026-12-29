@@ -606,6 +606,19 @@ test.describe('what Nonlinear changed here', () => {
   })
 })
 
+for (const [what, look, first] of [
+  ['changes', { changes: '150' }, (page: Page) => page.getByRole('checkbox', { name: /^Note 101\./ })],
+  ['things in a folder', { open: 'Work', entries: '150' }, (page: Page) => page.getByRole('main').getByRole('table').getByRole('row', { name: /^Note 101 / })],
+] as const) {
+  test(`many ${what} come in parts, and the first new one has the focus when the button goes`, async ({ page }) => {
+    await open(page, look)
+    await expect(first(page)).toHaveCount(0)
+    await button(page, 'Show 50 more').press('Enter')
+    await expect(button(page, 'Show 50 more')).toHaveCount(0)
+    await expect(first(page)).toBeFocused()
+  })
+}
+
 test('the disk is away: all can be read, nothing can be changed, and "Look again" says how it is', async ({ page }) => {
   await open(page, { away: '' })
   await expect(page.locator('.folder-column .docs-strip')).toContainText(/The disk “Blue disk” isn’t here\. You see the notes as they were on \w+ \d+\./)
