@@ -1,6 +1,7 @@
 """Rooms and the orchestrator (stages 5 and 6): where several agents talk, who is on shift, and one that leads others."""
 import re
 import chats
+import kit
 from kit import *
 from accounts import LINK, crewhead, footer, title
 from board import ISS, issue_link
@@ -20,9 +21,10 @@ B = "font-weight: 600"
 def side(p, active, small=False, stopped=False):
     """The sidebar with Chats and Rooms, one below the other."""
     s = sidebar(p, active, small)
-    chats_ = re.search(r'<a href="Chats\.dc\.html".*?</a>', sidebar(p, "", small, chats=1), re.S)[0]
-    s = s.replace('<a href="Rooms.dc.html"', chats_ + '\n<a href="RoomAll.dc.html"')
-    if small: s = re.sub(r'<a href="CrewWork\.dc\.html" style="[^"]*">(?:(?!</a>).)*?Shetland.*?</a>', "", s, count=1, flags=re.S)  # one line more above, so one less below
+    if kit.NEWEST: chats_ = ""
+    else: chats_ = re.search(r'<a href="Chats\.dc\.html".*?</a>', sidebar(p, "", small, chats=1), re.S)[0]
+    if chats_: s = s.replace('<a href="Rooms.dc.html"', chats_ + '\n<a href="RoomAll.dc.html"')
+    if small and chats_: s = re.sub(r'<a href="CrewWork\.dc\.html" style="[^"]*">(?:(?!</a>).)*?Shetland.*?</a>', "", s, count=1, flags=re.S)  # one line more above, so one less below
     if stopped: s = s.replace(">Working<", ">Stopped<", 1).replace(">Stuck<", ">Stopped<").replace("color: var(--stuck); font-weight: 600", "color: var(--mut)")
     return s
 def head_(p, tab, small=False):

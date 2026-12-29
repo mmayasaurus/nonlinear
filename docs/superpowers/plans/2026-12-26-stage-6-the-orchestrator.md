@@ -90,7 +90,7 @@ The numbers here are how it is at first. Each is a setting, and each time also h
 
 ### Three failures bring you in
 
-Three is the number at first, and you can set another. A try fails when the work is sent back, when the agent gives up, when it hangs twice, or when it ends without saying that it is done. The count belongs to the piece, not to the agent. So handing it to somebody else or splitting it doesn't start it at zero. After the second failed try another family of models is asked before the third. After the third the piece is stuck, and "Waiting on you" shows what was tried each time in one line, what the orchestrator would do, and four choices: try once more in this way, change what is asked for, leave it out, I'll look myself. Pieces that need it wait, the others go on. **If three different pieces of one goal are stuck, the whole goal waits:** then something bigger is wrong.
+Three is the number at first, and you can set another. A try fails when the work is sent back, when the agent gives up, when it hangs twice, or when it ends without saying that it is done. The count belongs to the piece, not to the agent. So handing it to somebody else or splitting it doesn't start it at zero. After the second failed try another family of models is asked before the third. After the third the piece is stuck, and "Waiting on you" shows what was tried each time in one line, what the orchestrator would do, and five choices: try once more in this way, give it to somebody else (added on 2026-12-29), change what is asked for, leave it out, I'll look myself. None is picked beforehand. Pieces that need it wait, the others go on. **If three different pieces of one goal are stuck, the whole goal waits:** then something bigger is wrong.
 
 ### Second opinions
 
@@ -115,7 +115,7 @@ Three is the number at first, and you can set another. A try fails when the work
 
 **"Stop all agents"** is on the Plan page, in the menu bar and in the app's menu with a shortcut. In this order: nothing new starts from this instant; every run is told to stop; after 5 seconds what still runs is ended by force, with everything it started. A small file says "stopped" as well as the database, so the stop holds even if the database is busy or the app dies in that second. Then the page says what was stopped and in the middle of what. Nothing is thrown away: worktrees, branches and conversations stay. Going on is a press in the pane.
 
-It ends everything that Nonlinear started. Sessions that you opened yourself in the Claude app or in Terminal go on, and the page names them. A merge that GitHub already has can't be called back, and it says so too.
+It ends everything that Nonlinear started. **Changed on 2026-12-29:** sessions that you opened yourself in the Claude app or in Terminal are asked to stop too (before, they went on). Nonlinear can't end them, so each one hears it at its next step, in the way that it hears of an answered question today, or in the next reply from `non`. The page names each one under "Asked to stop, because you opened them yourself", and says what is true at that moment: "Heard it at 3:12 PM", or "Hasn't heard it yet. Close it in the Claude app if it can't wait". A merge that GitHub already has can't be called back, and it says so too.
 
 "Pause" is the quiet one: what runs may finish its piece, nothing new starts. A pause of stage 5 (for all, a project, an account, one agent) holds for goals too.
 
@@ -602,7 +602,7 @@ circles_are_measured_by_what_was_saved()              // commits, ticked lines, 
 what_isnt_a_failure_never_counts()                    // the whole table "When something happens in the middle"
 three_tries_whoever_made_them()                       // another agent, another branch, a split piece: the count stays
 the_second_failure_asks_another_family_and_the_third_the_owner()
-the_owner_sees_what_was_tried_and_four_choices()      // one line for each try with its link; the orchestrator's pick is marked as its own
+the_owner_sees_what_was_tried_and_five_choices()      // one line for each try with its link; the orchestrator's pick is marked as its own, and none is picked beforehand (2026-12-29)
 only_the_owners_answer_gives_another_try()            // one, not three; a reported answer doesn't
 three_stuck_pieces_stop_the_goal()
 what_needs_a_stuck_piece_waits_and_the_rest_goes_on()
@@ -685,14 +685,14 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Waits for:** Task 14.
 
-**Interfaces — Produces:** `OwnerOp::{StopAll { team: Option<String> }, StopGoal { goal }, PauseGoal { goal }}` (`team`: only what runs for that team, so that the setup of stage 13 can try it on the practice project alone; the button itself is always for all) for the window, the menu and the phone; `Stopped { ended: Vec<RunView>, in_the_middle: Vec<String>, not_ours: Vec<SessionView>, sent_already: Vec<String> }`; a file `stopped` in the data folder. Going on is `Inside::goal_go_on`.
+**Interfaces — Produces:** `OwnerOp::{StopAll { team: Option<String> }, StopGoal { goal }, PauseGoal { goal }}` (`team`: only what runs for that team, so that the setup of stage 13 can try it on the practice project alone; the button itself is always for all) for the window, the menu and the phone; `Stopped { ended: Vec<RunView>, in_the_middle: Vec<String>, not_ours: Vec<Asked>, sent_already: Vec<String> }`, with `Asked { session: SessionView, heard_at: Option<Ms> }` (changed on 2026-12-29); a file `stopped` in the data folder. Going on is `Inside::goal_go_on`.
 
 - [ ] **Step 1: Write the failing tests:**
   - 200 stops at random moments, among them in the instant of a start: 5 seconds later no process of ours is left, and none starts;
   - a program that doesn't listen to signals, one with children in a group of their own, one that starts a new one when it is ended: all gone. How such a child is found is what Task 1 showed;
   - the database is locked for 10 seconds; the disk is full; the app is ended by force in the middle of the stop: it is still stopped at the next start;
   - it ends chats that work (12b), checks, second opinions and thinking turns as well. Chats that only talk are stopped too, and can go on;
-  - what isn't ours isn't touched, and is named;
+  - what isn't ours isn't ended. It is asked to stop and named, with the time at which it heard that, or that it hasn't yet (changed on 2026-12-29). The request gives nobody another turn, is said once, and goes away when you go on;
   - no claim is lost to a stranger: the pieces stay out of `next`, each has a handoff by Nonlinear with its worktree and what was in the middle;
   - a merge that was sent is named, and looked at afterward;
   - an agent can't stop, pause or go on; every phone can stop and pause; going on is a press in the pane, or on a phone at the level that allows it, and there is no other way;
