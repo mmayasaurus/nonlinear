@@ -109,7 +109,11 @@ fn if_both_wrote_it_is_said_where_the_copies_are_and_what_is_in_the_settings() {
         ("{}", "have none of Nonlinear's hooks", Some(false)),
         (&some, "only some of", None),
         (&old, "or old ones", None),
-        ("{", "can't be read right now", None),
+        (
+            "{",
+            "Nonlinear can't use the settings as they are now. It isn't valid JSON. It goes wrong in line 1.",
+            None,
+        ),
     ] {
         fs::write(&place.file, text).unwrap();
         let (refusal, are) = hooks.both_wrote(&place, &kept(&["one", "two"], &[]));
