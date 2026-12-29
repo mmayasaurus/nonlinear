@@ -53,6 +53,14 @@ const FILING = 'Not while this is being filed'
 const keyOf = (template: number, name: string) => JSON.stringify([template, name])
 const ofKey = (key: string) => JSON.parse(key) as [number, string]
 
+/** Restores a thrown-away answer with its original type: multi-select answers keep their array in `from`. */
+function restoredAnswer(text: string, from = ''): string | readonly string[] {
+  if (from === '') return text
+  const original = JSON.parse(from) as readonly string[]
+  if (text === original.join('\n')) return original
+  return [...new Set(text.split('\n').filter((one) => one !== ''))]
+}
+
 /** A form that somebody fills in, so that nothing is forgotten in the issue that is made of it. */
 export function FormFill(props: FormFillProps) {
   return (
@@ -98,7 +106,7 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
   const allDrafts = Object.fromEntries(draft.answers.flatMap(({ template, answers: its }) =>
     Object.entries(its).flatMap(([name, answer]) => {
       const text = typeof answer === 'string' ? answer : answer.join('\n')
-      return text.trim() === '' ? [] : [[keyOf(template, name), { from: '', text }]]
+      return text.trim() === '' ? [] : [[keyOf(template, name), { from: typeof answer === 'string' ? '' : JSON.stringify(answer), text }]]
     }),
   ))
   const goTo = (name: string | undefined) => {
@@ -171,9 +179,9 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
               const [template, name] = ofKey(key)
               return template === draft.template && lost.has(name) ? `an answer to “${name}”, which has no place in this form now` : null
             }}
-            write={(key, text) => {
+            write={(key, text, from) => {
               const [template, name] = ofKey(key)
-              setIn(template, name, text)
+              setIn(template, name, restoredAnswer(text, from))
             }}
             throwAway={(key) => {
               const [template, name] = ofKey(key)

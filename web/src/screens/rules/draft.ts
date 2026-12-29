@@ -25,12 +25,15 @@ function readOne(text: string): RuleWords | undefined {
 
 /** Between the texts of two windows the store puts an empty line. No text of a rule has one. */
 const BETWEEN = '\n\n'
-/** What a draft says. If two windows wrote at once it is the last of them, and `others` are the
+/** What a draft says. If two windows wrote at once it is the last valid one, and `others` are the
     rest, so that none of it goes without a word. */
 export function read(text: string): { words: RuleWords | undefined; others: string[] } {
-  const all = text.split(BETWEEN)
-  const words = readOne(all.at(-1) ?? '')
-  return { words, others: all.slice(0, -1).filter((one) => readOne(one) !== undefined) }
+  const all = text.split(BETWEEN).flatMap((one) => {
+    const words = readOne(one)
+    return words ? [{ text: one, words }] : []
+  })
+  const last = all.at(-1)
+  return { words: last?.words, others: all.slice(0, -1).map((one) => one.text) }
 }
 
 /** As it goes out and as the server keeps it: no spaces at the ends, and no condition that asks

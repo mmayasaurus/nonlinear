@@ -21,7 +21,7 @@ import type { FromStore } from '../panes/store.ts'
 import { useKept, useSaid } from '../team/kept.ts'
 import { MoreOptions, TeamStep, type TeamStepProps } from '../team/step.tsx'
 import { NotYet, useWritten, type StepWriting } from '../team/written.tsx'
-import { madeRuleId, markMadeMoved, noteMadeRule, saveInTurn } from './in-turn.ts'
+import { madeIdOf, madeRuleId, markMadeMoved, noteMadeRule, saveInTurn } from './in-turn.ts'
 import { cleaned, draftOf, isSame, NEW, read, textOf, textOfDraft, wordsOf } from './draft.ts'
 import type { RuleKnown } from './kinds.tsx'
 import type { RuleDraft, RuleView, Tried } from './made-of.ts'
@@ -85,9 +85,12 @@ function useBegun({ team, rules, useDrafts, write }: RulesProps) {
     const its = joined === undefined ? undefined : drafts[joined]
     if (joined === undefined || !its) return
     const { words, others } = read(its.text)
-    others.forEach((text, i) => {
-      writeOver(`${OTHER}${joined} ${String(Object.keys(drafts).length + i)}`, text, its.from)
-    })
+    let next = 1
+    for (const text of others) {
+      while (Object.hasOwn(drafts, `${OTHER}${joined} ${String(next)}`)) next++
+      writeOver(`${OTHER}${joined} ${String(next)}`, text, its.from)
+      next++
+    }
     if (words) writeOver(joined, textOf(words), its.from)
   })
   return {
@@ -151,20 +154,27 @@ export function Rules(props: RulesProps) {
   const isOfRule = (name: string) => name === NEW || /^\d+$/.test(name) || name.startsWith(OTHER)
   const kept = useKept({
     // `from` has all of it, for an Undo.
-    drafts: Object.fromEntries(Object.entries(writing.drafts).filter(([name]) => isOfRule(name)).flatMap(([name, one]) => {
+    drafts: Object.fromEntries(Object.entries(writing.drafts).flatMap(([name, one]) => {
+      if (name === HAND_ON) return [[name, { from: JSON.stringify(one), text: one.text }]]
+      if (!isOfRule(name)) return []
       const { words } = read(one.text)
       return words ? [[name, { from: JSON.stringify(one), text: `${words.name}\n${plainly(ruleSaid(words, known))}`.trim() }]] : []
     })),
     write: (name, _, was) => {
-      if (writing.drafts[name]) toast({ text: 'Your earlier words didn’t come back.', note: 'You began to change this rule again since, and that stays.', wrong: true })
-      else {
+      if (writing.drafts[name]) {
+        toast({
+          text: 'Your earlier words didn’t come back.',
+          note: name === HAND_ON ? 'You began to change this number again since, and that stays.' : 'You began to change this rule again since, and that stays.',
+          wrong: true,
+        })
+      } else {
         const one = JSON.parse(was) as Draft
         writing.writeOver(name, one.text, one.from)
       }
     },
     throwAway: writing.throwAway,
     // The dialog says it by itself.
-    gone: (name) => (name.startsWith(OTHER) ? 'a change of a rule in another window' : name === NEW || ruleOf(name) || (isOpen && name === key) ? null : GONE),
+    gone: (name) => (name.startsWith(OTHER) ? 'a change of a rule in another window' : name === NEW || name === HAND_ON || ruleOf(name) || (isOpen && name === key) ? null : GONE),
   })
 
   const begin = (its: string) => {
@@ -189,6 +199,9 @@ export function Rules(props: RulesProps) {
   const save = (its: string, what: RuleDraft, name = its, text = textOfDraft(what)) => {
     if (off !== undefined) return
     const now = cleaned(what)
+    const madeIdNow = name === NEW ? madeIdOf(about, writing.drafts[NEW]) : undefined
+    const turnKey = madeIdNow === undefined ? its : String(madeIdNow)
+    const toSave = madeIdNow === undefined ? now : { ...now, id: madeIdNow }
     let saved: number | undefined
     // Until the server has it, also if nothing in it was changed.
     writing.writeOver(name, text, what.from ? textOf(what.from) : '')
@@ -197,7 +210,7 @@ export function Rules(props: RulesProps) {
       // In a dialog that is closed nobody reads it.
       isSeen: () => openNow.current === its,
     }, async () => {
-      saved = await saveInTurn(about, its, now, onSave)
+      saved = await saveInTurn(about, turnKey, toSave, onSave)
     }, () => {
       setSaid(`The rule “${now.name}” is on.`)
       if (name === NEW && saved !== undefined) {
@@ -309,7 +322,7 @@ export function Rules(props: RulesProps) {
       <Refused what="The order wasn’t changed.">{problem}</Refused>
       <p className="rules-foot">The history of an issue says which rule changed it, and you can undo that. What comes from somebody you don’t know always waits for you.</p>
       <MoreOptions count={1} about="How often an issue may be handed from team to team. You don’t need this." isBegun={writing.drafts[HAND_ON] !== undefined}>
-        <HandOns {...props} writing={writing} />
+        <HandOns {...props} writing={writing} onDrop={() => { kept.drop(HAND_ON) }} />
       </MoreOptions>
       <RuleForm
         {...{ known, team, types, areas, draft, rules, tried, onTry, off }}
@@ -432,7 +445,7 @@ function WhyItIsOff({ why: { at, why }, returnTo, children }: { why: NonNullable
 
 const isCount = (text: string) => Number.isSafeInteger(Number(text)) && Number(text) >= 1
 
-function HandOns({ handOns, onHandOns, off, writing }: Pick<RulesProps, 'handOns' | 'onHandOns' | 'off'> & { writing: StepWriting }) {
+function HandOns({ handOns, onHandOns, off, writing, onDrop }: Pick<RulesProps, 'handOns' | 'onHandOns' | 'off'> & { writing: StepWriting; onDrop: () => void }) {
   const { send, stateOf } = useSendingTold()
   const { isSending, problem } = stateOf(HAND_ON)
   const box = useRef<HTMLDivElement>(null)
@@ -467,7 +480,7 @@ function HandOns({ handOns, onHandOns, off, writing }: Pick<RulesProps, 'handOns
       />
       <Refused what="Not changed." isKept>{draft && problem}</Refused>
       {draft && problem !== undefined && !isSending && off === undefined && (
-        <NotYet returnTo={() => box.current?.querySelector('input')} onSave={save} onDrop={() => { writing.throwAway(HAND_ON) }} />
+        <NotYet returnTo={() => box.current?.querySelector('input')} onSave={save} onDrop={onDrop} />
       )}
     </div>
   )

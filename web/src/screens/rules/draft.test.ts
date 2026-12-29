@@ -47,4 +47,7 @@ test('spaces at the ends and a condition that asks nothing are no difference', (
 test('if two windows wrote at once, the last one counts and the other one isn’t lost', () => {
   const [a, b] = [textOf({ ...words, name: 'One' }), textOf({ ...words, name: 'Another' })]
   expect(read(`${a}\n\n${b}`)).toEqual({ words: { ...words, name: 'Another' }, others: [a] })
+  // An unparseable trailing piece never leaves `words` missing while `others` is non-empty.
+  expect(read(`${a}\n\nnot json`)).toEqual({ words: { ...words, name: 'One' }, others: [] })
+  expect(read(`${a}\n\n${b}\n\nnot json`)).toEqual({ words: { ...words, name: 'Another' }, others: [a] })
 })

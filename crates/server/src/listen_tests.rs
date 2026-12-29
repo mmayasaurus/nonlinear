@@ -350,7 +350,8 @@ async fn whoever_takes_no_answer_goes_although_they_have_said_more() {
 
 /// More come at once than a short queue holds, while nobody takes them. Each of them says all it
 /// has to say and hangs up. Linux tells them that all went well also if the queue is full, and
-/// then throws some of them away. A Mac lets them wait outside.
+/// then throws some of them away. A Mac lets them wait outside, or tells them at once that there
+/// was no room (since macOS 27). Whoever hears that comes again.
 #[tokio::test(flavor = "multi_thread")]
 async fn whoever_got_in_is_heard_however_many_came_at_once() {
     const MANY: usize = 400;
@@ -363,7 +364,27 @@ async fn whoever_got_in_is_heard_however_many_came_at_once() {
         let (ready, tell) = (Arc::clone(&ready), tell.clone());
         std::thread::spawn(move || {
             ready.wait();
-            let sent = TcpStream::connect(address).and_then(|mut to| to.write_all(b"GET"));
+            let sent = loop {
+                let sent = TcpStream::connect(address).and_then(|mut to| {
+                    to.write_all(b"GET")?;
+                    // A Mac can say so also after it took the words. Until somebody has heard them
+                    // and hangs up, nothing is sure.
+                    if cfg!(target_os = "macos") {
+                        to.read_exact(&mut [0; 1])
+                            .or_else(|error| match error.kind() {
+                                ErrorKind::UnexpectedEof => Ok(()),
+                                _ => Err(error),
+                            })?;
+                    }
+                    Ok(())
+                });
+                match sent {
+                    Err(error) if cfg!(target_os = "macos") && turned_away(&error) => {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    sent => break sent,
+                }
+            };
             let _ = tell.send(sent);
         });
     }
@@ -396,6 +417,14 @@ async fn whoever_got_in_is_heard_however_many_came_at_once() {
     };
     // Both at once, so that a sender that failed says why, and nobody waits for it here.
     tokio::join!(all_sent(), all_heard);
+}
+
+/// The system ended the connection before anybody here had seen it.
+fn turned_away(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::ConnectionReset | ErrorKind::BrokenPipe
+    )
 }
 
 /// A Mac lets a program have 256 files open, and all the tests here share them.
