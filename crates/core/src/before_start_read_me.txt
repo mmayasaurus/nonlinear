@@ -87,6 +87,8 @@ what you lost, leave everything as it is.
    chats too.
    If the last words of a chat couldn't be saved, these copies won't have them
    either.
+   Close any other program that has the database open, even if the file has
+   since been replaced.
 2. If you need a folder from here, copy all of before-start to another place and
    take it from there. In here, each start can take the oldest one away.
 3. Make a new folder outside the data folder. Move nonlinear.db,
