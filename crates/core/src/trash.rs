@@ -25,8 +25,8 @@ use crate::undo::Event;
 use crate::undo_ends::came_in_since;
 use crate::undo_rules::{events_of_step, original_step};
 use crate::{
-    Actor, ChangedSince, CoreError, Ctx, HeldIssue, Ms, Store, ToTrash, TrashId, TrashKind, Tx,
-    brain, given_back, retired,
+    Actor, ChangedSince, CoreError, Ctx, HeldIssue, Store, ToTrash, TrashId, TrashKind, Tx, brain,
+    given_back, retired,
 };
 
 impl Store {
@@ -169,8 +169,6 @@ pub(crate) struct Binned {
     /// What a sentence calls it.
     pub name: String,
     place: Place,
-    /// Since when it is in the trash.
-    pub since: Option<Ms>,
     /// The issue that it is on.
     pub issue: Option<i64>,
     /// The project that it is in, and the team. Only those that decide where it shows.
@@ -266,7 +264,6 @@ impl Binned {
             Ok(Binned {
                 kind,
                 id,
-                since: trashed,
                 place: match (trashed, emptied) {
                     (_, Some(_)) => Place::Nowhere,
                     (Some(_), _) => Place::Inside,

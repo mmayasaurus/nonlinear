@@ -5,15 +5,19 @@
 //! None of it is a field that has another value now, so what takes something back doesn't
 //! notice by itself. An edit, for example, only finds a status that fits what it was.
 
-use rusqlite::{Connection, ToSql};
-use serde_json::json;
+use rusqlite::{Connection, OptionalExtension, ToSql};
+use serde_json::{Value, json};
 
 use crate::edit_events::name_of;
+use crate::search::{cut, one_line};
 use crate::stuck::{Stuck, stuck_now};
 use crate::things::begin;
 use crate::trash::Binned;
 use crate::views::shown;
 use crate::{Actor, ChangedSince, CoreError, Field, TrashKind, given_back};
+
+/// How much of a line, a proof or a name a question shows.
+const SHOWN: usize = 120;
 
 /// What a sentence calls a claim. It has no field.
 pub(crate) const CLAIM: &str = "claim";
@@ -55,19 +59,20 @@ impl Marks {
         Ok(Marks(marks))
     }
 
-    /// Those that are gone now.
+    /// Those that are gone now, each with all that was known of it.
     pub(crate) fn gone(
         self,
         conn: &Connection,
         called: impl Fn(i64) -> Result<String, CoreError>,
-    ) -> Result<Vec<ChangedSince>, CoreError> {
+    ) -> Result<Vec<(ChangedSince, Value)>, CoreError> {
         let mut gone = Vec::new();
         for (issue, stuck) in self.0 {
             if stuck_now(conn, issue)?.is_some() {
                 continue;
             }
             let what = called(issue)?;
-            gone.push(ChangedSince {
+            let all = json!([issue, stuck.reason, stuck.by]);
+            let one = ChangedSince {
                 also: Some(format!("{what} is stuck by now, and wouldn't be any more.")),
                 what,
                 field: Some(Field::NotStuck),
@@ -76,7 +81,8 @@ impl Marks {
                 back: None,
                 by: Some(shown(conn, stuck.by)?),
                 at: Some(stuck.at),
-            });
+            };
+            gone.push((one, all));
         }
         Ok(gone)
     }
@@ -84,6 +90,7 @@ impl Marks {
 
 /// A claim that has just ended.
 pub(crate) struct Ended {
+    pub claim: i64,
     pub issue: i64,
     pub crew: i64,
     pub said: ChangedSince,
@@ -96,7 +103,8 @@ pub(crate) fn claims_over(
     called: impl Fn(i64) -> Result<String, CoreError>,
 ) -> Result<Vec<Ended>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT claims.issue_id, claims.crew_id, claims.kind = 'check', claims.started_at
+        "SELECT claims.issue_id, claims.crew_id, claims.kind = 'check', claims.started_at,
+             claims.id
          FROM events JOIN claims ON claims.id = before ->> 'claim'
          WHERE events.id > ?1 AND events.kind = 'claim.end' ORDER BY events.id",
     )?;
@@ -111,6 +119,7 @@ pub(crate) fn claims_over(
             false => ("works on", name.clone()),
         };
         over.push(Ended {
+            claim: row.get(4)?,
             issue,
             crew,
             said: ChangedSince {
@@ -126,6 +135,92 @@ pub(crate) fn claims_over(
         });
     }
     Ok(over)
+}
+
+/// How many proofs a question names.
+const PROOFS: usize = 5;
+
+/// The proofs and ticks that wouldn't be there any more if the lines went back from what is there `now`,
+/// as a sentence. Nobody would see that otherwise: the question has only the words of the
+/// lines. Both sides are as an edit takes them.
+pub(crate) fn proofs_that_go(
+    conn: &Connection,
+    now: &Value,
+    back: &Value,
+) -> Result<Option<String>, CoreError> {
+    let lines = |side: &Value| side.as_array().cloned().unwrap_or_default();
+    let stays = |line: &Value| {
+        let same = |other: &Value| other["id"] == line["id"] && other["met"] == line["met"];
+        lines(back).iter().any(same)
+    };
+    let mut going = lines(now);
+    going.retain(|line| !line["met"].is_null() && !stays(line));
+    let tick = |line: &Value| line["met"]["proof"].is_null() && line["met"]["attachment"].is_null();
+    let short = |text: &str| cut(&one_line(text), SHOWN);
+    let mut said = Vec::new();
+    for line in going.iter().take(PROOFS) {
+        let met = &line["met"];
+        let who = match met["by"].as_str() {
+            Some(by) => shown(conn, by.into())?,
+            None => "somebody".into(),
+        };
+        let text = short(line["text"].as_str().unwrap_or_default());
+        if tick(line) {
+            said.push(format!("\"{text}\" was ticked by {who}"));
+            continue;
+        }
+        let words = met["proof"]
+            .as_str()
+            .map(|words| format!("\"{}\"", short(words)));
+        let file = met["attachment"]
+            .as_i64()
+            .map(|file| {
+                conn.query_row(
+                    "SELECT name, trashed_at IS NOT NULL, emptied_at IS NOT NULL
+                     FROM attachments WHERE id = ?1",
+                    [file],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, bool>(1)?,
+                            r.get::<_, bool>(2)?,
+                        ))
+                    },
+                )
+                .optional()
+            })
+            .transpose()?
+            .flatten()
+            .map(|(name, trashed, emptied)| {
+                let version = &met["version"];
+                if emptied {
+                    format!("version {version} of a file that was removed for good")
+                } else if trashed {
+                    format!("version {version} of a file that is in the trash")
+                } else {
+                    format!("version {version} of the file \"{}\"", short(&name))
+                }
+            });
+        let what: Vec<String> = words.into_iter().chain(file).collect();
+        said.push(format!(
+            "\"{text}\" was proven by {who} with {}",
+            what.join(" and ")
+        ));
+    }
+    let (Some(first), more) = (said.first(), going.len().saturating_sub(said.len())) else {
+        return Ok(None);
+    };
+    let what = if going.iter().any(tick) {
+        "These ticks and any proof would go"
+    } else {
+        "These proofs would go"
+    };
+    Ok(Some(match (going.len(), more) {
+        (1, _) if tick(&going[0]) => format!("This tick would go: {first}."),
+        (1, _) => format!("This proof would go: {first}."),
+        (_, 0) => format!("{what}: {}.", said.join("; ")),
+        _ => format!("{what}: {}; and {more} more.", said.join("; ")),
+    }))
 }
 
 /// Whether that is a claim that ended.

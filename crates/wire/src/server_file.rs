@@ -28,6 +28,12 @@ pub const CREW_FILE: &str = "keys.json";
 /// A name is always in capitals, so it can never begin with this.
 pub const CREW_NUMBER: &str = "crew:";
 
+/// In the same file, the highest crew number ever given out in this folder when no active
+/// crew member still holds it (for instance after retiring the highest-numbered agent or
+/// putting a backup back by hand). Kept so putting a backup back by hand never reuses a
+/// number that a running program may still know.
+pub const CREW_HIGHEST: &str = "crew:highest";
+
 /// The file there with the key that can only read.
 pub const READ_FILE: &str = "read.key";
 

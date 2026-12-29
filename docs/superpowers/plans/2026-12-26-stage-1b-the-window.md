@@ -656,6 +656,8 @@ pub fn may_begin(allowances: &[Allowance], model: &str, family: &str, free: bool
 
 ### Task 19: Prove it
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 13 gives this proof real numbers: megabytes, percent of a processor when nothing happens, and gigabytes written in a day.*
+
 The five "It works when" points from section 2.12, in the real app.
 
 **Files:** Create: `web/tests/proof.spec.ts`, `docs/notes/stage-1b-results.md`
@@ -672,6 +674,8 @@ The five "It works when" points from section 2.12, in the real app.
 ---
 
 ### Task 20: First real use
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28, Step 3, has three to five people try the board alone right after this.*
 
 From here on there is work in the database that must not be lost.
 
@@ -691,6 +695,7 @@ From here on there is work in the database that must not be lost.
   - From then on the issue is what counts for the state of a task, and the plan for how it is done. `README.md` in that folder says so.
 - [ ] **Step 6: Put a backup back** into another folder on the same day, and compare.
 - [ ] **Step 7: `AGENTS.md`:** how an agent finds its work with `non`, and that the real folder is only ever touched through it.
+- [ ] **The guide:** the articles for the screens of this stage are Task 6 of [the guide](2026-12-29-the-guide.md). They are written from Task 19 on, so that the "?" in each screen's top bar has something to say at the first real use, or right after it. From then on a screen brings its article when it is built.
 - [ ] **Step 8: Commit.** `git commit -m "core, docs: close the first version of the tables and use Nonlinear for its own work"`
 
 ---

@@ -1083,6 +1083,35 @@ fn several_fields_of_one_thing_are_said_in_one_sentence() {
     assert_eq!(says, "Took back the change to the list of owners of TST-1.");
 }
 
+#[test]
+fn taking_back_a_line_names_a_tick_even_without_proof() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let changed = set(
+        &b,
+        &id,
+        Field::DoneMeans,
+        json!([]),
+        json!([{ "text": "It opens." }]),
+    )
+    .unwrap()[0];
+    let line = b.store.view_issue(&id).unwrap().done_means[0].id;
+    set(
+        &b,
+        &id,
+        Field::DoneMeans,
+        json!([{ "id": line }]),
+        json!([{ "id": line, "met": {} }]),
+    )
+    .unwrap();
+    let asked = since(undo(&b, changed)).remove(0);
+    let also = asked.also.unwrap_or_default();
+    assert!(
+        also.contains("tick") && also.contains("It opens."),
+        "{also}"
+    );
+}
+
 /// The words of the lines are the same with a proof and without one.
 #[test]
 fn a_proof_that_would_go_is_part_of_the_question() {
@@ -1125,6 +1154,14 @@ fn a_proof_that_would_go_is_part_of_the_question() {
     else {
         panic!("nobody was asked");
     };
+
+    // The same proof at a different time is still the same question.
+    b.clock.advance(1);
+    prove(1, "Saw it work.");
+    let Err(CoreError::ChangedSince { shown: again, .. }) = undo(&b, changed) else {
+        panic!("no question");
+    };
+    assert_eq!(shown, again);
 
     // Even an edit beyond the part shown, at the same clock time, needs a fresh yes.
     let long = "a".repeat(320);

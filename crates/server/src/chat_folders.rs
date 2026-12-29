@@ -1,7 +1,7 @@
 //! A chat keeps this folder even in the trash. Look and work through open
 //! folders, so a link left by a program can't lead outside one.
-use nonlinear_core::Store;
-use nonlinear_wire::{ChatFolder, Trash, TrashKind};
+use nonlinear_core::{CoreError, Store};
+use nonlinear_wire::{ChatFolder, FolderId, Trash, TrashKind};
 use rustix::fd::OwnedFd;
 use rustix::fs::{
     AtFlags, Dir, FileType, Mode, OFlags, fchmod, fstat, open, openat, statat, unlinkat,
@@ -14,6 +14,14 @@ fn flags() -> OFlags {
 
 fn root(store: &Store) -> Result<OwnedFd> {
     open(store.dir().join("chats"), flags(), Mode::empty())
+}
+
+fn if_there<T>(result: Result<T>) -> Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(Errno::NOENT) => Ok(None),
+        Err(why) => Err(why),
+    }
 }
 
 fn contents(
@@ -44,11 +52,13 @@ fn contents(
             if matches!(file.to_bytes(), b"." | b"..") {
                 continue;
             }
-            let info = statat(&dir, file, AtFlags::SYMLINK_NOFOLLOW)?;
+            let Some(info) = if_there(statat(&dir, file, AtFlags::SYMLINK_NOFOLLOW))? else {
+                continue;
+            };
             if FileType::from_raw_mode(info.st_mode) == FileType::Directory {
                 children.push(file.to_owned());
             } else if empty {
-                unlinkat(&dir, file, AtFlags::empty())?;
+                if_there(unlinkat(&dir, file, AtFlags::empty()))?;
             } else {
                 count.files = count.files.saturating_add(1);
                 count.bytes = count.bytes.saturating_add(info.st_size.max(0) as u64);
@@ -56,8 +66,11 @@ fn contents(
         }
         loop {
             if let Some(child) = children.pop() {
+                let Some(below) = if_there(openat(&dir, &child, flags(), Mode::empty()))? else {
+                    continue;
+                };
                 parents.push((name, here.st_ino, children));
-                dir = openat(&dir, &child, flags(), Mode::empty())?;
+                dir = below;
                 name = child;
                 break;
             }
@@ -67,12 +80,12 @@ fn contents(
             if (parent.st_dev, parent.st_ino) != (root.st_dev, expected) {
                 return Err(Errno::BUSY);
             }
-            if empty {
-                let now = statat(&above, &name, AtFlags::SYMLINK_NOFOLLOW)?;
+            if empty && let Some(now) = if_there(statat(&above, &name, AtFlags::SYMLINK_NOFOLLOW))?
+            {
                 if (now.st_dev, now.st_ino) != (here.st_dev, here.st_ino) {
                     return Err(Errno::BUSY);
                 }
-                unlinkat(&above, &name, AtFlags::REMOVEDIR)?;
+                if_there(unlinkat(&above, &name, AtFlags::REMOVEDIR))?;
             }
             let Some((previous, _, rest)) = parents.pop() else {
                 return Ok(());
@@ -108,56 +121,57 @@ pub(crate) fn count(app: &crate::App, trash: &mut Trash) {
     }
 }
 
-pub(crate) fn clear_folders(store: &Store, log: &crate::Log, free: impl Fn(i64) -> bool) -> bool {
-    let done = match root(store) {
-        Err(Errno::NOENT) => true,
-        Ok(root) => clear(store, &root, free).is_ok(),
-        Err(_) => false,
-    };
-    if !done {
-        log.line(
-            "A chat folder couldn't be taken away. Nonlinear will try again at the next start.",
-        );
-    }
-    done
-}
-
-fn clear(store: &Store, root: &OwnedFd, free: impl Fn(i64) -> bool) -> Result<()> {
-    let mut result = Ok(());
-    for entry in Dir::read_from(root)? {
-        let entry = entry?;
-        let Ok(name) = entry.file_name().to_str() else {
-            continue;
-        };
-        let Ok(id) = name.parse::<i64>() else {
-            continue;
-        };
-        if id <= 0 || id.to_string() != name {
-            continue;
+pub(crate) fn clear_folders(
+    store: &Store,
+    folder: FolderId,
+    log: &crate::Log,
+    free: impl Fn(i64) -> bool,
+) -> bool {
+    let done = store.clear_chat_folders(|id| {
+        // A program that is starting may not have made the folder yet.
+        if !free(id) {
+            return false;
         }
-        let gone = store.read(|conn| {
-            Ok(conn.query_row(
-                "SELECT (SELECT emptied_at IS NOT NULL FROM chats WHERE id=?1)",
-                [id],
-                |r| r.get::<_, Option<bool>>(0),
-            )?)
-        });
-        let taken = match gone {
-            Ok(Some(true) | None) if !free(id) => Err(Errno::BUSY),
-            Ok(Some(true)) => contents(root, entry.file_name(), true, &mut ChatFolder::default()),
-            // A folder with no record might belong to another copy of the database.
-            Ok(None) => match unlinkat(root, name, AtFlags::REMOVEDIR) {
-                Err(Errno::NOTEMPTY | Errno::NOTDIR) => continue,
-                other => other,
-            },
-            Ok(Some(false)) => continue,
-            Err(_) => Err(Errno::IO),
+        // The path can lead somewhere else after the wait. Check the lock
+        // through the very folder we are about to use.
+        let Ok(data) = open(store.dir(), flags(), Mode::empty()) else {
+            return false;
         };
-        if let Err(why) = taken {
-            result = Err(why);
+        let Ok(lock) = statat(&data, "nonlinear.lock", AtFlags::SYMLINK_NOFOLLOW) else {
+            return false;
+        };
+        if i128::from(lock.st_dev) != i128::from(folder.device)
+            || lock.st_ino != folder.inode
+            || lock.st_nlink != 1
+            || !store.is_in_place()
+        {
+            return false;
+        }
+        let root = match openat(&data, "chats", flags(), Mode::empty()) {
+            Err(Errno::NOENT) => return true,
+            Ok(root) => root,
+            Err(_) => return false,
+        };
+        let Ok(name) = std::ffi::CString::new(id.to_string()) else {
+            return false;
+        };
+        match contents(&root, &name, true, &mut ChatFolder::default()) {
+            Ok(()) => true,
+            Err(Errno::NOENT) => matches!(
+                statat(&root, &name, AtFlags::SYMLINK_NOFOLLOW),
+                Err(Errno::NOENT)
+            ),
+            Err(_) => false,
+        }
+    });
+    match done {
+        Ok(true) => true,
+        Err(CoreError::GoingBack | CoreError::Stopping) => false,
+        Ok(false) | Err(_) => {
+            log.line("A chat folder couldn't be taken away. Nonlinear will try again.");
+            false
         }
     }
-    result
 }
 
 pub(crate) fn instructions(store: &Store, chat: i64) -> Result<Option<&'static str>> {

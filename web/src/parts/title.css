@@ -16,5 +16,9 @@
       -webkit-line-clamp: 3;
       line-clamp: 3;
     }
+    &[data-lines='6'] {
+      -webkit-line-clamp: 6;
+      line-clamp: 6;
+    }
   }
 }

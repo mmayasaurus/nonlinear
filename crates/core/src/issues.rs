@@ -74,7 +74,9 @@ impl Store {
         // Before the change, which makes everyone else wait.
         let given = Given::read(&new);
         let given = given.map(|given| given.with(self.brought(ctx, &new.files)));
-        self.write(ctx, "create_issue", &(&new, anyway, blocked_by), |tx| {
+        let files: Vec<&str> = new.files.iter().map(|file| file.sha.as_str()).collect();
+        let input = (&new, anyway, blocked_by);
+        self.write_naming(ctx, "create_issue", &input, &files, |tx| {
             let given = given?;
             let place = Destination::of(tx, &new)?;
             let (issue, event) = insert_issue(tx, &new, given, place, anyway)?;
@@ -135,7 +137,12 @@ impl Store {
         let checked = prepare().and_then(|given| {
             self.read(|conn| Ok((newest_event(conn)?, check(conn, &given), given)))
         });
-        self.write(ctx, "create_many", &(&issues, &under, anyway), |tx| {
+        let files: Vec<&str> = issues
+            .iter()
+            .flat_map(|new| new.files.iter().map(|file| file.sha.as_str()))
+            .collect();
+        let input = (&issues, &under, anyway);
+        self.write_naming(ctx, "create_many", &input, &files, |tx| {
             let (at, places, given) = checked?;
             let places = if newest_event(tx.conn)? == at {
                 places?
