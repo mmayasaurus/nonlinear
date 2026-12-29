@@ -30,6 +30,9 @@
         color: var(--mut);
       }
     }
+    .mac-model-save {
+      display: contents;
+    }
     section > h2 {
       margin-bottom: 3px;
       font-size: 15px;

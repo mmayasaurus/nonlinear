@@ -78,7 +78,7 @@ export const more: MoreOfModels = {
   2: { money: ['fast_mode', 'credits'], pictures: true },
   3: { money: ['fast_mode', 'credits'], pictures: true },
   4: { money: ['fast_mode', 'credits'], pictures: true },
-  5: { pictures: true },
+  5: { money: [], pictures: true },
   6: {
     runs: { is: 'shut_in' }, note: 'Splash · Running', pictures: false,
     sets: [
@@ -187,6 +187,8 @@ export const samples: Readonly<Record<string, Sample>> = {
     said('note', 'This chat went on from Nonlinear’s copy.'), it('By use, and not by the month.'),
   ], { used: 16 * DAY }),
   gone: chat(19, 'With a model that has gone', 0, [it('I was here.')], { used: 17 * DAY }),
+  paid: chat(23, 'With a paid switch on', 0, [it('I was here, too.')], { tuning: { effort: 'high', fast_mode: true }, used: 21 * DAY }),
+  short: chat(24, 'Only the end of it', 1, [you('And this one?'), it('That one, too.')], { isMore: true, used: 22 * DAY }),
   fresh: chat(20, '', 1, [], { used: 18 * DAY }),
   long: chat(21, 'A name that is so long that no head of any chat has room for all of it, not even in the widest window that anybody has', 5, [
     you('Donaudampfschifffahrtsgesellschaftskapitänswitwenpensionsauszahlungsstelle'.repeat(3)), it(`See ${'https://example.com/'.padEnd(200, 'abcdefghij')} for more.`),

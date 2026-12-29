@@ -26,7 +26,7 @@ import type { ChatSaid } from '../wire/ChatSaid.ts'
 import type { ModelView } from '../wire/ModelView.ts'
 import type { Tuning } from '../wire/Tuning.ts'
 import { asked as look } from './asked.ts'
-import { accounts, away, big, models, more, picture, samples, setup, type Sample } from './chats-samples.ts'
+import { accounts, away, big, models as allModels, more, picture, samples, setup, type Sample } from './chats-samples.ts'
 import './chats.css'
 
 const asked = new URLSearchParams(window.location.search)
@@ -38,10 +38,11 @@ function did(what: string, given?: unknown) {
   there.did = [...(there.did ?? []), given === undefined ? what : [what, given]]
 }
 
-interface Answers { yes: () => void; no: (why: string) => void }
+interface Answers { yes: () => void; no: (why: string) => void; letGo?: () => void }
 const waiting: Answers[] = []
 /** A server that isn't there. It says yes at once. With `&wait=1` it says nothing until it is told
-    to: `gallery-answer` without words is a yes, and with words those are its no. */
+    to: `gallery-answer` without words is a yes, and with words those are its no. `gallery-let-go`:
+    somebody pressed "Let it go" in the list of what isn't saved, so no answer ever comes. */
 function ask(answers: Answers) {
   if (asked.has('wait')) waiting.push(answers)
   else answers.yes()
@@ -52,6 +53,8 @@ window.addEventListener('gallery-answer', (event) => {
   if (no === '') one?.yes()
   else one?.no(no)
 })
+
+window.addEventListener('gallery-let-go', () => { waiting.shift()?.letGo?.() })
 
 const quiet: Sending = { isSaving: false, refused: undefined }
 
@@ -79,7 +82,10 @@ const NOT_NOW = 'Not while Nonlinear doesn’t answer'
     window of its own, `#mac` the settings of a model on this Mac, `#big` the question before a big
     one starts. More: `&none=1` (no models), `&off=1`, `&plain=1` (only what the server says
     today), `&tabs=1` (as where chats have tabs), and `&wait=1`. While an answer is written, `gallery-words`
-    brings more of it and `gallery-end` ends it. What was asked is in `window.did`.
+    brings more of it and `gallery-end` ends it. `gallery-comes` brings an answer that is whole
+    already, and `gallery-off` is the moment in which Nonlinear stops answering. With
+    `gallery-chat-goes` and `gallery-model-goes` another window takes one away, by its number. What
+    was asked is in `window.did`.
 
     Many of them: `#many/runs,second+wool/letter` two beside each other, one below the second, and
     one more in the tabs. `#two/…` shows that page in two windows at once, one above the other, and
@@ -108,6 +114,8 @@ function All({ place }: { place: string }) {
     asked.has('empty') ? {} : Object.fromEntries(Object.values(samples).map((sample) => [sample.page.chat.id, keep(sample)])),
   )
   const [trash, setTrash] = useState<readonly number[]>([])
+  const [goneModels, setGoneModels] = useState<readonly number[]>([])
+  const models = allModels.filter(({ id }) => !goneModels.includes(id))
   const numbers = (from: string) => from.split(',').map((column) => column.split('+').flatMap((name) => samples[name]?.page.chat.id ?? []))
   const [open, setOpen] = useState(() => numbers(names))
   const [shownNames, setShownNames] = useState(names)
@@ -116,8 +124,10 @@ function All({ place }: { place: string }) {
     setOpen(numbers(names))
   }
   const [found, setFound] = useState('')
+  const [noSearch, setNoSearch] = useState<{ words: string; says: string }>()
   const [starting, setStarting] = useState(quiet)
-  const off = asked.has('off') ? NOT_NOW : undefined
+  const [isOff, setOff] = useState(asked.has('off'))
+  const off = isOff ? NOT_NOW : undefined
   const isPlain = asked.has('plain')
   const next = useRef(1000)
   const starts = useOneSend()
@@ -146,6 +156,14 @@ function All({ place }: { place: string }) {
       })
     }, listening)
     window.addEventListener('gallery-end', () => { each((now) => ended(now, 'whole')) }, listening)
+    window.addEventListener('gallery-comes', (event) => {
+      const { detail: words } = event as CustomEvent<string>
+      const came: ChatSaid = { id: ++next.current, by: 'model', words, files: [], state: 'whole', model: null, at: Date.now() }
+      setChats((now) => Object.fromEntries(Object.entries(now).map(([id, it]) => [id, { ...it, page: { ...it.page, said: [...it.page.said, came] } }])))
+    }, listening)
+    window.addEventListener('gallery-chat-goes', (event) => { setTrash((all) => [...all, Number((event as CustomEvent<string>).detail)]) }, listening)
+    window.addEventListener('gallery-model-goes', (event) => { setGoneModels((all) => [...all, Number((event as CustomEvent<string>).detail)]) }, listening)
+    window.addEventListener('gallery-off', () => { setOff(true) }, listening)
     return () => { listening.abort() }
   }, [])
 
@@ -168,6 +186,10 @@ function All({ place }: { place: string }) {
         onItsWay.current.delete(key)
         tell({ isSaving: false, refused })
       },
+      letGo: () => {
+        onItsWay.current.delete(key)
+        tell(quiet)
+      },
     })
   }
   const saidNow = (now: Kept, ...all: ChatSaid[]): Kept => ({ ...now, page: { ...now.page, said: [...now.page.said, ...all] } })
@@ -185,7 +207,14 @@ function All({ place }: { place: string }) {
     const { page, sample } = now
     const name = page.chat.name
     const tune = (tuning: Tuning, instructions = page.instructions) => {
-      change(id, (it) => ({ ...it, page: { ...it.page, tuning, instructions } }))
+      // It keeps every paid switch as it is: only a question of its own changes one.
+      change(id, (it) => {
+        const { place, model } = it.page.chat
+        const paid = more[models.find((one) => one.name === model && JSON.stringify(one.place) === JSON.stringify(place))?.id ?? -1]?.money ?? []
+        const kept = Object.entries(it.page.tuning).filter(([setting]) => paid.includes(setting))
+        const free = Object.entries(tuning).filter(([setting]) => !paid.includes(setting))
+        return { ...it, page: { ...it.page, tuning: Object.fromEntries([...free, ...kept]), instructions } }
+      })
     }
     const does: ChatDoes = {
       onSay: (words, then) => {
@@ -336,7 +365,12 @@ function All({ place }: { place: string }) {
           more={isPlain ? undefined : more}
           starting={starting}
           found={{ words: found, list: { chats: search(rows, chats, found), in_trash: found === '' ? trash.length : 1 } }}
-          onSearch={(words) => { ask({ yes: () => { setFound(words) }, no: () => undefined }) }}
+          onSearch={(words) => {
+            setNoSearch(undefined)
+            // What it has found already it doesn't look for again.
+            if (words !== found) ask({ yes: () => { setFound(words) }, no: (says) => { setNoSearch({ words, says }) } })
+          }}
+          noSearch={noSearch}
           open={new Set(columns.flat())}
           onOpen={({ id }, isTab) => { did(isTab ? 'open as a tab' : 'open', id); setOpen([[id]]) }}
           onNew={(model: ModelView, tuning, isTab, then) => {
@@ -383,11 +417,20 @@ function useOneSend() {
 
 function OneMac({ off }: { off: string | undefined }) {
   const [changed, setChanged] = useState<Tuning>({})
+  /** With `&takes=1` it has what was saved, so nothing is left to save. */
+  const [values, setValues] = useState(setup.values)
   const saves = useOneSend()
   return (
     <div className="chats-window">
       <main tabIndex={-1}>
-        <MacModel model={setup} changed={changed} onChanged={setChanged} saving={saves.saving} back="#models" off={off} onSave={(again) => { did('save', { again, changed }); saves.send() }} />
+        <MacModel model={{ ...setup, values }} changed={changed} onChanged={setChanged} saving={saves.saving} back="#models" off={off} onSave={(again) => { 
+            did('save', { again, changed })
+            saves.send(() => {
+              if (!asked.has('takes')) return
+              setValues((now) => ({ ...now, ...changed }))
+              setChanged({})
+            })
+          }} />
       </main>
     </div>
   )

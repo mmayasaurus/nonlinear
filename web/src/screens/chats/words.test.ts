@@ -5,7 +5,7 @@ import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { ChatSetting } from '../../wire/ChatSetting.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import {
-  asNumber, inPicker, inSmallWindow, issueFrom, modelOf, numberTrouble, setOf, stepOf, tuningWords, whatIsLeft, whereItRuns, withNews,
+  asNumber, besidesMoney, inPicker, inSmallWindow, issueFrom, modelOf, numberTrouble, onlyMoney, setOf, stepOf, tuningWords, whatIsLeft, whereItRuns, withNews,
   type ChatAccount,
 } from './words.ts'
 
@@ -47,6 +47,22 @@ test('typing finds by model, account and company', () => {
   expect(shown('nothing like it')).toEqual([])
 })
 
+test('what costs money, what may and what doesn’t never stand in one group, also if they have one name', () => {
+  const own = [4, 5, 6, 7].map((id) => model(id, `Model ${String(id)}`, { mac: { model: id } }))
+  const said = {
+    4: { runs: { is: 'shut_in' } }, 5: { runs: { is: 'maybe_elsewhere' } },
+    6: { runs: { is: 'on_computer', computer: 'Ollama' } }, 7: { runs: { is: 'at_company', company: 'Ollama' } },
+  } as const
+  const { groups } = inPicker(own, [], said, '')
+  expect(groups.map(({ name, costs, isMoney, models: of }) => [name, costs, isMoney, of.map(({ id }) => id)])).toEqual([
+    ['On this Mac', 'Costs nothing', false, [4]],
+    ['On this Mac', 'May cost money', true, [5]],
+    ['Ollama', '', false, [6]],
+    ['Ollama', 'Costs money by use', true, [7]],
+  ])
+  expect(new Set(groups.map(({ id }) => id)).size).toBe(4)
+})
+
 test('an account with a paid key has no models here, and one with a key of the owner’s own has', () => {
   const off = (some: Partial<AccountView>) => inPicker(models, [account('Codex', 'codex', some)], {}, 'codex').off.map(({ why }) => why)
   expect(off({ signed_in: 'paid_key' })).toEqual(['paid_key'])
@@ -67,6 +83,15 @@ test('nobody says that words stay on this Mac unless they do', () => {
   expect(whereItRuns({ mac: { model: 1 } }).runs).toBe('Runs on this Mac.')
   expect(whereItRuns({ mac: { model: 1 } }, { is: 'shut_in' }).runs).toBe('Stays on this Mac.')
   expect(whereItRuns({ mac: { model: 1 } }, { is: 'at_company', company: 'Ollama' })).toMatchObject({ isMoney: true })
+})
+
+test('nobody says that a model costs nothing unless that is known', () => {
+  const costs = (runs?: Parameters<typeof whereItRuns>[1]) => whereItRuns({ mac: { model: 1 } }, runs).costs
+  expect(costs({ is: 'shut_in' })).toBe('Costs nothing.')
+  expect(costs({ is: 'in_program', program: 'Ollama' })).toBe('Costs nothing.')
+  expect(costs()).toBe('May cost money.')
+  expect(costs({ is: 'maybe_elsewhere' })).toBe('May cost money.')
+  expect(costs({ is: 'at_company', company: 'Ollama' })).toBe('Costs money by use.')
 })
 
 test('a chat finds its model by its name and its place', () => {
@@ -111,6 +136,24 @@ test('a number outside of its limits says what they are', () => {
   expect(stepOf({ from: 0, to: 48_000, usual: 100 })).toBe(500)
 })
 
+test('a paid switch is told from the other settings, and so is one of which nobody says what it costs', () => {
+  const claude = model(1, 'Model A', at('claude'), can)
+  const here = model(4, 'Small One', { mac: { model: 1 } }, can)
+  const set = { s: 'High', f: true, n: 1, w: 'x' }
+  expect(besidesMoney(set, claude, { money: ['f'] })).toEqual({ s: 'High', n: 1, w: 'x' })
+  expect(onlyMoney(set, claude, { money: ['f'] })).toEqual({ f: true })
+  expect(besidesMoney(set, claude, { money: [] })).toEqual(set)
+  // Nobody said it, or not yet.
+  expect(onlyMoney(set, claude, {})).toEqual({ f: true })
+  expect(onlyMoney({ f: false }, claude, undefined)).toEqual({ f: false })
+  // What runs here for nothing has no such switch.
+  expect(besidesMoney(set, here, { runs: { is: 'shut_in' } })).toEqual(set)
+  expect(onlyMoney(set, here, undefined)).toEqual({ f: true })
+  // It isn’t listed any more, or the whole model isn’t.
+  expect(onlyMoney({ ...set, old: true }, claude, { money: [] })).toEqual({ old: true })
+  expect(onlyMoney(set, undefined, undefined)).toEqual({ f: true })
+})
+
 const page: ChatPage = {
   chat: { id: 1, name: 'A chat', place: at('codex'), model: 'Model B', used_at: 0, state: 'writes', found: null },
   tuning: {}, instructions: '', more: false, limit: null,
@@ -124,6 +167,10 @@ test('news go behind what is there, and a gap is noticed', () => {
   const news = (piece: number, words: string, whole = false) => ({ chat: 1, said: 2, piece, words, whole })
   expect(withNews(page, news(3, ', no'), 2)?.said[1]?.words).toBe('Yes, no')
   expect(withNews(page, news(4, ', no'), 2)).toBeNull()
+  // The first piece is always a whole one. So whoever has heard none yet has missed something.
+  expect(withNews(page, news(1, ', no'), undefined)).toBeNull()
+  expect(withNews(page, news(7, ', no'), undefined)).toBeNull()
+  expect(withNews(page, news(1, 'Yes', true), undefined)?.said[1]?.words).toBe('Yes')
   expect(withNews(page, news(9, 'All of it', true), 2)?.said[1]?.words).toBe('All of it')
   expect(withNews(page, { chat: 1, said: 3, piece: 0, words: '', whole: true }, undefined)).toBeNull()
   expect(withNews(page, { chat: 2, state: 'quiet' }, undefined)).toBe(page)

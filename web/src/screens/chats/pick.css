@@ -56,7 +56,6 @@
     min-width: 0;
     padding: 9px 10px 12px;
     overflow: auto;
-    outline: none;
   }
 
   .pick-group {
@@ -148,7 +147,8 @@
     color: var(--acc);
     font-weight: 600;
   }
-  .pick-off[data-selected] > span {
+  .pick-off[data-selected] > span,
+  .pick-off[data-hovered] > .pick-sign-in {
     color: var(--ink);
   }
 

@@ -56,22 +56,25 @@ export interface WhereItRuns {
   runs?: string
   /** What it costs. */
   costs: string
+  /** It costs money, or may. */
   isMoney: boolean
 }
 
 export const FREE = 'Costs nothing.'
+const MAY_COST = 'May cost money.'
 
 /** Where the words go and what that costs. It never says that they stay on this Mac if nobody
-    said so: a program that runs here can pass them on. */
+    said so: a program that runs here can pass them on. Then it may cost money as well. An account
+    is always on a plan: the server starts no chat on another one. */
 export function whereItRuns(place: ChatPlace, runs?: RunsAt): WhereItRuns {
-  if (!runs) return 'mac' in place ? { runs: 'Runs on this Mac.', costs: FREE, isMoney: false } : { costs: 'Counts toward your plan.', isMoney: false }
+  if (!runs) return 'mac' in place ? { runs: 'Runs on this Mac.', costs: MAY_COST, isMoney: true } : { costs: 'Counts toward your plan.', isMoney: false }
   switch (runs.is) {
     case 'shut_in':
       return { runs: 'Stays on this Mac.', costs: FREE, isMoney: false }
     case 'in_program':
       return { runs: `Runs on this Mac, in ${runs.program}.`, costs: FREE, isMoney: false }
     case 'maybe_elsewhere':
-      return { runs: 'May run on another computer of yours.', costs: '', isMoney: false }
+      return { runs: 'May run on another computer of yours.', costs: MAY_COST, isMoney: true }
     case 'on_computer':
       return { runs: `Runs on ${runs.computer}. What you write goes there.`, costs: '', isMoney: false }
     case 'at_company':
@@ -103,6 +106,14 @@ export const LITTLE = 10
 
 // ---------------------------------------------------------------- The picker
 
+/** Models with the same one run at the same place and cost the same. Two accounts of one company
+    have the same models. */
+export function whereKey({ id, place }: ModelView, accounts: readonly ChatAccount[], more: MoreOfModels): string {
+  if ('account' in place) return place.account.program
+  const runs = more[id]?.runs
+  return ownKey(placeName(place, accounts, runs), whereItRuns(place, runs).costs)
+}
+
 /** Why nobody can talk on an account now. */
 export type NoTalk = 'sign_in' | 'paid_key' | 'no_program'
 
@@ -120,6 +131,7 @@ export interface OffAccount {
   why: NoTalk
 }
 
+const ownKey = (name: string, costs: string) => `own ${costs} ${name}`
 const accountKey = (program: string, id: number | null) => `account ${program} ${id === null ? 'usual' : String(id)}`
 
 function whyNot({ signed_in: how, installed, own_key: ownKey }: AccountView): NoTalk | undefined {
@@ -160,9 +172,11 @@ export function inPicker(
     const runs = more[model.id]?.runs
     const name = placeName(place, accounts, runs)
     const { costs, isMoney } = whereItRuns(place, runs)
-    const group = own.get(name) ?? { id: `own ${name}`, name, costs: costs.replace(/\.$/, ''), isMoney, models: [] }
+    // A computer can be called like a company, and what costs money isn't among what doesn't.
+    const key = ownKey(name, costs)
+    const group = own.get(key) ?? { id: key, name, costs: costs.replace(/\.$/, ''), isMoney, models: [] }
     group.models.push(model)
-    own.set(name, group)
+    own.set(key, group)
   }
   const here = [...own.values()].sort((a, b) => Number(b.name === 'On this Mac') - Number(a.name === 'On this Mac'))
   const maker = ({ account: { program, family } }: ChatAccount) => `${programs[program].name} ${programs[program].maker} ${family}`
@@ -191,11 +205,26 @@ export function plainSetting(setting: ChatSetting): Setting {
   return { kind: 'words', ...setting.words }
 }
 
-/** The settings of a tuning that cost real money, and all others. Only its own switch changes one
-    of the first kind, and the Mac's own yes. */
-export const onlyMoney = (tuning: Tuning, more: MoreOfModel | undefined): Tuning => partOf(tuning, (name) => more?.money?.includes(name) ?? false)
-export const besidesMoney = (tuning: Tuning, more: MoreOfModel | undefined): Tuning => partOf(tuning, (name) => !more?.money?.includes(name))
-const partOf = (tuning: Tuning, is: (name: string) => boolean): Tuning => Object.fromEntries(Object.entries(tuning).filter(([name]) => is(name)))
+/** Whether a setting costs real money, or may: a switch of which nobody said what it costs, and one
+    that isn't on the list any more. `value`: what tells a switch then. */
+export function costsMoney(name: string, value: unknown, model: ModelView | undefined, more: MoreOfModel | undefined): boolean {
+  if (more?.money?.includes(name)) return true
+  const kind = model?.can.map(plainSetting).find((one) => one.name === name)?.kind
+  if (kind === undefined) return typeof value === 'boolean'
+  return kind === 'switch' && !saysMoney(model, more)
+}
+
+/** Whether somebody said which switches of a model cost money. What runs on a computer of the
+    owner's own has none. */
+export const saysMoney = (model: ModelView | undefined, more: MoreOfModel | undefined): boolean =>
+  model !== undefined && (more?.money !== undefined || ('mac' in model.place && more?.runs !== undefined && !whereItRuns(model.place, more.runs).isMoney))
+
+/** The settings of a tuning that cost real money, or may, and all others. Only its own switch
+    changes one of the first kind, and the Mac's own yes. */
+export const onlyMoney = (tuning: Tuning, model: ModelView | undefined, more: MoreOfModel | undefined): Tuning =>
+  Object.fromEntries(Object.entries(tuning).filter(([name, value]) => costsMoney(name, value, model, more)))
+export const besidesMoney = (tuning: Tuning, model: ModelView | undefined, more: MoreOfModel | undefined): Tuning =>
+  Object.fromEntries(Object.entries(tuning).filter(([name, value]) => !costsMoney(name, value, model, more)))
 
 /** What a setting is without anybody's doing. */
 export const usualValue = (setting: Setting) => (setting.kind === 'switch' ? setting.on : setting.usual)
@@ -280,13 +309,14 @@ export const chatName = ({ name }: Pick<ChatRow, 'name'>) => (name.trim() === ''
 export const isBusy = ({ state }: Pick<ChatRow, 'state'>) => state === 'writes' || state === 'starts'
 
 /** A chat with what has just come. `null`: something is missing in between, so the chat has to be
-    asked for again. An answer goes on only where it ended. */
+    asked for again. An answer goes on only where it ended. `last`: the number of the last piece of
+    this answer that came. The first one is always whole. */
 export function withNews(page: ChatPage, news: ChatNews, last: number | undefined): ChatPage | null {
   if (news.chat !== page.chat.id) return page
   if ('state' in news) return { ...page, chat: { ...page.chat, state: news.state } }
   const at = page.said.findLastIndex(({ id }) => id === news.said)
   const one = page.said[at]
-  if (!one || (!news.whole && news.piece !== (last ?? news.piece - 1) + 1)) return null
+  if (!one || (!news.whole && (last === undefined || news.piece !== last + 1))) return null
   const words = news.whole ? news.words : one.words + news.words
   return { ...page, said: page.said.with(at, { ...one, words }) }
 }

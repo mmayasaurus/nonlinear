@@ -58,6 +58,22 @@
     padding: 8px 14px 0;
   }
 
+  /* What goes away with the focus in it. It takes no part in how things stand. */
+  .chat-goes {
+    display: contents;
+  }
+
+  /* Words whose setting has gone. What was said keeps its room. */
+  .chat-lost {
+    flex: none;
+    max-height: 40%;
+    overflow: auto;
+
+    > .were-writing {
+      margin: 8px 14px 4px;
+    }
+  }
+
   /* Every no that has no button in sight any more. */
   .chat-nos > .refused:not(:empty) {
     padding: 6px 16px 3px;
@@ -289,7 +305,7 @@
       }
     }
     .field-box .button-primary,
-    .field-box > .button[aria-label='Stop'] {
+    .field-box .button[aria-label='Stop'] {
       width: 32px;
       padding: 0;
     }

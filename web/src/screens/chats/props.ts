@@ -16,6 +16,8 @@ export const WORDS = 'words'
 export const NAME = 'name'
 export const INSTRUCTIONS = 'instructions'
 export const lineDraft = (setting: string) => `line ${setting}`
+/** The setting that such a line belongs to. */
+export const settingOfDraft = (name: string) => (name.startsWith(lineDraft('')) ? name.slice(lineDraft('').length) : undefined)
 
 /** What `useDrafts` gives, and beside it `takeOut`, as the issue page has it: only the words that
     were sent go out of the field, and what was typed after them stays. `restAfter` in
@@ -56,7 +58,8 @@ export interface ChatDoes {
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
   onRename: (name: string, then: () => void) => void
-  /** All of it, always. It comes only while no other one is on its way: the chat itself keeps what
+  /** All of it, always, besides what costs real money: the server keeps those switches as they are,
+      and only `onMoney` changes one. It comes only while no other one is on its way: the chat itself keeps what
       is set meanwhile, and sends it after that. */
   onTune: (tuning: Tuning, instructions: string, then: () => void) => void
   /** New chats with this model begin like this. */

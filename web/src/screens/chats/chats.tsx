@@ -28,6 +28,8 @@ export interface ChatsProps {
   onSearch: (words: string) => void
   /** What was found, and for which words. */
   found: { words: string; list: ChatList }
+  /** Why the server looks for nothing, and for which words it said that. */
+  noSearch?: { words: string; says: string } | undefined
   /** The chats that stand on the page. */
   open: ReadonlySet<number>
   onOpen: (chat: ChatRow, isTab: boolean) => void
@@ -44,7 +46,7 @@ export interface ChatsProps {
 
 /** The page of the chats: what is open, finding any other, and a new one. */
 export function Chats(props: ChatsProps) {
-  const { list, models, accounts, more, onNew, starting, onSearch, found, open, onOpen, onSignIn, trash, off, tabs, arrange, children } = props
+  const { list, models, accounts, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, trash, off, tabs, arrange, children } = props
   const [shows, setShows] = useState<'new' | 'find' | null>(null)
   const close = () => { setShows(null) }
   const goTo = useGoTo(open, shows)
@@ -94,7 +96,7 @@ export function Chats(props: ChatsProps) {
       )}
       {shows === 'find' && (
         <FindChat
-          {...{ onSearch, found, models, more, open, hasTabs, trash }}
+          {...{ onSearch, found, noSearch, models, more, open, hasTabs, trash }}
           onOpen={(chat, isTab) => {
             close()
             goTo.the(chat.id)
