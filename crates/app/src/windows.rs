@@ -28,7 +28,7 @@ const CHAT: LogicalSize<f64> = LogicalSize::new(620.0, 640.0);
 const BAR: f64 = 40.0;
 
 /// Whether an address is that of one chat alone: `/chat/12`, and nothing else that looks like it.
-fn is_a_chat(url: &Url) -> bool {
+pub fn is_a_chat(url: &Url) -> bool {
     let number = url.path().strip_prefix("/chat/").unwrap_or_default();
     // The largest number that a page can hold has 16 digits.
     url.scheme() == "http"
