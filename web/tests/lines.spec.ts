@@ -495,36 +495,23 @@ test('of two menus that close before the next picture, the later one gives the f
 })
 
 test('if a menu and the one beside it have both gone, the first one gives the focus back', async ({ page }) => {
-  await open(page)
+  await openStill(page, { only: 'lines' })
   await line(page, 'LIN-61').focus()
-  for (const key of ['s', 'ArrowDown', 'ArrowRight']) await page.keyboard.press(key)
-  await expect(page.getByRole('menuitem', { name: 'agent-b' })).toBeFocused()
-  // The one beside closes by itself, as its line goes off. Before the next picture somebody presses
-  // beside the other one, and an agent moves the line. Its element shows another line by then.
-  await page.evaluate(() => {
-    const open = () => document.querySelectorAll('.pop').length
-    let isPressed = false
-    const watch = new MutationObserver(() => {
-      if (open() === 1 && !isPressed) {
-        isPressed = true
-        requestAnimationFrame(() => {
-          document.body.dataset['open'] = String(open())
-        })
-        const ground = document.elementFromPoint(5, 5)
-        ground?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, pointerType: 'mouse' }))
-        ground?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
-      }
-      if (open() > 0) return
-      watch.disconnect()
-      window.dispatchEvent(new CustomEvent('gallery-line', { detail: { id: 'LIN-61', to: 'open' } }))
-    })
-    watch.observe(document.body, { childList: true, subtree: true })
-    window.dispatchEvent(new CustomEvent('gallery-giving', { detail: 'off' }))
-  })
-  // Nothing but that press has closed it, and it was gone before the next picture.
-  await expect(page.locator('body')).toHaveAttribute('data-open', '0')
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-61' })).toBeVisible({ timeout: 100 }))
+  for (const key of ['ArrowDown', 'ArrowRight']) await page.keyboard.press(key)
+  await until(page, () => expect(page.getByRole('menuitem', { name: 'agent-b' })).toBeFocused({ timeout: 100 }))
+  const was = await line(page, 'LIN-61').elementHandle()
+  // From here no picture comes. The one beside closes by itself, as its line goes off.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('gallery-giving', { detail: 'off' })))
+  await expect(pop(page)).toHaveCount(1)
+  // Somebody presses beside the other one, and only that closes it.
+  await page.mouse.click(5, 5)
   await expect(pop(page)).toHaveCount(0)
-  await expect(line(page, 'LIN-61')).toBeFocused()
+  // An agent moves the line, and its element shows another one.
+  await agent(page, 'LIN-61', 'open')
+  await expect.poll(() => was.getAttribute('data-key')).not.toBe('LIN-61')
+  await comes(page, 'LIN-61')
   await expect.poll(() => inSight(page, 'LIN-61')).toBe(true)
 })
 
