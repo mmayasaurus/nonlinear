@@ -5943,3 +5943,24 @@ test.each(['drafts_named', 'drafts'])('an older answer to %s never brings back w
   expect(draftOn(server, key)).toBe('Theirs!')
   expect(seen).not.toContain('Old')
 })
+
+test('words about a check that already stand in its own draft aren’t kept a second time, and nor is what nobody wrote', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('check')
+  const refused = async (pass: boolean, text: string) => {
+    const said = outcome(store.call(verdict(pass, text)))
+    held(server).refuse(400, 'Try again.')
+    await said
+  }
+  // What "Accept" says without words of the owner's.
+  await refused(true, 'Accepted.')
+  store.write('TST-1', 'send back 12', 'The card still shows it ')
+  await refused(false, 'The card still shows it')
+  await refused(true, 'Accepted.')
+  expect(Object.keys(store.drafts('TST-1').drafts)).toEqual(['send back 12'])
+  // Words that stand nowhere else are kept.
+  await refused(false, 'Something else')
+  await refused(true, 'Accepted.')
+  expect(store.drafts('TST-1').drafts).toMatchObject({ 'send back 12': { text: 'The card still shows it ' }, check: { text: 'Something else' } })
+})

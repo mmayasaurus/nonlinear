@@ -335,6 +335,7 @@ export class Store {
         valueNow: this.#valueNow,
         listNow: this.#listNow,
         keepDraft: this.#keepDraft,
+        hasCheckDraft: this.#hasCheckDraft,
         isAnswered: this.#isAnswered,
         putAside: this.#putAside,
         saved: this.#fieldSaved,
@@ -1155,6 +1156,10 @@ export class Store {
     // A replaced request can lose its reply while the window is closing.
     if (now) this.#saveDraft(key)
   }
+
+  /** A check has a field of its own, whose draft is called by when the work was finished. */
+  readonly #hasCheckDraft = (about: string, text: string) => Object.keys(this.drafts(about).drafts).some((name) =>
+    /^(check|send back) \d+$/.test(name) && isKeptIn(this.#draftNow(`${DRAFT}${this.#calledNow(about)}.${name}`)?.text ?? '', text))
 
   /** The edit names only the field. A line of the shared brain keeps its project in the
       draft's name too, so its words can be found after the line goes. */

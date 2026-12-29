@@ -1,3 +1,4 @@
+import { ACCEPTED } from '../parts/drafts.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Op } from '../wire/Op.ts'
@@ -133,6 +134,8 @@ export interface Around {
   valueNow: (what: What, field: Field) => JsonValue | undefined
   /** The same of a list of lines, which has to be asked for. Nothing if it isn't one. */
   listNow: (what: What, field: Field) => Promise<JsonValue> | undefined
+  /** Whether the field of a check has these words already. */
+  hasCheckDraft: (about: string, text: string) => boolean
   keepDraft: (about: string, name: string, draft: { from: string; text: string }, now?: boolean) => void
   /** Somebody answered the question about two texts of a field. `asked` is the owner's text
       that it was about, `shown` what it showed as being there. `kept`: that one stays. */
@@ -274,7 +277,7 @@ export class Line {
     if ('prove' in old && 'prove' in next && old.prove.text && old.prove.text !== next.prove.text) {
       return { id: old.prove.id, name: 'prove', text: old.prove.text }
     }
-    if ('check' in old && 'check' in next && !isKeptIn(next.check.text, old.check.text)) {
+    if ('check' in old && 'check' in next && old.check.text !== ACCEPTED && !isKeptIn(next.check.text, old.check.text)) {
       return { id: old.check.id, name: 'check', text: old.check.text }
     }
     return undefined
@@ -282,7 +285,8 @@ export class Line {
 
   #keepReason(one: Waiting, next: Op) {
     const reason = this.#reason(one.op, next)
-    if (reason) this.#around.keepDraft(reason.id, reason.name, { from: '', text: reason.text }, true)
+    if (!reason || (reason.name === 'check' && this.#around.hasCheckDraft(reason.id, reason.text))) return
+    this.#around.keepDraft(reason.id, reason.name, { from: '', text: reason.text }, true)
   }
 
   #newer(one: Waiting) {
