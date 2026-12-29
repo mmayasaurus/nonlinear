@@ -67,6 +67,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
+            OwnerOp::AddTeamLike { .. } => a_team_like_another,
             OwnerOp::AddTeam { .. }
             | OwnerOp::AddCrew(_)
             | OwnerOp::RenameCrew { .. }
@@ -1648,6 +1649,23 @@ async fn issues_for_another_team() {
     assert_eq!(view(&s, &ids[1]).await.id, "OTH-2");
     take_back(&s, &moved.events).await;
     assert_eq!(view(&s, &ids[1]).await.id, ids[1]);
+}
+
+#[tokio::test]
+async fn a_team_like_another() {
+    let s = Server::new();
+    let op = OwnerOp::AddTeamLike {
+        prefix: "TSU".into(),
+        name: "Next".into(),
+        like: "TST".into(),
+    };
+    let made: nonlinear_wire::MadeLike = owner(&s, op).await;
+    assert_eq!(
+        made.team,
+        s.one::<i64>("SELECT id FROM teams WHERE prefix = 'TSU'")
+    );
+    assert!(made.took.iter().any(|one| one == "Statuses"));
+    assert!(made.left.iter().any(|one| one == "Permissions"));
 }
 
 #[tokio::test]

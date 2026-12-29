@@ -63,6 +63,16 @@ impl Store {
     }
 }
 
+/// A label for every team already applies to the new one.
+pub(crate) fn copy_labels(tx: &Tx, source: i64, team: i64) -> Result<usize, CoreError> {
+    Ok(tx.conn.execute(
+        "INSERT INTO labels(team_id, grp, pick_one, name, color)
+         SELECT ?2, grp, pick_one, name, color FROM labels
+         WHERE team_id = ?1 AND trashed_at IS NULL ORDER BY id",
+        params![source, team],
+    )?)
+}
+
 struct Label {
     id: i64,
     team: Option<i64>,

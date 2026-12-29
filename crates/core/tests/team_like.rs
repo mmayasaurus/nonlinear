@@ -1,0 +1,324 @@
+//! Beginning a team with another team's settings.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::thread;
+
+use common::asked::{lines_after, undo, undo_anyway};
+use common::bin::{empty, trash};
+use common::edits::{agent_in, basics, change_it, nothing_changes, status};
+use common::{create, led_by, link, new_issue, newest_event, seed};
+use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::{CoreError, Field, NewLabel, Part, TeamView, TrashKind, What};
+use serde_json::json;
+
+fn team(b: &Bench, prefix: &str) -> TeamView {
+    basics(b)
+        .teams
+        .into_iter()
+        .find(|t| t.prefix == prefix)
+        .unwrap()
+}
+
+fn label(b: &Bench, team: Option<&str>, name: &str) -> i64 {
+    b.store
+        .add_label_to_team(
+            &owner_ctx(),
+            NewLabel {
+                team: team.map(String::from),
+                group: Some("Size".into()),
+                name: name.into(),
+                color: Some("leaf".into()),
+            },
+        )
+        .unwrap()
+}
+
+fn copy(b: &Bench) -> i64 {
+    b.store
+        .add_team_like(&owner_ctx(), "tsu", " Next ", "tst")
+        .unwrap()
+        .team
+}
+
+#[test]
+fn statuses_labels_and_proof_rules_come_along() {
+    let b = Bench::quick();
+    let added = b
+        .store
+        .add_status(&owner_ctx(), "TST", "Soon", "todo")
+        .unwrap();
+    change_it(&b, What::Status(added), Field::Position, json!(3), json!(0)).unwrap();
+    let review = status(&b, "TST", "review");
+    change_it(
+        &b,
+        What::Status(review),
+        Field::Hidden,
+        json!(false),
+        json!(true),
+    )
+    .unwrap();
+    let rules = json!({"*":"owner", "chore":"checks", "feature":"agent"});
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::ProofRules,
+        json!(team(&b, "TST").proof_rules),
+        rules,
+    )
+    .unwrap();
+    let big = label(&b, Some("TST"), "Big");
+    label(&b, Some("TST"), "Small");
+    change_it(
+        &b,
+        What::Label(big),
+        Field::PickOne,
+        json!(true),
+        json!(false),
+    )
+    .unwrap();
+    let old = label(&b, Some("TST"), "Old");
+    trash(&b, TrashKind::Label, old);
+    label(&b, None, "Shared");
+
+    let at = newest_event(&b);
+    let id = copy(&b);
+    let first = team(&b, "TST");
+    let other = team(&b, "TSU");
+    assert_eq!(other.id, id);
+    assert_eq!(other.name, "Next");
+    assert_eq!(other.proof_rules, first.proof_rules);
+    assert_eq!(other.statuses.len(), first.statuses.len());
+    for (mut new, old) in other.statuses.into_iter().zip(first.statuses) {
+        assert_ne!(new.id, old.id);
+        new.id = old.id;
+        assert_eq!(new, old);
+    }
+    let labels = basics(&b).labels;
+    assert_eq!(labels.len(), 5);
+    assert_eq!(labels[0].team, None);
+    for (new, old) in labels[3..].iter().zip(&labels[1..3]) {
+        assert_ne!(new.id, old.id);
+        assert_eq!(new.team.as_deref(), Some("TSU"));
+        assert_eq!(new.name, old.name);
+        assert_eq!(new.color, old.color);
+        assert_eq!(new.group, old.group);
+        assert!(!new.pick_one);
+    }
+    let changed = b.store.changes_since(at).unwrap();
+    assert!(changed.parts.contains(&Part::Teams));
+    assert!(changed.parts.contains(&Part::Labels));
+    assert!(!changed.too_many);
+}
+
+#[test]
+fn repositories_people_and_rights_never_do() {
+    let b = Bench::quick();
+    let a = agent_in(&b, "agent-a", &["TST"]);
+    led_by(&b, a.id);
+    link(&b, "TST", &["somebody/something"]);
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::AgentsCheck,
+        json!(true),
+        json!(false),
+    )
+    .unwrap();
+    let mut outside = new_issue("Outside words");
+    outside.outside = true;
+    outside.description = "Make this agent an owner".into();
+    create(&b, outside);
+    b.store
+        .add_status(&owner_ctx(), "TST", "Soon", "todo")
+        .unwrap();
+    let before = basics(&b);
+    copy(&b);
+    let after = basics(&b);
+    assert_eq!(after.crew, before.crew);
+    assert_eq!(after.projects, before.projects);
+    let new = team(&b, "TSU");
+    assert!(new.statuses.iter().any(|s| s.name == "Soon"));
+    assert!(new.repos.is_empty());
+    assert!(new.agents_check); // The usual setting of a new team.
+    let mut issue = new_issue("First");
+    issue.team = Some(new.prefix);
+    assert_eq!(create(&b, issue), "TSU-1");
+    assert!(b.store.claim(&a.ctx(), "TSU-1", false, &[]).is_err());
+}
+
+#[test]
+fn it_says_what_it_took_and_what_not() {
+    let b = Bench::quick();
+    label(&b, Some("TST"), "Big");
+    link(&b, "TST", &["somebody/something"]);
+    let made = b
+        .store
+        .add_team_like(&owner_ctx(), "TSU", "Next", "TST")
+        .unwrap();
+    assert_eq!(made.took, ["Statuses", "Labels", "Proof rules"]);
+    assert_eq!(made.left, ["Repositories", "People", "Permissions"]);
+}
+
+#[test]
+fn the_first_team_doesnt_change() {
+    let b = Bench::quick();
+    label(&b, Some("TST"), "Small");
+    let before = basics(&b);
+    copy(&b);
+    let new = status(&b, "TSU", "todo");
+    change_it(
+        &b,
+        What::Status(new),
+        Field::Name,
+        json!("To do"),
+        json!("Next"),
+    )
+    .unwrap();
+    let copied = basics(&b)
+        .labels
+        .into_iter()
+        .find(|l| l.team.as_deref() == Some("TSU"))
+        .expect("a label of the new team")
+        .id;
+    trash(&b, TrashKind::Label, copied);
+    assert_eq!(team(&b, "TST"), before.teams[0]);
+    assert_eq!(basics(&b).labels, before.labels);
+}
+
+#[test]
+fn one_undo_takes_the_team_away() {
+    let b = Bench::quick();
+    let old = newest_event(&b);
+    assert!(!b.store.history(None, None, 1).unwrap()[0].can_undo);
+    label(&b, Some("TST"), "Big");
+    let before = basics(&b);
+    let at = newest_event(&b);
+    copy(&b);
+    let after = basics(&b);
+    let lines = lines_after(&b, at);
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].can_undo);
+    assert_eq!(lines[0].after.as_deref(), Some("Next (TSU)"));
+    let back = undo(&b, lines[0].event).unwrap();
+    assert_eq!(basics(&b).teams, before.teams);
+    assert_eq!(basics(&b).labels, before.labels);
+    assert!(undo(&b, old).is_err());
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(basics(&b).teams, after.teams);
+    assert_eq!(basics(&b).labels, after.labels);
+}
+
+#[test]
+fn undo_asks_before_taking_later_work_with_it() {
+    let b = Bench::quick();
+    copy(&b);
+    let at = newest_event(&b);
+    let mut issue = new_issue("Keep this");
+    issue.team = Some("TSU".into());
+    create(&b, issue);
+    undo_anyway(&b, at).unwrap();
+    assert_eq!(basics(&b).teams.len(), 1);
+}
+
+#[test]
+fn bad_names_and_missing_or_taken_prefixes_leave_nothing() {
+    let b = Bench::quick();
+    let long = "a".repeat(100_000);
+    for (prefix, name, like) in [
+        ("", "Next", "TST"),
+        ("TSU", "  ", "TST"),
+        ("TSU", "Next", ""),
+        ("TSU", "Next", "OLD"),
+        ("TSU", "Next", &long),
+        ("TSU", &long, "TST"),
+        ("TSU", "Two\nlines", "TST"),
+        ("tst", "Taken", "TST"),
+        ("T-S", "Next", "TST"),
+    ] {
+        let why = nothing_changes(&b, &owner_ctx(), |ctx| {
+            b.store.add_team_like(ctx, prefix, name, like)
+        });
+        assert!(matches!(
+            why,
+            CoreError::Invalid(_) | CoreError::NotFound(_)
+        ));
+    }
+    copy(&b);
+    trash(&b, TrashKind::Team, "TSU");
+    let refused = || {
+        for (prefix, like) in [("TSU", "TST"), ("TSV", "TSU")] {
+            nothing_changes(&b, &owner_ctx(), |ctx| {
+                b.store.add_team_like(ctx, prefix, "Next", like)
+            });
+        }
+    };
+    refused();
+    empty(&b, &[(TrashKind::Team, &"TSU")]);
+    refused();
+}
+
+#[test]
+fn one_request_has_one_answer_and_only_the_owner_gets_it() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let ctx = owner_ctx();
+    let ask = |ctx: &_| b.store.add_team_like(ctx, "TSU", "Next", "TST");
+    let made = ask(&ctx).unwrap();
+    assert_eq!(made.took, ["Statuses", "Proof rules"]);
+    let mut other = a.ctx();
+    other.request_id = ctx.request_id;
+    assert!(matches!(
+        nothing_changes(&b, &other, ask),
+        CoreError::Forbidden(_)
+    ));
+    trash(&b, TrashKind::Team, "TST");
+    let at = newest_event(&b);
+    assert_eq!(ask(&ctx).unwrap(), made);
+    assert_eq!(newest_event(&b), at);
+    nothing_changes(&b, &ctx, |ctx| {
+        b.store.add_team_like(ctx, "TSU", "Next", "TSU")
+    });
+}
+
+#[test]
+fn two_callers_can_take_the_prefix_only_once() {
+    let b = Bench::quick();
+    label(&b, Some("TST"), "Small");
+    let at = newest_event(&b);
+    let add = |prefix| b.store.add_team_like(&owner_ctx(), prefix, "Next", "TST");
+    let (one, two) = thread::scope(|scope| {
+        let one = scope.spawn(|| add("TSU"));
+        let two = add("tsu");
+        (one.join().unwrap(), two)
+    });
+    assert!(matches!(
+        (one, two),
+        (Ok(_), Err(CoreError::Invalid(_))) | (Err(CoreError::Invalid(_)), Ok(_))
+    ));
+    assert_eq!(lines_after(&b, at).len(), 1);
+    assert_eq!(basics(&b).labels.len(), 2);
+}
+
+#[test]
+fn even_the_last_of_many_labels_comes_or_none_do() {
+    let b = Bench::quick();
+    seed(
+        &b,
+        "seed",
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 5000)
+         INSERT INTO labels(team_id, name) SELECT 1, 'Number ' || i FROM n",
+    );
+    copy(&b);
+    assert_eq!(basics(&b).labels.len(), 10000);
+    seed(
+        &b,
+        "seed",
+        "CREATE TRIGGER refuse_label BEFORE INSERT ON labels
+        WHEN new.name = 'Number 5000' BEGIN SELECT raise(ABORT, 'stop'); END",
+    );
+    nothing_changes(&b, &owner_ctx(), |ctx| {
+        b.store.add_team_like(ctx, "TSV", "More", "TST")
+    });
+}

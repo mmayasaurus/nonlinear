@@ -436,6 +436,11 @@ fn owner_ops() -> Vec<OwnerOp> {
             anyway: true,
             blocked_by: Vec::new(),
         },
+        OwnerOp::AddTeamLike {
+            prefix: "TSV".into(),
+            name: "Next".into(),
+            like: "TST".into(),
+        },
     ]
 }
 
@@ -464,6 +469,7 @@ fn owner_place(op: &OwnerOp) -> usize {
         OwnerOp::CallOwner { .. } => 18,
         OwnerOp::JoinLabels { .. } => 19,
         OwnerOp::FileIssue { .. } => 20,
+        OwnerOp::AddTeamLike { .. } => 21,
     }
 }
 

@@ -624,6 +624,7 @@ fn thing_of(conn: &Connection, event: &Event) -> Result<Binned, CoreError> {
         .unwrap_or(TrashKind::Issue);
     let id = match kind {
         TrashKind::Issue => event.issue,
+        TrashKind::Team if event.kind == "team.add" => event.after[name].as_i64(),
         _ => event.before[name].as_i64(),
     };
     Binned::numbered(conn, kind, id.unwrap_or_default())
@@ -684,9 +685,9 @@ pub(crate) fn turn_around(
     let (more, went) = came_in_since(tx.conn, &one, step)?.unzip();
     put_in(tx, &one, Some(event))?;
     let went = went.unwrap_or_default();
-    // One that was only filed hasn't been there before.
+    // Something new hasn't been there before.
     let again = match event.kind.as_str() {
-        "issue.create" => "",
+        "issue.create" | "team.add" => "",
         _ => " again",
     };
     Ok((
