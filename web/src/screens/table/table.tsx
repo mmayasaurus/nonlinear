@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react'
+import { createContext, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject, type SetStateAction } from 'react'
 import type { ColumnSize, TableState } from 'react-stately/useTableState'
 import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableHeader, TableStateContext } from 'react-aria-components/Table'
 import { Rect, TableLayout, Virtualizer } from 'react-aria-components/Virtualizer'
@@ -17,7 +17,7 @@ import { useRows } from '../issues/rows.ts'
 import { groupHead, issues } from '../issues/words.tsx'
 import { inNumbers } from './cells.tsx'
 import { columnsShown, ID, TITLE, withWidth, type ShownColumn } from './columns.ts'
-import { Editor, Typed } from './editors.tsx'
+import { Editor, Typed, type LeaveTyped } from './editors.tsx'
 import { cellNextTo, heldAt, inSentence, sortInAList, sortShown, sumOf, withoutSort, type At, type Held, type Way } from './order.ts'
 import { rowsOf } from './rows-of.ts'
 import { useSaving } from './saving.tsx'
@@ -93,11 +93,14 @@ interface Around {
   onOpen: (id: string, column: string) => void
   /** Saves what a cell says now and closes it. */
   onSave: ReturnType<typeof useSaving>['save']
-  onDone: (way?: Way) => void
+  onDone: (from: At, way?: Way) => void
+  onLeaving: (leave: LeaveTyped | null, was?: LeaveTyped) => void
   props: TableProps
   isFolded: (id: string) => boolean
   onFold: (id: string) => void
   columns: readonly ShownColumn[]
+  rows: readonly IssueRow[]
+  chosen: ReadonlySet<string>
   off: string | undefined
 }
 const InTable = createContext<Around | null>(null)
@@ -111,7 +114,7 @@ interface Props {
   its: ShownIssues
   props: TableProps
   open: OpenCell | null
-  setOpen: (open: OpenCell | null) => void
+  setOpen: Dispatch<SetStateAction<OpenCell | null>>
   /** The row that a question is about stays where it is, like that of an open cell. */
   asking: Held | null
   setAsking: (row: Held | null) => void
@@ -167,17 +170,20 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
     selectionManager?.setFocusedKey(cellKey(to))
     there?.focus()
   }
+  const leaveTyped = useRef<LeaveTyped | null>(null)
+  const [onLeaving] = useState(() => (leave: LeaveTyped | null, was?: LeaveTyped) => {
+    if (leave !== null) leaveTyped.current = leave
+    else if (!was || leaveTyped.current === was) leaveTyped.current = null
+  })
   const ids = () => ({ rows: rows.map(({ id }) => id), columns: columns.map(({ id }) => id) })
   /** Closes the cell, and the row goes where it belongs now. `way`: the focus goes on from it. */
-  const done = (way?: Way) => {
-    if (!open) return
-    const from = { row: open.id, column: open.column }
+  const done = (from: At, way?: Way) => {
     const all = ids()
     const cell = findCell(box.current, from)
     // What was in it gives the focus back first, or nothing would have it for a moment.
     if (document.activeElement && cell?.contains(document.activeElement)) cell.focus()
     if (way) go(cellNextTo(from, way, all.rows, all.columns))
-    setOpen(null)
+    setOpen((now) => (now?.id === from.row && now.column === from.column ? null : now))
   }
   const heading = (column: string) => box.current?.querySelector<HTMLElement>(`[data-heading="${CSS.escape(column)}"]`) ?? null
   /** Why a row doesn't show. Only of an issue that is gone it says so. */
@@ -206,6 +212,10 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
       toast({ text: off, icon: 'blocked' })
       return
     }
+    if (open && (open.id !== id || open.column !== column)) {
+      const left = leaveTyped.current?.()
+      if (left === 'stay' || left === 'asked') return
+    }
     if (change.as === 'yes_no') save({ id, column }, (all) => change.edits(all, change.value(row) !== true), change.value(row) === true ? 'No' : 'Yes')
     else setOpen({ id, column, held: heldAt(groups, id) })
   }
@@ -219,9 +229,10 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
   // What opened beside the table gives the focus back to its cell. Only then it goes on.
   const goOn = useEffectEvent((target: EventTarget | null) => {
     if (!open?.goes) return
-    const cell = findCell(box.current, { row: open.id, column: open.column })
-    if (target instanceof Node && cell?.contains(target)) done(open.goes)
-    else setOpen(null)
+    const from = { row: open.id, column: open.column }
+    const cell = findCell(box.current, from)
+    if (target instanceof Node && cell?.contains(target)) done(from, open.goes)
+    else setOpen((now) => (now?.id === from.row && now.column === from.column ? null : now))
   })
   const goes = open?.goes
   useEffect(() => {
@@ -268,7 +279,7 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
   return (
     <Look value={{ ...its, isChoosing }}>
       <InTable
-        value={{ open, pending, onOpen, onSave: save, onDone: done, props, columns, off, isFolded: (id) => folded.includes(id), onFold: fold }}
+        value={{ open, pending, onOpen, onSave: save, onDone: done, onLeaving, props, columns, rows, chosen, off, isFolded: (id) => folded.includes(id), onFold: fold }}
       >
         <div
           ref={box}
@@ -342,7 +353,11 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
                 disabledBehavior="selection"
                 onRowAction={(key) => {
                   if (heads.includes(String(key))) fold(String(key))
-                  else onAction(key)
+                  else {
+                    const left = leaveTyped.current?.()
+                    if (left === 'stay' || left === 'asked') return
+                    onAction(key)
+                  }
                 }}
                 {...(sort && { sortDescriptor: { column: sort.by, direction: sort.isDown ? 'descending' as const : 'ascending' as const } })}
                 onSortChange={({ column, direction }) => {
@@ -388,7 +403,7 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
             row={openRow}
             column={openColumn}
             known={known}
-            all={groups.flatMap((group) => group.rows)}
+            all={its.rows}
             today={today}
             off={off}
             find={() => find({ row: open.id, column: open.column })}
@@ -396,8 +411,8 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
             rows={rowsOf(open.id, chosen, rows, openColumn)}
             onSave={(...how) => save({ id: open.id, column: open.column }, ...how)}
             onClose={(way) => {
-              if (way) setOpen({ ...open, goes: way })
-              else setOpen(null)
+              const from = { id: open.id, column: open.column }
+              setOpen((now) => (now?.id === from.id && now.column === from.column ? (way ? { ...now, goes: way } : null) : now))
             }}
             {...(openColumn.own && props.onAddChoice && { onAddChoice: props.onAddChoice })}
           />
@@ -405,7 +420,7 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
         {asks}
         {!isNarrow && (
           <p className="table-foot">
-            {open || pending ? (
+            {open ?? pending ? (
               <>
                 <span aria-hidden="true"><Keys press={['Enter']} /> saves and goes down</span>
                 <span aria-hidden="true"><Keys press={['Tab']} /> saves and goes right</span>
@@ -541,7 +556,7 @@ function KeysAreTheField() {
 }
 
 function Inside({ row: its, column }: { row: IssueRow; column: ShownColumn }) {
-  const { open, pending, onOpen, onSave, onDone, props: { drafts }, off } = useInTable()
+  const { open, pending, onOpen, onSave, onDone, onLeaving, props: { drafts }, rows, chosen, off } = useInTable()
   const { change } = column
   const isOpen = open?.id === its.id && open.column === column.id && !open.goes
   const isAsked = pending?.id === its.id && pending.column === column.id
@@ -564,9 +579,14 @@ function Inside({ row: its, column }: { row: IssueRow; column: ShownColumn }) {
       <div className="table-inside" data-open>
         <KeysAreTheField />
         <Typed
-          {...{ row, change, drafts, off }} column={column}
+          key={cellKey({ row: row.id, column: column.id })}
+          {...{ row, change, drafts, off, onLeaving }}
+          rows={rowsOf(row.id, chosen, rows, column)}
+          column={column}
           onSave={(...how) => onSave({ id: row.id, column: column.id }, ...how)}
-          onClose={onDone}
+          onClose={(way) => {
+            onDone({ row: row.id, column: column.id }, way)
+          }}
         />
       </div>
     )

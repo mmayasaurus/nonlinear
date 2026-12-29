@@ -283,6 +283,10 @@ export function columnsShown({ columns, hidden = [], widths = {} }: Chosen, fiel
   })
 }
 
+/** The columns kept in the view, before a small window leaves any out by itself. */
+const keptColumns = (table: Chosen, fields: readonly OwnField[]) =>
+  columnsShown(table, fields, false).map((one) => one.id).filter((id) => !isFirst(id))
+
 /** These show now, in this order, and it is noted which fields were left out by then. */
 function withThese<T extends Chosen>(table: T, ids: readonly string[], fields: readonly OwnField[]): T {
   const columns = ids.filter((id) => !isFirst(id))
@@ -290,18 +294,22 @@ function withThese<T extends Chosen>(table: T, ids: readonly string[], fields: r
 }
 
 /** Shows a column or hides it. A new one comes where it stands in the list of all. */
-export function withColumn<T extends Chosen>(table: T, shown: readonly ShownColumn[], id: string, isOn: boolean, fields: readonly OwnField[]): T {
-  const now = shown.map((one) => one.id).filter((one) => one !== id)
-  if (!isOn) return withThese(table, now, fields)
+export function withColumn<T extends Chosen>(table: T, id: string, isOn: boolean, fields: readonly OwnField[]): T {
+  if (isFirst(id)) return table
   const order = allColumns(fields).map((one) => one.id)
+  if (isOn && !order.includes(id)) return table
+  const had = keptColumns(table, fields)
+  if (isOn && had.includes(id)) return withThese(table, had, fields)
+  const now = had.filter((one) => one !== id)
+  if (!isOn) return withThese(table, now, fields)
   const before = now.findLastIndex((one) => order.indexOf(one) < order.indexOf(id))
   return withThese(table, now.toSpliced(before + 1, 0, id), fields)
 }
 
 /** Puts a column before or after another one. */
-export function withMoved<T extends Chosen>(table: T, shown: readonly ShownColumn[], id: string, to: string, place: 'before' | 'after', fields: readonly OwnField[]): T {
-  const now = shown.map((one) => one.id)
-  if (id === to || !now.includes(id)) return table
+export function withMoved<T extends Chosen>(table: T, id: string, to: string, place: 'before' | 'after', fields: readonly OwnField[]): T {
+  const now = keptColumns(table, fields)
+  if (id === to || !now.includes(id) || !now.includes(to)) return table
   const others = now.filter((one) => one !== id)
   return withThese(table, others.toSpliced(others.indexOf(to) + (place === 'after' ? 1 : 0), 0, id), fields)
 }

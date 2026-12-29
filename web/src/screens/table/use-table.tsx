@@ -83,10 +83,10 @@ export function useTable(props: TableProps): AnotherWay {
             shown={shown.filter(isChosen)}
             others={allColumns(fields).filter((one) => isChosen(one) && !shown.some(({ id }) => id === one.id))}
             onColumn={(id, isOn) => {
-              onTable(withColumn(table, shown, id, isOn, fields))
+              onTable(withColumn(table, id, isOn, fields))
             }}
             onMove={(id, to, place) => {
-              onTable(withMoved(table, shown, id, to, place, fields))
+              onTable(withMoved(table, id, to, place, fields))
             }}
           />
         ),

@@ -37,6 +37,18 @@ describe('a row whose cell is open', () => {
     const only = heldAt(before, 'TST-4')
     expect(says(hold([group('one', a, b, c, d)], only, [a, b, c, d]))).toEqual(['one: 1 2 3', 'two: 4'])
   })
+  test('stays in place when the group right before its own goes away', () => {
+    const three = [group('one', a), group('two', b), group('three', c), group('four', d)]
+    const only = heldAt(three, 'TST-3')
+    // Group "two" is gone, and "one" is still above "three".
+    expect(says(hold([group('one', a, b), group('four', c, d)], only, [a, b, c, d]))).toEqual(['one: 1 2', 'three: 3', 'four: 4'])
+    // Both groups above are gone, and a new group came at the top, while "four" is still below.
+    const zero = group('zero', a, b)
+    expect(says(hold([zero, group('four', c, d)], only, [a, b, c, d]))).toEqual(['zero: 1 2', 'three: 3', 'four: 4'])
+    // Everything around it is gone except one group, and it was not the first one.
+    const last = heldAt([group('one', a), group('two', b)], 'TST-2')
+    expect(says(hold([group('zero', a, b)], last, [a, b]))).toEqual(['zero: 1', 'two: 2'])
+  })
   test('without one nothing changes', () => {
     expect(hold(before, null, [a, b, c, d])).toBe(before)
     expect(heldAt(before, 'TST-9')).toBeNull()

@@ -83,8 +83,10 @@ export interface Held {
   group: Omit<Group, 'rows'>
   /** The issues of that group above it, the nearest first. */
   above: readonly string[]
-  /** The group before that one. `null`: it was the first. */
-  after: string | null
+  /** The groups before that one, the nearest first. */
+  after: readonly string[]
+  /** The groups after that one, the nearest first. */
+  below: readonly string[]
 }
 
 export function heldAt(groups: readonly Group[], id: string): Held | null {
@@ -92,7 +94,13 @@ export function heldAt(groups: readonly Group[], id: string): Held | null {
   const group = groups[at]
   if (!group) return null
   const ids = group.rows.map((row) => row.id)
-  return { id, group: { id: group.id, of: group.of }, above: ids.slice(0, ids.indexOf(id)).reverse(), after: groups[at - 1]?.id ?? null }
+  return {
+    id,
+    group: { id: group.id, of: group.of },
+    above: ids.slice(0, ids.indexOf(id)).reverse(),
+    after: groups.slice(0, at).map((one) => one.id).reverse(),
+    below: groups.slice(at + 1).map((one) => one.id),
+  }
 }
 
 /** The row stays where it was as long as a cell of it is open, whatever it is sorted or
@@ -105,7 +113,12 @@ export function hold(groups: readonly Group[], held: Held | null, rows: readonly
     .map((group) => ({ ...group, rows: group.rows.filter(({ id }) => id !== held.id) }))
     .filter(({ id, rows: its }, i) => its.length > 0 || id === held.group.id || groups[i]?.rows.length === 0)
   if (!others.some(({ id }) => id === held.group.id)) {
-    others.splice(others.findIndex(({ id }) => id === held.after) + 1, 0, { ...held.group, rows: [] })
+    const after = held.after.find((id) => others.some((one) => one.id === id))
+    const below = after === undefined ? held.below.find((id) => others.some((one) => one.id === id)) : undefined
+    const at = after !== undefined ? others.findIndex(({ id }) => id === after) + 1
+      : below !== undefined ? others.findIndex(({ id }) => id === below)
+      : Math.min(held.after.length, others.length)
+    others.splice(at, 0, { ...held.group, rows: [] })
   }
   return others.map((group) => {
     if (group.id !== held.group.id) return group

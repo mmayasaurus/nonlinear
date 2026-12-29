@@ -19,6 +19,7 @@ import { inNumbers } from './cells.tsx'
 import { TITLE, type Changes, type Plain, type ShownColumn } from './columns.ts'
 import { inSentence, type At } from './order.ts'
 import { rowsOf } from './rows-of.ts'
+import { asTyped } from './typed.ts'
 
 // What happens between a value and the one function that hands it out.
 
@@ -27,9 +28,11 @@ export type Make = (rows: readonly IssueRow[]) => Edit[]
 /** `asked`: a question is open now, so the focus goes nowhere else. `gone`: the issue isn't in the
     table any more, so nothing was saved. */
 export type Saved = 'sent' | 'asked' | 'gone'
+/** What each issue held when somebody opened a cell or typed the first letter. */
+export type Seen = ReadonlyMap<string, Plain>
 interface HowSaved {
-  /** Somebody else changed the value since the cell was opened. */
-  isOther?: boolean
+  /** What each issue held before somebody changed it, to tell whether an agent changed it meanwhile. */
+  seen?: Seen
   /** What happens to several, if they don't simply get one value: "get “Bug” and lose “Docs”". */
   gets?: (isOne: boolean) => string
   /** The words as somebody typed them. If they aren't saved, they are said. */
@@ -39,6 +42,32 @@ interface HowSaved {
   then?: () => void
 }
 export type Save = (make: Make, says: string, how?: HowSaved) => Saved
+
+/** The comparable value of a cell, in the same form as a draft's `from` for typed fields. */
+export function seenValue(change: Changes, row: IssueRow, known: Known): Plain {
+  if (change.as === 'some') return null
+  if (change.as === 'one') return change.value(row, known)
+  if (change.as === 'text' || change.as === 'number' || change.as === 'link') return asTyped(change.value(row))
+  return change.value(row)
+}
+
+function isOther(row: IssueRow, change: Changes | undefined, seen: Seen | undefined, known: Known): boolean {
+  if (!change || change.as === 'some' || !seen?.has(row.id)) return false
+  return seenValue(change, row, known) !== seen.get(row.id)
+}
+
+/** Splits the issues that still differ into those that stayed as seen and those an agent changed. */
+function splitChanged(targets: readonly IssueRow[], make: Make, change: Changes | undefined, seen: Seen | undefined, known: Known) {
+  const same: IssueRow[] = []
+  const other: IssueRow[] = []
+  for (const row of targets) {
+    // Already has the wanted value: nothing to change, and nothing to ask about.
+    if (make([row]).length === 0) continue
+    if (isOther(row, change, seen, known)) other.push(row)
+    else same.push(row)
+  }
+  return { same, other }
+}
 
 type Cell = Pick<At, 'column'> & { id: string }
 
@@ -94,6 +123,18 @@ interface Asked extends HowSaved {
   says: string
 }
 
+interface BothAsked extends Asked {
+  /** Whether the words are still kept in `drafts` for this issue. */
+  isKept: boolean
+}
+
+interface Closed {
+  asked: Asked
+  says: string
+  isLost: boolean
+  note?: string
+}
+
 interface Saving {
   save: (cell: Cell, ...how: Parameters<Save>) => Saved
   /** The cell that is asked about, and its issue as it would be then. */
@@ -111,7 +152,7 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
   const change = useAsked()
   /** `ids`: all that it is about, from the top down. */
   const [several, setSeveral] = useState<(Asked & { ids: readonly string[] }) | null>(null)
-  const [both, setBoth] = useState<Asked | null>(null)
+  const [both, setBoth] = useState<readonly BothAsked[]>([])
   /** The issue about whose claim it is asked. That question is the one of all lists. */
   const [claimOf, setClaimOf] = useState<string>()
   const at = ({ id, column }: Cell): At => ({ row: id, column })
@@ -126,26 +167,55 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
     } else onEdit(edits, then)
   }
 
-  const save = (cell: Cell, make: Make, says: string, how: HowSaved = {}): Saved => {
-    const column = columnOf(cell)
-    const its = column ? rowsOf(cell.id, chosen, rows, column) : []
-    if (its.length === 0) return 'gone'
-    const edits = make(its)
-    const name = column?.name ?? ''
-    const isAsked = endings(rows, edits, known).length > 0
-    if (edits.length === 0) {
-      if (its.length > 1) toast({ text: `All ${String(its.length)} have that already.` })
-    } else if (its.length > 1 && !isAsked) {
-      onAsk(cell.id)
-      setSeveral({ ...how, name, cell, make, says, ids: its.map(({ id }) => id) })
-      return 'asked'
-    } else if (how.isOther) {
-      onAsk(cell.id)
-      setBoth({ ...how, name, cell, make, says })
+  /** Keeps what each issue held when the question began, unless the editor already noted it. */
+  const baseSeen = (targets: readonly IssueRow[], field: Changes | undefined, given?: Seen): Seen | undefined => {
+    if (!field || field.as === 'some') return undefined
+    const map = new Map(given)
+    for (const row of targets) if (!map.has(row.id)) map.set(row.id, seenValue(field, row, known))
+    return map
+  }
+
+  /** Sends what stayed as seen, and sends whatever an agent changed meanwhile to `<Both>`. */
+  const apply = (targets: readonly IssueRow[], asked: Asked): Saved => {
+    const { same, other } = splitChanged(targets, asked.make, columnOf(asked.cell)?.change, asked.seen, known)
+    const ownIsOther = other.some(({ id }) => id === asked.cell.id)
+    const sameEdits = asked.make(same)
+    const endsClaim = endings(rows, sameEdits, known).length > 0
+    if (sameEdits.length > 0) send(sameEdits, asked.cell, ownIsOther ? undefined : asked.then)
+    else if (other.length === 0) asked.then?.()
+    if (other.length > 0) {
+      const { then, ...rest } = asked
+      const added: BothAsked[] = other.map((row) => {
+        const isOwn = row.id === asked.cell.id
+        return { ...rest, cell: { id: row.id, column: asked.cell.column }, ...(isOwn && then && { then }), isKept: isOwn && then !== undefined }
+      })
+      if (!endsClaim && added[0]) onAsk(added[0].cell.id)
+      setBoth((prev) => [...prev, ...added])
       return 'asked'
     }
-    send(edits, cell, how.then)
-    return isAsked ? 'asked' : 'sent'
+    return endsClaim ? 'asked' : 'sent'
+  }
+
+  const save = (cell: Cell, make: Make, says: string, how: HowSaved = {}): Saved => {
+    const column = columnOf(cell)
+    const targets = column ? rowsOf(cell.id, chosen, rows, column) : []
+    if (targets.length === 0) return 'gone'
+    const edits = make(targets)
+    const name = column?.name ?? ''
+    if (edits.length === 0) {
+      if (targets.length > 1) toast({ text: `All ${String(targets.length)} have that already.` })
+      how.then?.()
+      return 'sent'
+    }
+    const seen = baseSeen(targets, column?.change, how.seen)
+    const asked: Asked = { ...how, ...(seen && { seen }), name, cell, make, says }
+    const isAsked = endings(rows, edits, known).length > 0
+    if (targets.length > 1 && !isAsked) {
+      onAsk(cell.id)
+      setSeveral({ ...asked, ids: targets.map(({ id }) => id) })
+      return 'asked'
+    }
+    return apply(targets, asked)
   }
 
   const now = several ? rows.filter(({ id }) => several.ids.includes(id)) : []
@@ -154,9 +224,6 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
   /** What the question hangs on: its own row, or the next one that it is about. */
   const on = several && edits.length > 0 ? nextOf(several.cell.id, several.ids, now) : undefined
   const isOver = several !== null && on === undefined
-  const bothRow = both && rows.find(({ id }) => id === both.cell.id)
-  const bothColumn = columnOf(both?.cell)
-  const isBothOver = both !== null && (!bothRow || !bothColumn)
 
   /** Nobody said yes. Everything is as it was, and what was typed is no draft that nobody sees. */
   const leave = (asked: NonNullable<typeof several>, byItself: boolean) => {
@@ -171,29 +238,45 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
     const isOne = asked.ids.length === 1
     return `It was about “${asked.name}”: ${issues(asked.ids.length)} ${getsOf(asked)(isOne)}.`
   }
-  /** A question that went by itself, and why. */
-  const [over, setOver] = useState<{ asked: Asked; says: string; isLost: boolean; note?: string } | null>(null)
+  /** Every question that went by itself in this render, and why. */
+  const [over, setOver] = useState<readonly Closed[]>([])
+  const closed: Closed[] = []
   if (several && isOver) {
     setSeveral(null)
     const [first] = now
-    setOver({
+    closed.push({
       asked: several, isLost: !first, ...(!first && { note: about(several) }),
       says: !first ? `None of these issues ${its.rows.some(({ id }) => several.ids.includes(id)) ? 'shows in this table' : 'is here'} any more. Nothing was changed.` : `${now.length === 1 ? `${first.id} has` : `All ${String(now.length)} have`} that by now.`,
     })
   }
-  if (both && isBothOver) {
-    setBoth(null)
-    setOver({ asked: both, isLost: true, says: `${bothRow ? 'The column is gone.' : whereIs(both.cell.id)} Nothing was changed.` })
+  const stillBoth: BothAsked[] = []
+  for (const one of both) {
+    const row = rows.find(({ id }) => id === one.cell.id)
+    const column = columnOf(one.cell)
+    if (!row || !column) {
+      closed.push({ asked: one, isLost: true, says: `${row ? 'The column is gone.' : whereIs(one.cell.id)} Nothing was changed.` })
+    } else if (one.make([row]).length === 0) {
+      closed.push({ asked: one, isLost: false, says: `${row.id} has that by now.` })
+    } else {
+      stillBoth.push(one)
+    }
   }
+  if (stillBoth.length < both.length) setBoth(stillBoth)
+  if (closed.length > 0) setOver(closed)
   useLayoutEffect(() => {
-    if (!over) return
-    const { asked: { typed, then }, says, isLost, note } = over
+    if (over.length === 0) return
     // Somebody may be pressing a key for what was asked before.
     restKeys()
-    // Words whose issue is gone stay a draft: that is what `YouWereWriting` shows.
-    if (!isLost) then?.()
-    toast({ text: says, ...(note !== undefined && { note }), ...(isLost && typed !== undefined && { note: `${note === undefined ? '' : `${note} `}You wrote: “${typed}”`, stays: true }) })
+    for (const { asked: { typed, then }, says, isLost, note } of over) {
+      // Words whose issue is gone stay a draft: that is what `YouWereWriting` shows.
+      if (!isLost) then?.()
+      toast({ text: says, ...(note !== undefined && { note }), ...(isLost && typed !== undefined && { note: `${note === undefined ? '' : `${note} `}You wrote: “${typed}”`, stays: true }) })
+    }
   }, [over])
+
+  const [currentBoth] = stillBoth
+  const bothRow = currentBoth && rows.find(({ id }) => id === currentBoth.cell.id)
+  const bothColumn = columnOf(currentBoth?.cell)
 
   // The question hangs on another row when its own one goes. The one before closes then, and that
   // is no answer.
@@ -224,34 +307,33 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
               return
             }
             setSeveral(null)
-            // What somebody else put there meanwhile is shown first, as always with one issue.
-            if (which === 'one' && own && several.isOther && several.make([own]).length > 0) setBoth(several)
-            else send(which === 'one' && own ? several.make([own]) : edits, several.cell, several.then)
+            apply(which === 'one' && own ? [own] : now, several)
           }}
         />
       )}
-      {both && bothRow && bothColumn?.change && (
+      {currentBoth && !claimOf && bothRow && bothColumn?.change && (
         <Both
+          key={`${currentBoth.cell.id}:${currentBoth.cell.column}`}
           row={bothRow}
           column={bothColumn}
-          there={inWords(bothColumn.change, bothRow, known, rows, today)}
-          mine={both.says}
+          there={inWords(bothColumn.change, bothRow, known, its.rows, today)}
+          mine={currentBoth.says}
           off={off}
-          returnTo={back(both.cell)}
+          returnTo={back(currentBoth.cell)}
           onClose={() => {
-            setBoth(null)
+            setBoth((prev) => prev.filter((one) => one !== currentBoth))
             // A text can be long. So it stays, and it is said where it is.
-            if (both.typed !== undefined) sayNotSaved(bothColumn.name, both.cell.id, both.typed, true)
+            if (currentBoth.typed !== undefined) sayNotSaved(bothColumn.name, currentBoth.cell.id, currentBoth.typed, currentBoth.isKept)
           }}
           onAnswer={(isMine) => {
-            setBoth(null)
-            send(isMine ? both.make([bothRow]) : [], both.cell, both.then)
+            setBoth((prev) => prev.filter((one) => one !== currentBoth))
+            send(isMine ? currentBoth.make([bothRow]) : [], currentBoth.cell, currentBoth.then)
           }}
         />
       )}
     </>
   )
-  return { save, asks, askedOf: several ? on : (both?.cell.id ?? claimOf), pending: several && own ? { ...several.cell, row: asItWouldBe(own, several.make([own]), known) } : null }
+  return { save, asks, askedOf: several ? on : (claimOf ?? currentBoth?.cell.id), pending: several && own ? { ...several.cell, row: asItWouldBe(own, several.make([own]), known) } : null }
 }
 
 const isShort = (value: string) => value.length <= 24

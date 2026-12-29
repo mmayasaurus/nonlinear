@@ -9,10 +9,21 @@ test('a number is read as it stands in the cell, and nothing else is taken for o
     const its = readTyped(typed, as('number'))
     return 'to' in its ? its.to : 'no'
   }
-  expect(['12', ' 3.5 ', '-4', '.5', '1,250.5', '1,250,000', '0', ''].map(read)).toEqual([12, 3.5, -4, 0.5, 1250.5, 1_250_000, 0, null])
+  expect(['12', '+12', ' 3.5 ', '12.', '-4', '.5', '-.5', '1,250.', '1,250.5', '-1,250,000', '1,250,000', '0', ''].map(read))
+    .toEqual([12, 12, 3.5, 12, -4, 0.5, -0.5, 1250, 1250.5, -1_250_000, 1_250_000, 0, null])
   // Many write 0.125 as "0,125". That is never 125.
-  const wrong = ['abc', '12h', '1,2', '0,125', '-0,125', '1250,500', '1,25,000', '1.5,000', '1e5', '0x10', 'Infinity', '1 2']
+  const wrong = ['abc', '12h', '1,2', '0,125', '-0,125', '1250,500', '1,25,000', '1.5,000', '1e5', '0x10', 'Infinity', '1 2', '.', '+', '-', '12..3']
   expect(wrong.map(read)).toEqual(wrong.map(() => 'no'))
+})
+
+test('a very long line of digits is read without slowing down', () => {
+  const number = as('number')
+  const began = performance.now()
+  expect(readTyped(`${'1'.repeat(100_000)}a`, number)).toEqual({ wrong: 'Write a number, such as 12 or 3.5.' })
+  expect(readTyped(`${'1'.repeat(50_000)}.${'1'.repeat(50_000)}a`, number)).toEqual({ wrong: 'Write a number, such as 12 or 3.5.' })
+  expect(readTyped(`1${',000'.repeat(33_333)}a`, number)).toEqual({ wrong: 'Write a number, such as 12 or 3.5.' })
+  expect(readTyped(`1${'.'.repeat(1)}${'0'.repeat(100_000)}`, number)).toEqual({ to: 1 })
+  expect(performance.now() - began).toBeLessThan(200)
 })
 
 test('an address gets its beginning, and only one of the internet is taken', () => {

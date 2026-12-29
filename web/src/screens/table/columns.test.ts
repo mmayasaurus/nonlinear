@@ -120,22 +120,46 @@ test('columns are shown where they belong, hidden and moved', () => {
   const start = { columns: ['status', 'due'], hidden: ['own 1', 'own 2'], widths: { due: 140 } }
   const two = fields.slice(0, 2)
   const ids = (table: TableChoice) => shows(table, false, two).slice(2)
-  const shown = columnsShown(start, two, false)
-  expect(ids(withColumn(start, shown, 'who', true, two))).toEqual(['status', 'who', 'due'])
-  expect(ids(withColumn(start, shown, 'own 2', true, two))).toEqual(['status', 'due', 'own 2'])
-  expect(ids(withColumn(start, shown, 'due', false, two))).toEqual(['status'])
-  expect(ids(withMoved(start, shown, 'due', 'status', 'before', two))).toEqual(['due', 'status'])
-  expect(ids(withMoved(start, shown, 'status', 'due', 'after', two))).toEqual(['due', 'status'])
-  expect(ids(withMoved(start, shown, 'status', 'status', 'after', two))).toEqual(['status', 'due'])
+  expect(ids(withColumn(start, 'who', true, two))).toEqual(['status', 'who', 'due'])
+  expect(ids(withColumn(start, 'own 2', true, two))).toEqual(['status', 'due', 'own 2'])
+  expect(ids(withColumn(start, 'due', false, two))).toEqual(['status'])
+  expect(ids(withMoved(start, 'due', 'status', 'before', two))).toEqual(['due', 'status'])
+  expect(ids(withMoved(start, 'status', 'due', 'after', two))).toEqual(['due', 'status'])
+  expect(ids(withMoved(start, 'status', 'status', 'after', two))).toEqual(['status', 'due'])
+  // A goal that isn't shown changes nothing.
+  const three = { columns: ['status', 'who', 'due'], hidden: ['own 1', 'own 2'] }
+  expect(withMoved(three, 'status', 'priority', 'before', two)).toBe(three)
+  expect(withMoved(three, 'due', 'priority', 'after', two)).toBe(three)
+  expect(withMoved(three, 'who', 'title', 'before', two)).toBe(three)
   // Nobody asked for another width.
-  expect(withMoved(start, shown, 'due', 'status', 'before', two).widths).toEqual({ due: 140 })
+  expect(withMoved(start, 'due', 'status', 'before', two).widths).toEqual({ due: 140 })
+})
+
+test('what a small window leaves out by itself is never saved as hidden', () => {
+  // Showing a column keeps status and own yes_no (own 4) in what is kept.
+  const withPriority = withColumn({}, 'priority', true, fields)
+  expect(withPriority).toEqual({ columns: ['status', 'who', 'due', 'priority', 'own 1', 'own 2', 'own 3', 'own 4', 'own 5', 'own 6', 'own 7'], hidden: [] })
+  // Showing status doesn't put own yes_no into hidden either.
+  const withStatus = withColumn({}, 'status', true, fields)
+  expect(withStatus).toEqual({ columns: ['status', 'who', 'due', 'own 1', 'own 2', 'own 3', 'own 4', 'own 5', 'own 6', 'own 7'], hidden: [] })
+  // Hiding one column removes only that one.
+  const withoutDue = withColumn({}, 'due', false, fields)
+  expect(withoutDue).toEqual({ columns: ['status', 'who', 'own 1', 'own 2', 'own 3', 'own 4', 'own 5', 'own 6', 'own 7'], hidden: [] })
+  // Moving one column changes only its place.
+  const moved = withMoved({}, 'own 2', 'due', 'before', fields)
+  expect(moved).toEqual({ columns: ['status', 'who', 'own 2', 'due', 'own 1', 'own 3', 'own 4', 'own 5', 'own 6', 'own 7'], hidden: [] })
+  // Widening the window keeps what the small window had left out.
+  expect(shows(withPriority, false)).toContain('status')
+  expect(shows(withPriority, false)).toContain('own 4')
+  expect(shows(moved, false)).toContain('status')
+  expect(shows(moved, false)).toContain('own 4')
 })
 
 test('a field that is made later shows, whatever was done with the columns before', () => {
   const [first, second, third] = fields
   if (!first || !second || !third) throw new Error('There are no fields.')
   const before = [first, second]
-  const hidden = withColumn({}, columnsShown({}, before, false), 'own 1', false, before)
+  const hidden = withColumn({}, 'own 1', false, before)
   expect(shows(hidden, false, before)).toEqual(['id', 'title', 'status', 'who', 'due', 'own 2'])
   // The one that somebody took out stays out.
   expect(shows(hidden, false, [...before, third])).toEqual(['id', 'title', 'status', 'who', 'due', 'own 2', 'own 3'])

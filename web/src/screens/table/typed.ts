@@ -10,7 +10,7 @@ export function readTyped(typed: string, change: Extract<Changes, { edits: (rows
     // "0,125", so that is asked about and not taken for something.
     const plain = /^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(text) ? text.replaceAll(',', '') : text
     const much = Number(plain)
-    return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(plain) && Number.isFinite(much) ? { to: much } : { wrong: 'Write a number, such as 12 or 3.5.' }
+    return /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(plain) && Number.isFinite(much) ? { to: much } : { wrong: 'Write a number, such as 12 or 3.5.' }
   }
   if (change.as === 'link') {
     const address = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`
