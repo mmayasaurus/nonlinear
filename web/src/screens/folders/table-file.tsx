@@ -43,6 +43,8 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
       }}
       onOpenIn={onOpenIn}
       onSave={onSave}
+      // It gives the focus to the cell that had it last.
+      toField={() => document.querySelector<HTMLElement>('.folder-open .grid')}
       off={off}
       foot="A row that you don’t touch stays as it was, letter by letter."
       footRight="It holds text, and never works anything out."

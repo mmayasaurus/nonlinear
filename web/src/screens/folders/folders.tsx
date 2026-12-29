@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
@@ -6,6 +6,7 @@ import { toast } from '../../parts/toast.tsx'
 import type { OldVersions, PageChanges } from '../docs/made-of.ts'
 import { Versions } from '../docs/versions.tsx'
 import '../docs/docs.css'
+import { plainName } from '../files/kinds.ts'
 import { Panes } from '../panes/panes.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
@@ -15,11 +16,13 @@ import { KeysFile } from './keys-file.tsx'
 import { IsAway, Listing } from './listing.tsx'
 import type { Folder, FolderEntry, OpenKeys, OpenNote, OpenTable, OpenText, OutsideChange } from './made-of.ts'
 import { Note } from './note.tsx'
+import { isNowhere, toList, toOpen } from './places.ts'
 import { TableFile } from './table-file.tsx'
 import { TextFile } from './text-file.tsx'
 import { FolderTree, type Seen } from './tree.tsx'
 import { CHANGED, WayBack } from './way-back.tsx'
-import { folderOf, waysTo } from './words.ts'
+import { folderOf, plainEntry, waysTo } from './words.ts'
+import { hasWrittenKeys } from './written-keys.ts'
 import './folders.css'
 
 /** What is asked of the store for the file that is open. Each is a hook, and is called for one file
@@ -47,7 +50,9 @@ export interface FoldersProps extends FileHooks, PageChanges {
   isAtChanges: boolean
   onOpen: (path: string) => void
   seen: Seen
-  onLook: (path: string) => void
+  /** Looks into a folder. What is in it comes with `seen`. It is asked for once somebody unfolds it, or
+      opens it, or opens something in it. */
+  onLook: (path: string) => Promise<void>
   changes: readonly OutsideChange[] | undefined
   docsHref: string
   settingsHref: string
@@ -77,9 +82,13 @@ const NEW = 'New note'
 
 /** A folder of the Mac in Docs: what lies in it at the left, and at the right what is open. */
 export function Folders(props: FoldersProps) {
-  const { folder, open, entry, isAtChanges, onOpen, seen, onLook, changes, docsHref, settingsHref, changesHref, hrefOf, onNewNote, onAddFolder, onShowInFinder, useFound, off } = props
+  const { folder: given, open, entry: its, isAtChanges, onOpen, seen: all, changes, docsHref, settingsHref, changesHref, hrefOf, onNewNote, onAddFolder, onShowInFinder, useFound, off } = props
+  const folder = useMemo(() => plainEntry(given), [given])
+  const seen = useMemo(() => Object.fromEntries(Object.entries(all).map(([path, some]) => [path, some.map(plainEntry)])), [all])
+  const entry = useMemo(() => (its ? plainEntry(its) : its), [its])
   const [words, setWords] = useState('')
-  const found = useFound(words.trim())
+  const hits = useFound(words.trim())
+  const found = useMemo(() => hits?.map(plainEntry), [hits])
   /** The note that was made here last. */
   const [fresh, setFresh] = useState<string | null>(null)
   /** Those that were put in the trash here. */
@@ -92,6 +101,44 @@ export function Folders(props: FoldersProps) {
   })
   const textOff = off ?? (folder.away ? `Not while the disk “${folder.away.disk}” isn’t here` : folder.write ? undefined : 'First let Nonlinear write here, in the settings of this folder')
   const isFolder = open === '' || entry?.kind === 'folder'
+  /** The folder that somebody unfolded last. What is wrong with one that is open stands at the right. */
+  const [unfolded, setUnfolded] = useState<string | null>(null)
+  /** Why a folder wasn't looked into, by its path. */
+  const [refused, setRefused] = useState<Readonly<Record<string, string>>>({})
+  const look = (path: string) => {
+    const said = (why?: string) => {
+      setRefused((before) => ({ ...Object.fromEntries(Object.entries(before).filter(([one]) => one !== path)), ...(why !== undefined && { [path]: why }) }))
+    }
+    send(`look ${path}`, () => {
+      said()
+      return props.onLook(path).catch((why: unknown) => {
+        said(why instanceof Error && why.message ? why.message : 'Try again in a moment.')
+      })
+    })
+  }
+  const notUnfolded = unfolded === null || unfolded === open ? undefined : refused[unfolded]
+  // What is open, and all around it: the list is unfolded down to there.
+  const needed = ['', ...waysTo(open), ...(isFolder && open !== '' ? [open] : [])].filter((path) => all[path] === undefined).join('\n')
+  const isMissing = all[''] === undefined || needed !== ''
+  const lookInto = useEffectEvent(look)
+  useEffect(() => {
+    if (isMissing && off === undefined) for (const path of needed.split('\n')) lookInto(path)
+  }, [needed, isMissing, off])
+  // With what was open, or with the list in a small window, whatever had the focus there is gone.
+  const at = isAtChanges ? null : open
+  const wasAt = useRef(at)
+  /** A note was put in the trash here, so the list has the focus. */
+  const isTrashed = useRef(false)
+  useLayoutEffect(() => {
+    if (wasAt.current === at) return
+    wasAt.current = at
+    const where = isTrashed.current ? toList : toOpen
+    isTrashed.current = false
+    // After whatever hands the focus on by itself. The list of a folder gives it to the whole window.
+    queueMicrotask(() => {
+      if (isNowhere() || document.activeElement?.matches('main') === true) where()?.focus()
+    })
+  }, [at])
   const steps = [
     { name: 'Docs', href: docsHref },
     { name: 'Folders' },
@@ -100,7 +147,7 @@ export function Folders(props: FoldersProps) {
       ? [{ name: CHANGED }]
       : open === ''
         ? []
-        : [...waysTo(open).map((path) => ({ name: path.slice(path.lastIndexOf('/') + 1), href: hrefOf(path) })), { name: entry?.name ?? open.slice(open.lastIndexOf('/') + 1) }]),
+        : [...waysTo(open).map((path) => ({ name: plainName(path.slice(path.lastIndexOf('/') + 1)), href: hrefOf(path) })), { name: entry?.name ?? plainName(open.slice(open.lastIndexOf('/') + 1)) }]),
   ]
   const isAtRoot = open === '' && !isAtChanges
   const showInFinder = () => {
@@ -129,14 +176,20 @@ export function Folders(props: FoldersProps) {
             <FolderTree
               name={folder.name}
               seen={seen}
-              onLook={onLook}
+              onLook={(path) => {
+                setUnfolded(path)
+                look(path)
+              }}
+              refused={refused}
               open={isAtChanges ? '' : open}
               isFile={open !== '' && !isFolder}
               onOpen={onOpen}
-              found={words.trim() === '' ? undefined : (found ?? [])}
+              isSearching={words.trim() !== ''}
+              found={found}
               isOwn={(path) => own.current.has(path)}
             />
             <div className="docs-list-foot">
+              {notUnfolded !== undefined && <Refused what={`“${plainName(unfolded?.split('/').at(-1) ?? '')}” wasn’t looked into.`}>{notUnfolded}</Refused>}
               {making.problem !== undefined && <Refused what="There is no new note.">{making.problem}</Refused>}
               <Button
                 icon="plus"
@@ -166,14 +219,22 @@ export function Folders(props: FoldersProps) {
               <Opened
                 key={isFolder ? 'folder' : (entry?.path ?? open)}
                 {...props}
+                {...{ folder, seen, entry }}
+                problem={refused[open]}
+                onLookInto={() => {
+                  look(open)
+                }}
                 textOff={textOff}
                 isNew={fresh !== null && fresh === open}
+                isLeft={(path) => now.current !== path && folderOf(path) !== now.current}
                 onSeen={() => {
                   setFresh(null)
                 }}
                 onGone={(path) => {
                   own.current.add(path)
-                  if (now.current === path) onOpen(folderOf(path))
+                  if (now.current !== path) return
+                  isTrashed.current = true
+                  onOpen(folderOf(path))
                 }}
               />
             )}
@@ -186,7 +247,12 @@ export function Folders(props: FoldersProps) {
 
 interface OpenedProps extends FoldersProps {
   textOff: string | undefined
+  /** Why the folder that is open wasn't looked into, if that is so. */
+  problem: string | undefined
+  onLookInto: () => void
   isNew: boolean
+  /** Somebody has opened something else, and the note is still there. */
+  isLeft: (path: string) => boolean
   onSeen: () => void
   /** Somebody here put it in the trash. */
   onGone: (path: string) => void
@@ -205,18 +271,17 @@ function Opened(props: OpenedProps) {
     })
   }
   if (open === '' || entry?.kind === 'folder') {
-    return <Listing key={open} {...{ folder, hrefOf, settingsHref, onOpen, onLookAgain }} name={entry?.name ?? folder.name} entries={seen[open]} />
+    return <Listing key={open} {...{ folder, hrefOf, settingsHref, onOpen, onLookAgain }} name={entry?.name ?? folder.name} entries={seen[open]} problem={props.problem} onLook={props.onLookInto} />
   }
   if (entry === undefined) return <p className="docs-waits" aria-busy="true">Opening the file…</p>
-  if (entry === null) return <Gone what="file" />
-  if (entry.kind === 'note') return <OpenedNote {...props} entry={entry} />
-  if (entry.kind === 'text') return <WithText name={entry.name} path={open} useText={useText} onOpenIn={openIn} off={textOff} />
-  if (entry.kind === 'table') return <WithTable name={entry.name} path={open} useTable={useTable} onOpenIn={openIn} off={textOff} />
-  if (entry.kind === 'keys') {
+  if (entry === null && !hasWrittenKeys(folder.id, open)) return <Gone what="file" />
+  if (entry === null || entry.kind === 'keys') {
     return (
       <KeysFile
+        folder={folder}
         path={open}
-        name={entry.name}
+        name={entry?.name ?? plainName(open.slice(open.lastIndexOf('/') + 1))}
+        isGone={now === null}
         useKeys={useKeys}
         onShowInFinder={() => {
           onShowInFinder(open).catch((why: unknown) => {
@@ -232,6 +297,9 @@ function Opened(props: OpenedProps) {
       />
     )
   }
+  if (entry.kind === 'note') return <OpenedNote {...props} entry={entry} />
+  if (entry.kind === 'text') return <WithText name={entry.name} path={open} useText={useText} onOpenIn={openIn} off={textOff} />
+  if (entry.kind === 'table') return <WithTable name={entry.name} path={open} useTable={useTable} onOpenIn={openIn} off={textOff} />
   return now === null ? <Gone what="file" /> : showFile(entry)
 }
 
@@ -250,18 +318,18 @@ function WithTable({ path, useTable, ...rest }: WithProps & Pick<FileHooks, 'use
   return <TableFile {...rest} open={useTable(path)} />
 }
 
-/** Who has the focus once the note is gone: its folder in the list, which is open then, or what is
-    open where there is no room for a list. */
-const afterNote = () =>
-  ['.folder-list [aria-current]', '.folder-list [role=treegrid]', '.folder-open']
-    .map((one) => document.querySelector<HTMLElement>(one))
-    .find((one) => one?.checkVisibility() === true)
-
 function OpenedNote({ entry, useNote, usePageVersions, onGone, seen, hrefOf, ...props }: OpenedProps & { entry: FolderEntry }) {
   const { path } = entry
   const [isAtVersions, setAtVersions] = useState(false)
   const open = useNote(path, props.isAboutOpen)
-  const { page, text, name, writing } = open
+  const { page: its, text, name, writing } = open
+  const page = useMemo(() => (its ? plainEntry(its) : its), [its])
+  const wasAtVersions = useRef(false)
+  useLayoutEffect(() => {
+    // Whoever comes back from the versions finds the name, as at a page.
+    if (wasAtVersions.current && !isAtVersions && isNowhere()) document.querySelector<HTMLElement>('.folder-open .docs-name-words')?.focus()
+    wasAtVersions.current = isAtVersions
+  }, [isAtVersions])
   // As in other programs that keep notes: by the name alone, wherever the note lies. The nearest one
   // of what was seen counts, and whoever looks further than that is the server.
   const linked = (to: string) => {
@@ -303,7 +371,7 @@ function OpenedNote({ entry, useNote, usePageVersions, onGone, seen, hrefOf, ...
           setAtVersions(false)
         }}
         pages={linked}
-        returnTo={() => document.querySelector<HTMLElement>('.folder-open')}
+        returnTo={toOpen}
         ownerName={props.ownerName}
         faceOf={props.faceOf}
         off={props.textOff}
@@ -313,14 +381,14 @@ function OpenedNote({ entry, useNote, usePageVersions, onGone, seen, hrefOf, ...
   return (
     <Note
       {...props}
-      file={path.slice(path.lastIndexOf('/') + 1)}
+      file={plainName(path.slice(path.lastIndexOf('/') + 1))}
       page={page}
       open={open}
       onVersions={() => {
         setAtVersions(true)
       }}
       pages={linked}
-      returnTo={afterNote}
+      returnTo={() => (props.isLeft(path) ? toOpen() : toList())}
       onTrash={async (id) => {
         await props.onTrash(id)
         toast({ text: `“${page.name}” is in the Mac’s trash`, icon: 'trash' })

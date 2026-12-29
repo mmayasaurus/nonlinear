@@ -17,6 +17,8 @@ interface TextFileProps {
   footRight?: string
 }
 
+const plainLines = (text: string) => text.replace(/\r\n?/g, '\n')
+
 /** A file that is plain text, such as code. It is saved with ⌘S, because a program may be waiting
     for it and half a line would break that. */
 export function TextFile({ name, open: { text, writing, isSaving }, onSave, onOpenIn, off, foot, footRight }: TextFileProps) {
@@ -37,8 +39,11 @@ export function TextFile({ name, open: { text, writing, isSaving }, onSave, onOp
     )
   }
   const { state } = writing
+  // A field knows only one kind of line end, and the core puts back those of the file. Else one
+  // letter would be a change of every line.
+  const [file, shown] = [plainLines(text), plainLines(writing.value)]
   // Whoever takes back all that they wrote has nothing to save.
-  const isUnsaved = writing.isWritten && writing.value !== text
+  const isUnsaved = writing.isWritten && shown !== file
   return (
     <FileFrame
       name={name}
@@ -53,6 +58,7 @@ export function TextFile({ name, open: { text, writing, isSaving }, onSave, onOp
       }}
       onOpenIn={onOpenIn}
       onSave={onSave ?? writing.saveShown}
+      toField={() => field.current}
       off={off}
       foot={<><Icon name="check" size={15} /> {foot ?? 'What you write is kept as a draft, even if the Mac loses power.'}</>}
       footRight={footRight ?? 'Notes save by themselves. Other files wait for ⌘S.'}
@@ -60,8 +66,8 @@ export function TextFile({ name, open: { text, writing, isSaving }, onSave, onOp
       {state && 'says' in state && !isSaving && <div className="file-refused"><Refused what="It isn’t saved.">{state.says}</Refused></div>}
       <CodeField
         name={name}
-        file={text}
-        text={writing.value}
+        file={file}
+        text={shown}
         onText={(now) => {
           setWritten(true)
           writing.onChange(now)

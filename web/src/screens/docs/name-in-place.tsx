@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefO
 import { Button, MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { plainName } from '../files/kinds.ts'
 import { useLeaving } from '../issue/in-place.tsx'
 import type { Writing } from '../panes/store.ts'
 
@@ -65,7 +66,7 @@ export function NameInPlace({ writing, name, startsHere, back, onWriting, off }:
             setWriting(true)
           }}
         >
-          <Words>{isEmpty ? name : writing.value}</Words>
+          <Words>{plainName(isEmpty ? name : writing.value)}</Words>
         </MayBeOff>
       </h2>
     )

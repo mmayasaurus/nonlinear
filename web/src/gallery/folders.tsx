@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
 import { Button } from '../parts/button.tsx'
 import { Empty } from '../parts/empty.tsx'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
@@ -13,7 +13,7 @@ import { useLook } from '../theme/look.ts'
 import { asked, howMany } from './asked.ts'
 import { about, compared, crew, now, projects } from './docs-data.ts'
 import { Said, useAgents, useWriting } from './docs.tsx'
-import { changes as allChanges, code, costs, ideas, ideasOut, ideasWhole, keys, manyChanges, manyEntries, manyRows, notes, oldNotes, out, seen as firstSeen, seenOld, unseen } from './folders-data.ts'
+import { changes as allChanges, code, costs, ideas, ideasOut, ideasWhole, keys, manyChanges, manyEntries, manyRows, notes, oldNotes, out, seen as firstSeen, seenOld, turned, unseen } from './folders-data.ts'
 import { madeUp } from './made-up-store.ts'
 import './screens-waiting.css'
 
@@ -23,6 +23,9 @@ import './screens-waiting.css'
 // - `away`: its disk isn't here. `look`: Nonlinear may only look. `rows=20000`: a long table
 // - `changes=150` and `entries=150`: many changes, and many notes in the folder "Work"
 // - `tags`: the note "Colors" is nothing but its tags
+// - `agents`: agents may read it, also files that may hold passwords. `seeks`: a search has no answer until `finds`
+// - `later`: nobody has looked into any folder yet. `turned`: a file whose name turns its letters around
+// - `windows`: the lines of the script end as on Windows
 // - `off`, `slow` and `fails`, as in the other pages
 // A test says what happens meanwhile with the event `gallery-do`.
 
@@ -41,15 +44,17 @@ export function FolderScreens() {
   useLook(asked())
   const [store] = useState(madeUp)
   const isAway = from.has('away')
-  const [folder, setFolder] = useState(() => ({ ...(isAway ? oldNotes : notes), ...(from.has('look') && { write: false }) }))
-  const [seen, setSeen] = useState<Seen>(isAway ? seenOld : howMany(from.get('entries')) > 0 ? { ...firstSeen, Work: manyEntries(howMany(from.get('entries'))) } : firstSeen)
+  const [folder, setFolder] = useState(() => ({ ...(isAway ? oldNotes : notes), ...(from.has('look') && { write: false }), ...(from.has('agents') && { agents: 'read' as const, agents_see_keys: true }) }))
+  const [seen, setSeen] = useState<Seen>(from.has('later') ? {} : from.has('turned') ? { ...firstSeen, Work: [turned] } : isAway ? seenOld : howMany(from.get('entries')) > 0 ? { ...firstSeen, Work: manyEntries(howMany(from.get('entries'))) } : firstSeen)
   const [open, setOpen] = useState(from.get('open') ?? '')
+  const [choice, setChoice] = useState({ name: 'Notes', path: '~/Documents/Notes', notes: 148 })
+  const [isFinding, setFinding] = useState(from.has('seeks'))
   const [isAtChanges, setAtChanges] = useState(from.has('changes'))
   const [isAdding, setAdding] = useState(from.has('add'))
-  const [isAboutOpen, setAbout] = useState(false)
+  const [isAboutOpen, setAbout] = useState(from.has('about'))
   const [off, setOff] = useState(from.has('off') ? AWAY : undefined)
   const [changes, setChanges] = useState(() => (howMany(from.get('changes')) > 0 ? manyChanges(howMany(from.get('changes'))) : allChanges))
-  const [texts, setTexts] = useState<Readonly<Record<string, string>>>({ [IDEAS]: from.has('out') ? ideasOut : ideas, ...(from.has('tags') && { 'Work/Colors.md': '---\ntags: [blue]\n---' }), 'Work/count-words.js': code, 'Work/keys.env': keys })
+  const [texts, setTexts] = useState<Readonly<Record<string, string>>>({ [IDEAS]: from.has('out') ? ideasOut : ideas, ...(from.has('tags') && { 'Work/Colors.md': '---\ntags: [blue]\n---' }), 'Work/count-words.js': from.has('windows') ? code.replaceAll('\n', '\r\n') : code, 'Work/keys.env': keys })
   const [views, setViews] = useState<Readonly<Record<string, Partial<PageView>>>>({
     [IDEAS]: from.has('out') ? { left_out: { by: 'outside', at: now - 5_000, version: 4, pieces: out.texts.map((text) => ({ line: out.line, text, written_at: now - 4 * 60_000 })) } } : {},
   })
@@ -86,6 +91,12 @@ export function FolderScreens() {
     },
     answers: () => {
       store.hold(false)
+    },
+    finds: () => {
+      setFinding(false)
+    },
+    'disk-goes': () => {
+      setFolder({ ...folder, away: { disk: 'Blue disk', seen_at: Date.now() } })
     },
     'open-goes': () => {
       goes(open)
@@ -125,28 +136,11 @@ export function FolderScreens() {
     })
     return { text, writing, isSaving: writing.isSaving }
   }
-  const useKeys = (path: string, isShown: boolean): OpenKeys => {
-    const text = texts[path] ?? ''
-    const [written, setWritten] = useState<string>()
-    const [says, setSays] = useState<string>()
-    const [isGoing, setGoing] = useState(false)
-    return {
-      text: isShown ? text : undefined,
-      isSaving: isGoing,
-      writing: {
-        value: written ?? text, isWritten: written !== undefined && written !== text, state: says === undefined ? undefined : { state: 'refused', says },
-        onChange: setWritten, saveTyped: () => undefined, saveShown: () => undefined, reset: () => { setWritten(undefined) },
-      },
-      onSave: (keepsOld) => {
-        setGoing(true)
-        setSays(undefined)
-        // Nobody reads the words of such a file in what was sent.
-        does({ save_file: { path, keeps_old: keepsOld } }, () => { setText(path, written ?? text) })
-          .then(() => { setWritten(undefined) }, (why: unknown) => { setSays(why instanceof Error ? why.message : String(why)) })
-          .finally(() => { setGoing(false) })
-      },
-    }
-  }
+  const useKeys = (path: string, isShown: boolean): OpenKeys => ({
+    text: !all.some((one) => one.path === path) ? null : isShown ? (texts[path] ?? '') : undefined,
+    // Nobody reads the words of such a file in what was sent.
+    onSave: ({ text, keeps_old }) => does({ save_file: { path, keeps_old } }, () => { setText(path, text) }),
+  })
   const useTable = (path: string): OpenTable => ({
     table: all.some((one) => one.path === path) ? table : null, changes: cells, onChanges: setCells, isSaving, problem,
     onSave: () => {
@@ -159,7 +153,7 @@ export function FolderScreens() {
         .finally(() => { setSaving(false) })
     },
   })
-  const useFound = (words: string) => (words === '' ? undefined : [...all, ...Object.values(unseen).flat()].filter((one, i, some) => some.findIndex(({ path }) => path === one.path) === i && one.name.toLowerCase().includes(words.toLowerCase())))
+  const useFound = (words: string) => (words === '' || isFinding ? undefined : [...all, ...Object.values(unseen).flat()].filter((one, i, some) => some.findIndex(({ path }) => path === one.path) === i && one.name.toLowerCase().includes(words.toLowerCase())))
 
   const go = (path: string) => {
     setAtChanges(false)
@@ -168,13 +162,25 @@ export function FolderScreens() {
     const more = Object.fromEntries(Object.entries(unseen).filter(([at]) => path.startsWith(`${at}/`) && !seen[at]))
     if (Object.keys(more).length > 0) setSeen({ ...seen, ...more })
   }
+  const goTo = useEffectEvent(() => {
+    const path = decodeURI(window.location.hash.slice(1))
+    if (path === 'changes') setAtChanges(true)
+    else if (Object.values({ ...unseen, ...seen }).flat().some((one) => one.path === path) || path === '') go(path)
+  })
+  // The links are those of the app: they lead to a file by its address.
+  useEffect(() => {
+    window.addEventListener('hashchange', goTo)
+    return () => {
+      window.removeEventListener('hashchange', goTo)
+    }
+  }, [])
   const nothing = () => does({}, () => undefined)
   const screen: ReactNode = isAdding ? (
     <AddFolder
-      choice={{ name: 'Notes', path: '~/Documents/Notes', notes: 148 }}
+      choice={choice}
       projects={projects}
       docsHref="#docs"
-      onChoose={() => does({ choose_folder: {} }, () => undefined)}
+      onChoose={() => does({ choose_folder: {} }, () => { setChoice({ name: 'Diary', path: '~/Documents/Diary', notes: 12 }) })}
       onAdd={(folder) => does({ add_folder: folder }, () => { setAdding(false) })}
       onCancel={() => { setAdding(false) }}
       off={off}
@@ -187,12 +193,12 @@ export function FolderScreens() {
       isAtChanges={isAtChanges}
       onOpen={go}
       seen={seen}
-      onLook={(path) => {
+      onLook={(path) =>
         store.ask(JSON.stringify({ folder: { id: folder.id, path } }), () => {
-          setSeen((before) => ({ ...before, [path]: unseen[path] ?? [] }))
+          setSeen((before) => ({ ...before, [path]: unseen[path] ?? firstSeen[path] ?? [] }))
           return undefined
-        }).catch(() => undefined)
-      }}
+        })
+      }
       changes={changes}
       docsHref="#docs"
       settingsHref="#folder-1"

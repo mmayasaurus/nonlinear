@@ -6,6 +6,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { plainWords } from '../../parts/changed.ts'
 import { Markdown } from '../../parts/markdown.tsx'
 import { toast } from '../../parts/toast.tsx'
+import { plainName } from '../files/kinds.ts'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import type { PageBeside, Settle } from './made-of.ts'
@@ -92,7 +93,7 @@ function Side({ name, about, text, was, face }: SideProps) {
         <div className="page-text">
           {/* What each of them wrote is marked against what stood there before both. A row alone is
               no table, so only its words are shown. */}
-          {pieceInWords(text) === 'row' ? <p><Words>{plainWords(text)}</Words></p> : <Markdown text={text} places={[{ line: 0, was, now: text, shows: 'new' }]} />}
+          {pieceInWords(text) === 'row' ? <p><Words>{plainName(plainWords(text))}</Words></p> : <Markdown text={text} places={[{ line: 0, was, now: text, shows: 'new' }]} />}
         </div>
       )}
     </section>

@@ -410,6 +410,10 @@
     }
   }
 
+  /* Only so that something is around both of its shapes. */
+  .keys-file {
+    display: contents;
+  }
   .code-field {
     flex: 1;
     display: flex;

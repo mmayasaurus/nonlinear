@@ -1,6 +1,7 @@
 import type { IconName } from '../../icons/icons.ts'
 import { dayInWords, isDay } from '../../parts/ago.tsx'
 import { whoIs } from '../docs/words.ts'
+import { plainName } from '../files/kinds.ts'
 import { counted } from '../said/said.ts'
 import type { EntryKind, Folder, FolderEntry, OutsideChange } from './made-of.ts'
 
@@ -19,6 +20,13 @@ export function kindInWords({ kind, count }: FolderEntry): string {
   return kind === 'table' ? `${kinds[kind]}, ${counted(count, 'row')}` : kinds[kind]
 }
 
+/** An entry with its name as it can be shown. The core refuses a name with letters that turn others
+    around, but a file on the disk has the name that it has. */
+export function plainEntry<E extends { name: string }>(entry: E): E {
+  const name = plainName(entry.name)
+  return name === entry.name ? entry : { ...entry, name }
+}
+
 /** What Nonlinear did to a file, and who had it done. */
 export function changeInWords({ by, did }: OutsideChange): string {
   const who = whoIs(by)
@@ -30,7 +38,7 @@ export function changeInWords({ by, did }: OutsideChange): string {
   if ('lines_changed' in did) return `${who} changed ${counted(did.lines_changed, 'line')}`
   if ('rows_changed' in did) return `${who} changed ${counted(did.rows_changed, 'row')}`
   if ('ticked' in did) return `${who} ticked ${counted(did.ticked, 'box', 'boxes')}`
-  return `${who} gave it this name. It was “${did.named}”`
+  return `${who} gave it this name. It was “${plainName(did.named)}”`
 }
 
 export const agentsInWords: Record<Folder['agents'], string> = {

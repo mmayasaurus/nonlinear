@@ -7,6 +7,7 @@ import { Icon } from '../../icons/icon.tsx'
 import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
+import { plainName } from '../files/kinds.ts'
 import type { FolderEntry } from './made-of.ts'
 import { folderOf, iconOf, waysTo } from './words.ts'
 
@@ -23,8 +24,12 @@ interface FolderTreeProps {
   /** What is open is a file, so the folders around it are unfolded. */
   isFile: boolean
   onOpen: (path: string) => void
-  /** What was found by its name, instead of the folders. `undefined`: nobody is looking for anything. */
+  /** Somebody looks for a name, and what was found stands here instead of the folders. */
+  isSearching: boolean
+  /** `undefined`: there is no answer yet. */
   found: readonly FolderEntry[] | undefined
+  /** Why a folder wasn't looked into, by its path. It is folded then, so that it can be tried again. */
+  refused: Readonly<Record<string, string>>
   isOwn: (path: string) => boolean
 }
 
@@ -39,18 +44,23 @@ function shownIn(seen: Seen, unfolded: ReadonlySet<string>, at = ''): string[] {
 /** The folder at the left, opened step by step. The arrow to the right unfolds a folder, the one to
     the left folds it or leads to the one around it, and Enter opens what the line stands for. It
     draws only what is in sight. */
-export function FolderTree({ name, seen, onLook, open, isFile, onOpen, found, isOwn }: FolderTreeProps) {
+export function FolderTree({ name, seen, onLook, open, isFile, onOpen, isSearching, found: hits, refused, isOwn }: FolderTreeProps) {
+  const found = useMemo(() => (isSearching ? (hits ?? []) : undefined), [isSearching, hits])
   const around = useRef<HTMLDivElement>(null)
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set(isFile ? waysTo(open) : []))
+  const [opened, setUnfolded] = useState<ReadonlySet<string>>(() => new Set(isFile ? waysTo(open) : []))
   const [was, setWas] = useState(open)
   if (was !== open) {
     setWas(open)
     // Whoever opens a file sees where it lies.
-    if (isFile && waysTo(open).some((path) => !unfolded.has(path))) setUnfolded(new Set([...unfolded, ...waysTo(open)]))
+    if (isFile && waysTo(open).some((path) => !opened.has(path))) setUnfolded(new Set([...opened, ...waysTo(open)]))
   }
+  const unfolded = useMemo(() => new Set([...opened].filter((path) => refused[path] === undefined)), [opened, refused])
   const top = found ?? seen[''] ?? []
   const shown = useMemo(() => [{ id: name, keys: found ? found.map(({ path }) => path) : shownIn(seen, unfolded) }], [name, found, seen, unfolded])
   useLines({ around, shown, isOwn })
+  const nothingSays = isSearching
+    ? hits ? 'Nothing here has this name.' : 'Looking…'
+    : seen[''] ? 'There is nothing in this folder yet.' : refused[''] === undefined ? 'Looking…' : 'It wasn’t looked into.'
   const draw = (entry: FolderEntry) => {
     const { path, kind } = entry
     const isFolder = kind === 'folder' && !found
@@ -73,7 +83,7 @@ export function FolderTree({ name, seen, onLook, open, isFile, onOpen, found, is
           <Icon name={iconOf[kind]} />
           <span className="docs-line-name">
             <Title>{entry.name}</Title>
-            {found && folderOf(path) !== '' && <small><Words>{folderOf(path)}</Words></small>}
+            {found && folderOf(path) !== '' && <small><Words>{plainName(folderOf(path))}</Words></small>}
           </span>
         </TreeItemContent>
         {isFolder && <Collection items={seen[path] ?? []} dependencies={[open, unfolded, seen]}>{draw}</Collection>}
@@ -89,7 +99,7 @@ export function FolderTree({ name, seen, onLook, open, isFile, onOpen, found, is
           className="docs-tree"
           data-place={`folder-${name}`}
           items={top}
-          dependencies={[open, unfolded, seen, found]}
+          dependencies={[open, unfolded, seen, found, nothingSays]}
           expandedKeys={unfolded}
           onExpandedChange={(keys) => {
             const next = new Set([...keys].map(String))
@@ -99,7 +109,7 @@ export function FolderTree({ name, seen, onLook, open, isFile, onOpen, found, is
           onAction={(path) => {
             onOpen(String(path))
           }}
-          renderEmptyState={() => <p className="docs-about-note folder-none">{found ? 'Nothing here has this name.' : 'There is nothing in this folder yet.'}</p>}
+          renderEmptyState={() => <p className="docs-about-note folder-none">{nothingSays}</p>}
         >
           {draw}
         </Tree>

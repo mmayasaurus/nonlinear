@@ -14,7 +14,8 @@ import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import { More } from './listing.tsx'
 import type { OutsideChange } from './made-of.ts'
-import { changeInWords, iconOf } from './words.ts'
+import { toOpen, useTurnsOff } from './places.ts'
+import { changeInWords, iconOf, plainEntry } from './words.ts'
 
 export const CHANGED = 'What Nonlinear changed here'
 /** So many show at first, and so many more each time. */
@@ -36,6 +37,8 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
   const [most, setMost] = useState(FIRST)
   const list = useNextLine()
   const all = useRef<HTMLDivElement>(null)
+  // Once they are back, none is ticked, and the button waits for the next one. The list has it then.
+  const go = useTurnsOff<HTMLDivElement>(() => all.current?.querySelector<HTMLElement>('li input') ?? toOpen())
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('back')
   const said = useClock((now) => JSON.stringify((changes ?? []).slice(0, most).map(({ at }) => when(at, now, 'day'))))
@@ -74,7 +77,7 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
             <section key={day} className="way-back-day" aria-label={day}>
               <h3>{day}</h3>
               <ul className="folder-card">
-                {its.map((change) => {
+                {its.map(plainEntry).map((change) => {
                   const { id, name, kind, at } = change
                   const says = changeInWords(change)
                   const isOn = ticked.has(id)
@@ -115,7 +118,7 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
             returnTo={() => all.current?.querySelectorAll<HTMLElement>('li input')[most]}
           />
         )}
-        <div className="folder-go">
+        <div ref={go} className="folder-go">
           <Button
             look="primary"
             icon="undo"

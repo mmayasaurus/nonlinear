@@ -13,6 +13,7 @@ import { Strip } from '../docs/panel.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import type { Away, Folder, FolderEntry } from './made-of.ts'
+import { toOpen } from './places.ts'
 import { agentsInWords, iconOf, kindInWords } from './words.ts'
 
 /** So many show at first, and so many more each time. */
@@ -28,10 +29,13 @@ interface ListingProps {
   settingsHref: string
   onOpen: (path: string) => void
   onLookAgain: () => Promise<void>
+  /** Why it wasn't looked into, if that is so. */
+  problem: string | undefined
+  onLook: () => void
 }
 
 /** What is in a folder, with what it is and when it was changed. */
-export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, onLookAgain }: ListingProps) {
+export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, onLookAgain, problem, onLook }: ListingProps) {
   const [most, setMost] = useState(FIRST)
   const lines = useNextLine()
   const all = useRef<HTMLDivElement>(null)
@@ -48,7 +52,9 @@ export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, o
             <TextLink look="words" href={settingsHref}>Settings of this folder</TextLink>
           </p>
         )}
-        {entries === undefined ? (
+        {entries === undefined && problem !== undefined ? (
+          <NotLooked onLook={onLook}>{problem}</NotLooked>
+        ) : entries === undefined ? (
           <p className="docs-about-note" aria-busy="true">Looking into the folder…</p>
         ) : entries.length === 0 ? (
           <p className="docs-about-note">There is nothing in this folder yet.</p>
@@ -120,12 +126,23 @@ export function More({ count, onPress, returnTo }: { count: number; onPress: () 
   )
 }
 
+function NotLooked({ onLook, children }: { onLook: () => void; children: string }) {
+  const box = useGoesAway<HTMLDivElement>(toOpen)
+  return (
+    <div ref={box} className="folder-more">
+      <Refused what="It wasn’t looked into.">{children}</Refused>
+      <Button size="small" onPress={onLook}>Look again</Button>
+    </div>
+  )
+}
+
 /** The disk of the folder isn't here. What was seen last still is. */
 export function IsAway({ away: { disk, seen_at: seenAt }, onLookAgain }: { away: Away; onLookAgain: () => Promise<void> }) {
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('look')
+  const box = useGoesAway<HTMLDivElement>(toOpen)
   return (
-    <div className="docs-changed">
+    <div ref={box} className="docs-changed">
       <Strip
         isQuiet
         lead={<span className="docs-strip-icon"><Icon name="folder" size={20} /></span>}

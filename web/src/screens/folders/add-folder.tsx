@@ -8,6 +8,7 @@ import { Scroller } from '../../parts/scroller.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import '../panes/panes.css'
+import { plainName } from '../files/kinds.ts'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
@@ -32,12 +33,23 @@ export interface AddFolderProps {
 const ALL = 'all'
 
 /** Adding a folder of the Mac: two questions, and "no" is chosen for both. */
-export function AddFolder({ choice: { name, path, notes }, projects, docsHref, onChoose, onAdd, onCancel, off }: AddFolderProps) {
+export function AddFolder({ choice: { name: given, path, notes }, projects, docsHref, onChoose, onAdd, onCancel, off }: AddFolderProps) {
   const [write, setWrite] = useState(false)
   const [agents, setAgents] = useState<Agents>('no')
   const [agentsSeeKeys, setAgentsSeeKeys] = useState(false)
   const [project, setProject] = useState<number | null>(null)
   const [hidden, setHidden] = useState(false)
+  const name = plainName(given)
+  const [asked, setAsked] = useState(path)
+  if (asked !== path) {
+    // What was said of one folder says nothing about another.
+    setAsked(path)
+    setWrite(false)
+    setAgents('no')
+    setAgentsSeeKeys(false)
+    setProject(null)
+    setHidden(false)
+  }
   const { send, stateOf } = useSending()
   const [adding, choosing] = [stateOf('add'), stateOf('choose')]
   return (
@@ -50,7 +62,7 @@ export function AddFolder({ choice: { name, path, notes }, projects, docsHref, o
               <span className="folder-title-mark"><Icon name="folder" size={24} /></span>
               <div>
                 <h2><Words>{name}</Words></h2>
-                <code><Words>{path}</Words></code>
+                <code><Words>{plainName(path)}</Words></code>
                 <small> · {counted(notes, 'note')}</small>
               </div>
               <Button off={off} isPending={choosing.isSending} onPress={() => { send('choose', onChoose) }}>Choose another…</Button>

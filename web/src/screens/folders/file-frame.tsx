@@ -1,7 +1,9 @@
 import type { KeyboardEvent, ReactNode } from 'react'
 import { AnyWords } from '../../parts/any-words.tsx'
 import { Button } from '../../parts/button.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { toOpen, useTurnsOff } from './places.ts'
 
 interface FileFrameProps {
   name: string
@@ -17,15 +19,20 @@ interface FileFrameProps {
   /** Below, in small words: at the left and at the right. */
   foot: ReactNode
   footRight?: ReactNode
+  /** Where somebody writes: that has the focus once "Save" or "Undo" has turned itself off. */
+  toField: ReturnTo
 }
 
 /** A file that waits for ⌘S: its name and whether it is saved, the file itself, and what to know. */
-export function FileFrame({ name, isUnsaved, isSaving, onUndo, canUndo, onOpenIn, onSave, off, children, foot, footRight }: FileFrameProps) {
+export function FileFrame({ name, isUnsaved, isSaving, onUndo, canUndo, onOpenIn, onSave, off, children, foot, footRight, toField }: FileFrameProps) {
+  const box = useGoesAway<HTMLElement>(toOpen)
+  const acts = useTurnsOff<HTMLDivElement>(toField)
   const save = () => {
     if (isUnsaved && !isSaving && off === undefined) onSave()
   }
   return (
     <section
+      ref={box}
       className="file-frame"
       aria-label={name}
       onKeyDown={(event: KeyboardEvent) => {
@@ -35,7 +42,7 @@ export function FileFrame({ name, isUnsaved, isSaving, onUndo, canUndo, onOpenIn
         if (!event.repeat) save()
       }}
     >
-      <div className="file-frame-head">
+      <div ref={acts} className="file-frame-head">
         <h2><Words>{name}</Words></h2>
         <span className="file-frame-state" role="status">
           {isUnsaved && <><span className="file-unsaved" aria-hidden="true" />Not saved yet</>}

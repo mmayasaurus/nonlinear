@@ -27,6 +27,8 @@ export const unseen: Seen = {
   'Daily/Old': [entry('Daily/Old/Tuesday.md', 'note', 90), entry('Daily/Old/Colors.md', 'note', 91)],
   Reading: [], Recipes: [entry('Recipes/Bread.md', 'note', 40)],
 }
+/** A script whose name turns its last letters around, so that it looks like a picture. */
+export const turned: FolderEntry = entry('Work/photo\u202Egnp.js', 'text', 1)
 export const seenOld: Seen = {
   '': [entry('Before 2024', 'folder', 300, 38), entry('How we chose the name.md', 'note', 255), entry('First sketches.md', 'note', 262), entry('What went wrong in spring.md', 'note', 213)],
 }

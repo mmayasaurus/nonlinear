@@ -95,11 +95,22 @@ export interface OpenText {
   isSaving: boolean
 }
 
-/** A file that may hold passwords. What is written in it is never a draft in the database, only in
-    this window. */
-export interface OpenKeys extends OpenText {
-  /** Writes it. `keepsOld`: the file as it was is kept, so that it can be put back. */
-  onSave: (keepsOld: boolean) => void
+/** A file that may hold passwords. What somebody types in it stays in the memory of the window
+    (`written-keys.ts`), so there is no `Writing` here: a store that kept it would make a draft of
+    it, in the database and in every backup. */
+export interface OpenKeys {
+  /** `undefined`: it isn't here yet, or nobody wants to see it. `null`: there is no such file any more. */
+  text: string | null | undefined
+  /** Writes it, and ends in the server's sentence if that says no. */
+  onSave: (save: SaveKeys) => Promise<void>
+}
+
+export interface SaveKeys {
+  text: string
+  /** What was in the file at the first letter. The core writes nothing over what came since. */
+  from: string
+  /** The file as it was is kept, so that it can be put back. */
+  keeps_old: boolean
 }
 
 /** A change to a table, as `TableChange` of Task 17 names it. Rows and columns are counted from 0,
