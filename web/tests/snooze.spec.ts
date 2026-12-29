@@ -265,11 +265,17 @@ test('the same in the list, also for one that is finished already', async ({ pag
   await expect(page.getByRole('menu')).toBeVisible()
   await others(page, 'finish', 'TST-23')
   await expect(page.getByRole('menu')).toHaveCount(0)
+  // Not even for a moment.
+  await page.evaluate(() => {
+    const seen = window as unknown as { opened: number }
+    seen.opened = 0
+    new MutationObserver(() => { seen.opened += document.querySelectorAll('[role=menu]').length }).observe(document.body, { childList: true, subtree: true })
+  })
   await page.locator('[data-issue=TST-23]').focus()
   await page.keyboard.press('h')
   await page.keyboard.press('ArrowDown')
   await expect(page.locator('[data-issue=TST-23]')).not.toBeFocused()
-  await expect(page.getByRole('menu')).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { opened: number }).opened)).toBe(0)
   await expectSent(page)
 })
 

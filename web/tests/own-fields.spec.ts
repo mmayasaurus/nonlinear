@@ -214,6 +214,17 @@ test('of several choices only those are sent that somebody ticked or unticked', 
   await expect(value(page, 7)).toHaveText('Good for: The phone and Big teams')
 })
 
+test('what somebody else ticked meanwhile, too, isn’t sent once more', async ({ page }) => {
+  await openYours(page, 'issue', { all: '1' })
+  await value(page, 7).click()
+  await page.getByRole('menuitemcheckbox', { name: 'The phone' }).click()
+  await others(page, 'fill', 7, [72], 'agent-b')
+  await expect(field(page, 7)).toContainText('by agent-b')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expectSent(page)
+})
+
 test('a choice says what somebody saw when they chose it', async ({ page }) => {
   await openYours(page, 'issue')
   await value(page, 1).click()

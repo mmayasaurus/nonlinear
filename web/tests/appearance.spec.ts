@@ -358,6 +358,19 @@ test('two colors that are moved one right after the other are both kept', async 
   await expect.poll(async () => (await lastOwn(page))?.light).toEqual({ acc: accent, prog: gold })
 })
 
+test('a color that is moved goes on top of a change that is still on its way', async ({ page }) => {
+  await openYours(page, 'look', { theme: 'fleece', save: 'saving' })
+  await page.getByText('Madder', { exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'madder-light')
+  const before = await wears(page, 'acc')
+  await color(page).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => wears(page, 'acc')).not.toBe(before)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'madder-light')
+  await expect.poll(async () => (await looks(page)).length).toBe(2)
+  expect(await lastLook(page)).toMatchObject({ theme: 'madder', own: { madder: { light: { acc: await wears(page, 'acc') } } } })
+})
+
 const said = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text })
 
 test('"Back to the theme" gives the focus to the color, says what it did, and can be undone', async ({ page }) => {

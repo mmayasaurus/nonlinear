@@ -131,10 +131,8 @@ export function useRows({ groups, chosen, onChoose, onOpen, onChange, snoozing }
         }
         // Only one at a time can be put away, so not while several are chosen.
         const row = groups.flatMap(({ rows }) => rows).find((one) => one.id === id)
-        const isSnooze = letterOf(event) === 'H' && snoozing && chosen.size === 0
-        const what = isSnooze ? 'snooze' : keys[key.toLowerCase()]
-        // There is nothing to put away in one that is finished.
-        if (!what || !row || !onChange || (isSnooze && row.finished_at !== null)) return
+        const what = letterOf(event) === 'H' && snoozing && chosen.size === 0 ? 'snooze' : keys[key.toLowerCase()]
+        if (!what || !row || !onChange) return
         // Or the letter would be written into the line to search with.
         event.preventDefault()
         // It can have the focus and be out of sight, after somebody scrolled.
