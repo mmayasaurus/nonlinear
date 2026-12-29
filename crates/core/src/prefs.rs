@@ -326,7 +326,9 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         return Ok(Unknown);
     };
     // No item in the trash can own these, whatever the stored value looks like.
-    if about == "welcome" || (about == "owner" && without_copy_number(field) == "name") {
+    if ["welcome", "new-team"].contains(&about)
+        || (about == "owner" && without_copy_number(field) == "name")
+    {
         return Ok(Absent);
     }
     if about == "chat" {
@@ -496,6 +498,9 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.welcome.prefix",
                 "draft.welcome.folder",
                 "draft.welcome.agent",
+                "draft.new-team.name",
+                "draft.new-team.name-2",
+                "draft.new-team.prefix",
             ],
         ),
         // New items and draftsOf's fallback for a new call.

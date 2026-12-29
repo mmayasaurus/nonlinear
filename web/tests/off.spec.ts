@@ -114,7 +114,7 @@ test('nothing that is off does anything', async ({ page }) => {
     }))
   const before = await state()
   expect(before).toMatchObject({ open: 0, said: '', picked: ['High', 'High'], chosen: ['true', 'false'] })
-  expect(before.ticked).toHaveLength(7)
+  expect(before.ticked).toHaveLength(8)
   for (const [what, one] of Object.entries(all(page))) {
     await one.click({ force: true })
     expect(await state(), `${what}, a press`).toEqual(before)

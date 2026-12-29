@@ -95,7 +95,7 @@ const NOT_NOW = 'Not while Nonlinear doesn’t answer'
     one starts. More: `&none=1` (no models), `&off=1`, `&plain=1` (only what the server says
     today), `&tabs=1` (as where chats have tabs), and `&wait=1`. While an answer is written, `gallery-words`
     brings more of it and `gallery-end` ends it. `gallery-comes` brings an answer that is whole
-    already, and `gallery-off` is the moment in which Nonlinear stops answering. With
+    already, and `gallery-off` is the moment in which Nonlinear stops answering, and `gallery-on` the one in which it is back. With
     `gallery-chat-goes` and `gallery-model-goes` another window takes one away, by its number. What
     was asked is in `window.did`. `&two=1` shows the chat in a second window, too. That one knows
     how the chat was set at first, with `gallery-knows` how it is at that moment, and with
@@ -175,6 +175,7 @@ function All({ place }: { place: string }) {
     window.addEventListener('gallery-knows', () => { setChats((now) => Object.fromEntries(Object.entries(now).map(([id, it]) => [id, { ...it, known: it.page }]))) }, listening)
     window.addEventListener('gallery-hears', () => { setChats((now) => Object.fromEntries(Object.entries(now).map(([id, it]) => [id, { ...it, known: undefined }]))) }, listening)
     window.addEventListener('gallery-off', () => { setOff(true) }, listening)
+    window.addEventListener('gallery-on', () => { setOff(false) }, listening)
     return () => { listening.abort() }
   }, [])
 
