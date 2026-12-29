@@ -10,6 +10,7 @@ import type { InboxLine } from '../screens/inbox/lines.ts'
 import { OWNER } from '../screens/issues/words.tsx'
 import { groupMine } from '../screens/mine/group.ts'
 import { MyIssues } from '../screens/mine/mine.tsx'
+import { roomKey } from '../screens/rooms/words.ts'
 import { aboutOf } from '../screens/panes/store.ts'
 import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
 import { ProjectSettings } from '../screens/project/settings.tsx'
@@ -28,6 +29,8 @@ import type { TeamView } from '../wire/TeamView.ts'
 import { asked as askedLook } from './asked.ts'
 import { changed, madeUp, type MadeUp, type Takes } from './made-up-store.ts'
 import { NamesPage, Part, Row } from './part.tsx'
+import { circle } from './rooms-samples.ts'
+import { useSendings } from './rooms.tsx'
 import './screens-waiting.css'
 
 // "Waiting on you" and what belongs to it, as whole screens with made-up things:
@@ -48,7 +51,7 @@ const crew: CrewView[] = (
   [
     ['agent-a', 'sheep-white'], ['agent-b', 'sheep-four-horns'], ['agent-c', 'skein-yellow'], ['agent-d', 'spindle-blue'], ['agent-e', 'sheep-cream'],
   ] as const
-).map(([name, portrait], id) => ({ id, name, portrait, family: 'claude', strengths: '', account: null, teams: [], teams_in_trash: [] }))
+).map(([name, portrait], id) => ({ id, name, portrait, family: 'claude', strengths: '', account: null, teams: [], teams_in_trash: [], on_shift: true }))
 
 const statuses = [
   ['todo', 'To do'], ['progress', 'In progress'], ['review', 'In review'], ['merged', 'Needs a check'], ['done', 'Done'],
@@ -135,7 +138,7 @@ const agentsLines: IssueView = {
 const Made = createContext<{ store: MadeUp; isElsewhere: boolean; off: string | undefined; lose: () => void } | null>(null)
 
 /** The store of the page, with a server that does this with what it gets. */
-function useMade(takes: Takes) {
+export function useMade(takes: Takes) {
   const made = use(Made)
   if (!made) throw new Error('A screen of the gallery needs its made-up store around it.')
   const { store } = made
@@ -146,7 +149,7 @@ function useMade(takes: Takes) {
 }
 
 /** What an agent does meanwhile, by its name, as a test says it. */
-function useAgent(does: Record<string, () => void>) {
+export function useAgent(does: Record<string, () => void>) {
   const made = use(Made)
   useEffect(() => {
     const hear = (event: Event) => {
@@ -165,7 +168,7 @@ function useAgent(does: Record<string, () => void>) {
   })
 }
 
-const elsewhere = <p className="one-screen-alone">Something else is looked at meanwhile.</p>
+export const elsewhere = <p className="one-screen-alone">Something else is looked at meanwhile.</p>
 const inner = (op: Op, kind: string): Record<string, unknown> | undefined => {
   const from = typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' ? op.owner : op
   return typeof from === 'object' && kind in from ? (from as Record<string, Record<string, unknown>>)[kind] : undefined
@@ -283,9 +286,9 @@ const projects = [claims, project(2, 'Phone app', 'rev'), project(3, 'Look and f
 const row = (n: number, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id: `TST-${String(n)}`, team: 'TST', title, status: 1, status_kind: 'todo', priority: 3, type: null, area: null, project: 1,
   parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0,
-  due_on: null, order: n, outside: false, created_at: now - 9 * DAY, updated_at: now - HOUR, finished_at: null, ...more,
+  due_on: null, order: n, outside: false, created_at: now - 9 * DAY, updated_at: now - HOUR, created_by: OWNER, finished_at: null, ...more,
 })
-const has = (name: string) => ({ crew: name, kind: 'work', since: now - HOUR, last_heard: now - 2 * MIN, running_quiet: false })
+const has = (name: string) => ({ crew: name, kind: 'work', since: now - HOUR, last_heard: now - 2 * MIN, running_quiet: false, ends_at: now + 28 * MIN })
 const late = dayOf(now - 2 * DAY)
 const finishedAt = (at: number) => ({ status_kind: 'done', finished_at: at })
 const rows: IssueRow[] = [
@@ -330,6 +333,7 @@ function InboxNow({ from }: { from: InboxLine[] }) {
   const [isClaimed, setClaimed] = useState(true)
   const [isLong, setLong] = useState(false)
   const { store, isElsewhere, off } = useMade(() => undefined)
+  const { all: leaving, send } = useSendings(store)
   useAgent({
     'line-gone': () => {
       setLines((all) => all.filter(({ id }) => id !== 12))
@@ -371,6 +375,11 @@ function InboxNow({ from }: { from: InboxLine[] }) {
         toast({ text: `This would ask who gets ${issue}` })
       }}
       waitingHref="#waiting"
+      roomHref={(one) => `#room-${one.room_name}`}
+      leaving={leaving}
+      onLeaveCircle={(one) => {
+        send(roomKey(one.room), JSON.stringify({ leave_circle: one.room }), () => { setLines((all) => all.filter(({ circle }) => circle !== one)) })
+      }}
     />
   )
 }
@@ -594,6 +603,7 @@ export const screens: Record<string, () => ReactNode> = {
   WaitingNotice: () => <WaitingNow from={[notice, ...asks]} checks={[check]} open="ask-40" />,
   WaitingEmpty: () => <WaitingNow from={[]} open={null} />,
   Inbox: () => <InboxNow from={asked.has('many') ? [...happened, ...many(Number(asked.get('many')))] : happened} />,
+  InboxCircle: () => <InboxNow from={[{ ...news(14, 'went_in_circles', 34, 0), at: circle.at, circle }, { ...news(15, 'went_in_circles', 34, 0), issue: '', at: circle.at - MIN, circle: { ...circle, room: 'everyone', room_name: 'Everyone' } }, ...happened]} />,
   InboxEmpty: () => <InboxNow from={[]} />,
   MyIssues: () => <MineNow />,
   BrainPage: () => <BrainNow />,
@@ -602,12 +612,13 @@ export const screens: Record<string, () => ReactNode> = {
   ProjectSettings: () => <SettingsNow />,
 }
 
-/** One of them alone, in a frame as large as the window's. Nothing if there is none. */
-export function OneScreen({ name }: { name: string }) {
+/** One of them alone, in a frame as large as the window's. Nothing if there is none. `show`: a
+    screen of another list, in the same frame and with the same made-up store. */
+export function OneScreen({ name, show = screens[name] }: { name: string; show?: (() => ReactNode) | undefined }) {
   useLook({
     theme: asked.get('theme') ?? usualLook.theme,
     mode: asked.get('mode') === 'dark' ? 'dark' : 'light',
-    font: usualLook.font,
+    font: asked.get('font') ?? usualLook.font,
   })
   const [store] = useState(madeUp)
   const [isElsewhere, setElsewhere] = useState(false)
@@ -622,7 +633,7 @@ export function OneScreen({ name }: { name: string }) {
           <Said store={store} />
         </nav>
         <Made value={{ store, isElsewhere, off, lose: () => { setOff(AWAY) } }}>
-          <main tabIndex={-1}>{screens[name]?.()}</main>
+          <main tabIndex={-1}>{show?.()}</main>
         </Made>
       </div>
       <Toasts />

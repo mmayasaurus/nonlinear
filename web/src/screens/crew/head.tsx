@@ -1,28 +1,27 @@
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { PageHead } from '../../parts/page-head.tsx'
-import type { CrewLinks } from './types.ts'
+import { crewPages, type CrewPageId } from './settings-search.ts'
 import './crew.css'
 
 interface CrewScreenProps {
   /** Which of the three pages this is. */
-  page: 'crew' | 'accounts' | 'hooks'
-  links: Pick<CrewLinks, 'crew' | 'accounts' | 'hooks'>
+  page: CrewPageId
+  /** What stands in the head, if that isn't the usual name of the page. */
+  title?: string | ReactElement
+  /** True while the page is still waiting for the server (e.g. `isLoading={problem === undefined}`
+      in `LiveCrew`). Sets `aria-busy="true"` so the window waits to focus a searched setting
+      instead of saying it is missing before the page arrives. */
+  isLoading?: boolean
   /** At the right of the head. */
   action?: ReactNode
-  children: ReactNode
+  children?: ReactNode
 }
 
-/** "Crew and accounts": its head, with the way to each of its three pages. It fills what it
-    stands in. */
-export function CrewScreen({ page, links, action, children }: CrewScreenProps) {
-  const tabs = [
-    { id: 'crew', name: 'Crew', href: links.crew },
-    { id: 'accounts', name: 'AI accounts', href: links.accounts },
-    { id: 'hooks', name: 'Hooks', href: links.hooks },
-  ] as const
+/** One page of "Crew and accounts": its head and what fills the rest. */
+export function CrewScreen({ page, title = crewPages[page], isLoading = false, action, children }: CrewScreenProps) {
   return (
-    <div className="crew-screen">
-      <PageHead title="Crew and accounts" tabs={tabs} page={page}>
+    <div className="crew-screen" aria-busy={isLoading || undefined}>
+      <PageHead title={title}>
         {action}
       </PageHead>
       {children}

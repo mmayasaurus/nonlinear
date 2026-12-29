@@ -124,7 +124,7 @@ const both = (more: { title?: string; note?: ReactNode; press?: string; sub?: Re
   )
 }
 
-const choices = (look: 'cards' | 'lines', more: { name?: string; note?: string; label?: string }) => (
+const choices = (look: 'cards' | 'lines' | 'steps', more: { name?: string; note?: string; label?: string }) => (
   <Choices
     label={more.label ?? 'Which one?'}
     look={look}
@@ -190,6 +190,8 @@ export const places: Record<string, Words> = {
   'Choices, name': (text) => choices('cards', { name: text }),
   'Choices, note': (text) => choices('cards', { note: text }),
   'Choices as lines, name': (text) => choices('lines', { name: text }),
+  'Choices as steps, name': (text) => choices('steps', { name: text }),
+  'Choices as steps, note': (text) => choices('steps', { note: text }),
   'Choices as lines, note': (text) => choices('lines', { note: text }),
   'Swatches, label': (text) => (
     <Swatches label={text} choices={[{ id: 'one', name: 'One', show: <ProjectMark color={null} size={22} /> }]} value="one" onChange={nothing} />

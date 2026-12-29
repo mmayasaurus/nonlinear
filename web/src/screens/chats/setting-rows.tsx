@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
+import { isComposing } from '../../parts/composing.ts'
 import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
@@ -180,6 +181,8 @@ function Says({ children }: { children: string }) {
 // ---------------------------------------------------------------- In the big one
 
 type RowProps = OneProps & {
+  /** Whether a number stands in its field that can be used, or can't, and isn't the value yet. */
+  onTyping?: ((name: string, isTyping: boolean) => void) | undefined
   /** What is typed into free lines, where a change goes out at once. Without it each letter is a
       change: whoever has a button to save with keeps it anyway. */
   lines?: Lines
@@ -246,13 +249,22 @@ function StepsRow(props: Of<'steps'>) {
   )
 }
 
-function NumberRow({ setting, tuning, onChange }: Of<'number'>) {
+function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<RowProps, 'onTyping'>) {
   const { name, label, says, from, to } = setting
   const { now, ...drag } = useDragged(Number(valueOf(setting, tuning)), (value) => { onChange(name, value) })
   /** What is typed and isn't a value yet. */
   const [typed, setTyped] = useState<string | null>(null)
+  /** What stood there when the typing began. By now the old value can show again for a moment. */
+  const [began, setBegan] = useState(now)
   const trouble = typed === null ? undefined : numberTrouble(typed, setting)
   const [isTold, setTold] = useState(false)
+  const isTyping = typed !== null && asNumber(typed) !== now
+  const tell = useEffectEvent((is: boolean) => onTyping?.(name, is))
+  useEffect(() => {
+    if (!isTyping) return
+    tell(true)
+    return () => { tell(false) }
+  }, [isTyping])
   const take = () => {
     if (typed === null) return
     if (trouble !== undefined) {
@@ -262,7 +274,7 @@ function NumberRow({ setting, tuning, onChange }: Of<'number'>) {
     const number = asNumber(typed)
     setTyped(null)
     setTold(false)
-    if (number !== undefined && number !== now) onChange(name, number)
+    if (number !== undefined && (number !== now || number !== began)) onChange(name, number)
   }
   return (
     <Row name={label} says={says}>
@@ -286,9 +298,13 @@ function NumberRow({ setting, tuning, onChange }: Of<'number'>) {
           look="medium"
           inputMode="decimal"
           value={typed ?? inNumbers(now)}
-          onChange={setTyped}
+          onChange={(text) => {
+            if (typed === null) setBegan(now)
+            setTyped(text)
+          }}
           onBlur={take}
           onKeyDown={(event) => {
+            if (isComposing(event)) return
             if (event.key === 'Escape') {
               // The first one says the limits. The next one lets go of what was typed.
               if (trouble === undefined || isTold) {
@@ -319,6 +335,15 @@ function WordsRow({ setting, tuning, onChange, lines }: Of<'words'> & Pick<RowPr
   const hint = useId()
   const box = useRef<HTMLDivElement>(null)
   const no = lines?.noTo(name)
+  /** What stood there when the writing began, as with a number. */
+  const [began, setBegan] = useState<string | null>(null)
+  const take = (isPressed: boolean) => {
+    const text = lines?.textOf(name)
+    lines?.take(name, text === value && (began === null || text === began), isPressed)
+    setBegan(null)
+  }
+  /** Whoever is in it is still writing. */
+  const [isIn, setIn] = useState(false)
   useEffect(() => {
     // It comes below the line, and that can be the last one in sight.
     if (no !== undefined && box.current?.contains(document.activeElement)) box.current.scrollIntoView({ block: 'nearest' })
@@ -334,22 +359,29 @@ function WordsRow({ setting, tuning, onChange, lines }: Of<'words'> & Pick<RowPr
           aria-describedby={hint}
           value={lines?.textOf(name) ?? value}
           onChange={(text) => {
+            if (began === null) setBegan(value)
             if (lines) lines.write(name, text)
             else onChange(name, text)
           }}
-          onBlur={() => lines?.take(name, value, false)}
+          onFocus={() => { setIn(true) }}
+          onBlur={() => {
+            setIn(false)
+            take(false)
+          }}
           onKeyDown={(event) => {
+            if (isComposing(event)) return
             if (event.key === 'Enter') {
               event.preventDefault()
-              lines?.take(name, value, true)
+              take(true)
               return
             }
             // A field that goes isn't left first.
-            if (event.key === 'Escape') lines?.take(name, value, false)
+            if (event.key === 'Escape') take(false)
             event.continuePropagation()
           }}
         />
         {lines && <Refused what="Not changed.">{no}</Refused>}
+        {!isIn && lines?.isUnsent(name, value) && <p className="tune-says">Not saved yet. Press Enter in it to save it.</p>}
         <span id={hint} hidden>
           <Words>{says}</Words>
         </span>

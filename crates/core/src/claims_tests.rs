@@ -18,7 +18,7 @@ fn code(result: Result<(), CoreError>) -> (StandDownCode, String) {
 }
 
 fn bench() -> (Bench, String, Agent, Agent) {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let a = b.agent("agent-a", "one");
     let z = b.agent("agent-z", "two");

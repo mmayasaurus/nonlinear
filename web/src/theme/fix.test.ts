@@ -228,14 +228,15 @@ test('three pale colors get as dark as they have to be, and no darker', () => {
 
 test('a readable text can have to move after a mark, but hardly', () => {
   // "Done" can't be read on this green, and gets darker. So its bar in the calendar gets darker too,
-  // and the brown words on that would have 4.42 where they had 4.84.
+  // and the brown words on that would have 4.42 where they had 4.84. The red gets darker as well,
+  // because it also stands on the soft ground, and so does its bar.
   const base = block('marigold-light')
   const own = { panel: '#66ee92', ink: '#6b3e1c', prog: '#0c38e5', done: '#db3a3e' }
   expect([...faint(derive(base, own))]).not.toContain('ink')
   const got = fix(base, own)
   expect(got.moved).toContain('done')
   expect(got.own.ink).toBe('#683b19')
-  expect(under({ ...derive(base, got.own), ink: own.ink }).map(({ rule }) => rule.what)).toEqual(['ink on a bar of done'])
+  expect(under({ ...derive(base, got.own), ink: own.ink }).map(({ rule }) => rule.what)).toEqual(['ink on a bar of done', 'ink on a bar of stuck'])
 })
 
 test('4.499 is not enough', () => {
@@ -249,11 +250,12 @@ test('4.499 is not enough', () => {
 
 test('one accent stays one color, also if it can’t be read in one of its two places only', () => {
   const base = block('fleece-light')
-  // Links and buttons can be read. "Waiting on you" has the same color and can't, on this well.
-  const own = { acc: '#5a55c8', well: '#d8dce4' }
+  // "Waiting on you" can be read wherever it stands. Links have the same color and can't, on a
+  // chosen line.
+  const own = { acc: '#5a55c8', soft: '#ccd0e0' }
   const bad = under(derive(base, own)).map(({ rule }) => rule.what)
-  expect(bad).toContain('ask on well')
-  expect(bad.filter((what) => what.includes('acc'))).toEqual([])
+  expect(bad).toContain('acc on soft')
+  expect(bad.filter((what) => what.includes('ask'))).toEqual([])
   const after = derive(base, fix(base, own).own)
   expect(under(after)).toEqual([])
   expect(after.ask).toBe(after.acc)

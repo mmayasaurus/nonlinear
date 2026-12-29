@@ -1,0 +1,146 @@
+import { useRef, useState } from 'react'
+import { ToggleButton } from 'react-aria-components/ToggleButton'
+import { IconButton, MayBeOff } from '../../parts/button.tsx'
+import { Keys } from '../../parts/keys.tsx'
+import { useNextLine } from '../../parts/lines.ts'
+import { MenuItem, MenuLines } from '../../parts/menu.tsx'
+import { Popup } from '../../parts/popup.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { byName, near } from './emoji.ts'
+import type { Emoji, Reaction } from './made-of.ts'
+import './reactions.css'
+
+interface ReactionsProps {
+  /** What they are under, for VoiceOver: "the comment by agent-a". */
+  about: string
+  marks: readonly Reaction[]
+  all: readonly Emoji[]
+  onReact: (emoji: string) => void
+  onTakeBack: (emoji: string) => void
+  /** The server's no, in its own words. */
+  refused?: string | undefined
+}
+
+/** What you put under a comment. A press on one takes it back. Only the owner reacts, so there is
+    no number. A reaction is only a sign: it answers nothing. */
+export function Reactions({ about, marks, all, onReact, onTakeBack, refused }: ReactionsProps) {
+  const [isOpen, setOpen] = useState(false)
+  const [says, setSays] = useState('')
+  // One that is taken back goes: the next one gets the focus as a line, and never a button.
+  const list = useNextLine()
+  const add = useRef<HTMLButtonElement>(null)
+  const nameOf = (emoji: string) => [...near, ...all].find((one) => one.emoji === emoji)?.name ?? emoji
+  /** The same one again takes it back. While it is on its way nothing more is sent. */
+  const turn = (emoji: string) => {
+    const its = marks.find((one) => one.emoji === emoji)
+    if (its?.isGoing) return
+    if (its) onTakeBack(emoji)
+    else onReact(emoji)
+    setSays(its ? `${nameOf(emoji)} taken back` : `${nameOf(emoji)} added`)
+  }
+  return (
+    <div className="reactions">
+      <ul ref={list} aria-label={`Your reactions to ${about}`}>
+        {marks.map(({ emoji, isGoing = false }) => (
+          <li key={emoji} data-key={emoji}>
+            <MayBeOff
+              className="reaction"
+              aria-label={`${nameOf(emoji)}, take it back`}
+              isPending={isGoing}
+              onPress={() => {
+                turn(emoji)
+              }}
+            >
+              <span aria-hidden="true">{emoji}</span>
+            </MayBeOff>
+          </li>
+        ))}
+        <li data-key="add">
+          <Popup
+            label="Add a reaction"
+            side="top start"
+            width={316}
+            isOpen={isOpen}
+            onOpenChange={setOpen}
+            returnTo={() => add.current}
+            button={
+              <IconButton ref={add} icon="smile" iconSize={17} label={`Add a reaction to ${about}`} />
+            }
+          >
+            <Picks
+              all={all}
+              has={marks.map(({ emoji }) => emoji)}
+              onPick={(emoji) => {
+                turn(emoji)
+                setOpen(false)
+              }}
+              onClose={() => {
+                setOpen(false)
+              }}
+            />
+          </Popup>
+        </li>
+      </ul>
+      <Refused what="Not added.">{refused}</Refused>
+      <p role="status" className="unseen">{refused === undefined && says}</p>
+    </div>
+  )
+}
+
+interface PicksProps {
+  all: readonly Emoji[]
+  /** Those that are there already. */
+  has: readonly string[]
+  onPick: (emoji: string) => void
+  onClose: () => void
+}
+
+/** Six at once, and all others by their name. */
+function Picks({ all, has, onPick, onClose }: PicksProps) {
+  const [typed, setTyped] = useState('')
+  const found = byName(all, typed)
+  return (
+    <div className="reaction-picks">
+      <div className="reaction-near" role="group" aria-label="One press away">
+        {near.map(({ emoji, name }) => (
+          <ToggleButton
+            key={emoji}
+            className="reaction-pick"
+            aria-label={name}
+            isSelected={has.includes(emoji)}
+            onChange={() => {
+              onPick(emoji)
+            }}
+          >
+            <span aria-hidden="true">{emoji}</span>
+          </ToggleButton>
+        ))}
+      </div>
+      <MenuLines
+        label="Emoji"
+        search="Find another one by its name"
+        onSearch={setTyped}
+        filter={false}
+        lines={typed}
+        startsAtFirst
+        nothing={typed.trim() === '' ? 'Such as “sheep” or “rocket”.' : 'Nothing has this name.'}
+        foot="A reaction is only a sign. It answers no question and accepts no work."
+        onClose={onClose}
+      >
+        {found.map(({ emoji, name }) => (
+          <MenuItem
+            key={emoji}
+            text={name}
+            icon={<span className="reaction-found" aria-hidden="true">{emoji}</span>}
+            right={<span className="reaction-enter"><Keys press={['Enter']} /></span>}
+            onAction={() => {
+              onPick(emoji)
+            }}
+          >
+            {name}
+          </MenuItem>
+        ))}
+      </MenuLines>
+    </div>
+  )
+}

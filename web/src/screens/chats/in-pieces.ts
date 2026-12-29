@@ -6,7 +6,15 @@
 const TELLS = 12
 const listItem = /^(?:[-*+]|\d{1,9}[.)])(?:\s|$)/
 /** Says where the links with this name lead, or is a footnote. */
-const definition = /^ {0,3}\[[^\]\n]+\]:/m
+const definition = /^ {0,3}\[[^\]\n]+\]:/
+
+/** What code is in after this line, by the signs that began it. Nothing: in none. */
+function fenceAfter(fence: string | undefined, line: string): string | undefined {
+  const [, signs, rest = ''] = /^\s*(`{3,}|~{3,})(.*)$/.exec(line) ?? []
+  if (signs === undefined) return fence
+  if (fence === undefined) return signs.startsWith('~') || !rest.includes('`') ? signs : undefined
+  return signs.startsWith(fence) && rest.trim() === '' ? undefined : fence
+}
 
 export interface Pieces {
   /** Each is a text of its own. Once one is here it never changes. */
@@ -37,25 +45,30 @@ export function inPieces(text: string): Pieces {
         from = at
         isList = isItem
       }
-    } else if (tells && at === from) isList = listItem.test(line)
+      // A list can also begin right below other words.
+    } else if (tells && fence === undefined && listItem.test(line)) isList = true
     if (!isOver) break
-    const mark = /^\s*(`{3,}|~{3,})(.*)$/.exec(line)
-    if (mark) {
-      const [, signs = '', rest = ''] = mark
-      if (fence === undefined) {
-        if (signs.startsWith('~') || !rest.includes('`')) fence = signs
-      } else if (signs.startsWith(fence) && rest.trim() === '') fence = undefined
-    }
+    fence = fenceAfter(fence, line)
     isAfterEmpty = line.trim() === ''
     at = end + 1
   }
   return { done, coming: text.slice(from) }
 }
 
+/** Whether one place says where the links of others lead. In code nothing does. */
+function namesLinks(text: string): boolean {
+  let fence: string | undefined
+  return text.split('\n').some((line) => {
+    const isCode = fence !== undefined
+    fence = fenceAfter(fence, line)
+    return !isCode && definition.test(line)
+  })
+}
+
 /** The parts of an answer to which nothing comes any more. If one place in it says where the
     links of the others lead, it stays whole, or those would be no links. */
 export function wholeInPieces(text: string): string[] {
-  if (definition.test(text)) return [text]
+  if (namesLinks(text)) return [text]
   const { done, coming } = inPieces(text)
   return coming === '' ? done : [...done, coming]
 }

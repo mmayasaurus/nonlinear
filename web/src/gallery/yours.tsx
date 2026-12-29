@@ -1,0 +1,578 @@
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import { IconsProvider } from '../icons/ink.tsx'
+import { Empty } from '../parts/empty.tsx'
+import { LinksProvider } from '../parts/link.tsx'
+import { PageHead } from '../parts/page-head.tsx'
+import { toast, Toasts } from '../parts/toast.tsx'
+import { Appearance, type AppearancePart } from '../screens/appearance/appearance.tsx'
+import type { BadFont } from '../screens/appearance/fonts.tsx'
+import { useWholeLook, usualWhole } from '../screens/appearance/wear.ts'
+import { Issues } from '../screens/issues/issues.tsx'
+import { usualView, type View } from '../screens/issues/view.ts'
+import { screens } from '../screens/all.ts'
+import { Preferences } from '../screens/preferences/general.tsx'
+import { emptyDraft, type IssueDraft } from '../screens/new/draft.ts'
+import type { PressedKeys } from '../screens/quick/may-be-keys.ts'
+import { QuickAdd } from '../screens/quick/quick-add.tsx'
+import { QuickKeys, QuickShortcut, type QuickKeysProps, type Tried } from '../screens/quick/quick-keys.tsx'
+import type { Saving } from '../screens/preferences/head.tsx'
+import type { Built } from '../screens/shell/screen.ts'
+import { Sidebar, useSmallWindow } from '../screens/shell/sidebar.tsx'
+import { afterMove } from '../screens/yours/favorites.ts'
+import { Favorites, FavoriteStar, OnShiftLine } from '../screens/yours/favorites-list.tsx'
+import { moved } from '../screens/yours/field-values.ts'
+import { saidInTrash } from '../screens/yours/rename.tsx'
+import { TeamFields } from '../screens/yours/team-fields.tsx'
+import type { Filled, OwnField, OwnValue, Reaction, ReactsTo, Snoozed, SnoozeOp, WholeLook } from '../screens/yours/made-of.ts'
+import type { IssueYours } from '../screens/yours/of-issue.ts'
+import { fieldPlace } from '../screens/yours/own-fields.tsx'
+import type { Snoozing } from '../screens/yours/snoozed-row.tsx'
+import { useLook } from '../theme/look.ts'
+import type { ProjectView } from '../wire/ProjectView.ts'
+import { asked } from './asked.ts'
+import { OneIssue, type YoursTools } from './issue.tsx'
+import { known, madeUp, today } from './made-up.ts'
+import { basics, rows as madeRows } from './new-and-find-data.ts'
+import { NamesPage } from './part.tsx'
+import { asleep, dayAway, emoji, faint, favorites, fields, filled, folders, manyFonts, moreFields, onShift, ownFonts, rainy, savedLooks } from './yours-samples.ts'
+import '../screens/shell/shell.css'
+import './yours.css'
+
+// What makes Nonlinear one's own, with made-up data: `gallery.html?only=yours&show=snoozed`.
+// What a page is told to do it does here. `save=saving` and `save=refused` say how far that
+// comes, and `off` that the server is away. What somebody else does meanwhile comes through
+// `window.yours`, which is there for the tests.
+
+const from = new URLSearchParams(window.location.search)
+const AWAY = 'Not while Nonlinear doesn’t answer'
+
+declare global {
+  interface Window {
+    /** What the page sent, the oldest first, and what others do. */
+    yours: { sent: unknown[]; does: Record<string, (...what: never[]) => void> }
+  }
+}
+window.yours = { sent: [], does: {} }
+
+export const send = (...what: unknown[]) => {
+  window.yours.sent.push(what)
+}
+
+/** For the tests: what somebody else can do on this page. Always as it is now. */
+export function useOthers(does: Record<string, (...what: never[]) => void>) {
+  const now = useEffectEvent((name: string, what: never[]) => {
+    does[name]?.(...what)
+  })
+  const [names] = useState(() => Object.keys(does))
+  useEffect(() => {
+    window.yours.does = Object.fromEntries(names.map((name) => [name, (...what: never[]) => { now(name, what) }]))
+  }, [names])
+}
+
+/** How long an answer takes. Without `save` it comes at once. */
+export const how = from.get('save') ?? 'yes'
+export const isAway = from.has('off')
+export const usualOff = isAway ? AWAY : undefined
+
+/** An issue that can be snoozed, with reactions and fields: `show=issue`. */
+function OnIssue() {
+  const [snoozed, setSnoozed] = useState<Snoozed | null>(from.has('snoozed') ? { until: from.get('snoozed') === 'none' ? null : dayAway(5) } : null)
+  const [marks, setMarks] = useState<Record<string, readonly Reaction[]>>({ 'comment 1': [{ emoji: '🎉' }], handoff: [{ emoji: '🙏' }] })
+  const [no, setNo] = useState<string>()
+  const [values, setValues] = useState<Partial<Record<string, Filled>>>(filled)
+  const [all, setAll] = useState([...fields, ...(from.has('all') ? moreFields : [])])
+  const [starts, setStarts] = useState<string | null>(from.has('starts') ? '2026-12-21' : null)
+  useOthers({
+    snooze: (until: Snoozed | null) => { setSnoozed(until) },
+    fill: (id: number, value: OwnValue | null, by: string) => { setValues((now) => ({ ...now, [id]: value === null ? undefined : { value, by } })) },
+    react: (key: string, now: readonly Reaction[]) => { setMarks((was) => ({ ...was, [key]: now })) },
+    refuseReaction: (says: string) => { setNo(says) },
+    dropField: (id: number) => { setAll((now) => now.filter((one) => one.id !== id)) },
+  })
+  const nameOf = (to: ReactsTo) => ('comment' in to ? `comment ${String(to.comment)}` : 'handoff')
+  const yours = ({ note, does, endClaim }: YoursTools): IssueYours => ({
+    snooze: {
+      snoozed,
+      onSnooze: (op: SnoozeOp) => {
+        note('snooze', op)
+        does('snooze', () => {
+          setSnoozed({ until: op.until })
+          if (op.end_claim !== null) endClaim()
+        })
+      },
+      onWake: () => {
+        note('wake')
+        does('snooze', () => { setSnoozed(null) })
+      },
+    },
+    reactions: {
+      all: emoji,
+      of: (to) => marks[nameOf(to)] ?? [],
+      refused: () => no,
+      onReact: (to, one) => {
+        note('react', to, one)
+        setMarks((now) => ({ ...now, [nameOf(to)]: [...(now[nameOf(to)] ?? []), { emoji: one, isGoing: how !== 'yes' }] }))
+      },
+      onTakeBack: (to, one) => {
+        note('take back', to, one)
+        if (how === 'yes') setMarks((now) => ({ ...now, [nameOf(to)]: (now[nameOf(to)] ?? []).filter((mark) => mark.emoji !== one) }))
+      },
+    },
+    starts: { on: starts, onChange: (was, to) => { note('starts', was, to); does('starts_on', () => { setStarts(to) }) } },
+    fields: {
+      all,
+      filled: values,
+      nameOf: (address) => (address.endsWith('/how-claims-work') ? 'How claims work' : undefined),
+      onFill: (field, was, to, then) => {
+        note('fill', field.id, was, to)
+        does(fieldPlace(field.id), () => {
+          setValues((now) => ({ ...now, [field.id]: to === null ? undefined : { value: to, by: 'owner' } }))
+          then()
+        }, typeof to === 'object' ? null : String(to))
+      },
+      onPick: (field, change) => {
+        note('pick', field.id, change)
+        does(fieldPlace(field.id), () => {
+          setValues((now) => {
+            const { value } = now[field.id] ?? {}
+            const all = [...(Array.isArray(value) ? (value as readonly number[]) : []).filter((id) => !change.remove.includes(id)), ...change.add]
+            return { ...now, [field.id]: all.length === 0 ? undefined : { value: [...new Set(all)], by: 'owner' } }
+          })
+        })
+      },
+    },
+  })
+  return (
+    <OneIssue
+      yours={yours}
+      around={(page) => (
+        <div className="gallery-one-issue">
+          <div className="gallery-one-issue-side" />
+          <main className="gallery-one-issue-page" tabIndex={-1}><Heading />{page}</main>
+        </div>
+      )}
+    />
+  )
+}
+
+const more: typeof madeUp = [13, 16, 25, 36].flatMap((number) => {
+  const one = madeUp.find(({ id }) => id === 'TST-17')
+  const titles: Record<number, [string, number]> = { 13: ['Name an agent’s branch after its issue', 4], 16: ['Show who read a decision', 3], 25: ['A sound when something is done', 4], 36: ['Review the whole import', 3] }
+  const [title, priority] = titles[number] ?? ['', 0]
+  const backlog = known.teams[0]?.statuses.find(({ kind }) => kind === 'backlog')
+  if (!one || madeUp.some(({ id }) => id === `TST-${String(number)}`)) return []
+  return [{ ...one, id: `TST-${String(number)}`, title, priority, flags: [], ...(number === 25 && backlog && { status: backlog.id, status_kind: backlog.kind }) }]
+})
+
+/** All that is snoozed: `show=snoozed`. */
+function SnoozedList() {
+  const [rows, setRows] = useState([...madeUp, ...more])
+  const [of, setOf] = useState(() => new Map(asleep()))
+  const [going, setGoing] = useState<ReadonlySet<string>>(new Set())
+  const [view, setView] = useState<View>({ ...usualView, snoozed: 'only' })
+  useOthers({
+    wake: (id: string) => { setOf((now) => new Map([...now].filter(([one]) => one !== id))) },
+    snooze: (id: string, until: number | null) => { setOf((now) => new Map([...now, [id, { until }]])) },
+    trash: (id: string) => { setRows((now) => now.filter((row) => row.id !== id)) },
+    finish: (id: string) => { setRows((now) => now.map((row) => (row.id === id ? { ...row, finished_at: Date.now() } : row))) },
+  })
+  const wake = (id: string) => {
+    send('wake', id)
+    if (how !== 'yes') {
+      setGoing((now) => new Set([...now, id]))
+      return
+    }
+    setOf((now) => new Map([...now].filter(([one]) => one !== id)))
+  }
+  const snoozing = useMemo<Snoozing>(() => ({
+    of,
+    going,
+    onWake: wake,
+    onSnooze: (id, op) => {
+      send('snooze', id, op)
+      if (op.end_claim !== null) setRows((now) => now.map((row) => (row.id === id ? { ...row, claim: null } : row)))
+      setOf((now) => new Map([...now, [id, { until: op.until }]]))
+    },
+  }), [of, going])
+  const say = (what: string) => () => { toast({ text: `This would ${what}` }) }
+  return (
+    <Around>
+      <Issues
+        label="Issues of Claims and status"
+        kept="Kept for this project"
+        rows={rows}
+        known={known}
+        today={today}
+        view={view}
+        onView={setView}
+        usual={usualView}
+        off={usualOff}
+        snoozing={snoozing}
+        empty={<Empty title="There is nothing here yet" icon="list" />}
+        onSearchEverything={say('search everything')}
+        onOpen={(id) => { send('open', id) }}
+        onEdit={(edits) => { send('edit', edits) }}
+        onTrash={(ids) => { send('trash', ids) }}
+      />
+    </Around>
+  )
+}
+
+/** So that the tests know that the page is there. */
+const Heading = () => <h1 className="unseen">Gallery: one’s own</h1>
+
+/** The sidebar as the window has it, with every entry that there will be. */
+const built = screens.flatMap((line): Built[] => ('address' in line ? [{ ...line, screen: () => null }] : []))
+const later = [0, 1].map((at): ProjectView => {
+  const [one] = known.projects
+  if (!one) throw new Error('The made-up team has no project.')
+  return { ...one, id: 90 + at, name: ['Look and feel', 'GitHub'][at] ?? '', color: ['check', 'done'][at] ?? null }
+})
+
+/** Favorites with folders: `show=favorites`. */
+function WithFavorites() {
+  const [now, setNow] = useState({ favorites, folders })
+  const [closed, setClosed] = useState<ReadonlySet<number>>(new Set(from.has('open') ? [] : [2]))
+  const [here, setHere] = useState('/favorite/1')
+  const [isStarred, setStarred] = useState(true)
+  const isSmall = useSmallWindow()
+  useOthers({
+    drop: (id: number) => { setNow((all) => ({ ...all, favorites: all.favorites.filter((one) => one.id !== id) })) },
+    dropFolder: (id: number) => {
+      setNow((all) => ({ folders: all.folders.filter((one) => one.id !== id), favorites: all.favorites.map((one) => (one.folder === id ? { ...one, folder: null } : one)) }))
+    },
+    empty: () => { setNow({ favorites: [], folders: [] }) },
+  })
+  const side = (
+    <Sidebar
+      built={built}
+      teams={known.teams}
+      team={known.teams[0]?.prefix}
+      onTeam={() => undefined}
+      projects={[...known.projects.slice(0, 2), ...later]}
+      rows={madeUp}
+      here={undefined}
+      width={isSmall ? 224 : 236}
+      isUsual
+      onWidth={() => undefined}
+      favorites={
+        <Favorites
+          {...now}
+          closed={closed}
+          here={here}
+          off={usualOff}
+          portraitOf={(name) => onShift.find((one) => one.name === name)?.portrait ?? null}
+          onFold={(id, isClosed) => {
+            setClosed((was) => new Set(isClosed ? [...was, id] : [...was].filter((one) => one !== id)))
+          }}
+          onOpen={(href) => { send('open', href); setHere(href) }}
+          onMove={(move) => {
+            send('move', move)
+            setNow((all) => afterMove(all.favorites, all.folders, move))
+          }}
+          onNewFolder={(name, then) => {
+            send('folder', name)
+            if (how !== 'yes') return
+            setNow((all) => ({ ...all, folders: [...all.folders, { id: 10 + all.folders.length, name, position: 99 }] }))
+            then()
+          }}
+        />
+      }
+      onShift={<OnShiftLine agents={onShift} />}
+    />
+  )
+  return (
+    <Around side={side}>
+      <PageHead
+        title={
+          <span className="yours-title">
+            Needs me today
+            <FavoriteStar name="Needs me today" isOn={isStarred} off={usualOff} onChange={(isOn) => { send('star', isOn); setStarred(isOn) }} />
+          </span>
+        }
+      />
+    </Around>
+  )
+}
+
+/** The settings of a team, with its own fields: `show=fields`. */
+function FieldsOfTeam() {
+  const [all, setAll] = useState<readonly OwnField[]>(from.has('none') ? [] : from.has('all') ? [...fields, ...moreFields] : fields)
+  const used: Record<number, number> = { 1: 14, 2: 15, 3: 7, 4: 4, 5: 3, 6: 1 }
+  const change = (id: number, more: Partial<OwnField>) => { setAll((now) => now.map((one) => (one.id === id ? { ...one, ...more } : one))) }
+  useOthers({
+    drop: (id: number) => { setAll((now) => now.filter((one) => one.id !== id)) },
+    name: (id: number, name: string) => { change(id, { name }) },
+  })
+  const tabs = [['general', 'General'], ['statuses', 'Statuses'], ['labels', 'Labels'], ['proof', 'Proof'], ['github', 'GitHub'], ['fields', 'Own fields']] as const
+  return (
+    <Around>
+      <TeamFields
+        team="Nonlinear"
+        tabs={tabs.map(([id, name]) => ({ id, name, href: `#${id}` }))}
+        page="fields"
+        fields={all}
+        off={usualOff}
+        used={(id) => used[id] ?? 0}
+        issuesOf={(id) => `#issues-${String(id)}`}
+        onAdd={() => { send('add') }}
+        onName={(id, name, was) => { send('name', id, name, was); change(id, { name }) }}
+        onAgents={(id, may) => { send('agents', id, may); change(id, { agents_may_set: may }) }}
+        onMove={(id, before) => {
+          send('move', id, before)
+          setAll((now) => moved(now, id, before).map((one, i) => ({ ...one, position: i + 1 })))
+        }}
+        onTrash={(field) => {
+          send('trash', field.id)
+          setAll((now) => now.filter((one) => one.id !== field.id))
+          saidInTrash(field.name, () => {
+            send('undo', field.id)
+            setAll((now) => [...now, field])
+          })
+        }}
+      />
+    </Around>
+  )
+}
+
+const parts = ['colors', 'fonts', 'icons'] as const
+
+/** Appearance, with looks that were saved: `show=look`, and `part=fonts` or `part=icons`. `look=` is
+    `rainy`, `faint` or `fonts`, or it is a theme by itself. */
+function Looks() {
+  const mode = from.get('mode')
+  const [look, setLook] = useState<WholeLook>(() => {
+    const [one] = [{ rainy, faint, fonts: manyFonts }[from.get('look') ?? '']].filter(Boolean)
+    return { ...(one ?? usualWhole), theme: one?.theme ?? from.get('theme') ?? usualWhole.theme, mode: mode === 'dark' || mode === 'mac' ? mode : 'light' }
+  })
+  const [on, setOn] = useState<number | null>(from.get('look') === 'rainy' ? 1 : null)
+  const [saved, setSaved] = useState(savedLooks)
+  const [own, setOwn] = useState(from.has('own') ? ownFonts : [])
+  const [worn, setWorn] = useState<WholeLook | null>(null)
+  const [saving, setSaving] = useState<Saving>('saved')
+  const [part, setPart] = useState<AppearancePart>(parts.find((one) => one === from.get('part')) ?? 'colors')
+  const [refused, setRefused] = useState<readonly BadFont[]>([])
+  const [isLeft, setLeft] = useState(false)
+  const icons = useWholeLook(worn ?? look, own)
+  useOthers({
+    look: (to: WholeLook) => { setLook((now) => ({ ...now, ...to })) },
+    fail: () => { setSaving('failed') },
+    nameLook: (id: number, name: string) => { setSaved((now) => now.map((one) => (one.id === id ? { ...one, name } : one))) },
+    dropLook: (id: number) => { setSaved((now) => now.filter((one) => one.id !== id)) },
+    dropFont: (id: number) => { setOwn((now) => now.filter((one) => one.id !== id)) },
+    refuseFont: (file: string, why: string) => { setRefused([{ file, why }]) },
+    leave: () => { setLeft(true) },
+  })
+  return (
+    <IconsProvider set={icons}>
+      <Around>
+        {isLeft ? <p>Another page</p> : <Appearance
+          saving={saving}
+          part={part}
+          onPart={setPart}
+          look={look}
+          on={on}
+          saved={saved}
+          own={own}
+          onWear={setWorn}
+          onLook={(to, by) => {
+            send('look', to, by)
+            if (how !== 'yes') {
+              setSaving('saving')
+              return
+            }
+            setLook(to)
+            setOn(by)
+          }}
+          onSave={(name, to, then) => {
+            send('save', name, to)
+            if (how !== 'yes') return
+            setSaved((now) => [...now, { id: 100 + now.length, name, look: to }])
+            setOn(100 + saved.length)
+            setLook((now) => ({ ...to, mode: now.mode }))
+            then()
+          }}
+          isSaving={how === 'saving'}
+          onName={(id, name, was) => {
+            send('name', id, name, was)
+            setSaved((now) => now.map((one) => (one.id === id ? { ...one, name } : one)))
+          }}
+          onTrash={(one) => {
+            send('trash', one.id)
+            setSaved((now) => now.filter(({ id }) => id !== one.id))
+            saidInTrash(one.name, () => {
+              send('undo', one.id)
+              setSaved((now) => [...now, one].sort((a, b) => a.id - b.id))
+            })
+          }}
+          onAddFont={(files) => {
+            send('font', ...files.map(({ name }) => name))
+            const id = 20 + own.length
+            // As the window does it: one font from the bytes of all its files, under a name that no
+            // other one has. Here all that comes at once is one family.
+            Promise.all(files.map(async (file) => new FontFace(`own-${String(id)}`, await file.arrayBuffer()).load()))
+              .then((faces) => {
+                for (const face of faces) document.fonts.add(face)
+                const name = files[0]?.name.replace(/(-\w+)?\.\w+$/, '') ?? ''
+                setOwn((now) => [...now, { id, name, files: files.map((_, i) => ({ sha: `${String(id)}-${String(i)}`, weight: [400, 400], italic: false })) }])
+              })
+              .catch(() => { setRefused(files.map(({ name: file }) => ({ file, why: 'It is called a font, but there is none in it. It may be damaged. Try to get it again.' }))) })
+          }}
+          fontRefused={refused}
+          off={usualOff}
+        />}
+      </Around>
+      <Toasts />
+    </IconsProvider>
+  )
+}
+
+const QUICK = ['⇧', '⌥', '⌘', 'N']
+
+/** The small window over any app, alone in its window: `show=quick`, with `words=` typed already. */
+function Quick() {
+  const empty = () => emptyDraft('quick', { team: 'TST', project: 1, priority: 3 })
+  const [draft, setDraft] = useState<IssueDraft>(() => ({ ...empty(), title: from.get('words') ?? '' }))
+  const [isCreating, setCreating] = useState(false)
+  const [added, setAdded] = useState<{ id: string; title: string; hasOwner: boolean } | null>(null)
+  const [refused, setRefused] = useState<string>()
+  const [isOpen, setOpen] = useState(true)
+  const [lost, setLost] = useState<readonly string[]>([])
+  const done = (one: IssueDraft) => {
+    setCreating(false)
+    setRefused(undefined)
+    setAdded({ id: 'TST-44', title: one.title.trim(), hasOwner: one.owners.length > 0 })
+    setDraft(empty())
+  }
+  useOthers({
+    lands: () => { done(draft) },
+    refuse: (says: string) => { setCreating(false); setRefused(says) },
+    lose: (id: string) => { setLost((now) => [...now, id]) },
+    open: () => { setOpen(true) },
+  })
+  const typed = draft.title.toLowerCase().split(/\s+/).filter((one) => one.length > 2)
+  if (!isOpen) return <main className="yours-quick" tabIndex={-1}><p>The small window is closed.</p></main>
+  return (
+    <main className="yours-quick">
+      <h1 className="unseen">Gallery: the small window</h1>
+      <QuickAdd
+        draft={draft}
+        onChange={(now) => { setDraft(now) }}
+        basics={basics}
+        found={madeRows.filter(({ id, title }) => !lost.includes(id) && typed.some((one) => title.toLowerCase().includes(one)))}
+        onOpenIssue={(id) => { send('open', id) }}
+        onCreate={(one, opens) => {
+          send('create', one.title, opens)
+          if (how === 'saving') setCreating(true)
+          else if (how === 'refused') setRefused('The disk of this Mac is full.')
+          else done(one)
+        }}
+        isCreating={isCreating}
+        added={added}
+        refused={refused}
+        keys={QUICK}
+        onClose={() => {
+          send('close')
+          setOpen(false)
+          setAdded(null)
+        }}
+      />
+    </main>
+  )
+}
+
+/** Its keys, in Preferences: `show=keys`. What the Mac says comes through `window.yours`. */
+function QuickKeysHere() {
+  const [keys, setKeys] = useState<readonly string[] | null>(from.has('none') ? null : QUICK)
+  const [isOpen, setOpen] = useState(false)
+  const [tried, setTried] = useState<QuickKeysProps['tried']>(null)
+  const mac = useRef<PressedKeys>(null)
+  useOthers({ says: (says: Tried) => { setTried((now) => (mac.current ? { keys: mac.current, says } : now && { ...now, says })) } })
+  const close = () => {
+    setOpen(false)
+    setTried(null)
+  }
+  const off = (name: string) => () => {
+    send(name)
+    setKeys(null)
+    close()
+  }
+  return (
+    <Around>
+      <Preferences
+        saving="saved"
+        name={{ value: 'Sam', onChange: () => undefined, saveTyped: () => undefined, saveShown: () => undefined, reset: () => undefined, isWritten: false }}
+        atLogin={false}
+        onAtLogin={() => undefined}
+        quick={<QuickShortcut keys={keys} onChange={() => { setOpen(true) }} onNone={off('none')} off={usualOff} />}
+        non={{ path: '~/.local/bin/non', works: true }}
+        onMoveNon={() => undefined}
+        tells={[]}
+        onTell={() => undefined}
+        mac="allowed"
+        onMac={() => undefined}
+        off={usualOff}
+      />
+      <QuickKeys
+        isOpen={isOpen}
+        tried={tried}
+        onTry={(now) => {
+          send('try', now.caps.join(''), now.code)
+          // `save=saving`: the Mac takes its time.
+          if (how === 'yes') setTried({ keys: now, says: 'waiting' })
+          else mac.current = now
+        }}
+        onDone={() => {
+          send('done')
+          setKeys(tried?.keys.caps ?? null)
+          close()
+        }}
+        onCancel={() => {
+          send('cancel')
+          close()
+        }}
+        onOff={off('off')}
+      />
+    </Around>
+  )
+}
+
+/** The window of the app, with room for the sidebar. */
+export function Around({ children, side }: { children: ReactNode; side?: ReactNode }) {
+  return (
+    <div className="gallery-one-issue">
+      {side ?? <div className="gallery-one-issue-side" />}
+      <main className="gallery-one-issue-page yours-page" tabIndex={-1}><Heading />{children}</main>
+    </div>
+  )
+}
+
+const shows: Readonly<Record<string, { about: string; show: () => ReactNode; ownLook?: boolean }>> = {
+  issue: { about: 'An issue: snoozing, reactions, fields of one’s own', show: () => <OnIssue /> },
+  snoozed: { about: 'All that is snoozed', show: () => <SnoozedList /> },
+  favorites: { about: 'Favorites with folders, in the sidebar', show: () => <WithFavorites /> },
+  look: { about: 'Appearance: theme and colors, fonts, icons and rows, saved looks', show: () => <Looks />, ownLook: true },
+  quick: { about: 'The small window over any app, for a new issue', show: () => <Quick /> },
+  keys: { about: 'The keys that open the small window', show: () => <QuickKeysHere /> },
+  fields: { about: 'The fields that somebody added to a team', show: () => <FieldsOfTeam /> },
+}
+
+export function Yours() {
+  const name = from.get('show')
+  const one = name !== null && Object.hasOwn(shows, name) ? shows[name] : undefined
+  if (one?.ownLook) return one.show()
+  return <InLook>{one ? one.show() : <NamesPage unknown={name} names={Object.entries(shows).map(([id, { about }]) => ({ name: id, href: `/gallery.html?only=yours&show=${id}`, about }))} />}</InLook>
+}
+
+function InLook({ children }: { children: ReactNode }) {
+  const [look] = useState(asked)
+  useLook(look)
+  return (
+    <IconsProvider set={from.get('icons') ?? 'pencil'}>
+      <LinksProvider openLink={(address) => { send('link', address) }} issue={() => undefined}>
+        {children}
+        <Toasts />
+      </LinksProvider>
+    </IconsProvider>
+  )
+}

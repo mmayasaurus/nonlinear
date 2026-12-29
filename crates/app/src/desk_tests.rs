@@ -224,6 +224,19 @@ fn signing_in_runs_one_of_four_fixed_commands() {
         let (first, text) = did[0].split_once('\n').unwrap();
         assert_eq!(first, format!("terminal Sign in to {name}.command 700"));
         assert!(text.starts_with("#!/bin/sh\n"), "{text}");
+        assert_eq!(
+            text.contains("\nexport ANTHROPIC_CONFIG_DIR=/var/empty\n"),
+            to == ai(AiProgram::Claude)
+        );
+        if matches!(to, SignInTo::Ai { .. }) {
+            assert_eq!(
+                text.lines().nth(1).unwrap(),
+                format!(
+                    "unset {}",
+                    nonlinear_wire::paid().collect::<Vec<_>>().join(" ")
+                )
+            );
+        }
         let last = text.trim_end().lines().last().unwrap();
         assert_eq!(last, format!("exec {line}"));
         assert_eq!(did.len(), 1);
@@ -293,6 +306,14 @@ fn a_second_account_signs_in_in_its_own_folder() {
         assert_eq!(lines[1], export);
         // A token of the owner's shell would sign in to the account that it is from.
         assert_eq!(lines[2], unset);
+        let paid = nonlinear_wire::paid().collect::<Vec<_>>().join(" ");
+        assert!(text.contains(&format!("\nunset {paid}\n")));
+        assert_eq!(
+            text.contains(&format!(
+                "\nunset {paid}\nexport ANTHROPIC_CONFIG_DIR=/var/empty\n"
+            )),
+            program == AiProgram::Claude
+        );
         assert!(text.contains(&format!("\nexec {line}\n")));
         // Whatever is in the path, the shell gives back the same. Only the first two lines
         // are run, and those start nothing.

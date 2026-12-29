@@ -1,8 +1,11 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { createElement, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
+import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { Icon } from '../../icons/icon.tsx'
-import { Logo, ProjectMark } from '../../icons/marks.tsx'
+import { Logo, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
+import { restKeys } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -11,6 +14,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { Broke } from './broke.tsx'
 import { addressOf, entryOf, type Built } from './screen.ts'
+import type { OnShiftAgent } from './settings-find.ts'
 
 // The sidebar: the team, what needs the owner, the places of the team and its projects, and at
 // the bottom what belongs to the whole of Nonlinear. It shows an entry only for a screen that
@@ -21,6 +25,20 @@ import { addressOf, entryOf, type Built } from './screen.ts'
 export const NARROWEST = 212
 export const WIDEST = 380
 const STEP = 16
+
+/** A small window, as the drawings have it at 960 by 640: the sidebar is narrower there. */
+const SMALL_WINDOW = '(max-width: 1100px), (max-height: 700px)'
+function onSmallWindow(tell: () => void) {
+  const query = window.matchMedia(SMALL_WINDOW)
+  query.addEventListener('change', tell)
+  return () => {
+    query.removeEventListener('change', tell)
+  }
+}
+
+export function useSmallWindow(): boolean {
+  return useSyncExternalStore(onSmallWindow, () => window.matchMedia(SMALL_WINDOW).matches, () => false)
+}
 
 export interface SidebarProps {
   /** The screens that are built. */
@@ -42,9 +60,13 @@ export interface SidebarProps {
   /** While it is dragged, each width. `isDone`: that one stays. Nothing for the width: back to
       the usual one. */
   onWidth: (width: number | undefined, isDone: boolean) => void
+  /** Above the projects: `Favorites`. */
+  favorites?: ReactNode
+  /** Below them: who is on shift. */
+  onShift?: ReactNode
 }
 
-export function Sidebar({ built, teams, team, onTeam, projects, rows, here, width, isUsual, onWidth }: SidebarProps) {
+export function Sidebar({ built, teams, team, onTeam, projects, rows, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
   const entries = (place: Built['place']) => built.filter((line) => line.place === place)
   const ofProject = built.find((line) => line.place === 'project')
   // Where the projects will be, as long as the team has none.
@@ -76,6 +98,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
             ))}
           </ul>
         )}
+        {favorites}
         {((ofProject && projects.length > 0) || firstProject) && (
           <section className="side-group" aria-labelledby="side-projects">
             <h2 id="side-projects" className="side-label">Projects</h2>
@@ -103,6 +126,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
             </ul>
           </section>
         )}
+        {onShift}
         {entries('foot').length > 0 && (
           <ul className="side-group side-foot">
             {entries('foot').map((line) => (
@@ -137,7 +161,7 @@ function Entry({ line, team, isHere }: { line: Built; team: string | undefined; 
 
 /** The number beside an entry. A part of its own, because the number comes from a hook of the
     screen that the entry leads to. */
-function Count({ useCount, loud }: { useCount: () => number | undefined; loud: boolean }) {
+export function Count({ useCount, loud }: { useCount: () => number | undefined; loud: boolean }) {
   const count = useCount()
   if (count === undefined || count <= 0) return null
   return <span className={loud ? 'side-count side-count-loud' : 'side-count'}>{count}</span>
@@ -207,7 +231,7 @@ function TeamSwitch({ built, teams, team, onTeam, rows }: TeamSwitchProps) {
 /** The edge between the sidebar and the screen. It is dragged with the pointer, or moved with
     the arrow keys once Tab has reached it. Enter, or a double press, gives the usual width
     back. */
-function Edge({ width, isUsual, onWidth }: Pick<SidebarProps, 'width' | 'isUsual' | 'onWidth'>) {
+export function Edge({ width, isUsual, onWidth }: Pick<SidebarProps, 'width' | 'isUsual' | 'onWidth'>) {
   /** Where the pointer was when it took hold, and how wide the sidebar was then. */
   const held = useRef<{ x: number; width: number }>(undefined)
   const [isHeld, setHeld] = useState(false)
@@ -266,5 +290,184 @@ function Edge({ width, isUsual, onWidth }: Pick<SidebarProps, 'width' | 'isUsual
         onWidth(undefined, true)
       }}
     />
+  )
+}
+
+/** What shows when it is pointed at is its own name, and VoiceOver has said that already. */
+const described = (domProps: { 'aria-label'?: string | undefined }) => (domProps['aria-label'] === undefined ? {} : { 'aria-describedby': undefined })
+
+/** A React Aria Link with roving tabIndex: only the current stop in a list is in the Tab order
+    so Tab leaves the list while Arrow keys move across every item. */
+export function RovingLink({ tabStop, ...props }: ComponentProps<typeof Link> & { tabStop: boolean }) {
+  return (
+    <Link
+      {...props}
+      render={(domProps) =>
+        'href' in domProps
+          ? createElement('a', { ...domProps, ...described(domProps), tabIndex: tabStop ? 0 : -1 })
+          : createElement('span', { ...domProps, ...described(domProps), tabIndex: tabStop ? 0 : -1 })
+      }
+    />
+  )
+}
+
+/** Picks which agent stands in the same spot after the focused agent goes off shift. Returns the
+    same agent if it is still on shift (even if reordered), or undefined if none are left. */
+export function nextAgentAfter(
+  was: readonly { id: number }[],
+  now: readonly { id: number }[],
+  focusedId: number | undefined,
+): number | undefined {
+  if (focusedId === undefined || now.length === 0) return undefined
+  if (now.some(({ id }) => id === focusedId)) return focusedId
+  const at = was.findIndex(({ id }) => id === focusedId)
+  if (at < 0) return undefined
+  return now[Math.min(at, now.length - 1)]?.id
+}
+
+/** Agents currently on shift, shown at the foot of a sidebar. All agents share one stop for Tab,
+    with Up/Down/Home/End moving between them. If the focused agent goes off shift, focus moves
+    to the agent now standing in its spot, or else to `returnTo`.
+
+    `isRow`: only their faces, beside each other, for a window that is too low for a line each. A
+    sign says who waits for the owner and who is stuck, and each name shows when it is pointed at. */
+export function AgentsOnShift({
+  agents,
+  isRow = false,
+  returnTo,
+}: {
+  agents: readonly OnShiftAgent[]
+  isRow?: boolean
+  returnTo?: (() => HTMLElement | null | undefined) | undefined
+}) {
+  const [focusedId, setFocusedId] = useState<number>()
+  const listRef = useRef<HTMLUListElement>(null)
+  const prevAgents = useRef<readonly OnShiftAgent[]>(agents)
+  const wasInside = useRef(false)
+  const fallback = useEffectEvent(() => returnTo?.())
+
+  useLayoutEffect(() => {
+    const prev = prevAgents.current
+    prevAgents.current = agents
+    if (!wasInside.current || focusedId === undefined) return
+    if (agents.some(({ id }) => id === focusedId)) return
+    const active = document.activeElement
+    if (active && active !== document.body) {
+      wasInside.current = false
+      return
+    }
+    // Enter may still be meant for the agent who just left.
+    restKeys()
+    const nextId = nextAgentAfter(prev, agents, focusedId)
+    if (nextId !== undefined) {
+      const el = listRef.current?.querySelector<HTMLElement>(`a[data-agent-id="${String(nextId)}"]`)
+      if (el) {
+        el.focus()
+        el.scrollIntoView({ block: 'nearest' })
+        return
+      }
+    }
+    wasInside.current = false
+    fallback()?.focus()
+  }, [agents, focusedId])
+
+  if (agents.length === 0) return null
+  const tabId = focusedId !== undefined && agents.some(({ id }) => id === focusedId) ? focusedId : agents[0]?.id
+
+  const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
+    const links = [...event.currentTarget.querySelectorAll<HTMLElement>('a[data-agent-id]')]
+    const at = links.findIndex((link) => link === document.activeElement)
+    if (at < 0) return
+    const next =
+      event.key === 'ArrowDown' || (isRow && event.key === 'ArrowRight')
+        ? Math.min(links.length - 1, at + 1)
+        : event.key === 'ArrowUp' || (isRow && event.key === 'ArrowLeft')
+          ? Math.max(0, at - 1)
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? links.length - 1
+              : -1
+    if (next < 0) return
+    event.preventDefault()
+    const dest = links[next]
+    if (!dest) return
+    const id = Number(dest.dataset['agentId'])
+    if (!Number.isNaN(id)) setFocusedId(id)
+    dest.focus()
+    dest.scrollIntoView({ block: 'nearest' })
+  }
+
+  return (
+    <ul
+      ref={listRef}
+      className={isRow ? 'side-faces' : 'set-side-agents'}
+      aria-label="Agents on shift"
+      onKeyDown={onKeyDown}
+      onBlur={(event) => {
+        if (event.relatedTarget instanceof Node) {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            wasInside.current = false
+            setFocusedId(undefined)
+          }
+          return
+        }
+        // Focus went to nothing: either the agent just went off shift (removed from the DOM),
+        // or the user clicked empty space outside the list.
+        const target = event.target
+        queueMicrotask(() => {
+          if (target instanceof Element && target.isConnected && target !== document.activeElement) {
+            wasInside.current = false
+            setFocusedId(undefined)
+          }
+        })
+      }}
+    >
+      {agents.map((agent) => {
+        const link = {
+          href: agent.href,
+          tabStop: agent.id === tabId,
+          'data-agent-id': agent.id,
+          onFocus: () => {
+            wasInside.current = true
+            setFocusedId(agent.id)
+          },
+        }
+        if (isRow) return <li key={agent.id}><FaceOnShift agent={agent} link={link} /></li>
+        return (
+        <li key={agent.id}>
+          <RovingLink {...link} className="set-side-agent">
+            <Portrait name={agent.name} face={agent.portrait} size={18} silent />
+            <span className="set-side-agent-name">
+              <Title lines={1}>{agent.name}</Title>
+            </span>
+            <span
+              className="set-side-agent-state"
+              data-loud={agent.loud || undefined}
+              style={{ color: `var(--${agent.color})` }}
+            >
+              {agent.state}
+            </span>
+          </RovingLink>
+        </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** One face in the row. The signs have the shapes that they have on the board, so that the color
+    isn't alone. */
+function FaceOnShift({ agent: { name, portrait, state, color }, link }: { agent: OnShiftAgent; link: Omit<ComponentProps<typeof RovingLink>, 'children'> }) {
+  const words = `${name}: ${state}`
+  return (
+    <TooltipTrigger delay={250} closeDelay={0}>
+      <RovingLink {...link} className="side-face" aria-label={words}>
+        <Portrait name={name} face={portrait} size={22} silent />
+        {color === 'ask' && <span className="side-face-sign"><Icon name="waiting" size={15} color="ask" /></span>}
+        {color === 'stuck' && <span className="side-face-sign"><StatusMark kind="stuck" size={14} silent /></span>}
+      </RovingLink>
+      <Tooltip className="off-why" placement="top" offset={7}><Words>{words}</Words></Tooltip>
+    </TooltipTrigger>
   )
 }

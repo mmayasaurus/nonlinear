@@ -2,12 +2,13 @@
 // keys in the command menu all come from here, so they can't say different things.
 
 /** A key counts in one of these. `go` is what comes after G. */
-type Area = 'anywhere' | 'go' | 'list' | 'moving' | 'issue'
+type Area = 'anywhere' | 'go' | 'list' | 'moving' | 'issue' | 'triage'
 
 /** Where the keyboard is. `list`: at an issue in a list or on the board, or some are selected.
-    `moving`: a card is picked up. `issue`: the page of an issue. `dialog`: a dialog, a menu or
-    anything else is open over the page. `page`: anywhere else. */
-export type Where = 'page' | 'list' | 'moving' | 'issue' | 'dialog'
+    `moving`: a card is picked up. `issue`: the page of an issue. `triage`: in Triage, while an
+    issue is open there. `dialog`: a dialog, a menu or anything else is open over the page.
+    `page`: anywhere else. */
+export type Where = 'page' | 'list' | 'moving' | 'issue' | 'triage' | 'dialog'
 
 /** Which areas count there. Behind a dialog nothing does: it has keys of its own. */
 export const areas: Record<Where, readonly Area[]> = {
@@ -15,6 +16,7 @@ export const areas: Record<Where, readonly Area[]> = {
   list: ['anywhere', 'list', 'issue'],
   moving: ['moving'],
   issue: ['anywhere', 'issue'],
+  triage: ['anywhere', 'triage'],
   dialog: [],
 }
 
@@ -105,6 +107,21 @@ const all = [
       { words: 'Send, or create', does: [{ id: 'send', area: 'issue', keys: ['⌘Enter'], typing: true }] },
     ],
   },
+  {
+    title: 'In Triage',
+    side: 'right',
+    lines: [
+      {
+        words: 'Take, decline, duplicate, put away',
+        does: [
+          { id: 'take', area: 'triage', keys: ['1'] },
+          { id: 'decline', area: 'triage', keys: ['2'] },
+          { id: 'duplicate', area: 'triage', keys: ['3'] },
+          { id: 'put-away', area: 'triage', keys: ['H'] },
+        ],
+      },
+    ],
+  },
 ] as const satisfies readonly Group<string>[]
 
 /** What a shortcut does. */
@@ -152,7 +169,8 @@ export interface KeyRead {
 const caps: Record<string, string> = {
   ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ' ': 'Space', Escape: 'Esc',
 }
-const onlyHeld = new Set(['Shift', 'Meta', 'Alt', 'Control', 'CapsLock', 'Fn'])
+/** Keys that do nothing by themselves: somebody holds them for the next key or press. */
+export const onlyHeld: ReadonlySet<string> = new Set(['Shift', 'Meta', 'Alt', 'Control', 'CapsLock', 'Fn'])
 
 /** The Latin letter that a key has by its place on the keyboard: `KeyK` is K. */
 const placed = /^Key([A-Z])$/
@@ -161,10 +179,13 @@ const placed = /^Key([A-Z])$/
     also with ⌘. Then the place of the key counts, as it does in the menus of the Mac. A
     keyboard that gives Latin letters in other places, such as a French one, counts by its
     letters. */
-function said({ key, code }: KeyPress): string {
+function said({ key, code }: Pick<KeyPress, 'key' | 'code'>): string {
   const isOther = key.length === 1 && /\p{L}/u.test(key) && !/[a-z]/i.test(key.normalize('NFD'))
   return (isOther && placed.exec(code)?.[1]) || key
 }
+
+/** The letter that a key writes, as the shortcuts have it: `H`. For a part that hears a key by itself. */
+export const letterOf = (press: Pick<KeyPress, 'key' | 'code'>): string => said(press).toUpperCase()
 
 /** A key as the list writes it: `⌘K`. With Shift, a letter is another key. A sign such as `?`
     is what it is, because it needs Shift on some keyboards and not on others. */

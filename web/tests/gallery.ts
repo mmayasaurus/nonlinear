@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { themes } from '../src/theme/palettes.ts'
+import { isOnlySlow } from './said.ts'
 
 /** The Macs of GitHub have three cores, and share them with others. */
 export const isCI = process.env['CI'] !== undefined
@@ -52,7 +53,7 @@ export async function openGallery(page: Page, look: Record<string, string> = {})
   const said: string[] = []
   await sayHeld(page)
   page.on('console', (message) => {
-    said.push(`${message.type()}: ${message.text()}`)
+    if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`)
     // Where held presses are what is tried, nobody has to read each one.
     if (message.text().startsWith(HELD) && look['only'] !== 'press') console.log(`    ${message.text()}`)
   })
@@ -89,6 +90,21 @@ export async function until(page: Page, isSo: () => Promise<unknown>) {
   expect(took, 'so many milliseconds for the page').toBeLessThan(300)
 }
 
+/** Something happens while somebody types, and takes away what they type in. These letters come
+    right behind it, and `\n` is Enter. Then they come after the page has drawn it, which
+    `isDrawn` looks for: until then the field is still there, and rightly takes them. And they come
+    while the keys rest, for 0.4 seconds after that. The page's clock stands still for all of it,
+    so a slow computer types neither before the one nor after the other. Only with
+    `page.clock.install()`. */
+export async function typeBehind(page: Page, happens: () => Promise<unknown>, isDrawn: () => Promise<unknown>, letters: string) {
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000))
+  await happens()
+  await until(page, isDrawn)
+  await page.keyboard.type(letters)
+  await page.clock.runFor(450)
+  await page.clock.resume()
+}
+
 /** Goes to a button and presses it, as somebody with a keyboard does. */
 export async function enter(page: Page, name: string) {
   await page.getByRole('button', { name, exact: true }).focus()
@@ -117,8 +133,17 @@ function isCut(page: Page, { target }: Node): Promise<boolean> {
   })
 }
 
-/** No barriers, and no words of which axe can't tell whether they can be read. */
-export async function expectNoBarriers(page: Page, inside?: string) {
+/** All that axe looks at whose answer goes by the colors: words on their ground, and links in a
+    line of text that nothing but their color tells apart. */
+const COLOR_RULES = ['color-contrast', 'link-in-text-block']
+
+/** No barriers, and nothing of which axe can't tell whether its colors will do. With `onlyColors`
+    it asks only what goes by the colors: for a page that was looked at whole in another theme. */
+export async function expectNoBarriers(page: Page, inside?: string, { onlyColors = false } = {}) {
+  // A page that doesn't wear the theme it is asked for would be the same one in each of them.
+  const asked = new URL(page.url()).searchParams
+  const [theme, mode] = [asked.get('theme'), asked.get('mode')]
+  if (theme !== null && (mode === 'light' || mode === 'dark')) await expect(page.locator('html')).toHaveAttribute('data-theme', `${theme}-${mode}`)
   // What fades in is hard to read for a moment.
   await page.evaluate(() =>
     Promise.all(
@@ -141,6 +166,7 @@ export async function expectNoBarriers(page: Page, inside?: string) {
       }
     }, what)
   const axe = new AxeBuilder({ page })
+  if (onlyColors) axe.withRules(COLOR_RULES)
   if (inside) {
     axe.include(inside)
     await showOnly(inside)
@@ -155,8 +181,8 @@ export async function expectNoBarriers(page: Page, inside?: string) {
   // Of a single letter, an arrow or a ⌘ axe can't tell whether it is text. The colors that
   // those have are in themes.test.ts.
   const unsure: string[] = []
-  for (const node of incomplete.find(({ id }) => id === 'color-contrast')?.nodes ?? []) {
-    if (!isShort(node) && !(await isCut(page, node))) unsure.push(node.html)
+  for (const { id, nodes } of incomplete.filter(({ id }) => COLOR_RULES.includes(id))) {
+    for (const node of nodes) if (!isShort(node) && !(await isCut(page, node))) unsure.push(`${id}: ${node.html}`)
   }
   expect(unsure).toEqual([])
 }

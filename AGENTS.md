@@ -4,14 +4,20 @@ Read these before you change anything. The project owner is "the owner".
 
 - **Costs nothing.** Use no paid service, and no service that needs a card.
   Before starting an agent program, remove paid API keys from its environment.
+- **No service of the makers.** Nothing may count on a service that only the
+  makers have. Every new web address or host name in a program needs its line
+  and reason in `docs/addresses.txt`.
 - **No built-in names.** Put no agent, project, account or person's name in
   code, default data, tests or help text. Tests use `agent-a`, `agent-b` and
   the team prefix `TST`. `scripts/check-names.sh` checks for the sample names
   used in the mockups.
 - **Never block an agent.** Hooks finish within 2 seconds and always exit 0.
-  When the server can't be reached, `non` retries for 5 seconds, then exits 1
-  with exactly this message:
+  If the sandbox denies a connection to the server in `server.json`, `non` says so and
+  suggests the tools of `non mcp`. If nobody listens, `non` retries for 5 seconds,
+  then exits 1 with this message:
   `Nonlinear isn't running. Carry on with your work and try again later.`
+  If somebody listens but doesn't answer the first check in time, `non` exits 1 with
+  `Nonlinear doesn't answer. Carry on with your work and try again later.`
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
   owner empties the trash. By itself the program takes away only copies that it
   made (old backups, copies of attached files that nobody changed, and those in
@@ -57,8 +63,8 @@ Read these before you change anything. The project owner is "the owner".
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
   an issue after going back, the word for names in the Keychain if a database
-  has none, that it took a message of a chat to send it, and what an AI
-  program calls its own copy of a chat), and
+  has none, that it took a message of a chat to send it, what an AI
+  program calls its own copy of a chat, and which model answers there), and
   the words of an answer in a chat as they come, at most twice a second for all
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
@@ -94,7 +100,13 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 scripts/check-names.sh
 scripts/check-private.sh
+scripts/check-addresses.sh PROGRAM…
 ```
+
+`check-addresses.sh` checks built programs, `web/dist`, `crates/app/pages`, and (with
+`--source`) our source folders against `docs/addresses.txt`. Pass `--all` when giving it
+everything at once to print lines in `docs/addresses.txt` that no file uses any more. A host
+name without `http` in front may not be found in a compiled program, so write its line anyway.
 
 A script that a test or the server starts, such as one in the place of git, is written with
 `stand_in`, and the path of a program that was just built comes from `built`. Both are in
@@ -102,6 +114,13 @@ A script that a test or the server starts, such as one in the place of git, is w
 
 `check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
+
+To try the kit against 26 ways a carrier can go wrong, run this in a build folder of your own.
+It builds a temporary copy and tries one fault at a time.
+
+```sh
+cargo test -p nonlinear-carry-kit -j 4 --locked --test kit the_kit_notices_each_break_on_a_line -- --ignored
+```
 
 On GitHub, pull requests run the guards, licenses, holes, web checks, the seven Linux Rust
 parts (`scripts/rust-part.sh`), and all browser tests in eight Linux shards. On Macs, pull
@@ -112,6 +131,23 @@ build (`app`), the page tries (`page`), and `look.spec` and `texts.spec` (`look`
 or starting `.github/workflows/try.yml` runs the Linux Rust and browser parts before a pull
 request. `scripts/rust-part.sh --check` runs in `guards` to verify every non-app crate and test
 file lands in the seven parts once.
+
+On pull requests and on `main`, `guards` checks addresses in the source and `crates/app/pages`,
+and `web` checks `web/dist`. Three Linux Rust parts check the programs their tests build:
+`server-1` checks `nonlinear-server`, `non` checks `non`, and `rest` checks `kit-carrier`. The
+same parts do this in `try.yml`. The Mac job `app` checks the finished app, including its
+release copy of `non`, and the page files before compression.
+
+Both `calls_nobody` test files need the Mac's `sandbox-exec`. They still have a place in
+the seven parts, but compile to no tests on Linux. On a Mac, `mac` runs them on pull
+requests and `checks` runs them with the whole workspace on `main`.
+
+Every night at 08:23 UTC on `main`, `.github/workflows/night.yml` runs long random walks,
+hard stops, store courses and slow tests on Linux. To choose a count, start `Night` in Actions.
+Each failed part keeps its log for 14 days. The first line from the script gives the command to
+repeat that part with the same seed on a Mac. The exact moments of hard stops can differ.
+For a short run, try `scripts/night.sh walks 20`. The other parts are `more-walks`, `chats`,
+`stops-server`, `stops-core`, `long` and `store`.
 
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:
@@ -162,6 +198,22 @@ for three minutes and then fails.
 For the types alone use `npm run types`. `npx tsc` looks at nothing here, and
 says nothing about that.
 
+If you changed something under `online/`, also run these there. `npm ci` comes first.
+`online/.node-version` says which Node.
+
+```sh
+npm run style
+npm run types
+npm test
+npm run licenses
+```
+
+`npm test` starts `workerd` on `127.0.0.1`, so run it outside a command sandbox. It sets
+`CLOUDFLARE_CF_FETCH_ENABLED=false` so nothing contacts Cloudflare. `npm run licenses`
+uses `web/scripts/licenses.ts` and expects `web/node_modules` installed. To run
+`carry-kit` against local `wrangler dev` on this Mac, run `online/test/kit.sh` from the
+repository root (outside a command sandbox too). Nothing asks for a Cloudflare account.
+
 The server hands out the page from `web/dist` only if it was built with it:
 `npm run build` in `web/` first, then `cargo build -p nonlinear-server --features pages`.
 Without that feature the page's address says so. To see the page in a browser, start
@@ -210,16 +262,21 @@ nowhere else: in no file, database, log, answer or message.
 - What such a program prints can have an e-mail address or a part of a key in it. So nothing
   of it leaves `crates/server/src/programs.rs` but one of a few answers and a version. What
   nobody can tell is `Unknown`, never `Plan`.
-- Whoever starts one takes the names in `crates/wire/src/paid.rs` out of its environment: those
-  in `PAID` always, and those of `before_the_folder` if the account has a folder of its own. It is
-  asked through `ask` in `programs.rs`, or it could outlive the server.
+- `non run` and the server use `take_out_paid` in `crates/wire/src/paid.rs`. They take out what
+  is in `PAID`, and point every program at an empty folder for Anthropic profiles. Any of
+  them can start Claude Code. It could use a profile before the plan or when the sign-in
+  ends, and each request could cost money. Signing in to Claude Code in Terminal uses
+  the same empty folder.
+  Only `non run --keep-env` keeps what it names. For an account with a folder of its own, take
+  out the names of `before_the_folder` too. The server asks through `ask` in `programs.rs`, or
+  the program could outlive it.
 - The crew points to an account by its name. So whatever renames one or takes one out changes the
   crew in the same step, those who are retired too, and the history of somebody's account has the
   account's number as well: taking something back leads to the account, whatever it is called by
   now. Compare names with `name_key`, never in SQL. A number never comes a second time.
-- A program stays on the account that it was started on, whatever its agent is given meanwhile. So a
-  session notes the account when its run begins (`sessions.account`), and an account can't be
-  removed while a run is on it.
+- Giving an agent another account doesn't change the folder of a program that is running.
+  A session notes the account it started on (`sessions.account`), and that account can't be
+  removed while the run is on it. That doesn't tell us which sign-in the program uses.
 - The folder of an account has its sign-in and its old conversations. It is never deleted.
   `crates/server/src/removed.rs` is the only code that takes one away: first the list changes, then
   the program itself signs out in that folder, then the Mac puts it into its Trash. The store
@@ -264,6 +321,13 @@ CARGO_TARGET_DIR=target/tries cargo test -p nonlinear-app --features trial,pages
 The tries have a build folder of their own. A build without `trial` takes no orders, so its
 window would stand on the screen until somebody closes it. Each try looks at what is there before
 it starts it, and refuses anything else.
+
+How long a start takes with 5,000 issues is only measured if you ask for it. Do that after a
+change to the start. Add this at the end of the line above:
+
+```sh
+--ignored --nocapture how_long_a_start_takes_with_5000_issues
+```
 
 A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
 didn't let the app have the keys. CI runs only the tries about what a page can reach, by
@@ -374,10 +438,10 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
   in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
   `?inline`. `licenses` refuses both, because it can't see what comes in that way.
 - A known hole in a package fails the job `holes` in `.github/workflows/ci.yml`. For the window
-  that is `npm run holes`, which asks npm's registry. Take a version without the hole. If there is
-  none yet and it can't hurt us, let it through by its number, with the reason and a day after
-  which it counts again: in `web/known-holes.json` as
-  `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
+  and for `online/` that is `npm run holes`, which asks npm's registry. Take a version without the
+  hole. If there is none yet and it can't hurt us, let it through by its number, with the reason
+  and a day after which it counts again: in `web/known-holes.json` or `online/known-holes.json`
+  as `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
 - `licenses` can't see what was copied into `web/` by hand. Look at its license
   yourself. If you copied something into a file of ours, such as numbers from a list, put
   the license into a folder of its own, as in `web/unicode/LICENSE.txt`, and name it like
@@ -443,7 +507,7 @@ stay the same, so they can go into a list of dependencies.
   a sentence. After a temporary fault the last answer stays beside it while the store tries again.
   ```tsx
   const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })
-  const { answer: lines } = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
+  const { answer: lines } = useAnswer({ window: { history: { by: 'everyone', issue: id, before: null, limit: 50 } } }, { issues: [id] })
   ```
 - `useBasics`: teams with their statuses, projects, labels, crew, and which copy this is.
   ```tsx
@@ -683,6 +747,11 @@ What the window does for a screen, and what the screen does itself:
   What isn't there never reaches it: the window says so. One that is `over` another gets `close`.
 - It begins with an `<h1>`: `PageHead` from `web/src/parts/`, or its own. `<main>`, the window's
   title, the focus after a change and the frame around an error are the window's.
+- **Settings screens** have `settings: true` in `web/src/screens/all.ts`: their pages stand in the
+  left list instead of top tabs, and each page shows its own name in `PageHead`. Keep the page
+  names and searchable words beside the pages (`settings-search.ts`), put `data-setting` on
+  any control whose label can change, and mark a page that loads late with `aria-busy="true"`
+  (or `isLoading` on `CrewScreen`) until its content or an error is shown.
 - Addresses come from `addressOf('/issue/:issue', { issue: id })`.
 - **A choice that belongs to the address:** `useChoice('view', 'board', ['board', 'list'])` from
   `./shell/router.tsx`. Only that file knows the router: `check` refuses it anywhere else.
@@ -696,6 +765,20 @@ What the window does for a screen, and what the screen does itself:
   changes a `Picker` that is closed. On a screen that stands alone no key leads away. **The number
   beside an entry** is its `useCount`.
 - Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
+
+## A guided way
+
+Whatever gets connected has one part that leads there: `web/src/walk/`, `<Walk>` for the way itself,
+`<ConnectHere>` where something is missing, and `<TakeAway>`. Its words are data, in
+`crates/wire/src/walk.rs`, which says how they are written. `gallery.html?only=walk` shows all of it.
+A walk opens on the Mac only, for now: on a phone there is no room for its steps yet.
+
+- **A secret is never in the page.** Where a step asks for one, the app draws its own box, and the page
+  gets one of four words about it. Give it nothing else, not even how long it is.
+- **Green is only what was really looked at.** What the person says is gray. Whoever keeps the answers
+  takes back what was checked with an older one: the two rules are at `Answers` in `props.ts`.
+- **What a company sends** goes into `theirs`, whole, or comes through `named_there` if it is a name in
+  a sentence of ours. Never put it into a text of ours in another way.
 
 ## The look of the window
 
@@ -717,6 +800,14 @@ What the window does for a screen, and what the screen does itself:
 - Put a new part into the gallery, `web/src/gallery/`. The tests in
   `web/tests/look.spec.ts` go over all that is there: contrast in every theme, the
   Tab key, and the size of what can be pressed.
+- **An icon** is drawn once, in `web/src/icons/icons.ts`, and `ink.tsx` inks it in three sets:
+  Pencil, Stamp and Yarn. So write a new one in its layers: closed shapes in `body`, marks
+  inside of them in `det`, open lines in `line`. A shape that lies over another goes into
+  `over`, and what Stamp's thick line would close gets an `inStamp`. Then look at it in
+  `gallery.html?only=icons`:
+  every icon in every set, at three sizes and on every ground. `icons=stamp` in the address
+  puts a set on any page of the gallery. What must look the same in every set, as a status
+  does, stands in `<IconsProvider set="pencil">`.
 - A font file stays as its maker released it. `web/fonts/README.md` says where each
   one is from.
 
@@ -725,7 +816,7 @@ When you build a screen:
 - **Off:** what would change something while the server is away gets
   `off="Not while Nonlinear doesn’t answer"`. It can still be reached, says why, and
   does nothing. If it is open, it closes. A `Popup` with a `Field` in it stays instead,
-  and everything in it is off by itself. In a menu without a button, on a card, each
+  and everything in it is off by itself. A day to pick closes. In a menu without a button, on a card, each
   line needs `off` of its own. `isDisabled` is only for a button that waits for a field
   here. If it turns itself off, as "Send" does when the field is empty again, it loses
   the focus: give that to the field.
@@ -736,7 +827,10 @@ When you build a screen:
   says who has the focus then. If it only goes out of sight, below the edge of its list for
   example, that is the same: nobody may change what isn't seen. A small window in which
   somebody has written something is the exception. It stays, and its card comes back into
-  sight. For that take the `line` of `useLines` as its `anchor`. Without `returnTo` the
+  sight. For that take the `line` of `useLines` as its `anchor`. A day to pick stays in the
+  same way. Where a card can also go behind something like "3 more", the `anchor` is one of
+  your own that knows where it is then, as `datingOn` in
+  `web/src/screens/calendar/calendar.tsx`. Without `returnTo` the
   page has the focus: its `<main>` needs `tabIndex={-1}`. A question names its issue. Its
   `onClose` says that it is closed, not that nobody answered. Menus and questions stand beside
   the list, one for all its rows, and not in each row: one that goes away with its row
@@ -771,9 +865,11 @@ When you build a screen:
     a fold or a search from here took out of sight or brought.
   - Once a key was held back, what follows is held back too, until there is a pause of 0.4
     seconds.
-  - **These always go through:** the arrows, Home, End and the page keys inside a list,
-    with Shift too; Tab and Esc; keys with ⌘ or Control; Shift, Alt and Caps Lock by
-    themselves; a key that an input method takes; and what is typed into a field. Enter in a field of one line is the
+  - **These always go through:** the arrows, Home, End and the page keys inside a list, and on a
+    button with `data-more` that is a line itself, such as "3 more" on a day of the calendar;
+    with Shift too, but not with ⌥, which moves a bar of the timeline; Tab and Esc; keys with ⌘ or
+    Control; Shift, Alt and Caps Lock by themselves; a key that an input method takes; and what is
+    typed into a field. Enter in a field of one line is the
     exception: it chooses a line of a menu, or leads to a card, so it waits. `keepBack`
     in `web/src/parts/hanging.ts` is the one place that says which keys these are.
   - A screen that leads to a line by something of its own, as the first hit of a search
@@ -827,6 +923,16 @@ When you build a screen:
     `page.mouse.move`, or let `page.clock.runFor(1500)` go by. Every press that was held
     back is printed, so look for "A press was held back". `pointAt`, `press` and `twice` in
     `web/tests/gallery.ts` press as a hand does.
+- **Dragging:** `useDragging` and `useTaking` in `web/src/screens/calendar/day.tsx` show how. Three
+  things are easy to miss. The first press after a drag comes without its `pointerdown` in WebKit, so
+  whatever can be dragged imports `web/src/parts/after-drag.ts`. A list of React Aria that takes
+  something chooses it, and there is no way to say no to that, so the place that takes it is a
+  `useDrop`. And while something is picked up by the keyboard, nobody else hears where the focus is, so
+  the screen gives it to the issue afterwards. What was dragged is compared with how it is when it is
+  let go: if an agent finished it meanwhile, it is named, and nothing moves. Something of another window
+  can come down too, so the ID that comes down has to be that of what was taken.
+  If the line that the keyboard holds goes, React Aria tells of an end, but keeps every key and locks
+  the page until Esc. `useDragging` ends that, and the screen says why nothing moved.
 - **Keys that an input method takes,** such as the Enter that takes a Japanese word,
   never reach a part or a screen. There is nothing to do. Only what listens at the window
   before everything else asks `isComposing(event)` from `web/src/parts/composing.ts`.
@@ -885,7 +991,8 @@ When you build a screen:
   was, with `useSentIt` as the second argument of `useGoesAway`, as `Question` does. A
   button that turns into another one loses the focus too: keep one button and change its
   words.
-- **The head of a screen** is `PageHead`, with its pages as `tabs`. A page of settings is
+- **The head of a screen** is `PageHead`, with its pages as `tabs` (except settings screens, whose
+  pages stand in the left list). A page of settings is
   `Settings` with a `SettingsLine` for each thing. Whatever leads to the page that is open
   says so with `current` on `Leads`. A title in a row, a line or a card goes into `Title`,
   which ends it after two lines, or as many as it is told. `flagWords` says "Blocked by
@@ -974,6 +1081,7 @@ When you build a screen:
 - **Marks beside words** get `silent`, or VoiceOver says it twice. The part `Flag` is in
   `web/src/icons/marks.tsx`. `web/src/wire/Flag.ts` is only its type.
 - **Styles of a screen** go into `@layer screens`. What has a ground of its own sets
-  `--ko` to the same color, or the signs in the marks on it are wrong.
+  `--ko` to the same color, or the signs in the marks on it are wrong, and with Stamp those in
+  most icons. On the ground of the window itself, `--side`, that has to be said too.
 - A field with several lines grows with its text from Safari 26.2 on. In an older web
   view it scrolls. Both have to look right.

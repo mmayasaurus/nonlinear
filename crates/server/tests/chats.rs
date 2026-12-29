@@ -11,7 +11,7 @@ use nonlinear_core::testing::stand_in;
 use nonlinear_server::talk::{Heard, Prepared};
 use nonlinear_server::{StandIn, Window};
 use nonlinear_wire::{AiProgram, ChatPlace, CopyKind, NewChat, NewChatFile, SaidState};
-use nonlinear_wire::{ChatOp, LimitView, Op, OwnerOp, SignedIn, WindowOp};
+use nonlinear_wire::{ChatOp, LimitView, Op, OwnerOp, SignedIn, Tuning, WindowOp};
 use serde_json::{Value, json};
 use std::fs;
 use std::sync::Arc;
@@ -188,12 +188,17 @@ async fn a_backup_that_is_looked_into_starts_nothing() {
 
 #[tokio::test]
 async fn only_numbers_and_settings_from_the_list_can_be_chosen() {
-    let (s, page) = window();
+    let (s, page, _) = talking();
+    let models = s.call(&page, chats(json!("models"))).await.ok();
+    // Each of them has only one thing wrong with it.
+    let there = &models[0]["id"];
     for op in [
         json!({"new":{"model":"--other"}}),
-        json!({"new":{"model":1,"path":"/"}}),
+        json!({"new":{"model":there,"path":"/"}}),
         json!({"new":{"model":999}}),
-        json!({"usual":{"model":999,"tuning":{"unknown":true}}}),
+        json!({"usual":{"model":999,"tuning":{"effort":"high"}}}),
+        json!({"usual":{"model":there,"tuning":{"unknown":true}}}),
+        json!({"usual":{"model":there,"tuning":{"effort":"unknown"}}}),
     ] {
         s.call(&page, chats(op)).await.refused(400);
     }
@@ -203,6 +208,11 @@ async fn only_numbers_and_settings_from_the_list_can_be_chosen() {
             .ok()["chats"],
         json!([])
     );
+    let fine = json!({"usual":{"model":there,"tuning":{"effort":"high"}}});
+    s.call(&page, chats(fine)).await.ok();
+    s.call(&page, chats(json!({"new":{"model":there}})))
+        .await
+        .ok();
 }
 
 #[tokio::test]
@@ -291,7 +301,9 @@ async fn until(mut so: impl FnMut() -> bool) {
 async fn ended(s: &Server, chat: i64) {
     until(|| {
         let said = s.store.chat(chat, None).unwrap().said;
-        said.last()
+        // Go on can add a note below an answer that is still coming.
+        said.iter()
+            .rfind(|one| one.by != nonlinear_wire::SaidBy::Note)
             .is_some_and(|one| !matches!(one.state, SaidState::Coming | SaidState::Waits))
     })
     .await;
@@ -335,6 +347,42 @@ async fn asking_for_the_models_sends_no_message_and_isnt_asked_again_at_once() {
     .ok();
     assert_eq!(page_of(&s, &page, chat).await["instructions"], "stay");
     assert!(fake.sent().is_empty());
+}
+
+#[tokio::test]
+async fn a_window_that_knows_less_changes_only_what_it_names() {
+    let (s, page, fake) = talking();
+    let chat = begin(&s, &page).await;
+    // Another window set these since, and one of them isn't on the model's list any more.
+    let since = Tuning([("fast".into(), json!(true))].into());
+    s.store
+        .chat_tune(&owner_ctx(), chat, &since, Some("Be short."))
+        .unwrap();
+    let tune = |change: Value| {
+        let op = json!({ "tune": { "chat": chat, "tuning": change, "instructions": null } });
+        s.call(&page, chats(op))
+    };
+    let set = || async {
+        let page = page_of(&s, &page, chat).await;
+        (page["tuning"].clone(), page["instructions"].clone())
+    };
+    tune(json!({ "effort": "high" })).await.ok();
+    let now = (
+        json!({ "effort": "high", "fast": true }),
+        json!("Be short."),
+    );
+    assert_eq!(set().await, now);
+    // Its program begins anew with that. What is so already changes nothing.
+    assert_eq!(fake.ended(), [chat]);
+    s.call(&page, chats(json!({ "go_on": { "chat": chat } })))
+        .await;
+    let ended = fake.ended().len();
+    tune(json!({ "effort": "high", "other": null })).await.ok();
+    assert_eq!((set().await, fake.ended().len()), (now, ended));
+    // What isn't on the list can still be taken away, and nothing else.
+    tune(json!({ "fast": null })).await.ok();
+    tune(json!({ "fast": false })).await.refused(400);
+    assert_eq!(set().await.0, json!({ "effort": "high" }));
 }
 
 #[tokio::test]
@@ -434,10 +482,12 @@ async fn a_program_that_ends_in_the_middle_leaves_stopped_and_go_on_goes_on() {
         s.store.chat(chat, None).unwrap().said[1].state,
         SaidState::Stopped
     );
-    s.call(&page, chats(json!({"go_on":{"chat":chat}})))
-        .await
-        .ok();
+    let id = Uuid::new_v4();
+    let press = chats(json!({"go_on":{"chat":chat}}));
+    let answer = s.repeat(&page, id, press.clone()).await.ok();
     ended(&s, chat).await;
+    assert_eq!(s.repeat(&page, id, press).await.ok(), answer);
+    assert_eq!(fake.sent().len(), 2);
     assert_eq!(fake.sent()[1].their_id.as_deref(), Some("123"));
     assert_eq!(fake.sent()[1].words, "Go on.");
 }
@@ -654,7 +704,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Learn { .. }
             | Op::Heard { .. }
             | Op::Run(_)
-            | Op::Told { .. } => "nothing",
+            | Op::Told { .. }
+            | Op::NameInFolder { .. } => "nothing",
             Op::Owner(one) => match one {
                 OwnerOp::AddTeam { .. }
                 | OwnerOp::AddProject(_)
@@ -697,6 +748,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::RenameAccount { .. }
                 | WindowOp::RemoveAccount { .. }
                 | WindowOp::MoveCrew { .. }
+                | WindowOp::NameFolders
+                | WindowOp::AskAboutFolders { .. }
+                | WindowOp::AnswerNameFolder { .. }
                 | WindowOp::Hooks
                 | WindowOp::HookChange { .. }
                 | WindowOp::ChangeHooks { .. }
@@ -723,7 +777,12 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::ShowFromBefore { .. }
                 | WindowOp::TakeAwayLeftover
                 | WindowOp::BeforeGoingBack { .. }
-                | WindowOp::GoBack { .. } => "nothing",
+                | WindowOp::GoBack { .. }
+                | WindowOp::HasEvent(_)
+                | WindowOp::Brain { .. }
+                | WindowOp::Alike { .. }
+                | WindowOp::TimeSpent { .. }
+                | WindowOp::AsText { .. } => "nothing",
                 WindowOp::Chats(chat) => match chat {
                     ChatOp::New { .. }
                     | ChatOp::Say { .. }
@@ -778,8 +837,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             _ => assert_eq!(after, before, "{op:?}"),
         }
     }
-    assert_eq!(starts, [50, 51, 52, 53]);
-    assert_eq!(asks, [47]);
+    assert_eq!(starts, [58, 59, 60, 61]);
+    assert_eq!(asks, [55]);
 }
 
 async fn stream(s: &Server, page: &Agent, path: &str) -> Body {
@@ -917,6 +976,62 @@ async fn a_repeated_new_chat_needs_no_model_list_but_must_match_the_first_reques
     assert_eq!(fake.looks(), 1);
     assert_eq!(fake.begun(), [first.as_i64().unwrap()]);
     assert!(fake.sent().is_empty());
+}
+
+#[tokio::test]
+async fn repeated_model_choices_need_no_list_after_a_restart() {
+    repeat_choices(false).await;
+}
+
+#[tokio::test]
+async fn repeated_model_choices_survive_a_different_list_after_a_restart() {
+    repeat_choices(true).await;
+}
+
+async fn repeat_choices(look_again: bool) {
+    let (s, page, _) = talking();
+    let chat = kept(&s);
+    let models = s.call(&page, chats(json!("models"))).await.ok();
+    let choice = &models[1]["id"];
+    let model = |id: &Value| chats(json!({"model":{"chat":chat,"model":id}}));
+    let usual = |effort: &str| chats(json!({"usual":{"model":choice,"tuning":{"effort":effort}}}));
+    let requests = [
+        (Uuid::new_v4(), model(choice), model(&models[0]["id"])),
+        (Uuid::new_v4(), usual("high"), usual("low")),
+    ];
+    // Lose both replies. The retries must leave later choices alone.
+    for (id, op, _) in &requests {
+        drop(s.repeat(&page, *id, op.clone()).await);
+    }
+    let run = s.store.chat_to_run(chat).unwrap();
+    assert_eq!(run.model, "2");
+    let usual_of = |s: &Server| s.store.tuning_usual(&run.place, &run.model).unwrap();
+    assert_eq!(usual_of(&s).0["effort"], "high");
+    for (_, _, different) in &requests {
+        s.call(&page, different.clone()).await.ok();
+    }
+    let fake = Arc::new(Slow {
+        reverse: true,
+        ..Slow::default()
+    });
+    let (s, page) = again(s, &fake);
+    if look_again {
+        let now = s.call(&page, chats(json!("models"))).await.ok();
+        assert_eq!(now[1]["id"], *choice);
+        assert_ne!(now[1]["name"], models[1]["name"]);
+    }
+    for (id, op, different) in requests {
+        assert_eq!(s.repeat(&page, id, op).await.ok(), Value::Null);
+        let why = s.repeat(&page, id, different).await.refused(400);
+        assert!(why.contains("different request"), "{why}");
+    }
+    assert_eq!(fake.inner.looks(), usize::from(look_again));
+    assert_eq!(s.store.chat_to_run(chat).unwrap().model, "1");
+    assert_eq!(usual_of(&s).0["effort"], "low");
+    assert_eq!(
+        s.one::<i64>("SELECT count(*) FROM events WHERE kind IN ('chat.model','tuning.usual')"),
+        4
+    );
 }
 
 #[tokio::test]
@@ -1087,6 +1202,7 @@ fn whoever_is_started_gets_a_clean_environment_and_a_folder_of_its_own() {
         [ "$line" = '"private words"' ] || exit 3
         pwd -P > "$HOME/here"
         env | cut -d= -f1 > "$HOME/names"
+        printf %s "$ANTHROPIC_CONFIG_DIR" > "$HOME/profiles"
         echo $$ > "$HOME/pid"
         echo 'words heard'
         echo 'end'
@@ -1114,9 +1230,16 @@ fn whoever_is_started_gets_a_clean_environment_and_a_folder_of_its_own() {
         assert!(
             !name.starts_with("NONLINEAR_")
                 && name != "FLEET_AGENT"
-                && !nonlinear_wire::paid().any(|key| key == name)
+                // This one stays, but points to a folder with no saved profile that costs money.
+                && (name == "ANTHROPIC_CONFIG_DIR"
+                    || !nonlinear_wire::paid().any(|key| key == name)),
+            "{name}"
         );
     }
+    assert_eq!(
+        fs::read_to_string(home.path().join("profiles")).unwrap(),
+        nonlinear_wire::NO_PROFILES
+    );
     let pid = fs::read_to_string(home.path().join("pid"))
         .unwrap()
         .trim()
@@ -1312,7 +1435,7 @@ async fn the_limit_counts_connections_when_a_window_follows_both() {
     );
 }
 
-fn again(s: Server, fake: &Arc<Prepared>) -> (Server, Agent) {
+fn again(s: Server, fake: &Arc<impl TalkWith + 'static>) -> (Server, Agent) {
     let Server {
         router,
         app,
@@ -1334,30 +1457,69 @@ fn again(s: Server, fake: &Arc<Prepared>) -> (Server, Agent) {
     (s, page)
 }
 
-#[tokio::test]
-async fn a_press_after_sign_in_takes_the_oldest_waiting_message_once() {
-    for which in ["go_on", "ask_again"] {
-        let (s, page, fake) = talking();
-        let chat = begin(&s, &page).await;
-        s.call(&page, chats(json!({"stop":{"chat":chat}})))
-            .await
-            .ok();
-        fake.signed_in(SignedIn::Unknown("Wait.".into()));
-        for text in ["one", "two"] {
-            s.call(&page, say(chat, text)).await.ok();
-        }
-        fake.signed_in(SignedIn::Plan);
-        let before = page_of(&s, &page, chat).await;
-        assert!(fake.sent().is_empty());
-        let id = Uuid::new_v4();
-        let press = chats(json!({(which):{"chat":chat}}));
-        let first = s.repeat(&page, id, press.clone()).await.ok();
-        assert_eq!(first, before["said"][0]["id"]);
-        ended(&s, chat).await;
-        assert_eq!(s.repeat(&page, id, press).await.ok(), first);
-        assert_eq!(fake.sent().len(), 1);
-        assert_eq!(fake.sent()[0].words, "one");
+async fn two_wait_after_sign_in(s: &Server, page: &Agent, fake: &Prepared) -> i64 {
+    fake.signed_in(SignedIn::Unknown("Wait.".into()));
+    let chat = begin(s, page).await;
+    for text in ["one", "two"] {
+        s.call(page, say(chat, text)).await.ok();
     }
+    let before = page_of(s, page, chat).await;
+    assert_eq!(before["chat"]["state"], json!({"waits":"sign_in"}));
+    assert_eq!(before["said"][0]["state"], "waits");
+    assert_eq!(before["said"][1]["state"], "waits");
+    fake.signed_in(SignedIn::Plan);
+    assert!(fake.sent().is_empty());
+    chat
+}
+
+async fn send_both_after_sign_in(which: &str) {
+    let (s, page, fake) = talking();
+    let chat = two_wait_after_sign_in(&s, &page, &fake).await;
+    let before = page_of(&s, &page, chat).await;
+    let id = Uuid::new_v4();
+    let press = chats(json!({(which):{"chat":chat}}));
+    let first = s.repeat(&page, id, press.clone()).await.ok();
+    assert_eq!(first, before["said"][0]["id"]);
+    until(|| fake.sent().len() >= 2).await;
+    ended(&s, chat).await;
+    assert_eq!(s.repeat(&page, id, press).await.ok(), first);
+    let sent = fake.sent();
+    assert_eq!(
+        sent.iter().map(|s| s.words.as_str()).collect::<Vec<_>>(),
+        ["one", "two"]
+    );
+}
+
+#[tokio::test]
+async fn go_on_after_sign_in_sends_both_waiting_messages_once_in_order() {
+    send_both_after_sign_in("go_on").await;
+}
+
+#[tokio::test]
+async fn ask_again_after_sign_in_sends_both_waiting_messages_once_in_order() {
+    send_both_after_sign_in("ask_again").await;
+}
+
+#[tokio::test]
+async fn stop_between_waiting_messages_survives_a_repeated_go_on() {
+    let (s, page, fake) = talking();
+    let chat = two_wait_after_sign_in(&s, &page, &fake).await;
+    fake.prepare(vec![]);
+    let id = Uuid::new_v4();
+    let press = chats(json!({"go_on":{"chat":chat}}));
+    let first = s.repeat(&page, id, press.clone()).await.ok();
+    assert_eq!(fake.sent()[0].words, "one");
+    s.call(&page, chats(json!({"stop":{"chat":chat}})))
+        .await
+        .ok();
+    assert_eq!(s.repeat(&page, id, press.clone()).await.ok(), first);
+    assert_eq!(fake.sent().len(), 1);
+    let next = page_of(&s, &page, chat).await;
+    assert_eq!(next["said"][1]["state"], "waits");
+    assert_eq!(s.call(&page, press).await.ok(), next["said"][1]["id"]);
+    ended(&s, chat).await;
+    assert_eq!(fake.sent().len(), 2);
+    assert_eq!(fake.sent()[1].words, "two");
 }
 
 #[tokio::test]
@@ -1399,6 +1561,45 @@ async fn after_a_start_a_message_needs_no_open_picker() {
     s.call(&page, say(chat, "one")).await.ok();
     assert_eq!(fake.sent().len(), 1);
     assert_eq!(fake.looks(), 2);
+}
+
+#[tokio::test]
+async fn a_repeated_tune_still_has_its_reply_in_the_trash() {
+    let (s, page, _) = talking();
+    let chat = kept(&s);
+    let id = Uuid::new_v4();
+    let tune = |text: &str| chats(json!({"tune":{"chat":chat,"tuning":{},"instructions":text}}));
+    drop(s.repeat(&page, id, tune("one")).await);
+    assert_eq!(s.store.chat_to_run(chat).unwrap().instructions, "one");
+    s.call(&page, json!({"owner":{"trash":[{"kind":"chat","id":"1"}]}}))
+        .await
+        .ok();
+    assert_eq!(s.repeat(&page, id, tune("one")).await.ok(), Value::Null);
+    let why = s.repeat(&page, id, tune("two")).await.refused(400);
+    assert!(why.contains("different request"), "{why}");
+}
+
+#[tokio::test]
+async fn a_repeated_tune_needs_neither_the_old_model_nor_its_settings() {
+    let (s, page, fake) = talking();
+    let chat = kept(&s);
+    let id = Uuid::new_v4();
+    let op = chats(json!({"tune":{"chat":chat,"tuning":{"effort":"high"},"instructions":"one"}}));
+    drop(s.repeat(&page, id, op.clone()).await);
+    let place = s.store.chat_to_run(chat).unwrap().place;
+    s.store
+        .chat_set_model(&owner_ctx(), chat, &place, "other")
+        .unwrap();
+    let (s, page) = again(s, &fake);
+    assert_eq!(s.repeat(&page, id, op).await.ok(), Value::Null);
+    assert_eq!(fake.looks(), 1);
+    let run = s.store.chat_to_run(chat).unwrap();
+    assert_eq!(run.model, "other");
+    assert!(run.tuning.0.is_empty());
+    assert_eq!(
+        s.one::<i64>("SELECT count(*) FROM events WHERE kind='chat.tune'"),
+        1
+    );
 }
 
 #[tokio::test]
@@ -1758,6 +1959,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 #[derive(Default, Debug)]
 struct Slow {
     crash: Arc<Crash>,
+    reverse: bool,
     sign_in_at: Option<nonlinear_server::Places>,
     ignores_stop: bool,
     stopping: Arc<AtomicBool>,
@@ -1768,6 +1970,7 @@ struct Slow {
     models_only: AtomicBool,
     hold_start: AtomicBool,
     hold_end: Arc<AtomicBool>,
+    ending: Arc<AtomicBool>,
     overlap: AtomicBool,
 }
 
@@ -1793,6 +1996,9 @@ impl TalkWith for Slow {
             self.pause(stop);
         }
         let mut models = self.inner.models(stop)?;
+        if self.reverse {
+            models.reverse();
+        }
         let id = self.account.load(Ordering::SeqCst);
         if id > 0 {
             models[0].place = ChatPlace::Account {
@@ -1831,6 +2037,7 @@ impl TalkWith for Slow {
             talk,
             crash: self.crash.clone(),
             hold_end: self.hold_end.clone(),
+            ending: self.ending.clone(),
             silent: self.ignores_stop.then(|| self.stopping.clone()),
         }))
     }
@@ -2478,6 +2685,7 @@ struct TestTalk {
     talk: Box<dyn Talk>,
     crash: Arc<Crash>,
     hold_end: Arc<AtomicBool>,
+    ending: Arc<AtomicBool>,
     silent: Option<Arc<AtomicBool>>,
 }
 
@@ -2499,6 +2707,7 @@ impl Talk for TestTalk {
         self.talk.has_ended()
     }
     fn end(self: Box<Self>) {
+        self.ending.store(true, Ordering::SeqCst);
         common::open::until("letting the program end", || {
             !self.hold_end.load(Ordering::SeqCst)
         });
@@ -2659,6 +2868,67 @@ async fn a_crash_in_one_round_of_the_clock_leaves_it_ticking() {
     until(|| slow.crash.0.lock().unwrap().is_none()).await;
     s.clock.advance(600_000);
     until(|| slow.inner.ended() == [chat]).await;
+}
+
+#[test]
+fn a_quiet_program_keeps_its_account_until_it_has_ended() {
+    let (s, slow, id, folder) = checking_sign_in();
+    fs::write(s.dir.path().join("home/go"), "").unwrap();
+    let chat = start_one(&s);
+    slow.hold_end.store(true, Ordering::SeqCst);
+    s.clock.advance(600_000);
+    common::open::until("the idle program to start ending", || {
+        slow.ending.load(Ordering::SeqCst)
+    });
+    let remove = take_off_account(id);
+    let since = Instant::now();
+    let result = s.asks(&remove);
+    let took = since.elapsed();
+    let still_there =
+        folder.exists() && s.store.accounts().unwrap().iter().any(|a| a.id == Some(id));
+    slow.hold_end.store(false, Ordering::SeqCst);
+    common::open::until("the program to end", || slow.inner.ended() == [chat]);
+    assert!(
+        still_there,
+        "the account went while the program could still write"
+    );
+    assert!(
+        (Duration::from_secs(1)..Duration::from_secs(10)).contains(&took),
+        "{took:?}"
+    );
+    assert!(result.refused(400).contains("try again"));
+    assert_eq!(s.asks(&remove).ok()["left"], Value::Null);
+    assert!(last_in_trash(&s, &folder));
+}
+
+#[test]
+fn the_clock_saves_another_answer_while_an_idle_program_is_ending() {
+    let slow = Arc::new(Slow::default());
+    let s = Open::with(|given| given.talk_with = Some(slow.clone()));
+    let quiet = start_one(&s);
+    slow.inner.prepare(vec![]);
+    let other = run(&s);
+    slow.hold_end.store(true, Ordering::SeqCst);
+    s.clock.advance(600_000);
+    common::open::until("the idle program to start ending", || {
+        slow.ending.load(Ordering::SeqCst)
+    });
+    slow.inner.reply(other, Heard::Words("one ".into()));
+    slow.inner.reply(other, Heard::Words("two".into()));
+    let saved = || {
+        common::one::<bool>(
+            &s.store,
+            "SELECT EXISTS(SELECT 1 FROM chat_said WHERE words='one two')",
+        )
+    };
+    let since = Instant::now();
+    common::open::until("the clock to save", || {
+        saved() || since.elapsed() >= Duration::from_secs(2)
+    });
+    let while_ending = saved();
+    slow.hold_end.store(false, Ordering::SeqCst);
+    common::open::until("the idle program to end", || slow.inner.ended() == [quiet]);
+    assert!(while_ending, "the last words waited for the idle program");
 }
 
 #[test]
@@ -3030,6 +3300,190 @@ fn a_running_chat_can_send_and_stop_while_another_account_goes() {
         s.store.chat(chat, None).unwrap().said[1].state,
         SaidState::Stopped
     );
+}
+
+#[test]
+fn taking_an_account_off_cannot_wait_forever_for_a_start() {
+    let (s, slow, pending, _) = trash_during_start();
+    let why = held_during_removal(&s, pending, &slow.hold_start);
+    assert!(!why.contains("using this account"), "{why}");
+}
+
+#[test]
+fn taking_an_account_off_cannot_wait_forever_for_a_cancelled_start_to_end() {
+    let (s, slow, pending, _) = trash_during_start();
+    slow.hold_end.store(true, Ordering::SeqCst);
+    slow.hold_start.store(false, Ordering::SeqCst);
+    common::open::until("the cancelled program to start ending", || {
+        slow.ending.load(Ordering::SeqCst)
+    });
+    held_during_removal(&s, pending, &slow.hold_end);
+}
+
+fn held_during_removal(s: &Open, pending: std::net::TcpStream, hold: &AtomicBool) -> String {
+    let remove =
+        json!({"remove_account":{"account":{"program":AiProgram::Claude,"id":null},"moves":[]}});
+    let (tell, answer) = std::sync::mpsc::channel();
+    let result = std::thread::scope(|scope| {
+        scope.spawn(|| tell.send(s.asks(&remove)).unwrap());
+        let result = answer.recv_timeout(Duration::from_secs(8));
+        hold.store(false, Ordering::SeqCst);
+        result
+    });
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    let why = result.unwrap().refused(400);
+    assert!(why.contains("try again"), "{why}");
+    s.asks(&remove).ok();
+    why
+}
+
+#[tokio::test]
+async fn calling_off_a_pause_does_not_apply_a_tune_waiting_for_models() {
+    let (s, page, slow) = with_slow(1);
+    let chat = kept(&s);
+    slow.models_only.store(true, Ordering::SeqCst);
+    slow.wait.store(true, Ordering::SeqCst);
+    let app = s.app.clone();
+    let pause = std::thread::spawn(move || {
+        common::open::until("asking", || slow.asking.load(Ordering::SeqCst));
+        app.stop_chats().unwrap();
+        app.allow_chats();
+        slow.wait.store(false, Ordering::SeqCst);
+    });
+    let tune = chats(json!({"tune":{"chat":chat,"tuning":{},"instructions":"new"}}));
+    let reply = s.call(&page, tune).await;
+    pause.join().unwrap();
+    assert!(s.store.chat_to_run(chat).unwrap().instructions.is_empty());
+    reply.refused(503);
+}
+
+#[tokio::test]
+async fn emptying_stops_at_a_pause_during_the_file_list_or_the_write() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+    for listing in [false, true] {
+        let (s, page) = window();
+        let chat = kept(&s);
+        s.store
+            .trash(
+                &owner_ctx(),
+                nonlinear_wire::TrashKind::Chat,
+                &chat.to_string(),
+            )
+            .unwrap();
+        let mut pause = Some(Arc::downgrade(&s.app));
+        if listing {
+            let listen = move |event: AuthContext<'_>| {
+                if let AuthAction::Read {
+                    table_name: "attachment_versions",
+                    ..
+                } = event.action
+                    && let Some(app) = pause.take().and_then(|app| app.upgrade())
+                {
+                    app.stop_chats().unwrap();
+                    app.allow_chats();
+                }
+                Authorization::Allow
+            };
+            s.store
+                .with_reader(|conn| Ok(conn.authorizer(Some(listen))?))
+                .unwrap();
+        } else {
+            s.store
+                .with_writer(|conn| {
+                    conn.progress_handler(
+                        1,
+                        Some(move || {
+                            if let Some(app) = pause.take() {
+                                app.upgrade().unwrap().stop_chats().unwrap();
+                            }
+                            false
+                        }),
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+        }
+        let empty = json!({"owner":{"empty_trash":[{"kind":"chat","id":chat.to_string(),"at":s.store.now()}]}});
+        let reply = s.call(&page, empty).await;
+        assert_eq!(
+            s.store.trashed().unwrap().items.len(),
+            1,
+            "{:?}",
+            reply.body
+        );
+        reply.refused(503);
+    }
+}
+
+#[test]
+fn emptying_waits_for_a_cancelled_start_and_its_end() {
+    let (s, slow, pending, empty) = trash_during_start();
+    let path = s.store.dir().join("chats/1");
+    slow.hold_end.store(true, Ordering::SeqCst);
+    let emptying = send_without_waiting(&s, &empty);
+    common::open::until("the record to go", || {
+        common::one::<bool>(
+            &s.store,
+            "SELECT emptied_at IS NOT NULL FROM chats WHERE id=1",
+        )
+    });
+    slow.hold_start.store(false, Ordering::SeqCst);
+    common::open::until("the cancelled program to start ending", || {
+        slow.ending.load(Ordering::SeqCst)
+    });
+    let written = fs::write(path.join("last"), "");
+    slow.hold_end.store(false, Ordering::SeqCst);
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    let result = common::open::got(&mut std::io::BufReader::new(emptying))
+        .0
+        .ok();
+    written.unwrap();
+    // A busy Mac can take the whole allowance before the program gets here.
+    if result["finished"] == false {
+        assert!(path.join("last").is_file());
+        let _s = Open::on(s.leave(), CopyKind::Test, |_| ());
+    } else {
+        assert_eq!(result["finished"], true);
+    }
+    assert!(!path.exists(), "the program wrote after the folder went");
+    assert!(slow.inner.sent().is_empty());
+}
+
+#[test]
+fn emptying_leaves_a_stalled_start_its_folder_until_the_next_start() {
+    let (s, slow, pending, empty) = trash_during_start();
+    let path = s.store.dir().join("chats/1");
+    let since = Instant::now();
+    let result = s.window(&empty);
+    let took = since.elapsed();
+    slow.hold_start.store(false, Ordering::SeqCst);
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    assert!(took < Duration::from_secs(10), "{took:?}");
+    assert_eq!(result.ok()["finished"], false);
+    assert!(path.is_dir());
+    let _s = Open::on(s.leave(), CopyKind::Test, |_| ());
+    assert!(!path.exists());
+}
+
+fn trash_during_start() -> (Open, Arc<Slow>, std::net::TcpStream, Value) {
+    let slow = Arc::new(Slow::default());
+    let s = Open::with(|given| given.talk_with = Some(slow.clone()));
+    let chat = start_one(&s);
+    s.asks(&json!({"chats":{"stop":{"chat":chat}}})).ok();
+    slow.ending.store(false, Ordering::SeqCst);
+    slow.hold_start.store(true, Ordering::SeqCst);
+    let pending = send_without_waiting(&s, &say(chat, "one"));
+    common::open::until("a start", || slow.inner.begun().len() == 2);
+    s.window(&json!({"owner":{"trash":[{"kind":"chat","id":"1"}]}}))
+        .ok();
+    let empty = json!({"owner":{"empty_trash":[{"kind":"chat","id":"1","at":s.store.now()}]}});
+    (s, slow, pending, empty)
 }
 
 #[test]

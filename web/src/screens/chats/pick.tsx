@@ -7,10 +7,11 @@ import { Icon } from '../../icons/icon.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
+import { isComposing } from '../../parts/composing.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
-import { useVirtualLines } from '../../parts/lines.ts'
+import { isWholeList, useVirtualLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Reached } from '../../parts/menu.tsx'
 import { Popup } from '../../parts/popup.tsx'
@@ -22,9 +23,10 @@ import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 import { SmallSetting } from './setting-rows.tsx'
-import { byMoney } from './tune.tsx'
+import { byMoney, Money } from './tune.tsx'
 import { Where } from './where.tsx'
-import { besidesMoney, inPicker, inSmallWindow, LITTLE, modelOf, placeIcon, tuningWords, whatIsLeft, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
+import { changed } from './wish.ts'
+import { inPicker, inSmallWindow, LITTLE, modelOf, placeIcon, plainSetting, saysMoney, tuningWords, valueOf, whatIsLeft, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
 import './pick.css'
 import './settings.css'
 
@@ -44,22 +46,25 @@ interface PickProps {
 }
 
 interface NewChatProps extends PickProps {
-  /** `tuning`: what was set here, or `null` for the usual. `isTab`: by Shift and Enter. */
-  onStart: (model: ModelView, tuning: Tuning | null, isTab: boolean) => void
+  /** `change`: only what was set here, or `null` for nothing. `isTab`: by Shift and Enter. */
+  onStart: (model: ModelView, change: Tuning | null, isTab: boolean) => void
   /** Chats can stand beside each other here, so it says how one becomes a tab. */
   hasTabs?: boolean
 }
 
 /** A new chat: which model, and what for. */
 export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
-  const [set, setSet] = useState<{ model: number; tuning: Tuning } | null>(null)
-  const tuningOf = (model: ModelView) => (set?.model === model.id ? set.tuning : null)
+  /** Only what is changed here, for each model by its number. All else is as usual. */
+  const [set, setSet] = useState<Readonly<Record<number, Tuning>>>({})
+  const changeOf = (model: ModelView) => set[model.id] ?? null
   return (
     <Pick
       {...pick}
       label="New chat"
       verb={({ name }) => `Start ${name}`}
-      onPick={(model, isTab) => { onStart(model, tuningOf(model), isTab && hasTabs) }}
+      onPick={(model, isTab) => {
+        onStart(model, changeOf(model), isTab && hasTabs)
+      }}
       keys={hasTabs}
       above={
         <Choices
@@ -72,19 +77,23 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
           ]}
         />
       }
-      settings={(model, more) => {
-        const { free } = byMoney(model, more)
+      settings={(model, about) => {
+        const { free, money } = byMoney(model, about)
         const { small } = inSmallWindow(free)
-        if (small.length === 0) return null
-        const tuning = tuningOf(model) ?? besidesMoney(model.usual, more)
+        const tuning = changed(model.usual, changeOf(model) ?? {})
+        const change = (name: string, value: string | number | boolean) => { setSet((all) => ({ ...all, [model.id]: { ...all[model.id], [name]: value } })) }
+        // It would be on from the first message.
+        const paid = money.filter((one) => valueOf(plainSetting(one), model.usual) === true)
         return (
-          <Popup
+          <>
+          {paid.length > 0 && <Money settings={paid} isSure={saysMoney(model, about)} tuning={tuning} onMoney={change} noYes="It can be turned on in the chat. The Mac asks there" />}
+          {small.length > 0 && <Popup
             label={`How ${model.name} is set`}
             side="top end"
             width={300}
             button={
               <Button icon="display">
-                <span className="pick-how"><Words>{tuningWords(free, tuning, more?.sets) || 'As usual'}</Words></span>
+                <span className="pick-how"><Words>{tuningWords(free, tuning, about?.sets) || 'As usual'}</Words></span>
                 <Icon name="chevron" size={12} />
               </Button>
             }
@@ -95,11 +104,12 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
                   key={setting.name}
                   setting={setting}
                   tuning={tuning}
-                  onChange={(name, value) => { setSet({ model: model.id, tuning: { ...tuning, [name]: value } }) }}
+                  onChange={change}
                 />
               ))}
             </div>
-          </Popup>
+          </Popup>}
+          </>
         )
       }}
     />
@@ -218,23 +228,27 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
   }
   return (
     <div
-      className="pick"
+      className="chat-pick"
       onFocusCapture={(event) => {
+        if (!event.currentTarget.contains(event.target)) return
         // The keys stay in the line to search with. React Aria tells the marked line.
         virtual.onFocusCapture(event)
         const key = lineOf(event.target)
         if (key !== null && lines.includes(key)) setWent(key)
       }}
       onKeyDownCapture={(event) => {
+        // What hangs on something in here, such as a list of choices, has keys of its own.
+        if (!event.currentTarget.contains(event.target as Node) || isComposing(event)) return
         virtual.onKeyDownCapture(event)
         const { key, shiftKey, target } = event
-        const isAtLines = target instanceof HTMLInputElement ? target.type === 'search' : target instanceof Element && target.closest('[role=option]') !== null
+        const isAtLines = target instanceof HTMLInputElement ? target.type === 'search' : isWholeList(target) || (target instanceof Element && target.closest('[role=option]') !== null)
         if (key !== 'Enter' || event.isDefaultPrevented() || !isAtLines) return
         event.preventDefault()
         event.stopPropagation()
         act(shiftKey)
       }}
     >
+      <div className="pick-two">
       <Autocomplete
         inputValue={typed}
         onInputChange={(now) => {
@@ -259,7 +273,6 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
           />
           <Keys press={['Esc']} />
         </SearchField>
-        <div className="pick-both">
           <div className="pick-left">
             {lines.length === 0 ? (
               <p className="pick-nothing" role="status">
@@ -283,7 +296,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
               >
                 {groups.map((group) => (
                   <ListBoxSection key={group.id} id={group.id}>
-                    <Header className="pick-group">
+                    <Header className="chat-pick-group">
                       <strong><Words>{group.name}</Words></strong>
                       <Allowance group={group} />
                     </Header>
@@ -299,7 +312,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
                         key={one.id}
                         id={one.id}
                         data-key={one.id}
-                        className="pick-line pick-off"
+                        className="chat-pick-line pick-off"
                         textValue={`${one.account.account.label}. ${whyWords[one.why].state}. ${whyWords[one.why].does ?? ''}`}
                         // Its line is there for nothing else. A choice says nothing if it is marked already.
                         onPress={() => {
@@ -317,6 +330,8 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
               </Reached>
             )}
           </div>
+      </Autocomplete>
+          {/* Outside of the search, or its lists would take themselves for the one below the line. */}
           <div className="pick-right">
             {above}
             {model && (
@@ -342,8 +357,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
               </p>
             )}
           </div>
-        </div>
-      </Autocomplete>
+      </div>
     </div>
   )
 }
@@ -351,7 +365,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
 function Line({ model, notes, runs }: { model: ModelView; notes: readonly (string | false | undefined)[]; runs: RunsAt | undefined }) {
   const note = notes.filter(Boolean).join(' · ')
   return (
-    <ListBoxItem id={keyOf(model)} className="pick-line" textValue={`${model.name}${note === '' ? '' : `, ${note}`}`}>
+    <ListBoxItem id={keyOf(model)} className="chat-pick-line" textValue={`${model.name}${note === '' ? '' : `, ${note}`}`}>
       <Icon {...placeIcon(model.place, runs)} size={17} />
       <span className="pick-name"><Words>{model.name}</Words></span>
       {note !== '' && <span className="pick-note"><Words>{note}</Words></span>}

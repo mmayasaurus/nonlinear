@@ -1,0 +1,296 @@
+import { useRef, useState, type ReactNode } from 'react'
+import { Button as Handle } from 'react-aria-components/Button'
+import { DropIndicator, useDragAndDrop } from 'react-aria-components/useDragAndDrop'
+import { ListDropTargetDelegate } from 'react-aria/ListDropTargetDelegate'
+import { GridList, GridListItem } from 'react-aria-components/GridList'
+import { ToggleButton } from 'react-aria-components/ToggleButton'
+import { Icon } from '../../icons/icon.tsx'
+import { icons, type IconName } from '../../icons/icons.ts'
+import { FlagMark, Grip, LabelDot, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { FieldAsk } from '../../parts/field-ask.tsx'
+import { Field } from '../../parts/field.tsx'
+import { lettersAreShortcuts } from '../../parts/lines.ts'
+import { Popup } from '../../parts/popup.tsx'
+import { Title } from '../../parts/title.tsx'
+import { useOff } from '../../parts/off.tsx'
+import type { OnShiftAgent } from '../shell/settings-find.ts'
+import { AgentsOnShift } from '../shell/sidebar.tsx'
+import { focusAfterMove } from './after-move.ts'
+import { hasEnd, keyOf, linesOf, placeOf, type DropTarget, type FavoriteLine } from './favorites.ts'
+import type { Favorite, FavoriteFolder, FavoriteMove } from './made-of.ts'
+import { useOwnKey } from './own-key.ts'
+import './favorites-list.css'
+
+/** What is being dragged says what it is, so that a folder never goes into another one. */
+const FOLDER = 'application/x-nonlinear-folder'
+const FAVORITE = 'application/x-nonlinear-favorite'
+
+export interface FavoritesProps {
+  favorites: readonly Favorite[]
+  folders: readonly FavoriteFolder[]
+  /** The folders that are folded, by their numbers. */
+  closed: ReadonlySet<number>
+  onFold: (folder: number, isClosed: boolean) => void
+  /** The address of the page that is open. */
+  here?: string | undefined
+  onOpen: (href: string) => void
+  onMove: (move: FavoriteMove) => void
+  /** `then`: once the server has it, and not before. */
+  onNewFolder: (name: string, then: () => void) => void
+  /** The portrait of somebody of the crew, by their name. */
+  portraitOf?: ((name: string) => string | null) | undefined
+  off?: string | undefined
+}
+
+/** The favorites in the sidebar, with their folders. A line is dragged into a folder, or moved
+    with the keys: Tab leads to its handle, Enter takes it, the arrows choose the place, and Enter
+    lets it go. */
+export function Favorites({ favorites, folders, closed, onFold, here, onOpen, onMove, onNewFolder, portraitOf, off }: FavoritesProps) {
+  const lines = linesOf(favorites, folders, closed)
+  const [says, setSays] = useState('')
+  const list = useRef<HTMLDivElement>(null)
+  const lineOf = (key: string) => list.current?.querySelector<HTMLElement>(`[data-key="${key}"]`)
+  const nameOf = (key: string) => {
+    const line = lines.find((one) => one.key === key)
+    return line?.is === 'folder' ? line.folder.name : (line?.favorite.name ?? '')
+  }
+  const move = (key: string, to: DropTarget | 'end') => {
+    const its = placeOf(lines, favorites, folders, key, to)
+    if (!its) return
+    onMove(its)
+    // In a folder that is folded it can't be seen.
+    focusAfterMove(() => lineOf(key) ?? (its.into === null ? null : lineOf(keyOf({ folder: its.into }))))
+    const into = folders.find(({ id }) => id === its.into)
+    setSays(into ? `${nameOf(key)} is in “${into.name}” now` : `${nameOf(key)} was moved`)
+  }
+  const { dragAndDropHooks } = useDragAndDrop({
+    ...(off === undefined && {
+      getItems: (keys) =>
+        [...keys].map((key) => ({ [String(key).startsWith('folder') ? FOLDER : FAVORITE]: String(key), 'text/plain': nameOf(String(key)) })),
+    }),
+    acceptedDragTypes: [FOLDER, FAVORITE],
+    getAllowedDropOperations: () => ['move'],
+    getDropOperation: (target, types) => {
+      if (target.type === 'root') return hasEnd(lines) ? 'move' : 'cancel'
+      const line = lines.find(({ key }) => key === target.key)
+      if (!line || (target.dropPosition === 'on' && line.is !== 'folder')) return 'cancel'
+      return types.has(FOLDER) && (target.dropPosition === 'on' || (line.is === 'favorite' && line.inside !== null)) ? 'cancel' : 'move'
+    },
+    // All drops in one, because React Aria takes none of a list's own lines at its empty end otherwise.
+    onDrop: ({ items: [item], target }) => {
+      const type = item?.kind === 'text' ? [FOLDER, FAVORITE].find((one) => item.types.has(one)) : undefined
+      if (item?.kind !== 'text' || type === undefined) return
+      item.getText(type).then((key) => {
+        move(key, target.type === 'root' ? 'end' : { key: String(target.key), dropPosition: target.dropPosition })
+      }).catch(() => {
+        setSays('It couldn’t be moved')
+      })
+    },
+    // By itself React Aria takes the last line for what is let go below it. There the end begins.
+    dropTargetDelegate: {
+      getDropTargetFromPoint: (x, y, canDrop) => {
+        const [first, last] = [list.current?.getBoundingClientRect(), lineOf(lines.at(-1)?.key ?? '')?.getBoundingClientRect()]
+        if (first && last && y > last.bottom - first.top && canDrop({ type: 'root' })) return { type: 'root' }
+        const all = lines.map(({ key }) => ({ type: 'item', key }))
+        return new ListDropTargetDelegate(all as never, list).getDropTargetFromPoint(x, y, canDrop)
+      },
+    },
+    renderDropIndicator: (target) => <DropIndicator target={target} className="favorite-between" />,
+    renderDragPreview: (items) => <span className="favorite-held">{items[0]?.['text/plain']}</span>,
+  })
+  return (
+    <section className="side-group favorites" aria-labelledby="side-favorites">
+      <div className="favorites-head">
+        <h2 id="side-favorites" className="side-label">Favorites</h2>
+        <NewFolder taken={folders.map(({ name }) => name)} onNewFolder={onNewFolder} off={off} />
+      </div>
+      <GridList
+        ref={list}
+        aria-labelledby="side-favorites"
+        className="favorites-list"
+        items={lines}
+        dependencies={[here, portraitOf]}
+        dragAndDropHooks={dragAndDropHooks}
+        renderEmptyState={() => <p className="favorites-none">A star at the top of a page puts it here.</p>}
+        onAction={(key) => {
+          const line = lines.find((one) => one.key === key)
+          if (line?.is === 'folder') onFold(line.folder.id, line.isOpen)
+          else if (line) onOpen(line.favorite.href)
+        }}
+        {...lettersAreShortcuts}
+      >
+        {(line) => <Line id={line.key} line={line} isHere={line.is === 'favorite' && line.favorite.href === here} canMove={off === undefined} portraitOf={portraitOf} />}
+      </GridList>
+      <p role="status" className="unseen">{says}</p>
+    </section>
+  )
+}
+
+interface LineProps {
+  id: string
+  line: FavoriteLine
+  isHere: boolean
+  canMove: boolean
+  portraitOf: FavoritesProps['portraitOf']
+}
+
+function Line({ id, line, isHere, canMove, portraitOf }: LineProps) {
+  const name = line.is === 'folder' ? line.folder.name : line.favorite.name
+  const said =
+    line.is === 'folder'
+      ? `${name}, folder, ${line.isOpen ? 'open' : `closed, ${String(line.holds)} in it`}`
+      : isHere ? `${name}, the page that is open` : name
+  return (
+    <GridListItem
+      id={id}
+      textValue={said}
+      className="favorite"
+      data-inside={(line.is === 'favorite' && line.inside !== null) || undefined}
+      data-here={isHere || undefined}
+      data-folder={line.is === 'folder' || undefined}
+    >
+      {({ isDropTarget }) => (
+        <>
+          {canMove && (
+            <Handle slot="drag" className="favorite-grip" aria-label={`Move ${name}`}>
+              <Grip />
+            </Handle>
+          )}
+          {line.is === 'folder' ? <Icon name="folder" /> : <Mark favorite={line.favorite} portraitOf={portraitOf} />}
+          <span className="side-name"><Title lines={1}>{name}</Title></span>
+          {line.is === 'folder' && !line.isOpen && line.holds > 0 && <span className="side-count">{line.holds}</span>}
+          {line.is === 'folder' && <span className="favorite-fold" data-open={line.isOpen || undefined}><Icon name="chevron" size={13} color="mut" /></span>}
+          {line.is === 'favorite' && line.favorite.count !== undefined && line.favorite.count > 0 && <span className="side-count">{line.favorite.count}</span>}
+          {isDropTarget && <span className="favorite-into" aria-hidden="true">Into “{name}”</span>}
+        </>
+      )}
+    </GridListItem>
+  )
+}
+
+/** What it is, as the rest of the window shows it. */
+function Mark({ favorite: { kind, color = null, status_kind: status, flag, icon, name }, portraitOf }: { favorite: Favorite; portraitOf: FavoritesProps['portraitOf'] }) {
+  switch (kind) {
+    case 'issue':
+      return flag ? <FlagMark kind={flag} size={17} silent /> : <StatusMark kind={status ?? 'todo'} size={17} silent />
+    case 'project':
+      return <ProjectMark color={color} size={18} />
+    case 'label':
+      return <LabelDot color={color} />
+    case 'crew':
+      return <Portrait name={name} face={portraitOf?.(name)} size={18} silent />
+    default: {
+      const own = kind === 'doc' ? 'docs' : 'list'
+      const known: IconName = icon !== undefined && Object.hasOwn(icons, icon) ? (icon as IconName) : own
+      return <span className="favorite-mark" style={{ color: `var(--${color ?? 'mut'})` }}><Icon name={known} size={17} /></span>
+    }
+  }
+}
+
+function NewFolder({ taken, onNewFolder, off }: { taken: readonly string[] } & Pick<FavoritesProps, 'onNewFolder' | 'off'>) {
+  const [isOpen, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const isTwice = taken.some((one) => one.trim().toLowerCase() === name.trim().toLowerCase())
+  const add = () => {
+    const now = name.trim()
+    if (now === '' || isTwice) return
+    onNewFolder(now, () => {
+      // What was typed since stays.
+      setName((is) => (is.trim() === now ? '' : is))
+    })
+    setOpen(false)
+  }
+  return (
+    <FieldAsk
+      title="What is the folder called?"
+      side="bottom end"
+      width={280}
+      isOpen={isOpen}
+      onOpenChange={setOpen}
+      button={<IconButton icon="plus" iconSize={15} size={26} label="New folder" off={off} />}
+      answers={(close) => (
+        <>
+          <Button look="primary" isDisabled={name.trim() === '' || isTwice} onPress={add}>Add it</Button>
+          <Button look="quiet" onPress={close}>Cancel</Button>
+        </>
+      )}
+    >
+      <div
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return
+          event.preventDefault()
+          add()
+        }}
+      >
+        <Field label="Name of the folder" hideLabel look="medium" autoFocus value={name} onChange={setName} {...(isTwice && name.trim() !== '' && { error: 'You have a folder with this name.' })} />
+      </div>
+    </FieldAsk>
+  )
+}
+
+interface StarProps {
+  /** What it is, such as a view or a document. */
+  name: string
+  isOn: boolean
+  /** It is on its way. */
+  isGoing?: boolean
+  onChange: (isOn: boolean) => void
+  off?: string | undefined
+}
+
+/** At the name of a page: puts it into the favorites, or takes it out of them. ⌥F does the same. */
+export function FavoriteStar({ name, isOn, isGoing = false, onChange, off }: StarProps) {
+  const { isOff, whileOff, describedBy, why } = useOff(off)
+  const turn = () => {
+    if (isOff || isGoing) return false
+    onChange(!isOn)
+    return true
+  }
+  useOwnKey({ place: 'KeyF' }, turn)
+  return (
+    <>
+      <ToggleButton
+        {...whileOff}
+        {...(isOff && { 'aria-disabled': true, 'aria-describedby': describedBy })}
+        className="icon-button favorite-star"
+        aria-label={`${name}: one of your favorites`}
+        aria-keyshortcuts="Alt+F"
+        isSelected={isOn}
+        onChange={turn}
+      >
+        <Icon name="star" />
+      </ToggleButton>
+      {why}
+    </>
+  )
+}
+
+/** Who is on shift, as one line of faces, so that there is room for the favorites. A press on it
+    opens the whole list. */
+export function OnShiftLine({ agents }: { agents: readonly OnShiftAgent[] }): ReactNode {
+  const button = useRef<HTMLButtonElement>(null)
+  const SHOWN = 4
+  if (agents.length === 0) return null
+  return (
+    <Popup
+      label="On shift now"
+      side="top start"
+      width={250}
+      button={
+        <Button ref={button} look="quiet" size="medium">
+          <span className="on-shift">
+            <span>On shift now<span className="unseen">: {agents.length}, show all</span></span>
+            {agents.slice(0, SHOWN).map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={22} silent />)}
+            {agents.length > SHOWN && <span aria-hidden="true">+{agents.length - SHOWN}</span>}
+          </span>
+        </Button>
+      }
+    >
+      <div className="on-shift-all">
+        <AgentsOnShift agents={agents} returnTo={() => button.current} />
+      </div>
+    </Popup>
+  )
+}

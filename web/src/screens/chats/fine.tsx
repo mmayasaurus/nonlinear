@@ -3,6 +3,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { ModelView } from '../../wire/ModelView.ts'
@@ -13,7 +14,7 @@ import { SettingRow } from './setting-rows.tsx'
 import { byMoney, Money, NOT_KEPT } from './tune.tsx'
 import type { Tuner } from './tuner.ts'
 import { isSameTuning } from './wish.ts'
-import { besidesMoney, plainSetting, setOf } from './words.ts'
+import { besidesMoney, plainSetting, saysMoney, setOf } from './words.ts'
 import './settings.css'
 
 interface FineProps {
@@ -25,12 +26,14 @@ interface FineProps {
   onMoney: ChatDoes['onMoney']
   onClose: () => void
   returnTo?: ReturnTo
+  /** Why nothing can be set now. It can still be read, and closed. */
+  off?: string | undefined
 }
 
 const OWN = 'own'
 
 /** Everything there is to set for one chat. Each change counts at once, from the next message on. */
-export function Fine({ model, more, tuner, saving, onUsual, onMoney, onClose, returnTo }: FineProps) {
+export function Fine({ model, more, tuner, saving, onUsual, onMoney, onClose, returnTo, off }: FineProps) {
   const { tuning, change, begin, lines, refused, refusedBeside } = tuner
   const { free, money } = byMoney(model, more)
   const [usual, setUsual] = useState<Tuning | null>(null)
@@ -59,17 +62,18 @@ export function Fine({ model, more, tuner, saving, onUsual, onMoney, onClose, re
         <>
           <Refused what="Not changed.">{refusedBeside ?? (atLine && <>See “<Words>{atLine.label}</Words>”.</>)}</Refused>
           <Refused what={NOT_KEPT}>{saving.usual?.refused}</Refused>
-          <span role="status">{refused === undefined && usual !== null && isSameTuning(usual, besidesMoney(tuning, more)) && 'New chats with this model begin like this now.'}</span>
+          <span role="status">{refused === undefined && usual !== null && isSameTuning(usual, besidesMoney(tuning, model, more)) && 'New chats with this model begin like this now.'}</span>
         </>
       }
       actions={
         <>
-          <Button onPress={() => {
-            letGo(free.map((one) => plainSetting(one).name))
-            begin({})
+          <Button off={off} onPress={() => {
+            const names = free.map((one) => plainSetting(one).name)
+            letGo(names)
+            begin(names, {})
           }}>Back to the model’s own</Button>
-          <Button isPending={saving.usual?.isSaving ?? false} onPress={() => {
-            const now = besidesMoney(tuning, more)
+          <Button off={off} isPending={saving.usual?.isSaving ?? false} onPress={() => {
+            const now = besidesMoney(tuning, model, more)
             onUsual(now, () => { setUsual(now) })
           }}>
             Use for new chats
@@ -80,6 +84,7 @@ export function Fine({ model, more, tuner, saving, onUsual, onMoney, onClose, re
         </>
       }
     >
+      <AllOff value={off}>
       {sets.length > 0 && (
         <div className="fine-from">
           Start from
@@ -91,7 +96,8 @@ export function Fine({ model, more, tuner, saving, onUsual, onMoney, onClose, re
               const one = sets.find((of) => of.id === id)
               if (!one) return
               letGo(Object.keys(one.tuning))
-              change(one.tuning)
+              // What costs money is in no set.
+              change(besidesMoney(one.tuning, model, more))
             }}
           />
         </div>
@@ -101,7 +107,8 @@ export function Fine({ model, more, tuner, saving, onUsual, onMoney, onClose, re
           <SettingRow key={`${setting.name} ${String(anew[setting.name] ?? 0)}`} setting={setting} tuning={tuning} lines={lines} onChange={(name, value) => { change({ [name]: value }) }} />
         ))}
       </ul>
-      {money.length > 0 && <Money settings={money} tuning={tuning} onMoney={onMoney} asking={saving.money} />}
+      {money.length > 0 && <Money settings={money} isSure={saysMoney(model, more)} tuning={tuning} onMoney={onMoney} asking={saving.money} />}
+      </AllOff>
     </Dialog>
   )
 }

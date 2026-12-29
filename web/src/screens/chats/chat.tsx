@@ -1,39 +1,43 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { IconButton } from '../../parts/button.tsx'
+import { isComposing } from '../../parts/composing.ts'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
-import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Title } from '../../parts/title.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
-import { sayNoFolder, taken } from '../files/drop.tsx'
+import { inSmallWindow, sayNoFolder, taken } from '../files/drop.tsx'
+import { useAfterMenu } from '../issue/in-place.tsx'
 import { Fine } from './fine.tsx'
 import { useFollowing } from './following.ts'
 import { plainWords } from './heard.ts'
 import type { MoreOfChat, RunsAt } from './not-in-wire.ts'
 import { OtherModel } from './pick.tsx'
-import { NAME, WORDS, type ChatProps, type GoingAlong } from './props.ts'
+import { NAME, settingOfDraft, WORDS, type ChatProps, type GoingAlong } from './props.ts'
 import { More, Said } from './said.tsx'
 import { Trouble, whyNoSending } from './trouble.tsx'
-import { NOT_KEPT, paidNow, REAL_MONEY, Tune } from './tune.tsx'
+import { NOT_KEPT, paidSays, Tune } from './tune.tsx'
 import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
-import { chatName, isBusy, issueFrom, modelOf, placeIcon, placeName } from './words.ts'
+import { chatName, isBusy, issueFrom, modelOf, placeIcon, placeName, plainSetting } from './words.ts'
 import { useWish } from './wish.ts'
 import { whyHeld, Write } from './write.tsx'
 import './chat.css'
 
-/** Of a model there is nothing left after a no but the one that was chosen since. */
+/** Of several models the last one counts. */
 const aModel = {
-  isSame: (one: ModelView | undefined, other: ModelView | undefined) => one?.id === other?.id,
-  sinceThen: (has: ModelView | undefined, refused: ModelView | undefined, now: ModelView | undefined) => (now?.id === refused?.id ? has : now),
+  waits: (has: ModelView | undefined, had: ModelView | undefined, to: ModelView) => has?.id === had?.id && has?.id !== to.id,
+  after: (_: ModelView | undefined, to: ModelView): ModelView | undefined => to,
+  both: (_: ModelView, last: ModelView) => last,
 }
 
 /** One chat. It fills what it stands in, from 320 pixels on, and several of them can stand on one
@@ -50,26 +54,38 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const name = chatName(chat)
   const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
   const [isNaming, setNaming] = useState(false)
-  const box = useFollowing(said[0]?.id, said.findLast(({ by }) => by === 'owner')?.id)
+  /** Esc ended the naming, and with it this no of the server. */
+  const [endedNo, setEndedNo] = useState<string>()
+  const renameNo = saving.rename?.refused === endedNo ? undefined : saving.rename?.refused
+  const last = said.at(-1)
+  const box = useFollowing(said[0]?.id, last?.id, said.findLast(({ by }) => by === 'owner')?.id)
   // To the trash, for example: then the page has the focus.
   const section = useGoesAway<HTMLElement>(undefined, () => saving.trash?.isSaving ?? false)
   const menu = useRef<HTMLButtonElement>(null)
-  /** "Rename" was pressed. The field comes once the menu has given the focus back. */
-  const wantsName = useRef(false)
+  // The field comes once the menu has given the focus back.
+  const begun = useRef('')
+  const naming = useAfterMenu(() => { setNaming(true) }, (letters) => { writing.write(NAME, begun.current + letters) }, menu)
   const place = 'mac' in chat.place || about?.runs ? placeName(chat.place, accounts, about?.runs) : undefined
   const isAway = about?.runs?.is === 'on_computer' && about.runs.away !== undefined
-  const last = said.at(-1)
   const words = textOf(writing, WORDS)
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
-  const other = useWish(aModel, model, String(chat.id), saving.model, (one, then) => { if (one) does.onOtherModel(one, then) })
+  const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
   /** Another model that the server doesn't have yet. */
-  const chosen = other.isSettled ? undefined : other.now
-  const tuner = useTuner(page, about, writing, saving.tune, does.onTune)
-  const paid = paidNow(model, about, page.tuning)
+  const chosen = other.open
+  const drop = useThrowAway(writing)
+  const tuner = useTuner({ page, writing, drop, saving: saving.tune, onTune: does.onTune })
+  const paid = paidSays(model, about, page.tuning)
+  /** What was typed for a setting that this model doesn't have. */
+  const gone = (draft: string) => {
+    const setting = settingOfDraft(draft)
+    if (setting === undefined || model?.can.some((one) => plainSetting(one).name === setting)) return null
+    const label = models.flatMap(({ can }) => can.map(plainSetting)).find((one) => one.name === setting)?.label ?? setting
+    return `in “${label}”, which ${chat.model} doesn’t have`
+  }
   /** The small windows say it themselves as long as they are open. */
   const isTuning = opens === 'tune' || opens === 'fine'
   const nos: [string, string | undefined][] = [
-    ['Not changed.', isTuning ? undefined : tuner.refused],
+    ['Not changed.', isTuning ? undefined : tuner.refused ?? tuner.refusedLine],
     [NOT_KEPT, isTuning ? undefined : saving.usual?.refused],
     ['Not changed.', isTuning ? undefined : saving.money?.refused],
     ['It stays with this model.', saving.model?.refused],
@@ -91,12 +107,14 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
-        event.dataTransfer.dropEffect = off === undefined ? 'copy' : 'none'
+        event.dataTransfer.dropEffect = off === undefined && !inSmallWindow(event.target) ? 'copy' : 'none'
       }}
       onDrop={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         // Or the web view would leave the page and open the file.
         event.preventDefault()
+        // What hangs on this chat, as a small window does, isn't the chat.
+        if (inSmallWindow(event.target)) return
         const { files: dropped, folders } = taken(event.dataTransfer)
         if (folders > 0) sayNoFolder()
         if (off === undefined && dropped.length > 0) does.onAddFiles(dropped)
@@ -106,10 +124,18 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
         <Icon {...placeIcon(chat.place, about?.runs)} size={17} />
         {isNaming ? (
           <Name
-            {...{ writing, saving, off, name: chat.name }}
-            onRename={does.onRename}
+            {...{ writing, off, name: chat.name }}
+            isSaving={saving.rename?.isSaving ?? false}
+            refused={renameNo}
+            onRename={(to, then) => {
+              setEndedNo(undefined)
+              does.onRename(to, then)
+            }}
             returnTo={() => menu.current}
-            onDone={() => { setNaming(false) }}
+            onDone={() => {
+              setNaming(false)
+              setEndedNo(saving.rename?.refused)
+            }}
           />
         ) : (
           <>
@@ -130,17 +156,16 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
                 icon="more"
                 label={`More about ${name}`}
                 size={28}
-                onFocus={() => {
-                  if (!wantsName.current) return
-                  wantsName.current = false
-                  setNaming(true)
-                }}
+                onFocus={naming.onFocus}
               />
             }
           >
             {moves}
             {moves !== undefined && <MenuRule />}
-            <MenuItem icon="write" off={off} onAction={() => { wantsName.current = true }}>
+            <MenuItem icon="write" off={off} onAction={() => {
+              begun.current = textOf(writing, NAME)
+              naming.begin()
+            }}>
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>
             <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>
@@ -152,7 +177,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           {putAway}
         </span>
       </header>
-      {!isNaming && saving.rename?.refused !== undefined && <div className="chat-no"><Refused what="Not renamed.">{saving.rename.refused}</Refused></div>}
+      {!isNaming && renameNo !== undefined && <div className="chat-no"><Refused what="Not renamed.">{renameNo}</Refused></div>}
 
       <div ref={box} className="chat-said" role="group" aria-label="What was said" tabIndex={0}>
         <div>
@@ -190,6 +215,8 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
       </div>
       <Heard said={said} model={chat.model} />
 
+      <div className="chat-lost"><YouWereWriting {...writing} drop={drop} gone={gone} /></div>
+
       {/* Right above the line to write in, so it is seen wherever one reads. */}
       <div className="chat-nos">
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
@@ -216,7 +243,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           foot={
             <>
               <Where talks place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : undefined} />
-              {paid.length > 0 && <div className="costs-money"><Words>{listed(paid)}</Words> {paid.length === 1 ? 'is' : 'are'} on. {REAL_MONEY}</div>}
+              {paid !== undefined && <div className="costs-money"><Words>{paid}</Words></div>}
             </>
           }
         />
@@ -232,6 +259,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           onMoney={does.onMoney}
           onClose={() => { setOpens(null) }}
           returnTo={field}
+          off={off}
         />
       )}
       {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
@@ -244,7 +272,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           isChosen={chosen !== undefined}
           onSignIn={does.onSignIn}
           onPick={(one) => {
-            if (opens === 'goes_on') other.want(() => one)
+            if (opens === 'goes_on') other.want(one)
             else if (opens === 'too') does.onAskToo(one, null, () => undefined)
             else does.onAskToo(one, { words, files: files.map(({ key }) => key) }, () => { writing.takeOut(WORDS, words) })
             setOpens(null)
@@ -294,14 +322,20 @@ function Heard({ said, model }: { said: readonly ChatSaid[]; model: string }) {
   if (was !== last) {
     setWas(last)
     if (last?.state === 'coming' && was?.id !== last.id) setWords(`${last.model ?? model} is writing.`)
-    else if (last && was?.id === last.id && was.state === 'coming' && last.state !== 'coming') setWords(`${last.model ?? model}: ${plainWords(last.words)}`)
+    else if (last && last.state !== 'coming' && (was?.id === last.id ? was.state === 'coming' : was === undefined || last.id > was.id)) {
+      // It can also be whole when it comes, or end without a word.
+      const says = plainWords(last.words)
+      setWords(says === '' ? '' : `${last.model ?? model}: ${says}`)
+    }
   }
   return <p className="unseen" role="status">{words}</p>
 }
 
 interface NameProps extends Pick<ChatProps, 'writing' | 'off'> {
   name: string
-  saving: NonNullable<ChatProps['saving']>
+  isSaving: boolean
+  /** Why the server said no to the last one. */
+  refused: string | undefined
   onRename: ChatProps['does']['onRename']
   /** Where the focus goes if it is still in here at the end. */
   returnTo: ReturnTo
@@ -309,7 +343,7 @@ interface NameProps extends Pick<ChatProps, 'writing' | 'off'> {
 }
 
 /** The name, where it stands. Enter and leaving it save. Esc takes the old one back. */
-function Name({ name, writing, saving, off, returnTo, onRename, onDone }: NameProps) {
+function Name({ name, writing, isSaving, refused, off, returnTo, onRename, onDone }: NameProps) {
   const text = textOf(writing, NAME, name)
   const error = useId()
   const [isSent, setSent] = useState(false)
@@ -321,13 +355,15 @@ function Name({ name, writing, saving, off, returnTo, onRename, onDone }: NamePr
   const taken = useRef<string | null>(null)
   /** It was written on while the last one was on its way, and then left. */
   const [waits, setWaits] = useState(false)
-  const isSaving = saving.rename?.isSaving ?? false
+  /** What went out last from here. */
+  const last = useRef<string | null>(null)
   const isDone = isSent && writing.drafts[NAME] === undefined
   const end = useEffectEvent(onDone)
   useEffect(() => {
     if (isDone) end()
   }, [isDone])
-  const save = () => {
+  /** `again`: also what the server said no to already. Only Enter asks for that. */
+  const save = (again: boolean) => {
     if (isOver.current || off !== undefined) return
     if (isSaving) {
       setWaits(!isSent)
@@ -341,13 +377,15 @@ function Name({ name, writing, saving, off, returnTo, onRename, onDone }: NamePr
       onDone()
       return
     }
+    if (!again && refused !== undefined && to === last.current) return
+    last.current = to
     setSent(true)
     onRename(to, () => {
       taken.current = to
       writing.putAway(NAME, text)
     })
   }
-  const saveNow = useEffectEvent(save)
+  const saveNow = useEffectEvent(() => { save(true) })
   const isNext = waits && !isSaving
   useEffect(() => {
     if (isNext) queueMicrotask(saveNow)
@@ -359,7 +397,12 @@ function Name({ name, writing, saving, off, returnTo, onRename, onDone }: NamePr
         hideLabel
         look="medium"
         autoFocus
-        onFocus={({ target }) => { if (target instanceof HTMLInputElement) target.select() }}
+        onFocus={({ target }) => {
+          if (!(target instanceof HTMLInputElement)) return
+          // Whoever has begun already goes on at the end of it: a letter would replace all of it.
+          if (writing.drafts[NAME]) target.setSelectionRange(target.value.length, target.value.length)
+          else target.select()
+        }}
         off={off}
         placeholder="How its first message begins"
         aria-describedby={error}
@@ -369,11 +412,12 @@ function Name({ name, writing, saving, off, returnTo, onRename, onDone }: NamePr
           setWaits(false)
           writing.write(NAME, now)
         }}
-        onBlur={save}
+        onBlur={() => { save(false) }}
         onKeyDown={(event) => {
+          if (isComposing(event)) return
           if (event.key === 'Enter') {
             event.preventDefault()
-            save()
+            save(true)
           }
           if (event.key === 'Escape') {
             event.preventDefault()
@@ -384,7 +428,7 @@ function Name({ name, writing, saving, off, returnTo, onRename, onDone }: NamePr
         }}
       />
       <div id={error}>
-        <Refused what="Not renamed." isKept>{saving.rename?.refused}</Refused>
+        <Refused what="Not renamed." isKept={writing.drafts[NAME] !== undefined}>{refused}</Refused>
       </div>
     </div>
   )

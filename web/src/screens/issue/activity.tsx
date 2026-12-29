@@ -1,6 +1,7 @@
 import { use, useRef, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -14,19 +15,23 @@ import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
 import type { Handoff } from '../../wire/Handoff.ts'
 import { NoFile } from '../files/no-file.tsx'
+import { PairHere } from '../rooms/pair-here.tsx'
+import type { ReactsTo } from '../yours/made-of.ts'
+import { Reactions } from '../yours/reactions.tsx'
 import { called, type Happened, type OneDay } from './happened.ts'
 import { TextInPlace } from './in-place.tsx'
 import { Attach, Face, Part, useOwnDoing, type People } from './pieces.tsx'
 import { isOnItsWay, placeOf, sentFrom, type IssuePageProps, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
 
-interface ActivityProps extends Pick<IssuePageProps, 'onComment' | 'onEditComment' | 'onTrashComment' | 'onAttach'> {
+interface ActivityProps extends Pick<IssuePageProps, 'talkHref' | 'underComment' | 'onComment' | 'onEditComment' | 'onTrashComment' | 'onAttach'> {
   days: readonly OneDay[]
   commentIsGoing: boolean
   isMore: boolean
   people: People
   to: To
   writing: Writing
+  reactions?: NonNullable<IssuePageProps['yours']>['reactions']
 }
 
 /** What happened, the newest at the end, and what you have to say about it. */
@@ -74,8 +79,16 @@ export function Activity({ days, isMore, people, to, writing, ...does }: Activit
 
 type OneProps = Omit<ActivityProps, 'days' | 'isMore'> & { one: Happened }
 
-function One({ one, people, to, writing, onEditComment, onTrashComment }: OneProps) {
+function One({ one, people, to, writing, reactions, talkHref, underComment, onEditComment, onTrashComment }: OneProps) {
+  const under = (about: string, what: ReactsTo) => reactions && <Under about={about} what={what} reactions={reactions} />
   const { at, by } = one
+  if (one.is === 'talk') {
+    return (
+      <li data-key={one.key}>
+        <PairHere talk={one.talk} faces={(name) => people.crew.find((agent) => agent.name === name)?.portrait} href={talkHref?.(one.talk) ?? ''} />
+      </li>
+    )
+  }
   if (one.is === 'change') {
     return (
       <li data-key={one.key} className="issue-change">
@@ -92,7 +105,8 @@ function One({ one, people, to, writing, onEditComment, onTrashComment }: OnePro
   }
   const said = (title: string, inner: ReactNode, outside = false) => (
     <li data-key={one.key} className="issue-said">
-      <Face of={by} people={people} />
+      {/* Somebody outside can have the name of an agent, and doesn't get its face. */}
+      {outside ? <Portrait name={by} size={22} silent /> : <Face of={by} people={people} />}
       <div className="issue-said-all">
         <div className="issue-said-head">
           <strong>
@@ -108,21 +122,44 @@ function One({ one, people, to, writing, onEditComment, onTrashComment }: OnePro
     </li>
   )
   if (one.is === 'ask') return said(askTitle(one.ask), <Asked ask={one.ask} people={people} />)
-  if (one.is === 'handoff') return said(one.title, <Left handoff={one.handoff} />)
+  if (one.is === 'handoff') return said(one.title, <><Left handoff={one.handoff} />{under(`the handoff by ${called(by)}`, { handoff: at })}</>)
   const { comment, title } = one
   return said(
-    title ?? called(by),
-    <Comment comment={comment} to={to} writing={writing} onEditComment={onEditComment} onTrashComment={onTrashComment} />,
+    title ?? (comment.outside ? by : called(by)),
+    <>
+      <Comment comment={comment} to={to} writing={writing} onEditComment={onEditComment} onTrashComment={onTrashComment} />
+      {by !== 'owner' && under(`the comment by ${called(by)}`, { comment: comment.id })}
+      {underComment?.(comment)}
+    </>,
     comment.outside,
   )
 }
 
-function askTitle({ crew, reported_by: teller }: AskView): string {
+/** What you put under it. */
+function Under({ about, what, reactions }: { about: string; what: ReactsTo; reactions: NonNullable<ActivityProps['reactions']> }) {
+  return (
+    <Reactions
+      about={about}
+      marks={reactions.of(what)}
+      all={reactions.all}
+      refused={reactions.refused?.(what)}
+      onReact={(emoji) => {
+        reactions.onReact(what, emoji)
+      }}
+      onTakeBack={(emoji) => {
+        reactions.onTakeBack(what, emoji)
+      }}
+    />
+  )
+}
+
+export function askTitle({ crew, reported_by: teller }: AskView): string {
   if (teller !== null) return `${called(teller)} passed on an answer of yours`
   return `${called(crew ?? 'system')} asked you`
 }
 
-function Asked({ ask, people }: { ask: AskView; people: People }) {
+/** A question and what was answered. */
+export function Asked({ ask, people }: { ask: AskView; people: People }) {
   const { question, answer, answered_at: at, reported_by: teller } = ask
   return (
     <div className="issue-well">
@@ -153,7 +190,8 @@ function Asked({ ask, people }: { ask: AskView; people: People }) {
   )
 }
 
-function Left({ handoff: { tried, works, next, branch, reason } }: { handoff: Handoff }) {
+/** What somebody left for the next one. */
+export function Left({ handoff: { tried, works, next, branch, reason } }: { handoff: Handoff }) {
   const rows = [
     ['Why', reason],
     ['Tried', tried],
@@ -192,12 +230,13 @@ type CommentProps = Pick<OneProps, 'to' | 'writing' | 'onEditComment' | 'onTrash
 function Comment({ comment, to, writing, onEditComment, onTrashComment }: CommentProps) {
   const { id, author, body, outside, attachment, gone_file: gone } = comment
   const place = placeOf('comment', id)
-  const isMine = author === 'owner'
+  const isMine = !outside && author === 'owner'
+  const whose = outside ? author : called(author)
   return (
     <>
       <TextInPlace
         place={place}
-        label={isMine ? 'Your comment' : `Comment by ${called(author)}`}
+        label={isMine ? 'Your comment' : `Comment by ${whose}`}
         text={body}
         outside={outside}
         writing={writing}
@@ -206,7 +245,7 @@ function Comment({ comment, to, writing, onEditComment, onTrashComment }: Commen
         }}
         comment={{
           isMine,
-          whose: isMine ? 'your' : `${called(author)}’s`,
+          whose: isMine ? 'your' : `${whose}’s`,
           onTrash: () => {
             onTrashComment(id)
           },

@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, palettes, pointAt, twice, until } from './gallery.ts'
+import { isOnlySlow } from './said.ts'
 
 // "Crew and accounts" with made-up agents and no server: `gallery.html?only=crew`. Everything
 // is done with the keys alone, unless a test is about the pointer.
 
 async function open(page: Page, hash: string, look: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'crew', mode: 'light', ...look })
   // Another place after the # alone wouldn't load it anew.
@@ -137,9 +138,9 @@ test('the crew: who is on shift, what each one does, what it runs on', async ({ 
   // agent-f runs on a key from a plan. That costs nothing more, whatever its program calls it.
   await expect(page.locator('.crew-paid')).toContainText('agent-b and agent-c run on a paid key. Each request costs money')
   await expect(page.getByRole('link', { name: 'Sign in with your plan' })).toHaveAttribute('href', '#accounts')
-  // The page that is open says so through its link.
-  await expect(page.getByRole('link', { name: 'Crew', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('link', { name: 'Hooks', exact: true })).not.toHaveAttribute('aria-current')
+  // The page's own name stands at the top, with no top tabs.
+  await expect(page.getByRole('heading', { name: 'Crew', level: 1 })).toBeVisible()
+  await expect(page.getByRole('main').getByRole('navigation')).toHaveCount(0)
 })
 
 test('an agent’s work opens beside the list with Enter, and the focus comes back when it closes', async ({ page }) => {

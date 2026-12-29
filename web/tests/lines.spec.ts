@@ -428,6 +428,133 @@ test('while somebody is in another app, a line that an agent moves keeps the foc
   await expect(list(page, 'Done lines').locator('[data-key="LIN-2"]')).toBeFocused()
 })
 
+test('whoever goes to another line while the focus is on its way back from a menu stays there', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-61').focus()
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-61' })).toBeVisible({ timeout: 100 }))
+  // React Aria tells a list that the focus comes back, and the list takes it when it is drawn next.
+  // On a slow computer somebody can be on another line by then. Here they always are.
+  await page.evaluate(() => {
+    window.addEventListener('react-aria-focus-scope-restore', () => {
+      queueMicrotask(() => {
+        document.querySelector<HTMLElement>('.gallery-line[data-key="LIN-2"]')?.focus()
+        document.body.dataset['went'] = document.activeElement?.getAttribute('data-key') ?? ''
+      })
+    }, { once: true, capture: true })
+  })
+  await page.keyboard.press('Escape')
+  await until(page, () => expect(page.locator('body')).toHaveAttribute('data-went', 'LIN-2', { timeout: 100 }))
+  await page.clock.runFor(200)
+  expect(await focused(page)).toBe('LIN-2')
+  // The next key is for that line, and what it opens hangs there.
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible({ timeout: 100 }))
+  await agent(page, 'LIN-2', 'done')
+  await until(page, () => expect(pop(page)).toHaveCount(0, { timeout: 100 }))
+  await comes(page, 'LIN-2')
+})
+
+test('a menu that has closed gives the focus back to nobody who has gone on meanwhile', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-61').focus()
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'For LIN-61' })).toBeVisible()
+  // The focus comes back with the next picture, and on a slow computer that takes half a second.
+  // Before it somebody goes to another line, and an agent moves that one far down.
+  await page.evaluate(() => {
+    const watch = new MutationObserver(() => {
+      if (document.querySelector('.pop')) return
+      watch.disconnect()
+      document.querySelector<HTMLElement>('.gallery-line[data-key="LIN-2"]')?.focus()
+      document.body.dataset['went'] = document.activeElement?.getAttribute('data-key') ?? ''
+      window.dispatchEvent(new CustomEvent('gallery-line', { detail: { id: 'LIN-2', to: 'open' } }))
+    })
+    watch.observe(document.body, { childList: true, subtree: true })
+  })
+  await page.keyboard.press('Escape')
+  await expect(page.locator('body')).toHaveAttribute('data-went', 'LIN-2')
+  await expect(line(page, 'LIN-2')).toBeFocused()
+  // It is far down there, and not still where it was.
+  await expect(line(page, 'LIN-60')).toBeVisible()
+  await expect.poll(() => inSight(page, 'LIN-2')).toBe(true)
+})
+
+test('of two menus that close before the next picture, the later one gives the focus back', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-61').focus()
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-61' })).toBeVisible({ timeout: 100 }))
+  await page.keyboard.press('Escape')
+  // From here no picture comes, as the clock stands still. The menus close all the same.
+  await expect(pop(page)).toHaveCount(0)
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible()
+  await agent(page, 'LIN-2', 'open')
+  await expect(pop(page)).toHaveCount(0)
+  await comes(page, 'LIN-2')
+})
+
+test('if a menu and the one beside it have both gone, the first one gives the focus back', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-61').focus()
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-61' })).toBeVisible({ timeout: 100 }))
+  for (const key of ['ArrowDown', 'ArrowRight']) await page.keyboard.press(key)
+  await until(page, () => expect(page.getByRole('menuitem', { name: 'agent-b' })).toBeFocused({ timeout: 100 }))
+  const was = await line(page, 'LIN-61').elementHandle()
+  // From here no picture comes. The one beside closes by itself, as its line goes off.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('gallery-giving', { detail: 'off' })))
+  await expect(pop(page)).toHaveCount(1)
+  // Somebody presses beside the other one, and only that closes it.
+  await page.mouse.click(5, 5)
+  await expect(pop(page)).toHaveCount(0)
+  // An agent moves the line, and its element shows another one.
+  await agent(page, 'LIN-61', 'open')
+  await expect.poll(() => was.getAttribute('data-key')).not.toBe('LIN-61')
+  await comes(page, 'LIN-61')
+  await expect.poll(() => inSight(page, 'LIN-61')).toBe(true)
+})
+
+test('if the line of a menu goes while the menu beside it is open, the keys go on in the first one', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-61').focus()
+  for (const key of ['s', 'ArrowDown', 'ArrowRight']) await page.keyboard.press(key)
+  await expect(page.getByRole('menuitem', { name: 'agent-b' })).toBeFocused()
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('gallery-giving', { detail: 'gone' })))
+  await expect(pop(page)).toHaveCount(1)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role=menu]')?.getAttribute('aria-label'))).toBe('For LIN-61')
+})
+
+test('a menu in a small window takes nobody back who has gone on after it and the one beside it have closed', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-61').focus()
+  await page.keyboard.press('n')
+  const more = page.getByRole('button', { name: 'More' })
+  await until(page, () => expect(more).toBeVisible({ timeout: 100 }))
+  await more.focus()
+  for (const [key, name] of [['Enter', 'Show it to'], ['ArrowRight', 'agent-b']] as const) {
+    await page.keyboard.press(key)
+    await until(page, () => expect(page.getByRole('menuitem', { name })).toBeFocused({ timeout: 100 }))
+    // React Aria looks with the next picture whether the focus has left the small window.
+    await page.clock.runFor(50)
+  }
+  // From here no picture comes. Both menus close, and what is left is the small window itself.
+  // Somebody goes on to something in there, and that is gone.
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(pop(page)).toHaveCount(1)
+  await page.evaluate(() => {
+    const other = document.querySelector('.popup')?.appendChild(document.createElement('button'))
+    other?.focus()
+    if (document.activeElement !== other) throw new Error('It did not get the focus.')
+    other.remove()
+  })
+  await page.clock.runFor(100)
+  expect(await focused(page)).toBe('BODY')
+})
+
 test('what hangs on a line closes when that line goes out of sight, and the keys rest', async ({ page }) => {
   await openStill(page, { only: 'lines' })
   const open = async (id: string) => {
@@ -445,6 +572,9 @@ test('what hangs on a line closes when that line goes out of sight, and the keys
   await rests(page, 'LIN-61')
   await page.keyboard.press('Escape')
   await until(page, () => expect(pop(page)).toHaveCount(0, { timeout: 100 }))
+  // The menu gives the keyboard back with the next picture, and here the clock of the page stands
+  // still in between. Whoever goes on before that can lose the next line to this one.
+  await comes(page, 'LIN-61')
 
   // An agent moves it below everything else in its list. It has the focus there, in sight.
   await open('LIN-2')
@@ -460,15 +590,29 @@ test('that is so from the first moment, before a picture has shown it', async ({
   await line(page, 'LIN-61').focus()
   // The menu is there, and before the next picture its line is gone. On a busy Mac that is long.
   const wasOpen = await line(page, 'LIN-61').evaluate(async (one) => {
+    // For some pictures after it got the focus, the list still brings the line back into sight.
+    for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame)
     one.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }))
     for (let i = 0; i < 20; i++) await Promise.resolve()
     const list = one.closest('[role=grid]')
-    if (list) list.scrollTop = 1000
-    return document.querySelector('.pop') !== null
+    if (!list) return false
+    const isOpen = document.querySelector('.pop') !== null
+    // Only for a moment: the focus goes back to the line of the menu, and the list goes along.
+    const isAway = new Promise<void>((done) => {
+      new MutationObserver((_, watch) => {
+        if (!list.querySelector('[data-key="LIN-90"]')) return
+        watch.disconnect()
+        done()
+      }).observe(list, { childList: true, subtree: true, attributes: true })
+    })
+    list.scrollTop = 1000
+    await isAway
+    return isOpen
   })
   expect(wasOpen).toBe(true)
-  await expect(line(page, 'LIN-90')).toBeVisible()
   await expect(pop(page)).toHaveCount(0)
+  await expect(line(page, 'LIN-61')).toBeFocused()
+  await expect.poll(() => inSight(page, 'LIN-61')).toBe(true)
 })
 
 test('what somebody has written stays, and its line comes back into sight', async ({ page }) => {
@@ -483,6 +627,29 @@ test('what somebody has written stays, and its line comes back into sight', asyn
   await page.keyboard.type(' lost')
   await expect(words).toHaveValue('It was lost')
   await expect(words).toBeFocused()
+})
+
+test('a day that somebody types stays too, and is for the line wherever that is by then', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('t')
+  const day = page.getByRole('textbox', { name: 'Type a day' })
+  await expect(day).toBeFocused()
+  await page.keyboard.type('jan')
+  await agent(page, 'LIN-2', 'done')
+  await expect.poll(() => inSight(page, 'LIN-2')).toBe(true)
+  await page.keyboard.type(' 9')
+  await expect(day).toHaveValue('jan 9')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('region', { name: 'Messages' })).toContainText('LIN-2 on 2027-01-09')
+  await expect(line(page, 'LIN-2')).toBeFocused()
+  // Nobody can pick a day for what isn't there any more. The keys can still rest after the agent.
+  await expect(async () => {
+    await page.keyboard.press('t')
+    await expect(day).toBeFocused({ timeout: 300 })
+  }).toPass()
+  await agent(page, 'LIN-2', null)
+  await expect(pop(page)).toHaveCount(0)
 })
 
 test('a part of the line in sight is enough', async ({ page }) => {

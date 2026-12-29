@@ -1,5 +1,5 @@
 import { StatusMark } from '../../icons/marks.tsx'
-import { useRef } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import type { DraftState } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
@@ -7,7 +7,7 @@ import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { About } from '../said/about.tsx'
-import { PreferencesColumn, PreferencesHead, Setting, type PreferencesPages, type Saving } from './head.tsx'
+import { PreferencesColumn, PreferencesHead, Setting, type Saving } from './head.tsx'
 import { tellings, type Telling } from './telling.ts'
 
 /** What the Mac says about notices of Nonlinear. `unasked`: it hasn't asked the owner yet. */
@@ -34,22 +34,27 @@ export interface Writing {
 }
 
 export interface PreferencesProps {
-  pages: PreferencesPages
-  /** Whether the switches of this page have arrived. The name says for itself whether it has. */
-  saving: Saving
+  /** Whether the switches of this page have arrived. The name says for itself whether it has.
+      Nothing if something else in the window waits: then nobody may say that all is saved. */
+  saving: Saving | undefined
   /** What the agents call the owner: `useField` of the store for it. An empty name is never
       sent from here. */
   name: Writing
   /** The name that the server didn't take, and why, in its words. It is said only as long as
       that name stands in the field, with or without spaces at its ends. */
   nameRefused?: { name: string; why: string } | null
+  /** The name is on its way. Then the head says that, and not that it isn't saved. */
+  isNameSaving?: boolean
   /** `null`: the Mac hasn't said yet. */
   atLogin: boolean | null
   onAtLogin: (on: boolean) => void
-  /** Where the command `non` is. `null`: nowhere yet that agents look. */
-  non: { path: string; works: boolean } | null
+  /** The keys that open the small window: a `QuickShortcut`. */
+  quick?: ReactNode
+  /** Where the command `non` is. `null`: nowhere yet that agents look. Leave it out while
+      nobody can say: then the page has no line about it. */
+  non?: { path: string; works: boolean } | null
   /** Opens the Mac's window to choose a folder. */
-  onMoveNon: () => void
+  onMoveNon?: () => void
   /** What the Mac tells the owner. */
   tells: readonly Telling[]
   onTell: (what: Telling, on: boolean) => void
@@ -61,7 +66,7 @@ export interface PreferencesProps {
 
 /** Preferences, the first page. */
 export function Preferences({
-  pages, saving, name, nameRefused = null, atLogin, onAtLogin, non, onMoveNon, tells, onTell, mac, onMac, off,
+  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, non, onMoveNon, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
   const switches = useRef<HTMLDivElement>(null)
   const refused = name.isWritten && nameRefused?.name.trim() === name.value.trim() ? nameRefused.why : null
@@ -69,11 +74,10 @@ export function Preferences({
     <div className="prefs">
       <PreferencesHead
         on="general"
-        pages={pages}
         saving={saving}
-        written={name.isWritten ? { what: 'Your name', wasRefused: refused !== null } : undefined}
+        written={name.isWritten && !isNameSaving ? { what: 'Your name', wasRefused: refused !== null } : undefined}
       />
-      <PreferencesColumn label="Preferences, General">
+      <PreferencesColumn label="Preferences, General" place="preferences-general">
         <Setting name="Your name" hint="Your agents call you this.">
           <Name name={name} refused={refused} off={off} />
         </Setting>
@@ -87,25 +91,28 @@ export function Preferences({
             />
           </div>
         </Setting>
-        <Setting
-          name="The command non"
-          about={<About what="What the command non is">Your agents talk to Nonlinear with it.</About>}
-        >
-          <div className="prefs-non">
-            {non && <code>{non.path}</code>}
-            <span className={non?.works ? 'prefs-works' : 'prefs-works prefs-works-not'}>
-              <StatusMark kind={non?.works ? 'done' : non ? 'stuck' : 'todo'} size={16} silent />
-              {non === null
-                ? 'It isn’t where your agents look for it yet'
-                : non.works
-                  ? 'It works'
-                  : 'It isn’t there any more'}
-            </span>
-            <Button onPress={onMoveNon} off={off}>
-              {non ? 'Put it somewhere else…' : 'Choose a place…'}
-            </Button>
-          </div>
-        </Setting>
+        {quick}
+        {non !== undefined && (
+          <Setting
+            name="The command non"
+            about={<About what="What the command non is">Your agents talk to Nonlinear with it.</About>}
+          >
+            <div className="prefs-non">
+              {non && <code>{non.path}</code>}
+              <span className={non?.works ? 'prefs-works' : 'prefs-works prefs-works-not'}>
+                <StatusMark kind={non?.works ? 'done' : non ? 'stuck' : 'todo'} size={16} silent />
+                {non === null
+                  ? 'It isn’t where your agents look for it yet'
+                  : non.works
+                    ? 'It works'
+                    : 'It isn’t there any more'}
+              </span>
+              <Button onPress={onMoveNon} off={off}>
+                {non ? 'Put it somewhere else…' : 'Choose a place…'}
+              </Button>
+            </div>
+          </Setting>
+        )}
         <Setting name="Tell me on the Mac" hint="Inbox and Waiting on you show all of it in any case.">
           {mac !== 'allowed' && (
             <MacShowsNone mac={mac} onMac={onMac} returnTo={() => switches.current} off={off} />
@@ -130,6 +137,21 @@ export function Preferences({
   )
 }
 
+/** Key handling for "Your name": plain Enter saves a non-empty name, Esc resets when something
+    was written, and every other key (including ⌘[ and Esc when nothing was written) passes on. */
+export function onNameKeyDown(
+  event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; continuePropagation: () => void },
+  name: Pick<Writing, 'value' | 'isWritten' | 'saveShown' | 'reset'>,
+) {
+  if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.altKey && name.value.trim() !== '') {
+    name.saveShown()
+  } else if (event.key === 'Escape' && name.isWritten) {
+    name.reset()
+  } else {
+    event.continuePropagation()
+  }
+}
+
 function Name({ name, refused, off }: { name: Writing; refused: string | null; off: string | undefined }) {
   // The draft is the store's, so nothing of it is kept here.
   const isEmpty = name.value.trim() === ''
@@ -145,9 +167,8 @@ function Name({ name, refused, off }: { name: Writing; refused: string | null; o
         if (!isEmpty) name.saveTyped()
       }}
       // A key that an input method takes never gets here.
-      onKeyDown={({ key }) => {
-        if (key === 'Enter' && !isEmpty) name.saveShown()
-        if (key === 'Escape') name.reset()
+      onKeyDown={(event) => {
+        onNameKeyDown(event, name)
       }}
       error={
         isEmpty && name.isWritten ? (

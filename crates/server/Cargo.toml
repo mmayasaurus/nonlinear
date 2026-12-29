@@ -13,17 +13,21 @@ workspace = true
 pages = ["dep:rust-embed"]
 
 [dependencies]
+tokio-tungstenite = { workspace = true }
+tokio-util = { workspace = true }
 nonlinear-core = { path = "../core" }
 nonlinear-wire = { path = "../wire" }
 axum = { workspace = true }
-futures-util = { workspace = true }
+futures-util = { workspace = true, features = ["sink"] }
+hpke = { workspace = true }
 http-body-util = { workspace = true }
 jiff = { workspace = true }
 # Says which home folder an account really has, whatever HOME says.
 nix = { workspace = true, features = ["user"] }
 notify = { workspace = true }
+p256 = { workspace = true }
 rust-embed = { workspace = true, optional = true }
-rustix = { workspace = true }
+rustix = { workspace = true, features = ["net"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
@@ -38,6 +42,9 @@ zeroize = { workspace = true }
 security-framework = { workspace = true }
 
 [dev-dependencies]
+base64 = { workspace = true }
+proptest = { workspace = true }
+rand = { workspace = true }
 # For the test bench.
 nonlinear-core = { path = "../core", features = ["testing"] }
 # Lets the server for the window's tests change a database in memory.

@@ -15,8 +15,17 @@ async function picture(page: Page, name: string) {
 }
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
 const lastDone = (page: Page) => page.locator('#last-shortcut')
-/** Says what a test asks of the gallery: see `Tried` there. */
-const tryThis = (page: Page, detail: object) => page.evaluate((it) => window.dispatchEvent(new CustomEvent('gallery-try', { detail: it })), detail)
+/** Says what a test asks of the gallery: see `Tried` there. It is back once the page has drawn it,
+    so whatever comes right behind it finds the page as it was asked for. */
+const tryThis = (page: Page, detail: object) =>
+  page.evaluate(
+    (it) =>
+      new Promise<void>((done) => {
+        window.addEventListener('gallery-tried', () => { done() }, { once: true })
+        window.dispatchEvent(new CustomEvent('gallery-try', { detail: it }))
+      }),
+    detail,
+  )
 /** A key as WebKit sends it while an input method takes it: with the code 229, and not as
     one that is being put together. */
 const taken = (page: Page, key: string) =>
@@ -558,10 +567,21 @@ test('nothing that was typed is lost by a key or a press', async ({ page }) => {
   await page.getByRole('option', { name: 'Website' }).click()
   await expectAll()
   // Esc in a list that is open closes the list, and not what is being written.
-  await newIssue(page).getByRole('button', { name: /Priority/ }).click()
-  await page.keyboard.press('Meta+Enter')
+  const priority = newIssue(page).getByRole('button', { name: /Priority/ })
+  const list = page.getByRole('listbox', { name: /Priority/ })
+  await priority.click()
+  await expect(list.locator(':focus')).toHaveCount(1)
   await page.keyboard.press('Escape')
+  await expect(list).toHaveCount(0)
   await expectAll()
+  // ⌘Enter there is an Enter for the list, which closes too, and nothing is filed. An Esc after
+  // it would be for this window. So each of the two keys has a list of its own here.
+  await priority.press('Enter')
+  await expect(list.locator(':focus')).toHaveCount(1)
+  await page.keyboard.press('Meta+Enter')
+  await expect(list).toHaveCount(0)
+  await expectAll()
+  await expect(page.locator('#last-sent')).toBeEmpty()
 })
 
 test('⌘Enter creates, also from a button, and only once', async ({ page }) => {
@@ -749,6 +769,39 @@ test('CommandFind: issues, and what to do if it isn’t there', async ({ page })
 
 const marked = (page: Page) => menu(page).locator('[role=menuitem][data-focused]')
 const did = (page: Page) => page.getByText(/^It would do this|^This would open/)
+
+test('the line to search with names no line that is gone', async ({ page }) => {
+  await openStill(page)
+  await enter(page, 'Find or do something')
+  /** VoiceOver reads out the line that the field names: the one that is marked. */
+  const named = () =>
+    menu(page).getByRole('searchbox').evaluate((field) => {
+      const id = field.getAttribute('aria-activedescendant')
+      return id === null ? '' : (document.getElementById(id)?.textContent ?? 'a line that is gone')
+    })
+  await expect.poll(named).toMatch(/^Change the status/)
+
+  // The answer comes between two letters, as for whoever types slowly. The next letter brings new
+  // lines, and React Aria says only half a second later which one is marked.
+  await page.keyboard.type('tracke')
+  await page.clock.runFor(700)
+  await expect.poll(named).toMatch(/^TST-21/)
+  await page.keyboard.type('r')
+  await expect(line(page, 'New issue called “tracker”')).toBeVisible()
+  expect(await named()).toBe('')
+  await page.clock.runFor(700)
+  await expect.poll(named).toMatch(/^TST-21/)
+
+  // Nothing is marked for these words, so the field names nothing, however long that is so.
+  for (let left = 'tracker'.length; left > 0; left--) await page.keyboard.press('Backspace')
+  await page.keyboard.type('claim')
+  await expect(line(page, 'New issue called “claim”')).toBeVisible()
+  await expect(marked(page)).toHaveCount(0)
+  expect(await named()).toBe('')
+  await page.clock.runFor(700)
+  await expect(marked(page)).toHaveCount(0)
+  expect(await named()).toBe('')
+})
 
 test('the command menu never does what nobody chose', async ({ page }) => {
   await page.setViewportSize(BIG)
@@ -1076,6 +1129,132 @@ test('a line that goes while the list still rolls from the wheel leads the mark 
   await expect(marked(page)).toHaveText(['Copy as Markdown'])
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveText(['It would do this with TST-14: copy'])
+})
+
+test('the wheel counts as the hand also if the next picture comes late', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await openGallery(page)
+  await enter(page, 'Find or do something')
+  const { x, y } = await rest(page, line(page, 'Change the priority'))
+  // A page hears that it was scrolled right before its next picture. On a slow Mac that takes half
+  // a second. Here the page is held up for so long as soon as it has heard of the wheel.
+  await page.evaluate(() => {
+    window.addEventListener('wheel', () => {
+      const turned = performance.now()
+      while (performance.now() - turned < 500);
+    }, { once: true, passive: true })
+  })
+  await page.mouse.wheel(0, 102)
+  await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
+  await page.mouse.move(x + 1, y)
+  await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
+})
+
+test('the wheel counts as the hand also if the page was drawn once before it hears of the scroll', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await openGallery(page)
+  await enter(page, 'Find or do something')
+  const { x, y } = await rest(page, line(page, 'Change the priority'))
+  // WebKit scrolls beside the page, and a slow computer can be late with that too. Here it always is:
+  // the wheel is heard, half a second goes by, one picture is drawn, and only then the lines move.
+  await menu(page).getByRole('menu').evaluate((list) => {
+    list.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+    const turned = performance.now()
+    while (performance.now() - turned < 500);
+    return new Promise<void>((done) => {
+      list.addEventListener('scroll', () => { done() }, { once: true })
+      requestAnimationFrame(() => { list.scrollTop += 102 })
+    })
+  })
+  await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
+  await page.mouse.move(x + 1, y)
+  await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
+})
+
+test('one turn of the wheel counts as the hand as long as it rolls on', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await page.clock.install()
+  // A turn says once that it has come to its end, after its last scroll. Here each step would.
+  await page.addInitScript(() => {
+    window.addEventListener('scrollend', (event) => { event.stopImmediatePropagation() }, true)
+  })
+  await openGallery(page)
+  await enter(page, 'Find or do something')
+  const { x, y } = await rest(page, line(page, 'Change the priority'))
+  // On Linux WebKit scrolls by a little in each picture. On a slow computer that goes on for a
+  // while after the page has heard of the wheel. Here it takes more than half a second, by the
+  // clock of the page, so no step can be late.
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const list = menu(page).getByRole('menu')
+  await list.evaluate((list) => list.dispatchEvent(new WheelEvent('wheel', { bubbles: true })))
+  for (let i = 0; i < 6; i++) {
+    await page.clock.runFor(100)
+    await list.evaluate((list) => new Promise<void>((done) => {
+      list.addEventListener('scroll', () => { done() }, { once: true })
+      list.scrollTop += 17
+    }))
+  }
+  await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
+  await page.mouse.move(x + 1, y)
+  await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
+})
+
+test('the wheel counts as the hand also if the page hears of it only after the scroll', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  // WebKit scrolls beside the page. So a busy page can hear of the two the wrong way around, once
+  // in many turns of the wheel. Here it always does: `gallery-turn` says after how many scrolls.
+  await page.addInitScript(() => {
+    let left = 0
+    window.addEventListener('gallery-turn', (event) => (left = (event as CustomEvent<number>).detail))
+    window.addEventListener('wheel', (event) => {
+      if (left > 0) event.stopImmediatePropagation()
+    }, { capture: true, passive: true })
+    window.addEventListener('scroll', ({ target }) => {
+      if (left === 0) return
+      left -= 1
+      if (left > 0) return
+      // Behind everything that listens at the window, as this does. And without a distance: WebKit
+      // would scroll once more for it.
+      target?.addEventListener('scroll', () => target.dispatchEvent(new WheelEvent('wheel', { bubbles: true })), { once: true })
+    }, true)
+  })
+  await openStill(page)
+  await enter(page, 'Find or do something')
+  await page.clock.runFor(150)
+  const hears = (kind: string) =>
+    page.evaluate((kind) => new Promise<void>((done) => { window.addEventListener(kind, () => { done() }, { once: true, capture: true, passive: true }) }), kind)
+  const turn = async (by: number, times = 1) => {
+    const wheel = hears('wheel')
+    await page.evaluate((times) => window.dispatchEvent(new CustomEvent('gallery-turn', { detail: times })), times)
+    for (let i = 0; i < times; i++) {
+      const scroll = hears('scroll')
+      // Asked for after that, so the page listens by now.
+      await page.evaluate(() => undefined)
+      await page.mouse.wheel(0, by)
+      await scroll
+    }
+    await wheel
+  }
+  const end = line(page, /^End agent-a’s claim/)
+  let { x, y } = await rest(page, line(page, 'Change the priority'))
+  await turn(102)
+  await expect(end).toHaveAttribute('data-hovered', 'true')
+  await page.mouse.move(x + 1, y)
+  await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
+
+  // Not if a line went right before: nobody looked at what lies there now.
+  for (const times of [1, 2]) {
+    await again(page)
+    // By now the wheel was turned long ago.
+    await page.clock.runFor(1000)
+    ;({ x, y } = await rest(page, line(page, 'Copy as Markdown')))
+    await tryThis(page, { row: { claim: null } })
+    await expect(end).toHaveCount(0)
+    await turn(1, times)
+    await page.mouse.move(x + 1, y)
+    await expect(line(page, 'Put it in the trash')).toHaveAttribute('data-hovered', 'true')
+    await expect(marked(page), `${String(times)} scrolls before the wheel`).toHaveText(['Copy as Markdown'])
+  }
 })
 
 test('a line that means something else by now is gone, and several issues have their own lines', async ({ page }) => {

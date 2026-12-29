@@ -1,0 +1,189 @@
+import { useLayoutEffect, useSyncExternalStore, type CSSProperties } from 'react'
+import { iconSets, type IconSet } from '../../icons/ink.tsx'
+import { blocksIn } from '../../theme/blocks.ts'
+import { derive, isDark, type Own } from '../../theme/derive.ts'
+import { otherSide } from '../../theme/fix.ts'
+import { codeFonts, fonts } from '../../theme/fonts.ts'
+import { colors, themes, type Colors } from '../../theme/palettes.ts'
+import sheet from '../../theme/themes.css?raw'
+import type { FontRef, Job, OwnFont, SavedLook, Side, WholeLook } from '../yours/made-of.ts'
+
+// What a look is made of, and how a page or a part of it wears one. A theme by itself is worn by
+// its name. Own colors and fonts go over it as style properties, because no style sheet has them.
+
+export const usualWhole: WholeLook = { v: 1, theme: themes[0].id, mode: 'mac', rows: 'roomy', icons: 'pencil', fonts: {}, own: {} }
+
+const blocks = blocksIn(sheet)
+/** A theme that isn't known here, from a newer version for example, is the usual one. */
+const themeOf = ({ theme }: Pick<WholeLook, 'theme'>) => themes.find(({ id }) => id === theme) ?? themes[0]
+export const other = (side: Side): Side => (side === 'light' ? 'dark' : 'light')
+
+/** One side of the theme as it comes with the app. */
+export function baseOf(look: Pick<WholeLook, 'theme'>, side: Side): Colors {
+  const base = blocks.get(`${themeOf(look).id}-${side}`)
+  if (!base) throw new Error('A theme has no colors.')
+  return Object.fromEntries(colors.map((color) => [color, base[color]])) as Colors
+}
+
+/** What somebody changed on it. */
+export const ownOf = (look: Pick<WholeLook, 'theme' | 'own'>, side: Side): Own => look.own[look.theme]?.[side] ?? {}
+export const colorsOf = (look: Pick<WholeLook, 'theme' | 'own'>, side: Side): Colors => derive(baseOf(look, side), ownOf(look, side))
+
+/** The look with other own colors on one side of its theme. */
+export function withOwn(look: WholeLook, side: Side, own: Own): WholeLook {
+  const sides = look.own[look.theme] ?? { light: {}, dark: {} }
+  const next = { ...sides, [side]: own }
+  const others = Object.entries(look.own).filter(([theme]) => theme !== look.theme)
+  const isPlain = Object.keys(next.light).length + Object.keys(next.dark).length === 0
+  return { ...look, own: Object.fromEntries(isPlain ? others : [...others, [look.theme, next]]) }
+}
+
+export interface Wearing {
+  /** For `data-theme` and `data-font`. */
+  theme: string
+  font: string
+  icons: IconSet
+  style: CSSProperties & Record<`--${string}`, string>
+}
+
+const all = [...fonts, ...codeFonts]
+/** The fonts to take for it, the first one that is there. Nothing if there is no such font. */
+export function stackOf(ref: FontRef | undefined, own: readonly OwnFont[], or: string): string | undefined {
+  if (!ref) return undefined
+  if ('built' in ref) return all.some(({ id }) => id === ref.built) ? `var(--stack-${ref.built})` : undefined
+  // Never by its own name: one that calls itself "Inter" mustn't push ours out.
+  return own.some(({ id }) => id === ref.own) ? `"own-${String(ref.own)}", ${or}` : undefined
+}
+const parts: readonly Exclude<Job, 'app'>[] = ['head', 'side', 'list', 'docs', 'button', 'code']
+
+/** What to put onto an element so that it wears one side of a look. */
+export function wearing(look: WholeLook, side: Side, moreContrast = false, own: readonly OwnFont[] = []): Wearing {
+  const theme = themeOf(look).id
+  const style: Wearing['style'] = {}
+  if (Object.keys(ownOf(look, side)).length > 0) {
+    const [base, now] = [baseOf(look, side), colorsOf(look, side)]
+    for (const color of colors) {
+      // With "Increase contrast" of the Mac, lines are as strong as quiet text. themes.css sees to that.
+      if (now[color] !== base[color].toLowerCase() && !(moreContrast && color === 'line')) style[`--${color}`] = now[color]
+    }
+    style.colorScheme = isDark(now.panel) ? 'dark' : 'light'
+  }
+  const app = look.fonts.app
+  const isBuilt = app && 'built' in app && fonts.some(({ id }) => id === app.built)
+  if (app && 'own' in app) {
+    const stack = stackOf(app, own, `var(--stack-${fonts[0].id})`)
+    if (stack) style['--font-app'] = stack
+  }
+  for (const part of parts) {
+    const stack = stackOf(look.fonts[part], own, part === 'code' ? `var(--stack-${codeFonts[0].id})` : 'var(--font-app)')
+    if (stack) style[`--font-${part}`] = stack
+  }
+  return {
+    theme: `${theme}-${side}`,
+    font: isBuilt ? app.built : fonts[0].id,
+    icons: iconSets.find((one) => one === look.icons) ?? 'pencil',
+    style,
+  }
+}
+
+const sheetOf = (query: string) => window.matchMedia(query)
+function useMedia(query: string): boolean {
+  return useSyncExternalStore(
+    (tell) => {
+      const it = sheetOf(query)
+      it.addEventListener('change', tell)
+      return () => {
+        it.removeEventListener('change', tell)
+      }
+    },
+    () => sheetOf(query).matches,
+    () => false,
+  )
+}
+
+/** Which side the window shows. */
+export function useSide(mode: WholeLook['mode']): Side {
+  const macIsDark = useMedia('(prefers-color-scheme: dark)')
+  return mode === 'mac' ? (macIsDark ? 'dark' : 'light') : mode
+}
+export const useMoreContrast = () => useMedia('(prefers-contrast: more)')
+
+/** Puts a whole look on the page, and gives back what the icons need: `<IconsProvider set>`. */
+export function useWholeLook(look: WholeLook, own: readonly OwnFont[] = []): IconSet {
+  const side = useSide(look.mode)
+  const { theme, font, icons, style } = wearing(look, side, useMoreContrast(), own)
+  const says = JSON.stringify(style)
+  useLayoutEffect(() => {
+    const { documentElement: page } = document
+    page.dataset['theme'] = theme
+    page.dataset['font'] = font
+    const { colorScheme, ...properties } = JSON.parse(says) as Record<string, string>
+    for (const [name, value] of Object.entries(properties)) page.style.setProperty(name, value)
+    if (colorScheme !== undefined) page.style.colorScheme = colorScheme
+    return () => {
+      for (const name of Object.keys(properties)) page.style.removeProperty(name)
+      page.style.colorScheme = ''
+    }
+  }, [theme, font, says])
+  return icons
+}
+
+// ---- Looks that are saved
+
+/** What makes two looks the same: all but light or dark, and the colors of other themes. */
+function sameAs({ theme, rows, icons, fonts: chosen, own }: WholeLook): string {
+  const sides = own[theme]
+  const sorted = (one: object = {}) => Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1))
+  return JSON.stringify([theme, rows, icons, sorted(chosen), sorted(sides?.light), sorted(sides?.dark)])
+}
+
+/** What the look that is on is called. `on`: the saved one that was chosen last. */
+export function nameOfLook(look: WholeLook, saved: readonly SavedLook[], on: number | null): { name: string; id: number | null } {
+  const says = sameAs(look)
+  const it = saved.find((one) => one.id === on && sameAs(one.look) === says) ?? saved.find((one) => sameAs(one.look) === says)
+  if (it) return { name: it.name, id: it.id }
+  const from = saved.find(({ id, look: its }) => id === on && its.theme === look.theme)
+  if (from) return { name: `${from.name}, changed`, id: from.id }
+  const { name } = themeOf(look)
+  return { name: sameAs({ ...usualWhole, theme: look.theme }) === says ? name : `${name}, changed`, id: null }
+}
+
+const inWords: Record<Job, string> = { app: 'everywhere', head: 'for headings', side: 'for the sidebar', list: 'for lists', docs: 'for docs', button: 'for buttons', code: 'for code' }
+
+/** What is special about a look, in a few words. */
+export function noteOfLook(look: WholeLook, own: readonly OwnFont[]): string {
+  const sides = look.own[look.theme]
+  const refs = Object.values(look.fonts)
+  const fontsSaid = (['app', ...parts] as const).flatMap((job) => {
+    const ref = look.fonts[job]
+    if (!ref || (job === 'app' && 'built' in ref && ref.built === fonts[0].id)) return []
+    const name = 'own' in ref ? own.find(({ id }) => id === ref.own)?.name : all.find(({ id }) => id === ref.built)?.name
+    return name === undefined ? [] : [`${name} ${inWords[job]}`]
+  })
+  const words = [
+    ...(sides && Object.keys(sides.light).length + Object.keys(sides.dark).length > 0 ? ['your own colors'] : []),
+    ...(fontsSaid.length > 2 ? ['several fonts'] : fontsSaid),
+    // The page shows the usual one then, so this is the only place that says it.
+    ...(refs.some((ref) => 'own' in ref && !own.some(({ id }) => id === ref.own)) ? ['a font that is gone'] : []),
+    ...(refs.some((ref) => 'built' in ref && !all.some(({ id }) => id === ref.built)) ? ['a font that isn’t here'] : []),
+    ...(look.icons === 'pencil' ? [] : [`${look.icons === 'stamp' ? 'stamp' : 'yarn'} icons`]),
+    ...(look.rows === 'compact' ? ['tight rows'] : []),
+  ].join(', ')
+  return words === '' ? `${themeOf(look).name} as it is` : words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** A saved look is put on. Light or dark stays as it is, and so do the colors of other themes. */
+export function chooseSaved(now: WholeLook, { theme, rows, icons, fonts: chosen, own }: WholeLook): WholeLook {
+  const others = Object.entries(now.own).filter(([one]) => one !== theme)
+  return { ...now, theme, rows, icons, fonts: chosen, own: Object.fromEntries([...others, ...(own[theme] ? [[theme, own[theme]] as const] : [])]) }
+}
+
+/** Every look that is saved has two sides: the one that nobody colored is worked out. */
+export function withBothSides(look: WholeLook): WholeLook {
+  const sides = look.own[look.theme]
+  if (!sides) return look
+  const [light, dark] = [Object.keys(sides.light).length > 0, Object.keys(sides.dark).length > 0]
+  if (light === dark) return look
+  const to: Side = light ? 'dark' : 'light'
+  return withOwn(look, to, otherSide(baseOf(look, to), sides[other(to)]))
+}

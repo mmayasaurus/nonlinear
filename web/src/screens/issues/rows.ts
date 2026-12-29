@@ -1,5 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import type { Selection } from 'react-aria-components/GridList'
+import { letterOf } from '../../keys.ts'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Group } from './arrange.ts'
@@ -7,6 +8,8 @@ import type { RowsLook } from './row.tsx'
 
 /** What the menu that a key opens changes. */
 export type Changing = 'status' | 'priority' | 'labels' | 'project' | 'owners'
+/** What a key on a row opens. */
+export type RowKey = Changing | 'snooze'
 
 const keys: Record<string, Changing> = { s: 'status', p: 'priority', l: 'labels', a: 'owners' }
 
@@ -17,9 +20,9 @@ export interface RowsProps extends RowsLook {
   chosen: ReadonlySet<string>
   onChoose: (ids: ReadonlySet<string>) => void
   onOpen: (id: string) => void
-  /** S, P, L or A was pressed on a row. It has the focus, so the menu hangs on the `line` of
+  /** S, P, L or A was pressed on a row, or H where issues can be put away. It has the focus, so the menu hangs on the `line` of
       `useLines`. */
-  onChange?: ((what: Changing, row: IssueRow) => void) | undefined
+  onChange?: ((what: RowKey, row: IssueRow) => void) | undefined
 }
 
 const rowOf = (target: EventTarget) =>
@@ -27,7 +30,7 @@ const rowOf = (target: EventTarget) =>
 
 /** What a list and a board do alike: choosing several, opening one, and the keys. `around` is
     for what stands around the lists, `list` for each `GridList`. */
-export function useRows({ groups, chosen, onChoose, onOpen, onChange }: RowsProps, isBoard = false) {
+export function useRows({ groups, chosen, onChoose, onOpen, onChange, snoozing }: RowsProps, isBoard = false) {
   /** What Shift and the arrow keys have chosen so far, from where to where. It goes on only
       from there. */
   const span = useRef<{ from: string; to: string } | null>(null)
@@ -126,9 +129,12 @@ export function useRows({ groups, chosen, onChoose, onOpen, onChange }: RowsProp
           turn(id)
           return
         }
-        const what = keys[key.toLowerCase()]
+        // Only one at a time can be put away, so not while several are chosen.
         const row = groups.flatMap(({ rows }) => rows).find((one) => one.id === id)
-        if (!what || !row || !onChange) return
+        const isSnooze = letterOf(event) === 'H' && snoozing && chosen.size === 0
+        const what = isSnooze ? 'snooze' : keys[key.toLowerCase()]
+        // A finished one can't be put away. A menu that opens and closes at once would take the next key with it.
+        if (!what || !row || !onChange || (isSnooze && row.finished_at !== null)) return
         // Or the letter would be written into the line to search with.
         event.preventDefault()
         // It can have the focus and be out of sight, after somebody scrolled.

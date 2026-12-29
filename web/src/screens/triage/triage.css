@@ -1,0 +1,423 @@
+@layer screens {
+  /* The list, and below it what is put away. Each is as high as its lines, as long as there is
+     room for both. */
+  .triage-lists {
+    /* Not as a `flex-basis`: WebKit doesn't lay that one out anew when the window gets smaller. */
+    flex: none;
+    width: 390px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-right: 1px solid var(--line);
+
+    @container screen (max-width: 860px) {
+      width: 244px;
+    }
+
+    .pane-list-around {
+      flex: 0 1 auto;
+      border-right: 0;
+    }
+  }
+
+  .triage-outside {
+    margin-top: 2px;
+  }
+
+  /* A line of its own, as wide as the list, over the lists of a team. */
+  .triage-team {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    min-height: 36px;
+    margin: -8px -12px 0;
+    padding: 4px 12px;
+    background: var(--well);
+    --ko: var(--well);
+    color: var(--ink);
+    font-family: var(--font-app);
+  }
+  .triage-between {
+    color: var(--ink);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .triage-nothing {
+    display: block;
+
+    & + & {
+      margin-top: 8px;
+    }
+  }
+
+  /* The narrow list says who, since when and what. The rest is said at the right. */
+  @container screen (max-width: 860px) {
+    .triage-wide {
+      display: none;
+    }
+    .triage-lists {
+      .pane-item {
+        padding-inline: 8px;
+      }
+      .pane-title {
+        padding-inline: 8px;
+      }
+      .waits-face {
+        /* Its size is in its own `style`. */
+        zoom: 0.75;
+      }
+    }
+    .triage-away {
+      flex-wrap: wrap;
+      gap: 0 9px;
+      margin-inline: 6px;
+      padding-inline: 8px;
+
+      /* Below its name, with all the room there is. */
+      .triage-away-note {
+        flex: 0 0 100%;
+      }
+    }
+    .triage-shown {
+      .opened-text {
+        gap: 12px;
+        padding-top: 14px;
+      }
+      .opened-face {
+        zoom: calc(36 / 44);
+
+        .triage-cloud {
+          zoom: calc(44 / 52);
+        }
+      }
+    }
+  }
+
+  .triage-away {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 36px;
+    margin: 4px 10px;
+    padding: 4px 12px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    text-align: left;
+    cursor: default;
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    /* Nothing stands above it. */
+    &:first-child {
+      border-top: 0;
+    }
+    strong {
+      flex: none;
+      font-weight: 600;
+    }
+  }
+  .triage-away-caret {
+    display: flex;
+
+    [aria-expanded='true'] > & {
+      rotate: 90deg;
+    }
+  }
+  .triage-away-note {
+    min-width: 0;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .triage-away-lines {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+
+    &[hidden] {
+      display: none;
+    }
+    /* A few lines always have room, however long the list above is. */
+    &:not([hidden]) {
+      flex-shrink: 0;
+      max-height: 45%;
+    }
+  }
+
+  /* Where a face would be, for somebody from outside. */
+  .triage-cloud {
+    flex: none;
+    display: grid;
+    place-items: center;
+    background: var(--well);
+    --ko: var(--well);
+
+    .pane-item:is([data-selected], [data-hovered]) & {
+      background: var(--card);
+      --ko: var(--card);
+    }
+  }
+
+  .triage-shown {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .triage-means {
+    max-width: 660px;
+
+    h3 {
+      font-size: 15px;
+    }
+    ul {
+      margin-top: 4px;
+    }
+    li {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 4px 0;
+      line-height: 20px;
+      overflow-wrap: anywhere;
+
+      > .mark {
+        margin-top: 2px;
+      }
+      > span {
+        min-width: 0;
+      }
+    }
+  }
+
+  .triage-picks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    max-width: 660px;
+  }
+
+  .triage-ideas {
+    max-width: 660px;
+
+    > header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px 10px;
+      margin-bottom: 7px;
+
+      > span {
+        color: var(--mut);
+        font-size: 13px;
+      }
+    }
+    h3 {
+      font-size: 15px;
+    }
+    > ul {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--card);
+      --ko: var(--card);
+    }
+    li {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 8px 11px 14px;
+
+      + li {
+        border-top: 1px solid var(--line);
+      }
+      &:focus-visible {
+        border-radius: 9px;
+        outline: 2px solid var(--acc);
+        outline-offset: -2px;
+      }
+    }
+    .refused:not(:empty) {
+      margin-top: 4px;
+    }
+  }
+  .triage-similar {
+    padding: 8px 6px;
+
+    li {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 7px 10px;
+
+      > .mark {
+        margin-top: 6px;
+      }
+      > div {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+    }
+  }
+  .triage-linked {
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .triage-idea-by {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    width: 24px;
+  }
+  .triage-idea-words {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .triage-idea-what {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 7px;
+    font-weight: 700;
+
+    > span:first-child {
+      font-weight: 500;
+    }
+  }
+  .triage-idea-why {
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .triage-idea-acts {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .triage-answers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+
+    > .button {
+      height: 36px;
+    }
+    /* A key on its cap, in the color of the words, so that it can be read on each ground. */
+    > .button > .button-keys {
+      min-width: 20px;
+      padding: 0 5px;
+      border: 1px solid currentcolor;
+      border-radius: 5px;
+      line-height: 18px;
+      text-align: center;
+    }
+    > .button-secondary > .button-keys {
+      border-color: var(--line);
+      color: var(--mut);
+    }
+  }
+  /* In the narrow window the keys are left out, so that all five stand in one row. */
+  @container screen (max-width: 860px) {
+    .triage-answers {
+      gap: 5px;
+
+      > .button {
+        padding-inline: 9px;
+
+        > .button-keys {
+          display: none;
+        }
+      }
+    }
+  }
+
+  .triage-say {
+    width: 100%;
+  }
+  /* What goes on stands at the right, after "Cancel". */
+  .ask:has(.triage-say) > .ask-answers,
+  .triage-missing > .ask-answers {
+    justify-content: flex-end;
+  }
+
+  .triage-missing-title {
+    font-family: var(--font-app);
+    font-size: 15px;
+    font-weight: 400;
+    line-height: 1.5;
+  }
+  .triage-missing > .ask-text {
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .triage-wants,
+  .triage-levels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .triage-wants:not(:empty) {
+    margin-top: 12px;
+  }
+  .triage-level {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--card);
+    font-weight: 500;
+    white-space: nowrap;
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-selected] {
+      border-color: var(--acc);
+      box-shadow: inset 0 0 0 1px var(--acc);
+      font-weight: 600;
+    }
+  }
+
+  .opened-foot .refused:not(:empty) {
+    margin-top: 10px;
+  }
+  .triage-to {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    margin-top: 10px;
+    color: var(--mut);
+    font-size: 13px;
+
+    .picker-button {
+      height: 26px;
+      padding: 0 7px;
+      color: var(--ink);
+    }
+  }
+
+  .triage-first-note {
+    width: 480px;
+    max-width: 100%;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+}

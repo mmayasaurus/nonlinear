@@ -14,6 +14,9 @@ interface LinesProps {
   shown: readonly ShownLines[]
   /** Whether whoever sits here took this line away, and not an agent. */
   isOwn: (key: string) => boolean
+  /** The other lists of this one, by their ids, the nearest first: for the focus, if a line goes
+      and none is left in its list. What came into that list in the same moment comes before them. Without it they come in the order in which they stand. */
+  nearest?: (list: string) => readonly string[]
 }
 
 /** So many pictures long it looks for a line that isn't drawn yet. */
@@ -25,11 +28,16 @@ const SETTLES = 4
 const ALONE = ['Escape', 'Tab', 'Shift', 'Meta', 'Control', 'Alt', 'CapsLock']
 /** What hangs on a line: a menu, a small window, a question. */
 const HANGS = '.pop, [role=dialog], [role=alertdialog]'
+/** A list of React Aria: a `GridList`, or a `ListBox` as in the panes. */
+const LIST = '[role=grid], [role=listbox]'
 /** Nothing has the focus, or only the page as a whole. */
 function isNowhere(): boolean {
   const has = document.activeElement
   return !has || has === document.body || has.tagName === 'MAIN'
 }
+
+/** The list itself has the focus, and none of its lines. */
+export const isWholeList = (at: EventTarget | null) => at instanceof Element && at.getAttribute('role') === 'listbox'
 
 /** For every list of React Aria that stands on a page: `<GridList {...lettersAreShortcuts}>`. A
     letter without ⌘ is a shortcut of the window, such as C for a new issue. By itself such a list
@@ -78,13 +86,21 @@ export function useVirtualLines(list: string, keys: readonly string[], isAnswere
       if (before?.to === list && !keys.includes(before.key)) changes.current.push({ at, lists: [list] })
       marked.current = { key, at, from: before?.to ?? null, to: list }
     },
-    onKeyDownCapture: ({ target, nativeEvent }: ReactKeyboardEvent) => {
+    onKeyDownCapture: (event: ReactKeyboardEvent) => {
+      const { target, nativeEvent } = event
       const line = marked.current
       if (nativeEvent.key !== 'Enter' || line?.to !== list) return
       const inField = target instanceof HTMLInputElement && target.type === 'search'
-      if (!inField && !(target instanceof Element && lineOf(target) === line.key)) return
+      // Tab leads to the list as a whole, and there Enter means the marked line, too.
+      if (!inField && !(target instanceof Element && (lineOf(target) === line.key || isWholeList(target)))) return
       const before = changes.current.filter(({ at }) => at <= line.at)
-      if (isUnseen(performance.now(), line, before, [list])) keepBack(nativeEvent)
+      if (!isUnseen(performance.now(), line, before, [list])) return
+      keepBack(nativeEvent)
+      // React made its own event of it before, and doesn't look again. Without this whoever goes
+      // by React's one, and what lies further in, would still do what the key says.
+      if (!nativeEvent.defaultPrevented) return
+      event.preventDefault()
+      event.stopPropagation()
     },
   }
 }
@@ -103,7 +119,7 @@ export function useVirtualLines(list: string, keys: readonly string[], isAnswere
 
     `line` and `returnTo` are for what hangs on the line that had the focus, as its `anchor`,
     and for the focus after it: that finds the line wherever it is by then, or the next one. */
-export function useLines({ around, shown, isOwn }: LinesProps) {
+export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
   /** The line that somebody works on, in which list it is, and what comes after it if it goes.
       `had` is where it had the focus: the element, and the list. */
   const at = useRef<{
@@ -259,8 +275,8 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
         // can't have seen that, however long ago it was. So for them it goes now.
         if (line?.isGone) changes.current.push({ at: performance.now(), lists: [line.list] })
       }
-      const had = { list: list.id, box: (target as Element).closest('[role=grid]'), one: target }
-      at.current = { key, list: list.id, next: after(shown, key), hasFocus: true, had }
+      const had = { list: list.id, box: (target as Element).closest(LIST), one: target }
+      at.current = { key, list: list.id, next: after(shown, key, nearest), hasFocus: true, had }
       // Nothing may move under the pointer while somebody presses.
       stayInSight(() => (target as Element).closest('[data-key]')?.hasAttribute('data-focus-visible') === true)
     } else if (line) {
@@ -360,9 +376,16 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     // nobody may be asked to which: a list of React Aria takes the focus that comes back for
     // the line that had it last, and hands it to the next one by itself if that line has left
     // the list meanwhile. So it is noted here that it left, and `onFocus` looks at that.
+    // Where a screen says what is near, a line that came in the same list in the same moment is the
+    // nearest: the one issue that is left when "4 more" goes.
+    if (line && !list && nearest) {
+      const its = shown.find(({ id }) => id === line.list)?.keys ?? []
+      const left = line.next.filter((key) => its.includes(key))
+      line.next = [...left, ...its.filter((key) => !left.includes(key)), ...line.next.filter((key) => !its.includes(key))]
+    }
     const isMeant = line !== null && !line.hasFocus && (isNowhere() || document.activeElement?.closest(HANGS) != null)
     if (line && list) {
-      at.current = { ...line, list: list.id, next: after(shown, line.key), hasLeft: line.hasLeft === true || (isMeant && list.id !== line.list), isGone: false }
+      at.current = { ...line, list: list.id, next: after(shown, line.key, nearest), hasLeft: line.hasLeft === true || (isMeant && list.id !== line.list), isGone: false }
     }
     if (line && !list && !isOwn(line.key)) {
       // Nobody pressed anything for that. What is typed in this moment was for the line that
@@ -429,11 +452,12 @@ function listOf(shown: readonly ShownLines[], key: string): ShownLines | undefin
 
 /** Which lines come after this one if it goes: those below it, those above it, and then what
     the other lists have. */
-function after(shown: readonly ShownLines[], key: string): string[] {
+function after(shown: readonly ShownLines[], key: string, nearest?: LinesProps['nearest']): string[] {
   const mine = listOf(shown, key)
   if (!mine) return []
   const i = mine.keys.indexOf(key)
-  return [...mine.keys.slice(i + 1), ...mine.keys.slice(0, i).reverse(), ...shown.flatMap((list) => (list === mine ? [] : list.keys))]
+  const others = nearest ? nearest(mine.id).flatMap((id) => shown.filter((list) => list.id === id)) : shown
+  return [...mine.keys.slice(i + 1), ...mine.keys.slice(0, i).reverse(), ...others.flatMap((list) => (list === mine ? [] : list.keys))]
 }
 
 /** Scrolls the list to about where the line must be, going by those that are drawn. After a
@@ -445,7 +469,7 @@ function scrollNear(key: string, keys: readonly string[], drawn: readonly HTMLEl
     return i < 0 ? [] : [{ one, i, box: one.getBoundingClientRect() }]
   })
   const [nearest] = [...mine].sort((a, b) => Math.abs(a.i - to) - Math.abs(b.i - to))
-  const scroller = nearest?.one.closest('[role=grid]')
+  const scroller = nearest?.one.closest(LIST)
   if (!nearest || !scroller) return
   const height = mine.reduce((sum, { box }) => sum + box.height, 0) / mine.length
   const view = scroller.getBoundingClientRect()

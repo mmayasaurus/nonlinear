@@ -18,6 +18,8 @@ interface HolderProps {
   /** Those of its team, for their names. */
   statuses: readonly StatusView[]
   writing: Writing
+  /** While it is put away: when agents find it again. */
+  findsAgain?: string | undefined
   onEndClaim: (whose: string) => void
   onGive: (to: string, from: string | null) => void
 }
@@ -29,7 +31,7 @@ export function finishedBy({ comments }: IssueView) {
 
 /** What ending the claim does to the issue. Only work that is in progress goes back: a check
     that ends leaves the issue where it is, and so does work in any other status. */
-function afterTheEnd({ claim, status, status_kind: kind }: IssueView, statuses: readonly StatusView[]): string {
+export function afterTheEnd({ claim, status, status_kind: kind }: IssueView, statuses: readonly StatusView[]): string {
   if (!claim) return ''
   if (claim.kind === 'check') return `The issue stays in ${status}.`
   const todo = statuses.find((one) => one.kind === 'todo')?.name ?? 'To do'
@@ -41,7 +43,7 @@ function afterTheEnd({ claim, status, status_kind: kind }: IssueView, statuses: 
 const ONLY_A_CHECK = 'It can’t be given to anybody: the work is finished and only needs a check.'
 
 /** Who has it, and what you can do about that. */
-export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }: HolderProps) {
+export function Holder({ issue, people, statuses, writing, findsAgain, onEndClaim, onGive }: HolderProps) {
   const { claim, id, status_kind: kind } = issue
   /** The question that is open: about whose claim, and who is to get the issue instead. */
   const [asks, setAsks] = useState<{ crew: string; since: number; to: string | null } | null>(null)
@@ -209,6 +211,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
   if (kind === 'needs_check') {
     return alone(empty, 'Nobody has it', 'It waits for a check', 'An agent that didn’t work on it finds it when it asks what it could do.', undefined, why)
   }
+  if (findsAgain !== undefined) return alone(empty, 'Nobody has it', 'No agent is offered it now', findsAgain, give || undefined, why)
   return alone(empty, 'Nobody has it', 'An agent can claim it', 'Agents find it when they ask what they could do. Only one of them can have it.', give || undefined, why)
 }
 

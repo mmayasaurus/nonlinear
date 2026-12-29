@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Heading } from 'react-aria-components/Dialog'
 import { Icon } from '../../icons/icon.tsx'
-import { FromOutside, LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { FromOutside, PriorityMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Day } from '../../parts/ago.tsx'
@@ -17,13 +17,14 @@ import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { Picker, type PickerChoice } from '../../parts/picker.tsx'
+import { Picker } from '../../parts/picker.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { Basics } from '../../wire/Basics.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { pickedLabels } from '../issues/edits.ts'
-import { crewOf, intoTeam, isEmpty, oneLine, pastedLines, YOU, type DraftLine, type IssueDraft } from './draft.ts'
+import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices } from './choices.tsx'
+import { intoTeam, isEmpty, oneLine, pastedLines, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
 import './new-issue.css'
 
@@ -84,7 +85,6 @@ export interface NewIssueProps {
   off?: string | undefined
 }
 
-const NO_PROJECT = 0
 const FILING = 'Not while this is being filed'
 
 /** To a field, to go on writing: behind what stands there, not in front of it. */
@@ -542,24 +542,13 @@ function Picks({ draft, set, basics, more }: PicksProps) {
   const statuses = basics.teams.find(({ prefix }) => prefix === team)?.statuses.filter(({ hidden }) => !hidden) ?? []
   // What the server takes by itself.
   const status = draft.status ?? statuses.find(({ kind }) => kind === 'todo')?.id ?? null
-  const projects: PickerChoice<number>[] = [
-    { id: NO_PROJECT, name: 'No project' },
-    ...basics.projects
-      .filter((one) => one.team === team)
-      .map(({ id, name, color }) => ({ id, name, icon: <ProjectMark color={color} size={15} /> })),
-  ]
-  const people: PickerChoice<string>[] = [
-    { id: YOU, name: 'You', icon: <Portrait name="You" owner size={18} silent /> },
-    ...crewOf(basics.crew, team)
-      .map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={18} silent /> })),
-  ]
   return (
     <div className="new-issue-picks">
       <Picker
         label="Project"
         none="Project"
         icon="folder"
-        choices={projects}
+        choices={[{ id: NO_PROJECT, name: 'No project' }, ...projectChoices(basics.projects, team)]}
         value={draft.project}
         onChange={(project) => {
           set({ project: project === NO_PROJECT ? null : project })
@@ -578,7 +567,7 @@ function Picks({ draft, set, basics, more }: PicksProps) {
         label="Priority"
         none="Priority"
         icon={<PriorityMark level={0} size={14} silent />}
-        choices={priorities.map((level) => ({ id: level, name: priorityName(level), icon: <PriorityMark level={level} size={14} silent /> }))}
+        choices={priorityChoices()}
         value={draft.priority === 0 ? null : draft.priority}
         onChange={(priority) => {
           set({ priority })
@@ -590,9 +579,7 @@ function Picks({ draft, set, basics, more }: PicksProps) {
         icon="tag"
         several
         search="Find a label"
-        choices={basics.labels
-          .filter((one) => one.team === null || one.team === team)
-          .map(({ id, name, color, group }) => ({ id, name, icon: <LabelDot color={color} />, ...(group !== null && { group }) }))}
+        choices={labelChoices(basics.labels, team)}
         value={draft.labels}
         onChange={(labels) => {
           set({ labels: pickedLabels(basics.labels, labels, draft.labels) })
@@ -603,7 +590,7 @@ function Picks({ draft, set, basics, more }: PicksProps) {
         none="Owner"
         icon="person"
         several
-        choices={people}
+        choices={ownerChoices(basics.crew, team)}
         value={draft.owners}
         onChange={(owners) => {
           set({ owners })

@@ -2,7 +2,8 @@
 import json, re
 
 # ---------- icons: one drawing each, inked three ways ----------
-# body = closed shapes, det = marks inside a body, line = open strokes
+# body = closed shapes, over = closed shapes that lie over the body, det = marks inside a body, line = open strokes
+# stamp = what the open strokes have of their own in Stamp, whose thick line would close what makes the icon
 I = {
  "waiting": dict(body=["M4.2 5.2C8.5 4 16 4.1 19.9 5c.8 3 .7 7.2 0 10.3-3.2.9-6.3.9-9.2.9l-4.100 3.700.3-3.900c-1-.1-2-.3-2.800-.6-.7-3.400-.6-7.200.1-10.200z"], det=["M9.800 8.500c.4-1.900 4.300-1.900 4.300.3 0 1.500-2.100 1.500-2.100 2.900", "M12 13.700v.1"]),
  "mine": dict(body=["M5 4.600c4.700-.5 9.500-.4 14.200-.1.4 5 .4 10-.1 15-4.700.4-9.400.4-14.100 0-.5-5-.5-9.900 0-14.900z"], det=["M8.300 9.200l7.300-.1", "M8.300 12.700l7.500.1", "M8.400 16.200l4.600-.1"]),
@@ -32,10 +33,10 @@ I = {
  "folder": dict(body=["M3.900 6.100c1.900-.2 3.700-.2 5.500 0l2 2.300c2.900-.1 5.800-.1 8.700.1.3 3.400.3 6.900-.1 10.300-5.300.4-10.600.4-15.900 0-.5-4.200-.5-8.400-.2-12.700z"]),
  "start": dict(body=["M7.300 5.100c3.900 2.100 7.700 4.400 11.400 6.900-3.700 2.600-7.500 4.900-11.400 7-.3-4.600-.3-9.200 0-13.900z"]),
  "file": dict(body=["M6.300 3.900c2.500-.2 5-.2 7.400 0l4.600 4.700c.2 3.800.2 7.600-.1 11.400-4 .3-7.900.3-11.900 0-.3-5.400-.3-10.700 0-16.100z"], det=["M9.300 12.300l5.500-.1", "M9.300 15.800l5.600.1"], line=[]),
- "clip": dict(line=["M18.700 11.200l-6.900 7c-1.900 1.800-4.500 1.900-6.200.2-1.700-1.700-1.600-4.300.2-6.100l7-7.100c1.200-1.200 3-1.200 4.100-.1 1.200 1.200 1.100 2.900-.1 4.100l-6.900 7c-.6.6-1.400.6-2 .1-.5-.6-.5-1.400.1-2l6.300-6.400"]),
+ "clip": dict(line=["M18.700 11.200l-6.900 7c-1.900 1.800-4.500 1.900-6.200.2-1.700-1.700-1.600-4.300.2-6.100l7-7.100c1.200-1.200 3-1.200 4.100-.1 1.200 1.200 1.100 2.900-.1 4.100l-6.900 7c-.6.6-1.400.6-2 .1-.5-.6-.5-1.400.1-2l6.300-6.400"], stamp={"stroke-width": 2, "stroke-linecap": "round"}),
  "film": dict(body=["M4.200 5.700c5.200-.4 10.400-.4 15.600 0 .4 4.200.4 8.500 0 12.700-5.200.4-10.400.4-15.600 0-.4-4.200-.4-8.500 0-12.700z"], det=["M10.200 9.200c1.700.9 3.300 1.900 4.800 3-1.600 1.100-3.200 2-4.900 2.900-.1-2-.1-3.900.1-5.900z"]),
  "docs": dict(body=["M8.2 3.8c3.6-.2 7.2-.2 10.8 0 .3 4.3.3 8.6 0 12.900-3.600.2-7.200.2-10.800 0-.3-4.300-.3-8.600 0-12.900z"], det=["M11.200 8.100l4.900-.1", "M11.200 11.700l4.900.1"], line=["M5 7.400c-.2 4.300-.2 8.600.1 12.800 3.400.3 6.800.3 10.200 0"]),
- "mock": dict(body=["M6.200 3.800c2.900-.2 5.800-.2 8.700 0 .3 5.400.3 10.900 0 16.300-2.900.2-5.800.2-8.700 0-.3-5.400-.3-10.900 0-16.300z", "M12.800 10.800c2.800 1.100 5.400 2.300 7.900 3.700-1.300.5-2.500 1-3.600 1.600-.5 1.200-1 2.400-1.400 3.700-1.200-2.900-2.200-5.900-2.900-9z"]),
+ "mock": dict(body=["M6.200 3.800c2.900-.2 5.800-.2 8.700 0 .3 5.400.3 10.900 0 16.300-2.900.2-5.800.2-8.700 0-.3-5.400-.3-10.900 0-16.300z"], over=["M12.800 10.800c2.800 1.100 5.400 2.300 7.900 3.700-1.300.5-2.500 1-3.600 1.600-.5 1.200-1 2.400-1.400 3.700-1.200-2.900-2.200-5.900-2.900-9z"]),
  "home": dict(body=["M4.200 11.200c2.500-2.500 5.100-4.800 7.900-7 2.700 2.100 5.300 4.400 7.700 6.900-.4 2.900-.6 5.900-.7 8.800-4.700.3-9.400.3-14.100 0-.1-2.900-.3-5.800-.8-8.700z"], det=["M10 18.700c.1-1.600.1-3.100 0-4.700 1.300-.1 2.700-.1 4 0-.1 1.600-.1 3.100 0 4.700"]),
  "seal": dict(body=["M12 3.600c1 .2 1.800 1.400 2.700 1.700 1 .3 2.300-.2 3.100.5.8.7.4 2.100.8 3 .4 1 1.700 1.700 1.700 2.800 0 1.100-1.300 1.800-1.700 2.800-.4.9 0 2.300-.8 3-.8.7-2.100.2-3.100.5-.9.3-1.700 1.500-2.700 1.500s-1.800-1.200-2.700-1.500c-1-.3-2.300.2-3.100-.5-.8-.7-.4-2.100-.8-3-.4-1-1.700-1.700-1.700-2.800 0-1.100 1.300-1.800 1.700-2.800.4-.9 0-2.300.8-3 .8-.7 2.100-.2 3.100-.5.9-.3 1.700-1.500 2.700-1.700z"], det=["M8.700 11.700c1 .8 1.900 1.700 2.600 2.700 1.200-2 2.500-3.700 4.100-5.300"]),
  "link": dict(line=["M10.200 13.700c1.400 1.500 3.500 1.500 5 .1l3-3c1.400-1.500 1.400-3.500 0-4.900-1.500-1.400-3.500-1.400-4.900 0l-1.300 1.300", "M13.800 10.300c-1.400-1.500-3.500-1.500-5-.1l-3 3c-1.400 1.500-1.400 3.500 0 4.900 1.500 1.400 3.500 1.400 4.900 0l1.300-1.300"]),
@@ -49,7 +50,7 @@ I = {
  "undo": dict(line=["M8.200 5.200L4.500 8.900l3.800 3.600", "M4.800 8.900c3.300-.2 6.300-.2 9.100.1 3.500.4 5.700 2.500 5.700 5.400 0 2.900-2.200 4.700-5.600 4.700-1.700.1-3.400 0-5-.1"]),
  "flag": dict(body=["M6.400 5c3.900-1.300 7.700 1.200 11.900 0-.9 1.500-1.500 3-1.700 4.400.4 1.300 1 2.600 1.900 3.900-4.200 1.100-8-1.300-12.100-.1z"], line=["M6.300 4.300c.1 5.200.1 10.400 0 15.700"]),
  "quiet": dict(line=["M3.300 12.200c1.200 0 2.300 0 3.400-.1l2.300-5.700 2.700 10.700 1.900-5c2.400.1 4.700.1 7.100 0"]),
- "nobody": dict(line=["M4.300 8.300c0-2.500 1.400-3.900 3.900-4", "M10.700 4.200l2.700.1", "M15.900 4.300c2.500.1 3.800 1.500 3.900 3.900", "M19.800 10.700v2.700", "M19.800 15.900c-.1 2.500-1.500 3.800-3.900 3.900", "M13.400 19.800l-2.700.1", "M8.200 19.800c-2.500-.1-3.800-1.500-3.900-3.900", "M4.200 13.400l.1-2.700"]),
+ "nobody": dict(line=["M4.300 8.300c0-2.500 1.400-3.900 3.900-4", "M10.700 4.200l2.700.1", "M15.900 4.300c2.500.1 3.800 1.500 3.900 3.900", "M19.800 10.700v2.700", "M19.800 15.900c-.1 2.500-1.500 3.800-3.900 3.900", "M13.400 19.800l-2.700.1", "M8.200 19.800c-2.500-.1-3.800-1.500-3.900-3.900", "M4.200 13.400l.1-2.700"], stamp={"stroke-linecap": "butt"}),
  "same": dict(line=["M9.200 6.500c3.100 0 5.500 2.400 5.500 5.500s-2.400 5.500-5.500 5.400c-3.100 0-5.400-2.400-5.400-5.400 0-3.100 2.300-5.500 5.400-5.500z", "M14.800 6.500c3.100 0 5.400 2.400 5.400 5.500 0 3-2.300 5.400-5.400 5.400s-5.500-2.300-5.500-5.400 2.400-5.500 5.500-5.500z"]),
  "trash": dict(body=["M6.600 7.400c.2 4.100.5 8.100 1 12.100 2.900.3 5.900.3 8.800 0 .5-4 .8-8 1-12.100-3.600.2-7.200.2-10.800 0z"], det=["M10.300 11l.2 5.200", "M13.800 11l-.2 5.200"], line=["M4.800 7.200c4.800.3 9.600.3 14.400 0", "M9.500 6.900c.1-1.700.9-2.600 2.500-2.600s2.400.9 2.500 2.600"]),
  "tag": dict(body=["M4.700 5c2.500-.3 4.900-.3 7.300-.1l7.700 7.700c-2.100 2.500-4.400 4.800-6.900 7L5 11.900c-.3-2.300-.4-4.600-.3-6.900z"], det=["M8.700 8.800l.1.1"]),
@@ -66,16 +67,20 @@ def _paths(ps, **a):
     return "".join(f'<path d="{p}" {at}></path>' for p in ps)
 
 def symbol(name, kind):
-    d = I[name]; b, t, l = d.get("body", []), d.get("det", []), d.get("line", [])
+    d = I[name]; b, o, t, l = (d.get(k, []) for k in ("body", "over", "det", "line"))
     h = d.get("heavy")
     if kind == "p":
-        inner = f'<g fill="none" stroke="currentColor" stroke-width="{2.6 if h else 1.7}" stroke-linecap="round" stroke-linejoin="round">' + _paths(b+t+l) + "</g>"
+        inner = f'<g fill="none" stroke="currentColor" stroke-width="{2.6 if h else 1.7}" stroke-linecap="round" stroke-linejoin="round">' + _paths(b+o+t+l) + "</g>"
     elif kind == "s":
-        inner = ('<g fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">' + _paths(b) + "</g>" if b else "")
+        full = lambda ps: '<g fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">' + _paths(ps) + "</g>"
+        inner = full(b) if b else ""
+        if o: inner += '<g fill="none" style="stroke: var(--ko)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">' + _paths(o) + "</g>" + full(o)  # a gap around it
         if t: inner += '<g fill="none" style="stroke: var(--ko)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + _paths(t) + "</g>"
-        if l: inner += f'<g fill="none" stroke="currentColor" stroke-width="{3.8 if h else 2.9}" stroke-linecap="square" stroke-linejoin="miter">' + _paths(l) + "</g>"
+        if l:
+            how = {"stroke-width": 3.8 if h else 2.9, "stroke-linecap": "square", "stroke-linejoin": "miter", **d.get("stamp", {})}
+            inner += '<g fill="none" stroke="currentColor" ' + " ".join(f'{k}="{v}"' for k, v in how.items()) + ">" + _paths(l) + "</g>"
     else:
-        allp = b+t+l
+        allp = b+o+t+l
         inner = f'<g fill="none" stroke="currentColor" stroke-width="{4.6 if h else 3.8}" stroke-linecap="round" stroke-linejoin="round" opacity=".3">' + _paths(allp) + "</g>"
         inner += f'<g fill="none" stroke="currentColor" stroke-width="{2.4 if h else 1.6}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2.7 2.6">' + _paths(allp) + "</g>"
     return f'<symbol id="{kind}-{name}" viewBox="0 0 24 24">{inner}</symbol>'
@@ -291,6 +296,17 @@ body{{margin:0}}
 """
 
 APP = "box-sizing: border-box; min-height: 100vh; display: flex; flex-wrap: wrap"
+# The frame of the drawings since 2026-12-29. The sidebar has both Chats and Rooms, and in the smallest window the crew is one line of faces.
+# A project has the tabs Issues, Plan, Room, Pages, Settings. The older drawings keep the frame that they were approved with.
+NEWEST = False
+def newest(draw):
+    """This drawing gets the newest frame. Every new file puts its drawings through here, at its end."""
+    def drawn():
+        global NEWEST
+        before, NEWEST = NEWEST, True
+        try: return draw()
+        finally: NEWEST = before
+    return drawn
 PROJ = [("Claims and status", "--prog"), ("Phone app", "--rev"), ("Look and feel", "--merg"), ("GitHub", "--done")]
 
 def sidebar(p, active, small=False, teams="", bare=False, chats=None):
@@ -308,11 +324,18 @@ def sidebar(p, active, small=False, teams="", bare=False, chats=None):
     live = [("Merino", "Working"), ("Shetland", "Working"), ("Jacob", "Waiting on you"), ("Weld", "Stuck")]
     crew = "".join(f'<a href="CrewWork.dc.html" style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px">{p.av(n,20)}<span style="flex: 1">{n}</span><span style="font-size: 13px; color: var({ {"Working":"--mut","Waiting on you":"--ask","Stuck":"--stuck"}[s] }); {"" if s=="Working" else "font-weight: 600"}">{s}</span></a>' for n, s in live)
     lab = "margin: 0; padding: 0 10px 6px; font-size: 13px; font-weight: 500; color: var(--mut)"
+    if NEWEST and small:  # what each one is doing is said by the same marks as on the board, so that the color isn't alone
+        marks = {"Waiting on you": p.ic("waiting", 15, "color: var(--ask)"), "Stuck": p.st("stuck", 14)}
+        mark = lambda s: f'<span style="position: absolute; right: -10px; bottom: -6px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 9px; background: var(--side); --ko: var(--side)">{marks[s]}</span>' if s in marks else ""
+        crew = f'<div style="display: flex; align-items: center; gap: 17px; height: 26px; padding: 0 10px">{"".join(f"<a href={chr(34)}CrewWork.dc.html{chr(34)} aria-label={chr(34)}{n}: {s}{chr(34)} style={chr(34)}position: relative; display: flex{chr(34)}>{p.av(n, 22)}{mark(s)}</a>" for n, s in live)}</div>'
     if bare:
         count, new = "", lambda n: ""
         projs = f'<button style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border: 0; border-radius: 7px; background: none; text-align: left; font-weight: 500">{p.ic("plus")}Add a project</button>'
         crew = f'<p style="margin: 0; padding: 0 10px; line-height: {row}; color: var(--mut)">Nobody yet</p>'
     space, left, right = ("1px", "-2px", "2px") if small else ("4px", "-6px", "5px")
+    if NEWEST: talks = lambda: nav("chats", "comment", "Chats", "Chats.dc.html", new("1")) + "\n" + nav("rooms", "rooms", "Rooms", "RoomAll.dc.html", new("5"))
+    elif chats is not None: talks = lambda: nav("chats", "comment", "Chats", "Chats.dc.html", new(chats) if chats else "")
+    else: talks = lambda: nav("rooms", "rooms", "Rooms", "Rooms.dc.html", new("5"))
     team = f'<span style="position: relative; flex: 1; display: flex"><button aria-haspopup="menu" aria-expanded="{"true" if teams else "false"}" style="display: flex; align-items: center; gap: {space}; height: 30px; margin-left: {left}; padding: 0 {right} 0 6px; border: 0; border-radius: 7px; background: {"var(--sel)" if teams else "none"}; font-size: 16px; font-weight: 700">Nonlinear<span style="display: flex; transform: rotate(90deg); color: var(--mut)">{p.ic("chevron", 13)}</span></button>{teams}</span>'
     return f"""<nav aria-label="Main" style="--ko: var(--side); flex: 1 1 {wide}; box-sizing: border-box; padding: 14px 10px; display: flex; flex-direction: column; gap: {gap}">
 <div style="display: flex; align-items: center; gap: {"4px" if small else "8px"}; padding: 0 4px 0 10px">{MARK}{team}
@@ -324,7 +347,7 @@ def sidebar(p, active, small=False, teams="", bare=False, chats=None):
 {nav("my","person","My issues","MyIssues.dc.html")}
 {nav("list","mine","All issues","FlagsList.dc.html")}
 {nav("alldocs","docs","Docs","AllDocs.dc.html")}
-{nav("chats","comment","Chats","Chats.dc.html",new(chats) if chats else "") if chats is not None else nav("rooms","rooms","Rooms","Rooms.dc.html",new("5"))}
+{talks()}
 </div>
 <div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">Projects</p>{projs}</div>
 <div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">On shift now</p>{crew}</div>
@@ -364,9 +387,10 @@ def projhead(p, tab, small=False, menu=""):
         return f'<a href="{href}" {"aria-current=\"page\"" if on else ""} style="display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if on else "color: var(--mut); font-weight: 500"}">{label}</a>'
     name = f'<span style="position: relative; display: block"><button aria-haspopup="menu" aria-expanded="{"true" if menu else "false"}" style="display: flex; align-items: center; gap: 4px; height: 30px; margin: 0 -5px 0 -7px; padding: 0 5px 0 7px; border: 0; border-radius: 7px; background: {"var(--sel)" if menu else "none"}; font-size: 17px; font-weight: 700">Claims and status<span style="display: flex; transform: rotate(90deg); color: var(--mut)">{p.ic("chevron", 13)}</span></button>{menu}</span>'
     faces = "" if small else f'<div style="display: flex; gap: 4px">{lead}{p.av("Merino",24)}{p.av("Jacob",24)}{p.av("Weld",24)}{p.av("Shetland",24)}</div>'
+    tabs = [("issues","Issues","FlagsBoard.dc.html"), ("plan","Plan","Plan.dc.html"), ("room","Room","Rooms.dc.html"), ("docs","Pages","PageWrite.dc.html"), ("settings","Settings","ProjectSettings.dc.html")] if NEWEST else [("issues","Issues","FlagsBoard.dc.html"), ("plan","Plan","Plan.dc.html"), ("brain","Shared brain","BrainPage.dc.html"), ("docs","Docs","Docs.dc.html"), ("room","Room","Rooms.dc.html")]
     return f"""<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 12px 18px; border-bottom: 1px solid var(--line)">
 <h1 style="margin: 0; font-size: 17px; font-weight: 700">{name}</h1>
-<div style="display: flex; gap: 2px">{tb("issues","Issues","FlagsBoard.dc.html")}{tb("plan","Plan","Plan.dc.html")}{tb("brain","Shared brain","BrainPage.dc.html")}{tb("docs","Docs","Docs.dc.html")}{tb("room","Room","Rooms.dc.html")}</div>
+<div style="display: flex; gap: 2px">{"".join(tb(*t) for t in tabs)}</div>
 <div style="margin-left: auto; display: flex; align-items: center; gap: 12px">{faces}
 <button style="{PRIM}">{p.ic("plus",16)}New issue</button></div></header>"""
 

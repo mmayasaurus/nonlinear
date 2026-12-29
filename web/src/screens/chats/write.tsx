@@ -3,14 +3,16 @@ import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { InputContext } from 'react-aria-components/Input'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { isComposing } from '../../parts/composing.ts'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { isTextPaste, pastedFiles } from '../files/drop.tsx'
+import { inSmallWindow, isTextPaste, pastedFiles, sayNoFolder, taken } from '../files/drop.tsx'
 import { plainSize } from '../files/kinds.ts'
+import { Goes, useKeepsFocus } from './keeps-focus.tsx'
 import { WORDS, type ChatDoes, type ChatSaving, type ChatWriting, type GoingAlong } from './props.ts'
 
 interface WriteProps {
@@ -53,6 +55,9 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
     (pictures.length > 0 ? `${to} reads text only` : undefined) ??
     whyHeld(files)
 
+  const isNothing = isEmpty && why === undefined && around === undefined
+  const sending = useKeepsFocus<HTMLDivElement>(isNothing, () => field.current)
+
   const send = () => {
     // A key sends as little as the button does.
     if (isEmpty || isSaving || why !== undefined || around !== undefined) return
@@ -65,14 +70,18 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
     <div
       className="chat-write"
       onPaste={(event) => {
-        const pasted = [...event.clipboardData.files]
-        if (pasted.length === 0 || around !== undefined || isTextPaste(event.target, event.clipboardData)) return
+        // The settings hang on a button in here, and what is pasted there isn't for the message.
+        if (around !== undefined || inSmallWindow(event.target) || isTextPaste(event.target, event.clipboardData)) return
+        const { files: pasted, folders } = taken(event.clipboardData)
+        if (pasted.length === 0 && folders === 0) return
         event.preventDefault()
-        does.onAddFiles(pastedFiles(pasted))
+        if (folders > 0) sayNoFolder()
+        if (pasted.length > 0) does.onAddFiles(pastedFiles(pasted))
       }}
     >
       <div role="status">
       {pictures.length > 0 && (
+        <Goes returnTo={() => field.current}>
         <div className="chat-cannot">
           <strong><Words>{to}</Words> reads text only.</strong> {pictures.length === 1 ? 'The picture can’t go along.' : 'The pictures can’t go along.'}
           <div>
@@ -88,13 +97,14 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
             </Button>
           </div>
         </div>
+        </Goes>
       )}
       </div>
-      <Files files={files} noPictures={noPictures} onLeaveOut={does.onLeaveOut} />
+      {files.length > 0 && <Goes returnTo={() => field.current}><Files files={files} noPictures={noPictures} onLeaveOut={does.onLeaveOut} /></Goes>}
       <div
         onKeyDown={(event) => {
           // Shift and Enter make a new line, as everywhere where one talks.
-          if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.target !== field.current) return
+          if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.target !== field.current || isComposing(event)) return
           event.preventDefault()
           send()
         }}
@@ -115,14 +125,20 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
               {tune}
               <AddFile onAdd={does.onAddFiles} />
               {isBusy && (
-                <Button size="medium" label="Stop" isPending={saving.stop?.isSaving ?? false} onPress={() => { does.onStop(); field.current?.focus() }}>
-                  <span className="chat-stop" />
-                </Button>
+                <Goes returnTo={() => field.current}>
+                  <Button size="medium" label="Stop" isPending={saving.stop?.isSaving ?? false} onPress={() => { does.onStop(); field.current?.focus() }}>
+                    <span className="chat-stop" />
+                  </Button>
+                </Goes>
               )}
               {(!isBusy || !isEmpty) && (
-                <Button look="primary" label="Send" icon="send" isDisabled={isEmpty && why === undefined && around === undefined} isPending={isSaving} off={why} onPress={send}>
-                  {null}
-                </Button>
+                <Goes returnTo={() => field.current}>
+                  <div ref={sending} className="chat-goes">
+                    <Button look="primary" label="Send" icon="send" isDisabled={isNothing} isPending={isSaving} off={why} onPress={send}>
+                      {null}
+                    </Button>
+                  </div>
+                </Goes>
               )}
             </>
           }
@@ -154,7 +170,6 @@ function AddFile({ onAdd }: { onAdd: (files: File[]) => void }) {
 
 function Files({ files, noPictures, onLeaveOut }: { files: readonly GoingAlong[]; noPictures: boolean; onLeaveOut: (key: string) => void }) {
   const list = useNextLine()
-  if (files.length === 0) return null
   return (
     <ul ref={list} className="chat-along" aria-label="Goes along">
       {files.map(({ key, name, size, isPicture, state }) => {

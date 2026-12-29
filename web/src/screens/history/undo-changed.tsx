@@ -7,29 +7,11 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { useFocusBack, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
+import type { ChangedSince } from '../../wire/ChangedSince.ts'
 import type { Field } from '../../wire/Field.ts'
 import { Refused } from '../said/refused.tsx'
 import { whoDid } from './past.ts'
 import './history.css'
-
-/** Something that has changed again since the change that is to be taken back. As the core
-    says it: `ChangedSince` in `crates/wire/src/undone.rs`. This goes when `web/src/wire/` has it. */
-export interface ChangedSince {
-  /** An issue's ID, or what the thing is and its name. */
-  what: string
-  /** `null` for the team of an issue, for a claim that began since and would end, and for what
-      came into a project or a team since. `called` is `claim` or `contents` then. */
-  field: Field | null
-  /** What a sentence calls it, after "the". */
-  called: string
-  now: string | null
-  back: string | null
-  /** Who made it what it is now, and when. `null` if nobody has changed it. */
-  by: string | null
-  at: number | null
-  /** What else would go with it, as a whole sentence. */
-  also: string | null
-}
 
 export interface UndoChangedProps {
   isOpen: boolean

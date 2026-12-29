@@ -16,6 +16,8 @@ export const WORDS = 'words'
 export const NAME = 'name'
 export const INSTRUCTIONS = 'instructions'
 export const lineDraft = (setting: string) => `line ${setting}`
+/** The setting that such a line belongs to. */
+export const settingOfDraft = (name: string) => (name.startsWith(lineDraft('')) ? name.slice(lineDraft('').length) : undefined)
 
 /** What `useDrafts` gives, and beside it `takeOut`, as the issue page has it: only the words that
     were sent go out of the field, and what was typed after them stays. `restAfter` in
@@ -56,17 +58,19 @@ export interface ChatDoes {
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
   onRename: (name: string, then: () => void) => void
-  /** All of it, always. It comes only while no other one is on its way: the chat itself keeps what
-      is set meanwhile, and sends it after that. */
-  onTune: (tuning: Tuning, instructions: string, then: () => void) => void
+  /** Only what was changed: each setting by its name, `null` to take it back to its usual, and
+      `null` for instructions that stay. The server leaves every other setting as it is, so none is
+      ever set by this that nobody pressed. A switch that costs real money, or may, isn't in it:
+      `onMoney` is for those. Use `store.send`: when the chat closes, its last choice can come
+      while the one before it is still on its way. A single `useSend` would skip it. */
+  onTune: (change: Tuning, instructions: string | null, then: () => void) => void
   /** New chats with this model begin like this. */
   onUsual: (tuning: Tuning, then: () => void) => void
   /** A switch that costs real money. The Mac asks in a window of its own, so nothing has
       changed before `page.tuning` says so. `saving.money` is on its way as long as the Mac asks,
       and has the reason if nothing came of it. */
   onMoney: (name: string, isOn: boolean) => void
-  /** This chat goes on with another model. As `onTune`, it comes only while no other one is on its
-      way: of several models that are picked one after the other, the last one goes out. */
+  /** This chat goes on with another model. Use `store.send` as for `onTune`. */
   onOtherModel: (model: ModelView, then: () => void) => void
   /** Another chat begins with this one so far, with another model. `along`: what stands in the
       line here is sent there as its first message, and goes out of this one with `then`. The

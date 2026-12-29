@@ -13,6 +13,7 @@ import { TickBox } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { SnoozedUntil, type Snoozing } from '../yours/snoozed-row.tsx'
 import { toFlagged } from './edits.ts'
 import { flagsOf } from './flags.ts'
 import { marksIn } from './search.ts'
@@ -43,6 +44,8 @@ export interface RowsLook {
   /** Where the focus goes after something that hung on a row, if the row is gone: from
       `useLines`. */
   returnTo?: ReturnTo | undefined
+  /** What is put away, and what wakes it. */
+  snoozing?: Snoozing | undefined
 }
 
 export const Look = createContext<RowsLook & { isChoosing: boolean }>({
@@ -56,8 +59,9 @@ interface InsideProps {
 
 /** One issue in a list. */
 export function RowInside({ row, isChosen }: InsideProps) {
-  const { show, isChoosing, known, showsProject } = use(Look)
+  const { show, isChoosing, known, showsProject, snoozing, off } = use(Look)
   const project = known.projects.find(({ id }) => id === row.project)
+  const snoozed = snoozing?.of.get(row.id)
   return (
     <>
       {isChoosing && <TickBox on={isChosen} />}
@@ -71,19 +75,22 @@ export function RowInside({ row, isChosen }: InsideProps) {
         <Facts row={row} />
         <Flags row={row} isTinted={isChosen} isRow />
       </span>
-      {showsProject && (
+      {snoozed && snoozing && <SnoozedUntil id={row.id} snoozed={snoozed} snoozing={snoozing} off={off} />}
+      {!snoozed && showsProject && (
         <span className="issue-row-project">
           {project && <><ProjectMark color={project.color} size={15} /><span><Words>{project.name}</Words></span></>}
         </span>
       )}
-      {show.includes('who') && (
+      {!snoozed && show.includes('who') && (
         <span className="issue-row-who">
           {row.claim && <><Who row={row} size={20} /><span className="issue-row-name">{whoName(row.claim.crew)}</span></>}
         </span>
       )}
-      <span className="issue-row-when">
-        <When at={row.updated_at} form="day" />
-      </span>
+      {!snoozed && (
+        <span className="issue-row-when">
+          <When at={row.updated_at} form="day" />
+        </span>
+      )}
     </>
   )
 }

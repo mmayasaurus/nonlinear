@@ -23,7 +23,15 @@ impl Store {
     /// Says what the agents call the owner, or with nothing that they have no name for them.
     /// Gives back the numbers of the events that can be taken back, none if it was so
     /// already. Owner only.
-    pub fn call_owner(&self, ctx: &Ctx, name: Option<&str>) -> Result<Vec<i64>, CoreError> {
+    ///
+    /// `from` is the name that was shown when this one was written. If it is another one by
+    /// now, nothing is saved. Without it nobody looks.
+    pub fn call_owner(
+        &self,
+        ctx: &Ctx,
+        name: Option<&str>,
+        from: Option<Option<&str>>,
+    ) -> Result<Vec<i64>, CoreError> {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
@@ -33,8 +41,17 @@ impl Store {
             ));
         }
         let cleaned = name.map(clean_name).transpose();
-        self.write(ctx, "call_owner", &name, |tx| {
+        self.write(ctx, "call_owner", &(name, from), |tx| {
             let name = cleaned?;
+            let now = owner_name(tx.conn)?;
+            if now != name && from.is_some_and(|from| from != now.as_deref()) {
+                return Err(CoreError::Changed {
+                    what: "the owner".into(),
+                    field: Field::Name,
+                    now: json!(now),
+                    asked: None,
+                });
+            }
             let since = newest_event(tx.conn)?;
             set(tx, name.as_deref())?;
             events_of_step(tx.conn, since)

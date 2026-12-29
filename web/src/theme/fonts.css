@@ -59,6 +59,20 @@
   font-display: block;
 }
 
+/* Each font with what stands in for it, by its name in fonts.ts. So a part of the app can have
+   another one than the rest: `--font-docs: var(--stack-literata)`. */
+:root {
+  --stack-atkinson: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+  --stack-inter: 'Inter', system-ui, sans-serif;
+  --stack-lexend: 'Lexend', system-ui, sans-serif;
+  --stack-nunito: 'Nunito', system-ui, sans-serif;
+  --stack-literata: 'Literata', ui-serif, serif;
+  --stack-shantell-sans: 'Shantell Sans', system-ui, sans-serif;
+  --stack-mac: system-ui, sans-serif;
+  --stack-jetbrains-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --stack-atkinson-mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+}
+
 [data-theme],
 [data-font] {
   --font-app: 'Atkinson Hyperlegible Next', system-ui, sans-serif;

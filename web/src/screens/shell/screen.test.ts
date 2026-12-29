@@ -93,6 +93,10 @@ test('a screen is called by what it shows', () => {
   const [one] = known.projects
   expect(nameOf(ofProject, { project: one, page: 'issues', words: {} })).toBe('Phone app')
   expect(nameOf(ofProject, { project: one, page: 'brain', words: {} })).toBe('Phone app: Shared brain')
+  // A settings screen names its first page too, so General and Crew are announced as themselves.
+  const ofPrefs: Built = { address: '/preferences/:page?', name: 'Preferences', settings: true, pages: { general: 'General', look: 'Appearance' }, screen: Nothing }
+  expect(nameOf(ofPrefs, { page: 'general', words: {} })).toBe('Preferences: General')
+  expect(nameOf(ofPrefs, { page: 'look', words: {} })).toBe('Preferences: Appearance')
   expect(nameOf(ofIssue, { issue: 'TST-14', words: {} })).toBe('TST-14')
   // A name that breaks is no reason for the window to.
   const broken = () => {
@@ -166,7 +170,7 @@ test('the list of all screens is in order', () => {
 
 test('the list has a line for all that the window leads to by itself', () => {
   const led = screens.flatMap((line) => (isAlways(line) || line.is === undefined ? [] : [line.is]))
-  expect(led.sort()).toEqual(['new-project', 'new-team', 'team-settings'])
+  expect(led.sort()).toEqual(['first-start', 'new-project', 'new-team', 'team-settings'])
 })
 
 test('every key that leads somewhere is one of the list of shortcuts', () => {
