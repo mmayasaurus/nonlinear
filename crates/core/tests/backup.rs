@@ -656,6 +656,48 @@ fn a_data_folder_on_exfat_can_be_backed_up() {
     }
 }
 
+/// Such a disk can't give a file a second name, and the Mac puts a file of its own beside each
+/// one there. Give the folder as above.
+#[test]
+#[ignore = "needs BACKUP_EXFAT on an ExFAT disk"]
+fn on_exfat_a_damaged_file_is_put_back_and_goes_for_good_with_its_old_copy() {
+    let dir = TempDir::new_in(std::env::var_os("BACKUP_EXFAT").unwrap()).unwrap();
+    let store = open(dir.path());
+    store.start_worked().unwrap();
+    store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    let issue = store
+        .create_issue(&owner_ctx(), new_issue("One"), true)
+        .unwrap();
+    let (sha, _) = store
+        .save_blob(&owner_ctx(), &b"the right one"[..])
+        .unwrap();
+    let file = store.attach(&owner_ctx(), &issue, "a.txt", &sha).unwrap();
+    store.back_up().unwrap();
+
+    let live = stored(dir.path(), &sha);
+    fs::write(&live, "short").unwrap();
+    store.back_up().unwrap();
+    assert_eq!(fs::read(&live).unwrap(), b"the right one");
+    let aside = dir.path().join("files/damaged");
+    let old: Vec<String> = names(&aside)
+        .into_iter()
+        .filter(|name| name.starts_with(&sha))
+        .collect();
+    assert_eq!(old.len(), 1, "{old:?}");
+    assert_eq!(fs::read(aside.join(&old[0])).unwrap(), b"short");
+
+    let id = file.id.to_string();
+    store.trash(&owner_ctx(), TrashKind::File, &id).unwrap();
+    let kind = TrashKind::File;
+    let these = shown(&store, &[TrashId { kind, id }]);
+    assert!(store.empty_trash(&owner_ctx(), &these).unwrap().finished);
+    // Not what the Mac put beside them either.
+    let mut left = names(&aside);
+    left.extend(names(live.parent().unwrap()));
+    left.retain(|name| name.contains(&sha));
+    assert_eq!(left, Vec::<String>::new());
+}
+
 /// The folder is still the right one then, so nothing stays in it.
 #[test]
 fn a_backup_doesnt_count_when_the_log_is_taken_away_meanwhile() {

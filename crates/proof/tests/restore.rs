@@ -651,8 +651,10 @@ fn is_the_same(old: &Look, new: &Look) {
         let sql = match table {
             // The old key of each agent has ended, and it has a new one.
             "crew_keys" => "SELECT id, crew_id, hash, created_at FROM crew_keys ORDER BY id",
-            // When Nonlinear was last there.
-            "settings" => "SELECT * FROM settings WHERE key <> 'last_tick'",
+            // When Nonlinear was last there, and when it last read the files for its backups.
+            "settings" => {
+                "SELECT * FROM settings WHERE key NOT IN ('last_tick', 'backup.read_parts')"
+            }
             // It has only the one column.
             "token_gaps" => "SELECT day FROM token_gaps ORDER BY day",
             table => &format!("SELECT * FROM {table} ORDER BY 1, 2"),
@@ -721,6 +723,8 @@ fn is_the_same(old: &Look, new: &Look) {
             "crew_keys" => 2,
             // The notice.
             "asks" => 1,
+            // From when on GitHub's changes count again.
+            "settings" => 2,
             "events" => since.len(),
             _ => 0,
         };
