@@ -2,6 +2,7 @@
 //! it comes from, whose key it brought, what it asks for, what is written down about it.
 
 use std::panic::AssertUnwindSafe;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
@@ -16,7 +17,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use futures_util::FutureExt;
 use http_body_util::{BodyExt, LengthLimitError, Limited};
-use nonlinear_core::{Actor, CoreError, Spot, Store, random_bytes, without_path};
+use nonlinear_core::{Actor, CoreError, Spot, Store, cloud_folder, random_bytes, without_path};
 use nonlinear_wire::{
     CHALLENGE_HEADER, CopyKind, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Newest, Notice,
     Place, Reply, ServerFile, hex,
@@ -33,6 +34,7 @@ use crate::call::{Arrived, allowed, can_change};
 use crate::copies::{Copies, When};
 use crate::desk::Busy;
 use crate::github::{Asking, GitHub};
+use crate::inside::Inside;
 use crate::keyring::KeyRing;
 use crate::listen::Link;
 use crate::live::Live;
@@ -82,6 +84,9 @@ pub struct Settings {
     pub watching: Watching,
     /// Nonlinear's own window. Without one there is no page, and no key for it.
     pub window: Option<Window>,
+    /// Where iCloud Drive is on this Mac, if anybody can say. The page about the backups
+    /// looks whether that folder is there.
+    pub cloud: Option<PathBuf>,
     /// How GitHub is asked. Usually nobody asks it.
     pub github: Asking,
     /// Where the AI programs and their settings are. Without it, no program is started and no
@@ -109,6 +114,7 @@ impl Default for Settings {
             look_up: Spot::look_up,
             watching: Watching::default(),
             window: None,
+            cloud: cloud_folder(),
             github: Asking::default(),
             places: None,
             talk_with: None,
@@ -145,6 +151,8 @@ pub struct App {
     pub(crate) busy: Busy,
     /// Copies of attachments, for other programs.
     pub(crate) copies: Copies,
+    /// The backup that is open to look into, if one is.
+    pub(crate) inside: Inside,
     /// The link to GitHub.
     pub(crate) github: GitHub,
     /// What the AI programs said last.
@@ -205,6 +213,7 @@ impl App {
             live,
             busy: Busy::default(),
             copies: Copies::default(),
+            inside: Inside::default(),
             asked: Asked::default(),
             talks: crate::chats::Talks::default(),
         })

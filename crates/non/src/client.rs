@@ -294,6 +294,15 @@ impl Client {
         })
     }
 
+    /// What somebody has to hear whose name the crew doesn't have, if that is because
+    /// Nonlinear went back to a backup from before they were added. Nothing otherwise, and
+    /// nothing if it can't be asked: then the usual words are right enough.
+    pub(crate) fn left_out(&mut self, place: &Place, name: &str) -> Option<String> {
+        let op = Op::LeftOut { name: name.into() };
+        let reply = self.call(place, op, Duration::ZERO).ok()?;
+        reply.ok.as_str().map(str::to_owned)
+    }
+
     /// The name of whoever the owner has retired under this name, as it is kept. Nothing if
     /// nobody was, or if that can't be found out now.
     pub(crate) fn retired(&mut self, place: &Place, name: &str) -> Option<String> {

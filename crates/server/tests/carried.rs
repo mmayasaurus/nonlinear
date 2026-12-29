@@ -18,13 +18,14 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AccountMove, AccountRemoved, Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp,
-    Basics, BeforeTrash, Change, ChangedSince, Changes, ClaimReply, CommentView, CopyKind,
-    CrewMember, DraftView, Edit, Emptied, Field, Filed, GhState, GitHubNow, Had, HeldIssue,
-    HistoryLine, Hit, HookChange, HookDoes, HookPlace, IssueView, Joining, ListFilter, MacShows,
-    Me, MovedToTeam, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel,
-    NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProjectLine, ProofFile,
-    RepoChoice, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, ShownInTrash, Sign,
-    SignInTo, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WhichAccount,
+    BackupsView, Basics, BeforeGoingBack, BeforeTrash, Change, ChangedSince, Changes, ClaimReply,
+    Cloud, CommentView, CopyKind, CrewMember, DraftView, Edit, Emptied, Field, Filed, GO_BACK_PAGE,
+    GhState, GitHubNow, Had, HeldIssue, HistoryLine, Hit, HookChange, HookDoes, HookPlace,
+    IssueView, Joining, KeptCopies, ListFilter, MacShows, Me, MovedToTeam, NewAccount, NewAsk,
+    NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op,
+    Outcome, OwnerOp, Part, PlaceKind, PlaceState, ProjectLine, ProofFile, RepoChoice, Report,
+    Reported, Role, Rows, RowsPage, RunsOn, Saved, SecondPlace, ShownInTrash, Sign, SignInTo,
+    Since, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WhichAccount,
     WindowOp,
 };
 use serde::de::DeserializeOwned;
@@ -37,7 +38,9 @@ use uuid::Uuid;
 /// it has one.
 fn seen_by(op: &Op) -> fn() {
     match op {
-        Op::Whoami | Op::SignOn { .. } | Op::SignOff | Op::Heard { .. } => who_and_where,
+        Op::Whoami | Op::SignOn { .. } | Op::SignOff | Op::Heard { .. } | Op::LeftOut { .. } => {
+            who_and_where
+        }
         Op::RunsOn => which_account_and_which_hooks,
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
@@ -115,6 +118,17 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::MacShows
             | WindowOp::AskForNotices
             | WindowOp::OpenNoticeSettings => what_the_window_asks_of_the_mac,
+            WindowOp::LookInside { .. }
+            | WindowOp::KeptInCopies
+            | WindowOp::CloseCopy
+            | WindowOp::AskToGoBack => a_backup_that_is_looked_into,
+            WindowOp::Backups
+            | WindowOp::LookAtFolder { .. }
+            | WindowOp::ShowBackups
+            | WindowOp::ShowFromBefore { .. }
+            | WindowOp::TakeAwayLeftover
+            | WindowOp::BeforeGoingBack { .. }
+            | WindowOp::GoBack { .. } => the_backups_and_going_back_to_one,
         },
     }
 }
@@ -306,6 +320,14 @@ async fn who_and_where() {
     assert_eq!(me.role, Role::Owner);
     let me: Me = ask(&s, &s.reader(), Op::Whoami).await;
     assert_eq!(me.role, Role::ReadOnly);
+    // Somebody whose name the crew doesn't have asks with the key that only reads. Nonlinear
+    // never went back to a backup here, so there is nothing to hear. What is heard after it
+    // did is in the core's and `non`'s tests of going back.
+    for name in ["agent-z", "agent-a"] {
+        let left_out = Op::LeftOut { name: name.into() };
+        let line: Option<String> = ask(&s, &s.reader(), left_out).await;
+        assert_eq!(line, None);
+    }
 }
 
 #[tokio::test]
@@ -1906,6 +1928,161 @@ async fn what_the_window_asks_of_the_mac() {
     }
     let expected = (Value::Null, AskedOfMac::OpenNoticeSettings);
     assert_eq!(asks(WindowOp::OpenNoticeSettings).await, expected);
+}
+
+/// On a real port, because the copy of the backup is shown by a server of its own.
+#[test]
+fn a_backup_that_is_looked_into() {
+    use common::open::{Sender, open, until};
+    let s = open();
+    let id = s.issue("one");
+    s.attach(&id, "a.txt", b"in a file");
+    s.clock.advance(61_000);
+    let snapshot = s.store.back_up().unwrap();
+    let asks = |sender: &Sender, op: WindowOp| {
+        let op = serde_json::to_value(Op::Window(op)).unwrap();
+        sender.call(&op).ok()
+    };
+    let everyday = Sender {
+        port: s.port,
+        key: &s.key,
+        is_page: true,
+    };
+
+    let backup = snapshot.dir.clone();
+    let opened = asks(&everyday, WindowOp::LookInside { backup });
+    assert_eq!(opened, Value::Null);
+    let copy = s.desk.windows_of_copies().pop().unwrap();
+    let (port, of) = (copy.port, snapshot.at);
+    assert_eq!(s.desk.asked(), [AskedOfMac::LookInside { port, of }]);
+
+    let page = Sender::page_of(&copy);
+    let folder = {
+        let above = s.store.dir().parent().unwrap();
+        let mut beside = fs::read_dir(above).unwrap();
+        let folder = beside.find(|entry| entry.as_ref().unwrap().path() != s.store.dir());
+        folder.unwrap().unwrap().path()
+    };
+    fs::create_dir(folder.join("copies")).unwrap();
+    fs::write(folder.join("copies/mine.txt"), "the owner's").unwrap();
+    let kept: KeptCopies = serde_json::from_value(asks(&page, WindowOp::KeptInCopies)).unwrap();
+    let expected = KeptCopies {
+        folder: folder.join("copies"),
+        files: 1,
+        others: 0,
+    };
+    assert_eq!(kept, expected);
+
+    assert_eq!(asks(&page, WindowOp::AskToGoBack), Value::Null);
+    let address = format!("{GO_BACK_PAGE}{of}");
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::NewWindow { address })
+    );
+
+    assert_eq!(asks(&page, WindowOp::CloseCopy), Value::Null);
+    until("the Mac to be asked", || {
+        s.desk.asked().pop() == Some(AskedOfMac::CloseCopy { port })
+    });
+    until("the copy to go", || !folder.join("nonlinear.db").exists());
+    assert_eq!(
+        fs::read(folder.join("copies/mine.txt")).unwrap(),
+        b"the owner's"
+    );
+}
+
+/// On a real port, as above, so that both are sent in the same way.
+#[test]
+fn the_backups_and_going_back_to_one() {
+    use common::open::{Sender, open};
+    let s = open();
+    s.issue("one");
+    s.clock.advance(61_000);
+    let snapshot = s.store.back_up().unwrap();
+    s.issue("two");
+    let everyday = Sender {
+        port: s.port,
+        key: &s.key,
+        is_page: true,
+    };
+    let asks = |op: WindowOp| {
+        let op = serde_json::to_value(Op::Window(op)).unwrap();
+        everyday.call(&op).ok()
+    };
+
+    let view: BackupsView = serde_json::from_value(asks(WindowOp::Backups)).unwrap();
+    assert!(view.snapshots.contains(&snapshot), "{view:?}");
+    assert!(view.bytes >= snapshot.bytes);
+    assert_eq!(
+        (&view.failed, &view.second, &view.leftover),
+        (&None, &None, &None)
+    );
+    assert_eq!(view.cloud, Cloud::Unknown);
+    assert!(!view.is_running && !view.is_looked_into);
+
+    let folder = s.store.dir().parent().unwrap().join("second");
+    fs::create_dir(&folder).unwrap();
+    let look = WindowOp::LookAtFolder {
+        folder: folder.clone(),
+    };
+    let place: SecondPlace = serde_json::from_value(asks(look)).unwrap();
+    let expected = SecondPlace {
+        kind: PlaceKind::Folder,
+        name: "second".into(),
+        folder,
+        last_copy: None,
+        state: PlaceState::SameDisk,
+        why: None,
+    };
+    assert_eq!(place, expected);
+
+    assert_eq!(asks(WindowOp::ShowBackups), Value::Null);
+    let path = s.store.dir().join("backups");
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::ShowInFinder { path })
+    );
+
+    let backup = snapshot.dir.clone();
+    let before = asks(WindowOp::BeforeGoingBack { backup });
+    let before: BeforeGoingBack = serde_json::from_value(before).unwrap();
+    assert_eq!(before.to, snapshot.at);
+    let since = Since::Counted {
+        issues: 1,
+        comments: 0,
+        others: 0,
+    };
+    assert_eq!((before.since, before.working), (since, 0));
+    assert!(
+        before.kept_as.starts_with("Nonlinear before "),
+        "{before:?}"
+    );
+
+    // What a hard stop leaves when everything was ready.
+    drop(s.store.get_ready_to_go_back(&snapshot.dir).unwrap());
+    let view: BackupsView = serde_json::from_value(asks(WindowOp::Backups)).unwrap();
+    let left = view.leftover.expect("what was prepared");
+    assert!(
+        left.bytes >= snapshot.bytes && left.at >= snapshot.at,
+        "{left:?}"
+    );
+    assert_eq!(left.many, 1);
+    // Nonlinear never went back here, so there is no folder from before, and none is shown.
+    assert_eq!(view.before, []);
+    let name = "Nonlinear before".to_owned();
+    let show = serde_json::to_value(Op::Window(WindowOp::ShowFromBefore { name })).unwrap();
+    let none = everyday.call(&show).refused(404);
+    assert!(none.starts_with("That isn't one of the folders"), "{none}");
+    assert_eq!(asks(WindowOp::TakeAwayLeftover), json!(0));
+
+    let backup = snapshot.dir.clone();
+    assert_eq!(asks(WindowOp::GoBack { backup }), Value::Null);
+    let (to, kept_as) = (snapshot.at, before.kept_as);
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::GoBack { to, kept_as })
+    );
+    s.desk.ready_to_go_back().expect("it is ready").give_up();
 }
 
 /// With a program that is asked: `github.rs`. Here nobody asks one.

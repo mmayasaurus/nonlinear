@@ -687,6 +687,12 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Projects, true),
+        (
+            Op::LeftOut {
+                name: "agent-z".into(),
+            },
+            true,
+        ),
     ]
 }
 
@@ -732,6 +738,7 @@ fn agent_place(op: &Op) -> usize {
         Op::RunsOn => 35,
         Op::EditIssue { .. } => 36,
         Op::Projects => 37,
+        Op::LeftOut { .. } => 38,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -2384,6 +2391,87 @@ async fn of_two_runs_that_claim_at_once_one_stands_down() {
     }
 }
 
+/// The content of a file that no backup needs any more is set aside, and goes a day later.
+/// The log says how many, and nothing about which.
+#[tokio::test]
+async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
+    let s = Server::new();
+    let (owner, now) = (s.owner(), json!({ "owner": "back_up_now" }));
+    let content = b"madeupcontent of a file that goes";
+    let (sha, _) = s.store.save_blob(&owner_ctx(), &content[..]).unwrap();
+    let new = NewIssue {
+        team: Some("TST".into()),
+        title: "With a file".into(),
+        description: String::new(),
+        kind: Some("feature".into()),
+        area: None,
+        priority: 0,
+        project: None,
+        parent: None,
+        labels: Vec::new(),
+        done_means: Vec::new(),
+        touches: Vec::new(),
+        outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: vec![nonlinear_core::NewFile {
+            name: "madeupname.txt".into(),
+            sha: sha.clone(),
+        }],
+    };
+    let issue = s.store.create_issue(&owner_ctx(), new, true).unwrap();
+    let file = s.store.view_issue(&issue).unwrap().attachments[0]
+        .id
+        .to_string();
+    s.call(&owner, now.clone()).await.ok();
+    // Only that first backup has it.
+    s.clock.advance(MINUTE);
+    s.store.trash(&owner_ctx(), TrashKind::File, &file).unwrap();
+    let gone = [TrashId {
+        kind: TrashKind::File,
+        id: file,
+    }];
+    let shown = nonlinear_core::testing::shown(&s.store, &gone);
+    s.store.empty_trash(&owner_ctx(), &shown).unwrap();
+    s.call(&owner, now.clone()).await.ok();
+    let said = |s: &Server| -> Vec<String> {
+        let lines = s.lines.all();
+        let about = lines
+            .iter()
+            .filter(|line| line.contains("files of the backups"));
+        // Without the time that each line begins with.
+        about
+            .map(|line| line.split_once(' ').unwrap().1.to_owned())
+            .collect()
+    };
+    assert_eq!(said(&s), Vec::<String>::new());
+
+    s.clock.advance(2 * 24 * 60 * MINUTE);
+    s.call(&owner, now.clone()).await.ok();
+    s.clock.advance(24 * 60 * MINUTE);
+    s.call(&owner, now.clone()).await.ok();
+    assert_eq!(
+        said(&s),
+        [
+            "files of the backups on this Mac: 1 set aside, 0 back in their place, 0 gone for \
+             good, 0 waiting for their day, 0 left alone",
+            "files of the backups on this Mac: 0 set aside, 0 back in their place, 1 gone for \
+             good, 0 waiting for their day, 0 left alone",
+        ]
+    );
+    let folder = s.store.dir().to_string_lossy().into_owned();
+    for line in s.lines.all() {
+        for word in [&sha[..], "madeup", &folder[..]] {
+            assert!(!line.contains(word), "{word} in {line}");
+        }
+    }
+    // A round that has nothing to say is no line.
+    s.clock.advance(60 * MINUTE);
+    s.call(&owner, now).await.ok();
+    assert_eq!(said(&s).len(), 2);
+}
+
 // ---- What the calls carry ----
 
 #[tokio::test]
@@ -2946,7 +3034,14 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
     assert_eq!(one.key_of("agent-m"), key);
     // And what is the window's own.
     for op in window_ops("word") {
+        // Not for want of a key: there is no such backup and no such folder from before, and
+        // this is no window of a backup.
         let expected = match op {
+            WindowOp::LookInside { .. }
+            | WindowOp::BeforeGoingBack { .. }
+            | WindowOp::ShowFromBefore { .. }
+            | WindowOp::GoBack { .. } => 404,
+            WindowOp::KeptInCopies | WindowOp::CloseCopy | WindowOp::AskToGoBack => 400,
             // There are no two labels to join, and the window hears that as the owner would.
             WindowOp::BeforeJoin { .. } | WindowOp::Chats(ChatOp::Open { .. }) => 404,
             // Nobody has seen the file that this one is about.
@@ -2958,6 +3053,119 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
         assert_eq!(answer.status, expected, "{op}: {}", answer.body);
         two.call(&owner, op).await.refused(403);
     }
+}
+
+/// Whether a call of the window changes something: in Nonlinear, on the Mac, or in the
+/// settings of another program. A new one doesn't compile here until somebody has said so.
+fn sets_something(op: &WindowOp) -> bool {
+    match op {
+        WindowOp::Chats(chat) => match chat {
+            ChatOp::Models | ChatOp::List(_) | ChatOp::Open { .. } | ChatOp::WhoWorks => false,
+            ChatOp::New { .. }
+            | ChatOp::Say { .. }
+            | ChatOp::GoOn { .. }
+            | ChatOp::AskAgain { .. }
+            | ChatOp::Stop { .. }
+            | ChatOp::Tune { .. }
+            | ChatOp::Model { .. }
+            | ChatOp::Rename { .. }
+            | ChatOp::Usual { .. } => true,
+        },
+        WindowOp::SetPref { .. }
+        | WindowOp::SetDraft { .. }
+        | WindowOp::AddAccount(_)
+        | WindowOp::RenameAccount { .. }
+        | WindowOp::RemoveAccount { .. }
+        | WindowOp::MoveCrew { .. }
+        | WindowOp::ChangeHooks { .. }
+        | WindowOp::SignIn { .. }
+        | WindowOp::AtLogin { on: Some(_) }
+        | WindowOp::AskForNotices
+        | WindowOp::LookInside { .. }
+        | WindowOp::TakeAwayLeftover
+        | WindowOp::GoBack { .. } => true,
+        WindowOp::Rows(_)
+        | WindowOp::Basics
+        | WindowOp::History { .. }
+        | WindowOp::ChangesSince { .. }
+        | WindowOp::PickFolder { .. }
+        | WindowOp::SaveAs { .. }
+        | WindowOp::OpenLink { .. }
+        | WindowOp::OpenFile { .. }
+        | WindowOp::ShowInFinder { .. }
+        | WindowOp::NewWindow { .. }
+        | WindowOp::Crew
+        | WindowOp::WorkOf { .. }
+        | WindowOp::Accounts
+        | WindowOp::Hooks
+        | WindowOp::HookChange { .. }
+        | WindowOp::AtLogin { on: None }
+        | WindowOp::Trash
+        | WindowOp::BeforeTrash(_)
+        | WindowOp::BeforeJoin { .. }
+        | WindowOp::GitHub
+        | WindowOp::ReposToChoose
+        | WindowOp::Drafts
+        | WindowOp::DraftsNamed { .. }
+        | WindowOp::MacShows
+        | WindowOp::OpenNoticeSettings
+        | WindowOp::KeptInCopies
+        | WindowOp::CloseCopy
+        | WindowOp::AskToGoBack
+        | WindowOp::Backups
+        | WindowOp::LookAtFolder { .. }
+        | WindowOp::ShowBackups
+        | WindowOp::ShowFromBefore { .. }
+        | WindowOp::BeforeGoingBack { .. } => false,
+    }
+}
+
+/// From the press on "Go back" to the stop nobody changes anything, and everybody can look.
+/// This is every call that there is, from an agent, from the owner and from the window. One
+/// that changes something says that Nonlinear is going back. One that only looks or shows
+/// something is never held up by that.
+#[tokio::test]
+async fn while_nonlinear_goes_back_every_call_that_changes_is_refused_and_no_other() {
+    const WAIT: &str =
+        "Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.";
+    let (s, window, _desk) = with_a_window(CopyKind::Test);
+    with_a_file(&s).await;
+    let (a, owner) = (s.agent("agent-a").await, s.owner());
+    let snapshot = s.store.back_up().unwrap();
+    let ready = s.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    let events = "SELECT count(*) FROM events WHERE actor <> 'system'";
+    let before: i64 = s.one(events);
+
+    let mut calls = Vec::new();
+    for (op, looks) in agent_ops() {
+        calls.push((&a, serde_json::to_value(&op).unwrap(), !looks));
+    }
+    for op in owner_ops() {
+        calls.push((&owner, json!({ "owner": op }), true));
+    }
+    for op in window_ops("word") {
+        let changes = sets_something(&op);
+        calls.push((&window, json!({ "window": op }), changes));
+    }
+    for (who, op, changes) in &calls {
+        let answer = s.call(who, op.clone()).await;
+        match changes {
+            true => assert_eq!(answer.refused(503), WAIT, "{op}"),
+            false => assert_ne!(answer.status, 503, "{op}: {}", answer.body),
+        }
+    }
+    assert_eq!(s.one::<i64>(events), before);
+    // What shows who is at work, on which account and with which hooks is answered in full.
+    for op in ["crew", "accounts", "hooks"] {
+        let answer = s.call(&window, json!({ "window": op })).await;
+        assert_eq!(answer.status, 200, "{op}: {}", answer.body);
+    }
+    assert_eq!(s.call(&a, json!("runs_on")).await.status, 200);
+
+    // Nothing comes of it: changes go on at once.
+    drop(ready);
+    let comment = json!({ "comment": { "id": "TST-1", "body": "more" } });
+    assert_eq!(s.call(&a, comment).await.status, 200);
 }
 
 #[tokio::test]
@@ -3084,54 +3292,37 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
     let mut refused = 0;
     // The key that may only look is from before, and opens nothing here.
     s.call(&s.reader(), json!("whoami")).await.refused(401);
-    for who in [&window, &a] {
-        let ops = agent_ops();
-        for (op, looks) in ops {
-            let named = format!("{op:?}");
-            let answer = s.call(who, serde_json::to_value(op).unwrap()).await;
-            if looks {
-                assert_ne!(answer.status, 403, "{named}");
-            } else {
-                assert!(answer.refused(403).starts_with(only), "{named}");
-                refused += 1;
-            }
-        }
-        for op in owner_ops() {
-            let op = serde_json::to_value(Op::Owner(op)).unwrap();
-            let why = s.call(who, op.clone()).await.refused(403);
-            assert!(why.starts_with(only), "{op}: {why}");
+    for (op, looks) in agent_ops() {
+        let named = format!("{op:?}");
+        let op = serde_json::to_value(op).unwrap();
+        // An agent's key is in the database of every backup. It opens nothing here, not even
+        // to look: a backup is for the owner alone.
+        s.call(&a, op.clone()).await.refused(401);
+        let answer = s.call(&window, op).await;
+        if looks {
+            assert_ne!(answer.status, 403, "{named}");
+        } else {
+            assert!(answer.refused(403).starts_with(only), "{named}");
             refused += 1;
         }
-        let file = request(Method::PUT, "/v1/blobs", Some(&who.key));
-        let file = s.send(file.body(Body::from("new")).unwrap()).await;
-        assert!(file.refused(403).starts_with(only));
     }
-    assert!(refused > 50);
+    for op in owner_ops() {
+        let op = serde_json::to_value(Op::Owner(op)).unwrap();
+        s.call(&a, op.clone()).await.refused(401);
+        let why = s.call(&window, op.clone()).await.refused(403);
+        assert!(why.starts_with(only), "{op}: {why}");
+        refused += 1;
+    }
+    let file = request(Method::PUT, "/v1/blobs", Some(&a.key));
+    s.send(file.body(Body::from("new")).unwrap())
+        .await
+        .refused(401);
+    let file = request(Method::PUT, "/v1/blobs", Some(&window.key));
+    let file = s.send(file.body(Body::from("new")).unwrap()).await;
+    assert!(file.refused(403).starts_with(only));
+    assert!(refused > 25);
     for op in window_ops("word") {
-        let changes = matches!(
-            op,
-            WindowOp::SetPref { .. }
-                | WindowOp::SetDraft { .. }
-                | WindowOp::AddAccount(_)
-                | WindowOp::RenameAccount { .. }
-                | WindowOp::RemoveAccount { .. }
-                | WindowOp::MoveCrew { .. }
-                | WindowOp::ChangeHooks { .. }
-                | WindowOp::SignIn { .. }
-                | WindowOp::AtLogin { on: Some(_) }
-                | WindowOp::AskForNotices
-                | WindowOp::Chats(
-                    ChatOp::New { .. }
-                        | ChatOp::Say { .. }
-                        | ChatOp::GoOn { .. }
-                        | ChatOp::AskAgain { .. }
-                        | ChatOp::Stop { .. }
-                        | ChatOp::Tune { .. }
-                        | ChatOp::Model { .. }
-                        | ChatOp::Rename { .. }
-                        | ChatOp::Usual { .. }
-                )
-        );
+        let changes = sets_something(&op);
         // Looking at what a join would do is looking, also where there are no labels.
         let expected = match op {
             WindowOp::BeforeJoin { .. } | WindowOp::Chats(ChatOp::Open { .. }) => 404,
@@ -3143,6 +3334,19 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             assert!(answer.refused(400).starts_with("This copy"));
         } else if changes {
             assert!(answer.refused(403).starts_with(only), "{op:?}");
+        } else if matches!(
+            op,
+            WindowOp::BeforeGoingBack { .. } | WindowOp::ShowFromBefore { .. }
+        ) {
+            // The copy has no backups of its own, and no folder from before.
+            answer.refused(404);
+        } else if matches!(op, WindowOp::NewWindow { .. }) {
+            // The Mac would show that address in the Nonlinear of every day.
+            let why = answer.refused(400);
+            assert!(
+                why.starts_with("A backup that is looked into has only"),
+                "{why}"
+            );
         } else {
             assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
         }
@@ -3197,9 +3401,10 @@ async fn nobody_is_at_work_in_a_backup() {
     common::wait_for_the_last_hold(&store);
     drop(store);
     clock.advance(3 * MINUTE);
-    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Backup { of: 1 });
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Backup { of: 1 }).unwrap();
+    let key = window.key.clone();
     let s = Server::on(dir, clock.clone(), clock, |settings| {
-        settings.window = Some(window.unwrap());
+        settings.window = Some(window);
     });
 
     let only = "This is a backup that was opened to look into";
@@ -3223,22 +3428,32 @@ async fn nobody_is_at_work_in_a_backup() {
         sign_on(false, true, false),
         sign_on(false, false, true),
     ];
+    // It is turned away before anything is noted about it: a backup is for the owner alone.
+    // In an ordinary server each of these would be a sign of life, would move the session or
+    // would give it more time.
+    let looks = [
+        json!("whoami"),
+        json!("mine"),
+        json!({ "view": { "id": "TST-1" } }),
+    ];
     for who in &places {
         for op in &changes {
             let op = serde_json::to_value(op).unwrap();
-            let why = s.call(who, op.clone()).await.refused(403);
-            assert!(why.starts_with(only), "{op}: {why}");
+            s.call(who, op).await.refused(401);
         }
-        // Looking is fine. In an ordinary server it would be a sign of life, would move the
-        // session or would give it more time.
-        for op in [
-            json!("whoami"),
-            json!("mine"),
-            json!({ "view": { "id": "TST-1" } }),
-        ] {
-            let answer = s.call(who, op.clone()).await;
-            assert_eq!(answer.status, 200, "{op}: {}", answer.body);
+        for op in &looks {
+            s.call(who, op.clone()).await.refused(401);
         }
+    }
+    // Whoever does get in, the window, can't say such a thing for an agent either.
+    let window = Agent {
+        key,
+        ..places[0].clone()
+    };
+    for op in &changes {
+        let op = serde_json::to_value(op).unwrap();
+        let why = s.call(&window, op.clone()).await.refused(403);
+        assert!(why.starts_with(only), "{op}: {why}");
     }
     assert_eq!(all_rows(&s), before);
 }
@@ -3268,4 +3483,25 @@ async fn without_a_window_there_is_no_page_and_nothing_to_follow() {
     for op in window_ops("word") {
         s.call(&owner, json!({ "window": op })).await.refused(403);
     }
+}
+
+#[tokio::test]
+async fn the_pause_says_whether_an_agents_request_changed_anything() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let id = s.issue("one").await;
+    let claim = json!({"claim":{"id":id}});
+    let request = Uuid::new_v4();
+    let first = s.repeat(&a, request, claim.clone()).await.ok();
+    let backup = s.store.back_up().unwrap();
+    let ready = s.store.get_ready_to_go_back(&backup.dir).unwrap();
+    let other = json!({"comment":{"id":id,"body":"new"}});
+    let refused = s.call(&a, other.clone()).await;
+    assert_eq!(refused.status, 503);
+    assert_eq!(refused.body["nothing_done"], true, "{}", refused.body);
+    assert_eq!(s.repeat(&a, request, claim).await.ok(), first);
+    let reused = s.repeat(&a, request, other).await;
+    assert_ne!(reused.status, 200);
+    assert!(reused.body.get("nothing_done").is_none());
+    ready.give_up();
 }

@@ -10,11 +10,10 @@ import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Title } from '../../parts/title.tsx'
-import { toast } from '../../parts/toast.tsx'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
-import { taken } from '../files/drop.tsx'
+import { sayNoFolder, taken } from '../files/drop.tsx'
 import { Fine } from './fine.tsx'
 import { useFollowing } from './following.ts'
 import { plainWords } from './heard.ts'
@@ -99,7 +98,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
         // Or the web view would leave the page and open the file.
         event.preventDefault()
         const { files: dropped, folders } = taken(event.dataTransfer)
-        if (folders > 0) toast({ text: 'A folder can’t go along', note: 'Add the files in it, or a .zip of it.', wrong: true })
+        if (folders > 0) sayNoFolder()
         if (off === undefined && dropped.length > 0) does.onAddFiles(dropped)
       }}
     >

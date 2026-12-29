@@ -1904,6 +1904,9 @@ fn every_column_with_a_text_is_thought_of() {
         ("settings", "key value"),
         // Until it is attached it is about nothing.
         ("sent_files", "sha"),
+        // The receipt goes with the last copy. A separate upload can still
+        // need the same bytes for up to a day.
+        ("file_senders", "sha sender"),
         // Who said it and how far it came, and with which program a chat was.
         ("chat_said", "said_by state"),
         ("chats", "program"),

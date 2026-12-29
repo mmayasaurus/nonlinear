@@ -205,7 +205,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
   const model = models.find((one) => keyOf(one) === marked)
   const offAccount = offs.find(({ id }) => id === marked)
   const offNow = off ?? (model && whyNot?.(model))
-  const virtual = useVirtualLines(typed, (key) => lines.includes(key))
+  const virtual = useVirtualLines(typed, lines, true)
 
   const signIn = ({ account: { account }, why }: OffAccount) => {
     if (why === 'no_program') return

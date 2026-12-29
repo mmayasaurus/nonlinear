@@ -461,6 +461,19 @@ test('everything that is picked, pasted or attached is kept, and goes to the ser
   await expect(attach).toBeFocused()
 })
 
+test('of two files with the same contents only the one that was meant is taken off', async ({ page }) => {
+  await openGallery(page)
+  await press(page, 'Write a new issue')
+  const attach = newIssue(page).getByRole('button', { name: 'Attach' })
+  await attach.click()
+  await tryThis(page, { twin: 'copy of notes.txt' })
+  await attach.click()
+  const files = newIssue(page).getByRole('list', { name: 'Files' }).getByRole('listitem')
+  await expect(files).toHaveText(['notes.txt', 'copy of notes.txt'])
+  await newIssue(page).getByRole('button', { name: 'Take copy of notes.txt off' }).press('Enter')
+  await expect(files).toHaveText(['notes.txt'])
+})
+
 test('a key that an input method takes does nothing here', async ({ page }) => {
   await openGallery(page)
   await press(page, 'Write a new issue')
@@ -1153,6 +1166,28 @@ test('Enter waits when another issue takes the mark in the command menu', async 
   await expect(did(page)).toHaveText('This would open TST-32')
 })
 
+test('Enter waits after an arrow when the issues in the command menu changed places', async ({ page }) => {
+  await openStill(page)
+  await press(page, 'Find or do something')
+  await page.keyboard.type('tracker')
+  await page.clock.runFor(1000)
+  await page.keyboard.press('ArrowDown')
+  await expect(marked(page)).toHaveText(/^TST-34/)
+  await page.clock.runFor(1000)
+  // TST-34 keeps the mark. Below it stood TST-32 a moment ago, and now it is TST-21.
+  await nowFound(page, 'TST-34', 'TST-21', 'TST-32')
+  await expect(menu(page).getByRole('menuitem').first()).toHaveText(/^TST-34/)
+  await expect(marked(page)).toHaveText(/^TST-34/)
+  await page.keyboard.press('ArrowDown')
+  await expect(marked(page)).toHaveText(/^TST-21/)
+  await page.keyboard.press('Enter')
+  await expect(menu(page)).toBeVisible()
+  await expect(did(page)).toHaveCount(0)
+  await page.clock.runFor(450)
+  await page.keyboard.press('Enter')
+  await expect(did(page)).toHaveText('This would open TST-21')
+})
+
 test('a press counts for the line on which it began, or for none', async ({ page }) => {
   await openStill(page)
   await press(page, 'Find or do something')
@@ -1272,6 +1307,37 @@ test('Enter waits when the last search hit goes and the one above it gets the ma
   await page.clock.runFor(450)
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveText(/^This would open TST-101,/)
+})
+
+test('Enter waits after an arrow when the search hits changed places', async ({ page }) => {
+  await openStill(page)
+  await press(page, 'Go to the search page')
+  await tryThis(page, { many: 3 })
+  await page.keyboard.type('marker')
+  await expect(hits(page)).toHaveCount(3)
+  const names = await hits(page).allInnerTexts()
+  await expect(hits(page).first()).toHaveAttribute('data-focused', 'true')
+  await page.clock.runFor(1000)
+  // The first one stays and keeps the mark. The two below it change places.
+  await tryThis(page, { order: [0, 2, 1] })
+  await expect.poll(() => hits(page).allInnerTexts()).toEqual([names[0], names[2], names[1]])
+  await page.keyboard.press('ArrowDown')
+  await expect(hits(page).nth(1)).toHaveAttribute('data-focused', 'true')
+  await page.keyboard.press('Enter')
+  await expect(did(page)).toHaveCount(0)
+  await page.clock.runFor(450)
+  await page.keyboard.press('Enter')
+  await expect(did(page)).toHaveCount(1)
+})
+
+test('Enter right after the words opens what was found for them', async ({ page }) => {
+  await openStill(page)
+  await press(page, 'Find or do something')
+  await page.keyboard.type('tracker')
+  await page.clock.runFor(120)
+  await expect(marked(page)).toHaveText(/^TST-21/)
+  await page.keyboard.press('Enter')
+  await expect(did(page)).toHaveText('This would open TST-21')
 })
 
 test('Search by keyboard alone: the arrows go through what was found, and Esc goes back', async ({ page }) => {

@@ -617,6 +617,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     fn kind(op: &Op) -> &'static str {
         match op {
             Op::Whoami
+            | Op::LeftOut { .. }
             | Op::SignOn { .. }
             | Op::RunsOn
             | Op::SignOff
@@ -711,7 +712,18 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::AtLogin { .. }
                 | WindowOp::MacShows
                 | WindowOp::AskForNotices
-                | WindowOp::OpenNoticeSettings => "nothing",
+                | WindowOp::OpenNoticeSettings
+                | WindowOp::LookInside { .. }
+                | WindowOp::KeptInCopies
+                | WindowOp::CloseCopy
+                | WindowOp::AskToGoBack
+                | WindowOp::Backups
+                | WindowOp::LookAtFolder { .. }
+                | WindowOp::ShowBackups
+                | WindowOp::ShowFromBefore { .. }
+                | WindowOp::TakeAwayLeftover
+                | WindowOp::BeforeGoingBack { .. }
+                | WindowOp::GoBack { .. } => "nothing",
                 WindowOp::Chats(chat) => match chat {
                     ChatOp::New { .. }
                     | ChatOp::Say { .. }
@@ -766,8 +778,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             _ => assert_eq!(after, before, "{op:?}"),
         }
     }
-    assert_eq!(starts, [39, 40, 41, 42]);
-    assert_eq!(asks, [36]);
+    assert_eq!(starts, [50, 51, 52, 53]);
+    assert_eq!(asks, [47]);
 }
 
 async fn stream(s: &Server, page: &Agent, path: &str) -> Body {

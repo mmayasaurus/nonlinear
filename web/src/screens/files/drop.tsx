@@ -32,6 +32,10 @@ export function taken(data: DataTransfer): { files: File[]; folders: number } {
   return { files, folders }
 }
 
+export function sayNoFolder() {
+  toast({ text: 'A folder can’t be attached', note: 'Attach the files in it, or a .zip of it.', wrong: true })
+}
+
 /** One for the whole window: two pastes in the same second can be on two pages. */
 const nameIt = pasteNamer()
 
@@ -54,7 +58,7 @@ export function DropFiles({ issue, children, onAttach, off }: DropFilesProps) {
       toast({ text: 'Nothing was attached', note: off, wrong: true })
       return
     }
-    if (folders > 0) toast({ text: 'A folder can’t be attached', note: 'Attach the files in it, or a .zip of it.', wrong: true })
+    if (folders > 0) sayNoFolder()
     if (files.length > 0) onAttach(pasted ? pastedFiles(files) : files)
   }
 

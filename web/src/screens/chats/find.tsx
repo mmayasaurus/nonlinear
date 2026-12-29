@@ -55,7 +55,7 @@ function Inside({ onSearch, found, models, more = {}, open, onOpen, hasTabs = fa
   const words = typed.trim()
   const isSearching = found.words.trim() !== words
   const has = (key: string) => chats.some(({ id }) => String(id) === key)
-  const lines = useVirtualLines(typed, has)
+  const lines = useVirtualLines(typed, chats.map(({ id }) => String(id)), !isSearching)
   const [went, setWent] = useState<string | null>(null)
   const isOpened = (key: string, isTab: boolean) => {
     const one = chats.find(({ id }) => String(id) === key)

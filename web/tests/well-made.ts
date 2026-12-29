@@ -8,7 +8,7 @@ import { expectNoBarriers } from './gallery.ts'
 // What holds for every screen, whatever is on it.
 
 /** The looks in which each screen is tried: a light and a dark one, the smallest window, and the
-    font that needs the most room. All eight palettes are only tried on the gallery. */
+    font that needs the most room. All sides of all themes are only tried on the gallery. */
 export const looks = [
   { name: 'Fleece, light', theme: 'fleece', colorScheme: 'light', size: 'usual' },
   { name: 'Black Sheep, dark', theme: 'black-sheep', colorScheme: 'dark', size: 'usual' },

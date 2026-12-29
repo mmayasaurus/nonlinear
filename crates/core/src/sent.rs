@@ -23,11 +23,7 @@ pub(crate) const UNATTACHED: Ms = 24 * 60 * 60_000;
 impl Store {
     /// Notes that a file was sent. Before it has its name, so that none is ever there without
     /// a note. `written` says which one it is: if the same is sent again, that is another.
-    pub(crate) fn note_sent(&self, ctx: &Ctx, sha: &str, written: i64) -> Result<(), CoreError> {
-        self.sent_by(ctx, sha, written, false)
-    }
-
-    pub(crate) fn sent_by(
+    pub(crate) fn note_sent(
         &self,
         ctx: &Ctx,
         sha: &str,
@@ -66,6 +62,9 @@ impl Store {
             return Ok(());
         }
         let taken = self.while_nobody_writes(|conn| {
+            if self.is_going_back() {
+                return Ok(());
+            }
             // Asked again, now that nobody can attach one or send it anew.
             let old = sent_before(conn, now - UNATTACHED)?;
             let needed = needed(conn, now)?;
@@ -73,6 +72,9 @@ impl Store {
             take_away(self, files.map(|(sha, written)| (sha.as_str(), *written)))
         });
         self.without_history(|tx| {
+            if self.is_going_back() {
+                return Ok(());
+            }
             // A note stays as long as its file, or nobody would ever take that away.
             for (sha, written) in &old {
                 let gone = written_at(self.dir(), sha) != Some(*written);

@@ -211,6 +211,7 @@ impl Store {
     pub fn chat_take(&self, said: i64) -> Result<Option<i64>, CoreError> {
         // The message has its line in the history, and the end of the answer gets one.
         self.without_history(|tx| {
+            self.takes_changes()?;
             let took = tx.conn.execute(
                 "UPDATE chat_said SET state = 'whole'
                  WHERE id = ?1 AND said_by = 'owner' AND state = 'waits'
@@ -364,6 +365,10 @@ impl Store {
     /// Close under the same lock that lets words in, so the last save misses none.
     pub(crate) fn stop_chat_input(&self) {
         lock(&self.chat_words).closing = true;
+    }
+
+    pub(crate) fn answers_waiting(&self) -> usize {
+        lock(&self.chat_words).words.len()
     }
 
     /// Saves the words that still wait, whatever the time, and does nothing if none do. The

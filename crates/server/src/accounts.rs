@@ -178,7 +178,8 @@ fn view((account, program): (Account, Program), runs: &[(WhichAccount, AtWorkOn)
 ///
 /// The usual sign-in of a program has its folder, and nothing about that changes.
 pub(crate) fn add(app: &App, ctx: &Ctx, new: &NewAccount) -> Result<Option<i64>, Refusal> {
-    if new.usual {
+    // The store checks the original request even if the accounts disk is away.
+    if new.usual || app.store.has_answered(ctx)? {
         return Ok(app.store.add_account(ctx, new, "")?);
     }
     let places = app.settings.places.as_ref();
