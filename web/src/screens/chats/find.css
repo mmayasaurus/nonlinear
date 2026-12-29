@@ -6,7 +6,7 @@
     overflow: auto;
   }
 
-  .find-line {
+  .chat-find-line {
     display: flex;
     align-items: flex-start;
     gap: 12px;
@@ -65,7 +65,7 @@
     overflow-wrap: anywhere;
   }
 
-  .find-line[data-focused] :is(.find-state, .find-found, .find-when) {
+  .chat-find-line[data-focused] :is(.find-state, .find-found, .find-when) {
     color: var(--ink);
   }
 

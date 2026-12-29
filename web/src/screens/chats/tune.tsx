@@ -142,7 +142,7 @@ function Sheet({ page, tuner, model, accounts, more, saving, does, onOther, onFi
           <Icon name="chevron" size={12} />
         </Button>
         {model && (
-          <Button look="quiet" size="small" onPress={() => { begin(model.usual) }}>
+          <Button look="quiet" size="small" onPress={() => { begin(free.map((one) => plainSetting(one).name), model.usual) }}>
             Reset
           </Button>
         )}
@@ -220,9 +220,19 @@ function Further({ icon, buttonRef, onPress, children }: { icon: IconName; butto
   )
 }
 
+interface MoneyProps {
+  settings: ModelView['can']
+  isSure: boolean
+  tuning: Tuning
+  onMoney: ChatDoes['onMoney']
+  asking?: Sending | undefined
+  /** Why none can be turned on here, where the Mac doesn't ask. */
+  noYes?: string
+}
+
 /** What costs money beyond the plan, or may: `isSure`. It is off at first, and in sight also while it is off. The
     Mac asks in a window of its own before anything changes. */
-export function Money({ settings, isSure, tuning, onMoney, asking }: { settings: ModelView['can']; isSure: boolean; tuning: Tuning; onMoney: ChatDoes['onMoney']; asking: Sending | undefined }) {
+export function Money({ settings, isSure, tuning, onMoney, asking, noYes }: MoneyProps) {
   const isAsking = asking?.isSaving ?? false
   const says = isSure ? REAL_MONEY : MAY_BE_MONEY
   return (
@@ -236,6 +246,7 @@ export function Money({ settings, isSure, tuning, onMoney, asking }: { settings:
           <Switch
             label={`${setting.label}. ${says}`}
             isSelected={valueOf(setting, tuning) === true}
+            {...(valueOf(setting, tuning) !== true && { off: noYes })}
             onChange={(isOn) => {
               // One question at a time.
               if (!isAsking) onMoney(setting.name, isOn)
@@ -291,8 +302,8 @@ function Instructions({ page, tuner, writing, saving, returnTo, onBack }: TunePr
           look="primary"
           isPending={isSent && (saving.tune?.isSaving ?? false)}
           onPress={() => {
-            if (text === tuner.instructions && tuner.isSettled) {
-              writing.throwAway(INSTRUCTIONS)
+            // Nothing was written.
+            if (writing.drafts[INSTRUCTIONS] === undefined) {
               onBack()
               return
             }

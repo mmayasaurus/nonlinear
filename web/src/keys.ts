@@ -165,7 +165,8 @@ export interface KeyRead {
 const caps: Record<string, string> = {
   ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ' ': 'Space', Escape: 'Esc',
 }
-const onlyHeld = new Set(['Shift', 'Meta', 'Alt', 'Control', 'CapsLock', 'Fn'])
+/** Keys that do nothing by themselves: somebody holds them for the next key or press. */
+export const onlyHeld: ReadonlySet<string> = new Set(['Shift', 'Meta', 'Alt', 'Control', 'CapsLock', 'Fn'])
 
 /** The Latin letter that a key has by its place on the keyboard: `KeyK` is K. */
 const placed = /^Key([A-Z])$/

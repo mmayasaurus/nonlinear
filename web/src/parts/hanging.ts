@@ -77,9 +77,10 @@ export const MOVES = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home',
 
 /** Whether this key only moves the focus: one of those in a list, with Shift or without.
     React Aria sends an arrow once more, to what is around the lines, so the list as a whole
-    counts. Elsewhere an arrow can open something, as on a button with a menu. */
+    counts. The links in the settings and agent lists also move with the arrows.
+    Elsewhere an arrow can open something, as on a button with a menu. */
 function isMove({ key, target }: KeyboardEvent): boolean {
-  return MOVES.includes(key) && target instanceof Element && target.closest('[role=grid]') !== null
+  return MOVES.includes(key) && target instanceof Element && target.closest('[role=grid], a[data-agent-id], a[data-setting-nav]') !== null
 }
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or
@@ -254,12 +255,60 @@ export function reasonOf(button: ReactElement | undefined): string | undefined {
   return (button?.props as CanBeOff | undefined)?.off
 }
 
+/** What got the focus last. It may be gone by now. */
+let latest: Element | null = null
+if (typeof window !== 'undefined') {
+  window.addEventListener('focusin', ({ target }) => {
+    latest = target instanceof Element ? target : null
+  }, true)
+}
+
+/** Knows whether somebody has gone on since something closed. Going from one line of a menu to
+    another isn't that, if the menu has gone with both. */
+function sinceItClosed() {
+  let atEnd: { had: Element | null } | undefined
+  return {
+    opens: () => {
+      atEnd = undefined
+    },
+    closes: () => {
+      atEnd = { had: latest }
+    },
+    hasGoneOn: () => {
+      if (!atEnd || latest === atEnd.had) return false
+      return latest?.isConnected !== false || latest.getRootNode() !== atEnd.had?.getRootNode()
+    },
+  }
+}
+
+/** To ask before something that has closed gives the focus back. React Aria does that with the
+    next picture, and only if nothing has the focus then. On a slow computer that is late.
+    Somebody can have gone to another line by then, and an agent can have moved that one away.
+    Its list sees to that. So whoever has gone on isn't taken back: the answer is the page
+    itself then, which has the focus at that moment, and keeps it.
+
+    Each opening has its own answer. One menu can hang on all lines of a list in turn, and open
+    again before React Aria has asked. */
+function useHasGoneOn(isOpen: boolean): () => boolean {
+  const [its, setIts] = useState(() => ({ isOpen: false, since: sinceItClosed() }))
+  if (isOpen !== its.isOpen) setIts({ isOpen, since: isOpen ? sinceItClosed() : its.since })
+  const { since } = its
+  useLayoutEffect(() => {
+    if (!isOpen) return
+    since.opens()
+    return since.closes
+  }, [isOpen, since])
+  return since.hasGoneOn
+}
+
 /** For whatever takes the focus when it opens: gives what React Aria asks where the focus goes
     back to. To what had it before, or if that is gone, where `returnTo` says. */
 export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
+  const hasGoneOn = useHasGoneOn(isOpen)
   const [before, setBefore] = useState<{ isOpen: boolean; had: () => HTMLElement | null }>({ isOpen: false, had: () => null })
   if (isOpen !== before.isOpen) setBefore({ isOpen, had: isOpen ? asItIs(document.activeElement) : before.had })
-  return focusAfter(returnTo, before.had)
+  const back = focusAfter(returnTo, before.had)
+  return (asked: { defaultTarget: Element | null }) => (hasGoneOn() ? document.body : back(asked))
 }
 
 /** React Aria proposes what had the focus before. But if that is gone, it proposes what is
@@ -269,7 +318,12 @@ export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
 export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElement | null = () => null) {
   return ({ defaultTarget }: { defaultTarget: Element | null }): HTMLElement | null => {
     const beside = defaultTarget instanceof HTMLElement ? defaultTarget : null
-    return had() ?? (returnTo ? returnTo() : beside) ?? document.querySelector('main')
+    const to = had() ?? (returnTo ? returnTo() : beside) ?? document.querySelector('main')
+    // To a line of a list React Aria doesn't give it at once. It tells the list, and that takes it
+    // when it is drawn next, also from another line that somebody has gone to by then. A line that
+    // has the focus now loses it as usual when somebody goes on.
+    if (lineOf(to) !== null) to?.focus({ preventScroll: true })
+    return to
   }
 }
 

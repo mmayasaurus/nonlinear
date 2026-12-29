@@ -77,11 +77,11 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
   const gone = useNextLine()
   // What was begun and not saved is kept, and the button says so.
   const add = isWritingAbout(writing.drafts, undefined) ? (
-    <Button look="primary" icon="write" onPress={onAdd} off={off} label="Go on writing about a new agent">
+    <Button data-setting="add-agent" look="primary" icon="write" onPress={onAdd} off={off} label="Go on writing about a new agent">
       Go on writing
     </Button>
   ) : (
-    <Button look="primary" icon="plus" onPress={onAdd} off={off}>
+    <Button data-setting="add-agent" look="primary" icon="plus" onPress={onAdd} off={off}>
       Add an agent
     </Button>
   )
@@ -95,7 +95,7 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
     return one ? `${what} ${one.name}, which is retired now` : `${what} an agent that isn’t in the crew any more`
   }
   return (
-    <CrewScreen page="crew" links={links} action={add}>
+    <CrewScreen page="crew" action={add}>
       <PaidKey names={members.filter(isPaid).map(({ crew }) => crew.name)} href={links.accounts} />
       <div className="crew-body">
         <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1}>
@@ -141,7 +141,7 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
             </>
           )}
           {retired.length > 0 && (
-            <section className="crew-retired" aria-label="Retired">
+            <section className="crew-retired" data-setting="retired" aria-label="Retired">
               <h2>Retired</h2>
               <ul ref={gone}>
                 {retired.map((one) => (
@@ -212,8 +212,8 @@ interface MemberProps {
   menu: ReactNode
 }
 
-function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, isPaid, menu }: MemberProps) {
-  const { words, color } = doingNow(work, on_shift)
+function Member({ member: { crew, last_heard, work }, href, isChosen, isPaid, menu }: MemberProps) {
+  const { words, color } = doingNow(work, crew.on_shift)
   const isLoud = color !== 'ink' && color !== 'mut'
   // On the ground of the one that is chosen some colors would be hard to read.
   const now = { color: `var(--${isChosen && color !== 'mut' ? 'ink' : color})` }
@@ -241,7 +241,7 @@ function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, 
           )}
         </span>
         <span className="crew-heard">
-          {last_heard === null ? 'Not yet' : on_shift ? <HeardAt at={last_heard} begins /> : <When at={last_heard} />}
+          {last_heard === null ? 'Not yet' : crew.on_shift ? <HeardAt at={last_heard} begins /> : <When at={last_heard} />}
         </span>
       </Leads>
       <span className="crew-more">{menu}</span>

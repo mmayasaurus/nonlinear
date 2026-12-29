@@ -2,8 +2,11 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { check } from './licenses.ts'
+
+// Some tests start a program or two. On a busy Mac that takes more than the usual limit.
+vi.setConfig({ testTimeout: 60_000 })
 
 let folder = ''
 beforeEach(() => {
@@ -382,6 +385,24 @@ test('a real build: tools are found in workers, styles, fonts and files', { time
     'script@1.0.0 is part of the page',
     'small@1.0.0 is part of the page',
     'worker@1.0.0 is part of the page',
+  ])
+})
+
+test('a folder with no Vite build can name its shipped files directly', () => {
+  rmSync(join(folder, 'dist'), { recursive: true })
+  write('src/worker.ts', 'export default {}')
+  lock({ 'node_modules/one': { version: '1.0.0', license: 'MIT', dev: true } })
+  expect(check(folder, { parts: ['src/worker.ts'] })).toEqual([])
+
+  lock({ 'node_modules/one': { version: '1.0.0', license: 'LGPL-3.0-or-later', dev: true } })
+  expect(check(folder, { parts: ['src/worker.ts'] })).toHaveLength(1)
+})
+
+test('an empty list of shipped files is no clean answer', () => {
+  write('src/worker.ts', 'export default {}')
+  lock({ 'node_modules/one': { version: '1.0.0', license: 'MIT', dev: true } })
+  expect(check(folder, { parts: [] })).toEqual([
+    'No shipped file was named, so nothing was looked at. Name at least one.',
   ])
 })
 

@@ -577,6 +577,8 @@ impl Nonlinear {
         tauri_plugin_single_instance::destroy(&self.app);
         self.end_the_turn();
         Turn::tidy(&self.app.config().identifier);
+        #[cfg(feature = "trial")]
+        crate::trial::wait_at_the_end();
         let now = std::mem::replace(&mut self.life().now, Now::NotYet);
         let (is_over, to_let_go) = match now {
             Now::Running(running) => (running.stop(), TO_LET_GO),

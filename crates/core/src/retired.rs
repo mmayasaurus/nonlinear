@@ -15,6 +15,7 @@ use crate::store::newest_event;
 use crate::teams::open_condition;
 use crate::things::Thing;
 use crate::undo::who_changed;
+use crate::undo_rules::held_after;
 use crate::views::shown;
 use crate::{Actor, ChangedSince, CoreError, Field, TrashKind, Tx};
 
@@ -100,6 +101,8 @@ fn own_no_more(tx: &Tx, issue: i64, crew: &[i64]) -> Result<(), CoreError> {
 fn owned(tx: &Tx, issue: i64, on: &[i64], off: &[i64]) -> Result<(), CoreError> {
     touch(tx, issue)?;
     Said::of_issue(issue)
+        // Opening a finished issue from the status menu is itself an edit.
+        .note("automatic", json!(null), json!(true))
         .field(
             Field::Owners,
             json!({ "add": off, "remove": on }),
@@ -169,7 +172,7 @@ pub(crate) fn is_about_an_owner(one: &ChangedSince) -> bool {
 }
 
 /// Puts somebody back into the crew who was retired in this step, and says so. If that was
-/// itself an undo, they get back what they owned until then, unless somebody else has it now.
+/// itself an undo, they get back what they owned unless a different choice of owners stands.
 pub(crate) fn bring_back_again(
     tx: &Tx,
     name: &str,
@@ -181,22 +184,22 @@ pub(crate) fn bring_back_again(
     let mut said = format!(
         "{name} is back in the crew. Its key is a new one, and what it had stays where it went."
     );
-    let (mut again, mut others) = (Vec::new(), Vec::new());
-    let last = step.iter().max().copied().unwrap_or_default();
+    let (mut again, mut others, mut nobody) = (Vec::new(), Vec::new(), Vec::new());
+    let then = step.iter().max().copied().unwrap_or_default();
+    let last = tx.call.map_or(i64::MAX, |call| call.step - 1);
     for issue in turned_in(conn, step, crew, "remove")? {
         // A finished one can have gone back to them in the meantime.
-        let is_theirs = "SELECT EXISTS(SELECT 1 FROM issue_owners WHERE issue_id = ?1
-             AND crew_id = ?2)";
-        if conn.query_row(is_theirs, [issue, crew], |r| r.get::<_, bool>(0))? {
+        let owners = "SELECT count(*) > 0, count(*) FILTER (WHERE crew_id = ?2) > 0
+                      FROM issue_owners WHERE issue_id = ?1";
+        let (has_owner, theirs): (bool, bool) =
+            conn.query_row(owners, [issue, crew], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        if theirs {
             again.push(issue_name(conn, issue)?);
             continue;
         }
-        // Whoever owned it beside them doesn't count.
-        let is_free = "SELECT NOT EXISTS(SELECT 1 FROM issue_owners WHERE issue_id = ?1)
-             OR NOT EXISTS(SELECT 1 FROM events
-                 WHERE id > ?2 AND issue_id = ?1 AND kind = 'issue.owners')";
-        if !conn.query_row(is_free, [issue, last], |r| r.get::<_, bool>(0))? {
-            others.push(issue_name(conn, issue)?);
+        if owners_chosen_since(conn, issue, crew, then, last)? {
+            let kept = if has_owner { &mut others } else { &mut nobody };
+            kept.push(issue_name(conn, issue)?);
             continue;
         }
         conn.execute(
@@ -212,13 +215,76 @@ pub(crate) fn bring_back_again(
             again.join(", ")
         ));
     }
-    if !others.is_empty() {
-        said.push_str(&format!(
-            " By now somebody else owns {}.",
-            others.join(", ")
-        ));
+    match others.as_slice() {
+        [] => {}
+        [one] => said.push_str(&format!(" {one} stays with those who own it now.")),
+        all => said.push_str(&format!(
+            " {} stay with those who own them now.",
+            all.join(", ")
+        )),
+    }
+    if !nobody.is_empty() {
+        said.push_str(&format!(" Nobody owns {} now.", nobody.join(", ")));
     }
     Ok(said)
+}
+
+/// The mark of an owner who was taken off because they had left. Taking somebody off by hand has
+/// none, also if the same edit opens the issue.
+const AUTOMATIC: &str = "it.after ->> 'automatic' IS NOT NULL";
+
+/// Whether the last change about this agent on this issue took it off because it left.
+pub(crate) fn left_with_it(
+    conn: &Connection,
+    issue: i64,
+    crew: Option<i64>,
+) -> Result<bool, CoreError> {
+    let sql = format!(
+        "SELECT EXISTS(
+             SELECT 1 FROM (
+                 SELECT after FROM events
+                 WHERE issue_id = ?1 AND kind = 'issue.owners'
+                   AND EXISTS(SELECT 1 FROM json_tree(after, '$.fields.owners') WHERE atom = ?2)
+                 ORDER BY id DESC LIMIT 1
+             ) it
+             WHERE EXISTS(SELECT 1 FROM json_each(it.after, '$.fields.owners.remove') WHERE value = ?2)
+               AND {AUTOMATIC})"
+    );
+    Ok(conn.query_row(&sql, params![issue, crew], |r| r.get(0))?)
+}
+
+/// A new choice of owners stands even if it left the issue with nobody. A choice
+/// from before the agent left can change only this agent's own part of the list.
+fn owners_chosen_since(
+    conn: &Connection,
+    issue: i64,
+    crew: i64,
+    then: i64,
+    last: i64,
+) -> Result<bool, CoreError> {
+    let sql = format!(
+        "SELECT it.step, max(EXISTS(SELECT 1 FROM json_each(it.after, '$.fields.owners.add')
+                                    WHERE value = ?2)),
+                         max(EXISTS(SELECT 1 FROM json_each(it.after, '$.fields.owners.remove')
+                                    WHERE value = ?2))
+         FROM events it WHERE it.issue_id = ?1 AND it.kind = 'issue.owners' AND it.op = 'edit'
+           AND NOT ({AUTOMATIC}) GROUP BY it.step"
+    );
+    let mut statement = conn.prepare(&sql)?;
+    let mut rows = statement.query([issue, crew])?;
+    while let Some(row) = rows.next()? {
+        let (choice, gave_it, took_it): (i64, bool, bool) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        let holds = held_after(conn, choice, last)?;
+        let counts = if holds {
+            choice > then || took_it
+        } else {
+            gave_it
+        };
+        if counts && holds != held_after(conn, choice, then)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The issues that somebody got in a step that took something back, or that they lost in it:

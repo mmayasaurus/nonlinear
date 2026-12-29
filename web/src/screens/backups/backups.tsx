@@ -8,7 +8,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import type { Snapshot } from '../../wire/Snapshot.ts'
-import { PreferencesColumn, PreferencesHead, type PreferencesPages } from '../preferences/head.tsx'
+import { PreferencesColumn, PreferencesHead } from '../preferences/head.tsx'
 import { counted, sizeInWords } from '../said/said.ts'
 import { inGroups, sharingADay, type BackupGroup, type Often } from './groups.ts'
 import './backups.css'
@@ -28,7 +28,6 @@ export interface SecondPlace {
 }
 
 export interface BackupsProps {
-  pages: PreferencesPages
   /** Every backup on this Mac, in any order. */
   snapshots: readonly Snapshot[]
   /** What all of them take on the disk, with their files. */
@@ -58,7 +57,7 @@ const DAY = 24 * 60 * 60_000
 
 /** Preferences, the page of the backups. */
 export function Backups({
-  pages, snapshots, bytes, failed, second, leftover, isRunning,
+  snapshots, bytes, failed, second, leftover, isRunning,
   onBackUp, onShowInFinder, onChooseSecond, onTakeAway, isTakingAway = false, onLookInside, opening = null, off,
 }: BackupsProps) {
   const times = snapshots.map(({ at }) => at)
@@ -71,8 +70,8 @@ export function Backups({
   const state = failed !== null ? 'trouble' : newest === null ? 'none' : warned ? 'warned' : 'fine'
   return (
     <div className="prefs">
-      <PreferencesHead on="backups" pages={pages} />
-      <PreferencesColumn label="Preferences, Backups">
+      <PreferencesHead on="backups" />
+      <PreferencesColumn label="Preferences, Backups" place="preferences-backups">
         <div className="backups-now" data-state={state}>
           {/* Not the mark of "all is well" beside a "but". */}
           <StatusMark kind={{ trouble: 'stuck', none: 'todo', warned: 'progress', fine: 'done' }[state]} size={22} silent />
@@ -100,7 +99,7 @@ export function Backups({
               </>
             )}
           </p>
-          <Button look={failed === null ? 'secondary' : 'primary'} isPending={isRunning} onPress={onBackUp} off={off}>
+          <Button data-setting="back-up-now" look={failed === null ? 'secondary' : 'primary'} isPending={isRunning} onPress={onBackUp} off={off}>
             {failed === null ? 'Back up now' : 'Try again'}
           </Button>
         </div>
@@ -149,7 +148,7 @@ export function Backups({
         )}
 
         {groups.length > 0 && (
-          <section className="backups-times" aria-label="Go back to an earlier time">
+          <section className="backups-times" data-setting="earlier-time" aria-label="Go back to an earlier time">
             <h2>Go back to an earlier time</h2>
             <p>Look inside first. Nothing changes until you say so.</p>
             <div className="backups-box">

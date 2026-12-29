@@ -1,0 +1,2301 @@
+//! Two versions of a page joined, case by case.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::time::{Duration, Instant};
+
+use super::check::Wrong;
+use super::compare::{Side, property_name};
+use super::join::{Joined, Place, join, join_if};
+use super::pieces::{PieceKind, pieces};
+use super::samples::SAMPLES;
+use super::spelling::keep_spelling;
+
+/// Nothing to ask about, and this is the text.
+fn joins(base: &str, first: &str, second: &str, text: &str) -> Joined {
+    let joined = join(base, first, second);
+    assert_eq!(joined.text, text, "from {base:?}, {first:?} and {second:?}");
+    assert_eq!(joined.places, [], "from {base:?}, {first:?} and {second:?}");
+    joined
+}
+
+/// One place with these words, and this is the text.
+fn asks(
+    [base, first, second]: [&str; 3],
+    text: &str,
+    [was, ours, theirs]: [Option<&str>; 3],
+) -> Joined {
+    let joined = join(base, first, second);
+    assert_eq!(joined.text, text, "from {base:?}, {first:?} and {second:?}");
+    let own = |words: Option<&str>| words.map(str::to_owned);
+    let places: Vec<_> = joined
+        .places
+        .iter()
+        .map(|place| (place.was.clone(), place.first.clone(), place.second.clone()))
+        .collect();
+    assert_eq!(places, [(own(was), own(ours), own(theirs))]);
+    joined
+}
+
+/// The words of a piece of the joined text.
+fn piece(joined: &Joined, number: u32) -> &str {
+    let piece = pieces(&joined.text)[number as usize];
+    joined.text[piece.from..piece.to].trim_end()
+}
+
+fn from_second(joined: &Joined) -> Vec<&str> {
+    let all = joined.second.iter();
+    all.map(|&number| piece(joined, number)).collect()
+}
+
+#[test]
+fn different_pieces_both_go_in() {
+    // What was there, what each made of it, and what comes out. No place is named in any.
+    let table: &[[&str; 4]] = &[
+        // Words.
+        [
+            "a a\n\nb b\n",
+            "a 1\n\nb b\n",
+            "a a\n\nb 2\n",
+            "a 1\n\nb 2\n",
+        ],
+        [
+            "a a\n\nb b\n",
+            "a a\n\nb 2\n",
+            "a 1\n\nb b\n",
+            "a 1\n\nb 2\n",
+        ],
+        ["a\n\nb\n\nc\n", "a\n\nc\n", "a\n\nb\n\nc c\n", "a\n\nc c\n"],
+        ["a\n\nb\n\nc\n", "a\n\nb\n", "b\n\nc\n", "b\n"],
+        ["a\n", "a\n\nb\n", "c\n\na\n", "c\n\na\n\nb\n"],
+        ["", "a\n", "b\n", "a\n\nb\n"],
+        ["a\n", "", "a\n\nb\n", "b\n"],
+        ["a\n\nb\n", "b\n", "a\n", ""],
+        // Headings.
+        [
+            "# A\n\nb\n",
+            "# A 1\n\nb\n",
+            "# A\n\nb 2\n",
+            "# A 1\n\nb 2\n",
+        ],
+        ["# A\n\nb\n", "## A\n\nb\n", "# A\n\nb 2\n", "## A\n\nb 2\n"],
+        // New words under a heading stay under it.
+        [
+            "# A\n\n# B\n",
+            "# A\n\n# New\n\nnew\n\n# B\n",
+            "# A\n\nof A\n\n# B\n",
+            "# A\n\nof A\n\n# New\n\nnew\n\n# B\n",
+        ],
+        // Lists.
+        [
+            "- a\n- b\n",
+            "- a 1\n- b\n",
+            "- a\n- b 2\n",
+            "- a 1\n- b 2\n",
+        ],
+        [
+            "- a\n- b\n",
+            "- a\n- n\n- b\n",
+            "- a\n- b\n- m\n",
+            "- a\n- n\n- b\n- m\n",
+        ],
+        [
+            "- a\n- b\n",
+            "- a\n- n\n- b\n",
+            "- a\n- m\n- b\n",
+            "- a\n- n\n- m\n- b\n",
+        ],
+        [
+            "- a\n- b\n",
+            "- a\n- n\n- b\n",
+            "- a\n  - m\n- b\n",
+            "- a\n  - m\n- n\n- b\n",
+        ],
+        [
+            "- a\n- b\n",
+            "- a\n  - n\n- b\n",
+            "- a\n- m\n- b\n",
+            "- a\n  - n\n- m\n- b\n",
+        ],
+        [
+            "- a\n  - b\n",
+            "- a 1\n  - b\n",
+            "- a\n  - b 2\n",
+            "- a 1\n  - b 2\n",
+        ],
+        // A new paragraph below a list doesn't come between its points.
+        [
+            "- a\n\nz\n",
+            "- a\n\nn\n\nz\n",
+            "- a\n- m\n\nz\n",
+            "- a\n- m\n\nn\n\nz\n",
+        ],
+        // Numbers count by themselves, so a new point in front changes none of those behind it.
+        [
+            "1. a\n2. b\n",
+            "1. n\n2. a\n3. b\n",
+            "1. a\n2. b 2\n",
+            "1. n\n2. a\n2. b 2\n",
+        ],
+        // Boxes.
+        [
+            "- [ ] a\n- [ ] b\n",
+            "- [x] a\n- [ ] b\n",
+            "- [ ] a\n- [x] b\n",
+            "- [x] a\n- [x] b\n",
+        ],
+        // Quotes and callouts.
+        [
+            "> a a\n>\n> b b\n",
+            "> a 1\n>\n> b b\n",
+            "> a a\n>\n> b 2\n",
+            "> a 1\n>\n> b 2\n",
+        ],
+        [
+            "> [!note] A\n> b b\n",
+            "> [!note] A 1\n> b b\n",
+            "> [!note] A\n> b 2\n",
+            "> [!note] A 1\n> b 2\n",
+        ],
+        [
+            "> a\n\nz\n",
+            "> a\n\nn\n\nz\n",
+            "> a\n>\n> m\n\nz\n",
+            "> a\n>\n> m\n\nn\n\nz\n",
+        ],
+        // Tables.
+        [
+            "| a |\n|---|\n| 1 |\n",
+            "| a |\n|---|\n| 1 |\n| 2 |\n",
+            "| b |\n|---|\n| 1 |\n",
+            "| b |\n|---|\n| 1 |\n| 2 |\n",
+        ],
+        // A new row stays with its table, also beside a new paragraph below it.
+        [
+            "| a |\n|---|\n| 1 |\n\nz\n",
+            "| a |\n|---|\n| 1 |\n\nn\n\nz\n",
+            "| a |\n|---|\n| 1 |\n| 2 |\n\nz\n",
+            "| a |\n|---|\n| 1 |\n| 2 |\n\nn\n\nz\n",
+        ],
+        // Two new tables at one spot are two.
+        [
+            "a\n",
+            "a\n\n| n |\n|---|\n| 1 |\n",
+            "a\n\n| m |\n|---|\n| 1 |\n",
+            "a\n\n| n |\n|---|\n| 1 |\n\n| m |\n|---|\n| 1 |\n",
+        ],
+        // Code and HTML.
+        [
+            "```\na\n\nb\n```\n\nz z\n",
+            "```\na\n\nb 1\n```\n\nz z\n",
+            "```\na\n\nb\n```\n\nz 2\n",
+            "```\na\n\nb 1\n```\n\nz 2\n",
+        ],
+        [
+            "<details>\n\na a\n\n</details>\n",
+            "<details>\n\na 1\n\n</details>\n",
+            "<details>\n\na a\n\nb\n\n</details>\n",
+            "<details>\n\na 1\n\nb\n\n</details>\n",
+        ],
+        [
+            "a\n\n---\n\nb\n",
+            "a\n\nb\n",
+            "a\n\n---\n\nb 2\n",
+            "a\n\nb 2\n",
+        ],
+        // Properties.
+        [
+            "---\na: 1\n---\nz\n",
+            "---\na: 1\nn: 1\n---\nz\n",
+            "---\na: 1\nm: 1\n---\nz\n",
+            "---\na: 1\nn: 1\nm: 1\n---\nz\n",
+        ],
+        [
+            "z\n",
+            "---\nn: 1\n---\nz\n",
+            "---\nm: 1\n---\nz\n",
+            "---\nn: 1\nm: 1\n---\nz\n",
+        ],
+        [
+            "z\n",
+            "n\n\nz\n",
+            "---\nm: 1\n---\nz\n",
+            "---\nm: 1\n---\n\nn\n\nz\n",
+        ],
+        // Also if they came in the stead of something.
+        [
+            "z\n",
+            "---\nn: 1\n---\n\nn n\n",
+            "m\n\nz\n",
+            "---\nn: 1\n---\n\nm\n\nn n\n",
+        ],
+        // Notes and targets of links.
+        [
+            "a[^1] [b]\n\n[^1]: c c\n\n[b]: /d\n",
+            "a[^1] [b]\n\n[^1]: c 1\n\n[b]: /d\n",
+            "a[^1] [b]\n\n[^1]: c c\n\n[b]: /e\n",
+            "a[^1] [b]\n\n[^1]: c 1\n\n[b]: /e\n",
+        ],
+        // Other languages.
+        [
+            "請求\n\nنص\n",
+            "請求一\n\nنص\n",
+            "請求\n\nنص ثان\n",
+            "請求一\n\nنص ثان\n",
+        ],
+        ["👩‍👩‍👧‍👦\n\n🇦🇹\n", "👩‍👩‍👧\n\n🇦🇹\n", "👩‍👩‍👧‍👦\n\n🇦🇹🇩🇪\n", "👩‍👩‍👧\n\n🇦🇹🇩🇪\n"],
+        // Blank lines are nobody's words.
+        ["a\n\nb\n", "a\n\n\n\nb\n", "a\n\nb 2\n", "a\n\n\n\nb 2\n"],
+        ["a\n\nb\n", "a 1\n\nb\n", "a\n\n\n\nb\n", "a 1\n\n\n\nb\n"],
+        // The end.
+        ["a\n\nb\n", "a 1\n\nb\n", "a\n\nb", "a 1\n\nb"],
+        ["a\n\nb", "a 1\n\nb", "a\n\nb\n", "a 1\n\nb\n"],
+        ["a\n\nb", "a 1\n\nb", "a\n\nb\n\nc", "a 1\n\nb\n\nc"],
+    ];
+    assert_eq!(table.len(), 41);
+    for [base, first, second, text] in table {
+        joins(base, first, second, text);
+    }
+}
+
+#[test]
+fn a_new_paragraph_beside_a_changed_one_is_no_clash() {
+    let base = "one one\n\ntwo two\n";
+    let added = "one one\n\nnew\n\ntwo two\n";
+    for changed in ["one 1\n\ntwo two\n", "one one\n\ntwo 2\n"] {
+        let text = changed.replacen("\n\n", "\n\nnew\n\n", 1);
+        joins(base, added, changed, &text);
+        joins(base, changed, added, &text);
+    }
+}
+
+#[test]
+fn two_new_ones_at_one_spot_both_stay() {
+    let joined = joins(
+        "a\n\nb\n",
+        "a\n\nfirst\n\nb\n",
+        "a\n\nsecond\n\nb\n",
+        "a\n\nfirst\n\nsecond\n\nb\n",
+    );
+    assert_eq!(from_second(&joined), ["second"]);
+}
+
+#[test]
+fn identical_texts_have_nothing_from_the_second_alone() {
+    let both = "We leave on Sunday.\n";
+    assert!(
+        joins("We leave on Monday.\n", both, both, both)
+            .second
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_shared_change_is_left_out_of_the_second_ones_pieces() {
+    let base = "We leave on Monday.\n\nBring the keys.\n";
+    let first = "We leave on Sunday.\n\nBring the keys.\n";
+    let second = "We leave on Sunday.\n\nBring the tickets.\n";
+    assert_eq!(
+        from_second(&joins(base, first, second, second)),
+        ["Bring the tickets."]
+    );
+}
+
+#[test]
+fn the_same_change_is_in_once() {
+    let base = "a a\n\nb b\n\nc\n";
+    joins(
+        base,
+        "a 1\n\nb b\n\nc\n\nnew\n",
+        "a 1\n\nb 2\n\nc\n\nnew\n",
+        "a 1\n\nb 2\n\nc\n\nnew\n",
+    );
+    // Both wrote the same new one, among others.
+    joins(
+        "a\n",
+        "a\n\np\n\nq\n",
+        "a\n\nq\n\nr\n",
+        "a\n\np\n\nq\n\nr\n",
+    );
+    // One just wrote it, the other wrote it instead of the next.
+    let (wrote, instead) = ("a\n\nThis is new.\n\nc\n", "a\n\nThis is new.\n");
+    joins("a\n\nc\n", wrote, instead, instead);
+    joins("a\n\nc\n", instead, wrote, instead);
+    // A short word doesn't tell. So one of them was new, and the other one came from "c".
+    joins(
+        "- a\n- c\n",
+        "- a\n- x\n- c\n",
+        "- a\n- x\n",
+        "- a\n- x\n- x\n",
+    );
+    // Both took the same out.
+    joins(base, "a a\n\nc\n", "b b\n\nc\n", "c\n");
+}
+
+/// Each of them set another one to the same words. That is no change that both made.
+#[test]
+fn two_pieces_that_come_to_say_the_same_stay_two() {
+    let table = |a: &str, c: &str| {
+        format!("| step | when |\n|---|---|\n| {a} |\n| read it | later |\n| {c} |\n")
+    };
+    let (write_it, send_it, dropped) = ("write it | early", "send it | never", "dropped | -");
+    joins(
+        &table(write_it, send_it),
+        &table(dropped, send_it),
+        &table(write_it, dropped),
+        &table(dropped, dropped),
+    );
+    joins(
+        "- write the plan\n- ask the owner\n- ship it\n",
+        "- done\n- ask the owner\n- ship it\n",
+        "- write the plan\n- done\n- ship it\n",
+        "- done\n- done\n- ship it\n",
+    );
+    joins(
+        "Write the plan.\n\nAsk the owner.\n\nz\n",
+        "To do.\n\nAsk the owner.\n\nz\n",
+        "Write the plan.\n\nTo do.\n\nz\n",
+        "To do.\n\nTo do.\n\nz\n",
+    );
+    // To words that another one had before.
+    joins(
+        "- yes\n- open\n- no\n- open\n",
+        "- no\n- open\n- no\n- open\n",
+        "- yes\n- open\n- no\n- yes\n",
+        "- no\n- open\n- no\n- yes\n",
+    );
+}
+
+#[test]
+fn two_equal_boxes_ticked_by_each() {
+    let page = |a: &str, b: &str| format!("Intro.\n\n- [{a}] Test\n- [{b}] Test\n\nEnd.\n");
+    joins(
+        &page(" ", " "),
+        &page("x", " "),
+        &page(" ", "x"),
+        &page("x", "x"),
+    );
+    joins(
+        &page(" ", " "),
+        &page(" ", "x"),
+        &page("x", " "),
+        &page("x", "x"),
+    );
+    // Also if the second one does more than that.
+    joins(
+        &page(" ", " "),
+        &page("x", " "),
+        &format!(
+            "{}\nmore\n",
+            page(" ", "x").replace("- [x]", "- new\n- [x]")
+        ),
+        &format!(
+            "{}\nmore\n",
+            page("x", "x").replacen("Test\n", "Test\n- new\n", 1)
+        ),
+    );
+}
+
+#[test]
+fn the_same_row_at_two_spots_is_two_rows() {
+    let table = |top: &str, end: &str| format!("| when |\n|---|\n{top}| early |\n| later |\n{end}");
+    let row = "| nobody |\n";
+    joins(
+        &table("", ""),
+        &table(row, ""),
+        &table("", row),
+        &table(row, row),
+    );
+    joins(
+        &table("", ""),
+        &table("", row),
+        &table("", row),
+        &table("", row),
+    );
+}
+
+#[test]
+fn a_sentence_written_anew_behind_a_paragraph_cut_in_two() {
+    let long = "We count the time from the last word, and we ask nobody about it.";
+    let halves = "We count the time from the last word.\n\nWe ask nobody about it, ever.";
+    let (limit, other) = ("The limit is 30 minutes.", "The limit is 45 minutes.");
+    let anew = "Claims end when an agent went silent.";
+    asks(
+        [
+            &format!("{long}\n\n{limit}\n"),
+            &format!("{long}\n\n{other}\n"),
+            &format!("{halves}\n\n{anew}\n"),
+        ],
+        &format!("{halves}\n\n{other}\n"),
+        [Some(limit), Some(other), Some(anew)],
+    );
+    asks(
+        [
+            &format!("{long}\n\n{limit}\n"),
+            &format!("{long}\n"),
+            &format!("{halves}\n\n{anew}\n"),
+        ],
+        &format!("{halves}\n"),
+        [Some(limit), None, Some(anew)],
+    );
+}
+
+#[test]
+fn a_short_answer_at_two_places_is_two_answers() {
+    let base = "# Now?\n\n# Later?\n";
+    joins(
+        base,
+        "# Now?\n\n- yes\n\n# Later?\n",
+        "# Now?\n\n# Later?\n\n- yes\n",
+        "# Now?\n\n- yes\n\n# Later?\n\n- yes\n",
+    );
+    // A long one that both wrote is there once, where the first one put it.
+    let long = "Everybody who reads this page can see what the other one wrote.";
+    joins(
+        base,
+        &format!("# Now?\n\n{long}\n\n# Later?\n"),
+        &format!("# Now?\n\n# Later?\n\n{long}\n"),
+        &format!("# Now?\n\n{long}\n\n# Later?\n"),
+    );
+}
+
+#[test]
+fn the_same_sentence_is_a_place_and_never_a_mixture() {
+    for [base, first, second] in [
+        [
+            "A claim ends after 30 quiet minutes.",
+            "A claim ends after 45 quiet minutes, or when you say so.",
+            "Claims end when an agent has been silent for half an hour.",
+        ],
+        [
+            "The limit is 30.",
+            "The limit is 45.",
+            "The limit is 45 minutes.",
+        ],
+        ["- [ ] one", "- [x] one 1", "- [x] one 2"],
+    ] {
+        asks(
+            [base, first, second],
+            first,
+            [Some(base), Some(first), Some(second)],
+        );
+    }
+    // Both made the same of it.
+    joins(
+        "The limit is 30.",
+        "The limit is 45.",
+        "The limit is 45.",
+        "The limit is 45.",
+    );
+    joins("- [ ] one", "- [x] one", "- [x] one", "- [x] one");
+}
+
+#[test]
+fn a_sentence_written_anew_is_a_place_and_not_two_sentences() {
+    let base = "# A\n\nThe owner decides.\n\nz\n";
+    let first = "# A\n\nNobody waits here.\n\nz\n";
+    let second = "# A\n\nEach agent asks before.\n\nz\n";
+    let joined = asks(
+        [base, first, second],
+        first,
+        [
+            Some("The owner decides."),
+            Some("Nobody waits here."),
+            Some("Each agent asks before."),
+        ],
+    );
+    assert_eq!(
+        piece(&joined, joined.places[0].piece.unwrap()),
+        "Nobody waits here."
+    );
+    assert!(joined.second.is_empty());
+}
+
+#[test]
+fn what_came_in_the_stead_of_others_belongs_to_the_place() {
+    // Two paragraphs became three others. The other side changed one of the two.
+    let base = "top\n\none old thing\n\nmore of that\n\nend\n";
+    let anew = "top\n\nfirst\n\nsecond\n\nthird\n\nend\n";
+    let changed = "top\n\none old thing\n\nmore of this\n\nend\n";
+    asks(
+        [base, changed, anew],
+        changed,
+        [
+            Some("one old thing\n\nmore of that"),
+            Some("one old thing\n\nmore of this"),
+            Some("first\n\nsecond\n\nthird"),
+        ],
+    );
+    asks(
+        [base, anew, changed],
+        anew,
+        [
+            Some("one old thing\n\nmore of that"),
+            Some("first\n\nsecond\n\nthird"),
+            Some("one old thing\n\nmore of this"),
+        ],
+    );
+}
+
+#[test]
+fn taken_out_here_and_changed_there_is_a_place() {
+    let (base, without, changed) = ("a\n\nb b\n\nc\n", "a\n\nc\n", "a\n\nb 2\n\nc\n");
+    let joined = asks(
+        [base, without, changed],
+        without,
+        [Some("b b"), None, Some("b 2")],
+    );
+    assert_eq!(joined.places[0].piece, None);
+    let joined = asks(
+        [base, changed, without],
+        changed,
+        [Some("b b"), Some("b 2"), None],
+    );
+    assert_eq!(piece(&joined, joined.places[0].piece.unwrap()), "b 2");
+}
+
+#[test]
+fn a_paragraph_made_two_and_two_made_one() {
+    let one = "top\n\nAgents ask before they start. Nobody waits for an answer.\n\nend\n";
+    let two = "top\n\nAgents ask before they start.\n\nNobody waits for an answer.\n\nend\n";
+    // Beside other changes, it is just done.
+    joins(
+        one,
+        &one.replace("top", "top 1"),
+        two,
+        &two.replace("top", "top 1"),
+    );
+    joins(
+        two,
+        &two.replace("end", "end 1"),
+        one,
+        &one.replace("end", "end 1"),
+    );
+    // If the other side changed words in it, those would be there twice.
+    let reworded = one.replace("an answer", "a reply");
+    asks(
+        [one, &reworded, two],
+        &reworded,
+        [
+            Some("Agents ask before they start. Nobody waits for an answer."),
+            Some("Agents ask before they start. Nobody waits for a reply."),
+            Some("Agents ask before they start.\n\nNobody waits for an answer."),
+        ],
+    );
+    let reworded = two.replace("an answer", "a reply");
+    asks(
+        [two, &reworded, one],
+        &reworded,
+        [
+            Some("Agents ask before they start.\n\nNobody waits for an answer."),
+            Some("Agents ask before they start.\n\nNobody waits for a reply."),
+            Some("Agents ask before they start. Nobody waits for an answer."),
+        ],
+    );
+}
+
+/// Nobody can tell that these halves are from one paragraph, so they are found by their words.
+#[test]
+fn a_half_is_never_there_twice() {
+    let twice = |joined: &Joined, words: &str| joined.text.matches(words).count() > 1;
+    let base = "Agents ask before they start and nobody ever waits for an answer.\n";
+    let first = "Agents ask before they start and nobody ever waits for a quick answer.\n";
+    let second = "Agents ask before anything that costs money or takes long.\n\n\
+                  After that they start and nobody ever waits for an answer.\n";
+    for (first, second) in [(first, second), (second, first)] {
+        let joined = join(base, first, second);
+        assert!(!twice(&joined, "Agents ask before"), "{joined:?}");
+        assert!(!twice(&joined, "nobody ever waits"), "{joined:?}");
+        assert!(!joined.places.is_empty());
+    }
+    // One half was put far away, and what stood beside it was taken out by the first one.
+    let base = "<div>\nold\n</div>\n\nEverybody waits for an answer here.\n\n\
+                a\n\nb\n\nc\n\nd\n\nThese are the last words.\n";
+    let first = base.replace("<div>\nold\n</div>\n\n", "");
+    let second = "```\ncode\n```\n\na\n\nb\n\nc\n\nd\n\n\
+                  These are the last words. Everybody waits for an answer here.\n";
+    let joined = join(base, &first, second);
+    assert!(!twice(&joined, "Everybody waits"), "{joined:?}");
+    assert!(!joined.places.is_empty());
+}
+
+#[test]
+fn a_table_and_the_properties_stay_whole() {
+    // The first one wrote everything anew, and the middle of that is in its table.
+    joins(
+        "This was the first of it.\n\nAnd that was the rest.\n",
+        "eins\n\n| h |\n|---|\n| 1 |\n| 2 |\n",
+        "This was the first of it.\n\nnew\n\nAnd that was the rest.\n",
+        "eins\n\n| h |\n|---|\n| 1 |\n| 2 |\n\nnew\n",
+    );
+    // Properties didn't come in the stead of the heading that went.
+    joins(
+        "## a\n",
+        "## n\n\n## a\n",
+        "---\np: 1\n---\n",
+        "---\np: 1\n---\n\n## n\n",
+    );
+    // Nor did a new row in the stead of what stood below the table.
+    joins(
+        "| h |\n|---|\n| 1 |\n\nbelow\n",
+        "| h |\n|---|\n| 1 |\n\nn\n\nbelow\n",
+        "| h |\n|---|\n| 1 |\n| 2 |\n",
+        "| h |\n|---|\n| 1 |\n| 2 |\n\nn\n",
+    );
+    // A row with the words of a paragraph isn't that paragraph, or it would leave its table.
+    joins(
+        "x\n\na b c d\n",
+        "x\n\nn\n\na b c d\n",
+        "x\n\n| h |\n|---|\n| 1 |\n| a b c d e |\n",
+        "x\n\nn\n\n| h |\n|---|\n| 1 |\n| a b c d e |\n",
+    );
+}
+
+#[test]
+fn the_same_words_as_something_else_are_a_change() {
+    // Under a paragraph it is code, and under a point it is a point.
+    let base = "a\n\n    - b\n\nc c\n";
+    let second = "- a\n\n    - b\n\nc c\n";
+    let first = base.replace("c c", "c 1");
+    joins(base, &first, second, &second.replace("c c", "c 1"));
+}
+
+#[test]
+fn a_moved_piece_takes_the_others_words_along() {
+    let [one, two, three] = ["One of us asks.", "Nobody waits long.", "That is all here."];
+    let page = |parts: [&str; 3]| parts.join("\n\n") + "\n";
+    let base = page([one, two, three]);
+    let moved = page([two, three, one]);
+    let changed = page(["One of us always asks.", two, "That is all here now."]);
+    let text = page([two, "That is all here now.", "One of us always asks."]);
+    joins(&base, &moved, &changed, &text);
+    let joined = joins(&base, &changed, &moved, &text);
+    assert_eq!(from_second(&joined), ["One of us always asks."]);
+    // A tick goes along too, however short the words are.
+    let list = "- [ ] milk\n- [ ] bread\n- [ ] eggs\n";
+    let moved = "- [ ] bread\n- [ ] eggs\n- [ ] milk\n";
+    let ticked = "- [x] milk\n- [ ] bread\n- [ ] eggs\n";
+    let text = "- [ ] bread\n- [ ] eggs\n- [x] milk\n";
+    joins(list, moved, ticked, text);
+    joins(list, ticked, moved, text);
+    joins(list, moved, moved, moved);
+}
+
+/// The words of a sentence are back in another piece, though the first one took them out.
+#[test]
+fn half_a_sentence_doesnt_come_back_unasked() {
+    let line = "> The first line of it says this.\n";
+    let base = format!("{line}> The second one names the price of all.\n");
+    let cut = format!(
+        "{line}# New\n> But then, the second one names the price\n\
+         and goes on about many other things that nobody asked about.\n"
+    );
+    let joined = join(&base, line, &cut);
+    assert!(!joined.text.contains("names the price"), "{joined:?}");
+    let named = joined
+        .places
+        .iter()
+        .filter_map(|place| place.second.as_deref());
+    assert!(
+        named
+            .into_iter()
+            .any(|words| words.contains("names the price"))
+    );
+}
+
+/// Each side set another one to the same long sentence.
+#[test]
+fn the_same_long_sentence_in_the_stead_of_two_is_there_twice() {
+    let long = "We don't know this yet, so we ask everybody who was there on that day.";
+    let page = |a: &str, c: &str| format!("{a}\n\nThis stays as it is.\n\n{c}\n");
+    let (a, c) = ("Who opened the door?", "When was it closed?");
+    joins(
+        &page(a, c),
+        &page(long, c),
+        &page(a, long),
+        &page(long, long),
+    );
+}
+
+/// "no" went and "no" came, so counting says nothing. Where each stands does.
+#[test]
+fn short_words_that_change_places_are_no_question() {
+    joins(
+        "# A\n\n- done\n- no\n- done\n\nThe end of it.\n",
+        "# A\n\n- no\n- no\n- done\n\nThe end of it.\n",
+        "# A\n\n- no\n- done\n- done\n\nThe end of it.\n",
+        "# A\n\n- no\n- done\n- done\n\nThe end of it.\n",
+    );
+}
+
+/// Two were written anew, and the other side changed one of them. Only that one is a place.
+#[test]
+fn as_many_as_went_came_in_their_stead_one_by_one() {
+    let page = |a: &str, b: &str| format!("top\n\n{a}\n\n{b}\n\nThis is the end.\n");
+    let (one, two) = (
+        "The owner decides that alone.",
+        "Claims end after half an hour.",
+    );
+    let (anew, also) = (
+        "Whoever is awake may choose.",
+        "Nothing lasts longer than lunch.",
+    );
+    let changed = "Claims end after one hour.";
+    asks(
+        [&page(one, two), &page(one, changed), &page(anew, also)],
+        &page(anew, changed),
+        [Some(two), Some(changed), Some(also)],
+    );
+}
+
+/// The first one moved a sentence to where one stood that is much like it.
+#[test]
+fn a_sentence_that_was_moved_isnt_taken_for_another() {
+    let [one, two, three] = [
+        "Ask them about the first door.",
+        "Nobody waits here for long.",
+        "Ask them about the last door.",
+    ];
+    let page = |parts: [&str; 3]| parts.join("\n\n") + "\n";
+    joins(
+        &page([one, two, three]),
+        &page([three, "Something new stands here.", two]),
+        &page([one, two, "Ask them about the last door today."]),
+        &page([
+            "Ask them about the last door today.",
+            "Something new stands here.",
+            two,
+        ]),
+    );
+}
+
+/// "open" that went and "open" that came in the stead of "dropped" are no halves of one.
+#[test]
+fn single_words_have_no_halves() {
+    let page = |lines: &str| format!("- done\n{lines}\nThe end of it.\n");
+    let joined = join(
+        &page("- open\n- ask everybody about it\n- no\n- dropped\n"),
+        &page("- open\n- ask everybody about it\n- write it all down\n- no\n"),
+        &page("- ask everybody about it\n- no\n- open\n"),
+    );
+    assert_eq!(joined.places.len(), 1, "{joined:?}");
+}
+
+/// It may be another one. So the tick doesn't go there by itself.
+#[test]
+fn a_box_that_was_moved_and_reworded_gets_no_tick_unasked() {
+    let rest = "- [ ] close the windows\n- [ ] lock the front door\n";
+    let base = format!("- [ ] ask them about it\n{rest}");
+    let moved = format!("{rest}- [ ] ask here about it\n");
+    let ticked = base.replacen("[ ]", "[x]", 1);
+    asks(
+        [&base, &moved, &ticked],
+        &moved,
+        [
+            Some("- [ ] ask them about it"),
+            Some("- [ ] ask here about it"),
+            Some("- [x] ask them about it"),
+        ],
+    );
+}
+
+/// Most of it stands somewhere else now, and both changed words in it.
+#[test]
+fn a_page_turned_around_isnt_given_up() {
+    let page = |order: &dyn Fn(usize) -> usize, more: &dyn Fn(usize) -> &'static str| {
+        let all = (0..200).map(order);
+        all.map(|i| format!("Text {i} is here now{}{}.\n\n", i * 3, more(i)))
+            .collect::<String>()
+    };
+    let as_is = |i: usize| i;
+    let base = page(&as_is, &|_| "");
+    let first = page(&as_is, &|i| if i % 2 == 0 { " mine" } else { "" });
+    let mixed = |i: usize| (i * 7_919) % 200;
+    let second = page(&mixed, &|i| if i % 4 == 0 { " theirs" } else { "" });
+    let joined = join(&base, &first, &second);
+    assert!(joined.places.len() > 1);
+    let named = |place: &Place| place.first.as_ref().map_or(0, String::len);
+    assert!(joined.places.iter().all(|place| named(place) < 200));
+}
+
+/// The two have half of their words in common, but each has a far better match: itself.
+#[test]
+fn two_that_change_places_arent_taken_for_each_other() {
+    let point =
+        |more: &str| format!("- quiet was has the price now many{more} so after what of read\n");
+    let code = |more: &str| format!("```\nwork{more} was of the price now\n```\n");
+    let base = format!("The top.\n\n{}\n{}", point(""), code(""));
+    let first = format!("The top of it.\n\n{}\n{}", point(""), code(" one"));
+    let second = format!("The top.\n\n{}\n{}", code(" two three"), point(" four"));
+    let joined = join(&base, &first, &second);
+    assert_eq!(joined.text.matches("```\nwork").count(), 1, "{joined:?}");
+    assert_eq!(joined.text.matches("- quiet").count(), 1, "{joined:?}");
+    assert_eq!(joined.places.len(), 1);
+}
+
+/// The second one's ticked box at the top can be the one that was at the end, or another one. The
+/// first one ticked the one at the end. So somebody has to look, and both boxes are there.
+#[test]
+fn a_short_box_that_is_ticked_elsewhere_is_asked_about() {
+    let long = "- [ ] close the windows\n";
+    let boxes = "- [ ] open\n- [ ] done\n- [ ] open\n";
+    let base = format!("{long}{boxes}- [ ] done\n");
+    let first = format!("{long}{boxes}- [x] done\n");
+    let second = format!("{long}- [x] done\n{boxes}");
+    let joined = join(&base, &first, &second);
+    assert_eq!(joined.text.matches("- [x] done").count(), 2, "{joined:?}");
+    assert_eq!(joined.places.len(), 1, "{joined:?}");
+    let joined = join(&base, &second, &first);
+    assert_eq!(joined.places.len(), 1, "{joined:?}");
+}
+
+/// The second one moved a short line and wrote something else where it stood. Nobody else
+/// touched the list, so it is as the second one has it.
+#[test]
+fn a_short_line_that_was_moved_stays_where_it_was_put() {
+    let page = |lines: &[&str], end: &str| {
+        let lines: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        format!("# Today\n\n{lines}\n{end}\n")
+    };
+    let (bank, rent) = ("- Call the bank today", "- Pay the rent for January");
+    let heating = "- Write to the landlord about the heating";
+    let head = [
+        "| What | State |\n|---|---|",
+        "| Call the bank today | open |",
+    ];
+    let (key, lamp) = ("| Key | - |", "| Buy a lamp for the hall | open |");
+    let lists: [[Vec<&str>; 2]; 4] = [
+        [
+            vec![bank, "- Milk", rent],
+            vec![bank, heating, rent, "- Milk"],
+        ],
+        [
+            vec![bank, "- Milk", rent],
+            vec!["- Milk", bank, rent, heating],
+        ],
+        [
+            vec![bank, "- Milk", rent, "- Milk"],
+            vec!["- Milk", bank, heating, rent, "- Milk"],
+        ],
+        [
+            vec![head[0], head[1], key],
+            vec![head[0], key, head[1], lamp],
+        ],
+    ];
+    let (end, other) = ("The end of it all.", "The end of it all, for now.");
+    for [was, now] in lists {
+        let [base, first] = [end, other].map(|end| page(&was, end));
+        let [second, both] = [end, other].map(|end| page(&now, end));
+        joins(&base, &first, &second, &both);
+        joins(&base, &second, &first, &both);
+    }
+}
+
+/// "to do" has a word of the sentence that went, and "yes" is all that "- yes" said. Neither is
+/// half of it. Both are something new, and stand where they were written.
+#[test]
+fn a_new_short_word_is_no_half_of_a_sentence() {
+    let page = |lines: &str, end: &str| format!("{lines}\n## The end\n\n{end}\n");
+    let (end, other) = ("The end of it all.", "The end of it all, for now.");
+    for [was, now] in [
+        [
+            "- to do\n- Bring the bags to the car\n- Call them about it\n",
+            "- to do\n- dropped\n- Call them about it\n- to do\n",
+        ],
+        // Two of four words are in the sentence that went. But "yes" came for all of it.
+        [
+            "- Ask them to the party\n- Buy bread and milk\n- yes\n",
+            "- yes\n- Buy bread and milk\n- yes\n- going to the beach\n",
+        ],
+        // The long line has a word of "to do" and two of the first sentence. It is made of neither.
+        [
+            "- Read one page aloud\n- Buy bread and milk\n- to do\n- Call the bank today\n",
+            "- Clean every window in our house\n- Buy bread and milk\n\
+             - Bring that page aloud to them at noon, not later\n- Call the bank today\n",
+        ],
+        [
+            "## Did it rain?\n\n- yes\n",
+            "yes\n\nyes\n\n## Did it rain?\n\n- it rained all day long\n",
+        ],
+    ] {
+        // And the same backwards.
+        for [was, now] in [[was, now], [now, was]] {
+            let (base, first) = (page(was, end), page(was, other));
+            let (second, both) = (page(now, end), page(now, other));
+            joins(&base, &first, &second, &both);
+            joins(&base, &second, &first, &both);
+        }
+    }
+}
+
+/// One sorts the list and the other ticks it. A place or two at the list are fine. But what was
+/// changed elsewhere has nothing to do with it.
+#[test]
+fn a_list_that_is_sorted_here_and_ticked_there_keeps_the_rest_joined() {
+    let page = |day: &str, list: &str, costs: &str| {
+        format!(
+            "# Week\n\nWe go on {day}, all of us.\n\n## Shopping\n\n{list}\n\
+             ## Costs\n\nAbout {costs} for the week.\n"
+        )
+    };
+    let base = "- [ ] Milk\n- [x] Bread\n- [ ] Eggs\n- [x] Apples\n- [ ] Cheese\n";
+    let ticked = "- [x] Milk\n- [ ] Eggs\n- [ ] Cheese\n";
+    let sorted = "- [x] Apples\n- [x] Bread\n- [ ] Cheese\n- [ ] Eggs\n- [ ] Milk\n- [ ] Tea\n";
+    let only_milk = base.replacen("[ ]", "[x]", 1);
+    let around = "- [ ] Cheese\n- [x] Apples\n- [ ] Eggs\n- [x] Bread\n- [ ] Milk\n";
+    for [first, second] in [[ticked, sorted], [&only_milk, around], [&only_milk, sorted]] {
+        let base = page("Saturday", base, "80");
+        let (here, there) = (page("Saturday", first, "80"), page("Sunday", second, "95"));
+        for joined in [join(&base, &here, &there), join(&base, &there, &here)] {
+            assert!(
+                joined.text.contains("We go on Sunday, all of us."),
+                "{joined:?}"
+            );
+            assert!(joined.text.contains("About 95 for the week."), "{joined:?}");
+            assert!(joined.places.len() <= 3, "{joined:?}");
+            let named = joined
+                .places
+                .iter()
+                .filter_map(|place| place.second.as_deref());
+            let all = named.fold(joined.text.clone(), |all, words| all + words);
+            for name in ["Milk", "Eggs", "Cheese"] {
+                assert!(all.contains(name), "{name}: {joined:?}");
+            }
+            // Nobody ticked these.
+            for name in ["Eggs", "Cheese", "Tea"] {
+                assert!(!joined.text.contains(&format!("[x] {name}")), "{joined:?}");
+            }
+        }
+    }
+}
+
+/// The same lines, each once, in another order: somebody sorted them, and each is itself.
+#[test]
+fn a_line_of_a_sorted_list_is_itself() {
+    let page = |list: &str| format!("# Shopping\n\n{list}\nThe end.\n");
+    joins(
+        &page("- [ ] Apples\n- [ ] Cheese\n- [ ] Salt\n- [ ] Milk\n"),
+        &page("- [x] Apples\n- [ ] Cheese\n- [x] Salt\n- [ ] Milk\n"),
+        &page("- [ ] Milk\n- [ ] Salt\n- [ ] Cheese\n- [ ] Apples\n"),
+        &page("- [ ] Milk\n- [x] Salt\n- [ ] Cheese\n- [x] Apples\n"),
+    );
+    // Two boxes are enough.
+    joins(
+        &page("- [ ] Tea\n- [ ] Milk\n"),
+        &page("- [x] Tea\n- [ ] Milk\n"),
+        &page("- [ ] Milk\n- [ ] Tea\n"),
+        &page("- [ ] Milk\n- [x] Tea\n"),
+    );
+    // Only Salt was moved, so the first one plainly wrote Milk anew.
+    joins(
+        &page("- Milk\n- Tea\n- Rice\n- Salt\n"),
+        &page("- Oil\n- Tea\n- Rice\n- Salt\n"),
+        &page("- Salt\n- Milk\n- Tea\n- Rice\n"),
+        &page("- Salt\n- Oil\n- Tea\n- Rice\n"),
+    );
+    // Two rows changed places, or both were written anew. The one between them is no question.
+    let table = |rows: [&str; 3]| {
+        let rows = rows.map(|row| format!("| {row} | - |\n"));
+        page(&format!("| a | b |\n|---|---|\n{}", rows.concat()))
+    };
+    joins(
+        &table(["done", "to do", "dropped"]),
+        &table(["done", "yes", "dropped"]),
+        &table(["dropped", "to do", "done"]),
+        &table(["dropped", "yes", "done"]),
+    );
+    // Turned around, and one of them written anew: which one counts as moved is chance, so it asks.
+    let (list, turned) = (
+        page("- Salt\n- Milk\n- Tea\n- Rice\n"),
+        page("- Rice\n- Tea\n- Milk\n- Salt\n"),
+    );
+    for word in ["Salt", "Milk", "Tea", "Rice"] {
+        let anew = list.replace(word, "Oil");
+        assert_eq!(join(&list, &anew, &turned).places.len(), 1, "{word}");
+        assert_eq!(join(&list, &turned, &anew).places.len(), 1, "{word}");
+    }
+    // Some of it also stands somewhere else.
+    let twice = |list: &str| {
+        format!(
+            "{}\n## Later\n\n- [ ] Milk\n- [ ] Soap\n- [ ] Salt\n",
+            page(list)
+        )
+    };
+    joins(
+        &twice("- [ ] Milk\n- [ ] Tea\n- [ ] Salt\n"),
+        &twice("- [x] Milk\n- [ ] Tea\n- [x] Salt\n"),
+        &twice("- [ ] Salt\n- [ ] Tea\n- [ ] Milk\n"),
+        &twice("- [x] Salt\n- [ ] Tea\n- [x] Milk\n"),
+    );
+    // Two boxes with the same words aren't told apart by their ticks. So nobody sorted these: the
+    // first one took a tick off and set one, and the second one set the same.
+    joins(
+        &page("- [x] open\n- [ ] open\n"),
+        &page("- [ ] open\n- [x] open\n"),
+        &page("- [x] open\n- [x] open\n"),
+        &page("- [ ] open\n- [x] open\n"),
+    );
+}
+
+/// Both cut a point in the same way, and the second one wrote something between the halves.
+#[test]
+fn a_point_that_both_cut_doesnt_give_up_the_page() {
+    let page = |day: &str, middle: &str, costs: &str| {
+        format!(
+            "# Week\n\nWe go on {day}, all of us.\n\n- a point with words\n{middle}  \
+             that go on here\n\n## Costs\n\nAbout {costs} for the week.\n"
+        )
+    };
+    let base = page("Saturday", "", "80");
+    let cut = page("Saturday", "\n", "80");
+    let more = page("Sunday", "\nsomething new\n\n", "95");
+    let windows = |text: &str| text.replace('\n', "\r\n");
+    let joined = join(&windows(&base), &windows(&cut), &windows(&more));
+    for words in joined
+        .places
+        .iter()
+        .filter_map(|place| place.second.as_ref())
+    {
+        assert!(!words.replace("\r\n", "").contains('\n'), "{words:?}");
+    }
+    for joined in [join(&base, &cut, &more), join(&base, &more, &cut)] {
+        assert!(
+            joined.text.contains("We go on Sunday, all of us."),
+            "{joined:?}"
+        );
+        assert!(joined.text.contains("About 95 for the week."), "{joined:?}");
+        let named = joined
+            .places
+            .iter()
+            .filter_map(|place| place.second.as_deref());
+        let named: Vec<_> = named.collect();
+        let is_there = |words: &str| {
+            joined.text.contains(words) || named.iter().any(|place| place.contains(words))
+        };
+        assert!(
+            is_there("something new") && is_there("that go on here"),
+            "{joined:?}"
+        );
+    }
+}
+
+/// "Buy milk" got longer in both, and in one of them something new stands in front of it. The place
+/// is about the milk.
+#[test]
+fn a_short_point_that_got_long_is_still_the_same() {
+    let base = "- Buy milk\n- Call the bank about the card\n";
+    let first = base.replace("milk", "milk today");
+    let long = "- Buy milk, but only the one with the blue cap, from the shop at the corner";
+    let second = base.replace("- Buy milk", &format!("- Eggs\n{long}"));
+    let joined = join(base, &first, &second);
+    let [place] = joined.places.as_slice() else {
+        panic!("{joined:?}")
+    };
+    assert_eq!(place.first.as_deref(), Some("- Buy milk today"));
+    assert_eq!(place.second.as_deref(), Some(long));
+    assert!(joined.text.contains("- Eggs\n"), "{joined:?}");
+    // "no" is not the beginning of "nobody".
+    let long = "- no, not at all, says somebody from the bank";
+    asks(
+        [
+            "- no\n\nThe end.\n",
+            "- maybe\n\nThe end.\n",
+            &format!("{long}\n- nobody knows\n\nThe end.\n"),
+        ],
+        "- maybe\n- nobody knows\n\nThe end.\n",
+        [Some("- no"), Some("- maybe"), Some(long)],
+    );
+}
+
+/// The first one took the section out. All that the second one wrote in it is asked about, also
+/// below a heading of its own.
+#[test]
+fn a_new_heading_in_a_section_that_is_gone_keeps_its_words() {
+    let page = |costs: &str| format!("# Week\n\n## Plan\n\nWe go on Saturday.\n\n{costs}");
+    let costs = "## Costs\n\nAbout 80 for the week.\n";
+    let more = "\nIt was less last week.\n\n### Who pays\n\nWork pays for all of us.\n";
+    let joined = join(&page(costs), &page(""), &page(&format!("{costs}{more}")));
+    assert_eq!(joined.text, page(""), "{joined:?}");
+    let named: Vec<_> = joined
+        .places
+        .iter()
+        .filter_map(|place| place.second.as_deref())
+        .collect();
+    assert_eq!(
+        named,
+        [
+            "It was less last week.",
+            "### Who pays",
+            "Work pays for all of us."
+        ]
+    );
+}
+
+/// The second half got as many new words as it had, and the first one changed the paragraph.
+#[test]
+fn a_half_with_many_new_words_is_still_a_half() {
+    let base = "The owner decides that alone on Monday.\n";
+    let first = "The owner decides that alone on Monday, or somebody does.\n";
+    let second = "The owner decides that,\n\nalone on some days.\n";
+    let joined = join(base, first, second);
+    assert_eq!(joined.text, first);
+    assert_eq!(joined.places.len(), 1, "{joined:?}");
+}
+
+/// Two boxes say the same. One was ticked, and the other side wrote other words into it.
+#[test]
+fn one_of_two_equal_boxes_is_reworded_and_ticked() {
+    joins(
+        "- [ ] Test\n- [ ] Test\n\nThe end.\n",
+        "- [x] Test\n- [ ] Test\n\nThe end.\n",
+        "- [ ] Try\n- [ ] Test\n\nThe end.\n",
+        "- [x] Try\n- [ ] Test\n\nThe end.\n",
+    );
+}
+
+/// The check says no as long as the train is in, or beside the bus alone. The second one moved the
+/// bread from there to another stretch, so that one is a place too, and the bread is there once.
+#[test]
+fn only_the_stretch_that_cant_be_joined_is_set_aside() {
+    let page = |bus: &str, way: &str, day: &str| {
+        format!("# Costs\n\n{bus}\n\n# Way\n\n{way}\n\n# Day\n\n{day}\n")
+    };
+    let (bus, bread) = ("Work pays for the bus.", "Mail brings the bread.");
+    let (way, both) = ("Luck knows the way.", format!("{bus}\n\n{bread}"));
+    let base = page(&both, way, "We go on Saturday.");
+    let first = page(&both, way, "We go on Saturday.\n\nWe meet at nine.");
+    let train = "Work pays for the train.";
+    let second = page(train, &format!("{way}\n\n{bread}"), "We go on Sunday.");
+    let joined = join_if(&base, &first, &second, |_, joined, _| {
+        let alone = |place: &Place| place.was.as_deref() == Some(bus);
+        let is_wrong = joined.text.contains(train) || joined.places.iter().any(alone);
+        is_wrong.then_some(Wrong::OfSecond(1)).into_iter().collect()
+    });
+    assert_eq!(
+        joined.text,
+        page(&both, way, "We go on Sunday.\n\nWe meet at nine.")
+    );
+    let [costs, moved] = joined.places.as_slice() else {
+        panic!("{joined:?}")
+    };
+    assert_eq!(piece(&joined, costs.piece.unwrap()), bus);
+    assert_eq!(costs.first.as_ref(), Some(&both));
+    assert_eq!(costs.second.as_deref(), Some(train));
+    assert_eq!(
+        (&moved.piece, &moved.was, &moved.first),
+        (&None, &None, &None)
+    );
+    assert_eq!(moved.second.as_deref(), Some(bread));
+}
+
+#[test]
+fn a_chain_of_moves_is_set_aside_together() {
+    let base = "a\n\n- 0\n- 1\n- 2\n- 3\n- 4\n- 5\n\n# End\n";
+    let first = base.replace("a\n", "b\n");
+    let second = "a\n\n- 1\n- 0\n- 3\n- 2\n- 5\n- 4\n\n# End\n\nMore.\n";
+    // Each even point moved over the odd one after it. Only the first stretch fails.
+    let joined = join_if(base, &first, second, |_, joined, _| {
+        if joined.text.contains("- 1\n- 0\n") {
+            vec![Wrong::OfFirst(0)]
+        } else {
+            Vec::new()
+        }
+    });
+    assert_eq!(joined.text, format!("{first}\nMore.\n"));
+    assert_eq!(joined.places.len(), 4);
+    assert_eq!(from_second(&joined), ["More."]);
+}
+
+/// If the text is still wrong with one stretch beside it, nothing is joined.
+#[test]
+fn a_stretch_set_aside_is_looked_at_too() {
+    let page = |bus: &str, end: &str| format!("# Costs\n\n{bus}\n\n# Day\n\n{end}\n");
+    let base = page("Work pays.", "The end.");
+    let first = page("Work pays.", "The end.\n\nMore.");
+    let second = page("Mail does it.", "The very end.");
+    let joined = join_if(&base, &first, &second, |_, joined, _| {
+        let is_wrong = joined.text.contains("Mail") || !joined.places.is_empty();
+        is_wrong.then_some(Wrong::OfSecond(1)).into_iter().collect()
+    });
+    assert_eq!(joined.text, first);
+    assert_eq!(joined.places[0].second.as_ref(), Some(&second));
+}
+
+/// What the second one moved out of the stretch also has other words now.
+#[test]
+fn a_moved_and_changed_sentence_keeps_two_stretches_together() {
+    let page =
+        |bus: &str, way: &str| format!("# Costs\n\n{bus}\n\n# Way\n\n{way}\n\n# Day\n\nThe end.\n");
+    let (bread, way) = (
+        "Mail brings the bread for all of us.",
+        "Luck knows the way.",
+    );
+    let base = page(&format!("Work pays.\n\n{bread}"), way);
+    let first = base.replace("The end.", "The very end.");
+    let second = page(
+        "Rain does.",
+        &format!("{way}\n\n{}", bread.replace("bread", "cheese")),
+    );
+    let joined = join_if(&base, &first, &second, |_, joined, _| {
+        let is_wrong = joined.text.contains("Rain") || joined.text.contains("Work pays.\n\n#");
+        let alone = |place: &Place| place.was.as_deref() == Some("Work pays.");
+        let is_wrong = is_wrong || joined.places.iter().any(alone);
+        is_wrong.then_some(Wrong::OfSecond(1)).into_iter().collect()
+    });
+    assert_eq!(joined.text, first);
+    assert_eq!(joined.places.len(), 2, "{joined:?}");
+}
+
+/// A short word that went from one stretch to the other keeps them together too.
+#[test]
+fn a_short_word_isnt_there_twice_if_a_stretch_is_set_aside() {
+    let page = |buy: &str, bring: &str, end: &str| {
+        format!("# Buy\n\n{buy}\n\n# Bring\n\n{bring}\n\n# Day\n\n{end}\n")
+    };
+    let (bread, bus) = ("- Bread for all of us", "- The card for the bus");
+    let base = page(&format!("{bread}\n- Milk"), bus, "The end.");
+    let first = base.replace("The end.", "The very end.");
+    let second = page(
+        "- Cheese for all of us",
+        &format!("{bus}\n- Milk"),
+        "The end.",
+    );
+    let joined = join_if(&base, &first, &second, |_, joined, _| {
+        let is_wrong = joined.text.contains("Cheese")
+            || joined
+                .places
+                .iter()
+                .any(|place| place.was.as_deref() == Some(bread));
+        is_wrong.then_some(Wrong::OfSecond(1)).into_iter().collect()
+    });
+    assert_eq!(joined.text, first);
+    assert_eq!(joined.places.len(), 2, "{joined:?}");
+}
+
+/// Both took the same stretch out, or wrote the same there. That is nothing to ask about.
+#[test]
+fn a_stretch_that_both_made_the_same_is_no_place() {
+    let page = |bus: &str, end: &str| format!("# Costs\n\n{bus}# Day\n\n{end}\n");
+    let base = page("Work pays.\n\nMail too.\n\n", "The end.");
+    let first = page("", "The end.\n\nMore.");
+    let second = page("", "The very end.");
+    let is_first_look = std::cell::Cell::new(true);
+    let joined = join_if(&base, &first, &second, |_, _, _| {
+        let is_wrong = is_first_look.replace(false);
+        is_wrong.then_some(Wrong::OfFirst(0)).into_iter().collect()
+    });
+    assert!(!is_first_look.get());
+    assert_eq!(joined.text, page("", "The very end.\n\nMore."));
+    assert_eq!(joined.places, []);
+}
+
+/// The same at the top of a page with Windows line ends.
+#[test]
+fn a_stretch_at_the_top_is_set_aside_too() {
+    let page = |top: &str, end: &str| format!("{top}\r\n\r\n# Day\r\n\r\n{end}\r\n");
+    let base = page("One.\r\n\r\nTwo.", "The end.");
+    let first = page("One.\r\n\r\nTwo.", "The end.\r\n\r\nMore.");
+    let second = page("Three.\r\n\r\nFour.", "The very end.").replace("\r\n", "\n");
+    let joined = join_if(&base, &first, &second, |_, joined, _| {
+        let alone = |place: &Place| place.was.as_deref() == Some("One.");
+        let is_wrong = joined.text.contains("Three") || joined.places.iter().any(alone);
+        is_wrong.then_some(Wrong::OfSecond(0)).into_iter().collect()
+    });
+    let text = page("One.\r\n\r\nTwo.", "The very end.\r\n\r\nMore.");
+    assert_eq!(joined.text, text);
+    assert_eq!(joined.places[0].piece, Some(0));
+    assert_eq!(joined.places[0].second.as_deref(), Some("Three.\n\nFour."));
+}
+
+/// Both ticked it, and one of them also moved it to the top.
+#[test]
+fn a_move_counts_though_both_changed_the_same() {
+    let base = "- [ ] close the windows\n- [ ] lock the front door\n- [ ] ask them about it\n";
+    let ticked = base.replace("[ ] ask", "[x] ask");
+    let moved = "- [x] ask them about it\n- [ ] close the windows\n- [ ] lock the front door\n";
+    joins(base, &ticked, moved, moved);
+    joins(base, moved, &ticked, moved);
+}
+
+/// An open box "no" at another spot isn't the one that was there, if there is another "no".
+#[test]
+fn a_short_box_isnt_known_by_its_tick() {
+    let page = |top: &str, end: &str| {
+        let kept = "- [ ] open\n- [ ] ask everybody about it\n- [ ] done\n";
+        format!("{top}{kept}{end}- [ ] write it all down\n")
+    };
+    let base = page("", "- [ ] no\n");
+    let first = page("- [x] no\n- [ ] no\n", "");
+    let second = page("", "- [x] no\n- [ ] to do\n");
+    let joined = join(&base, &first, &second);
+    assert!(!joined.places.is_empty(), "{joined:?}");
+}
+
+/// "milk" that is gone here and there can be the same one, or the one and a new one.
+#[test]
+fn short_words_at_another_spot_are_asked_about() {
+    let list = "- milk\n- bread\n- eggs\n";
+    let moved = "- bread\n- eggs\n- milk\n";
+    let other = "- oil\n- bread\n- eggs\n";
+    let [was, oil] = ["- milk", "- oil"].map(Some);
+    asks([list, moved, other], moved, [was, was, oil]);
+    asks([list, other, moved], other, [was, oil, was]);
+}
+
+#[test]
+fn who_changed_the_first_number_of_a_list() {
+    let (base, three, five) = ("1. one\n", "3. one\n", "5. one\n");
+    assert_eq!(joins(base, base, five, five).second, [0]);
+    assert!(joins(base, five, base, five).second.is_empty());
+    assert!(joins(base, five, five, five).second.is_empty());
+    let both = asks(
+        [base, three, five],
+        three,
+        [Some("1. one"), Some("3. one"), Some("5. one")],
+    );
+    assert_eq!(both.places[0].piece, Some(0));
+    assert!(both.second.is_empty());
+}
+
+#[test]
+fn only_the_first_point_gets_credit_for_a_new_start() {
+    let base = "1. one\n2. two\n\nEnd.\n";
+    let five = "5. one\n6. two\n\nEnd.\n";
+    let other = "1. one\n2. two\n\nMore.\n";
+    let both = "5. one\n6. two\n\nMore.\n";
+    assert_eq!(from_second(&joins(base, other, five, both)), ["5. one"]);
+    assert_eq!(from_second(&joins(base, five, other, both)), ["More."]);
+    let above = "1. new\n2. one\n3. two\n\nEnd.\n";
+    assert_eq!(from_second(&joins(base, base, above, above)), ["1. new"]);
+    assert!(joins(above, above, base, base).second.is_empty());
+}
+
+/// The number of a point is no word of it. But if only the second one changed it, it counts.
+#[test]
+fn another_number_is_kept() {
+    let page = |a: u8, b: u8, end: &str| {
+        format!("{a}. Close the windows here.\n{b}. Lock the front door.\n\n{end}\n")
+    };
+    let (end, other) = ("The end of it all.", "The end of it all, for now.");
+    joins(
+        &page(1, 2, end),
+        &page(1, 2, other),
+        &page(3, 4, end),
+        &page(3, 4, other),
+    );
+    joins(
+        &page(1, 2, end),
+        &page(3, 4, end),
+        &page(1, 2, other),
+        &page(3, 4, other),
+    );
+}
+
+/// The first number of a list says where it begins. The others only count, and Markdown does that
+/// by itself.
+#[test]
+fn where_a_list_begins_is_a_change() {
+    let page = |list: &str| format!("Do this:\n\n{list}\nThe end.\n");
+    let base = "1. Close the windows here.\n2. Lock the front door.\n3. Put out the lights.\n";
+    let five = "5. Close the windows here.\n6. Lock the front door.\n7. Put out the lights.\n";
+    let only_first = base.replace("1. ", "5. ");
+    for (first, second, right) in [
+        // The first one wrote other words into the point that it begins with.
+        (
+            base.replace("here", "there"),
+            five,
+            five.replace("here", "there"),
+        ),
+        (
+            base.replace("here", "there"),
+            &only_first,
+            only_first.replace("here", "there"),
+        ),
+        // It took that point out, with and without counting anew.
+        (
+            "1. Lock the front door.\n2. Put out the lights.\n".to_owned(),
+            five,
+            "5. Lock the front door.\n7. Put out the lights.\n".to_owned(),
+        ),
+        (
+            base[27..].to_owned(),
+            &only_first,
+            "5. Lock the front door.\n3. Put out the lights.\n".to_owned(),
+        ),
+        // It put something new in front.
+        (
+            format!("1. Take the key.\n{base}"),
+            &only_first,
+            format!("5. Take the key.\n{only_first}"),
+        ),
+        // It took the second point out.
+        (
+            base.replace("2. Lock the front door.\n", ""),
+            five,
+            five.replace("6. Lock the front door.\n", ""),
+        ),
+    ] {
+        let begins = |text: &str| -> Vec<String> {
+            let lines = text
+                .lines()
+                .filter(|line| line.starts_with(|c: char| c.is_ascii_digit()));
+            // The number of the first one, and the words of all.
+            let mut lines: Vec<String> = lines.map(str::to_owned).collect();
+            for line in lines.iter_mut().skip(1) {
+                *line = line[3..].to_owned();
+            }
+            lines
+        };
+        for (here, there) in [(first.as_str(), second), (second, first.as_str())] {
+            let joined = join(&page(base), &page(here), &page(there));
+            assert_eq!(begins(&joined.text), begins(&right), "{here:?} {there:?}");
+            assert_eq!(joined.places, [], "{here:?} {there:?}");
+        }
+    }
+}
+
+#[test]
+fn two_other_beginnings_of_a_list_are_a_place() {
+    let base = "1. Close the windows here.\n2. Lock the front door.\n\nThe end.\n";
+    let (three, five) = (base.replace("1. ", "3. "), base.replace("1. ", "5. "));
+    let [was, first, second] =
+        ["1.", "3.", "5."].map(|number| format!("{number} Close the windows here."));
+    asks(
+        [base, &three, &five],
+        &three,
+        [Some(&was), Some(&first), Some(&second)],
+    );
+    // Both the same.
+    joins(
+        base,
+        &three,
+        &three.replace("The end", "The very end"),
+        &three.replace("The end", "The very end"),
+    );
+    // Both wrote its words anew too. Then it is one place, and both numbers can be seen there.
+    let (shut, bolt) = (
+        three.replace("Close", "Shut"),
+        five.replace("Close", "Bolt"),
+    );
+    assert_eq!(join(base, &shut, &bolt).places.len(), 1);
+    // Only the second one wrote its words anew. The text has the first one's words all the same.
+    let bolted = "5. Bolt the windows here.";
+    let joined = asks(
+        [base, &three, &five.replace("Close", "Bolt")],
+        &three,
+        [Some(&was), Some(&first), Some(bolted)],
+    );
+    assert_eq!(from_second(&joined), [""; 0]);
+    // Only the first one did.
+    let shut = "3. Shut the windows here.";
+    asks(
+        [base, &three.replace("Close", "Shut"), &five],
+        &three.replace("Close", "Shut"),
+        [Some(&was), Some(shut), Some(&second)],
+    );
+    // One put a point in above. It stays as it is, and the place is about the first one of both.
+    let above = format!(
+        "8. Go to the station.\n{}",
+        base.replace("1. Close", "9. Close")
+    );
+    let nine = "9. Close the windows here.";
+    let text = above.replace("9. Close", "3. Close");
+    asks(
+        [base, &three, &above],
+        &text,
+        [Some(&was), Some(&first), Some(nine)],
+    );
+    asks(
+        [base, &above, &three],
+        &above,
+        [Some(&was), Some(nine), Some(&first)],
+    );
+    // The other one gave it the number that it has there anyway.
+    let nine = base.replace("1. Close", "9. Close");
+    joins(base, &nine, &above, &above);
+    joins(base, &above, &nine, &above);
+    // The first one's number stands at a point that is gone. So the next one gets it.
+    let list = "1. Close the windows here.\n2. Lock the front door.\n3. Put out the lights.\n";
+    let from_five = list.replace("1. ", "5. ");
+    let from_nine = "9. Lock the front door.\n10. Put out the lights.\n";
+    let joined = join(list, &from_five, from_nine);
+    assert_eq!(joined.places.len(), 1, "{joined:?}");
+    assert!(
+        joined.text.starts_with("5. Lock the front door."),
+        "{joined:?}"
+    );
+    // The point that one of them begins with was taken out. Both gave the next one the same number.
+    let list = "3. Close the windows here.\n4. Lock the front door.\n5. Put out the lights.\n";
+    let from_one = "1. Close the windows here.\n2. Lock the front door.\n3. Put out the lights.\n";
+    let from_two = "2. Lock the front door, and the other one.\n3. Put out the lights.\n";
+    joins(list, from_one, from_two, from_two);
+    joins(list, from_two, from_one, from_two);
+    // The first point goes on below it. With a wider number, that would have to stand further in.
+    let base = "9. Close the windows here.\n10. Lock the front door.\n";
+    let first = base.replace("here.\n", "there.\n\n   All of them.\n");
+    let joined = join(base, &first, &base.replace("9. ", "12. "));
+    assert_eq!(
+        (joined.text.as_str(), joined.places.len()),
+        (first.as_str(), 1)
+    );
+    // Points were taken out at the top, and nobody said where the list begins.
+    let list = "1. Close the windows here.\n2. Lock the front door.\n\nThe end.\n";
+    let (from_two, end) = (&list[27..], list.replace("The end", "The very end"));
+    joins(
+        list,
+        from_two,
+        &end,
+        &from_two.replace("The end", "The very end"),
+    );
+    // Each took points out at the top, and nobody said where the list begins.
+    let list = "1. Close the windows here.\n2. Lock the front door.\n3. Put out the lights.\n4. Go home at last.\n";
+    let (from_two, from_three) = (&list[27..], &list[51..]);
+    let joined = join(list, from_two, from_three);
+    assert_eq!(
+        (joined.text.as_str(), joined.places.as_slice()),
+        (from_three, [].as_slice())
+    );
+}
+
+/// The second list on a page: behind a paragraph, or with another mark.
+#[test]
+fn each_list_begins_by_itself() {
+    let top = "1. Close the windows here.\n2. Lock the front door.\n";
+    for between in ["\nAnd then this:\n\n", ""] {
+        let page = |list: &str| format!("{top}{between}{list}");
+        let list = "1) Go to the station.\n2) Take the first train.\n";
+        let (anew, five) = (list.replace("Go", "Walk"), list.replace("1)", "5)"));
+        let both = anew.replace("1)", "5)");
+        let joined = joins(&page(list), &page(&anew), &page(&five), &page(&both));
+        assert_eq!(from_second(&joined), ["5) Walk to the station."]);
+        joins(&page(list), &page(&five), &page(&anew), &page(&both));
+        // The same marks, with words between the lists.
+        if !between.is_empty() {
+            let dots = |list: &str| page(&list.replace(')', "."));
+            joins(&dots(list), &dots(&anew), &dots(&five), &dots(&both));
+        }
+    }
+}
+
+/// One puts a paragraph into the middle of a list, and the other lets the list begin at five. That
+/// is said about the top of it, and not about what goes on below the paragraph.
+#[test]
+fn half_a_list_doesnt_begin_like_the_whole() {
+    let base = "1. Close the windows here.\n2. Lock the front door.\n3. Put out the lights.\n";
+    let five = "5. Close the windows here.\n6. Lock the front door.\n7. Put out the lights.\n";
+    let cut = |list: &str, new: &str| {
+        let at = list.len() - "3. Put out the lights.\n".len();
+        format!("{}\nMuch later:\n\n{new}{}", &list[..at], &list[at..])
+    };
+    let both = cut(five, "");
+    joins(base, five, &cut(base, ""), &both);
+    joins(base, &cut(base, ""), five, &both);
+    // The first point below the paragraph is written anew too, with the number that it had.
+    let anew = |list: &str| list.replace("Put out", "Blow out");
+    joins(base, five, &anew(&cut(base, "")), &anew(&both));
+    joins(base, &anew(&cut(base, "")), five, &anew(&both));
+    // Below the paragraph, it goes on with a point that only one of them has.
+    let new = "3. Go to the station.\n";
+    let gone = |list: &str| list.replace("3. Put out the lights.\n", "4. Put out the lights.\n");
+    let joined = joins(base, five, &gone(&cut(base, new)), &cut(five, new));
+    assert_eq!(from_second(&joined).len(), 2);
+    joins(
+        base,
+        &gone(&cut(base, new)),
+        five,
+        &cut(five, new).replace("7. Put", "4. Put"),
+    );
+    // The paragraph stands where the first point was, and the other put one in below that.
+    let page = |list: &str| format!("# Evening\n\n{list}");
+    let went = "Much later:\n\n4. Lock the front door.\n5. Put out the lights.\n";
+    let come = base.replace("2. Lock", "2. Go to the station.\n2. Lock");
+    let both = went.replace("4. Lock", "4. Go to the station.\n4. Lock");
+    joins(&page(base), &page(&come), &page(went), &page(&both));
+    // Both have a paragraph, and between them stands the point with which one's lower half begins.
+    let base = "1. Close the windows here.\n2. Water the plants.\n3. Lock the front door.\n4. Put out the lights.\n";
+    let first = "5. Close the windows here.\n\nMuch later:\n\n6. Lock the front door.\n7. Put out the lights.\n";
+    let second = "1. Close the windows here.\n2. Water the plants.\n3. Go to the station.\n3. Lock the front door.\n\nAt night:\n\n4. Put out the lights.\n";
+    let both = "5. Close the windows here.\n\nMuch later:\n\n3. Go to the station.\n6. Lock the front door.\n\nAt night:\n\n7. Put out the lights.\n";
+    joins(base, first, second, both);
+    // Both let it begin elsewhere, below a paragraph that stands where a point was.
+    let points = |points: &[(&str, &str)]| -> String {
+        let point = |(number, words): &(&str, &str)| {
+            let blanks = " ".repeat(number.len() + 2);
+            format!("{number}. {words}\n\n{blanks}more\n")
+        };
+        points.iter().map(point).collect()
+    };
+    let [close, lock, lights, home, sleep] = [
+        "Close windows",
+        "Lock doors",
+        "Put out all the lights",
+        "Go home by the last train",
+        "Sleep until nine",
+    ];
+    let rest = [("2", lock), ("3", lights), ("4", home), ("5", sleep)];
+    let base = points(&[("1", close)]) + &points(&rest);
+    let first = format!(
+        "\nMuch later:\n\n{}{}",
+        points(&[("8", close)]),
+        points(&rest)
+    );
+    let second = points(&[("10", close), ("11", home), ("12", sleep)]);
+    let second = format!("\nMuch later:\n\n{second}");
+    let joined = join(&page(&base), &page(&first), &page(&second));
+    assert!(!joined.places.is_empty(), "{joined:?}");
+    // With a number that is less wide, both moved the same words to the left. The first point went.
+    let base =
+        "9. Close the windows here.\n10. Lock the front door.\n\n    Both of them.\n11. Go home.\n";
+    let went = "9. Lock the front door.\n\n   Both of them.\n10. Go home.\n";
+    let from_eight = "8. Lock the front door.\n\n   Both of them.\n9. Go home.\n";
+    let cut = format!("7. Close the windows here.\n\nMuch later:\n\n{from_eight}");
+    let both = format!("Much later:\n\n{}", from_eight.replace("9. Go", "10. Go"));
+    joins(&page(base), &page(went), &page(&cut), &page(&both));
+}
+
+/// The first one lets the list begin at 7 and splits it; the second puts a paragraph above it
+/// and takes out the second point. The first point keeps 7 and stays above the first one's split.
+#[test]
+fn a_list_keeps_its_start_when_the_other_adds_a_paragraph_above_it() {
+    let base =
+        "## The list\r\r0. w1w\r\r   more\r1. w2w w3w w4w\r\r   more\r\r## The end\r\rThe end.\r";
+    let first = "## The list\r\r7. w1w\r\r   more\r\rMuch later:\r\r8. w2w w3w w4w\r\r   more\r\r## The end\r\rThe end.\r";
+    let second =
+        "## The list\r\r\rMuch later:\r\r0. w1w\r\r   more\r\r## The end\r\rThe very end.\r";
+    let right = "## The list\r\r\rMuch later:\r\r7. w1w\r\r   more\r\rMuch later:\r\r## The end\r\rThe very end.\r";
+    let joined = joins(base, first, second, right);
+    assert_eq!(from_second(&joined), ["Much later:", "The very end."]);
+    // Also when the taken-out point is just as short, with or without a second paragraph,
+    // and with bullets instead of numbers.
+    let short_base = base.replace("w2w w3w w4w", "w2w");
+    let short_first = first.replace("w2w w3w w4w", "w2w");
+    let joined = joins(&short_base, &short_first, second, right);
+    assert_eq!(from_second(&joined), ["Much later:", "The very end."]);
+    let plain = |text: &str| text.replace("\r\r   more", "");
+    let joined = joins(
+        &plain(&short_base),
+        &plain(&short_first),
+        &plain(second),
+        &plain(right),
+    );
+    assert_eq!(from_second(&joined), ["Much later:", "The very end."]);
+    let bullets = |text: &str| {
+        text.replace("0. ", "- ")
+            .replace("1. ", "- ")
+            .replace("7. ", "- ")
+            .replace("8. ", "- ")
+            .replace("   more", "  more")
+    };
+    let joined = joins(
+        &bullets(&short_base),
+        &bullets(&short_first),
+        &bullets(second),
+        &bullets(right),
+    );
+    assert_eq!(from_second(&joined), ["Much later:", "The very end."]);
+}
+
+/// Old Macs ended a line with a return alone.
+#[test]
+fn a_page_with_returns_alone_keeps_them() {
+    let base = "# A page\n\n- one of them\n- two of them\n\nThe end.\n";
+    let first = base.replace("one of", "each of").replace('\n', "\r");
+    let second = base.replace("The end.", "The end.\n\nMore.\n\n> Quoted.\n> Again.");
+    let text = second.replace("one of", "each of").replace('\n', "\r");
+    joins(&base.replace('\n', "\r"), &first, &second, &text);
+    assert_eq!(property_name("tags\r  - a: b"), "tags");
+    joins(
+        &base.replace('\n', "\r"),
+        &base.replace('\n', "\r"),
+        &second,
+        &second.replace('\n', "\r"),
+    );
+}
+
+/// Nothing could be joined. The place is about the first piece that says something.
+#[test]
+fn a_whole_page_as_a_place_names_no_blank_lines() {
+    let no = |_: [&Side; 3], _: &Joined, _: &Side| vec![Wrong::There(0)];
+    let (base, second) = ("a\n\nb\n", "a\n\nb 2\n");
+    for (first, piece) in [
+        ("a 1\n\nb\n", Some(0)),
+        ("\n\na 1\n\nb\n", Some(1)),
+        ("\n\n", None),
+        ("", None),
+    ] {
+        let joined = join_if(base, first, second, no);
+        assert_eq!(joined.text, first);
+        assert_eq!(joined.places[0].piece, piece, "{first:?}");
+    }
+}
+
+/// "[x] not now" and "3. not now" are two words, and not three.
+#[test]
+fn a_tick_and_a_number_are_no_words() {
+    for (mark, one, two) in [("- [x]", "- [ ]", "- [ ]"), ("3.", "1.", "2.")] {
+        let rest = format!("{one} close the windows\n{two} lock the front door\n");
+        let base = format!("{rest}{mark} not now\n");
+        let moved = format!("{mark} not now\n{rest}");
+        let reworded = base.replace("not now", "ask them");
+        let joined = join(&base, &moved, &reworded);
+        assert_eq!(joined.places.len(), 1, "{joined:?}");
+    }
+    // A point's number is no shared word either, so two-word points across a paragraph stay apart.
+    let keep = "Close the windows and lock the front door.\n";
+    let base = format!("1. not now\n\n{keep}\nThe end.\n");
+    let first = format!("1. ask them\n\n{keep}\nThe end.\n");
+    let second = format!("{keep}\n1. not soon\n\nThe end.\n");
+    let joined = asks(
+        [&base, &first, &second],
+        &format!("1. ask them\n\n{keep}\n1. not soon\n\nThe end.\n"),
+        [Some("1. not now"), Some("1. ask them"), None],
+    );
+    assert_eq!(from_second(&joined), ["1. not soon"]);
+}
+
+#[test]
+fn a_piece_that_was_moved_and_changed_is_in_once() {
+    let base = "- one two three\n- b\n- c\n- d\n";
+    let moved = "- b\n- c\n- d\n- one two three four\n";
+    joins(
+        base,
+        moved,
+        "- one two three\n- b 2\n- c\n- d\n",
+        "- b 2\n- c\n- d\n- one two three four\n",
+    );
+    joins(
+        base,
+        "- one two three\n- b 2\n- c\n- d\n",
+        moved,
+        "- b 2\n- c\n- d\n- one two three four\n",
+    );
+    asks(
+        [base, "- one two three five\n- b\n- c\n- d\n", moved],
+        "- one two three five\n- b\n- c\n- d\n",
+        [
+            Some("- one two three"),
+            Some("- one two three five"),
+            Some("- one two three four"),
+        ],
+    );
+}
+
+#[test]
+fn a_piece_that_both_moved_is_in_once() {
+    let base = "one\n\ntwo\n\nthree\n\nfour\n\nfive\n";
+    joins(
+        base,
+        "two\n\nthree\n\none\n\nfour\n\nfive\n",
+        "two\n\nthree\n\nfour\n\nfive\n\none\n",
+        "two\n\nthree\n\none\n\nfour\n\nfive\n",
+    );
+    // Moved here, taken out there: the same words, so nobody has to be asked.
+    let [one, two, three] = ["One of us asks.", "Nobody waits long.", "That is all here."];
+    let page = |parts: &[&str]| parts.join("\n\n") + "\n";
+    let base = page(&[one, two, three]);
+    let (moved, without) = (page(&[two, three, one]), page(&[two, three]));
+    joins(&base, &moved, &without, &without);
+    joins(&base, &without, &moved, &without);
+}
+
+#[test]
+fn one_ticks_while_the_other_rewords() {
+    let (base, ticked, reworded) = ("- [ ] one two\n", "- [x] one two\n", "- [ ] one 2\n");
+    let text = "- [x] one 2\n";
+    let joined = joins(base, ticked, reworded, text);
+    assert_eq!(joined.second, [0]);
+    let joined = joins(base, reworded, ticked, text);
+    assert_eq!(joined.second, [0]);
+    // The same with a whole sentence in the box.
+    let long = "- [ ] ask everybody who was there about the door\n";
+    let (ticked, reworded) = (long.replace("[ ]", "[x]"), long.replace("door", "window"));
+    let text = ticked.replace("door", "window");
+    joins(long, &ticked, &reworded, &text);
+    joins(long, &reworded, &ticked, &text);
+    // Both changed the words, and one of them ticked it: the words are a place, the tick isn't.
+    asks(
+        [base, "- [ ] one 1\n", "- [x] one 2\n"],
+        "- [x] one 1\n",
+        [
+            Some("- [ ] one two"),
+            Some("- [ ] one 1"),
+            Some("- [x] one 2"),
+        ],
+    );
+    // Taken off again.
+    joins(
+        "- [x] one two\n",
+        "- [x] one 2\n",
+        "- [ ] one two\n",
+        "- [ ] one 2\n",
+    );
+}
+
+#[test]
+fn two_rows_of_one_table() {
+    let table = "| name | time |\n|------|------|\n| `a \\| b` | 30 |\n| c | 45 |\n| d | 60 |\n";
+    joins(
+        table,
+        &table.replace("30", "31"),
+        &table.replace("60", "61"),
+        &table.replace("30", "31").replace("60", "61"),
+    );
+    // One adds a column, and the other changes a row.
+    let wider = "| name | time | who |\n|------|------|---|\n| `a \\| b` | 30 | x |\n\
+                 | c | 45 | y |\n| d | 60 | z |\n";
+    asks(
+        [table, &table.replace("45", "46"), wider],
+        &wider.replace("| c | 45 | y |", "| c | 46 |"),
+        [
+            Some("| c | 45 |"),
+            Some("| c | 46 |"),
+            Some("| c | 45 | y |"),
+        ],
+    );
+}
+
+#[test]
+fn two_properties() {
+    let base = "---\nstatus: open\ntags:\n  - a\n---\n\nz\n";
+    joins(
+        base,
+        "---\nstatus: closed\ntags:\n  - a\n---\n\nz\n",
+        "---\nstatus: open\ntags:\n  - a\n  - b\n---\n\nz\n",
+        "---\nstatus: closed\ntags:\n  - a\n  - b\n---\n\nz\n",
+    );
+    // Both added the same one with another value. It can't be there twice.
+    let first = base.replace("tags", "owner: agent-a\ntags");
+    let second = base.replace("\n---\n\n", "\nowner: agent-b\n---\n\n");
+    asks(
+        [base, &first, &second],
+        &first,
+        [None, Some("owner: agent-a"), Some("owner: agent-b")],
+    );
+}
+
+#[test]
+fn a_rewrite_of_everything_keeps_what_was_added() {
+    let base =
+        "# Claims\n\nA claim ends after thirty minutes.\n\nAgents ask first.\n\nThat is all.\n";
+    let owner = "# Claims\n\nA claim ends after forty minutes.\n\nAgents ask first.\n\n\
+                 This is new and mine.\n\nThat is all.\n";
+    let agent = "# How work is taken\n\nWhoever takes an issue has it for half an hour.\n\n\
+                 Before that they look whether somebody else does.\n\nNothing more to say here.\n";
+    let joined = join(base, owner, agent);
+    assert!(joined.text.contains("This is new and mine."));
+    assert!(joined.text.contains("after forty minutes"));
+    let of_agent = joined.places.iter().find_map(|place| place.second.clone());
+    assert!(of_agent.unwrap().contains("for half an hour"));
+    // The other way round, the new one goes into the rewritten page.
+    let joined = join(base, agent, owner);
+    assert!(joined.text.contains("This is new and mine."));
+    assert!(joined.text.contains("for half an hour"));
+    let of_owner = joined.places.iter().find_map(|place| place.second.clone());
+    assert!(of_owner.unwrap().contains("after forty minutes"));
+}
+
+/// Both did the same to one piece. There is nothing to ask about it.
+#[test]
+fn a_place_never_has_the_same_words_twice() {
+    let base = "- one two three four five six\n- b\n";
+    let cut = "- one two three\n- four five six\n- b\n";
+    let more = format!("{cut}\nmore\n");
+    joins(base, cut, &more, &more);
+    joins(base, &more, cut, &more);
+}
+
+/// With a blank line in front, a row is words. A new line above it then makes one piece of both.
+#[test]
+fn a_row_or_a_property_inside_of_words_is_still_the_same() {
+    let head = "| Name | Says |\n|---|---|\n";
+    let (row, new) = ("| Key | wants it soon |", "| Lamp | would rather wait |");
+    let base = format!("{head}{row}\n");
+    let words = format!("{head}\n{new}\n{row}\n");
+    asks(
+        [&base, &words, head],
+        &words,
+        [Some(row), Some(&format!("{new}\n{row}")), None],
+    );
+    asks(
+        [&base, head, &words],
+        head,
+        [Some(row), None, Some(&format!("{new}\n{row}"))],
+    );
+    let (property, below) = (
+        "owner: whoever asks first",
+        "Something that stands below it.",
+    );
+    let words = format!("{property}\n{below}\n");
+    asks(
+        [
+            &format!("---\n{property}\n---\n\nThe end.\n"),
+            &format!("{words}\nThe end.\n"),
+            "The end.\n",
+        ],
+        &format!("{words}\nThe end.\n"),
+        [Some(property), Some(words.trim_end()), None],
+    );
+}
+
+/// Both made one of two. One wrote something in front of it, the other one behind it. So the
+/// same words are the second of two here and the first of two there.
+#[test]
+fn the_same_words_a_little_further_down_are_no_clash() {
+    let (one, two) = (
+        "Work quiet door has everybody ends price",
+        "Mail all yes yes claim there",
+    );
+    let point = "  - Luck door owner so door has was\n\n## The end\n";
+    let base = format!("{one}\n\n{two}\n\n{point}");
+    let new = "  - they all so what price before claim read it they all\n";
+    joins(
+        &base,
+        &format!("Rain waits until minutes\n\n{one} {two}\n\n{point}"),
+        &format!("{one} {two}\n\n{new}{point}"),
+        &format!("Rain waits until minutes\n\n{one} {two}\n\n{new}{point}"),
+    );
+}
+
+/// The words are the same, so it is what the first one took out, and not something new.
+#[test]
+fn what_became_another_kind_of_piece_is_still_the_same() {
+    let base = "| a |\n|---|\n| 1 |\n| 2 |\n";
+    let without = "| a |\n|---|\n| 1 |\n";
+    let apart = "| a |\n|---|\n| 1 |\n\n| 2 |\n";
+    asks(
+        [base, without, apart],
+        without,
+        [Some("| 2 |"), None, Some("| 2 |")],
+    );
+    // Without the lines around them, properties are words.
+    let base = "---\na: 1\n---\n\nz\n";
+    joins(base, "a: 1\n\nz\n", "a: 1\n\nn\n\nz\n", "a: 1\n\nn\n\nz\n");
+}
+
+#[test]
+fn new_words_dont_land_under_another_heading() {
+    let base = "# A\n\na\n\n# Costs\n\nIt is cheap.\n\n# Z\n\nz\n";
+    let without = "# A\n\na\n\n# Z\n\nz\n";
+    let more = base.replace("cheap.\n", "cheap.\n\nIt costs nothing.\n");
+    asks(
+        [base, without, &more],
+        without,
+        [None, None, Some("It costs nothing.")],
+    );
+    // If only the heading went, the words below it are still there.
+    let no_heading = base.replace("# Costs\n\n", "");
+    joins(
+        base,
+        &no_heading,
+        &more,
+        &no_heading.replace("cheap.\n", "cheap.\n\nIt costs nothing.\n"),
+    );
+}
+
+#[test]
+fn a_failed_check_keeps_the_second_text_whole() {
+    let (base, first, second) = ("a\n\nb\n", "a 1\n\nb\n", "a\n\nb 2\n");
+    let joined = join_if(base, first, second, |_, _, _| vec![Wrong::There(0)]);
+    assert_eq!(joined.text, first);
+    assert!(joined.second.is_empty());
+    assert_eq!(
+        joined.places,
+        [Place {
+            piece: Some(0),
+            was: Some(base.to_owned()),
+            first: Some(first.to_owned()),
+            second: Some(second.to_owned()),
+        }]
+    );
+}
+
+#[test]
+fn what_would_be_swallowed_lies_beside_the_page() {
+    // The owner has just typed the first line of a piece of code. All below it is code now.
+    let base = "a\n\nb\n\nc\n";
+    let first = "a\n\n```\nb\n\nc\n";
+    let second = "a\n\nb\n\nc\n\nnew\n";
+    let joined = asks([base, first, second], first, [None, None, Some("new")]);
+    assert_eq!(joined.places[0].piece, None);
+}
+
+#[test]
+fn joining_with_no_change_changes_nothing() {
+    for sample in SAMPLES {
+        for other in SAMPLES {
+            for joined in [join(sample, other, sample), join(sample, other, other)] {
+                assert_eq!(joined.text, *other, "from {sample:?}");
+                assert_eq!(joined.places, []);
+            }
+            // The page keeps its line ends, whatever the second one writes.
+            let joined = join(sample, sample, other);
+            assert_eq!(joined.places, []);
+            let plain = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n");
+            assert_eq!(plain(&joined.text), plain(other));
+            if !sample.contains('\r') && !other.contains('\r') {
+                assert_eq!(joined.text, *other, "from {sample:?}");
+            }
+        }
+    }
+    let windows = "a\r\n\r\nb\r\n";
+    joins(windows, windows, "a\n\nb 2\n", "a\r\n\r\nb 2\r\n");
+    joins(windows, windows, "a\n\nb\n", windows);
+    // Only what the second one changed is named as its own.
+    let joined = join("a\n\nb b\n\nc\n", "a\n\nb b\n\nc\n", "a\n\nb 2\n\nc\n\nd\n");
+    assert_eq!(from_second(&joined), ["b 2", "d"]);
+}
+
+#[test]
+fn order_matters_only_at_places() {
+    let base = "# A\n\none one\n\ntwo two\n\n- [ ] three\n- four four\n";
+    let first = "# A 1\n\none one\n\ntwo two\n\n- [x] three\n- four four\n- five\n";
+    let second = "# A\n\none 2\n\nnew\n\ntwo two\n\n- [ ] three\n- four 4\n";
+    let one = join(base, first, second);
+    let other = join(base, second, first);
+    assert_eq!(one.text, other.text);
+    assert_eq!((one.places, other.places), (vec![], vec![]));
+    let clash = "# A 2\n\none one\n\ntwo two\n\n- [ ] three\n- four four\n";
+    let one = join(base, first, clash);
+    let other = join(base, clash, first);
+    assert!(one.text.starts_with("# A 1\n") && other.text.starts_with("# A 2\n"));
+    let swapped = |place: &Place| (place.was.clone(), place.second.clone(), place.first.clone());
+    let as_is = |place: &Place| (place.was.clone(), place.first.clone(), place.second.clone());
+    assert_eq!(
+        one.places.iter().map(as_is).collect::<Vec<_>>(),
+        other.places.iter().map(swapped).collect::<Vec<_>>()
+    );
+    assert_eq!(one.places.len(), 1);
+}
+
+#[test]
+fn windows_line_ends_stay() {
+    let windows = |text: &str| text.replace('\n', "\r\n");
+    let base = "a a\n\n- b b\n- c\n\n```\nd\n\ne\n```\n";
+    let first = base.replace("a a", "a 1");
+    let second = base.replace("b b", "b 2\n- new");
+    let text = first.replace("b b", "b 2\n- new");
+    joins(
+        &windows(base),
+        &windows(&first),
+        &windows(&second),
+        &windows(&text),
+    );
+    // An agent sends the plain ones. The page keeps its own.
+    joins(&windows(base), &windows(&first), &second, &windows(&text));
+    joins(base, &first, &windows(&second), &text);
+    // Half of the page has them. Those pieces that nobody touched keep what they have.
+    let half = "a a\r\n\r\nb b\r\n\r\nc c\n\nd d\n";
+    joins(
+        half,
+        &half.replace("a a", "a 1"),
+        &half.replace("d d", "d 2"),
+        &half.replace("a a", "a 1").replace("d d", "d 2"),
+    );
+    joins(
+        half,
+        &half.replace("a a", "a 1"),
+        &half.replace('\r', "").replace("d d", "d 2"),
+        &half.replace("a a", "a 1").replace("d d", "d 2"),
+    );
+}
+
+#[test]
+fn a_text_without_a_last_line_end_stays_so() {
+    joins("a a\n\nb b", "a 1\n\nb b", "a a\n\nb 2", "a 1\n\nb 2");
+    joins("a a", "a a\n\nn", "a a\n\nm", "a a\n\nn\n\nm");
+    joins("- a", "- a\n- n", "- a\n- m", "- a\n- n\n- m");
+}
+
+#[test]
+fn a_piece_is_never_named_in_a_gap() {
+    for base in SAMPLES {
+        for second in SAMPLES {
+            let first = format!("new\n\n{base}");
+            let joined = join(base, &first, second);
+            let all = pieces(&joined.text);
+            let named = joined.places.iter().filter_map(|place| place.piece);
+            for number in joined.second.iter().copied().chain(named) {
+                assert_ne!(all[number as usize].kind, PieceKind::Gap);
+            }
+        }
+    }
+}
+
+/// A page of 1 MB and 20,000 pieces, not counting the blank lines.
+fn long_page() -> String {
+    let mut page = String::new();
+    for i in 0..4_000 {
+        page += &format!(
+            "## Part {i}\n\nThe first paragraph of part {i} says what it is about, and why anybody \
+             should read on until the end of it.\n\n- [ ] point {i} is still open\n- point {i} has \
+             a few more words than the one before\n\nThe last paragraph, number {i}, has *some* \
+             words in italics and `code` too.\n\n"
+        );
+    }
+    page
+}
+
+/// An editor that writes every list and every table in its own way.
+#[test]
+fn a_text_of_1_mb_gets_its_spelling_back() {
+    let slower = if cfg!(debug_assertions) { 40 } else { 1 };
+    let old = long_page();
+    let all_new = old.replace("\n- ", "\n* ");
+    let one_word = all_new.replace("part 77 ", "chapter 77 ");
+    // This list means something else with the old marks, so the page is tried in parts.
+    let two_lists = all_new.replace("* point 77 has", "+ point 77 has");
+    for new in [all_new, one_word, two_lists] {
+        let start = Instant::now();
+        let kept = keep_spelling(&old, &new);
+        println!("spelled in {:?}", start.elapsed());
+        assert!(start.elapsed() < Duration::from_millis(5_000 * slower));
+        assert!(kept.matches("\n* ").count() < 100);
+    }
+}
+
+/// The limit holds for the finished program. Here nothing is made fast, and other work is going
+/// on, so only a way of joining that takes far too long fails.
+#[test]
+fn a_text_of_1_mb_is_joined_in_no_time() {
+    let base = long_page();
+    let count = pieces(&base).len();
+    assert!(
+        base.len() > 1_000_000 && count > 30_000,
+        "{} {count}",
+        base.len()
+    );
+    let first = base.replace("point 7", "point seven");
+    let second = base.replace("paragraph of part 3", "paragraph of the part 3") + "new\n";
+    let anew = base.replace(' ', " x ");
+    let slower = if cfg!(debug_assertions) { 40 } else { 1 };
+    for (second, limit) in [(second, 250), (anew, 1_000)] {
+        // The quickest of three: whatever else the Mac does then counts least.
+        let quickest = (0..3)
+            .map(|_| {
+                let start = Instant::now();
+                let joined = join(&base, &first, &second);
+                assert!(joined.text.len() > 1_000_000);
+                start.elapsed()
+            })
+            .min()
+            .unwrap();
+        println!("joined in {quickest:?}");
+        assert!(quickest < Duration::from_millis(limit * slower));
+    }
+}
+
+/// All of it is one piece, so any two changes in it are a place.
+#[test]
+fn one_line_of_1_mb_is_joined_too() {
+    // On a busy Mac a debug build is very slow. With the square of the length it would take hours.
+    let slower = if cfg!(debug_assertions) { 100 } else { 1 };
+    for line in ["word ".repeat(200_000), "日本語。".repeat(80_000)] {
+        let base = format!("{line}end");
+        let first = format!("first {base}");
+        let second = format!("{base} second");
+        let start = Instant::now();
+        let joined = join(&base, &first, &second);
+        let joining = start.elapsed();
+        assert_eq!((joined.text, joined.places.len()), (first, 1));
+        let start = Instant::now();
+        assert_eq!(keep_spelling(&base, &second), second);
+        let spelling = start.elapsed();
+        println!("joined in {joining:?}, spelled in {spelling:?}");
+        assert!(joining + spelling < Duration::from_millis(1_000 * slower));
+    }
+}
+
+/// Pages of which nobody could say which piece belongs to which: the work has to grow with
+/// their length, and not with its square.
+#[test]
+fn pages_that_are_hard_to_compare_dont_take_long() {
+    let slower = if cfg!(debug_assertions) { 40 } else { 1 };
+    let lines = |line: &dyn Fn(usize) -> String| (0..20_000).map(line).collect::<String>();
+    let same = lines(&|_| "- the same\n".to_owned());
+    let numbers = lines(&|i| format!("- point {i} of many\n"));
+    let turned = lines(&|i| format!("- point {} of many\n", 20_000 - i));
+    let others = lines(&|i| format!("- another {i} of them\n"));
+    let reworded = lines(&|i| format!("- point {} of so many\n", (i * 7_919) % 20_000));
+    let rows = lines(&|i| format!("| point {i} | {i} |\n"));
+    let (table, words) = (
+        format!("| a | b |\n|---|---|\n{rows}"),
+        format!("words\n{rows}"),
+    );
+    let boxes = lines(&|i| format!("- [ ] box {i} of a long list\n"));
+    let more = boxes.replace("a long", "another long");
+    let equal = lines(&|_| "- [ ] the same box\n".to_owned());
+    let third = |rest: usize| {
+        let line = |i: usize| {
+            if i % 3 == rest {
+                "- [x] the same box\n"
+            } else {
+                "- [ ] the same box\n"
+            }
+        };
+        lines(&|i| line(i).to_owned())
+    };
+    let anew = format!(
+        "{}\n",
+        (0..20_000)
+            .map(|i| format!("new {i}\n\n"))
+            .collect::<String>()
+    );
+    let numbered = lines(&|i| format!("1. point {i} of many\n"));
+    let others_numbered = numbered.replace("many", "them");
+    let lists = |number: usize, word: &str| {
+        lines(&|i| format!("List {i}:\n\n{number}. {word}{i} one of them\n2. another {i}\n\n"))
+    };
+    let around = |list: [&str; 3], tick: char| {
+        let list =
+            list.map(|name| format!("- [{}] {name}\n", if name == "Milk" { tick } else { ' ' }));
+        let end = if tick == 'x' { "The end." } else { "" };
+        format!(
+            "{numbers}\n# List\n\n{}\n# More\n\n{others}\n{end}{}\n",
+            list.concat(),
+            list[0]
+        )
+    };
+    for [base, first, second] in [
+        ["", &same, &same.replace("same", "other")],
+        [&same, "a\n", &same.replace("same\n- the", "same\n- a")],
+        [&numbers, &turned, &others],
+        [&numbers, &reworded, &turned],
+        ["", &numbers, &turned],
+        [&numbers, &numbers.replace("many", "all"), &reworded],
+        [&boxes, &boxes.replace("[ ]", "[x]"), &more],
+        [&equal, &third(0), &third(1)],
+        [
+            "# A\n\nThe end.\n",
+            "# A\n\nThe very end.\n",
+            &format!("# A\n\n{anew}The end.\n"),
+        ],
+        [
+            &equal,
+            &format!("Mine.\n\n{}", third(0)),
+            &format!("{}\nYours.\n", third(1).replacen("the same", "another", 9)),
+        ],
+        // As many numbered lists, and each begins somewhere else for one of both.
+        [&lists(1, "x"), &lists(1, "y"), &lists(5, "x")],
+        [&lists(1, "x"), &lists(3, "x"), &lists(5, "x")],
+        // One took a long numbered list out, the other put as many new points into it. And both
+        // put a list of their own there.
+        [&numbered, "a\n", &numbered.replace("1. ", "1. new\n1. ")],
+        [
+            "a\n",
+            &format!("a\n\n{numbered}"),
+            &format!("a\n\n{others_numbered}"),
+        ],
+        // It can't be joined at the first try.
+        [
+            &around(["Milk", "Bread", "Eggs"], ' '),
+            &around(["Milk", "Bread", "Eggs"], 'x'),
+            &around(["Eggs", "Bread", "Milk"], ' '),
+        ],
+        [&table, &words, &table.replace("9 |", "ten |")],
+    ] {
+        let start = Instant::now();
+        join(base, first, second);
+        let took = start.elapsed();
+        println!("{took:?} for {:?}", first.lines().next());
+        assert!(took < Duration::from_millis(2_000 * slower), "{took:?}");
+    }
+}

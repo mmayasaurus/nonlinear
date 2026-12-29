@@ -31,17 +31,23 @@ const PAUSE: Duration = Duration::from_millis(50);
 
 /// Takes an account out of the list. Nothing outside of the store has happened yet.
 pub(crate) fn from_the_list(
-    app: &App,
+    app: &Arc<App>,
     ctx: &Ctx,
     which: WhichAccount,
     moves: &[AccountMove],
 ) -> Result<(), Refusal> {
+    let remove = || app.store.remove_account(ctx, which, moves);
+    if app.store.has_answered(ctx)? {
+        // The account may already be gone. Let the window retry after a pause,
+        // or have the store check the original request and give back its reply.
+        app.store.before_pause()()?;
+        return Ok(remove()?);
+    }
     // Before anything is changed: nobody could take its folder away.
     if which.id.is_some() && app.settings.places.is_none() {
         return Err(Refusal::invalid(NOT_HERE));
     }
-    app.talks
-        .without_account(app, which, || app.store.remove_account(ctx, which, moves))
+    app.talks.without_account(app, which, remove)
 }
 
 /// Signs it out and has its folder go to the Trash, if there is one. Tried once: a repeated
@@ -67,14 +73,15 @@ pub(crate) fn sign_out_warning(which: WhichAccount) -> Option<String> {
 /// Goes on with what is left from before this start.
 pub(crate) fn once_more(app: &App) {
     // The folders belong to the Nonlinear that is used every day, and not to a backup of it.
-    if app.is_only_looked_at() || !app.store.is_in_place() {
+    let check = app.store.before_pause();
+    if app.is_only_looked_at() || !app.store.is_in_place() || check().is_err() {
         return;
     }
     let (Some(leaving), Ok(all)) = (Leaving::of(app), app.store.removed_accounts()) else {
         return;
     };
     for one in all.iter().filter(|one| one.left.is_some()) {
-        if app.asked.is_over() {
+        if app.asked.is_over() || check().is_err() {
             return;
         }
         // Nobody asked just now, so nobody hears it. The owner was told the first time.
@@ -105,15 +112,19 @@ impl<'a> Leaving<'a> {
     /// Gives back what is left and where, in words. `at_start` is the second time.
     fn go(&self, which: WhichAccount, at_start: bool) -> Option<String> {
         let id = which.id?;
+        let check = self.app.store.before_pause();
+        let interrupted = || self.app.asked.is_over() || check().is_err();
         // The account is off the list. Only a check that began before that
         // can still write here. Let other accounts go while it finishes.
-        let quiet = self
-            .app
-            .asked
-            .wait_for_sign_ins(id, self.places.patience + LAST_WORDS);
+        let quiet =
+            self.app
+                .asked
+                .wait_for_sign_ins(id, self.places.patience + LAST_WORDS, interrupted);
         // Nobody else is asked anything meanwhile. A program that is still at it could write
         // into the folder that has just gone, and make a new one.
-        let _alone = quiet.then(|| self.app.asked.alone(which));
+        let alone = quiet
+            .then(|| self.app.asked.alone(which, interrupted))
+            .flatten();
         let all = match self.app.store.removed_accounts() {
             Ok(all) => all,
             Err(error) => {
@@ -134,10 +145,24 @@ impl<'a> Leaving<'a> {
             return Some(why.into());
         };
         let place = as_read(self.places, &path);
-        if !quiet {
+        let later = || {
+            format!(
+                "This account is off the list, but its folder is still at {place}. \
+             Nonlinear will try again the next time it starts."
+            )
+        };
+        if interrupted() {
+            return Some(later());
+        }
+        if alone.is_none() {
+            let why = if quiet {
+                "The account folders are busy."
+            } else {
+                "A chat is still checking the sign-in."
+            };
             return Some(format!(
-                "A chat is still checking the sign-in. This account is off the list, but its \
-                 folder is still at {place}. Restart Nonlinear to try again."
+                "{why} This account is off the list, but its folder is still at {place}. \
+                 Restart Nonlinear to try again."
             ));
         }
         // A disk that is away for a moment has taken nothing away for good.
@@ -183,10 +208,13 @@ impl<'a> Leaving<'a> {
                  then restart Nonlinear to try again."
             ));
         }
+        if interrupted() {
+            return Some(later());
+        }
         if it.signed_in {
             let signed_out = sign_out(self.places, it.program, &path, &self.app.asked.stop);
-            if self.app.asked.is_over() {
-                // The next start does it, as if nothing had been tried.
+            if signed_out.is_err() && interrupted() {
+                // A successful sign-out still counts, even if the folder must stay.
                 return Some(still_signed_in(name, None, &place));
             }
             if self.places.accounts.is_symlink() || !is_own_folder(&path) {
@@ -213,6 +241,9 @@ impl<'a> Leaving<'a> {
                     }
                 }
             }
+        }
+        if interrupted() {
+            return Some(later());
         }
         match self.to_the_trash(&path) {
             Ok(()) => {

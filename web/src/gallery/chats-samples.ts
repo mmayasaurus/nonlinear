@@ -59,9 +59,10 @@ const own = [
 const model = (id: number, name: string, place: ChatPlace, can: ChatSetting[], note: string | null = null): ModelView => ({ id, name, place, can, usual: {}, note })
 export const models: readonly ModelView[] = [
   model(1, 'Opus 5.6', on('claude'), claude),
-  model(2, 'Sonnet 5.6', on('claude'), claude),
+  model(2, 'Sonnet 5.6', on('claude'), [...claude, pick('tone', 'Tone', '', 'plain', 'Plain', 'Warm', 'Brief', 'Playful')]),
   model(3, 'Opus 5.6', on('claude', 2), claude),
-  model(4, 'Sonnet 5.6', on('claude', 2), claude),
+  // Somebody made a paid switch usual, outside of these pages.
+  { ...model(4, 'Sonnet 5.6', on('claude', 2), claude), usual: { effort: 'low', fast_mode: true } },
   model(5, 'GPT-6.3-Astra', on('codex'), [
     effort('medium', 'Low', 'Medium', 'High', 'Extra high'),
     switched('fast', 'Fast', 'Twice as fast. Uses more of your plan.'),

@@ -132,6 +132,19 @@ impl Spot {
         })
     }
 
+    /// The same without a look at the disk, for whoever says where it really is.
+    pub(crate) fn as_said(from: &Place) -> Spot {
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        Spot {
+            folder: text(&from.folder),
+            worktree: from.worktree.as_deref().map(text),
+            run: from.session.clone(),
+            program_run: from.program_run.clone(),
+            settings: None,
+            names_its_run: names_its_run(&from.program),
+        }
+    }
+
     /// The worktree if there is one, otherwise the folder.
     pub(crate) fn path(&self) -> &Path {
         Path::new(self.worktree.as_ref().unwrap_or(&self.folder))
@@ -284,12 +297,14 @@ impl Store {
         self.read(|conn| still_here(conn, actor))
     }
 
-    /// The name of whoever the owner has retired under this name, as it is kept. Nothing if
-    /// nobody was, also if the crew has somebody by that name now. Capitals make no
-    /// difference, as wherever a name is looked up.
-    pub fn retired_name(&self, name: &str) -> Result<Option<String>, CoreError> {
-        let sql = "SELECT name FROM crew WHERE name_key = ?1 AND trashed_at IS NOT NULL";
+    /// A run knows the number even if the owner renamed the member before retirement.
+    pub fn retired_name(&self, name: &str, crew: Option<i64>) -> Result<Option<String>, CoreError> {
         self.read(|conn| {
+            if let Some(id) = crew {
+                let sql = "SELECT name FROM crew WHERE id = ?1 AND trashed_at IS NOT NULL";
+                return Ok(conn.query_row(sql, [id], |r| r.get(0)).optional()?);
+            }
+            let sql = "SELECT name FROM crew WHERE name_key = ?1 AND trashed_at IS NOT NULL";
             Ok(conn
                 .query_row(sql, [name_key(name)], |r| r.get(0))
                 .optional()?)
@@ -466,7 +481,7 @@ impl Store {
                     Some(SettingsOf::Folder(folder)) => {
                         let account = accounts::key_for_folder(tx.conn, folder)?.flatten();
                         let gone = "That account is no longer listed. Try again.";
-                        Some(account.ok_or_else(|| CoreError::Invalid(gone.into()))?)
+                        Some(account.ok_or_else(|| CoreError::AccountFolderGone(gone.into()))?)
                     }
                     // A script may not tell us which program it runs.
                     Some(SettingsOf::Usual) | None => AiProgram::from_command(&on.program)
@@ -999,6 +1014,30 @@ fn belongs_to<'a>(sessions: &'a [Session], spot: &Spot) -> Option<&'a Session> {
     let same_run = |s: &&Session| spot.run.is_some() && s.external_id == spot.run;
     let here = || sessions.iter().find(|s| s.is_at(spot));
     sessions.iter().find(same_run).or_else(here)
+}
+
+/// Whether this crew member is on shift where a request comes from, and that can be the run that
+/// asks. Also if its conversation was cleared a moment ago and goes on there, or if it waits to get
+/// its place back. If its run is over, it isn't, and neither is it by a single command that was
+/// given its name. A shift that somebody began by name and without a run is there for whoever
+/// comes next: nobody can tell whether that is the same one, and to ask would throw out whoever
+/// it is. This notes nothing.
+pub(crate) fn is_on_shift_at(
+    conn: &Connection,
+    crew: i64,
+    spot: &Spot,
+    now: Ms,
+) -> Result<bool, CoreError> {
+    let sessions = live_sessions(conn, crew)?;
+    let is_at_work = |its: &Session| its.run_ended_at.is_none() && its.keeps_others_out();
+    let its = belongs_to(&sessions, spot);
+    if its.is_some_and(|its| is_at_work(its) && its.may_be_run(spot, now)) {
+        return Ok(true);
+    }
+    let goes_on = |its: &Session| is_at_work(its) && its.was_cleared_for(spot, now);
+    let waits =
+        |its: &Session| its.run_before.is_some() && its.run_before.as_deref() == spot.own_run();
+    Ok(sessions.iter().any(|its| goes_on(its) || waits(its)))
 }
 
 /// Goes on with the session that is here, or starts one if nothing is in the way.

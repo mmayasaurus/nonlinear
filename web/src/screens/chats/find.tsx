@@ -73,7 +73,7 @@ function Inside({ onSearch, found, noSearch, models, more = {}, open, onOpen, ha
   const count = `${String(chats.length)} ${chats.length === 1 ? 'chat' : 'chats'}`
   return (
     <div
-      className="pick"
+      className="chat-pick"
       onFocusCapture={(event) => {
         lines.onFocusCapture(event)
         const key = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[role=option]')?.dataset['key'] : undefined
@@ -152,7 +152,7 @@ function Line({ chat, runs, words, isOpen }: { chat: ChatRow; runs: RunsAt | und
   const doing = typeof state === 'object' ? 'Waits for something' : state === 'quiet' ? undefined : states[state]
   const says = [isOpen && 'Open', doing].filter(Boolean).join(', ')
   return (
-    <ListBoxItem id={String(id)} textValue={chatName(chat)} className="find-line">
+    <ListBoxItem id={String(id)} textValue={chatName(chat)} className="chat-find-line">
       <Icon {...placeIcon(place, runs)} />
       <div className="find-words">
         <span className="find-name">

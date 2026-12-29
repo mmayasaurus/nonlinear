@@ -18,6 +18,8 @@
 // long as the pointer is on it. And WebKit counts the mouse presses of a double one at the very
 // beginning of each, in `detail`. press.spec.ts fails if one of the three stops being so.
 
+import { onlyHeld } from '../keys.ts'
+
 /** In pixels. A hand that presses twice moves less, and one that aims anew moves more. */
 export const MOVED = 10
 /** In milliseconds. Long enough to see what is there now. */
@@ -25,15 +27,16 @@ const SEEN = 1500
 /** A finger gives no click count on the way down. Count nearby taps this many ms apart. */
 const DOUBLE = 500
 /** In milliseconds. For so long after the wheel, what scrolls by was moved by the hand. */
-const WHEELED = 300
+export const WHEELED = 300
 
 /** Whatever does something when it is pressed. A line of a list does: it opens. */
 const TAKES =
   'button, a[href], summary, label, [role=button], [role=link], [role^=menuitem], [role=option], [role=radio], [role=checkbox], [role=switch], [role=tab], [role=row], [data-takes-press]'
 /** Where a line can be one of many, and its words change by themselves: a time, for example. */
 const LINES = '[role=row], [role=option]'
-/** The ground around a dialog. A press on it closes the dialog, so it takes a press too. */
-const VEIL = '.veil'
+/** The ground around a dialog, and around a sheet of the phone. A press on it closes the dialog,
+    so it takes a press too. */
+const VEIL = '.veil, .veil-of-phone'
 /** A press here only puts the caret somewhere, and a double one marks a word. */
 const WRITTEN = 'input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file]), textarea, select, [contenteditable]'
 
@@ -73,7 +76,22 @@ let under = NOTHING
 /** When something came to lie under the pointer, and where the pointer was then. Without a
     place it counts everywhere. */
 let came: { at: number; place: Place | undefined } | undefined
-let wheeled = -Infinity
+/** One turn of the wheel. All that is known of it is in here, and goes with it. */
+interface Turn {
+  /** When the page last heard of the wheel, or of what it rolls. */
+  at: number
+  /** The next picture that it waits for, until the page has been drawn twice. */
+  picture: number | undefined
+  /** Where the wheel was turned, and all that lies around it. One of these rolls. Nothing once
+      that has come to its end. */
+  around: readonly EventTarget[]
+  /** The one that rolls: the first of them that has scrolled. The others are scrolled by the
+      page. A trackpad sends many wheel events, and after the last of them nothing may be left
+      to scroll. So this stays from one to the next. */
+  rolls: EventTarget | undefined
+}
+/** The last turn. It may be over: `isByWheel` says so. The next one begins anew then. */
+let turn: Turn | undefined
 /** The press that is held back now, until its click. */
 let isHeld = false
 /** What the press that is on now began on, if it wasn't held back. */
@@ -120,7 +138,49 @@ function apart(a: Place, b: Place): number {
 
 /** Whether what scrolls now is moved by the hand, and not by the page. */
 export function isByWheel(): boolean {
-  return performance.now() - wheeled < WHEELED
+  return turn !== undefined && (turn.picture !== undefined || performance.now() - turn.at < WHEELED)
+}
+
+/** A page hears that it was scrolled right before its next picture, and on a slow Mac that can come
+    later than `WHEELED`. WebKit scrolls beside the page, so it can also be the picture after that. */
+function onWheel(event: WheelEvent) {
+  if (!isByWheel()) turn = undefined
+  const its = (turn ??= { at: 0, picture: undefined, around: [], rolls: undefined })
+  its.at = performance.now()
+  its.around = event.composedPath()
+  if (its.rolls && !its.around.includes(its.rolls)) its.rolls = undefined
+  if (its.picture !== undefined) return
+  its.picture = requestAnimationFrame(() => {
+    its.picture = requestAnimationFrame(() => {
+      its.picture = undefined
+      // Only now can the page hear of it. What it did in between isn't time that went by.
+      its.at = performance.now()
+    })
+  })
+}
+
+/** One turn of the wheel can roll on over many pictures. As long as it does, it is the hand.
+    WebKit says once when it has come to its end. What scrolls after that is the page, and so is
+    what scrolls elsewhere. An end without a scroll belongs to one from before the turn. */
+function onRolled({ type, target }: Event) {
+  if (!turn || !isByWheel() || !target || !turn.around.includes(target)) return
+  if (type === 'scroll') {
+    turn.rolls ??= target
+    if (turn.rolls === target) turn.at = performance.now()
+  } else if (turn.rolls === target) {
+    // What it brought still counts for a moment: WebKit says late what lies under the pointer.
+    turn.around = []
+    turn.rolls = undefined
+  }
+}
+
+/** After a key, the page scrolls by the key. One that is only held belongs to the next press.
+    While the window is hidden nothing is drawn, so the pictures after a turn would only come when
+    it is shown again. The wheel itself begins anew. */
+function endTurn(event: Event) {
+  if (event instanceof KeyboardEvent && onlyHeld.has(event.key)) return
+  if (turn?.picture !== undefined) cancelAnimationFrame(turn.picture)
+  turn = undefined
 }
 
 /** From now on this is what lies under the pointer. If it becomes something else while it
@@ -328,7 +388,10 @@ function watch() {
   const always = { capture: true, signal: listening.signal }
   window.addEventListener('pointerover', onPointer, { ...always, passive: true })
   window.addEventListener('pointermove', onPointer, { ...always, passive: true })
-  window.addEventListener('wheel', () => (wheeled = performance.now()), { ...always, passive: true })
+  window.addEventListener('wheel', onWheel, { ...always, passive: true })
+  // Before anybody asks `isByWheel`: this listens from the start.
+  for (const kind of ['scroll', 'scrollend']) window.addEventListener(kind, onRolled, { ...always, passive: true })
+  for (const kind of ['keydown', 'visibilitychange']) window.addEventListener(kind, endTurn, { ...always, passive: true })
   window.addEventListener('pointerdown', onDown, always)
   // Before the line below, which lets the end of a press through that isn't held back.
   window.addEventListener('pointerup', onUp, always)

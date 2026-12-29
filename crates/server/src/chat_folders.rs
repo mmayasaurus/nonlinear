@@ -108,10 +108,10 @@ pub(crate) fn count(app: &crate::App, trash: &mut Trash) {
     }
 }
 
-pub(crate) fn clear_folders(store: &Store, log: &crate::Log) -> bool {
+pub(crate) fn clear_folders(store: &Store, log: &crate::Log, free: impl Fn(i64) -> bool) -> bool {
     let done = match root(store) {
         Err(Errno::NOENT) => true,
-        Ok(root) => clear(store, &root).is_ok(),
+        Ok(root) => clear(store, &root, free).is_ok(),
         Err(_) => false,
     };
     if !done {
@@ -122,7 +122,7 @@ pub(crate) fn clear_folders(store: &Store, log: &crate::Log) -> bool {
     done
 }
 
-fn clear(store: &Store, root: &OwnedFd) -> Result<()> {
+fn clear(store: &Store, root: &OwnedFd, free: impl Fn(i64) -> bool) -> Result<()> {
     let mut result = Ok(());
     for entry in Dir::read_from(root)? {
         let entry = entry?;
@@ -143,6 +143,7 @@ fn clear(store: &Store, root: &OwnedFd) -> Result<()> {
             )?)
         });
         let taken = match gone {
+            Ok(Some(true) | None) if !free(id) => Err(Errno::BUSY),
             Ok(Some(true)) => contents(root, entry.file_name(), true, &mut ChatFolder::default()),
             // A folder with no record might belong to another copy of the database.
             Ok(None) => match unlinkat(root, name, AtFlags::REMOVEDIR) {

@@ -94,11 +94,33 @@ fn telling_the_owner_later_marks_only_the_answers_cut_off_before_this_start() {
 }
 
 #[test]
+fn a_pause_leaves_unattached_files_until_the_next_round() {
+    use nonlinear_core::testing::{Bench, owner_ctx};
+    let b = Bench::new();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"words"[..]).unwrap();
+    let path = b.store.blob_path(&sha).unwrap();
+    b.clock.advance(super::DAY);
+    let app = Arc::new(App::new(Arc::new(b.store), 1, Settings::default()).unwrap());
+    let mut jobs = super::Jobs::new(app.clone());
+    // Only the daily clearing is due.
+    jobs.last_backup = Some(app.store.now());
+    app.stop_chats().unwrap();
+    jobs.round();
+    assert!(path.exists());
+    app.allow_chats();
+    jobs.round();
+    assert!(!path.exists());
+}
+
+#[test]
 fn a_pause_in_the_middle_of_a_job_is_quiet() {
     use nonlinear_core::CoreError::GoingBack;
     let (_dir, app, lines) = with_log();
     let went = super::try_it(&app, "emptying", |_| Err::<(), _>(GoingBack));
     let ok = super::attempt(&app, "cleanup", true, |_| Err(GoingBack));
+    let stopped = super::attempt(&app, "cleanup", true, |_| {
+        Err(nonlinear_core::CoreError::Stopping)
+    });
     super::telling(&app.store, &app.settings.log, || Err(GoingBack));
     let result = super::backup_job(&app.store, &app.settings.log, &app.live, |_, _| {
         Err(GoingBack)
@@ -106,7 +128,7 @@ fn a_pause_in_the_middle_of_a_job_is_quiet() {
     assert!(matches!(result.recv().unwrap(), Err(GoingBack)));
     let lines = lines.lock().unwrap();
     assert!(lines.is_empty(), "{lines:?}");
-    assert!(ok && matches!(went, super::Went::Nowhere));
+    assert!(ok && stopped && matches!(went, super::Went::Nowhere));
 }
 
 /// It would refuse a start that has worked, or end all the regular jobs.
@@ -212,4 +234,34 @@ fn a_backup_job_due_during_the_pause_leaves_the_files_alone() {
     assert!(store.take_let_go().is_empty());
     assert!(matches!(result, Err(nonlinear_core::CoreError::GoingBack)));
     ready.give_up();
+}
+
+#[test]
+fn a_pause_during_a_round_prevents_a_backup_in_that_round() {
+    let (_dir, app, _lines) = with_log();
+    let app = Arc::new(app);
+    let mut jobs = super::Jobs::new(app.clone());
+    let mut once = Some(Arc::downgrade(&app.store));
+    app.store
+        .with_writer(|c| {
+            c.progress_handler(
+                1,
+                Some(move || {
+                    if let Some(store) = once.take().and_then(|s| s.upgrade()) {
+                        store.pause_removals(false);
+                        store.allow_removals();
+                    }
+                    false
+                }),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    jobs.round();
+    if let Some(backup) = jobs.last_backup() {
+        let _ = backup.recv();
+        panic!("started a backup after a pause");
+    }
+    jobs.round();
+    jobs.last_backup().unwrap().recv().unwrap().unwrap();
 }

@@ -68,8 +68,9 @@ export function Fine({ model, more, tuner, saving, onUsual, onMoney, onClose, re
       actions={
         <>
           <Button off={off} onPress={() => {
-            letGo(free.map((one) => plainSetting(one).name))
-            begin({})
+            const names = free.map((one) => plainSetting(one).name)
+            letGo(names)
+            begin(names, {})
           }}>Back to the model’s own</Button>
           <Button off={off} isPending={saving.usual?.isSaving ?? false} onPress={() => {
             const now = besidesMoney(tuning, model, more)
@@ -95,7 +96,8 @@ export function Fine({ model, more, tuner, saving, onUsual, onMoney, onClose, re
               const one = sets.find((of) => of.id === id)
               if (!one) return
               letGo(Object.keys(one.tuning))
-              change(one.tuning)
+              // What costs money is in no set.
+              change(besidesMoney(one.tuning, model, more))
             }}
           />
         </div>

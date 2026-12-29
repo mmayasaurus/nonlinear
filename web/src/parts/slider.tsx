@@ -68,7 +68,7 @@ export function Slider({ label, value, from, to, step, says, dots = false, onCha
             style={{ left: along(i / (steps - 1)) }}
           />
         ))}
-        <SliderTrack className="slider-track">
+        <SliderTrack className="slider-track" data-takes-press="" data-again="">
           <SliderThumb className="slider-thumb" inputRef={input} aria-describedby={describedBy} />
         </SliderTrack>
       </Slid>
