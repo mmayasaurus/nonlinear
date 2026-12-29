@@ -1024,8 +1024,8 @@ test('another project takes nothing over from the one before, and the day window
   await page.getByRole('menuitem', { name: 'Check it again by…' }).click()
   await expect(page.getByRole('textbox', { name: 'Type a day' })).toBeFocused()
   await meanwhile(page, 'away')
-  // The page behind the small window says when it knows.
-  await expect(page.getByRole('button', { name: 'Add a rule', exact: true, includeHidden: true })).toBeDisabled()
+  // The page behind the small window says when it knows. "Add a rule" stays: that only writes.
+  await expect(page.getByRole('button', { name: 'New issue', exact: true, includeHidden: true })).toBeDisabled()
   await page.keyboard.type('tomorrow')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
