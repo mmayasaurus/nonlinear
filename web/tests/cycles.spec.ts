@@ -46,8 +46,9 @@ test('it says how it is going, and every number opens its issues', async ({ page
   await expect(now(page)).toContainText('17 were in it at the start, and 3 came later.')
   await enter(page, '12 of 20 done: show the issues')
   await enter(page, '5 begun: show the issues')
+  await enter(page, '17 were in it at the start: show the issues')
   await enter(page, '3 came later: show the issues')
-  expect(await called(page)).toEqual(['onShow cycle 7 all now', 'onShow cycle 7 begun now', 'onShowIssues Came into this cycle later: TST-17, TST-35, TST-36'])
+  expect(await called(page)).toEqual(['onShow cycle 7 all now', 'onShow cycle 7 begun now', 'onShow cycle 7 all 2026-12-07', 'onShowIssues Came into this cycle later: TST-17, TST-35, TST-36'])
 })
 
 test('the graph has room until its last day, and its names stand in that room', async ({ page }) => {
@@ -117,4 +118,12 @@ test('numbers that change by themselves leave the focus where it is', async ({ p
   await others(page, { next: { planned: 13, cycle: { id: 8, team: 'TST', number: 8, name: null, note: '', starts_on: '2026-12-21', ends_on: '2027-01-03', state: 'next' } } })
   await expect(next(page)).toContainText('You usually finish 9 to 14. 13 are planned.')
   await expect(button(page, '13 are planned: show the issues')).toBeFocused()
+})
+
+test('if the numbers go for a while, the focus stays beside them', async ({ page }) => {
+  await open(page, 'CycleNow')
+  await button(page, 'Show as a table').focus()
+  await others(page, { flow: null })
+  await expect(now(page)).toContainText('Counting…')
+  await expect(now(page)).toBeFocused()
 })

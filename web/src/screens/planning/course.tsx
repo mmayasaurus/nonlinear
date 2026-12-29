@@ -1,18 +1,16 @@
-import { useState } from 'react'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Graph } from '../../parts/graph.tsx'
+import { useGoesToItsLine } from '../../parts/to-its-line.ts'
 import { columns, lines, whenFinished } from './lines.ts'
 import type { Flow, NoPace, Pace, Which } from './made-of.ts'
 
-/** Shows the graph or its table. The button stays the same one, so it keeps the focus. */
-export function useAsTable() {
-  const [asTable, setAsTable] = useState(false)
-  return {
-    asTable,
-    button: <Button look="text" onPress={() => { setAsTable(!asTable) }}>{asTable ? 'Show as a graph' : 'Show as a table'}</Button>,
-  }
+/** Shows the graph or its table. It stays the same button, so it keeps the focus. If the numbers go
+    for a while, the focus stays in the section that it stands in. */
+export function TableButton({ asTable, onChange }: { asTable: boolean; onChange: (asTable: boolean) => void }) {
+  const button = useGoesToItsLine<HTMLButtonElement>()
+  return <Button ref={button} look="text" onPress={() => { onChange(!asTable) }}>{asTable ? 'Show as a graph' : 'Show as a table'}</Button>
 }
 
 interface CourseProps {

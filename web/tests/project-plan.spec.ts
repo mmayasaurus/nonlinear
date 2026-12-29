@@ -180,6 +180,20 @@ test('a number that somebody else brings to nothing leaves the focus where it st
   await expect(page.getByRole('row', { name: /^Today/ })).toBeFocused()
 })
 
+test('the table’s button and a project that no longer waits leave the focus near them', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  await button(page, 'Show as a table').focus()
+  await others(page, { course: null })
+  await expect(page.getByRole('region', { name: 'Issues, week by week' })).toBeFocused()
+
+  const planned = await shown(page)
+  const other = (id: number, name: string) => ({ ...planned, project: { ...planned.project, id, name }, waits_for: [1] })
+  await others(page, { others: [other(2, 'Phone app'), other(3, 'Look and feel')] })
+  await page.getByRole('link', { name: 'Phone app' }).focus()
+  await others(page, { others: [other(3, 'Look and feel')] })
+  await expect(page.locator('.project-facts li').filter({ hasText: 'Look and feel' })).toBeFocused()
+})
+
 test('the first update takes the place of none, and its button keeps the focus', async ({ page }) => {
   await open(page, 'ProjectPlanNew')
   await button(page, 'Write the first one…').focus()
@@ -279,7 +293,9 @@ test('while Nonlinear doesn’t answer nothing changes, and each thing says why'
   await page.mouse.down()
   await page.mouse.up()
   expect(await called(page)).toEqual([])
-  // Looking at it still works.
+  // Looking at it still works, and so does what is here already.
+  await enter(page, '1 stuck, December 7 to 13: show the issues')
+  expect(await called(page)).toEqual(['onShowIssues Stuck, December 7 to 13: TST-21'])
   await enter(page, 'Show as a table')
   await expect(page.getByRole('table')).toBeVisible()
 })

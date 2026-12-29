@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react'
+import { useState, type ComponentProps } from 'react'
 import { dayInWords, useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt, daysTo } from '../../parts/days.ts'
@@ -6,7 +6,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Opens } from '../../parts/numbers.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
 import { Issues } from '../issues/issues.tsx'
-import { Course, useAsTable } from '../planning/course.tsx'
+import { Course, TableButton } from '../planning/course.tsx'
 import type { Cycle, Flow } from '../planning/made-of.ts'
 import { Counting, type OnShow, type OnShowIssues } from '../planning/pieces.tsx'
 import { between, daysLeft, howUsual, range } from '../planning/words.ts'
@@ -77,7 +77,7 @@ function Beside({ cycle, flow, added, next, usual, nextHref, onShow, onShowIssue
 
 function Now({ cycle, flow, added, onShow, onShowIssues, off }: Pick<CycleNowProps, 'cycle' | 'flow' | 'added' | 'onShow' | 'onShowIssues' | 'off'>) {
   const today = useClock(dayAt)
-  const { asTable, button } = useAsTable()
+  const [asTable, setAsTable] = useState(false)
   const { name, number, starts_on, ends_on } = cycle
   const of = { cycle: cycle.id }
   const [first, last] = [flow?.points[0], flow?.points.at(-1)]
@@ -95,12 +95,12 @@ function Now({ cycle, flow, added, onShow, onShowIssues, off }: Pick<CycleNowPro
               <span className="plan-whole"><Opens label={`${String(last.done.issues)} of ${String(last.all.issues)} done: show the issues`} off={off} onPress={() => { onShow(of, 'all', null) }}><strong>{last.done.issues} of {last.all.issues} done</strong></Opens>{begun > 0 && ','}</span>
               {begun > 0 && <> <Opens label={`${String(begun)} begun: show the issues`} off={off} onPress={() => { onShow(of, 'begun', null) }}>{begun} begun</Opens></>}
             </p>
-            {button}
+            <TableButton asTable={asTable} onChange={setAsTable} />
           </div>
           <Course label="Issues of this cycle, day by day" flow={flow} asTable={asTable} height={168} until={ends_on} onPick={(day, which) => { onShow(of, which, day) }} off={off} />
           <p className="cycle-says plan-quiet">
-            {first.all.issues} {first.all.issues === 1 ? 'was' : 'were'} in it at the start
-            {added.length > 0 && <>, and <span className="plan-whole"><Opens label={`${String(added.length)} came later: show the issues`} off={off} onPress={() => { onShowIssues(added, 'Came into this cycle later') }}>{added.length} came later</Opens>.</span></>}
+            {first.all.issues === 0 ? 'Nothing was' : <Opens label={`${String(first.all.issues)} ${first.all.issues === 1 ? 'was' : 'were'} in it at the start: show the issues`} off={off} onPress={() => { onShow(of, 'all', first.day) }}>{first.all.issues} {first.all.issues === 1 ? 'was' : 'were'} in it</Opens>} {first.all.issues === 0 && 'in it '}at the start
+            {added.length > 0 && <>, and <span className="plan-whole"><Opens label={`${String(added.length)} came later: show the issues`} onPress={() => { onShowIssues(added, 'Came into this cycle later') }}>{added.length} came later</Opens>.</span></>}
             {added.length === 0 && '.'}
           </p>
         </>

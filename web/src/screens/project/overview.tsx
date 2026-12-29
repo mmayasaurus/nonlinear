@@ -15,7 +15,7 @@ import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { OWNER, whoName } from '../issues/words.tsx'
 import { useGoesOn } from '../panes/goes-on.ts'
-import { Course, useAsTable, WhenFinished } from '../planning/course.tsx'
+import { Course, TableButton, WhenFinished } from '../planning/course.tsx'
 import type { Flow, Milestone, NoPace, Pace, PlannedProject, ProjectUpdate } from '../planning/made-of.ts'
 import { Counting, HealthWord, Progress, Ways, type OnShow, type OnShowIssues, type Way } from '../planning/pieces.tsx'
 import { dueWords, isFinished, range, stepWords } from '../planning/words.ts'
@@ -66,7 +66,7 @@ export function Overview(props: OverviewProps) {
 
 function Inside(props: OverviewProps) {
   const { planned: { project, steps }, course, update, ways, onWay, onShow, onShowIssues, onAddStep, onWriteUpdate, off } = props
-  const { asTable, button } = useAsTable()
+  const [asTable, setAsTable] = useState(false)
   const finished = steps.filter(isFinished).length
   /** The present step is the first one that isn't finished. */
   const here = steps.find((step) => !isFinished(step))?.id
@@ -90,7 +90,7 @@ function Inside(props: OverviewProps) {
           <section aria-label="Issues, week by week">
             <div className="course-head">
               <h2>Issues, week by week</h2>
-              {course && course.flow.points.length > 0 && button}
+              {course && course.flow.points.length > 0 && <TableButton asTable={asTable} onChange={setAsTable} />}
             </div>
             {!course ? <Counting off={off} /> : course.flow.points.at(-1)?.all.issues === undefined || course.flow.points.every(({ all }) => all.issues === 0) ? (
               <p className="plan-quiet">Nothing is in this project yet. As soon as an issue is, it shows here week by week.</p>
@@ -150,7 +150,7 @@ function Update({ update, crew, onShowIssues, onWrite, off }: UpdateProps) {
     <section aria-label="Latest update" className="update">
       <div className="update-head"><h2>Latest update</h2>{update && <span className="plan-quiet"><When at={update.at} form="day" /></span>}</div>
       {update
-        ? <Said update={update} {...{ crew, onShowIssues, off }} />
+        ? <Said update={update} {...{ crew, onShowIssues }} />
         : <p className="plan-quiet">No update yet. One says in a few words how it is going, beside what Nonlinear counted.</p>}
       {/* One button for both, so that it keeps the focus. */}
       <Button off={off} onPress={onWrite}>{update ? 'Write the next one…' : 'Write the first one…'}</Button>
@@ -158,7 +158,7 @@ function Update({ update, crew, onShowIssues, onWrite, off }: UpdateProps) {
   )
 }
 
-function Said({ update, crew, onShowIssues, off }: Omit<UpdateProps, 'update' | 'onWrite'> & { update: ProjectUpdate }) {
+function Said({ update, crew, onShowIssues }: Omit<UpdateProps, 'update' | 'onWrite' | 'off'> & { update: ProjectUpdate }) {
   const today = useClock(dayAt)
   const { health, text, facts, drafted_by, published_by } = update
   const isOwn = drafted_by === published_by
@@ -182,7 +182,7 @@ function Said({ update, crew, onShowIssues, off }: Omit<UpdateProps, 'update' | 
           {counted.filter(([issues, , always]) => always || issues.length > 0).map(([issues, what]) => (
             <li key={what}>
               {issues.length === 0 ? <><strong>0</strong> {what}</> : (
-                <Opens label={`${String(issues.length)} ${what}, ${days}: show the issues`} off={off} onPress={() => { onShowIssues(issues, `${what.charAt(0).toUpperCase()}${what.slice(1)}, ${days}`) }}><strong>{issues.length}</strong> {what}</Opens>
+                <Opens label={`${String(issues.length)} ${what}, ${days}: show the issues`} onPress={() => { onShowIssues(issues, `${what.charAt(0).toUpperCase()}${what.slice(1)}, ${days}`) }}><strong>{issues.length}</strong> {what}</Opens>
               )}
             </li>
           ))}
@@ -221,6 +221,7 @@ function About({ planned: { project, due_by, waits_for }, others, crew, projectH
   const starts = useChoice(project.starts_on)
   const due = useChoice(project.due_on)
   const waits = useChoice<readonly number[]>(waits_for, sameList)
+  const list = useNextLine()
   const waiting = others.filter((one) => one.waits_for.includes(project.id))
   /** Its choices open beside the column, so that its lines stay in sight. */
   const side = 'left top'
@@ -273,9 +274,9 @@ function About({ planned: { project, due_by, waits_for }, others, crew, projectH
       </Fact>
       <Fact name="Waits for this">
         {waiting.length === 0 ? <span className="project-facts-none">No other project</span> : (
-          <ul>
+          <ul ref={list}>
             {waiting.map(({ project: { id, name, color } }) => (
-              <li key={id}><Leads href={projectHref(id)} className="project-facts-other"><ProjectMark color={color} /><Title lines={1}>{name}</Title></Leads></li>
+              <li key={id} data-key={id}><Leads href={projectHref(id)} className="project-facts-other"><ProjectMark color={color} /><Title lines={1}>{name}</Title></Leads></li>
             ))}
           </ul>
         )}

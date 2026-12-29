@@ -83,6 +83,11 @@
   }
   .cycle .plan-quiet.cycle-says {
     font-size: 14px;
+
+    /* Its two numbers can stand below each other here, each with its place to press. */
+    @container screen (max-width: 1000px) {
+      line-height: 27px;
+    }
   }
 
   .usual {
