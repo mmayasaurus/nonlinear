@@ -297,6 +297,7 @@ test('while Nonlinear doesn’t answer, nothing changes, and it says why', async
   await meanwhile(page, 'away')
   await page.clock.runFor(1_600)
   await rule(page, chores).getByRole('switch').focus()
+  await expect(rule(page, chores).getByRole('switch')).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
   await page.keyboard.press('Space')
   await pointAt(page, button(page, 'Add a rule'))
   await page.mouse.down()
