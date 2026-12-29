@@ -29,19 +29,39 @@ pub(crate) const BY_URGENCY: &str =
 
 impl Store {
     pub fn view_issue(&self, id: &str) -> Result<IssueView, CoreError> {
-        self.read(|conn| self.view_in(conn, id))
+        self.read(|conn| self.view_in(conn, id, None))
     }
 
-    fn view_in(&self, conn: &Connection, id: &str) -> Result<IssueView, CoreError> {
+    /// The agent's view shows both the issue and every line of Done means.
+    pub fn view_issue_for(&self, ctx: &Ctx, id: &str) -> Result<IssueView, CoreError> {
+        self.read(|conn| self.view_in(conn, id, Some(ctx)))
+    }
+
+    fn view_in(
+        &self,
+        conn: &Connection,
+        id: &str,
+        ctx: Option<&Ctx>,
+    ) -> Result<IssueView, CoreError> {
+        let read = ctx
+            .map(|ctx| self.read.begin(conn, ctx))
+            .transpose()?
+            .flatten();
         let quiet_before = quiet_before(conn, self.now(), self.limits())?;
-        issue_view(conn, find_issue(conn, id)?.id, quiet_before)
+        let issue = find_issue(conn, id)?.id;
+        let view = issue_view(conn, issue, quiet_before)?;
+        crate::brief::Read::note(conn, read, issue, None)?;
+        Ok(view)
     }
 
     /// The window puts a name from the history beside this answer only at the same event.
     pub fn view_issue_at(&self, id: &str) -> Result<(IssueView, Option<crate::Newest>), CoreError> {
         self.read(|conn| {
             // A damaged history must leave the issue readable.
-            Ok((self.view_in(conn, id)?, crate::changes::newest(conn).ok()))
+            Ok((
+                self.view_in(conn, id, None)?,
+                crate::changes::newest(conn).ok(),
+            ))
         })
     }
 

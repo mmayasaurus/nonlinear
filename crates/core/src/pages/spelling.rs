@@ -11,9 +11,10 @@ use comrak::nodes::NodeValue;
 use comrak::{Arena, Node, format_xml, parse_document};
 
 use super::compare::{
-    Change, Compared, Names, Origin, Side, compare, only_line_end, plain_ends, with_ends,
+    Compared, Names, Origin, Part, Side, compare, only_line_end, plain_ends, quotes, with_ends,
 };
 use super::pieces::{PieceKind, cut, options};
+use super::words::words_of;
 
 /// `new` with the old spelling wherever it says the same as `old`. The whole always means what
 /// `new` means. If that can't be had, a piece stays as it is in `new`.
@@ -28,7 +29,7 @@ pub fn keep_spelling(old: &str, new: &str) -> String {
     let mut keys = |read: &Read| -> Vec<u32> {
         let parts = read.meanings.iter().zip(&read.side.parts);
         parts
-            .map(|(says, part)| names.number(says.clone().into(), part.kind))
+            .map(|(says, part)| names.number(says.text.clone().into(), part.kind))
             .collect()
     };
     let (old_keys, new_keys) = (keys(&old), keys(&new));
@@ -66,32 +67,163 @@ fn meaning(text: &str) -> String {
     let arena = Arena::new();
     let text = plain_ends(text);
     let page = parse_document(&arena, &text, &options());
-    xml(page)
+    xml(page, &text.lines().collect::<Vec<_>>())
 }
 
-/// comrak's XML names all that is in a text. Its HTML leaves some of that out, such as
-/// properties and the targets of links, and a change there would be taken back unseen.
-fn xml(node: Node) -> String {
+/// Use the same additions to the XML for a single piece and for the whole page.
+fn xml(node: Node, lines: &[&str]) -> String {
     let mut text = String::new();
     // Writing into a string can't fail.
     let _ = format_xml(node, &options(), &mut text);
+    for child in node.descendants() {
+        let data = child.data();
+        match &data.value {
+            NodeValue::TableRow(row) if !row.header => {
+                if let Some(line) = lines.get(data.sourcepos.start.line.saturating_sub(1)) {
+                    extra_cells(&mut text, line, child.children().count());
+                }
+            }
+            // Two definitions can have the same address and title today.
+            NodeValue::Link(link) | NodeValue::Image(link) => {
+                let _ = writeln!(text, "link {:?}", link.reference);
+            }
+            _ => {}
+        }
+    }
     text
+}
+
+/// Comrak fills short rows up to the width of the head. Only the cells
+/// beyond that have no XML and need their own words, without the padding.
+fn extra_cells(text: &mut String, line: &str, width: usize) {
+    let line = line
+        .trim_start_matches([' ', '\t', '>'])
+        .trim_end_matches([' ', '\t']);
+    let line = line.strip_prefix('|').unwrap_or(line);
+    let mut escaped = false;
+    let bar = |c| {
+        let ends = c == '|' && !escaped;
+        escaped = c == '\\' && !escaped;
+        ends
+    };
+    text.push_str("row");
+    for cell in line.split_terminator(bar).skip(width) {
+        let _ = write!(text, " {:?}", cell.trim_matches([' ', '\t']));
+    }
+    text.push('\n');
 }
 
 struct Read<'t> {
     text: &'t str,
     side: Side<'t>,
     /// What each part means, taken by itself.
-    meanings: Vec<String>,
+    meanings: Vec<Meaning>,
     meaning: String,
+}
+
+#[derive(Default)]
+struct Meaning {
+    text: String,
+    /// The address of the list node, used only within this reading of the page.
+    list: Option<usize>,
+    /// Blanks that Markdown trims, by where the block starts in the XML
+    /// and the line within it. The mark itself has no block in the XML.
+    ends: Vec<(Option<usize>, usize, String)>,
+}
+
+fn trailing_blanks(line: &str) -> &str {
+    &line[line.trim_end_matches([' ', '\t']).len()..]
+}
+
+impl Meaning {
+    fn line_ends(&mut self, node: Node, lines: &[&str]) {
+        let data = node.data();
+        let first = data.sourcepos.start.line.saturating_sub(1);
+        let end = data.sourcepos.end.line.min(lines.len());
+        let fence = match &data.value {
+            NodeValue::Paragraph
+            | NodeValue::Heading(_)
+            | NodeValue::ThematicBreak(_)
+            | NodeValue::LinkReferenceDefinition(_) => false,
+            NodeValue::CodeBlock(code) if code.fenced => true,
+            // Code already includes its blanks. A table can be lined up anew.
+            _ => return,
+        };
+        let Some(block) = lines.get(first..end) else {
+            return;
+        };
+        // A backslash can also be part of a link or the last word above an underline.
+        let mut breaks = node
+            .descendants()
+            .filter_map(|child| {
+                let data = child.data();
+                matches!(data.value, NodeValue::LineBreak).then_some(data.sourcepos.start.line)
+            })
+            .peekable();
+        for (i, line) in block.iter().enumerate() {
+            if fence && i != 0 && i + 1 != block.len() {
+                continue;
+            }
+            let suffix = if i + 1 < block.len()
+                && breaks.next_if_eq(&(first + i + 1)).is_some()
+                && line.ends_with('\\')
+            {
+                "\\"
+            } else {
+                trailing_blanks(line)
+            };
+            if !suffix.is_empty() {
+                self.ends
+                    .push((Some(self.text.len()), i, suffix.to_owned()));
+            }
+        }
+    }
+
+    /// The XML already agrees about where the hard breaks are. A backslash
+    /// can spell one too, but a change in the number of blanks alone stays.
+    fn same_ends(&self, other: &Self) -> bool {
+        let spaces = |s: &str| s.len() >= 2 && s.bytes().all(|b| b == b' ');
+        self.ends.len() == other.ends.len()
+            && self
+                .ends
+                .iter()
+                .zip(&other.ends)
+                .all(|((block, line, a), (there, at, b))| {
+                    block == there
+                        && line == at
+                        && (a == b || (a == "\\" && spaces(b)) || (b == "\\" && spaces(a)))
+                })
+    }
 }
 
 impl<'t> Read<'t> {
     fn of<'a>(arena: &'a Arena<'a>, text: &'t str) -> Self {
-        let page = parse_document(arena, text, &options());
-        let mut of_piece: HashMap<usize, String> = HashMap::new();
+        let plain = plain_ends(text);
+        let page = parse_document(arena, &plain, &options());
+        let lines: Vec<_> = plain.lines().collect();
+        let mut of_piece: HashMap<usize, Meaning> = HashMap::new();
+        let mut mark = None;
         let pieces = cut(text, page, |piece, node| {
-            let says = of_piece.entry(piece).or_default();
+            let meaning = of_piece.entry(piece).or_default();
+            if let NodeValue::Item(_) | NodeValue::TaskItem(_) = node.data().value {
+                meaning.list = node.parent().map(|list| std::ptr::from_ref(list).addr());
+                mark = Some((piece, node.data().sourcepos.start.line));
+                return;
+            }
+            // cut skips the lists, quotes, footnotes and callouts around the first block.
+            // If it starts below the mark, the mark's line has its own blanks.
+            if let Some((point, line)) = mark.take()
+                && point == piece
+                && line < node.data().sourcepos.start.line
+                && let Some(text) = lines.get(line.saturating_sub(1))
+            {
+                let blanks = trailing_blanks(text);
+                if !blanks.is_empty() {
+                    meaning.ends.push((None, 0, blanks.to_owned()));
+                }
+            }
+            meaning.line_ends(node, &lines);
+            let says = &mut meaning.text;
             // What a block lies in isn't in the block.
             for around in node.ancestors().skip(1) {
                 match &around.data().value {
@@ -102,7 +234,7 @@ impl<'t> Read<'t> {
                     _ => {}
                 }
             }
-            says.push_str(&plain_ends(&xml(node)));
+            says.push_str(&xml(node, &lines));
         });
         let side = Side::from_pieces(text, &pieces);
         let numbered = pieces.iter().enumerate();
@@ -111,18 +243,21 @@ impl<'t> Read<'t> {
             .zip(&side.parts)
             .map(|((number, _), part)| {
                 let kind = part.kind;
-                match of_piece.get(&number) {
-                    // All properties are one block, so each goes by its own words.
-                    Some(says) if kind != PieceKind::Property => format!("{kind:?} {says}"),
-                    _ => format!("{kind:?} {}", plain_ends(part.words)),
-                }
+                let mut meaning = of_piece.remove(&number).unwrap_or_default();
+                // All properties are one block, so each goes by its own words.
+                meaning.text = if kind == PieceKind::Property || meaning.text.is_empty() {
+                    format!("{kind:?} {}", plain_ends(part.words))
+                } else {
+                    format!("{kind:?} {}", meaning.text)
+                };
+                meaning
             })
             .collect();
         Read {
             text,
             side,
             meanings,
-            meaning: meaning(text),
+            meaning: xml(page, &lines),
         }
     }
 }
@@ -146,15 +281,29 @@ impl<'a, 't> Respelled<'a, 't> {
         let same: Vec<Option<usize>> = compared
             .origins
             .iter()
-            .map(|origin| match origin {
-                Origin::Same(was) | Origin::Moved(was) => Some(*was),
+            .enumerate()
+            .map(|(now, origin)| match origin {
+                Origin::Same(was) | Origin::Moved(was) => {
+                    let before = old.side.parts[*was].words;
+                    let after = new.side.parts[now].words;
+                    // Reading can change words, such as the case of a footnote label,
+                    // or leave them out, as with later numbers in a list.
+                    (before == after
+                        || (old.meanings[*was].same_ends(&new.meanings[now])
+                            && words_of(before).eq(words_of(after))))
+                    .then_some(*was)
+                }
                 _ => None,
             })
             .collect();
-        let formed = (0..same.len())
-            .map(|now| {
-                let model = model(old, new, compared, now)?;
-                in_form_of(old.side.parts[model].words, new.side.parts[now].words)
+        let formed = models(&old.side, new, compared)
+            .into_iter()
+            .enumerate()
+            .map(|(now, model)| {
+                if same[now].is_some() {
+                    return None;
+                }
+                in_form_of(old.side.parts[model?].words, new.side.parts[now].words)
             })
             .collect();
         Respelled {
@@ -309,53 +458,68 @@ impl Taken {
     }
 }
 
-/// The old point whose indent and mark a new or changed one gets: the one that it was, or else
-/// the closest one before it at the same depth, or after it.
-fn model(old: &Read, new: &Read, compared: &Compared, now: usize) -> Option<usize> {
-    let kind = new.side.parts[now].kind;
-    let PieceKind::Item { depth, .. } = kind else {
+/// Depth, number of quotes and the sign after a number. All bullets go together.
+fn mark_kind<'t>(part: &Part<'t>) -> Option<(u8, usize, Option<&'t str>)> {
+    let PieceKind::Item { depth, .. } = part.kind else {
         return None;
     };
-    let fits = |was: usize| {
-        matches!(old.side.parts[was].kind, PieceKind::Item { depth: own, .. } if own == depth)
-            .then_some(was)
-    };
-    let was_of = |at: usize| match compared.origins[at] {
-        Origin::Same(was) | Origin::Moved(was) => fits(was),
-        Origin::Changed(change) => {
-            let Change { was, now, .. } = &compared.changes[change];
-            let place = now.iter().position(|&one| one == at)?;
-            was.get(place).copied().and_then(fits)
-        }
-        Origin::New => None,
-    };
-    match compared.origins[now] {
-        Origin::Same(_) | Origin::Moved(_) => return None,
-        _ => {}
-    }
-    let is_point = |at: &usize| matches!(new.side.parts[*at].kind, PieceKind::Item { .. });
-    was_of(now)
-        .or_else(|| (0..now).rev().take_while(is_point).find_map(was_of))
-        .or_else(|| {
-            (now + 1..new.side.parts.len())
-                .take_while(is_point)
-                .find_map(was_of)
+    let mark = Mark::of(part.words)?;
+    let sign = (!mark.digits.is_empty()).then_some(mark.sign);
+    Some((depth, quotes(mark.indent), sign))
+}
+
+/// Look back, then ahead, within the same list on the new page.
+fn models(old: &Side, new: &Read, compared: &Compared) -> Vec<Option<usize>> {
+    let mut models: Vec<_> = compared
+        .origins
+        .iter()
+        .map(|origin| match origin {
+            Origin::Same(was) | Origin::Moved(was) => Some(*was),
+            _ => None,
         })
+        .collect();
+    for change in &compared.changes {
+        for (&now, &was) in change.now.iter().zip(&change.was) {
+            models[now] = Some(was);
+        }
+    }
+
+    let mut lists = HashMap::new();
+    for (now, part) in new.side.parts.iter().enumerate() {
+        let (Some(list), Some(kind)) = (new.meanings[now].list, mark_kind(part)) else {
+            models[now] = None;
+            continue;
+        };
+        let (last, waiting) = lists.entry(list).or_insert((None, Vec::new()));
+        if let Some(was) = models[now]
+            && mark_kind(&old.parts[was]) == Some(kind)
+        {
+            *last = Some(was);
+            for point in waiting.drain(..) {
+                models[point] = *last;
+            }
+        } else if last.is_none() {
+            waiting.push(now);
+        }
+        models[now] = *last;
+    }
+    models
 }
 
 /// A point with the indent, the mark and the blanks behind it as another one has them. Its
 /// number and its words are its own.
 fn in_form_of(model: &str, words: &str) -> Option<String> {
     let (theirs, ours) = (Mark::of(model)?, Mark::of(words)?);
-    if theirs.digits.is_empty() != ours.digits.is_empty() {
-        return None;
-    }
-    let lead = format!(
-        "{}{}{}{}",
-        theirs.indent, ours.digits, theirs.sign, theirs.blanks
-    );
+    let body = &words[ours.len()..];
+    // Only the space between a mark and its words follows the model.
+    let blanks = if body.is_empty() || body.starts_with(['\n', '\r', '\t']) {
+        ours.blanks
+    } else {
+        theirs.blanks
+    };
+    let lead = format!("{}{}{}{}", theirs.indent, ours.digits, theirs.sign, blanks);
     let mut text = lead.clone();
-    let mut lines = words[ours.len()..].split_inclusive(['\n', '\r']);
+    let mut lines = body.split_inclusive(['\n', '\r']);
     text.push_str(lines.next().unwrap_or_default());
     for line in lines {
         let blanks = line.len() - line.trim_start_matches(' ').len();

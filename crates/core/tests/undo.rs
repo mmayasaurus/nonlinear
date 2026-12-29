@@ -1082,3 +1082,99 @@ fn several_fields_of_one_thing_are_said_in_one_sentence() {
     let says = undo(&b, owners).unwrap().message;
     assert_eq!(says, "Took back the change to the list of owners of TST-1.");
 }
+
+/// The words of the lines are the same with a proof and without one.
+#[test]
+fn a_proof_that_would_go_is_part_of_the_question() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let mut new = new_issue("An issue");
+    new.done_means = vec![
+        "It works.".into(),
+        "It is fast.".into(),
+        "It opens.".into(),
+        "It closes.".into(),
+    ];
+    let id = create(&b, new);
+    let there = b.store.view_issue(&id).unwrap().done_means;
+    let (first, second) = (there[0].id, there[1].id);
+    let changed = event_of(&b, || {
+        let from =
+            json!([{ "id": first }, { "id": second }, {"id": there[2].id}, {"id": there[3].id}]);
+        let to = json!([
+            { "id": first, "text": "It works here." },
+            { "id": second, "text": "It is quick." },
+            { "id": there[2].id },
+            { "text": "Another line." },
+            { "id": there[3].id }
+        ]);
+        set(&b, &id, Field::DoneMeans, from, to).unwrap()
+    });
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.brief(&a.ctx(), &id, None).unwrap();
+    let prove = |line: u32, words: &str| {
+        b.store
+            .prove(&a.ctx(), &id, Some(line), words, None)
+            .unwrap();
+    };
+    prove(1, "Saw it work.");
+    let Err(CoreError::ChangedSince {
+        changed: asked,
+        shown,
+    }) = undo(&b, changed)
+    else {
+        panic!("nobody was asked");
+    };
+
+    // Even an edit beyond the part shown, at the same clock time, needs a fresh yes.
+    let long = "a".repeat(320);
+    prove(1, &format!("{long}b"));
+    let Err(CoreError::ChangedSince {
+        shown: first_mark, ..
+    }) = undo(&b, changed)
+    else {
+        panic!("no question");
+    };
+    prove(1, &format!("{long}c"));
+    let Err(CoreError::ChangedSince {
+        shown: next_mark, ..
+    }) = b.store.undo(&owner_ctx(), changed, Some(&first_mark))
+    else {
+        panic!("a different proof was lost");
+    };
+    assert_ne!(first_mark, next_mark);
+    assert_ne!(shown, next_mark);
+    // The owner reads this, and meanwhile the agent goes on.
+    prove(2, "It took 2 ms.");
+    let answer = b.store.undo(&owner_ctx(), changed, Some(&next_mark));
+    assert!(
+        matches!(answer, Err(CoreError::ChangedSince { .. })),
+        "{answer:?}"
+    );
+    let lines = b.store.view_issue(&id).unwrap().done_means;
+    assert_eq!(lines[1].proof.as_deref(), Some("It took 2 ms."));
+    let Err(CoreError::ChangedSince {
+        shown: final_mark, ..
+    }) = answer
+    else {
+        panic!("no question about the second proof");
+    };
+    prove(3, "I opened it.");
+    prove(5, "I closed it.");
+    b.store
+        .undo(&owner_ctx(), changed, Some(&final_mark))
+        .unwrap();
+    let lines = b.store.view_issue(&id).unwrap().done_means;
+    assert_eq!(lines[0].text, "It works.");
+    assert_eq!(lines[1].text, "It is fast.");
+    assert_eq!(lines[2].proof.as_deref(), Some("I opened it."));
+    assert_eq!(lines[3].proof.as_deref(), Some("I closed it."));
+    assert!(
+        asked[0]
+            .also
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Saw it work."),
+        "{asked:?}"
+    );
+}

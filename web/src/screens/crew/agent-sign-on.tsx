@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
+import { copyHere } from '../../parts/copy.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
@@ -27,11 +28,6 @@ export interface AgentSignOnProps {
 /** A line of the text: words, and the command behind them. */
 type Said = readonly [words: string, command?: string]
 const asText = (lines: readonly Said[]) => lines.map(([words, command = '']) => words + command).join('\n')
-
-// `async`, so that it is also a no if the page may not do that at all.
-const copyHere = async (text: string) => {
-  await navigator.clipboard.writeText(text)
-}
 
 /** How an agent signs on: what to paste into a new session. If its account has a folder of
     its own, only `non run` starts a session on it. */

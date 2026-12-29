@@ -1615,6 +1615,9 @@ export class Store {
   }
   readonly row = (id: string): IssueRow | undefined => this.#seen.rows.get(id)
   readonly basics = (): SharedBasics | undefined => this.#seen.basics
+  /** Changes when we go back to other data, even if the same things are in its trash. */
+  readonly data = (): number => this.#line.data
+
   /** Also what the server has just saved, until the screen has loaded it. */
   readonly unsaved = (): readonly Unsaved[] => this.#seen.unsaved
 
