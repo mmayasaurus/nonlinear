@@ -104,6 +104,7 @@ impl<'s, 't> Four<'s, 't> {
             let part = self.part(key);
             if let Some(ticked) = tick(part.kind)
                 && at[BASE].is_empty()
+                && self.other_ticks(key).is_empty()
             {
                 new_ticks[usize::from(ticked)] += at[NOW].len();
             }
@@ -141,10 +142,10 @@ impl<'s, 't> Four<'s, 't> {
                     *count -= used;
                     missing -= used;
                 }
-                if self.other_ticks(key) > 0 {
-                    // A box with the same words is another one, and not this one's tick.
-                    let others = new_ticks[usize::from(ticked)].saturating_sub(now);
-                    missing = missing.saturating_sub(others);
+                if !self.other_ticks(key).is_empty() {
+                    // A tick on another old box is already spoken for. Only a
+                    // box with new words could have taken this one's tick.
+                    missing = missing.saturating_sub(new_ticks[usize::from(ticked)]);
                 }
             }
             if missing > 0 {
@@ -164,14 +165,14 @@ impl<'s, 't> Four<'s, 't> {
         wrong
     }
 
-    /// How many boxes with the same words and the other tick the base has.
-    fn other_ticks(&self, key: usize) -> usize {
+    /// Boxes with the same words and the other tick in the base.
+    fn other_ticks(&self, key: usize) -> &[usize] {
         let part = self.part(key);
         let Some(ticked) = tick(part.kind) else {
-            return 0;
+            return &[];
         };
         let other = self.numbers.get(&(says(part), Some(!ticked)));
-        other.map_or(0, |&other| self.places[other][BASE].len())
+        other.map_or(&[], |&other| &self.places[other][BASE])
     }
 
     /// Whether somebody wrote a box with these words and another tick.
@@ -186,12 +187,22 @@ impl<'s, 't> Four<'s, 't> {
     /// How many of the same words both wrote at the same spot.
     fn shared(&self, key: usize, still: &Still) -> usize {
         let part = self.part(key);
-        // Both ticked the same box, if there is only one with these words.
-        let is_same_box = self.other_ticks(key) == 1;
-        if is_same_box || part.kind == PieceKind::Property || part.words.len() >= LONG {
+        let says_enough = says_enough(part);
+        // Two short boxes ticked at different spots can be two new boxes.
+        // Trust the old one if at least one side still has it where it stood.
+        if let [was] = self.other_ticks(key) {
+            let stayed = |side: usize| {
+                self.places[key][side]
+                    .iter()
+                    .any(|&at| still.gap(side, at) == still.gap(BASE, *was))
+            };
+            if says_enough || stayed(FIRST) || stayed(SECOND) {
+                return usize::MAX;
+            }
+        }
+        if part.kind == PieceKind::Property || part.words.len() >= LONG {
             return usize::MAX;
         }
-        let says_enough = says_enough(part);
         // How many of the second one's stand at each spot, seen from before and from behind.
         // Between two still ones where nothing stood before, any spot is as good as another.
         let mut spots: [HashMap<(usize, usize), usize>; 2] = Default::default();
@@ -318,7 +329,7 @@ impl<'s, 't> Four<'s, 't> {
                     .iter()
                     .all(|&(side, key)| {
                         let at = &self.places[key];
-                        at[side].len() > at[BASE].len() && self.other_ticks(key) == 0
+                        at[side].len() > at[BASE].len() && self.other_ticks(key).is_empty()
                     });
                 // Both wrote the same here, one of them a little further down.
                 let is_shared =

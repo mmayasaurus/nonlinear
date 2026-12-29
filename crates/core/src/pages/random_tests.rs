@@ -504,6 +504,87 @@ fn nothing_is_ever_lost_or_doubled() {
 
 pub(super) const SHORT: [&str; 6] = ["done", "yes", "no", "to do", "open", "dropped"];
 
+/// Each box keeps one word of its own. So even after a move we know whose tick it is.
+#[test]
+fn every_box_keeps_its_own_tick_and_words() {
+    let write = |list: &[(usize, String, bool)]| -> String {
+        list.iter()
+            .map(|(_, words, tick)| format!("- [{}] {words}\n", if *tick { "x" } else { " " }))
+            .collect()
+    };
+    let all = rounds(500);
+    for seed in 0..all {
+        let mut dice = Dice(seed);
+        let mut next = 0;
+        let mut fresh = |dice: &mut Dice| {
+            let id = next;
+            next += 1;
+            let words = match dice.below(3) {
+                0 => format!("w{id}w"),
+                1 => format!("box w{id}w"),
+                _ => format!("w{id}w box"),
+            };
+            (id, words, dice.one_in(2))
+        };
+        let base: Vec<_> = (0..2 + dice.below(6)).map(|_| fresh(&mut dice)).collect();
+        let mut sides = [base.clone(), base.clone()];
+        for (side, word) in sides.iter_mut().zip(["today", "later"]) {
+            for _ in 0..=dice.below(6) {
+                let at = dice.below(side.len());
+                match dice.below(6) {
+                    0 => side.insert(at, fresh(&mut dice)),
+                    _ if side.is_empty() => {}
+                    1 => drop(side.remove(at)),
+                    2 => {
+                        let moved = side.remove(at);
+                        side.insert(dice.below(side.len() + 1), moved);
+                    }
+                    3 if dice.one_in(3) => side[at].1 = format!("{word} w{}w", side[at].0),
+                    3 if dice.one_in(2) => side[at].1 = format!("{word} {}", side[at].1),
+                    3 => side[at].1 += &format!(" {word}"),
+                    _ => side[at].2 = !side[at].2,
+                }
+            }
+        }
+        let [before, a, b] = [&base, &sides[0], &sides[1]].map(|list| write(list));
+        for (first, second) in [(&a, &b), (&b, &a)] {
+            let joined = join(&before, first, second);
+            let say = || format!("seed {seed}\n{before:?}\n{first:?}\n{second:?}\n{joined:?}");
+            let asked = beside(&joined);
+            for id in 0..next {
+                let mark = format!("w{id}w");
+                let here = joined.text.lines().filter(|line| line.contains(&mark));
+                assert!(here.clone().count() <= 1, "twice {mark}\n{}", say());
+                let named = asked.lines().filter(|line| line.contains(&mark));
+                let kept = here.chain(named);
+                let mut both = true;
+                for side in &sides {
+                    let Some((_, words, tick)) = side.iter().find(|line| line.0 == id) else {
+                        both = false;
+                        continue;
+                    };
+                    if base.get(id).is_none_or(|was| *words != was.1) {
+                        assert!(
+                            kept.clone()
+                                .any(|line| line.get(6..) == Some(words.as_str())),
+                            "words {mark}\n{}",
+                            say()
+                        );
+                    }
+                    if base.get(id).is_none_or(|was| *tick != was.2) {
+                        assert!(
+                            kept.clone().any(|line| line.starts_with("- [x]") == *tick),
+                            "tick {mark}\n{}",
+                            say()
+                        );
+                    }
+                }
+                assert!(!both || kept.count() > 0, "gone {mark}\n{}", say());
+            }
+        }
+    }
+}
+
 /// The words of a line and its tick.
 type Short = (String, bool);
 

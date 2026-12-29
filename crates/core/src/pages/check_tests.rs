@@ -88,6 +88,16 @@ fn a_lost_tick_is_noticed() {
     // One ticked it, the other wrote other words. Neither is all that there has to be.
     let sides = ["- [ ] one two\n", "- [x] one two\n", "- [ ] one 2\n"];
     tells(sides, "- [x] one 2\n", "- [ ] one 2\n");
+    let sides = [
+        "- [ ] first box\n- [ ] box four\n- point five\n",
+        "- [ ] first box\n- [x] box four\n- point five\n",
+        "- new\n- [x] first box\n- [ ] box four seen\n",
+    ];
+    tells(
+        sides,
+        "- new\n- [x] first box\n- [x] box four seen\n",
+        sides[2],
+    );
 }
 
 #[test]

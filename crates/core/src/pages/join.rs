@@ -12,8 +12,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use super::aside::{self, Aside, Posts, Stretches};
 use super::check::{self, Wrong};
 use super::compare::{
-    Change, Compared, Fate, Names, Origin, Part, Side, compare, only_line_end, says, says_enough,
-    tick, tick_at, with_ends,
+    Change, Compared, Fate, Names, Origin, Part, Side, compare, only_line_end, same_box, says,
+    says_enough, tick, tick_at, with_ends,
 };
 use super::numbers;
 use super::pieces::{PieceKind, pieces};
@@ -393,37 +393,21 @@ impl<'a, 't> Work<'a, 't> {
                 .collect();
             base.sort_unstable();
             base.dedup();
-            let verdict = match self.verdict(&base) {
-                Verdict::Mixed(_) if is_unsure || self.is_elsewhere(&base, &boxes) => {
-                    Verdict::Clash
-                }
+            let verdict = match self.verdict(&base, &boxes) {
+                Verdict::Mixed(_) if is_unsure => Verdict::Clash,
                 Verdict::Done if b.iter().any(|&change| self.only_second_moved(change)) => {
                     Verdict::Do
                 }
                 verdict => verdict,
             };
             if verdict == Verdict::Clash {
-                let ticked = self.ticked(&base);
+                let ticked = self.ticked(&base, &boxes);
                 self.clashes.push(Clash { base, ticked });
             }
             for change in b {
                 self.verdicts[change] = verdict.clone();
             }
         }
-    }
-
-    /// Whether the box that one of them wrote other words into still stands in its text, as often
-    /// as before. Then it was only moved, and another one stands in its place. The tick isn't for
-    /// that one.
-    fn is_elsewhere(&self, base: &[usize], boxes: &[Boxes; 3]) -> bool {
-        let Some([was, first, second]) = self.boxes(base) else {
-            return false;
-        };
-        let words = says(was);
-        let count = |text: usize| boxes[text].get(&words).copied().unwrap_or(0);
-        [(1, first), (2, second)]
-            .into_iter()
-            .any(|(text, part)| says(part) != words && count(text) >= count(0))
     }
 
     /// Whether both made the same of one part, and only the second one also moved it.
@@ -436,7 +420,7 @@ impl<'a, 't> Work<'a, 't> {
                     && !self.by_first.changes[first].is_moved)
     }
 
-    fn verdict(&self, base: &[usize]) -> Verdict {
+    fn verdict(&self, base: &[usize], boxes: &[Boxes; 3]) -> Verdict {
         let first = version(&self.by_first, base);
         let second = version(&self.by_second, base);
         let keys = |side: usize, parts: &[usize]| -> Vec<u32> {
@@ -445,7 +429,7 @@ impl<'a, 't> Work<'a, 't> {
         if keys(1, &first) == keys(2, &second) {
             return Verdict::Done;
         }
-        let Some([was, first, second]) = self.boxes(base) else {
+        let Some([was, first, second]) = self.boxes(base, boxes) else {
             return Verdict::Clash;
         };
         let words = if says(second) == says(was) || says(second) == says(first) {
@@ -459,7 +443,7 @@ impl<'a, 't> Work<'a, 't> {
     }
 
     /// A point with a box that both changed, each into one point with a box.
-    fn boxes(&self, base: &[usize]) -> Option<[&Part<'t>; 3]> {
+    fn boxes(&self, base: &[usize], boxes: &[Boxes; 3]) -> Option<[&Part<'t>; 3]> {
         let [was] = base else { return None };
         // One that was moved and has other words may be another one.
         let is_moved = |compared: &Compared| match compared.fates[*was] {
@@ -481,15 +465,32 @@ impl<'a, 't> Work<'a, 't> {
             &self.sides.first.parts[*first],
             &self.sides.second.parts[*second],
         ];
-        parts
-            .iter()
-            .all(|part| tick(part.kind).is_some())
-            .then_some(parts)
+        if parts.iter().any(|part| tick(part.kind).is_none()) {
+            return None;
+        }
+        let [was, first, second] = parts;
+        let words = says(was);
+        let count = |text: usize| boxes[text].get(&words).copied().unwrap_or(0);
+        for (text, part) in [(1, first), (2, second)] {
+            // If the old box is still there, this is another one. And with several
+            // different boxes, position alone can't say which got the new words.
+            let label = says(part);
+            if label == words {
+                continue;
+            }
+            let only_one = boxes[0].len() == 1
+                && count(text) + 1 == count(0)
+                && boxes[text].values().sum::<usize>() == count(0);
+            if count(text) >= count(0) || !only_one && !same_box(was, part) {
+                return None;
+            }
+        }
+        Some(parts)
     }
 
     /// Where the words clash, the tick doesn't.
-    fn ticked(&self, base: &[usize]) -> Option<(usize, String)> {
-        let [was, first, second] = self.boxes(base)?;
+    fn ticked(&self, base: &[usize], boxes: &[Boxes; 3]) -> Option<(usize, String)> {
+        let [was, first, second] = self.boxes(base, boxes)?;
         let ticked = both_ticks(was, first, second);
         if tick(first.kind) == Some(ticked) {
             return None;
@@ -547,10 +548,10 @@ fn with_tick(words: &str, ticked: bool) -> String {
 }
 
 /// Which changes belong together.
-struct Groups(Vec<usize>);
+pub(super) struct Groups(Vec<usize>);
 
 impl Groups {
-    fn new(len: usize) -> Self {
+    pub(super) fn new(len: usize) -> Self {
         Groups((0..len).collect())
     }
 
@@ -562,13 +563,13 @@ impl Groups {
         of
     }
 
-    fn unite(&mut self, a: usize, b: usize) {
+    pub(super) fn unite(&mut self, a: usize, b: usize) {
         let (a, b) = (self.top(a), self.top(b));
         // The smaller number is on top, so that the order never depends on chance.
         self.0[a.max(b)] = a.min(b);
     }
 
-    fn all(&mut self) -> std::collections::BTreeMap<usize, Vec<usize>> {
+    pub(super) fn all(&mut self) -> std::collections::BTreeMap<usize, Vec<usize>> {
         let mut groups = std::collections::BTreeMap::<usize, Vec<usize>>::new();
         for change in 0..self.0.len() {
             groups.entry(self.top(change)).or_default().push(change);

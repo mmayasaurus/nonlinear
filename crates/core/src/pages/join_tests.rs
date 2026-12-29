@@ -1798,6 +1798,132 @@ fn a_piece_that_both_moved_is_in_once() {
 }
 
 #[test]
+fn a_short_box_unticked_at_two_different_spots_is_a_question() {
+    let base = "- [ ] no\n- [x] to do\n- [x] open\n";
+    let a = "- [ ] no\n- [ ] open\n- [x] to do\n";
+    let b = "- [ ] open\n- [ ] no\n- [x] to do\n";
+    for (first, second) in [(a, b), (b, a)] {
+        let joined = join(base, first, second);
+        assert!(!joined.places.is_empty(), "{joined:?}");
+        assert_eq!(joined.text.matches("open").count(), 1, "{joined:?}");
+    }
+}
+
+#[test]
+fn a_new_point_above_and_one_less_below_dont_take_a_tick() {
+    let base = "- [ ] first box\n- [ ] box four\n- point five\n";
+    let ticked = "- [ ] first box\n- [x] box four\n- point five\n";
+    let changed = "- new\n- [x] first box\n- [ ] box four seen\n";
+    let both = "- new\n- [x] first box\n- [x] box four seen\n";
+    joins(base, changed, ticked, both);
+    joins(base, ticked, changed, both);
+}
+
+#[test]
+fn a_new_point_doesnt_take_the_place_of_a_box() {
+    let base = "- [ ] one\n- two\n";
+    let ticked = "- [x] one\n- two\n";
+    let changed = "- new\n- [ ] one\n";
+    let both = "- new\n- [x] one\n";
+    joins(base, changed, ticked, both);
+    joins(base, ticked, changed, both);
+}
+
+#[test]
+fn a_box_can_be_the_only_one_with_its_words_together() {
+    let rest = "- [ ] red door\n- [ ] blue box\n";
+    let base = format!("- [ ] red box\n- gone\n{rest}");
+    let ticked = base.replace("[ ] red box", "[x] red box");
+    let changed = format!("- new\n- [ ] red box\n{rest}");
+    let both = changed.replace("[ ] red box", "[x] red box");
+    joins(&base, &ticked, &changed, &both);
+    joins(&base, &changed, &ticked, &both);
+}
+
+/// The two words of the old box went to different boxes. Neither is a new
+/// point to put beside the old one when the tick is in question.
+#[test]
+fn the_words_of_a_box_point_to_two_others() {
+    let base = "- [x] red box\n- [x] one\n";
+    let unticked = "- [ ] red box\n";
+    let changed = "- [x] one\n- [ ] blue box\n- [x] red door\n";
+    for (first, second) in [(unticked, changed), (changed, unticked)] {
+        let joined = join(base, first, second);
+        assert_eq!(joined.text.matches("red").count(), 1, "{joined:?}");
+        assert_eq!(joined.text.matches("box").count(), 1, "{joined:?}");
+        assert!(!joined.places.is_empty(), "{joined:?}");
+    }
+}
+
+#[test]
+fn two_unrelated_boxes_cant_both_be_the_old_one() {
+    let (base, ticked, other) = ("- [ ] one\n", "- [x] one\n", "- [ ] two\n- [ ] three\n");
+    for (first, second) in [(ticked, other), (other, ticked)] {
+        let joined = join(base, first, second);
+        assert!(!joined.places.is_empty(), "{joined:?}");
+        assert!(
+            !joined.text.contains("[x] two") && !joined.text.contains("[x] three"),
+            "{joined:?}"
+        );
+    }
+}
+
+#[test]
+fn many_boxes_can_all_be_ticked_and_reworded_in_order() {
+    let base: String = (0..257).map(|n| format!("- [ ] box {n}\n")).collect();
+    let ticked = base.replace("[ ]", "[x]");
+    let changed = base.replace('\n', " seen\n");
+    let both = ticked.replace('\n', " seen\n");
+    joins(&base, &ticked, &changed, &both);
+    joins(&base, &changed, &ticked, &both);
+}
+
+#[test]
+fn a_tick_isnt_for_an_unrelated_box() {
+    let base = "- [x] one\n- [x] two\n";
+    let unticked = "- [x] one\n- [ ] two\n";
+    let other = "- [x] three\n";
+    for (first, second) in [(unticked, other), (other, unticked)] {
+        let joined = join(base, first, second);
+        assert!(!joined.text.contains("[ ] three"), "{joined:?}");
+        assert!(
+            joined.places.iter().any(|place| {
+                [place.first.as_deref(), place.second.as_deref()].contains(&Some("- [ ] two"))
+            }),
+            "{joined:?}"
+        );
+    }
+}
+
+#[test]
+fn two_different_boxes_for_the_same_plain_point_are_a_question() {
+    let (base, a, b) = ("- one", "- [x] one", "- [ ] one");
+    for (first, second) in [(a, b), (b, a)] {
+        asks(
+            [base, first, second],
+            first,
+            [Some(base), Some(first), Some(second)],
+        );
+    }
+}
+
+#[test]
+fn a_paragraph_below_a_rewritten_heading_isnt_the_heading() {
+    let (base, short, long) = ("# Page", "# Our page", "# The other changes to this page");
+    let more = format!("{long}\n\nPasted");
+    asks(
+        [base, &more, short],
+        &more,
+        [Some(base), Some(long), Some(short)],
+    );
+    asks(
+        [base, short, &more],
+        "# Our page\n\nPasted",
+        [Some(base), Some(short), Some(long)],
+    );
+}
+
+#[test]
 fn one_ticks_while_the_other_rewords() {
     let (base, ticked, reworded) = ("- [ ] one two\n", "- [x] one two\n", "- [ ] one 2\n");
     let text = "- [x] one 2\n";
