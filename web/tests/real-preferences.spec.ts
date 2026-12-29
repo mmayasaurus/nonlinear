@@ -1,5 +1,5 @@
 import { mkdirSync, readdirSync } from 'node:fs'
-import type { Locator, Page, Route } from '@playwright/test'
+import type { Locator, Page, Request, Route } from '@playwright/test'
 import { kindOf } from '../src/store/calls.ts'
 import type { Call } from '../src/wire/Call.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
@@ -1047,6 +1047,227 @@ test.describe('the trash', () => {
     expect(answers.asked()).toBe(1)
   })
 
+  const draft = (nonlinear: Nonlinear, id: string, name: string) =>
+    nonlinear.call({ window: { set_draft: { key: `draft.${id}.${name}`, there: null, value: { from: '', text: 'A few words' } } } })
+  const aboutDrafts = (page: Page) => page.getByRole('alertdialog', { name: 'Remove these for good?' })
+
+  async function askAboutOne(page: Page) {
+    await page.getByRole('button', { name: 'Empty the trash' }).press('Enter')
+    await ask(page).getByRole('checkbox').press('Space')
+    await ask(page).getByRole('textbox').fill('remove')
+    await ask(page).getByRole('button', { name: 'Remove 1 thing for good' }).press('Enter')
+    await expect(aboutDrafts(page)).toBeVisible()
+  }
+
+  test('going back to a backup closes the question and leaves no earlier yes to send', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    await throwAway(nonlinear, id)
+    await draft(nonlinear, id, 'comment')
+    // The very same thing, thrown away at the very same time, and the first draft alone.
+    const before = await nonlinear.copyData()
+    await file(nonlinear.call, 'Card the fleece')
+    const page = await openWindow({ path: '/trash', mayComplain: true })
+    await askAboutOne(page)
+    await draft(nonlinear, id, 'title')
+    await aMoment(page)
+    await aboutDrafts(page).getByRole('button', { name: 'Remove them too' }).press('Enter')
+    await expect(aboutDrafts(page)).toContainText('The drafts have changed since then.')
+    // Try the next key at the very moment the question goes, even on a slow computer.
+    await aboutDrafts(page).evaluate((box) => {
+      new MutationObserver((_, watch) => {
+        if (box.isConnected) return
+        watch.disconnect()
+        const key = new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true })
+        document.body.dataset['keyHeld'] = String(!document.body.dispatchEvent(key))
+      }).observe(document.body, { childList: true, subtree: true })
+    })
+    const sent: Call[] = []
+    page.on('request', (request) => {
+      if (request.postData()?.includes('"empty_trash"')) sent.push(request.postDataJSON() as Call)
+    })
+    await nonlinear.stop()
+    await nonlinear.startAgain({ folder: before })
+    await expect(aboutDrafts(page)).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.locator('body')).toHaveAttribute('data-key-held', 'true')
+    await expect(page.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toHaveCount(0, { timeout: 30_000 })
+    await expect(ask(page)).toHaveCount(0)
+    await expect(page.locator('.not-saved-bar')).toHaveCount(0)
+    await aMoment(page)
+    await askAboutOne(page)
+    await expect(aboutDrafts(page)).toContainText(`write a comment on ${id}.`)
+    await expect(aboutDrafts(page)).not.toContainText('change the title')
+    expect(sent.map(({ op }) => op)).toEqual([{ owner: { empty_trash: [{ kind: 'issue', id, at: expect.any(Number) }] } }])
+    expect(await nonlinear.call({ window: 'drafts' })).toHaveLength(1)
+  })
+
+  test('the dialog takes focus when the list of drafts is replaced or goes away', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    await throwAway(nonlinear, id)
+    for (const name of ['comment', 'description', 'touches', 'area', 'prove', 'check', 'new line', 'new line 2', 'new line 3']) {
+      await draft(nonlinear, id, name)
+    }
+    const page = await openWindow({ path: '/trash', size: 'least', mayComplain: true })
+    await askAboutOne(page)
+    const box = aboutDrafts(page)
+    const scroll = box.getByRole('group', { name: 'Drafts that would go too' })
+    await draft(nonlinear, id, 'title')
+    const second = await holdFirst(page, 'empty_trash')
+    await aMoment(page)
+    await box.getByRole('button', { name: 'Remove them too' }).press('Enter')
+    await expect.poll(second.asked).toBe(1)
+    await scroll.focus()
+    await expect(scroll).toBeFocused()
+    second.go('answer')
+    await expect(scroll.getByRole('alert')).toContainText(`change the title of ${id}.`)
+    await expect(box).toBeFocused()
+    await scroll.focus()
+    await expect(scroll).toBeFocused()
+    await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id }] } })
+    await expect(ask(page)).toBeFocused()
+    await aMoment(page)
+    await page.keyboard.press('Escape')
+    await expect(ask(page)).toHaveCount(0)
+  })
+
+  test('putting the last thing back while Remove them too has focus leaves the keys in the dialog', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    await throwAway(nonlinear, id)
+    await draft(nonlinear, id, 'comment')
+    const page = await openWindow({ path: '/trash', mayComplain: true })
+    await askAboutOne(page)
+    await expect(aboutDrafts(page).getByRole('button', { name: 'Remove them too' })).toBeFocused()
+    await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id }] } })
+    await expect(ask(page).getByRole('button', { name: 'Nothing is ticked' })).toBeDisabled()
+    await expect(ask(page)).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(ask(page)).toHaveCount(0)
+  })
+
+  test('a yes by pointer keeps the keys in the dialog while it removes', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    await throwAway(nonlinear, id)
+    await draft(nonlinear, id, 'comment')
+    const page = await openWindow({ path: '/trash', mayComplain: true })
+    // Once the pointer has moved, a press on new words doesn't rest.
+    await page.mouse.move(5, 5)
+    await askAboutOne(page)
+    const box = aboutDrafts(page)
+    const answer = await holdFirst(page, 'empty_trash', { reaches: false })
+    const keep = box.getByRole('button', { name: 'Keep everything' })
+    await aMoment(page)
+    await keep.focus()
+    await expect(keep).toBeFocused()
+    await box.getByRole('button', { name: 'Remove them too' }).click()
+    await expect(keep).toBeDisabled()
+    await expect(box.locator('.button-danger')).toBeFocused()
+    await box.getByRole('button', { name: 'Tick none' }).hover()
+    await expect(page.getByRole('tooltip')).toContainText('Not while these are being removed')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+    await expect(box).toBeVisible()
+    answer.go({ no: 'Try again.' })
+    await expect(box).toContainText('Try again.')
+    await page.keyboard.press('Escape')
+    await expect(box).toHaveCount(0)
+  })
+
+  test('a yes about drafts is only for the words shown, even when the answer is slow', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    await throwAway(nonlinear, id)
+    await draft(nonlinear, id, 'comment')
+    const page = await openWindow({ path: '/trash', mayComplain: true })
+    await askAboutOne(page)
+    const box = aboutDrafts(page)
+    const yes = box.getByRole('button', { name: 'Remove them too' })
+    await expect(box.getByRole('alert')).toContainText(`You had begun to write a comment on ${id}.`)
+    await expect(yes).toBeFocused()
+    await draft(nonlinear, id, 'title')
+    await aMoment(page)
+    await yes.press('Enter')
+    await expect(box).toContainText('The drafts have changed since then.')
+    await expect(box).toContainText(`You had begun to change the title of ${id}.`)
+    await expect(yes).toBeFocused()
+    expect(await nonlinear.call({ window: 'drafts' })).toHaveLength(2)
+    const answers = await hold(page, 'empty_trash')
+    await aMoment(page)
+    await yes.press('Enter')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+    await expect.poll(answers.asked).toBe(1)
+    await expect(box).toBeVisible()
+    answers.letGo()
+    await expect(page.getByText('The trash is empty')).toBeVisible()
+    await expect(page.locator('main')).toBeFocused()
+    expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
+    expect(answers.asked()).toBe(1)
+  })
+
+  test('keeping drafts and changing what was ticked never gives an old yes to the rest', async ({ nonlinear, openWindow }) => {
+    const one = await file(nonlinear.call, 'Dye the wool')
+    const two = await file(nonlinear.call, 'Card the fleece')
+    for (const id of [one, two]) {
+      await throwAway(nonlinear, id)
+      await draft(nonlinear, id, 'comment')
+    }
+    const page = await openWindow({ path: '/trash', mayComplain: true })
+    const open = page.getByRole('button', { name: 'Empty the trash' })
+    const box = aboutDrafts(page)
+    for (const keep of [true, false]) {
+      await open.press('Enter')
+      await ask(page).getByRole('button', { name: 'Tick all' }).press('Enter')
+      await ask(page).getByRole('textbox').fill('remove')
+      await ask(page).getByRole('button', { name: 'Remove 2 things for good' }).press('Enter')
+      await expect(box).toContainText(`write a comment on ${one}.`)
+      await expect(box).toContainText(`write a comment on ${two}.`)
+      if (keep) {
+        await aMoment(page)
+        await box.getByRole('button', { name: 'Keep everything' }).press('Enter')
+        await expect(open).toBeFocused()
+        expect(await trashed(nonlinear)).toHaveLength(2)
+        expect(await nonlinear.call({ window: 'drafts' })).toHaveLength(2)
+      }
+    }
+    await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id: two }] } })
+    await expect(ask(page).getByRole('checkbox', { checked: true })).toHaveCount(1)
+    await aMoment(page)
+    await ask(page).getByRole('button', { name: 'Remove 1 thing for good' }).press('Enter')
+    await expect(box).toContainText(`write a comment on ${one}.`)
+    await expect(box).not.toContainText('The drafts have changed')
+    await expect(box).not.toContainText(two)
+    await page.close()
+    expect(await trashed(nonlinear)).toEqual([`issue ${one}`])
+    expect(await nonlinear.call({ window: 'drafts' })).toHaveLength(2)
+  })
+
+  test('a lost answer to removing all the drafts repeats only the same request', async ({ nonlinear, openWindow }) => {
+    for (const title of ['Dye the wool', 'Card the fleece']) {
+      const id = await file(nonlinear.call, title)
+      await throwAway(nonlinear, id)
+      await draft(nonlinear, id, 'comment')
+    }
+    // The call that is cut off gets a line from WebKit.
+    const page = await openWindow({ path: '/trash', mayComplain: true, causes: [/^info: Web Inspector blocked \S+\/v1\/call from loading$/] })
+    await page.getByRole('button', { name: 'Empty the trash' }).press('Enter')
+    await ask(page).getByRole('button', { name: 'Tick all' }).press('Enter')
+    await ask(page).getByRole('textbox').fill('remove')
+    await ask(page).getByRole('button', { name: 'Remove 2 things for good' }).press('Enter')
+    const box = aboutDrafts(page)
+    await expect(box).toContainText('Remove them for good too?')
+    const sent: Call[] = []
+    page.on('request', (request) => {
+      if (request.postData()?.includes('"empty_trash"')) sent.push(request.postDataJSON() as Call)
+    })
+    const first = await holdFirst(page, 'empty_trash')
+    await aMoment(page)
+    await box.getByRole('button', { name: 'Remove them too' }).press('Enter')
+    await expect.poll(() => trashed(nonlinear)).toEqual([])
+    first.go('cut')
+    await expect(page.locator('.toast')).toContainText('2 things were removed for good.')
+    expect(sent.length).toBeGreaterThan(1)
+    for (const call of sent) expect(call).toEqual(sent[0])
+    expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
+  })
+
   test('what goes only together with something else is named, and the no goes with the next tick', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     const comment = await nonlinear.call({ comment: { id, body: 'It takes a day.' } })
@@ -1224,6 +1445,29 @@ test.describe('the first start', () => {
     const next = await openWindow()
     await expect(next.getByRole('navigation', { name: 'Main' })).toBeVisible()
     expect(path(next)).not.toBe('/welcome')
+  })
+
+  test('going on while the Mac still looks for accounts is no fault', async ({ nonlinear, openWindow }) => {
+    await fresh(nonlinear)
+    await nonlinear.call({ owner: { call_owner: { name: 'Sam' } } })
+    const page = await openWindow()
+    // The answer about the accounts never comes, as on a Mac that has a lot to do.
+    const asksForAccounts = (request: Request) => request.postData()?.includes('"accounts"') === true
+    await page.route('**/v1/call', (route, request) => (asksForAccounts(request) ? undefined : route.fallback()))
+    await expect(field(page, you)).toHaveValue('Sam')
+    await go(page).click()
+    const asked = page.waitForRequest(asksForAccounts)
+    for (const title of ['Your first team', 'A second backup folder']) {
+      await expect(heading(page, title)).toBeVisible()
+      await page.getByRole('button', { name: 'Do this later' }).press('Enter')
+    }
+    await expect(heading(page, 'Your first agent')).toBeVisible()
+    await asked
+    const ended = page.waitForEvent('requestfailed', asksForAccounts)
+    await page.getByRole('button', { name: 'Do this later' }).press('Enter')
+    // It doesn't keep one of the few connections that a window has.
+    await ended
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
   })
 
   test('closing the window in the middle loses nothing: the next one goes on at that step', async ({ nonlinear, openWindow }) => {

@@ -7,4 +7,8 @@ import type { Tuning } from "./Tuning.ts";
  * The window chooses a model by its number in the server's list. Only the server
  * makes a `NewChat` with a name and a place.
  */
-export type ChatOp = "models" | { "list": ChatFind } | { "open": { chat: number, before: number | null, } } | { "new": { model: number, } } | { "say": { chat: number, words: string, files: Array<NewChatFile>, } } | { "go_on": { chat: number, } } | { "ask_again": { chat: number, } } | { "stop": { chat: number, } } | { "tune": { chat: number, tuning: Tuning, instructions: string, } } | { "model": { chat: number, model: number, } } | { "rename": { chat: number, name: string, } } | { "usual": { model: number, tuning: Tuning, } } | "who_works";
+export type ChatOp = "models" | { "list": ChatFind } | { "open": { chat: number, before: number | null, } } | { "new": { model: number, } } | { "say": { chat: number, words: string, files: Array<NewChatFile>, } } | { "go_on": { chat: number, } } | { "ask_again": { chat: number, } } | { "stop": { chat: number, } } | { "tune": { chat: number, tuning: Tuning, 
+/**
+ * `null`: they stay as they are.
+ */
+instructions: string | null, } } | { "model": { chat: number, model: number, } } | { "rename": { chat: number, name: string, } } | { "usual": { model: number, tuning: Tuning, } } | "who_works";

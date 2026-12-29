@@ -13,3 +13,14 @@ test('the name somebody was writing is still there when the project opens withou
   expect(page).toContain('Copy it')
   expect(page).toContain('Throw mine away')
 })
+
+test('what a project is for keeps its lines when it is changed in the settings', () => {
+  const goal = 'Read the plan first.\nThen ask.'
+  const props = {
+    project: { ...known.projects[0], goal }, crew: [], labels: [], useUnsaved: () => [],
+    useField: (_what: unknown, field: string) => ({ value: field === 'goal' ? goal : '', isWritten: false }),
+  } as unknown as ProjectSettingsProps
+  const page = renderToStaticMarkup(<ProjectSettings {...props} />)
+  // A field of one line drops every line break as soon as somebody types in it.
+  expect(page).toMatch(/<textarea[^>]*>Read the plan first\.\nThen ask\.<\/textarea>/)
+})
