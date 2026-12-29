@@ -666,6 +666,17 @@ test('without an account that is signed in it says what to do', async ({ page })
 
 // ---------------------------------------------------------------- How all of it looks
 
+test('the window for the lead is well made, wide and narrow', async ({ page }) => {
+  for (const [size, look] of [[BIG, { mode: 'light' }], [SMALL, { mode: 'dark', theme: 'black-sheep' }], [SMALL, { font: 'lexend' }]] as const) {
+    await page.setViewportSize(size)
+    await open(page, 'none', look)
+    await press(page, 'Choose an orchestrator…')
+    await expect(who(page)).toBeVisible()
+    await expectNoBarriers(page, '.dialog-frame')
+    await expectNothingCutOff(page)
+  }
+})
+
 const everything = ['board', 'issue', 'offers', 'notes', 'goal', 'plan', 'run', 'none']
 for (const show of everything) {
   test(`${show}: nothing keeps anybody out in any theme`, async ({ page }) => {

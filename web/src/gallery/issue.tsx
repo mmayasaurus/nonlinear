@@ -73,13 +73,15 @@ interface OneIssueProps {
   around?: (page: ReactNode) => ReactNode
   /** What the window puts into the page: the chat with an orchestrator. */
   given?: Pick<IssuePageProps, 'ask' | 'panel'>
+  /** Hears everything that the page asks for. */
+  onCall?: (...call: unknown[]) => void
 }
 const noLook = () => undefined
 
 type Drafts = Readonly<Record<string, Draft>>
 const without = <T,>(all: Readonly<Record<string, T>>, name: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([key]) => key !== name))
 
-export function OneIssue({ onLook = noLook, around, given }: OneIssueProps) {
+export function OneIssue({ onLook = noLook, around, given, onCall }: OneIssueProps) {
   const [show, setShow] = useState<string | null>(samples[first] ? first : 'page')
   const [issues, setIssues] = useState<Record<string, IssueView>>(() => Object.fromEntries(Object.entries(samples).map(([name, { issue }]) => [name, issue])))
   const [flagsOf, setFlagsOf] = useState<Record<string, Flag[]>>(() => Object.fromEntries(Object.entries(samples).map(([name, { flags }]) => [name, flags])))
@@ -162,6 +164,7 @@ export function OneIssue({ onLook = noLook, around, given }: OneIssueProps) {
   }, [])
 
   const note = (...call: unknown[]) => {
+    onCall?.(...call)
     setCalls((now) => [...now, call.filter((one) => typeof one !== 'function')])
   }
   /** Does it, unless the page is to show how it looks when that takes long or fails. The

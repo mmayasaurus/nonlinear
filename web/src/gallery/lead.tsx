@@ -254,7 +254,7 @@ function BesideBoard() {
 function BesideIssue() {
   const { talk, writing } = useLead(leadSamples.issue)
   const { ask, panel } = usePanel(talk, () => { askAbout(writing, 'TST-14') })
-  return <OneIssue around={(page) => page} given={{ ask, panel }} />
+  return <OneIssue around={(page) => page} given={{ ask, panel }} onCall={(...call) => { did('the issue', ...call) }} />
 }
 
 /** As wide as a chat on the page of the chats. */

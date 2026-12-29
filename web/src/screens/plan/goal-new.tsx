@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { When } from '../../parts/ago.tsx'
@@ -148,20 +148,12 @@ function Means({ goal, useField, writing, saving, off, onAddLine, onTakeLine }: 
       if (!names.includes(name)) return name
     }
   }
-  /** The same, known at once: a field that goes away is also left, and would send its line again. */
-  const going = useRef(new Set<string>())
-  useLayoutEffect(() => {
-    for (const name of going.current) if (saving[name]?.refused !== undefined) going.current.delete(name)
-  })
   /** `false`: there was nothing to send, or it can't be sent now. */
   const add = (name: string) => {
-    if (going.current.has(name)) return true
     const text = writing.drafts[name]?.text ?? ''
     if (text.trim() === '' || off !== undefined) return false
-    going.current.add(name)
     setSent((all) => [...all.filter((one) => one !== name), name])
     onAddLine(text.trim(), name, () => {
-      going.current.delete(name)
       writing.putAway(name, text)
       setSent((all) => all.filter((one) => one !== name))
     })
