@@ -720,11 +720,9 @@ fn with_too_many(b: &Bench) -> Vec<(i64, String)> {
 
 proptest! {
     #![proptest_config(ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
         // Each try is a whole world, and that is what takes time.
         max_shrink_iters: 300,
-        ..ProptestConfig::with_cases(16)
+        ..common::proptest_cases(16)
     })]
 
     /// Whatever came before: what the owner changed goes back as it was, and there again.

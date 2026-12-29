@@ -2,6 +2,7 @@
 //! on like this.
 
 use jiff::tz::TimeZone;
+use nonlinear_wire::is_readable_line;
 use rusqlite::{Connection, params};
 
 use crate::days::day_of;
@@ -180,7 +181,8 @@ fn fits(limit: &Limit) -> Result<(), CoreError> {
     let name = &limit.name;
     let named = !name.trim().is_empty()
         && name.chars().count() <= NAME
-        && !name.contains(|c: char| c.is_control() || c == '@');
+        && !name.contains('@')
+        && is_readable_line(name);
     if named && limit.used.is_finite() && limit.used >= 0.0 {
         return Ok(());
     }

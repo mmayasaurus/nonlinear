@@ -40,7 +40,7 @@ export function questionOf(question: string): { asked: string; more: string } {
 }
 
 /** What stands as it is in a sentence of ours. A list or a title would look odd in quotes. */
-function quoted(text: string): string {
+export function quoted(text: string): string {
   return /[\r\n]|^\s*(?:[-*+>#|]|\d+[.)])\s/.test(text) ? text : `“${text}”`
 }
 
