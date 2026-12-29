@@ -99,3 +99,24 @@ async fn whoever_waits_is_told_each_time_and_then_goes() {
     let third = tokio::time::timeout(long, waits).await.unwrap().unwrap();
     assert_eq!(third.before(), None);
 }
+
+#[tokio::test]
+async fn whoever_waits_behind_somebody_hears_when_they_have_their_turn() {
+    let line = Arc::new(Line::default());
+    let first = ask(&line, Asks::Owner, &HERE, 1, 1);
+    let second = ask(&line, Asks::Owner, &HERE, 1, 1);
+    let third = ask(&line, Asks::Owner, &HERE, 1, 1);
+    assert_eq!(first.before(), None);
+    let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        third.turn(|before| tell.send(before).unwrap()).await;
+    });
+    let long = Duration::from_secs(10);
+    let next = tokio::time::timeout(long, told.recv()).await;
+    assert_eq!(next, Ok(Some(1)));
+    drop(first);
+    // Nobody has left since then. The second one only isn't waiting any more.
+    assert_eq!(second.before(), None);
+    let next = tokio::time::timeout(long, told.recv()).await;
+    assert_eq!(next, Ok(Some(0)));
+}

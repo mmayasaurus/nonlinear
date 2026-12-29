@@ -104,6 +104,9 @@ impl Place {
         let earlier = count(all.iter().filter(|one| !one.works && order(one) < mine));
         if working + earlier < self.at_once {
             all[me].works = true;
+            drop(lines);
+            // Fewer are before all the others now.
+            self.line.moved.send_replace(());
             return None;
         }
         // Those that have their turn don't wait, but one of them has to finish first.

@@ -75,7 +75,7 @@ pub enum End {
 }
 
 /// Messages needs a number. This is what goes along if the owner set none.
-const MESSAGES_MOST: u64 = 32_000;
+pub const MESSAGES_MOST: u32 = 32_000;
 
 impl Form {
     pub fn path(self) -> &'static str {
@@ -235,7 +235,11 @@ impl Reader {
 
     fn event(&mut self, pieces: &mut Vec<Piece>) {
         let data = std::mem::take(&mut self.data);
-        if data.is_empty() || data == b"[DONE]" {
+        if data.is_empty() {
+            return;
+        }
+        if data == b"[DONE]" {
+            self.is_over = true;
             return;
         }
         let Ok(event) = serde_json::from_slice::<Value>(&data) else {
@@ -252,6 +256,18 @@ impl Reader {
                 break;
             }
         }
+        // The last one of its form. Its tokens stand in it or came before.
+        let kind = event["type"].as_str().unwrap_or_default();
+        self.is_over |= match self.form {
+            Form::Chat => false,
+            Form::Messages => kind == "message_stop",
+            Form::Responses => matches!(kind, "response.completed" | "response.incomplete"),
+        };
+    }
+
+    /// Nothing that comes now belongs to the answer.
+    pub fn is_over(&self) -> bool {
+        self.is_over
     }
 }
 
@@ -417,7 +433,8 @@ pub fn free_fields(typed: &str) -> Result<Map<String, Value>, String> {
             return Err("The name of a setting has only letters, digits and `_`.".into());
         }
         let small = name.to_ascii_lowercase();
-        if small.contains("tool") || small.contains("function") || small.starts_with("mcp") {
+        let gives_one = ["tool", "function", "search", "plugin", "interpreter"];
+        if gives_one.iter().any(|one| small.contains(one)) || small.starts_with("mcp") {
             return Err(format!(
                 "`{name}` would give the model a tool. In a chat it has none."
             ));

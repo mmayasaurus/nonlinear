@@ -4,12 +4,14 @@
 
 use std::ffi::OsString;
 use std::fmt::Debug;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::time::Duration;
 
 use nonlinear_core::{MacEngine, MacModel};
-use nonlinear_wire::{AiProgram, ChatSetting, EngineKind, RunsWhere, Tuning};
+use nonlinear_wire::{AiProgram, ChatSetting, EngineKind, MacPick, RunsWhere, Tuning};
 use serde_json::Value;
 
 use super::forms::Form;
@@ -19,14 +21,46 @@ use crate::safe::Secret;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Door {
     Socket(PathBuf),
-    Here { v6: bool, port: u16 },
+    /// A port, at the address of this Mac where the engine listens.
+    Here(SocketAddr),
 }
 
-/// The door, and the key for it if it wants one.
+impl Door {
+    /// Where one is asked that listens at this address. One that listens at all of them is
+    /// asked inside this Mac.
+    pub fn at(listens: IpAddr, port: u16) -> Door {
+        let to = match listens {
+            IpAddr::V4(ip) if ip.is_unspecified() => Ipv4Addr::LOCALHOST.into(),
+            IpAddr::V6(ip) if ip.is_unspecified() => Ipv6Addr::LOCALHOST.into(),
+            one => one,
+        };
+        Door::Here(SocketAddr::new(to, port))
+    }
+}
+
+/// The processes that Nonlinear started for one model: the program and what it started itself.
+/// Nobody belongs to it before the start and after the end.
+#[derive(Debug, Default)]
+pub struct Group(AtomicI32);
+
+impl Group {
+    pub(super) fn set(&self, group: i32) {
+        self.0.store(group, Ordering::SeqCst);
+    }
+
+    pub fn now(&self) -> Option<i32> {
+        Some(self.0.load(Ordering::SeqCst)).filter(|group| *group > 1)
+    }
+}
+
+/// The door, the key for it if it wants one, and who has to be behind it.
 #[derive(Clone)]
 pub struct Reach {
     pub door: Door,
     pub key: Option<Arc<Secret>>,
+    /// At a port, nothing is sent before one of these has taken the connection. A socket file
+    /// needs no such look: it is in a folder that only the owner can open.
+    pub only: Option<Arc<Group>>,
 }
 
 /// Why an engine that runs already can't be asked.
@@ -104,6 +138,8 @@ pub struct EngineLook {
     pub version: Option<String>,
 }
 
+/// `look`, `models`, `reach` and `is_loaded` may ask the program, and come back within a few
+/// seconds also if it is silent. All the others answer at once from what is known.
 pub trait Engine: Send + Sync + Debug {
     fn kind(&self) -> EngineKind;
     /// Looks whether it is there. Sends no message to any model.
@@ -112,6 +148,12 @@ pub trait Engine: Send + Sync + Debug {
     fn models(&self, engine: &MacEngine) -> Result<Vec<EngineModel>, EngineError>;
     /// How to reach one that runs already. For one that Nonlinear starts, its start says it.
     fn reach(&self, model: &MacModel) -> Result<Reach, EngineError>;
+    /// Whether one that runs already has this model in the memory. A message to one that isn't
+    /// there loads it, so what there is to think about is asked first. Nothing: it doesn't say,
+    /// and holds nobody up.
+    fn is_loaded(&self, _: &MacModel) -> Option<bool> {
+        None
+    }
     fn runs(&self, model: &MacModel) -> RunsWhere;
     fn can(&self, model: &MacModel) -> EngineCan;
     /// What can be set for a message.
@@ -133,6 +175,9 @@ pub struct StartLine {
     /// The key goes in by this name, in the environment.
     pub key_name: &'static str,
     pub door: Door,
+    /// How long it may take to end by itself, if the model alone is stopped. When the server
+    /// ends, every program has 3 seconds.
+    pub ends_in: Duration,
 }
 
 /// What a setting for the start opens.
@@ -168,6 +213,9 @@ pub struct Script {
 pub trait Started: Send + Sync {
     /// Where the program is, or nothing if it isn't on this Mac.
     fn program(&self, engine: &MacEngine) -> Option<PathBuf>;
+    /// What the owner can choose for it in the Mac's own window: folders of models, files, or
+    /// a script.
+    fn picks(&self) -> &'static [MacPick];
     /// What can be set for the start.
     fn can_start(&self) -> Vec<ChatSetting>;
     /// Looks at the settings for a start. Gives back what they open, which needs the Mac's

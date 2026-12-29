@@ -5,7 +5,9 @@
 //! The files: `asked` gets a line for each request. `loading`: it isn't ready yet. `asleep`: it
 //! gave its memory back. `hold`: it stops in the middle of an answer until that is gone.
 //! `forms`: the paths that it has, all three without it. `answer`: a status, a line break, and
-//! what comes as the body, in place of the usual answer.
+//! what comes as the body, in place of the usual answer. `slow`: it doesn't listen until that is
+//! gone. `gone`: it goes on, and nothing listens at its port meanwhile. `noise`: something that it started prints without end.
+//! `lingers`: it takes 5 seconds to end, and then makes a file `finished`.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
 use std::fs;
@@ -114,11 +116,19 @@ echo x >> "$D/starts"
 [ -f "$D/prints" ] && cat "$D/prints"
 [ -f "$D/tells" ] && echo "key $SPLASH_API_KEY"
 [ -f "$D/fails" ] && exit 1
+while [ -f "$D/slow" ]; do sleep 0.1; done
+[ -f "$D/noise" ] && {{ yes & }}
 [ -f "$D/stubborn" ] && trap '' TERM
 [ -f "$D/child" ] && {{ sleep 180 & echo $! > "$D/child"; }}
 export {FOLDER}="$D"
+if [ -f "$D/lingers" ]; then
+  trap 'sleep 5; echo x > "$D/finished"; exit' TERM
+  '{}' --exact engine::plays_an_engine --ignored --nocapture <&0 &
+  wait
+fi
 exec '{}' --exact engine::plays_an_engine --ignored --nocapture"#,
         dir.display(),
+        std::env::current_exe().unwrap().display(),
         std::env::current_exe().unwrap().display(),
     );
     stand_in(&bin.join("splash"), &script);
@@ -144,13 +154,24 @@ fn plays_an_engine() {
     let host = played.after("--host");
     let port: u16 = played.after("--port").parse().unwrap();
     let plays = async {
-        let app = router(played, Some(key));
+        let app = router(Played(played.0.clone()), Some(key));
         if let Some(path) = host.strip_prefix("unix:") {
             let listener = tokio::net::UnixListener::bind(path).unwrap();
             axum::serve(listener, app).await.unwrap();
-        } else {
-            let listener = tokio::net::TcpListener::bind((host, port)).await.unwrap();
-            axum::serve(listener, app).await.unwrap();
+            return;
+        }
+        let gone = Played(played.0.clone());
+        let is = async |now: bool| {
+            while gone.has("gone") != now {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        loop {
+            let listener = tokio::net::TcpListener::bind((&*host, port)).await.unwrap();
+            tokio::select! {
+                it = axum::serve(listener, app.clone()) => it.unwrap(),
+                () = is(true) => is(false).await,
+            }
         }
     };
     // Longer than any test. If one failed and nobody ended it, it goes by itself.

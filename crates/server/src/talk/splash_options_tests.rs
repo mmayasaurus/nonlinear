@@ -127,6 +127,22 @@ fn a_value_that_doesnt_fit_is_said_before_it_starts() {
 }
 
 #[test]
+fn nothing_in_the_line_can_hide_what_comes_after_it() {
+    for line in [
+        "--served-model-name \"x\n\n\ny\"",
+        "--served-model-name \"x\u{202e}y\"",
+        "--brand-new \"x\ny\"",
+        "\"--brand\nnew\" 1",
+        "\"--brand new\" 1",
+        &format!("--{}", "x".repeat(200)),
+    ] {
+        assert!(free(line).is_err(), "{line:?}");
+    }
+    let hosts = json!({ PORT: "8010", ALLOWED_HOST: "a\u{7}b" });
+    assert!(look(&start(hosts)).is_err());
+}
+
+#[test]
 fn everything_that_opens_something_is_off_until_its_own_switch() {
     let looked = look(&Tuning::default()).unwrap();
     assert_eq!(looked.args, ["--offline", "--no-webui"]);
@@ -166,13 +182,16 @@ fn everything_that_opens_something_is_off_until_its_own_switch() {
         json!({ HOST: "0.0.0.0" }),
         json!({ ALLOWED_HOST: "a-box" }),
         json!({ ALLOWED_ORIGIN: "*" }),
-        json!({ PORT: "80" }),
+        json!({ PORT: "0" }),
+        json!({ PORT: "65536" }),
         json!({ PORT: "x" }),
         json!({ PORT: "8010", HOST: "unix:/a" }),
         json!({ "not_there": 1 }),
     ] {
         assert!(look(&start(one.clone())).is_err(), "{one}");
     }
+    // Which port is the owner's to choose, and not every one is free.
+    assert_eq!(look(&start(json!({ PORT: "80" }))).unwrap().port, Some(80));
     // Nobody else comes in at this Mac's own address.
     let (_, words) = opens(json!({ PORT: "8010", HOST: "127.0.0.1" }));
     assert_eq!(words.len(), 1);

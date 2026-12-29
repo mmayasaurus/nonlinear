@@ -251,14 +251,20 @@ what is different.
   `NONLINEAR_PRETENDS` names. These tests make socket files, so run them outside a command sandbox:
   `cargo test -p nonlinear-server --test talk_splash --test talk_own`.
 - What a page may name is a number, a setting of the server's own list, and the owner's words. A
-  file or folder is chosen in the Mac's own window (`MacPick`), and its path stays in the server.
+  file or folder is chosen in the Mac's own window (`MacPick`), for the program whose number goes
+  along, and its path stays in the server.
+- **Nothing goes to a port before it is known who has the other end.** `reach.rs` opens the
+  connection, asks `who.rs`, and only then sends the key and the words. A socket file in a folder of
+  our own is better, wherever an engine has one. In a test nothing may listen beyond 127.0.0.1: the
+  Mac's firewall would ask the owner, and the test would wait for that.
 - What opens something (the internet, a port, a page, a file by its path) and any option that nobody
-  has looked at needs `Desk::yes`, which shows the whole line. It has a switch of its own, and the free
+  has looked at needs `Desk::yes`. What it opens stands there first. The line comes behind it, in
+  quotes and cut at a length, because the page brought it along. It has a switch of its own, and the free
   line refuses it. A new option goes into `OPTIONS` in `splash_options.rs`, by the maker's own pages,
   and only one that lets nobody in or out is `Fine`.
 - The key is made at each start. It goes in by the environment and is in no line, log, note or
-  database. What such a program prints is kept only until it is ready, without the key and without
-  the path of the home folder: after that its lines could be about what somebody wrote.
+  database. What such a program prints is kept only until it is ready, without the key and with
+  every path cut to its last name: after that its lines could be about what somebody wrote.
 - The environment has only the names in `PASSED_ON` in `run.rs`. Never pass on all of the owner's: a
   variable there could open what is shut.
 - **A conversation isn't the program.** Stop, ten quiet minutes and another setting end the first and
@@ -267,7 +273,8 @@ what is different.
   the program and Nonlinear can hold. Never end a process by a number alone.
 - Where a model runs (`RunsWhere`) decides what is said and whether this Mac's memory is asked
   about, and never what the model may do.
-- An answer is whole only if its engine said why it ended. `[DONE]` comes after an error, too.
+- An answer is whole only if its engine said why it ended. `[DONE]` comes after an error, too. Once
+  it is over nobody waits for the engine to close the connection.
 - No tool is ever sent, also not in the free line of a chat (`free_fields` in `forms.rs`).
 
 ## The Mac app

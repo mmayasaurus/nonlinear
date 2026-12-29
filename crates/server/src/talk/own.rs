@@ -7,9 +7,10 @@
 //!
 //! No tool is ever sent. A chat has none because none is built here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 use std::{fs, thread};
 
 use axum::http::Method;
@@ -18,11 +19,12 @@ use base64::engine::general_purpose::STANDARD;
 use http_body_util::BodyExt;
 use nonlinear_core::{ChatToRun, CoreError, MacEngine, MacModel, Store};
 use nonlinear_wire::{
-    ChatFile, ChatPlace, ChatState, ChatWait, MODELS_AT_ONCE, MORE, MacWarning, ModelView, OwnUse,
-    SaidBy, SaidState,
+    ChatFile, ChatPlace, ChatSetting, ChatState, ChatWait, MODELS_AT_ONCE, MORE, MacWarning,
+    ModelView, OwnUse, RunsWhere, SaidBy, SaidState,
 };
 use serde_json::{Map, Value};
 use tokio::sync::watch;
+use tokio::time::{Instant, sleep_until, timeout};
 
 use super::engine::{Engine, EngineCan, EngineError, Reach, takes_this_macs_memory, where_line};
 use super::forms::{self, End, Form, Picture, Piece, Question, Turn};
@@ -36,8 +38,15 @@ use crate::App;
 const LEFT_FOR_OTHERS: u64 = 8 << 30;
 /// How much of an engine's own sentence is shown.
 const SENTENCE: usize = 600;
+/// How long an answer that is whole may still bring its tokens, and one that was refused its
+/// reason.
+const LAST: Duration = Duration::from_secs(3);
+/// The setting that every engine has: Messages always wants a number.
+const LONGEST_ANSWER: &str = "max_tokens";
 
 const NO_FORM: &str = "It answers in no form that Nonlinear speaks. Choose another model.";
+const SOMEBODY_ELSE: &str = "Another program answers at the port of this model, so nothing was \
+     sent to it. Stop the model, set another port, and start it again.";
 const LONGEST: &str =
     "This answer is as long as it may be. Press \"Go on\", or set a longer answer.";
 
@@ -51,6 +60,9 @@ pub(crate) struct Own {
     forms: Mutex<BTreeMap<i64, Option<Form>>>,
     /// Which chats are with which model.
     chats: Mutex<BTreeMap<i64, i64>>,
+    /// Models of a program that runs already, which the owner said may be loaded. For one
+    /// conversation each.
+    allowed: Mutex<BTreeSet<i64>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -65,7 +77,38 @@ impl Own {
             line: Arc::default(),
             forms: Mutex::default(),
             chats: Mutex::default(),
+            allowed: Mutex::default(),
         }
+    }
+
+    /// Whoever had none of the forms is asked again. An update can have brought one.
+    pub(crate) fn look_again(&self) {
+        lock(&self.forms).retain(|_, form| form.is_some());
+    }
+
+    /// What can be set for a message.
+    pub(crate) fn settings(&self, engine: &dyn Engine, model: &MacModel) -> Vec<ChatSetting> {
+        let mut all = engine.settings(model);
+        let is_there = all.iter().any(|one| one.name() == LONGEST_ANSWER);
+        if !is_there && engine.can(model).messages != Some(false) {
+            all.push(ChatSetting::Number {
+                name: LONGEST_ANSWER.into(),
+                label: "Longest answer".into(),
+                says: "In tokens.".into(),
+                from: 1.0,
+                to: 1e9,
+                usual: f64::from(forms::MESSAGES_MOST),
+            });
+        }
+        all
+    }
+
+    /// The model as it runs now. What was set since then counts from its next start.
+    fn as_it_runs(&self, mut model: MacModel) -> MacModel {
+        if let Some(run) = self.runs.of(model.id).filter(|run| run.is_up()) {
+            (model.start, model.helper) = run.with.clone();
+        }
+        model
     }
 
     /// Nothing, if this Nonlinear doesn't know such a program yet.
@@ -107,7 +150,7 @@ impl Own {
                 Some(ModelView {
                     id: 0,
                     place: ChatPlace::Mac { model: model.id },
-                    can: engine.settings(&model),
+                    can: self.settings(&**engine, &model),
                     usual: model.usual.clone(),
                     note: Some(line_of(&**engine, &model)),
                     name: model.name,
@@ -123,7 +166,11 @@ impl Own {
         let Some(engine) = self.engine(&model.engine) else {
             return Ok(all);
         };
-        if !takes_this_macs_memory(&engine.runs(model)) || self.runs.is_up(model.id) {
+        let is_there = match engine.ours() {
+            Some(_) => self.runs.is_up(model.id),
+            None => engine.is_loaded(model) == Some(true),
+        };
+        if is_there || !takes_this_macs_memory(&engine.runs(model)) {
             return Ok(all);
         }
         let agents = app.store.agents_at_work()?;
@@ -169,7 +216,8 @@ impl Own {
         Ok(all)
     }
 
-    /// Starts a model that Nonlinear starts itself, whatever there is to think about.
+    /// Starts a model, whatever there is to think about. One of a program that runs already is
+    /// loaded by the next message to it, and that may go then.
     pub(crate) fn launch(&self, app: &Arc<App>, model: &MacModel) -> Result<(), String> {
         let engine = self
             .engine(&model.engine)
@@ -177,8 +225,14 @@ impl Own {
         if model.is_away {
             return Err("This model was put away. Take it back first.".into());
         }
+        if engine.ours().is_none() && engine.is_loaded(model).is_some() {
+            lock(&self.allowed).insert(model.id);
+            return Ok(());
+        }
         let at_once = at_once(&app.store).map_err(|error| error.to_string())?;
         self.runs.start(app, engine, model, at_once)?;
+        // Its program can be a newer one than last time.
+        lock(&self.forms).remove(&model.id);
         app.live.name(nonlinear_wire::Part::Chats);
         Ok(())
     }
@@ -196,17 +250,29 @@ impl Own {
             .mac_model(model)
             .map_err(|_| TalkError::NoProgram)?;
         let engine = self.engine(&model.engine).ok_or(TalkError::NoProgram)?;
-        if let Some(ours) = engine.ours()
-            && !self.runs.is_up(model.id)
-        {
-            if ours.program(&model.engine).is_none() {
-                return Err(TalkError::NoProgram);
+        let starts = match engine.ours() {
+            Some(ours) => {
+                let starts = !self.runs.is_up(model.id);
+                if starts && ours.program(&model.engine).is_none() {
+                    return Err(TalkError::NoProgram);
+                }
+                starts
             }
+            // Only where it is known that this Mac's memory is what it takes.
+            None => {
+                engine.runs(&model) == RunsWhere::ThisMac
+                    && engine.is_loaded(&model) == Some(false)
+                    && !lock(&self.allowed).remove(&model.id)
+            }
+        };
+        if starts {
             let before = self.before(app, &model).map_err(|_| TalkError::Failed)?;
             if !before.is_empty() {
                 return Err(TalkError::AskFirst { model: model.id });
             }
-            self.launch(app, &model).map_err(TalkError::Says)?;
+            if engine.ours().is_some() {
+                self.launch(app, &model).map_err(TalkError::Says)?;
+            }
         }
         lock(&self.chats).insert(chat, model.id);
         Ok(Box::new(Conversation {
@@ -358,7 +424,8 @@ impl Answer {
                 _ = stopped.wait_for(|stop| *stop) => Err(Ended::Stopped),
             }
         });
-        drop(runtime);
+        // An engine that was asked for its door may still be silent. Nobody waits for that.
+        runtime.shutdown_background();
         self.said.answer.send(match ended {
             Ok(()) | Err(Ended::Stopped) => Heard::TurnEnded,
             Err(Ended::BrokeOff) => Heard::Ended(None),
@@ -379,7 +446,8 @@ impl Answer {
     async fn answer(&self) -> Result<(), Ended> {
         let model = self.app()?.store.mac_model(self.model)?;
         let engine = self.own.engine(&model.engine).ok_or(Ended::BrokeOff)?;
-        let reach = self.reach(&**engine, &model).await?;
+        let reach = self.reach(engine, &model).await?;
+        let model = self.own.as_it_runs(model);
         let can = engine.can(&model);
         let place = line::ask(
             &self.own.line,
@@ -402,13 +470,15 @@ impl Answer {
                     model.engine.name
                 )),
                 NoReach::BrokeOff => Ended::BrokeOff,
+                NoReach::SomebodyElse => Ended::Says(SOMEBODY_ELSE.into()),
             })?;
             let status = answer.status().as_u16();
             if answer.status().is_success() {
                 self.own.settle(model.id, Some(form));
                 return self.listen(form, answer.into_body()).await;
             }
-            let said = reach::whole(answer).await;
+            let said = timeout(LAST, reach::whole(answer)).await;
+            let said = said.unwrap_or_default();
             let said: Value = serde_json::from_slice(&said).unwrap_or_default();
             // An engine that doesn't have a form says that there is no such page. No model has
             // seen the message then, so the next form is no second sending.
@@ -423,9 +493,13 @@ impl Answer {
     }
 
     /// The door of the model, once it is open.
-    async fn reach(&self, engine: &dyn Engine, model: &MacModel) -> Result<Reach, Ended> {
+    async fn reach(&self, engine: &Arc<dyn Engine>, model: &MacModel) -> Result<Reach, Ended> {
         if engine.ours().is_none() {
-            return engine.reach(model).map_err(|error| match error {
+            // It may ask the program, so it does that beside this. Stop counts meanwhile, too.
+            let (asked, about) = (Arc::clone(engine), model.clone());
+            let door = tokio::task::spawn_blocking(move || asked.reach(&about)).await;
+            let door = door.map_err(|_| Ended::BrokeOff)?;
+            return door.map_err(|error| match error {
                 EngineError::Says(says) => Ended::Says(says),
                 EngineError::NotRunning | EngineError::Silent => Ended::Says(format!(
                     "{} isn't running. Open it, then ask again.",
@@ -450,8 +524,14 @@ impl Answer {
         let answer = &self.said.answer;
         let mut reader = form.reader();
         let (mut end, mut used) = (None, (0, 0));
-        while let Some(frame) = body.frame().await {
-            let Ok(frame) = frame else { break };
+        // Once it has said how it ended, only its tokens are waited for. It needn't close.
+        let mut until: Option<Instant> = None;
+        while !reader.is_over() {
+            let frame = tokio::select! {
+                frame = body.frame() => frame,
+                () = sleep_until(until.unwrap_or_else(Instant::now)), if until.is_some() => break,
+            };
+            let Some(Ok(frame)) = frame else { break };
             let Some(bytes) = frame.data_ref() else {
                 continue;
             };
@@ -472,6 +552,7 @@ impl Answer {
                         if !matches!(end, Some(End::Broken(_))) {
                             end = Some(how);
                         }
+                        until.get_or_insert_with(|| Instant::now() + LAST);
                         continue;
                     }
                 };
@@ -512,7 +593,7 @@ impl Answer {
             },
             instructions: self.run.instructions.clone(),
             turns,
-            fields: fields(engine, model, &self.run)?,
+            fields: fields(&self.own, engine, model, &self.run)?,
         })
     }
 }
@@ -520,11 +601,12 @@ impl Answer {
 /// The settings of a chat as this engine's own fields. What the engine doesn't have isn't
 /// sent.
 fn fields(
+    own: &Own,
     engine: &dyn Engine,
     model: &MacModel,
     run: &ChatToRun,
 ) -> Result<Map<String, Value>, Ended> {
-    let settings = engine.settings(model);
+    let (settings, theirs) = (own.settings(engine, model), engine.settings(model));
     let mut fields = Map::new();
     for (name, value) in &run.tuning.0 {
         if !settings.iter().any(|one| one.name() == name) {
@@ -533,8 +615,12 @@ fn fields(
         if name == MORE {
             let typed = value.as_str().unwrap_or_default();
             fields.extend(forms::free_fields(typed).map_err(Ended::Says)?);
-        } else {
+        } else if theirs.iter().any(|one| one.name() == name) {
             fields.extend(engine.field(name, value));
+        } else {
+            // The one that is there for every engine has the same name in each form.
+            let whole = value.as_f64().map_or(1, |n| n.max(1.0) as u64);
+            fields.insert(name.clone(), whole.into());
         }
     }
     Ok(fields)

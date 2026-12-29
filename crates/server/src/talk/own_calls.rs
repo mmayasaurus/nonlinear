@@ -6,15 +6,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use nonlinear_core::{Ctx, MacModel, MacModelChange, ModelAt, NewMacModel, Store};
+use nonlinear_core::{Ctx, MacEngine, MacModel, MacModelChange, ModelAt, NewMacModel};
 use nonlinear_wire::{
-    ChatOp, EngineKind, EngineView, MacChange, MacModelView, MacModels, MacPick, MacPicked,
-    MacState, Part, Tuning,
+    ChatOp, EngineView, MacChange, MacModelView, MacModels, MacPick, MacPicked, MacState, Part,
+    Tuning, is_hidden,
 };
 use serde_json::{Value, json};
 
 use super::engine::{Doing, Door, Engine, Opens};
-use super::own::{Own, at_once, line_of, opened};
+use super::own::{at_once, line_of, opened};
 use super::reach;
 use super::run::{Is, Run};
 use crate::App;
@@ -39,12 +39,16 @@ pub(crate) struct Picks(Mutex<BTreeMap<u32, Picked>>);
 #[derive(Debug, Clone)]
 enum Picked {
     Model {
+        engine: i64,
         name: String,
         at: ModelAt,
         helper: Option<PathBuf>,
         start: Tuning,
     },
-    Engine(PathBuf),
+    Engine {
+        engine: i64,
+        at: PathBuf,
+    },
 }
 
 impl Picks {
@@ -62,14 +66,38 @@ impl Picks {
     }
 }
 
-/// The line above the files or folders.
-pub(crate) fn why(what: MacPick) -> &'static str {
-    match what {
-        MacPick::Folder => "Which folder has the model?",
-        MacPick::File => "Which file is the model?",
-        MacPick::Script => "Which script do you start the model with? It is read and never run.",
-        MacPick::Engine => "Where is Splash?",
+/// The line above the files or folders, or why nothing can be chosen there.
+pub(crate) fn why(app: &App, engine: i64, what: MacPick) -> Result<String, Refusal> {
+    let (row, _) = started(app, engine, what)?;
+    Ok(match what {
+        MacPick::Folder => "Which folder has the model?".into(),
+        MacPick::File => "Which file is the model?".into(),
+        MacPick::Script => {
+            "Which script do you start the model with? It is read and never run.".into()
+        }
+        MacPick::Engine => format!("Where is {}?", row.name),
+    })
+}
+
+/// A program that Nonlinear starts, if this can be chosen for it.
+fn started(app: &App, engine: i64, what: MacPick) -> Result<(MacEngine, Arc<dyn Engine>), Refusal> {
+    let row = row_of(app, engine)?;
+    let engine = app.own.engine(&row).cloned();
+    let engine = engine.ok_or_else(|| Refusal::invalid(NO_ENGINE))?;
+    let picks = engine.ours().map(|ours| ours.picks()).unwrap_or_default();
+    if picks.contains(&what) {
+        return Ok((row, engine));
     }
+    Err(Refusal::invalid(format!(
+        "{} doesn't take this. Nothing was chosen.",
+        row.name
+    )))
+}
+
+fn row_of(app: &App, engine: i64) -> Result<MacEngine, Refusal> {
+    let mut all = app.store.mac_engines()?.into_iter();
+    let row = all.find(|one| one.id == engine);
+    row.ok_or_else(|| Refusal::invalid(NO_ENGINE))
 }
 
 pub(crate) fn is_a_folder(what: MacPick) -> bool {
@@ -80,11 +108,18 @@ pub(crate) fn is_a_folder(what: MacPick) -> bool {
 }
 
 /// Keeps what was chosen, and gives the page a number and a name for it.
-pub(crate) fn picked(app: &App, what: MacPick, path: &Path) -> Result<MacPicked, Refusal> {
+pub(crate) fn picked(
+    app: &App,
+    engine: i64,
+    what: MacPick,
+    path: &Path,
+) -> Result<MacPicked, Refusal> {
+    let (row, program) = started(app, engine, what)?;
     let name = short_name(path);
     let mut start = Tuning::default();
     let mut left_out = Vec::new();
     let model = |at: ModelAt| Picked::Model {
+        engine,
         name: name.clone(),
         at,
         helper: None,
@@ -94,19 +129,23 @@ pub(crate) fn picked(app: &App, what: MacPick, path: &Path) -> Result<MacPicked,
         MacPick::Folder => model(ModelAt::Folder(path.into())),
         MacPick::File => model(ModelAt::File(path.into())),
         MacPick::Engine if !crate::programs::can_run(path) => {
-            return Err(Refusal::invalid(
-                "This isn't a program. Choose Splash itself.",
-            ));
+            return Err(Refusal::invalid(format!(
+                "This isn't a program. Choose {} itself.",
+                row.name
+            )));
         }
-        MacPick::Engine => Picked::Engine(path.into()),
+        MacPick::Engine => Picked::Engine {
+            engine,
+            at: path.into(),
+        },
         MacPick::Script => {
             let text = script(path)?;
-            let engine = splash(&app.own, &app.store)?;
-            let ours = engine.ours().ok_or_else(|| Refusal::invalid(NO_ENGINE))?;
+            let ours = program.ours().ok_or_else(|| Refusal::invalid(NO_ENGINE))?;
             let read = ours.read_script(&text).map_err(Refusal::invalid)?;
             start.clone_from(&read.start);
             left_out = read.left_out;
             Picked::Model {
+                engine,
                 name: read.name,
                 at: read.model,
                 helper: read.helper,
@@ -138,16 +177,25 @@ fn short_name(path: &Path) -> String {
     name.map(|name| name.into_owned()).unwrap_or_default()
 }
 
-fn splash(own: &Own, store: &Store) -> Result<Arc<dyn Engine>, Refusal> {
-    let engines = store.mac_engines()?;
-    let row = engines.iter().find(|one| one.kind == EngineKind::Splash);
-    let engine = row.and_then(|row| own.engine(row));
-    engine.cloned().ok_or_else(|| Refusal::invalid(NO_ENGINE))
+/// What the Mac's own window asks. A yes counts for exactly this.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Question {
+    pub(crate) shown: String,
+    /// All of it, also what was cut there.
+    exactly: String,
 }
+
+/// How much of what comes from the page is shown there: of a name, of one word of the line, and
+/// of the whole line.
+const NAME: usize = 60;
+const WORD: usize = 120;
+const LINE: usize = 1500;
+/// So many options that nobody has looked at are named there. Their names come from the page.
+const UNKNOWN: usize = 5;
 
 /// What has to stand in the Mac's own window before a call is done, or nothing if it needs no
 /// yes. The words are made from exactly what will be saved.
-pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<String>, Refusal> {
+pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Question>, Refusal> {
     // Whoever repeats a call gets what it gave the first time.
     if app.store.has_answered(ctx)? {
         return Ok(None);
@@ -155,12 +203,16 @@ pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Strin
     let (model, was) = match op {
         ChatOp::MacAdd { picked } => match app.picks.get(*picked)? {
             Picked::Model {
+                engine,
                 name,
                 at,
                 helper,
                 start,
-            } => (new_one(app, name, at, helper, start)?, Tuning::default()),
-            Picked::Engine(_) => return Ok(None),
+            } => (
+                new_one(app, engine, name, at, helper, start)?,
+                Tuning::default(),
+            ),
+            Picked::Engine { .. } => return Ok(None),
         },
         ChatOp::MacChange {
             model,
@@ -189,33 +241,58 @@ pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Strin
                 .map(|word| word.to_string_lossy().into_owned()),
         )
         .collect::<Vec<_>>();
+    let exactly = format!("{:?}", (model.id, &model.name, &new, &words));
+    // What it opens stands first, whole and in words of Nonlinear's own. All that the page has
+    // brought along comes behind it, in quotes, so that nothing there can hide it.
+    let (unknown, known): (Vec<_>, Vec<_>) = new.into_iter().partition(|one| one.is_unknown);
+    let unknown = in_words(unknown);
+    let named = unknown.iter().take(UNKNOWN).cloned();
+    let says = in_words(known).into_iter().chain(named);
+    let mut says: Vec<_> = says.map(|words| format!("It {words}.")).collect();
+    if let Some(more @ 1..) = unknown.len().checked_sub(UNKNOWN) {
+        says.push(format!(
+            "It uses {more} more options that nobody has looked at yet."
+        ));
+    }
+    let words: Vec<_> = words.iter().map(|word| seen(word, WORD)).collect();
     let line = shlex::try_join(words.iter().map(String::as_str)).unwrap_or_default();
-    let new = in_words(new)
-        .into_iter()
-        .map(|words| format!("It {words}."));
-    let new: Vec<_> = new.collect();
-    Ok(Some(format!(
-        "{} will start with this line:\n\n{line}\n\n{}",
-        model.name,
-        new.join("\n")
-    )))
+    Ok(Some(Question {
+        shown: format!(
+            "{}\n\nThis is about the model \"{}\", which will start with this line:\n\n\"{}\"",
+            says.join("\n"),
+            seen(&model.name, NAME).replace('"', "'"),
+            seen(&line, LINE)
+        ),
+        exactly,
+    }))
+}
+
+/// On one line, without anything that can't be seen, and not longer than this.
+fn seen(text: &str, most: usize) -> String {
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let all: Vec<char> = words
+        .chars()
+        .filter(|c| !c.is_control() && !is_hidden(*c))
+        .collect();
+    let mut seen: String = all.iter().take(most).collect();
+    if all.len() > most {
+        seen.push_str(&format!("… ({} more)", all.len() - most));
+    }
+    seen
 }
 
 /// As it would be if it were added, to look at its line.
 fn new_one(
     app: &App,
+    engine: i64,
     name: String,
     model: ModelAt,
     helper: Option<PathBuf>,
     start: Tuning,
 ) -> Result<MacModel, Refusal> {
-    let engines = app.store.mac_engines()?;
-    let engine = engines
-        .into_iter()
-        .find(|one| one.kind == EngineKind::Splash);
     Ok(MacModel {
         id: 0,
-        engine: engine.ok_or_else(|| Refusal::invalid(NO_ENGINE))?,
+        engine: row_of(app, engine)?,
         name,
         model,
         helper,
@@ -263,10 +340,10 @@ pub(crate) fn set(
     app: &Arc<App>,
     ctx: &Ctx,
     op: ChatOp,
-    approved: Option<&str>,
+    approved: Option<&Question>,
 ) -> Result<Value, Refusal> {
     // Somebody can have changed it meanwhile. A yes is only for what stood there.
-    if question(app, ctx, &op)?.as_deref() != approved {
+    if question(app, ctx, &op)?.as_ref() != approved {
         return Err(Refusal::invalid(NO_YES));
     }
     answer(app, ctx, op)
@@ -279,7 +356,10 @@ pub(crate) fn no_yes() -> Refusal {
 pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Refusal> {
     let store = &app.store;
     match op {
-        ChatOp::MacEngines => Ok(json!(engines(app)?)),
+        ChatOp::MacEngines => {
+            app.own.look_again();
+            Ok(json!(engines(app)?))
+        }
         ChatOp::MacModels => Ok(json!(models(app)?)),
         ChatOp::MacBefore { model } => {
             let model = store.mac_model(model)?;
@@ -287,7 +367,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         }
         ChatOp::MacKey { model } => {
             let run = app.own.runs.of(store.mac_model(model)?.id);
-            let run = run.filter(|run| run.is_up() && matches!(run.reach.door, Door::Here { .. }));
+            let run = run.filter(|run| run.is_up() && matches!(run.reach.door, Door::Here(_)));
             let key = run.and_then(|run| run.reach.key.clone());
             let key = key.ok_or_else(|| {
                 Refusal::invalid(
@@ -298,20 +378,18 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         }
         ChatOp::MacAdd { picked } => {
             let added = match app.picks.get(picked) {
-                Ok(Picked::Engine(path)) => {
-                    let engines = store.mac_engines()?;
-                    let splash = engines.iter().find(|one| one.kind == EngineKind::Splash);
-                    let id = splash.ok_or_else(|| Refusal::invalid(NO_ENGINE))?.id;
-                    store.mac_engine_at(ctx, id, Some(&path))?;
+                Ok(Picked::Engine { engine, at }) => {
+                    store.mac_engine_at(ctx, engine, Some(&at))?;
                     Value::Null
                 }
                 Ok(Picked::Model {
+                    engine,
                     name,
                     at,
                     helper,
                     start,
                 }) => {
-                    let model = new_one(app, name, at, helper, start)?;
+                    let model = new_one(app, engine, name, at, helper, start)?;
                     let opens = newly_opened(app, &model, &Tuning::default())?;
                     json!(store.mac_model_add(
                         ctx,
@@ -327,6 +405,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                 }
                 Err(why) => return Err(why),
             };
+            app.own.look_again();
             app.talks.look_again();
             Ok(added)
         }
@@ -337,10 +416,17 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                 MacChange::QuickerBy(None) => MacModelChange::Helper(None),
                 MacChange::QuickerBy(Some(picked)) => match app.picks.get(picked)? {
                     Picked::Model {
+                        engine,
                         at: ModelAt::Folder(path) | ModelAt::File(path),
                         ..
-                    } => MacModelChange::Helper(Some(path)),
-                    _ => return Err(Refusal::invalid("Choose the folder of a second model.")),
+                    } if engine == store.mac_model(model)?.engine.id => {
+                        MacModelChange::Helper(Some(path))
+                    }
+                    _ => {
+                        return Err(Refusal::invalid(
+                            "Choose a second model for the program that runs this one.",
+                        ));
+                    }
                 },
                 MacChange::Start(start) => {
                     let mut now = store.mac_model(model)?;
@@ -356,6 +442,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             if matches!(change, MacModelChange::Away(true)) {
                 app.own.runs.end(model);
             }
+            app.own.look_again();
             app.talks.look_again();
             Ok(Value::Null)
         }
@@ -383,13 +470,15 @@ fn engines(app: &App) -> Result<Vec<EngineView>, Refusal> {
         let engine = app.own.engine(&row);
         let look = engine.map(|engine| engine.look(&row, &app.asked.stop));
         let look = look.unwrap_or_default();
+        let ours = engine.and_then(|engine| engine.ours());
         EngineView {
             id: row.id,
             kind: row.kind,
             name: row.name,
             is_there: look.is_there,
             version: look.version,
-            is_ours: engine.is_some_and(|engine| engine.ours().is_some()),
+            is_ours: ours.is_some(),
+            picks: ours.map(|ours| ours.picks().to_vec()).unwrap_or_default(),
         }
     });
     Ok(all.collect())
@@ -467,3 +556,7 @@ fn state(run: &Run, status: &str, doing: impl Fn(&Value) -> Doing) -> MacState {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "own_calls_tests.rs"]
+mod own_calls_tests;

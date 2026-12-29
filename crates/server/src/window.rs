@@ -72,17 +72,20 @@ pub(crate) async fn answer(
 ) -> Result<Value, Refusal> {
     let app = Arc::clone(app);
     match op {
-        WindowOp::Chats(ChatOp::MacPick { what }) => {
+        WindowOp::Chats(ChatOp::MacPick { engine, what }) => {
+            let why = at_the_store(Arc::clone(&app), move |app| {
+                own_calls::why(app, engine, what)
+            })
+            .await?;
             takes_its_time(link);
             let turn = app.busy.with_dialog("pick own model")?;
             let known = Arc::clone(&app);
             // The path stays in the server. The page gets a number and a name for it.
             let path: Value = ask(&app, window, turn, nothing_first, move |desk, ()| {
-                let why = own_calls::why(what);
                 Ok(json!(if own_calls::is_a_folder(what) {
-                    desk.pick_folder(why)
+                    desk.pick_folder(&why)
                 } else {
-                    desk.pick_file(why)
+                    desk.pick_file(&why)
                 }))
             })
             .await?;
@@ -90,7 +93,7 @@ pub(crate) async fn answer(
                 return Ok(Value::Null);
             };
             at_the_store(known, move |app| {
-                Ok(json!(own_calls::picked(app, what, &path)?))
+                Ok(json!(own_calls::picked(app, engine, what, &path)?))
             })
             .await
         }
@@ -104,14 +107,14 @@ pub(crate) async fn answer(
                 takes_its_time(link);
                 let turn = app.busy.with_dialog("yes to own model")?;
                 let yes = ask(&app, window, turn, nothing_first, move |desk, ()| {
-                    Ok(json!(desk.yes(&words, "Allow")))
+                    Ok(json!(desk.yes(&words.shown, "Allow")))
                 });
                 if yes.await? != json!(true) {
                     return Err(own_calls::no_yes());
                 }
             }
             at_the_store(app, move |app| {
-                own_calls::set(app, &ctx, op, words.as_deref())
+                own_calls::set(app, &ctx, op, words.as_ref())
             })
             .await
         }

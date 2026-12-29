@@ -8,11 +8,13 @@
 //! that would be the one of a Splash that the owner runs by themselves.
 
 use std::fs;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use nonlinear_core::{MacEngine, MacModel, ModelAt};
-use nonlinear_wire::{ChatSetting, ChatStep, EngineKind, MORE, RunsWhere, Tuning};
+use nonlinear_wire::{ChatSetting, ChatStep, EngineKind, MORE, MacPick, RunsWhere, Tuning};
 use serde_json::{Value, json};
 
 use super::engine::{
@@ -75,8 +77,10 @@ impl Engine for Splash {
     }
 
     fn can(&self, model: &MacModel) -> EngineCan {
-        let at_once = model.start.0.get(splash_options::AT_ONCE);
-        let at_once = at_once.and_then(Value::as_f64).map(|n| n as u32);
+        let looked = splash_options::look(&model.start).unwrap_or_default();
+        let at_once = looked.after(splash_options::AT_ONCE);
+        let at_once = at_once.and_then(|n| n.parse::<f64>().ok());
+        let at_once = at_once.map(|n| n as u32);
         EngineCan {
             chat: Some(true),
             messages: Some(true),
@@ -276,6 +280,15 @@ impl Started for Splash {
         }
     }
 
+    fn picks(&self) -> &'static [MacPick] {
+        &[
+            MacPick::Folder,
+            MacPick::File,
+            MacPick::Script,
+            MacPick::Engine,
+        ]
+    }
+
     fn can_start(&self) -> Vec<ChatSetting> {
         splash_options::can_start()
     }
@@ -289,6 +302,7 @@ impl Started for Splash {
             .program(&model.engine)
             .ok_or("Nonlinear didn't find Splash on this Mac. Say where it is, or install it.")?;
         let looked = splash_options::look(&model.start)?;
+        let ends_in = ends_in(looked.after("--shutdown-timeout"));
         let mut args = vec![
             "serve".into(),
             "--model".into(),
@@ -309,10 +323,10 @@ impl Started for Splash {
         }
         let door = match looked.port {
             Some(port) => {
-                let host = looked.host.unwrap_or_else(|| "127.0.0.1".into());
-                args.extend(["--host".into(), host.into()]);
+                let host = looked.host.unwrap_or(Ipv4Addr::LOCALHOST);
+                args.extend(["--host".into(), host.to_string().into()]);
                 args.extend(["--port".into(), port.to_string().into()]);
-                Door::Here { v6: false, port }
+                Door::at(IpAddr::V4(host), port)
             }
             None => {
                 let mut host = std::ffi::OsString::from("unix:");
@@ -328,6 +342,7 @@ impl Started for Splash {
             args,
             key_name: "SPLASH_API_KEY",
             door,
+            ends_in,
         })
     }
 
@@ -353,6 +368,17 @@ impl Started for Splash {
     fn read_script(&self, text: &str) -> Result<Script, String> {
         splash_script::read(text, &self.places.home)
     }
+}
+
+/// Splash lets answers finish for as long as `--shutdown-timeout` says: 5 seconds without it,
+/// and 15 at most. Its engine has 6 more to write down what it keeps.
+fn ends_in(set: Option<&str>) -> Duration {
+    let answers = match set {
+        None => 5.0,
+        Some("off") => 0.0,
+        Some(set) => set.trim_end_matches('s').parse::<f64>().unwrap_or(15.0),
+    };
+    Duration::from_secs_f64(answers.clamp(0.0, 15.0)) + Duration::from_secs(7)
 }
 
 /// What `--model` gets. For files on this Mac it is only the name that Splash gives back.
@@ -409,3 +435,7 @@ fn why(lines: &[String]) -> &'static str {
         "Splash ended before the model was there. Its last lines may say why."
     }
 }
+
+#[cfg(test)]
+#[path = "splash_tests.rs"]
+mod splash_tests;

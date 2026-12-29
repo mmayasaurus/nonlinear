@@ -8,8 +8,10 @@ mod common;
 mod engine;
 
 use std::fs;
+use std::io::{Read, Write};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use common::open::{Open, until};
 use engine::{Played, as_splash, events};
@@ -41,6 +43,9 @@ struct Says {
     runs: RunsWhere,
     settings: Vec<&'static str>,
     loaded: Vec<EngineModel>,
+    is_loaded: Option<bool>,
+    /// How long it is silent before it says where it is.
+    silent: Duration,
 }
 
 #[derive(Debug, Clone)]
@@ -69,11 +74,16 @@ impl Engine for Another {
     fn models(&self, _: &MacEngine) -> Result<Vec<EngineModel>, EngineError> {
         Ok(self.now().loaded)
     }
+    fn is_loaded(&self, _: &MacModel) -> Option<bool> {
+        self.now().is_loaded
+    }
     fn reach(&self, _: &MacModel) -> Result<Reach, EngineError> {
+        std::thread::sleep(self.now().silent);
         let port = self.now().port.ok_or(EngineError::NotRunning)?;
         Ok(Reach {
-            door: Door::Here { v6: false, port },
+            door: Door::at([127, 0, 0, 1].into(), port),
             key: None,
+            only: None,
         })
     }
     fn runs(&self, _: &MacModel) -> RunsWhere {
@@ -122,6 +132,8 @@ fn bench() -> Bench {
         runs: RunsWhere::ThisMac,
         settings: Vec::new(),
         loaded: Vec::new(),
+        is_loaded: None,
+        silent: Duration::ZERO,
     })));
     let (places, engine) = (Places::under(home.path()), another.clone());
     let s = Open::with(|settings| {
@@ -643,4 +655,201 @@ fn the_numbers_are_the_owners_and_no_agent_changes_one() {
     until("the quiet one to go", || {
         b.ask(json!("who_works")) == json!([two])
     });
+}
+
+/// A program that answers once with `first`, then sends `then` for ever, and never closes.
+fn never_closes(first: String, then: &'static [u8]) -> u16 {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let (mut stream, first) = (stream.unwrap(), first.clone());
+            std::thread::spawn(move || {
+                let _ = stream.read(&mut [0; 64 * 1024]);
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
+                let _ = stream.write_all(format!("{head}{first}").as_bytes());
+                while !then.is_empty() && stream.write_all(&then.repeat(4096)).is_ok() {}
+                // Until the other side has gone.
+                while matches!(stream.read(&mut [0; 1024]), Ok(1..)) {}
+            });
+        }
+    });
+    port
+}
+
+#[test]
+fn an_answer_that_is_over_ends_also_if_nobody_closes_it() {
+    let all = events(Form::Chat, &["Some ", "words"]);
+    let some = |count: usize| all[..count].concat();
+    let error = r#"data: {"error":{"message":"the engine stopped"}}"#;
+    let words = |words: &str, state: SaidState| (words.to_owned(), state);
+    for (first, then, expected) in [
+        (
+            format!("{}{error}\n\n", some(3)),
+            &b""[..],
+            words("Some ", SaidState::Failed("the engine stopped.".into())),
+        ),
+        // Whole, with the mark that nothing more comes, and without it.
+        (all.concat(), b"", words("Some words", SaidState::Whole)),
+        (some(5), b"", words("Some words", SaidState::Whole)),
+        (
+            some(4) + "data: [DONE]\n\n",
+            b"",
+            words("Some words", SaidState::Stopped),
+        ),
+        // Rubbish without a line break and without an end.
+        (some(3), b"xxxxxxxx", words("Some ", SaidState::Stopped)),
+        // It says that it is done and goes on with something.
+        (
+            some(5),
+            b": more\n\n",
+            words("Some words", SaidState::Whole),
+        ),
+    ] {
+        let b = bench();
+        let port = never_closes(first.clone(), then);
+        b.another.change(|says| says.port = Some(port));
+        let chat = b.chat();
+        assert_eq!(b.hears(chat, "Hello?"), expected, "{first}");
+        // The next one has its turn.
+        let next = b.chat();
+        assert_eq!(b.hears(next, "Me too"), expected, "{first}");
+    }
+}
+
+#[test]
+fn a_program_that_got_its_forms_back_is_used_again() {
+    let b = bench();
+    b.another.change(|says| {
+        says.can = EngineCan {
+            chat: None,
+            messages: None,
+            responses: None,
+            at_once: 1,
+        };
+    });
+    b.played.set("forms", "");
+    let chat = b.chat();
+    assert!(failed(b.hears(chat, "Hello?")).contains("in no form"));
+    assert_eq!(b.model(1)["can_chat"], false);
+    // It was updated. Whatever makes Nonlinear look again asks it again.
+    b.played.unset("forms");
+    b.ask(json!({ "mac_change": { "model": 1, "change": { "name": "model-b" } } }));
+    assert_eq!(b.model(1)["can_chat"], Value::Null);
+    assert!(b.choice(1).is_some());
+    assert_eq!(b.hears(chat, "And now?"), whole());
+}
+
+#[test]
+fn a_model_that_it_doesnt_have_is_no_missing_form() {
+    let b = bench();
+    b.another.change(|says| says.can.messages = Some(true));
+    let error = json!({ "error": { "message": "no such model", "code": "model_not_found" } });
+    b.answers(404, &error.to_string());
+    let chat = b.chat();
+    let why = failed(b.hears(chat, "Hello?"));
+    assert_eq!(why, "Tern says: no such model.");
+    assert_eq!(b.played.asked().len(), 1);
+    assert_eq!(b.model(1)["can_chat"], true);
+}
+
+#[test]
+fn a_silent_engine_holds_up_no_stop() {
+    let b = bench();
+    b.another
+        .change(|says| says.silent = Duration::from_secs(20));
+    let chat = b.chat();
+    b.say(chat, "Hello?");
+    let state =
+        || b.ask(json!({ "open": { "chat": chat, "before": null } }))["chat"]["state"].clone();
+    until("it to be asked", || b.last(chat).1 == SaidState::Coming);
+    let since = Instant::now();
+    b.ask(json!({ "stop": { "chat": chat } }));
+    until("quiet", || state() == "quiet");
+    assert!(since.elapsed() < Duration::from_secs(10));
+    assert_eq!(b.last(chat).1, SaidState::Stopped);
+}
+
+#[test]
+fn a_message_that_would_load_a_model_there_is_held_up_like_a_start() {
+    let b = bench();
+    b.another.change(|says| {
+        says.is_loaded = Some(false);
+        says.loaded = vec![EngineModel {
+            name: "big".into(),
+            is_loaded: true,
+            ..EngineModel::default()
+        }];
+    });
+    let state = |chat: i64| {
+        b.ask(json!({ "open": { "chat": chat, "before": null } }))["chat"]["state"].clone()
+    };
+    let asks = json!({ "waits": { "start": { "model": 1 } } });
+    let chat = b.chat();
+    b.say(chat, "Hello?");
+    until("the question", || state(chat) == asks);
+    assert!(b.played.asked().is_empty());
+    // The owner says yes, and what waits goes.
+    b.ask(json!({ "mac_start": { "model": 1 } }));
+    b.ask(json!({ "go_on": { "chat": chat } }));
+    until("the answer", || b.last(chat) == whole());
+    // That was for once. One that is there asks nothing, and neither does one elsewhere.
+    let next = b.chat();
+    b.say(next, "Hello?");
+    until("the question", || state(next) == asks);
+    b.another.change(|says| says.is_loaded = Some(true));
+    assert_eq!(b.ask(json!({ "mac_before": { "model": 1 } })), json!([]));
+    let third = b.chat();
+    assert_eq!(b.hears(third, "Hello?"), whole());
+    b.another.change(|says| {
+        says.is_loaded = Some(false);
+        says.runs = RunsWhere::MaybeElsewhere;
+    });
+    let fourth = b.chat();
+    assert_eq!(b.hears(fourth, "Hello?"), whole());
+}
+
+#[test]
+fn how_long_an_answer_may_be_is_the_owners_also_where_the_engine_says_nothing() {
+    let b = bench();
+    b.played.set("forms", Form::Messages.path());
+    b.another.change(|says| {
+        says.can.chat = Some(false);
+        says.can.messages = Some(true);
+    });
+    let chat = b.chat();
+    let models = b.ask(json!("models"));
+    let can = models[0]["can"].to_string();
+    assert!(
+        can.contains("Longest answer") && can.contains("32000"),
+        "{can}"
+    );
+    assert_eq!(b.hears(chat, "Hello?"), whole());
+    let tune = json!({ "chat": chat, "tuning": { "max_tokens": 200_000 }, "instructions": "" });
+    b.ask(json!({ "tune": tune }));
+    assert_eq!(b.hears(chat, "And now?"), whole());
+    let asked = b.played.asked();
+    let most = |nth: usize| asked[nth]["body"]["max_tokens"].clone();
+    assert_eq!((most(0), most(1)), (json!(32_000), json!(200_000)));
+}
+
+#[test]
+fn what_is_picked_belongs_to_the_program_that_it_was_picked_for() {
+    let b = bench();
+    // This one runs already, so there is nothing to choose for it, and no window opens.
+    let all = b.ask(json!("mac_engines"));
+    let row = |id: i64| {
+        let mut all = all.as_array().unwrap().iter();
+        all.find(|one| one["id"] == id).unwrap().clone()
+    };
+    assert_eq!(
+        (&row(2)["picks"], &row(2)["is_ours"]),
+        (&json!([]), &json!(false))
+    );
+    let before = b.s.desk.asked().len();
+    for engine in [2, 99] {
+        let pick = json!({ "mac_pick": { "engine": engine, "what": "folder" } });
+        b.s.asks(&json!({ "chats": pick })).refused(400);
+    }
+    assert_eq!(b.s.desk.asked().len(), before);
 }

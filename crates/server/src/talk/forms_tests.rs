@@ -288,6 +288,8 @@ fn the_free_line_takes_what_nobody_knows_and_never_a_tool() {
         "Tool_Choice = auto",
         "functions = []",
         "mcp_servers = []",
+        "web_search_options = {}",
+        "plugins = []",
         "messages = []",
         "MODEL = x",
         "stream = false",

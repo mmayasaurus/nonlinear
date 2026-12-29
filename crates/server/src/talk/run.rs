@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ use tempfile::TempDir;
 use tokio::sync::watch;
 
 use super::engine::{Door, Engine, Reach, StartLine, Started};
-use super::reach;
+use super::reach::{self, NoReach};
 use crate::App;
 use crate::log::Log;
 use crate::programs::{Asked, LAST_WORDS, never_waits};
@@ -41,12 +41,16 @@ use crate::safe::Secret;
 const AGAIN: Duration = Duration::from_millis(500);
 /// How long it may take for that answer.
 const PATIENCE: Duration = Duration::from_secs(1);
-/// How long it has to end by itself, before it is ended by force. The whole server has 5.
+/// How long it has to end by itself when the server ends, before it is ended by force. The
+/// whole server has 5.
 const GRACE: Duration = Duration::from_secs(3);
 const PAUSE: Duration = Duration::from_millis(20);
 /// How many of its last lines are kept until it is ready, and how long each can be.
 const LINES: usize = 20;
 const LINE: usize = 500;
+/// How much of what it prints is read before anything else is looked at. One that prints
+/// without end mustn't keep its keeper from ending it.
+const AT_A_TIME: usize = 1 << 20;
 /// The longest path of a socket file that a Mac takes, in bytes.
 const SOCKET: usize = 103;
 /// How the name of the folder for a socket file begins.
@@ -180,6 +184,7 @@ impl Runs {
             reach: Reach {
                 door: line.door.clone(),
                 key: Some(Arc::new(Secret::new(key.into_bytes()))),
+                only: Some(Arc::default()),
             },
             is: watch::Sender::new(Is::Starting),
             stop: AtomicBool::new(false),
@@ -283,15 +288,21 @@ struct Keeper {
 impl Keeper {
     fn keep(self) {
         let how = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run_it()));
-        self.set(how.unwrap_or_else(|_| {
+        let is = how.unwrap_or_else(|_| {
             Is::failed("It stopped because of a mistake in Nonlinear. Start it again.")
-        }));
+        });
+        let Keeper {
+            app, run, folder, ..
+        } = self;
+        // Whoever hears that it is over finds nothing of it.
+        drop(folder);
+        set(&app, &run, is);
     }
 
-    fn set(&self, is: Is) {
-        self.run.is.send_replace(is);
-        if let Some(app) = self.app.upgrade() {
-            app.live.name(Part::Chats);
+    /// The processes that count as this program, for whoever asks who is behind its port.
+    fn group(&self, now: i32) {
+        if let Some(group) = &self.run.reach.only {
+            group.set(now);
         }
     }
 
@@ -310,21 +321,18 @@ impl Keeper {
                  full, then try again.",
             );
         };
-        if let Door::Here { port, .. } = &self.run.reach.door
-            && TcpStream::connect((Ipv4Addr::LOCALHOST, *port)).is_ok()
+        if let Door::Here(at) = &self.run.reach.door
+            && let Err(why) = is_free(*at)
         {
-            // It would pass for the one that we start, and get everything.
             note.over();
-            return Is::failed(&format!(
-                "Another program uses port {port} already. Set another port for this model, or \
-                 none."
-            ));
+            return Is::failed(&why);
         }
         let begun = Instant::now();
         let Ok(mut program) = Asked::start(self.command(), Stdio::from(input)) else {
             note.over();
             return Is::failed("The program is there but can't be started. Install it again.");
         };
+        self.group(program.program.id().cast_signed());
         let is_noted = note.has(&program).is_ok();
         let mut heard = Lines::of(&mut program, &self.never_shown());
         let mut is_ready = false;
@@ -332,12 +340,7 @@ impl Keeper {
         let is = loop {
             heard.hear();
             if !is_noted || self.is_to_end() {
-                program.ask_to_end();
-                let until = Instant::now() + GRACE;
-                while !program.has_ended() && Instant::now() < until {
-                    heard.hear();
-                    thread::sleep(PAUSE);
-                }
+                self.asks_to_end(&program, &mut heard);
                 break match is_noted {
                     true => Is::Ended,
                     // Nobody would find it after a hard stop.
@@ -349,34 +352,77 @@ impl Keeper {
             }
             if !is_ready && asked.is_none_or(|at| at.elapsed() >= AGAIN) {
                 asked = Some(Instant::now());
-                if self.answers() {
-                    is_ready = true;
-                    // From now on its lines could be about what somebody wrote.
-                    heard.forget();
-                    self.took(begun.elapsed());
-                    self.set(Is::Ready);
+                match self.answers() {
+                    Ok(true) => {
+                        is_ready = true;
+                        // From now on its lines could be about what somebody wrote.
+                        heard.forget();
+                        self.took(begun.elapsed());
+                        set(&self.app, &self.run, Is::Ready);
+                    }
+                    Ok(false) => {}
+                    Err(why) => break Is::failed(&why),
                 }
             }
             thread::sleep(PAUSE);
         };
         // By force now, with everything that it has started.
         drop(program);
+        self.group(0);
         note.over();
         is
     }
 
+    /// Asks it to end, and waits for that as long as it may take.
+    fn asks_to_end(&self, program: &Asked, heard: &mut Lines) {
+        program.ask_to_end();
+        let asked = Instant::now();
+        let mut hurries: Option<Instant> = None;
+        while !program.has_ended() {
+            let app = self.app.upgrade();
+            if app.is_none_or(|app| app.own.runs.is_over.load(Ordering::SeqCst)) {
+                hurries.get_or_insert_with(Instant::now);
+            }
+            let is_late = asked.elapsed() >= self.line.ends_in.max(GRACE)
+                || hurries.is_some_and(|since| since.elapsed() >= GRACE);
+            if is_late {
+                break;
+            }
+            heard.hear();
+            thread::sleep(PAUSE);
+        }
+    }
+
     /// What a line of the program mustn't show, and what stands there instead: its key, and
-    /// where the owner's home folder is.
-    fn never_shown(&self) -> Vec<(String, &'static str)> {
-        let key = self.run.reach.key.as_deref();
-        let key = key.map(|key| String::from_utf8_lossy(key.open()).into_owned());
+    /// where the model, the program and the owner's home folder are. A name with a space in it
+    /// is found only this way.
+    fn never_shown(&self) -> Vec<(String, String)> {
+        let mut all = Vec::new();
+        if let Some(key) = &self.run.reach.key {
+            let key = String::from_utf8_lossy(key.open()).into_owned();
+            all.push((key, "(the key)".to_owned()));
+        }
+        let args = self.line.args.iter().map(|word| word.to_string_lossy());
+        // Such as `/a/b`, `--dir=/a/b` or `unix:/a/b`. Not `somebody/a-model`, which is no path.
+        let args = args.filter_map(|word| {
+            let at = word.find('/')?;
+            let is_path = at == 0 || word[..at].ends_with(['=', ':']);
+            is_path.then(|| word[at..].to_owned())
+        });
+        let program = self.line.program.to_string_lossy().into_owned();
+        let mut paths: Vec<String> = args.chain([program]).collect();
+        // One can be the beginning of another one.
+        paths.sort_by_key(|path| std::cmp::Reverse(path.len()));
+        all.extend(paths.into_iter().map(|path| {
+            let last = shortened(&path);
+            (path, last)
+        }));
         let app = self.app.upgrade();
-        let places = app.as_ref().and_then(|app| app.settings.places.as_ref());
-        let home = places.map(|places| places.home.to_string_lossy().into_owned());
-        let both = [(key, "(the key)"), (home, "~")].into_iter();
-        both.filter_map(|(text, instead)| Some((text?, instead)))
-            .filter(|(text, _)| text.len() > 1)
-            .collect()
+        if let Some(places) = app.as_ref().and_then(|app| app.settings.places.as_ref()) {
+            all.push((places.home.to_string_lossy().into_owned(), "~".into()));
+        }
+        all.retain(|(text, _)| text.len() > 1);
+        all
     }
 
     fn why_it_ended(&self, was_ready: bool, heard: &mut Lines) -> Is {
@@ -395,12 +441,32 @@ impl Keeper {
         }
     }
 
-    fn answers(&self) -> bool {
+    /// Whether it is there. Not yet is no error: that is only another program in its place.
+    /// Asking needs no key, so none goes along.
+    fn answers(&self) -> Result<bool, String> {
         let ready = self.engine.ours().map_or("/", Started::ready);
-        matches!(
-            reach::look(&self.run.reach, ready, PATIENCE),
-            Some((200, _))
-        )
+        let anybody = Reach {
+            key: None,
+            only: None,
+            ..self.run.reach.clone()
+        };
+        if !matches!(reach::look(&anybody, ready, PATIENCE), Some((200, _))) {
+            return Ok(false);
+        }
+        match reach::proves(&self.run.reach, || self.is_to_end()) {
+            Ok(()) => Ok(true),
+            Err(NoReach::SomebodyElse) => {
+                let port = match &self.run.reach.door {
+                    Door::Here(at) => at.port().to_string(),
+                    Door::Socket(_) => String::new(),
+                };
+                Err(format!(
+                    "Another program took port {port} while this model started. It got nothing. \
+                     Set another port for this model, or none."
+                ))
+            }
+            Err(NoReach::NotThere | NoReach::BrokeOff) => Ok(false),
+        }
     }
 
     fn took(&self, long: Duration) {
@@ -436,6 +502,60 @@ impl Keeper {
     }
 }
 
+fn set(app: &Weak<App>, run: &Run, is: Is) {
+    run.is.send_replace(is);
+    if let Some(app) = app.upgrade() {
+        app.live.name(Part::Chats);
+    }
+}
+
+/// Whether a program can be started that listens there, or why not. One that listens already
+/// would pass for the one that we start.
+fn is_free(at: SocketAddr) -> Result<(), String> {
+    let (ip, port) = (at.ip(), at.port());
+    if let Err(error) = TcpListener::bind((ip, 0))
+        && error.kind() == ErrorKind::AddrNotAvailable
+    {
+        return Err(format!(
+            "This Mac doesn't have the address {ip} right now. Set another one for this model, or \
+             none."
+        ));
+    }
+    match TcpStream::connect_timeout(&at, PATIENCE) {
+        Ok(_) => Err(format!(
+            "Another program uses port {port} already. Set another port for this model, or none."
+        )),
+        Err(_) => Ok(()),
+    }
+}
+
+/// A path down to its last name.
+fn shortened(path: &str) -> String {
+    let last = path.trim_end_matches('/').rsplit('/').next();
+    format!("…/{}", last.unwrap_or_default())
+}
+
+/// A line with every path in it shortened, also one that nobody here knows. An address on the
+/// web stays as it is.
+fn without_paths(line: &str) -> String {
+    let ends = |c: char| c.is_whitespace() || "\"'`=(),;<>[]{}|:".contains(c);
+    let mut all = String::new();
+    let mut before = "";
+    for piece in line.split_inclusive(ends) {
+        let word = piece.trim_end_matches(ends);
+        let is_web = word.starts_with("//") && before.ends_with(':') && before != "file:";
+        let is_path = word.starts_with('/') || word.starts_with("~/");
+        if is_path && !is_web && word.matches('/').count() > 1 {
+            all.push_str(&shortened(word));
+            all.push_str(&piece[word.len()..]);
+        } else {
+            all.push_str(piece);
+        }
+        before = piece;
+    }
+    all
+}
+
 /// The last lines that a program printed.
 struct Lines {
     from: Vec<Box<dyn Read>>,
@@ -443,11 +563,11 @@ struct Lines {
     begun: Vec<Vec<u8>>,
     lines: VecDeque<String>,
     is_kept: bool,
-    never_shown: Vec<(String, &'static str)>,
+    never_shown: Vec<(String, String)>,
 }
 
 impl Lines {
-    fn of(program: &mut Asked, never_shown: &[(String, &'static str)]) -> Lines {
+    fn of(program: &mut Asked, never_shown: &[(String, String)]) -> Lines {
         let mut from: Vec<Box<dyn Read>> = Vec::new();
         if let Some(out) = program.program.stdout.take()
             && never_waits(&out).is_ok()
@@ -468,16 +588,22 @@ impl Lines {
         }
     }
 
-    /// Takes what there is, and says whether more can come. Always all of it, or the program
-    /// would wait for room.
+    /// Takes what there is, but not without end, and says whether more can come. It is asked
+    /// again soon, or the program would wait for room.
     fn hear(&mut self) -> bool {
         let mut can_come = false;
         let mut piece = [0; 16 * 1024];
         for nth in 0..self.from.len() {
+            let mut took = 0;
             loop {
+                if took >= AT_A_TIME {
+                    can_come = true;
+                    break;
+                }
                 match self.from[nth].read(&mut piece) {
                     Ok(0) => break,
                     Ok(count) => {
+                        took += count;
                         for &byte in &piece[..count] {
                             self.take(nth, byte);
                         }
@@ -514,6 +640,7 @@ impl Lines {
         for (never, instead) in &self.never_shown {
             text = text.replace(never, instead);
         }
+        let text = without_paths(&text);
         let text: String = text.trim_end().chars().take(LINE).collect();
         if text.is_empty() {
             return;
@@ -665,3 +792,7 @@ fn is_free_soon(file: &File) -> io::Result<bool> {
     }
     Ok(true)
 }
+
+#[cfg(test)]
+#[path = "run_tests.rs"]
+mod run_tests;

@@ -4,7 +4,6 @@
 //! `hyper` comes with axum. Its page about `client::conn::http1` says that whoever drops the
 //! connection ends what was asked, which is how an answer is stopped.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -18,11 +17,15 @@ use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::runtime::{Builder, Runtime};
+use tokio::task::spawn_blocking;
+use tokio::time::sleep;
 
-use super::engine::{Door, Reach};
+use super::engine::{Door, Group, Reach};
+use super::who;
 
 /// The most that is read of an answer that isn't a model's.
 const SHORT: usize = 4 << 20;
+const AGAIN: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoReach {
@@ -30,6 +33,8 @@ pub enum NoReach {
     NotThere,
     /// It broke off before it answered.
     BrokeOff,
+    /// Another program has taken the place of the right one. It got nothing.
+    SomebodyElse,
 }
 
 /// What one thread needs to talk with an engine. Dropping it ends every connection of it.
@@ -50,17 +55,72 @@ pub async fn send(
             let stream = stream.map_err(|_| NoReach::NotThere)?;
             over(stream, "localhost".into(), reach, method, path, body).await
         }
-        Door::Here { v6, port } => {
-            let to = match v6 {
-                true => IpAddr::from(Ipv6Addr::LOCALHOST),
-                false => IpAddr::from(Ipv4Addr::LOCALHOST),
-            };
-            let to = std::net::SocketAddr::from((to, *port));
+        Door::Here(to) => {
             let stream = TcpStream::connect(to).await;
             let stream = stream.map_err(|_| NoReach::NotThere)?;
+            if let Some(group) = &reach.only {
+                is_at_the_other_end(&stream, group).await?;
+            }
             over(stream, to.to_string(), reach, method, path, body).await
         }
     }
+}
+
+/// Waits until somebody has taken this connection, and only comes back well if it is one of
+/// these. An engine that is busy can take a while.
+async fn is_at_the_other_end(stream: &TcpStream, group: &Group) -> Result<(), NoReach> {
+    let broke = |_| NoReach::BrokeOff;
+    let ends = (
+        stream.local_addr().map_err(broke)?,
+        stream.peer_addr().map_err(broke)?,
+    );
+    let look = async {
+        loop {
+            // Its program has ended, so nobody can be the right one.
+            let ours = group.now().ok_or(NoReach::BrokeOff)?;
+            let has = spawn_blocking(move || who::has_the_other_end(ends.0, ends.1)).await;
+            let has = has.ok().flatten().unwrap_or_default();
+            if has.iter().any(|one| one.group == ours) {
+                return Ok(());
+            }
+            if !has.is_empty() {
+                return Err(NoReach::SomebodyElse);
+            }
+            sleep(AGAIN).await;
+        }
+    };
+    let mut early = [0; 1];
+    tokio::select! {
+        is = look => is,
+        // Nobody has asked for anything yet, so whatever comes is an end.
+        _ = stream.peek(&mut early) => Err(NoReach::BrokeOff),
+    }
+}
+
+/// Whether the right program is behind a door, without a word to it. A door that is a socket
+/// file says so by itself.
+pub fn proves(reach: &Reach, stop: impl Fn() -> bool) -> Result<(), NoReach> {
+    let (Door::Here(to), Some(group)) = (&reach.door, &reach.only) else {
+        return Ok(());
+    };
+    let runtime = runtime().map_err(|_| NoReach::BrokeOff)?;
+    let is = runtime.block_on(async {
+        let proof = async {
+            let stream = TcpStream::connect(to).await;
+            is_at_the_other_end(&stream.map_err(|_| NoReach::NotThere)?, group).await
+        };
+        let stopped = async {
+            while !stop() {
+                sleep(AGAIN).await;
+            }
+        };
+        tokio::select! {
+            is = proof => is,
+            () = stopped => Err(NoReach::BrokeOff),
+        }
+    });
+    runtime.shutdown_background();
+    is
 }
 
 async fn over(
@@ -106,12 +166,16 @@ pub async fn whole(answer: Response<Incoming>) -> Vec<u8> {
 /// Asks for something short and waits for it, but not longer than this. Not from a thread that
 /// already runs something asynchronous.
 pub fn look(reach: &Reach, path: &str, patience: Duration) -> Option<(u16, Vec<u8>)> {
-    runtime().ok()?.block_on(async {
+    let runtime = runtime().ok()?;
+    let said = runtime.block_on(async {
         let asked = async {
             let answer = send(reach, Method::GET, path, None).await.ok()?;
             let status = answer.status().as_u16();
             Some((status, whole(answer).await))
         };
         tokio::time::timeout(patience, asked).await.ok().flatten()
-    })
+    });
+    // Somebody may still be looking who is at the other end. Nobody waits for that.
+    runtime.shutdown_background();
+    said
 }

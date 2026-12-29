@@ -175,6 +175,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Chats(ChatOp::MacEngines),
         WindowOp::Chats(ChatOp::MacModels),
         WindowOp::Chats(ChatOp::MacPick {
+            engine: 1,
             what: MacPick::Folder,
         }),
         WindowOp::Chats(ChatOp::MacAdd { picked: 1 }),

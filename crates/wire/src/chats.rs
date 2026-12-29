@@ -268,6 +268,8 @@ pub enum ChatOp {
     /// Lets the owner choose something in the Mac's own window. Answers `MacPicked`, or
     /// `null` if they didn't.
     MacPick {
+        /// For which program, by its number in `MacEngines`.
+        engine: i64,
         what: crate::MacPick,
     },
     /// Adds what was picked: a model, which gives its number, or where the program is.

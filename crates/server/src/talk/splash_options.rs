@@ -5,7 +5,9 @@
 //! What opens something isn't taken in the free line. It has a switch of its own, so the page
 //! always shows what is open.
 
-use nonlinear_wire::{ChatSetting, ChatStep, MORE, Tuning};
+use std::net::Ipv4Addr;
+
+use nonlinear_wire::{ChatSetting, ChatStep, MORE, Tuning, is_hidden};
 use serde_json::Value;
 
 use super::engine::Opens;
@@ -340,7 +342,7 @@ pub(super) struct Looked {
     pub args: Vec<String>,
     pub opens: Vec<Opens>,
     pub port: Option<u16>,
-    pub host: Option<String>,
+    pub host: Option<Ipv4Addr>,
 }
 
 pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
@@ -366,8 +368,8 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
         looked.args.push("--offline".into());
     }
     if let Some(port) = text(PORT) {
-        let number = port.parse::<u16>().ok().filter(|port| *port > 1023);
-        let number = number.ok_or("A port is a number from 1024 to 65535.")?;
+        let number = port.parse::<u16>().ok().filter(|port| *port > 0);
+        let number = number.ok_or("A port is a number from 1 to 65535.")?;
         looked.port = Some(number);
         looked.open(
             &format!("lets other programs use it at port {number}"),
@@ -387,11 +389,11 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
     }
     if let Some(host) = text(HOST) {
         needs_a_port("Letting others reach it")?;
-        let address = host.parse::<std::net::Ipv4Addr>();
+        let address = host.parse::<Ipv4Addr>();
         let address = address.map_err(|_| "Write an address of this Mac, such as 0.0.0.0.")?;
         if !address.is_loopback() {
             looked.open("lets other computers in", host);
-            looked.host = Some(address.to_string());
+            looked.host = Some(address);
         }
     }
     for (setting, option, words) in [
@@ -402,6 +404,7 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
         needs_a_port("Letting others in")?;
         looked.open(words, all);
         for one in all.lines().map(str::trim).filter(|one| !one.is_empty()) {
+            can_be_seen(one)?;
             looked.args.push(format!("{option}={one}"));
         }
     }
@@ -432,7 +435,29 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
     Ok(looked)
 }
 
+/// Every option stands in the Mac's own window before the owner says yes. So nothing in it may
+/// move the rest out of sight, or look like something else.
+fn can_be_seen(value: &str) -> Result<(), String> {
+    if value.chars().any(|c| c.is_control() || is_hidden(c)) {
+        return Err(
+            "One of the settings has a line break or a sign in it that can't be seen. Take it out."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+/// The longest name of an option. Those of Splash have less than half of that.
+const LONGEST: usize = 60;
+
 impl Looked {
+    /// What the line has behind an option. If it is there twice, the last one counts.
+    pub(super) fn after(&self, option: &str) -> Option<&str> {
+        let all = self.args.iter().rev();
+        let mut all = all.filter_map(|one| one.strip_prefix(option)?.strip_prefix('='));
+        all.next()
+    }
+
     fn open(&mut self, words: &str, with: &str) {
         self.opens.push(Opens {
             words: words.into(),
@@ -443,6 +468,14 @@ impl Looked {
 
     fn take(&mut self, typed: &Typed) -> Result<(), String> {
         let name = &typed.name;
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        if name.len() > LONGEST || !name.chars().all(plain) {
+            return Err(
+                "The name of an option has only letters, digits and `-`, such as `--gpu-share`."
+                    .into(),
+            );
+        }
+        can_be_seen(typed.value.as_deref().unwrap_or_default())?;
         match known(name) {
             Some((_, NotHere(why))) => {
                 return Err(format!("`{name}` can't be written here. {why}"));

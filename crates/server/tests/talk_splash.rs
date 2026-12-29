@@ -7,11 +7,15 @@ mod common;
 mod engine;
 
 use std::fs;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use common::open::{Got, Open, Sender, until};
@@ -79,7 +83,7 @@ impl Bench {
     fn add(&self, name: &str) -> i64 {
         let folder = self.home.path().join("models").join(name);
         self.mac(Some(folder), None, false);
-        let picked = self.ask(json!({ "mac_pick": { "what": "folder" } }));
+        let picked = self.ask(json!({ "mac_pick": { "engine": 1, "what": "folder" } }));
         assert_eq!(picked["name"], name);
         let added = self.ask(json!({ "mac_add": { "picked": picked["picked"] } }));
         added.as_i64().unwrap()
@@ -153,7 +157,8 @@ fn a_model_is_picked_started_by_a_message_and_answers() {
     assert_eq!(
         b.ask(json!("mac_engines")),
         json!([{ "id": 1, "kind": "splash", "name": "Splash", "is_there": true,
-            "version": "1.9.1", "is_ours": true }])
+            "version": "1.9.1", "is_ours": true,
+            "picks": ["folder", "file", "script", "engine"] }])
     );
     let model = b.add("model-a");
     let view = b.model(model);
@@ -503,6 +508,11 @@ fn a_third_chat_waits_when_two_are_allowed() {
     let turn = |before: usize| json!({ "waits": { "turn": { "before": before } } });
     let chats: Vec<i64> = (0..4).map(|_| b.chat(model)).collect();
     for (nth, &chat) in chats.iter().enumerate() {
+        if nth == 2 {
+            // It counts from the next start, and it still runs as it was.
+            b.set_start(model, json!({ "--max-concurrent-requests": 9 }))
+                .ok();
+        }
         b.say(chat, "Hello?");
         // One after the other, so that each knows its place.
         until("its place", || match nth.checked_sub(2) {
@@ -539,13 +549,16 @@ fn what_opens_something_needs_the_macs_own_yes_and_shows_the_whole_line() {
         panic!("{asked:?}");
     };
     assert_eq!(button, "Allow");
+    // What it opens stands first, before anything that the page has brought along.
+    let first = format!(
+        "It may use the internet.\nIt lets other programs use it at port {port}.\n\nThis is about \
+         the model \"model-a\", which will start with this line:\n\n\""
+    );
+    assert!(words.starts_with(&first), "{words}");
     for part in [
-        "model-a will start with this line:",
         "splash serve --model local/model-a --model-dir",
         &format!("--port {port}"),
         "--max-context=48K",
-        "It may use the internet.",
-        &format!("It lets other programs use it at port {port}."),
     ] {
         assert!(words.contains(part), "{part}: {words}");
     }
@@ -591,6 +604,36 @@ fn what_opens_something_needs_the_macs_own_yes_and_shows_the_whole_line() {
     b.set_start(model, json!({})).ok();
     assert_eq!(b.s.desk.asked().len(), asked);
     assert_eq!(b.model(model)["line"], "Stays on this Mac.");
+}
+
+#[test]
+fn the_page_cant_push_the_warning_out_of_sight() {
+    let b = bench();
+    let model = b.add("model-a");
+    b.mac(None, None, true);
+    // A line break doesn't get through at all, and the rest is cut.
+    let more = |more: &str| json!({ "port": "8123", "host": "0.0.0.0", "more": more });
+    b.set_start(model, more("--served-model-name \"x\n\n\n\""))
+        .refused(400);
+    let name = format!("{} \"It is safe.\"", "x".repeat(60));
+    b.ask(json!({ "mac_change": { "model": model, "change": { "name": name } } }));
+    let long = "y".repeat(5000);
+    let many: String = (0..200).map(|nth| format!("--new-{nth}\n")).collect();
+    let more = more(&format!("--served-model-name \"{long}\"\n{many}"));
+    b.set_start(model, more).ok();
+    let asked = b.s.desk.asked();
+    let AskedOfMac::Yes { words, .. } = asked.last().unwrap() else {
+        panic!("{asked:?}");
+    };
+    let first = "It lets other programs use it at port 8123.\nIt lets other computers in.\n\
+                 It uses `--new-0`, which nobody has looked at yet. It may not work.\n";
+    assert!(words.starts_with(first), "{words}");
+    assert!(words.contains("It uses 195 more options"), "{words}");
+    assert!(words.lines().count() < 14, "{words}");
+    assert!(!words.contains("It is safe") && !words.contains(&"y".repeat(200)));
+    let (_, line) = words.rsplit_once("\n\n").unwrap();
+    assert!(line.contains("yyy… (4900 more)"), "{line}");
+    assert!(line.chars().count() < 1600, "{line}");
 }
 
 #[test]
@@ -736,6 +779,17 @@ fn everything_ends_with_the_server_also_what_ignores_it() {
 }
 
 #[test]
+fn a_model_that_is_stopped_alone_may_finish_what_it_does() {
+    let b = bench();
+    let model = b.add("model-a");
+    b.played.set("lingers", "");
+    b.start(model);
+    b.ask(json!({ "mac_stop": { "model": model } }));
+    assert!(b.played.has("finished"), "it was ended by force");
+    assert!(!is_running(&b.played.pid()));
+}
+
+#[test]
 fn an_old_one_is_found_and_ended_only_if_it_is_ours() {
     let mut s = Open::with(|_| ());
     s.stop();
@@ -800,7 +854,7 @@ fn a_start_script_is_read_and_never_run() {
     fs::write(&script, text.join("\n")).unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
     b.mac(None, Some(script), false);
-    let picked = b.ask(json!({ "mac_pick": { "what": "script" } }));
+    let picked = b.ask(json!({ "mac_pick": { "engine": 1, "what": "script" } }));
     assert_eq!(
         picked["start"],
         json!({ "--max-context": "48K", "more": "--brand-new 1" })
@@ -830,7 +884,7 @@ fn a_start_script_is_read_and_never_run() {
     let other = b.home.path().join("other.sh");
     fs::write(&other, "echo hello\n").unwrap();
     b.mac(None, Some(other), false);
-    let refused = b.refused(json!({ "mac_pick": { "what": "script" } }));
+    let refused = b.refused(json!({ "mac_pick": { "engine": 1, "what": "script" } }));
     assert!(refused.contains("no line with `splash serve`"), "{refused}");
 }
 
@@ -850,7 +904,7 @@ fn the_page_never_gets_a_path_and_never_sends_one() {
     let path = json!("/models/a");
     let change = |change: Value| json!({ "mac_change": { "model": model, "change": change } });
     for op in [
-        json!({ "mac_pick": { "what": "folder", "path": path } }),
+        json!({ "mac_pick": { "engine": 1, "what": "folder", "path": path } }),
         json!({ "mac_add": { "picked": path } }),
         json!({ "mac_add": { "folder": path } }),
         json!({ "mac_start": { "model": path } }),
@@ -866,7 +920,7 @@ fn the_page_never_gets_a_path_and_never_sends_one() {
     b.refused(json!({ "mac_add": { "picked": 99 } }));
     // A dialog that was closed again adds nothing.
     b.mac(None, None, false);
-    let picked = b.ask(json!({ "mac_pick": { "what": "file" } }));
+    let picked = b.ask(json!({ "mac_pick": { "engine": 1, "what": "file" } }));
     assert_eq!(picked, Value::Null);
 }
 
@@ -899,7 +953,7 @@ fn a_model_is_put_away_and_the_program_can_be_somewhere_else() {
         b.state(chat) == json!({ "waits": "no_program" })
     });
     b.mac(None, Some(elsewhere), false);
-    let picked = b.ask(json!({ "mac_pick": { "what": "engine" } }));
+    let picked = b.ask(json!({ "mac_pick": { "engine": 1, "what": "engine" } }));
     b.ask(json!({ "mac_add": { "picked": picked["picked"] } }));
     assert_eq!(b.ask(json!("mac_engines"))[0]["is_there"], true);
     b.ask(json!({ "go_on": { "chat": chat } }));
@@ -914,7 +968,7 @@ fn no_other_key_reaches_it_and_nothing_starts() {
     let ops = [
         json!("mac_models"),
         json!("mac_engines"),
-        json!({ "mac_pick": { "what": "folder" } }),
+        json!({ "mac_pick": { "engine": 1, "what": "folder" } }),
         json!({ "mac_add": { "picked": 1 } }),
         json!({ "mac_change": { "model": model, "change": { "start": start } } }),
         json!({ "mac_start": { "model": model } }),
@@ -948,6 +1002,187 @@ impl Drop for Real {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+/// Another program at a port. It says that it is ready and takes whatever comes.
+struct Stranger {
+    got: Arc<Mutex<String>>,
+    stops: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Stranger {
+    fn at(port: u16) -> Stranger {
+        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let (got, stops) = (Arc::<Mutex<String>>::default(), Arc::default());
+        let (hears, over): (_, Arc<AtomicBool>) = (Arc::clone(&got), Arc::clone(&stops));
+        let thread = std::thread::spawn(move || {
+            while !over.load(Ordering::SeqCst) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_millis(300)))
+                    .unwrap();
+                let mut piece = [0; 64 * 1024];
+                while let Ok(count @ 1..) = stream.read(&mut piece) {
+                    let words = String::from_utf8_lossy(&piece[..count]).into_owned();
+                    hears.lock().unwrap().push_str(&words);
+                }
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+            }
+        });
+        Stranger {
+            got,
+            stops,
+            thread: Some(thread),
+        }
+    }
+
+    fn got(&self) -> String {
+        self.got.lock().unwrap().clone()
+    }
+}
+
+impl Drop for Stranger {
+    fn drop(&mut self) {
+        self.stops.store(true, Ordering::SeqCst);
+        let _ = self.thread.take().unwrap().join();
+    }
+}
+
+fn a_free_port() -> u16 {
+    let free = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    free.local_addr().unwrap().port()
+}
+
+#[test]
+fn whoever_takes_the_port_while_it_starts_gets_nothing() {
+    let b = bench();
+    let model = b.add("model-a");
+    let port = a_free_port();
+    b.mac(None, None, true);
+    b.set_start(model, json!({ "port": port.to_string() })).ok();
+    b.played.set("slow", "");
+    let chat = b.chat(model);
+    b.say(chat, "MY WORDS");
+    until("it to start", || b.played.has("starts"));
+    let stranger = Stranger::at(port);
+    until("the reason", || {
+        let says = &b.model(model)["state"]["failed"]["says"];
+        says.as_str()
+            .is_some_and(|says| says.contains(&format!("Another program took port {port}")))
+    });
+    until("its end", || !is_running(&b.played.pid()));
+    let (env, got) = (b.played.read("env"), stranger.got());
+    let key = env.lines().find_map(|l| l.strip_prefix("SPLASH_API_KEY="));
+    assert!(got.contains("GET /ready"), "{got}");
+    assert!(!got.contains(key.unwrap()) && !got.contains("Bearer"));
+    assert!(!got.contains("MY WORDS"));
+    until(
+        "the chat to say so",
+        || matches!(b.last(chat).1, SaidState::Failed(why) if why.contains("took port")),
+    );
+}
+
+#[test]
+fn whoever_steps_in_at_an_open_port_gets_nothing_either() {
+    let b = bench();
+    let model = b.add("model-a");
+    let port = a_free_port();
+    b.mac(None, None, true);
+    b.set_start(model, json!({ "port": port.to_string() })).ok();
+    let chat = b.chat(model);
+    b.say(chat, "Hello?");
+    b.answered(chat, 1);
+    // It runs, but somebody else has its port now.
+    b.played.set("gone", "");
+    until("a free port", || {
+        std::net::TcpStream::connect(("127.0.0.1", port)).is_err()
+    });
+    let stranger = Stranger::at(port);
+    b.say(chat, "MY WORDS");
+    until("the reason", || {
+        matches!(b.last(chat).1, SaidState::Failed(why)
+            if why.contains("Another program answers at the port of this model"))
+    });
+    b.model(model);
+    let got = stranger.got();
+    assert!(
+        !got.contains("Bearer") && !got.contains("MY WORDS"),
+        "{got}"
+    );
+    drop(stranger);
+    b.played.unset("gone");
+    until("it to listen again", || {
+        std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    b.say(chat, "And now?");
+    b.answered(chat, 2);
+}
+
+#[test]
+fn an_address_that_this_mac_doesnt_have_is_said() {
+    // At one that it has, nothing listens in a test: the Mac's firewall would ask the owner.
+    let b = bench();
+    let model = b.add("model-a");
+    b.mac(None, None, true);
+    let start = json!({ "port": a_free_port().to_string(), "host": "192.0.2.1" });
+    b.set_start(model, start).ok();
+    b.ask(json!({ "mac_start": { "model": model } }));
+    until("the reason", || {
+        let says = &b.model(model)["state"]["failed"]["says"];
+        says.as_str()
+            .is_some_and(|says| says.contains("doesn't have the address 192.0.2.1"))
+    });
+    assert!(!b.played.has("starts"));
+}
+
+#[test]
+fn a_program_that_prints_without_end_is_stopped_like_every_other() {
+    let mut b = bench();
+    let model = b.add("model-a");
+    b.played.set("noise", "");
+    b.start(model);
+    let pid = b.played.pid();
+    let since = Instant::now();
+    b.ask(json!({ "mac_stop": { "model": model } }));
+    assert!(!is_running(&pid));
+    assert!(since.elapsed() < Duration::from_secs(10));
+    b.start(model);
+    let pid = b.played.pid();
+    b.s.stop();
+    assert!(since.elapsed() < Duration::from_secs(40));
+    assert!(!is_running(&pid));
+}
+
+#[test]
+fn what_it_prints_shows_no_path() {
+    let b = bench();
+    let model = b.add("model-a");
+    b.played.set("fails", "");
+    let home = b.home.path().display();
+    b.played.set(
+        "prints",
+        &format!(
+            "error: /Volumes/Some/private/model.gguf is corrupt\n\
+             at \"{home}/models/model-a/weights\", see https://example.com/a/b\n\
+             file:///Users/somebody/x and GET /ready\n"
+        ),
+    );
+    b.ask(json!({ "mac_start": { "model": model } }));
+    until("the lines", || {
+        let lines = &b.model(model)["state"]["failed"]["lines"];
+        *lines
+            == json!([
+                "error: …/model.gguf is corrupt",
+                "at \"…/model-a/weights\", see https://example.com/a/b",
+                "file:…/x and GET /ready"
+            ])
+    });
 }
 
 /// The real server program on a data folder, with a page for tests. Gives back what may ask it

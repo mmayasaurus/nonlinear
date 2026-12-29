@@ -12,6 +12,7 @@ mod splash;
 mod splash_options;
 mod splash_script;
 mod stand_in;
+pub mod who;
 pub use splash::Splash;
 pub use stand_in::Prepared;
 

@@ -64,6 +64,8 @@ pub struct EngineView {
     pub version: Option<String>,
     /// Nonlinear starts and ends it. Otherwise it runs already, or not.
     pub is_ours: bool,
+    /// What `MacPick` can choose for it. Empty for one that Nonlinear doesn't start.
+    pub picks: Vec<MacPick>,
 }
 
 /// What one of the owner's own models is doing.
