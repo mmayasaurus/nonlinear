@@ -424,6 +424,20 @@ test('when an agent takes the last line, the map says that nothing waits any mor
   await expect(status(page)).toHaveText('Nothing waits for anything any more.')
 })
 
+test('the arrows follow the lines from the buttons of a box', async ({ page }) => {
+  await open(page, { has: 'big' })
+  await box(page, 'TST-21').focus()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Lines of TST-21' })).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(box(page, 'TST-33')).toBeFocused()
+  await page.getByRole('button', { name: '31 more that hang on TST-16, draw them' }).press('ArrowLeft')
+  await expect(box(page, 'TST-19')).toBeFocused()
+  await page.getByRole('button', { name: /^6 more of the longest chain/ }).press('ArrowLeft')
+  await expect(box(page, 'TST-36')).toBeFocused()
+  expect(await opened(page)).toEqual([])
+})
+
 test('every box can be reached by the arrows, along the lines and through all of them', async ({ page }) => {
   await open(page)
   await box(page, 'TST-21').focus()
@@ -512,6 +526,33 @@ test('an issue that goes into the trash takes the focus with it, and the next ke
   await expect.poll(() => focused(page)).toMatch(/^TST-/)
 })
 
+test('an agent trashes one end of a line just drawn here, and the keys rest', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  await hold(page, 'TST-19', 'TST-14')
+  await page.clock.pauseAt(Date.now() + 5_000)
+  await page.mouse.up()
+  await until(page, () => expect(line(page, 'TST-19', 'TST-14')).toBeVisible({ timeout: 50 }))
+  await box(page, 'TST-14').focus()
+  // The drawing has settled, but less than a second has gone by.
+  await page.clock.runFor(450)
+  // The issue goes at once. A later rearrangement could rest the keys on its own.
+  await page.evaluate(() => { Worker.prototype.postMessage = () => undefined })
+  await trash(page, 'TST-14')
+  await until(page, async () => {
+    await expect(box(page, 'TST-14')).toHaveCount(0, { timeout: 50 })
+    expect(await focused(page)).toMatch(/^TST-/)
+  })
+  await page.keyboard.press('Enter')
+  expect(await opened(page)).toEqual([])
+  // Arrows still go through while the keys rest, also from a button.
+  await page.getByRole('button', { name: 'Lines of TST-19' }).press('ArrowLeft')
+  await expect(box(page, 'TST-21')).toBeFocused()
+  await page.clock.runFor(450)
+  await page.keyboard.press('Enter')
+  expect(await opened(page)).toEqual(['TST-21'])
+})
+
 test('one chain of 900 issues is drawn whole, although dagre can’t place it', async ({ page }) => {
   await open(page, { rows: '900', lines: '0' })
   await page.evaluate(() => {
@@ -563,6 +604,7 @@ test('more than 500 in one piece: the chain and two steps around it, "31 more" d
   await expect(page.getByText('96 more issues wait for nothing')).toBeVisible()
   await expect(box(page, 'OTH-12')).toContainText('Team Website')
   const more = page.getByRole('button', { name: '31 more that hang on TST-16, draw them' })
+  await expect(box(page, 'TST-16')).toHaveAccessibleName(/waits for TST-19, holds up TST-106$/)
   await more.click()
   await expect(more).toHaveCount(0)
   // Only those: the others that hang here still aren't drawn.
@@ -827,9 +869,9 @@ test('1,000 lines among 5,000 issues are drawn quickly, and the window never sta
   expect(await page.locator('.map-box').count()).toBeLessThan(80)
 })
 
-test('a map with thousands of boxes moves smoothly', async ({ page }) => {
-  await open(page, { rows: '5000', lines: '3000' })
-  const frames = await page.evaluate(async () => {
+test('a map with thousands of boxes moves as smoothly as a small one', async ({ page }) => {
+  /** How long a picture takes while the map is moved, the one in the middle of 90. */
+  const middle = () => page.evaluate(async () => {
     const pane = document.querySelector('.react-flow__pane')
     const took: number[] = []
     let last = performance.now()
@@ -840,12 +882,13 @@ test('a map with thousands of boxes moves smoothly', async ({ page }) => {
       took.push(now - last)
       last = now
     }
-    return took.sort((one, other) => one - other)
+    return took.sort((one, other) => one - other)[45] ?? Infinity
   })
-  const at = (share: number) => Math.round(frames[Math.floor(frames.length * share)] ?? 0)
-  console.log(`    a picture took ${String(at(0.5))} ms, 95 of 100 at most ${String(at(0.95))}, the slowest ${String(at(0.999))}`)
-  // The one in the middle: a busy computer makes some of them slow, and never half of them.
-  expect(at(0.5)).toBeLessThan(32)
+  await open(page)
+  const small = await middle()
+  await open(page, { rows: '5000', lines: '3000' })
+  // Beside the small one on the same computer: a slow or busy one makes both slow.
+  expect(await middle()).toBeLessThan(2 * small + 8)
   await expect(page.locator('.map-box').first()).toBeAttached()
   expect(await page.locator('.map-box').count()).toBeLessThan(80)
 })

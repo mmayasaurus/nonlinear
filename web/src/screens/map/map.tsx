@@ -144,7 +144,9 @@ export function IssueMap(props: IssueMapProps) {
   // ---------- Whose doing it was ----------
 
   const own = useOwnChanges(all)
-  const tied = useRef(new Map<string, number>())
+  const tied = useRef(new Map<string, Tie & { isOn: boolean; at: number }>())
+  const ownEnds = useRef(new Set<string>())
+  const isGone = (id: string) => finishes(byId.get(id)?.status_kind ?? 'done')
   const lists = useMemo(() => [{ id: 'map', keys: order }], [order])
   /** Whether all that changed since the last map was asked for here: another filter, days instead
       of steps, or more of it. An agent's change always brings new rows, and an issue in the trash
@@ -155,11 +157,26 @@ export function IssueMap(props: IssueMapProps) {
     const before = was.current
     if (before.now === now && before.order === order) return
     wasHere.current = before.now === null || (all === before.all && (view !== before.view || wanted !== before.wanted))
+    // Only the map on which the line came or went was our doing. Either end can go
+    // into the trash even before the worker answers.
+    ownEnds.current.clear()
+    for (const [key, { from, to, isOn, at }] of tied.current) {
+      if (Date.now() - at > OWN || isGone(from) || isGone(to)) {
+        tied.current.delete(key)
+        continue
+      }
+      const same = (tie: Tie) => tie.from === from && tie.to === to
+      if (before.now === now || before.now?.map.ties.some(same) === isOn || map?.ties.some(same) !== isOn) continue
+      tied.current.delete(key)
+      if ((byId.get(to)?.blocked_by?.includes(from) ?? false) !== isOn) continue
+      ownEnds.current.add(from)
+      ownEnds.current.add(to)
+    }
     was.current = { all, order, now, view, wanted }
   })
   const isOwn = (id: string) => {
     if (wasHere.current) return true
-    return own.isOwnChange(id) || Date.now() - (tied.current.get(id) ?? -Infinity) <= OWN
+    return own.isOwnChange(id) || ownEnds.current.has(id)
   }
   const { line, returnTo, focusOn } = useLines({ around, shown: lists, isOwn })
   const find = (id: string) => around.current?.querySelector<HTMLElement>(`.map-box[data-issue="${CSS.escape(id)}"]`)
@@ -254,12 +271,11 @@ export function IssueMap(props: IssueMapProps) {
     onSend(op)
   }
   const sendTie = (tie: Tie, isOn: boolean) => {
-    for (const id of [tie.from, tie.to]) tied.current.set(id, Date.now())
+    tied.current.set(wayOf(tie), { ...tie, isOn, at: Date.now() })
     const its = { from: tie.from, kind: 'blocks', to: tie.to }
     send(isOn ? { relate: its } : { unrelate: its })
     say(isOn ? `${tieSaid(tie)} now.` : tieGoneSaid(tie))
   }
-  const isGone = (id: string) => finishes(byId.get(id)?.status_kind ?? 'done')
   const goneSaid = (id: string) => `${id} ${byId.has(id) ? 'was finished' : 'went into the trash'} meanwhile, so no line was drawn.`
   /** Draws a line, if it can be now. An agent may have finished one of the two meanwhile. */
   const draw = (tie: Tie): boolean => {
@@ -336,7 +352,11 @@ export function IssueMap(props: IssueMapProps) {
   })
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const { target, key, metaKey, ctrlKey, altKey, shiftKey } = event
-    const id = target instanceof HTMLElement ? target.dataset['issue'] : undefined
+    if (!(target instanceof HTMLElement) || event.defaultPrevented) return
+    // The buttons stand beside the issue link. Only arrows go on from them.
+    const id = target instanceof HTMLButtonElement && key.startsWith('Arrow')
+      ? target.closest<HTMLElement>('.react-flow__node')?.dataset['id']
+      : target.dataset['issue']
     if (id === undefined || !map) return
     if (!metaKey && !ctrlKey && !altKey && !shiftKey) {
       if (key === 'Enter') {
@@ -393,11 +413,6 @@ export function IssueMap(props: IssueMapProps) {
     const boxes = new Map(map.boxes.map((box) => [box.id, box]))
     const inCircles = new Set(map.circles.flat())
     const handles = handlesOf(wide)
-    const near = new Map<string, { waits: string[]; holds: string[] }>(order.map((id) => [id, { waits: [], holds: [] }]))
-    for (const tie of map.ties) {
-      near.get(tie.to)?.waits.push(tie.from)
-      near.get(tie.from)?.holds.push(tie.to)
-    }
     return places.flatMap(({ id, x, y }): BoxNode[] => {
       const [row, box] = [byId.get(id), boxes.get(id)]
       if (!row || !box) return []
@@ -405,7 +420,7 @@ export function IssueMap(props: IssueMapProps) {
       const isBeforeStop = box.step !== null && stop.id !== null && map.chain.ids[box.step] === stop.id
       const isInCircle = inCircles.has(id)
       const team = row.team === mainTeam ? null : (known.teams.find(({ prefix }) => prefix === row.team)?.name ?? row.team)
-      const text = boxSaid(row, { box, steps: map.chain.ids.length, isInCircle, team, ...(near.get(id) ?? { waits: [], holds: [] }) }, known, today)
+      const text = boxSaid(row, { box, steps: map.chain.ids.length, isInCircle, team }, known, today)
       const old = made.get(id)
       if (
         old && old.data.row === row && old.data.said === text && old.data.isStop === isStop && old.data.isBeforeStop === isBeforeStop && old.width === wide && old.position.x === x && old.position.y === y &&
@@ -422,7 +437,7 @@ export function IssueMap(props: IssueMapProps) {
       made.set(id, node)
       return [node]
     })
-  }, [map, places, order, byId, stop.id, mainTeam, known, today, made, wide])
+  }, [map, places, byId, stop.id, mainTeam, known, today, made, wide])
   const picked = open?.what === 'line' ? wayOf(open.tie) : null
   const edges = useMemo(() => {
     if (!map) return []

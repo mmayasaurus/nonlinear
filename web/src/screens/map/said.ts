@@ -47,20 +47,18 @@ interface AboutBox {
   isInCircle: boolean
   /** Its team by name, if it is another one than that of most issues here. */
   team: string | null
-  waits: readonly string[]
-  holds: readonly string[]
 }
 
 /** What VoiceOver says of a box. "Blocked by" is left out: what it waits for says the same. */
-export function boxSaid(row: LinkedRow, { box, steps, isInCircle, team, waits, holds }: AboutBox, known: Known, today: string): string {
+export function boxSaid(row: LinkedRow, { box, steps, isInCircle, team }: AboutBox, known: Known, today: string): string {
   return [
     rowSaid({ ...row, flags: row.flags.filter((flag) => flagKind(flag) !== 'blocked') }, known, today),
     team !== null && `team ${team}`,
     box.isHidden && 'not in this view',
     box.step !== null && `step ${String(box.step)} of ${String(steps)} of the longest chain`,
     isInCircle && 'waits in a circle',
-    waits.length > 0 && `waits for ${few(waits)}`,
-    holds.length > 0 && `holds up ${few(holds)}`,
+    box.waits.length > 0 && `waits for ${few(box.waits)}`,
+    box.holds.length > 0 && `holds up ${few(box.holds)}`,
   ].filter(Boolean).join(', ')
 }
 

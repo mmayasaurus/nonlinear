@@ -78,10 +78,10 @@ export const MOVES = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home',
 /** Whether this key only moves the focus: one of those in a list, with Shift or without.
     React Aria sends an arrow once more, to what is around the lines, so the list as a whole
     counts. The links in the settings and agent lists also move with the arrows, and so do the
-    boxes of the map.
+    boxes of the map and their buttons.
     Elsewhere an arrow can open something, as on a button with a menu. */
 function isMove({ key, target }: KeyboardEvent): boolean {
-  return MOVES.includes(key) && target instanceof Element && target.closest('[role=grid], a[data-agent-id], a[data-setting-nav], .map-box') !== null
+  return MOVES.includes(key) && target instanceof Element && target.closest('[role=grid], a[data-agent-id], a[data-setting-nav], .map-box, .map-box-lines, .map-more, .map-onward') !== null
 }
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or

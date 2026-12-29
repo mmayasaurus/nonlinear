@@ -23,6 +23,9 @@ export interface Box {
   isHidden: boolean
   /** How many hang on it that aren't drawn. */
   more: number
+  /** For VoiceOver, including lines that aren't drawn. */
+  waits: readonly string[]
+  holds: readonly string[]
 }
 
 export interface Outline {
@@ -117,7 +120,10 @@ export function outline(all: readonly Knot[], shown: readonly Pick<Knot, 'id'>[]
       .sort((one, other) => other.follow - one.follow || urgency(rows.get(one.id)) - urgency(rows.get(other.id)) || inOrder(one.id, other.id))[0] ?? null
   }
   return {
-    boxes: ids.map((id) => ({ id, step: steps.get(id) ?? null, isHidden: !inView.has(id), more: more.get(id) ?? 0 })),
+    boxes: ids.map((id) => ({
+      id, step: steps.get(id) ?? null, isHidden: !inView.has(id), more: more.get(id) ?? 0,
+      waits: before.get(id) ?? [], holds: after.get(id) ?? [],
+    })),
     ties: ids.flatMap((from) => (after.get(from) ?? []).filter((to) => drawn.has(to)).map((to) => ({
       from, to, isChain: steps.has(from) && steps.get(to) === (steps.get(from) ?? 0) + 1,
     }))),

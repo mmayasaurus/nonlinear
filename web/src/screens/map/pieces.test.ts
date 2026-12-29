@@ -17,8 +17,10 @@ test('a map has what is tied, says what isn’t, and which line belongs to the l
   const rows = [...line(1, 3), row('TST-8', ['TST-1']), row('TST-9'), row('TST-10', [], { status_kind: 'done' })]
   const map = outline(rows, rows, steps)
   expect(map.boxes).toEqual([
-    { id: 'TST-1', step: 1, isHidden: false, more: 0 }, { id: 'TST-2', step: 2, isHidden: false, more: 0 },
-    { id: 'TST-3', step: 3, isHidden: false, more: 0 }, { id: 'TST-8', step: null, isHidden: false, more: 0 },
+    { id: 'TST-1', step: 1, isHidden: false, more: 0, waits: [], holds: ids(2, 8) },
+    { id: 'TST-2', step: 2, isHidden: false, more: 0, waits: ids(1), holds: ids(3) },
+    { id: 'TST-3', step: 3, isHidden: false, more: 0, waits: ids(2), holds: [] },
+    { id: 'TST-8', step: null, isHidden: false, more: 0, waits: ids(1), holds: [] },
   ])
   expect(map.ties).toEqual([
     { from: 'TST-1', to: 'TST-2', isChain: true }, { from: 'TST-1', to: 'TST-8', isChain: false }, { from: 'TST-2', to: 'TST-3', isChain: true },
@@ -49,7 +51,7 @@ test('a piece of more than 500 shows its longest chain and two steps around it, 
   expect(map.cut).toEqual([1_100])
   // From 300 the chain goes the longer way, and two steps of the other one are there.
   expect(drawn).toEqual([...ids(...Array.from({ length: 302 }, (_, i) => i + 1)), ...side.map(({ id }) => id), 'TST-2001', 'TST-2002'].sort(inOrder))
-  expect(map.boxes.filter(({ more }) => more > 0)).toEqual([{ id: 'TST-302', step: null, isHidden: false, more: 298 }])
+  expect(map.boxes.filter(({ more }) => more > 0)).toEqual([{ id: 'TST-302', step: null, isHidden: false, more: 298, waits: ids(301), holds: ids(303) }])
 
   const opened = outline(rows, rows, { ...steps, opened: ['TST-302'] })
   expect(opened.boxes).toHaveLength(1_102)
@@ -75,6 +77,9 @@ test('a big piece that is nothing but a circle is drawn from its first issue on'
   expect(map.circles[0]).toHaveLength(700)
   expect(map.boxes.map(({ id }) => id)).toEqual(ids(1, 2, 3, 699, 700))
   expect(map.boxes.filter(({ more }) => more > 0).map(({ more }) => more)).toEqual([695, 695])
+  // The two boxes at the cut still say who waits on the other side of it.
+  expect(map.boxes.find(({ id }) => id === 'TST-3')?.holds).toEqual(['TST-4'])
+  expect(map.boxes.find(({ id }) => id === 'TST-699')?.waits).toEqual(['TST-698'])
 })
 
 test('a big piece shows its own longest chain, also if a longer one lies further away and is hidden', () => {
@@ -89,7 +94,7 @@ test('a big piece shows its own longest chain, also if a longer one lies further
   // With the hidden one that they wait for.
   expect(map.cut).toEqual([603])
   expect(map.boxes.filter(({ isHidden }) => !isHidden).map(({ id }) => id)).toEqual(ids(1, 2, 3, 4, 5, 6, 7, 8, 1_001, 1_002))
-  expect(map.boxes.filter(({ more }) => more > 0)).toEqual([{ id: 'TST-1002', step: null, isHidden: false, more: 592 }])
+  expect(map.boxes.filter(({ more }) => more > 0)).toMatchObject([{ id: 'TST-1002', step: null, isHidden: false, more: 592 }])
   // The far one is there too: it is the longest.
   expect(map.boxes.filter(({ step }) => step !== null)).toHaveLength(map.chain.ids.length)
 })
