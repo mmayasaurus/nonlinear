@@ -45,14 +45,14 @@ test('one of the crew: what it has now, how much of it is shown, and what it did
   await expect(page.locator('.brief').first()).toContainText('TST-35, blocked by 3 issues')
   await expect(page.locator('.brief').last()).toContainText('TST-6, waits for your check')
   await tap(page, page.getByRole('link', { name: /^Pull request 33/ }))
-  expect(await asked(page)).toEqual(['open https://example.com/pull/33'])
+  await expect.poll(() => asked(page)).toEqual(['open https://example.com/pull/33'])
 })
 
 test('what one writes goes to the issue that the agent has now', async ({ page }) => {
   await open(page, 'PhoneCrewOne', {}, { mac: 'asleep' })
   await page.getByRole('textbox', { name: 'Write to agent-a' }).fill('Show me first.')
   await tap(page, page.getByRole('button', { name: 'Send' }))
-  expect(await asked(page)).toEqual(['comment TST-14 Show me first.'])
+  await expect.poll(() => asked(page)).toEqual(['comment TST-14 Show me first.'])
   await expect(page.getByRole('textbox')).toHaveValue('')
   await expect(page.getByText('Your comment waits for your Mac')).toBeVisible()
 })
@@ -82,7 +82,7 @@ test('words go to the issue at which they were begun, whatever the agent takes m
   await expect(field).toBeFocused()
   await expect(field).toHaveAccessibleDescription('Goes to TST-14. agent-a doesn’t have that one now.')
   await tap(page, page.getByRole('button', { name: 'Send' }))
-  expect(await asked(page)).toEqual(['comment TST-14 Stop, take the other way'])
+  await expect.poll(() => asked(page)).toEqual(['comment TST-14 Stop, take the other way'])
   await expect(field).toHaveAccessibleDescription('Goes to TST-99')
 })
 
@@ -114,7 +114,7 @@ test('words stay with the agent that they are for, also from one page straight t
   await expect(toA).toHaveValue('')
   await page.evaluate(() => { window.location.hash = 'crew/2' })
   await expect(toB).toHaveValue('Go on')
-  expect(await asked(page)).toEqual(['comment TST-14 Stop, take the other way'])
+  await expect.poll(() => asked(page)).toEqual(['comment TST-14 Stop, take the other way'])
 })
 
 test('words that are taken back stand on the page of their agent again', async ({ page }) => {
@@ -145,5 +145,6 @@ test('an agent that goes to another group keeps the focus', async ({ page }) => 
   await link.focus()
   await meanwhile(page, 'goes on')
   await expect(inGroup(page, 'Needs you').filter({ hasText: 'agent-a' })).toHaveCount(1)
+  await expect(page.locator('.rows h2')).toHaveText([/^Needs you \d$/, /^At work \d$/, /^Not on shift \d$/])
   await expect(link).toBeFocused()
 })

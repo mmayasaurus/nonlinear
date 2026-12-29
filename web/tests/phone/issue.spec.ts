@@ -101,7 +101,7 @@ test('a value is changed where it stands, and in the menu', async ({ page }) => 
   await tap(page, inSheet(page, /^Status/))
   await tap(page, page.getByRole('option', { name: 'To do' }))
   await expect(button(page, 'Status: To do')).toBeVisible()
-  expect(await asked(page)).toEqual(['change TST-14 {"is":"priority","to":2}', 'change TST-14 {"is":"status","to":2}'])
+  await expect.poll(() => asked(page)).toEqual(['change TST-14 {"is":"priority","to":2}', 'change TST-14 {"is":"status","to":2}'])
 })
 
 test('a day by one press, any other day, and none', async ({ page }) => {
@@ -115,7 +115,7 @@ test('a day by one press, any other day, and none', async ({ page }) => {
   await tap(page, button(page, 'Due March 4'))
   await due()
   await tap(page, page.getByRole('option', { name: 'No date' }))
-  expect(await asked(page)).toEqual(['change TST-14 {"is":"due","to":"2027-03-04"}', 'change TST-14 {"is":"due","to":null}'])
+  await expect.poll(() => asked(page)).toEqual(['change TST-14 {"is":"due","to":"2027-03-04"}', 'change TST-14 {"is":"due","to":null}'])
 })
 
 test('several labels, and of a group only one', async ({ page }) => {
@@ -123,13 +123,15 @@ test('several labels, and of a group only one', async ({ page }) => {
   await tap(page, menu(page))
   await tap(page, inSheet(page, /^Labels/))
   await expect(page.getByRole('option', { name: 'Database' })).toHaveAttribute('aria-selected', 'true')
+  // Those without a group stand before the first heading, so that none looks as if it were of a group.
+  await expect(page.locator('.pick :is(.pick-group, [role=option])')).toHaveText(['Database', 'Import', 'Small', 'Size', 'Small', 'Big'])
   // There is one without a group that has the same name.
   const small = page.getByRole('group', { name: 'Size' }).getByRole('option', { name: 'Small' })
   await tap(page, small)
   await tap(page, page.getByRole('option', { name: 'Big' }))
   await expect(small).toHaveAttribute('aria-selected', 'false')
   await tap(page, button(page, 'Done'))
-  expect((await asked(page)).at(-1)).toBe('change TST-14 {"is":"labels","to":[1,4]}')
+  await expect.poll(async () => (await asked(page)).at(-1)).toBe('change TST-14 {"is":"labels","to":[1,4]}')
 })
 
 test('how much one hears of it', async ({ page }) => {
@@ -138,7 +140,7 @@ test('how much one hears of it', async ({ page }) => {
   await tap(page, inSheet(page, /^Tell me about it/))
   await expect(page.getByText('Questions to you and checks still come through.')).toBeVisible()
   await tap(page, page.getByRole('option', { name: 'Nothing' }))
-  expect(await asked(page)).toEqual(['change TST-14 {"is":"tell","to":"nothing"}'])
+  await expect.poll(() => asked(page)).toEqual(['change TST-14 {"is":"tell","to":"nothing"}'])
 })
 
 test('ending a claim and the trash are asked about first, and “no” does nothing', async ({ page }) => {
@@ -182,8 +184,7 @@ test('the keyboard covers nothing that is written', async ({ page }) => {
   for (const size of ['usual', 'least'] as const) {
     await open(page, 'PhoneIssue', { size }, { keyboard: '1' })
     await page.getByRole('textbox').click()
-    const box = await page.locator('.field-box').boundingBox()
-    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(size === 'usual' ? 844 - 292 : 568 - 260)
+    await expectUncovered(page.locator('.field-box'), size)
     await expectInSight(page, { size }, size === 'usual' ? 292 : 260)
   }
 })
@@ -279,7 +280,7 @@ test('the question about a claim goes when somebody else has the issue, and does
   await tap(page, menu(page))
   await tap(page, inSheet(page, /^End agent-c’s claim/))
   await tap(page, button(page, 'End the claim'))
-  expect(await asked(page)).toHaveLength(1)
+  await expect.poll(() => asked(page)).toHaveLength(1)
   expect((await asked(page))[0]).toContain('"whose":"agent-c"')
 })
 
@@ -291,7 +292,7 @@ test('a PDF that has come is opened, and not fetched once more', async ({ page }
   await expect(file).toContainText('On this phone')
   await expect(file).toBeFocused()
   await press(page, file)
-  expect(await asked(page)).toEqual(['fetch claims.pdf', expect.stringMatching(/^open claims.pdf blob:/)])
+  await expect.poll(() => asked(page)).toEqual(['fetch claims.pdf', expect.stringMatching(/^open claims.pdf blob:/)])
 })
 
 test('a label in a group isn’t taken for the one with the same name', async ({ page }) => {
@@ -301,5 +302,5 @@ test('a label in a group isn’t taken for the one with the same name', async ({
   const chosen = page.getByRole('option', { selected: true })
   await expect(chosen).toHaveCount(1)
   await tap(page, page.getByRole('option', { name: 'Import' }))
-  expect(await asked(page)).toEqual(['change TST-14 {"is":"labels","to":[9,2]}'])
+  await expect.poll(() => asked(page)).toEqual(['change TST-14 {"is":"labels","to":[9,2]}'])
 })

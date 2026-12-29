@@ -124,8 +124,9 @@ export function Rows({ children }: { children: ReactNode }) {
 
 interface GroupsProps {
   className: string
-  /** A key is that of the thing itself, wherever it stands. */
-  groups: readonly { name: string; rows: readonly { key: string | number; row: ReactNode }[] }[]
+  /** `id`: two groups can have the same name, such as a status of two teams. A key is that of the
+      thing itself, wherever it stands. */
+  groups: readonly { id: string; name: string; rows: readonly { key: string | number; row: ReactNode }[] }[]
 }
 
 /** Things of several kinds, each kind below its name and how many there are. All of it is one flat
@@ -133,8 +134,8 @@ interface GroupsProps {
 export function Groups({ className, groups }: GroupsProps) {
   return (
     <ul ref={useNextLine()} className={className}>
-      {groups.flatMap(({ name, rows }) => [
-        <li key={`group ${name}`} className="group-name"><h2><Words>{name}</Words> <span>{rows.length}</span></h2></li>,
+      {groups.flatMap(({ id, name, rows }) => [
+        <li key={`group ${id}`} className="group-name"><h2><Words>{name}</Words> <span>{rows.length}</span></h2></li>,
         ...rows.map(({ key, row }) => <li key={key} data-key={key}>{row}</li>),
       ])}
     </ul>

@@ -73,7 +73,8 @@ export function Issues({ around, rows, known, members, view, onView }: IssuesPro
         {groups.length > 0 && (
           <Groups
             className="phone-issues"
-            groups={groups.map(({ of, rows: its }) => ({
+            groups={groups.map(({ id, of, rows: its }) => ({
+              id,
               name: groupHead(of, known).title,
               rows: its.map((row) => ({
                 key: row.id,

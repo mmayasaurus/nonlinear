@@ -5,7 +5,7 @@ import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, expectU
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
 const flip = (page: Page, name: string | RegExp) => page.getByRole('switch', { name })
-const last = async (page: Page) => JSON.parse(((await asked(page)).at(-1) ?? '').replace(/^prefs /, '')) as unknown
+const last = async (page: Page) => JSON.parse((await asked(page)).at(-1)?.replace(/^prefs /, '') ?? 'null') as unknown
 
 for (const { name, ...look } of looks) {
   test(`${name}: it can be read, pressed and reached`, async ({ page }) => {
@@ -31,7 +31,7 @@ test('what it tells: four that are on at first, and the others behind one line',
   }
   await page.getByText('An agent is stuck').click()
   await expect(flip(page, 'An agent is stuck')).not.toBeChecked()
-  expect(await last(page)).toMatchObject({ tell: { stuck: false, asked: true } })
+  await expect.poll(() => last(page)).toMatchObject({ tell: { stuck: false, asked: true } })
   await expect(button(page, /^Everything else/)).toContainText('5, all off')
   await tap(page, button(page, /^Everything else/))
   await page.getByText('A pull request is merged').click()
@@ -46,14 +46,14 @@ test('“Notices at night” is quiet, or never quiet', async ({ page }) => {
   await expect(flip(page, /^Quiet from 10:00 PM to 7:00 AM/)).toBeChecked()
   await page.getByText('Quiet from 10:00 PM to 7:00 AM').click()
   await expect(page.getByText('Never quiet.')).toBeVisible()
-  expect(await last(page)).toEqual({ isQuiet: false })
+  await expect.poll(() => last(page)).toEqual({ isQuiet: false })
 })
 
 test('the iPhone is asked by a press, and nowhere else', async ({ page }) => {
   await open(page, 'PhoneSettingsUnasked')
   expect(await asked(page)).toEqual([])
   await tap(page, button(page, 'Yes, let my iPhone ask'))
-  expect(await asked(page)).toEqual(['askIPhone'])
+  await expect.poll(() => asked(page)).toEqual(['askIPhone'])
 })
 
 test('it looks like the Mac, or has looks of its own', async ({ page }) => {
@@ -63,9 +63,9 @@ test('it looks like the Mac, or has looks of its own', async ({ page }) => {
   await expect(page.getByRole('option', { name: 'Dark' })).toHaveCount(0)
   await tap(page, page.getByRole('option', { name: 'Its own' }))
   await tap(page, page.getByRole('option', { name: 'Dark' }))
-  expect(await last(page)).toMatchObject({ look: { mode: 'dark' } })
+  await expect.poll(() => last(page)).toMatchObject({ look: { mode: 'dark' } })
   await tap(page, page.getByRole('option', { name: 'Like on my Mac' }))
-  expect(await last(page)).toEqual({ look: null })
+  await expect.poll(() => last(page)).toEqual({ look: null })
 })
 
 test('each length of time takes any number, and “Never” says what can go wrong', async ({ page }) => {
@@ -78,7 +78,7 @@ test('each length of time takes any number, and “Never” says what can go wro
   await expect(page.getByText('A lost phone keeps your texts for ever.')).toHaveCount(0)
   await tap(page, days.getByRole('option', { name: 'Never' }))
   await expect(page.getByText('A lost phone keeps your texts for ever.')).toBeVisible()
-  expect(await last(page)).toEqual({ clearsAfter: null })
+  await expect.poll(() => last(page)).toEqual({ clearsAfter: null })
   await page.getByRole('textbox', { name: 'Another number of days' }).fill('45')
   await tap(page, button(page, 'Take 45 days'))
   await expect(days.getByRole('option', { name: '45 days' })).toHaveAttribute('aria-selected', 'true')
@@ -88,7 +88,7 @@ test('each length of time takes any number, and “Never” says what can go wro
   const seconds = page.getByRole('listbox', { name: 'How long an answer waits' })
   await tap(page, seconds.getByRole('option', { name: 'Not at all' }))
   await expect(page.getByText('Then it can’t be taken back.')).toBeVisible()
-  expect(await last(page)).toEqual({ answerWaits: null })
+  await expect.poll(() => last(page)).toEqual({ answerWaits: null })
 })
 
 test('taking it off is done on the Mac, and it says what a lost phone keeps', async ({ page }) => {

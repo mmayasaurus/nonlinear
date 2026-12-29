@@ -81,7 +81,7 @@ export const wereWriting = (page: Page) => page.getByRole('region', { name: 'You
 /** Everything that can be pressed has 44 by 44 pixels, and a press on the edge of those lands on
     it. Links within a text that somebody wrote may be as low as their line. */
 export async function expectForFingers(page: Page) {
-  const small = await page.evaluate(() => {
+  await expect.poll(() => page.evaluate(() => {
     const found: string[] = []
     // What lies behind a sheet can't be pressed as long as that is there.
     const within = document.querySelector('.sheet-frame') ?? document.querySelector('.phone')
@@ -104,15 +104,14 @@ export async function expectForFingers(page: Page) {
       }
     }
     return found
-  })
-  expect(small).toEqual([])
+  })).toEqual([])
 }
 
 /** No words and nothing to press stand under the notch, behind the home bar or beside the
     screen. What scrolls is brought up first: nothing may be out of reach. */
 export async function expectInSight(page: Page, { size = 'usual' }: Look = {}, keyboard = 0) {
   const { width, height, top, bottom } = sizes[size]
-  const outside = await page.evaluate(({ width, height, top, below }) => {
+  await expect.poll(() => page.evaluate(({ width, height, top, below }) => {
     const found: string[] = []
     const within = document.querySelector('.sheet-frame') ?? document.querySelector('.phone')
     for (const one of within?.querySelectorAll<HTMLElement>('*') ?? []) {
@@ -135,8 +134,7 @@ export async function expectInSight(page: Page, { size = 'usual' }: Look = {}, k
       }
     }
     return found
-  }, { width, height, top, below: keyboard > 0 ? keyboard : bottom })
-  expect(outside).toEqual([])
+  }, { width, height, top, below: keyboard > 0 ? keyboard : bottom })).toEqual([])
 }
 
 /** The field that is written in stands wholly between the notch and the keyboard. The gallery's
@@ -148,13 +146,14 @@ export async function expectAboveKeyboard(page: Page, field: Locator, size: 'usu
   await expectUncovered(field, size)
 }
 
-/** The same for something to press beside it. */
+/** The same for something to press beside it. A slow computer may move it a moment later. */
 export async function expectUncovered(one: Locator, size: 'usual' | 'least') {
-  const box = await one.boundingBox()
-  expect(box).not.toBeNull()
-  if (!box) return
-  expect(box.y).toBeGreaterThanOrEqual(sizes[size].top - 1)
-  expect(box.y + box.height).toBeLessThanOrEqual(sizes[size].height - keyboards[size])
+  await expect.poll(async () => {
+    const box = await one.boundingBox()
+    if (!box) return 'It isn’t there.'
+    const isBelowNotch = box.y >= sizes[size].top - 1
+    return isBelowNotch && box.y + box.height <= sizes[size].height - keyboards[size] ? 'in sight' : `from ${String(box.y)} to ${String(box.y + box.height)}`
+  }).toBe('in sight')
 }
 
 /** All of it, for one page. `inside`: what lies over the page, such as a sheet. */

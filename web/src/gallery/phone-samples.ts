@@ -71,6 +71,20 @@ export const known: Known = {
   projects: [...choices.projects], labels: [...choices.labels], crew: [...faces],
 }
 
+/** A second team, which gives two names another meaning: its "In review" is a kind of progress, and
+    its "Stuck" is a status like any other. So two groups of the list can have the same name. */
+const webStatuses = [
+  { id: 11, name: 'Stuck', kind: 'todo', hidden: false },
+  { id: 12, name: 'In progress', kind: 'progress', hidden: false },
+  { id: 13, name: 'In review', kind: 'progress', hidden: false },
+] as const
+export const twoTeams: { known: Known; rows: IssueRow[] } = {
+  known: { ...known, teams: [...known.teams, ...known.teams.map((one) => ({ ...one, id: 2, prefix: 'WEB', name: 'Web', statuses: [...webStatuses] }))] },
+  rows: [...rows, ...rows.filter(({ id }) => id === 'TST-14').flatMap((row) => ([[1, 13, 'progress'], [2, 13, 'progress'], [3, 11, 'todo']] as const).map(([number, status, kind]) => ({
+    ...row, id: `WEB-${String(number)}`, title: `Page ${String(number)}`, project: null, claim: null, flags: [], status, status_kind: kind,
+  })))],
+}
+
 export const comment: Waits = { id: 'w1', is: 'comment', issue: 'TST-14', says: 'Try it with 500, too.', at: NOW - 3 * MIN }
 export const answered: Waits = { id: 'w2', is: 'answer', thing: 'ask-15', issue: 'TST-15', to: 'agent-d', says: 'Keep them for a day', at: NOW - 6 * MIN }
 export const made: Waits = { id: 'w3', is: 'new', issue: null, says: 'Show the time of the last backup in the menu bar', at: NOW - 2 * MIN }

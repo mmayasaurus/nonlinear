@@ -35,7 +35,7 @@ import { usualLook, useLook } from '../theme/look.ts'
 import { asked } from './asked.ts'
 import { madeUp } from './made-up-store.ts'
 import film from './film.mp4?inline'
-import { answered, asks as allAsks, away, check, choices, comment, faces, hits, HOUR, known, made, matters, members, MIN, NOW, notice, outside, outsideCheck, page as usualIssue, passedOn, prefs as usualPrefs, projects, rest, rows as allRows, saidOf, stuck, unsaid, withPdf } from './phone-samples.ts'
+import { answered, asks as allAsks, away, check, choices, comment, faces, hits, HOUR, known, made, matters, members, MIN, NOW, notice, outside, outsideCheck, page as usualIssue, passedOn, prefs as usualPrefs, projects, rest, rows as allRows, saidOf, stuck, twoTeams, unsaid, withPdf } from './phone-samples.ts'
 import { NamesPage } from './part.tsx'
 import './phone.css'
 
@@ -81,6 +81,7 @@ interface Show {
   checks?: readonly IssueView[]
   /** Instead of the usual one with this ID. */
   issue?: IssueView
+  issues?: typeof twoTeams
 }
 
 /** The names of the drawings, and a few states that have none. */
@@ -113,6 +114,7 @@ export const shows: Record<string, Show> = {
   PhoneInboxNothing: { at: 'inbox/nothing' },
   PhoneList: { at: 'issues' },
   PhoneListWaits: { at: 'issues', mac: 'offline', waits: [comment, made].map(takesBack) },
+  PhoneListTwoTeams: { at: 'issues', issues: twoTeams },
   PhoneIssue: { at: 'issue/TST-14' },
   PhoneIssueWaits: { at: 'issue/TST-14', mac: 'offline', waits: [comment, change].map(takesBack) },
   PhoneIssueRefused: { at: 'issue/TST-14', waits: [comment, change].map(isRefused) },
@@ -169,7 +171,7 @@ function MadeUpPhone({ show }: { show: Show }) {
   const drafts = store.useAllDrafts()
   const draftsNow = useRef(drafts)
   useLayoutEffect(() => { draftsNow.current = drafts })
-  const [rows, setRows] = useState(allRows)
+  const [rows, setRows] = useState(show.issues?.rows ?? allRows)
   const [view, setView] = useState(usualView)
   const [draft, setDraft] = useState(firstDraft)
   const last = useRef(10)
@@ -249,6 +251,13 @@ function MadeUpPhone({ show }: { show: Show }) {
     'goes on': () => {
       setRows((now) => now.map((row) => (row.id === 'TST-14' ? { ...row, status: 4, status_kind: 'review' } : row)))
       setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, work: { ...one.work, waiting_on_you: 1 } } : one)))
+    },
+    /** The next issue of the other team goes on to "In progress". */
+    'next goes on': () => {
+      setRows((now) => {
+        const next = now.find(({ id, status }) => id.startsWith('WEB') && status !== 12)
+        return now.map((row) => (row === next ? { ...row, status: 12, status_kind: 'progress' } : row))
+      })
     },
     /** The Mac didn't take the answer to the first question, so that one is on its way again. */
     'waits again': () => { setWaits((now) => [...now, answered]) },
@@ -384,11 +393,11 @@ function MadeUpPhone({ show }: { show: Show }) {
         />
       )
     },
-    issues: () => <Issues around={around} rows={rows} known={known} members={crew} view={view} onView={setView} />,
+    issues: () => <Issues around={around} rows={rows} known={show.issues?.known ?? known} members={crew} view={view} onView={setView} />,
     issue: () => {
       const one = issue[name]
       const sample = [usualIssue, check, outside, stuck].find((some) => some.issue.id === name)
-      if (!one) return <Issues around={around} rows={rows} known={known} members={crew} view={view} onView={setView} />
+      if (!one) return <Issues around={around} rows={rows} known={show.issues?.known ?? known} members={crew} view={view} onView={setView} />
       return (
         <WithDrafts of={name}>{(writing) => (
           <Issue

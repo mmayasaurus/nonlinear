@@ -14,3 +14,10 @@ test('what was begun since stays, also without a title', () => {
   expect(together(back, since, untouched)).toEqual({ ...back, id: 'd2', description: 'In the menu bar\n\nSomething else', status: 3, dueOn: '2027-01-04' })
   expect(together(back, { ...untouched, title: 'Another one', labels: [1] }, untouched)).toMatchObject({ title: 'Another one', description: 'Show the time\n\nIn the menu bar', labels: [1], project: 2 })
 })
+
+test('in a draft of another team the project, the status and the labels stay as they are there', () => {
+  const other = { ...untouched, team: 'WEB', project: null }
+  const sent = { ...back, status: 3, owners: ['agent-a'], dueOn: '2027-01-04' }
+  expect(together(sent, other, other)).toEqual({ ...sent, id: 'd2', team: 'WEB', project: null, status: other.status, labels: [] })
+  expect(together(sent, { ...other, project: 7, status: 12, labels: [8] }, other)).toMatchObject({ project: 7, status: 12, labels: [8], priority: 1 })
+})

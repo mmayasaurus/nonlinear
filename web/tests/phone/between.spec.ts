@@ -71,7 +71,7 @@ test('no internet: what waits can be taken back, because no send was tried', asy
   await expect(page.locator('.all-waits > li')).toBeFocused()
   await expect(page.getByRole('heading', { name: '1 thing waits to be sent' })).toBeVisible()
   await expect(page.getByRole('dialog')).toContainText('It goes out when the internet is back and Nonlinear is open. Nothing is sent twice.')
-  expect(await asked(page)).toEqual(['takeBack w3'])
+  await expect.poll(() => asked(page)).toEqual(['takeBack w3'])
   await press(page, button(page, 'Take back: Your comment'))
   await expect(page.getByRole('dialog')).toBeFocused()
   // The words of the new issue are a draft again, and those of the comment stand in their field.
@@ -100,7 +100,7 @@ test('a no of the Mac is said with its reason, and can be tried again or let go'
   await expect(page.getByRole('dialog')).toContainText('agent-d is retired, so nobody reads this any more.')
   await tap(page, button(page, /^Try again/))
   await tap(page, button(page, /^Let it go/))
-  expect(await asked(page)).toEqual(['again w2', 'letGo w2'])
+  await expect.poll(() => asked(page)).toEqual(['again w2', 'letGo w2'])
 })
 
 test('two changed the same thing: neither goes without a word', async ({ page }) => {
@@ -108,10 +108,10 @@ test('two changed the same thing: neither goes without a word', async ({ page })
   const ask = page.getByRole('alertdialog', { name: 'agent-a changed the priority before your change came in' })
   await expect(ask).toContainText('You changed it at 3:20 PM, without internet. Which one counts?')
   await tap(page, ask.getByRole('button', { name: /^Keep High/ }))
-  expect(await asked(page)).toEqual(['both theirs'])
+  await expect.poll(() => asked(page)).toEqual(['both theirs'])
   await open(page, 'PhoneBoth')
   await tap(page, button(page, 'Later'))
-  expect(await asked(page)).toEqual(['both later'])
+  await expect.poll(() => asked(page)).toEqual(['both later'])
 })
 
 test('a phone that was canceled says so, and how it comes back', async ({ page }) => {

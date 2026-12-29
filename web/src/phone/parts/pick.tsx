@@ -33,7 +33,9 @@ interface PickProps {
 /** A list to choose from, each line high enough for a finger. A press chooses, and the arrow
     keys only go along the lines. */
 export function Pick({ label, choices, value, several = false, onPick }: PickProps) {
-  const groups = [...new Set(choices.map(({ group }) => group))]
+  // Those without a group first: below a group they would look as if they belonged to it.
+  const named = new Set(choices.flatMap(({ group }) => group ?? []))
+  const groups = [...(choices.some(({ group }) => group === undefined) ? [undefined] : []), ...named]
   const line = ({ id, name, icon, note, right }: Choice) => (
     <ListBoxItem key={id} id={id} textValue={name} className="line pick-line">
       {({ isSelected }) => (

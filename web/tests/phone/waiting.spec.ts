@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNothingCutOff } from '../well-made.ts'
-import { asked, expectAboveKeyboard, expectForFingers, expectInSight, expectMadeForAPhone, expectOnPage, inGroup, looks, meanwhile, open, press, tap, wereWriting } from './phone.ts'
+import { asked, expectAboveKeyboard, expectForFingers, expectInSight, expectMadeForAPhone, expectOnPage, expectUncovered, inGroup, looks, meanwhile, open, press, tap, wereWriting } from './phone.ts'
 
 // "Waiting on you" on the phone, with made-up things that wait.
 
@@ -90,7 +90,7 @@ test('a question is answered by a choice, with the advice first', async ({ page 
   await open(page, 'PhoneAsk', {}, {}, 'thing/ask-15')
   await expect(page.locator('.low button').first()).toHaveAccessibleName(/^Keep them for a day\s*agent-d’s pick$/)
   await tap(page, button(page, 'Remove them right away'))
-  expect(await asked(page)).toEqual(['answer 15 Remove them right away'])
+  await expect.poll(() => asked(page)).toEqual(['answer 15 Remove them right away'])
 })
 
 test('a question is answered in own words, over several lines, and only the button sends', async ({ page }) => {
@@ -102,7 +102,7 @@ test('a question is answered in own words, over several lines, and only the butt
   await own.pressSequentially('Then remove them.')
   expect(await asked(page)).toEqual([])
   await tap(page, button(page, 'Send'))
-  expect(await asked(page)).toEqual(['answer 15 Keep them for two days.\nThen remove them.'])
+  await expect.poll(() => asked(page)).toEqual(['answer 15 Keep them for two days.\nThen remove them.'])
 })
 
 test('words that were begun are still there after looking at something else', async ({ page }) => {
@@ -134,7 +134,7 @@ test('“Go through all” goes from one to the next, and ends in words', async 
   await expect(page.getByText('2 things wait until later. They stay where they are.')).toBeVisible()
   await tap(page, page.getByRole('link', { name: 'Back to them' }))
   await expect(page.getByRole('link', { name: 'Go through all 2' })).toBeVisible()
-  expect(await asked(page)).toEqual(['answer 15 Keep them for a day', 'check TST-6 as seen true Accepted.'])
+  await expect.poll(() => asked(page)).toEqual(['answer 15 Keep them for a day', 'check TST-6 as seen true Accepted.'])
 })
 
 test('an answer can be taken back from the next question, and not once its seconds are over', async ({ page }) => {
@@ -143,7 +143,7 @@ test('an answer can be taken back from the next question, and not once its secon
   await tap(page, button(page, /^Keep them for a day/))
   await tap(page, button(page, 'Take back: Keep them for a day'))
   await expect(heading(page, KEEP)).toBeVisible()
-  expect(await asked(page)).toEqual(['answer 15 Keep them for a day', 'takeBack 15'])
+  await expect.poll(() => asked(page)).toEqual(['answer 15 Keep them for a day', 'takeBack 15'])
   await tap(page, button(page, /^Keep them for a day/))
   await expect(heading(page, IMPORT)).toBeVisible()
   await page.clock.runFor(5000)
@@ -162,7 +162,7 @@ test('a check shows its proof, and Accept accepts it', async ({ page }) => {
   await expect(page.getByRole('img', { name: 'both-values.png' })).toBeVisible()
   await expectForFingers(page)
   await tap(page, button(page, 'Accept'))
-  expect(await asked(page)).toEqual(['fetch undo-on-the-board.mov', 'fetch both-values.png', 'check TST-6 as seen true Accepted.'])
+  await expect.poll(() => asked(page)).toEqual(['fetch undo-on-the-board.mov', 'fetch both-values.png', 'check TST-6 as seen true Accepted.'])
 })
 
 test('while the Mac sleeps a proof says when it comes, and all else can be done', async ({ page }) => {
@@ -170,7 +170,7 @@ test('while the Mac sleeps a proof says when it comes, and all else can be done'
   await expect(page.getByText('Comes when your Mac is back')).toHaveCount(2)
   await expect(button(page, /^Play undo-on-the-board.mov/)).toHaveCount(0)
   await tap(page, button(page, 'Accept'))
-  expect(await asked(page)).toEqual(['check TST-6 as seen true Accepted.'])
+  await expect.poll(() => asked(page)).toEqual(['check TST-6 as seen true Accepted.'])
 })
 
 test('sending back needs words, and “Cancel” keeps them', async ({ page }) => {
@@ -186,7 +186,7 @@ test('sending back needs words, and “Cancel” keeps them', async ({ page }) =
   await expect(sheet.getByRole('textbox')).toHaveValue('The card still shows the label.')
   await tap(page, sheet.getByRole('button', { name: 'Send it back' }))
   await expect(sheet).toHaveCount(0)
-  expect(await asked(page)).toEqual(['check TST-6 as seen false The card still shows the label.'])
+  await expect.poll(() => asked(page)).toEqual(['check TST-6 as seen false The card still shows the label.'])
 })
 
 for (const size of ['usual', 'least'] as const) {
@@ -199,8 +199,7 @@ for (const size of ['usual', 'least'] as const) {
     await expectInSight(page, { size }, covered)
     await open(page, 'PhoneAsk', { size }, { keyboard: '1' })
     await page.getByRole('textbox').click()
-    const box = await page.locator('.field-box').boundingBox()
-    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual((size === 'usual' ? 844 : 568) - covered)
+    await expectUncovered(page.locator('.field-box'), size)
   })
 }
 
@@ -227,13 +226,13 @@ test('“That’s not what I said” opens the question again, and it is answere
   await tap(page, button(page, 'That’s not what I said'))
   await expect(page.getByRole('main').getByText('agent-a is told that you didn’t say that. The question is open again.')).toBeVisible()
   await tap(page, button(page, 'No, keep them'))
-  expect(await asked(page)).toEqual(['notMine 6', 'answer 6 No, keep them'])
+  await expect.poll(() => asked(page)).toEqual(['notMine 6', 'answer 6 No, keep them'])
 })
 
 test('an answer that was passed on can be made one’s own', async ({ page }) => {
   await open(page, 'PhoneSaid')
   await tap(page, button(page, 'Yes, I said that'))
-  expect(await asked(page)).toEqual(['mine 6'])
+  await expect.poll(() => asked(page)).toEqual(['mine 6'])
 })
 
 test('of an answer without its words nobody can say yes to anything', async ({ page }) => {
@@ -241,7 +240,7 @@ test('of an answer without its words nobody can say yes to anything', async ({ p
   await expect(button(page, 'Yes, I said that')).toHaveCount(0)
   await page.getByRole('textbox', { name: 'What you answered' }).fill('Only the merged ones')
   await tap(page, button(page, 'Send'))
-  expect(await asked(page)).toEqual(['answer 7 Only the merged ones'])
+  await expect.poll(() => asked(page)).toEqual(['answer 7 Only the merged ones'])
 })
 
 test('a no of the Mac stands where the answer was given, and the words stay', async ({ page }) => {
@@ -325,7 +324,7 @@ test('while an answer is on its way no other goes out, and what is written on st
   await page.getByRole('textbox').pressSequentially(', but not all')
   await meanwhile(page, 'answers')
   await expect(heading(page, IMPORT)).toBeVisible()
-  expect(await asked(page)).toEqual(['answer 15 Keep them'])
+  await expect.poll(() => asked(page)).toEqual(['answer 15 Keep them'])
   await tap(page, page.getByRole('link', { name: 'Waiting', exact: true }))
   await expect(wereWriting(page)).toContainText('Keep them, but not all')
 })
@@ -335,7 +334,7 @@ test('the Mac may take its time: until then nothing is pressed twice', async ({ 
   await tap(page, button(page, 'Remove them right away'))
   await expect(button(page, /^Keep them for a day/)).toHaveAttribute('aria-disabled', 'true')
   await expect(heading(page, IMPORT)).toBeVisible()
-  expect(await asked(page)).toEqual(['answer 15 Remove them right away'])
+  await expect.poll(() => asked(page)).toEqual(['answer 15 Remove them right away'])
 })
 
 test('nothing is sent back while Accept is on its way', async ({ page }) => {
@@ -402,6 +401,7 @@ test('a question that goes to another group keeps the focus', async ({ page }) =
   await link.focus()
   await meanwhile(page, 'waits again')
   await expect(inGroup(page, 'On its way').filter({ hasText: 'TST-15' })).toHaveCount(1)
+  await expect(page.locator('.rows h2')).toHaveText(['To answer 2', 'To check 1', 'Passed on for you 1', 'On its way 1'])
   await expect(link).toBeFocused()
 })
 
@@ -420,7 +420,7 @@ test('each of two answers waits for its own seconds, and can be taken back by it
   await expect(button(page, 'Take back: Keep them for a day')).toHaveCount(0)
   await tap(page, button(page, 'Take back: Hand it over'))
   await expect(heading(page, IMPORT)).toBeVisible()
-  expect(await asked(page)).toEqual(['answer 15 Keep them for a day', 'answer 21 Hand it over', 'takeBack 21'])
+  await expect.poll(() => asked(page)).toEqual(['answer 15 Keep them for a day', 'answer 21 Hand it over', 'takeBack 21'])
 })
 
 test('an answer stays on its way while another one is sent', async ({ page }) => {
@@ -447,7 +447,7 @@ test('what you began to write on the Mac about the work is shown, and goes along
   await expect(saw).toBeFocused()
   await saw.fill('I tried it with two labels.')
   await tap(page, button(page, 'Accept'))
-  expect(await asked(page)).toEqual(['check TST-6 as seen true I tried it with two labels.'])
+  await expect.poll(() => asked(page)).toEqual(['check TST-6 as seen true I tried it with two labels.'])
   await tap(page, page.getByRole('link', { name: 'Waiting', exact: true }))
   await expect(wereWriting(page)).toHaveCount(0)
 })

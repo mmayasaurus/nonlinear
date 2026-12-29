@@ -56,9 +56,9 @@ export function Crew({ around, members, saidOf, projects, useAllDrafts, write }:
   }
   const here = members.filter(({ on_shift }) => on_shift)
   const groups = [
-    { name: 'Needs you', all: here.filter((one) => doingSaid(one, projects).needsYou) },
-    { name: 'At work', all: here.filter((one) => !doingSaid(one, projects).needsYou) },
-    { name: 'Not on shift', all: members.filter(({ on_shift }) => !on_shift) },
+    { id: 'needs_you', name: 'Needs you', all: here.filter((one) => doingSaid(one, projects).needsYou) },
+    { id: 'at_work', name: 'At work', all: here.filter((one) => !doingSaid(one, projects).needsYou) },
+    { id: 'off_shift', name: 'Not on shift', all: members.filter(({ on_shift }) => !on_shift) },
   ].filter(({ all }) => all.length > 0)
   return (
     <Place name="Crew" tab="crew" around={around}>
@@ -68,7 +68,7 @@ export function Crew({ around, members, saidOf, projects, useAllDrafts, write }:
       {groups.length > 0 && (
         <Groups
           className="rows"
-          groups={groups.map(({ name, all }) => ({ name, rows: all.map((one) => ({ key: one.crew.id, row: <Member one={one} href={around.to.agent(one.crew.id)} saidOf={saidOf} projects={projects} /> })) }))}
+          groups={groups.map(({ id, name, all }) => ({ id, name, rows: all.map((one) => ({ key: one.crew.id, row: <Member one={one} href={around.to.agent(one.crew.id)} saidOf={saidOf} projects={projects} /> })) }))}
         />
       )}
       <LostAmongAll useAllDrafts={useAllDrafts} write={write} gone={gone} />

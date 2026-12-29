@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { asked, expectInSight, expectMadeForAPhone, looks, meanwhile, open, tap } from './phone.ts'
+import { asked, expectInSight, expectMadeForAPhone, expectUncovered, looks, meanwhile, open, tap } from './phone.ts'
 
 // A new issue from the phone.
 
@@ -24,7 +24,7 @@ test('a title is enough', async ({ page }) => {
   await title(page).fill('Show the time\nof the last backup')
   await expect(title(page)).toHaveValue('Show the time of the last backup')
   await tap(page, button(page, 'Create it'))
-  expect(await asked(page)).toEqual(['create ["Show the time of the last backup",null,3,[],1,null]'])
+  await expect.poll(() => asked(page)).toEqual(['create ["Show the time of the last backup",null,3,[],1,null]'])
   await expect(page.getByRole('heading', { name: 'Issues' })).toBeVisible()
 })
 
@@ -41,7 +41,7 @@ test('each value is chosen by a press', async ({ page }) => {
   await tap(page, button(page, 'Done'))
   await expect(button(page, 'Label: Import')).toBeVisible()
   await tap(page, button(page, 'Create it'))
-  expect(await asked(page)).toEqual(['create ["A",1,1,[2],null,null]'])
+  await expect.poll(() => asked(page)).toEqual(['create ["A",1,1,[2],null,null]'])
 })
 
 test('“Cancel” keeps what was written', async ({ page }) => {
@@ -66,12 +66,10 @@ test('“Create it” sits above the keyboard, also under a long text', async ({
   await open(page, 'PhoneNew', {}, { keyboard: '1' })
   await title(page).fill('A title that goes over two lines, because it is a long one')
   await page.getByRole('textbox', { name: 'What is it about?' }).fill(Array.from({ length: 30 }, (_, i) => `Line ${String(i)}`).join('\n'))
-  const box = await button(page, 'Create it').boundingBox()
-  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(844 - 292)
+  await expectUncovered(button(page, 'Create it'), 'usual')
   await open(page, 'PhoneNew', { size: 'least' }, { keyboard: '1' })
   await title(page).fill('A title that goes over two lines')
-  const small = await button(page, 'Create it').boundingBox()
-  expect((small?.y ?? 0) + (small?.height ?? 0)).toBeLessThanOrEqual(568 - 260)
+  await expectUncovered(button(page, 'Create it'), 'least')
   await expectInSight(page, { size: 'least' }, 260)
 })
 

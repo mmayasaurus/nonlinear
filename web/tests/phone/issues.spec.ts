@@ -44,6 +44,7 @@ test('what waits to be sent stands at its issue', async ({ page }) => {
 
 test('the filter counts at once, says that it is on, and goes again', async ({ page }) => {
   await open(page, 'PhoneList')
+  await expect(page.locator('.phone-issues li[data-key]').last()).toBeVisible()
   const all = await page.locator('.phone-issues li[data-key]').count()
   await tap(page, button(page, 'Filter'))
   await tap(page, button(page, /^Status/))
@@ -110,4 +111,19 @@ test('a line that goes to another group keeps the focus', async ({ page }) => {
   await meanwhile(page, 'goes on')
   await expect(inGroup(page, 'In review').filter({ hasText: 'TST-14' })).toHaveCount(1)
   await expect(link).toBeFocused()
+})
+
+test('two groups can have one name, and each heading goes with its own group', async ({ page }) => {
+  await open(page, 'PhoneListTwoTeams')
+  const headings = page.locator('.phone-issues h2')
+  // One team's "In review" is a kind of progress, and it calls a status "Stuck".
+  await expect(headings).toHaveText([/^Stuck 1$/, /^In progress 3$/, /^In review 2$/, /^In review 2$/, /^Needs a check 3$/, /^Stuck 1$/, /^To do 1$/, /^Done \d$/])
+  await meanwhile(page, 'next goes on')
+  await expect(headings).toHaveText([/^Stuck 1$/, /^In progress 4$/, /^In review 1$/, /^In review 2$/, /^Needs a check 3$/, /^Stuck 1$/, /^To do 1$/, /^Done \d$/])
+  await expect(inGroup(page, 'In progress').filter({ hasText: 'WEB-1' })).toHaveCount(1)
+  await expect(inGroup(page, 'In review 1')).toContainText(['WEB-2'])
+  await meanwhile(page, 'next goes on')
+  await expect(headings).toHaveText([/^Stuck 1$/, /^In progress 5$/, /^In review 2$/, /^Needs a check 3$/, /^Stuck 1$/, /^To do 1$/, /^Done \d$/])
+  await meanwhile(page, 'next goes on')
+  await expect(headings).toHaveText([/^Stuck 1$/, /^In progress 6$/, /^In review 2$/, /^Needs a check 3$/, /^To do 1$/, /^Done \d$/])
 })

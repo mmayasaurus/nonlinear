@@ -59,7 +59,7 @@ test('scanning: a photo of the picture does it too, and so does the code', async
   const picks = page.waitForEvent('filechooser')
   await tap(page, button(page, 'Use a photo'))
   await (await picks).setFiles({ name: 'picture.png', mimeType: 'image/png', buffer: Buffer.from('x') })
-  expect(await asked(page)).toEqual(['photo picture.png'])
+  await expect.poll(() => asked(page)).toEqual(['photo picture.png'])
   await tap(page, page.getByRole('link', { name: 'Paste the code' }))
   await expect(page.getByRole('heading', { name: 'Paste the code' })).toBeVisible()
 })
@@ -74,7 +74,7 @@ test('the code is pasted by the button, or typed', async ({ page }) => {
   await tap(page, button(page, 'Paste'))
   await page.getByRole('textbox', { name: 'The code' }).fill('nl1.abc')
   await tap(page, button(page, 'Use this code'))
-  expect(await asked(page)).toEqual(['paste', 'use nl1.abc'])
+  await expect.poll(() => asked(page)).toEqual(['paste', 'use nl1.abc'])
   await expect(page.getByRole('heading', { name: 'Does your Mac show the same number?' })).toBeVisible()
 })
 
@@ -99,7 +99,7 @@ test('the six digits are read one by one, and “different” ends it', async ({
   await tap(page, button(page, 'The numbers are different'))
   await expect(page.getByRole('heading', { name: 'This phone isn’t paired' })).toBeVisible()
   await expect(page.getByText(/Then nobody is let in/)).toBeVisible()
-  expect(await asked(page)).toEqual(['different'])
+  await expect.poll(() => asked(page)).toEqual(['different'])
 })
 
 test('paired: the iPhone is asked only after a press', async ({ page }) => {
@@ -108,7 +108,7 @@ test('paired: the iPhone is asked only after a press', async ({ page }) => {
   await expect(page.getByText('What is in your issues never stands on the locked screen.')).toBeVisible()
   expect(await asked(page)).toEqual([])
   await tap(page, button(page, 'Yes, let my iPhone ask'))
-  expect(await asked(page)).toEqual(['askIPhone'])
+  await expect.poll(() => asked(page)).toEqual(['askIPhone'])
   await tap(page, page.getByRole('link', { name: 'Not now' }))
   await expect(page.getByRole('heading', { name: 'Waiting on you' })).toBeVisible()
 })
@@ -123,15 +123,17 @@ test('a real keyboard makes the page lower, and it is as high as before once tha
     Object.defineProperty(seen, 'height', { configurable: true, get: () => window.innerHeight - much })
     seen.dispatchEvent(new Event('resize'))
   }, much)
-  expect(await high()).toBe(844)
+  await expect.poll(high).toBe(844)
   // A number alone is no keyboard: nobody writes.
   await covers(300)
   expect(await high()).toBe(844)
   await page.getByRole('textbox').focus()
   await covers(336)
   await expect.poll(high).toBe(508)
-  const box = await button(page, 'Paste').boundingBox()
-  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(508)
+  await expect.poll(async () => {
+    const box = await button(page, 'Paste').boundingBox()
+    return box ? box.y + box.height : Infinity
+  }).toBeLessThanOrEqual(508)
   // On iOS 26 some 24 pixels can stay after it.
   await covers(24)
   await expect.poll(high).toBe(844)

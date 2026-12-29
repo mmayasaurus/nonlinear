@@ -47,11 +47,11 @@ export function Waiting({ around, asks, checks, crew, knowsAll, useAllDrafts, wr
   const going = [...sorted.question, ...sorted.check, ...sorted.said].filter(isOnItsWay)
   const all = toGoThrough({ asks, checks, waits: around.waits })
   const groups = [
-    { name: 'From Nonlinear', things: left(sorted.notice) },
-    { name: 'To answer', things: left(sorted.question) },
-    { name: 'To check', things: left(sorted.check) },
-    { name: 'Passed on for you', things: left(sorted.said) },
-    { name: 'On its way', things: going },
+    { id: 'notice', name: 'From Nonlinear', things: left(sorted.notice) },
+    { id: 'question', name: 'To answer', things: left(sorted.question) },
+    { id: 'check', name: 'To check', things: left(sorted.check) },
+    { id: 'said', name: 'Passed on for you', things: left(sorted.said) },
+    { id: 'going', name: 'On its way', things: going },
   ].filter(({ things }) => things.length > 0)
   return (
     <Place
@@ -62,7 +62,7 @@ export function Waiting({ around, asks, checks, crew, knowsAll, useAllDrafts, wr
       low={all.length > 0 ? <Big look="yes" href={around.to.through}>{all.length === 1 ? 'Look at it' : `Go through all ${String(all.length)}`}</Big> : undefined}
     >
       {groups.length === 0 ? <NothingWaits /> : (
-        <Groups className="rows" groups={groups.map(({ name, things }) => ({ name, rows: things.map((thing) => ({ key: thing.key, row: <Row thing={thing} around={around} crew={crew} /> })) }))} />
+        <Groups className="rows" groups={groups.map(({ id, name, things }) => ({ id, name, rows: things.map((thing) => ({ key: thing.key, row: <Row thing={thing} around={around} crew={crew} /> })) }))} />
       )}
       <Lost {...{ asks, checks, knowsAll, useAllDrafts, write }} useUnsaved={useNone} />
     </Place>
