@@ -65,8 +65,8 @@ lane M     13's Task 1 after 1b's 9 to 18b and before its 19 ▸ 13's part two a
 lane N     finding things: trial done ▸ issues, decisions and comments after 1b's 20 ▸ pages with 7a's 4 to 6, folders with 7b ▸ the map of the code after 11a ▸ code by meaning (off at first)
 later      5;  12a + crew ▸ 6a (does not wait for 5, see 2026-12-28-one-page-several-plans.md);  the canvas, second part;  7;  9a to 9f beside each other;  10
            12a ▸ "Automatic" (6c);  12b ▸ instructions (6c);  6b ▸ 6c ▸ 6d, with 11a's 3 and 4 and 9c's 2 to 4 before 6d
-           9e's 9 and 10, and 12a ▸ 9e's 10b and 10c;  2, 7 and 12a ▸ 9f's 6b ▸ the first half of its part two ▸ 9g;  10 ▸ 9f's 13b
-           9h's part one now, its task 5 before 4's 5;  9h's 12 with 4's 3 and 9;  9h's 22 and 23 before 6b's first real goal
+           9e's 10b after 1b, before its 7;  9e's 9, 10 and 10b, and 12a ▸ its 10c;  2, 7 and 12a ▸ 9f's 6b ▸ the first half of its part two ▸ 9g;  10 ▸ 9f's 13b
+           9h's part one now, its task 5 before 4's 5, its 4 before 9b's 4;  9h's 12 with 4's 3 and 9;  9h's 22 and 23 before 6b's first real goal
 last       14, add-ons  ·  15, a Windows version
 ```
 
@@ -74,7 +74,7 @@ last       14, add-ons  ·  15, a Windows version
 
 1. **One piece, one branch, one worktree, one pull request.** A piece that needs another one's code waits until that is merged.
 2. **Shared places have one owner at a time:** the database's tables (`migrations/`), `crates/wire/src/call.rs`, and in the window `parts/`, `store/` and `keys.ts`. Whoever needs a change there makes it first, small, in a pull request of its own.
-3. **After the first real use (1b, Task 20) the tables only change by numbered files.** The number is given when a pull request is merged, not when it is begun.
+3. **After the first real use (1b, Task 20) the tables only change by numbered files.** The number is given when a pull request is merged, not when it is begun. Each also gets its line in `backup_needs.rs`, or no copy counts as readable any more. A table that names a stored file goes into `FileTable` in `files.rs`, with the size and an index by `sha`, or that file is in no backup.
 4. **Three or four builders at once** on one Mac, and long test runs one after another. More makes the tests slow, and then they fail for no reason.
 5. **Every piece keeps its own check:** built with the tests first, read by somebody who didn't build it, all tests run once more before it is merged. What touches the database, keys, the internet or removing files is also attacked by a fresh agent. A screen isn't, but it is used once by hand.
 6. **Whoever builds something that gets connected brings its walk in the same pull request:** the steps as data, and what each one is looked at with. The part for it is made once, in [stage 2](2026-12-26-stage-2-the-phone.md), Task 10b. Somebody who has never done it goes through the walk once before it is merged, and every stop is mended. A walk names its chapter in the setup of [stage 13](2026-12-27-stage-13-for-everybody.md), so it can't be forgotten there. Which kinds of connection there are stands in one place, in stage 13's Task 1.
