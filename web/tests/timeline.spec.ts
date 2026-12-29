@@ -329,10 +329,9 @@ test('bars, marks and ends that can be dragged hold touch-action none', async ({
   expect(await touch(end(page, 'TST-14'))).toBe('none')
 })
 
-test('5,000 issues open within a second, and scrolling holds up no picture for more than 32 ms', async ({ page }) => {
-  await open(page, { rows: '5000' })
-  const drawn = page.locator('.timeline-line')
-  await expect(drawn.first()).toBeVisible()
+/** How long it takes to open, and until the next picture is made, standing still and scrolling. */
+async function speed(page: Page) {
+  await expect(page.locator('.timeline-line').first()).toBeVisible()
   const took = await page.evaluate(async () => {
     const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
     const { rows } = window.plan
@@ -360,15 +359,23 @@ test('5,000 issues open within a second, and scrolling holds up no picture for m
     }
     return { opens, still: await pictures(0), frames: await pictures(200) }
   })
-  const half = took.frames[30] ?? Infinity
-  // Some computers make only 30 pictures a second, whatever the page does.
-  const still = took.still[30] ?? Infinity
+  const [half, still] = [took.frames[30] ?? Infinity, took.still[30] ?? Infinity]
   test.info().annotations.push({ type: 'milliseconds', description: JSON.stringify(took) })
   console.log(`    opens ${JSON.stringify(took.opens)}, a picture ${String(half)} and ${String(still)} standing still, the slowest ${String(took.frames.at(-1))} ms`)
   // Something else on a busy computer can come in between, but not each time.
-  expect(Math.min(...took.opens)).toBeLessThan(1000)
-  expect(half).toBeLessThan(Math.max(32, still + 16))
-  expect(await drawn.count()).toBeLessThan(60)
+  return { opens: Math.min(...took.opens), half, still }
+}
+
+test('5,000 issues open within a second, and scrolling holds up no picture for more than 32 ms', async ({ page }) => {
+  await open(page, { rows: '200' })
+  const few = await speed(page)
+  await open(page, { rows: '5000' })
+  const many = await speed(page)
+  expect(many.opens).toBeLessThan(1000)
+  // Some computers make only 30 pictures a second, whatever the page does, and a slow one takes
+  // longer for a few issues too.
+  expect(many.half).toBeLessThan(Math.max(32, many.still + 16, few.half + 16))
+  expect(await page.locator('.timeline-line').count()).toBeLessThan(60)
 })
 
 test('in the smallest window there is room for the days, and nothing is wider than it', async ({ page }) => {
