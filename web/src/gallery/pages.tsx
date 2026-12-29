@@ -6,6 +6,7 @@ import { AnyTexts } from './any-texts.tsx'
 import { asked } from './asked.ts'
 import { CrewScreens } from './crew.tsx'
 import { Gallery } from './gallery.tsx'
+import { IconSets } from './icon-sets.tsx'
 import { IssueGallery } from './issue.tsx'
 import { Issues } from './issues.tsx'
 import { Lines } from './lines.tsx'
@@ -30,6 +31,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },
   ...Object.fromEntries(Object.keys(screens).map((name) => [name, { about: 'One of “waiting”', show: () => <OneScreen name={name} /> }])),
   new: { about: 'New issue, the command menu, Search and the shortcuts', show: () => <NewAndFindAlone /> },
+  icons: { about: 'Every icon in every set', show: () => <IconSets /> },
   shared: { about: 'What all screens share', show: () => <Shared /> },
   parts: { about: 'Every place where somebody’s text can stand', show: () => <AnyParts /> },
   texts: { about: 'Any text, as an agent may write it', show: () => <AnyTexts /> },

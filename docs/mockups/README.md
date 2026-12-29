@@ -255,6 +255,7 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 - Agents may fill in own fields, never over what the owner wrote, and each field has a switch for it.
 - Shift-Option-Command-N opens the small window from any app.
 - With favorites in the sidebar, "On shift now" is one line of faces.
+- In Stamp, the paper clip has a thinner line, the pieces of the dashed square end flat, and the pointer over a screen has a gap around it. With the thick line of the others they lost their shape.
 
 ### Stages 5 and 6: rooms and the orchestrator
 

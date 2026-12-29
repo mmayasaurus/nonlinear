@@ -40,7 +40,9 @@ pub fn run() -> ExitCode {
     // These two aren't typed by anybody. They have rules of their own about what they
     // may print and how they end, so they come before everything that could print.
     let code = match given.split_first() {
-        Some((first, rest)) if first == hook::NAME && !hook::asks_for_help(rest) => hook::run(rest),
+        Some((first, rest)) if first == hook::NAME && !hook::asks_for_help(rest) => {
+            hook::run(&given)
+        }
         Some((first, rest)) if first == follow::NAME => follow::run(rest),
         _ => run_with(&given, args::wants_json),
     };
