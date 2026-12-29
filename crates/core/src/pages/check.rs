@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use super::compare::{Part, Side, plain_ends, says, says_enough, tick};
 use super::join::{Joined, LONG};
 use super::pieces::PieceKind;
+use super::words::words_of;
 
 /// Where something is wrong: a part of the joined text, or one of a side that isn't in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +54,7 @@ pub(super) fn look<'t>(sides: [&Side<'t>; 3], joined: &Joined, now: &Side<'t>) -
     let named = Named::of(&four, joined);
     let known = four.known_by_place(&still, &named);
     let mut wrong = four.miscounted(&still, &named, &known);
+    wrong.extend(four.doubled_points());
     wrong.extend(four.out_of_order(&still));
     wrong.extend(four.out_of_place(&still, &named));
     wrong
@@ -99,14 +101,24 @@ impl<'s, 't> Four<'s, 't> {
         // If one only ticked a box and the other wrote other words into it, the box has both. So
         // the words of the one are there with another tick, and the tick with other words.
         let mut mixed: HashMap<(Cow<str>, bool), usize> = HashMap::new();
-        let mut new_ticks = [0_usize; 2];
+        let mut new_ticks = [[0_usize; 2]; 3];
         for (key, at) in self.places.iter().enumerate() {
             let part = self.part(key);
             if let Some(ticked) = tick(part.kind)
                 && at[BASE].is_empty()
                 && self.other_ticks(key).is_empty()
             {
-                new_ticks[usize::from(ticked)] += at[NOW].len();
+                // A tick with new words either came from one side or was
+                // put together here. A box both wrote is already spoken for.
+                let writer = match (at[FIRST].is_empty(), at[SECOND].is_empty()) {
+                    (true, true) => Some(0),
+                    (false, true) => Some(FIRST),
+                    (true, false) => Some(SECOND),
+                    (false, false) => None,
+                };
+                if let Some(writer) = writer {
+                    new_ticks[writer][usize::from(ticked)] += at[NOW].len();
+                }
             }
             let is_nobodys = at[BASE].len() + at[FIRST].len() + at[SECOND].len() == 0;
             if !is_nobodys {
@@ -143,9 +155,21 @@ impl<'s, 't> Four<'s, 't> {
                     missing -= used;
                 }
                 if !self.other_ticks(key).is_empty() {
-                    // A tick on another old box is already spoken for. Only a
-                    // box with new words could have taken this one's tick.
-                    missing = missing.saturating_sub(new_ticks[usize::from(ticked)]);
+                    // Whoever ticked it can't also have written the new words.
+                    // Use each tick once, saving the ones we joined for last.
+                    let other = if first > base && second <= base {
+                        SECOND
+                    } else if second > base && first <= base {
+                        FIRST
+                    } else {
+                        0
+                    };
+                    for writer in [other, 0] {
+                        let left = &mut new_ticks[writer][usize::from(ticked)];
+                        let used = missing.min(*left);
+                        *left -= used;
+                        missing -= used;
+                    }
                 }
             }
             if missing > 0 {
@@ -160,6 +184,37 @@ impl<'s, 't> Four<'s, 't> {
             };
             if base + first + second > 0 && now > most + named.first[key] {
                 wrong.extend(at[NOW].iter().map(|&at| Wrong::There(at)));
+            }
+        }
+        wrong
+    }
+
+    /// A word alone can't say which point got a tick. But if it belongs
+    /// to just one point in each text, two copies are a reason to ask.
+    fn doubled_points(&self) -> Vec<Wrong> {
+        let mut words = HashMap::new();
+        for ((label, _), &key) in &self.numbers {
+            let part = self.part(key);
+            if !matches!(part.kind, PieceKind::Item { .. }) {
+                continue;
+            }
+            for word in words_of(super::compare::without_number(label, part.kind)) {
+                let at = words.entry(word).or_insert([None; TEXTS]);
+                for (text, positions) in self.places[key].iter().enumerate() {
+                    for &pos in positions {
+                        if at[text] != Some(pos) {
+                            at[text] = Some(if at[text].is_none() { pos } else { usize::MAX });
+                        }
+                    }
+                }
+            }
+        }
+        let mut wrong = Vec::new();
+        for positions in words.into_values() {
+            if let [Some(was), Some(first), Some(second), Some(usize::MAX)] = positions
+                && ![was, first, second].contains(&usize::MAX)
+            {
+                wrong.push(Wrong::OfSecond(second));
             }
         }
         wrong
@@ -236,19 +291,38 @@ impl<'s, 't> Four<'s, 't> {
     /// No two stand in an order that neither side had.
     fn out_of_order(&self, still: &Still) -> Vec<Wrong> {
         // Where more was moved than stayed, nobody can say which of them stayed.
-        if still.moved > still.of[BASE].len() {
-            return Vec::new();
-        }
+        let in_order = still.moved <= still.of[BASE].len();
         let mut wrong = Vec::new();
         for two in still.of[NOW].windows(2) {
-            if two[0] > two[1] {
+            if in_order && two[0] > two[1] {
                 wrong.push(Wrong::There(two[1]));
             }
         }
         if !wrong.is_empty() {
             return wrong;
         }
-        for at in &self.places {
+        // Even if both moved many points, a new one belongs under
+        // the heading where it was written, if that heading stayed.
+        let sections = self.parts.each_ref().map(|parts| {
+            let mut heading = None;
+            parts
+                .iter()
+                .map(|&key| {
+                    match self.part(key).kind {
+                        PieceKind::Heading(_) => {
+                            heading = self.places[key]
+                                .iter()
+                                .all(|at| at.len() == 1)
+                                .then_some(key)
+                        }
+                        PieceKind::Item { .. } => {}
+                        _ => heading = None,
+                    }
+                    heading
+                })
+                .collect::<Vec<_>>()
+        });
+        for (key, at) in self.places.iter().enumerate() {
             // Something new that is there once stands between the same two as where it was
             // written.
             let writer = match [BASE, FIRST, SECOND, NOW].map(|text| at[text].len()) {
@@ -258,7 +332,16 @@ impl<'s, 't> Four<'s, 't> {
             };
             let (was, now) = (at[writer][0], at[NOW][0]);
             let gap = still.gap(writer, was);
-            if gap != still.gap(NOW, now) && self.hangs_on_still(still, writer, was, gap) {
+            let crossed = matches!(self.part(key).kind, PieceKind::Item { .. })
+                && sections[writer][was].is_some()
+                && sections[NOW][now].is_some()
+                && sections[writer][was] != sections[NOW][now]
+                && self.other_ticks(key).is_empty();
+            if crossed
+                || in_order
+                    && gap != still.gap(NOW, now)
+                    && self.hangs_on_still(still, writer, was, gap)
+            {
                 wrong.push(Wrong::There(now));
             }
         }
@@ -347,11 +430,10 @@ impl<'s, 't> Four<'s, 't> {
                     && are_new
                     && !self.is_mixture([base, first, second])
                 {
-                    // The second one took this piece out and the question already
-                    // says so. What came to stand here can be the next piece.
-                    let words = |text: usize| self.sides[text].parts[ranges[text].start + i].words;
+                    // The question already covers this removal. The other
+                    // version of the piece may have moved out of this gap.
                     if self.places[base][BASE].len() == 1
-                        && named.removed.contains(&(words(BASE), words(FIRST)))
+                        && named.removed.contains(self.part(base).words)
                     {
                         continue;
                     }
@@ -435,8 +517,8 @@ impl Still {
 struct Named<'a> {
     first: Vec<usize>,
     second: Vec<usize>,
-    /// The old words and the first one's where the second one took them out.
-    removed: HashSet<(&'a str, &'a str)>,
+    /// The old words where one side took the piece out.
+    removed: HashSet<&'a str>,
 }
 
 impl<'a> Named<'a> {
@@ -447,8 +529,8 @@ impl<'a> Named<'a> {
             removed: joined
                 .places
                 .iter()
-                .filter(|place| place.second.is_none())
-                .filter_map(|place| Some((place.was.as_deref()?, place.first.as_deref()?)))
+                .filter(|place| place.first.is_none() != place.second.is_none())
+                .filter_map(|place| place.was.as_deref())
                 .collect(),
         };
         if joined.places.is_empty() {

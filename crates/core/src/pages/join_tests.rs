@@ -2456,3 +2456,218 @@ fn pages_that_are_hard_to_compare_dont_take_long() {
         assert!(took < Duration::from_millis(2_000 * slower), "{took:?}");
     }
 }
+
+#[test]
+fn a_word_in_another_section_doesnt_move_a_new_box() {
+    let base = "## Release\n- [ ] check the build\n- [ ] write release notes\n\n## Later\n- [ ] notify team\n";
+    let changed = base.replace("check the build", "check build") + "- [ ] update the docs\n";
+    let ticked = base.replacen("[ ]", "[x]", 1);
+    let more = base.replace("the build", "the build\n- [ ] run smoke test");
+    for (other, both) in [
+        (ticked, changed.replacen("[ ]", "[x]", 1)),
+        (
+            more,
+            changed.replace("check build", "check build\n- [ ] run smoke test"),
+        ),
+    ] {
+        joins(base, &changed, &other, &both);
+        joins(base, &other, &changed, &both);
+    }
+}
+
+#[test]
+fn a_box_that_became_a_point_isnt_a_new_box() {
+    let base = "- [ ] buy milk\n- [ ] walk the dog\n";
+    let ticked = "- [x] buy milk\n- [ ] walk the dog\n";
+    let plain = "- buy milk\n- [ ] walk the dog\n- [ ] buy bread\n";
+    let both = "- [x] buy milk\n- [ ] walk the dog\n- [ ] buy bread\n";
+    asks(
+        [base, ticked, plain],
+        both,
+        [
+            Some("- [ ] buy milk"),
+            Some("- [x] buy milk"),
+            Some("- buy milk"),
+        ],
+    );
+    asks(
+        [base, plain, ticked],
+        plain,
+        [
+            Some("- [ ] buy milk"),
+            Some("- buy milk"),
+            Some("- [x] buy milk"),
+        ],
+    );
+}
+
+#[test]
+fn a_new_heading_below_the_title_isnt_the_new_title() {
+    let body = "\n\nBody stays here.\n";
+    let (old, ours, theirs) = ("# Old page", "# Our new page", "# A much longer new page");
+    for added in ["# Summary", "## Old page", "## Summary"] {
+        let base = format!("{old}{body}");
+        let first = format!("{ours}{body}");
+        let second = format!("{theirs}\n\n{added}{body}");
+        let both = format!("{ours}\n\n{added}{body}");
+        asks(
+            [&base, &first, &second],
+            &both,
+            [Some(old), Some(ours), Some(theirs)],
+        );
+        asks(
+            [&base, &second, &first],
+            &second,
+            [Some(old), Some(theirs), Some(ours)],
+        );
+    }
+}
+
+#[test]
+fn a_removed_heading_below_the_title_isnt_the_old_title() {
+    let base = "# Alpha\n## Beta\n\nBody stays here.\n";
+    let first = "# Alpha revised\n## Beta\n\nBody stays here.\n";
+    let second = "# Delta\n\nBody stays here.\n";
+    let both = "# Alpha revised\n\nBody stays here.\n";
+    asks(
+        [base, first, second],
+        both,
+        [Some("# Alpha"), Some("# Alpha revised"), Some("# Delta")],
+    );
+    asks(
+        [base, second, first],
+        second,
+        [Some("# Alpha"), Some("# Delta"), Some("# Alpha revised")],
+    );
+}
+
+#[test]
+fn an_unsure_move_leaves_the_tick_in_the_question() {
+    let base = "- [ ] a\n- [ ] keep one\n- [ ] keep two\n";
+    let moved = "- [ ] keep one\n- [ ] keep two\n- [ ] a\n";
+    let ticked = "- [x] a b\n- [ ] keep one\n- [ ] keep two\n";
+    for (first, second, ours, theirs) in [
+        (moved, ticked, "- [ ] a", "- [x] a b"),
+        (ticked, moved, "- [x] a b", "- [ ] a"),
+    ] {
+        let joined = asks(
+            [base, first, second],
+            first,
+            [Some("- [ ] a"), Some(ours), Some(theirs)],
+        );
+        assert_eq!(piece(&joined, joined.places[0].piece.unwrap()), ours);
+    }
+}
+
+#[test]
+fn a_word_twice_in_the_same_box_still_belongs_to_it() {
+    let base = "- [ ] check check\n- gone\n";
+    let ticked = "- [x] check check\n- gone\n";
+    let changed = "- new\n- [ ] check check now\n";
+    let both = "- new\n- [x] check check now\n";
+    joins(base, changed, ticked, both);
+    joins(base, ticked, changed, both);
+}
+
+#[test]
+fn a_question_about_a_moved_paragraph_doesnt_take_in_the_new_point() {
+    let base = "First paragraph here.\n\nSecond paragraph here.\n\nKeep me steady.\n\nThird paragraph here.\n";
+    let first =
+        "Second paragraph revised.\n\n- new item\n\nKeep me steady.\n\nThird paragraph here.\n";
+    let second = "- added at top\n\nSecond paragraph here.\n\nKeep me steady.\n\nThird paragraph here.\n\nFirst paragraph edited.\n";
+    for (a, b) in [(first, second), (second, first)] {
+        let joined = join(base, a, b);
+        assert_eq!(joined.places.len(), 1, "{joined:?}");
+        assert_eq!(
+            joined.places[0].was.as_deref(),
+            Some("First paragraph here.")
+        );
+        for line in ["- added at top", "Second paragraph revised.", "- new item"] {
+            assert_eq!(joined.text.matches(line).count(), 1, "{joined:?}");
+        }
+    }
+}
+
+#[test]
+fn two_nearly_equal_matches_leave_the_tick_in_question() {
+    let base = "- [ ] check the build now\n";
+    let ticked = "- [x] check the build now\n";
+    let changed = "- [ ] check the build now twice\n- [ ] check the build now again today\n";
+    for (a, b) in [(ticked, changed), (changed, ticked)] {
+        let joined = join(base, a, b);
+        assert!(
+            joined
+                .places
+                .iter()
+                .any(|p| p.was.as_deref() == Some(base.trim_end())),
+            "{joined:?}"
+        );
+        assert!(
+            !joined.text.contains("[x] check the build now "),
+            "{joined:?}"
+        );
+    }
+}
+
+#[test]
+fn a_box_cant_take_half_a_label_from_a_distant_point() {
+    let base = "## Today\n- [ ] check the build\n\n## Later\n- [ ] something else\n";
+    let ticked = base.replace("[ ] check", "[x] check");
+    let changed = base.replace("check the build", "check build") + "- [ ] the\n";
+    for (a, b) in [(&ticked, &changed), (&changed, &ticked)] {
+        joins(base, a, b, &changed.replace("[ ] check", "[x] check"));
+    }
+}
+
+#[test]
+fn one_shared_word_isnt_enough_to_choose_between_two_boxes() {
+    let base = "- [ ] buy\n";
+    let ticked = "- [x] buy\n";
+    let changed = "- [ ] buy bread\n- [ ] buy milk\n";
+    let joined = [join(base, ticked, changed), join(base, changed, ticked)];
+    for result in &joined {
+        assert!(
+            result
+                .places
+                .iter()
+                .any(|place| place.was.as_deref() == Some("- [ ] buy")),
+            "{joined:?}"
+        );
+        assert!(!result.text.contains("[x] buy "), "{joined:?}");
+    }
+}
+
+#[test]
+fn a_point_without_its_box_cant_take_a_word_from_another_section() {
+    let base = "## Today\n- [ ] check the build\n\n## Later\n- [ ] something else\n";
+    let ticked = base.replace("[ ] check", "[x] check");
+    let changed = base.replace("[ ] check the build", "check build") + "- [ ] the\n";
+    let both = [join(base, &ticked, &changed), join(base, &changed, &ticked)];
+    for joined in &both {
+        let place = joined
+            .places
+            .iter()
+            .find(|place| place.was.as_deref() == Some("- [ ] check the build"))
+            .unwrap();
+        assert!(
+            [place.first.as_deref(), place.second.as_deref()].contains(&Some("- check build")),
+            "{both:?}"
+        );
+    }
+}
+
+#[test]
+fn a_new_point_stays_under_its_heading_when_its_neighbour_moves() {
+    let base = "# Now\n- [ ] one\n## Later\n- [ ] two\n";
+    let moved = "# Now\n- [ ] one\n- [ ] two\n## Later\n";
+    let added = format!("{base}- [ ] new\n");
+    for (first, second) in [(moved, added.as_str()), (added.as_str(), moved)] {
+        let joined = join(base, first, second);
+        assert_eq!(joined.places, []);
+        let lines = joined.text.lines().filter(|line| !line.is_empty());
+        assert_eq!(
+            lines.collect::<Vec<_>>(),
+            ["# Now", "- [ ] one", "- [ ] two", "## Later", "- [ ] new"]
+        );
+    }
+}

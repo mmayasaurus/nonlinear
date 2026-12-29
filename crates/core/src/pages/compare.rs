@@ -7,7 +7,6 @@ use std::ops::Range;
 
 use similar::{Algorithm, DiffOp, capture_diff_slices};
 
-use super::join::Groups;
 use super::pieces::{Piece, PieceKind, pieces};
 use super::words::{is_half, number_of, words_of};
 
@@ -257,7 +256,7 @@ pub(super) fn compare(old: &Side, old_keys: &[u32], new: &Side, new_keys: &[u32]
             .collect(),
     };
     let firm = Firm::of(old, old_keys, new, new_keys);
-    let mut stretches = stretches(old_keys, new_keys, &firm);
+    let mut stretches = stretches(old, old_keys, new, new_keys, &firm);
     let (mut was, mut now) = (0, 0);
     let end = Stretch {
         went: old_keys.len()..old_keys.len(),
@@ -273,7 +272,7 @@ pub(super) fn compare(old: &Side, old_keys: &[u32], new: &Side, new_keys: &[u32]
         (was, now) = (stretch.went.end, stretch.came.end);
     }
     let mut known = Known::of([old, new], [old_keys, new_keys]);
-    known.boxes([old, new], &mut all);
+    known.boxes([old, new], &all);
     for stretch in &mut stretches {
         stretch.is_aligned = all.align(old, new, [old_keys, new_keys], &firm, &known, stretch);
     }
@@ -292,18 +291,74 @@ pub(super) fn compare(old: &Side, old_keys: &[u32], new: &Side, new_keys: &[u32]
     all
 }
 
+/// Short headings in the same order still separate two lists. Otherwise
+/// a point that crossed a heading can look as if the heading moved.
+fn stretches(
+    old: &Side,
+    old_keys: &[u32],
+    new: &Side,
+    new_keys: &[u32],
+    firm: &Firm,
+) -> Vec<Stretch> {
+    let headings = |side: &Side, keys: &[u32]| {
+        side.parts
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| matches!(p.kind, PieceKind::Heading(_)))
+            .map(|(i, _)| (i, keys[i]))
+            .collect::<Vec<_>>()
+    };
+    let (a, b) = (headings(old, old_keys), headings(new, new_keys));
+    let mut stretches = Vec::new();
+    let (mut from, mut to) = (0, 0);
+    if a.iter().any(|&(at, _)| firm.old(at) == 0.0)
+        && a.iter().map(|h| h.1).eq(b.iter().map(|h| h.1))
+    {
+        for ((i, _), (j, _)) in a.into_iter().zip(b) {
+            stretch_between(&mut stretches, old_keys, new_keys, firm, from..i, to..j);
+            (from, to) = (i + 1, j + 1);
+        }
+    }
+    stretch_between(
+        &mut stretches,
+        old_keys,
+        new_keys,
+        firm,
+        from..old_keys.len(),
+        to..new_keys.len(),
+    );
+    stretches
+}
+
 /// The stretches in which the two texts differ.
 ///
 /// "- yes" that stands between two differences says little about who is who: perhaps the one
 /// before it became "- yes", and it became the one behind it. So such stretches are one.
-fn stretches(old_keys: &[u32], new_keys: &[u32], firm: &Firm) -> Vec<Stretch> {
-    let mut all: Vec<Stretch> = Vec::new();
-    for op in capture_diff_slices(Algorithm::Patience, old_keys, new_keys) {
+fn stretch_between(
+    all: &mut Vec<Stretch>,
+    old_keys: &[u32],
+    new_keys: &[u32],
+    firm: &Firm,
+    old: Range<usize>,
+    new: Range<usize>,
+) {
+    let begin = all.len();
+    for op in capture_diff_slices(
+        Algorithm::Patience,
+        &old_keys[old.clone()],
+        &new_keys[new.clone()],
+    ) {
         if matches!(op, DiffOp::Equal { .. }) {
             continue;
         }
-        let (went, came) = (op.old_range(), op.new_range());
-        if let Some(last) = all.last_mut() {
+        let (a, b) = (op.old_range(), op.new_range());
+        let (went, came) = (
+            old.start + a.start..old.start + a.end,
+            new.start + b.start..new.start + b.end,
+        );
+        if all.len() > begin
+            && let Some(last) = all.last_mut()
+        {
             let between = last.went.end..went.start;
             let cells = (went.end - last.went.start) * (came.end - last.came.start);
             if between.len() <= BRIDGE
@@ -321,7 +376,6 @@ fn stretches(old_keys: &[u32], new_keys: &[u32], firm: &Firm) -> Vec<Stretch> {
             is_aligned: false,
         });
     }
-    all
 }
 
 /// So many parts that say little can stand between two differences that are looked at as one.
@@ -394,18 +448,18 @@ fn cost(a: &Look, b: &Look, kinds: [PieceKind; 2], firm: f32) -> Option<f32> {
     }
     let is_property = a.name.is_some() || b.name.is_some();
     let alike = a.alike(b);
+    // A new title can have no words in common with the old one.
+    // Look at its level first, then at how much of the title stayed.
+    if let [PieceKind::Heading(a), PieceKind::Heading(b)] = kinds {
+        return Some(if a == b { 0.6 } else { 0.9 } - 0.2 * alike);
+    }
     if alike >= 0.5 {
         return Some(0.3 + (1.0 - alike) * 0.5);
     }
     if a.is_row != b.is_row || is_property {
         return None;
     }
-    // A heading can have a whole new title. The paragraph below it isn't a better
-    // match just because it is short.
-    if matches!(kinds, [PieceKind::Heading(_), PieceKind::Heading(_)])
-        || is_beginning(&a.says, &b.says)
-        || is_beginning(&b.says, &a.says)
-    {
+    if is_beginning(&a.says, &b.says) || is_beginning(&b.says, &a.says) {
         return Some(0.9);
     }
     // An unrelated change of kind never beats keeping an exact match.
@@ -457,7 +511,7 @@ fn looks<'t>(side: &Side<'t>, parts: &Range<usize>) -> Vec<Look<'t>> {
 }
 
 /// The words of a part without a point's number in front.
-fn without_number(says: &str, kind: PieceKind) -> &str {
+pub(super) fn without_number(says: &str, kind: PieceKind) -> &str {
     match kind {
         PieceKind::Item { .. } => &says[number_at(says).map_or(0, |at| at.end)..],
         _ => says,
@@ -481,9 +535,11 @@ pub(super) fn says_enough(part: &Part) -> bool {
 /// One word in common, such as "buy" in "buy tea" and "buy milk", isn't enough
 /// to carry a tick from one box to another. Most of the shorter label has to stay.
 pub(super) fn same_box(a: &Part, b: &Part) -> bool {
-    let [a, b] = [a, b].map(|part| Look::of(part, 0, 0).words);
-    let (few, many) = if a.len() < b.len() { (a, b) } else { (b, a) };
-    is_half(&few, &many, &[])
+    let [a, b] = [a, b].map(|part| Look::of(part, 0, 0));
+    let few = a.words.len().min(b.words.len());
+    let shared = a.shared_words(&b);
+    // Two short tasks can differ only in the thing to do.
+    shared >= 2 && (shared == few || few > 3 && shared * 2 > few) && a.alike(&b) >= 0.5
 }
 
 /// Lines that can be told apart even if they are short and have changed places.
@@ -547,52 +603,75 @@ impl Known {
         sorted
     }
 
-    /// A tick isn't a name. Keep a box with its words, even when a new point above
-    /// and one less below make it cheaper to pair the lines by position.
-    fn boxes(&mut self, sides: [&Side; 2], all: &mut Compared) {
-        let [old, new] = sides.map(|side| {
-            let mut once = HashMap::new();
-            for (at, part) in side.parts.iter().enumerate() {
-                if tick(part.kind).is_none() {
-                    continue;
-                }
-                let label = says(part);
-                let words = words_of(without_number(&label, part.kind));
-                for word in std::iter::once(label.as_ref()).chain(words) {
-                    once.entry(number_of(word))
-                        .and_modify(|one| *one = None)
-                        .or_insert(Some(at));
-                }
-            }
-            once
-        });
-        if old.is_empty() || new.is_empty() {
+    /// Look at all points together. A box may now be a plain point with the same
+    /// words. Reserve only pairs, so nothing here can tie two sections together.
+    fn boxes(&mut self, sides: [&Side; 2], all: &Compared) {
+        if !sides
+            .iter()
+            .any(|side| side.parts.iter().any(|part| tick(part.kind).is_some()))
+        {
             return;
         }
-        // The whole label, or a word of it, has to belong to one box in each text.
-        let first = sides[0].parts.len();
-        let mut groups = Groups::new(first + sides[1].parts.len());
-        for (word, was) in old {
-            if let (Some(was), Some(&Some(now))) = (was, new.get(&word))
+        let [mut went, mut came] = sides.map(|side| {
+            side.parts
+                .iter()
+                .enumerate()
+                .filter(|(_, part)| matches!(part.kind, PieceKind::Item { .. }))
+                .map(|(at, part)| Look::of(part, at, 0))
+                .collect::<Vec<_>>()
+        });
+        let once = |points: &[Look]| {
+            let mut once = HashMap::new();
+            for point in points {
+                let words = &point.says;
+                let from = number_at(words).map_or(mark_at(words), |n| n.end) + 1;
+                let label = words.get(from..).unwrap_or_default().trim_start();
+                let label = label.strip_prefix("[ ] ").unwrap_or(label);
+                once.entry(number_of(label))
+                    .and_modify(|one| *one = None)
+                    .or_insert(Some(point.part));
+            }
+            once
+        };
+        let has_box = |was: usize, now: usize| {
+            tick(sides[0].parts[was].kind).is_some() || tick(sides[1].parts[now].kind).is_some()
+        };
+        let new = once(&came);
+        for (label, was) in once(&went) {
+            if let (Some(was), Some(&Some(now))) = (was, new.get(&label))
+                && has_box(was, now)
                 && all.is_open(was)
                 && all.origins[now] == Origin::New
                 && !self.old.contains_key(&was)
                 && !self.new.contains(&now)
             {
-                groups.unite(was, first + now);
+                self.old.insert(was, now);
+                self.new.insert(now);
             }
         }
-        for group in groups.all().into_values().filter(|g| g.len() > 1) {
-            let at = group.partition_point(|&i| i < first);
-            let (was, now) = group.split_at(at);
-            if let ([was], [now]) = (was, now) {
-                self.old.insert(*was, now - first);
-                self.new.insert(now - first);
-            } else {
-                // The words point to different boxes. Keep them together so that a
-                // question about one can't leave another copy of it on the page.
-                let now = now.iter().map(|i| i - first).collect();
-                all.link(was.to_vec(), now, true);
+        went.retain(|a| all.is_open(a.part) && !self.old.contains_key(&a.part));
+        came.retain(|b| all.origins[b.part] == Origin::New && !self.new.contains(&b.part));
+        let mut pairs = candidates(&went, &came);
+        pairs.retain(|pair| {
+            let (a, b) = (&went[pair.was], &came[pair.now]);
+            has_box(a.part, b.part) && a.shared_words(b) >= 2
+        });
+        // Leave close calls on either side to the comparison in order.
+        let mut old = vec![[0.0_f32; 2]; went.len()];
+        let mut new = vec![[0.0_f32; 2]; came.len()];
+        for pair in &pairs {
+            for best in [&mut old[pair.was], &mut new[pair.now]] {
+                best[1] = best[1].max(best[0].min(pair.alike));
+                best[0] = best[0].max(pair.alike);
+            }
+        }
+        for Pair { was, now, alike } in pairs {
+            let (a, b) = (went[was].part, came[now].part);
+            if alike > old[was][1] + 0.1 && alike > new[now][1] + 0.1 {
+                self.old.insert(a, b);
+                self.new.insert(b);
+            } else if alike + 0.1 >= old[was][0] {
+                self.unsure.insert(a);
             }
         }
     }
@@ -892,17 +971,27 @@ impl Compared {
             }
             let old_words = Look::of(&old.parts[was], was, 0).words;
             let new_words = Look::of(&new.parts[now], now, 0).words;
+            // A box and what became of it can't reach past another
+            // piece for the rest of their words, even if the box is gone.
+            let has_box =
+                tick(old.parts[was].kind).is_some() || tick(new.parts[now].kind).is_some();
             for at in new_ones {
                 let half = Look::of(&new.parts[at], at, 0).words;
                 // With all of the old words it is no half. It is the piece itself, moved.
-                if half != old_words && is_half(&half, &old_words, &new_words) {
+                if (at.abs_diff(now) == 1 || !has_box && tick(new.parts[at].kind).is_none())
+                    && half != old_words
+                    && is_half(&half, &old_words, &new_words)
+                {
                     self.origins[at] = Origin::Changed(i);
                     self.changes[i].now.push(at);
                 }
             }
             for at in open_ones {
                 let half = Look::of(&old.parts[at], at, 0).words;
-                if half != new_words && is_half(&half, &new_words, &old_words) {
+                if (at.abs_diff(was) == 1 || !has_box && tick(old.parts[at].kind).is_none())
+                    && half != new_words
+                    && is_half(&half, &new_words, &old_words)
+                {
                     self.fates[at] = Fate::Changed(i);
                     self.changes[i].was.push(at);
                 }
@@ -1194,14 +1283,18 @@ impl<'t> Look<'t> {
         if self.name.is_some() && other.name.is_some() {
             return f32::from(u8::from(self.name == other.name));
         }
-        let (few, many) = if self.words.len() < other.words.len() {
-            (&self.words, &other.words)
-        } else {
-            (&other.words, &self.words)
-        };
-        if few.is_empty() || few.len() * 3 < many.len() {
+        let few = self.words.len().min(other.words.len());
+        let many = self.words.len().max(other.words.len());
+        if few == 0 || few * 3 < many {
             return 0.0;
         }
+        #[expect(clippy::cast_precision_loss, reason = "a rough share is enough")]
+        let share = (2 * self.shared_words(other)) as f32 / (few + many) as f32;
+        share
+    }
+
+    fn shared_words(&self, other: &Look) -> usize {
+        let (few, many) = (&self.words, &other.words);
         let (mut same, mut at) = (0_usize, 0);
         for word in few {
             while at < many.len() && many[at] < *word {
@@ -1212,9 +1305,7 @@ impl<'t> Look<'t> {
                 at += 1;
             }
         }
-        #[expect(clippy::cast_precision_loss, reason = "a rough share is enough")]
-        let share = (2 * same) as f32 / (few.len() + many.len()) as f32;
-        share
+        same
     }
 }
 

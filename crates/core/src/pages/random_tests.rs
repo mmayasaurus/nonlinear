@@ -504,82 +504,200 @@ fn nothing_is_ever_lost_or_doubled() {
 
 pub(super) const SHORT: [&str; 6] = ["done", "yes", "no", "to do", "open", "dropped"];
 
-/// Each box keeps one word of its own. So even after a move we know whose tick it is.
+/// Each line keeps a word of its own. Two more can have the very same words
+/// under different headings. Then we know them by where we wrote them.
 #[test]
 fn every_box_keeps_its_own_tick_and_words() {
-    let write = |list: &[(usize, String, bool)]| -> String {
-        list.iter()
-            .map(|(_, words, tick)| format!("- [{}] {words}\n", if *tick { "x" } else { " " }))
-            .collect()
+    #[derive(Clone)]
+    struct Line {
+        id: usize,
+        section: usize,
+        words: String,
+        tick: Option<bool>,
+    }
+    let mark = |tick| match tick {
+        Some(true) => "- [x] ",
+        Some(false) => "- [ ] ",
+        None => "- ",
     };
-    let all = rounds(500);
-    for seed in 0..all {
-        let mut dice = Dice(seed);
+    let mut dice = Dice::new("every_box_keeps_its_own_tick_and_words");
+    for round in 0..rounds(500) {
+        let sections = 1 + dice.below(4);
         let mut next = 0;
         let mut fresh = |dice: &mut Dice| {
             let id = next;
             next += 1;
-            let words = match dice.below(3) {
+            let words = match dice.below(6) {
                 0 => format!("w{id}w"),
                 1 => format!("box w{id}w"),
-                _ => format!("w{id}w box"),
+                2 => format!("w{id}w box"),
+                3 => format!("check the w{id}w"),
+                4 => format!("check w{id}w today"),
+                _ => format!("write the w{id}w"),
             };
-            (id, words, dice.one_in(2))
+            Line {
+                id,
+                section: dice.below(sections),
+                words,
+                tick: (!dice.one_in(4)).then(|| dice.one_in(2)),
+            }
         };
         let base: Vec<_> = (0..2 + dice.below(6)).map(|_| fresh(&mut dice)).collect();
         let mut sides = [base.clone(), base.clone()];
         for (side, word) in sides.iter_mut().zip(["today", "later"]) {
-            for _ in 0..=dice.below(6) {
+            for _ in 0..=dice.below(7) {
                 let at = dice.below(side.len());
-                match dice.below(6) {
-                    0 => side.insert(at, fresh(&mut dice)),
+                match dice.below(8) {
+                    0 | 1 => side.insert(at, fresh(&mut dice)),
                     _ if side.is_empty() => {}
-                    1 => drop(side.remove(at)),
-                    2 => {
-                        let moved = side.remove(at);
+                    2 => drop(side.remove(at)),
+                    3 => {
+                        let mut moved = side.remove(at);
+                        moved.section = dice.below(sections);
                         side.insert(dice.below(side.len() + 1), moved);
                     }
-                    3 if dice.one_in(3) => side[at].1 = format!("{word} w{}w", side[at].0),
-                    3 if dice.one_in(2) => side[at].1 = format!("{word} {}", side[at].1),
-                    3 => side[at].1 += &format!(" {word}"),
-                    _ => side[at].2 = !side[at].2,
+                    4 if dice.one_in(3) => side[at].words = format!("{word} w{}w", side[at].id),
+                    4 if dice.one_in(2) => side[at].words = format!("{word} {}", side[at].words),
+                    4 => side[at].words += &format!(" {word}"),
+                    5 => side[at].tick = side[at].tick.is_none().then(|| dice.one_in(2)),
+                    _ => side[at].tick = Some(!side[at].tick.unwrap_or(false)),
                 }
             }
         }
-        let [before, a, b] = [&base, &sides[0], &sides[1]].map(|list| write(list));
+        let twins = sections > 1 && dice.one_in(4);
+        let mut expected = [false; 2];
+        let [mut before, mut a, mut b] = [(&base, true), (&sides[0], false), (&sides[1], false)]
+            .map(|(lines, original)| {
+                let mut page = String::new();
+                for section in 0..sections {
+                    if sections > 1 {
+                        let level = if section % 2 == 0 { "#" } else { "##" };
+                        page += &format!("{level} h{section}h\n");
+                    }
+                    if twins && let Some(expected) = expected.get_mut(section) {
+                        let tick = !original && dice.one_in(3);
+                        *expected |= tick;
+                        page += &format!("{}same words\n", mark(Some(tick)));
+                    }
+                    for line in lines.iter().filter(|line| line.section == section) {
+                        page += &format!("{}{}\n", mark(line.tick), line.words);
+                    }
+                }
+                page
+            });
+        // Sometimes both rewrite the last heading and one adds a subheading.
+        if sections == 1 && round % 2 == 1 {
+            before += "# end notes\n";
+            a += "# end changes\n";
+            b += "# end of the new list\n## details\n";
+        }
         for (first, second) in [(&a, &b), (&b, &a)] {
             let joined = join(&before, first, second);
-            let say = || format!("seed {seed}\n{before:?}\n{first:?}\n{second:?}\n{joined:?}");
+            let say = || format!("round {round}\n{before:?}\n{first:?}\n{second:?}\n{joined:?}");
             let asked = beside(&joined);
+            let mut here = Vec::new();
+            let mut headings = HashSet::new();
+            let mut heading = "h0h";
+            for line in joined.text.lines() {
+                if line.starts_with('#') {
+                    let name = line.split_whitespace().nth(1).unwrap();
+                    assert!(headings.insert(name), "heading twice\n{}", say());
+                    heading = name;
+                } else {
+                    here.push((heading, line));
+                }
+            }
+            if twins {
+                assert!(joined.text.matches("same words").count() <= 2, "{}", say());
+                let mut missing = [0; 2];
+                for (section, tick) in expected.into_iter().enumerate() {
+                    let name = format!("h{section}h");
+                    let want = format!("{}same words", mark(Some(tick)));
+                    let found = here
+                        .iter()
+                        .filter(|(h, line)| *h == name && line.ends_with("same words"));
+                    assert!(found.clone().count() <= 1, "twice in {name}\n{}", say());
+                    if !found.clone().any(|(_, line)| *line == want) {
+                        missing[usize::from(tick)] += 1;
+                    }
+                }
+                for tick in [false, true] {
+                    let want = format!("{}same words", mark(Some(tick)));
+                    let named: usize = joined
+                        .places
+                        .iter()
+                        .map(|place| {
+                            let count = |part: &Option<String>| {
+                                part.as_deref().unwrap_or_default().matches(&want).count()
+                            };
+                            count(&place.first).max(count(&place.second))
+                        })
+                        .sum();
+                    assert!(
+                        missing[usize::from(tick)] <= named,
+                        "twin {want}\n{}",
+                        say()
+                    );
+                }
+            }
             for id in 0..next {
-                let mark = format!("w{id}w");
-                let here = joined.text.lines().filter(|line| line.contains(&mark));
-                assert!(here.clone().count() <= 1, "twice {mark}\n{}", say());
-                let named = asked.lines().filter(|line| line.contains(&mark));
-                let kept = here.chain(named);
+                let tag = format!("w{id}w");
+                let mut found = here.iter().filter(|(_, line)| line.contains(&tag));
+                let present = found.next();
+                assert!(found.next().is_none(), "twice {tag}\n{}", say());
+                let named = asked.lines().filter(|line| line.contains(&tag));
+                let kept = present
+                    .map(|(_, line)| *line)
+                    .into_iter()
+                    .chain(named.clone());
+                let has_tick = |tick| {
+                    kept.clone().any(|l| match tick {
+                        Some(_) => l.starts_with(mark(tick)),
+                        None => !l.starts_with("- ["),
+                    })
+                };
+                let old = base.get(id);
                 let mut both = true;
+                let mut changed_tick = false;
                 for side in &sides {
-                    let Some((_, words, tick)) = side.iter().find(|line| line.0 == id) else {
+                    let Some(line) = side.iter().find(|line| line.id == id) else {
                         both = false;
                         continue;
                     };
-                    if base.get(id).is_none_or(|was| *words != was.1) {
+                    if old.is_none() {
+                        let section = format!("h{}h", line.section);
+                        let want = format!("{}{}", mark(line.tick), line.words);
                         assert!(
-                            kept.clone()
-                                .any(|line| line.get(6..) == Some(words.as_str())),
-                            "words {mark}\n{}",
+                            present.is_some_and(|(h, l)| *h == section && *l == want)
+                                || named.clone().any(|l| l == want),
+                            "new {tag}\n{}",
                             say()
                         );
                     }
-                    if base.get(id).is_none_or(|was| *tick != was.2) {
+                    if old.is_none_or(|was| was.words != line.words) {
                         assert!(
-                            kept.clone().any(|line| line.starts_with("- [x]") == *tick),
-                            "tick {mark}\n{}",
+                            kept.clone().any(|l| {
+                                l.strip_prefix("- [x] ")
+                                    .or_else(|| l.strip_prefix("- [ ] "))
+                                    .or_else(|| l.strip_prefix("- "))
+                                    == Some(line.words.as_str())
+                            }),
+                            "words {tag}\n{}",
                             say()
                         );
+                    }
+                    if old.is_none_or(|was| was.tick != line.tick) {
+                        changed_tick = true;
+                        assert!(has_tick(line.tick), "tick {tag}\n{}", say());
                     }
                 }
-                assert!(!both || kept.count() > 0, "gone {mark}\n{}", say());
+                if both
+                    && !changed_tick
+                    && let Some(line) = old
+                {
+                    assert!(has_tick(line.tick), "changed {tag}\n{}", say());
+                }
+                assert!(!both || kept.count() > 0, "gone {tag}\n{}", say());
             }
         }
     }

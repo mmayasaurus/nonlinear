@@ -198,3 +198,39 @@ fn what_the_join_makes_passes() {
         }
     }
 }
+
+#[test]
+fn a_tick_on_new_words_only_counts_once() {
+    let base = "- [ ] a\n- [ ] b\n";
+    let ticked = "- [x] a\n- [x] b\n";
+    let words = "- [ ] a 2\n- [ ] b 2\n";
+    let right = "- [x] a 2\n- [x] b 2\n";
+    let wrong = "- [x] a 2\n- [ ] b 2\n";
+    for (a, b) in [(ticked, words), (words, ticked)] {
+        tells([base, a, b], right, wrong);
+    }
+}
+
+#[test]
+fn a_new_box_by_the_one_who_ticked_cant_take_that_tick() {
+    for (base, ticked, words, right, wrong) in [
+        (
+            "- [ ] a\n",
+            "- [x] a\n- [x] b\n",
+            "- [ ] a 2\n",
+            "- [x] a 2\n- [x] b\n",
+            "- [ ] a 2\n- [x] b\n",
+        ),
+        (
+            "- [x] a\n",
+            "- [ ] a\n- [ ] new\n",
+            "- [x] a 2\n",
+            "- [ ] a 2\n- [ ] new\n",
+            "- [x] a 2\n- [ ] new\n",
+        ),
+    ] {
+        for (a, b) in [(ticked, words), (words, ticked)] {
+            tells([base, a, b], right, wrong);
+        }
+    }
+}

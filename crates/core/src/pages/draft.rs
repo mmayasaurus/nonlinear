@@ -392,8 +392,27 @@ impl<'a, 't> Work<'a, 't> {
         let without_heading = self.without_heading();
         let mut twins = Twins::of(self, chain);
         twins.take_out(self, chain, &of_second, left_out);
-        let mut last = START;
+        // A new point follows its neighbour only as far as the heading.
+        // Remember the last place in this section in case that neighbour moved.
+        let mut section = vec![START; chain.nodes.len()];
+        let mut heading = START;
+        for at in chain.in_order() {
+            let node = &chain.nodes[at];
+            if node.is_there && node.second.is_some() && matches!(node.kind, PieceKind::Heading(_))
+            {
+                heading = at;
+            }
+            section[at] = heading;
+        }
+        let (mut last, mut here, mut heading) = (START, START, None);
         for (now, origin) in self.by_second.origins.iter().enumerate() {
+            let kind = self.sides.second.parts[now].kind;
+            if matches!(kind, PieceKind::Item { .. })
+                && matches!(chain.nodes[last].kind, PieceKind::Item { .. })
+                && heading.is_some()
+            {
+                last = here;
+            }
             let deed = Deed::Part(now);
             match *origin {
                 Origin::Changed(change) if of_second[now].is_none() => {
@@ -423,6 +442,7 @@ impl<'a, 't> Work<'a, 't> {
                         let twin = chain.of_first[twin];
                         chain.nodes[twin].second = Some(now);
                         last = twin;
+                        here = last;
                         continue;
                     }
                     let other = self.other_value(chain, &node);
@@ -443,6 +463,12 @@ impl<'a, 't> Work<'a, 't> {
                     twins.know(last, &node);
                     last = chain.put_behind(before, node);
                 }
+            }
+            if matches!(kind, PieceKind::Heading(_)) {
+                heading = section.get(last).copied().filter(|&at| at == last);
+            }
+            if section.get(last).is_none_or(|&at| Some(at) == heading) {
+                here = last;
             }
         }
     }

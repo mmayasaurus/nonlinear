@@ -333,9 +333,21 @@ impl<'a, 't> Work<'a, 't> {
         for (was, fates) in fates.enumerate() {
             let part = &self.sides.base.parts[was];
             let is_unsure = |side: &Side, change: &Change| {
-                let is_tick =
-                    change.is_one_for_one() && says(&side.parts[change.now[0]]) == says(part);
-                !is_tick && !says_enough(part)
+                if change.is_one_for_one() {
+                    let other = &side.parts[change.now[0]];
+                    if says(other) == says(part) {
+                        return false;
+                    }
+                    // A new point at the old spot mustn't follow an unrelated
+                    // one that the other side moved away.
+                    if matches!(part.kind, PieceKind::Item { .. })
+                        && matches!(other.kind, PieceKind::Item { .. })
+                        && !same_box(part, other)
+                    {
+                        return true;
+                    }
+                }
+                !says_enough(part)
             };
             match fates {
                 (Fate::Changed(a), Fate::Changed(b)) => groups.unite(*a, firsts + b),
@@ -401,7 +413,11 @@ impl<'a, 't> Work<'a, 't> {
                 verdict => verdict,
             };
             if verdict == Verdict::Clash {
-                let ticked = self.ticked(&base, &boxes);
+                let ticked = if is_unsure {
+                    None
+                } else {
+                    self.ticked(&base, &boxes)
+                };
                 self.clashes.push(Clash { base, ticked });
             }
             for change in b {
@@ -450,7 +466,10 @@ impl<'a, 't> Work<'a, 't> {
             Fate::Changed(change) => compared.changes[change].is_moved,
             Fate::Same(_) | Fate::Moved(_) => false,
         };
-        if is_moved(&self.by_first) || is_moved(&self.by_second) {
+        if [&self.by_first, &self.by_second]
+            .iter()
+            .any(|side| is_moved(side) || side.unsure.contains(was))
+        {
             return None;
         }
         let (first, second) = (
@@ -479,6 +498,10 @@ impl<'a, 't> Work<'a, 't> {
                 continue;
             }
             let only_one = boxes[0].len() == 1
+                && (count(0) > 1
+                    || self.sides.base.parts.len() == 1
+                        && self.sides.first.parts.len() == 1
+                        && self.sides.second.parts.len() == 1)
                 && count(text) + 1 == count(0)
                 && boxes[text].values().sum::<usize>() == count(0);
             if count(text) >= count(0) || !only_one && !same_box(was, part) {
@@ -548,10 +571,10 @@ fn with_tick(words: &str, ticked: bool) -> String {
 }
 
 /// Which changes belong together.
-pub(super) struct Groups(Vec<usize>);
+struct Groups(Vec<usize>);
 
 impl Groups {
-    pub(super) fn new(len: usize) -> Self {
+    fn new(len: usize) -> Self {
         Groups((0..len).collect())
     }
 
@@ -563,13 +586,13 @@ impl Groups {
         of
     }
 
-    pub(super) fn unite(&mut self, a: usize, b: usize) {
+    fn unite(&mut self, a: usize, b: usize) {
         let (a, b) = (self.top(a), self.top(b));
         // The smaller number is on top, so that the order never depends on chance.
         self.0[a.max(b)] = a.min(b);
     }
 
-    pub(super) fn all(&mut self) -> std::collections::BTreeMap<usize, Vec<usize>> {
+    fn all(&mut self) -> std::collections::BTreeMap<usize, Vec<usize>> {
         let mut groups = std::collections::BTreeMap::<usize, Vec<usize>>::new();
         for change in 0..self.0.len() {
             groups.entry(self.top(change)).or_default().push(change);
