@@ -14,8 +14,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
-    ACCOUNTS_FOLDER, AiProgram, FolderId, Op, PAID, Place, RunsOn, SettingsOf, before_the_folder,
-    is_readable_line, paid, quoted,
+    ACCOUNTS_FOLDER, AiProgram, FolderId, NameCounts, Op, PAID, Place, RunsOn, SettingsOf,
+    before_the_folder, is_readable_line, paid, quoted,
 };
 use uuid::Uuid;
 
@@ -25,11 +25,12 @@ use crate::ending::{Ending, Failed};
 use crate::follow::Follow;
 use crate::hook::{longest, within};
 use crate::identity::{self, Named};
+use crate::new_folder::InFile;
 use crate::output::{To, What, print};
 use crate::place::{self, CLAUDE_RUN, CODEX_RUN, CODEX_THREAD, PROGRAM, RUN};
 use crate::words::{
     FOLDER_CHANGED, NO_ANSWER, NOT_RUNNING, SPELLING, WHO, before_the_start, failed, hint, nobody,
-    retired, unknown,
+    not_there, retired, unknown,
 };
 
 /// What a shell says of a program that isn't there, and of one that can't be started.
@@ -43,6 +44,10 @@ const LONGEST: Duration = Duration::from_secs(3);
 /// only after it has ended, and the next one may be quicker.
 const BEFORE: Duration = Duration::from_secs(2);
 const PAUSE: Duration = Duration::from_millis(100);
+
+/// What it means for the program if nobody can sign on now.
+const STARTS_ANYWAY: &str = "The program starts all the same, on its usual sign-in. If this agent \
+    has an account with a folder of its own, this run isn't on it.";
 
 /// What the help says about all this.
 pub(crate) fn help() -> String {
@@ -219,7 +224,32 @@ impl Run<'_> {
         };
         let most = longest(LONGEST, "NON_TEST_LONGEST");
         let mut retried = false;
+        // Whether the name that a file gives counts comes before everything that needs it: the
+        // key, the environment of the program, and what its companion says.
+        let mut nameless = None;
+        if let Some(file) = &InFile::of(&named) {
+            let mut follow = Follow::new(&place);
+            let why = match counts_here(&home, file, &mut follow, most) {
+                Ok(NameCounts::Yes) => None,
+                Ok(NameCounts::No) => {
+                    let why = not_there(NameCounts::No, file);
+                    return Err(format!("{why}\nNothing was started.").into());
+                }
+                Ok(says) => Some(format!("{}\n", not_there(says, file))),
+                // One line, as everywhere where nobody can be asked.
+                Err(why) => Some(format!("{} ", why.lines().next().unwrap_or_default())),
+            };
+            if let Some(why) = why {
+                self.say(&format!("{why}{STARTS_ANYWAY}"));
+                follow.waits_for = Some(file.clone());
+                nameless = Some(follow);
+            }
+        }
+        let is_nameless = nameless.is_some();
         let (follow, crew, runs_on) = loop {
+            if let Some(follow) = nameless {
+                break (follow, None, None);
+            }
             let mut client = Client::hurried(home.clone(), most);
             if let Err(why) = client.inherit_number(&named) {
                 return Err(format!("{why}\nNothing was started.").into());
@@ -254,10 +284,7 @@ impl Run<'_> {
                             "It starts on its own account."
                         }
                         Some(_) => "The program starts on its usual sign-in.",
-                        None => {
-                            "The program starts all the same, on its usual sign-in. If this agent \
-                             has an account with a folder of its own, this run isn't on it."
-                        }
+                        None => STARTS_ANYWAY,
                     };
                     self.say(&format!("{why} {how}"));
                     false
@@ -285,7 +312,6 @@ impl Run<'_> {
         }
         command
             .args(words)
-            .env("NONLINEAR_AGENT", &named.name)
             .env("NONLINEAR_HOME", &home)
             .env(RUN, run)
             .env(PROGRAM, &place.program)
@@ -293,6 +319,11 @@ impl Run<'_> {
             .env_remove(CLAUDE_RUN)
             .env_remove(CODEX_RUN)
             .env_remove(CODEX_THREAD);
+        // Whatever is started in there under a name from here would count as named by hand.
+        match is_nameless {
+            true => command.env_remove("NONLINEAR_AGENT"),
+            false => command.env("NONLINEAR_AGENT", &named.name),
+        };
         if let Some(runs_on) = &runs_on {
             if let (false, Some(label)) = (runs_on.known, &runs_on.label) {
                 self.say(&format!(
@@ -357,6 +388,31 @@ fn keys_left(command: &Command) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+/// Whether the name that the file of a folder gives counts there. If that can't be found out, it
+/// is said why. `follow` gets to know the data folder.
+fn counts_here(
+    home: &Path,
+    file: &InFile,
+    follow: &mut Follow,
+    most: Duration,
+) -> Result<NameCounts, String> {
+    let mut client = Client::hurried(home.into(), most);
+    let (file, place) = (file.clone(), follow.place.clone());
+    let asked = within(most, move || {
+        let says = client
+            .sign_in(None, Duration::ZERO)
+            .and_then(|_| file.counts(&mut client, &place));
+        (says, client.folder)
+    });
+    let (says, folder) = asked.ok_or(NO_ANSWER)?;
+    follow.folder = folder;
+    says.map_err(|error| match trouble(error) {
+        Trouble::Later(why) => why,
+        Trouble::Changed => FOLDER_CHANGED.into(),
+        Trouble::Stop(_) => NO_ANSWER.into(),
+    })
 }
 
 /// Why nobody is signed on.

@@ -362,6 +362,44 @@ fn whoever_is_on_shift_there_already_is_not_asked_about() {
     assert_eq!(asks("agent-a", &there, None), NameCounts::No);
 }
 
+/// A run can lose its place to a program that was started while it was in one long command, and
+/// gets it back. It was on shift, so the folder isn't asked about because of it.
+#[test]
+fn a_run_that_waits_to_get_its_place_back_is_not_asked_about() {
+    let (b, a) = bench();
+    let there = folder(&b, "there");
+    signs_on(&b, &a, &there, None);
+    let say = |run: &str, report: Report| {
+        let ctx = Ctx {
+            session: None,
+            ..a.ctx()
+        };
+        let from = spot(&there, run);
+        b.store.report(&ctx, "claude", &from, report).unwrap()
+    };
+    assert!(say("run-1", Report::Started(Start::New)).known);
+    b.pass(45 * MINUTE);
+    assert!(say("run-2", Report::Started(Start::New)).known);
+    let asks = |run| {
+        let from = from(&there, Some(run));
+        b.store
+            .name_in_folder("agent-a", &there, None, &from)
+            .unwrap()
+    };
+    assert_eq!(asks("run-1"), NameCounts::Yes);
+    // Also when the other one has ended, and it gets the place back with its next word.
+    let issue = b.issue("An issue");
+    let ctx = Ctx {
+        session: b.store.session_for(a.id, &spot(&there, "run-2")).unwrap(),
+        ..a.ctx()
+    };
+    b.store.claim(&ctx, &issue, false, &[]).unwrap();
+    assert!(say("run-2", Report::Ended).known);
+    assert_eq!(asks("run-1"), NameCounts::Yes);
+    assert_eq!(asks("run-3"), NameCounts::Asked);
+    assert!(say("run-1", Report::Working).known);
+}
+
 /// Anybody can give a command the name of somebody else. One such command in the folder is no yes
 /// to its file.
 #[test]

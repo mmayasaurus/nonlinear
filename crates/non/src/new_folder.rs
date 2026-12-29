@@ -1,0 +1,104 @@
+//! A name that stands in the file of a folder counts there only once the owner has said so.
+//! Such a file can come along with somebody else's repository. So before anything is done under
+//! that name, the server is asked about it, with the key that only looks. The server knows what
+//! the owner has said, and asks them if they haven't said anything yet.
+//!
+//! A name that was said in any other way isn't asked about.
+
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use nonlinear_wire::{NameCounts, Op, Place};
+use serde::{Deserialize, Serialize};
+
+use crate::client::{Client, ClientError, shaped};
+use crate::identity::{FILE, Named, Source};
+
+/// How much is read of a file in which git says where something is.
+const LOOKED_AT: u64 = 8 * 1024;
+
+/// A name in the file of a folder, and all that the owner's answer goes by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct InFile {
+    pub name: String,
+    pub folder: PathBuf,
+    repo: Option<PathBuf>,
+}
+
+impl InFile {
+    /// Nothing if the name was said in another way.
+    pub(crate) fn of(named: &Named) -> Option<InFile> {
+        let Source::File(file) = &named.source else {
+            return None;
+        };
+        let folder = file.parent()?;
+        Some(InFile {
+            name: named.name.clone(),
+            folder: folder.into(),
+            repo: repository_at(folder),
+        })
+    }
+
+    /// The file itself.
+    pub(crate) fn path(&self) -> PathBuf {
+        self.folder.join(FILE)
+    }
+
+    /// Asks whether it counts, for the run in this place. The client has to be signed in as
+    /// somebody who only looks.
+    pub(crate) fn counts(
+        &self,
+        client: &mut Client,
+        place: &Place,
+    ) -> Result<NameCounts, ClientError> {
+        let op = Op::NameInFolder {
+            name: self.name.clone(),
+            folder: self.folder.clone(),
+            repo: self.repo.clone(),
+        };
+        let reply = client.call(place, op, Duration::ZERO)?;
+        // Whatever this doesn't know is no yes.
+        Ok(shaped(&reply.ok).unwrap_or(NameCounts::NotNow))
+    }
+}
+
+/// The folder that git keeps for the whole repository, if this one is the top of a worktree of
+/// it. So the owner isn't asked again for each worktree of a repository. Git itself isn't asked,
+/// for the same reason as in `place.rs`.
+///
+/// In the first worktree that is the folder `.git`. In every other one `.git` is a file that says
+/// where git keeps what belongs to it, and a file in there says where the worktree is
+/// (git-scm.com/docs/gitrepository-layout, "worktrees/<id>/gitdir" and "commondir"). Both have
+/// to say the same. Somebody else's files can say that they belong to any repository, but that
+/// one doesn't say it of them.
+fn repository_at(top: &Path) -> Option<PathBuf> {
+    let git = top.join(".git");
+    // A link could lead to any repository.
+    if git.symlink_metadata().ok()?.is_dir() {
+        line_in(&git.join("HEAD"))?;
+        return git.canonicalize().ok();
+    }
+    let its = top.join(line_in(&git)?.strip_prefix("gitdir: ")?);
+    let its = its.canonicalize().ok()?;
+    let says = |name: &str| its.join(line_in(&its.join(name))?).canonicalize().ok();
+    let repo = says("commondir")?;
+    let is_one_of_its = its.parent()? == repo.join("worktrees");
+    (is_one_of_its && says("gitdir")? == git.canonicalize().ok()?).then_some(repo)
+}
+
+/// What stands in a file of one line. Nothing if it isn't an ordinary file.
+fn line_in(path: &Path) -> Option<String> {
+    path.symlink_metadata()
+        .ok()
+        .filter(|found| found.is_file())?;
+    let mut said = String::new();
+    let file = File::open(path).ok()?;
+    file.take(LOOKED_AT).read_to_string(&mut said).ok()?;
+    Some(said.trim_end_matches(['\n', '\r']).to_owned())
+}
+
+#[cfg(test)]
+#[path = "new_folder_tests.rs"]
+mod new_folder_tests;

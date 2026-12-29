@@ -17,6 +17,7 @@ Exit codes: 0 it worked. 1 an error, and the message says what to do. 2 stand do
 not yours to do now. Don't repeat it, pick something else. Stop if you were retired.
 
 Use --agent NAME, NONLINEAR_AGENT, FLEET_AGENT or .fleet-agent here or above, in order.
+In a new folder a .fleet-agent counts once the owner has said yes. They are asked once.
 A run keeps its number only for its first name and data folder. No name means read only.
 For text by somebody outside the crew, use --outside with create, edit or comment.
 Long or awkward text: give - in its place, and it is read from standard input.

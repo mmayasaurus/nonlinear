@@ -228,10 +228,8 @@ pub(crate) fn question(folder: &str, in_a_repo: bool, name: &str) -> String {
          \".fleet-agent\" there says who of your crew it is. Such a file can come along with \
          somebody else's repository, so nobody works under that name there until you say yes. \
          You are asked once for this folder and this name, and can change your answer later.{too}\n\n\
-         The folder:\n{}\n\n\
-         The name in its file:\n{}",
-        quoted_from(folder, true),
-        quoted_from(name, true),
+         The folder, and below it the name in its file:\n{}",
+        quoted_from(&format!("{folder}\n{name}"), true),
     )
 }
 

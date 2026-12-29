@@ -5,9 +5,9 @@ use std::io::Read;
 use std::path::Path;
 
 use nonlinear_wire::{
-    AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NewAsk,
-    NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile, Reply, Saved,
-    for_a_shell, quoted,
+    AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NameCounts,
+    NewAsk, NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile, Reply,
+    Saved, for_a_shell, quoted,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -17,13 +17,14 @@ use crate::client::{Client, ClientError, SignedIn, WAIT, home, shaped};
 use crate::edit::{number_of, was_read};
 use crate::ending::{Done, Ending, FAILED, Failed, STAND_DOWN, WORKED};
 use crate::identity::{self, Named, Source};
+use crate::new_folder::InFile;
 use crate::output::{To, What, print};
 use crate::place;
 use crate::run::Run;
 use crate::show::{Show, size};
 use crate::words::{
-    SPELLING, WHO, checked, claimed, failed, finished, hint, nobody, not_saved, nothing_next,
-    open_questions, retired, summed_up, unknown, whoami, with_option,
+    SPELLING, WHO, checked, claimed, failed, finished, hint, nobody, not_saved, not_there,
+    nothing_next, open_questions, retired, summed_up, unknown, whoami, with_option,
 };
 use crate::{from_where, input, mcp, save};
 
@@ -173,6 +174,29 @@ pub(crate) fn who(
     Ok(named)
 }
 
+/// Why the name that a file gives doesn't count in this place. Nothing if it does, or if it was
+/// said in another way.
+fn why_not_here(
+    client: &mut Client,
+    place: &Place,
+    named: Option<&Named>,
+) -> Result<Option<String>, Failed> {
+    let Some(file) = named.and_then(InFile::of) else {
+        return Ok(None);
+    };
+    // What was typed wasn't asked for yet. So what goes wrong here is about a look only, and
+    // leaves nothing open.
+    let of_a_look = |error| failed(error, &Command::Whoami);
+    client.sign_in(None, WAIT).map_err(of_a_look)?;
+    match file.counts(client, place) {
+        Ok(NameCounts::Yes) => Ok(None),
+        Ok(says) => Ok(Some(not_there(says, &file))),
+        // The server may be older than this, and not know the question. Reading goes on.
+        Err(ClientError::Refused(no)) => Ok(Some(no.message)),
+        Err(error) => Err(of_a_look(error)),
+    }
+}
+
 pub(crate) fn needs_somebody(command: &Command) -> bool {
     changes(command) || is_about_me(command)
 }
@@ -228,14 +252,22 @@ impl Ready {
         Ok(ready)
     }
 
-    /// Finds the server and the key. If the crew has nobody by a name, a command that only
-    /// looks goes on without one, and there are words about that.
+    /// Finds the server and the key. If the crew has nobody by a name, or if it doesn't count
+    /// here, a command that only looks goes on without one, and there are words about that.
     pub(crate) fn signed_in(
         command: &Command,
         mut client: Client,
         place: Place,
-        named: Option<Named>,
+        mut named: Option<Named>,
     ) -> Result<(Ready, Option<String>), Failed> {
+        let mut only_reads = None;
+        if let Some(why) = why_not_here(&mut client, &place, named.as_ref())? {
+            if needs_somebody(command) {
+                return Err(Failed::new(format!("{why}\nSo nothing was done.")));
+            }
+            only_reads = Some(format!("{why}\nSo this only reads.\n"));
+            named = None;
+        }
         if let Some(named) = &named {
             client.inherit_number(named).map_err(Failed::new)?;
         }
@@ -243,7 +275,6 @@ impl Ready {
         let signed_in = client
             .sign_in(name, WAIT)
             .map_err(|error| failed(error, command))?;
-        let mut only_reads = None;
         if let (SignedIn::Unknown, Some(named)) = (signed_in, &named) {
             // The name of somebody who was retired is in no file any more either. That one
             // has to stop, whatever it asks for.

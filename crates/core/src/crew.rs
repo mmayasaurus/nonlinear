@@ -1017,8 +1017,9 @@ fn belongs_to<'a>(sessions: &'a [Session], spot: &Spot) -> Option<&'a Session> {
 }
 
 /// Whether this crew member is on shift where a request comes from, and that can be the run that
-/// asks. Also if its conversation was cleared a moment ago and goes on there. If its run is over,
-/// it isn't, and neither is it by a single command that was given its name. This notes nothing.
+/// asks. Also if its conversation was cleared a moment ago and goes on there, or if it waits to get
+/// its place back. If its run is over, it isn't, and neither is it by a single command that was
+/// given its name. This notes nothing.
 pub(crate) fn is_on_shift_at(
     conn: &Connection,
     crew: i64,
@@ -1032,7 +1033,9 @@ pub(crate) fn is_on_shift_at(
         return Ok(true);
     }
     let goes_on = |its: &Session| is_at_work(its) && its.was_cleared_for(spot, now);
-    Ok(sessions.iter().any(goes_on))
+    let waits =
+        |its: &Session| its.run_before.is_some() && its.run_before.as_deref() == spot.own_run();
+    Ok(sessions.iter().any(|its| goes_on(its) || waits(its)))
 }
 
 /// Goes on with the session that is here, or starts one if nothing is in the way.

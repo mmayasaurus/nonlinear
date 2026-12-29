@@ -13,7 +13,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_wire::{Op, Place, Report, Reported, SettingsOf, Start, for_a_shell, name_key};
+use nonlinear_wire::{
+    NameCounts, Op, Place, Report, Reported, SettingsOf, Start, for_a_shell, name_key,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -21,10 +23,11 @@ use crate::args::Command;
 use crate::client::{Client, ClientError, SignedIn, home, shaped};
 use crate::hooks::Program;
 use crate::identity;
+use crate::new_folder::InFile;
 use crate::once::Once;
 use crate::output::{Printed, To, What, as_text, print};
 use crate::place;
-use crate::words::{asked_for_a_handoff, failed, hint, started};
+use crate::words::{asked_for_a_handoff, failed, hint, not_there_yet, started, there_at_last};
 
 /// What the programs call it by.
 pub(crate) const NAME: &str = nonlinear_wire::HOOK;
@@ -237,12 +240,37 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
         once(true).forget();
         once(false).forget();
     }
+    let home_name = home.to_string_lossy().into_owned();
     let mut client = Client::hurried(home, most);
     // That somebody signed on from this very run is known. A name that a folder says is
     // only what is usual there. So the run is asked about first, and the place counts if
     // the run is nobody's.
     client.sign_in(None, Duration::ZERO).ok()?;
     let names = by_its_run(&mut client, &place)?;
+    let mut report = report;
+    // The words for a run that has waited for a yes, and what notes that it does.
+    let mut at_last = None;
+    if let Some(file) = named.as_ref().and_then(InFile::of) {
+        let waits = Waits::new(&[&home_name, run, own], &file);
+        if !names.is_empty() {
+            // It came on shift in some other way, and waits for nothing any more.
+            waits.forget();
+        } else {
+            let says = file.counts(&mut client, &place).ok()?;
+            match waits.go_on(says, report, heard) {
+                Next::AsAlways => {}
+                Next::Starts => {
+                    report = Report::Started(Start::Compacted);
+                    at_last = Some((there_at_last(&file), waits));
+                }
+                Next::Says => {
+                    say(program, &event, &not_there_yet(says, &file))?;
+                    return Some(());
+                }
+                Next::Nothing => return None,
+            }
+        }
+    }
     // One key lets the hook report what happened to the whole conversation.
     // Only the server can tell whether that says anything about one agent.
     // The start after a clear goes by the name that is said here, so that one's comes first.
@@ -320,16 +348,109 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
         Err(error) => (Some(refused(error, report)?), None),
     };
     let line = notice.as_ref().map(|notice| notice.line.clone());
-    let said: Vec<String> = text.into_iter().chain(line).collect();
+    let at_last = at_last.map(|(words, waits)| {
+        // Not before the server has answered, or the next hook wouldn't try again.
+        waits.forget();
+        words
+    });
+    let said: Vec<String> = at_last.into_iter().chain(text).chain(line).collect();
     if said.is_empty() {
         return None;
     }
-    let event = event.hook_event_name.as_str()?;
-    let answer = program.answer(event, &as_text(&said.join("\n\n")));
-    if let (Printed::Yes, Some(notice)) = (print(To::Output, What::Json(&answer)), notice) {
+    let printed = say(program, &event, &said.join("\n\n"))?;
+    if let (Printed::Yes, Some(notice)) = (printed, notice) {
         client.told(&place, &notice);
     }
     Some(())
+}
+
+/// Hands a text to the agent, in the form of its program.
+fn say(program: Program, event: &Event, text: &str) -> Option<Printed> {
+    let event = event.hook_event_name.as_str()?;
+    let answer = program.answer(event, &as_text(text));
+    Some(print(To::Output, What::Json(&answer)))
+}
+
+/// What a run has heard about the name in the file of its folder. It is kept as `Once` keeps
+/// things, because each hook is a program of its own.
+struct Waits {
+    /// It isn't on shift, because the name didn't count.
+    waits: Once,
+    /// It has heard of a no, or there was one from the start.
+    knows_no: Once,
+}
+
+/// What a hook does about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Next {
+    /// The name counts, and nothing was ever in the way.
+    AsAlways,
+    /// It counts by now. The start of this run is over, so its shift starts here.
+    Starts,
+    /// It doesn't, and the agent has to hear that.
+    Says,
+    Nothing,
+}
+
+impl Waits {
+    fn new(run: &[&str], file: &InFile) -> Waits {
+        let path = file.path();
+        let path = path.to_string_lossy();
+        let of = |what| Once::new(&[run, &[&*file.name, &*path, what]].concat());
+        Waits {
+            waits: of("waits"),
+            knows_no: of("knows no"),
+        }
+    }
+
+    fn forget(&self) {
+        self.waits.forget();
+        self.knows_no.forget();
+    }
+
+    /// `heard` is whether anybody hears what is said now.
+    fn go_on(&self, says: NameCounts, report: Report, heard: bool) -> Next {
+        if matches!(report, Report::Ended | Report::Cleared) {
+            self.forget();
+            return match says {
+                NameCounts::Yes => Next::AsAlways,
+                _ => Next::Nothing,
+            };
+        }
+        let starts = matches!(report, Report::Started(_));
+        // What is said at a stop would keep the agent from stopping.
+        let can_hear = heard && (starts || report == Report::Working);
+        match says {
+            NameCounts::Yes if !self.waits.is_noted() => Next::AsAlways,
+            NameCounts::Yes if starts => {
+                self.forget();
+                Next::AsAlways
+            }
+            NameCounts::Yes if can_hear => Next::Starts,
+            NameCounts::Yes => Next::Nothing,
+            _ if !can_hear => Next::Nothing,
+            NameCounts::No => {
+                // Whoever starts in a folder with a no is nobody there, as in one without a
+                // file. Only who was told that the owner is asked waits for a word.
+                let waited = !self.waits.is_first();
+                let is_news = self.knows_no.is_first();
+                if waited && is_news {
+                    Next::Says
+                } else {
+                    Next::Nothing
+                }
+            }
+            // Each start is a new beginning, and the agent may have forgotten what it read.
+            NameCounts::Asked | NameCounts::NotNow => {
+                let is_first = self.waits.is_first();
+                if starts || is_first {
+                    Next::Says
+                } else {
+                    Next::Nothing
+                }
+            }
+        }
+    }
 }
 
 /// The agents who signed on from the conversation itself, even if the owner

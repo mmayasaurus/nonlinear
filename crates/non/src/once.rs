@@ -78,13 +78,21 @@ impl Once {
         due
     }
 
-    /// Nobody will ask again.
-    pub(crate) fn forget(&self) {
-        if self
-            .file
+    /// Notes it, and says whether it wasn't noted before.
+    pub(crate) fn is_first(&self) -> bool {
+        self.is_due(Duration::MAX)
+    }
+
+    /// Whether it was noted at any time. This notes nothing.
+    pub(crate) fn is_noted(&self) -> bool {
+        self.file
             .symlink_metadata()
             .is_ok_and(|about| about.is_file())
-        {
+    }
+
+    /// Nobody will ask again.
+    pub(crate) fn forget(&self) {
+        if self.is_noted() {
             let _ = fs::remove_file(&self.file);
         }
     }
