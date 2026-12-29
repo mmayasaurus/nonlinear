@@ -43,4 +43,4 @@ Milliseconds, each twice:
 
 ## All of it together
 
-As `web/tests/map.spec.ts` measures it, 1,000 lines among 5,000 issues are on the screen after 91 to 305 ms. With 3,000 lines it takes 259 to 530 ms, for 3,466 boxes. The window never stood still for more than 32 ms. On a very busy Mac (load 84) the first picture after the first move came late in 7 of 12 fresh pages, after 143 to 628 ms. At a load of 16 to 19 none took over 60.
+As `web/tests/map.spec.ts` measures it, 1,000 lines among 5,000 issues are on the screen after 70 to 330 ms. With 3,000 lines it takes 259 to 530 ms, for 3,466 boxes. The window never stood still for more than 33 ms. On a very busy Mac (load 84) the first picture after the first move came late in 7 of 12 fresh pages, after 143 to 628 ms. At a load of 16 to 19 none took over 60. In ten later rounds of 90 pictures each, one picture took 999 ms and one 532, and in the other rounds the slowest took 19 to 56.
