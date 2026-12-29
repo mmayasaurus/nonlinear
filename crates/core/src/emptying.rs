@@ -170,9 +170,9 @@ impl Store {
                     if project.teams.iter().all(|t| teams.contains_key(t))
                         && project.teams.iter().any(|t| !teams[t].contains(project))
                     {
-                        let title = crate::given_back(&search::one_line(&project.title));
                         return Err(CoreError::Invalid(format!(
-                            "Nothing was removed. The list has changed for project {title:?}. Look at the trash again, then choose what goes."
+                            "Nothing was removed. The list has changed for project number {}. Look at the trash again, then choose what goes.",
+                            project.id
                         )));
                     }
                 }
@@ -651,7 +651,9 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
 const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::Issue,
-        "DELETE FROM imported_history WHERE issue_id IN (SELECT value FROM json_each(:these))",
+        "UPDATE imported_history SET who = '', what = '', before = NULL, after = NULL, theirs = '',
+             emptied_at = :now
+         WHERE issue_id IN (SELECT value FROM json_each(:these)) AND emptied_at IS NULL",
     ),
     (
         TrashKind::Link,
@@ -1211,7 +1213,7 @@ fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
     let mut gone = Removed::new();
     // A separate history record can identify the issue only through its translation.
     let history = conn.prepare(
-        "SELECT theirs FROM imported_history WHERE issue_id IN (SELECT value FROM json_each(?1))",
+        "SELECT theirs FROM imported_history WHERE issue_id IN (SELECT value FROM json_each(?1)) AND emptied_at IS NULL",
     )?.query_map([going.list(TrashKind::Issue)], |r| r.get::<_, String>(0))?
         .collect::<Result<HashSet<_>, _>>()?;
     if !history.is_empty() {
@@ -1307,9 +1309,16 @@ pub(crate) fn has_copy(
         .query_row((kind, id, source), |r| r.get(0))?)
 }
 
+fn raw_of(kind: &str) -> &str {
+    match kind {
+        "project labels" => "label",
+        other => other.trim_end_matches('s'),
+    }
+}
+
 // Comments can name the content, which has its own ID.
 fn dropped(kind: &str, id: &str, value: &Value) -> Vec<(String, String)> {
-    let mut ids = vec![(kind.trim_end_matches('s').to_owned(), id.to_owned())];
+    let mut ids = vec![(raw_of(kind).to_owned(), id.to_owned())];
     let content = match kind {
         "documents" => value["documentContentId"].as_str(),
         "issues" | "projects" => value["documentContent"]["id"].as_str(),
@@ -1351,7 +1360,7 @@ pub(crate) fn forget_raw(
         for ((kind, id), text) in changed {
             let mut value = serde_json::from_str(&text)?;
             if !keep_record(conn, &kind, &id, &mut value, gone, None)? {
-                let of = kind.trim_end_matches('s');
+                let of = raw_of(&kind);
                 if gone.get(of).is_some_and(|ids| ids.contains(&id))
                     || !has_copy(conn, None, of, &id)?
                 {
@@ -1375,7 +1384,7 @@ pub(crate) fn keep_fetched(
     if keep_record(conn, kind, id, &mut value.clone(), gone, Some(at))? {
         return Ok(true);
     }
-    if !has_copy(conn, None, kind.trim_end_matches('s'), id)? {
+    if !has_copy(conn, None, raw_of(kind), id)? {
         forget_raw(conn, gone, dropped(kind, id, value))?;
     }
     Ok(false)
@@ -1408,7 +1417,7 @@ fn keep_record(
         refs.insert(id.to_owned());
         gone.get(of).is_some_and(|ids| ids.contains(id))
     };
-    if has(kind.trim_end_matches('s'), id) {
+    if has(raw_of(kind), id) {
         return Ok(false);
     }
     // A project still belongs to the teams that remain.
@@ -1443,15 +1452,30 @@ fn keep_record(
             ]
             .iter()
             .any(|id| about("project", id))
+            || [
+                &v["projectMilestone"]["id"],
+                &v["relatedProjectMilestone"]["id"],
+            ]
+            .iter()
+            .any(|id| about("milestone", id))
             || about("team", &v["team"]["id"])
             || about("team", &v["teamId"])
+            || about("cycle", &v["cycle"]["id"])
+            || about("document", &v["parentDocument"]["id"])
+            || about("link", &v["attachment"]["id"])
+            || about("comment", &v["comment"]["id"])
     };
     if !matches!(kind, "issues" | "projects") && hangs(v) {
         return Ok(false);
     }
+    let rel = if kind == "projects" {
+        "project relation"
+    } else {
+        "relation"
+    };
     for (key, of) in [
-        ("relations", "relation"),
-        ("inverseRelations", "relation"),
+        ("relations", rel),
+        ("inverseRelations", rel),
         ("attachments", "link"),
         ("history", "history"),
     ] {

@@ -22,6 +22,10 @@ step: number | null, at: number,
  */
 by: string, 
 /**
+ * `by` is a person from outside, not a member of the crew.
+ */
+by_person: boolean, 
+/**
  * The ID that its issue has today, also if that is in the trash. None if it is
  * about no issue.
  */

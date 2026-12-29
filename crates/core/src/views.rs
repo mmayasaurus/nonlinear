@@ -263,8 +263,12 @@ fn labels(conn: &Connection, issue: i64) -> Result<(Vec<String>, Vec<bool>), Cor
     let mut statement = conn.prepare(
         "SELECT CASE WHEN l.grp IS NULL THEN l.name ELSE l.grp || ' › ' || l.name END,
           EXISTS(SELECT 1 FROM imported_ids WHERE kind='label' AND ours=l.id)
-         FROM issue_labels il JOIN labels l ON l.id = il.label_id
-         WHERE il.issue_id = ?1 AND l.trashed_at IS NULL",
+         FROM issue_labels il
+         JOIN issues i ON i.id = il.issue_id
+         JOIN labels l ON l.id = il.label_id
+         LEFT JOIN teams t ON t.id = l.team_id
+         WHERE il.issue_id = ?1 AND l.trashed_at IS NULL AND t.trashed_at IS NULL
+           AND (l.team_id IS NULL OR l.team_id = i.team_id)",
     )?;
     let mut labels: Vec<(String, bool)> = statement
         .query_map([issue], |r| Ok((r.get(0)?, r.get(1)?)))?

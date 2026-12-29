@@ -332,8 +332,11 @@ fn gather<T: FromSql>(
 fn labels_of(conn: &Connection, these: &str) -> Result<Hangs<i64>, CoreError> {
     let sql = "SELECT il.issue_id, il.label_id FROM json_each(?1) these
                CROSS JOIN issue_labels il ON il.issue_id = these.value
+               JOIN issues i ON i.id = il.issue_id
                JOIN labels l ON l.id = il.label_id
-               WHERE l.trashed_at IS NULL
+               LEFT JOIN teams t ON t.id = l.team_id
+               WHERE l.trashed_at IS NULL AND t.trashed_at IS NULL
+                 AND (l.team_id IS NULL OR l.team_id = i.team_id)
                ORDER BY il.label_id";
     gather(conn, sql, [these])
 }
@@ -425,8 +428,12 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
 /// By team, then by name.
 pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError> {
     let sql = "SELECT project_id, label_id FROM project_labels
+               JOIN projects ON projects.id = project_id
                JOIN labels ON labels.id = label_id
-               WHERE trashed_at IS NULL ORDER BY label_id";
+               LEFT JOIN teams ON teams.id = labels.team_id
+               WHERE labels.trashed_at IS NULL AND teams.trashed_at IS NULL
+                 AND (labels.team_id IS NULL OR labels.team_id = projects.team_id)
+               ORDER BY label_id";
     let mut labels: Hangs<i64> = gather(conn, sql, [])?;
     let mut statement = conn.prepare(
         "SELECT projects.id, teams.prefix, projects.name, goal, color, lead.name, starts_on, due_on,

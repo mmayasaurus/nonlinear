@@ -123,16 +123,23 @@ const levels: Record<string, string> = { checks: 'the checks', agent: 'another a
 export function sentence(line: HistoryLine): string {
   const { what, by, before, after, at } = line
   const who = called(by)
-  const field = fields[what]
+  if (line.imported && what === 'assigned') {
+    if (after) return by === 'system' ? `Assigned to ${after} before the import` : `${who} assigned it to ${after}`
+    return by === 'system' ? 'Assigned before the import' : `${who} assigned it`
+  }
+  const field = fields[what] ?? (line.imported ? fields[`issue.${what}`] : undefined)
   if (field) {
     const [from, to] = [before, after].map((value) =>
-      value !== null && what === 'issue.due_on' ? dayInWords(value, dayAt(at), 'plain') || value : value,
+      value !== null && (what === 'issue.due_on' || (line.imported && what === 'due_on'))
+        ? dayInWords(value, dayAt(at), 'plain') || value
+        : value,
     )
     if (from && to) return `${who} changed the ${field} from ${from} to ${to}`
     if (to) return `${who} set the ${field} to ${to}`
     return from ? `${who} took away the ${field}, which was ${from}` : `${who} changed the ${field}`
   }
-  switch (what) {
+  const kind = line.imported && (what === 'title' || what === 'description') ? `issue.${what}` : what
+  switch (kind) {
     case 'issue.create':
       return `${who} filed it`
     case 'claim.start':

@@ -316,6 +316,13 @@ fn can_be_hidden(conn: &Connection, team: i64, status: &Thing) -> Result<(), Cor
     if !NEEDED.contains(&own.kind.as_str()) || all.iter().any(another) {
         return Ok(());
     }
+    if crate::imported::from_outside(conn, "status", own.id)? {
+        return Err(CoreError::Invalid(format!(
+            "Status number {} has to show, because no other one of its kind does. Without it an \
+             issue would have nowhere to go.",
+            own.id
+        )));
+    }
     Err(CoreError::Invalid(format!(
         "The status \"{}\" has to show, because no other one of its kind does. Without it an \
          issue would have nowhere to go.",

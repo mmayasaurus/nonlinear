@@ -115,13 +115,31 @@ impl Swap<'_> {
 /// The labels that an issue or project has, those in the trash too, in the order in
 /// which they were put on.
 fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
-    let (table, column, id) = on.stored();
-    let mut statement = conn.prepare(&format!(
-        "SELECT labels.id, labels.grp, labels.name, labels.trashed_at IS NULL, labels.team_id IS NULL
-         FROM {table} worn
-         JOIN labels ON labels.id = worn.label_id
-         WHERE worn.{column} = ?1 ORDER BY worn.id"
-    ))?;
+    let (sql, id) = match on {
+        On::Issue(id) => (
+            "SELECT labels.id, labels.grp, labels.name,
+                    labels.trashed_at IS NULL AND teams.trashed_at IS NULL,
+                    labels.team_id IS NULL
+             FROM issue_labels worn
+             JOIN labels ON labels.id = worn.label_id
+             LEFT JOIN teams ON teams.id = labels.team_id
+             WHERE worn.issue_id = ?1 ORDER BY worn.id",
+            id,
+        ),
+        On::Project(id) => (
+            "SELECT labels.id, labels.grp, labels.name,
+                    labels.trashed_at IS NULL AND teams.trashed_at IS NULL
+                        AND (labels.team_id IS NULL OR labels.team_id = projects.team_id),
+                    labels.team_id IS NULL
+             FROM project_labels worn
+             JOIN projects ON projects.id = worn.project_id
+             JOIN labels ON labels.id = worn.label_id
+             LEFT JOIN teams ON teams.id = labels.team_id
+             WHERE worn.project_id = ?1 ORDER BY worn.id",
+            id,
+        ),
+    };
+    let mut statement = conn.prepare(sql)?;
     let worn = statement
         .query_map([id], |r| {
             let (group, name): (Option<String>, String) = (r.get(1)?, r.get(2)?);

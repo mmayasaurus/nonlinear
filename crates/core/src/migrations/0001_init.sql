@@ -235,9 +235,10 @@ CREATE TABLE import_issues(issue_id INTEGER NOT NULL REFERENCES issues, event IN
 CREATE INDEX batches_by_time ON import_issues(issue_id, at, event);
 CREATE TABLE imported_history(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, before TEXT, after TEXT,
-  outside INTEGER NOT NULL DEFAULT 1, theirs TEXT NOT NULL, UNIQUE(issue_id, theirs, what)) STRICT;
-CREATE INDEX imported_history_by_issue ON imported_history(issue_id, at DESC, id);
-CREATE INDEX imported_history_by_time ON imported_history(at DESC, id);
+  outside INTEGER NOT NULL DEFAULT 1, theirs TEXT NOT NULL, emptied_at INTEGER) STRICT;
+CREATE UNIQUE INDEX imported_history_once ON imported_history(issue_id, theirs, what) WHERE emptied_at IS NULL;
+CREATE INDEX imported_history_by_issue ON imported_history(issue_id, at DESC, id) WHERE emptied_at IS NULL;
+CREATE INDEX imported_history_by_time ON imported_history(at DESC, id) WHERE emptied_at IS NULL;
 CREATE TABLE links(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   url TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT, author TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER, emptied_at INTEGER) STRICT;
