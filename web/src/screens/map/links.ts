@@ -77,8 +77,9 @@ export function around({ before, after }: Linked, from: Iterable<string>, most =
 }
 
 /** The issues that wait for each other in a circle, each circle once. The core refuses to make
-    one, but what was brought over from elsewhere can have some. After Tarjan: each issue gets a
-    number, and `low` is the lowest one that it leads back to. */
+    one, but what was brought over from elsewhere can have some. Each issue gets a number when it is
+    first met, and `low` is the lowest one that it leads back to. If that is its own, all that was
+    met since and isn't in another circle belongs to its circle. */
 export function circles({ rows, after }: Linked): string[][] {
   const number = new Map<string, number>()
   const low = new Map<string, number>()

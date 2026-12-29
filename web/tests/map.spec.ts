@@ -295,6 +295,28 @@ test('when an agent finishes the issue with the focus, the next one gets it, and
   expect(await page.evaluate(() => window.mapped.opened)).toEqual([now])
 })
 
+test('an issue that goes into the trash takes the focus with it, and the next key does nothing', async ({ page }) => {
+  await open(page)
+  await box(page, 'TST-14').focus()
+  // It goes at once, before a new map is worked out. Enter comes in the same moment.
+  await page.evaluate(() => { window.mapped.give({ rows: window.mapped.rows.filter(({ id }) => id !== 'TST-14') }) })
+  await expect(box(page, 'TST-14')).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  expect(await page.evaluate(() => window.mapped.opened)).toEqual([])
+  await expect.poll(() => focused(page)).toMatch(/^TST-/)
+})
+
+test('one chain of 900 issues is drawn whole, although dagre can’t place it', async ({ page }) => {
+  await open(page, { rows: '900', lines: '0' })
+  await page.evaluate(() => {
+    window.mapped.give({ rows: window.mapped.rows.map((row, i, all) => ({ ...row, status_kind: 'todo', blocked_by: i === 0 ? [] : [all[i - 1]?.id ?? ''] })) })
+  })
+  await expect(note(page)).toContainText('Longest chain, 900 steps')
+  await page.locator('.map-box[tabindex="0"]').focus()
+  await page.keyboard.press('End')
+  await expect(box(page, 'TST-900')).toBeInViewport()
+})
+
 test('a new map leaves the box where it is that somebody looks at', async ({ page }) => {
   await open(page)
   await box(page, 'TST-17').focus()
@@ -472,6 +494,7 @@ test('1,000 lines among 5,000 issues are drawn quickly, and the window never sta
   console.log(`    drawn after ${next.map(({ drawn }) => drawn).join(', ')} ms, standing still for ${next.map(({ still }) => still).join(', ')} ms at most`)
   // The best of four: a busy computer makes some of them slow, and never all.
   expect(Math.min(...next.map(({ drawn }) => drawn))).toBeLessThan(1_000)
+  expect(Math.min(...next.map(({ still }) => still))).toBeLessThan(50)
   expect(await page.locator('.map-box').count()).toBeLessThan(80)
 })
 

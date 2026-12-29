@@ -70,7 +70,7 @@ export function IssueBox({ data: { row, box, said, team, isInCircle, isStop } }:
         }}
       >
         {/* It says more than what can be seen, so it is there in its place. */}
-        <span className="unseen">{said}</span>
+        <span className="unseen"><Words>{said}</Words></span>
         <span className="map-box-top" aria-hidden="true">
           <StatusMark kind={isStuck ? 'stuck' : row.status_kind} name={statusOf(row, known)} size={15} silent />
           {row.id}
