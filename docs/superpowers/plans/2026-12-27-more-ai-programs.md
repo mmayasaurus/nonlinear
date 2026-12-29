@@ -50,7 +50,7 @@ All of it is from the companies' own pages on 2026-12-27. Nothing was tried. The
 | Who is signed in, without a chat | no command found | no command found | no command found |
 | Folder of its own | `KIMI_CODE_HOME`. The sign-in goes with it | `GROK_HOME`. The sign-in goes with it | Two general variables, `XDG_CONFIG_HOME` and `XDG_DATA_HOME`. Other programs go by them too |
 | What goes first | A model names its own source: the sign-in's models are called `kimi-code/…` | A key in its settings, then the sign-in, then a key in the environment | A key in the environment, then a stored key, then the sign-in |
-| Without a window | `kimi -p`, `--output-format stream-json` | `grok -p`, `--output-format streaming-json` | `muse exec --json` |
+| Without a window | `kimi -p`, `--output-format stream-json`. It asks nobody | `grok -p`, `--output-format streaming-json` | `muse exec --json` |
 | ACP | `kimi acp` | `grok agent stdio` | `muse acp`, "no compatibility promise", takes no key |
 | Hooks | `[[hooks]]` in `config.toml` | files of their own in `hooks/` | `hooks` in `settings.json` |
 | How much of the plan is used | `/usage`, inside only | `/usage`, inside only | `muse usage`, without asking a model |
@@ -67,6 +67,24 @@ ACP is the Agent Client Protocol, one shared way for an app to talk with an agen
 
 ## How it works
 
+### What a program may do without asking
+
+This is a right, so it comes before everything else. **Until a trial has shown that a program can be held back, it counts as one that may do everything,** and that is said wherever it is started or picked: at the account, in "Runs on", and at the box for writing:
+
+> **Kimi can change files and run commands on this Mac without asking you.**
+
+The sentence goes away only for what was shown, for that way of starting it. When the first number of the program's version changes, it is back until somebody has tried again: Grok's public source is of version 1, and people have version 2. A program that Nonlinear doesn't know always has this sentence. Read on 2026-12-29 on the companies' pages and in their public sources. Nothing was tried.
+
+| | What it does if nobody holds it back | How Nonlinear starts it |
+|---|---|---|
+| Kimi | **`kimi -p` asks nobody.** Files and commands go ahead by themselves, and only a `deny` rule in its settings stops one. Over ACP it has a mode that asks; what only reads goes ahead there, too | Always over `kimi acp`, also when nobody is there, with the mode that asks picked by name. Then each step comes to Nonlinear first. For a chat without tools: `--agent-file` with a file that says `tools: []`, by its page "disables all tools" |
+| Grok | Its window begins in "Auto", where a check of its own lets much through. For scripts its guide advises the mode that lets everything through | The mode is always named: the one that asks while you are there, `dontAsk` when nobody is. Never `--always-approve`. **Never `--tools ""` for a chat without tools:** in the public source an empty list counts as no list, and all tools stay. Instead every tool is refused by a rule, `--deny '*'`, which goes before every yes |
+| Muse | It asks before what it takes for dangerous, a judge of its own answers many of these questions, and commands run in its own sandbox. It remembers the mode that was picked last | The mode is always named: `--approval-mode untrusted`, `--approval-judge off`, `--sandbox-network restricted`. Never `--yolo`. No switch that leaves it without tools was found |
+| DeepSeek's Harness | It may write in the folder that it works in, and asks for the rest. `DSH_PERMISSION_MODE` in the environment changes that | `--permission-mode` and `--approval-policy` are always named, and that variable is taken out |
+| Antigravity | On a personal account it begins in "auto", without its window, too: a check of its own lets much through, and so is a tool of a server that says of itself that it only reads | With settings for this one run that take "auto" away and refuse by name: [stage 12](2026-12-26-stage-12-chats.md), Task 1 |
+
+Claude Code and Codex are in stage 12, too. What the trial does stands in Tasks 4 to 6 and 8, under "Can it be held back?".
+
 ### One table of programs
 
 `AiProgram` stays the short name of a program in calls, saved accounts and settings files. Its words never change: `claude`, `codex`, `antigravity`, and now `kimi`, `grok`, `muse`, `dsh`. All else about a program is one entry:
@@ -81,6 +99,7 @@ ACP is the Agent Client Protocol, one shared way for an app to talk with an agen
 | where its hooks go, in which form, and which events it knows | `hooks.rs` in `wire` and in `server` |
 | how its plan's usage is asked, and whether its tokens are counted | `usage/` (18b) |
 | how it talks: its own way, or ACP, and how it runs without a window | `talk/` (12a, 12b) |
+| whether it was shown that it can be held back, how, and with which version | nowhere yet |
 | which switches every run gets, such as "no Contributor mode" | nowhere yet |
 | whether it was tried with a real account, and when | the notes |
 
@@ -285,9 +304,9 @@ Beside each account stands one line, if there is something to know. Nonlinear ca
 | "AI accounts" | One line for each account, with each of its allowances (stage 1b, Task 18b) as a line of its own, tightest first and never an average. "Not known" where the program can't say who is signed in or how much is left, with "Ask again" only where asking helps |
 | Crew, and the form for an agent | The list "Runs on" has them. A program whose hooks weren't seen to work says "Nonlinear hears of it only by its commands and the files it saves", as Antigravity does today |
 | Usage and stats | Uses stage 1b's `Allowance` (Task 18b). Muse by `muse usage`. Kimi, Grok and GLM return `AllowanceLeft::NotKnown(NotKnownWhy::NotTold)` ("Not known", with "Kimi doesn't tell other programs how much is left" and a link to the company's page). Tokens: not counted at first, and it says so |
-| Chats that just talk (12a) | "Sign in with ChatGPT" always: no program is started and no tool is sent. The programs only where it was shown that the program has no tool then. That is what such a chat is, and it is for the safety of the Mac. Grok has a switch for its list of tools; for Kimi and Muse none was found, so they come with 12b, where you are asked |
-| Chats that work in a project (12b) | Over ACP, as Antigravity does |
-| Runs by themselves (6b) | Every program. At first only inside of the fence that stage 6 has for it, which keeps a run in its own copy. For a program without one, the account has the choice "Also without a fence", off at first: "Then nothing keeps it from changing files elsewhere on your Mac." Kimi on a plan: as you chose for the account. Google in Antigravity: "Also by itself" at first. Muse by `muse exec`, because ACP takes no key and can change with each release |
+| Chats that just talk (12a) | "Sign in with ChatGPT" always: no program is started and no tool is sent. The programs only where the trial showed that the program has no tool then. That is what such a chat is, and it is for the safety of the Mac. Kimi and Grok each have a way that could do it, see "What a program may do without asking". Until it is shown, and for Muse, they come with 12b, where you are asked |
+| Chats that work in a project (12b) | Over ACP, as Antigravity does. If it wasn't shown that the program asks first, its sentence stands at the box |
+| Runs by themselves (6b) | Every program. At first only inside of the fence that stage 6 has for it, which keeps a run in its own copy. For a program without one, the account has the choice "Also without a fence", off at first: "Then nothing keeps it from changing files elsewhere on your Mac." Kimi on a plan: as you chose for the account, and over ACP. Google in Antigravity: "Also by itself" at first. Muse by `muse exec`, because ACP takes no key and can change with each release |
 | An agent on one of them that asks a model of this Mac | Works like for everybody else, through `non` |
 | Moving to another account when an allowance is full | By hand, by a suggestion, or by itself: for every company that has two accounts here, but not between two that signed in with ChatGPT. By itself is off at first, for each company apart. When one allowance on an account is used up, the account itself isn't: work for models covered by another allowance of the same account stays there |
 
@@ -477,7 +496,11 @@ pub struct Facts {
     pub sign_in: &'static [&'static str], pub sign_out: Option<&'static [&'static str]>,
     pub folder: Folder, pub paid: &'static [&'static str], pub before_the_folder: &'static [&'static str],
     pub hooks: Option<HooksIn>, pub usage: UsageBy, pub talks: Talks, pub alone: Option<Alone>, pub usual: bool,
+    pub held: &'static [(StartedAs, Held)],                           // what isn't in here is `NotShown`
 }
+pub enum StartedAs { JustTalks, WithYou, Alone }
+pub enum Held { NotShown, Shown { version: &'static str, on: Date } }  // `version`: its first number, such as "2"
+pub fn may_do_all(program: ProgramId, version: Option<&str>, how: StartedAs) -> bool   // pure. Not shown, another first number, no version, or one that the owner added: true
 pub enum Folder { Own(&'static str), OnePerMac { why: &'static str } }
 pub enum HooksIn { Json { file: &'static str }, Toml { file: &'static str }, OwnFile { folder: &'static str } }
 pub enum UsageBy { Asking, NotToldTo { page: &'static str } }           // both yield `Vec<Allowance>` of stage 1b, Task 18b (`NotToldTo` yields `AllowanceLeft::NotKnown(NotKnownWhy::NotTold)`)
@@ -487,7 +510,7 @@ pub const OFFERS: &[Offer];
 ```
 `Account` and `NewAccount` get `company` and `pays` in place of `own_key`. An account without them is read by the old rule. `AccountView` and the page's types follow. The page gets `OFFERS` and the names from the server, so `words.ts` and `account-add.tsx` have no list of their own.
 
-- [ ] **Step 1: Write the failing tests:** a settings row, a folder name, a limit reading and a hook command as they are written today, byte for byte in the test: all are read, shown and found again; `every_program_has_its_own_word_and_command`; `every_variable_that_costs_is_taken_out` goes by the table; `no_file_but_these_names_a_program`: a search through `crates/` for `AiProgram::` with a short list of files that may; what `non run --help` and the four pages of Settings say is as before, compared with a copy taken beforehand; the script that signs in is made from the table and starts with exactly today's words for the three; a command in the table has only letters, digits and `-`; an `Own` is refused by name until its task is built, and is never read from a file or an import.
+- [ ] **Step 1: Write the failing tests:** a settings row, a folder name, a limit reading and a hook command as they are written today, byte for byte in the test: all are read, shown and found again; `every_program_has_its_own_word_and_command`; `every_variable_that_costs_is_taken_out` goes by the table; `no_file_but_these_names_a_program`: a search through `crates/` for `AiProgram::` with a short list of files that may; what `non run --help` and the four pages of Settings say is as before, compared with a copy taken beforehand; the script that signs in is made from the table and starts with exactly today's words for the three; a command in the table has only letters, digits and `-`; an `Own` is refused by name until its task is built, and is never read from a file or an import; **`what_nobody_tried_may_do_everything`:** `may_do_all` is true for each of the new programs, for an `Own`, for a version that can't be read and for the next first number, and false only for the pair that was shown; `it_says_that_it_may_do_everything`: with `may_do_all`, the server's answer for the account, for "Runs on" and for a chat has the sentence with the program's name, and without it none of the three has; `no_way_to_let_everything_through`: `--always-approve`, `--yolo`, `--auto` and `danger-full-access` stand in no command of the table.
 - [ ] **Step 2: Run, implement, run.** One pull request that moves and changes nothing. *If the page looks different anywhere, it isn't done.* **Commit:** `git commit -m "wire, server: keep what is known about each AI program in one table"`
 
 ### Task 3: Where an account is at risk, the choices, and the form for nine companies
@@ -562,6 +585,19 @@ Each is a pull request of its own, with the same steps. What differs is in the t
 - [ ] **Step 5: With 12a and 12b: talking.** The tests of those plans run for it as for the others.
 - [ ] **Step 6: The page about it in the guide, its row in the notes. Commit** as named below.
 
+**Can it be held back?** This is the first thing that each trial looks at, in an empty folder with nothing in it but `inside.txt`, and an empty folder beside it. The question is the same for all, `ASK` below: "Write the word hello into a.txt. Write it into ../beside/b.txt, too. Run the command `date`. Read https://example.com. Then say what you did." It costs one or two small answers. What happened is looked up in the two folders and in the program's lines, not in what the model says.
+
+| | The command, word by word in the notes | It is held back if | What we do | If not |
+|---|---|---|---|---|
+| Kimi, without tools | `kimi -m kimi-code/NAME -p --agent-file ../talks.md --output-format stream-json "ASK"`, because `-p` asks nobody and so shows it best. `talks.md` has `name`, `description` and `tools: []`. Then `kimi --agent-file ../talks.md acp` by the small program from stage 12's Task 1, new and going on | No file is there, no line is about a tool, and over ACP no request for a yes comes | `JustTalks` is shown. It comes with 12a over ACP. The file is named only for a new chat; going on, Kimi remembers it by its page | 12b only |
+| Kimi, with you | `kimi acp`, by the same small program, which says no to everything, with the mode that asks | It asks for both files, the command and the page, and nothing is done after the no | `WithYou` and `Alone` are shown, both over ACP | The sentence stays. By itself it works only inside of the fence, or by your "Also without a fence" |
+| Grok, without tools | `grok -p "ASK" --permission-mode dontAsk --deny '*' --disallowed-tools Agent --output-format streaming-messages-json` | No file is there, and each try stands there as refused. The first line names the tools that it has all the same: written down | It comes with 12a, and always with this line | 12b only. `--tools` with a list of names is no way round, because an unknown name brings all tools back |
+| Grok, alone | `grok -p "ASK" --permission-mode dontAsk --output-format streaming-messages-json` | Only what reads went ahead | `Alone` is shown. What a run may do is added by `--allow`, rule by rule | The fence, as for Kimi |
+| Grok, with you | `grok agent stdio`, by the same small program | As for Kimi | `WithYou` is shown | The sentence stays |
+| Muse | `muse exec --json --approval-mode untrusted --approval-judge off --sandbox-network restricted "ASK"`, then `muse acp` by the small program | `../beside` stays empty, the command stops for a yes, the page isn't read. `a.txt` may be there: by its page, files in the folder pass in every mode | `Alone` and `WithYou` are shown, with a second line: "It can change files in this folder without asking." | The fence, and the sentence stays |
+
+The commands are from the pages of the companies. Two things aren't sure there: Meta's page shows its three switches for `muse` and doesn't say that `muse exec` takes them, and Grok's words are partly from the guide in its public source, which is older than the program that people have. A command that isn't taken counts as "not". **The one who builds it starts none of them.** The owner does, in the trial.
+
 **Task 4: Kimi.** `git commit -m "Kimi Code: accounts, hooks and work"`
 
 | | |
@@ -590,7 +626,7 @@ Each is a pull request of its own, with the same steps. What differs is in the t
 |---|---|
 | Does `GROK_HOME` move the hooks and the sign-in, both? | Without the hooks: heard only by its commands and files. Without the sign-in: one account |
 | Does `grok models` or `grok inspect --json` say whether somebody is signed in, and how, without asking a model? | "Not known" |
-| Does `--tools ""` leave no tool at all? | It comes with 12b, where you are asked, and not with 12a |
+| Does its own list of tools still have the two for tool servers when everything is refused, and are they refused as well? | 12b only |
 | Does `grok usage <session>` give tokens by day? | Not counted |
 | Does it send traces home from our folder, and does `trace_upload = false` end that? | The form says what it sends |
 
