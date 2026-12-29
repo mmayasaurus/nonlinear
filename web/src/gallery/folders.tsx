@@ -22,6 +22,7 @@ import './screens-waiting.css'
 // - `add`: adding a folder. `changes`: what Nonlinear changed there. `out`: another program took out two lines
 // - `away`: its disk isn't here. `look`: Nonlinear may only look. `rows=20000`: a long table
 // - `changes=150` and `entries=150`: many changes, and many notes in the folder "Work"
+// - `tags`: the note "Colors" is nothing but its tags
 // - `off`, `slow` and `fails`, as in the other pages
 // A test says what happens meanwhile with the event `gallery-do`.
 
@@ -48,7 +49,7 @@ export function FolderScreens() {
   const [isAboutOpen, setAbout] = useState(false)
   const [off, setOff] = useState(from.has('off') ? AWAY : undefined)
   const [changes, setChanges] = useState(() => (howMany(from.get('changes')) > 0 ? manyChanges(howMany(from.get('changes'))) : allChanges))
-  const [texts, setTexts] = useState<Readonly<Record<string, string>>>({ [IDEAS]: from.has('out') ? ideasOut : ideas, 'Work/count-words.js': code, 'Work/keys.env': keys })
+  const [texts, setTexts] = useState<Readonly<Record<string, string>>>({ [IDEAS]: from.has('out') ? ideasOut : ideas, ...(from.has('tags') && { 'Work/Colors.md': '---\ntags: [blue]\n---' }), 'Work/count-words.js': code, 'Work/keys.env': keys })
   const [views, setViews] = useState<Readonly<Record<string, Partial<PageView>>>>({
     [IDEAS]: from.has('out') ? { left_out: { by: 'outside', at: now - 5_000, version: 4, pieces: out.texts.map((text) => ({ line: out.line, text, written_at: now - 4 * 60_000 })) } } : {},
   })

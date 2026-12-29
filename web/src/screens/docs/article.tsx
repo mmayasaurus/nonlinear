@@ -130,6 +130,15 @@ export function Article(props: ArticleProps) {
   // The lines above the text of a file are shown by themselves, so all others move up.
   const above = note?.above ?? 0
   const cut = (all: string) => (above === 0 ? all : all.split('\n').slice(above).join('\n'))
+  const { value } = text
+  /** Behind so many letters the text itself begins. */
+  const begins = value.length - cut(value).length
+  /** The file ends with the line that closes its tags. Whatever is written goes on a line of its own
+      then, or they would be its tags no more. */
+  const isOnlyTags = above > 0 && begins === value.length && !value.endsWith('\n')
+  /** What was typed while the menu closed, with what stood around it at the first letter. That is what
+      the field shows: the owner's words, if there are some that aren't saved, and never anything else. */
+  const early = useRef<{ before: string; after: string; at: number }>(null)
   const placed = { pages, slots: above === 0 ? inText : inText.map((one) => ({ ...one, line: Math.max(0, one.line - above) })) }
   return (
     <>
@@ -173,9 +182,17 @@ export function Article(props: ArticleProps) {
                   {...props}
                   off={textOff}
                   isAsText={isAsText}
-                  onAsText={setAsText}
+                  onBegin={() => {
+                    early.current = null
+                  }}
+                  onAsText={(isText) => {
+                    setAsText(isText ? (early.current?.at ?? begins) : null)
+                  }}
                   onLetters={(letters) => {
-                    if (textOff === undefined) text.onChange(letters + page.text)
+                    if (textOff !== undefined) return
+                    const { before, after } = early.current ?? { before: value.slice(0, begins) + (isOnlyTags ? '\n' : ''), after: value.slice(begins) }
+                    early.current = { before, after, at: before.length + letters.length }
+                    text.onChange(before + letters + after)
                   }}
                 />
               </span>
@@ -257,8 +274,11 @@ export function Article(props: ArticleProps) {
               {isAsText ? (
                 <PlainText
                   name={page.name}
-                  text={text.value}
-                  onText={text.onChange}
+                  text={value}
+                  onText={(now) => {
+                    const isBehind = isOnlyTags && now.startsWith(value) && !now.startsWith(`${value}\n`)
+                    text.onChange(isBehind ? `${value}\n${now.slice(value.length)}` : now)
+                  }}
                   onCome={() => {
                     setIn('text')
                   }}
@@ -327,27 +347,24 @@ function NotSavedYet({ writing: { isWritten, state, saveShown }, what, isQuiet, 
 
 interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'onTrash' | 'returnTo' | 'note' | 'off'> {
   isAsText: boolean
-  /** Shows it as text, behind so many letters, or as a page again. */
-  onAsText: (at: number | null) => void
+  /** "Show as text" was pressed, and the menu closes. */
+  onBegin: () => void
+  /** Shows it as text, or as a page again. */
+  onAsText: (isText: boolean) => void
   /** All that somebody typed while the menu closed. It belongs at the beginning of the text. */
   onLetters: (letters: string) => void
 }
 
-function More({ page, inside, onTrash, returnTo, note, off, isAsText, onAsText, onLetters }: MoreProps) {
+function More({ page, inside, onTrash, returnTo, note, off, isAsText, onBegin, onAsText, onLetters }: MoreProps) {
   const [isAsking, setAsking] = useState(false)
   const around = useRef<HTMLSpanElement>(null)
   const button = useRef<HTMLButtonElement>(null)
-  const letters = useRef('')
   // A menu gives the focus back to its button, so the field comes right after that.
   const { begin, onFocus } = useAfterMenu(
     () => {
-      onAsText(letters.current.length)
+      onAsText(true)
     },
-    (typed) => {
-      if (off !== undefined) return
-      letters.current = typed
-      onLetters(typed)
-    },
+    onLetters,
     button,
   )
   const { send, stateOf: how } = useSending()
@@ -361,9 +378,12 @@ function More({ page, inside, onTrash, returnTo, note, off, isAsText, onAsText, 
         <MenuItem
           icon={isAsText ? 'file' : 'text'}
           onAction={() => {
-            letters.current = ''
-            if (isAsText) onAsText(null)
-            else begin()
+            if (isAsText) {
+              onAsText(false)
+              return
+            }
+            onBegin()
+            begin()
           }}
         >
           {isAsText ? `Show as a ${what}` : 'Show as text'}

@@ -487,6 +487,34 @@ test.describe('as text', () => {
     })
   }
 
+  test('letters typed while the menu closes go into words that aren’t saved, and never into the server’s text instead of them', async ({ page }) => {
+    await open(page, { page: '1', fails: '' })
+    await more(page, 'Show as text')
+    await asText(page).fill('Only my words')
+    await button(page, 'New page').focus()
+    await expect(page.getByRole('alert')).toContainText('What you wrote isn’t saved yet.')
+    await more(page, 'Show as a page')
+    await meanwhile(page, 'writes')
+    await enter(page, 'More about this page')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('Zz ')
+    await expect(asText(page)).toBeFocused()
+    await expect(asText(page)).toHaveValue('Zz Only my words')
+    await page.keyboard.type('and ')
+    await expect(asText(page)).toHaveValue('Zz and Only my words')
+  })
+
+  test('to look at a page as text, and as a page again, writes nothing', async ({ page }) => {
+    await open(page, { page: '1' })
+    for (const as of ['Show as text', 'Show as a page', 'Show as text']) await more(page, as)
+    await expect(asText(page)).toBeFocused()
+    await meanwhile(page, 'writes')
+    // Words of one's own would stay. These are the server's, so they go along with it.
+    await expect(asText(page)).toHaveValue('Quite other words of agent-b.')
+    await button(page, 'New page').focus()
+    await expect(sent(page)).toHaveCount(0)
+  })
+
   test('what an agent writes meanwhile takes no letter away, and it is said', async ({ page }) => {
     await open(page, { page: '1' })
     await more(page, 'Show as text')

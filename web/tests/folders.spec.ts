@@ -220,7 +220,7 @@ test.describe('a note', () => {
     await expect(sent(page)).toHaveCount(0)
     await expect(page.locator('.docs-page-facts')).toContainText('Not saved yet')
     await page.clock.runFor(200)
-    await expect(sent(page)).toHaveText([/^{"page":100,"text":"AB---/])
+    await expect(sent(page)).toHaveText([/^{"page":100,"text":"---\\ntags: [^"]*---\\n\\nABWhat I want/])
     await page.clock.runFor(200)
     await expect(page.locator('.docs-page-facts')).toContainText('Saved in the file')
     // The field is still there: nobody has left it.
@@ -239,13 +239,37 @@ test.describe('a note', () => {
     await expect(sent(page)).toHaveText(['{"take_back_pieces":{"page":100,"version":4}}'])
   })
 
+  for (const when of ['once the field is there', 'while the menu still closes']) {
+    test(`as text one writes below its tags, ${when}, and they stay its tags`, async ({ page }) => {
+      await open(page, { open: IDEAS })
+      if (when === 'once the field is there') await asText(page)
+      else {
+        await button(page, 'More about this note').click()
+        await page.getByRole('menuitem', { name: 'Show as text' }).click()
+      }
+      await page.keyboard.type('Mine. ')
+      await expect(field(page)).toHaveValue(/^---\ntags: .*\n.*\n---\n\nMine\. What I want/)
+      await button(page, 'More about this note').click()
+      await page.getByRole('menuitem', { name: 'Show as a note' }).click()
+      await expect(page.locator('.docs-properties')).toContainText('phone, ideas')
+    })
+  }
+
+  test('a note that is nothing but tags keeps them, wherever somebody writes on', async ({ page }) => {
+    await open(page, { open: 'Work/Colors.md', tags: '' })
+    await button(page, 'More about this note').click()
+    await page.getByRole('menuitem', { name: 'Show as text' }).click()
+    await page.keyboard.type('Blue')
+    await expect(page.getByRole('textbox', { name: 'Colors, as text' })).toHaveValue('---\ntags: [blue]\n---\nBlue')
+  })
+
   test('another program takes out lines while somebody writes: no letter goes, and it is said', async ({ page }) => {
     await open(page, { open: IDEAS, slow: '4000' })
     await asText(page)
     await page.keyboard.type('Mine ')
     await meanwhile(page, 'takes-out')
     await expect(page.locator('.docs-strip')).toContainText('Another program took out 2 of your lines')
-    await expect(field(page)).toHaveValue(/^Mine ---/)
+    await expect(field(page)).toHaveValue(/---\n\nMine What I want/)
     await expect(field(page)).toBeFocused()
   })
 
