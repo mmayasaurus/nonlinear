@@ -194,7 +194,8 @@ class Reading(unittest.TestCase):
         self.assertIn("done.md names 2/7", read.problems[2])
 
     def test_titles_that_nonlinear_would_refuse_are_named(self):
-        for title, close in (("black tea: Brew it", True), ("Brew the black tea", True), ("Brew coffee", False)):
+        for title, close in (("black tea: Brew it", True), ("Brew the black tea", True),
+                             ("Brew black tea well", True), ("Brew coffee", False)):
             with self.subTest(title):
                 read = self.read(issues=ISSUES.replace("| 2/1 | |", f"| 2/1 | {title} |"))
                 self.assertEqual(["take" in one for one in read.problems], [True] * close)

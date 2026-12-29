@@ -304,6 +304,16 @@ fn the_plans_come_in_once_and_what_changes_in_them_later_is_told_apart() {
     let left = board.brings(&[WINDOWS, COPY, WINDOW]);
     assert!(left.contains(nothing), "{left}");
     assert_eq!(board.issues().len(), before.len());
+
+    // What the owner threw away stays away once the list says so. `non` doesn't show the trash.
+    let thrown = json!({ "trash": [{ "kind": "issue", "id": id("15 8") }] });
+    board.owner(json!({ "owner": thrown }));
+    let looked = board.runs(&["--look", "--only", WINDOWS]);
+    assert!(looked.out.contains("new      15/8 "), "{looked:?}");
+    finished.push_str("| 15/8 | left out | | Not wanted. |\n");
+    fs::write(board.plans.join("done.md"), &finished).unwrap();
+    let left = board.brings(&[WINDOWS]);
+    assert!(left.contains("0 issues were added,"), "{left}");
 }
 
 /// What the owner sees before the real run. Prints ten issues, and how long it took.

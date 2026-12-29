@@ -36,6 +36,8 @@ brought, also when the issue is finished. When a plan has changed since:
     "Done means" is said. Only the owner can change it on an issue that is there
     a new task   becomes an issue
     a task less  is left alone. So is one that `done.md` calls finished by now
+    the trash    `non` doesn't show what is in it. So an issue that the owner threw away comes again,
+                 unless `done.md` has a line for its task that says "left out"
     the line     where a task stands in its plan is no reason to change anything
 """
 
