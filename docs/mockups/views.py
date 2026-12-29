@@ -89,7 +89,7 @@ def CalendarDay():
     """A day with more than fits. "12 more" opens all of it."""
     p = Page()
     dues = {1: [22], 3: [24], 7: [32], 10: [30], 11: [29], 14: [21, 23], 15: [20], 16: [3], 18: FULL}
-    bands = {0: [(5, 2, 0, "Claims and status")], 1: [(0, 7, 0, "")], 2: [(0, 7, 0, "")], 3: [(0, 7, 0, "")], 4: [(0, 7, 0, f"Claims and status, until {ENDS}")], 5: [(0, 7, 0, "")]}
+    bands = {0: [(0, 7, 0, "Claims and status")], 1: [(0, 7, 0, "")], 2: [(0, 7, 0, "")], 3: [(0, 7, 0, "")], 4: [(0, 7, 0, f"Claims and status, until {ENDS}")], 5: [(0, 7, 0, "")]}
     def row_(i, n):
         face = HAS_.get(n)
         return f'<a {issue_link(n)} style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 9px; border-radius: 7px{"; background: var(--sel); --ko: var(--sel)" if i == 0 else ""}">{p.st(KIND(n), 16)}<span style="flex: 1; min-width: 0; font-weight: 500; white-space: nowrap">{NAME(n)}</span>{p.av(face, 20) if face else ""}</a>'
@@ -101,25 +101,27 @@ def CalendarDay():
 # As LINES in yours.py. Day 0 is Sunday, December 6 in the week, and December 1 in the quarter. A bar ends at the end of its last day.
 WEEKS = [("Claims and status", "--prog", -48, 55, .61, True, f"Until {ENDS}", [(21, 2, 9, {"late": "2 days late"}), (14, 5, 13), (15, 7, 13), (12, 8, 13, {"soft": True, "says": "began December 14"}), (28, 9, 14), (34, 9, 15), (35, 13, 16), (36, None, 17.5, {"says": "Due December 23, nobody has begun"})], 9),
          ("Phone app", "--rev", 43, 97, 0, False, "Until March 12", [], 0),
-         ("Look and feel", "--merg", -41, 51, .64, True, "Until January 25", [(42, 3, 12), (26, 15, 23)], 0),
-         ("GitHub", "--done", -4, 6, 1, False, "Finished on December 11", [], 0), ("Rooms", "--ask", 32, 90, 0, False, "From January 7", [], 0)]
+         ("Look and feel", "--merg", -6, 51, .64, True, "Until January 25", [(42, 3, 12), (26, 15, 23)], 0),
+         ("GitHub", "--done", -4, 6, 1, False, "Finished on December 11", [], 0), ("Rooms", "--ask", 32, 90, 0, False, "From January 7", [], 0),
+         ("Canvas", "--merg", 85, 146, 0, False, "From March 1", [], 0), ("Workbench", "--prog", 130, 225, 0, False, "From April 15", [], 0)]
 NAMES = 375  # as wide as the longest title
+MANY = f"{len(WEEKS)} projects"  # two of them belong to no goal of the roadmap
 def TimelineWeek(mode="Light"):
     p = Page()
     days = [(d + .1, (datetime.date(2026, 12, 6) + datetime.timedelta(d)).day) for d in range(25) if d != 10]
     heads = [("December 6", 0), ("December 13", 7), ("December 20", 14), ("December 27", 21)]
     grid = timegrid(p, WEEKS, 32, NAMES, now_=10.5, day=16, months_=heads, days=days, cuts=(7, 14, 21), wide=25.6)
-    return screen("Timeline: weeks", p, sidebar(p, "list") + main(allhead(p) + views(p, "timeline") + timebar(p, "December 2026", "Week") + grid), mode=mode)
-QUARTERS = [("Claims and status", "--prog", -43, 60, .61, False, f'<span style="font-weight: 600; color: var(--prog)">1 issue is late</span>, until {ENDS}', [], 0),
+    return screen("Timeline: weeks", p, sidebar(p, "list") + main(allhead(p, MANY) + views(p, "timeline") + timebar(p, "December 2026", "Week") + grid), mode=mode)
+QUARTERS = [("Claims and status", "--prog", -43, 60, .61, False, f'<span style="font-weight: 600; color: var(--prog)">2 issues are late</span>, until {ENDS}', [], 0),
             ("Phone app", "--rev", 48, 102, 0, True, "Until March 12", [(18, 48, 67), (40, 60, 86), (41, None, 101.5, {"says": "Due March 12, nobody has begun"})], 6),
-            ("Look and feel", "--merg", -36, 56, .64, True, "Until January 25", [(42, 8, 17), (26, 20, 32)], 0),
+            ("Look and feel", "--merg", -1, 56, .64, True, "Until January 25", [(42, 8, 17), (26, 20, 32)], 0),
             ("GitHub", "--done", -4, 11, 1, False, "Finished on December 11", [], 0), ("Rooms", "--ask", 37, 102, 0, False, "Until March 12", [], 0),
             ("Canvas", "--merg", 90, 151, 0, False, "Until April 30", [], 0), ("Workbench", "--prog", 135, 230, 0, False, "Until July 18", [], 0)]
 def TimelineQuarter():
     p = Page()
     heads = [("December 2026", 0), ("January", 31), ("February", 62), ("March", 90), ("April", 121), ("May", 151), ("June", 182)]
     grid = timegrid(p, QUARTERS, 4, NAMES, now_=15.5, day=16, months_=heads, days=[], cuts=(31, 62, 90, 121, 151, 182), wide=204.75)
-    return screen("Timeline: a quarter and more", p, sidebar(p, "list") + main(allhead(p, "7 projects") + views(p, "timeline") + timebar(p, "December to June", "Quarter") + grid))
+    return screen("Timeline: a quarter and more", p, sidebar(p, "list") + main(allhead(p, MANY) + views(p, "timeline") + timebar(p, "December to June", "Quarter") + grid))
 
 def TimelineSmall():
     """The month in the smallest window. The names keep their room, and there are fewer days."""
@@ -127,7 +129,7 @@ def TimelineSmall():
     issues = [(21, 2, 9, {"late": "2 days late"}), (14, 5, 13), (15, 7, 13), (12, 8, 13, {"soft": True, "says": "began December 14"}), (28, 9, 14), (36, None, 17.5, {"says": "Due December 23"})]
     lines = [(*WEEKS[0][:6], "Until Jan 29", issues, 9)] + [(*l[:5], False, *l[6:]) for l in WEEKS[1:4]]
     grid = timegrid(p, lines, 11, 334, 10.5, 16, [("December 2026", 0), ("January", 26)], [(0, 6), (7, 13), (14, 20), (21, 27), (28, 3)], (7, 14, 21, 28), 35.7)
-    return screen("Timeline, smallest window", p, sidebar(p, "list", True) + main(allhead(p) + views(p, "timeline", True) + timebar(p, "December 2026", "Month", "") + grid), True)
+    return screen("Timeline, smallest window", p, sidebar(p, "list", True) + main(allhead(p, MANY) + views(p, "timeline", True) + timebar(p, "December 2026", "Month", "") + grid), True)
 
 # ------------------------------------------------ Map: a piece that is too big
 BOX = (176, 98)
@@ -152,7 +154,7 @@ def bigmap(p):
 def MapBig(mode="Light"):
     p = Page()
     extra = f'<span style="margin-left: 10px; display: inline-flex; align-items: center; gap: 9px; {MUT}">Longest by {seg(p, "Steps", "Steps", "Planned days")}</span>'
-    return screen("Map: a piece that is too big", p, sidebar(p, "list") + main(allhead(p) + views(p, "map", extra=extra) + bigmap(p)), mode=mode)
+    return screen("Map: a piece that is too big", p, sidebar(p, "list") + main(allhead(p, MANY) + views(p, "map", extra=extra) + bigmap(p)), mode=mode)
 
 def MapSmall():
     """The usual map in the smallest window: the first three steps, and how many come after them."""

@@ -167,21 +167,21 @@ def UpdateWrite(tiny=False, mode="Light"):
 
 # ------------------------------------------------ The graph, when there is no day to say
 YOUNG = datetime.date(2026, 11, 30)  # a Monday: two whole weeks until today
-SHORT = [(YOUNG, 12, 0, 0), (YOUNG + datetime.timedelta(6), 14, 3, 1), (YOUNG + datetime.timedelta(13), 15, 4, 4), (TODAY, 15, 5, 5)]
-GROWS = [(5, 0, 0), (6, 1, 0), (8, 1, 0), (9, 2, 0), (10, 2, 1), (12, 1, 1), (13, 2, 1), (15, 2, 1), (16, 2, 2)]  # it ends where the roadmap has it
+SHORT = [(YOUNG, 16, 0, 0), (YOUNG + datetime.timedelta(6), 19, 4, 5), (YOUNG + datetime.timedelta(13), 22, 5, 11), (TODAY, 22, 4, 14)]  # both graphs end where the roadmap has the project
+GROWS = [(5, 0, 0), (6, 1, 0), (8, 1, 0), (9, 2, 0), (10, 2, 1), (12, 1, 1), (13, 2, 1), (15, 2, 1), (16, 2, 2)]
 LONG = [(BEGAN + datetime.timedelta(7 * i - bool(i)), *w) for i, w in enumerate(GROWS)] + [(TODAY, *GROWS[-1])]
 def GraphNoDay():
     p = Page()
     whole = (TODAY - YOUNG).days // 7
     third = YOUNG + datetime.timedelta(21)
     came, went = GROWS[-1][0] - GROWS[0][0], GROWS[-1][2] - GROWS[0][2]
-    assert (GROWS[-1][0], GROWS[-1][2]) == WORK["Phone app"][:2]
+    assert (GROWS[-1][0], GROWS[-1][2]) == WORK["Phone app"][:2] and (SHORT[-1][1], SHORT[-1][3]) == WORK["Look and feel"][:2]
     assert whole == 2 and third.weekday() == 0 and came > went, "One graph is too young for a day, and in the other one more comes than goes."
     who = lambda t: f'<p style="margin: 0 0 12px; display: flex; align-items: center; gap: 8px; {MUT}">{wave(dict(PROJ)[t], 17)}{t}</p>'
     say = lambda t: f'<p style="margin: 6px 0 20px; min-height: 48px; font-size: 15px; line-height: 1.6; text-wrap: pretty">{t}</p>'
     table = f'<button style="{LINK}; {SMALL}">Show as a table</button>'
     under = [(YOUNG, short(YOUNG)), (YOUNG + datetime.timedelta(7), short(YOUNG + datetime.timedelta(7))), (TODAY, "Today")]
-    young = who("Look and feel") + head("Issues, week by week", "", table) + say(f'<strong>It is too early to say when it will be finished.</strong> That takes 3 whole weeks, and there are {whole} so far. From {third:%A} on you read it here.') + graph(SHORT, 18, [(0, "0"), (5, "5"), (10, "10"), (15, "15")], 260, under)
+    young = who("Look and feel") + head("Issues, week by week", "", table) + say(f'<strong>It is too early to say when it will be finished.</strong> That takes 3 whole weeks, and there are {whole} so far. From {third:%A} on you read it here.') + graph(SHORT, 24, [(0, "0"), (10, "10"), (20, "20")], 260, under)
     sets = f'<div style="padding: 4px 0 0 23px"><div style="display: flex; align-items: center; gap: 14px"><span style="{B}">Say a day after</span>{rad(p, "Say a day after", "3 weeks", "1 week", "2 weeks", "3 weeks", "Other…", "Never", pad=11)}</div>{small("A guess from one or two weeks is often wrong.", 7)}</div>'
     young += f'<div style="margin-top: 20px; border-top: 1px solid var(--line)">{fold(p, "More options", "", "You don’t need this.", open_=True, pad=0)}{sets}</div>'
     under = [(BEGAN + datetime.timedelta(14 * i), short(BEGAN + datetime.timedelta(14 * i))) for i in range(4)] + [(TODAY, "Today")]
