@@ -78,6 +78,15 @@ fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
     let before = (version > 1).then_some(version - 1);
     if let Some(before) = before {
         conn.pragma_update(None, "user_version", before).unwrap();
+        // A start looks whether everything is as that version made it. The second table file
+        // built this index anew, and noted that it built the database.
+        let first = include_str!("../../core/src/migrations/0001_init.sql");
+        let index = &first[first.find("CREATE INDEX trashings").unwrap()..];
+        let index = &index[..=index.find(';').unwrap()];
+        conn.execute_batch(&format!(
+            "DROP INDEX trashings; {index} DELETE FROM settings WHERE key = 'shape';"
+        ))
+        .unwrap();
     }
     drop(conn);
     // It finds `server.json`, so the last one was cut off, and there is a copy for that too.

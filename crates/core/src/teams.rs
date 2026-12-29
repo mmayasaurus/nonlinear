@@ -8,6 +8,7 @@ use crate::claims::{self, Ending};
 use crate::crew::readable_name;
 use crate::edit_events::Said;
 use crate::issues::Found;
+use crate::put_back::first_number;
 use crate::retired::owned_by_somebody_here;
 use crate::sizes::at_most;
 use crate::stuck::stuck_now;
@@ -408,8 +409,8 @@ fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
         )));
     }
     tx.conn.execute(
-        "INSERT INTO teams(prefix, name, proof_rules) VALUES(?1, ?2, ?3)",
-        params![prefix, name, PROOF_RULES],
+        "INSERT INTO teams(prefix, name, proof_rules, next_number) VALUES(?1, ?2, ?3, ?4)",
+        params![prefix, name, PROOF_RULES, first_number(tx, &prefix)?],
     )?;
     let id = tx.conn.last_insert_rowid();
     for (position, (status, kind, hidden)) in (0_i64..).zip(STATUSES) {
