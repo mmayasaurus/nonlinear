@@ -50,7 +50,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
 | Light or dark & built-in themes | `Light`, `Dark`, `Match this Mac` · Theme tiles | 1b (17) | In sight |
-| Saved looks, colors, fonts, icons | `Colors` · `Fonts` · `Icons` · `Save this look...` · `Copy this look` / `Paste a look`, and emoji of one's own (9h) | 4 (6, 7b, 8a, 8c), 9h (14, 15) | In sight |
+| Saved looks, colors, fonts, icons | `Colors` · `Fonts` · `Icons` · `Save this look...` · `Copy this look` / `Paste a look` | 4 (6, 7b, 8a, 8c), 9h (14) | In sight |
 | Text size & list density | `Text size` · `Row height` (`Roomy`, `Tight`) | 1b (17) | In sight |
 | Menu bar titles | `Show in the menu bar` (count only / active issue / off) | 4 (15) | Under "More options" |
 

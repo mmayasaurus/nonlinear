@@ -287,7 +287,7 @@ a_rule_whose_project_is_in_the_trash_sleeps_and_says_so();  the_same_request_twi
 **Interfaces. Produces:**
 ```rust
 pub struct TriageSettings { pub on: bool, pub asked: bool, pub agents_wait: bool, pub needs: Vec<Need>, pub sorted_by: Option<String> }   // Need: Priority, Estimate, Project, DoneMeans, Type. Asked only by `Take` to To do; 9b's Task 3 makes this its gate before To do
-pub enum Verdict { Take { to: String }, Decline { why: String }, Duplicate { of: String }, AskBack { question: String } }   // AskBack: a comment, and put away until somebody writes; `asked`: the first question was answered, also with "Leave it as it is"
+pub enum Verdict { Take { to: String }, Decline { why: String }, Duplicate { of: String }, AskBack { question: String } }   // AskBack: a comment, and put away until somebody writes; `asked` is the team's: its question "Should what agents find wait here?" was answered, also with "Leave it as it is"
 Op::{Triage { team: Option<String> }, Judge { ids: Vec<String>, verdict: Verdict }}
 // teams.triage TEXT;   issues.triaged_at, issues.triaged_by;   each line of Op::Triage also says where it was found and until when it is put away
 ```
@@ -365,7 +365,7 @@ pub struct FlowPoint { pub day: Date, pub all: Sum, pub begun: Option<Sum>, pub 
 pub struct Flow { pub points: Vec<FlowPoint>, pub begun_known_from: Option<Date>, pub emptied: u32 }
 impl Store { pub fn flow(&self, of: &Scope, from: Date, to: Date, step: Step) -> Result<Flow, CoreError>;
              pub fn behind(&self, of: &Scope, day: Date, which: Which) -> Result<Vec<String>, CoreError>; }   // the issues behind one point
-pub fn pace(flow: &Flow, rested: &[Date], today: Date) -> Result<Pace, NoPace>              // pure. rested: the first days of weeks that don't count
+pub fn pace(flow: &Flow, rested: &[Date], least: Option<u32>, today: Date) -> Result<Pace, NoPace>   // pure. rested: the first days of weeks that don't count. least: the owner's number of whole weeks, 3 at first; None names no day
 pub struct Pace { pub weeks: u32, pub rested: u32, pub early: Date, pub late: Option<Date> }     pub enum NoPace { TooShort { weeks: u32 }, MoreComesThanGoes { in_: f64, out: f64 }, NothingLeft }
 pub fn day_of(at: Ms, zone: &TimeZone) -> Date      pref "days.zone"
 ```
@@ -379,7 +379,8 @@ a_change_that_was_taken_back_shows_on_the_days_between();  an_issue_that_changed
 before_the_import_only_new_and_done_are_known();  an_emptied_issue_is_said_and_not_guessed()
 a_day_has_23_and_25_hours_too()         // both nights; a finish at 00:30 counts for the right day
 every_point_opens_its_issues()          // `behind` gives as many as the point says
-no_pace_before_three_whole_weeks();  more_in_than_out_gives_no_day();  a_week_of_nothing_makes_the_late_day_unknown()
+no_pace_before_as_many_whole_weeks_as_were_chosen()   // 3 at first, 1, 2, 10, and never;
+  more_in_than_out_gives_no_day();  a_week_of_nothing_makes_the_late_day_unknown()
 a_pause_is_left_out_and_said()          // "2 weeks are left out, because the project was paused"
 pace_is_two_real_pairs_of_weeks()       // table of 8 made-up courses with the dates worked out by hand beside them
 a_year_of_a_project_with_two_thousand_issues_in_under_200_ms()        // 100,000 events; a graph that is open is worked out again only when an event came
