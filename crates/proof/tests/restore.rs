@@ -309,6 +309,12 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
     let project = project.to_string();
     let fact = "A fact that others should know";
     a.ok(&["learn", fact, "--source", &whole, "--project", &project]);
+    // Asked in one shift and once more in the next, so both hear the answer one day.
+    let ask = ["ask", &free, "Who should take this one?"];
+    let first = b.ok(&ask);
+    b.ok(&["sign-off"]);
+    b.ok(&["sign-on"]);
+    assert_eq!(b.ok(&ask), first);
 
     a.ok(&["claim", &chore]);
     a.ok(&["done", &chore, "It is done"]);
