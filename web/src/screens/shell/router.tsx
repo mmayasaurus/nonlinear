@@ -68,6 +68,23 @@ function stepNow(): number | undefined {
   return typeof step === 'number' ? step : undefined
 }
 
+/** Reads a value kept on the current history entry by `keepInEntry`. It outlives a reload
+    without using the browser's storage. */
+export function readEntry(name: string): unknown {
+  const { state } = window.history as { state: unknown }
+  if (typeof state !== 'object' || state === null) return undefined
+  return (state as Record<string, unknown>)[name]
+}
+
+/** Keeps a small value on the current history entry without making a new step or disturbing
+    the router's own keys (`idx`, `key`, `usr`). */
+export function keepInEntry(name: string, value: unknown) {
+  const { state } = window.history as { state: unknown }
+  const base = typeof state === 'object' && state !== null ? (state as Record<string, unknown>) : {}
+  if (JSON.stringify(base[name]) === JSON.stringify(value)) return
+  window.history.replaceState({ ...base, [name]: value }, '')
+}
+
 const cameBy = { PUSH: 'new', POP: 'back', REPLACE: 'instead' } as const
 
 export function useAddress(): Address {

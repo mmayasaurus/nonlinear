@@ -683,6 +683,11 @@ What the window does for a screen, and what the screen does itself:
   What isn't there never reaches it: the window says so. One that is `over` another gets `close`.
 - It begins with an `<h1>`: `PageHead` from `web/src/parts/`, or its own. `<main>`, the window's
   title, the focus after a change and the frame around an error are the window's.
+- **Settings screens** have `settings: true` in `web/src/screens/all.ts`: their pages stand in the
+  left list instead of top tabs, and each page shows its own name in `PageHead`. Keep the page
+  names and searchable words beside the pages (`settings-search.ts`), put `data-setting` on
+  any control whose label can change, and mark a page that loads late with `aria-busy="true"`
+  (or `isLoading` on `CrewScreen`) until its content or an error is shown.
 - Addresses come from `addressOf('/issue/:issue', { issue: id })`.
 - **A choice that belongs to the address:** `useChoice('view', 'board', ['board', 'list'])` from
   `./shell/router.tsx`. Only that file knows the router: `check` refuses it anywhere else.
@@ -925,7 +930,8 @@ When you build a screen:
   was, with `useSentIt` as the second argument of `useGoesAway`, as `Question` does. A
   button that turns into another one loses the focus too: keep one button and change its
   words.
-- **The head of a screen** is `PageHead`, with its pages as `tabs`. A page of settings is
+- **The head of a screen** is `PageHead`, with its pages as `tabs` (except settings screens, whose
+  pages stand in the left list). A page of settings is
   `Settings` with a `SettingsLine` for each thing. Whatever leads to the page that is open
   says so with `current` on `Leads`. A title in a row, a line or a card goes into `Title`,
   which ends it after two lines, or as many as it is told. `flagWords` says "Blocked by

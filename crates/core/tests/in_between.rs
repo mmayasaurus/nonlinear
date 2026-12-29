@@ -1029,6 +1029,65 @@ fn whoever_comes_back_can_own_an_issue_already() {
     assert_eq!(row(&b, &id).owners, ["agent-a"]);
 }
 
+/// Agents "agent-a" and "agent-b" who are in the crew again, and the line of each that says so.
+fn two_who_came_back(b: &Bench) -> [i64; 2] {
+    [b.agent("agent-a", "one"), b.agent("agent-b", "two")].map(|agent| {
+        trash(b, TrashKind::Crew, agent.id);
+        put_back(b, TrashKind::Crew, agent.id);
+        newest_event(b)
+    })
+}
+
+/// Whoever comes back gets no issue that the owner has given to somebody else, also if it went
+/// there because something was taken back or done again.
+#[test]
+fn whoever_comes_back_owns_nothing_beside_one_who_was_given_it() {
+    let gone = " By now somebody else owns TST-1.";
+    let owners = |b: &Bench, on: &[&str], off: &[&str]| {
+        let to = json!({ "add": on, "remove": off });
+        set(b, "TST-1", Field::Owners, json!(null), to).unwrap()[0]
+    };
+    // It went to the other one, that was taken back, and now it is done again.
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let [came, _] = two_who_came_back(&b);
+    owners(&b, &["agent-a"], &[]);
+    let given = owners(&b, &["agent-b"], &["agent-a"]);
+    let given_back = undo(&b, given).unwrap().events[0];
+    let retired = undo_anyway(&b, came).unwrap().events[0];
+    undo(&b, given_back).unwrap();
+    let back = undo(&b, retired).unwrap();
+    assert!(back.message.ends_with(gone), "{}", back.message);
+    assert_eq!(row(&b, &id).owners, ["agent-b"]);
+
+    // It came from the other one, and that is taken back.
+    let b = Bench::quick();
+    b.issue("One");
+    let [came, _] = two_who_came_back(&b);
+    owners(&b, &["agent-b"], &[]);
+    let given = owners(&b, &["agent-a"], &["agent-b"]);
+    let retired = undo_anyway(&b, came).unwrap().events[0];
+    undo(&b, given).unwrap();
+    let back = undo(&b, retired).unwrap();
+    assert!(back.message.ends_with(gone), "{}", back.message);
+    assert_eq!(row(&b, &id).owners, ["agent-b"]);
+
+    // Each of them had it alone, one after the other. The first one is back first and has it.
+    // That is how it is today. What counts is that they don't own it together at the end.
+    let b = Bench::quick();
+    b.issue("One");
+    let [came, other_came] = two_who_came_back(&b);
+    owners(&b, &["agent-b"], &[]);
+    let other_retired = undo_anyway(&b, other_came).unwrap().events[0];
+    owners(&b, &["agent-a"], &[]);
+    let retired = undo_anyway(&b, came).unwrap().events[0];
+    undo(&b, other_retired).unwrap();
+    assert_eq!(row(&b, &id).owners, ["agent-b"]);
+    let back = undo(&b, retired).unwrap();
+    assert!(back.message.ends_with(gone), "{}", back.message);
+    assert_eq!(row(&b, &id).owners, ["agent-b"]);
+}
+
 // ---- What came in since it is back ----
 
 /// Whoever puts a project into the trash by hand sees what goes along. Whoever takes back that

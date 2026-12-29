@@ -1499,3 +1499,94 @@ fn a_join_is_done_again_once_its_label_is_back_from_a_join_that_stays() {
     let why = undo(&b, first_back).unwrap_err();
     assert_eq!(why.to_string(), "Label number 2 was removed for good.");
 }
+
+/// While "B" and "C" are apart, "A" is joined into "B". That only puts more into "B", so "B" can
+/// be joined into "C" again. The owner is asked, because more things have "B" by now.
+#[test]
+fn a_join_is_done_again_after_its_first_label_got_another_one() {
+    let b = Bench::quick();
+    let (a, middle, c) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
+    let ids = [issue(&b, "Has A", &[a]), issue(&b, "Has B", &[middle])];
+    let all = || ids.clone().map(|id| worn(&b, &id));
+    let later = join(&b, middle, c).unwrap()[0];
+    let later_back = back(&b, later);
+    let first = join(&b, a, middle).unwrap()[0];
+    let CoreError::ChangedSince { changed, .. } = undo(&b, later_back).unwrap_err() else {
+        panic!("not asked");
+    };
+    assert_eq!(
+        changed[0].also.as_deref(),
+        Some("By now TST-1 has the label \"B\" too. It would have \"C\" instead.")
+    );
+    back(&b, later_back);
+    assert_eq!(all(), [set_of(&[c]), set_of(&[c])]);
+    // It was done last, so it goes back first. What each refusal says works.
+    assert_eq!(
+        invalid(undo(&b, first)),
+        "The label \"B\" was joined into \"C\" since then. Take that back first, then this."
+    );
+    let later_back = back(&b, later);
+    let first_back = back(&b, first);
+    assert_eq!(all(), [set_of(&[a]), set_of(&[middle])]);
+    // With "B" gone into "C", "A" can't be joined into it.
+    back(&b, later_back);
+    assert_eq!(
+        invalid(undo(&b, first_back)),
+        "The label \"B\" was joined into \"C\" since then. Take that back first, then this."
+    );
+    let later_back = back(&b, later);
+    back(&b, first_back);
+    back(&b, later_back);
+    assert_eq!(all(), [set_of(&[c]), set_of(&[c])]);
+}
+
+/// An older join that was done again has taken a label of the newer one. That is in the way until
+/// the label is back by hand, whichever of the two it is.
+#[test]
+fn a_join_is_done_again_once_its_taken_label_is_back_by_hand() {
+    for as_its_second in [false, true] {
+        let b = Bench::quick();
+        let (a, into, c) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
+        let ids = [issue(&b, "Has A", &[a]), issue(&b, "Has C", &[c])];
+        let all = || ids.clone().map(|id| worn(&b, &id));
+        let older = join(&b, a, into).unwrap()[0];
+        let older_back = back(&b, older);
+        let (from, to) = if as_its_second { (c, a) } else { (a, c) };
+        let newer = join(&b, from, to).unwrap()[0];
+        let newer_back = back(&b, newer);
+        back(&b, older_back);
+        assert_eq!(
+            invalid(undo(&b, newer_back)),
+            "The label \"A\" was joined into \"B\" since then. Take that back first, then this."
+        );
+        put_back(&b, TrashKind::Label, a);
+        back(&b, newer_back);
+        let second = if as_its_second { a } else { c };
+        assert_eq!(all(), [set_of(&[into]), set_of(&[second])]);
+        // And all the way back.
+        back(&b, newer);
+        trash(&b, TrashKind::Label, a);
+        back(&b, older);
+        assert_eq!(all(), [set_of(&[a]), set_of(&[c])]);
+    }
+}
+
+/// Two labels that were joined the other way round since. That one has taken the second label, so
+/// it does stand in the way, although it also put more into the first.
+#[test]
+fn a_join_isnt_done_again_while_the_opposite_one_holds() {
+    let b = Bench::quick();
+    let (a, other) = (label(&b, "A"), label(&b, "B"));
+    let id = issue(&b, "Has B", &[other]);
+    let first = join(&b, a, other).unwrap()[0];
+    let first_back = back(&b, first);
+    let opposite = join(&b, other, a).unwrap()[0];
+    assert_eq!(
+        invalid(undo(&b, first_back)),
+        "The label \"B\" was joined into \"A\" since then. Take that back first, then this."
+    );
+    back(&b, opposite);
+    back(&b, first_back);
+    assert_eq!(worn(&b, &id), set_of(&[other]));
+    assert_eq!(names(&b), ["B"]);
+}

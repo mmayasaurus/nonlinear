@@ -1,6 +1,8 @@
+import { crewPages } from './crew/settings-search.ts'
 import { IssueScreen } from './issue/screen.tsx'
 import { TeamIssues } from './issues/screen.tsx'
 import { Mine } from './mine/live.tsx'
+import { preferencesPages } from './preferences/settings-search.ts'
 import { NewProject, Project, SettingsOfProject } from './project/live.tsx'
 import type { Line } from './shell/screen.ts'
 import { NewTeam, SettingsOfTeam, teamPages } from './team/live.tsx'
@@ -58,14 +60,16 @@ export const screens: readonly Line[] = [
     place: 'foot',
     icon: 'crew',
     key: 'crew',
-    pages: { crew: 'Crew', accounts: 'AI accounts', hooks: 'Hooks' },
+    settings: true,
+    pages: crewPages,
   },
   {
     address: '/preferences/:page?',
     name: 'Preferences',
     place: 'foot',
     icon: 'display',
-    pages: { general: 'General', look: 'Appearance', backups: 'Backups' },
+    settings: true,
+    pages: preferencesPages,
   },
 
   // Reached from a menu or from another screen. The trash has no entry in the sidebar.
