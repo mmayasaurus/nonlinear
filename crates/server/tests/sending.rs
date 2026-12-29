@@ -1416,6 +1416,8 @@ fn folders_that_never_answer_leave_threads_for_everybody_else() {
         s.write_on(&mut s.connect(), &s.key, &call);
     };
     let whoami = s.call_as_json(&json!("whoami"));
+    // An agent in a folder that is fine, which is looked at too.
+    let healthy = || s.call(&json!("whoami"));
     let others_are_answered = || {
         let mut other = s.connect();
         other
@@ -1429,12 +1431,22 @@ fn folders_that_never_answer_leave_threads_for_everybody_else() {
     others_are_answered();
     let of_one = WAITING.load(Ordering::SeqCst);
     assert!((1..=8).contains(&of_one), "{of_one}");
+    assert_eq!(healthy().status, 200);
     for number in 0..600 {
         ask_from(&format!("hangs {number}"));
     }
     others_are_answered();
     let of_all = WAITING.load(Ordering::SeqCst);
     assert!(of_all <= 256, "{of_all}");
+    // Then nobody's folder can be looked at. An agent hears that it isn't about its own.
+    until("all of them to hang", || {
+        WAITING.load(Ordering::SeqCst) == 256
+    });
+    let refused = healthy();
+    assert_eq!(refused.status, 400);
+    let why = refused.message();
+    assert!(why.contains("isn't about your folder"), "{why}");
+    assert!(why.contains("nothing was done"), "{why}");
     // It stops as well, while the disk still says nothing.
     s.stop().unwrap();
     ANSWERS_AT_LAST.store(true, Ordering::SeqCst);

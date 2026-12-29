@@ -496,8 +496,9 @@ impl Default for LookingUp {
 
 impl LookingUp {
     /// Waits for a turn at this folder, and only then for one of all, so that a folder on a bad
-    /// disk takes no more of those than it may use.
-    async fn turn(&self, place: &Place) -> Option<[OwnedSemaphorePermit; 2]> {
+    /// disk takes no more of those than it may use. `others` is so while only other folders are
+    /// in the way.
+    async fn turn(&self, place: &Place, others: &AtomicBool) -> Option<[OwnedSemaphorePermit; 2]> {
         let here = {
             let mut each = self.each.lock().unwrap_or_else(PoisonError::into_inner);
             // Nobody has one of the others in hand or waits for it.
@@ -507,7 +508,9 @@ impl LookingUp {
             Arc::clone(turns.or_insert_with(|| Arc::new(Semaphore::new(AT_ONE_FOLDER))))
         };
         let here = here.acquire_owned().await.ok()?;
+        others.store(true, Ordering::SeqCst);
         let all = Arc::clone(&self.all).acquire_owned().await.ok()?;
+        others.store(false, Ordering::SeqCst);
         Some([here, all])
     }
 }
@@ -534,8 +537,9 @@ pub(crate) async fn visitor(
         return Ok(None);
     }
     let (look_up, from) = (app.settings.look_up, place.clone());
+    let others = AtomicBool::new(false);
     let looked = async {
-        let turn = app.looking_up.turn(place).await;
+        let turn = app.looking_up.turn(place, &others).await;
         blocking(move || {
             let spot = look_up(&from);
             // Not before the disk has answered, also if nobody waits for it any more.
@@ -546,6 +550,11 @@ pub(crate) async fn visitor(
     };
     match timeout(LOOK_UP, looked).await {
         Ok(spot) => Ok(Some(Visitor { crew, spot: spot?? })),
+        Err(_) if others.load(Ordering::SeqCst) => Err(Refusal::invalid(
+            "Nonlinear couldn't look at the folder that this comes from, so nothing was done. That \
+             isn't about your folder: too many others are on a disk that doesn't answer. Carry on \
+             with your work and try again later. The owner can wake that disk or take it out.",
+        )),
         Err(_) => Err(Refusal::invalid(
             "The folder that this comes from doesn't answer, so nothing was done. The disk it is \
              on may be asleep, or gone. Try again in a moment, or work in another folder.",
