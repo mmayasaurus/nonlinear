@@ -41,6 +41,9 @@ interface Group<Id extends string> {
   title: string
   /** On the screen: the left column or the right one. */
   side: 'left' | 'right'
+  /** Its screen can't be reached in the window yet, so the list on the screen leaves it out.
+      Whoever puts that screen in takes this away, and sees to it that all still has room. */
+  waits?: true
   lines: readonly Line<Id>[]
 }
 
@@ -67,6 +70,14 @@ const all = [
       { words: 'My issues', does: [{ id: 'mine', area: 'go', keys: ['M'] }] },
       { words: 'All issues', does: [{ id: 'all', area: 'go', keys: ['A'] }] },
       { words: 'Crew and accounts', does: [{ id: 'crew', area: 'go', keys: ['C'] }] },
+    ],
+  },
+  {
+    title: 'In Chats',
+    side: 'left',
+    waits: true,
+    lines: [
+      { words: 'Fill the page with a chat, or go back', does: [{ id: 'fill-page', area: 'chat', keys: ['⇧⌘Enter'], typing: true }] },
     ],
   },
   {
@@ -106,22 +117,16 @@ const all = [
       { words: 'Send, or create', does: [{ id: 'send', area: 'issue', keys: ['⌘Enter'], typing: true }] },
     ],
   },
-  {
-    title: 'In Chats',
-    side: 'right',
-    lines: [
-      { words: 'Fill the page with a chat, and go back', does: [{ id: 'fill-page', area: 'chat', keys: ['⇧⌘Enter'], typing: true }] },
-    ],
-  },
 ] as const satisfies readonly Group<string>[]
 
 /** What a shortcut does. */
 export type Does = (typeof all)[number]['lines'][number]['does'][number]['id']
 
+const groups: readonly Group<Does>[] = all
 /** The list as it stands on the screen. */
-export const keyGroups: readonly Group<Does>[] = all
+export const keyGroups = groups.filter(({ waits }) => !waits)
 
-const bindings = keyGroups.flatMap(({ lines }) => lines.flatMap(({ does }) => does))
+const bindings = groups.flatMap(({ lines }) => lines.flatMap(({ does }) => does))
 
 /** These are the Mac's, the menu's of the app or the web view's. None may become ours. ⌘Z and
     ⌘A are in that menu too, for texts. They are ours only where nobody types. */
