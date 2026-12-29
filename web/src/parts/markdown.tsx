@@ -73,7 +73,7 @@ const someMark = /[\u200e\u200f\u061c]/
     order in which they were written, also in Arabic and Hebrew. The three marks stay in lines
     with such letters, which need them. In others they could only make 000 777 read as 777 000.
     And without the marks of a file at its start, because the parser leaves out one of those. */
-function clean(text: string): string {
+export function clean(text: string): string {
   const straight = text.replace(turning, '').replace(/^\ufeff+/, '')
   if (!someMark.test(straight)) return straight
   return straight.replace(/[^\r\n]+/g, (line) => (rightToLeft.test(line) ? line : line.replace(marks, '')))
