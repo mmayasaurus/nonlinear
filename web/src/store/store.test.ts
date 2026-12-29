@@ -2834,7 +2834,7 @@ test('a description that was put away comes back over what the page of its issue
   // A row has no description, so the window looks.
   there = 'Theirs, and newer'
   said[0]?.undo()
-  await until('the text to be back', () => store.drafts('TST-1').drafts['description'] !== undefined)
+  await until('the answer', () => store.drafts('TST-1').drafts['description']?.from !== 'Theirs')
   expect(store.drafts('TST-1').drafts['description']).toEqual({ from: 'Theirs, and newer', text: 'Mine' })
   // If Nonlinear doesn't answer, it is what the question showed. Then saving it asks again
   // if that is another one by now.
@@ -5708,4 +5708,26 @@ test('what the owner kept is alone in the field, also if another window had join
     expect(said).toMatchObject([{ text: 'Mine' }])
     await until('it to be gone everywhere', () => !server.drafts.has(key))
   }
+})
+
+test('whoever goes on typing is told too that nothing is saved: the time counts from the first save that waits', async () => {
+  const server = one()
+  const store = await open(server, { slow: 20 })
+  server.byHand.add('rows')
+  server.change('TST-2', { priority: 1 })
+  await until('the rows to be asked for', () => server.held.length === 1)
+  const first = held(server)
+  server.cut()
+  await until('the rows to be asked for again', () => server.streams === 1 && server.held.length === 1 && server.held[0] !== first)
+  let text = ''
+  // Each pause saves the draft, and the new one takes the place of the one that waits.
+  await until('it to be said while somebody types', () => {
+    text += 'a'
+    store.write('TST-1', 'comment', text)
+    store.saveDrafts()
+    return store.drafts('TST-1').states['comment']?.state === 'only_here'
+  })
+  expect(store.standing().is).toBe('here')
+  expect(server.names()).not.toContain('set_draft')
+  expect(store.unshown()).toMatchObject([{ state: 'only_here', says: words.notTakenYet }])
 })

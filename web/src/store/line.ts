@@ -69,6 +69,9 @@ export interface Before {
 interface Waiting {
   key: number
   at: number
+  /** Since when something in its place waits. Whoever goes on typing puts a newer draft into the
+      place of the one before with each pause, and nothing is saved all that time. */
+  since: number
   /** Retrying an older edit never makes it newer than another refusal. */
   first: number
   /** Repeating a call under the same id never does it twice. */
@@ -165,8 +168,8 @@ const withExpectations = new Set(['edit', 'edit_issue', 'place', 'set_draft', 'm
 /** It is sent by itself, now or as soon as Nonlinear answers. */
 const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state === 'waiting' && held === undefined)
 
-/** Since when it waits for Nonlinear: since it was sent, or made if it couldn't be sent yet. */
-const since = ({ state, sentAt, at }: Waiting) => (state === 'sending' ? sentAt : at)
+/** Since when it waits for Nonlinear: since it was sent, or since it could have been. */
+const waitsSince = ({ state, sentAt, since }: Waiting) => (state === 'sending' ? sentAt : since)
 
 // Undo concerns the whole edit, even if just one of its fields changed again.
 const inPieces = (field: Field) => field === 'owners' || field === 'labels'
@@ -217,6 +220,7 @@ export class Line {
       for (const { what, change } of changesOf(op)) this.#passedBy(what, change, first ?? key)
       const one: Waiting = {
         key, at,
+        since: at,
         first: first ?? key,
         id: repeat ?? crypto.randomUUID(),
         ...(repeat && { mayBeDone: true }),
@@ -234,6 +238,7 @@ export class Line {
       }
       const replaces = pref ? prefThing(pref.key) : choice
       for (const passed of replaces === undefined ? [] : this.#passed(replaces, one)) {
+        if (isOnItsWay(passed)) one.since = Math.min(one.since, passed.since)
         if (pref) {
           tell.push(...passed.tell)
           after.push(...passed.then)
@@ -383,7 +388,7 @@ export class Line {
   /** Draws once more when the oldest one that is on its way has been so for long. */
   #lookLater() {
     if (this.#later !== undefined) return
-    const waits = this.#all.filter((one) => isOnItsWay(one) && !this.#hasNoAnswer(one)).map(since)
+    const waits = this.#all.filter((one) => isOnItsWay(one) && !this.#hasNoAnswer(one)).map(waitsSince)
     if (waits.length === 0) return
     this.#later = setTimeout(() => {
       this.#later = undefined
@@ -397,7 +402,7 @@ export class Line {
   /** Nonlinear hasn't said yes or no to it: after the first try, or for long. Also if the
       Mac's clock was set back since then: nobody knows how long it has been. */
   #hasNoAnswer(one: Waiting): boolean {
-    return one.unsure || one.isSlow === true || Math.abs(Date.now() - since(one)) >= this.#around.slow
+    return one.unsure || one.isSlow === true || Math.abs(Date.now() - waitsSince(one)) >= this.#around.slow
   }
 
   /** The same, or it waits behind one of which that is so. */
