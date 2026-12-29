@@ -350,6 +350,65 @@ test.describe('the crew', () => {
     expect(sent.count('put_back')).toBe(2)
   })
 
+  test('⌘Z knows what was changed about an agent, that one was retired, and that one came back', async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
+    const { strengths } = (await agentNamed(nonlinear, 'agent-a')) ?? {}
+    const id = await file(nonlinear.call, 'Dye the wool')
+    const page = await openWindow({ path: '/crew', mayComplain: true })
+    await menu(page, 'agent-a', 'Change it')
+    await goodAt(page).fill('Wool')
+    await button(page, 'Save').click()
+    await expect(page.locator('.toast')).toContainText('agent-a was changed.')
+    await expect(dialog(page)).toHaveCount(0)
+    await rested(page)
+    // Here it takes back what the message is about.
+    await page.keyboard.press('Meta+z')
+    await expect.poll(async () => (await agentNamed(nonlinear, 'agent-a'))?.strengths).toBe(strengths)
+    const retire = async () => {
+      await menu(page, 'agent-b', 'Retire…')
+      await rested(page)
+      await button(page, 'Retire agent-b').click()
+      await expect(button(page, 'Bring back agent-b')).toBeVisible()
+    }
+    // What says nothing is taken back from a list.
+    const takeBackInTheList = async () => {
+      await button(page, 'Back to app').click()
+      await page.getByRole('link', { name: 'All issues' }).click()
+      await expect(page.locator(`[data-issue="${id}"]`)).toBeVisible()
+      // Another window is the last one that changed something. That one stays.
+      const { title } = await nonlinear.call({ view: { id } })
+      await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from: title, to: `${title} blue` }] }] })
+      await expect(page.locator(`[data-issue="${id}"]`)).toContainText(`${title} blue`)
+      await rested(page)
+      await page.keyboard.press('Meta+z')
+    }
+    await retire()
+    await takeBackInTheList()
+    await expect.poll(() => agentNamed(nonlinear, 'agent-b')).toBeDefined()
+    await page.getByRole('link', { name: 'Crew and accounts' }).click()
+    await retire()
+    await button(page, 'Bring back agent-b').click()
+    await expect(row(page, 'agent-b')).toBeVisible()
+    await takeBackInTheList()
+    await expect.poll(() => agentNamed(nonlinear, 'agent-b')).toBeUndefined()
+    expect((await nonlinear.call({ view: { id } })).title).toBe('Dye the wool blue blue')
+  })
+
+  test('what was written about an agent stands among the drafts, and leads back to the crew', async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
+    const page = await openWindow({ path: '/crew', mayComplain: true })
+    await menu(page, 'agent-a', 'Change it')
+    await goodAt(page).fill('Wool and flax')
+    await escape(page)
+    const other = await openWindow({ path: '/drafts', mayComplain: true })
+    const draft = other.getByRole('listitem', { name: 'A change to agent-a' })
+    await expect(draft).toContainText('Wool and flax')
+    await draft.getByRole('button', { name: 'Go on writing' }).click()
+    await expect(row(other, 'agent-a')).toBeVisible()
+    await menu(other, 'agent-a', 'Go on writing')
+    await expect(goodAt(other)).toHaveValue('Wool and flax')
+  })
+
   test('the server is gone for a moment: nothing typed is lost, and it is saved once it is back', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
     const page = await openWindow({ path: '/crew', mayComplain: true })
@@ -633,7 +692,7 @@ test.describe('the crew', () => {
     await nonlinear.startAgain()
     await nonlinear.call({ edit: [{ what: { crew: id }, changes: [{ field: 'strengths', from: strengths, to: 'Theirs' }] }] })
     await expect(row(other, 'agent-a')).toContainText('Theirs')
-    await menu(other, 'agent-a', 'Change it')
+    await menu(other, 'agent-a', 'Go on writing')
     await nameField(other).fill('agent-z')
     await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBeGreaterThan(0)
     await deaf.endAll()
