@@ -39,7 +39,7 @@ export function CodeField({ name, file, text, onText, fieldRef, off }: CodeField
   }
   useLayoutEffect(follow)
   return (
-    <div className="code-field">
+    <div className="folder-code-field">
       <div ref={beside} className="code-beside" aria-hidden="true">
         {at !== null && <span className="code-at" style={{ top: at * HIGH }} />}
         {written.map(({ from, to }) => <span key={from} className="code-written" style={{ top: from * HIGH, height: (to - from) * HIGH }} />)}

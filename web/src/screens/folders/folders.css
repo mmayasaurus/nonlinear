@@ -433,7 +433,7 @@
     gap: 10px;
     justify-items: start;
   }
-  .code-field {
+  .folder-code-field {
     flex: 1;
     display: flex;
     position: relative;
