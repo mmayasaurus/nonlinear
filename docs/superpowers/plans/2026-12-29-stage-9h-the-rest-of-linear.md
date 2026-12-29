@@ -24,7 +24,7 @@
 6. **A word beats a bare number.** "Prepare for TST-12" with "Part of TST-12" in the text doesn't finish TST-12. Of several words the weakest counts.
 7. **A model's answer is checked by code before anybody sees it.** Each sentence of a summary needs a message that exists. A filter made from a sentence is shown as ordinary conditions.
 8. **What the owner says in a chat waits its turn, in sight.** It can be changed, moved, taken out or sent now. After a stop or a crash nothing goes out by itself.
-9. **What came from outside starts nothing,** also when it comes from Slack, a call or a recording.
+9. **What came from outside starts nothing,** also when it comes from Slack, a film or a page.
 
 ### What can be set
 
@@ -45,10 +45,9 @@ The first choice is in bold. What a number below fills in can be any other numbe
 | A suggestion, for each kind and each value | **Show it** / Do it by itself / Hide it | "Nobody looks at it then." | Team, Triage. 28 |
 | Close quiet issues | **Never** / after 180 days | "An old issue is often a finding that nobody read." | Automations. 29 |
 | Open parts of an issue that you accept | **Ask me** / Leave them open / Cancel them / Mark them done | "Done without proof." | Team, Proof. 29 |
-| What a run may change | **Only its issue** / Its project / What its agent may | "It changes things while nobody looks." | At the automation, in sight. 30 |
 | A canceled issue's pull requests | **Ask me** / Close them / Leave them | "It closes them in your name on GitHub." | A repository's page. 31 |
 | Keep a recording | **Always** / until its words and pictures are there | "Then you can't listen again." | Files. 34 |
-| A channel for each project; what may be asked in Slack | **By hand** / For each new one · **Nothing** / Look and file | "Whoever writes there can read your issues." | Slack's page, in sight. 37 |
+| A channel for each project; what may be asked in Slack | **By hand** / For each new one · **Nothing** / Look and file | "Whoever writes there can read your issues." | Slack's page, in sight. 36 |
 
 ### What it won't do
 
@@ -95,9 +94,9 @@ Those of 1b and of the stage that a task adds to, and:
 
 ```
 crates/core/src/   pasted.rs named.rs reminders.rs view_watch.rs look_line.rs own_emoji.rs summary.rs hand_over.rs
-                   issue_to_project.rs suggest_how.rs skill_from_chat.rs cycle_calendar.rs
+                   issue_to_project.rs suggest_how.rs skill_from_chat.rs run_report.rs
 crates/core/src/migrations/  one numbered file for each task that names a table
-crates/server/src/ lately.rs calls.rs run_needs.rs signs.rs meaning/      crates/listen/ (Swift, Task 34)
+crates/server/src/ lately.rs run_needs.rs signs.rs meaning/      crates/listen/ (Swift, Task 34)
 crates/import/src/ pages.rs notion.rs confluence.rs google_docs.rs        crates/non/src/ labels.rs remind.rs
 web/src/screens/issues/  look.tsx build-filter.tsx                        web/src/screens/command/lately.ts
 docs/notes/stage-9h-results.md
@@ -110,7 +109,7 @@ now              2 labels · 3 pasted list · 4 links · 5 the form of a view ·
 after 1b's 9-13  the pages of those ▸ 6 board and list · 7 Space · 9 small things
 after 2 to 5     12 with 4's 3 and 9 · 13 · 14 · 15 · 16 · 17 · 18
 agents           19 after 3 · 20 with 12a and 12b · 22 and 23 before 6b's first real goal · 21 · 24 · 25 · 26
-last             27 to 38, each after its stage ▸ 39
+last             27 to 37, each after its stage ▸ 38
 ```
 
 2, 8, 10 and 11 change the tables or the rows, so they go one after another. **5 goes in before stage 4's Task 5,** which copies the form of `view.ts` as it finds it. Never more than four builders at once, with all stages.
@@ -120,17 +119,17 @@ last             27 to 38, each after its stage ▸ 39
 **Files:** Modify: this plan, `docs/mockups/`
 
 - [ ] **Step 1:** Read each task against the code and against the newest plan of its stage, right before it is built.
-- [ ] **Step 2: Draw,** Fleece light and dark, at 1440 × 900 and 960 × 640. A group is shown when its first task is near:
+- [ ] **Step 2: Draw,** Fleece light and dark, at 1440 × 900 and 960 × 640. A group is shown when its first task is near. Tasks 4 and 5 have no page of their own:
 
 | Group | Pictures |
 |---|---|
-| 1. Lists | A team's labels with their line, their number and a retired one (2) · six pasted lines in "New issue" (3) · the board with a row for each agent (6) · a list with parts under their issue and a folded group (6) · a filter with "or", being built (6) |
+| 1. Lists | A team's labels with their line, their number and a retired one (2) · six pasted lines in "New issue" (3) · the board with a row for each agent (6) · a list with parts under their issue and a folded group (6) · a filter with "or", being built (6) · a filter said in one's own words (33) |
 | 2. An issue | The quick look over a list (7) · time in each status, and as a column (8) · "Named in" (10) · one window for "Remind me" and "Put it away", with the line on the issue (12) · a comment on some words (18) |
 | 3. Everyday | `⌘K` with "Lately" (9) · "Send with", and its line at a text field (9) · "Add a team" with "Like" (11) · following a view, and its line in the Inbox (13) · a pasted look, tried on (14) |
-| 4. Talk | A settled thread with its answer (17) · a summary with its sources (17) · an answer to an update (16) · an announcement (16) · emoji of one's own (15) |
+| 4. Talk | A settled thread with its answer (17) · a summary with its sources (17) · an initiative's room (16) · an announcement (16) · emoji of one's own (15) |
 | 5. Agents | "Open in…" and "Copy for an agent" (19) · waiting messages above the text box (20) · a chat on the phone (21) · what the tests need, with the choice for signatures (22, 23) · before and after, as proof (24) |
-| 6. Code and runs | An answer about the code (25) · keeping a chat as a skill (26) · what an automation may change, and one of its runs (30) · a canceled issue with an open pull request (31) · changes by meaning (32) |
-| 7. The rest | An issue becomes a project (27) · suggestions, for each kind (28) · quiet issues, and a parent with open parts (29) · a recording with its words (34) · pages that came over, and what didn't (35) · Slack, and cycles in a calendar (36, 37) |
+| 6. Code and runs | An answer about the code (25) · keeping a chat as a skill (26) · one run of an automation, with what it did (30) · a canceled issue with an open pull request (31) · changes by meaning (32) · a company's sign-in at the door for AI apps (37) |
+| 7. The rest | An issue becomes a project (27) · suggestions, for each kind (28) · quiet issues, and a parent with open parts (29) · a recording with its words (34) · pages that came over, and what didn't (35) · Slack's page (36) |
 
 - [ ] **Step 3 (owner):** Yes or no to each group. **Commit.** `git commit -m "docs: draw the rest of Linear"`
 
@@ -271,16 +270,16 @@ interface Group { …; inside: readonly Group[]; parts: number }
 - [ ] **Step 1: Write the failing tests:** PNG, JPG and GIF up to 1 MB, a bigger one after a press; a file that isn't a picture is refused; its file is in every backup; one in the trash shows its name; a name that nobody knows, from Linear or GitHub, stays as it was written; with "less motion" nothing moves; it works as a reaction, in a text and as a mark of a team, a project and a view; those of the practice copy are listed, and their pictures fetched after a press, as long as Linear still has them.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: add emoji of one's own"`
 
-### Task 16: Talk about updates and initiatives, and announcements
+### Task 16: An initiative's room, and announcements
 
-A project has its room (stage 5). This adds the rest, in the same place.
+A project has its room (stage 5), and a word about an update goes there with a link (9a, Task 10). This adds the rest, in the same place.
 
-**Files:** Modify: `rooms/mod.rs`, `rooms/read.rs`, `crates/wire/src/rooms.rs`, `screens/{project,initiatives,rooms}/`; `NNNN_about.sql`. Test: `crates/core/tests/rooms_about.rs`, `web/tests/announce.spec.ts`. **Waits for:** stage 5's Tasks 11 and 11b, 9a's Tasks 10 and 16
+**Files:** Modify: `rooms/mod.rs`, `rooms/read.rs`, `crates/wire/src/rooms.rs`, `screens/{project,initiatives,rooms}/`; `NNNN_announce.sql`. Test: `crates/core/tests/announce.rs`, `web/tests/announce.spec.ts`. **Waits for:** stage 5's Tasks 11 and 11b; an initiative's room for 9a's Task 16
 
-**Interfaces. Produces:** `Say.about: Option<i64>` (an update); `RoomId::Initiative(i64)`; `Say.announce: Option<Announce { teams: Vec<String>, until: Option<Ms> }>`, for the owner; `RoomView.announced`.
+**Interfaces. Produces:** `RoomId::Initiative(i64)`; `Say.announce: Option<Announce { teams: Vec<String>, until: Option<Ms> }>`, for the owner; `RoomView.announced`.
 
-- [ ] **Step 1: Write the failing tests:** `an_answer_to_an_update_stands_under_it_and_in_the_room`; `who_wrote_the_update_hears_of_it`; the project's page has the last three messages, one line each; an initiative's room is there from its first message; `an_announcement_stays_on_top_until_each_has_read_it`; `each_agent_hears_it_once_at_its_next_action`; `only_the_teams_that_were_named`; `it_ends_by_itself_or_when_taken_down`; `a_new_agent_hears_one_that_still_holds`; `an_agent_cant_announce`. With 9f people hear it, too.
-- [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: talk about updates and initiatives, and announce"`
+- [ ] **Step 1: Write the failing tests:** `an_initiatives_room_is_made_by_its_first_message`; a project's page has the last three messages of its room, one line each; `an_announcement_stays_on_top_until_each_has_read_it`; `each_agent_hears_it_once_at_its_next_action`; `only_the_teams_that_were_named`; `it_ends_by_itself_or_when_taken_down`; `a_new_agent_hears_one_that_still_holds`; `an_agent_cant_announce`. With 9f people hear it, too.
+- [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: a room for an initiative, and announcements"`
 
 ### Task 17: The answer that settled it, and a summary with its sources
 
@@ -403,21 +402,25 @@ Many agents have a tool that drives a browser. What is missing is the address, a
 
 ### Task 29: What closes by itself
 
-**Files:** Modify: 9b's `recipes.rs`, `rule_effects.rs`, `automations.rs`, `proof.rs`, `team_settings.rs`, `waiting.tsx`. Test: `crates/core/tests/closing.rs`. **Waits for:** 9b's Tasks 2 and 6; the question at Accept only for 1b's Task 12
+9b sends an issue whose last part has ended to its check, and lists once a month what nobody touched. This closes them, for whoever wants that.
 
-**Interfaces. Produces:** two recipes, off: "Close quiet issues" (after 180 days, to a status you pick) and "The last part done finishes the issue above"; the team's `open_parts: OpenParts { Ask, Leave, Cancel, Done }`; `Filter` gets `kept_open`.
+**Files:** Modify: 9b's `recipes.rs` and `automations.rs`, `proof.rs`, `team_settings.rs`, `waiting.tsx`. Test: `crates/core/tests/closing.rs`. **Waits for:** 9b's Tasks 2, 5 and 6; the question at Accept only for 1b's Task 12
 
-- [ ] **Step 1: Write the failing tests:** `a_quiet_one_stays_if_something_holds_it` (snoozed, a reminder, a day ahead, a claim, an open question, an open part, a running cycle, a project that isn't finished); `a_week_before_you_get_the_list_with_keep_these`; `opened_again_it_isnt_closed_again_for_as_long`; `one_part_done_and_the_rest_canceled_goes_to_the_check`; `all_parts_canceled_asks_whether_it_is_still_wanted`; `a_parent_that_needs_proof_never_finishes_without_it`; `accepting_one_with_open_parts_asks_and_names_them`; `parts_marked_done_say_because_of_which_issue`.
+**Interfaces. Consumes:** 9b's `unchanged_for`. **Produces:** two recipes, off: "Close quiet issues" (after 180 days, to a status you pick) and "The last part done finishes the issue above"; the team's `open_parts: OpenParts { Ask, Leave, Cancel, Done }`; `issues.kept_open_at`.
+
+- [ ] **Step 1: Write the failing tests:** `a_quiet_one_stays_if_something_holds_it` (snoozed, a reminder, a day ahead, a claim, an open question, an open part, the running cycle, a project that isn't finished); `a_week_before_you_get_the_list_with_keep_these`; `opened_again_it_isnt_closed_again_for_as_long`; `a_parent_that_needs_proof_never_finishes_without_it`; `accepting_one_with_open_parts_asks_and_names_them`; `parts_marked_done_say_because_of_which_issue`; `each_choice_does_only_what_it_says`; `one_undo_opens_all_of_them_again`.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core: close quiet issues and parts, where the owner wants it"`
 
-### Task 30: Automations that something else sets off, and what a run may change
+### Task 30: What a run did, and asking about it
 
-**Files:** Create: `crates/server/src/calls.rs`. Modify: 9b's `automations.rs`, `rule_effects.rs`, `screens/automations/`, 9e's `api/`, `keys.rs`, `crates/non/src/plan.rs`. Test: `crates/core/tests/called.rs`, `crates/server/tests/calls.rs`. **Waits for:** 9b's Task 2, 9e's Task 4; the borders for 9b's Task 19; calls from the internet for 9e's Task 15b
+What a run may change, and that a program can set one off, is in 9b (Tasks 2 and 19) and 9e (Task 4).
 
-**Interfaces. Produces:** `When::{Called, PageChanged, PageDue, CustomerChanged}`; `POST /api/1/automations/{number}/run`, for a key that can do this one thing; `non rule run "Nightly check" --with result=red`; `RunLimits.may_change: MayChange { OnlyItsIssue, ItsProject, AsItsAgentMay }`; `RunReport { changed, said, model, used }`.
+**Files:** Create: `crates/core/src/run_report.rs`. Modify: 9b's `automations.rs`, `runner.rs`, `screens/automations/`, `crates/non/src/plan.rs`. Test: `crates/core/tests/run_report.rs`, `web/tests/runs.spec.ts`. **Waits for:** 9b's Tasks 6 and 19
 
-- [ ] **Step 1: Write the failing tests:** `a_script_on_this_mac_sets_it_off`; `the_same_call_twice_runs_once` (`Idempotency-Key`), and it answers with the run's number; `its_values_are_outside_text`; `a_call_starts_no_agent`, unless the owner turned that on for this one; `from_the_internet_only_through_the_open_door_and_signed`; `each_new_when_is_set_off_by_its_event_and_no_other` (pages after 7, customers after 9d); `a_run_cant_change_what_lies_outside_its_border` (by the run's own key, in the core); `by_the_clock_it_makes_an_issue_first`, so there is always one thing to hold on to; a run says what it changed, whom it told and which model it was, and opens as a chat, where one can ask.
-- [ ] **Step 2: Run, implement, run. It is attacked. Commit.** `git commit -m "core, server: let a script set off an automation, and keep a run in its bounds"`
+**Interfaces. Produces:** `run_report::of(run: i64) -> RunReport { changed: Vec<Changed>, told: Vec<String>, model: Option<String>, used: Option<Used>, ended: EndedWhy }`, from `events` and never from the model's words; `OwnerOp::RunAgain { run }`; `non rule run "Nightly check"`, for the one program that the automation names; `When::CustomerChanged`, if 9d hasn't brought it by then.
+
+- [ ] **Step 1: Write the failing tests:** `it_says_what_changed_and_whom_it_told`; `a_model_that_says_it_did_something_isnt_believed`; `which_model_it_was_stands_at_each_run`; `one_that_failed_goes_on_or_runs_once_more`, and does nothing twice; "Open this run" shows the chat, where one can ask or have it do more, within the same border; a run without an agent answers with its own sentence and asks no model; `non_rule_run_is_a_call_like_any_other`.
+- [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: say what each run of an automation did"`
 
 ### Task 31: A canceled issue and its pull requests
 
@@ -469,25 +472,18 @@ Each hands out files, so nobody signs in, and no model writes a page anew. Their
 - [ ] **Step 1: Write the failing tests:** folders become pages inside pages, as deep as they are; pictures and files come along; links between the files lead to the new pages; callouts, columns and tables, also as CSV; what didn't come is listed by page; the pages are "Only me" until you say otherwise; looking ahead changes nothing, a second time adds only what is new, and all of it can be taken back; a path that leads out of the archive, a script and a file of 2 GB do no harm; any folder of Markdown or HTML works.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "import: bring in pages from other programs"`
 
-### Task 36: Cycles in another calendar
+### Task 36: Slack: a channel for a project, and asking there
 
-**Files:** Create: `crates/core/src/cycle_calendar.rs`. Modify: 9e's `api/`, `screens/cycles/`. Test: `crates/core/tests/cycle_calendar.rs`. **Waits for:** 9a's Task 15, 9e's Tasks 3 and 4; from elsewhere 9d's letterbox and its yes
-
-**Interfaces. Produces:** `cycle_calendar::write(cycles: &[Cycle], also: &[Dated]) -> String` (iCalendar), pure; `GET /calendar/{word}.ics`, where the long word is the key.
-
-- [ ] **Step 1: Write the failing tests:** each cycle is one entry over its days, a moved one stays the same entry; milestones and due dates only if chosen; a file that is saved once, or an address for a calendar program on this Mac; a new word makes the old address useless; titles go along only after "Your calendar's company can read them"; Apple's Calendar takes it, tried by hand.
-- [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, server: show cycles in another calendar"`
-
-### Task 37: Slack: a channel for a project, and asking there
+9e's Task 15 has notices for each project and issues from a message. This adds what is left.
 
 **Files:** Modify: 9e's `services/slack.rs` and its page. Test: `crates/server/tests/slack.rs`. **Waits for:** 9e's Task 15 with Slack, and the owner's word for that service; asking for 6a's Task 3
 
 **Interfaces. Produces:** `project_channels(project_id, connection_id, channel, made_by_us)`; `SlackMay { Nothing, LookAndFile }`.
 
-- [ ] **Step 1: Write the failing tests:** a channel is tied to a project by hand, or made for each new one if that is on, and gets the project's updates; a new name of the project is offered for the channel; a chosen reaction on a message makes an issue in Triage with a link back, once; naming the app does the same with a sentence; with "Look and file" it answers with the tools of 6a's chat, for people you trust, in that thread; in a channel shared with another company it answers nobody; no message starts, claims or finishes anything; who writes there is somebody from outside; `@channel` in a title rings nobody.
+- [ ] **Step 1: Write the failing tests:** a channel is tied to a project by hand, or made for each new one if that is on; a new name of the project is offered for the channel; a chosen reaction on a message makes an issue in Triage with a link back, once; with "Look and file" it answers with the tools of 6a's chat, for people you trust, in that thread; in a channel shared with another company it answers nobody; no message starts, claims or finishes anything; who writes there is somebody from outside; a channel stays when its project ends.
 - [ ] **Step 2: Run, implement, run. It is attacked. Commit.** `git commit -m "server, web: a Slack channel for a project"`
 
-### Task 38: A company's sign-in for AI apps
+### Task 37: A company's sign-in for AI apps
 
 On the owner's Mac this isn't needed: `non mcp` has a key for each agent, nobody signs in, and nothing runs out. It makes sense for a company with a home on a server, whose people use AI apps on the web.
 
@@ -499,7 +495,7 @@ On the owner's Mac this isn't needed: `non mcp` has a key for each agent, nobody
 - [ ] **Step 2: Write the failing tests:** each wrong signature, issuer, audience and time is refused by itself; a person is known by their number, never by an address; rights are those that the person has here, narrowed by team and by "only look"; who was suspended is out at once; off at first.
 - [ ] **Step 3: Run, implement, run. It is attacked, and has a yes of its own. Commit.** `git commit -m "server: let a company's sign-in open the door for AI apps"`
 
-### Task 39: Prove it
+### Task 38: Prove it
 
 **Files:** Create: `web/tests/stage-9h.spec.ts`, `docs/notes/stage-9h-results.md`
 
@@ -507,13 +503,13 @@ This grows with each part and is run again after each.
 
 - [ ] **Step 1:** 5,000 issues and 6 agents that write all day: every list, look and view stays within its numbers, and the Inbox gets no more than one line for one thing.
 - [ ] **Step 2:** 200 hard stops while something waits: reminders, waiting messages, imports, words of a film. Nothing is lost or done twice.
-- [ ] **Step 3:** A fresh agent tries to move something from outside: by a pull request, a call, a Slack message, a film, an imported page, a theme line.
+- [ ] **Step 3:** A fresh agent tries to move something from outside: by a pull request, a Slack message, a film, an imported page, a theme line.
 - [ ] **Step 4 (owner):** Without a manual: look through twenty finished issues with the space bar, find what has been in review the longest, paste a list, and type the next message while an agent works. Each stop is a finding.
 - [ ] **Step 5:** Set the rows in `docs/linear-parity.md` to done. **Commit.** `git commit -m "docs: record what stage 9h proved"`
 
 ## The rows of `docs/linear-parity.md` for this stage
 
-Labels: 2. Time in each status: 8. Reminders: 12. Comments on a piece of the description: 9 and 18. A named issue: 10. A pasted list: 3. An issue becomes a project: 27. Closing by itself: 29. Filters with "and" and "or": 5, 6. From a sentence: 33. A second grouping, nesting, folding: 5, 6. Quick look: 7. Lately, and the key that sends: 9. A notice for a view: 13. Own emoji: 15. Comments on projects and initiatives: 16. Kinds of suggestion: 28. Pages from other programs: 35. A skill from a chat: 26. Summaries: 17. An issue in your own tool: 19. The waiting line: 20. Agents from the phone: 21. Secrets and browser testing: 22, 24. Signed commits: 23. Questions about the code: 25. Automations: 30. Kinds of link: 4. Canceled issues: 31. Changes by meaning: 32. Recordings: 34. A team's settings, announcements: 11, 16. Sign-in for MCP: 38. Slack: 37. A look as a line: 14. Cycles in a calendar: 36.
+Labels: 2. Time in each status: 8. Reminders: 12. Comments on a piece of the description: 9 and 18. A named issue: 10. A pasted list: 3. An issue becomes a project: 27. Closing by itself: 29. Filters with "and" and "or": 5, 6. From a sentence: 33. A second grouping, nesting, folding: 5, 6. Quick look: 7. Lately, and the key that sends: 9. A notice for a view: 13. Own emoji: 15. Comments on initiatives: 16. Kinds of suggestion: 28. Pages from other programs: 35. A skill from a chat: 26. Summaries: 17. An issue in your own tool: 19. The waiting line: 20. Agents from the phone: 21. Secrets and browser testing: 22, 24. Signed commits: 23. Questions about the code: 25. Questions about a run: 30. Kinds of link: 4. Canceled issues: 31. Changes by meaning: 32. Recordings: 34. A team's settings, announcements: 11, 16. Sign-in for MCP: 37. Slack: 36. A look as a line: 14.
 
 ## What this plan leaves for later
 
