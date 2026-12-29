@@ -1,4 +1,4 @@
-import type { Emoji, FilledIn, OwnField, OwnValue, Reaction, ReactsTo, Snoozed, SnoozeOp } from './made-of.ts'
+import type { Emoji, FilledIn, OwnField, OwnValue, PickedChoices, Reaction, ReactsTo, Snoozed, SnoozeOp } from './made-of.ts'
 
 /** What the page of an issue gets for the pieces that make it one's own. Each is there only if
     it is given. How far a change has come stands in `writing.saving`, by its place: `snooze`,
@@ -31,6 +31,8 @@ export interface IssueYours {
     /** `from`: what stood there when somebody began, so that the server can tell if it is
         something else by now. `then`: once the server has it, and not before. */
     onFill: (field: OwnField, from: OwnValue | null, to: OwnValue | null, then: () => void) => void
+    /** The same for a field with several choices, where only what changed goes along. */
+    onPick: (field: OwnField, change: PickedChoices) => void
     /** What a link leads to, if the window knows that. */
     nameOf?: ((address: string) => string | undefined) | undefined
   }

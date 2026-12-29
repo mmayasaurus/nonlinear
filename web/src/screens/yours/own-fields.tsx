@@ -9,13 +9,14 @@ import { Keys } from '../../parts/keys.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
+import { inNumbers } from '../../parts/number.ts'
 import { Tick } from '../../parts/tick.tsx'
 import { called } from '../issue/happened.ts'
 import { Face, type People } from '../issue/pieces.tsx'
 import { isOnItsWay, type Writing } from '../issue/props.ts'
 import { forget, SavingNote } from '../issue/saving.tsx'
 import { isSame, linkWords, read, wordsOf } from './field-values.ts'
-import type { Filled, OwnField, OwnValue } from './made-of.ts'
+import type { Filled, OwnField, OwnValue, PickedChoices } from './made-of.ts'
 import type { IssueYours } from './of-issue.ts'
 import './fields.css'
 
@@ -58,6 +59,7 @@ interface KindProps {
   value: OwnValue | null
   isGoing: boolean
   onFill: (from: OwnValue | null, to: OwnValue | null, then?: () => void) => void
+  onPick: (change: PickedChoices) => void
 }
 
 function OneField({ field, filled, fields, people, writing }: OneProps) {
@@ -68,7 +70,10 @@ function OneField({ field, filled, fields, people, writing }: OneProps) {
   const onFill: KindProps['onFill'] = (from, to, then = () => undefined) => {
     if (!isGoing && !isSame(value, to)) fields.onFill(field, from, to, then)
   }
-  const kind = { field, value, isGoing, onFill }
+  const onPick: KindProps['onPick'] = (change) => {
+    if (!isGoing) fields.onPick(field, change)
+  }
+  const kind = { field, value, isGoing, onFill, onPick }
   const typed = { ...kind, writing, place, isOpen, onOpenChange: setOpen, nameOf: fields.nameOf }
   return (
     <div className="own-field" data-fact={place}>
@@ -174,25 +179,38 @@ function OneOf({ field, value, isGoing, onFill }: KindProps) {
   )
 }
 
-/** Several choices. They are saved together when the list closes, as one change. */
-function SomeOf({ field, value, isGoing, onFill }: KindProps) {
+/** Several choices. They are saved together when the list closes, as one change. Only what somebody
+    ticked or unticked is in it: what others add or take away meanwhile shows in the open list, and
+    stays. */
+function SomeOf({ field, value, isGoing, onPick }: KindProps) {
   const now = Array.isArray(value) ? (value as readonly number[]) : []
-  const [picked, setPicked] = useState<readonly number[] | null>(null)
-  const { seen, note } = useSeen(value)
+  /** What was pressed since the list opened, and what each is to be. */
+  const [pressed, setPressed] = useState<ReadonlyMap<number, boolean> | null>(null)
+  const shown = field.choices.map(({ id }) => id).filter((id) => pressed?.get(id) ?? now.includes(id))
+  const press = (ids: readonly number[]) => {
+    const next = new Map(pressed)
+    for (const { id } of field.choices) {
+      const isOn = ids.includes(id)
+      // There and back again is no change, whatever others do with it meanwhile.
+      if (isOn === now.includes(id)) next.delete(id)
+      else next.set(id, isOn)
+    }
+    setPressed(next)
+  }
+  const send = () => {
+    const changed = [...(pressed ?? [])].filter(([id, isOn]) => isOn !== now.includes(id))
+    if (changed.length === 0) return
+    onPick({ add: changed.filter(([, isOn]) => isOn).map(([id]) => id), remove: changed.filter(([, isOn]) => !isOn).map(([id]) => id) })
+  }
   return (
     <Menu
       label={field.name}
       side="left top"
       width={230}
-      isOpen={picked !== null}
+      isOpen={pressed !== null}
       onOpenChange={(open) => {
-        if (open) {
-          note()
-          setPicked(now)
-          return
-        }
-        if (picked) onFill(seen.current, picked.length === 0 ? null : picked)
-        setPicked(null)
+        if (!open) send()
+        setPressed(open ? new Map() : null)
       }}
       head={<Words>{field.name}</Words>}
       button={
@@ -202,7 +220,7 @@ function SomeOf({ field, value, isGoing, onFill }: KindProps) {
         </Button>
       }
     >
-      <MenuSection several label={field.name} value={picked ?? now} onChange={setPicked}>
+      <MenuSection several label={field.name} value={shown} onChange={press}>
         {inOrder(field).map(({ id, name, color }) => (
           <MenuItem key={id} id={id} text={name} icon={<LabelDot color={color} />}>
             <Words>{name}</Words>
@@ -265,7 +283,7 @@ const labels = { text: 'What stands there', number: 'A number', link: 'An addres
     has it. "Cancel" only closes the window. */
 function Typed({ field, value, isGoing, onFill, writing, place, isOpen, onOpenChange, nameOf }: TypedProps) {
   const kind = field.kind === 'number' || field.kind === 'link' ? field.kind : 'text'
-  const shown = value === null ? '' : String(value)
+  const shown = value === null ? '' : typeof value === 'number' ? inNumbers(value) : String(value)
   const draft = writing.drafts[place]
   const text = draft?.text ?? shown
   const [asked, setAsked] = useState<string | null>(null)

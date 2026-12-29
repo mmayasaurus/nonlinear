@@ -1,10 +1,10 @@
 import { webAddress } from '../../parts/link.tsx'
 import { listed } from '../../parts/listed.ts'
+import { inNumbers, readNumber } from '../../parts/number.ts'
 import type { FieldKind, OwnField, OwnValue } from './made-of.ts'
 
 // What stands in the fields that somebody added, read and said by the kind of each.
 
-const NUMBER = 'Write a number, such as 4 or 2.5.'
 const ADDRESS = 'Write a whole address. It begins with https://'
 
 /** What was typed, as a value. `null`: the field is empty, which is never the same as 0. */
@@ -13,9 +13,7 @@ export function read(kind: 'text' | 'number' | 'link', typed: string): { value: 
   if (text === '') return { value: null }
   if (kind === 'text') return { value: text }
   if (kind === 'link') return webAddress(text) ? { value: text } : { wrong: ADDRESS }
-  // One comma is how many people write a point.
-  const number = /^[-+]?\d*[.,]?\d+$/.test(text) ? Number(text.replace(',', '.')) : Number.NaN
-  return Number.isFinite(number) ? { value: number } : { wrong: NUMBER }
+  return readNumber(text)
 }
 
 export function isSame(one: OwnValue | null, other: OwnValue | null): boolean {
@@ -28,7 +26,8 @@ export function wordsOf({ kind, choices }: Pick<OwnField, 'kind' | 'choices'>, v
   const nameOf = (id: number) => choices.find((one) => one.id === id)?.name ?? 'Something that is gone'
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (typeof value === 'object') return listed(value.map(nameOf))
-  return typeof value === 'number' && kind === 'one_of' ? nameOf(value) : String(value)
+  if (typeof value === 'string') return value
+  return kind === 'one_of' ? nameOf(value) : inNumbers(value)
 }
 
 /** Without what every address has. */

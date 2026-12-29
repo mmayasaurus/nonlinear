@@ -12,6 +12,7 @@ test('what somebody types is read by the kind of the field', () => {
   expect(read('number', ' 4 ')).toEqual({ value: 4 })
   expect(read('number', '-2.5')).toEqual({ value: -2.5 })
   expect(read('number', '1,5')).toEqual({ value: 1.5 })
+  expect(read('number', '1,000,000')).toEqual({ value: 1_000_000 })
   expect(read('link', 'https://example.com/a')).toEqual({ value: 'https://example.com/a' })
 })
 
@@ -21,7 +22,6 @@ test('nothing typed is an empty field, and never 0', () => {
 
 test('what doesn’t fit says what does', () => {
   expect(read('number', 'many')).toEqual({ wrong: 'Write a number, such as 4 or 2.5.' })
-  expect(read('number', '1,000,000')).toEqual({ wrong: 'Write a number, such as 4 or 2.5.' })
   expect(read('number', '1e999')).toEqual({ wrong: 'Write a number, such as 4 or 2.5.' })
   expect(read('link', 'example')).toEqual({ wrong: 'Write a whole address. It begins with https://' })
   expect(read('link', 'javascript:alert(1)')).toEqual({ wrong: 'Write a whole address. It begins with https://' })
@@ -33,6 +33,7 @@ test('a value in words, also one whose choice is gone', () => {
   expect(wordsOf(field('some_of'), [5, 6])).toBe('Large and Small')
   expect(wordsOf(field('yes_no'), true)).toBe('Yes')
   expect(wordsOf(field('number'), 0)).toBe('0')
+  expect(wordsOf(field('number'), 12_500)).toBe('12,500')
 })
 
 test('two values are the same if they say the same', () => {

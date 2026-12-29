@@ -129,6 +129,16 @@ function OnIssue() {
           then()
         }, typeof to === 'object' ? null : String(to))
       },
+      onPick: (field, change) => {
+        note('pick', field.id, change)
+        does(fieldPlace(field.id), () => {
+          setValues((now) => {
+            const { value } = now[field.id] ?? {}
+            const all = [...(Array.isArray(value) ? (value as readonly number[]) : []).filter((id) => !change.remove.includes(id)), ...change.add]
+            return { ...now, [field.id]: all.length === 0 ? undefined : { value: [...new Set(all)], by: 'owner' } }
+          })
+        })
+      },
     },
   })
   return (
@@ -163,6 +173,7 @@ function SnoozedList() {
     wake: (id: string) => { setOf((now) => new Map([...now].filter(([one]) => one !== id))) },
     snooze: (id: string, until: number | null) => { setOf((now) => new Map([...now, [id, { until }]])) },
     trash: (id: string) => { setRows((now) => now.filter((row) => row.id !== id)) },
+    finish: (id: string) => { setRows((now) => now.map((row) => (row.id === id ? { ...row, finished_at: Date.now() } : row))) },
   })
   const wake = (id: string) => {
     send('wake', id)
@@ -304,7 +315,7 @@ function FieldsOfTeam() {
         used={(id) => used[id] ?? 0}
         issuesOf={(id) => `#issues-${String(id)}`}
         onAdd={() => { send('add') }}
-        onName={(id, name) => { send('name', id, name); change(id, { name }) }}
+        onName={(id, name, was) => { send('name', id, name, was); change(id, { name }) }}
         onAgents={(id, may) => { send('agents', id, may); change(id, { agents_may_set: may }) }}
         onMove={(id, before) => {
           send('move', id, before)

@@ -123,7 +123,7 @@ test('a day, and several choices in one change', async ({ page }) => {
   await page.getByRole('menuitemcheckbox', { name: 'Big teams' }).click()
   await page.keyboard.press('Escape')
   await expect(value(page, 7)).toHaveText('Good for: New people and Big teams')
-  await expectSent(page, ['fill', 6, null, '2026-12-28'], ['fill', 7, null, [71, 73]])
+  await expectSent(page, ['fill', 6, null, '2026-12-28'], ['pick', 7, { add: [71, 73], remove: [] }])
 })
 
 test('a field that goes while its window is open leaves the focus on the page', async ({ page }) => {
@@ -161,3 +161,66 @@ for (const size of [{ width: 1440, height: 900 }, { width: 960, height: 640 }]) 
     expect(wide).toBeLessThanOrEqual(0)
   })
 }
+
+test('a thousand is a thousand, and the field shows how it was understood', async ({ page }) => {
+  await openYours(page, 'issue')
+  await value(page, 2).click()
+  const input = page.getByRole('textbox', { name: 'A number' })
+  await input.fill('12,500')
+  await page.keyboard.press('Enter')
+  await expectSent(page, ['fill', 2, 4, 12_500])
+  await expect(value(page, 2)).toHaveText('Hours saved: 12,500')
+  await page.mouse.move(5, 5)
+  await value(page, 2).click()
+  await expect(input).toHaveValue('12,500')
+  await expect(save(page)).toBeDisabled()
+  await input.fill('12345678901234567890')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('That number has too many digits to be kept exactly.')).toBeVisible()
+  await input.fill('12,5')
+  await page.keyboard.press('Enter')
+  await expectSent(page, ['fill', 2, 4, 12_500], ['fill', 2, 12_500, 12.5])
+  await expect(value(page, 2)).toHaveText('Hours saved: 12.5')
+})
+
+test('whoever only looks at several choices changes none of them', async ({ page }) => {
+  await openYours(page, 'issue', { all: '1' })
+  await others(page, 'fill', 7, [71], 'owner')
+  await value(page, 7).click()
+  const tick = (name: string) => page.getByRole('menuitemcheckbox', { name })
+  await expect(tick('New people')).toHaveAttribute('aria-checked', 'true')
+  await others(page, 'fill', 7, [71, 72], 'agent-b')
+  // What came in shows in the open list, too.
+  await expect(tick('The phone')).toHaveAttribute('aria-checked', 'true')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expectSent(page)
+  await expect(value(page, 7)).toHaveText('Good for: New people and The phone')
+})
+
+test('of several choices only those are sent that somebody ticked or unticked', async ({ page }) => {
+  await openYours(page, 'issue', { all: '1' })
+  await others(page, 'fill', 7, [71], 'owner')
+  await value(page, 7).click()
+  await page.getByRole('menuitemcheckbox', { name: 'New people' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Big teams' }).click()
+  // There and back again is no change.
+  await page.getByRole('menuitemcheckbox', { name: 'The phone' }).click()
+  await page.mouse.move(5, 5)
+  await page.getByRole('menuitemcheckbox', { name: 'The phone' }).click()
+  await others(page, 'fill', 7, [71, 72], 'agent-b')
+  await page.keyboard.press('Escape')
+  await expectSent(page, ['pick', 7, { add: [73], remove: [71] }])
+  await expect(value(page, 7)).toHaveText('Good for: The phone and Big teams')
+})
+
+test('a choice says what somebody saw when they chose it', async ({ page }) => {
+  await openYours(page, 'issue')
+  await value(page, 1).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await others(page, 'fill', 1, 11, 'agent-b')
+  await expect(field(page, 1)).toContainText('A lot')
+  await page.keyboard.press('2')
+  // Then the server can tell that somebody else was here in between.
+  await expectSent(page, ['fill', 1, null, 12])
+})

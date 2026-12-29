@@ -35,7 +35,8 @@ export interface TeamFieldsProps {
   issuesOf: (field: number) => string
   /** Opens the window for a new one. */
   onAdd: () => void
-  onName: (field: number, name: string) => void
+  /** `from`: the name that it had, as it was seen here. */
+  onName: (field: number, name: string, from: string) => void
   onAgents: (field: number, may: boolean) => void
   /** In front of another one, or with `null` to the end. */
   onMove: (field: number, before: number | null) => void
@@ -134,8 +135,8 @@ function Lines({ fields: given, used, issuesOf, onName, onAgents, onMove, onTras
                   name={name}
                   taken={fields.filter((one) => one.id !== id).map((one) => one.name)}
                   what="A field"
-                  onName={(to) => {
-                    onName(id, to)
+                  onName={(to, was) => {
+                    onName(id, to, was)
                     setRenames(null)
                     lineOf(id)?.focus()
                   }}

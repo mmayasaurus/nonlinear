@@ -106,6 +106,13 @@ export interface OwnField {
 /** A text, a day or a link, a number, yes or no, the number of a choice, or several of them. */
 export type OwnValue = string | number | boolean | readonly number[]
 
+/** What somebody ticked and unticked in a field with several choices, by their numbers. Never the whole
+    value: two who change different ones don't undo each other. */
+export interface PickedChoices {
+  add: readonly number[]
+  remove: readonly number[]
+}
+
 /** What stands in a field of one issue, and who wrote it: `owner`, or a name of the crew. */
 export interface Filled {
   value: OwnValue

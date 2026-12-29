@@ -77,13 +77,13 @@ test('another name is written in its place: Enter saves it, Esc doesn’t', asyn
   await expectSent(page)
   await field.fill('Hours it saves')
   await page.keyboard.press('Enter')
-  await expectSent(page, ['name', 2, 'Hours it saves'])
+  await expectSent(page, ['name', 2, 'Hours it saves', 'Hours saved'])
   await expect(line(page, 2)).toBeFocused()
 
   await more(page, 'Hours it saves', 'Change its name')
   await page.keyboard.type('Something else')
   await page.keyboard.press('Escape')
-  await expectSent(page, ['name', 2, 'Hours it saves'])
+  await expectSent(page, ['name', 2, 'Hours it saves', 'Hours saved'])
   await expect(line(page, 2)).toBeFocused()
 })
 
@@ -92,12 +92,12 @@ test('leaving the name with a press saves it, and an empty one is said', async (
   await more(page, 'Hours saved', 'Change its name')
   await page.getByRole('textbox').fill('Hours')
   await page.getByText('Fields that you add yourself.').click()
-  await expectSent(page, ['name', 2, 'Hours'])
+  await expectSent(page, ['name', 2, 'Hours', 'Hours saved'])
   await more(page, 'Hours', 'Change its name')
   await page.getByRole('textbox').fill('')
   await page.getByText('Fields that you add yourself.').click()
   await expect(page.getByText('“Hours” keeps its name')).toBeVisible()
-  await expectSent(page, ['name', 2, 'Hours'])
+  await expectSent(page, ['name', 2, 'Hours', 'Hours saved'])
 })
 
 test('a field goes to the trash, the next one has the focus, and Undo brings it back', async ({ page }) => {
@@ -145,4 +145,39 @@ test('it can be read in the dark, and nothing is cut off in the smallest window'
   await openYours(page, 'fields', { all: '1', mode: 'dark', theme: 'fleece', font: 'lexend' })
   await expectNoBarriers(page)
   expect(await page.locator('.settings').evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0)
+})
+
+test('a name that somebody writes isn’t gone without a word if its field goes meanwhile', async ({ page }) => {
+  await openYours(page, 'fields')
+  await more(page, 'Hours saved', 'Change its name')
+  await page.keyboard.type('Hours it saves')
+  await others(page, 'drop', 2)
+  await expect(page.getByRole('status').filter({ hasText: '“Hours it saves” wasn’t saved' })).toContainText('“Hours saved” isn’t there any more.')
+  await expect(line(page, 3)).toBeFocused()
+  await expectSent(page)
+})
+
+test('nothing is said if nothing was written yet', async ({ page }) => {
+  await openYours(page, 'fields')
+  await more(page, 'Hours saved', 'Change its name')
+  await expect(page.getByRole('textbox')).toBeFocused()
+  await others(page, 'drop', 2)
+  await expect(line(page, 2)).toHaveCount(0)
+  await expect(line(page, 3)).toBeFocused()
+  await expect(page.getByText('wasn’t saved')).toHaveCount(0)
+})
+
+test('somebody else gave it another name meanwhile: that is said, and goes along', async ({ page }) => {
+  await openYours(page, 'fields')
+  await more(page, 'Hours saved', 'Change its name')
+  const input = page.getByRole('textbox')
+  await others(page, 'name', 2, 'Hours in all')
+  // Nothing was written yet, so it is simply the new one.
+  await expect(input).toHaveValue('Hours in all')
+  await input.fill('Hours it saves')
+  await others(page, 'name', 2, 'Time saved')
+  await expect(page.getByText('Somebody changed it while you were writing. Now it is “Time saved”.')).toBeVisible()
+  await expect(input).toHaveValue('Hours it saves')
+  await input.press('Enter')
+  await expectSent(page, ['name', 2, 'Hours it saves', 'Time saved'])
 })
