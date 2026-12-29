@@ -69,6 +69,7 @@ https://reactrouter.com/en/main/routers/picking-a-router | only text, never call
 
 # Libraries: Tauri (only text, never called)
 
+https://github.com/mmayasaurus/nonlinear | only text, never called (nonlinear-server: the name that it gives itself, `User-Agent`, when it calls the carrier that the owner has set up; so whoever runs one can see what calls)
 https://github.com/tauri-apps/muda | only text, never called (muda crate inside nonlinear-app: repository URL in accelerator documentation string)
 https://github.com/tauri-apps/tauri/issues/2549#issuecomment-1250036908 | only text, never called (tauri crate inside nonlinear-app: issue comment link in drag script)
 https://github.com/tauri-apps/tauri/issues/8306 | only text, never called (tauri crate inside nonlinear-app: issue link in drag script)
