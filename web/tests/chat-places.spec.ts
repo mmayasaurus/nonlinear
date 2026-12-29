@@ -1087,8 +1087,8 @@ for (const [what, comes] of Object.entries(comesIn)) {
     if (what.includes('trash')) await expect(tab(page, LETTER)).toHaveCount(0)
     expect(said).toEqual([])
     // By the keys each step counts, whatever comes in between. After the other window's change they
-    // rest for a moment: the line stands between others now.
-    if (what.startsWith('another')) return
+    // rest first, until there is a pause: the line stands between others now.
+    if (what.startsWith('another')) await page.waitForTimeout(500)
     await upright.focus()
     const now = Number(await upright.getAttribute('aria-valuenow'))
     await page.keyboard.press('ArrowLeft')
