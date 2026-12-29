@@ -839,7 +839,7 @@ fn earlier_reply(
             "That was done on {}. The answer is no longer kept. Look at what is there now.",
             crate::from_when(at, now)
         ))),
-        Some((true, Some(reply), _)) if reply == GONE => Err(CoreError::Invalid(
+        Some((true, Some(reply), _)) if reply == GONE => Err(CoreError::AlreadyDone(
             "That was done already, and it isn't done again. What was said about it then was \
              removed when the trash was emptied, so look at what is there now."
                 .into(),

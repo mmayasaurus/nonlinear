@@ -2343,8 +2343,13 @@ fn a_request_whose_answer_was_removed_is_not_done_again() {
     // This answer is only a number.
     assert_eq!(b.store.comment(&comment, &ids[0], "Hm.").unwrap(), number);
     let at = newest_event(&b);
+    // Not a no: a window that heard one would call it "Not saved".
+    let CoreError::AlreadyDone(why) = b.store.claim(&claim, &ids[0], false, &[]).unwrap_err()
+    else {
+        panic!("it says that nothing was done");
+    };
     assert_eq!(
-        invalid(b.store.claim(&claim, &ids[0], false, &[])),
+        why,
         "That was done already, and it isn't done again. What was said about it then was removed \
          when the trash was emptied, so look at what is there now."
     );

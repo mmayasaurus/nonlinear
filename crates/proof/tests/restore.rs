@@ -478,6 +478,10 @@ fn nobody_has_it(shown: &mut Value, whole: &str, viewed: &Value) {
             }
         }
         if is_it {
+            // A hit of the search says when the issue was changed last.
+            if fields.get("kind") == Some(&json!("issue")) && fields.contains_key("at") {
+                fields["at"] = viewed["updated_at"].clone();
+            }
             for (field, now) in [("status", "To do"), ("status_kind", "todo")] {
                 if let Some(status) = fields.get_mut(field) {
                     *status = json!(now);
