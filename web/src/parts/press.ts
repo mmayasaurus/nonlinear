@@ -34,8 +34,9 @@ const TAKES =
   'button, a[href], summary, label, [role=button], [role=link], [role^=menuitem], [role=option], [role=radio], [role=checkbox], [role=switch], [role=tab], [role=row], [data-takes-press]'
 /** Where a line can be one of many, and its words change by themselves: a time, for example. */
 const LINES = '[role=row], [role=option]'
-/** The ground around a dialog. A press on it closes the dialog, so it takes a press too. */
-const VEIL = '.veil'
+/** The ground around a dialog, and around a sheet of the phone. A press on it closes the dialog,
+    so it takes a press too. */
+const VEIL = '.veil, .veil-of-phone'
 /** A press here only puts the caret somewhere, and a double one marks a word. */
 const WRITTEN = 'input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file]), textarea, select, [contenteditable]'
 

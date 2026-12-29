@@ -4,7 +4,7 @@ docs/mockups/icon.py. Run it when that drawing changes, and commit what it write
 
     scripts/make-icons.py [folder with icon.py]
 
-What it writes, all in crates/app/icons:
+What it writes, in crates/app/icons:
 
     icon.svg, icon-32.svg, icon-16.svg   the icon, and its two smallest sizes, which are
                                          drawings of their own
@@ -13,6 +13,10 @@ What it writes, all in crates/app/icons:
     Assets.car                           the same ten pictures, as Xcode packs them
     icon.png                             the icon at 512
     menu-bar.png                         the sign as the menu bar takes it
+
+And for the iPhone's Home Screen, in web/src/phone:
+
+    home-screen.png                      the icon at 180, up to every edge
 
 Why both of the last two: macOS 26 takes the sizes 16 and 32 from an .icns only inside a gray
 tile, and so a good deal smaller. From an asset catalog it takes them as they are.
@@ -36,6 +40,7 @@ from pathlib import Path
 
 TOP = Path(__file__).resolve().parent.parent
 ICONS = TOP / "crates/app/icons"
+PHONE = TOP / "web/src/phone"
 THEME = "fleece-l"
 
 # The names and pixels are Apple's, for an .iconset. What is 32 pixels wide or less comes from
@@ -67,6 +72,21 @@ def plain(svg, colors):
     if wrong:
         sys.exit(f"The drawing has something that this script doesn't know: {wrong[0]}")
     return re.sub(r"(<(?:/?defs|/?g|/?mask|/?clipPath|/?linearGradient|/?filter|path)\b)", r"\n\1", inner)
+
+
+def to_the_edges(inner):
+    """The icon for the iPhone. That one cuts the round corners itself, and makes black of what one
+    can see through. So this is only what lies inside of the shape, on a ground without corners,
+    and without the shadow and the rim."""
+    ground, shape = 'fill="url(#g-c512)"/>', r'\n<path d="[^"]*" '
+    for what in (shape + r'fill="#\w{6}" opacity="\.2" [^>]*/>', shape + r'fill="none" stroke="#\w{6}" stroke-width="6" opacity="0\.5"/>'):
+        inner, found = re.subn(what, "", inner)
+        if found != 1:
+            sys.exit(f"The icon has a shadow or a rim {found} times, and this script looks for one of each. Look at the drawing.")
+    inner, found = re.subn(shape + re.escape(ground), f'\n<path d="M0 0H1024V1024H0Z" {ground}', inner)
+    if found != 1:
+        sys.exit(f"The icon has its ground {found} times, and this script looks for one. Look at the drawing.")
+    return inner
 
 
 def file(inner, function, box="0 0 1024 1024"):
@@ -163,6 +183,9 @@ def main():
         subprocess.run(["iconutil", "--convert", "icns", "--output", ICONS / "icon.icns", iconset], check=True)
         (ICONS / "Assets.car").write_bytes(catalog(iconset, folder).read_bytes())
         (ICONS / "icon.png").write_bytes(drawn[512].read_bytes())
+        whole = folder / "home-screen.svg"
+        whole.write_text(file(to_the_edges(plain(icon.tool(512), colors)), "tool(512)", "100 100 824 824"))
+        (PHONE / "home-screen.png").write_bytes(draw(whole, [180], folder / "phone")[180].read_bytes())
         bar = draw(ICONS / "menu-bar.svg", [2 * BAR], folder / "bar")
         (ICONS / "menu-bar.png").write_bytes(bar[2 * BAR].read_bytes())
 
