@@ -37,7 +37,7 @@ export interface LeadSample {
 let events = 500
 const change = (what: string, before: string | null, after: string | null, some: Partial<DidLine> = {}): DidLine => {
   const event = ++events
-  return { event, step: event, at: now - 3 * MINUTE, by: LEAD, issue: 'TST-23', what, before, after, can_undo: true, undone: false, outside: false, ...some }
+  return { event, step: event, at: now - 3 * MINUTE, by: LEAD, issue: 'TST-23', what, before, after, together: 0, can_undo: true, undone: false, undone_by: null, outside: false, why_not: null, ...some }
 }
 const changed = (issue: string | null, ...lines: DidLine[]): Did => ({ issue, at: now - 3 * MINUTE, lines })
 

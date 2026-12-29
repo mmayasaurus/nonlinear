@@ -9,12 +9,14 @@ import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
-import { sayNoFolder, taken } from '../files/drop.tsx'
+import { inSmallWindow, sayNoFolder, taken } from '../files/drop.tsx'
 import {
-  Fine, isBusy, issueFrom, modelOf, More, OtherModel, plainWords, Said, Trouble, Tune, useFollowing, useTuner, useWish, whyHeld, whyNoSending, WORDS, Write,
-  type ChatProps, type ChatWriting,
+  Fine, isBusy, issueFrom, modelOf, More, NOT_KEPT, OtherModel, paidSays, plainSetting, plainWords, Said, settingOfDraft, Trouble, Tune, useFollowing, useTuner, useWish, whyHeld, whyNoSending, WORDS, Write,
+  type ChatProps, type ChatWriting, type GoingAlong,
 } from './from-chats.ts'
 import { Changed, type Undoing } from './changed.tsx'
 import { Live, type IssuesHere } from './live.tsx'
@@ -93,22 +95,33 @@ function One({ lead, face, project, chat: { page, models, accounts, more = {}, m
   const model = modelOf(chat, models)
   const about = model && more[model.id]
   const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
-  const box = useFollowing(said[0]?.id, said.findLast(({ by }) => by === 'owner')?.id)
+  const last = said.at(-1)
+  const box = useFollowing(said[0]?.id, last?.id, said.findLast(({ by }) => by === 'owner')?.id)
   // Whoever closes it did so here. Else the keys rest.
   const panel = useGoesAway<HTMLElement>(place.is === 'beside' ? place.returnTo : undefined)
   const field = () => panel.current?.querySelector<HTMLTextAreaElement>('.chat-write textarea')
   const issue = writing.drafts[ABOUT]?.text ?? null
-  const other = useWish(aModel, model, String(chat.id), saving.model, (one, then) => { if (one) does.onOtherModel(one, then) })
-  const chosen = other.isSettled ? undefined : other.now
-  const tuner = useTuner(page, about, writing, saving.tune, does.onTune)
+  const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
+  /** Another model that the server doesn't have yet. */
+  const chosen = other.open
+  const drop = useThrowAway(writing)
+  const tuner = useTuner({ page, writing, drop, saving: saving.tune, onTune: does.onTune })
+  const paid = paidSays(model, about, page.tuning)
+  /** What was typed for a setting that this model doesn't have. */
+  const gone = (draft: string) => {
+    const setting = settingOfDraft(draft)
+    if (setting === undefined || model?.can.some((one) => plainSetting(one).name === setting)) return null
+    const label = models.flatMap(({ can }) => can.map(plainSetting)).find((one) => one.name === setting)?.label ?? setting
+    return `in “${label}”, which ${chat.model} doesn’t have`
+  }
   const isTuning = opens === 'tune' || opens === 'fine'
-  const last = said.at(-1)
   const letGo = () => {
     writing.throwAway(ABOUT)
     field()?.focus()
   }
   const nos: [string, string | undefined][] = [
-    ['Not changed.', isTuning ? undefined : tuner.refused],
+    ['Not changed.', isTuning ? undefined : tuner.refused ?? tuner.refusedLine],
+    [NOT_KEPT, isTuning ? undefined : saving.usual?.refused],
     ['Not changed.', isTuning ? undefined : saving.money?.refused],
     ['It stays with this model.', saving.model?.refused],
     ['Not asked.', saving.ask_too?.refused],
@@ -126,13 +139,15 @@ function One({ lead, face, project, chat: { page, models, accounts, more = {}, m
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
-        event.dataTransfer.dropEffect = off === undefined ? 'copy' : 'none'
+        event.dataTransfer.dropEffect = off === undefined && !inSmallWindow(event.target) ? 'copy' : 'none'
       }}
       onDrop={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         // Or the web view would leave the page and open the file. And it isn't for the page beside.
         event.preventDefault()
         event.stopPropagation()
+        // What hangs on this chat, as a small window does, isn't the chat.
+        if (inSmallWindow(event.target)) return
         const { files: dropped, folders } = taken(event.dataTransfer)
         if (folders > 0) sayNoFolder()
         if (off === undefined && dropped.length > 0) does.onAddFiles(dropped)
@@ -209,6 +224,8 @@ function One({ lead, face, project, chat: { page, models, accounts, more = {}, m
       </div>
       <Heard said={said} below={below} name={lead.start} />
 
+      <div className="chat-lost"><YouWereWriting {...writing} drop={drop} gone={gone} /></div>
+
       <div className="chat-nos">
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
@@ -245,26 +262,32 @@ function One({ lead, face, project, chat: { page, models, accounts, more = {}, m
                   />
                 </>
               }
-              foot={<div>{foot}</div>}
+              foot={
+                <>
+                  <div>{foot}</div>
+                  {paid !== undefined && <div className="costs-money"><Words>{paid}</Words></div>}
+                </>
+              }
             />
           )}
         </AboutIssue>
       </AllOff>
 
       {opens === 'fine' && model && (
-        <Fine {...{ model, tuner, saving }} more={about} onUsual={does.onUsual} onMoney={does.onMoney} onClose={() => { setOpens(null) }} returnTo={field} />
+        <Fine {...{ model, tuner, saving, off }} more={about} onUsual={does.onUsual} onMoney={does.onMoney} onClose={() => { setOpens(null) }} returnTo={field} />
       )}
       {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
         <OtherModel
           what={opens}
           {...{ models, accounts, more }}
           off={off ?? whyNotNow}
+          {...(opens === 'sees' && { along: goAlong(textOf(writing, WORDS), files) })}
           last={opens === 'goes_on' && chosen ? { place: chosen.place, model: chosen.name } : chat}
           isChosen={chosen !== undefined}
           onSignIn={does.onSignIn}
           onPick={(one) => {
             const words = textOf(writing, WORDS)
-            if (opens === 'goes_on') other.want(() => one)
+            if (opens === 'goes_on') other.want(one)
             else if (opens === 'too') does.onAskToo(one, null, () => undefined)
             else does.onAskToo(one, { words: ask(issue, words), files: files.map(({ key }) => key) }, () => { writing.takeOut(WORDS, words) })
             setOpens(null)
@@ -277,10 +300,18 @@ function One({ lead, face, project, chat: { page, models, accounts, more = {}, m
   )
 }
 
-/** Of a model there is nothing left after a no but the one that was chosen since. */
+/** Of several models the last one counts. */
 const aModel = {
-  isSame: (one: ModelView | undefined, two: ModelView | undefined) => one?.id === two?.id,
-  sinceThen: (has: ModelView | undefined, no: ModelView | undefined, now: ModelView | undefined) => (now?.id === no?.id ? has : now),
+  waits: (has: ModelView | undefined, had: ModelView | undefined, to: ModelView) => has?.id === had?.id && has?.id !== to.id,
+  after: (_: ModelView | undefined, to: ModelView): ModelView | undefined => to,
+  both: (_: ModelView, last: ModelView) => last,
+}
+
+/** What goes along to another model, as a sentence. */
+function goAlong(words: string, files: readonly GoingAlong[]): string {
+  const what = files.length > 1 ? 'the files' : 'the picture'
+  if (words.trim() !== '') return `What you wrote and ${what} go along.`
+  return files.length > 1 ? 'The files go along.' : 'The picture goes along.'
 }
 
 /** What came to somebody who has to press something, by a key for each: a question, or an offer. */

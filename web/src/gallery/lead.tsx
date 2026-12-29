@@ -6,6 +6,7 @@ import { LinksProvider } from '../parts/link.tsx'
 import { PageHead } from '../parts/page-head.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import type { ChatDoes, GoingAlong } from '../screens/chats/props.ts'
+import { changed as withTuning } from '../screens/chats/wish.ts'
 import { Issues } from '../screens/issues/issues.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
 import { AskAbout, Beside, pressAsk } from '../screens/plan/beside.tsx'
@@ -175,10 +176,10 @@ export function useLead(sample: LeadSample, first: Readonly<Record<string, strin
     },
     onLeaveOut: (key) => { setFiles((now) => now.filter((file) => file.key !== key)) },
     onRename: nothing('rename'),
-    onTune: (tuning, instructions, then) => { did('tune', tuning); server.send('tune', () => { setPage((now) => ({ ...now, tuning, instructions })); then() }) },
+    onTune: (tuning, instructions, then) => { did('tune', tuning); server.send('tune', () => { setPage((now) => ({ ...now, tuning: withTuning(now.tuning, tuning), instructions: instructions ?? now.instructions })); then() }) },
     onUsual: nothing('usual'),
     onMoney: nothing('money'),
-    onOtherModel: (model, then) => { did('model', model.name); server.send('model', () => { then(); setPage((now) => ({ ...now, chat: { ...now.chat, model: model.name, place: model.place } })) }) },
+    onOtherModel: (model, then) => { did('model', model.name); server.send('model', () => { then(); setPage((now) => ({ ...now, tuning: {}, chat: { ...now.chat, model: model.name, place: model.place } })) }) },
     onAskToo: nothing('ask too'),
     onMakeIssue: (issue) => { did('issue', issue); say('This would open a new issue') },
     onTrash: nothing('trash'),
@@ -396,7 +397,7 @@ function GoalPage() {
 
 /** One more than on the board: whoever checks what the others did. */
 const runsOn = ['Claude, account 1', 'Claude, account 2', 'Codex', 'GLM', 'Codex']
-const crew: CrewView[] = [...known.crew, { id: 6, name: 'agent-f', family: 'model', portrait: 'skein-red', strengths: '', account: 'Codex', teams: [], teams_in_trash: [] }].map((one, i) => ({ ...one, account: runsOn[i] ?? null }))
+const crew: CrewView[] = [...known.crew, { id: 6, name: 'agent-f', family: 'model', portrait: 'skein-red', strengths: '', account: 'Codex', teams: [], teams_in_trash: [], on_shift: true }].map((one, i) => ({ ...one, account: runsOn[i] ?? null }))
 
 function PlanPage({ isFew = false }: { isFew?: boolean }) {
   const { talk, writing, server, off } = useLead(isFew ? leadSamples.few : leadSamples.plan)

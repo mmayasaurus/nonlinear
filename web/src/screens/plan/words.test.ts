@@ -54,7 +54,7 @@ test('the number of the issue goes before the words', () => {
 })
 
 const line = (event: number, some: Partial<DidLine>): DidLine => ({
-  event, step: event, at: 0, by: 'agent-e', issue: 'TST-23', what: 'issue.priority', before: null, after: null, can_undo: true, undone: false, outside: false, ...some,
+  event, step: event, at: 0, by: 'agent-e', issue: 'TST-23', what: 'issue.priority', before: null, after: null, together: 0, can_undo: true, undone: false, undone_by: null, outside: false, why_not: null, ...some,
 })
 
 test('a change says what was there and what is there since', () => {

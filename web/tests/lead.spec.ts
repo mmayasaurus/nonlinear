@@ -1437,6 +1437,21 @@ test('somebody new gets the lead, with a name, a face that nobody has, and a mod
   expect(await did(page)).toEqual([['give', lead], ['give', lead]])
 })
 
+test('a switch that costs real money never goes along into a new orchestrator, also if it is usual for the model', async ({ page }) => {
+  await open(page, 'none')
+  await press(page, 'Choose an orchestrator…')
+  await page.keyboard.type('agent-z')
+  await who(page).getByRole('radio', { name: /^Claude/ }).nth(1).focus()
+  await page.keyboard.press('Space')
+  await who(page).getByRole('button', { name: /Opus 5\.6/ }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('option', { name: /Sonnet 5\.6/ }).focus()
+  await page.keyboard.press('Enter')
+  await press(page, 'Give it the lead')
+  expect(await did(page)).toMatchObject([['give', { model: 'Sonnet 5.6', tuning: { effort: 'low' } }]])
+  expect(JSON.stringify(await did(page))).not.toContain('fast_mode')
+})
+
 test('one of the crew can lead under another name, and what was chosen is there again after “Cancel”', async ({ page }) => {
   await open(page, 'none')
   await press(page, 'Choose an orchestrator…')

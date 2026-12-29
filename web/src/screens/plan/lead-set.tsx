@@ -18,7 +18,7 @@ import type { ModelView } from '../../wire/ModelView.ts'
 import type { RetiredView } from '../../wire/RetiredView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import { nameTrouble } from '../crew/words.ts'
-import { inPicker, plainSetting, valueOf, whatIsLeft, type ChatAccount, type MoreOfModels } from './from-chats.ts'
+import { besidesMoney, inPicker, plainSetting, valueOf, whatIsLeft, type ChatAccount, type MoreOfModels } from './from-chats.ts'
 import './plan.css'
 
 /** What an orchestrator is, for a project that has none. */
@@ -117,7 +117,8 @@ export function LeadSet({ project, crew, retired, models, accounts, more = {}, a
     onGive(
       {
         who: member ? { crew: { id: member.id, shown_name: shown, face } } : { new: { name: name.trim(), face } },
-        place: model.place, model: model.name, tuning: { ...model.usual, ...(steps && effort !== undefined && { [steps.name]: effort }) },
+        // What costs real money is turned on in the chat, where the Mac asks for it.
+        place: model.place, model: model.name, tuning: { ...besidesMoney(model.usual, model, more[model.id]), ...(steps && effort !== undefined && { [steps.name]: effort }) },
       },
       () => { for (const [one, text] of typed) writing.putAway(one, text) },
     )

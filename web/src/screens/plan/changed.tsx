@@ -7,8 +7,9 @@ import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import type { ChangedSince } from '../../wire/ChangedSince.ts'
 import { UndoAll } from '../history/history.tsx'
-import { UndoChanged, type ChangedSince } from '../history/undo-changed.tsx'
+import { UndoChanged } from '../history/undo-changed.tsx'
 import type { Did, DidLine } from './made-of.ts'
 import { changeInWords, undoOf } from './words.ts'
 
@@ -55,6 +56,7 @@ export function Changed({ did: { issue: id, at, lines }, all, titleOf, issue, wh
   const [asking, setAsking] = useState<{ event: number; isOpen: boolean } | null>(null)
   const asked = lines.find(({ event }) => event === asking?.event)
   const goAlong = asked ? everything.filter((one) => one.can_undo && one.step === asked.step) : []
+  const about = [...new Set(goAlong.flatMap((one) => one.issue ?? []))]
   const close = () => { setAsking((now) => now && { ...now, isOpen: false }) }
   return (
     <li className="lead-did">
@@ -108,8 +110,8 @@ export function Changed({ did: { issue: id, at, lines }, all, titleOf, issue, wh
           isWhole
           isOfOne={false}
           line={asked}
-          goes={{ others: goAlong.length - 1, isAll: true, isCut: false }}
-          issues={[...new Set(goAlong.flatMap((one) => one.issue ?? []))].map((one) => ({ id: one, title: titleOf(one) }))}
+          goes={{ others: Math.max(goAlong.length - 1, 0), issues: about.filter((one) => one !== asked.issue).length, isCut: false }}
+          issues={about.map((one) => ({ id: one, title: titleOf(one) }))}
           onClose={close}
           onUndo={() => {
             close()
