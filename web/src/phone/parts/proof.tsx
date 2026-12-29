@@ -52,7 +52,8 @@ function Shown({ shown, name, state, mac, onFetch, onOpen, isSmall = false }: Pr
   const kind = kindOfProof(name)
   const className = isSmall ? 'proof-of-phone proof-small' : 'proof-of-phone'
   if (state.is === 'here' && kind === 'film') {
-    return <Goes key="film" returnTo={shown}><video className={className} src={state.url} aria-label={name} tabIndex={0} controls playsInline preload="metadata" /></Goes>
+    // It comes up under the finger that pressed "Play". Once it was seen, each press counts.
+    return <Goes key="film" returnTo={shown}><video className={className} src={state.url} aria-label={name} tabIndex={0} controls playsInline preload="metadata" data-takes-press data-again /></Goes>
   }
   if (state.is === 'here' && kind === 'picture') {
     return <Goes key="picture" returnTo={shown}><img className={className} src={state.url} alt={name} tabIndex={-1} /></Goes>

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { heldIn, pointAt, press as pressHere } from '../gallery.ts'
 import { expectNothingCutOff } from '../well-made.ts'
 import { toEndOfText } from '../keys.ts'
 import { asked, expectAboveKeyboard, expectForFingers, expectInSight, expectMadeForAPhone, expectOnPage, expectUncovered, inGroup, looks, meanwhile, open, press, tap, wereWriting } from './phone.ts'
@@ -541,4 +542,21 @@ test('the focus goes to the page when the film that has it is put in the trash',
   await meanwhile(page, 'trashes the film')
   await expect(page.locator('video')).toHaveCount(0)
   await expectOnPage(page)
+})
+
+test('a film that has just come up under the pointer isn’t stopped by the same hand', async ({ page }) => {
+  await page.clock.install()
+  const said = await open(page, 'PhoneCheck')
+  await page.clock.pauseAt(Date.now() + 60_000)
+  await pointAt(page, button(page, /^Play undo-on-the-board.mov/))
+  await pressHere(page)
+  await page.clock.runFor(400)
+  await expect(page.locator('video')).toBeVisible()
+  await pressHere(page)
+  expect(heldIn(said)).toHaveLength(1)
+  // Whoever has seen it means it, also twice.
+  await page.clock.runFor(1500)
+  await pressHere(page)
+  await pressHere(page, 2)
+  expect(heldIn(said)).toHaveLength(1)
 })

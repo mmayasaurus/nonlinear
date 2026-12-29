@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { heldIn, pointAt, press as pressHere } from '../gallery.ts'
 import { asked, expectMadeForAPhone, looks, meanwhile, open, press, readSheet, tap } from './phone.ts'
 
 // What stands between the phone and the Mac: asleep, no internet, used up, both values, gone.
@@ -123,6 +124,32 @@ test('a phone that was canceled says so, and how it comes back', async ({ page }
       - paragraph: "Is it your phone, and you want it back? Pair it again: on your Mac, Preferences, Phones, Add a phone."
       - link "Pair it again"
   `)
+})
+
+test('a press beside a sheet that has just come up by itself doesn’t close it', async ({ page }) => {
+  await page.clock.install()
+  const said = await open(page, 'PhoneWaits')
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const ask = page.getByRole('alertdialog')
+  for (const gap of [50, 200, 600]) {
+    // The pointer rests at the top, far from where the sheet comes up.
+    await pointAt(page, page.getByRole('heading', { level: 1 }))
+    await page.evaluate(() => { window.location.hash = 'both' })
+    await expect(ask).toBeVisible()
+    await page.clock.runFor(gap)
+    await pressHere(page)
+    await page.clock.runFor(100)
+    await expect(ask, `pressed ${String(gap)} ms later`).toBeVisible()
+    expect(await asked(page)).toEqual([])
+    // Whoever has seen it and presses beside it means it.
+    await page.clock.runFor(1500)
+    await pressHere(page)
+    await expect(ask).toHaveCount(0)
+    await expect.poll(() => asked(page)).toEqual(['both later'])
+    await page.evaluate(() => { (window as unknown as { called: string[] }).called = [] })
+    await page.mouse.move(2, 2)
+  }
+  expect(heldIn(said)).toHaveLength(3)
 })
 
 test('what waits keeps the focus on its line when it can’t be taken back any more', async ({ page }) => {
