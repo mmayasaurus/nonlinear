@@ -5,11 +5,12 @@ import { restKeys } from '../../parts/hanging.ts'
 import { few } from '../../parts/listed.ts'
 import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
-import { useAnswer, useBasics, useNotNow, useStore, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useNotNow, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
 import { words } from '../../store/words.ts'
 import type { ChangedSince } from '../../wire/ChangedSince.ts'
 import type { Op } from '../../wire/Op.ts'
+import { undoneBy } from './undone-by.ts'
 import { saysNoWayBack, wayBack } from './way-back.ts'
 import { UndoChanged } from '../history/undo-changed.tsx'
 import { counted } from '../said/said.ts'
@@ -154,7 +155,9 @@ function madeIn(store: Store, its: readonly Mine[]): Made[] {
   const data = store.whichData()
   return its.flatMap(({ event, issues, text, data: of }) => (event === null || of !== data ? [] : [{ event, issues: issues.map(store.calledNow), text }]))
 }
-const takenIn = (store: Store, taken: typeof takenBack) => new Set(taken.flatMap(({ event, data }) => (data === store.whichData() ? [event] : [])))
+/** What was taken back, or is about to be: an undo that was let go can go again from "Not saved". */
+const takenIn = (store: Store, taken: typeof takenBack, unsaved = store.unsaved()) =>
+  new Set([...taken.flatMap(({ event, data }) => (data === store.whichData() ? [event] : [])), ...unsaved.flatMap((one) => undoneBy(one) ?? [])])
 
 type History = Here & { data: number }
 
@@ -163,6 +166,7 @@ function useLastOne(): LastOne & { lines: History | undefined } {
   const data = useWhichData()
   const its = useSyncExternalStore(onMine, mineNow)
   const over = useSyncExternalStore(onMine, takenNow)
+  const unsaved = useUnsaved()
   const [step, setStep] = useState(0)
   const limit = LINES[step] ?? LINES[0]
   const read = useAnswer({ window: { history: { issue: null, before: null, limit, by: 'owner' } } }, { anyIssue: true, parts: ['teams', 'projects', 'labels', 'crew', 'brain'] })
@@ -175,23 +179,25 @@ function useLastOne(): LastOne & { lines: History | undefined } {
     setKept(lines)
   }
   const { last, needsMore } = useMemo(() => lines
-    ? decide(madeIn(store, its), lines, takenIn(store, over))
-    : { last: null, needsMore: false }, [store, its, over, lines])
+    ? decide(madeIn(store, its), lines, takenIn(store, over, unsaved))
+    : { last: null, needsMore: false }, [store, its, over, unsaved, lines])
   const isEnd = needsMore && limit === LINES.at(-1)
   const none = !lines ? words.noAnswerToThis : isEnd ? `None of your last ${limit.toLocaleString('en')} changes can go back. Look in the history.` : 'There is nothing to undo'
   if (answer && needsMore && step < LINES.length - 1) setStep(step + 1)
   // The next change stands among the first ones again.
-  else if (step > 0 && answer && last && !decide(madeIn(store, its), { lines: answer.slice(0, LINES[0]), isAll: false }, takenIn(store, over)).needsMore) setStep(0)
+  else if (step > 0 && answer && last && !decide(madeIn(store, its), { lines: answer.slice(0, LINES[0]), isAll: false }, takenIn(store, over, unsaved)).needsMore) setStep(0)
   return useMemo(() => ({ last, none, lines }), [last, none, lines])
 }
 
 /** What is taken back. `data`: which one the event is from. In any other that number is something
-    that somebody else did. `one`: what was noted of it. */
+    that somebody else did. `one`: what was noted of it. `isAgain`: it was taken back, and is done
+    again. Then it is the last change of this window. */
 interface Goes {
   event: number
   data: number
   then?: Then | undefined
   one: Mine | undefined
+  isAgain?: boolean
 }
 const ALL = 'Undo all of these changes?'
 
@@ -228,9 +234,10 @@ function isNotNow(store: Store): boolean {
   return why !== undefined
 }
 
-/** `asked`: the question that was answered with a yes. `isAgain`: it was taken back, and is done
-    again. Then it is the last change of this window. */
-function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, { event, data, then, one }: Goes, asked?: Asked, isAgain = false) {
+/** `asked`: the question that was answered with a yes. */
+function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, { event, data, then, one: known, isAgain = false }: Goes, asked?: Asked) {
+  // Its number can be a new one since then: it was taken back, and done again.
+  const one = mine.find((its) => its.event === event && its.data === data) ?? (known && { ...known, event })
   forget((its) => its.event === event && its.data === data)
   if (data !== store.whichData()) {
     if (asked) setSince(answered(asked))
@@ -241,6 +248,11 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, { e
   const { key, answer } = store.send({ owner: { undo: { event, anyway: asked?.shown ?? null } } })
   waited.add(key)
   if (isAgain) waitFor(answer, data)
+  /** Somebody let it go, or it broke. If Nonlinear did it all the same, the history says so. */
+  const isStillThere = () => {
+    setTaken(event, data, false)
+    if (one && !isAgain) putBack(one)
+  }
   answer.then(
     ({ message, events: [again], needs_account: needs }) => {
       waited.delete(key)
@@ -257,7 +269,7 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, { e
           // What was noted here is noted once more when it is done again, by its new event. Else it
           // is found in the history, under the old one.
           if (!one) setTaken(event, data, false)
-          takeBack(store, setSince, { event: again, data, one }, undefined, !isAgain)
+          takeBack(store, setSince, { event: again, data, one, isAgain: !isAgain })
         } } }),
       })
     },
@@ -266,17 +278,18 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, { e
       // either.
       if (!(why instanceof Refused)) {
         waited.delete(key)
-        // Somebody may have let it go. If Nonlinear did it all the same, the history says so.
-        setTaken(event, data, false)
-        if (one && !isAgain) putBack(one)
+        isStillThere()
         if (asked) setSince(answered(asked))
         return
       }
-      setTaken(event, data, false)
+      // A fault says nothing about the change. After a real no ⌘Z goes on to the change before, as
+      // after one that can't go back.
+      if (why.status >= 500) isStillThere()
+      else setTaken(event, data, false)
       store.unsaved().find((one) => one.key === key && one.needsYou)?.drop()
       waited.delete(key)
       const now = sinceIn(why, event, data)
-      setSince(answered(asked, now && { ...now, then, one, isOpen: true, isGoing: false }))
+      setSince(answered(asked, now && { ...now, then, one, isAgain, isOpen: true, isGoing: false }))
       if (!now) toast({ text: 'It wasn’t taken back.', note: why.message, wrong: true })
     },
   )
@@ -360,9 +373,8 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
   })
 
   const send = useCallback(({ event, data, then }: Omit<Goes, 'one'>, asked?: Asked) => {
-    const one = mine.find((its) => its.event === event && its.data === data)
-    one?.close?.()
-    takeBack(store, setSince, { event, data, then, one: one ?? asked?.one }, asked)
+    mine.find((its) => its.event === event && its.data === data)?.close?.()
+    takeBack(store, setSince, { event, data, then, one: asked?.one, isAgain: asked?.isAgain ?? false }, asked)
   }, [store])
   const undoing = useMemo<Undoing>(() => {
     const undo = (event: number, others = 0, then?: Then, data = store.whichData()) => {

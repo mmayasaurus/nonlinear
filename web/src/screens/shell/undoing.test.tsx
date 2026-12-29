@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Lost, Refused } from '../../store/carrier.ts'
 import type { UndoChangedProps } from '../history/undo-changed.tsx'
-import { UndoingProvider, type Undoing } from './undoing.tsx'
+import { UndoingProvider, type LastOne, type Undoing } from './undoing.tsx'
 
 vi.mock('react', async (original) => ({
   ...await original<typeof import('react')>(),
@@ -13,12 +13,15 @@ const send = vi.fn()
 const notNow = vi.fn<() => string | undefined>()
 /** Which data the window works with. */
 let data = 0
+/** The history, for a test that draws ⌘Z. */
+let past: object = {}
 const store = { send, notNow, unsaved: () => [], whichData: () => data, calledNow: (id: string) => id }
 vi.mock('../../store/hooks.tsx', () => ({
   useStore: () => store,
   useNotNow: () => undefined,
   useWhichData: () => data,
-  useAnswer: () => ({}),
+  useAnswer: () => past,
+  useUnsaved: () => [],
   useBasics: () => ({ crew: [{ name: 'agent-a', portrait: 'sheep-white' }], retired: [{ name: 'agent-b', portrait: 'sheep-brown' }] }),
 }))
 interface Message { text: string; note?: string; action?: { name: string; onPress: () => void } }
@@ -32,9 +35,10 @@ afterEach(() => {
   send.mockReset()
   notNow.mockReset()
   data = 0
+  past = {}
 })
 
-type Window = ReactElement<{ value: Undoing; children: [unknown, unknown, ReactElement<UndoChangedProps> | undefined] }>
+type Window = ReactElement<{ value: Undoing; children: [ReactElement<{ value: LastOne }>, unknown, ReactElement<UndoChangedProps> | undefined] }>
 
 for (const other of ['done', 'refused', 'changed']) {
   test(`a second undo leaves the first question open: ${other}`, () => {
@@ -223,4 +227,43 @@ test('“Undo” and “Do it again” of before take nothing back in other data
   expect(send).toHaveBeenCalledTimes(1)
   const note = 'Nonlinear works with other data now, such as from a backup. Look in the history whether that change is there.'
   expect(said).toMatchObject([1, 2].map(() => ({ text: 'It wasn’t taken back.', note })))
+})
+
+test('“Do it again” that is asked about first is the last change of this window too, once it is done', () => {
+  /** Whoever waits for an undo hears its answer: the message, and ⌘Z. */
+  const waiting: { yes: (result: object) => void; no: (why: Error) => void }[] = []
+  send.mockImplementation(() => ({
+    answer: { then(yes: (result: object) => void, no: (why: Error) => void) { waiting.push({ yes, no }) } },
+  }))
+  const done = (event: number, message: string) => {
+    for (const { yes } of waiting.splice(0)) yes({ events: [event], message, needs_account: [] })
+  }
+  // Nothing of an undo is in it yet.
+  past = { data: 0, answer: [72, 71].map((event) => ({ event, by: 'owner', issue: 'TST-1', what: 'issue.priority', can_undo: true, together: 0, step: null })) }
+  let last: LastOne | undefined
+  function Screen() {
+    const [step, setStep] = useState(0)
+    const { value, children } = (UndoingProvider({ children: null }) as Window).props
+    if (step === 0) {
+      value.noted([71], ['TST-1'])
+      value.noted([72], ['TST-1'])
+      value.undo(72)
+      done(73, 'It is as before.')
+      said.at(-1)?.action?.onPress()
+      // An agent has changed the same thing meanwhile.
+      for (const { no } of waiting.splice(0)) no(isChanged())
+    } else if (step === 1) {
+      expect(children[2]?.props.isOpen).toBe(true)
+      children[2]?.props.onPutBack('first')
+      done(74, 'It is done again.')
+    } else if (step === 3) {
+      last = children[0].props.value
+      return null
+    }
+    setStep(step + 1)
+    return null
+  }
+  renderToStaticMarkup(<Screen />)
+  expect(said.at(-1)?.text).toBe('It is done again.')
+  expect(last?.last?.event).toBe(74)
 })

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useBasics, useIssue, useNotNow, usePref, useRow, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
-import type { Store, Unsaved } from '../../store/store.ts'
+import type { Store } from '../../store/store.ts'
 import type { HistoryBy } from '../../wire/HistoryBy.ts'
 import type { Part as Changing } from '../../wire/Part.ts'
 import { useIsBuilt, useKept } from '../shell/around.ts'
 import { useChoice } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
+import { undoneBy } from '../shell/undone-by.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { useUntilShown } from '../shell/until-shown.ts'
 import { History, type Above } from './history.tsx'
@@ -60,11 +61,6 @@ function useLines(issue: string | null, by: HistoryBy, count: number, data: numb
   return now
 }
 
-/** The event that an undo on its way is about. */
-function undoneBy({ op, needsYou, before }: Unsaved): number | undefined {
-  if (needsYou || before !== undefined || typeof op !== 'object' || !('owner' in op) || typeof op.owner !== 'object') return undefined
-  return 'undo' in op.owner ? op.owner.undo.event : undefined
-}
 const isGoing = (store: Store, event: number) => store.unsaved().some((one) => undoneBy(one) === event)
 
 function Live({ issue, above }: { issue: string | null; above: readonly Above[] }) {
