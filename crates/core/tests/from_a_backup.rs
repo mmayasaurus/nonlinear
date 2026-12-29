@@ -13,9 +13,12 @@ use common::edits::new_project;
 use common::{DAY, new_issue, question};
 use nonlinear_core::testing::{TestClock, owner_ctx, shown};
 use nonlinear_core::{
-    Actor, Ctx, Home, NewCrew, NewIssue, NewLabel, SignOn, Snapshot, Store, TrashId, TrashKind,
-    go_back, restore_into,
+    AccountMove, Actor, AiProgram, Change, ChatPlace, Clock, CoreError, Ctx, Edit, Field, Home, Ms,
+    NewAccount, NewChat, NewCrew, NewIssue, NewLabel, PullState, RepoFacts, RepoSeen, Report,
+    SaidState, SeenPull, SignOn, Snapshot, Store, TrashId, TrashKind, What, WhichAccount, go_back,
+    restore_into,
 };
+use serde_json::json;
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -403,4 +406,641 @@ fn the_notice_names_only_what_is_so() {
     for part in ["in the crew again", "for good"] {
         assert!(!told.contains(part), "{part}: {told}");
     }
+}
+
+// ---- Mends for review findings ----
+
+/// A companion key from a backup must stop working from the first moment, and no account
+/// may stay locked by a companion from the backup (whether on shift or already signed off).
+#[test]
+fn an_old_key_of_a_backup_cant_act_as_companion_or_lock_an_account() {
+    for by_hand in [false, true] {
+        for signed_off in [false, true] {
+            let mut p = place();
+            let account = NewAccount {
+                label: "Second".into(),
+                program: AiProgram::Claude,
+                own_key: false,
+                usual: false,
+            };
+            let folder = format!("claude-{}", Uuid::new_v4().simple());
+            let account_id = p
+                .store
+                .add_account(&owner_ctx(), &account, &folder)
+                .unwrap();
+            let which = WhichAccount {
+                id: account_id,
+                program: AiProgram::Claude,
+            };
+            let new = NewCrew {
+                name: "agent-a".into(),
+                family: "one".into(),
+                portrait: None,
+                strengths: String::new(),
+                account_label: Some("Second".into()),
+                teams: Vec::new(),
+            };
+            let (crew_id, key) = p.store.add_crew(&owner_ctx(), new).unwrap();
+            let work = p.top.path().join("work-a");
+            fs::create_dir_all(&work).unwrap();
+            let on = SignOn {
+                program: "claude".into(),
+                folder: work,
+                worktree: None,
+                external_id: Some("run-1".into()),
+                hooked: false,
+                wrapped: true,
+                take_over: false,
+            };
+            let mut ctx = Ctx {
+                actor: Actor::Crew(crew_id),
+                session: None,
+                request_id: Some(Uuid::new_v4()),
+            };
+            ctx.session = Some(p.store.sign_on(&ctx, on).unwrap());
+            let key_id = count(
+                &p.store,
+                "SELECT id FROM crew_keys WHERE revoked_at IS NULL",
+            );
+            if signed_off {
+                p.store.sign_off(&again(&ctx)).unwrap();
+            }
+            let snapshot = p.store.back_up().unwrap();
+            // More than `Limits::gap` (2 min), so `catch_up` runs on the restored DB.
+            p.clock.advance(5 * 60_000);
+
+            let usual = WhichAccount {
+                id: None,
+                program: AiProgram::Claude,
+            };
+            let reassign = [AccountMove {
+                crew: crew_id,
+                account: usual,
+            }];
+            if by_hand {
+                let new_dir = p.top.path().join(format!("hand-{signed_off}"));
+                fs::create_dir(&new_dir).unwrap();
+                fs::copy(
+                    snapshot.dir.join("nonlinear.db"),
+                    new_dir.join("nonlinear.db"),
+                )
+                .unwrap();
+                let opened = Store::open(Home::open(&new_dir).unwrap(), p.clock.clone()).unwrap();
+                // Dead from the very first moment, even before `after_going_back` or `issue_keys`.
+                assert_eq!(
+                    opened.crew_for_key(&key).unwrap(),
+                    None,
+                    "by_hand={by_hand}, signed_off={signed_off}"
+                );
+                assert_eq!(
+                    opened.companion_for_key(&key).unwrap(),
+                    None,
+                    "by_hand={by_hand}, signed_off={signed_off}"
+                );
+                opened.start_worked().unwrap();
+                opened.issue_keys(&[crew_id]).unwrap();
+                opened.tick().unwrap();
+                opened.after_going_back().unwrap();
+                assert_eq!(
+                    opened.companion_for_key(&key).unwrap(),
+                    None,
+                    "by_hand={by_hand}, signed_off={signed_off}"
+                );
+                assert!(matches!(
+                    opened.report_after_retirement(key_id, "run-1", Report::Running),
+                    Err(CoreError::UnknownKey)
+                ));
+                opened
+                    .remove_account(&owner_ctx(), which, &reassign)
+                    .unwrap_or_else(|why| {
+                        panic!("account stayed locked (by_hand={by_hand}, signed_off={signed_off}): {why}")
+                    });
+            } else {
+                goes_back(&mut p, &snapshot);
+                assert_eq!(
+                    p.store.crew_for_key(&key).unwrap(),
+                    None,
+                    "by_hand={by_hand}, signed_off={signed_off}"
+                );
+                assert_eq!(
+                    p.store.companion_for_key(&key).unwrap(),
+                    None,
+                    "by_hand={by_hand}, signed_off={signed_off}"
+                );
+                assert!(matches!(
+                    p.store
+                        .report_after_retirement(key_id, "run-1", Report::Running),
+                    Err(CoreError::UnknownKey)
+                ));
+                p.store
+                    .remove_account(&owner_ctx(), which, &reassign)
+                    .unwrap_or_else(|why| {
+                        panic!("account stayed locked (by_hand={by_hand}, signed_off={signed_off}): {why}")
+                    });
+            }
+        }
+    }
+}
+
+/// On `go_back` to a backup older than `Limits::gap` (2 min), `catch_up` must not insert a
+/// `clock.gap` event with an old event ID from before `numbers_go_on`.
+#[test]
+fn go_back_writes_no_event_with_an_old_number_after_a_clock_gap() {
+    let mut p = place();
+    let (snapshot, ..) = worked(&p);
+    let snapshot_last: i64 = rusqlite::Connection::open(snapshot.dir.join("nonlinear.db"))
+        .unwrap()
+        .query_row("SELECT max(id) FROM events", [], |r| r.get(0))
+        .unwrap();
+    for title in ["Two", "Three", "Four"] {
+        issue(&p.store, title);
+    }
+    let after_backup_last = count(&p.store, "SELECT max(id) FROM events");
+    assert!(after_backup_last > snapshot_last);
+    // Any normal hourly backup is older than 2 min (`Limits::gap`).
+    p.clock.advance(10 * 60_000);
+    goes_back(&mut p, &snapshot);
+    let reused: Vec<(i64, String)> = p
+        .store
+        .read(|conn| {
+            let mut stmt =
+                conn.prepare("SELECT id, kind FROM events WHERE id > ?1 AND id <= ?2 ORDER BY id")?;
+            let rows = stmt
+                .query_map([snapshot_last, after_backup_last], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .unwrap();
+    assert_eq!(
+        reused,
+        [],
+        "events wrote with IDs from before numbers_go_on"
+    );
+}
+
+/// A claim whose expiry has passed while `|now - last_tick| <= Limits::gap` must end as
+/// "went back" with its backup handoff note (and above old IDs on `go_back`), never as "quiet".
+#[test]
+fn an_expired_claim_ends_by_going_back_not_as_quiet() {
+    for by_hand in [false, true] {
+        let mut p = place();
+        let id = issue(&p.store, "One");
+        let (a, _key) = agent(&p, "agent-a");
+        p.store.claim(&again(&a), &id, false, &[]).unwrap();
+        let expires: Ms = count(
+            &p.store,
+            "SELECT expires_at FROM claims WHERE ended_at IS NULL",
+        );
+        // Move to 30 s before expiry and tick so `last_tick = expires - 30_000`.
+        let before_expiry = expires - 30_000;
+        let advance = before_expiry - p.clock.now();
+        // Step in small increments so `catch_up` does not extend `expires_at`.
+        let mut left = advance;
+        while left > 0 {
+            let step = left.min(60_000);
+            p.clock.advance(step);
+            p.store.tick().unwrap();
+            left -= step;
+        }
+        let snapshot = p.store.back_up().unwrap();
+        let backup_event = count(&p.store, "SELECT max(id) FROM events");
+        let backup_handoff = count(&p.store, "SELECT coalesce(max(id), 0) FROM handoffs");
+        // Write post-backup events and a handoff so old IDs would collide if reused.
+        issue(&p.store, "Two");
+        p.store
+            .handoff(
+                &again(&a),
+                &id,
+                nonlinear_core::NewHandoff {
+                    tried: "Tried".into(),
+                    works: String::new(),
+                    next: String::new(),
+                    branch: None,
+                },
+            )
+            .unwrap();
+        let after_event = count(&p.store, "SELECT max(id) FROM events");
+        let after_handoff = count(&p.store, "SELECT max(id) FROM handoffs");
+        // Advance 61 s from `before_expiry`: `<= Limits::gap` (120 s), and `now > expires`!
+        p.clock.advance(61_000);
+
+        let store = if by_hand {
+            let new_dir = p.top.path().join("hand-expired");
+            fs::create_dir(&new_dir).unwrap();
+            fs::copy(
+                snapshot.dir.join("nonlinear.db"),
+                new_dir.join("nonlinear.db"),
+            )
+            .unwrap();
+            let store = Store::open(Home::open(&new_dir).unwrap(), p.clock.clone()).unwrap();
+            // Simulate server startup order in `lib.rs`: `issue_keys`, `tick`, `after_going_back`.
+            store.issue_keys(&[number(&a)]).unwrap();
+            store.tick().unwrap();
+            store.start_worked().unwrap();
+            store.after_going_back().unwrap();
+            Arc::new(store)
+        } else {
+            goes_back(&mut p, &snapshot);
+            Arc::clone(&p.store)
+        };
+
+        let reasons: Vec<String> = store
+            .read(|c| {
+                let mut stmt = c.prepare("SELECT end_reason FROM claims ORDER BY id")?;
+                let rows = stmt
+                    .query_map([], |r| r.get(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(rows)
+            })
+            .unwrap();
+        assert_eq!(reasons, ["went back"], "by_hand={by_hand}");
+        let handoffs = store.view_issue(&id).unwrap().handoffs;
+        assert_eq!(handoffs.len(), 1, "by_hand={by_hand}");
+        let note = handoffs[0].reason.as_deref().unwrap_or_default();
+        assert!(
+            note.contains("in which this claim was still open"),
+            "by_hand={by_hand}: {note:?}"
+        );
+        if !by_hand {
+            let ended_event = count(
+                &store,
+                "SELECT max(id) FROM events WHERE kind = 'claim.end'",
+            );
+            let handoff_id = count(&store, "SELECT max(id) FROM handoffs");
+            assert!(
+                ended_event > after_event && ended_event > backup_event,
+                "ended_event={ended_event}, after_event={after_event}"
+            );
+            assert!(
+                handoff_id > after_handoff && handoff_id > backup_handoff,
+                "handoff_id={handoff_id}, after_handoff={after_handoff}"
+            );
+        }
+    }
+}
+
+/// Everything a backup can hold from another day is settled in the same way whether Nonlinear
+/// goes back through the window or the owner copies the backup database in by hand.
+#[test]
+fn going_back_and_putting_back_by_hand_do_the_same_things() {
+    let mut p = place();
+    // 1. Two AI accounts: one stays (with a live companion), one is removed with a pending folder.
+    let add_acc = |label: &str| {
+        let new = NewAccount {
+            label: label.into(),
+            program: AiProgram::Claude,
+            own_key: false,
+            usual: false,
+        };
+        let folder = format!("claude-{}", Uuid::new_v4().simple());
+        let id = p.store.add_account(&owner_ctx(), &new, &folder).unwrap();
+        WhichAccount {
+            id,
+            program: AiProgram::Claude,
+        }
+    };
+    let active_acc = add_acc("Active");
+    let removed_acc = add_acc("Removed");
+    p.store
+        .remove_account(&owner_ctx(), removed_acc, &[])
+        .unwrap();
+    assert!(p.store.removed_accounts().unwrap()[0].left.is_some());
+
+    // 2. Crew member on `Active`, with a `non run` companion + open claim on TST-1 + signed-off companion.
+    let id1 = issue(&p.store, "Claimed issue");
+    let id2 = issue(&p.store, "GitHub issue");
+    let new = NewCrew {
+        name: "agent-a".into(),
+        family: "one".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: Some("Active".into()),
+        teams: Vec::new(),
+    };
+    let (crew_id, key) = p.store.add_crew(&owner_ctx(), new).unwrap();
+    let work = p.top.path().join("work-all");
+    fs::create_dir_all(&work).unwrap();
+    let on = SignOn {
+        program: "claude".into(),
+        folder: work,
+        worktree: None,
+        external_id: Some("run-all".into()),
+        hooked: false,
+        wrapped: true,
+        take_over: false,
+    };
+    let mut a = Ctx {
+        actor: Actor::Crew(crew_id),
+        session: None,
+        request_id: Some(Uuid::new_v4()),
+    };
+    a.session = Some(p.store.sign_on(&a, on).unwrap());
+    p.store.claim(&again(&a), &id1, false, &[]).unwrap();
+
+    // 3. Chat with `their_id` and a `'coming'` answer.
+    let chat_id = p
+        .store
+        .chat_new(
+            &owner_ctx(),
+            &NewChat {
+                place: ChatPlace::Account {
+                    program: AiProgram::Claude,
+                    account: None,
+                },
+                model: "model-a".into(),
+            },
+        )
+        .unwrap();
+    p.store.chat_their_id(chat_id, Some("their-1")).unwrap();
+    let said = p.store.chat_say(&owner_ctx(), chat_id, "Hi", &[]).unwrap();
+    let answer = p.store.chat_take(said).unwrap().unwrap();
+    p.store.chat_add(&[(answer, "So far".into())]).unwrap();
+    p.store.chat_save().unwrap();
+
+    // 4. Linked GitHub repo on team TST.
+    let link_edit = Edit {
+        what: What::Team("TST".into()),
+        changes: vec![Change {
+            field: Field::Repos,
+            from: json!([]),
+            to: json!(["somebody/something"]),
+        }],
+    };
+    p.store.edit(&owner_ctx(), &[link_edit]).unwrap();
+    let gh_base = p.clock.now() - 10_000;
+    let facts = RepoFacts {
+        github_id: 5,
+        name: "somebody/something".into(),
+        private: true,
+        default_branch: "main".into(),
+    };
+    p.store
+        .saw_pulls(
+            &RepoSeen {
+                linked_as: "somebody/something".into(),
+                answered_at: gh_base,
+                ahead: Some(0),
+                last_look: None,
+                whole: true,
+                facts: Some(facts.clone()),
+            },
+            &[],
+        )
+        .unwrap();
+
+    // 5. Stale pending second-copy marker from the backup's day.
+    let pending_at = p.clock.now();
+    p.store
+        .write(&owner_ctx(), "seed_pending", &pending_at, |tx| {
+            tx.conn.execute(
+                "INSERT OR REPLACE INTO settings(key, value) VALUES('backup.not_copied', ?1)",
+                [json!({
+                    "first": [], "second": [], "told": [],
+                    "pending": [pending_at, 1]
+                })
+                .to_string()],
+            )?;
+            tx.event("note", None, json!(null), json!("seed pending"))
+        })
+        .unwrap();
+
+    // Make the backup holding all of the above.
+    let snapshot = p.store.back_up().unwrap();
+    let gh_between = gh_base + 30_000;
+    // Advance clock > 2 min so `catch_up` also runs.
+    p.clock.advance(5 * 60_000);
+    let gh_restore = gh_base + 5 * 60_000;
+    let gh_after = gh_restore + 60_000;
+
+    // Restore Way 2 (by hand) into a separate folder at the same clock time.
+    let hand_dir = p.top.path().join("by-hand");
+    fs::create_dir(&hand_dir).unwrap();
+    fs::copy(
+        snapshot.dir.join("nonlinear.db"),
+        hand_dir.join("nonlinear.db"),
+    )
+    .unwrap();
+    let hand = Store::open(Home::open(&hand_dir).unwrap(), p.clock.clone()).unwrap();
+    hand.issue_keys(&[crew_id]).unwrap();
+    hand.tick().unwrap();
+    hand.start_worked().unwrap();
+    hand.after_going_back().unwrap();
+    let hand = Arc::new(hand);
+
+    // Restore Way 1 (`go_back`) at the same clock time (without `note.github`).
+    // Clear the live store's github_time so both start from the same knowledge.
+    goes_back(&mut p, &snapshot);
+
+    // Inspect and compare BOTH stores across everything a backup can hold.
+    let inspect = |store: &Store, label: &str| {
+        assert_eq!(claims(store), 0, "{label}: open claims");
+        assert_eq!(sessions(store), 0, "{label}: open sessions");
+        assert_eq!(
+            count(
+                store,
+                "SELECT count(*) FROM sessions WHERE companion_heard IS NOT NULL"
+            ),
+            0,
+            "{label}: companion_heard"
+        );
+        assert_eq!(store.crew_for_key(&key).unwrap(), None, "{label}: crew key");
+        assert_eq!(
+            store.companion_for_key(&key).unwrap(),
+            None,
+            "{label}: companion key"
+        );
+        // Claim ended as "went back" with its handoff note.
+        let end_reason: String = store
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT end_reason FROM claims ORDER BY id DESC LIMIT 1",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap();
+        assert_eq!(end_reason, "went back", "{label}: claim end_reason");
+        assert_eq!(
+            store.view_issue(&id1).unwrap().handoffs.len(),
+            1,
+            "{label}: handoff note"
+        );
+        // Removed account's folder is left alone so `removed::once_more` won't sign out or trash it.
+        let removed = store.removed_accounts().unwrap();
+        assert_eq!(removed.len(), 1, "{label}: removed_accounts");
+        assert_eq!(removed[0].left, None, "{label}: removed.left");
+        assert!(removed[0].left_alone, "{label}: removed.left_alone");
+        // Active account is NOT locked and can be removed immediately.
+        let usual = WhichAccount {
+            id: None,
+            program: AiProgram::Claude,
+        };
+        store
+            .remove_account(
+                &owner_ctx(),
+                active_acc,
+                &[AccountMove {
+                    crew: crew_id,
+                    account: usual,
+                }],
+            )
+            .unwrap_or_else(|why| panic!("{label}: active account locked: {why}"));
+        // Chat: `their_id` cleared (copies kept), `'coming'` answer stopped with saved words.
+        assert_eq!(
+            store.chat_to_run(chat_id).unwrap().their_id,
+            None,
+            "{label}: chat.their_id"
+        );
+        assert_ne!(
+            store
+                .read(|c| Ok(
+                    c.query_row("SELECT copies FROM chats", [], |r| r.get::<_, String>(0))?
+                ))
+                .unwrap(),
+            "[]",
+            "{label}: chat.copies"
+        );
+        let page = store.chat(chat_id, None).unwrap();
+        assert_eq!(page.said[1].words, "So far", "{label}: chat words");
+        assert_eq!(
+            page.said[1].state,
+            SaidState::Stopped,
+            "{label}: chat state"
+        );
+        assert_eq!(
+            store.chats_were_cut_off().unwrap(),
+            0,
+            "{label}: chats_were_cut_off"
+        );
+        // Stale pending second-copy marker cleared and no false notice raised.
+        let lacking: Option<String> = store
+            .read(|c| {
+                use rusqlite::OptionalExtension;
+                Ok(c.query_row(
+                    "SELECT value FROM settings WHERE key = 'backup.not_copied'",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?)
+            })
+            .unwrap();
+        let pending = lacking
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+            .and_then(|v| v.get("pending").cloned());
+        assert!(pending.is_none(), "{label}: stale pending={pending:?}");
+        let second_notices: Vec<_> = store
+            .open_asks()
+            .unwrap()
+            .into_iter()
+            .filter(|a| a.question.contains("confirm the copy"))
+            .collect();
+        assert!(
+            second_notices.is_empty(),
+            "{label}: false pending notice: {second_notices:?}"
+        );
+        // `put_back` setting cleared.
+        assert_eq!(
+            count(
+                store,
+                "SELECT count(*) FROM settings WHERE key = 'put_back'"
+            ),
+            0,
+            "{label}: put_back setting"
+        );
+        // GitHub restore baseline: `pulls.restore_event` > 0 and `pulls.github == ""`.
+        let restore_event: i64 = store
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'pulls.restore_event'",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap();
+        assert!(restore_event > 0, "{label}: pulls.restore_event");
+        let pulls_github: String = store
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT value FROM settings WHERE key = 'pulls.github'",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap();
+        assert_eq!(pulls_github, "", "{label}: pulls.github");
+        // A PR merged after the backup and before the restore must NOT auto-finish TST-2.
+        let pr_between = SeenPull {
+            number: 5,
+            title: format!("Closes {id2}"),
+            body: format!("Closes {id2}"),
+            branch: "fix-before".into(),
+            base: "main".into(),
+            commit: "c1".into(),
+            state: PullState::Merged,
+            from: Some("somebody/something".into()),
+            by_a_person: true,
+            created_at: gh_between - 1000,
+            merged_at: Some(gh_between),
+            closed_at: Some(gh_between),
+            updated_at: gh_between,
+        };
+        store
+            .saw_pulls(
+                &RepoSeen {
+                    linked_as: "somebody/something".into(),
+                    answered_at: gh_restore,
+                    ahead: Some(0),
+                    last_look: None,
+                    whole: true,
+                    facts: Some(facts.clone()),
+                },
+                &[pr_between],
+            )
+            .unwrap();
+        assert_eq!(
+            store.view_issue(&id2).unwrap().status_kind,
+            "todo",
+            "{label}: pre-restore merge auto-finished restored issue"
+        );
+        // A PR merged AFTER the restore MUST still move TST-2 (feature -> needs_check).
+        let pr_after = SeenPull {
+            number: 6,
+            title: format!("Closes {id2}"),
+            body: format!("Closes {id2}"),
+            branch: "fix-after".into(),
+            base: "main".into(),
+            commit: "c2".into(),
+            state: PullState::Merged,
+            from: Some("somebody/something".into()),
+            by_a_person: true,
+            created_at: gh_after - 1000,
+            merged_at: Some(gh_after),
+            closed_at: Some(gh_after),
+            updated_at: gh_after,
+        };
+        store
+            .saw_pulls(
+                &RepoSeen {
+                    linked_as: "somebody/something".into(),
+                    answered_at: gh_after + 1000,
+                    ahead: Some(0),
+                    last_look: None,
+                    whole: true,
+                    facts: Some(facts.clone()),
+                },
+                &[pr_after],
+            )
+            .unwrap();
+        assert_eq!(
+            store.view_issue(&id2).unwrap().status_kind,
+            "needs_check",
+            "{label}: post-restore merge failed to move issue"
+        );
+    };
+
+    inspect(&p.store, "go_back");
+    inspect(&hand, "by_hand");
 }

@@ -11,7 +11,7 @@ use std::panic;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nonlinear_wire::{Op, Place, Report, Reported, SettingsOf, Start, name_key};
 use serde::Deserialize;
@@ -62,9 +62,21 @@ pub(crate) fn asks_for_help(given: &[OsString]) -> bool {
 pub(crate) fn run(given: &[OsString]) -> u8 {
     // A crash has nothing to say either.
     panic::set_hook(Box::new(|_| {}));
-    let program = Program::given(given);
     let most = longest(LONGEST, "NON_TEST_LONGEST");
-    within(most, move || work(program, most));
+    let given = given.to_vec();
+    within(most, move || {
+        // Ordinary hooks only give the program and can have extra words.
+        // An explicit name follows the same rules as on a typed command.
+        let agent = if given
+            .iter()
+            .any(|word| word == "--agent" || word.as_encoded_bytes().starts_with(b"--agent="))
+        {
+            crate::args::read(&given).ok()?.cli.agent
+        } else {
+            None
+        };
+        work(Program::given(&given), agent.as_deref(), most)
+    });
     0
 }
 
@@ -187,7 +199,8 @@ impl Event {
 }
 
 /// All there is to do. Nothing means that there is nothing to say.
-fn work(program: Option<Program>, most: Duration) -> Option<()> {
+fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option<()> {
+    let began = Instant::now();
     let event = Event::read(io::stdin().lock());
     let (event, program) = (event?, program?);
     if event.is_from_grok(|name| env::var_os(name)) {
@@ -196,7 +209,7 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     let Said { report, heard } = event.said()?;
     // The name that this place says, if it says one, and the folder that says it.
     let folder = event.folder()?;
-    let (named, folder) = match whose(None, folder.clone(), program) {
+    let (named, folder) = match whose(agent, folder.clone(), program) {
         Some((name, folder)) => (Some(name), folder),
         None => (None, folder),
     };
@@ -207,7 +220,7 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     place.settings = settings(program, |name| env::var_os(name));
     let home = home().ok()?;
     let run = place.session.as_deref().unwrap_or_default();
-    let said_here = named.as_deref().unwrap_or_default();
+    let said_here = named.as_ref().map_or("", |named| named.name.as_str());
     // What gets no answer is counted apart. Otherwise a sign before each command would
     // leave none for after it, and the agent would never hear what there is to say.
     let once = |heard: bool| {
@@ -236,7 +249,14 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     let its = names
         .iter()
         .find(|name| name_key(name) == name_key(said_here));
-    let first = its.or(names.first()).or(named.as_ref())?;
+    let first = match its.or(names.first()) {
+        Some(current) => current,
+        None => {
+            let named = named.as_ref()?;
+            client.inherit_number(named).ok()?;
+            &named.name
+        }
+    };
     let mut name = first;
     // A name can have gone from the crew since the hook asked whose run it is.
     let mut others = names.iter().filter(|other| *other != first);
@@ -276,7 +296,20 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
                 return None;
             }
             let text = match report {
-                Report::Started(_) => Some(started(name, &issues)),
+                Report::Started(_) => {
+                    // The key file knows a new name only in capitals.
+                    let mut current = client.current_name(name.clone());
+                    // Leave time to print the issues even if the name never comes.
+                    client.patience = most.saturating_sub(began.elapsed()) / 2;
+                    if current != *name
+                        && let Ok(reply) = client.call(&place, Op::Whoami, Duration::ZERO)
+                        && let Some(name) =
+                            shaped::<nonlinear_wire::Me>(&reply.ok).and_then(|me| me.name)
+                    {
+                        current = name;
+                    }
+                    Some(started(&current, &issues))
+                }
                 Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
                 // A notice by itself is no reason to go on, which uses some of the
                 // owner's plan. It comes with the next thing that is said.
@@ -323,10 +356,10 @@ pub(crate) fn whose(
     agent: Option<&str>,
     folder: PathBuf,
     program: Program,
-) -> Option<(String, PathBuf)> {
+) -> Option<(identity::Named, PathBuf)> {
     let folder = real(&folder)?;
     if let Some(named) = identity::find(agent, &folder).ok()? {
-        return Some((named.name, folder));
+        return Some((named, folder));
     }
     // Codex has no such variable, and one that Claude Code has started may have got it.
     let started_in = env::var_os(CLAUDE_STARTED_IN).filter(|_| program == Program::Claude);
@@ -335,7 +368,7 @@ pub(crate) fn whose(
         return None;
     }
     let started_in = real(&started_in)?;
-    Some((identity::find(None, &started_in).ok()??.name, started_in))
+    Some((identity::find(None, &started_in).ok()??, started_in))
 }
 
 /// The folder that a path really leads to, if there is one.

@@ -63,6 +63,8 @@ pub enum CoreError {
     /// The stored file on disk does not match its hash; the owner may still ask for it as it is.
     #[error("{0}")]
     DamagedFile(String),
+    #[error("{0}")]
+    AccountFolderGone(String),
     /// The request was carried out, but its answer is gone.
     #[error("{0}")]
     AlreadyDone(String),

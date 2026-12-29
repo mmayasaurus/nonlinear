@@ -141,7 +141,22 @@ impl KeyRing {
         if let Some(id) = crew? {
             return Ok(Some(Caller::Crew(id)));
         }
-        Ok(store.companion_for_key(key)?.map(Caller::Companion))
+        // A retired member's companion can still end its own run.
+        if let Some(id) = store.companion_for_key(key)? {
+            return Ok(Some(Caller::Companion(id)));
+        }
+        // A retirement can reach the database before the file. Distinguish
+        // that crew member from an unknown key without accepting the key.
+        let mut was = None;
+        for (id, old) in &self.crew().keys {
+            if same_hash(&hash, &key_hash(old)) {
+                was = Some(*id);
+            }
+        }
+        if let Some(id) = was {
+            store.still_here(Actor::Crew(id))?;
+        }
+        Ok(None)
     }
 
     /// Adds a crew member and puts its key into the file. The key goes nowhere
@@ -314,10 +329,12 @@ fn save(store: &Store, crew: &mut Crew) -> Result<(), Unsaved> {
     if !missing.is_empty() {
         crew.keys.extend(store.issue_keys(&missing)?);
     }
-    let mut file: BTreeMap<String, &str> = BTreeMap::new();
+    let mut file = BTreeMap::new();
     for (id, name) in names {
         if let Some(key) = crew.keys.get(&id) {
-            file.insert(name, key);
+            // A rename and both ways to find the key must reach a run together.
+            file.insert(format!("{}{id}", nonlinear_wire::CREW_NUMBER), name.clone());
+            file.insert(name, key.clone());
         }
     }
     let bytes = serde_json::to_vec_pretty(&file).map_err(CoreError::from)?;

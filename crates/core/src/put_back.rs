@@ -16,12 +16,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::backup_files::Lacking;
 use crate::backup_notices::{About, raise};
-use crate::claims::end_all_after_going_back;
+use crate::claims::{self, end_all_after_going_back};
 use crate::cut_off::from_when;
-use crate::store::newest_event;
+use crate::left_out::{AsItIs, Untold, carry_over};
+use crate::store::{Call, newest_event, word_in};
 use crate::trash::table;
-use crate::{Actor, CoreError, Ms, TrashKind, Tx, crew};
+use crate::{Actor, CoreError, Ms, TrashKind, Tx, chat_says, crew};
 
 /// Where such a database says so until the owner was told. The value is the time of the last
 /// thing in it.
@@ -66,7 +68,24 @@ pub(crate) fn note(conn: &mut Connection, now: Ms) -> rusqlite::Result<()> {
         "UPDATE crew_keys SET revoked_at = ?1 WHERE revoked_at IS NULL",
         [now],
     )?;
+    // A companion from the backup's day isn't running for this restore, so its old key
+    // must not authenticate through `companion_for_key` or hold an AI account open.
+    tx.execute(
+        "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
+        [],
+    )?;
     tx.commit()
+}
+
+/// Whether this database was opened fresh from a backup and hasn't been settled yet.
+/// While this holds, housekeeping must not end claims as "quiet": they belong to the
+/// backup's day and are ended by the restore, with its note.
+pub(crate) fn is_pending(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM settings WHERE key = ?1)",
+        [SETTING],
+        |row| row.get(0),
+    )
 }
 
 /// The database that Nonlinear itself goes back to isn't told of like one that was put back by
@@ -75,6 +94,172 @@ pub(crate) fn is_told_otherwise(tx: &Tx) -> Result<(), CoreError> {
     tx.conn
         .execute("DELETE FROM settings WHERE key = ?1", [SETTING])?;
     Ok(())
+}
+
+/// How a backup is being put back. Both ways run through `leave_that_day` so a cleanup added
+/// later can't be forgotten in one of them. The variants hold only what exists in one way.
+pub(crate) enum Way<'a> {
+    /// Going back inside Nonlinear itself, while preparing the copy before the swap.
+    /// Only here is the database being replaced still at hand (for earlier numbers, what came
+    /// back, last-moment claims and missing crew, and this Mac's Keychain word).
+    GoBack {
+        to: Ms,
+        replaced: &'a Replaced,
+        current: &'a AsItIs,
+        safe_word: Option<String>,
+    },
+    /// A backup put into the data folder by hand (or via `restore_into`), settled at its
+    /// first start. `last` is the timestamp stored in `settings['put_back']`.
+    ByHand { last: String },
+}
+
+/// What `leave_that_day` ended and found, for `go_back`'s note.
+#[derive(Debug, Default)]
+pub(crate) struct Settled {
+    pub ended: usize,
+    pub untold: Vec<Untold>,
+    pub again: Again,
+    pub left_folders: bool,
+}
+
+/// Ends what belonged to the day a backup was made, for both going back in Nonlinear and
+/// putting a backup back by hand.
+///
+/// Order:
+/// - In `GoBack` (called via `before_housekeeping`): `numbers_go_on` and `back_again` run
+///   first, then `claims::catch_up` (without `end_quiet`), then all day-specific cleanups
+///   under `op = "go_back"`, and finally clearing `settings['put_back']`.
+/// - In `ByHand` (called via `after_going_back` inside `Store::write`): `housekeeping` has
+///   already run `claims::catch_up` (skipping `end_quiet` while `settings['put_back']` is
+///   present), then all day-specific cleanups run under `op = "after_going_back"`, the
+///   owner's notice is raised, GitHub's restore mark is set, and finally `settings['put_back']`
+///   is cleared.
+pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
+    let mut settled = Settled::default();
+    let (claim_note, step_call) = match &way {
+        Way::GoBack { to, replaced, .. } => {
+            // Only `GoBack` has the database being replaced to read earlier numbers and
+            // retired/emptied items from. Advance numbers before `catch_up` so a `clock.gap`
+            // event never reuses an event ID from after the backup.
+            replaced.numbers_go_on(tx)?;
+            settled.again = replaced.back_again(tx)?;
+            claims::catch_up(tx)?;
+            let note = format!(
+                "Nonlinear went back to a backup from {}, in which this claim was still open. \
+                 What was done on the issue after that backup isn't here any more. Look at \
+                 what is there before you go on.",
+                from_when(*to, tx.now)
+            );
+            let call = Call {
+                op: "go_back",
+                step: newest_event(tx.conn)? + 1,
+                undoes: None,
+            };
+            (note, Some(call))
+        }
+        Way::ByHand { last } => {
+            // Only the time would be missing, and that is no reason not to tell.
+            let when = match last.parse() {
+                Ok(at) => from_when(at, tx.now),
+                Err(_) => "an unknown time".into(),
+            };
+            let note = format!(
+                "Nonlinear's database was put back from a backup, in which this claim was still \
+                 open. The last thing in it is from {when}. What was done on the issue after \
+                 that isn't here any more. Look at what is there before you go on."
+            );
+            // `ByHand` already runs inside `after_going_back`'s `Store::write` transaction,
+            // which ran `catch_up` (skipping `end_quiet`) and set `tx.call`.
+            (note, tx.call)
+        }
+    };
+    let step_tx = Tx {
+        call: step_call,
+        ..*tx
+    };
+    settled.ended = end_all_after_going_back(&step_tx, &claim_note)?;
+    crew::end_everybodys(&step_tx)?;
+    if let Way::GoBack { to, current, .. } = &way {
+        // Only `GoBack` knows who held claims or was in the crew in the replaced database.
+        let carried = carry_over(&step_tx, current, *to)?;
+        settled.ended += carried.ended;
+        settled.untold = carried.untold;
+    }
+    chat_says::end_coming(&step_tx)?;
+    // The program's conversation can go further than the backup. Keep the list of copies,
+    // but never resume one of them.
+    step_tx.conn.execute(
+        "UPDATE chats SET their_id = NULL WHERE their_id IS NOT NULL",
+        [],
+    )?;
+    // A pending second copy from the backup's day is not under way after this restore.
+    Lacking::set_pending(&step_tx, None)?;
+    settled.left_folders = crate::accounts::leave_folders_alone(step_tx.conn)?;
+    match &way {
+        Way::GoBack { safe_word, .. } => {
+            // Only `GoBack` has the replaced database's Keychain word to carry over into a
+            // backup made before `safe.word` existed; by hand, `Store::safe_word` creates one
+            // on demand.
+            if word_in(step_tx.conn)?.is_none()
+                && let Some(word) = safe_word
+            {
+                step_tx
+                    .conn
+                    .execute("INSERT INTO settings VALUES('safe.word', ?1)", [word])?;
+            }
+            // Before the swap we don't yet know the post-swap newest event or GitHub's clock
+            // at exchange time (`note.github`). `-1` blocks pull moves until the first start's
+            // `after_going_back` fills in both.
+            step_tx.conn.execute(
+                "INSERT OR REPLACE INTO settings VALUES('pulls.restore_event', -1)",
+                [],
+            )?;
+            step_tx
+                .conn
+                .execute("DELETE FROM settings WHERE key = 'pulls.github'", [])?;
+        }
+        Way::ByHand { last } => {
+            // `GoBack` raises its own notice (`WENT_BACK`) at the first start after the swap,
+            // once the folder from before has its name. By hand, this start is the one that
+            // tells the owner.
+            let when = match last.parse() {
+                Ok(at) => from_when(at, step_tx.now),
+                Err(_) => "an unknown time".into(),
+            };
+            let folders = if settled.left_folders {
+                " Nonlinear leaves the folders of removed accounts alone in \"Nonlinear \
+                 Accounts\", where they may still have their sign-ins."
+            } else {
+                ""
+            };
+            let text = format!(
+                "{} The last thing in it is from {when}. What was done after that isn't here. \
+                 Every claim and every session that was open in it was ended, with a note on \
+                 each issue that somebody had, and each agent gets a new key by itself. Whoever \
+                 was retired after that is in the crew again, and what was removed from the \
+                 trash for good after that is there again. Retire or remove them again if they \
+                 should go. New issues go on from the last number in the backup. So an ID in a \
+                 branch or a note from after the backup can mean another issue now.{folders}",
+                PUT_BACK.what
+            );
+            raise(&step_tx, &PUT_BACK, &text)?;
+            // This IS the first start after the restore, with no `.going-back` note carrying
+            // GitHub's time. Setting `pulls.github = ''` blocks pre-restore merges until the
+            // first dated look at GitHub records GitHub's clock (`pulls.rs`).
+            step_tx.conn.execute(
+                "INSERT OR REPLACE INTO settings VALUES('pulls.restore_event', ?1)",
+                [newest_event(step_tx.conn)?],
+            )?;
+            step_tx.conn.execute(
+                "INSERT OR REPLACE INTO settings VALUES('pulls.github', '')",
+                [],
+            )?;
+        }
+    }
+    // Cleared last in the same transaction so `housekeeping` resumes `end_quiet` only after
+    // every claim from the backup has been ended with its note.
+    is_told_otherwise(&step_tx)?;
+    Ok(settled)
 }
 
 /// Ends what was open in a database that was put back by hand, and tells the owner. Once: all
@@ -88,32 +273,8 @@ pub(crate) fn settle(tx: &Tx) -> Result<(), CoreError> {
     let Some(last) = last else {
         return Ok(());
     };
-    // Only the time would be missing, and that is no reason not to tell.
-    let when = match last.parse() {
-        Ok(at) => from_when(at, tx.now),
-        Err(_) => "an unknown time".into(),
-    };
-    end_all_after_going_back(
-        tx,
-        &format!(
-            "Nonlinear's database was put back from a backup, in which this claim was still \
-             open. The last thing in it is from {when}. What was done on the issue after that \
-             isn't here any more. Look at what is there before you go on."
-        ),
-    )?;
-    crew::end_everybodys(tx)?;
-    let text = format!(
-        "{} The last thing in it is from {when}. What was done after that isn't here. Every \
-         claim and every session that was open in it was ended, with a note on each issue that \
-         somebody had, and each agent gets a new key by itself. Whoever was retired after that \
-         is in the crew again, and what was removed from the trash for good after that is there \
-         again. Retire or remove them again if they should go. New issues go on from the last \
-         number in the backup. So an ID in a branch or a note from after the backup can mean \
-         another issue now.",
-        PUT_BACK.what
-    );
-    raise(tx, &PUT_BACK, &text)?;
-    is_told_otherwise(tx)
+    leave_that_day(tx, Way::ByHand { last })?;
+    Ok(())
 }
 
 // ---- What the database had that is replaced ----

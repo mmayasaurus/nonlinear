@@ -10,8 +10,8 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use jiff::{Timestamp, civil};
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
     AskView, Clock, CoreError, Found, Home, Kept, LastLog, Ms, Store, SystemClock, ToTell, Tx,
@@ -65,7 +65,11 @@ fn damage(database: &mut [u8]) {
 }
 
 fn why_not(folder: &Path) -> CoreError {
-    open(folder).err().expect("a refusal")
+    why_not_at(folder, Arc::new(SystemClock))
+}
+
+fn why_not_at(folder: &Path, clock: Arc<dyn Clock>) -> CoreError {
+    open_at(folder, clock).err().expect("a refusal")
 }
 
 fn names(folder: &Path) -> Vec<String> {
@@ -85,10 +89,11 @@ fn a_first_start_that_was_cut_off_lacks_no_log() {
     let (halfway, dir) = (TempDir::new().unwrap(), TempDir::new().unwrap());
     let conn = Connection::open(halfway.path().join(DATABASE)).unwrap();
     // So little fits into memory that some of the change is in the database already.
+    // The whole schema creation is inside the uncommitted transaction, as on a real first start.
     conn.execute_batch(
         "PRAGMA cache_size = 5;
-         CREATE TABLE a(b);
          BEGIN;
+         CREATE TABLE a(b);
          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
          INSERT INTO a SELECT printf('%.*c', 3000, 'x') FROM n;",
     )
@@ -102,11 +107,17 @@ fn a_first_start_that_was_cut_off_lacks_no_log() {
 
     let store = open(dir.path()).unwrap();
     assert_eq!(*store.found(), Found::default());
-    // SQLite has taken the change back.
-    let rows: i64 = store
-        .read(|conn| Ok(conn.query_row("SELECT count(*) FROM a", [], |row| row.get(0))?))
+    // SQLite has taken the whole uncommitted change back before Nonlinear built its tables.
+    let kept: i64 = store
+        .read(|conn| {
+            Ok(conn.query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE name = 'a'",
+                [],
+                |row| row.get(0),
+            )?)
+        })
         .unwrap();
-    assert_eq!(rows, 0);
+    assert_eq!(kept, 0);
     store.add_team(&owner_ctx(), "TST", "Test").unwrap();
 }
 
@@ -833,7 +844,11 @@ fn stopped_hard(folder: &Path) -> (TempDir, PathBuf) {
 
 /// A start that goes on and has told the owner, and what the owner is told then.
 fn told(folder: &Path) -> (Store, Vec<AskView>) {
-    let store = open(folder).unwrap();
+    told_at(folder, Arc::new(SystemClock))
+}
+
+fn told_at(folder: &Path, clock: Arc<dyn Clock>) -> (Store, Vec<AskView>) {
+    let store = open_at(folder, clock).unwrap();
     store.start_worked().unwrap();
     store.tell_cut_off().unwrap();
     store.forget_what_was_told().unwrap();
@@ -1428,9 +1443,26 @@ fn what_was_told_isnt_told_again() {
 /// only of the first.
 #[test]
 fn a_second_loss_is_written_down_although_the_first_still_is() {
+    // The second time with the end of the year between the two.
+    let next_year = civil::date(2027, 1, 1).to_zoned_datetime(TimeZone::system());
+    let next_year = next_year.unwrap().timestamp().as_millisecond();
+    for (first, words) in [
+        (next_year - 120_000, "on 31 December at 23:58."),
+        (next_year - 1, "on 31 December 2026 at 23:59."),
+    ] {
+        let clock = Arc::new(TestClock::new());
+        clock.advance(first - clock.now());
+        let said = a_second_loss_after_the_first(&clock);
+        let words = format!("It also happened {words}");
+        assert!(said.contains(&words), "{words} {said}");
+    }
+}
+
+/// What is said of the second one, some seconds after the first.
+fn a_second_loss_after_the_first(clock: &Arc<TestClock>) -> String {
     let (_dir, folder) = cut_off();
     without_its_log(&folder);
-    let store = open(&folder).unwrap();
+    let store = open_at(&folder, clock.clone()).unwrap();
     store.start_worked().unwrap();
     let note = fs::read(folder.join(TO_TELL)).unwrap();
     store.tell_cut_off().unwrap();
@@ -1448,19 +1480,19 @@ fn a_second_loss_is_written_down_although_the_first_still_is() {
     damage(&mut damaged);
     fs::write(folder.join(DATABASE), damaged).unwrap();
     for _ in 0..2 {
-        let why = why_not(&folder).to_string();
+        clock.advance(10_000);
+        let why = why_not_at(&folder, clock.clone()).to_string();
         assert!(why.contains("The database file is damaged"), "{why}");
     }
 
     fs::write(folder.join(DATABASE), right).unwrap();
-    let (_store, asks) = told(&folder);
+    let (_store, asks) = told_at(&folder, clock.clone());
     assert_eq!(asks.len(), 1, "{asks:?}");
     let said = &asks[0].question;
     assert!(said.contains("the second time"), "{said}");
     assert!(said.contains("the end of its log"), "{said}");
     assert!(asks[0].asked_at > first.asked_at, "{asks:?}");
-    let words = format!("It also happened {}.", on(first.asked_at));
-    assert!(said.contains(&words), "{words} {said}");
+    said.clone()
 }
 
 /// The newest copy can be newer than any backup. But a refusal never points to what isn't

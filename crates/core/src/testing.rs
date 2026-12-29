@@ -207,7 +207,8 @@ impl Bench {
         Bench { store, clock, dir }
     }
 
-    /// The same as `new`, but nothing waits for the disk. For tests that save a lot.
+    /// The same as `new`, but nothing waits for the disk. For every test that doesn't ask what is
+    /// left after a power cut: waiting for the disk takes most of the time of a test that saves.
     pub fn quick() -> Bench {
         let bench = Bench::empty();
         bench

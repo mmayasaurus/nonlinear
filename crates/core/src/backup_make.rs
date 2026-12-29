@@ -217,7 +217,9 @@ impl Checked {
 
     /// Whether it is built as this version of Nonlinear builds a database with its number.
     pub(crate) fn is_as_made(&self) -> Result<bool, CoreError> {
-        let version = usize::try_from(self.version).unwrap_or(0);
+        let Ok(version) = usize::try_from(self.version) else {
+            return Ok(false);
+        };
         crate::shape::is_as_made(&self.conn, version, crate::store::MIGRATIONS)
     }
 

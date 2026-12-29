@@ -16,6 +16,12 @@ use crate::show::Show;
 pub(crate) const NOT_RUNNING: &str =
     "Nonlinear isn't running. Carry on with your work and try again later.";
 
+pub(crate) const NO_ANSWER: &str =
+    "Nonlinear doesn't answer. Carry on with your work and try again later.";
+
+pub(crate) const FOLDER_CHANGED: &str = "Nonlinear's data folder changed. If Nonlinear went back \
+    to a backup, look at what is there before you go on.";
+
 pub(crate) const WHO: &str = "I don't know which agent you are.";
 
 pub(crate) fn nobody() -> Failed {
@@ -493,6 +499,7 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
     let changes = changes(command);
     match error {
         ClientError::NotRunning => Failed::new(NOT_RUNNING),
+        ClientError::FolderChanged => Failed::new(FOLDER_CHANGED),
         ClientError::Lost { running: false } if !changes => Failed::new(NOT_RUNNING),
         ClientError::Lost { running: false } => Failed::new(format!("{NOT_RUNNING}\n{}", unsure())),
         ClientError::Lost { running: true } | ClientError::Late(_) => {
@@ -514,8 +521,8 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
             Failed::new(format!("{what}\n{then}"))
         }
         ClientError::Words(why) => Failed::new(why),
-        ClientError::Unclear(why) if changes => Failed::new(format!("{why}\n{}", unsure())),
-        ClientError::Unclear(why) => Failed::new(why),
+        ClientError::Unclear { why, .. } if changes => Failed::new(format!("{why}\n{}", unsure())),
+        ClientError::Unclear { why, .. } => Failed::new(why),
         ClientError::Later(error) => {
             let answered = matches!(*error, ClientError::Refused(_));
             let mut failed = failed(*error, command);

@@ -641,6 +641,26 @@ impl Store {
         Ok(value)
     }
 
+    /// Runs `f` inside one `BEGIN IMMEDIATE` transaction without running `housekeeping`
+    /// first. Only for `go_back`, which must advance the restored database's numbers before
+    /// `claims::catch_up` can write a `clock.gap` event.
+    pub(crate) fn before_housekeeping<T>(
+        &self,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        let run = || {
+            let mut conn = self.to_save()?;
+            let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits);
+            let value = f(&tx)?;
+            let news = self.commit(transaction)?;
+            Ok((value, news))
+        };
+        let (value, news) = run().map_err(|e| name_folder(e, &self.home.dir))?;
+        self.news.tell(news);
+        Ok(value)
+    }
+
     /// The same as `without_history`, but for the telling, as `write_untold` is to `write`.
     pub(crate) fn without_history_untold<T>(
         &self,
@@ -827,9 +847,13 @@ fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
 }
 
 /// What has to happen before any change. Time asleep is made up for first, so
-/// that it can't end a claim.
+/// that it can't end a claim. While a freshly opened backup hasn't been settled yet,
+/// claims from that day aren't ended as "quiet": the restore ends them with its note.
 fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
     claims::catch_up(tx)?;
+    if put_back::is_pending(tx.conn)? {
+        return Ok(());
+    }
     claims::end_quiet(tx)
 }
 
@@ -1001,8 +1025,19 @@ pub(crate) fn known_version(
     home: &Home,
     steps: &[TableFile],
 ) -> Result<usize, CoreError> {
+    let other_shape = || {
+        CantUse::OtherShape.because(about_path(
+            "The database in the folder below isn't built the way this version of Nonlinear \
+             builds it, so Nonlinear doesn't start, and nothing was changed. A version from \
+             before the first release made it, or another program changed it. Start the \
+             Nonlinear that used it last, or put back a backup from before the change.",
+            &home.dir,
+        ))
+    };
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    let version = usize::try_from(version).unwrap_or(0);
+    let Ok(version) = usize::try_from(version) else {
+        return Err(other_shape());
+    };
     if version > steps.len() {
         return Err(CantUse::Newer.because(about_path(
             "The data in the folder below was saved by a newer version of Nonlinear. \
@@ -1011,13 +1046,7 @@ pub(crate) fn known_version(
         )));
     }
     if !shape::is_as_made(conn, version, steps)? {
-        return Err(CantUse::OtherShape.because(about_path(
-            "The database in the folder below isn't built the way this version of Nonlinear \
-             builds it, so Nonlinear doesn't start, and nothing was changed. A version from \
-             before the first release made it, or another program changed it. Start the \
-             Nonlinear that used it last, or put back a backup from before the change.",
-            &home.dir,
-        )));
+        return Err(other_shape());
     }
     Ok(version)
 }

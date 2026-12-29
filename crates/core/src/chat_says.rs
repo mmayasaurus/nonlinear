@@ -454,16 +454,7 @@ impl Store {
     /// Once, at the start of the server, before anything answers. Gives back how many there
     /// were. A message that still waits stays so: nobody sends it by itself after a start.
     pub fn chats_were_cut_off(&self) -> Result<u32, CoreError> {
-        self.write(&SYSTEM, "chats_were_cut_off", &(), |tx| {
-            let mut statement = tx.conn.prepare(COMING)?;
-            let coming = statement
-                .query_map([], |r| r.get(0))?
-                .collect::<Result<Vec<i64>, _>>()?;
-            for said in &coming {
-                end_answer(tx, *said, "stopped", None, true)?;
-            }
-            Ok(u32::try_from(coming.len()).unwrap_or(u32::MAX))
-        })
+        self.write(&SYSTEM, "chats_were_cut_off", &(), end_coming)
     }
 
     /// What was said in a chat so far, as one text, for a model that hasn't heard it: the
@@ -502,6 +493,18 @@ impl Store {
             Ok((ChatFile { id, name, size }, sha))
         })
     }
+}
+
+/// Marks every answer that was still coming as stopped, with the words that were saved.
+pub(crate) fn end_coming(tx: &Tx) -> Result<u32, CoreError> {
+    let mut statement = tx.conn.prepare(COMING)?;
+    let coming = statement
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<Vec<i64>, _>>()?;
+    for said in &coming {
+        end_answer(tx, *said, "stopped", None, true)?;
+    }
+    Ok(u32::try_from(coming.len()).unwrap_or(u32::MAX))
 }
 
 /// What a message is given, checked without the database: the name of each file. Words

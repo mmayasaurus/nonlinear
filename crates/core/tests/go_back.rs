@@ -1097,6 +1097,12 @@ fn a_change_that_is_under_way_is_in_the_backup_of_now() {
         });
         let soon = Duration::from_millis(300);
         assert!(is_said.recv_timeout(soon).is_err(), "it didn't wait");
+        // On a busy Mac it can take longer than that until going back has asked at all.
+        let since = Instant::now();
+        while !store.is_going_back() {
+            assert!(since.elapsed() < Duration::from_secs(120), "it never asked");
+            thread::sleep(Duration::from_millis(2));
+        }
         // It waits for its turn, and going back has asked first.
         let waits = s.spawn(|| store.add_team(&owner_ctx(), "LATE", "Late"));
         thread::sleep(soon);
@@ -1265,7 +1271,16 @@ fn going_back_keeps_the_account_of_a_run_separate_from_the_crews_choice() {
     let backup = p.store.back_up().unwrap();
     p.store.move_crew(&owner_ctx(), &[1], first).unwrap();
     goes_back(&mut p, &backup);
-    assert_eq!(p.store.at_work_on().unwrap()[0].0, first);
+    // Going back ends every session and companion hold from the backup's day, while keeping
+    // the account recorded on the ended run separate from the crew's restored choice.
+    assert!(p.store.at_work_on().unwrap().is_empty());
+    assert_eq!(
+        one::<String>(
+            &p.store,
+            "SELECT account FROM sessions WHERE external_id = 'run-1'"
+        ),
+        first.program.word()
+    );
     assert_eq!(p.store.account_of(1).unwrap().1.unwrap().which(), next);
     let text = the_notice(&p.store);
     assert!(text.contains("Check each agent's account"), "{text}");

@@ -380,3 +380,42 @@ fn an_upgrade_that_is_tried_again_makes_one_copy() {
     }
     assert!(fs::read(dir.path().join(&first)).unwrap() == kept);
 }
+
+/// A foreign SQLite file with `user_version = 0` and tables, or any file with a negative
+/// `user_version`, is refused with `OtherShape` before anything is written to it. An empty new
+/// file is still fine.
+#[test]
+fn a_foreign_or_negative_version_database_is_refused_before_anything_is_written() {
+    for (what, sql) in [
+        ("foreign user_version = 0", "CREATE TABLE other(x TEXT);"),
+        ("negative user_version, empty", "PRAGMA user_version = -1;"),
+        (
+            "negative user_version, with table",
+            "PRAGMA user_version = -5; CREATE TABLE other(x TEXT);",
+        ),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let db = dir.path().join(DATABASE);
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(sql).unwrap();
+        drop(conn);
+        let before = fs::read(&db).unwrap();
+        let (why, message) = match refused(&dir, MIGRATIONS) {
+            CoreError::CantUse { why, message } => (why, message),
+            other => panic!("{what}: expected CantUse::OtherShape, got {other:?}"),
+        };
+        assert_eq!(why, CantUse::OtherShape, "{what}");
+        assert!(message.contains("nothing was changed"), "{what}: {message}");
+        assert_eq!(fs::read(&db).unwrap(), before, "{what}: file was modified");
+        assert!(
+            !dir.path().join("nonlinear.db-wal").exists(),
+            "{what}: WAL file created"
+        );
+    }
+
+    // An empty new file (0 bytes) is still fine.
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join(DATABASE), b"").unwrap();
+    let store = open(&dir, MIGRATIONS);
+    assert_eq!(store.accounts().unwrap().len(), 3);
+}

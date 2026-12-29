@@ -69,6 +69,7 @@ mod next;
 mod notices;
 mod overlaps;
 mod owner_name;
+mod pages;
 mod people;
 mod prefs;
 mod project_lines;

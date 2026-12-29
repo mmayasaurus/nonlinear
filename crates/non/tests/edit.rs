@@ -6,7 +6,7 @@ mod common;
 use std::fs;
 use std::sync::Arc;
 
-use common::fake::{Answer, Seen, listen, write_server_file};
+use common::fake::{Answer, handed_on, listen, write_server_file};
 use common::{Agent, Server, Team};
 use nonlinear_core::testing::owner_ctx;
 use serde_json::{Value, json};
@@ -277,6 +277,7 @@ fn a_text_that_somebody_changed_since_is_never_written_over() {
         let detail = json!({
             "what": id, "title": "One", "description": "Theirs\n--seen 1",
             "seen": new.parse::<u32>().unwrap(),
+            "created_by":"owner", "described_by":null, "outside":false,
         });
         assert_eq!(said["error"]["detail"], detail);
     }
@@ -428,36 +429,6 @@ fn stand_between(
         instead.unwrap_or_else(|| handed_on(real, seen))
     });
     write_server_file(&server.home, &file);
-}
-
-/// Asks the server at a port the same, and gives back what it says.
-fn handed_on(port: u16, seen: &Seen) -> Answer {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .proxy(None)
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let (method, path) = seen.line.split_once(' ').unwrap();
-    let at = format!("http://127.0.0.1:{port}{path}");
-    let headers = seen.headers.iter();
-    let headers = headers.filter(|(name, _)| !matches!(name.as_str(), "host" | "content-length"));
-    let answer = if method == "GET" {
-        let request = agent.get(at);
-        headers
-            .fold(request, |r, (name, value)| r.header(name, value))
-            .call()
-    } else {
-        let request = agent.post(at);
-        headers
-            .fold(request, |r, (name, value)| r.header(name, value))
-            .send(&seen.body)
-    };
-    let mut answer = answer.unwrap();
-    let body = answer.body_mut().read_to_vec().unwrap();
-    Answer::Json(
-        answer.status().as_u16(),
-        serde_json::from_slice(&body).unwrap(),
-    )
 }
 
 #[test]
@@ -1019,6 +990,74 @@ fn the_projects_of_ones_teams_are_listed_with_their_numbers() {
     assert_eq!(all.as_array().unwrap().len(), 3, "{all}");
 }
 
+#[test]
+fn a_conflict_names_the_writer_of_the_description() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let b = team.agent("agent-b");
+    let id = team.issue("Words");
+    a.does(&["claim", &id]);
+    let old = seen(&a, &id);
+    a.does(&["edit", &id, "--desc", "Go ahead", "--seen", &old]);
+    a.does(&["unclaim", &id]);
+    b.does(&["claim", &id]);
+    let words = ["edit", &id, "--desc", "Wait", "--seen", &old];
+    let said = b.fails(1, &words);
+    assert!(
+        said.contains(&nonlinear_wire::by_an_agent("agent-a")),
+        "{said}"
+    );
+    let detail = &b.json(&words).1["error"]["detail"];
+    assert_eq!(detail["described_by"], "agent-a");
+    assert_eq!(detail["created_by"], "owner");
+    assert_eq!(detail["outside"], false);
+}
+
+#[test]
+fn outside_words_stay_marked() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    fs::write(a.folder.join("words"), "pelican").unwrap();
+    let id = a.ok(&[
+        "create",
+        "From elsewhere",
+        "--description-file",
+        "words",
+        "--outside",
+    ]);
+    let id = id.as_str().unwrap();
+    assert_eq!(a.ok(&["view", id])["outside"], true);
+    assert!(a.does(&["brief", id]).contains(nonlinear_wire::OUTSIDE));
+    assert_eq!(a.ok(&["search", "pelican"])[0]["outside"], true);
+    let mine = a.ok(&["create", "Mine", "--description-file", "words", "--anyway"]);
+    let mine = mine.as_str().unwrap();
+    assert_eq!(a.ok(&["view", mine])["outside"], false);
+    a.does(&["comment", "--outside", mine, "otter"]);
+    assert_eq!(a.ok(&["view", mine])["comments"][0]["outside"], true);
+    assert_eq!(a.ok(&["search", "otter"])[0]["outside"], true);
+    a.does(&[
+        "edit",
+        mine,
+        "--desc",
+        "walrus",
+        "--seen",
+        &seen(&a, mine),
+        "--outside",
+    ]);
+    assert_eq!(a.ok(&["view", mine])["outside"], true);
+    assert!(a.does(&["brief", mine]).contains(nonlinear_wire::OUTSIDE));
+    assert_eq!(a.ok(&["search", "walrus"])[0]["outside"], true);
+    a.does(&[
+        "edit",
+        mine,
+        "--desc",
+        "My own words",
+        "--seen",
+        &seen(&a, mine),
+    ]);
+    assert_eq!(a.ok(&["view", mine])["outside"], true);
+}
+
 /// Its text can say anything, also that it is from Nonlinear.
 #[test]
 fn a_refusal_marks_what_somebody_outside_wrote() {
@@ -1131,4 +1170,122 @@ fn a_new_issue_goes_into_its_project_and_says_what_it_waits_for() {
     );
     assert_eq!(said, "There is no issue TST-99.\n");
     assert_eq!(a.ok(&["search", "Nor"]), json!([]));
+}
+
+#[test]
+fn joining_and_parting_labels_keeps_the_writers_words_apart() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let b = team.agent("agent-b");
+    let label =
+        |name| team.owner(json!({"owner":{"add_label_to_team":{"team":"TST","name":name}}}));
+    let (old, new) = (label("Old"), label("New"));
+    let id = team.issue_with(json!({"title":"One","labels":["Old"]}));
+    a.does(&["claim", &id]);
+    a.does(&[
+        "edit",
+        &id,
+        "--desc",
+        "A report",
+        "--outside",
+        "--seen",
+        &seen(&a, &id),
+    ]);
+    let joined = team.owner(json!({"owner":{"join_labels":{"from":old,"into":new}}}));
+    let check = |name| {
+        for command in ["view", "brief"] {
+            let text = b.does(&[command, &id]);
+            assert!(text.contains(&format!("Labels:\n> {name}\n")), "{text}");
+            assert!(
+                text.contains(&format!("{}\n> A report", nonlinear_wire::OUTSIDE)),
+                "{text}"
+            );
+        }
+        assert_eq!(b.ok(&["view", &id])["described_by"], "agent-a");
+    };
+    check("New");
+    team.owner(json!({"owner":{"undo":{"event":joined[0]}}}));
+    check("Old");
+}
+
+#[test]
+fn outside_edits_use_the_teams_labels_and_areas() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let why = a.fails(1, &["edit", &id, "--outside", "--priority", "1"]);
+    assert!(why.contains("Use --outside with"), "{why}");
+    for option in ["--area", "--label"] {
+        let why = a.fails(
+            1,
+            &[
+                "edit",
+                &id,
+                "--outside",
+                "--title",
+                "Another",
+                "--seen",
+                &seen(&a, &id),
+                option,
+                "neverused",
+            ],
+        );
+        assert!(why.contains("already"), "{why}");
+        assert_eq!(a.ok(&["view", &id])["outside"], false);
+    }
+    team.issue_with(json!({"title":"Two","area":"Inside","labels":["Known"]}));
+    a.does(&[
+        "edit",
+        &id,
+        "--outside",
+        "--title",
+        "Another",
+        "--seen",
+        &seen(&a, &id),
+        "--area",
+        "inside",
+        "--label",
+        "known",
+    ]);
+    assert_eq!(a.ok(&["view", &id])["area"], "Inside");
+}
+
+#[test]
+fn an_edit_changes_relations_together_or_not_at_all() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let (id, one, two) = (team.issue("One"), team.issue("Two"), team.issue("Three"));
+    a.does(&["claim", &id]);
+    a.does(&["edit", &id, "--related", &one, "--duplicate", &two]);
+    let before = a.ok(&["view", &id]);
+    for kind in ["related", "duplicate_of"] {
+        assert!(
+            before["links"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|link| link["kind"] == kind),
+            "{before}"
+        );
+    }
+    a.fails(
+        1,
+        &[
+            "edit",
+            &id,
+            "--priority",
+            "1",
+            "--no-related",
+            &one,
+            "--duplicate",
+            &id,
+        ],
+    );
+    a.fails(1, &["edit", &id, "--related", &one, "--no-related", &one]);
+    let now = a.ok(&["view", &id]);
+    assert_eq!(now["links"], before["links"]);
+    assert_eq!(now["priority"], before["priority"]);
+    a.does(&["edit", &id, "--no-related", &one, "--no-duplicate", &two]);
+    assert_eq!(a.ok(&["view", &id])["links"], json!([]));
 }

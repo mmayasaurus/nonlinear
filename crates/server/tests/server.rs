@@ -174,6 +174,37 @@ async fn a_companion_keeps_only_its_run_when_the_agent_comes_back() {
 }
 
 #[tokio::test]
+async fn a_companion_can_end_its_run_before_the_retired_key_leaves_the_file() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    s.call(&a, json!({"sign_on": {"wrapped": true}})).await.ok();
+    // The database has changed, but the keyring still has the old list.
+    s.store.trash(&owner_ctx(), TrashKind::Crew, "1").unwrap();
+    s.call(&a, json!(Op::Run(Report::Ended))).await.ok();
+    assert_eq!(
+        s.one::<i64>("SELECT count(companion_heard) FROM sessions"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn sign_on_names_a_missing_account_folder_in_the_refusal() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    let mut place = a.place();
+    place["settings"] = json!({"folder":"/accounts/gone"});
+    let call =
+        json!({"request_id": Uuid::new_v4(), "place": place, "op": {"sign_on":{"wrapped":true}}});
+    let answer = s.post(&a.key, serde_json::to_vec(&call).unwrap()).await;
+    assert_eq!(answer.status, 400, "{}", answer.body);
+    assert_eq!(
+        answer.body["detail"]["account_folder_gone"], true,
+        "{}",
+        answer.body
+    );
+}
+
+#[tokio::test]
 async fn a_late_sign_on_holds_the_usual_sign_in_instead_of_the_assigned_folder() {
     let s = Server::new();
     let a = s.agent("agent-a").await.run("run-1");
@@ -555,6 +586,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (Op::Told { notice }, false),
         (
             Op::Comment {
+                outside: false,
                 id: id(),
                 body: text(),
             },
@@ -673,15 +705,21 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (
             Op::Retired {
                 name: "agent-b".into(),
+                crew: None,
             },
             true,
         ),
         (Op::RunsOn, true),
         (
             Op::EditIssue {
+                outside: false,
                 id: "TST-2".into(),
                 changes: Vec::new(),
                 blocked_by: vec![id()],
+                related: Vec::new(),
+                not_related: Vec::new(),
+                duplicate: Vec::new(),
+                not_duplicate: Vec::new(),
                 not_blocked_by: Vec::new(),
             },
             false,
@@ -1435,7 +1473,8 @@ async fn nobody_ever_reads_half_a_key_file() {
             while !over.load(Ordering::SeqCst) {
                 let text = fs::read_to_string(&path).unwrap();
                 let keys: BTreeMap<String, String> = serde_json::from_str(&text).unwrap();
-                assert_eq!(keys.len(), 1);
+                assert_eq!(keys.len(), 2);
+                assert!(keys.contains_key(&keys["crew:1"]));
                 read += 1;
             }
             read
@@ -1765,7 +1804,12 @@ async fn what_the_server_cannot_read_is_refused_in_plain_words() {
         let why = s.post(&a.key, body).await.refused(400);
         assert!(why.contains("may be older than the command"), "{why}");
         // It may be the app that runs, and then another server beside it helps nobody.
-        assert!(why.contains("Stop Nonlinear, and start it again"), "{why}");
+        assert!(
+            why.contains(
+                "Ask the owner to quit Nonlinear and open it again. Carry on with your work."
+            ),
+            "{why}"
+        );
     }
     // Places that say nothing or too much.
     for body in [
@@ -3532,4 +3576,217 @@ async fn the_pause_says_whether_an_agents_request_changed_anything() {
     assert_ne!(reused.status, 200);
     assert!(reused.body.get("nothing_done").is_none());
     ready.give_up();
+}
+
+/// Every way in (agent call, companion of `non run`, hook, MCP) refuses a key from a restored
+/// backup from the first moment, both via `go_back` and when put into the folder by hand, and
+/// no AI account stays locked by a program from the backup or after it.
+#[tokio::test]
+async fn an_old_key_of_a_backup_is_dead_every_way_in_and_locks_no_account() {
+    use nonlinear_core::{NewAccount, WhichAccount, go_back};
+    use nonlinear_wire::SettingsOf;
+
+    for by_window in [true, false] {
+        for signed_off in [false, true] {
+            let s = Server::new();
+            let add_acc = |label: &str| {
+                let new = NewAccount {
+                    label: label.into(),
+                    program: AiProgram::Claude,
+                    own_key: false,
+                    usual: false,
+                };
+                let folder = format!("claude-{}", Uuid::new_v4().simple());
+                let id = s.store.add_account(&owner_ctx(), &new, &folder).unwrap();
+                WhichAccount {
+                    id,
+                    program: AiProgram::Claude,
+                }
+            };
+            let acc_backup = add_acc("From backup");
+            let acc_after = add_acc("After backup");
+
+            let a = s.agent("agent-a").await.run("run-1");
+            let b = s.agent("agent-b").await.run("run-after");
+            s.store.move_crew(&owner_ctx(), &[1], acc_backup).unwrap();
+            s.store.move_crew(&owner_ctx(), &[2], acc_after).unwrap();
+
+            // `agent-a` runs under `non run` before the backup.
+            s.call(&a, json!({"sign_on": {"wrapped": true}})).await.ok();
+            if signed_off {
+                s.call(&a, json!("sign_off")).await.ok();
+            }
+            let backup = s.store.back_up().unwrap();
+
+            // `agent-b` starts a `non run` AFTER the backup, keeping the key it already had.
+            s.call(&b, json!({"sign_on": {"wrapped": true}})).await.ok();
+            // Advance past `Limits::gap` (2 min) so `catch_up` runs on restore.
+            s.clock.advance(5 * MINUTE);
+
+            let s = if by_window {
+                let ready = s.store.get_ready_to_go_back(&backup.dir).unwrap();
+                let Server {
+                    router,
+                    app,
+                    store,
+                    clock,
+                    dir,
+                    ..
+                } = s;
+                drop((router, app));
+                drop(store);
+                go_back(ready, Home::open(dir.path()).unwrap()).unwrap();
+                Server::on(dir, clock.clone(), clock, |_| ())
+            } else {
+                // Copy backup DB into the data folder by hand (leaving old `keys.json` on disk).
+                let Server {
+                    router,
+                    app,
+                    store,
+                    clock,
+                    dir,
+                    ..
+                } = s;
+                drop((router, app));
+                drop(store);
+                for beside in ["nonlinear.db-wal", "nonlinear.db-shm"] {
+                    let _ = fs::remove_file(dir.path().join(beside));
+                }
+                fs::copy(
+                    backup.dir.join("nonlinear.db"),
+                    dir.path().join("nonlinear.db"),
+                )
+                .unwrap();
+                Server::on(dir, clock.clone(), clock, |_| ())
+            };
+
+            // KeyRing::open must have replaced the old keys in `keys.json`.
+            assert_ne!(s.key_of("agent-a"), a.key);
+            assert_ne!(s.key_of("agent-b"), b.key);
+
+            // Check both immediately on open (before `tick`/`after_going_back`) and after startup
+            // settles: an old key must be dead from the very first moment.
+            for settled in [false, true] {
+                if settled {
+                    s.store.tick().unwrap();
+                    s.store.after_going_back().unwrap();
+                }
+                for old in [&a, &b] {
+                    let tag = format!(
+                        "by_window={by_window}, signed_off={signed_off}, settled={settled}, run={:?}",
+                        old.run
+                    );
+                    // 1. As an agent (`non <cmd>` -> `/v1/call`, `/v1/blobs`, `/v1/changes`).
+                    s.call(old, json!("whoami")).await.refused(401);
+                    for (method, path) in [
+                        (Method::PUT, "/v1/blobs"),
+                        (Method::GET, "/v1/blobs/00"),
+                        (Method::GET, "/v1/changes"),
+                    ] {
+                        let req = request(method.clone(), path, Some(&old.key));
+                        assert_eq!(
+                            s.raw(req.body(Body::empty()).unwrap()).await.status(),
+                            401,
+                            "{tag} {method} {path}"
+                        );
+                    }
+
+                    // 2. As a companion of `non run` (`Report::Running`, `Report::Ended`, late `SignOn`).
+                    for op in [
+                        json!(Op::Run(Report::Running)),
+                        json!(Op::Run(Report::Ended)),
+                        json!({"sign_on": {"wrapped": true}}),
+                    ] {
+                        let ans = s.call(old, op.clone()).await;
+                        assert_eq!(ans.status, 401, "{tag} companion {op}");
+                    }
+
+                    // 3. By hook (`program_run` + `settings`, and scrubbed hook without them).
+                    let hook_place = json!({
+                        "program": "claude",
+                        "folder": old.folder,
+                        "session": old.run,
+                        "program_run": "prog-1",
+                        "settings": SettingsOf::Usual,
+                    });
+                    for report in [Report::Started(Start::New), Report::Working, Report::Ended] {
+                        let call = json!({
+                            "request_id": Uuid::new_v4(),
+                            "place": hook_place,
+                            "op": Op::Run(report),
+                        });
+                        let ans = s.post(&old.key, serde_json::to_vec(&call).unwrap()).await;
+                        assert_eq!(ans.status, 401, "{tag} hook {report:?}");
+                    }
+                    let scrubbed_hook = json!({
+                        "request_id": Uuid::new_v4(),
+                        "place": {
+                            "program": "claude",
+                            "folder": old.folder,
+                            "session": old.run,
+                        },
+                        "op": Op::Run(Report::Ended),
+                    });
+                    let ans = s
+                        .post(&old.key, serde_json::to_vec(&scrubbed_hook).unwrap())
+                        .await;
+                    assert_eq!(ans.status, 401, "{tag} scrubbed hook");
+
+                    // 4. By MCP (tool call through `/v1/call` with a tool place).
+                    let mcp_call = json!({
+                        "request_id": Uuid::new_v4(),
+                        "place": {
+                            "program": "claude",
+                            "folder": old.folder,
+                            "session": "mcp-conv-1",
+                        },
+                        "op": Op::List(ListFilter::default()),
+                    });
+                    let ans = s
+                        .post(&old.key, serde_json::to_vec(&mcp_call).unwrap())
+                        .await;
+                    assert_eq!(ans.status, 401, "{tag} mcp");
+                }
+            }
+
+            // `Op::WhoseRun` (hook lookup with read key) sees no live session for old runs.
+            let whose = json!({
+                "request_id": Uuid::new_v4(),
+                "place": { "program": "claude", "folder": a.folder, "session": "run-1" },
+                "op": Op::WhoseRun,
+            });
+            assert_eq!(
+                s.post(&s.reader().key, serde_json::to_vec(&whose).unwrap())
+                    .await
+                    .ok(),
+                Value::Null
+            );
+
+            // Neither account stays locked (neither the backup's nor the after-backup program's).
+            let usual = WhichAccount {
+                id: None,
+                program: AiProgram::Claude,
+            };
+            s.store
+                .remove_account(
+                    &owner_ctx(),
+                    acc_backup,
+                    &[nonlinear_wire::AccountMove {
+                        crew: 1,
+                        account: usual,
+                    }],
+                )
+                .unwrap_or_else(|why| panic!("acc_backup locked (by_window={by_window}): {why}"));
+            s.store
+                .remove_account(
+                    &owner_ctx(),
+                    acc_after,
+                    &[nonlinear_wire::AccountMove {
+                        crew: 2,
+                        account: usual,
+                    }],
+                )
+                .unwrap_or_else(|why| panic!("acc_after locked (by_window={by_window}): {why}"));
+        }
+    }
 }

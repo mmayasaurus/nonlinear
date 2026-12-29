@@ -190,7 +190,10 @@ impl Tool {
         let mut inputs = Map::new();
         for input in self.shown() {
             let mut schema = input.kind.schema();
-            schema["description"] = json!(input.says);
+            // The issue ID needs no repeated explanation on every tool.
+            if input.name != "id" || input.says != "The issue" {
+                schema["description"] = json!(input.says);
+            }
             if let Some(usual) = &input.usual {
                 schema["default"] = usual.clone();
             }
@@ -198,7 +201,11 @@ impl Tool {
         }
         // What it is for is said once for all of them.
         inputs.insert(FOLDER.into(), json!({ "type": "string" }));
-        let needed = self.inputs.iter().filter(|input| input.needed);
+        let text = matches!(self.name.as_str(), "comment" | "resolve" | "done");
+        let needed = self
+            .inputs
+            .iter()
+            .filter(|input| input.needed || (text && input.name == "text"));
         let needed: Vec<&str> = needed.map(|input| input.name.as_str()).collect();
         let mut takes = Map::new();
         takes.insert("type".into(), json!("object"));
