@@ -116,7 +116,11 @@ export const rest = [news(18, 6 * HOUR, 'finished', 'TST-8', 'agent-b'), news(17
 
 const hit = (kind: string, id: string, by: string, snippet: string, at: number): SearchHit => {
   const row = rows.find((one) => one.id === id)
-  return { kind, id, by, snippet, at: NOW - at, title: row?.title ?? '', outside: false, authors: [by], reported: false, row }
+  return {
+    kind, id, by, snippet, at: NOW - at, title: row?.title ?? '', outside: false, authors: [by], reported: false, row,
+    place: kind === 'comment' ? 'comment' : snippet === '' ? 'title' : 'description',
+    project: null, comment: kind === 'comment' ? 1 : null, file: null, versions: null,
+  }
 }
 /** All that the made-up phone finds anything in. */
 export const hits: SearchHit[] = [
