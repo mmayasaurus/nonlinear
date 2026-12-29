@@ -155,9 +155,9 @@ test('while Nonlinear doesn’t answer nothing can be attached, and it says why'
   await expect(page.locator('.drop-over')).toHaveCount(0)
   // What is attached stands here in the same moment.
   await expect(page.locator('.files-going')).toHaveCount(0)
-  await expect(said(page).getByText('Nothing was attached')).toHaveCount(1)
+  await expect(said(page).getByText('The file wasn’t added')).toHaveCount(1)
   await paste(page, ['image.png'])
-  await expect(said(page).getByText('Nothing was attached')).toHaveCount(2)
+  await expect(said(page).getByText('The file wasn’t added')).toHaveCount(2)
   await button(page, 'Attach').hover()
   await expect(page.getByRole('tooltip')).toHaveText(AWAY)
   let choosers = 0

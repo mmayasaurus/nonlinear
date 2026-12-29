@@ -114,6 +114,12 @@ export class Listed implements Carrier {
     this.#event({ issues: [], parts: [part] })
   }
 
+  /** Another window writes a draft. */
+  changeDraft(key: string, text: string) {
+    this.drafts.set(key, { key, value: { from: '', text }, at: this.when + this.at })
+    this.#event({ issues: [], parts: ['drafts'], draft: key })
+  }
+
   /** The stream breaks, and the server is still there. */
   cut() {
     for (const stream of [...this.#streams]) stream.end()

@@ -29,6 +29,8 @@ export const words = {
   notInThisData: 'Nonlinear works with other data now, such as from a backup, and that change isn’t in it.',
   unsureOnce: 'Nonlinear stopped answering before it said whether that worked. Look before you try again.',
   away: 'Nonlinear doesn’t answer, so nothing was done. Try again when it is back.',
+  /** Of one question of a screen. All else goes on. */
+  noAnswerToThis: 'There is no answer to this yet. Nonlinear is asked again by itself.',
   /** For the first screen, where nobody did anything, and the window goes on asking. */
   notThereYet: 'Nonlinear doesn’t answer yet. This window keeps asking, so there is nothing to do but wait.',
   /** What is left of a change after somebody chose anew what the no was about. */

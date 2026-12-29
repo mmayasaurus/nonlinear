@@ -6,6 +6,8 @@ import '../project/project.css'
 
 interface SavedTextProps {
   label: string
+  /** It can have several lines: this many at first. Then Enter makes a new one, and ⌘Enter saves. */
+  lines?: number
   writing: Writing
   /** Why it can't be empty. Without it, it can. */
   must?: string
@@ -19,15 +21,15 @@ interface SavedTextProps {
 /** A text that is saved when its field is left, or with Enter. Until the server has it, it is
     a draft. One that was left half written says so, with the way to save it. While Nonlinear
     doesn't answer nothing is sent, and it stays a draft. */
-export function SavedText({ label, writing, must, placeholder, width, off, isSaving }: SavedTextProps) {
+export function SavedText({ label, lines, writing, must, placeholder, width, off, isSaving }: SavedTextProps) {
   const [isIn, setIn] = useState(false)
-  const field = useRef<HTMLInputElement>(null)
+  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
   const isMissing = must !== undefined && writing.value.trim() === ''
   return (
     <div
       className="project-set-text"
       onKeyDown={(event) => {
-        if (event.key !== 'Enter') return
+        if (event.key !== 'Enter' || (lines !== undefined && !event.metaKey)) return
         event.preventDefault()
         if (!isMissing && off === undefined) writing.saveShown()
       }}
@@ -37,6 +39,7 @@ export function SavedText({ label, writing, must, placeholder, width, off, isSav
         hideLabel
         look="medium"
         inputRef={field}
+        {...(lines !== undefined && { lines })}
         {...(placeholder !== undefined && { placeholder })}
         {...(width !== undefined && { width })}
         value={writing.value}

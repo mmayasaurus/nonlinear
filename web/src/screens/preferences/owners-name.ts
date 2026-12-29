@@ -33,7 +33,9 @@ function send(store: Store, undoing: Undoing, name: string, from: string | null,
   undoing.sent(store.send({ owner: { call_owner: { name, from } } }, (events) => {
     undoing.noted(events ?? [], [], 'Your name was changed.')
     const left = store.drafts(ABOUT).drafts[NAME]
-    if (left && left.text === typed) store.putAway(ABOUT, NAME, left.text)
+    // Another name comes after this one. So whoever has gone back to this one wrote it anew.
+    const isPassed = store.unsaved().some((one) => isOnItsWay(one) && ownerName(one.op) !== name)
+    if (left && left.text === typed && !isPassed) store.putAway(ABOUT, NAME, left.text)
     else if (left) {
       // Somebody has written on. That goes on from the name that is there now.
       store.write(ABOUT, NAME, null)
