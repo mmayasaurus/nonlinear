@@ -66,7 +66,18 @@ enum Other {
 }
 
 fn main() -> ExitCode {
-    let asked = Asked::parse();
+    let asked = match Asked::try_parse() {
+        Ok(asked) => asked,
+        Err(error) => {
+            // By itself it would end with 2, and that says here that nothing was found wrong.
+            let _ = error.print();
+            return if error.use_stderr() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            };
+        }
+    };
     let done = match (asked.other, asked.kit) {
         (Some(Other::Key), _) => key(),
         (

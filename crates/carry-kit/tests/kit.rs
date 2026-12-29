@@ -311,6 +311,24 @@ impl Drop for Stopped {
     }
 }
 
+/// 2 says that nothing was found wrong. A command that nobody can read has found nothing at all.
+#[test]
+fn a_command_that_cant_be_read_is_a_failure() {
+    for (words, code) in [
+        (&["--again"][..], 1),
+        (&["--use-up-day", "http://127.0.0.1:1"], 1),
+        (&[], 1),
+        (&["--help"], 0),
+    ] {
+        let ran = Command::new(env!("CARGO_BIN_EXE_carry-kit"))
+            .args(words)
+            .output()
+            .unwrap();
+        assert_eq!(ran.status.code(), Some(code), "{words:?}");
+        assert_eq!(ran.stdout.is_empty(), code == 1, "{words:?}");
+    }
+}
+
 fn start(folder: &Path, port: u16) -> (Stopped, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_kit-carrier"))
         .env_clear()

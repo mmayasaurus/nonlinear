@@ -53,7 +53,8 @@ CARRY_KIT_HOME="$KEY" cargo run -p nonlinear-carry-kit -- http://127.0.0.1:8080
 ```
 
 The kit exits 0 only when every check says "ok". It exits 1 if anything is
-wrong. If nothing failed but any check still says "not looked at", it exits 2.
+wrong, also with the command itself. If nothing failed but any check still says
+"not looked at", it exits 2.
 The last line counts the checks left out. Read the reasons above it and try again.
 Even a part the carrier doesn't offer counts as left out.
 
