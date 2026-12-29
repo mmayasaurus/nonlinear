@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { atTyped, sinceChoices, typedTime, untilChoices, untilSaid } from './times.ts'
+import { atTyped, beginsTime, sinceChoices, typedTime, untilChoices, untilSaid } from './times.ts'
 
 const at = (hour: number, minute = 0, day = 29) => new Date(2026, 11, day, hour, minute).getTime()
 const offered = (now: number) => untilChoices(now).map(({ name, note }) => `${name} ${note}`.trim())
@@ -40,6 +40,10 @@ describe('a time that somebody types', () => {
   })
   it.each(['', '6', '25:00', '13 pm', '0 am', '6:60', 'later', '6:3'])('“%s” is none', (text) => {
     expect(typedTime(text)).toBeUndefined()
+  })
+  it('is no mistake while somebody is in the middle of it', () => {
+    expect(['6', '18', '6:', '6:3', 'no', 'mid'].map(beginsTime)).toEqual(Array(6).fill(true))
+    expect(['', '6 pm', '18:30', 'six', '6:99', '123', 'later'].map(beginsTime)).toEqual(Array(7).fill(false))
   })
   it('stands on its day', () => {
     expect(atTyped('2026-12-30', '9 am')).toBe(at(9, 0, 30))

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes, sayHeld } from './gallery.ts'
+import { expectNoBarriers, palettes, pointAt, sayHeld, twice } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff, expectWellMade } from './well-made.ts'
 
 // "Who is there" and what belongs to it, with made-up agents and no server: `gallery.html?only=there`.
@@ -145,9 +145,14 @@ test('nobody takes the focus back from somebody who went somewhere else', async 
 test('when an agent leaves the crew, the next line has the focus, and a key that was on its way does nothing', async ({ page }) => {
   await open(page)
   await line(page, 1).focus()
-  await meanwhile(page, 'agent-gone')
+  // Enter comes in the same moment in which the line goes.
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent('gallery-do', { detail: 'agent-gone' }))
+  })
   await expect(row(page, 1)).toHaveCount(0)
+  await page.keyboard.press('Enter')
   await expect(row(page, 2)).toBeFocused()
+  await expect(page.getByRole('complementary')).toHaveCount(0)
 })
 
 test('the strip of an agent closes, and its line has the focus', async ({ page }) => {
@@ -207,6 +212,11 @@ test.describe('pausing', () => {
       await expect(dialog(page)).toContainText(says)
       await expect(button(page, 'Pause')).toBeDisabled()
     }
+    // In the middle of a time nobody is told that it is wrong.
+    await time.fill('6')
+    await expect(dialog(page)).toContainText('Such as 6:30 PM, or 18:30.')
+    await expect(dialog(page)).not.toContainText('That isn’t a time.')
+    await expect(button(page, 'Pause')).toBeDisabled()
     await time.fill('19:30')
     await expect(button(page, 'Pause until 7:30 PM')).toBeEnabled()
     await button(page, /change the day/).click()
@@ -455,6 +465,31 @@ test.describe('stopping everything', () => {
     await expect(page.locator('.stopped-bar').getByRole('status')).toBeEmpty()
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
   })
+})
+
+test('the second half of a double press never sends a second time, nor presses what comes up', async ({ page }) => {
+  /** Two presses of a mouse, a tenth of a second apart. */
+  const double = async (name: string) => {
+    await pointAt(page, button(page, name))
+    await twice(page, 100)
+  }
+  await open(page)
+  await button(page, 'Pause…').click()
+  await expect(button(page, 'Pause until 6:00 PM')).toBeEnabled()
+  await double('Pause until 6:00 PM')
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(sent(page)).toHaveCount(1)
+  await takeBack(page)
+  await page.clock.runFor(1600)
+  await double('Take back 5 changes')
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(sent(page).filter({ hasText: 'take_back' })).toHaveCount(1)
+  await button(page, 'Stop everything').click()
+  await expect(button(page, 'Stop everything now')).toBeEnabled()
+  await double('Stop everything now')
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(sent(page).filter({ hasText: 'stop' })).toHaveCount(1)
+  await expect(page.locator('.stopped-bar').getByRole('status')).toContainText('You stopped everything')
 })
 
 test.describe('talk between agents', () => {

@@ -60,6 +60,13 @@ export function typedTime(text: string): number | undefined {
   return (half === undefined ? h : (h % 12) + (half === 'p' ? 12 : 0)) * 60 + m
 }
 
+/** Whether it can still become a time: "6", "6:3", "6:30 p". Nobody is told that it is wrong while
+    they are in the middle of it. */
+export function beginsTime(text: string): boolean {
+  const words = text.trim().toLowerCase()
+  return typedTime(words) === undefined && (/^\d{1,2}(?:[:.]\d?)?$/.test(words) || (words !== '' && ('noon'.startsWith(words) || 'midnight'.startsWith(words))))
+}
+
 /** That time on a day as the core keeps it, "2026-12-30". Nothing if one of them isn't there. */
 export function atTyped(day: string, text: string): Ms | undefined {
   const minutes = typedTime(text)

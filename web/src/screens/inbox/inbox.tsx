@@ -294,7 +294,7 @@ function Circle({ circle, crew, row: rowOf, hrefOf, roomHref, onLeaveCircle, off
           </li>
         ))}
       </ol>
-      <div ref={acts}>
+      <div ref={acts} className="news-write">
         <div className="opened-acts">
           {roomHref && <Button look="primary" icon="comment" href={roomHref(circle)}>Say something</Button>}
           {onLeaveCircle && <Button off={off} onPress={() => { onLeaveCircle(circle) }}>Leave it</Button>}

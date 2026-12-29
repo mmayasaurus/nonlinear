@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, palettes, pointAt, press, until } from './gallery.ts'
+import { expectNothingCutOff } from './well-made.ts'
 
 const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingLines', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxCircle', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
 /** The screens with the most colors on them: these are looked at in every palette. */
@@ -1304,3 +1305,15 @@ test('two agents that went back and forth: what they said last, a way to their r
   }).toPass()
   await expect(page.getByRole('link', { name: 'Everyone', exact: true })).toBeVisible()
 })
+
+for (const [look, size] of [[{ mode: 'light' }, { width: 1280, height: 720 }], [{ mode: 'dark' }, { width: 1280, height: 720 }], [{ font: 'lexend' }, { width: 960, height: 640 }]] as const) {
+  test(`what two agents said when they went back and forth can be read, ${JSON.stringify(look)}`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await open(page, 'InboxCircle', look)
+    await option(page, /in the room of TST-34/).click()
+    await title(page, 'agent-g and agent-f went back and forth 3 times')
+    await standsStill(page)
+    await expectNoBarriers(page)
+    await expectNothingCutOff(page, '.opened')
+  })
+}
