@@ -425,10 +425,14 @@ test('closer and further away, and the credit leads outside of the window', asyn
   const credit = page.getByRole('link', { name: 'React Flow attribution' })
   await expect(credit).toBeVisible()
   const here = page.url()
+  // By itself such a link opens another window, and that comes only later. So this asks the press.
+  const isStopped = page.evaluate(() => new Promise((done) => {
+    window.addEventListener('click', (event) => { done(event.defaultPrevented) }, { once: true })
+  }))
   await credit.click()
+  expect(await isStopped).toBe(true)
   expect((await page.evaluate(() => window.mapped.links)).join()).toMatch(/^https:\/\/reactflow\.dev/)
   expect(page.url()).toBe(here)
-  expect(page.context().pages()).toHaveLength(1)
 })
 
 test('1,000 lines among 5,000 issues are drawn quickly, and the window never stands still', async ({ page }) => {
