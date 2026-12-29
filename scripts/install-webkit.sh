@@ -49,7 +49,8 @@ run_with_limit() {
       --property=RuntimeMaxSec="$limit" --property=TimeoutStopSec="$grace" -- /bin/bash -ec '
         if [ "$1" -gt 1 ]; then
           echo "Finishing any interrupted package installs."
-          sudo dpkg --configure -a || sudo apt-get install --fix-broken --no-remove -y
+          sudo dpkg --configure -a || true
+          sudo apt-get install --fix-broken --no-remove -y
         fi
         shift
         exec "$@"
