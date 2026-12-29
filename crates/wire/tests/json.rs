@@ -29,6 +29,16 @@ fn a_call_reads_as_it_is_written() {
         json!({ "claim": { "id": "TST-1", "anyway": false, "with": ["TST-2"] } }),
         json!({ "heard": { "sign": "file_change" } }),
         json!({ "owner": "back_up_now" }),
+        json!({ "name_in_folder": { "name": "agent-a", "folder": "/work/new" } }),
+        json!({ "name_in_folder": {
+            "name": "agent-a", "folder": "/work/new", "repo_unknown": true,
+        } }),
+        json!({ "name_in_folder": {
+            "name": "agent-a", "folder": "/work/new", "repo": "/work/repo/.git",
+        } }),
+        json!({ "window": "name_folders" }),
+        json!({ "window": { "ask_about_folders": { "on": false } } }),
+        json!({ "window": { "answer_name_folder": { "id": 3, "counts": true } } }),
         json!({ "window": "drafts" }),
         json!({ "window": { "drafts_named": { "keys": ["draft.TST-1.comment"] } } }),
         json!({ "window": { "set_draft": {
@@ -73,6 +83,8 @@ fn a_call_reads_as_it_is_written() {
         } } } }),
         json!({ "owner": { "call_owner": { "name": "Skipper" } } }),
         json!({ "owner": { "call_owner": { "name": null } } }),
+        json!({ "owner": { "call_owner": { "name": "Skipper", "from": null } } }),
+        json!({ "owner": { "call_owner": { "name": null, "from": "Skipper" } } }),
         json!({ "window": { "before_join": { "from": 1, "into": 2 } } }),
         json!({ "create": { "anyway": false, "issue": {
             "team": "TST", "title": "All at once", "description": "", "kind": null,
@@ -309,7 +321,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         "priority": 1, "type": "bug", "area": null, "project": 2, "parent": "TST-7",
         "labels": [3, 5], "owners": ["owner", "agent-a"],
         "claim": { "crew": "agent-a", "kind": "work", "since": 1, "last_heard": 2,
-                   "running_quiet": false },
+                   "running_quiet": false, "ends_at": 3 },
         "flags": [ "stuck", "waiting_on_you", "needs_your_check", "needs_owner", "running_quiet",
                    { "blocked": { "by": ["TST-2"] } }, { "same_files": { "with": ["TST-3"] } },
                    "flagged" ],
@@ -318,6 +330,7 @@ fn rows_and_what_they_come_with_look_like_this() {
                     "from_outside": false }],
         "pulls_in_all": 12, "due_on": "2026-12-31", "order": -1.5, "outside": false, "created_at": 1,
         "updated_at": 2, "finished_at": null,
+        "created_by": "agent-a",
     });
     let read: IssueRow = from_value(row.clone()).unwrap();
     // In the order in which they are shown.
@@ -339,6 +352,8 @@ fn rows_and_what_they_come_with_look_like_this() {
     let line = json!({
         "event": 9, "step": 8, "at": 1, "by": "agent-a", "issue": "TST-1", "what": "issue.status",
         "before": "To do", "after": null, "can_undo": false, "undone": true, "outside": true,
+        "together": 2, "undone_by": "owner",
+        "why_not": "This was taken back already, so nothing changed.",
     });
     let read: HistoryLine = from_value(line.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), line);
@@ -378,9 +393,9 @@ fn what_the_page_about_the_crew_gets_looks_like_this() {
         "held_by": [["TST-1", "a session"]], "all": 30,
     });
     let crew = json!({ "id": 1, "name": "agent-a", "family": "one", "portrait": null,
-                       "strengths": "", "account": "Claude", "teams": ["TST"], "teams_in_trash": [] });
-    let member = json!({ "crew": crew, "on_shift": true, "working": false, "last_heard": 5,
-                         "work": work });
+                       "strengths": "", "account": "Claude", "teams": ["TST"], "teams_in_trash": [],
+                       "on_shift": true });
+    let member = json!({ "crew": crew, "working": false, "last_heard": 5, "work": work });
     let read: CrewMember = from_value(member.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), member);
     let became = [
@@ -542,7 +557,7 @@ fn chats_look_like_this() {
     ]));
     same::<nonlinear_wire::ChatSent>(json!([{"said":5,"waiting":[2,4]}]));
     same::<ChatPage>(json!([{
-        "limit": null,
+        "limit": { "name": "5 hours", "used": 12.5, "full_again": 123, "runs_out": null },
         "chat": row, "tuning": { "effort": "high", "fast": false, "stop": ["a"] },
         "instructions": "Be short.",
         "said": [

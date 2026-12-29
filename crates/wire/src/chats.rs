@@ -208,6 +208,23 @@ pub struct ChatPage {
 #[serde(transparent)]
 pub struct Tuning(pub BTreeMap<String, Value>);
 
+impl Tuning {
+    /// The same after a change: it sets what it names, `null` takes one away, and every
+    /// other one stays.
+    #[must_use]
+    pub fn changed(&self, change: &Self) -> Self {
+        let mut all = self.clone();
+        for (name, value) in &change.0 {
+            if value.is_null() {
+                all.0.remove(name);
+            } else {
+                all.0.insert(name.clone(), value.clone());
+            }
+        }
+        all
+    }
+}
+
 /// The window chooses a model by its number in the server's list. Only the server
 /// makes a `NewChat` with a name and a place.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -242,10 +259,13 @@ pub enum ChatOp {
     Stop {
         chat: i64,
     },
+    /// Only what the owner changed. Every setting that isn't named stays as it is, whatever
+    /// this window knows of it. `null` takes one back to its usual.
     Tune {
         chat: i64,
         tuning: Tuning,
-        instructions: String,
+        /// `null`: they stay as they are.
+        instructions: Option<String>,
     },
     Model {
         chat: i64,

@@ -236,7 +236,7 @@ impl App {
                     Ok(conn.query_row(sql, [], |row| row.get(0))?)
                 })?;
             }
-            crate::chat_folders::clear_folders(&store, &settings.log);
+            crate::chat_folders::clear_folders(&store, &settings.log, |_| true);
             crate::talk::run::end_leftovers(store.dir(), &settings.log);
         }
         let mut engines = settings.engines.clone();
@@ -350,7 +350,7 @@ impl App {
             No::Nothing => Refusal::new(
                 StatusCode::NOT_FOUND,
                 "Nonlinear has nothing at that address. The server may be older than the command \
-                 that asked. Stop Nonlinear, and start it again from the same version.",
+                 that asked. Ask the owner to quit Nonlinear and open it again. Carry on with your work.",
             ),
         }
     }

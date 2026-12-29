@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { openGallery } from './gallery.ts'
+import { openGallery, openStill } from './gallery.ts'
 
 // What can't be used now, and says why.
 
@@ -26,6 +26,7 @@ const all = (page: Page): Record<string, Locator> => ({
   'a tick': part(page).getByRole('checkbox', { name: 'Shown to work' }),
   'a switch': part(page).getByRole('switch', { name: 'Pause the work' }),
   'segments': part(page).getByRole('radiogroup', { name: 'Height of a row' }).getByRole('radio', { name: 'Roomy' }),
+  'a slider': part(page).getByRole('slider', { name: 'How much' }),
   'a field': part(page).getByRole('textbox', { name: 'Title' }),
   'an empty field': part(page).getByRole('textbox', { name: 'Say it your way' }),
   'a long field': part(page).getByRole('textbox', { name: 'What it is about' }),
@@ -67,7 +68,8 @@ test('Tab reaches everything that is off, and each says why', async ({ page }) =
 test('the pointer shows why, and takes it away again', async ({ page }) => {
   await openGallery(page)
   for (const [what, one] of Object.entries(all(page))) {
-    const shown = ['a tick', 'a switch', 'choices'].includes(what) ? one.locator('xpath=ancestor::label') : one
+    const around = what === 'a slider' ? 'div[@data-off]' : 'label'
+    const shown = ['a tick', 'a switch', 'choices', 'a slider'].includes(what) ? one.locator(`xpath=ancestor::${around}`) : one
     await shown.scrollIntoViewIfNeeded()
     await shown.hover()
     await expect(tip(page), what).toHaveText(words)
@@ -97,13 +99,13 @@ test('nothing that is off does anything', async ({ page }) => {
       open: document.querySelectorAll('.pop').length,
       said: document.querySelector('[role=status]')?.textContent,
       picked: [...box.querySelectorAll('.picker-words')].map((one) => one.textContent),
-      ticked: [...box.querySelectorAll('input')].map((one) => (one.type === 'text' ? one.value : one.checked)),
+      ticked: [...box.querySelectorAll('input')].map((one) => (['text', 'range'].includes(one.type) ? one.value : one.checked)),
       written: box.querySelector('textarea')?.value,
       chosen: [...box.querySelectorAll('.segment')].map((one) => one.getAttribute('aria-checked')),
     }))
   const before = await state()
   expect(before).toMatchObject({ open: 0, said: '', picked: ['High', 'High'], chosen: ['true', 'false'] })
-  expect(before.ticked).toHaveLength(6)
+  expect(before.ticked).toHaveLength(7)
   for (const [what, one] of Object.entries(all(page))) {
     await one.click({ force: true })
     expect(await state(), `${what}, a press`).toEqual(before)
@@ -181,6 +183,25 @@ test('what goes off while it is open closes, and says why', async ({ page }) => 
   await keys(page, 'Escape')
   await expect(page.locator('.pop')).toHaveCount(0)
   await expect(part(page).getByRole('button', { name: 'What is behind it' })).toBeFocused()
+})
+
+test('if the line of a menu goes off right after the menu beside it was closed, the keys go on in the first one', async ({ page }) => {
+  await openStill(page)
+  const change = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-answers')))
+  await change()
+  await part(page).getByRole('button', { name: 'What is behind it' }).focus()
+  await keys(page, 'Enter', 'ArrowDown', 'ArrowDown', 'ArrowRight')
+  await page.clock.runFor(100)
+  await expect(page.getByRole('menuitem', { name: 'agent-a' })).toBeFocused()
+  // Closed by a key, the line has the focus at once. VoiceOver closes it with a button that nobody
+  // sees. Then it only comes back with the next picture, and none comes while the clock stands still.
+  await page.locator('.pop').last().getByRole('button', { name: 'Dismiss' }).last().dispatchEvent('click')
+  await expect(page.locator('.pop')).toHaveCount(1)
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY')
+  await change()
+  await expect(page.getByRole('menuitem', { name: 'Give it to' })).toContainText(words)
+  await page.clock.runFor(100)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role=menu]')?.getAttribute('aria-label'))).toBe('More')
 })
 
 test('a small window that hangs in another one is off for the reason of that one too', async ({ page }) => {

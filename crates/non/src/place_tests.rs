@@ -19,7 +19,7 @@ fn worktree(folder: &Path) -> Option<PathBuf> {
 }
 
 /// Runs the real git, without anything that the person here has set up for it.
-fn git(folder: &Path, words: &[&str]) -> Result<String, String> {
+pub(crate) fn git(folder: &Path, words: &[&str]) -> Result<String, String> {
     let output = Command::new("git")
         .env_clear()
         .env("PATH", env::var_os("PATH").unwrap())
@@ -38,14 +38,14 @@ fn git(folder: &Path, words: &[&str]) -> Result<String, String> {
 }
 
 /// A new folder in another one, by its real path.
-fn folder(within: &Path, name: &str) -> PathBuf {
+pub(crate) fn folder(within: &Path, name: &str) -> PathBuf {
     let folder = within.canonicalize().unwrap().join(name);
     fs::create_dir_all(&folder).unwrap();
     folder
 }
 
 /// A repository with something in it, in a new folder.
-fn repository(within: &Path, name: &str) -> PathBuf {
+pub(crate) fn repository(within: &Path, name: &str) -> PathBuf {
     let top = folder(within, name);
     git(&top, &["init", "--quiet"]).unwrap();
     git(&top, &["commit", "--quiet", "--allow-empty", "-m", "One"]).unwrap();

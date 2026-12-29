@@ -1,0 +1,87 @@
+@layer screens {
+  .find-lines {
+    flex: 1;
+    min-height: 0;
+    padding: 8px 8px 10px;
+    overflow: auto;
+  }
+
+  .chat-find-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 9px 12px 10px;
+    border-radius: 8px;
+    line-height: 1.45;
+    cursor: default;
+    outline: none;
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-focused] {
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    > .mark {
+      flex: none;
+      margin-top: 1px;
+    }
+  }
+
+  .find-words {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .find-name {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-weight: 700;
+  }
+
+  .find-state,
+  .find-found,
+  .find-when {
+    color: var(--mut);
+    font-weight: 400;
+  }
+  .find-state,
+  .find-when {
+    flex: none;
+    font-size: 13px;
+  }
+  .find-when {
+    display: flex;
+    flex-direction: column;
+    max-width: 40%;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .chat-find-line[data-focused] :is(.find-state, .find-found, .find-when) {
+    color: var(--ink);
+  }
+
+  .find-foot {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 8px;
+    padding: 11px 18px;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 13px;
+
+    > span:first-child {
+      flex: 1;
+    }
+  }
+}

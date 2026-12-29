@@ -52,6 +52,12 @@ function replacedBy(label: number, labels: readonly LabelView[]) {
   return pick_one && group !== null ? labels.filter((one) => one.group === group && one.id !== label).map(({ id }) => id) : []
 }
 
+/** A label as an issue names it: with its group, if it is in one. Two groups can have a label of
+    the same name. */
+export function labelInFull({ group, name }: Pick<LabelView, 'group' | 'name'>): string {
+  return group === null ? name : `${group} › ${name}`
+}
+
 /** A picker gives menu order, so put the new choices on last. A draft already has them
     in the order they were picked. In either case the last one of a pick-one group stays. */
 export function pickedLabels(labels: readonly LabelView[], picked: readonly number[], before: readonly number[] = []) {
@@ -106,7 +112,7 @@ export function isAllAsSent(row: IssueRow, edits: readonly Edit[]): boolean {
 // height. Any edit can change updated_at. A move, a claim and the flags have rules below.
 const named = [
   'id', 'team', 'title', 'type', 'area', 'status', 'priority', 'due_on', 'project', 'parent', 'owners', 'labels',
-  'done_means', 'children', 'files', 'pulls', 'pulls_in_all', 'comments', 'outside', 'created_at',
+  'done_means', 'children', 'files', 'pulls', 'pulls_in_all', 'comments', 'outside', 'created_by', 'created_at',
 ] as const
 
 /** Whether an issue is by now as it was sent from here, and nobody else changed it in the same

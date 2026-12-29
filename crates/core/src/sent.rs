@@ -52,6 +52,7 @@ impl Store {
     /// Takes away the files that were sent a day ago or longer and that nobody has attached
     /// since. For whoever runs the store, once in a while.
     pub fn forget_unattached(&self) -> Result<(), CoreError> {
+        let check = self.before_pause();
         let now = self.now();
         let (old, receipts) = self.read(|conn| {
             let receipts: bool = conn.query_row(
@@ -65,17 +66,21 @@ impl Store {
             return Ok(());
         }
         let taken = self.while_nobody_writes(|conn| {
-            if self.is_going_back() {
+            if check().is_err() {
                 return Ok(());
             }
             // Asked again, now that nobody can attach one or send it anew.
             let old = sent_before(conn, now - UNATTACHED)?;
             let needed = needed(conn, now)?;
             let files = old.iter().filter(|(sha, _)| !needed.contains(sha));
-            take_away(self, files.map(|(sha, written)| (sha.as_str(), *written)))
+            take_away(
+                self,
+                files.map(|(sha, written)| (sha.as_str(), *written)),
+                &check,
+            )
         });
         self.without_history(|tx| {
-            if self.is_going_back() {
+            if check().is_err() {
                 return Ok(());
             }
             tx.conn.execute(

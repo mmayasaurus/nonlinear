@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use nonlinear_core::GoingBack;
 use nonlinear_server::{Desk, MacNotice, Opened, Told};
 use nonlinear_wire::{
-    AiProgram, MacShows, SignInTo, before_the_folder, for_a_shell, is_readable_line,
+    AiProgram, MacShows, NO_PROFILES, SignInTo, before_the_folder, for_a_shell, is_readable_line,
 };
 use tempfile::TempDir;
 
@@ -241,9 +241,19 @@ impl Desk for Mac {
 
     fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String> {
         let (name, words) = sign_in(to);
+        let mut words = words.to_owned();
+        if let SignInTo::Ai { program, .. } = to {
+            let paid = nonlinear_wire::paid().collect::<Vec<_>>().join(" ");
+            let mut setup = format!("\nunset {paid}\n");
+            // Signing in and asking about the sign-in must see the same profiles.
+            if program == AiProgram::Claude {
+                setup.push_str(&format!("export ANTHROPIC_CONFIG_DIR={NO_PROFILES}\n"));
+            }
+            words = words.replacen('\n', &setup, 1);
+        }
         let words = match folder {
-            Some(folder) => in_its_folder(to, words, folder)?,
-            None => words.to_owned(),
+            Some(folder) => in_its_folder(to, &words, folder)?,
+            None => words,
         };
         self.sign_in_with(name, &words)
             .map_err(|error| error.to_string())

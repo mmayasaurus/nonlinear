@@ -70,7 +70,7 @@ const shown = (by: string, at: number, id: number, name: string): Partial<DoneMe
 
 let event = 0
 const did = (at: number, by: string, what: string, before: string | null = null, after: string | null = null, outside = false): HistoryLine => ({
-  event: ++event, at, by, issue: null, what, before, after, can_undo: false, outside, step: null, undone: false,
+  event: ++event, at, by, issue: null, what, before, after, can_undo: false, outside, step: null, together: 0, undone: false, undone_by: null, why_not: null,
 })
 
 const plain: IssueView = {
@@ -78,7 +78,7 @@ const plain: IssueView = {
   description: 'Today an agent checks who owns an issue, then takes it. If two do that at the same moment, both think they won. Make it one step: the first agent gets the issue and the second is told who has it.',
   type: 'Bug', area: 'Claims', status: 'In progress', status_kind: 'progress', stuck: null, stuck_at: null, stuck_by: null,
   priority: 1, estimate: null, due_on: day(2), project: 1, parent: 'TST-2', labels: ['Database'],
-  claim: { crew: 'agent-a', kind: 'work', since: ago(12 * MIN), last_heard: ago(2 * MIN), running_quiet: false },
+  claim: { crew: 'agent-a', kind: 'work', since: ago(12 * MIN), last_heard: ago(2 * MIN), running_quiet: false, ends_at: ago(-28 * MIN) },
   needs_owner: false, owners: ['agent-c'], blocked_by: [],
   done_means: [
     line(1, 'The second agent is refused, with the owner’s name', shown('agent-a', ago(9 * MIN), 1, 'claim-test.csv')),
@@ -144,7 +144,7 @@ const stuck: Sample = {
     ...plain, id: 'TST-21', title: 'Bring issues over from the old tracker',
     description: 'Fetch every issue from the old tracker and file it here, with its comments, labels and people. Nothing over there is changed.',
     stuck: 'It stops after the first page every time.', stuck_at: ago(25 * MIN), stuck_by: 'agent-c', priority: 2, due_on: day(-2), type: 'Feature', area: 'Import', labels: ['Import'], waiting: true,
-    claim: { crew: 'agent-c', kind: 'work', since: ago(HOUR), last_heard: ago(2 * MIN), running_quiet: false }, parent: null,
+    claim: { crew: 'agent-c', kind: 'work', since: ago(HOUR), last_heard: ago(2 * MIN), running_quiet: false, ends_at: ago(-28 * MIN) }, parent: null,
     done_means: [line(1, 'Every issue is here, with its comments'), line(2, 'Running it twice adds nothing twice'), line(3, 'What couldn’t come over is listed')],
     attachments: [file(4, 'import-log.txt', 'agent-c', ago(4 * MIN)), file(5, 'marker-test.csv', 'agent-c', ago(11 * MIN), 2)],
     comments: [{ id: 3, author: 'agent-c', kind: 'comment', body: 'It fetched 25 issues and stopped.', outside: false, at: ago(30 * MIN), attachment: null, gone_file: null }],

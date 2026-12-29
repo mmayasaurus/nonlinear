@@ -157,8 +157,27 @@ for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) delete wind
     assert!(windows.contains(script), "{windows}");
 }
 
-/// The script above does the same as the last of these, so no try would notice if one of the two
-/// went. A later macOS may keep only one.
+/// A try can leave out a wall, to see what another one holds alone. In every other app all of them
+/// stand, and no try would notice if they didn't.
+#[test]
+fn only_a_try_leaves_out_a_wall() {
+    let always = "
+pub fn stands(_wall: &str) -> bool {
+    #[cfg(feature = \"trial\")]
+    return crate::trial::has(_wall);
+    #[cfg(not(feature = \"trial\"))]
+    true
+}
+";
+    assert!(sources()["mac.rs"].contains(always));
+    assert_eq!(with("trial::has").values().sum::<usize>(), 1);
+    // The script, and in mac.rs the list and the switches.
+    let asked = [("mac.rs".to_owned(), 2), ("windows.rs".to_owned(), 1)];
+    assert_eq!(with("stands(\""), BTreeMap::from(asked));
+}
+
+/// The script above does the same as the last of these, and a later macOS may keep only one. The
+/// try `a_page_cant_call_another_computer` looks at each of them alone.
 #[test]
 fn what_could_carry_something_out_is_off() {
     let list = "const SWITCHED_OFF: [&str; 4] = [
@@ -481,9 +500,12 @@ fn packing_adds_only_what_goes_along() {
 
 #[test]
 fn only_three_files_talk_to_the_mac_itself() {
-    let unsafe_code = with("unsafe ");
-    let names: Vec<&str> = unsafe_code.keys().map(String::as_str).collect();
-    assert_eq!(names, ["mac.rs", "notice_center.rs", "trial.rs"]);
+    let allowed = ["mac.rs", "notice_center.rs", "trial.rs"];
+    for token in ["unsafe", "unsafe_code"] {
+        let found = with_word(token);
+        let names: Vec<&str> = found.keys().map(String::as_str).collect();
+        assert_eq!(names, allowed, "{token}");
+    }
 }
 
 /// A test or a try that got there would ask whoever sits at that Mac, and what they answer stays.
@@ -668,7 +690,12 @@ fn ci_installs_the_tools_that_the_script_asks_for() {
         // Else the cache would go on giving out the old one.
         let (_, tool) = install.split_once("install ").unwrap();
         let tool = tool.split(' ').next().unwrap().replace('@', "-");
-        let mut keys = ci.lines().filter(|line| line.trim().starts_with("key: "));
+        // Other jobs keep other things, so only the lines of this one count.
+        let (_, job) = ci.split_once("\n  app:\n").unwrap();
+        let job = job
+            .lines()
+            .take_while(|line| line.is_empty() || line.starts_with("   "));
+        let mut keys = job.filter(|line| line.trim().starts_with("key: "));
         let key = keys.next().unwrap();
         assert!(key.contains(&tool), "{key}");
         // It is kept under the same one.

@@ -19,4 +19,4 @@ team: string, name: string, kind: string, } } | { "add_label_to_team": NewLabel 
 /**
  * As in `Op::Create`.
  */
-blocked_by?: Array<string>, } } | { "call_owner": { name: string | null, } } | { "set_second_backup_folder": { folder: string | null, } } | "back_up_now";
+blocked_by?: Array<string>, } } | { "call_owner": { name: string | null, from?: string | null, } } | { "set_second_backup_folder": { folder: string | null, } } | "back_up_now";

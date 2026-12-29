@@ -145,6 +145,20 @@ fn wait_for_the_mac() {
     }
 }
 
+/// While this is so, the end of the app goes no further than to where its server is told to stop.
+static END_WAITS: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+/// The app calls this in the middle of its end. The next one that somebody opens can't have the
+/// folder until this lets go, however long it takes to start.
+pub fn wait_at_the_end() {
+    let (waits, told) = &END_WAITS;
+    let waits = waits.lock().unwrap_or_else(PoisonError::into_inner);
+    if *waits {
+        say(&json!({ "asked": { "an_end_that_waits": null } }));
+        drop(told.wait_while(waits, |waits| *waits));
+    }
+}
+
 /// What takes long comes so many times sooner, if `NONLINEAR_TRIAL_SOONER` says so.
 pub fn sooner(long: Duration) -> Duration {
     let named = env::var("NONLINEAR_TRIAL_SOONER").ok();
@@ -327,6 +341,10 @@ pub fn listen(
             } else if let Some(hangs) = order["mac_hangs"].as_bool() {
                 *MAC_HANGS.0.lock().unwrap_or_else(PoisonError::into_inner) = hangs;
                 MAC_HANGS.1.notify_all();
+                json!(true)
+            } else if let Some(waits) = order["hold_the_end"].as_bool() {
+                *END_WAITS.0.lock().unwrap_or_else(PoisonError::into_inner) = waits;
+                END_WAITS.1.notify_all();
                 json!(true)
             } else if let Some(lines) = order.get("over") {
                 notices
@@ -580,6 +598,11 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
             LAST_INPUT.store(order["seconds"].as_u64().unwrap_or(0), Ordering::Relaxed);
             json!(true)
         }
+        "real_last_input" => {
+            // Without the time limit of `last_input`: a busy Mac may take longer, and is right.
+            let got = mac::ask_for_the_last_input();
+            json!((got != Duration::MAX).then_some(got.as_secs_f64()))
+        }
         "slow_disk" => {
             DISK.store(order["ms"].as_u64().unwrap_or(0), Ordering::Relaxed);
             json!(true)
@@ -590,6 +613,7 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
             json!(true)
         }
         "has_the_list" => on_main(|_| json!(mac::has_the_list())),
+        "switched_off" => on_main(|_| json!(mac::switched_off())),
         "has_licenses" => json!(crate::windows::has_licenses(app)),
         "identifier" => json!(app.config().identifier),
         _ => json!({ "error": "no such order" }),
