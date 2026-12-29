@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, palettes, paste, pointAt } from './gallery.ts'
+import { selectAll } from './keys.ts'
 
 // The page of an issue, with made-up issues and without a server. What it asks for stands in
 // a list that nobody sees: `calls`.
@@ -1051,7 +1052,7 @@ test.describe('Done means', () => {
     await expect(means.getByRole('button', { name: 'Save it' })).toBeVisible()
     // An empty one goes when it is left.
     await fields.click()
-    await page.keyboard.press('Meta+a')
+    await page.keyboard.press(selectAll)
     await page.keyboard.press('Backspace')
     await expect(fields).toBeFocused()
     await elsewhere.click()
@@ -1352,11 +1353,11 @@ test.describe('at the right', () => {
     expect((choices?.x ?? 0) + (choices?.width ?? 0)).toBeLessThanOrEqual((value?.x ?? 0) + 1)
     await page.keyboard.type('nothing like it')
     await expect(page.getByText('Nothing has this name.')).toBeVisible()
-    await page.keyboard.press('Meta+a')
+    await page.keyboard.press(selectAll)
     await page.keyboard.type('small')
     await page.getByRole('option', { name: 'Small' }).click()
     // Of this group an issue has only one. The other one comes off in the same step.
-    await page.keyboard.press('Meta+a')
+    await page.keyboard.press(selectAll)
     await page.keyboard.type('big')
     // It comes up where the last one was, so the pointer moves first, as a hand does.
     await page.mouse.move(5, 5)

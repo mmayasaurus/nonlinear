@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { selectAll, toEndOfLine } from './keys.ts'
 
 // Teams, projects, the shared brain, "Waiting on you" and "My issues": the page that ships, on a
 // real server with a real database.
@@ -550,7 +551,7 @@ test.describe('teams', () => {
     await expect(line(page, 'To do')).toContainText('Always shown')
     await expect(page.locator('.team-line').filter({ hasText: '1 issue' })).toHaveCount(1)
     await button(page, 'Backlog, change its name').click()
-    await field(page, 'Name of Backlog').press('Meta+a')
+    await field(page, 'Name of Backlog').press(selectAll)
     await page.keyboard.type('Some day, maybe')
     await page.keyboard.press('Enter')
     await expect(button(page, 'Some day, maybe, change its name')).toBeFocused()
@@ -611,7 +612,7 @@ test.describe('teams', () => {
     await button(page, 'Add it').click()
     const no = page.getByText('This team has a status called "To do" already.')
     await expect(no).toBeVisible()
-    await field(page, 'Name').press('Meta+ArrowRight')
+    await field(page, 'Name').press(toEndOfLine)
     await page.keyboard.type(' later')
     await expect(no).toHaveCount(0)
     await expect(field(page, 'Name')).toHaveValue('to do later')

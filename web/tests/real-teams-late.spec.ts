@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { button, file, heading, hold, pathOf } from './real-parts.ts'
+import { selectAll, toEndOfLine } from './keys.ts'
 
 // Teams, projects, the shared brain and "Waiting on you", when things don't come in the order in
 // which somebody expects them: a yes that is late, a window that was closed and opened again, a
@@ -73,7 +74,7 @@ test.describe('a yes closes only its own window', () => {
     await expect(dialog(of)).toHaveCount(0)
     await away(of)
     await button(of, /: add a status$/).click()
-    await field(of, 'Name').press('Meta+a')
+    await field(of, 'Name').press(selectAll)
     await of.keyboard.type('Wait for ')
     held.go('on')
     await expect(line(of, 'First')).toHaveCount(1)
@@ -89,7 +90,7 @@ test.describe('a yes closes only its own window', () => {
     await of.keyboard.press('Enter')
     await held.isHeld()
     // Without closing it: whoever writes on goes on with what is left.
-    await field(of, 'Name').press('Meta+a')
+    await field(of, 'Name').press(selectAll)
     await of.keyboard.type('Sec')
     held.go('on')
     await expect(line(of, 'First')).toHaveCount(1)
@@ -453,7 +454,7 @@ test.describe('while Nonlinear is away', () => {
     const list = await openWindow({ path: page.statuses, mayComplain: true })
     await field(general, 'Name').fill('Wo')
     await button(list, 'Backlog, change its name').click()
-    await field(list, 'Name of Backlog').press('Meta+a')
+    await field(list, 'Name of Backlog').press(selectAll)
     await list.keyboard.type('Some ')
     await nonlinear.kill()
     for (const of of [general, list]) await expect(of.getByText(/doesn’t answer/).first()).toBeVisible()
@@ -492,7 +493,7 @@ test.describe('while Nonlinear is away', () => {
       await expect(button(of, 'Save it')).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
     }
     // Whoever writes on is told by the field where the words are, and not twice.
-    await field(general, 'Name').press('Meta+ArrowRight')
+    await field(general, 'Name').press(toEndOfLine)
     await general.keyboard.type('en')
     await general.keyboard.press('Tab')
     await expect(field(general, 'Name')).not.toBeFocused()
