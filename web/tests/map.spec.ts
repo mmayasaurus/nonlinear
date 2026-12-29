@@ -43,6 +43,13 @@ const center = async (one: Locator) => {
   if (!at) throw new Error('It is not on the page.')
   return { x: at.x + at.width / 2, y: at.y + at.height / 2 }
 }
+/** Halfway along a line. The middle of the box around it can lie beside the line. */
+const middle = (one: Locator) => one.evaluate((its) => {
+  const path = its.querySelector('path')
+  if (!path) throw new Error('It has no line.')
+  const { x, y } = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM() ?? undefined)
+  return { x, y }
+})
 /** An agent does something meanwhile. */
 const agent = (page: Page, id: string, more: Partial<LinkedRow>) =>
   page.evaluate(([id, more]) => {
@@ -293,12 +300,7 @@ test('a press on a box that an agent renames meanwhile opens it: it is still the
 
 test('a line is chosen with a press and taken away, and one undo brings it back', async ({ page }) => {
   await open(page)
-  const { x, y } = await line(page, 'TST-14', 'TST-17').evaluate((one) => {
-    const path = one.querySelector('path')
-    if (!path) throw new Error('It has no line.')
-    const at = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM() ?? undefined)
-    return { x: at.x, y: at.y }
-  })
+  const { x, y } = await middle(line(page, 'TST-14', 'TST-17'))
   await page.mouse.click(x, y)
   const menu = page.getByRole('menu', { name: 'TST-17 waits for TST-14' })
   await expect(menu).toBeVisible()
@@ -309,6 +311,40 @@ test('a line is chosen with a press and taken away, and one undo brings it back'
   expect(await sent(page)).toEqual([unrelate('TST-14', 'TST-17')])
   await message(page).getByRole('button', { name: 'Undo it' }).click()
   await expect(line(page, 'TST-14', 'TST-17')).toBeVisible()
+})
+
+test('a line that an agent puts under a pointer that hasn’t moved takes no press until it could be seen', async ({ page }) => {
+  await open(page)
+  const its = line(page, 'TST-14', 'TST-17')
+  const before = await page.evaluate(() => window.mapped.rows.find(({ id }) => id === 'TST-17')?.blocked_by ?? [])
+  const goes = async () => {
+    await agent(page, 'TST-17', { blocked_by: before.filter((id) => id !== 'TST-14') })
+    await expect(its).toHaveCount(0)
+  }
+  /** Where it stands once the map has come to rest. */
+  const comes = async () => {
+    await agent(page, 'TST-17', { blocked_by: before })
+    await expect(its).toBeVisible()
+    let last = await middle(its)
+    await expect.poll(async () => {
+      const [old, now] = [last, await middle(its)]
+      last = now
+      return old.x === now.x && old.y === now.y
+    }, { intervals: [300] }).toBe(true)
+    return last
+  }
+  // The map makes room for it, so where it will stand is known after the first time.
+  await goes()
+  const { x, y } = await comes()
+  await goes()
+  await page.mouse.move(x - 60, y - 60)
+  await page.mouse.move(x, y)
+  expect(await comes()).toEqual({ x, y })
+  await page.mouse.click(x, y)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.waitForTimeout(1_600)
+  await page.mouse.click(x, y)
+  await expect(page.getByRole('menu', { name: 'TST-17 waits for TST-14' })).toBeVisible()
 })
 
 test('a line is drawn and taken away by the keyboard alone', async ({ page }) => {
@@ -533,6 +569,21 @@ test('when an agent finishes the issue with the focus, the next one gets it, and
   await page.clock.runFor(1_000)
   await page.keyboard.press('Enter')
   expect(await page.evaluate(() => window.mapped.opened)).toEqual([now])
+})
+
+for (const [what, away] of [
+  ['finished', (page: Page) => agent(page, 'TST-14', DONE)],
+  ['trashed', (page: Page) => trash(page, 'TST-14')],
+] as const) test(`the button of an issue that is ${what} meanwhile passes the focus on, too`, async ({ page }) => {
+  await open(page)
+  await box(page, 'TST-14').focus()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Lines of TST-14' })).toBeFocused()
+  await away(page)
+  await expect(box(page, 'TST-14')).toHaveCount(0)
+  await expect.poll(() => focused(page)).toMatch(/^TST-/)
+  await page.keyboard.press('Enter')
+  expect(await opened(page)).toEqual([])
 })
 
 test('an issue that goes into the trash takes the focus with it, and the next key does nothing', async ({ page }) => {

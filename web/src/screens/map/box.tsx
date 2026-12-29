@@ -111,7 +111,8 @@ export function IssueBox({ data: { row, box, said, team, isInCircle, isStop, isB
       {!goesOn.isInstead && (
         <>
           {box.step !== null && <span className="map-step" aria-hidden="true">{box.step}</span>}
-          <span className="map-box-lines">
+          {/* Whoever is on one of these buttons is at this issue, too: if it goes, the next one gets the focus. */}
+          <span className="map-box-lines" data-key={row.id}>
             <IconButton icon="more" label={`Lines of ${row.id}`} size={26} excludeFromTabOrder={!isStop} onPress={() => { onLines(row.id) }} />
           </span>
         </>
@@ -119,6 +120,7 @@ export function IssueBox({ data: { row, box, said, team, isInCircle, isStop, isB
       {goesOn.more > 0 && box.step !== null && (
         <Button
           className="map-onward"
+          data-key={row.id}
           data-instead={goesOn.isInstead || undefined}
           aria-label={`${String(goesOn.more)} more of the longest chain, go on to ${chain[goesOn.isInstead ? box.step - 1 : box.step]?.id ?? ''}`}
           excludeFromTabOrder={!isStop}
@@ -128,7 +130,7 @@ export function IssueBox({ data: { row, box, said, team, isInCircle, isStop, isB
         </Button>
       )}
       {box.more > 0 && (
-        <Button className="map-more" aria-label={`${String(box.more)} more that hang on ${row.id}, draw them`} excludeFromTabOrder={!isStop} onPress={() => { onMore(row.id) }}>
+        <Button className="map-more" data-key={row.id} aria-label={`${String(box.more)} more that hang on ${row.id}, draw them`} excludeFromTabOrder={!isStop} onPress={() => { onMore(row.id) }}>
           {box.more} more
         </Button>
       )}

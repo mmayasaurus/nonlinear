@@ -20,7 +20,7 @@ export function Line({ sourceX, sourceY, targetX, targetY: middle, data }: EdgeP
   const targetY = middle + (data?.end ?? 0)
   const look = data?.isPicked ? 'picked' : data?.isChain ? 'chain' : data?.isHidden ? 'hidden' : 'usual'
   return (
-    <g className="map-line" data-look={look}>
+    <g className="map-line" data-look={look} data-takes-press>
       <BaseEdge path={pathOf({ x: sourceX, y: sourceY }, { x: targetX, y: targetY }, data?.wide ?? 0, data?.by)} interactionWidth={24} />
       <Head x={targetX} y={targetY} />
     </g>
