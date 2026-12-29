@@ -36,9 +36,12 @@ test('if every agent had a part in it, the last look is the owner’s', () => {
 
 test('which steps go side by side, in one sentence', () => {
   const all = waves([piece('a', 1), piece('b', 2, 'a'), piece('c', 3, 'a'), piece('d', 4, 'a'), piece('e', 1, 'b', 'c', 'd'), piece('f', 2, 'b', 'c', 'd')], 4)
-  expect(sideBySide(all)).toBe('Steps 2 to 4, and 5 and 6 side by side')
+  expect(sideBySide(all, null)).toBe('Steps 2 to 4, and 5 and 6 side by side')
+  // One at a time is never side by side, however many could be.
+  expect(sideBySide(all, 1)).toBe('')
   expect(widest(all)).toBe(3)
-  expect(sideBySide(waves([piece('a', 1), piece('b', 1)], 4))).toBe('')
+  expect(sideBySide(waves([piece('a', 1), piece('b', 1)], 4), 4)).toBe('')
+  expect(waves([piece('a', 1), piece('b', 1, 'a'), piece('c', 2, 'a'), piece('d', 3, 'b', 'c')], 1).map(({ title, sub }) => [title, sub])[1]).toEqual(['Then', 'one after the other'])
 })
 
 test('a plan that goes in a circle, or waits for what isn’t there, still shows all of its pieces', () => {

@@ -92,13 +92,17 @@ const withIt = ({ step }: DidLine, lines: readonly DidLine[]) => lines.filter((o
 /** The button of a line, or why it has none. All that one call did goes back together, so only
     the first of its lines has a button. `everything`: the lines of the whole message, because one
     call can change several issues. `asks`: some that go back with it stand somewhere else, so
-    somebody has to be asked first. */
-export function undoOf(line: DidLine, lines: readonly DidLine[], everything: readonly DidLine[] = lines): { button: string; asks: boolean } | { why: string } {
+    somebody has to be asked first. `isCut`: the same call also changed what this message doesn't
+    tell of, so nobody can say how many go back. */
+export function undoOf(line: DidLine, lines: readonly DidLine[], everything: readonly DidLine[] = lines): { button: string; asks: boolean; isCut: boolean } | { why: string } {
   if (!line.can_undo) return { why: 'Can’t be undone' }
   const [here, all] = [withIt(line, lines), withIt(line, everything)]
-  if (all.length < 2) return { button: 'Undo', asks: false }
+  const issues = new Set(all.flatMap(({ issue }) => (issue === null || issue === line.issue ? [] : [issue])))
+  // As in the history: the first event of a call gives all of them its number.
+  const isCut = line.step !== null && (line.together > issues.size || !everything.some(({ event }) => event === line.step))
+  if (all.length < 2 && !isCut) return { button: 'Undo', asks: false, isCut }
   if (here[0] !== line) return { why: 'Goes back with the lines beside it' }
-  return { button: all.length === 2 ? 'Undo both' : `Undo all ${String(all.length)}`, asks: all.length > here.length }
+  return { button: isCut ? 'Undo all' : all.length === 2 ? 'Undo both' : `Undo all ${String(all.length)}`, asks: isCut || all.length > here.length, isCut }
 }
 
 // ---------------------------------------------------------------- What it offers
@@ -306,15 +310,17 @@ export function fromTo(from: number, to: number, now: number): string {
   return `${isSame ? a.slice(0, -2).trim() : a} to ${b}`
 }
 
+/** Only what joins two small pictures to one gets through, and only between two of them. U+2800 isn't
+    hidden for Unicode, but looks like a space. */
+const hidden = /(?!(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}])\u200d(?=\p{Extended_Pictographic}))[\p{Cf}\p{Cc}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu
+
+/** A command, with every sign in sight. A line break is one too: what stands behind it is another
+    command, and no part of the first. */
+export const commandInSight = (text: string) => text.replace(hidden, (one) => `[U+${(one.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}]`)
+
 /** A text that a model wrote, with every letter in sight. In the frame in which a yes is given,
     nothing may stand there that nobody can see, or that turns the words around it. */
-export function allInSight(text: string): string {
-  return text
-    .replace(/[\p{Zl}\p{Zp}\r\n\t]+/gu, ' ')
-    // Only what joins two small pictures to one gets through, and only between two of them. U+2800
-    // isn't hidden for Unicode, but looks like a space.
-    .replace(/(?!(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}])\u200d(?=\p{Extended_Pictographic}))[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]/gu, (one) => `[U+${(one.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}]`)
-}
+export const allInSight = (text: string) => commandInSight(text.replace(/[\p{Zl}\p{Zp}\r\n\t]+/gu, ' '))
 
 /** What has changed, in a sentence for each piece whose state is another one now. */
 export function newsOf(before: readonly RunningPiece[], now: readonly RunningPiece[], goal: GoalView['state'] = 'running'): string {

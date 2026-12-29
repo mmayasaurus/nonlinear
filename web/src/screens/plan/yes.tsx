@@ -14,7 +14,7 @@ import { SheetHead, toTheTop } from './frame.tsx'
 import type { Covers, Doer, GoalView, PieceView, PlanShown } from './made-of.ts'
 import { sideBySide, waves } from './waves.ts'
 import { FaceOf, nameOf, type Everybody } from './who.tsx'
-import { allInSight, stepsOf, type LeadName } from './words.ts'
+import { allInSight, commandInSight, stepsOf, type LeadName } from './words.ts'
 import './plan.css'
 
 interface BehindYesProps {
@@ -73,8 +73,9 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
   const [stepsRead, stepsBox] = useRead(seal)
   const [restRead, restBox] = useRead(seal)
   const isRead = stepsRead && restRead
-  const [isTaken, setTaken] = useState(false)
-  const isBusy = (sending?.isSaving ?? false) || isTaken
+  /** The seal of the plan whose yes counted. Another plan is another question. */
+  const [taken, setTaken] = useState<string | null>(null)
+  const isBusy = (sending?.isSaving ?? false) || taken === seal
   const since = useRef(0)
   // Another plan, or something else that it covers, is another question.
   useLayoutEffect(() => {
@@ -91,7 +92,7 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
   }, [])
   const yes = () => {
     if (!isRead || isBusy || off !== undefined || isTooSoon(since.current)) return
-    onYes(seal, covers, () => { setTaken(true) })
+    onYes(seal, covers, () => { setTaken(seal) })
   }
   const set = (some: Partial<Covers>) => { setOwn((now) => ({ seal, chosen: { ...(now.seal === seal ? now.chosen : untouched), ...some } })) }
   const all = waves(plan.pieces, covers.at_once)
@@ -102,11 +103,11 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
     const it = box.current
     return () => {
       queueMicrotask(() => {
-        if (it?.isConnected === false && document.activeElement === document.body) toTheTop()?.focus()
+        if (it?.isConnected === false && document.activeElement === document.body) (toTheTop() ?? document.querySelector('main'))?.focus()
       })
     }
   }, [box])
-  const beside = sideBySide(all)
+  const beside = sideBySide(all, covers.at_once)
   return (
     <section
       ref={box}
@@ -150,7 +151,7 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
         <div ref={restBox} className="lead-yes-covers" role="group" aria-label="What your yes covers" tabIndex={0}>
           <div>
             <h3>What your yes covers</h3>
-            <CoversList {...{ covers, set, off }} offered={shown.covers} />
+            <CoversList {...{ covers, set, off }} offered={shown.covers} isDisabled={isBusy} />
             <div className="lead-yes-facts">
               <p>Anything else asks you first, here.</p>
               {covers.answers && <p>Answers on GitHub stand under your name, marked “Written by an agent”.</p>}
@@ -158,7 +159,7 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
                 {plan.costs_money ? <strong>Some of it costs money beyond your plans.</strong> : 'It uses your plans, never money.'}
                 {used && ` ${used.steps === 1 ? 'One step like this' : `${inWords(used.steps).replace(/^./, (one) => one.toUpperCase())} steps like these`} used about ${String(used.percent)}% of one week’s plan.`}
               </p>
-              {ready !== null && <p>Each new copy of the code begins with <code><Words>{allInSight(ready)}</Words></code></p>}
+              {ready !== null && <p>Each new copy of the code begins with <code><Words>{commandInSight(ready)}</Words></code></p>}
             </div>
           </div>
         </div>
@@ -210,6 +211,8 @@ interface CoversListProps {
   offered: Covers
   set: (some: Partial<Covers>) => void
   off: string | undefined
+  /** The yes is on its way. What it covers is what was sent. */
+  isDisabled: boolean
 }
 
 const numbers = [1, 2, 3, 4, 6, 8, 12]
@@ -222,7 +225,7 @@ const numbered = (all: readonly number[], now: number | null, says: (one: number
 ]
 const numberOf = (id: number | string) => (typeof id === 'number' ? id : null)
 
-function CoversList({ covers, offered, set, off }: CoversListProps) {
+function CoversList({ covers, offered, set, off, isDisabled }: CoversListProps) {
   const row = (name: string, picker: ReactNode) => (
     <div>
       <dt>{name}</dt>
@@ -230,7 +233,7 @@ function CoversList({ covers, offered, set, off }: CoversListProps) {
     </div>
   )
   const isSmall = useSyncExternalStore(onSmall, () => small.matches)
-  const usual = { look: 'plain', caret: true, none: 'Nothing', side: 'bottom end', off } as const
+  const usual = { look: 'plain', caret: true, none: 'Nothing', side: 'bottom end', off, isDisabled } as const
   return (
     <dl>
       {row('Agents at once', (
@@ -247,7 +250,7 @@ function CoversList({ covers, offered, set, off }: CoversListProps) {
           onChange={(free) => { set({ free }) }}
         />
       ))}
-      {row('The internet', (
+      {row('The internet', offered.addresses.length === 0 ? <span className="lead-yes-none">Nothing</span> : (
         <Picker
           {...usual}
           label="The internet"

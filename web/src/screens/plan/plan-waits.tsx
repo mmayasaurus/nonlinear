@@ -50,7 +50,8 @@ function One({ goal, plan, lead, face, crew, ownerName, saving, off, onWho, onWr
   const list = useNextLine()
   const all = waves(plan.pieces, plan.at_once)
   const count = plan.pieces.length
-  const first = [...new Set(all[0]?.pieces.slice(0, plan.at_once ?? undefined).flatMap(({ who }) => (who === 'owner' ? [] : nameOf(who, crew))))]
+  /** Whoever begins: each does one step at a time, and so many at most at once. */
+  const first = [...new Set(all[0]?.pieces.flatMap(({ who }) => (who === 'owner' ? [] : nameOf(who, crew))))].slice(0, plan.at_once ?? undefined)
   // More could be done side by side than there are agents.
   const isFew = crew.length > 0 && crew.length < Math.min(widest(all), plan.at_once ?? Infinity)
   const { least } = plan
@@ -69,7 +70,7 @@ function One({ goal, plan, lead, face, crew, ownerName, saving, off, onWho, onWr
           <p>
             <strong>Nothing has started.</strong>{' '}
             <Words>
-              {isFew
+              {isFew && first.length > 0
                 ? `With your yes, ${few(first)} ${first.length === 1 ? 'begins' : 'begin'}.`
                 : `With your yes ${lead.name} makes ${count === 1 ? 'this issue' : `these ${String(count)} issues`}${first.length === 0 ? '' : ` and starts ${few(first)}`}.`}
             </Words>

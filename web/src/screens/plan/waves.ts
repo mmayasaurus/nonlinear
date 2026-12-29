@@ -40,7 +40,7 @@ export function waves(pieces: readonly PieceView[], atOnce: number | null): Wave
     const isFresh = isLast && its.every(({ who }) => !others.has(who))
     const waits = i === 0 ? '' : before === 1 ? (isLast ? 'when it is proven' : '') : `when ${numbers[before] ?? 'all of them'} are proven`
     return {
-      title: i === 0 ? 'First' : isLast ? 'Last' : together !== false && agents > 1 ? 'Then, side by side' : 'Then',
+      title: i === 0 ? 'First' : isLast ? 'Last' : together !== false && beside > 1 ? 'Then, side by side' : 'Then',
       sub: isYours ? `${agentsBefore === 1 ? 'your agent' : agentsBefore === 2 ? 'both agents' : `all ${String(agentsBefore)} agents`} had a part in it, so this one is yours` : isFresh ? 'by somebody who did none of it' : together === false ? waits : together,
       pieces: its.map((piece) => ({ ...piece, number: ++number })),
     }
@@ -50,8 +50,9 @@ export function waves(pieces: readonly PieceView[], atOnce: number | null): Wave
 /** The most steps of a plan that could be done side by side if enough agents were there. */
 export const widest = (all: readonly Wave[]) => Math.max(0, ...all.map(({ pieces }) => pieces.length))
 
-/** "Steps 2 to 4 side by side", or nothing. */
-export function sideBySide(all: readonly Wave[]): string {
+/** "Steps 2 to 4 side by side", or nothing. `atOnce`: as for `waves`. */
+export function sideBySide(all: readonly Wave[], atOnce: number | null): string {
+  if (atOnce === 1) return ''
   const spans = all.flatMap(({ pieces }) => {
     const [first, last] = [pieces[0]?.number, pieces.at(-1)?.number]
     if (first === undefined || last === undefined || first === last || new Set(pieces.map(({ who }) => who)).size < 2) return []

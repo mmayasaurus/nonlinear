@@ -1,14 +1,16 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { priorities, PriorityMark, priorityName, StatusMark } from '../../icons/marks.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
-import { useGoesAway } from '../../parts/hanging.ts'
+import { restKeys, useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { toast } from '../../parts/toast.tsx'
 import type { ChangedSince } from '../../wire/ChangedSince.ts'
 import { UndoAll } from '../history/history.tsx'
+import { takenBackBy } from '../history/past.ts'
 import { UndoChanged } from '../history/undo-changed.tsx'
 import type { Did, DidLine } from './made-of.ts'
 import { changeInWords, undoOf } from './words.ts'
@@ -58,6 +60,22 @@ export function Changed({ did: { issue: id, at, lines }, all, titleOf, issue, wh
   const goAlong = asked ? everything.filter((one) => one.can_undo && one.step === asked.step) : []
   const about = [...new Set(goAlong.flatMap((one) => one.issue ?? []))]
   const close = () => { setAsking((now) => now && { ...now, isOpen: false }) }
+  // As in the history: somebody else has taken it back meanwhile, so there is nothing left to say yes to.
+  const [over, setOver] = useState<{ says: string } | null>(null)
+  if (asking?.isOpen && asked?.undone) {
+    setAsking({ ...asking, isOpen: false })
+    setOver({ says: takenBackBy(asked) })
+  }
+  useLayoutEffect(() => {
+    if (!over) return
+    // Somebody may be pressing a key for what was asked.
+    restKeys()
+    toast({ text: over.says })
+  }, [over])
+  /** All that one call did goes back together, so one undo of it is on its way for each of its lines. */
+  const isGoing = (line: DidLine) => everything.some((one) => (one.event === line.event || (line.step !== null && one.step === line.step)) && saving[undoPlace(one.event)]?.isSaving === true)
+  const undoOfAsked = asked && undoOf(asked, lines, everything)
+  const isCut = undoOfAsked !== undefined && 'isCut' in undoOfAsked && undoOfAsked.isCut
   return (
     <li className="lead-did">
       <section aria-label={`What ${who} changed`}>
@@ -80,8 +98,9 @@ export function Changed({ did: { issue: id, at, lines }, all, titleOf, issue, wh
               <Line
                 key={line.event}
                 {...{ line, undo, off }}
-                sending={saving[undoPlace(line.event)]}
-                isAsked={asks !== undefined}
+                isGoing={isGoing(line)}
+                refused={saving[undoPlace(line.event)]?.refused}
+                isAsked={asks?.event === line.event}
                 onUndo={() => {
                   if ('asks' in undo && undo.asks) setAsking({ event: line.event, isOpen: true })
                   else onUndo(line.event, null)
@@ -107,10 +126,10 @@ export function Changed({ did: { issue: id, at, lines }, all, titleOf, issue, wh
         <UndoAll
           isOpen={asking?.isOpen === true && !asked.undone}
           isPlain
-          isWhole
+          isWhole={!isCut}
           isOfOne={false}
           line={asked}
-          goes={{ others: Math.max(goAlong.length - 1, 0), issues: about.filter((one) => one !== asked.issue).length, isCut: false }}
+          goes={{ others: Math.max(goAlong.length - 1, 0), issues: about.filter((one) => one !== asked.issue).length, isCut }}
           issues={about.map((one) => ({ id: one, title: titleOf(one) }))}
           onClose={close}
           onUndo={() => {
@@ -129,14 +148,17 @@ interface LineProps {
   line: DidLine
   /** What its button says, or why it has none. */
   undo: ReturnType<typeof undoOf>
-  sending: Sending | undefined
+  /** It is on its way back, from here or with another line. */
+  isGoing: boolean
+  /** Why it wasn't taken back. */
+  refused: string | undefined
   /** The question about it is open, and says a no by itself. */
   isAsked: boolean
   off: string | undefined
   onUndo: () => void
 }
 
-function Line({ line, undo, sending, isAsked, off, onUndo }: LineProps) {
+function Line({ line, undo, isGoing, refused, isAsked, off, onUndo }: LineProps) {
   const { before, after, says } = changeInWords(line)
   const row = useRef<HTMLLIElement>(null)
   const value = (text: string) => (
@@ -154,12 +176,12 @@ function Line({ line, undo, sending, isAsked, off, onUndo }: LineProps) {
           {before !== undefined && after !== undefined && <> from {value(before)} to {value(after)}</>}
         </span>
         {!line.undone && 'button' in undo && (
-          <Undo says={undo.button} label={`${undo.button}: ${says}`} isPending={sending?.isSaving ?? false} off={off} onPress={onUndo} returnTo={() => row.current} />
+          <Undo says={undo.button} label={`${undo.button}: ${says}`} isPending={isGoing} off={off} onPress={onUndo} returnTo={() => row.current} />
         )}
         {!line.undone && 'why' in undo && <span className="unseen">{undo.why}</span>}
         <span role="status" className="lead-did-back">{line.undone && 'Taken back'}</span>
       </div>
-      <Refused what="Not taken back.">{isAsked ? undefined : sending?.refused}</Refused>
+      <Refused what="Not taken back.">{isAsked ? undefined : refused}</Refused>
     </li>
   )
 }

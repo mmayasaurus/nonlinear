@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { known, madeUp } from '../../gallery/made-up.ts'
 import type { DidLine, LiveIssue, RunningPiece, RunState } from './made-of.ts'
 import {
-  allInSight, ask, atTime, calledIn, changeInWords, failedDraft, farInWords, foundInWords, fromTo, goalDraft, goneFrom, groupsOf, intoLine, justChanged, leadName, leadsInWords, newLineOf, newsOf, noteDraft, offerTitle, oneLine, provenOf, runInWords, stateOf, timesOf, tookInWords, tryOf, undoOf,
+  allInSight, ask, atTime, calledIn, changeInWords, commandInSight, failedDraft, farInWords, foundInWords, fromTo, goalDraft, goneFrom, groupsOf, intoLine, justChanged, leadName, leadsInWords, newLineOf, newsOf, noteDraft, offerTitle, oneLine, provenOf, runInWords, stateOf, timesOf, tookInWords, tryOf, undoOf,
 } from './words.ts'
 
 const issue = (id: string): LiveIssue => {
@@ -72,19 +72,25 @@ test('a change says what was there and what is there since', () => {
 test('what one call did goes back together, so it has one button', () => {
   const [one, two, alone, never] = [line(1, { step: 1 }), line(2, { step: 1 }), line(3, {}), line(4, { can_undo: false })] as const
   const all = [one, two, alone, never]
-  expect(undoOf(one, all)).toEqual({ button: 'Undo both', asks: false })
+  expect(undoOf(one, all)).toEqual({ button: 'Undo both', asks: false, isCut: false })
   expect(undoOf(two, all)).toEqual({ why: 'Goes back with the lines beside it' })
-  expect(undoOf(alone, all)).toEqual({ button: 'Undo', asks: false })
+  expect(undoOf(alone, all)).toEqual({ button: 'Undo', asks: false, isCut: false })
   expect(undoOf(never, all)).toEqual({ why: 'Can’t be undone' })
   // Nobody knows which call it was.
-  expect(undoOf(line(5, { step: null }), [line(5, { step: null }), line(6, { step: null })])).toEqual({ button: 'Undo', asks: false })
+  expect(undoOf(line(5, { step: null }), [line(5, { step: null }), line(6, { step: null })])).toEqual({ button: 'Undo', asks: false, isCut: false })
 })
 
 test('what one call did to several issues goes back together, and says so on each of them', () => {
   const [one, other] = [line(1, { step: 1 }), line(2, { step: 1 })] as const
-  expect(undoOf(one, [one], [one, other])).toEqual({ button: 'Undo both', asks: true })
-  expect(undoOf(other, [other], [one, other])).toEqual({ button: 'Undo both', asks: true })
-  expect(undoOf(one, [one, other], [one, other])).toEqual({ button: 'Undo both', asks: false })
+  expect(undoOf(one, [one], [one, other])).toEqual({ button: 'Undo both', asks: true, isCut: false })
+  expect(undoOf(other, [other], [one, other])).toEqual({ button: 'Undo both', asks: true, isCut: false })
+  expect(undoOf(one, [one, other], [one, other])).toEqual({ button: 'Undo both', asks: false, isCut: false })
+  // The same call changed two more issues, and this message tells of one of them.
+  const far = { ...one, together: 2 }
+  expect(undoOf(far, [far], [far, other])).toEqual({ button: 'Undo all', asks: true, isCut: true })
+  expect(undoOf(far, [far], [far])).toEqual({ button: 'Undo all', asks: true, isCut: true })
+  // Or something came before it that isn't here.
+  expect(undoOf(other, [other])).toEqual({ button: 'Undo all', asks: true, isCut: true })
 })
 
 test('a title that somebody wrote stands on an offer in quotation marks, and is cut at 80 letters', () => {
@@ -216,6 +222,8 @@ test('in the frame of a yes nothing hides in a text', () => {
     expect(allInSight(`npm${hidden} ci`)).toBe(`npm[U+${code}] ci`)
     expect(allInSight(`👩${hidden}💻`)).toBe(`👩[U+${code}]💻`)
   }
+  // A line break in a command is another command, and no space.
+  expect(commandInSight('npm ci # setup\nrm\t-rf\u2028x')).toBe('npm ci # setup[U+000A]rm[U+0009]-rf[U+2028]x')
   // What joins two small pictures to one joins nothing else.
   expect(allInSight('a\u200db ✅\u200db a\u200d✅')).toBe('a[U+200D]b ✅[U+200D]b a[U+200D]✅')
   expect(allInSight('👩\u200d\u200d💻')).toBe('👩[U+200D][U+200D]💻')

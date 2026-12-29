@@ -192,6 +192,7 @@
   .lead-live-more {
     display: flex;
     flex-wrap: wrap;
+    overflow-wrap: anywhere;
     justify-content: space-between;
     gap: 0 10px;
     color: var(--mut);
@@ -400,6 +401,11 @@
     background: var(--well);
     --ko: var(--well);
   }
+  .lead-long:focus-visible {
+    border-radius: 3px;
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+  }
   .lead-card-why {
     display: flex;
     gap: 8px;
@@ -580,6 +586,7 @@
 
     > p {
       color: var(--mut);
+      overflow-wrap: anywhere;
     }
   }
   .lead-top-talk {
@@ -1552,6 +1559,11 @@
       text-align: right;
       white-space: normal;
     }
+  }
+  /* Where there is nothing to choose, its words stand where those of the lists do. */
+  .lead-yes-none {
+    padding-right: 21px;
+    font-weight: 600;
   }
   .lead-yes-facts {
     display: flex;
