@@ -19,6 +19,8 @@ export interface ColumnsShown {
 export interface ShownIssues extends RowsProps {
   /** What they are, for VoiceOver. */
   label: string
+  /** All that the place has, also what is folded or filtered away. */
+  rows: readonly IssueRow[]
   returnTo: ReturnTo
   isNarrow: boolean
 }

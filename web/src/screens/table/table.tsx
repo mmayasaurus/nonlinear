@@ -1,7 +1,7 @@
 import { createContext, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react'
 import type { ColumnSize, TableState } from 'react-stately/useTableState'
 import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableHeader, TableStateContext } from 'react-aria-components/Table'
-import { TableLayout, Virtualizer } from 'react-aria-components/Virtualizer'
+import { Rect, TableLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { Icon } from '../../icons/icon.tsx'
 import { IconButton } from '../../parts/button.tsx'
 import { Keys } from '../../parts/keys.tsx'
@@ -18,7 +18,7 @@ import { groupHead, issues } from '../issues/words.tsx'
 import { inNumbers } from './cells.tsx'
 import { columnsShown, ID, TITLE, withWidth, type ShownColumn } from './columns.ts'
 import { Editor, Typed } from './editors.tsx'
-import { cellNextTo, heldAt, inSentence, sortInAList, sortShown, sumOf, withoutSort, type At, type Way } from './order.ts'
+import { cellNextTo, heldAt, inSentence, sortInAList, sortShown, sumOf, withoutSort, type At, type Held, type Way } from './order.ts'
 import { rowsOf } from './rows-of.ts'
 import { useSaving } from './saving.tsx'
 import type { OpenCell, TableProps } from './use-table.tsx'
@@ -43,6 +43,27 @@ const ID_WIDTH = 70
 class Layout<T> extends TableLayout<T> {
   protected override buildCollection() {
     const all = super.buildCollection()
+    const { virtualizer, requestedRect } = this
+    /* The row with the focus is always drawn, wherever it is. When rows come above it and it is out
+       of sight by that, React Aria leaves it out: it still has a note of where it was, and takes that
+       for the place of now. The row would be drawn anew once it is scrolled back. A menu that hangs on
+       it would close then, and a field in it begin again. So it is put in here with all its cells,
+       and none of the thousands of rows between. */
+    for (const key of virtualizer?.persistedKeys ?? []) {
+      const item = this.collection.getItem(key)
+      const row = item?.type === 'cell' && item.parentKey != null ? this.collection.getItem(item.parentKey) : item
+      const body = all.find(({ layoutInfo }) => layoutInfo.type === 'rowgroup')
+      if (row?.type !== 'item' || !body?.children) continue
+      const height = this.getEstimatedRowHeight()
+      const top = body.layoutInfo.rect.y + row.index * height
+      this.requestedRect = new Rect(0, top, Infinity, height)
+      const its = this.buildChild(row, this.padding, top, body.layoutInfo.key)
+      this.requestedRect = requestedRect
+      const others = body.children.filter(({ layoutInfo }) => layoutInfo.key !== row.key)
+      const at = others.findIndex(({ layoutInfo }) => layoutInfo.rect.y > top)
+      body.children = others.toSpliced(at < 0 ? others.length : at, 0, its)
+      for (const [i, one] of body.children.entries()) one.index = i
+    }
     for (const { layoutInfo, children } of all) {
       layoutInfo.allowOverflow = true
       // The row of the headings. The rows of the table are so already.
@@ -91,6 +112,9 @@ interface Props {
   props: TableProps
   open: OpenCell | null
   setOpen: (open: OpenCell | null) => void
+  /** The row that a question is about stays where it is, like that of an open cell. */
+  asking: Held | null
+  setAsking: (row: Held | null) => void
   atRef: RefObject<string>
   onFolded: (folded: readonly string[]) => void
 }
@@ -101,7 +125,7 @@ const isPlainKey = ({ metaKey, ctrlKey, altKey, shiftKey }: KeyboardEvent) => !m
 
 /** Every issue is a row, and everything that it says a column. What can be changed is changed in
     its cell. Only what is in sight is drawn, both ways. */
-export function IssueTable({ its, props, open: given, setOpen, atRef, onFolded }: Props) {
+export function IssueTable({ its, props, open: given, setOpen, asking, setAsking, atRef, onFolded }: Props) {
   const { groups, chosen, known, today, label, isNarrow, off, onOpen: onOpenIssue, returnTo } = its
   const { table, onTable, view, onView, folded, fields, onAddField } = props
   const box = useRef<HTMLDivElement>(null)
@@ -119,6 +143,11 @@ export function IssueTable({ its, props, open: given, setOpen, atRef, onFolded }
   const heads = useMemo(() => lines.filter(isHead).map(({ id }) => id), [lines])
   const rows = useMemo(() => lines.filter(isIssue), [lines])
   const height = isNarrow ? heights.narrow : heights.wide
+  const room = useWidth(box) - TICK_WIDTH - ROOM
+  const least = isNarrow ? LEAST.narrowTitle : LEAST.title
+  /** The widths that somebody chose for a bigger window stay saved, and are drawn smaller here. */
+  const idWidth = isNarrow ? 0 : Math.min(columns.find(({ id }) => id === ID)?.chosen ?? ID_WIDTH, Math.max(ID_WIDTH, room - least))
+  const most: Partial<Record<string, number>> = { [ID]: Math.max(ID_WIDTH, room - least), [TITLE]: Math.max(least, room - idWidth) }
   const openRow = given && rows.find(({ id }) => id === given.id)
   const openColumn = given && columns.find(({ id }) => id === given.column)
   /** Not if its row or its column is gone. */
@@ -143,11 +172,6 @@ export function IssueTable({ its, props, open: given, setOpen, atRef, onFolded }
   const done = (way?: Way) => {
     if (!open) return
     const from = { row: open.id, column: open.column }
-  const room = useWidth(box) - TICK_WIDTH - ROOM
-  const least = isNarrow ? LEAST.narrowTitle : LEAST.title
-  /** The widths that somebody chose for a bigger window stay saved, and are drawn smaller here. */
-  const idWidth = isNarrow ? 0 : Math.min(columns.find(({ id }) => id === ID)?.chosen ?? ID_WIDTH, Math.max(ID_WIDTH, room - least))
-  const most: Partial<Record<string, number>> = { [ID]: Math.max(ID_WIDTH, room - least), [TITLE]: Math.max(least, room - idWidth) }
     const all = ids()
     const cell = findCell(box.current, from)
     // What was in it gives the focus back first, or nothing would have it for a moment.
@@ -156,7 +180,23 @@ export function IssueTable({ its, props, open: given, setOpen, atRef, onFolded }
     setOpen(null)
   }
   const heading = (column: string) => box.current?.querySelector<HTMLElement>(`[data-heading="${CSS.escape(column)}"]`) ?? null
-  const { save, asks, pending } = useSaving({ its, rows, columns, find, heading })
+  /** Why a row doesn't show. Only of an issue that is gone it says so. */
+  const whereIs = (id: string) => {
+    const group = groups.find((one) => one.rows.some((row) => row.id === id))
+    if (group) return `${id} is in ${groupHead(group.of, known).title} now, and that is folded.`
+    return its.rows.some((row) => row.id === id) ? `${id} doesn’t show in this table any more.` : `${id} isn’t here any more.`
+  }
+  const { save, asks, pending, askedOf } = useSaving({
+    its, rows, columns, find, heading, whereIs,
+    // From the place that it had while its cell was open.
+    onAsk: (id) => { setAsking(given?.id === id ? given.held : heldAt(groups, id)) },
+  })
+  const holdAsked = useEffectEvent((id: string | undefined) => {
+    if (id !== asking?.id) setAsking(id === undefined ? null : heldAt(groups, id))
+  })
+  useLayoutEffect(() => {
+    holdAsked(askedOf)
+  }, [askedOf])
 
   const onOpen = (id: string, column: string) => {
     const change = columns.find((one) => one.id === column)?.change
@@ -199,7 +239,7 @@ export function IssueTable({ its, props, open: given, setOpen, atRef, onFolded }
   }, [goes])
 
   const saidRef = useRef<HTMLParagraphElement>(null)
-  useInPlace({ box, say: (what) => { if (saidRef.current) saidRef.current.textContent = what }, lines, rows, groups, known, rowHeight: height.rowHeight, openId: given?.id })
+  useInPlace({ box, say: (what) => { if (saidRef.current) saidRef.current.textContent = what }, lines, rows, groups, known, whereIs, rowHeight: height.rowHeight, openId: given?.id ?? askedOf })
   const { widths, resizing } = useWidths({ columns, onWidth: (id, width) => { onTable(withWidth(table, id, width)) } })
 
   const cellAt = (target: EventTarget | null): (At & { cell: HTMLElement }) | null => {
@@ -391,6 +431,22 @@ function Hands({ onState }: { onState: (state: TableState<unknown> | null) => vo
   return null
 }
 
+/** How wide it is. Before it was looked at, as wide as anything. */
+function useWidth(box: RefObject<HTMLElement | null>): number {
+  const [width, setWidth] = useState(Infinity)
+  useLayoutEffect(() => {
+    if (!box.current) return
+    const watching = new ResizeObserver(([one]) => {
+      if (one) setWidth(Math.round(one.contentRect.width))
+    })
+    watching.observe(box.current)
+    return () => {
+      watching.disconnect()
+    }
+  }, [box])
+  return width
+}
+
 /** Says to the styles how wide the columns are that stay at the left, so that a cell that gets the
     focus scrolls out from behind them. The title takes what the others leave, so only the page
     knows it. It stands in the last one of them. */
@@ -423,6 +479,7 @@ function Heading({ column: { id, name, icon, width, narrow = width, side, chosen
       data-takes-press
       data-stays={stays.includes(id) || undefined}
       width={now ?? chosen ?? (isTitle ? '1fr' : isNarrow ? narrow : width)}
+      {...(most !== undefined && { maxWidth: most })}
       minWidth={isTitle ? (isNarrow ? LEAST.narrowTitle : LEAST.title) : LEAST.other}
     >
       {({ sortDirection }) => (
@@ -431,22 +488,6 @@ function Heading({ column: { id, name, icon, width, narrow = width, side, chosen
           <span className="table-name" tabIndex={-1} title={name} data-heading={id}>
             {icon && <Icon name={icon} size={14} color="acc" />}
             <span className="table-words"><Words>{name}</Words></span>
-/** How wide it is. Before it was looked at, as wide as anything. */
-function useWidth(box: RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(Infinity)
-  useLayoutEffect(() => {
-    if (!box.current) return
-    const watching = new ResizeObserver(([one]) => {
-      if (one) setWidth(Math.round(one.contentRect.width))
-    })
-    watching.observe(box.current)
-    return () => {
-      watching.disconnect()
-    }
-  }, [box])
-  return width
-}
-
             {sortDirection && <span className="table-arrow" data-to={sortDirection}><Icon name="chevron" size={13} /></span>}
           </span>
           {isTitle && <HowWide key={String(isNarrow)} />}
@@ -479,7 +520,6 @@ function Head({ group }: { group: Group }) {
       </span>
       <GroupHead group={group} known={known} />
       {sums.length > 0 && <span className="table-sums"><Words>{sums.join(', ')}</Words></span>}
-      {...(most !== undefined && { maxWidth: most })}
     </div>
   )
 }
@@ -573,14 +613,17 @@ interface InPlaceProps {
   rows: readonly IssueRow[]
   groups: readonly Group[]
   known: ShownIssues['known']
+  whereIs: (id: string) => string
   rowHeight: number
+  /** The row with an open cell, or the one that is asked about: the focus isn't in it. */
   openId: string | undefined
 }
 
 /** The row that somebody is in stays where it is on the screen while rows come, go or move
     around it, and also if it moves itself. What happened to it is said. */
-function useInPlace({ box, say, lines, rows, groups, known, rowHeight, openId }: InPlaceProps) {
+function useInPlace({ box, say, lines, rows, groups, known, whereIs, rowHeight, openId }: InPlaceProps) {
   const before = useRef({ lines, groups })
+  const again = useRef(0)
   const look = useEffectEvent(() => {
     const was = before.current
     before.current = { lines, groups }
@@ -592,7 +635,7 @@ function useInPlace({ box, say, lines, rows, groups, known, rowHeight, openId }:
     const scroller = box.current?.querySelector('[role=grid]')
     if (from === undefined || to === undefined || from < 0) return
     if (!rows.some((row) => row.id === id)) {
-      say(`${id} isn’t in this table any more.`)
+      say(whereIs(id))
       return
     }
     const group = (all: readonly Group[]) => all.find((one) => one.rows.some((row) => row.id === id))
@@ -601,7 +644,14 @@ function useInPlace({ box, say, lines, rows, groups, known, rowHeight, openId }:
     if (!scroller) return
     const top = from * rowHeight - scroller.scrollTop
     const isInSight = top >= -rowHeight && top < scroller.clientHeight
-    if (isInSight && from !== to) scroller.scrollTop += (to - from) * rowHeight
+    if (!isInSight || from === to) return
+    const wanted = scroller.scrollTop + (to - from) * rowHeight
+    scroller.scrollTop = wanted
+    // The table gets its new height right after this, and until then it ends where it did.
+    if (Math.abs(scroller.scrollTop - wanted) > 1) {
+      cancelAnimationFrame(again.current)
+      again.current = requestAnimationFrame(() => { scroller.scrollTop = wanted })
+    }
   })
   useLayoutEffect(() => {
     look()

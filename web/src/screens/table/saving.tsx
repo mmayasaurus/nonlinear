@@ -13,6 +13,7 @@ import type { ShownIssues } from '../issues/another.ts'
 import { useAsked } from '../issues/claim-question.tsx'
 import { endings } from '../issues/ends.ts'
 import type { Known } from '../issues/view.ts'
+import { issues } from '../issues/words.tsx'
 import { asItWouldBe } from './as-it-would-be.ts'
 import { inNumbers } from './cells.tsx'
 import { TITLE, type Changes, type Plain, type ShownColumn } from './columns.ts'
@@ -49,6 +50,10 @@ interface SavingProps {
       sight. */
   find: (cell: At) => HTMLElement | null
   heading: (column: string) => HTMLElement | null
+  /** Why a row doesn't show any more, in a sentence. */
+  whereIs: (id: string) => string
+  /** A question about this issue opens. */
+  onAsk: (id: string) => void
 }
 
 /** What something hangs on that is asked for anew each time. */
@@ -83,6 +88,8 @@ export function sayPlain(as: Changes['as'], value: Plain, today: string): string
 
 interface Asked extends HowSaved {
   cell: Cell
+  /** The name of its column, which can go while it is asked. */
+  name: string
   make: Make
   says: string
 }
@@ -91,25 +98,32 @@ interface Saving {
   save: (cell: Cell, ...how: Parameters<Save>) => Saved
   /** The cell that is asked about, and its issue as it would be then. */
   pending: (Cell & { row: IssueRow }) | null
+  /** The issue in whose row a question hangs now. */
+  askedOf: string | undefined
   asks: ReactNode
 }
 
 /** One issue: if somebody else changed the value meanwhile, both are shown. Several: it is asked
     first, and says how many really change. If a claim would end, the question about that is the
     only one. */
-export function useSaving({ its, rows, columns, find, heading }: SavingProps): Saving {
+export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }: SavingProps): Saving {
   const { chosen, known, off, today, returnTo, onEdit } = its
   const change = useAsked()
   /** `ids`: all that it is about, from the top down. */
   const [several, setSeveral] = useState<(Asked & { ids: readonly string[] }) | null>(null)
   const [both, setBoth] = useState<Asked | null>(null)
+  /** The issue about whose claim it is asked. That question is the one of all lists. */
+  const [claimOf, setClaimOf] = useState<string>()
   const at = ({ id, column }: Cell): At => ({ row: id, column })
   const columnOf = (cell: Cell | undefined) => columns.find(({ id }) => id === cell?.column)
   /** Everything goes out here. Only a status ends a claim, and nobody types that. */
   const send = (edits: Edit[], cell: Cell, then?: () => void) => {
     if (edits.length === 0) then?.()
-    else if (endings(rows, edits, known).length > 0) change(edits, anchorOf(() => find(at(cell))))
-    else onEdit(edits, then)
+    else if (endings(rows, edits, known).length > 0) {
+      onAsk(cell.id)
+      setClaimOf(cell.id)
+      change(edits, anchorOf(() => find(at(cell))), () => { setClaimOf(undefined) })
+    } else onEdit(edits, then)
   }
 
   const save = (cell: Cell, make: Make, says: string, how: HowSaved = {}): Saved => {
@@ -117,14 +131,17 @@ export function useSaving({ its, rows, columns, find, heading }: SavingProps): S
     const its = column ? rowsOf(cell.id, chosen, rows, column) : []
     if (its.length === 0) return 'gone'
     const edits = make(its)
+    const name = column?.name ?? ''
     const isAsked = endings(rows, edits, known).length > 0
     if (edits.length === 0) {
       if (its.length > 1) toast({ text: `All ${String(its.length)} have that already.` })
     } else if (its.length > 1 && !isAsked) {
-      setSeveral({ ...how, cell, make, says, ids: its.map(({ id }) => id) })
+      onAsk(cell.id)
+      setSeveral({ ...how, name, cell, make, says, ids: its.map(({ id }) => id) })
       return 'asked'
     } else if (how.isOther) {
-      setBoth({ ...how, cell, make, says })
+      onAsk(cell.id)
+      setBoth({ ...how, name, cell, make, says })
       return 'asked'
     }
     send(edits, cell, how.then)
@@ -142,33 +159,40 @@ export function useSaving({ its, rows, columns, find, heading }: SavingProps): S
   const isBothOver = both !== null && (!bothRow || !bothColumn)
 
   /** Nobody said yes. Everything is as it was, and what was typed is no draft that nobody sees. */
-  const leave = ({ typed, then }: Asked) => {
+  const leave = (asked: NonNullable<typeof several>, byItself: boolean) => {
+    const { typed, then } = asked
     setSeveral(null)
     then?.()
-    if (typed !== undefined) toast({ text: 'Nothing was changed.', note: `You wrote: “${typed}”`, stays: !isShort(typed) })
+    if (byItself) toast({ text: 'The question closed by itself. Nothing was changed.', note: about(asked), stays: typed !== undefined && !isShort(typed) })
+    else if (typed !== undefined) toast({ text: 'Nothing was changed.', note: `You wrote: “${typed}”`, stays: !isShort(typed) })
+  }
+  /** What was asked, for whoever didn't see it go. */
+  const about = (asked: NonNullable<typeof several>) => {
+    const isOne = asked.ids.length === 1
+    return `It was about “${asked.name}”: ${issues(asked.ids.length)} ${getsOf(asked)(isOne)}.`
   }
   /** A question that went by itself, and why. */
-  const [over, setOver] = useState<{ asked: Asked; says: string; isLost: boolean } | null>(null)
+  const [over, setOver] = useState<{ asked: Asked; says: string; isLost: boolean; note?: string } | null>(null)
   if (several && isOver) {
     setSeveral(null)
     const [first] = now
     setOver({
-      asked: several, isLost: !first,
-      says: !first ? 'None of these issues is here any more. Nothing was changed.' : `${now.length === 1 ? `${first.id} has` : `All ${String(now.length)} have`} that by now.`,
+      asked: several, isLost: !first, ...(!first && { note: about(several) }),
+      says: !first ? `None of these issues ${its.rows.some(({ id }) => several.ids.includes(id)) ? 'shows in this table' : 'is here'} any more. Nothing was changed.` : `${now.length === 1 ? `${first.id} has` : `All ${String(now.length)} have`} that by now.`,
     })
   }
   if (both && isBothOver) {
     setBoth(null)
-    setOver({ asked: both, isLost: true, says: `${both.cell.id} isn’t here any more. Nothing was changed.` })
+    setOver({ asked: both, isLost: true, says: `${bothRow ? 'The column is gone.' : whereIs(both.cell.id)} Nothing was changed.` })
   }
   useLayoutEffect(() => {
     if (!over) return
-    const { asked: { typed, then }, says, isLost } = over
+    const { asked: { typed, then }, says, isLost, note } = over
     // Somebody may be pressing a key for what was asked before.
     restKeys()
     // Words whose issue is gone stay a draft: that is what `YouWereWriting` shows.
     if (!isLost) then?.()
-    toast({ text: says, ...(isLost && typed !== undefined && { note: `You wrote: “${typed}”`, stays: true }) })
+    toast({ text: says, ...(note !== undefined && { note }), ...(isLost && typed !== undefined && { note: `${note === undefined ? '' : `${note} `}You wrote: “${typed}”`, stays: true }) })
   }, [over])
 
   // The question hangs on another row when its own one goes. The one before closes then, and that
@@ -185,17 +209,18 @@ export function useSaving({ its, rows, columns, find, heading }: SavingProps): S
           key={on}
           {...{ on, off }}
           own={several.cell.id}
-          isOwnHere={own !== undefined}
+          where={own ? null : whereIs(several.cell.id)}
+          picked={several.ids.length}
           all={now.length}
           change={edits.length}
-          gets={several.gets ?? ((isOne) => `${isOne ? 'gets' : 'get'} “${inOne(several.says)}”`)}
+          gets={getsOf(several)}
           find={() => find({ row: on, column: several.cell.column }) ?? (own ? null : heading(several.cell.column))}
           returnTo={back({ ...several.cell, id: on })}
-          onAnswer={(which) => {
+          onAnswer={(which, byItself = false) => {
             if (latest.current !== on) return
             latest.current = undefined
             if (which === 'none' || (which === 'one' && !own)) {
-              leave(several)
+              leave(several, byItself)
               return
             }
             setSeveral(null)
@@ -226,13 +251,16 @@ export function useSaving({ its, rows, columns, find, heading }: SavingProps): S
       )}
     </>
   )
-  return { save, asks, pending: several && own ? { ...several.cell, row: asItWouldBe(own, several.make([own]), known) } : null }
+  return { save, asks, askedOf: several ? on : (both?.cell.id ?? claimOf), pending: several && own ? { ...several.cell, row: asItWouldBe(own, several.make([own]), known) } : null }
 }
 
 const isShort = (value: string) => value.length <= 24
 
 /** A short value stays on one line: “A lot”. */
 const inOne = (value: string) => (isShort(value) ? value.replaceAll(' ', '\u00a0') : value)
+
+/** What it does to them: "get “A lot”". */
+const getsOf = ({ gets, says }: Asked) => gets ?? ((isOne: boolean) => `${isOne ? 'gets' : 'get'} “${inOne(says)}”`)
 
 /** The issue itself if it is still here, else the next one below it, else the one above. */
 function nextOf(id: string, ids: readonly string[], now: readonly IssueRow[]): string | undefined {
@@ -243,7 +271,10 @@ function nextOf(id: string, ids: readonly string[], now: readonly IssueRow[]): s
 interface SeveralProps {
   on: string
   own: string
-  isOwnHere: boolean
+  /** Why the row of `own` doesn't show any more. `null`: it does. */
+  where: string | null
+  /** So many were chosen when it was asked. */
+  picked: number
   /** So many are chosen and still here, and so many of them really change. */
   all: number
   change: number
@@ -251,18 +282,19 @@ interface SeveralProps {
   off: string | undefined
   find: () => HTMLElement | null
   returnTo: ReturnTo
-  onAnswer: (which: 'all' | 'one' | 'none') => void
+  onAnswer: (which: 'all' | 'one' | 'none', byItself?: boolean) => void
 }
 
 /** Before a cell changes all issues that are chosen: `TableCell` in docs/mockups. */
-function Several({ on, own, isOwnHere, all, change, gets, off, find, returnTo, onAnswer }: SeveralProps) {
+function Several({ on, own, where, picked, all, change, gets, off, find, returnTo, onAnswer }: SeveralProps) {
   const [anchor] = useState(() => anchorOf(find))
+  const isOwnHere = where === null
   const isOne = all === 1
   const same = all - change
   const [says, begins, does] = isOne
     ? [`Change ${on}`, `Only ${on} is left.`, `It ${gets(true)}`]
-    : [`Change all ${String(all)}`, isOwnHere ? `You picked ${String(all)} issues.` : `The other ${String(all)} are left.`, `They all ${gets(false)}`]
-  const gone = isOwnHere ? '' : `${own} isn’t here any more. `
+    : [`Change all ${String(all)}`, isOwnHere ? `You picked ${String(picked)} issues${all < picked ? `, and ${String(all)} of them are left` : ''}.` : `The other ${String(all)} are left.`, `They all ${gets(false)}`]
+  const gone = isOwnHere ? '' : `${where} `
   const already = same > 0 ? ` ${String(same)} of them ${same === 1 ? 'has' : 'have'} it already, so ${String(change)} ${change === 1 ? 'changes' : 'change'}.` : ''
   return (
     <Ask
@@ -272,8 +304,8 @@ function Several({ on, own, isOwnHere, all, change, gets, off, find, returnTo, o
       anchor={anchor}
       isOpen
       returnTo={returnTo}
-      onClose={() => {
-        onAnswer('none')
+      onClose={(byItself) => {
+        onAnswer('none', byItself)
       }}
       answers={
         <>

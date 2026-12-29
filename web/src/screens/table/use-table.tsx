@@ -51,7 +51,9 @@ export function useTable(props: TableProps): AnotherWay {
   const [open, setOpen] = useState<OpenCell | null>(null)
   /** The column that the keyboard is in. Empty: on the row as a whole. */
   const at = useRef('')
-  const held = open?.held ?? null
+  /** The row that a question is about, and where it stood when it was asked. */
+  const [asking, setAsking] = useState<Held | null>(null)
+  const held = open?.held ?? asking
   const { sort } = table
   const arrange = useCallback(
     (groups: readonly Group[], all: { rows: readonly IssueRow[]; view: View; today: string; known: Known }) => {
@@ -98,6 +100,6 @@ export function useTable(props: TableProps): AnotherWay {
         },
       }
     },
-    show: (its: ShownIssues) => <IssueTable its={its} {...{ props, open, setOpen }} atRef={at} onFolded={onFolded} />,
+    show: (its: ShownIssues) => <IssueTable its={its} {...{ props, open, setOpen, asking, setAsking }} atRef={at} onFolded={onFolded} />,
   }
 }
