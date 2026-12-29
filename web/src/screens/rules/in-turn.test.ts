@@ -56,7 +56,9 @@ test('the same words go out once, and after a no the next one goes out as it was
   asked[2]?.yes(2)
   await next
   // Nothing waits for what is over.
-  void saveInTurn('rules-1', '2', draft('C', { id: 2 }), save)
+  const last = saveInTurn('rules-1', '2', draft('C', { id: 2 }), save)
   await turn()
   expect(asked[3]?.draft).toEqual(draft('C', { id: 2 }))
+  asked[3]?.yes(2)
+  await last
 })

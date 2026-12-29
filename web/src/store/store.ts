@@ -252,7 +252,7 @@ export class Store {
       last sent, or a question about it answered. Only those are sent when the field is left: a
       draft of yesterday isn't saved because somebody clicked through its field. */
   readonly #typedHere = new Map<string, Draft>()
-  /** What a draft of a field was put on top of when its edit was saved. */
+  /** What a draft of a field stood over right after its edit was saved: `#fieldSaved` sees to that. */
   readonly #wentOn = new Map<string, string>()
   /** Different pairs of titles can join to the same text. Keep the two parts
       until somebody writes again, so "Keep theirs" settles only that pair. */
@@ -322,7 +322,12 @@ export class Store {
         keepDraft: this.#keepDraft,
         isAnswered: this.#isAnswered,
         putAside: this.#putAside,
-        saved: this.#fieldSaved,
+        saved: (what, change) => {
+          this.#fieldSaved(what, change)
+          const key = this.#fieldKey(what, change.field)
+          const from = this.#draftNow(key)?.from
+          if (from !== undefined && from === change.to) this.#wentOn.set(key, from)
+        },
         putAwayIf: this.#putAwayIf,
         believed: this.#believed,
         draftKept: (key, value) => {
@@ -1153,15 +1158,10 @@ export class Store {
     const draft = this.#draftNow(key)
     if (draft?.text === to) this.#putAway(key)
     else if (draft && draft.from === from) {
-      this.#goesOn(key, { from: to, text: draft.text })
-      this.#wentOn.set(key, to)
+      const next = { from: to, text: draft.text }
+      if (this.#typedHere.has(key)) this.#typedHere.set(key, next)
+      this.#setDraft(key, next)
     }
-  }
-
-  /** What was written on stands over something else from now on. */
-  #goesOn(key: string, next: Draft) {
-    if (this.#typedHere.has(key)) this.#typedHere.set(key, next)
-    this.#setDraft(key, next)
   }
 
   // ---- An issue that has another ID by now ----
@@ -1376,7 +1376,8 @@ export class Store {
     // The edit of a field has said already what it goes on from. With both texts in one that is
     // more than what was sent.
     else if (left !== now && this.#wentOn.get(key) !== now.from) {
-      this.#goesOn(key, left)
+      if (this.#typedHere.has(key)) this.#typedHere.set(key, left)
+      this.#setDraft(key, left)
       this.#saveDraft(key)
     }
   }
