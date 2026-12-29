@@ -1,0 +1,107 @@
+import { expect, test, type Page } from '@playwright/test'
+import type { Initiative } from '../src/screens/planning/made-of.ts'
+import { button, called, enter, expectGood, looks, open, others } from './planning.ts'
+
+// The big goals, and the projects that lead there.
+
+for (const look of looks) {
+  test(`${look.theme}, ${look.mode}, ${String(look.size.width)} wide: every state can be read, and fits`, async ({ page }) => {
+    test.slow()
+    await expectGood(page, look, ['Roadmap', 'RoadmapNone', 'RoadmapDeep'])
+  })
+}
+
+const lines = (page: Page) => page.getByRole('list', { name: 'Roadmap' }).getByRole('listitem')
+const line = (page: Page, name: string) => lines(page).filter({ has: page.locator('.road-name').getByText(name, { exact: true }) })
+const names = (page: Page) => lines(page).locator('.road-name')
+
+test('each goal is followed by its projects and by the smaller goals below it', async ({ page }) => {
+  await open(page, 'Roadmap')
+  await expect(page.locator('.page-head')).toContainText('5 initiatives, 5 projects')
+  await expect(names(page)).toHaveText([
+    'The other tracker isn’t needed any more', 'Nothing is left behind', 'Claims and status', 'Pull requests', 'It works on the go', 'Phone app',
+    'Pleasant to look at all day', 'Look and feel', 'More than one of us',
+  ])
+  expect(await lines(page).evaluateAll((all) => all.map((one) => one.getAttribute('aria-level')))).toEqual(['1', '2', '3', '3', '2', '3', '1', '2', '1'])
+  await enter(page, 'New initiative')
+  await page.getByRole('radio', { name: 'Timeline' }).click()
+  expect(await called(page)).toEqual(['onNew', 'onWay timeline'])
+})
+
+test('what somebody said about a goal stands beside what was said about its projects', async ({ page }) => {
+  await open(page, 'Roadmap')
+  const top = line(page, 'The other tracker isn’t needed any more')
+  await expect(top).toContainText('At risk')
+  await expect(top).toContainText('You, on Monday')
+  await expect(top).toContainText('1 at risk, 1 finished, 1 without an update')
+  await expect(top).toContainText('First quarter of 2027')
+  await expect(line(page, 'It works on the go')).toContainText('No update yet')
+  await expect(line(page, 'It works on the go')).toContainText('In March')
+  await expect(line(page, 'Pull requests')).toContainText('Finished')
+  await expect(line(page, 'Pull requests')).toContainText('All 3 steps finished')
+  await expect(line(page, 'Claims and status')).toContainText('Step 2 of 4: Everything out of the other tracker')
+  await expect(line(page, 'Phone app')).toContainText('Waits for Claims and status')
+})
+
+test('the numbers of a goal are those of all its projects, and open their issues', async ({ page }) => {
+  await open(page, 'Roadmap')
+  await enter(page, '50 of 81 done in The other tracker isn’t needed any more: show the issues')
+  await enter(page, '48 of 65 done in Nothing is left behind: show the issues')
+  await enter(page, '27 of 44 done in Claims and status: show the issues')
+  expect(await called(page)).toEqual(['onShow initiative 1 all now', 'onShow initiative 2 all now', 'onShow project 1 all now'])
+  await expect(page.getByRole('link', { name: 'Look and feel' })).toHaveAttribute('href', '#project-3')
+})
+
+test('a goal folds and opens, and its button keeps the focus', async ({ page }) => {
+  await open(page, 'Roadmap')
+  const fold = button(page, 'What belongs to Nothing is left behind')
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  await fold.focus()
+  await page.keyboard.press('Enter')
+  await expect(lines(page)).toHaveCount(7)
+  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await expect(fold).toBeFocused()
+  await expect(line(page, 'Nothing is left behind')).toContainText('Every issue and every pull request has come along · 2 projects')
+  await page.keyboard.press('Enter')
+  await expect(lines(page)).toHaveCount(9)
+  await expect(line(page, 'More than one of us')).toContainText('· 1 project')
+  await enter(page, 'What belongs to More than one of us')
+  await expect(names(page).last()).toHaveText('Two of us')
+})
+
+const goals = (page: Page, change: (all: Initiative[]) => Initiative[]) => async () => {
+  const now = await page.evaluate(() => (window as unknown as { roadmap: Initiative[] }).roadmap)
+  await others(page, { initiatives: change(now) })
+}
+
+test('a goal that somebody else moves keeps the focus, and one that goes gives it to the next line', async ({ page }) => {
+  await open(page, 'Roadmap')
+  const fold = button(page, 'What belongs to It works on the go')
+  await fold.focus()
+  await goals(page, (all) => all.map((one) => (one.id === 3 ? { ...one, parent: null, position: 0 } : one)))()
+  await expect(names(page).first()).toHaveText('It works on the go')
+  await expect(fold).toBeFocused()
+  // Its project goes with it, so the next line is that of the first goal.
+  await goals(page, (all) => all.filter(({ id }) => id !== 3))()
+  await expect(lines(page)).toHaveCount(7)
+  await expect(line(page, 'The other tracker isn’t needed any more')).toBeFocused()
+})
+
+test('while Nonlinear doesn’t answer a goal still folds, and nothing else happens', async ({ page }) => {
+  await open(page, 'Roadmap', { off: '1' })
+  await enter(page, 'New initiative')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await enter(page, 'What belongs to Pleasant to look at all day')
+  await expect(lines(page)).toHaveCount(8)
+  expect(await called(page)).toEqual(['onFold 4 folded'])
+})
+
+test('without an initiative it says what one is, and the way to look at it has no choice', async ({ page }) => {
+  await open(page, 'RoadmapNone')
+  await expect(page.getByRole('heading', { name: 'No initiative yet' })).toBeVisible()
+  await expect(page.getByRole('radio')).toHaveCount(0)
+  await open(page, 'RoadmapDeep')
+  await expect(page.getByRole('radio')).toHaveCount(0)
+  await enter(page, 'What an initiative is')
+  await expect(page.getByRole('dialog', { name: 'What an initiative is' })).toContainText('A project can be part of two.')
+})

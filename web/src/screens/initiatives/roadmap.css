@@ -1,0 +1,167 @@
+@layer screens {
+  .roadmap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .roadmap-empty {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 150px 40px 24px;
+    overflow: auto;
+
+    @container screen (max-width: 860px) {
+      padding-top: 84px;
+    }
+  }
+
+  .road-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 268px 206px 160px;
+    align-items: center;
+    gap: 22px;
+    padding: 0 22px 0 18px;
+
+    > * {
+      min-width: 0;
+    }
+  }
+
+  .road-heads {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    min-height: 36px;
+    background: var(--well);
+    --ko: var(--well);
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .road-line {
+    /* How many goals stand above it. The page says that for each line. */
+    --deep: 0;
+    min-height: 65px;
+    border-bottom: 1px solid var(--line);
+
+    &[data-kind='project'] {
+      min-height: 55px;
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  .road-what {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    /* Past some goals below each other they don't go further in, or no room is left for a name. */
+    padding: 6px 0 6px calc(min(var(--deep), 6) * 28px);
+
+    > .mark {
+      flex: none;
+    }
+    > div {
+      min-width: 0;
+    }
+    /* Its mark stands under that of the goal it belongs to. */
+    [data-kind='project'] > & {
+      padding-left: calc(min(var(--deep), 6) * 28px + 25px);
+    }
+  }
+  .road-fold {
+    flex: none;
+    display: flex;
+    width: 26px;
+    margin: 0 -7px 0 -6px;
+
+    /* Most of them are open, and that is nothing to look at. */
+    .icon-button:not([data-hovered]) {
+      background: none;
+      --ko: var(--panel);
+    }
+    .icon-button {
+      color: var(--mut);
+    }
+
+    &[data-open] .mark {
+      transform: rotate(90deg);
+    }
+  }
+  .road-name {
+    font-weight: 600;
+
+    [data-kind='goal'] & {
+      font-size: 15px;
+      font-weight: 700;
+    }
+  }
+  .road-project {
+    /* Above the words below it, or they would take a press at its lower edge. */
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 26px;
+    margin: -2px 0;
+    border-radius: 4px;
+
+    &[data-hovered] {
+      text-decoration: underline;
+    }
+  }
+
+  .road-said {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 9px;
+  }
+  .road-none {
+    color: var(--mut);
+  }
+  .road-counted {
+    display: block;
+  }
+  .road-finished {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 600;
+  }
+
+  .road-much {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .road-count {
+    flex: none;
+    min-width: 58px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  /* In a small window the numbers stay, and the bars go. */
+  @container screen (max-width: 1000px) {
+    .road-columns {
+      grid-template-columns: minmax(0, 1fr) 176px 66px 104px;
+      gap: 14px;
+      padding-right: 14px;
+    }
+    .road-much > .plan-bar {
+      display: none;
+    }
+    .road-what {
+      --in: 14px;
+      padding-left: calc(min(var(--deep), 6) * var(--in));
+
+      [data-kind='project'] > & {
+        padding-left: calc(min(var(--deep), 6) * var(--in) + 25px);
+      }
+    }
+  }
+}
