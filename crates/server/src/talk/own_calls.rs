@@ -17,6 +17,7 @@ use super::engine::{Doing, Door, Engine, Opens};
 use super::own::{at_once, in_words, line_of, opened};
 use super::reach;
 use super::run::{Is, Run};
+use super::splash_options::is_unseen;
 use crate::App;
 use crate::refusal::Refusal;
 
@@ -330,13 +331,14 @@ fn names_a_place(word: &str) -> bool {
     value.starts_with(['/', '~', '.']) || value.contains(":/")
 }
 
-/// In quotes and never cut. What can't be seen, and what would end the quotes, is written out.
+/// In quotes and never cut. What can't be seen, and what would end the quotes or make their end
+/// unclear, is written out.
 fn whole(text: &str) -> String {
     let mut all = String::from('"');
     for c in text.chars() {
         match c {
-            '"' => all.push_str("\\\""),
-            c if c.is_control() || is_hidden(c) => all.extend(c.escape_unicode()),
+            '"' | '\\' => all.extend(['\\', c]),
+            c if is_unseen(c) => all.extend(c.escape_unicode()),
             c => all.push(c),
         }
     }

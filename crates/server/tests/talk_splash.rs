@@ -688,6 +688,13 @@ fn what_the_yes_is_about_is_never_cut_and_never_only_counted() {
         words.contains(&format!("\"--chat-template-file={file}\"\n")),
         "{words}"
     );
+    // What shows as nothing is written out, and so is what makes the end of the quotation unclear.
+    let mut odd = start.clone();
+    odd["more"] = json!("--lora '/a\u{e0041}\u{200d}/b\u{2800}\u{a0}c\\'");
+    b.set_start(model, odd).ok();
+    let words = b.question();
+    let whole = "\"--lora=/a\\u{e0041}\\u{200d}/b\\u{2800}\\u{a0}c\\\\\"\n";
+    assert!(words.contains(whole), "{words}");
     // What can't be shown whole isn't asked, and isn't saved.
     let asked = b.s.desk.asked().len();
     let many: String = (0..40).map(|nth| format!("--new-{nth}\n")).collect();

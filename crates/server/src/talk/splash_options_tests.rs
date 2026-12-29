@@ -131,6 +131,9 @@ fn nothing_in_the_line_can_hide_what_comes_after_it() {
     for line in [
         "--served-model-name \"x\n\n\ny\"",
         "--served-model-name \"x\u{202e}y\"",
+        // Unicode's own signs for a new line and a new paragraph.
+        "--served-model-name \"x\u{2028}y\"",
+        "--lora '/a\u{2029}/b'",
         "--brand-new \"x\ny\"",
         "\"--brand\nnew\" 1",
         "\"--brand new\" 1",

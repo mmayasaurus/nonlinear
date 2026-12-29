@@ -7,7 +7,7 @@
 
 use std::net::Ipv4Addr;
 
-use nonlinear_wire::{ChatSetting, ChatStep, MORE, Tuning, is_hidden};
+use nonlinear_wire::{ChatSetting, ChatStep, MORE, Tuning, is_hidden, is_invisible};
 use serde_json::Value;
 
 use super::engine::Opens;
@@ -436,15 +436,24 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
 }
 
 /// Every option stands in the Mac's own window before the owner says yes. So nothing in it may
-/// move the rest out of sight, or look like something else.
+/// move the rest out of sight, or look like something else. What a real name may hold, such as
+/// the joiner in an emoji, gets through, and the question writes it out.
 fn can_be_seen(value: &str) -> Result<(), String> {
-    if value.chars().any(|c| c.is_control() || is_hidden(c)) {
+    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    if value.chars().any(|c| breaks(c) || is_hidden(c)) {
         return Err(
             "One of the settings has a line break or a sign in it that can't be seen. Take it out."
                 .into(),
         );
     }
     Ok(())
+}
+
+/// Whether somebody who reads a question can't tell that this sign is there, or which one it is:
+/// what shows as nothing, every space but the plain one, and the braille sign without a dot.
+pub(super) fn is_unseen(c: char) -> bool {
+    let is_blank = (c.is_whitespace() && c != ' ') || c == '\u{2800}';
+    c.is_control() || is_invisible(c) || is_blank
 }
 
 /// The longest name of an option. Those of Splash have less than half of that.
