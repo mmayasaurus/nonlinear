@@ -1255,6 +1255,7 @@ test('when another window closes the focused tab, focus moves to the next or las
   await expect(tab(one, LETTER)).toBeFocused()
   await page.clock.runFor(500)
   await page.keyboard.press('Enter')
+  await page.clock.runFor(500)
   await expect(chat(one, LETTER)).toBeVisible()
 
   // Last tab closed by the other window: focus moves to the last remaining tab, and keys rest first.
@@ -1279,6 +1280,7 @@ test('when another window closes the focused tab, focus moves to the next or las
   await expect(page.getByRole('dialog', { name: 'New chat' })).toHaveCount(0)
   await page.clock.runFor(500)
   await page.keyboard.press('Enter')
+  await page.clock.runFor(500)
   await expect(page.getByRole('dialog', { name: 'New chat' })).toBeVisible()
   expect(said).toEqual([])
 })
