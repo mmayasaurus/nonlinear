@@ -685,6 +685,15 @@ test('what is dropped from another window moves nothing here', async ({ page }) 
   expect(await sent(page)).toEqual([['TST-17 due_on 2027-01-08']])
 })
 
+test('it is forgotten at once, before the pointer or a key says anything', async ({ page }) => {
+  await open(page)
+  await drag(page, inMonth(page, 'TST-36'), page.getByRole('heading', { name: 'December 2026' }))
+  await dropFromOutside(page, 'TST-36', '2027-01-06')
+  await drag(page, inMonth(page, 'TST-17'), day(page, '2027-01-08'))
+  await expect(day(page, '2027-01-08').locator('[data-issue="TST-17"]')).toBeVisible()
+  expect(await sent(page)).toEqual([['TST-17 due_on 2027-01-08']])
+})
+
 test('what was picked up by the keyboard and put back is forgotten too', async ({ page }) => {
   await open(page)
   await inMonth(page, 'TST-36').focus()
