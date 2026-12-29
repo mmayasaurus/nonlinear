@@ -3,6 +3,7 @@ import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { Button } from '../parts/button.tsx'
 import { useChosen } from '../parts/chosen.ts'
+import { DayPick } from '../parts/day-pick.tsx'
 import { Field } from '../parts/field.tsx'
 import { lettersAreShortcuts, useLines } from '../parts/lines.ts'
 import { Menu, MenuItem, SubMenu } from '../parts/menu.tsx'
@@ -23,13 +24,13 @@ const columns = [{ id: 'open', name: 'Open lines' }, { id: 'done', name: 'Done l
 /** Two lists that draw only what is in sight, as every list and board of ours does:
     `gallery.html?only=lines`. The element of a line that goes is used again there for another
     line. Agents move the lines: the tests say which, with the event `gallery-line`. S opens a
-    menu on a line, N a note, and D takes the line away. X chooses a line, and while some are
+    menu on a line, N a note, T a day to pick, and D takes the line away. X chooses a line, and while some are
     chosen, S and D are for those. The text above them is for writing while the keys of the
     lines rest, and the box to tick for what isn't writing. */
 export function Lines() {
   useLook({ ...usualLook, mode: 'light' })
   const [lines, setLines] = useState(all)
-  const [open, setOpen] = useState<{ what: 'menu' | 'note'; id: string } | null>(null)
+  const [open, setOpen] = useState<{ what: 'menu' | 'note' | 'day'; id: string } | null>(null)
   /** What became of the line "Give it to". */
   const [giving, setGiving] = useState<'off' | 'gone'>()
   const around = useRef<HTMLDivElement>(null)
@@ -63,7 +64,7 @@ export function Lines() {
   }, [])
 
   const hung = {
-    label: open ? `${open.what === 'menu' ? 'For' : 'Note on'} ${open.id}` : '',
+    label: open ? `${{ menu: 'For', note: 'Note on', day: 'Day for' }[open.what]} ${open.id}` : '',
     anchor: line,
     side: 'bottom start',
     onOpenChange: () => {
@@ -85,7 +86,7 @@ export function Lines() {
           const { key, target, currentTarget } = event
           if (!(target instanceof HTMLElement) || !currentTarget.contains(target)) return
           const id = target.dataset['key']
-          if (id === undefined || !'sndx'.includes(key)) return
+          if (id === undefined || !'sntdx'.includes(key)) return
           event.preventDefault()
           if (key === 'x') {
             choose(new Set(chosen.has(id) ? [...chosen].filter((one) => one !== id) : [...chosen, id]))
@@ -98,7 +99,7 @@ export function Lines() {
             setLines((now) => now.filter((line) => !meant.includes(line.id)))
             return
           }
-          setOpen({ what: key === 's' ? 'menu' : 'note', id: chosen.size > 0 ? `${String(chosen.size)} chosen` : id })
+          setOpen({ what: key === 's' ? 'menu' : key === 't' ? 'day' : 'note', id: chosen.size > 0 ? `${String(chosen.size)} chosen` : id })
         }}
       >
         {columns.map(({ id, name }) => (
@@ -139,6 +140,15 @@ export function Lines() {
           </Menu>
         </div>
       </Popup>
+      <DayPick
+        {...hung}
+        isOpen={open?.what === 'day'}
+        value={null}
+        today="2026-12-26"
+        onChange={(day) => {
+          toast({ text: `${open?.id ?? ''} on ${day ?? 'no day'}` })
+        }}
+      />
       <Toasts />
     </main>
   )

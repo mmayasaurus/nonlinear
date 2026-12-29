@@ -215,6 +215,8 @@ B   (after 4)  9 the map of the code ─ 10 non, MCP, ⌘K ─ 11 code by meanin
 
 ### Task 3: Core: passages, and two lists made one
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 23, Step 4, adds the beginning of a word, and overdue pages lower as a setting.*
+
 **Files:** Create: `crates/core/src/find/{mod,passages,order,join}.rs`. Test: `crates/core/tests/find_passages.rs`
 
 **Interfaces — Consumes:** the pieces of stage 7's Task 3 (`pages/pieces.rs`). **Produces:**
@@ -333,6 +335,8 @@ switched_off_nothing_of_it_runs()                // no `finder`, no new numbers,
 
 ### Task 5: One search
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 21 keeps what was asked and not found.*
+
 **Files:** Create: `crates/core/src/find/search.rs`, `crates/wire/src/find.rs`. Modify: `crates/core/src/{search,brief_facts}.rs`, `crates/server/src/call.rs`, a numbered file in `migrations/`. Test: `crates/core/tests/find.rs`, `crates/server/tests/find_old.rs`
 
 **Interfaces — Consumes:** `Ctx`, `Reach` and `seen` of 9e's Task 2. **Produces:** a new `Op::Find { words, limit, how: How }` with `enum How { Best, Words }`, answered with `Finds { hits: Vec<FindHit>, by_words_only: Option<String>, closest: Option<FindHit>, more_from: Vec<(String, u32)> }`; `FindHit { hit: Hit, at: Ref, heading: Vec<String>, why: Why, checked: Option<Checked> }` (`Checked` from 7a's Task 5; nothing until that is in). **`Op::Search` stays as it is,** with its bare list, for an older `non`.
@@ -362,6 +366,8 @@ ten_searches_a_second_with_50000_passages()      // each within 100 ms, not coun
 - [ ] **Step 2: Run them, implement, run, commit.** Expected: 16 passed. `git commit -m "core: search by words and by meaning, within what one may see"`
 
 ### Task 6: `non`, MCP, and the briefing
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 19 adds one more reason for a page in a brief: it describes the files of this work. Its Task 21 takes pairs of close passages from the search by meaning.*
 
 **Files:** Create: `crates/non/src/find.rs`, `crates/core/src/find/map.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`, `show.rs`, `brief_parts.rs`, `docs/guide/for-agents.md`. Test: `crates/non/tests/find.rs`, `crates/core/tests/map.rs`
 

@@ -507,6 +507,8 @@ Then in Rust and on the page: the whole kit for `box` and `log`; two exchanges a
 
 ### Task 6: Straight to this Mac
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 27, Step 5, offers this way first in the phone's walk.*
+
 **Files:** Create: `crates/app/src/straight.rs`. Modify: `crates/carrier/src/lib.rs`, `crates/server/src/carry/mod.rs`, `quit.rs`, `outside.rs`. Test: `crates/app/src/straight_tests.rs`, `crates/server/tests/straight.rs`. **Interfaces, produces:** `Straight { through: Through, port: u16 }`, `enum Through { Tailscale, MyNetwork { cert: Fingerprint }, Tunnel }`.
 
 The carrier of Task 5 runs inside the app, on a port of its own. Its file is in no backup: bundles are made anew, and mail stays with its sender until the home has it (stage 2).
@@ -539,6 +541,8 @@ two_homes_with_different_carriers_share_both_ways()      // ten things, broken o
 - [ ] **Step 2: Run, implement, run.** Expected: 15 passed. **Commit:** `git commit -m "core, server: move to another carrier without losing anybody"`
 
 ### Task 8: The page, the setup and the guides
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 27, Step 5, says so on the Mac and the phone when 70 percent of a free day is used.*
 
 **Files:** Create: `web/src/screens/preferences/how-it-gets-there/`. Modify: `web/src/screens/{project,preferences}/`, the setup of stage 13, `docs/hosting.md`. Test: `web/tests/how-it-gets-there.spec.ts`
 
@@ -589,6 +593,8 @@ two_homes_with_different_carriers_share_both_ways()      // ten things, broken o
 - [ ] **Keys without a Keychain:** a folder that only this user can read. The page says: "Whoever runs this server can read everything on it, and these keys." A password at each start is a choice; then it doesn't come up by itself after a power cut. **Tests:** a key is never in the database or a backup; two who scan at once; an old backup brings no owner back.
 
 ### Task 16: How windows get in
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 27, Step 5, lets the phone's page open in a browser of another computer that was paired like a phone, with a phone's rights, if the owner turns that on. It is not the page for browsers that this task refuses.*
 
 - [ ] **My pick: the Mac's app is the window of another home,** over that home's own carrier with an open line. No new door, the same sealing, and people and phones come the same way. It asks for much more than a phone, so its calls are measured first. **Until then** the guide names a tunnel by `ssh`, for the owner alone: nothing to build, but it needs Terminal. **Not:** a page for browsers, which would put the owner's rights on the internet.
 - [ ] **Tests:** every call of the window gives the same here and there; what only a Mac can do happens on the Mac of whoever pressed; the window says which home it shows; the line breaks and nothing is lost.
