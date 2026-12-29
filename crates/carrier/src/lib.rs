@@ -8,6 +8,7 @@ mod files;
 mod logs;
 mod progress;
 mod rooms;
+mod strangers;
 
 use std::future::Future;
 use std::io;
@@ -31,15 +32,49 @@ pub struct Settings {
     pub message: Option<std::time::Duration>,
     /// How long a write may go without progress.
     pub slow: Option<std::time::Duration>,
+    /// How long an answer to a stranger may go without the other side taking a byte.
+    pub answer: Option<std::time::Duration>,
     /// How long to wait for a sign of life.
     pub quiet: Option<std::time::Duration>,
+    /// Connections waiting to show a key across this carrier. If there is no more room, one of them goes.
+    pub strangers: Option<usize>,
+    /// Bytes held together by connections that haven't shown a key yet.
+    pub stranger_bytes: Option<u64>,
     /// How many requests with a good key a day has. `None`: no end.
     pub requests_a_day: Option<u64>,
     /// The phone's app, if it is handed out here.
     pub app: Option<AppFiles>,
 }
 
+/// The least that `stranger_bytes` can be: the head of one request.
+pub const STRANGER_BYTES_LEAST: u64 = progress::HEAD_MOST;
+
 impl Settings {
+    /// Why a carrier can't start with these.
+    pub fn check(&self) -> Result<(), String> {
+        if self.limits.allowance.len() + usize::from(self.requests_a_day.is_some())
+            > nonlinear_wire::carry::ALLOWANCES_MOST
+        {
+            return Err("Give at most 100 allowances, including the daily request limit.".into());
+        }
+        if self.queue == 0 || self.queue > tokio::sync::Semaphore::MAX_PERMITS {
+            return Err("Choose a queue size that fits in memory.".into());
+        }
+        if self.strangers == Some(0) {
+            return Err("Leave room for at least one stranger, or nobody can show a key.".into());
+        }
+        if self
+            .stranger_bytes
+            .is_some_and(|n| n < STRANGER_BYTES_LEAST)
+        {
+            return Err(format!(
+                "Set CARRIER_STRANGER_BYTES to at least {STRANGER_BYTES_LEAST}. \
+                 A single request may need that much."
+            ));
+        }
+        Ok(())
+    }
+
     pub fn new(homes: Vec<KeyHash>) -> Settings {
         Settings {
             homes,
@@ -60,7 +95,12 @@ impl Settings {
                 nonlinear_wire::carry::MESSAGE_SECONDS,
             )),
             slow: Some(std::time::Duration::from_secs(10)),
+            // The system reports progress only in steps of hundreds of kilobytes. In between, a
+            // slow reader looks the same as one that has stopped.
+            answer: Some(std::time::Duration::from_secs(600)),
             quiet: Some(std::time::Duration::from_secs(90)),
+            strangers: Some(128),
+            stranger_bytes: Some(4 * 1024 * 1024),
             requests_a_day: None,
             app: None,
         }
@@ -73,24 +113,26 @@ pub async fn serve(
     settings: Settings,
     stop: impl Future<Output = ()>,
 ) -> io::Result<()> {
-    if settings.limits.allowance.len() + usize::from(settings.requests_a_day.is_some())
-        > nonlinear_wire::carry::ALLOWANCES_MOST
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Give at most 100 allowances, including the daily request limit.",
-        ));
-    }
-    if settings.queue == 0 || settings.queue > tokio::sync::Semaphore::MAX_PERMITS {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Choose a queue size that fits in memory.",
-        ));
-    }
-    let app = Arc::new(door::App::new(settings));
+    settings
+        .check()
+        .map_err(|why| io::Error::new(io::ErrorKind::InvalidInput, why))?;
+    serve_app(listener, Arc::new(door::App::new(settings)), stop).await
+}
+
+async fn serve_app(
+    listener: TcpListener,
+    app: Arc<door::App>,
+    stop: impl Future<Output = ()>,
+) -> io::Result<()> {
     let router = Router::new().fallback(door::door).with_state(app.clone());
+    let listening = progress::Listening::new(
+        listener,
+        app.waiting.clone(),
+        app.settings.patience,
+        app.settings.answer,
+    );
     let result = tokio::select! {
-        ended = async { axum::serve(progress::Listening(listener), router.into_make_service_with_connect_info::<progress::Progress>()).await } => ended,
+        ended = async { axum::serve(listening, router.into_make_service_with_connect_info::<progress::Progress>()).await } => ended,
         () = stop => Ok(()),
     };
     // An upgraded connection lives outside the HTTP server.

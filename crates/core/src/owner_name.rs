@@ -41,7 +41,14 @@ impl Store {
             ));
         }
         let cleaned = name.map(clean_name).transpose();
-        self.write(ctx, "call_owner", &(name, from), |tx| {
+        // "They had none" and "nobody looks" are two requests, and would both be `null`.
+        let asked = match from {
+            Some(from) => json!([name, from]),
+            None => json!([name]),
+        };
+        // As it is kept: without the spaces around it.
+        let from = from.map(|from| from.map(str::trim));
+        self.write(ctx, "call_owner", &asked, |tx| {
             let name = cleaned?;
             let now = owner_name(tx.conn)?;
             if now != name && from.is_some_and(|from| from != now.as_deref()) {

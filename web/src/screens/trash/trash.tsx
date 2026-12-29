@@ -53,11 +53,13 @@ export interface TrashProps {
   onEmpty: () => void
   /** What the server didn't put back. Each stays until it is let go, or tried again. */
   refused?: readonly NotBack[]
+  /** Why the trash can't be read just now, in the server's words. What was read before stays. */
+  problem?: string | undefined
   off?: string | undefined
 }
 
 /** The trash. Nothing in it is gone. */
-export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], off }: TrashProps) {
+export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], problem, off }: TrashProps) {
   const { items } = trash
   const busy = new Set(puttingBack.map(keyOf))
   const still = stillThere(trash)
@@ -81,9 +83,16 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], of
           <StatusMark kind="progress" silent />
           <div>
             {still.map((sentence) => (
-              <p key={sentence}>{sentence}</p>
+              <p key={sentence}>
+                <Words>{sentence}</Words>
+              </p>
             ))}
           </div>
+        </div>
+      )}
+      {problem !== undefined && (
+        <div className="thrown-error">
+          <Refused what="The trash couldn’t be read just now.">{problem}</Refused>
         </div>
       )}
       {refused.map(({ key, what = 'It', says, onDrop }) => (
@@ -136,6 +145,22 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], of
             ))}
           </ul>
         </Scroller>
+      )}
+    </div>
+  )
+}
+
+/** The page before anything of the trash is here: `problem` says why, if it can't be read. */
+export function TrashNotHere({ problem }: { problem: string | undefined }) {
+  return (
+    <div className="thrown" aria-busy={problem === undefined || undefined}>
+      <header className="thrown-head">
+        <h1>Trash</h1>
+      </header>
+      {problem !== undefined && (
+        <Empty icon="trash" title="The trash can’t be shown">
+          <Words>{problem}</Words>
+        </Empty>
       )}
     </div>
   )
@@ -216,7 +241,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
   const { begins, isStill } = useRestsForNewWords(drafts?.shown ?? '')
   // Only of what goes: a file that stays in the trash is no reason to speak of files.
   const hasFiles = chosen.some(({ kind, holds }) => kind === 'file' || holds.files > 0)
-  const isAll = chosen.length === items.length
+  const isAll = items.length > 0 && chosen.length === items.length
   const isSure = typed.trim().toLowerCase() === WORD
   const cantRemove = !isSure || chosen.length === 0
   // The button stays when it goes off, but loses the focus: in WebKit at once or a moment later.
