@@ -69,15 +69,13 @@ export interface QuickKeysProps {
     also says yes to keys that another app takes first. */
 export function QuickKeys(props: QuickKeysProps) {
   const { isOpen, tried: last } = props
+  const { onTry, onDone, onCancel, onOff } = props
   const [here, setHere] = useState<Here | null>(null)
-  // What the Mac said to the keys before these isn't an answer to these.
-  const tried = here?.answer === 'fine' && last && sameKeys(last.keys, here.keys) ? last : null
-  /** The next time it begins anew. */
-  const leave = (by: () => void) => () => {
-    setHere(null)
-    by()
-  }
-  const [onDone, onCancel, onOff] = [leave(props.onDone), leave(props.onCancel), leave(props.onOff)]
+  // The next time it begins anew, whoever closed it.
+  if (!isOpen && here) setHere(null)
+  // What the Mac said to the keys before these isn't an answer to these, nor what it said to the same
+  // keys the last time.
+  const tried = here?.answer === 'fine' && last && last !== here.before && sameKeys(last.keys, here.keys) ? last : null
   return (
     <Dialog
       label="Quick-Add shortcut"
@@ -86,7 +84,7 @@ export function QuickKeys(props: QuickKeysProps) {
       onClose={tried?.says === 'works' ? onDone : onCancel}
       close={null}
     >
-      <Choosing here={here} onHere={setHere} tried={tried} onTry={props.onTry} onDone={onDone} onCancel={onCancel} onOff={onOff} />
+      <Choosing here={here} onHere={setHere} last={last} tried={tried} onTry={onTry} onDone={onDone} onCancel={onCancel} onOff={onOff} />
     </Dialog>
   )
 }
@@ -95,6 +93,8 @@ export function QuickKeys(props: QuickKeysProps) {
 interface Here {
   keys: PressedKeys
   answer: KeysAnswer
+  /** What the Mac had said last when they were pressed. */
+  before?: QuickKeysProps['tried']
 }
 
 /** What the box shows: the keys that were pressed, and what is to say about them. */
@@ -128,34 +128,40 @@ const marks: Record<Shown, ReactNode> = {
 interface ChoosingProps extends Omit<QuickKeysProps, 'isOpen'> {
   here: Here | null
   onHere: (here: Here | null) => void
+  /** What the Mac said last, to whichever keys. */
+  last: QuickKeysProps['tried']
 }
 
-function Choosing({ here, onHere: setHere, tried, onTry, onDone, onCancel, onOff }: ChoosingProps) {
+function Choosing({ here, onHere: setHere, last, tried, onTry, onDone, onCancel, onOff }: ChoosingProps) {
   const [held, setHeld] = useState<readonly string[]>([])
-  /** The attempt whose 15 seconds are over. */
-  const [late, setLate] = useState<QuickKeysProps['tried']>(null)
+  /** What is waited for: first for the Mac's answer, then for the keys. Each has its own 15 seconds. */
+  const waits = here?.answer === 'fine' && (tried === null || tried.says === 'waiting') ? (tried ?? here) : null
+  /** The one whose 15 seconds are over. */
+  const [late, setLate] = useState<typeof waits>(null)
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     box.current?.focus()
   }, [])
   useEffect(() => {
-    if (tried?.says !== 'waiting') return
-    const timer = setTimeout(() => { setLate(tried) }, WAITS)
+    if (!waits) return
+    const timer = setTimeout(() => { setLate(waits) }, WAITS)
     return () => { clearTimeout(timer) }
-  }, [tried])
+  }, [waits])
 
   const shown: Shown = !here
     ? 'choose'
     : here.answer !== 'fine'
       ? here.answer
-      : tried?.says === 'waiting' && late === tried
+      : waits !== null && late === waits
         ? 'late'
         : (tried?.says ?? 'waiting')
   const keys = here?.keys ?? null
   // While they are tried, they mean what they will mean.
   const listens = shown !== 'waiting' && shown !== 'works'
   const ask = (now: PressedKeys) => {
-    setHere({ keys: now, answer: 'fine' })
+    setHere({ keys: now, answer: 'fine', before: last })
+    // They are pressed there. And the button that asked goes: a second Enter would be for another one.
+    box.current?.focus()
     onTry(now)
   }
   const again = () => {
@@ -226,7 +232,7 @@ function Choosing({ here, onHere: setHere, tried, onTry, onDone, onCancel, onOff
             <span className="quick-keys-gap" />
             <Button onPress={onCancel}>Cancel</Button>
             {shown === 'late' && keys && <Button onPress={() => { ask(keys) }}>Try again</Button>}
-            {shown === 'voiceover' && keys ? <Button onPress={() => { ask(keys) }}>Use them anyway</Button> : <Button onPress={onOff}>Leave it off</Button>}
+            {shown === 'voiceover' && keys ? <Button key="use" onPress={() => { ask(keys) }}>Use them anyway</Button> : <Button key="off" onPress={onOff}>Leave it off</Button>}
           </>
         )}
       </footer>
