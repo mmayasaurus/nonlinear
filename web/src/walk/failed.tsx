@@ -47,7 +47,8 @@ export function Failed({ step, kind, children }: FailedProps) {
 
 /** The fence has to be longer than any that the text has inside, or the text could end it. */
 export function fenced(text: string): string {
-  const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((one) => one.length))
+  let longest = 2
+  for (const [run] of text.matchAll(/`+/g)) longest = Math.max(longest, run.length)
   const fence = '`'.repeat(longest + 1)
   return `${fence}\n${text}\n${fence}`
 }

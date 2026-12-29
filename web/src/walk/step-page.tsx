@@ -67,9 +67,11 @@ export function StepPage(props: WalkProps & { step: Step }) {
       <Button look="primary" size="tall" isPending={isSaying} onPress={() => { onSay(id, true) }} off={off}>I’ve done it</Button>
     </Goes>
   ) : failed ? !asking && (
-    <Button key="different" look="quiet" size="tall" aria-expanded={isDifferent} onPress={() => { setIsDifferent(!isDifferent) }}>
-      It looks different here
-    </Button>
+    <Goes key="different" returnTo={headHere}>
+      <Button look="quiet" size="tall" aria-expanded={isDifferent} onPress={() => { setIsDifferent(!isDifferent) }}>
+        It looks different here
+      </Button>
+    </Goes>
   ) : (
     <Goes key="look" returnTo={headHere}>{look(true)}</Goes>
   )

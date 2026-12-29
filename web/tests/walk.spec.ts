@@ -33,8 +33,8 @@ const press = async (page: Page, name: string | RegExp) => {
 /** What the walk was told to do, or told others, in order. */
 const did = (page: Page) => page.evaluate(() => (window as unknown as { did: unknown[] }).did)
 /** The made-up server says what a look at this step found. `works` is enough for one that works. */
-const says = (page: Page, step: string, said: CheckSaid | 'works') =>
-  page.evaluate((detail) => window.dispatchEvent(new CustomEvent('gallery-said', { detail })), [step, said])
+const says = (page: Page, step: string, said: CheckSaid | 'works', look?: number) =>
+  page.evaluate((detail) => window.dispatchEvent(new CustomEvent('gallery-said', { detail })), [step, said, look])
 const tell = (page: Page, name: string, detail?: string) =>
   page.evaluate(([name, detail]) => window.dispatchEvent(new CustomEvent(name ?? '', { detail })), [name, detail])
 /** What only the person can say, on the sheet. */
@@ -246,6 +246,22 @@ test('a step that worked says what was found, and nobody is sent on while the ch
   await expect(page.getByRole('textbox', { name: 'Your question' })).toHaveValue('Half a ques')
   expect(await did(page)).toEqual([])
 })
+
+for (const reply of ['not_yet', { cant_tell: 'There is no internet.' }] as const) {
+  test(`when a failure becomes ${typeof reply === 'string' ? reply : 'cant_tell'}, the head gets the focus and the keys rest`, async ({ page }) => {
+    await page.clock.install()
+    await open(page, 'failed')
+    await page.clock.pauseAt(Date.now() + 60_000)
+    await button(page, 'It looks different here').focus()
+    await says(page, 'paste-key', reply)
+    await expect(head(page, 'Paste the key')).toBeFocused()
+    await press(page, 'Look again')
+    expect(await did(page)).toEqual([])
+    await page.clock.runFor(450)
+    await press(page, 'Look again')
+    expect(await did(page)).toEqual([['look', 'paste-key']])
+  })
+}
 
 test('a failed step says what came back, what it probably is, what to try first, and their words to copy', async ({ page }) => {
   await open(page, 'paste')
@@ -514,6 +530,40 @@ test('green stands only for what was looked at: another answer takes it back, an
   await expect(button(page, 'Look again')).toBeVisible()
 })
 
+for (const show of ['fields', 'sheet-folder']) {
+  test(`only the newest look counts after a change in ${show}`, async ({ page }) => {
+    await page.clock.install()
+    await open(page, show, { auto: '1' })
+    await page.clock.pauseAt(Date.now() + 60_000)
+    const name = page.getByRole('textbox', { name: 'What it is called here' })
+    const look = show === 'fields' ? 'Look again' : 'Check all'
+    await name.fill('Old')
+    await press(page, look)
+    await page.clock.runFor(500)
+    await name.fill('New')
+    await press(page, look)
+    await name.focus()
+    await page.clock.runFor(500)
+    await expect(note(page)).toHaveText('Looking…')
+    await page.clock.runFor(500)
+    await expect(page.getByText(/Nonlinear can save there/)).toBeVisible()
+  })
+}
+
+test('a late success cannot replace the failure of the newer look', async ({ page }) => {
+  await open(page, 'fields')
+  const name = page.getByRole('textbox', { name: 'What it is called here' })
+  await name.fill('Old')
+  await name.press('Enter')
+  await name.fill('New')
+  await name.press('Enter')
+  await says(page, 'choose', { failed: { kind: 'other', theirs: null } }, 2)
+  await expect(page.getByRole('alert')).toBeVisible()
+  await says(page, 'choose', 'works', 1)
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.locator('.walk-found')).toHaveCount(0)
+})
+
 test('nobody is taken away from a field that they are in', async ({ page }) => {
   await open(page, 'fields')
   const name = page.getByRole('textbox', { name: 'What it is called here' })
@@ -565,6 +615,12 @@ test('a step that isn’t in the walk any more leads to the first one that isn�
   await expect(button(page, 'Begin step 1')).toBeVisible()
 })
 
+test('the half page leaves out the day when nobody knows it', async ({ page }) => {
+  await open(page, 'half')
+  await set(page, { stopped: { step: 'paste-key' } })
+  await expect(page.getByText('You stopped at step 3. Nothing in Nonlinear uses it yet.')).toBeVisible()
+})
+
 test('the Mac’s own settings open by the app', async ({ page }) => {
   await open(page, 'mac')
   await press(page, 'Open System Settings')
@@ -596,6 +652,22 @@ test('“I know how this works” has all of it on one page, looks at everything
   await press(page, 'Use guided steps')
   await expect(head(page, 'Make a key')).toBeFocused()
   expect(await did(page)).toEqual([['page', 'sheet'], ['say', 'sign-in', true], 'look at all', ['page', 'make-key']])
+})
+
+test('guided steps open at the first failure even when another step is still to do', async ({ page }) => {
+  await open(page, 'sheet-failed')
+  await press(page, 'Use guided steps')
+  await expect(head(page, 'Paste the key')).toBeFocused()
+})
+
+test('Check all finishes by itself and leaves putting the program up for a press', async ({ page }) => {
+  await open(page, 'sheet', { auto: '1' })
+  await press(page, 'Check all')
+  const checks = page.getByRole('list', { name: 'Checks' })
+  await expect(checks).toContainText('Locked messages go there and back')
+  await expect(checks).toContainText('Put it upRuns on press')
+  await press(page, 'Check and do the rest')
+  expect(await did(page)).toEqual(['look at all', 'do all'])
 })
 
 test('the sheet is done once all of it has worked', async ({ page }) => {

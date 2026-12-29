@@ -1,7 +1,7 @@
 import { createContext, type ReactElement, type ReactNode } from 'react'
 import type { MacPane } from '../wire/MacPane.ts'
 import type { Walk } from '../wire/Walk.ts'
-import type { SoFar, WalkPage } from './how.ts'
+import type { SoFar, Stopped, WalkPage } from './how.ts'
 
 /** What the app says about its own box for a secret. **Nothing else about it ever comes to the
     page:** not the secret, not how long it is. `cleared`: it was pasted, and the clipboard was
@@ -99,8 +99,7 @@ export interface WalkProps extends SoFar {
   /** What waited for this one, such as pairing a phone. */
   next?: OtherWalk | undefined
   onOther: (walk: string) => void
-  /** Where it was stopped, and when. */
-  stopped?: { step: string; at: number } | undefined
+  stopped?: Stopped | undefined
   leftThere?: LeftThere | undefined
   /** It isn't there any more. */
   onLeftThereGone: (how: 'deleted' | 'ended') => void

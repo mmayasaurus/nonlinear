@@ -91,3 +91,10 @@ test('a page that was kept leads somewhere, also if its step is gone', () => {
   // Nobody said where: the day of the last step that is done.
   expect(pageNow(all, { on: 'half' }, undefined, soFar({ done: { a: 1, b: 2 } })).stopped).toEqual({ step: 'c', at: 2 })
 })
+
+test('a look alone can tell where to go on without saying when', () => {
+  const all = walk(step('a'), step('b'), step('c'))
+  const works = { works: { found: 'It works.' } }
+  const progress = soFar({ said: { a: works, b: works } })
+  expect(pageNow(all, { on: 'half' }, undefined, progress)).toEqual({ page: { on: 'half' }, stopped: { step: 'c' } })
+})

@@ -18,7 +18,8 @@ import './walk.css'
 
 // The guided way with a made-up company: `gallery.html?only=walk` lists its pages, and `&show=step`
 // shows one. What it is told to do it notes in `window.did` for the tests. The made-up server
-// answers by the event `gallery-said`, with the step and what a look at it says. An answer to a look
+// answers by the event `gallery-said`, with the step, what a look at it says and, for looks that
+// overlap, the number of the look (from 1, one number for "Check all"). An answer to a look
 // that is older than what was typed, picked or pasted last is dropped, as `Answers` asks for it. With `&auto=1` it
 // answers by itself, so that one can go through all of it by hand. `gallery-set` gives the walk any
 // of its props, for what the made-up server doesn't come to by itself.
@@ -156,8 +157,9 @@ function Tried({ start }: { start: Start }) {
   const [off, setOff] = useState(from.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined)
 
   const [set, setSet] = useState<Partial<WalkProps>>({})
-  /** Looks that were asked for before the newest answer. */
-  const old = useRef(new Set<string>())
+  const number = useRef(0)
+  /** Only the newest look at each step counts. A change cancels it, even before another look. */
+  const newest = useRef(new Map<string, number | null>())
 
   /** The two rules at `Answers`: another answer takes back what was checked with the last one, and
       what a look finds that was asked for before it doesn't count. */
@@ -167,11 +169,12 @@ function Tried({ start }: { start: Start }) {
     const without = <V,>(all: Record<string, V>) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== of.id))
     setDone(without)
     setChecks(without)
-    if (looking.includes(of.id)) old.current.add(of.id)
+    if (newest.current.has(of.id) || looking.includes(of.id)) newest.current.set(of.id, null)
     setLooking((all) => all.filter((one) => one !== of.id))
   }
-  const answer = (id: string, now: CheckSaid) => {
-    if (old.current.delete(id)) return
+  const answer = (id: string, now: CheckSaid, look = newest.current.get(id)) => {
+    if (look === null || look !== newest.current.get(id)) return
+    newest.current.delete(id)
     setChecks((all) => ({ ...all, [id]: now }))
     setLooking((all) => all.filter((one) => one !== id))
     setDoing((one) => (one === id ? null : one))
@@ -185,8 +188,8 @@ function Tried({ start }: { start: Start }) {
   })
   useEffect(() => {
     const onSaid = (event: Event) => {
-      const [id, now] = (event as CustomEvent<[string, CheckSaid]>).detail
-      answerNow.current(id, now === 'not_yet' || typeof now === 'object' ? now : works(id))
+      const [id, now, look] = (event as CustomEvent<[string, CheckSaid | 'works', number?]>).detail
+      answerNow.current(id, now === 'works' ? works(id) : now, look)
     }
     const onBox = (event: Event) => {
       setBoxes({ key: (event as CustomEvent<Box>).detail })
@@ -205,8 +208,10 @@ function Tried({ start }: { start: Start }) {
       window.removeEventListener('goes-away', onAway)
     }
   }, [])
-  const byItself = (ids: readonly string[]) => {
-    if (from.has('auto')) window.setTimeout(() => { for (const id of ids) answerNow.current(id, works(id)) }, 900)
+  const byItself = (ids: readonly string[], reply = works) => {
+    const look = ++number.current
+    for (const id of ids) newest.current.set(id, look)
+    if (from.has('auto')) window.setTimeout(() => { for (const id of ids) answerNow.current(id, reply(id), look) }, 900)
   }
   const checked = walk.steps.filter(({ check }) => 'looks' in check).map(({ id }) => id)
 
@@ -282,16 +287,14 @@ function Tried({ start }: { start: Start }) {
     },
     onLook: (id) => {
       did('look', id)
-      old.current.delete(id)
       setRefused(undefined)
       setLooking((now) => [...now, id])
       byItself([id])
     },
     onLookAtAll: () => {
       did('look at all')
-      old.current.clear()
       setLooking(checked)
-      byItself(checked.filter((id) => id !== 'put-up'))
+      byItself(checked, (id) => id === 'put-up' ? 'not_yet' : works(id))
     },
     onDo: (id) => {
       did('do', id)

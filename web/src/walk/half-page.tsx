@@ -33,7 +33,7 @@ export function HalfPage(props: WalkProps) {
     >
       <Head over={<Pill tone="prog">{`Half done · Stopped at step ${number}`}</Pill>} name={walk.title} action={<KnowHow onPage={onPage} />}>
         <p className="walk-lead" data-quiet>
-          You stopped at step {number}{stopped && <> on <When at={stopped.at} form="plain" /></>}. <strong>Nothing in Nonlinear uses it yet.</strong>
+          You stopped at step {number}{stopped?.at !== undefined && <> on <When at={stopped.at} form="plain" /></>}. <strong>Nothing in Nonlinear uses it yet.</strong>
         </p>
       </Head>
       <ul className="walk-card walk-left-off" aria-label="Where you left off">

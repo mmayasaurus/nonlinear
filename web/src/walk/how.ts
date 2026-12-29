@@ -6,6 +6,9 @@ import type { Walk } from '../wire/Walk.ts'
 /** Which page of a walk is open. `half`: it was stopped, and somebody opened it again. */
 export type WalkPage = { on: 'before' } | { on: 'half' } | { on: 'step'; step: string } | { on: 'sheet' } | { on: 'done' }
 
+/** Where the walk stopped, and when if known. */
+export type Stopped = { step: string; at?: number }
+
 /** How far a walk has come. */
 export interface SoFar {
   /** The steps that are done, by their `id`, and when. */
@@ -113,8 +116,8 @@ export function inTheMiddle(walk: Walk): Step[] {
     may change, and what was kept can name one that is gone. Then it goes on at the first step that
     isn't done, and from the beginning if none is. */
 export function pageNow(
-  walk: Walk, page: WalkPage, stopped: { step: string; at: number } | undefined, soFar: SoFar,
-): { page: WalkPage; stopped: { step: string; at: number } | undefined } {
+  walk: Walk, page: WalkPage, stopped: Stopped | undefined, soFar: SoFar,
+): { page: WalkPage; stopped: Stopped | undefined } {
   const isThere = (id: string | undefined) => walk.steps.some((one) => one.id === id)
   const asked = page.on === 'step' ? page.step : page.on === 'half' ? stopped?.step : undefined
   if ((page.on !== 'step' && page.on !== 'half') || isThere(asked)) return { page, stopped }
@@ -122,7 +125,9 @@ export function pageNow(
   const open = inTheMiddle(walk).find((one) => !isDone(howIs(one, soFar)))
   if (!open) return { page: { on: 'done' }, stopped }
   if (page.on === 'step') return { page: { on: 'step', step: open.id }, stopped }
-  return { page, stopped: { step: open.id, at: stopped?.at ?? Math.max(...Object.values(soFar.done)) } }
+  const times = Object.values(soFar.done)
+  const at = stopped?.at ?? (times.length ? Math.max(...times) : undefined)
+  return { page, stopped: { step: open.id, at } }
 }
 
 export function pageAfter(walk: Walk, step: string): WalkPage {

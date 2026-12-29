@@ -28,7 +28,7 @@ export function Sheet(props: WalkProps) {
   const isAll = before.every((one) => isDone(howIs(one, props)))
   /** Everything that Nonlinear looks at works, and the person hasn't said the rest. */
   const isUpToYou = looks.length > 0 && looks.every((one) => howIs(one, props) === 'checked') && before.some((one) => howIs(one, props) === 'todo')
-  const firstOpen = before.find((one) => howIs(one, props) === 'todo') ?? before[0]
+  const firstOpen = before.find((one) => !isDone(howIs(one, props))) ?? before[0]
   return (
     <>
       <header className="walk-top">

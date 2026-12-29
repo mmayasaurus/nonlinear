@@ -37,3 +37,8 @@ test('no text can end the fence around it', () => {
     expect(text).not.toContain(first)
   }
 })
+
+test('a long answer with many backticks still fits inside its fence', () => {
+  const text = '` '.repeat(200_000) + '````'
+  expect(fenced(text)).toBe(['`````', text, '`````'].join('\n'))
+})
