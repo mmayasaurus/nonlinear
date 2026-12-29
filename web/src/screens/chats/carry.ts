@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
-import { LEAST, leaves, targetHere, type Box, type Room, type TargetHere, type View } from './layout.ts'
+import { LEAST, leaves, putAt, targetHere, viewOf, type Box, type Room, type TargetHere, type View } from './layout.ts'
 
 // Moving a chat with the pointer: by its head or by its tab. It ends in the same changes as the
 // commands. Dockview's own drag can only begin at its own tabs, and the page has none of those.
@@ -93,8 +93,9 @@ export function useCarry({ view, room, places, tabs, onDrop }: Carrying) {
       const lands = up ? landsAt(begun, up.clientX, up.clientY, up.shiftKey) : carried.lands
       if (lands) onDrop(carried.chat, lands)
     }
-    // The press that comes with letting go is the end of the move, and no press on a tab.
-    if (carried) {
+    // The press that comes with letting go is the end of the move, and no press on a tab. Neither
+    // is it after Esc, also if nothing had moved yet.
+    if (carried || waitsForUp) {
       stops.current?.()
       stops.current = stopClick(waitsForUp, () => { stops.current = undefined })
     }
@@ -168,9 +169,11 @@ export function placeAt(view: View, chat: number, room: Room, left: number, top:
   const docked = leaves(page.fills ?? page.places)
   const others = docked.filter((one) => one !== chat)
   if (others.length === 0) return undefined
-  const lands = (side: TargetHere['side'], of: readonly number[], around: Box): Lands => ({
-    at: 'place', target: targetHere(view, chat, { side, of }, room), box: side === 'instead' ? around : half(around, side),
-  })
+  const lands = (side: TargetHere['side'], of: readonly number[], around: Box): Lands => {
+    const target = targetHere(view, chat, { side, of }, room)
+    const box = target.fits ? viewOf(putAt(chat, target)(view.page), undefined, room, []).rects.get(chat) : undefined
+    return { at: 'place', target, box: box ?? (side === 'instead' ? around : half(around, side)) }
+  }
   if (others.length > 1) {
     const all = { left: 0, top: 0, ...room }
     if (left < AT_EDGE) return lands('left', others, all)

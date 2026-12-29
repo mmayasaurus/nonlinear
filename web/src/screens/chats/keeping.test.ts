@@ -24,10 +24,15 @@ function server(kept: JsonValue | undefined) {
       setAside: (value) => { aside.push(value) },
       now: () => clock,
     })
-    keeper.hear(shows())
+    keeper.hear(shows(), own.length > 0)
     return {
       does: (change: Change) => { keeper.change(change) },
-      hears: () => { keeper.hear(shows()) },
+      hears: () => { keeper.hear(shows(), own.length > 0) },
+      dropOwn: () => {
+        own.shift()
+        line.shift()
+        keeper.hear(shows(), own.length > 0)
+      },
       later: (by: number) => { clock += by },
       page: () => readPage(shows()).page,
       saves: () => own.length,
@@ -189,4 +194,47 @@ test('change words keep full UUID entropy', () => {
   expect(last).toHaveLength(2)
   for (const word of last) expect(word).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
   expect(readPage(all.at.kept).isBroken).toBe(false)
+})
+
+test('two windows delayed for eleven seconds while waiting to save still keep both changes', () => {
+  const two = [bringUp(1, null), beside(2, { side: 'right', of: [1] })].reduce((page, one) => one(page), readPage(null).page)
+  const all = server(saves(two))
+  const [one, other] = [all.open(), all.open()]
+  one.does(asTab(3))
+  other.does(closeTab(2))
+  one.later(11_000)
+  other.later(11_000)
+  all.goesOn([one, other])
+  for (const window of [one, other]) expect(window.page().tabs).toEqual([1, 3])
+})
+
+test('a waiting change that is dropped or refused is not replayed when another window changes the page later', () => {
+  const two = [bringUp(1, null), beside(2, { side: 'right', of: [1] })].reduce((page, one) => one(page), readPage(null).page)
+  const all = server(saves(two))
+  const [one, other] = [all.open(), all.open()]
+  one.does(asTab(3))
+  one.dropOwn()
+  expect(one.page().tabs).toEqual([1, 2])
+  other.does(asTab(4))
+  all.goesOn([one, other])
+  for (const window of [one, other]) expect(window.page().tabs).toEqual([1, 2, 4])
+})
+
+test('an earlier saved change still expires after ten seconds even if a later change waits eleven seconds', () => {
+  const all = server(saves(three))
+  const [one, other] = [all.open(), all.open()]
+  one.does(closeTab(3))
+  all.goesOn([one, other])
+  one.later(5_000)
+  other.later(5_000)
+  one.does(asTab(7))
+  one.later(11_000)
+  other.later(11_000)
+  // Another window overwrites with a page that has tab 3 back (and neither of one's changes).
+  all.goesOn([one])
+  all.at.kept = saves({ ...three, last: ['somebody'] })
+  one.hears()
+  all.goesOn([one])
+  // The change from 16 seconds ago (closeTab(3)) has expired, while the one saved just now (asTab(7)) stays.
+  expect(one.page().tabs).toEqual([1, 2, 3, 7])
 })

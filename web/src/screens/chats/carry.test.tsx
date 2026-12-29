@@ -1,8 +1,8 @@
 import { type DependencyList, type EffectCallback } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
-import { useCarry, type Carried, type Lands } from './carry.ts'
-import { asTab, beside, bringUp, empty, floatAt, viewOf, type Page, type Room } from './layout.ts'
+import { placeAt, useCarry, type Carried, type Lands } from './carry.ts'
+import { asTab, beside, bringUp, empty, floatAt, putAt, viewOf, type Page, type Room } from './layout.ts'
 import placesCss from './places.css?raw'
 import tabsCss from './tabs.css?raw'
 
@@ -270,4 +270,52 @@ test('every drag handle disables browser touch panning', () => {
   expect(placesCss).toMatch(/\.chat-head\s*\{[^}]*touch-action:\s*none/)
   expect(placesCss).toMatch(/\.chat-grip\s*\{[^}]*touch-action:\s*none/)
   expect(tabsCss).toMatch(/\.chat-tab\s*\{[^}]*touch-action:\s*none/)
+})
+
+test('drop preview matches the prospective layout after putAt', () => {
+  const wide: Room = { width: 1_200, height: 800 }
+  const two = viewOf(docked, undefined, wide, [])
+  const expectMatchesDrop = (view: ReturnType<typeof viewOf>, chat: number, room: Room, left: number, top: number) => {
+    const lands = placeAt(view, chat, room, left, top)
+    expect(lands?.at).toBe('place')
+    if (lands?.at !== 'place') throw new Error('Expected a place landing.')
+    expect(lands.target.fits).toBe(true)
+    const committed = viewOf(putAt(chat, lands.target)(view.page), undefined, room, []).rects.get(chat)
+    expect(lands.box).toEqual(committed)
+    return lands
+  }
+
+  // Two equal columns in a 1200px room: dragging 1 to the right edge of 2 lands at x=604.5, width=595.5.
+  const rightOfTwo = expectMatchesDrop(two, 1, wide, 1_150, 400)
+  expect(rightOfTwo.box).toEqual({ left: 604.5, top: 0, width: 595.5, height: 800 })
+
+  // Dragging 1 onto the center of 2 replaces 2 and takes the whole room.
+  const insteadOfTwo = expectMatchesDrop(two, 1, wide, 900, 400)
+  expect(insteadOfTwo.box).toEqual({ left: 0, top: 0, width: 1_200, height: 800 })
+
+  // Three-pane layout (1 | 2 / 3): dragging 1 to the right edge of 2 gives 1 half the full width.
+  const threePage = [bringUp(1, null), beside(2, { side: 'right', of: [1] }), beside(3, { side: 'below', of: [2] })].reduce((p, fn) => fn(p), empty)
+  const three = viewOf(threePage, undefined, wide, [])
+  const rightOfTop = expectMatchesDrop(three, 1, wide, 1_150, 200)
+  expect(rightOfTop.box.width).toBeCloseTo(595.5)
+
+  // Dragging tab 3 to the right edge of 2 respects LEAST.width (320px), not half of 2 (297.75px).
+  const clamped = expectMatchesDrop(two, 3, wide, 1_100, 400)
+  expect(clamped.box).toEqual({ left: 880, top: 0, width: 320, height: 800 })
+
+  // Dragging tab 3 to the outer right edge of two equal columns lands at one third of the room, not half.
+  const outer = expectMatchesDrop(two, 3, wide, 1_195, 400)
+  expect(outer.target).toEqual({ side: 'right', of: [1, 2], fits: true })
+  expect(outer.box.width).toBeCloseTo((1_200 - 18) / 3)
+
+  // When a drop does not fit, the preview stays at the hovered edge of the target.
+  const small: Room = { width: 728, height: 572 }
+  const narrow = viewOf(docked, undefined, small, [])
+  const second = narrow.rects.get(2)
+  if (!second) throw new Error('Expected chat 2 rect.')
+  const noRoom = placeAt(narrow, 3, small, second.left + second.width - 20, 280)
+  expect(noRoom?.at).toBe('place')
+  if (noRoom?.at !== 'place') throw new Error('Expected a place landing.')
+  expect(noRoom.target.fits).toBe(false)
+  expect(noRoom.box).toEqual({ left: second.left + second.width / 2, top: 0, width: second.width / 2, height: 572 })
 })

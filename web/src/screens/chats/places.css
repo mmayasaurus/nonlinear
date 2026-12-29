@@ -218,6 +218,14 @@
     }
   }
 
+  .chat-own,
+  .chat-own-here {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+  }
+
   .chat-elsewhere {
     flex: 1;
     display: grid;

@@ -531,6 +531,7 @@ function useKept(first: JsonValue): (window: number) => KeptPage {
   }, [])
   return (from) => ({
     page: kept.waits.findLast((one) => one.from === from)?.page ?? kept.is,
+    isWaiting: kept.waits.some((one) => one.from === from),
     onKeep: (page) => {
       did('keep', from)
       setKept((now) => (asked.has('slow') ? { ...now, waits: [...now.waits, { from, page }] } : { is: page, waits: [] }))

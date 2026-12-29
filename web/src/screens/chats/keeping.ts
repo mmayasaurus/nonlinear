@@ -23,7 +23,9 @@ interface Keeping {
 interface Mine {
   word: string
   change: Change
-  at: number
+  /** When this window first heard that this change was saved, or `undefined` while its writing
+      still waits. The ten seconds count from then, not while Nonlinear is away. */
+  savedAt: number | undefined
   /** The words of all writings that had it. */
   within: Set<string>
 }
@@ -63,12 +65,12 @@ export class Keeper {
     // A press on the chat that is used, or a line that is at its end already.
     if (isSame(next, this.#page)) return
     const word = aWord()
-    this.#mine.push({ word, change, at: this.#to.now(), within: new Set() })
+    this.#mine.push({ word, change, savedAt: undefined, within: new Set() })
     this.#write(next, [word])
   }
 
-  /** What is kept now. */
-  hear(kept: JsonValue | undefined) {
+  /** What is kept now. `isWaiting`: a writing of this window hasn't been saved yet. */
+  hear(kept: JsonValue | undefined, isWaiting = false) {
     const { page, isBroken } = readPage(kept)
     if (isBroken && kept !== undefined && JSON.stringify(kept) !== JSON.stringify(this.#aside)) {
       this.#aside = kept
@@ -78,11 +80,22 @@ export class Keeper {
     const newest = page.last.at(-1)
     const isNews = newest !== undefined && !this.#seen.has(newest)
     for (const word of page.last) this.#seen.add(word)
-    this.#mine = this.#mine.filter(({ at }) => this.#to.now() - at < WATCHED)
+    const now = this.#to.now()
+    if (!isWaiting) {
+      for (const one of this.#mine) {
+        if (one.savedAt === undefined && isIn(one, page)) one.savedAt = now
+      }
+    }
+    this.#mine = this.#mine.filter((one) => {
+      if (one.savedAt !== undefined) return now - one.savedAt < WATCHED
+      // Still waiting, or overwritten by news before this window heard of its own save.
+      return isWaiting || isNews
+    })
     if (newest !== undefined) for (const one of this.#mine) if (isIn(one, page)) one.within.add(newest)
     if (!isNews) return
     const lost = this.#mine.filter((one) => !isIn(one, page))
     if (lost.length === 0) return
+    for (const one of lost) one.savedAt = undefined
     this.#write(lost.reduce((now, { change }) => change(now), page), lost.map(({ word }) => word))
   }
 
@@ -101,31 +114,34 @@ export class Keeper {
 export interface KeptPage {
   /** The preference `chats.page`, as `usePref` gives it, or nothing if there is none. */
   page: JsonValue | undefined
+  /** Whether a writing of this window is still waiting to be saved. While it is, the ten
+      seconds don't count. */
+  isWaiting?: boolean | undefined
   onKeep: (page: JsonValue) => void
   /** For the preference `chats.page.broken`. */
   onSetAside: (page: JsonValue) => void
 }
 
 /** The page that is kept, and what changes it. `change` stays the same. */
-export function useKeptPage({ page, onKeep, onSetAside }: KeptPage): { page: Page; change: (change: Change) => void } {
-  const latest = useRef(page)
-  const heard = useRef<{ done: boolean; page: JsonValue | undefined }>({ done: false, page: undefined })
+export function useKeptPage({ page, isWaiting = false, onKeep, onSetAside }: KeptPage): { page: Page; change: (change: Change) => void } {
+  const latest = useRef({ page, isWaiting })
+  const heard = useRef<{ done: boolean; page: JsonValue | undefined; isWaiting: boolean }>({ done: false, page: undefined, isWaiting: false })
   // It is there from the first moment, and knows how to save before anybody can press anything.
   const [keeper] = useState(() => new Keeper({ keep: () => undefined, setAside: () => undefined, now: () => performance.now() }))
   useLayoutEffect(() => {
-    latest.current = page
+    latest.current = { page, isWaiting }
     keeper.savesWith({ keep: onKeep, setAside: onSetAside })
   })
-  const hear = useCallback((kept: JsonValue | undefined) => {
-    if (heard.current.done && Object.is(heard.current.page, kept)) return
-    heard.current = { done: true, page: kept }
-    keeper.hear(kept)
+  const hear = useCallback((kept: JsonValue | undefined, waiting: boolean) => {
+    if (heard.current.done && Object.is(heard.current.page, kept) && heard.current.isWaiting === waiting) return
+    heard.current = { done: true, page: kept, isWaiting: waiting }
+    keeper.hear(kept, waiting)
   }, [keeper])
   useEffect(() => {
-    hear(page)
-  }, [hear, page])
+    hear(page, isWaiting)
+  }, [hear, page, isWaiting])
   const change = useCallback((by: Change) => {
-    hear(latest.current)
+    hear(latest.current.page, latest.current.isWaiting)
     keeper.change(by)
   }, [hear, keeper])
   const read = useMemo(() => readPage(page).page, [page])
