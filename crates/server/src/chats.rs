@@ -1882,7 +1882,7 @@ mod between_calls {
         let id = app.store.chat_say(&owner_ctx(), chat, "next", &[]).unwrap();
         let mut book = app.talks.book();
         book.enqueue(chat, Request::Message(id));
-        let (_, request, _) = book.next_request(&app, Some(chat)).unwrap();
+        let (_, request, _) = book.next_request(&app, Some(chat), 1).unwrap();
         drop(book);
         // The start owns the program but hasn't reached the gate yet.
         let result = app.talks.without_account(&app, which, || Ok(()));
