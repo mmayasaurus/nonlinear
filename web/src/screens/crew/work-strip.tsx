@@ -31,6 +31,8 @@ interface WorkStripProps {
   saidOf?: (pull: PullMark) => PullSaid | undefined
   /** What a team calls the status of an issue. Without it the mark says its usual name. */
   statusName?: (row: IssueRow) => string | undefined
+  /** It was asked to stop and hasn't stopped yet. */
+  isAskedToStop?: boolean
   /** Puts a button to close it at its top. Beside a chat it has none. */
   onClose?: () => void
 }
@@ -43,9 +45,9 @@ export function WorkStrip(props: WorkStripProps) {
   return <Strip key={props.member.crew.id} {...props} />
 }
 
-function Strip({ member, links, saidOf, statusName, onClose }: WorkStripProps) {
+function Strip({ member, links, saidOf, statusName, isAskedToStop, onClose }: WorkStripProps) {
   const { crew, on_shift, last_heard, work } = member
-  const now = doingNow(work, on_shift)
+  const now = doingNow(work, on_shift, isAskedToStop)
   const line = (row: IssueRow, note: ReactNode, some: Partial<LineProps> = {}) => (
     <Line key={row.id} row={row} note={note} href={links.issue(row.id)} pullHref={links.pull} saidOf={saidOf} statusName={statusName?.(row)} {...some} />
   )

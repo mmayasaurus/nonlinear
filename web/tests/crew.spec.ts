@@ -1145,3 +1145,11 @@ function tooSmall(page: Page) {
       .map((one) => one.outerHTML.slice(0, 160)),
   )
 }
+
+test('whoever was asked to stop says so until it has stopped, in the list and in its strip', async ({ page }) => {
+  await open(page, 'crew/1', { stopping: '1' })
+  await expect(row(page, 'agent-a').locator('.crew-now')).toHaveText('Asked to stop')
+  await expect(strip(page, 'agent-a')).toContainText('Asked to stop')
+  await open(page, 'crew/1')
+  await expect(row(page, 'agent-a').locator('.crew-now')).not.toHaveText('Asked to stop')
+})

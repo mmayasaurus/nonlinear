@@ -93,6 +93,9 @@ function OwnServer({ children }: { children: (server: ReturnType<typeof useMadeU
   return children(useMadeUp())
 }
 
+/** Everything was stopped, and these two were opened by hand. */
+const askedToStop = asked.has('stopping') ? [1, 2] : []
+
 /** Drafts as the store of the window keeps them, for as long as the page is open. */
 function useMadeUpDrafts(): Drafting {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
@@ -115,7 +118,7 @@ function useMadeUpDrafts(): Drafting {
     on a paid key), `&paidfirst=1` (and stands first), `&noplan=1` (no account has a plan),
     `&unknown=1` (Codex doesn't say), `&missing=1` (Antigravity isn't on this Mac),
     `&lost=1` (the account of agent-g isn't known), `&many=1` (two agents own 80 issues each),
-    `&trashed=1` (teams of two agents are in the trash), `&retired=1`, `&off=1`, `&empty=1`, `&long=1`, `&asking=1`, `&trouble=1`, `&looking=1`,
+    `&trashed=1` (teams of two agents are in the trash), `&retired=1`, `&stopping=1` (two were asked to stop), `&off=1`, `&empty=1`, `&long=1`, `&asking=1`, `&trouble=1`, `&looking=1`,
     `&oldsign=1`, `&old=1` (hooks of another Nonlinear), `&first=1` (the list has only the first 20 issues of an agent), `&moves=1`, `&wait=1` for a server that takes its time, and `&careless=1` for a
     page that doesn't drop the last answer when its window closes or sends again. `gallery-off` is the moment in which
     Nonlinear stops answering. What the page was asked to do is in `window.did`. And `&theme=sheep&mode=dark`, as in the gallery. */
@@ -336,8 +339,9 @@ function Window({ place }: { place: string }) {
           off={off}
           writing={writing}
           chosen={chosen?.crew.id ?? null}
+          askedToStop={askedToStop}
           beside={chosen && (
-            <WorkStrip member={chosen} links={links} saidOf={saidOf} onClose={() => { window.location.hash = 'crew' }} />
+            <WorkStrip member={chosen} links={links} saidOf={saidOf} isAskedToStop={askedToStop.includes(chosen.crew.id)} onClose={() => { window.location.hash = 'crew' }} />
           )}
           onAdd={() => { setOpen({ what: 'form' }) }}
           onChange={(one) => { setOpen({ what: 'form', crew: one }) }}

@@ -42,6 +42,11 @@ test('whoever isn’t on shift isn’t working, whatever it still has', () => {
   expect(doingNow(work({ has: [row('TST-1', 'stuck')], waiting_on_you: 2 }), false).words).toBe('Not on shift')
 })
 
+test('whoever was asked to stop says that first, until it has stopped', () => {
+  expect(doingNow(work({ has: [row('TST-1', 'stuck')], waiting_on_you: 2 }), true, true)).toMatchObject({ word: 'Asked to stop', words: 'Asked to stop' })
+  expect(doingNow(work(), false, true).words).toBe('Not on shift')
+})
+
 test('a name that can’t be had says why, and what to do', () => {
   const all = { crew: [crew(1, 'agent-a')], retired: [crew(2, 'agent-b')] }
   expect(nameTrouble('', all)).toBeUndefined()

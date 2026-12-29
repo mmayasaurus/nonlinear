@@ -25,9 +25,11 @@ export interface Doing {
 }
 
 /** What an agent is doing right now. Whoever isn't on shift isn't working, whatever it still
-    has. Then what needs the owner comes first. */
-export function doingNow(work: AgentWork, isOnShift: boolean): Doing {
+    has. Then what needs the owner comes first. `isAskedToStop`: the owner stopped everything, and
+    opened this one by hand. Nonlinear can't end that, so it says so until it has stopped. */
+export function doingNow(work: AgentWork, isOnShift: boolean, isAskedToStop = false): Doing {
   if (!isOnShift) return { word: 'Not on shift', words: 'Not on shift', color: 'mut' }
+  if (isAskedToStop) return { word: 'Asked to stop', words: 'Asked to stop', color: 'prog' }
   const flagged = (kind: string) => work.has.find(({ flags }) => flags.some((flag) => flagKind(flag) === kind))
   const on = (word: string, row: IssueRow, color: Color) => ({ word, words: `${word} on ${row.id}`, color })
   const stuck = flagged('stuck')

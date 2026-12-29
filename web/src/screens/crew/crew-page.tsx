@@ -29,6 +29,8 @@ export interface CrewPageProps {
   retired: readonly RetiredView[]
   accounts: readonly AccountView[]
   links: CrewLinks
+  /** Those that were asked to stop and haven't stopped yet, by the numbers of their `CrewView`. */
+  askedToStop?: readonly number[]
   /** Whose work is open beside the list: the number of a `CrewView`. */
   chosen?: number | null
   /** That work: a `WorkStrip`. */
@@ -47,7 +49,7 @@ export interface CrewPageProps {
 }
 
 /** The crew: who is on shift, what each one is doing, and what it runs on. */
-export function CrewPage({ members, retired, accounts, links, chosen = null, beside, writing, onAdd, bringingBack = {}, off, ...does }: CrewPageProps) {
+export function CrewPage({ members, retired, accounts, links, askedToStop = [], chosen = null, beside, writing, onAdd, bringingBack = {}, off, ...does }: CrewPageProps) {
   const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
   const isPaid = ({ crew }: CrewMember) => crew.account !== null && paid.includes(crew.account)
   const list = useRef<HTMLElement>(null)
@@ -124,6 +126,7 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
                     href={links.agent(member.crew.id)}
                     isChosen={member.crew.id === chosen}
                     isPaid={isPaid(member)}
+                    isAskedToStop={askedToStop.includes(member.crew.id)}
                     menu={
                       <AgentMenu
                         name={member.crew.name}
@@ -209,11 +212,12 @@ interface MemberProps {
   href: string
   isChosen: boolean
   isPaid: boolean
+  isAskedToStop: boolean
   menu: ReactNode
 }
 
-function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, isPaid, menu }: MemberProps) {
-  const { words, color } = doingNow(work, on_shift)
+function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, isPaid, isAskedToStop, menu }: MemberProps) {
+  const { words, color } = doingNow(work, on_shift, isAskedToStop)
   const isLoud = color !== 'ink' && color !== 'mut'
   // On the ground of the one that is chosen some colors would be hard to read.
   const now = { color: `var(--${isChosen && color !== 'mut' ? 'ink' : color})` }
