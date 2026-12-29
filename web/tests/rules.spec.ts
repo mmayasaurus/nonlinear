@@ -196,10 +196,12 @@ test('a rule is made with the keyboard alone', async ({ page }) => {
     await answered(page)
     await page.getByRole(/^(If)$/.test(part) ? 'menuitemcheckbox' : 'menuitemradio', { name: what, exact: true }).press('Enter')
     await answered(page)
-    while (await page.locator('.pop').count() > 0) {
+    // One that is fading away already takes no Esc: the dialog behind it would.
+    while (await page.locator('.pop:not([data-exiting])').count() > 0) {
       await page.keyboard.press('Escape')
       await answered(page)
     }
+    await expect(page.locator('.pop')).toHaveCount(0)
   }
   await pick('If', 'Type', 'docs')
   await pick('Then', 'Status', 'Backlog')

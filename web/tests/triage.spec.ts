@@ -50,6 +50,8 @@ const refused = (page: Page) => page.locator('.opened-foot .refused')
 const meanwhile = (page: Page, what: string) => page.evaluate((does) => window.dispatchEvent(new CustomEvent('gallery-do', { detail: does })), what)
 const said = (id: string, answer: object) => JSON.stringify({ id, ...answer })
 const taken = (id: string, to = 'To do') => said(id, { take: { to } })
+/** What was open fades away by the real clock, and no shortcut counts before it is gone. */
+const noneOpen = (page: Page) => expect(page.locator('.pop')).toHaveCount(0)
 /** The focus is somewhere on the page, and never nowhere. */
 const hasFocus = (page: Page) => page.evaluate(() => document.activeElement !== null && document.activeElement !== document.body)
 
@@ -446,6 +448,7 @@ test('it can go to the backlog, where no agent begins on it yet, and that is sai
   await page.getByRole('button', { name: /Where it goes/ }).click()
   await option(page, 'Backlog').click()
   await page.clock.runFor(100)
+  await noneOpen(page)
   await expect(page.locator('.triage-to')).toContainText('and no agent begins on it yet.')
   await pause(page)
   await page.keyboard.press('1')
@@ -477,7 +480,8 @@ test('what the team wants to know is asked for at “Take it”, and goes out be
   await expect(level(page, 'High')).toHaveAttribute('aria-checked', 'true')
   await missing(page).getByRole('button', { name: 'Cancel' }).press('Enter')
   await page.clock.runFor(100)
-  await expect(missing(page)).toHaveCount(0)
+  await noneOpen(page)
+  await pause(page)
   await expect(button(page, 'Take it')).toBeFocused()
   await expect(sent(page)).toHaveCount(0)
   await pause(page)
@@ -523,6 +527,7 @@ test('only the way to To do asks for what is missing, and no other answer does',
   await expect(page.locator('.pop')).toContainText('The next one is open at once.')
   await option(page, 'Backlog').click()
   await page.clock.runFor(100)
+  await noneOpen(page)
   await pause(page)
   await page.keyboard.press('1')
   await answered(page)
@@ -630,6 +635,7 @@ test('what was picked here just before is no surprise to “Use it”', async ({
   await priority(page).click()
   await option(page, 'Low').click()
   await answered(page)
+  await noneOpen(page)
   await button(page, 'Use it, Priority High').press('Enter')
   await answered(page)
   await expect(sent(page).last()).toHaveText(settle('said-7', true, 4))
@@ -763,11 +769,13 @@ test('the finder begins with what is most similar, and the one that is chosen is
 
 /** Closes what is open. In a list that is searched the first Esc can take only the mark away. */
 async function close(page: Page) {
-  for (let i = 0; i < 3 && (await page.locator('.pop').count()) > 0; i++) {
+  for (let i = 0; i < 3 && (await page.locator('.pop:not([data-exiting])').count()) > 0; i++) {
     await page.keyboard.press('Escape')
     await page.clock.runFor(200)
   }
-  await expect(page.locator('.pop')).toHaveCount(0)
+  await noneOpen(page)
+  // The focus goes back in the frame after that, and the clock of the page stands still.
+  await page.clock.runFor(100)
 }
 
 test('whatever is opened by a key and closed again leaves the focus at its button, and never at another issue', async ({ page }) => {
@@ -797,6 +805,7 @@ test('a day of one’s own is picked in the calendar, which gives the focus back
   await page.keyboard.press('h')
   await page.getByRole('menuitem', { name: 'Pick a day…' }).click()
   await page.clock.runFor(200)
+  await expect(page.getByRole('textbox', { name: 'Type a day' })).toBeFocused()
   await page.keyboard.type('friday')
   await page.keyboard.press('Enter')
   await answered(page)
