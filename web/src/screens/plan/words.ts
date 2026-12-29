@@ -194,7 +194,10 @@ export function goneFrom(name: string, notes: NotesHere | undefined, goal: GoalV
     return notes.found.some((one) => one.key === key) ? null : 'for something in your notes that isn’t in the list any more'
   }
   const [, hinted] = /^failed (\S+) \d+ hint$/.exec(name) ?? []
-  if (hinted !== undefined) return failed && name === failedDraft(failed, 'hint') ? null : `as a hint for ${hinted}, which isn’t asked about any more`
+  if (hinted !== undefined) {
+    if (failed && name === failedDraft(failed, 'hint')) return null
+    return `as a hint for ${hinted}, ${failed?.issue === hinted ? 'before it was tried again' : 'which isn’t asked about any more'}`
+  }
   const [, of, what, id] = /^goal (\d+) (text|line|new)(?: (\d+))?$/.exec(name) ?? []
   if (of === undefined) return null
   if (Number(of) !== goal?.id) return 'in a goal that isn’t being written any more'
@@ -210,7 +213,10 @@ export function leadsInWords({ start }: LeadName, state: GoalView['state'], piec
   const far = pieces ? `, ${provenOf(pieces)}` : ''
   return `${start} ${state === 'finished' ? 'led' : 'leads'} this${far}`
 }
-export const isProven = ({ state }: Pick<RunningPiece, 'state'>) => typeof state === 'object' && 'proven' in state
+/** Nothing is left to do for it. */
+export const isDone = ({ state }: Pick<RunningPiece, 'state'>) => typeof state === 'object' && 'proven' in state
+/** Its check has passed. It may still wait to be merged. */
+export const isProven = (one: Pick<RunningPiece, 'state'>) => isDone(one) || one.state === 'waits_for_merge' || one.state === 'waits_for_main'
 /** "2 of 6 proven" */
 export const provenOf = (pieces: readonly RunningPiece[]) => `${String(pieces.filter(isProven).length)} of ${String(pieces.length)} proven`
 
@@ -243,6 +249,9 @@ export function runInWords(state: RunState, goal: GoalView['state'] = 'running')
   return by.length === 0 ? { words: 'Comes next', color: 'mut' } : { words: flagWords({ blocked: { by: [...by] } }), color: 'mut', icon: 'blocked' }
 }
 
+/** After a stop: a run that isn't ended yet, or that couldn't be ended. */
+export const isStillAtWork = (one: Pick<RunningPiece, 'state'>) => !isProven(one) && kindOf(one.state) !== 'stopped' && kindOf(one.state) !== 'next'
+
 /** Which try it is, from the second one on. */
 export function tryOf(tries: number): string {
   return tries < 2 ? '' : `${['', '', 'second', 'third'][tries] ?? `${String(tries)}th`} try`
@@ -259,19 +268,22 @@ export interface RunGroup {
 export function groupsOf(pieces: readonly RunningPiece[], goal: GoalView['state']): RunGroup[] {
   if (goal === 'stopped') {
     const ended = pieces.filter(({ state }) => kindOf(state) === 'stopped')
-    return ended.length === 0 ? [] : [{ key: 'now', title: `Stopped, ${String(ended.length)}`, sub: 'their folders, notes and conversations are kept', pieces: ended }]
+    return [
+      { key: 'still', title: 'Still working', sub: '', pieces: pieces.filter(isStillAtWork) },
+      { key: 'now', title: `Stopped, ${String(ended.length)}`, sub: 'their folders, notes and conversations are kept', pieces: ended },
+    ].filter((group) => group.pieces.length > 0)
   }
   const isPaused = goal === 'paused'
   // What is proven is only merged once it goes on.
   const isNext = ({ state }: RunningPiece) => kindOf(state) === 'next' || (isPaused && kindOf(state).startsWith('waits_for'))
-  const now = pieces.filter((one) => !isNext(one) && !isProven(one))
+  const now = pieces.filter((one) => !isNext(one) && !isDone(one))
   const agents = new Set(now.map(({ who }) => who)).size
   return [
     isPaused
       ? { key: 'now', title: 'Finishing their step', sub: '', pieces: now }
       : { key: 'now', title: 'Working now', sub: agents === 1 ? '1 agent, in its own copy of the code' : `${String(agents)} agents, each in its own copy of the code`, pieces: now },
     { key: 'next', title: 'Next', sub: isPaused ? 'waits until you go on' : goal === 'running' ? 'starts by itself' : '', pieces: pieces.filter(isNext) },
-    { key: 'done', title: 'Done', sub: '', pieces: pieces.filter(isProven) },
+    { key: 'done', title: 'Done', sub: '', pieces: pieces.filter(isDone) },
   ].filter((group) => group.pieces.length > 0)
 }
 
@@ -299,8 +311,9 @@ export function fromTo(from: number, to: number, now: number): string {
 export function allInSight(text: string): string {
   return text
     .replace(/[\p{Zl}\p{Zp}\r\n\t]+/gu, ' ')
-    // What joins the parts of one small picture is no secret.
-    .replace(/(?<!\p{Extended_Pictographic}\ufe0f?)[\p{Cf}\p{Cc}\u115f\u1160\u3164\uffa0]/gu, (one) => `[U+${(one.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}]`)
+    // Only what joins two small pictures to one gets through, and only between two of them. U+2800
+    // isn't hidden for Unicode, but looks like a space.
+    .replace(/(?!(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}])\u200d(?=\p{Extended_Pictographic}))[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]/gu, (one) => `[U+${(one.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}]`)
 }
 
 /** What has changed, in a sentence for each piece whose state is another one now. */

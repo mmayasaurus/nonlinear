@@ -16,7 +16,7 @@ import { Sheet, SheetHead, toTheTop } from './frame.tsx'
 import type { FailedAnswer, FailedView, FailedWay, GoalView, MainFailsView, MainWay, RunningPiece } from './made-of.ts'
 import { Pieces } from './pieces.tsx'
 import { FaceOf, nameOf, type Everybody } from './who.tsx'
-import { atTime, failedDraft, fromTo, isProven, leadsInWords, oneLine, quoted, timesOf, type LeadName } from './words.ts'
+import { atTime, failedDraft, fromTo, isDone, leadsInWords, oneLine, quoted, timesOf, type LeadName } from './words.ts'
 
 interface SeveralProps<W extends string> {
   title: string
@@ -82,7 +82,7 @@ interface AskedPageProps extends Everybody {
 
 /** A page that asks something, and below that what goes on meanwhile. */
 function AskedPage({ goal, pieces, lead, face, crew, ownerName, onTalk, sub, waits = [], children }: Omit<AskedPageProps, 'writing' | 'sending' | 'off'> & { sub: string; waits?: readonly string[]; children: ReactNode }) {
-  const meanwhile = pieces.filter((one) => !isProven(one) && !waits.includes(one.issue))
+  const meanwhile = pieces.filter((one) => !isDone(one) && !waits.includes(one.issue))
   return (
     <Sheet>
       <SheetHead {...{ lead, face, onTalk }} size={44} over={<Words>{leadsInWords(lead, goal.state, pieces)}</Words>} title={goal.text} />
