@@ -112,6 +112,26 @@ A script that a test or the server starts, such as one in the place of git, is w
 `check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
 
+On GitHub, pull requests run the guards, licenses, holes, web checks, the seven Linux Rust
+parts (`scripts/rust-part.sh`), and all browser tests in eight Linux shards. On Macs, pull
+requests run workspace clippy, `nonlinear-app`, and the Mac-specific tests (`mac`), the app
+build (`app`), the page tries (`page`), and `look.spec` and `texts.spec` (`look`). Pushes to
+`main` run all of that plus the full Rust suite (`checks`) and the full Mac browser suite
+(`e2e (1)`, `e2e (2)`), and a newer push to `main` stops an older run. Pushing a `try/` branch
+or starting `.github/workflows/try.yml` runs the Linux Rust and browser parts before a pull
+request. `scripts/rust-part.sh --check` runs in `guards` to verify every non-app crate and test
+file lands in the seven parts once.
+
+On pull requests and on `main`, `guards` checks addresses in the source and `crates/app/pages`,
+and `web` checks `web/dist`. Three Linux Rust parts check the programs their tests build:
+`server-1` checks `nonlinear-server`, `non` checks `non`, and `rest` checks `kit-carrier`. The
+same parts do this in `try.yml`. The Mac job `app` checks the finished app, including its
+release copy of `non`, and the page files before compression.
+
+Both `calls_nobody` test files need the Mac's `sandbox-exec`. They still have a place in
+the seven parts, but compile to no tests on Linux. On a Mac, `mac` runs them on pull
+requests and `checks` runs them with the whole workspace on `main`.
+
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:
 

@@ -1,7 +1,10 @@
 # Web addresses and host names in Nonlinear's built programs and source files.
 #
-# Checked automatically by scripts/check-addresses.sh against the built server,
-# non, carrier, web/dist, crates/app/pages, Mac app, and quoted source strings.
+# On pull requests and main, guards runs scripts/check-addresses.sh on quoted
+# source strings and crates/app/pages. The web job checks web/dist. The app job
+# checks the Mac app with release non inside, web/dist and crates/app/pages.
+# In both CI and Try on Linux, server-1 checks nonlinear-server, non checks non,
+# and rest checks kit-carrier.
 # Every non-comment line has the form:
 #
 #   <address-or-pattern> | <reason>

@@ -23,6 +23,7 @@
 //!   the in-process server with the app's `Places` and `Asking` setup while advancing `TestClock`
 //!   by hours and days under the same `sandbox-exec` profile. `scripts/check-addresses.sh`
 //!   checks built programs and source statically.
+#![cfg(target_os = "macos")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

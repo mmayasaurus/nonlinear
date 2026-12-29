@@ -2,12 +2,21 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::BTreeSet;
-use std::fs::{self, File};
+use std::fs;
 use std::os::unix::fs::MetadataExt;
 
 use rusqlite::Connection;
 
-use super::{about, free_space, in_megabytes, needed_on_each, temporary_folder};
+use super::{about, free_bytes, free_space, in_megabytes, needed_on_each, temporary_folder};
+
+#[test]
+fn free_bytes_works_with_signed_and_unsigned_block_sizes() {
+    assert_eq!(free_bytes(4096u32, 10u64), Some(40_960));
+    assert_eq!(free_bytes(4096i64, 10u64), Some(40_960));
+    assert_eq!(free_bytes(-1i64, 10u64), None);
+    assert_eq!(free_bytes(4096u32, -1i64), None);
+    assert_eq!(free_bytes(u64::MAX, 2u64), Some(u64::MAX));
+}
 
 #[test]
 fn sizes_are_rounded_up_as_the_mac_counts() {
@@ -48,7 +57,7 @@ fn one_disk_needs_room_for_both_of_them() {
 fn the_free_space_is_what_the_mac_says() {
     let folder = temporary_folder().unwrap();
     let said = std::process::Command::new("df")
-        .arg("-k")
+        .arg("-kP")
         .arg(&folder)
         .output()
         .unwrap();
@@ -74,9 +83,19 @@ fn temporary_files_are_looked_for_where_sqlite_puts_them() {
     let open = || -> BTreeSet<(u64, u64)> {
         let all = fs::read_dir("/dev/fd").unwrap().flatten();
         let all = all.filter_map(|one| one.file_name().to_str()?.parse::<u32>().ok());
-        // Opened once more, because the name itself is on a disk of its own.
-        let files = all.filter_map(|n| File::open(format!("/dev/fd/{n}")).ok()?.metadata().ok());
-        files
+        // On a Mac `/dev/fd/N` is on devfs, so it has to be opened once more; on Linux
+        // `/proc/self/fd/N` stats the target directly without risking blocking on a pipe.
+        let meta = |n: u32| {
+            #[cfg(target_os = "macos")]
+            {
+                fs::File::open(format!("/dev/fd/{n}")).ok()?.metadata().ok()
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                fs::metadata(format!("/proc/self/fd/{n}")).ok()
+            }
+        };
+        all.filter_map(meta)
             .filter(|it| it.is_file() && it.nlink() == 0)
             .map(|it| (it.dev(), it.ino()))
             .collect()

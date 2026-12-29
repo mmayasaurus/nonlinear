@@ -9,7 +9,7 @@ use std::path::{self, Component, Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_wire::{EVERYDAY_FOLDER as REAL, name_key, plain};
+use nonlinear_wire::{EVERYDAY_FOLDER as REAL, everyday_folder, name_key, plain};
 
 use crate::backup_make::DATABASE;
 use crate::error::{ToGoBackTo, about_path, disk_words, go_on_from};
@@ -265,10 +265,10 @@ impl Home {
     }
 }
 
-/// Where the owner's real data is, going by `HOME`.
+/// Where the owner's real data is, going by `HOME` (and `XDG_DATA_HOME` on Linux).
 pub(crate) fn real_data_folder() -> Result<PathBuf, CoreError> {
-    match std::env::home_dir() {
-        Some(user) => Ok(user.join(PathBuf::from_iter(REAL))),
+    match everyday_folder() {
+        Some(folder) => Ok(folder),
         None => Err(CoreError::Internal(
             "Nonlinear can't find your home folder, so it can't tell which data folder \
              is the real one."
@@ -562,13 +562,13 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let top = dir.path();
         let home = top.join("Users/somebody");
-        let support = home.join("Library/Application Support");
-        let real = support.join("Nonlinear");
+        let support = home.join(super::REAL[0]).join(super::REAL[1]);
+        let real = support.join(super::REAL[2]);
         fs::create_dir_all(support.join("other")).unwrap();
         if exists {
             fs::create_dir(&real).unwrap();
         }
-        let elsewhere = top.join("scratch/Library/Application Support/Nonlinear");
+        let elsewhere = top.join("scratch").join(PathBuf::from_iter(super::REAL));
         let tried = build(&home);
         let refused = Home::open_outside(&tried, &elsewhere).err()?.to_string();
         assert!(!elsewhere.exists());
@@ -583,42 +583,55 @@ mod tests {
 
     #[test]
     fn the_real_folder_is_refused_whatever_home_says() {
-        type Build = fn(&Path) -> PathBuf;
-        let builds: [Build; 14] = [
-            |home| home.join("Library/Application Support/Nonlinear"),
-            |home| home.join("Library/Application Support/Nonlinear/"),
-            |home| home.join("LIBRARY/application support/nonLinear"),
+        let [a, b, c] = super::REAL;
+        let full = format!("{a}/{b}/{c}");
+        let long_s = format!(
+            "{a}/{}/{c}",
+            b.replacen('S', "\u{17f}", 1).replacen('s', "\u{17f}", 1)
+        );
+        let mixed = format!("{}/{}/nonLinear", a.to_uppercase(), b.to_lowercase());
+        let lower = format!(
+            "{}/{}/{}",
+            a.to_lowercase(),
+            b.to_lowercase(),
+            c.to_lowercase()
+        );
+        type Build<'a> = Box<dyn Fn(&Path) -> PathBuf + 'a>;
+        let builds: Vec<Build<'_>> = vec![
+            Box::new(|home| home.join(&full)),
+            Box::new(|home| home.join(format!("{full}/"))),
+            Box::new(|home| home.join(&mixed)),
             // The disk takes this old form of the letter s for the same one.
-            |home| home.join("Library/Application \u{17f}upport/Nonlinear"),
-            |home| home.join("Library/Application Support/Nonlinear/inside/deeper"),
-            |home| home.join("library/application support/nonlinear/inside"),
-            |home| home.join("Library/Application Support/other/../Nonlinear"),
-            |home| home.join("Library/Application Support/missing/../Nonlinear"),
+            Box::new(|home| home.join(&long_s)),
+            Box::new(|home| home.join(format!("{full}/inside/deeper"))),
+            Box::new(|home| home.join(format!("{lower}/inside"))),
+            Box::new(|home| home.join(format!("{a}/{b}/other/../{c}"))),
+            Box::new(|home| home.join(format!("{a}/{b}/missing/../{c}"))),
             // Another home, with its accent written in two ways.
-            |home| home.join("../caf\u{e9}/Library/Application Support/Nonlinear"),
-            |home| home.join("../cafe\u{301}/Library/Application Support/Nonlinear"),
-            |home| {
+            Box::new(|home| home.join(format!("../caf\u{e9}/{full}"))),
+            Box::new(|home| home.join(format!("../cafe\u{301}/{full}"))),
+            Box::new(|home| {
                 let link = home.join("link");
-                symlink(home.join("Library/Application Support/Nonlinear"), &link).unwrap();
+                symlink(home.join(&full), &link).unwrap();
                 link
-            },
-            |home| {
-                symlink("Library/Application Support", home.join("link")).unwrap();
-                home.join("link/Nonlinear/inside")
-            },
-            |home| {
-                symlink("Application Support", home.join("Library/one")).unwrap();
-                symlink("Library/one/Nonlinear", home.join("two")).unwrap();
+            }),
+            Box::new(|home| {
+                symlink(format!("{a}/{b}"), home.join("link")).unwrap();
+                home.join(format!("link/{c}/inside"))
+            }),
+            Box::new(|home| {
+                symlink(b, home.join(format!("{a}/one"))).unwrap();
+                symlink(format!("{a}/one/{c}"), home.join("two")).unwrap();
                 home.join("two")
-            },
-            |home| {
-                symlink("..", home.join("Library/Application Support/up")).unwrap();
-                home.join("Library/Application Support/up/Application Support/Nonlinear")
-            },
+            }),
+            Box::new(|home| {
+                symlink("..", home.join(format!("{a}/{b}/up"))).unwrap();
+                home.join(format!("{a}/{b}/up/{b}/{c}"))
+            }),
         ];
         for (number, build) in builds.into_iter().enumerate() {
             for exists in [true, false] {
-                let refused = with_another_home(build, exists);
+                let refused = with_another_home(&*build, exists);
                 let refused = refused.unwrap_or_else(|| panic!("{number} was opened"));
                 assert!(refused.contains("real data folder"), "{number}: {refused}");
             }
@@ -627,11 +640,12 @@ mod tests {
 
     #[test]
     fn a_real_folder_that_is_a_link_is_known_by_its_name() {
+        let full = PathBuf::from_iter(super::REAL);
         // As when the owner keeps it on another disk.
         let moved = |home: &Path| {
             let disk = home.join("disk");
             fs::create_dir(&disk).unwrap();
-            let real = home.join("Library/Application Support/Nonlinear");
+            let real = home.join(&full);
             symlink(&disk, &real).unwrap();
             real
         };
@@ -648,15 +662,16 @@ mod tests {
 
     #[test]
     fn a_folder_that_only_looks_a_little_like_the_real_one_is_allowed() {
+        let [a, b, c] = super::REAL;
         for path in [
-            "Library/Application Support/Nonlinear-test",
-            "Library/Application Support/other",
-            "Library/Application Support/other/Nonlinear",
-            "Library/Nonlinear",
-            "Application Support/Nonlinear",
-            "Library/Application Support/Nonlinear/../another",
+            format!("{a}/{b}/{c}-test"),
+            format!("{a}/{b}/other"),
+            format!("{a}/{b}/other/{c}"),
+            format!("{a}/{c}"),
+            format!("{b}/{c}"),
+            format!("{a}/{b}/{c}/../another"),
         ] {
-            let refused = with_another_home(|home| home.join(path), false);
+            let refused = with_another_home(|home| home.join(&path), false);
             assert_eq!(refused, None, "{path}");
         }
     }

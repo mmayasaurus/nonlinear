@@ -9,6 +9,7 @@
 //! sockets, DNS lookups, or `Command::new("curl")` by name are caught too. If the server
 //! starts a grandchild by an absolute path and that grandchild bypasses the proxy, macOS kills
 //! only that grandchild.
+#![cfg(target_os = "macos")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
