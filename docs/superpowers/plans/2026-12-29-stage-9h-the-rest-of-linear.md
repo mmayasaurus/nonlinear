@@ -47,7 +47,7 @@ The first choice is in bold. What a number below fills in can be any other numbe
 | Open parts of an issue that you accept | **Ask me** / Leave them open / Cancel them / Mark them done | "Done without proof." | Team, Proof. 29 |
 | A canceled issue's pull requests | **Ask me** / Close them / Leave them | "It closes them in your name on GitHub." | A repository's page. 31 |
 | Write down what is said in a film | **Yes, on this Mac** / When I press / No | "A long film keeps the Mac busy." | Files. 34 |
-| A channel for each project; what may be asked in Slack | **By hand** / For each new one · **Nothing** / Look things up | "Whoever writes there can read your issues." | Slack's page, in sight. 36 |
+| A channel for each project; what may be asked in Slack | **By hand** / For each new one · **Nothing** / Look and file | "Whoever writes there can read your issues." | Slack's page, in sight. 36 |
 
 ### What it won't do
 
@@ -67,7 +67,7 @@ Each is decided as recommended. A word changes it.
 | 4. Do quiet issues close by themselves? | Not at first. There is a ready recipe |
 | 5. May Nonlinear close a pull request on GitHub? | Only after a press, with the same yes as merging (9c, decision 4) |
 | 6. Do chats go to the phone? | Off, and chosen for each repository |
-| 7. May somebody in Slack ask your agents something? | Off. Later only people you trust, and only to look things up. Filing there goes by 9e |
+| 7. May somebody in Slack ask your agents something? | Off. Later only people you trust, and only to look and to file |
 | 8. The pictures, in seven groups (Task 1) | Each page is built only after your yes |
 
 ## Global Constraints
@@ -413,13 +413,13 @@ Many agents have a tool that drives a browser. What is missing is the address, a
 
 ### Task 30: What a run did, and asking about it
 
-What a run may change, and that a program can set one off, is in 9b (Tasks 2 and 19) and 9e (Task 4).
+What a run may change, and that a program can set one off, is in 9b (Tasks 2 and 19) and 9e (Task 4, with `non call`). That a changed customer does is in 9d (Task 9).
 
-**Files:** Create: `crates/core/src/run_report.rs`. Modify: 9b's `automations.rs`, `runner.rs`, `screens/automations/`, `crates/non/src/plan.rs`. Test: `crates/core/tests/run_report.rs`, `web/tests/runs.spec.ts`. **Waits for:** 9b's Tasks 6 and 19
+**Files:** Create: `crates/core/src/run_report.rs`. Modify: 9b's `automations.rs`, `runner.rs`, `screens/automations/`. Test: `crates/core/tests/run_report.rs`, `web/tests/runs.spec.ts`. **Waits for:** 9b's Tasks 6 and 19
 
-**Interfaces. Produces:** `run_report::of(run: i64) -> RunReport { changed: Vec<Changed>, told: Vec<String>, model: Option<String>, used: Option<Used>, ended: EndedWhy }`, from `events` and never from the model's words; `OwnerOp::RunAgain { run }`; `non rule run "Nightly check"`, for the one program that the automation names; `When::CustomerChanged`, if 9d hasn't brought it by then.
+**Interfaces. Produces:** `run_report::of(run: i64) -> RunReport { changed: Vec<Changed>, told: Vec<String>, model: Option<String>, used: Option<Used>, ended: EndedWhy }`, from `events` and never from the model's words; `OwnerOp::RunAgain { run }`.
 
-- [ ] **Step 1: Write the failing tests:** `it_says_what_changed_and_whom_it_told`; `a_model_that_says_it_did_something_isnt_believed`; `which_model_it_was_stands_at_each_run`; `one_that_failed_goes_on_or_runs_once_more`, and does nothing twice; "Open this run" shows the chat, where one can ask or have it do more, within the same border; a run without an agent answers with its own sentence and asks no model; `non_rule_run_is_a_call_like_any_other`.
+- [ ] **Step 1: Write the failing tests:** `it_says_what_changed_and_whom_it_told`; `a_model_that_says_it_did_something_isnt_believed`; `which_model_it_was_stands_at_each_run`; `one_that_failed_goes_on_or_runs_once_more`, and does nothing twice; "Open this run" shows the chat, where one can ask or have it do more, within the same border; a run without an agent answers with its own sentence and asks no model.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: say what each run of an automation did"`
 
 ### Task 31: A canceled issue and its pull requests
@@ -474,13 +474,13 @@ Each hands out files, so nobody signs in, and no model writes a page anew. Their
 
 ### Task 36: Slack: a channel for a project, and asking there
 
-9e's Task 15 has notices for each project, issues from a message, and an agent that takes requests. This adds what is left: the channel itself, the press that makes an issue, and questions.
+9e's Task 15 has notices for each project, and issues from a message. This adds what is left: the channel itself, the press that makes an issue, and an agent that answers and takes requests.
 
 **Files:** Modify: 9e's `services/slack.rs` and its page. Test: `crates/server/tests/slack.rs`. **Waits for:** 9e's Task 15 with Slack, and the owner's word for that service; asking for 6a's Task 3
 
-**Interfaces. Produces:** `project_channels(project_id, connection_id, channel, made_by_us)`; `SlackMay { Nothing, Look }`.
+**Interfaces. Produces:** `project_channels(project_id, connection_id, channel, made_by_us)`; `SlackMay { Nothing, LookAndFile }`. **Consumes:** `add_request` (9d).
 
-- [ ] **Step 1: Write the failing tests:** a channel is tied to a project by hand, or made for each new one if that is on; a new name of the project is offered for the channel; a chosen reaction on a message is the press for 9e's way, and makes one issue in Triage, once; with "Look things up" a question is answered with the reading half of 6a's tools, for people you trust, in that thread; in a channel shared with another company it answers nobody; no message starts, claims or finishes anything; who writes there is somebody from outside; a channel stays when its project ends.
+- [ ] **Step 1: Write the failing tests:** a channel is tied to a project by hand, or made for each new one if that is on; a new name of the project is offered for the channel; a chosen reaction on a message is the press for 9e's way, and makes one issue in Triage, once; with "Look and file" it answers with the tools of 6a's chat, for people you trust, in that thread; a request that lacks something is asked about first, waits in Triage, and whoever asked hears once when it is done; in a channel shared with another company it answers nobody; no message starts, claims or finishes anything; who writes there is somebody from outside; a channel stays when its project ends.
 - [ ] **Step 2: Run, implement, run. It is attacked. Commit.** `git commit -m "server, web: a Slack channel for a project"`
 
 ### Task 37: A company's sign-in for AI apps

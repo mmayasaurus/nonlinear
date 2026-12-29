@@ -157,7 +157,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 
 | Feature | Stage |
 |---|---|
-| Customer requests, customer records | 9d |
+| Customer requests, customer records | 9d, also those that come over from Linear (Task 2b) |
 | Requests from chat, email and web forms | 9d |
 | Support tool connections | 9e |
 | Recordings with subtitles that search can read | 9h, Task 34 |
@@ -192,7 +192,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | GitHub, including company versions | 3; company versions 9e, Task 15c |
 | GitLab, Origin | GitLab 9e. Origin later in 9e, because it is still a beta that may change |
 | Slack, Discord, Microsoft Teams | 9e |
-| A Slack channel for each project, an agent that takes requests in Slack | Notices for each project, then issues from a message, then an agent that takes requests: 9e, Tasks 7 and 15. A channel made for each project, and questions there: 9h, Task 36, off at first. **Left out:** starting an agent on code from there, because what comes from outside starts nothing |
+| A Slack channel for each project, an agent that takes requests in Slack | Notices for each project, then issues from a message: 9e, Tasks 7, 8 and 15. A channel made for each project, and an agent that answers and takes requests there: 9h, Task 36, off at first. **Left out:** starting an agent on code from there, because what comes from outside starts nothing |
 | Figma, Notion, Google Sheets, Airbyte, Zapier | 9e |
 | Sentry, Jira | 9e |
 | Zendesk, Intercom, Front, Salesforce, Gong | 9e |
@@ -217,7 +217,7 @@ What people have built on top of Linear. The Raycast extension's store page show
 | Hill charts (Curious Lab, Routific) | Hill chart view | 9b |
 | Issues on a calendar (LinCal, Morgen, Sunsama) | Calendar view with drag to plan | 4 |
 | Critical path across teams (Plandeck) | On the dependency map | 4 |
-| Public roadmap, client portal, voting (Productlane, Roadmark, Lucidlane) | Read-only public pages you choose to share | 9d |
+| Public roadmap, client portal, voting (Productlane, Roadmark, Lucidlane) | Read-only public pages you choose to share, also of what is new | 9d, Task 8 |
 | Changelog written from finished work (Productlane, Ducalis, Shipam) | Drafted by an agent, approved by you | 9b |
 | Daily standups and check-ins (DailyBot, One Horizon, Range) | "While you were away" and a daily report | 2 and 9b |
 | Cycle and progress reports (Screenful, Cycle Report) | Scheduled reports | 9b |
