@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { draftAfter, restAfter, type Draft, type Drafting } from '../parts/drafts.ts'
+import { draftAfter, leftOf, type Draft, type Drafting } from '../parts/drafts.ts'
 import { aboutOf, type DraftLine, type FromStore, type Send, type Unsaved, type Writing } from '../screens/panes/store.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Edit } from '../wire/Edit.ts'
@@ -170,7 +170,7 @@ export function madeUp(): MadeUp {
           keep(about, name, (now) => ({ from: now?.from ?? '', text }))
         },
         putAway: (name, was) => {
-          keep(about, name, (now) => name === 'comment' ? restAfter(now, was) : draftAfter(now, was))
+          keep(about, name, (now) => leftOf(name, now, was))
         },
         throwAway: (name) => {
           keep(about, name, () => null)

@@ -2483,6 +2483,43 @@ test('a draft is put away by the text that was sent, so what somebody wrote sinc
   await until('no draft', () => !server.drafts.has('draft.TST-2.comment'))
 })
 
+for (const [what, about, name, was] of [
+  ['a changed rule', 'rules-1', '2', 'Old'],
+  ['a new rule', 'rules-1', 'new', ''],
+  ['the title of a template', 'template-1-3', 'Title', 'Old'],
+] as const) {
+  test(`whoever writes on after ${what} was sent goes on from what was saved`, async () => {
+    const server = one()
+    const store = await open(server)
+    store.write(about, name, 'Mine', was)
+    store.write(about, name, 'Mine, and more', was)
+    store.putAway(about, name, 'Mine')
+    expect(store.drafts(about).drafts).toEqual({ [name]: { from: 'Mine', text: 'Mine, and more' } })
+    // The next letter doesn't bring the old one back, and the server and another window know it too.
+    store.write(about, name, 'Mine, and more of it', was)
+    expect(store.drafts(about).drafts[name]).toEqual({ from: 'Mine', text: 'Mine, and more of it' })
+    await until('the draft to be saved', () => same(server.drafts.get(`draft.${about}.${name}`)?.value, { from: 'Mine', text: 'Mine, and more of it' }))
+    expect((await open(server)).drafts(about).drafts[name]).toEqual({ from: 'Mine', text: 'Mine, and more of it' })
+    // A yes to just these words takes them away, and one to words that aren't there does nothing.
+    store.putAway(about, name, 'Mine, and more of it')
+    expect(store.drafts(about).drafts).toEqual({})
+    store.putAway(about, name, 'Mine')
+    expect(store.drafts(about).drafts).toEqual({})
+  })
+}
+
+test('a page that puts its text away after both were kept leaves the draft on top of both', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  const asked = await asksAboutTheTitle(server, store)
+  store.write('TST-1', 'title', 'What I wrote after that', 'As it was')
+  asked.answer('both', 'Theirs')
+  await until('both to be saved', () => server.rows.get('TST-1')?.title === 'Theirs Mine' && store.unsaved().length === 0)
+  // As the page of the issue does it once its edit is saved.
+  store.putAway('TST-1', 'title', 'Mine')
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Theirs Mine', text: 'What I wrote after that' })
+})
+
 test('the store keeps what a field showed at the first letter, and the edit goes by that', async () => {
   const server = new Listed([row('TST-1', { title: 'As it was' })])
   const store = await open(server)

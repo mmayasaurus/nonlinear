@@ -139,8 +139,8 @@ export interface Around {
   putAside: (what: What, field: Field, text: string, from: string) => void
   /** The server has this change of a field. */
   saved: (what: What, change: Change) => void
-  /** Puts the draft away if it still says this. */
-  putAway: (about: string, name: string, sent: string) => void
+  /** Puts the draft away if it still says this, and leaves it as it is if it doesn't. */
+  putAwayIf: (about: string, name: string, says: string) => void
   /** The text that this window believes the server keeps as a draft. `null`: none. */
   believed: (key: string) => string | null
   /** The server has this value of a draft. */
@@ -756,7 +756,7 @@ export class Line {
     if (which === 'both' && texts) {
       one.then.push((_, saved) => {
         // A later edit can leave only the blockers or other fields to retry.
-        if (changedIn(saved, field, mine.what)) this.#around.putAway(draftAbout(mine.what), field, texts.mine)
+        if (changedIn(saved, field, mine.what)) this.#around.putAwayIf(draftAbout(mine.what), field, texts.mine)
       })
     }
     this.#again(

@@ -1,5 +1,5 @@
 import { onClock } from '../parts/clock.ts'
-import { restAfter } from '../parts/drafts.ts'
+import { leftOf } from '../parts/drafts.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Changes } from '../wire/Changes.ts'
@@ -252,6 +252,8 @@ export class Store {
       last sent, or a question about it answered. Only those are sent when the field is left: a
       draft of yesterday isn't saved because somebody clicked through its field. */
   readonly #typedHere = new Map<string, Draft>()
+  /** What a draft of a field was put on top of when its edit was saved. */
+  readonly #wentOn = new Map<string, string>()
   /** Different pairs of titles can join to the same text. Keep the two parts
       until somebody writes again, so "Keep theirs" settles only that pair. */
   readonly #joined = new Map<string, { text: string; mine: string; theirs: string }>()
@@ -321,7 +323,7 @@ export class Store {
         isAnswered: this.#isAnswered,
         putAside: this.#putAside,
         saved: this.#fieldSaved,
-        putAway: this.putAway,
+        putAwayIf: this.#putAwayIf,
         believed: this.#believed,
         draftKept: (key, value) => {
           this.#over.set(key, textOf(value))
@@ -1151,10 +1153,15 @@ export class Store {
     const draft = this.#draftNow(key)
     if (draft?.text === to) this.#putAway(key)
     else if (draft && draft.from === from) {
-      const next = { from: to, text: draft.text }
-      if (this.#typedHere.has(key)) this.#typedHere.set(key, next)
-      this.#setDraft(key, next)
+      this.#goesOn(key, { from: to, text: draft.text })
+      this.#wentOn.set(key, to)
     }
+  }
+
+  /** What was written on stands over something else from now on. */
+  #goesOn(key: string, next: Draft) {
+    if (this.#typedHere.has(key)) this.#typedHere.set(key, next)
+    this.#setDraft(key, next)
   }
 
   // ---- An issue that has another ID by now ----
@@ -1358,19 +1365,25 @@ export class Store {
   }
 
   /** Puts a draft away once the text that it had was sent and saved. If it says something else
-      by now, somebody has gone on writing. In a comment the sent words are a thing of their
-      own now, so only what follows them stays. */
+      by now, somebody has gone on writing, and `leftOf` says what stays: in a comment what follows
+      the sent words, and elsewhere all of it, written over what was sent. */
   readonly putAway = (about: string, name: string, sent: string) => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
     const now = this.#draftNow(key)
-    if (now?.text === sent) this.#putAway(key)
-    else if (name === 'comment' && now) {
-      const rest = restAfter(now, sent)
-      if (rest !== now) {
-        this.#setDraft(key, rest)
-        this.#saveDraft(key)
-      }
+    if (!now) return
+    const left = leftOf(name, now, sent)
+    if (!left) this.#putAway(key)
+    // The edit of a field has said already what it goes on from. With both texts in one that is
+    // more than what was sent.
+    else if (left !== now && this.#wentOn.get(key) !== now.from) {
+      this.#goesOn(key, left)
+      this.#saveDraft(key)
     }
+  }
+
+  readonly #putAwayIf = (about: string, name: string, says: string) => {
+    const key = `${DRAFT}${this.#calledNow(about)}.${name}`
+    if (this.#draftNow(key)?.text === says) this.#putAway(key)
   }
 
   /** Nobody is writing it any more, so there is no pause to wait for. */
