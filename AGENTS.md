@@ -287,6 +287,13 @@ The tries have a build folder of their own. A build without `trial` takes no ord
 window would stand on the screen until somebody closes it. Each try looks at what is there before
 it starts it, and refuses anything else.
 
+How long a start takes with 5,000 issues is only measured if you ask for it. Do that after a
+change to the start. Add this at the end of the line above:
+
+```sh
+--ignored --nocapture how_long_a_start_takes_with_5000_issues
+```
+
 A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
 didn't let the app have the keys. CI runs only the tries about what a page can reach, by
 their names: if you add or rename one of them, do the same in the job `page` in
@@ -744,6 +751,14 @@ What the window does for a screen, and what the screen does itself:
 - Put a new part into the gallery, `web/src/gallery/`. The tests in
   `web/tests/look.spec.ts` go over all that is there: contrast in every theme, the
   Tab key, and the size of what can be pressed.
+- **An icon** is drawn once, in `web/src/icons/icons.ts`, and `ink.tsx` inks it in three sets:
+  Pencil, Stamp and Yarn. So write a new one in its layers: closed shapes in `body`, marks
+  inside of them in `det`, open lines in `line`. A shape that lies over another goes into
+  `over`, and what Stamp's thick line would close gets an `inStamp`. Then look at it in
+  `gallery.html?only=icons`:
+  every icon in every set, at three sizes and on every ground. `icons=stamp` in the address
+  puts a set on any page of the gallery. What must look the same in every set, as a status
+  does, stands in `<IconsProvider set="pencil">`.
 - A font file stays as its maker released it. `web/fonts/README.md` says where each
   one is from.
 
@@ -1002,6 +1017,7 @@ When you build a screen:
 - **Marks beside words** get `silent`, or VoiceOver says it twice. The part `Flag` is in
   `web/src/icons/marks.tsx`. `web/src/wire/Flag.ts` is only its type.
 - **Styles of a screen** go into `@layer screens`. What has a ground of its own sets
-  `--ko` to the same color, or the signs in the marks on it are wrong.
+  `--ko` to the same color, or the signs in the marks on it are wrong, and with Stamp those in
+  most icons. On the ground of the window itself, `--side`, that has to be said too.
 - A field with several lines grows with its text from Safari 26.2 on. In an older web
   view it scrolls. Both have to look right.

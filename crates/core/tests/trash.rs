@@ -4,7 +4,7 @@
 
 mod common;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -30,8 +30,8 @@ use nonlinear_core::{
     ListFilter, NewHandoff, NewLabel, Outcome, ProofFile, PullState, Rows, StandDownCode, Store,
     ToTrash, TrashId, TrashItem, TrashKind, UNKNOWN_KEY, What, restore_into,
 };
-use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -2543,13 +2543,339 @@ fn the_trash_says_how_many_other_copies_still_have_it() {
 
 // ---- Cut off ----
 
+/// How far an emptying has come, by what a hard stop leaves in the folder.
+#[derive(Debug, PartialEq, Eq)]
+struct Far {
+    /// How many of its files are still there.
+    files: usize,
+    /// Whether its words are still in the database, and in the log beside it.
+    words: [bool; 2],
+    has_a_log: bool,
+    /// What the note says is done already. Without a note nothing has begun, or all is done.
+    note: Option<Vec<String>>,
+}
+
+impl Far {
+    fn of(folder: &Path) -> Far {
+        let raw = |name: &str| fs::read(folder.join(name)).unwrap_or_default();
+        let has_it = |raw: &[u8]| {
+            let raw = raw.to_ascii_lowercase();
+            raw.windows(TRACE.len()).any(|it| it == TRACE)
+        };
+        let (database, log) = (raw("nonlinear.db"), raw("nonlinear.db-wal"));
+        // Whoever opens a database changes it, so that happens to another copy.
+        let look = TempDir::new().unwrap();
+        copy_folder(folder, look.path());
+        let conn = Connection::open(look.path().join("nonlinear.db")).unwrap();
+        let sql = "SELECT value FROM settings WHERE key = 'emptying'";
+        let note = conn.query_row(sql, [], |r| r.get::<_, String>(0));
+        let done = |note: String| {
+            let note: BTreeMap<String, Value> = serde_json::from_str(&note).unwrap();
+            let done = note.into_iter().filter(|(_, value)| *value == true);
+            done.map(|(what, _)| what).collect()
+        };
+        Far {
+            files: files(folder).len(),
+            words: [has_it(&database), has_it(&log)],
+            has_a_log: !log.is_empty(),
+            note: note.optional().unwrap().map(done),
+        }
+    }
+}
+
+/// Copies the data folder before each statement of the connection that saves, if something in
+/// it is another than before the last one. A hard stop between two statements leaves nothing
+/// else. Another program copies it, because this one has the database open.
+fn copied_at_each_step(b: &Bench) -> (TempDir, Arc<Mutex<Vec<PathBuf>>>) {
+    fn when_written(folder: &Path, all: &mut BTreeMap<PathBuf, (u64, SystemTime)>) {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let about = fs::metadata(&path).unwrap();
+            if about.is_dir() {
+                when_written(&path, all);
+            } else if !path.ends_with("nonlinear.db-shm") {
+                all.insert(path, (about.len(), about.modified().unwrap()));
+            }
+        }
+    }
+    let top = TempDir::new().unwrap();
+    let copies = Arc::<Mutex<Vec<PathBuf>>>::default();
+    let (from, to, list) = (
+        b.dir.path().to_owned(),
+        top.path().to_owned(),
+        copies.clone(),
+    );
+    let last = Mutex::<BTreeMap<_, _>>::default();
+    let copy = move |event: TraceEvent<'_>| {
+        if !matches!(event, TraceEvent::Stmt(..)) {
+            return;
+        }
+        let mut now = BTreeMap::new();
+        when_written(&from, &mut now);
+        let mut last = last.lock().unwrap();
+        if *last != now {
+            *last = now;
+            let mut list = list.lock().unwrap();
+            let next = to.join(list.len().to_string());
+            copied(&from, &next);
+            list.push(next);
+            // Linux notes in steps of up to 10 ms when a file was written. The next change has to
+            // fall into another step, or it would look like this one.
+            thread::sleep(Duration::from_millis(20));
+        }
+    };
+    b.store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(copy))?))
+        .unwrap();
+    (top, copies)
+}
+
+fn copied(from: &Path, to: &Path) {
+    let mut copying = Command::new("/bin/cp");
+    let ended = copying.arg("-Rp").args([from, to]).status().unwrap();
+    assert!(ended.success());
+}
+
+/// What the next start finds after a stop.
+#[derive(Debug, PartialEq, Eq)]
+enum Left {
+    /// Everything is still in the trash.
+    Nothing,
+    /// It is gone, and some traces of it aren't.
+    Half,
+    All,
+}
+
+/// After a stop, all of it is still in the trash and can be put back, or all of it is gone once
+/// the next start has finished it. Whoever calls this says `nothing_waits_for_the_disk` first:
+/// a hard stop takes nothing away that was written, and there are many of these starts.
+fn the_next_start(folder: &Path, there: &[TrashItem], chosen: &[TrashId], what: &str) -> Left {
+    let store = open(folder);
+    let trash = store.trashed().unwrap();
+    if !trash.items.is_empty() {
+        assert_eq!(trash.items, there, "{what}");
+        assert!(!trash.unfinished, "{what}");
+        store.put_all_back(&owner_ctx(), chosen).unwrap();
+        assert!(!store.search(WORD, 5).unwrap().is_empty(), "{what}");
+        return Left::Nothing;
+    }
+    assert_eq!(store.search(WORD, 5).unwrap(), [], "{what}");
+    assert!(store.finish_emptying().unwrap(), "{what}");
+    assert!(!store.has_traces().unwrap(), "{what}");
+    // Before it opened anything, this start kept a copy of what the one that was cut off had
+    // left. That one stays as it is.
+    let kept = folder.join("before-start");
+    let mut left = traces(folder);
+    left.retain(|(path, _)| !path.starts_with(&kept));
+    assert_eq!(left, [], "{what}");
+    if trash.unfinished {
+        Left::Half
+    } else {
+        Left::All
+    }
+}
+
+/// An issue with three files is in the trash, with the word in all of it. Gives back what its
+/// branch was to be called, too.
+fn with_files(b: &Bench) -> (Vec<TrashId>, String) {
+    let id = b.issue(&format!("Find the {WORD}"));
+    for n in 0..3 {
+        let words = format!("{WORD} {n}");
+        attach(b, &owner_ctx(), &id, &format!("{n}.txt"), words.as_bytes());
+    }
+    let branch = b.store.view_issue(&id).unwrap().branch_name;
+    trash(b, TrashKind::Issue, &id);
+    (these(&[(TrashKind::Issue, &id)]), branch)
+}
+
+/// Whatever step it is stopped at, the next start knows what is still to be done. All of the
+/// steps are here, on every run. `emptying_that_is_cut_off_is_finished_at_the_next_start` stops a
+/// real program at any moment.
+#[test]
+fn an_emptying_goes_on_from_each_of_its_steps() {
+    nonlinear_core::testing::nothing_waits_for_the_disk();
+    let b = Bench::quick();
+    let (chosen, _) = with_files(&b);
+    b.store.fold_in_the_log().unwrap();
+    let there = trashed(&b);
+    let one = shown(&b.store, &chosen);
+    let (top, copies) = copied_at_each_step(&b);
+    assert!(b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    let copies = copies.lock().unwrap().clone();
+
+    let far = |files, words, has_a_log, note: Option<&[&str]>| Far {
+        files,
+        words,
+        has_a_log,
+        note: note.map(|note| note.iter().map(|&done| done.into()).collect()),
+    };
+    let anew: Option<&[&str]> = Some(&["written_anew"]);
+    let steps = [
+        ("nothing", far(3, [true, false], false, None), Left::Nothing),
+        (
+            "removed",
+            far(3, [true, false], true, Some(&[])),
+            Left::Half,
+        ),
+        (
+            "files gone",
+            far(0, [true, false], true, Some(&[])),
+            Left::Half,
+        ),
+        (
+            "log empty",
+            far(0, [false; 2], false, Some(&[])),
+            Left::Half,
+        ),
+        (
+            "written anew",
+            far(0, [false; 2], true, Some(&[])),
+            Left::Half,
+        ),
+        ("noted", far(0, [false; 2], true, anew), Left::Half),
+        (
+            "log empty again",
+            far(0, [false; 2], false, anew),
+            Left::Half,
+        ),
+        ("finished", far(0, [false; 2], true, None), Left::All),
+    ];
+    // The same steps in the same order, or this no longer tries what an emptying does.
+    assert_eq!(copies.len(), steps.len());
+    for (copy, (what, expected, _)) in copies.iter().zip(&steps) {
+        assert_eq!(Far::of(copy), *expected, "{what}");
+    }
+
+    // And what a stop leaves in the middle of one, where many pages or several files go.
+    let halfway = |name: &str, from: usize| {
+        let folder = top.path().join(name);
+        copied(&copies[from], &folder);
+        folder
+    };
+    let some_files = halfway("some files", 1);
+    let first = traces(&some_files).into_iter().map(|(path, _)| path);
+    let first = first.filter(|path| path.starts_with(some_files.join("files")));
+    fs::remove_file(first.min().unwrap()).unwrap();
+    assert_eq!(files(&some_files).len(), 2);
+    let read = |from: usize, name: &str| fs::read(copies[from].join(name)).unwrap();
+    let (database, log) = ("nonlinear.db", "nonlinear.db-wal");
+    // Only the first half of the new database got into the log.
+    let written = halfway("half written", 3);
+    let new = read(4, log);
+    assert!(new.len() > read(3, database).len() / 2);
+    fs::write(written.join(log), &new[..new.len() / 2]).unwrap();
+    // Only the first half of the log got into the database.
+    let folded = halfway("half folded in", 5);
+    let (mut before, after) = (read(5, database), read(6, database));
+    let half = before.len().min(after.len()) / 2;
+    assert!(before[..half] != after[..half]);
+    before[..half].copy_from_slice(&after[..half]);
+    fs::write(folded.join(database), before).unwrap();
+
+    for (copy, (what, _, left)) in copies.iter().zip(&steps) {
+        assert_eq!(the_next_start(copy, &there, &chosen, what), *left, "{what}");
+    }
+    for folder in [some_files, written, folded] {
+        let what = folder.display().to_string();
+        let left = the_next_start(&folder, &there, &chosen, &what);
+        assert_eq!(left, Left::Half, "{what}");
+    }
+}
+
+/// It can also have to wait: for a file that somebody has just sent again, and then for an agent
+/// that is at work in a folder with that name. Wherever it is stopped until then, the next start
+/// waits for the same, and is finished once both are over.
+#[test]
+fn an_emptying_that_waits_goes_on_from_each_of_its_steps() {
+    nonlinear_core::testing::nothing_waits_for_the_disk();
+    let b = Bench::quick();
+    let (chosen, branch) = with_files(&b);
+    let work = TempDir::new().unwrap();
+    let folder = work.path().join(branch);
+    fs::create_dir(&folder).unwrap();
+    let agent = b.agent("agent-a", "one");
+    b.store.sign_off(&agent.ctx()).unwrap();
+    let nowhere = Ctx {
+        session: None,
+        ..agent.ctx()
+    };
+    let on = nonlinear_core::SignOn {
+        program: "test".into(),
+        folder,
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    let session = b.store.sign_on(&nowhere, on).unwrap();
+    let agent = nonlinear_core::testing::Agent { session, ..agent };
+    b.store
+        .save_blob(&agent.ctx(), format!("{WORD} 1").as_bytes())
+        .unwrap();
+    let one = shown(&b.store, &chosen);
+    let (_top, copies) = copied_at_each_step(&b);
+    assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    let a_day_later = |store: &Store, clock: &TestClock| {
+        clock.advance(DAY);
+        store.forget_unattached().unwrap();
+        assert!(store.finish_emptying().unwrap());
+        // Only for the owner. The name of the folder is still there.
+        assert!(store.has_traces().unwrap());
+    };
+    a_day_later(&b.store, &b.clock);
+    b.store.sign_off(&agent.ctx()).unwrap();
+    assert!(b.store.finish_emptying().unwrap());
+    assert!(!b.store.has_traces().unwrap());
+
+    let copies = copies.lock().unwrap().clone();
+    let mut notes: Vec<_> = copies.iter().map(|copy| Far::of(copy).note).collect();
+    notes.dedup();
+    let expected: [Option<&[&str]>; 7] = [
+        None,
+        Some(&[]),
+        Some(&["written_anew"]),
+        Some(&["only_files", "written_anew"]),
+        Some(&["only_files", "only_folders", "written_anew"]),
+        Some(&["told"]),
+        Some(&["told", "written_anew"]),
+    ];
+    let expected =
+        expected.map(|note| note.map(|note| note.iter().map(|it| (*it).into()).collect()));
+    assert_eq!(notes, expected);
+
+    for (step, copy) in copies.iter().enumerate().skip(1) {
+        let clock = Arc::new(TestClock::new());
+        let store = Store::open(Home::open(copy).unwrap(), clock.clone()).unwrap();
+        store.start_worked().unwrap();
+        let sql = "SELECT count(*) FROM sessions WHERE id = ?1 AND ended_at IS NULL";
+        let at_work =
+            store.read(|c| Ok(c.query_row(sql, [&agent.session], |r| r.get::<_, i64>(0))?));
+        let at_work = at_work.unwrap() > 0;
+        assert_eq!(store.search(WORD, 5).unwrap(), [], "step {step}");
+        let is_there = !files(copy).is_empty();
+        assert_eq!(store.finish_emptying().unwrap(), !is_there, "step {step}");
+        assert_eq!(files(copy).len(), usize::from(is_there), "step {step}");
+        if at_work {
+            a_day_later(&store, &clock);
+            store.sign_off(&agent.ctx()).unwrap();
+            assert!(store.finish_emptying().unwrap(), "step {step}");
+        }
+        assert!(!store.has_traces().unwrap(), "step {step}");
+        let kept = copy.join("before-start");
+        let mut left = traces(copy);
+        left.retain(|(path, _)| !path.starts_with(&kept));
+        assert_eq!(left, [], "step {step}");
+    }
+}
+
 /// How many times it is stopped, and how many of them run at the same time.
 const STOPS: usize = 200;
 /// More than this many of the stops have to hit the middle of the emptying.
 const HALFWAY: usize = STOPS / 20;
-/// On a busy computer too few of them may do that. Then it goes on stopping, around the
-/// moments that did, up to this many stops in all.
-const MOST_STOPS: usize = 1_000;
+/// On a busy computer too few of them may do that. Then it goes on stopping until enough have,
+/// for as long as this. It never needs that long, but for a Mac that hangs.
+const LONGEST: Duration = Duration::from_mins(10);
 const AT_ONCE: usize = 3;
 
 /// Stopped hard at any moment, all of it is still in the trash, or all of it is gone once
@@ -2570,6 +2896,8 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
         eprintln!("done");
         return;
     }
+    // But for the one that is stopped, which takes as long as it does.
+    nonlinear_core::testing::nothing_waits_for_the_disk();
     let b = Bench::quick();
     let chosen = fill_with_the_word(&b);
     b.store.trash_all(&owner_ctx(), &to_trash(&chosen)).unwrap();
@@ -2611,67 +2939,63 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
     let whole = (0..3).map(|_| run(None).1).min().unwrap() * 3 / 2;
     let [nothing, half, all] = [(); 3].map(|()| AtomicUsize::new(0));
     let next = AtomicUsize::new(0);
-    // The moments of the stops that hit the middle.
-    let hits: Mutex<Vec<Duration>> = Mutex::default();
+    // Around when it is in the middle, as far as the stops until now can tell.
+    let middle = Mutex::new(whole / 2);
     let stops = u32::try_from(STOPS).unwrap();
+    let began = Instant::now();
     thread::scope(|scope| {
         for _ in 0..AT_ONCE {
             scope.spawn(|| {
                 loop {
                     let round = next.fetch_add(1, Ordering::SeqCst);
-                    let enough = half.load(Ordering::SeqCst) > HALFWAY;
-                    if round >= MOST_STOPS || (round >= STOPS && enough) {
+                    let enough =
+                        nothing.load(Ordering::SeqCst) > 0 && half.load(Ordering::SeqCst) > HALFWAY;
+                    if round >= STOPS && (enough || began.elapsed() > LONGEST) {
                         return;
                     }
                     let part = u32::try_from(round).unwrap();
                     let stop = if round < STOPS {
                         whole * part / stops
+                    } else if half.load(Ordering::SeqCst) > HALFWAY {
+                        // Only one that comes before it begins is missing.
+                        Duration::ZERO
                     } else {
-                        let hits = hits.lock().unwrap();
-                        // A little before and after one that did. If none did, the whole
-                        // stretch once more, and further.
-                        match hits.get(round % hits.len().max(1)) {
-                            Some(&hit) => (hit + whole * (part % 9) / (stops * 4))
-                                .saturating_sub(whole / stops),
-                            None => whole * 2 * (part - stops) / (stops * 4),
-                        }
+                        // Up to a fifth before and after it.
+                        *middle.lock().unwrap() * (80 + part % 9 * 5) / 100
                     };
                     let (copy, _) = run(Some(stop));
-                    let store = open(copy.path());
-                    let trash = store.trashed().unwrap();
-                    if trash.items.is_empty() {
-                        let count = if trash.unfinished { &half } else { &all };
-                        count.fetch_add(1, Ordering::SeqCst);
-                        if trash.unfinished {
-                            hits.lock().unwrap().push(stop);
-                        }
-                        assert_eq!(store.search(WORD, 5).unwrap(), []);
-                        assert!(store.finish_emptying().unwrap(), "round {round}");
-                        // Before it opened anything, this start kept a copy of what the
-                        // one that was cut off had left. That one stays as it is.
-                        let kept = copy.path().join("before-start");
-                        let mut left = traces(copy.path());
-                        left.retain(|(path, _)| !path.starts_with(&kept));
-                        assert_eq!(left, [], "round {round}");
-                    } else {
-                        nothing.fetch_add(1, Ordering::SeqCst);
-                        assert_eq!(trash.items, there, "round {round}");
-                        assert!(!trash.unfinished);
-                        store.put_all_back(&owner_ctx(), &chosen).unwrap();
-                        assert!(!store.search(WORD, 5).unwrap().is_empty());
+                    let what = format!("round {round}, stopped after {stop:?}");
+                    let left = the_next_start(copy.path(), &there, &chosen, &what);
+                    let count = match left {
+                        Left::Nothing => &nothing,
+                        Left::Half => &half,
+                        Left::All => &all,
+                    };
+                    // How long it takes goes by how busy this Mac is just now. So after one that
+                    // came too early the next one waits longer, and the other way round.
+                    let mut middle = middle.lock().unwrap();
+                    match left {
+                        _ if stop.is_zero() => {}
+                        Left::Half => *middle = stop,
+                        _ if round < STOPS => {}
+                        Left::Nothing => *middle = *middle * 21 / 20 + Duration::from_micros(100),
+                        Left::All => *middle = *middle * 20 / 21,
                     }
+                    count.fetch_add(1, Ordering::SeqCst);
                 }
             });
         }
     });
     let counts = [nothing, half, all].map(AtomicUsize::into_inner);
-    println!("in {whole:?}: nothing, half and all: {counts:?}");
+    let (stops, took) = (counts.iter().sum::<usize>(), began.elapsed());
+    println!("in {whole:?}: nothing, half and all: {counts:?}, after {took:?}");
     // Or this says nothing about what it is for.
     assert!(
         counts[0] > 0 && counts[1] > HALFWAY,
-        "after {} stops, too few came before the emptying began or in its middle: nothing, \
-         half and all were {counts:?}",
-        counts.iter().sum::<usize>()
+        "in {took:?} it was stopped {stops} times, and too few of them came before it began or in \
+         its middle: nothing, half and all were {counts:?}. By itself it took {whole:?} at most, \
+         and the last stops were around {:?}",
+        middle.into_inner().unwrap()
     );
 }
 
