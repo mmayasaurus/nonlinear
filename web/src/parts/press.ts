@@ -30,8 +30,9 @@ export const WHEELED = 300
 /** Whatever does something when it is pressed. A line of a list does: it opens. */
 const TAKES =
   'button, a[href], summary, label, [role=button], [role=link], [role^=menuitem], [role=option], [role=radio], [role=checkbox], [role=switch], [role=tab], [role=row], [data-takes-press]'
-/** Where a line can be one of many, and its words change by themselves: a time, for example. */
-const LINES = '[role=row], [role=option]'
+/** Where a line can be one of many, and its words change by themselves: a time, for example. A box
+    of the map is one too: its `data-key` says which issue it is, whatever an agent calls that. */
+const LINES = '[role=row], [role=option], .map-box'
 /** The ground around a dialog. A press on it closes the dialog, so it takes a press too. */
 const VEIL = '.veil'
 /** A press here only puts the caret somewhere, and a double one marks a word. */

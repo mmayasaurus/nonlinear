@@ -16,17 +16,20 @@ export function chainHead({ length }: Chain, measure: Measure): string {
   return `Longest chain, ${counted(length, measure === 'days' ? 'day' : 'step')}`
 }
 
-/** With what it begins, and what hangs on that. */
-export function chainNote({ chain, follow }: Outline, first: LinkedRow | undefined): string {
-  if (!first) return ''
-  const isStuck = first.flags.includes('stuck')
-  const others = `${String(follow)} other ${follow === 1 ? 'issue' : 'issues'} can follow.`
-  const begins = isStuck
-    ? `It begins with ${first.id}, and that one is stuck. Once it moves, ${others}`
-    : `It begins with ${first.id}. Once it is finished, ${others}`
-  if (chain.undated === 0) return begins
-  const no = chain.undated === 1 ? '1 of its issues has no start or no due date, so it' : `${String(chain.undated)} of its issues have no start or no due date, so each`
-  return `${begins} ${no} counts as 1 day.`
+/** With what the work can begin, and what hangs on that. `begins` is the row of that one. In the
+    smallest window there is only room for the `short` half, and the other one goes. */
+export function chainNote({ chain, begins, heldBy }: Outline, row: LinkedRow | undefined): { short: string; rest: string } {
+  const [first] = chain.ids
+  const isStuck = row?.flags.includes('stuck') ?? false
+  const beginsWith = (lead: string) => (row ? `${lead} ${row.id}${isStuck ? ', and that one is stuck' : ''}.` : '')
+  const follow = begins?.follow ?? 0
+  const others = follow === 0 || !row ? '' : `${isStuck ? 'Once it moves' : 'Once it is finished'}, ${String(follow)} other ${follow === 1 ? 'issue' : 'issues'} can follow.`
+  const none = chain.undated === 1 ? '1 of its issues has no start or no due date, so it' : `${String(chain.undated)} of its issues have no start or no due date, so each`
+  const rest = [others, chain.undated > 0 && `${none} counts as 1 day.`].filter(Boolean).join(' ')
+  if (first === undefined) return { short: beginsWith('What can begin is'), rest }
+  if (heldBy.length === 0) return { short: beginsWith('It begins with'), rest }
+  const held = `It can’t begin: ${first} waits for ${few(heldBy)}, and ${heldBy.length === 1 ? 'that one waits' : 'those wait'} in a circle.`
+  return { short: `${held} ${row ? beginsWith('What can begin is') : 'Nothing else here can begin either.'}`, rest }
 }
 
 /** What isn't drawn, because no line leads there. */

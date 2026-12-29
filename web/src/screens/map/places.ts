@@ -7,12 +7,17 @@ import type { Placed } from './ways.ts'
 // takes about half a second.
 
 /** The size of a box, as map.css has it. */
-export const [WIDE, HIGH] = [190, 98]
-/** Between two columns, and between two boxes of a column. A step stands over the edge of its box,
-    and "31 more" below it. */
-export const [ASIDE, BELOW] = [46, 30]
-/** From one column to the next. */
-const COLUMN = WIDE + ASIDE
+export const HIGH = 98
+/** How wide a box is, and how much is between two columns. */
+export interface Size {
+  wide: number
+  aside: number
+}
+/** Of a map that is drawn whole, and of one that is too big for that: five steps of that one and
+    "6 more" stand beside each other in a usual window. */
+const [WHOLE, CUT]: readonly [Size, Size] = [{ wide: 190, aside: 46 }, { wide: 176, aside: 40 }]
+/** Between two boxes of a column. A step stands over the edge of its box, and "31 more" below it. */
+export const BELOW = 30
 /** Between two pieces below each other. */
 const APART = 54
 /** A piece with more boxes than this gets its places in a simpler way. dagre takes two seconds for
@@ -27,6 +32,7 @@ export interface Point {
 }
 
 export interface Places {
+  size: Size
   /** Piece by piece, column by column, from the top down. */
   boxes: Placed[]
   /** Of a line that passes columns on its way, where it does: `ways['TST-1 TST-5']`. */
@@ -45,13 +51,14 @@ interface Laid {
   high: number
 }
 
-export function placed({ boxes, ties, chain }: Outline): Places {
+export function placed({ boxes, ties, chain, cut }: Outline): Places {
+  const size = cut.length > 0 ? CUT : WHOLE
   const pieces = apart(boxes.map(({ id }) => id), ties)
   // The longest chain is what one looks for, so its piece comes first. Then the biggest.
   const [first] = chain.ids
   pieces.sort((one, other) => Number(first !== undefined && other.ids.includes(first)) - Number(first !== undefined && one.ids.includes(first)) || other.ids.length - one.ids.length || inOrder(one.ids[0] ?? '', other.ids[0] ?? ''))
-  const laid = pieces.map(({ ids, ties: its }) => lay(ids, its))
-  const corners = beside(laid)
+  const laid = pieces.map(({ ids, ties: its }) => lay(ids, its, size))
+  const corners = beside(laid, size)
   const all: Placed[] = []
   const ways: Record<string, Point[]> = {}
   laid.forEach((piece, i) => {
@@ -60,7 +67,7 @@ export function placed({ boxes, ties, chain }: Outline): Places {
     all.push(...its.sort((one, other) => one.x - other.x || one.y - other.y))
     for (const [tie, points] of piece.ways) ways[tie] = points.map(({ x, y }) => ({ x: x + dx, y: y + dy }))
   })
-  return { boxes: all, ways, ends: endsOf(ties, all) }
+  return { size, boxes: all, ways, ends: endsOf(ties, all) }
 }
 
 /** Between two lines that come to the same box, if there is room, and how far the last one may be
@@ -111,29 +118,29 @@ function apart(ids: readonly string[], ties: readonly Tie[]): { ids: string[]; t
   return all
 }
 
-function lay(ids: readonly string[], ties: readonly Tie[]): Laid {
+function lay(ids: readonly string[], ties: readonly Tie[], size: Size): Laid {
   // An issue that waits for itself has no line that goes anywhere.
   const real = ties.filter(({ from, to }) => from !== to)
-  if (ids.length > MOST) return simply(ids, real)
+  if (ids.length > MOST) return simply(ids, real, size)
   try {
-    return byDagre(ids, real)
+    return byDagre(ids, real, size)
   } catch {
     // Its stack was full: a long chain with much hanging on it.
-    return simply(ids, real)
+    return simply(ids, real, size)
   }
 }
 
-function byDagre(ids: readonly string[], ties: readonly Tie[]): Laid {
+function byDagre(ids: readonly string[], ties: readonly Tie[], { wide, aside }: Size): Laid {
   const graph = new Graph()
-  graph.setGraph({ rankdir: 'LR', ranksep: ASIDE, nodesep: BELOW, edgesep: BELOW / 2 })
+  graph.setGraph({ rankdir: 'LR', ranksep: aside, nodesep: BELOW, edgesep: BELOW / 2 })
   graph.setDefaultEdgeLabel(() => ({}))
-  for (const id of ids) graph.setNode(id, { width: WIDE, height: HIGH })
+  for (const id of ids) graph.setNode(id, { width: wide, height: HIGH })
   for (const { from, to } of ties) graph.setEdge(from, to)
   layout(graph)
   const middles = new Map(ids.map((id) => [id, graph.node(id) as Point]))
-  const left = Math.min(...[...middles.values()].map(({ x }) => x)) - WIDE / 2
+  const left = Math.min(...[...middles.values()].map(({ x }) => x)) - wide / 2
   const top = Math.min(...[...middles.values()].map(({ y }) => y)) - HIGH / 2
-  const at = new Map([...middles].map(([id, { x, y }]) => [id, { x: Math.round(x - WIDE / 2 - left), y: Math.round(y - HIGH / 2 - top) }]))
+  const at = new Map([...middles].map(([id, { x, y }]) => [id, { x: Math.round(x - wide / 2 - left), y: Math.round(y - HIGH / 2 - top) }]))
   const ways = new Map<string, Point[]>()
   for (const tie of ties) {
     const { points = [] } = graph.edge(tie.from, tie.to) as { points?: Point[] }
@@ -142,12 +149,12 @@ function byDagre(ids: readonly string[], ties: readonly Tie[]): Laid {
     const passed = points.slice(1, -1).filter((_, i) => i % 2 === 1)
     if (passed.length > 0) ways.set(wayOf(tie), passed.map(({ x, y }) => ({ x: Math.round(x - left), y: Math.round(y - top) })))
   }
-  return { at, ways, ...sizeOf(at) }
+  return { at, ways, ...sizeOf(at, wide) }
 }
 
 /** Without dagre: each issue as many columns to the right as there are steps before it, and in its
     column beside what holds it up. */
-function simply(ids: readonly string[], ties: readonly Tie[]): Laid {
+function simply(ids: readonly string[], ties: readonly Tie[], { wide, aside }: Size): Laid {
   const [before, after] = [new Map<string, string[]>(), new Map<string, string[]>()]
   for (const { from, to } of ties) {
     before.set(to, [...(before.get(to) ?? []), from])
@@ -183,29 +190,31 @@ function simply(ids: readonly string[], ties: readonly Tie[]): Laid {
     }))
     let free = 0
     for (const id of its.sort((one, other) => (wanted.get(one) ?? 0) - (wanted.get(other) ?? 0) || inOrder(one, other))) {
-      at.set(id, { x: i * COLUMN, y: free })
+      at.set(id, { x: i * (wide + aside), y: free })
       free += HIGH + BELOW
     }
   })
-  return { at, ways: new Map(), ...sizeOf(at) }
+  return { at, ways: new Map(), ...sizeOf(at, wide) }
 }
 
-function sizeOf(at: ReadonlyMap<string, Point>): { wide: number; high: number } {
+function sizeOf(at: ReadonlyMap<string, Point>, box: number): { wide: number; high: number } {
   let [wide, high] = [0, 0]
-  for (const { x, y } of at.values()) [wide, high] = [Math.max(wide, x + WIDE), Math.max(high, y + HIGH)]
+  for (const { x, y } of at.values()) [wide, high] = [Math.max(wide, x + box), Math.max(high, y + HIGH)]
   return { wide, high }
 }
 
 /** The left upper corner of each piece: beside each other as long as there is room, then below.
     The columns of all of them stand below each other. */
-function beside(pieces: readonly Laid[]): Point[] {
-  const area = pieces.reduce((sum, { wide, high }) => sum + (wide + ASIDE) * (high + APART), 0)
-  const room = Math.max(LEAST * COLUMN, ...pieces.map(({ wide }) => wide + ASIDE), Math.sqrt(area * 1.6))
+function beside(pieces: readonly Laid[], size: Size): Point[] {
+  const { aside } = size
+  const column = size.wide + aside
+  const area = pieces.reduce((sum, { wide, high }) => sum + (wide + aside) * (high + APART), 0)
+  const room = Math.max(LEAST * column, ...pieces.map(({ wide }) => wide + aside), Math.sqrt(area * 1.6))
   let [x, y, row] = [0, 0, 0]
   return pieces.map(({ wide, high }) => {
-    if (x > 0 && x + wide + ASIDE > room + 1) [x, y, row] = [0, y + row + APART, 0]
+    if (x > 0 && x + wide + aside > room + 1) [x, y, row] = [0, y + row + APART, 0]
     const corner = { x, y }
-    x += Math.ceil((wide + ASIDE) / COLUMN) * COLUMN
+    x += Math.ceil((wide + aside) / column) * column
     row = Math.max(row, high)
     return corner
   })

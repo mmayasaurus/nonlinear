@@ -3,7 +3,7 @@ import { linkedRows, manyLinked } from '../../gallery/map-samples.ts'
 import type { LinkedRow } from './links.ts'
 import { line, row } from './made-rows.ts'
 import { outline } from './outline.ts'
-import { HIGH, placed, WIDE, type Places } from './places.ts'
+import { HIGH, placed, type Places } from './places.ts'
 
 const steps = { measure: 'steps', opened: [], isAll: true } as const
 const of = (rows: readonly LinkedRow[]) => {
@@ -16,12 +16,12 @@ const at = (places: Places, id: string) => {
   return box
 }
 /** The boxes that lie on each other. Sorted, so that thousands of them take no time. */
-function clashes({ boxes }: Places): string[] {
+function clashes({ boxes, size }: Places): string[] {
   const byX = [...boxes].sort((one, other) => one.x - other.x)
   return byX.flatMap((one, i) => {
     const found: string[] = []
     for (const other of byX.slice(i + 1)) {
-      if (other.x >= one.x + WIDE) break
+      if (other.x >= one.x + size.wide) break
       if (Math.abs(other.y - one.y) < HIGH) found.push(`${one.id} ${other.id}`)
     }
     return found
@@ -52,7 +52,7 @@ test('a line that passes a column knows where, so that it doesn’t run behind t
   expect(way).toHaveLength(3)
   for (const { x, y } of way) {
     for (const box of places.boxes) {
-      const isIn = x > box.x && x < box.x + WIDE && y > box.y && y < box.y + HIGH
+      const isIn = x > box.x && x < box.x + places.size.wide && y > box.y && y < box.y + HIGH
       expect(isIn, `${String(x)} ${String(y)} in ${box.id}`).toBe(false)
     }
   }
@@ -98,3 +98,13 @@ test('thousands of small pieces stand beside each other and not all below each o
   expect(high / wide).toBeLessThan(3)
   expect(wide / high).toBeLessThan(3)
 }, 30_000)
+
+test('a map that is too big to be drawn whole has the narrower boxes of its drawing', () => {
+  const rows = line(1, 520)
+  rows.push(...Array.from({ length: 30 }, (_, i) => row(`TST-${String(i + 1_001)}`, [i === 0 ? 'TST-400' : `TST-${String(i + 1_000)}`])))
+  const places = placed(outline(rows, rows, { ...steps, isAll: false }))
+  expect(places.size).toEqual({ wide: 176, aside: 40 })
+  expect(at(places, 'TST-2').x - at(places, 'TST-1').x).toBe(216)
+  expect(clashes(places)).toEqual([])
+  expect(of(rows).places.size.wide).toBe(190)
+})

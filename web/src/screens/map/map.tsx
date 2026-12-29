@@ -6,6 +6,7 @@ import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useLines } from '../../parts/lines.ts'
 import { useOpenLink } from '../../parts/link.tsx'
+import { restKeys } from '../../parts/hanging.ts'
 import { Popup } from '../../parts/popup.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -20,13 +21,13 @@ import { useOwnChanges } from '../issues/own-changes.ts'
 import { useRows, type Changing } from '../issues/rows.ts'
 import type { Known, View } from '../issues/view.ts'
 import '../issues/issues.css'
-import { Around, handles, IssueBox, type BoxNode } from './box.tsx'
+import { Around, handlesOf, IssueBox, type BoxNode } from './box.tsx'
 import type { Measure } from './chain.ts'
 import { DrawingSaid } from './drawing.tsx'
 import { Line, LineDrawn, type LineEdge } from './lines.tsx'
 import { inOrder, type LinkedRow, type Tie } from './links.ts'
 import { Note } from './note.tsx'
-import { HIGH, wayOf, WIDE, type Places } from './places.ts'
+import { HIGH, wayOf, type Places } from './places.ts'
 import { aloneSaid, boxSaid, tieGoneSaid, tieSaid } from './said.ts'
 import { sightOf, startOf, steady } from './sight.ts'
 import { LineMenu, LinesMenu, PickIssue, whyNot, type How } from './tie-menus.tsx'
@@ -79,7 +80,7 @@ type Open =
   | { what: 'pick'; id: string; how: How; isFirst?: boolean }
   /** On a map with nothing on it: which issue has to wait. */
   | { what: 'waits' }
-  | { what: 'line'; tie: Tie; x: number; y: number }
+  | { what: 'line'; tie: Tie }
   | { what: Changing; id: string }
 
 /** Which issue waits for which: every one that does, or that holds another one up, as a box, with
@@ -104,9 +105,10 @@ export function IssueMap(props: IssueMapProps) {
   const wanted = useMemo(() => ({ measure: longestBy, opened, isAll }), [longestBy, opened, isAll])
   /** The issue at which the line begins that somebody draws now. */
   const [from, setFrom] = useState<string | null>(null)
-  const { now, isWorking, failed, again } = useMap(all, inView, wanted, from !== null)
+  const { now, isWorking, isAwaited, failed, again } = useMap(all, inView, JSON.stringify(view), wanted, from !== null)
   const byId = useMemo(() => new Map(all.map((row) => [row.id, row])), [all])
   const map = now?.map
+  const wide = now?.places.size.wide ?? 0
   // What went altogether since the last answer isn't drawn any more. The next answer says the rest.
   const places = useMemo(() => now?.places.boxes.filter(({ id }) => byId.has(id)) ?? [], [now, byId])
   const order = useMemo(() => places.map(({ id }) => id), [places])
@@ -116,13 +118,24 @@ export function IssueMap(props: IssueMapProps) {
   const [stop, setStop] = useState<{ id: string | null; order: readonly string[] }>({ id: null, order: [] })
   /** The box that gets the focus once it is on the map: a new line brought it, or the button that
       had the focus goes. */
-  const [landing, setLanding] = useState<{ id: string } | null>(null)
+  const [landing, setLanding] = useState<{ id: string; over?: string | null } | null>(null)
+  /** React Flow says a moment after its first picture that it can be moved. Until then the map would
+      stand in the corner, and jump. */
+  const [isReady, setIsReady] = useState(false)
+  if (isReady && order.length === 0) setIsReady(false)
+  /** What VoiceOver hears. */
+  const [said, setSaid] = useState({ text: '', at: 0 })
+  const say = (text: string) => {
+    setSaid(({ at }) => ({ text, at: at + 1 }))
+  }
   if (stop.order !== order) {
     const i = stop.id === null ? -1 : stop.order.indexOf(stop.id)
     const there = new Set(order)
     // The same that `useLines` gives the focus to: the next one, else the one before.
     const next = i < 0 ? undefined : [stop.id, ...stop.order.slice(i + 1), ...stop.order.slice(0, i).reverse()].find((id) => id !== null && there.has(id))
     const lands = stop.order.length === 0 && landing && there.has(landing.id) ? landing.id : undefined
+    // Whoever was on the map is on the page now, and there is nothing left that has a name.
+    if (stop.order.length > 0 && order.length === 0 && rows.length > 0) say(`Nothing ${view.filter.length > 0 ? 'that fits these filters ' : ''}waits for anything any more.`)
     setStop({ id: lands ?? next ?? map?.chain.ids.find((id) => there.has(id)) ?? order[0] ?? null, order })
   }
   const goTo = (id: string) => {
@@ -160,7 +173,7 @@ export function IssueMap(props: IssueMapProps) {
     if (!box || !pane || !flow.current) return
     const note = around.current?.querySelector('.map-note')?.getBoundingClientRect()
     const seen = flow.current.getViewport()
-    const next = sightOf(seen, { ...box, width: WIDE, height: HIGH }, {
+    const next = sightOf(seen, { ...box, width: wide, height: HIGH }, {
       width: pane.width, height: pane.height,
       note: note ? { right: note.right - pane.left, bottom: note.bottom - pane.top } : { right: 0, bottom: 0 },
     })
@@ -172,8 +185,26 @@ export function IssueMap(props: IssueMapProps) {
     const pane = around.current?.querySelector('.react-flow')?.getBoundingClientRect()
     const note = around.current?.querySelector('.map-note')?.getBoundingClientRect()
     const words = note && pane ? { left: note.left - pane.left, right: note.right - pane.left, bottom: note.bottom - pane.top } : { left: 28, right: 0, bottom: 0 }
-    flow.current?.setViewport(startOf(places, words)).catch(() => undefined)
+    flow.current?.setViewport(startOf(places, words, { width: pane?.width ?? 0, height: pane?.height ?? 0 })).catch(() => undefined)
     if (first !== undefined) reveal(first)
+  }
+  /** To a step of the longest chain that is out of sight. It comes to where the map begins, so that
+      as many as fit stand behind it. */
+  const goOn = (step: number) => {
+    const box = places.find(({ id }) => id === map?.chain.ids[step - 1])
+    const seen = flow.current?.getViewport()
+    if (!box || !seen) return
+    flow.current?.setViewport({ ...seen, x: 28 - box.x * seen.zoom }).catch(() => undefined)
+    reveal(box.id)
+    // The button that was pressed goes.
+    goFocus(box.id)
+  }
+  /** It may be far out of sight. So it is drawn first, and then it gets the focus. */
+  const goFocus = (id: string) => {
+    flushSync(() => { goTo(id) })
+    const box = find(id)
+    if (box) box.focus({ preventScroll: true })
+    else focusOn(id)
   }
   const drawn = useRef<{ places: Places | null; measure: Measure }>({ places: null, measure: longestBy })
   const settle = useEffectEvent(() => {
@@ -188,7 +219,7 @@ export function IssueMap(props: IssueMapProps) {
     const seen = flow.current?.getViewport()
     if (!seen || !flow.current) return
     const pane = around.current?.querySelector('.react-flow')?.getBoundingClientRect()
-    const middle = { x: ((pane?.width ?? 0) / 2 - seen.x) / seen.zoom - WIDE / 2, y: ((pane?.height ?? 0) / 2 - seen.y) / seen.zoom - HIGH / 2 }
+    const middle = { x: ((pane?.width ?? 0) / 2 - seen.x) / seen.zoom - wide / 2, y: ((pane?.height ?? 0) / 2 - seen.y) / seen.zoom - HIGH / 2 }
     const far = ({ x, y }: { x: number; y: number }) => (x - middle.x) ** 2 + (y - middle.y) ** 2
     const olds = new Map(before.places.boxes.map((box) => [box.id, box]))
     const both = now.places.boxes.flatMap((box) => {
@@ -203,22 +234,19 @@ export function IssueMap(props: IssueMapProps) {
     settle()
   }, [now])
 
-  const [said, setSaid] = useState({ text: '', at: 0 })
-  const say = (text: string) => {
-    setSaid(({ at }) => ({ text, at: at + 1 }))
-  }
   const landed = useRef<{ id: string } | null>(null)
   const land = useEffectEvent(() => {
-    if (!landing || landing === landed.current || !order.includes(landing.id) || isWorking) return
+    if (!landing || landing === landed.current || !order.includes(landing.id) || isAwaited) return
     landed.current = landing
     // Whoever went somewhere else meanwhile stays there.
     const has = document.activeElement
-    if (has && has !== document.body && has.tagName !== 'MAIN' && !has.closest('.map-note, .issues-empty, .pop')) return
+    const isPutThere = landing.over != null && has?.getAttribute('data-issue') === landing.over
+    if (has && has !== document.body && has.tagName !== 'MAIN' && !isPutThere && !has.closest('.map-note, .issues-empty, .pop')) return
     focusOn(landing.id)
   })
   useEffect(() => {
     land()
-  }, [order, landing, isWorking])
+  }, [order, landing, isAwaited])
 
   // ---------- Lines ----------
 
@@ -232,10 +260,12 @@ export function IssueMap(props: IssueMapProps) {
     send(isOn ? { relate: its } : { unrelate: its })
     say(isOn ? `${tieSaid(tie)} now.` : tieGoneSaid(tie))
   }
+  const isGone = (id: string) => finishes(byId.get(id)?.status_kind ?? 'done')
+  const goneSaid = (id: string) => `${id} ${byId.has(id) ? 'was finished' : 'went into the trash'} meanwhile, so no line was drawn.`
   /** Draws a line, if it can be now. An agent may have finished one of the two meanwhile. */
   const draw = (tie: Tie): boolean => {
-    const gone = [tie.from, tie.to].find((id) => finishes(byId.get(id)?.status_kind ?? 'done'))
-    const why = off ?? (gone === undefined ? whyNot(all, tie) : `${gone} ${byId.has(gone) ? 'was finished' : 'went into the trash'} meanwhile, so no line was drawn.`)
+    const gone = [tie.from, tie.to].find(isGone)
+    const why = off ?? (gone === undefined ? whyNot(all, tie) : goneSaid(gone))
     if (why !== undefined) toast({ text: why, wrong: true })
     else sendTie(tie, true)
     return why === undefined
@@ -245,6 +275,8 @@ export function IssueMap(props: IssueMapProps) {
     if (from === null || !toNode || toNode.id === from) return
     draw({ from, to: toNode.id })
   }
+  /** Since the last press began, a line was drawn: what is let go then is no press on a box. */
+  const hasDrawn = useRef(false)
   const untie = (tie: Tie) => {
     if (byId.get(tie.to)?.blocked_by?.includes(tie.from)) sendTie(tie, false)
     else toast({ text: `${tie.to} doesn’t wait for ${tie.from} any more. Somebody else took the line away.` })
@@ -258,13 +290,40 @@ export function IssueMap(props: IssueMapProps) {
     setOpen((is) => (is === open ? null : is))
   }
   const opener = useRef<HTMLSpanElement>(null)
+  const ground = useRef<HTMLDivElement>(null)
+  /** Where a menu hangs that belongs to a place and not to a box: a box can go while it is open. */
+  const [spotAt, setSpotAt] = useState({ left: 0, top: 0 })
+  const hangAt = (x: number, y: number) => {
+    const its = ground.current?.getBoundingClientRect()
+    if (its) setSpotAt({ left: Math.max(0, Math.min(x - its.left, its.width - 1)), top: Math.max(0, Math.min(y - its.top, its.height - 1)) })
+  }
+  const hangBelow = (one: Element | null | undefined) => {
+    const its = one?.getBoundingClientRect()
+    if (its) hangAt(its.left, its.bottom)
+  }
   const spot = useRef<HTMLSpanElement>(null)
   // What it is about is gone. It doesn't come back with it.
-  const about = open === null ? [] : 'id' in open ? [open.id] : 'tie' in open ? [open.tie.from, open.tie.to] : []
+  const about = open === null || open.what === 'pick' ? [] : 'id' in open ? [open.id] : 'tie' in open ? [open.tie.from, open.tie.to] : []
   if (open && about.some((id) => !byId.has(id))) setOpen(null)
   else if (open && 'id' in open && open.what !== 'pick' && !order.includes(open.id)) setOpen(null)
   else if (open?.what === 'line' && map && !map.ties.some(({ from: one, to }) => one === open.tie.from && to === open.tie.to)) setOpen(null)
   const pick = open?.what === 'pick' ? open : null
+  /** An agent took away the issue that somebody draws a line from, or looks for another one to. */
+  const [missed, setMissed] = useState<{ text: string; hadKeys: boolean } | null>(null)
+  if (from !== null && !byId.has(from)) {
+    setFrom(null)
+    setMissed({ text: goneSaid(from), hadKeys: false })
+  }
+  if (pick && isGone(pick.id)) {
+    setOpen(null)
+    setMissed({ text: goneSaid(pick.id), hadKeys: true })
+  }
+  useLayoutEffect(() => {
+    if (!missed) return
+    // The rest of the word that is typed would go to the next box.
+    if (missed.hadKeys) restKeys()
+    toast({ text: missed.text, wrong: true })
+  }, [missed])
   const tieOf = (other: string): Tie => (pick?.how === 'blocks' ? { from: pick.id, to: other } : { from: other, to: pick?.id ?? '' })
 
   // ---------- The keys ----------
@@ -292,12 +351,8 @@ export function IssueMap(props: IssueMapProps) {
       const next = stepFrom(places, map.ties, id, key)
       if (next !== null) {
         event.preventDefault()
-        // It may be far out of sight. So it is drawn first, and then it gets the focus. With that
-        // the map moves to it.
-        flushSync(() => { goTo(next) })
-        const box = find(next)
-        if (box) box.focus({ preventScroll: true })
-        else focusOn(next)
+        // With the focus the map moves to it.
+        goFocus(next)
         return
       }
       if (key.startsWith('Arrow')) event.preventDefault()
@@ -310,10 +365,19 @@ export function IssueMap(props: IssueMapProps) {
     event.stopPropagation()
     setFrom(null)
   })
+  /** Nobody holds the button any more, and nothing said so: it was let go outside of the window, or
+      something else took the end of the press. */
+  const letGo = useEffectEvent((event: PointerEvent) => {
+    if (from !== null && (event.type === 'pointercancel' || (event.pointerType === 'mouse' && event.buttons === 0))) setFrom(null)
+  })
   useEffect(() => {
     window.addEventListener('keydown', giveUp, true)
+    window.addEventListener('pointermove', letGo, true)
+    window.addEventListener('pointercancel', letGo, true)
     return () => {
       window.removeEventListener('keydown', giveUp, true)
+      window.removeEventListener('pointermove', letGo, true)
+      window.removeEventListener('pointercancel', letGo, true)
     }
   }, [])
 
@@ -332,6 +396,7 @@ export function IssueMap(props: IssueMapProps) {
     if (!map) return []
     const boxes = new Map(map.boxes.map((box) => [box.id, box]))
     const inCircles = new Set(map.circles.flat())
+    const handles = handlesOf(wide)
     const near = new Map<string, { waits: string[]; holds: string[] }>(order.map((id) => [id, { waits: [], holds: [] }]))
     for (const tie of map.ties) {
       near.get(tie.to)?.waits.push(tie.from)
@@ -341,26 +406,27 @@ export function IssueMap(props: IssueMapProps) {
       const [row, box] = [byId.get(id), boxes.get(id)]
       if (!row || !box) return []
       const isStop = stop.id === id
+      const isBeforeStop = box.step !== null && stop.id !== null && map.chain.ids[box.step] === stop.id
       const isInCircle = inCircles.has(id)
       const team = row.team === mainTeam ? null : (known.teams.find(({ prefix }) => prefix === row.team)?.name ?? row.team)
       const text = boxSaid(row, { box, steps: map.chain.ids.length, isInCircle, team, ...(near.get(id) ?? { waits: [], holds: [] }) }, known, today)
       const old = made.get(id)
       if (
-        old && old.data.row === row && old.data.said === text && old.data.isStop === isStop && old.position.x === x && old.position.y === y &&
+        old && old.data.row === row && old.data.said === text && old.data.isStop === isStop && old.data.isBeforeStop === isBeforeStop && old.width === wide && old.position.x === x && old.position.y === y &&
         old.data.box.more === box.more && old.data.box.step === box.step && old.data.team === team
       ) return [old]
       const node: BoxNode = {
-        id, type: 'issue', position: { x, y }, width: WIDE, height: HIGH, handles,
+        id, type: 'issue', position: { x, y }, width: wide, height: HIGH, handles,
         // The only thing that keeps a box out of sight in the page. See docs/notes/map-trial.md.
         dragging: isStop,
-        data: { row, box, said: text, team, isInCircle, isStop },
+        data: { row, box, said: text, team, isInCircle, isStop, isBeforeStop },
         // The box itself is what has a role and a name.
         domAttributes: { 'aria-roledescription': undefined },
       }
       made.set(id, node)
       return [node]
     })
-  }, [map, places, order, byId, stop.id, mainTeam, known, today, made])
+  }, [map, places, order, byId, stop.id, mainTeam, known, today, made, wide])
   const picked = open?.what === 'line' ? wayOf(open.tie) : null
   const edges = useMemo(() => {
     if (!map) return []
@@ -368,7 +434,7 @@ export function IssueMap(props: IssueMapProps) {
     // The chain comes last, so that it lies over the others.
     return [...map.ties].filter((tie) => tie.from !== tie.to && byId.has(tie.from) && byId.has(tie.to)).sort((one, other) => Number(one.isChain) - Number(other.isChain)).map((tie): LineEdge => ({
       id: wayOf(tie), type: 'line', source: tie.from, target: tie.to,
-      data: { isChain: tie.isChain, isHidden: hidden.has(tie.from) || hidden.has(tie.to), isPicked: picked === wayOf(tie), by: now.places.ways[wayOf(tie)] ?? [], end: now.places.ends[wayOf(tie)] ?? 0 },
+      data: { isChain: tie.isChain, isHidden: hidden.has(tie.from) || hidden.has(tie.to), isPicked: picked === wayOf(tie), by: now.places.ways[wayOf(tie)] ?? [], end: now.places.ends[wayOf(tie)] ?? 0, wide: now.places.size.wide },
       // Each box says its lines in words.
       domAttributes: { 'aria-hidden': true, 'aria-roledescription': undefined },
     }))
@@ -384,13 +450,17 @@ export function IssueMap(props: IssueMapProps) {
     around.current?.querySelector<HTMLElement>(`.map-box[data-issue="${CSS.escape(id)}"]`)?.focus({ preventScroll: true })
     setOpened((is) => [...is, id])
   }, [])
-  const latest = useRef(onOpen)
+  const latest = useRef({ onOpen, goOn })
   useEffect(() => {
-    latest.current = onOpen
+    latest.current = { onOpen, goOn }
   })
-  // A line that is let go where it began is no press: what takes the line lies over the box then.
-  const opens = useCallback((id: string) => { latest.current(id) }, [])
-  const boxes = useMemo(() => ({ known, onOpen: opens, onMore, onLines }), [known, opens, onMore, onLines])
+  const opens = useCallback((id: string) => { latest.current.onOpen(id) }, [])
+  const onStep = useCallback((step: number) => { latest.current.goOn(step) }, [])
+  const chain = useMemo(() => {
+    const at = new Map(now?.places.boxes.map((box) => [box.id, box]))
+    return now?.map.chain.ids.flatMap((id) => at.get(id) ?? []) ?? []
+  }, [now])
+  const boxes = useMemo(() => ({ known, onOpen: opens, onMore, onLines, onStep, chain, wide }), [known, opens, onMore, onLines, onStep, chain, wide])
 
   // ---------- The credit ----------
 
@@ -416,7 +486,10 @@ export function IssueMap(props: IssueMapProps) {
       <Empty
         title="Nothing waits for anything"
         icon="map"
-        actions={<span ref={opener}><Button off={off} onPress={() => { setOpen({ what: 'waits' }) }}>Tie two issues together…</Button></span>}
+        actions={<span ref={opener}><Button off={off} onPress={() => {
+          hangBelow(opener.current)
+          setOpen({ what: 'waits' })
+        }}>Tie two issues together…</Button></span>}
       >
         Sometimes one issue can only begin after another. Tie the two together, and a line shows it here.
       </Empty>
@@ -445,11 +518,12 @@ export function IssueMap(props: IssueMapProps) {
           </span>
         </div>
         <FilterBar {...filtering} found={inView.length} of={inPlace} />
-        <div className="issues-place">
+        <div className="issues-place" ref={ground}>
           {instead ? <div className="issues-empty">{instead}</div> : (
             <div
               className="map-ground"
-              aria-busy={isWorking}
+              aria-busy={isWorking || (hasFlow && !isReady)}
+              data-ready={isReady || undefined}
               onKeyDown={onKeyDown}
               onFocus={({ target }) => {
                 const id = target.dataset['issue']
@@ -457,7 +531,13 @@ export function IssueMap(props: IssueMapProps) {
                 goTo(id)
                 if (target.matches(':focus-visible')) reveal(id)
               }}
+              onPointerDownCapture={() => { hasDrawn.current = false }}
               onClickCapture={(event) => {
+                // A click without a pointer, of VoiceOver, has no count.
+                if (hasDrawn.current && event.detail > 0) {
+                  event.stopPropagation()
+                  return
+                }
                 const link = (event.target as Element).closest<HTMLAnchorElement>('.react-flow__attribution a')
                 if (!link) return
                 // Nothing can make the window itself go there.
@@ -466,7 +546,7 @@ export function IssueMap(props: IssueMapProps) {
               }}
             >
               <p id="map-how" className="unseen">The arrow to the right goes to what waits, and the one to the left to what holds it up. Down and up go through all of them.</p>
-              {map && <Note map={map} first={byId.get(map.chain.ids[0] ?? '')} isWorking={isWorking} onAll={() => {
+              {map && <Note map={map} first={byId.get(map.begins?.id ?? '')} isWorking={isAwaited} onAll={() => {
                 setIsAll(true)
                 if (stop.id !== null) setLanding({ id: stop.id })
               }} />}
@@ -483,6 +563,7 @@ export function IssueMap(props: IssueMapProps) {
                     onInit={(its) => {
                       flow.current = its
                       toStart()
+                      setIsReady(true)
                     }}
                     onlyRenderVisibleElements
                     nodesDraggable={false}
@@ -502,11 +583,14 @@ export function IssueMap(props: IssueMapProps) {
                     connectionRadius={1}
                     connectionDragThreshold={6}
                     connectionLineComponent={LineDrawn}
-                    onConnectStart={(_, { nodeId }) => { setFrom(nodeId) }}
+                    onConnectStart={(_, { nodeId }) => {
+                      hasDrawn.current = true
+                      setFrom(nodeId)
+                    }}
                     onConnectEnd={onEnd}
                     onEdgeClick={({ clientX, clientY }, { source, target }) => {
-                      const ground = around.current?.querySelector('.map-ground')?.getBoundingClientRect()
-                      setOpen({ what: 'line', tie: { from: source, to: target }, x: clientX - (ground?.left ?? 0), y: clientY - (ground?.top ?? 0) })
+                      hangAt(clientX, clientY)
+                      setOpen({ what: 'line', tie: { from: source, to: target } })
                     }}
                   >
                     <DrawingSaid from={from} all={all} off={off} />
@@ -520,9 +604,9 @@ export function IssueMap(props: IssueMapProps) {
                 </div>
               )}
               {map && alone !== '' && <p className="map-foot">{alone}<span> Draw a line from one issue to another, and it waits.</span></p>}
-              {open?.what === 'line' && <span ref={spot} className="map-spot" style={{ left: open.x, top: open.y }} />}
             </div>
           )}
+          <span ref={spot} className="map-spot" style={spotAt} />
         </div>
         <p className="unseen" role="status"><span key={said.at}>{said.text}</span></p>
         {open?.what === 'lines' && map && (
@@ -531,19 +615,23 @@ export function IssueMap(props: IssueMapProps) {
             anchor={line}
             id={open.id}
             ties={map.ties.filter((tie) => tie.from === open.id || tie.to === open.id)}
-            onHow={(how) => { setOpen({ what: 'pick', id: open.id, how }) }}
+            onHow={(how) => {
+              hangBelow(find(open.id))
+              setOpen({ what: 'pick', id: open.id, how })
+            }}
             onUntie={untie}
           />
         )}
         {open?.what === 'line' && <LineMenu {...hung} anchor={spot} tie={open.tie} onUntie={untie} />}
         {open?.what === 'waits' && (
-          <PickIssue {...hung} anchor={opener} returnTo={button} title="Which one has to wait?" all={all} refused={() => undefined} onPick={(id) => { setOpen({ what: 'pick', id, how: 'blocked_by', isFirst: true }) }} />
+          <PickIssue {...hung} anchor={spot} returnTo={button} title="Which one has to wait?" all={all} refused={() => undefined} onPick={(id) => { setOpen({ what: 'pick', id, how: 'blocked_by', isFirst: true }) }} />
         )}
         {pick && (
           <PickIssue
             key={pick.how}
             {...hung}
-            {...(pick.isFirst ? { anchor: opener, returnTo: button } : { anchor: line })}
+            anchor={spot}
+            {...(pick.isFirst && { returnTo: button })}
             title={`${pick.id} ${pick.how === 'blocks' ? 'blocks' : 'is blocked by'}…`}
             all={all}
             except={pick.id}
@@ -551,7 +639,7 @@ export function IssueMap(props: IssueMapProps) {
               ? { name: 'Back to which one has to wait', go: () => { setOpen({ what: 'waits' }) } }
               : { name: 'Back to the lines', go: () => { setOpen({ what: 'lines', id: pick.id }) } }}
             refused={(other) => whyNot(all, tieOf(other))}
-            onPick={(other) => { if (draw(tieOf(other)) && pick.isFirst) setLanding({ id: pick.id }) }}
+            onPick={(other) => { if (draw(tieOf(other)) && !order.includes(pick.id)) setLanding({ id: pick.id, over: stop.id }) }}
           />
         )}
         {single?.row && (

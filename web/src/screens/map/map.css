@@ -11,6 +11,7 @@
   }
 
   .map .issues-place {
+    position: relative;
     border-top: 1px solid var(--line);
   }
   .map .issues-empty {
@@ -51,6 +52,16 @@
       overflow: clip !important;
       background-image: radial-gradient(color-mix(in srgb, var(--mut) 30%, transparent) 1px, transparent 1.2px);
       background-size: 22px 22px;
+    }
+
+    /* The map ends above the words at the foot, so that they never lie over a box. */
+    .react-flow__renderer {
+      height: calc(100% - 38px) !important;
+      overflow: clip;
+    }
+
+    &:not([data-ready]) .react-flow__viewport {
+      opacity: 0;
     }
 
     /* A layer for what we don't have. It would lie over the words of all boxes. */
@@ -130,6 +141,12 @@
       outline: 2px solid var(--acc);
       outline-offset: 3px;
     }
+
+    /* "6 more" stands there. VoiceOver still has it. */
+    &[data-instead] {
+      opacity: 0;
+      pointer-events: none;
+    }
   }
 
   .map-box-top {
@@ -144,6 +161,12 @@
   .map-box-who {
     display: flex;
     margin-left: auto;
+
+    /* The three dots come beside it, not over it. */
+    .react-flow__node:hover &,
+    .react-flow__node:has(.map-box-lines:focus-within) & {
+      margin-right: 22px;
+    }
   }
   .map-box-title {
     min-height: 0;
@@ -178,7 +201,8 @@
     border-radius: 10px;
     background: transparent;
 
-    &:not(.connectionindicator) {
+    &:not(.connectionindicator),
+    &[data-instead] {
       visibility: hidden;
     }
     &.connectingto {
@@ -206,7 +230,8 @@
 
   /* There all the time for the keyboard, and to see when it is of use. */
   .map-box-lines,
-  .map-more {
+  .map-more,
+  .map-onward {
     /* React Flow takes the pointer from what a box is in. */
     pointer-events: all;
   }
@@ -248,6 +273,47 @@
 
     &[data-hovered] {
       border-color: var(--acc);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+
+  /* The longest chain goes on out of sight. */
+  .map-onward {
+    position: absolute;
+    right: 15px;
+    bottom: -15px;
+    z-index: 1;
+    height: 26px;
+    padding: 0 12px;
+    border: 2px solid var(--acc);
+    border-radius: 13px;
+    background: var(--card);
+    --ko: var(--card);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    outline: none;
+
+    /* Where the next box would begin, so the line of the chain leads to it. */
+    &[data-instead] {
+      top: 50%;
+      right: auto;
+      bottom: auto;
+      left: -2px;
+      height: 30px;
+      padding: 0 10px;
+      transform: translateY(-50%);
+      border-radius: 15px;
+    }
+    &[data-hovered] {
+      background: var(--sel);
     }
     &[data-focus-visible],
     &[data-press-held] {
@@ -369,9 +435,8 @@
     color: var(--mut);
     font-size: 13px;
     line-height: 1.4;
-    pointer-events: none;
 
-    /* Boxes come to lie below it. */
+    /* No dots of the ground behind the words. */
     padding: 2px 8px;
     margin-left: -8px;
     border-radius: 6px;
@@ -435,7 +500,8 @@
     .map-note {
       top: 16px;
     }
-    .map-foot span {
+    .map-foot span,
+    .map-note-rest {
       display: none;
     }
   }

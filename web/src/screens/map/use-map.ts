@@ -4,15 +4,25 @@ import type { Knot } from './links.ts'
 import type { Wanted } from './outline.ts'
 
 /** What somebody asked to see: another filter, days instead of steps, "31 more". An answer to
-    another question than the last one is old, however late it comes. */
-const wishOf = ({ shown, wanted }: Pick<Asked, 'shown' | 'wanted'>) => ({ shown, wanted })
-type Wish = ReturnType<typeof wishOf>
+    another wish than the last one is old, however late it comes. What agents change is no wish:
+    if each new issue made an answer old, none would ever count while many of them come. */
+interface Wish {
+  wanted: Wanted
+  /** The filter, in words. */
+  view: string
+}
+interface Question {
+  asked: Asked
+  wish: Wish
+}
 
 interface MapOf {
   /** What to draw now. Nothing until the first answer. */
   now: Answer | null
-  /** Something was asked and isn't answered yet. */
+  /** Something was asked and isn't answered yet. While agents work that can be so all the time. */
   isWorking: boolean
+  /** The same, but only for what somebody here asked to see. */
+  isAwaited: boolean
   /** The worker failed. `again` starts a new one. */
   failed: boolean
   again: () => void
@@ -21,7 +31,7 @@ interface MapOf {
 /** Asks the worker for the map of these issues, one question after the other. While it works, only
     the newest of the next ones waits. While something is held, `isHeld`, the map stays as it is:
     nothing may move under the pointer that is about to let go of a line. */
-export function useMap(rows: readonly Knot[], inView: readonly Pick<Knot, 'id'>[], wanted: Wanted, isHeld: boolean): MapOf {
+export function useMap(rows: readonly Knot[], inView: readonly Pick<Knot, 'id'>[], view: string, wanted: Wanted, isHeld: boolean): MapOf {
   // The same knots and the same IDs as before stay the same objects, so nothing is asked twice.
   const [all, setAll] = useState<readonly Knot[]>(() => knotsOf(rows, []))
   const [seen, setSeen] = useState(rows)
@@ -32,27 +42,29 @@ export function useMap(rows: readonly Knot[], inView: readonly Pick<Knot, 'id'>[
   const ids = inView.map(({ id }) => id).join()
   const shown = useMemo(() => (ids === '' ? [] : ids.split(',').map((id) => ({ id }))), [ids])
 
+  const wish = useMemo(() => ({ wanted, view }), [wanted, view])
+
   const [came, setCame] = useState<{ answer: Answer; wish: Wish } | null>(null)
-  const [now, setNow] = useState<Answer | null>(null)
+  const [now, setNow] = useState<typeof came>(null)
   const [failed, setFailed] = useState(false)
   const [life, setLife] = useState(0)
   /** The number of the last question and of the last answer. */
   const [asked, setAsked] = useState(0)
-  if (came && came.answer !== now && !isHeld) setNow(came.answer)
+  if (came !== now && !isHeld) setNow(came)
 
   const worker = useRef<Worker | null>(null)
   const last = useRef(0)
   /** What it works on, and what comes next. */
   const busy = useRef<{ number: number; wish: Wish } | null>(null)
-  const next = useRef<Asked | null>(null)
+  const next = useRef<Question | null>(null)
 
-  const send = useEffectEvent((question: Asked) => {
+  const send = useEffectEvent((question: Question) => {
     if (busy.current) {
       next.current = question
       return
     }
-    busy.current = { number: question.number, wish: wishOf(question) }
-    worker.current?.postMessage(question)
+    busy.current = { number: question.asked.number, wish: question.wish }
+    worker.current?.postMessage(question.asked)
   })
   const onAnswer = useEffectEvent((answer: Answer) => {
     const its = busy.current
@@ -62,8 +74,7 @@ export function useMap(rows: readonly Knot[], inView: readonly Pick<Knot, 'id'>[
     next.current = null
     // If only agents changed something meanwhile, this one is right but for that, and the next one
     // is on its way. If somebody asked for something else, it is old.
-    const isOld = waiting !== null && (waiting.shown !== its.wish.shown || waiting.wanted !== its.wish.wanted)
-    if (!isOld) setCame({ answer, wish: its.wish })
+    if (waiting === null || waiting.wish === its.wish) setCame({ answer, wish: its.wish })
     if (waiting) send(waiting)
   })
   useEffect(() => {
@@ -85,12 +96,13 @@ export function useMap(rows: readonly Knot[], inView: readonly Pick<Knot, 'id'>[
   useEffect(() => {
     const number = ++last.current
     setAsked(number)
-    send({ number, all, shown, wanted })
-  }, [all, shown, wanted, life])
+    send({ asked: { number, all, shown, wanted: wish.wanted }, wish })
+  }, [all, shown, wish, life])
 
   return {
-    now,
-    isWorking: now === null || now.number < asked,
+    now: now?.answer ?? null,
+    isWorking: now === null || now.answer.number < asked,
+    isAwaited: now?.wish !== wish,
     failed,
     again: () => {
       setFailed(false)

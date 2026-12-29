@@ -7,6 +7,8 @@ import { expectBigEnough, expectNothingCutOff, expectWellMade } from './well-mad
 
 /** What the gallery page of the map keeps for the tests, see `src/gallery/map.tsx`. */
 declare global {
+  /** How many maps the worker has sent, see `countAnswers`. */
+  var answers: number
   var mapped: {
     sent: MapOp[]
     opened: string[]
@@ -46,6 +48,23 @@ const agent = (page: Page, id: string, more: Partial<LinkedRow>) =>
   page.evaluate(([id, more]) => {
     window.mapped.give({ rows: window.mapped.rows.map((row) => (row.id === id ? { ...row, ...more } : row)) })
   }, [id, more] as const)
+/** Before the page is opened: counts what comes back from the worker, also what the page keeps back. */
+const countAnswers = (page: Page) => page.addInitScript(() => {
+  const Real = window.Worker
+  window.answers = 0
+  window.Worker = class extends Real {
+    constructor(...its: ConstructorParameters<typeof Worker>) {
+      super(...its)
+      this.addEventListener('message', () => { window.answers++ })
+    }
+  }
+})
+const answers = (page: Page) => page.evaluate(() => window.answers)
+/** The line that follows the pointer. */
+const following = (page: Page) => page.locator('.react-flow__connection')
+/** An agent puts it into the trash. */
+const trash = (page: Page, id: string) => page.evaluate((id) => { window.mapped.give({ rows: window.mapped.rows.filter((row) => row.id !== id) }) }, id)
+const opened = (page: Page) => page.evaluate(() => window.mapped.opened)
 const DONE = { status: 7, status_kind: 'done' }
 /** Begins a line at one box and holds it over another one. */
 async function hold(page: Page, from: string, to: string) {
@@ -86,6 +105,21 @@ test('in planned days it is another chain, and issues without dates are named', 
   await page.getByRole('dialog', { name: 'Display' }).getByRole('radio', { name: 'Steps' }).click()
   await page.keyboard.press('Escape')
   await expect(note(page)).toContainText('Longest chain, 5 steps')
+})
+
+test('no picture shows the map in the corner before it stands in its place', async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen: string[] = []
+    Object.assign(window, { seenAt: seen })
+    const look = () => {
+      const viewport = document.querySelector<HTMLElement>('.react-flow__viewport')
+      if (viewport?.querySelector('.map-box') && getComputedStyle(viewport).opacity !== '0') seen.push(viewport.style.transform)
+    }
+    new MutationObserver(look).observe(document, { subtree: true, childList: true, attributes: true })
+  })
+  await open(page)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { seenAt: string[] }).seenAt.length)).toBeGreaterThan(0)
+  expect(await page.evaluate(() => [...new Set((window as unknown as { seenAt: string[] }).seenAt)])).toEqual([expect.stringMatching(/^translate\(28px, /)])
 })
 
 test('a finished issue goes from the map, and the chain begins with the next one', async ({ page }) => {
@@ -139,22 +173,122 @@ test('a line that is let go beside a box, where it began, or after Esc, does not
   await hold(page, 'TST-19', 'TST-14')
   await page.keyboard.press('Escape')
   await expect(drawing(page)).toHaveText('')
+  // The line goes at once, while the button is still down.
+  await expect(following(page)).toHaveCount(0)
+  await page.mouse.up()
+  // Also where it began, and that is no press on the box.
+  await hold(page, 'TST-19', 'TST-14')
+  await page.keyboard.press('Escape')
+  await page.mouse.move(back.x, back.y, { steps: 4 })
+  await expect(following(page)).toHaveCount(0)
   await page.mouse.up()
   expect(await sent(page)).toEqual([])
-  expect(await page.evaluate(() => window.mapped.opened)).toEqual([])
+  expect(await opened(page)).toEqual([])
+  // Neither the next press nor VoiceOver's has to do with it.
+  await box(page, 'TST-19').evaluate((one: HTMLElement) => { one.click() })
+  expect(await opened(page)).toEqual(['TST-19'])
 })
 
 test('while a line is drawn an agent finishes the other issue: nothing moves, and it is named', async ({ page }) => {
+  await countAnswers(page)
   await open(page)
   await hold(page, 'TST-19', 'TST-14')
   const before = await box(page, 'TST-14').boundingBox()
+  const had = await answers(page)
   await agent(page, 'TST-14', DONE)
-  await page.evaluate(() => new Promise((done) => setTimeout(done, 300)))
+  // The new map is there, and it waits.
+  await expect.poll(() => answers(page)).toBeGreaterThan(had)
+  await expect(page.locator('.map-ground')).toHaveAttribute('aria-busy', 'true')
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
   expect(await box(page, 'TST-14').boundingBox()).toEqual(before)
   await page.mouse.up()
   await expect(message(page)).toContainText('TST-14 was finished meanwhile, so no line was drawn.')
   expect(await sent(page)).toEqual([])
   await expect(box(page, 'TST-14')).toHaveCount(0)
+})
+
+for (const [what, more] of [
+  ['claims', { claim: { crew: 'agent-b', kind: 'work', since: 1, last_heard: 1, running_quiet: false } }],
+  ['renames', { title: 'Another name' }],
+] as const) {
+  test(`an agent ${what} the issue that a line begins at: the line goes on and is drawn`, async ({ page }) => {
+    const said = await open(page)
+    await hold(page, 'TST-19', 'TST-14')
+    await agent(page, 'TST-19', more)
+    await expect(box(page, 'TST-19').locator(what === 'claims' ? '.map-box-who' : 'text=Another name').first()).toBeAttached()
+    await expect(following(page)).toHaveCount(1)
+    await expect(drawing(page)).toHaveText('TST-14 will wait for TST-19.')
+    await page.mouse.up()
+    await expect(line(page, 'TST-19', 'TST-14')).toBeVisible()
+    await expect(following(page)).toHaveCount(0)
+    expect(await sent(page)).toEqual([relate('TST-19', 'TST-14')])
+    // The next press is only a press.
+    await box(page, 'TST-12').click()
+    expect(await opened(page)).toEqual(['TST-12'])
+    expect(await sent(page)).toHaveLength(1)
+    expect(said).toEqual([])
+  })
+}
+
+test('an agent finishes the issue that a line begins at: the line ends when it is let go, and says why', async ({ page }) => {
+  await open(page)
+  await hold(page, 'TST-19', 'TST-14')
+  await agent(page, 'TST-19', DONE)
+  await expect(following(page)).toHaveCount(1)
+  await page.mouse.up()
+  await expect(message(page)).toContainText('TST-19 was finished meanwhile, so no line was drawn.')
+  await expect(following(page)).toHaveCount(0)
+  await expect(page.locator('.map-ground')).toHaveAttribute('aria-busy', 'false')
+  await box(page, 'TST-12').click()
+  expect(await opened(page)).toEqual(['TST-12'])
+  expect(await sent(page)).toEqual([])
+})
+
+test('the issue that a line begins at goes into the trash: the line ends at once, and nothing is tied', async ({ page }) => {
+  await open(page)
+  await hold(page, 'TST-19', 'TST-14')
+  await trash(page, 'TST-19')
+  await expect(following(page)).toHaveCount(0)
+  await expect(drawing(page)).toHaveText('')
+  await expect(message(page)).toContainText('TST-19 went into the trash meanwhile, so no line was drawn.')
+  await page.mouse.up()
+  expect(await sent(page)).toEqual([])
+  expect(await opened(page)).toEqual([])
+})
+
+test('a line that is let go outside of the window ends, also if nobody hears of it', async ({ page }) => {
+  await open(page)
+  await hold(page, 'TST-19', 'TST-14')
+  await page.mouse.move(-40, 300, { steps: 4 })
+  await page.mouse.up()
+  await page.mouse.move(600, 420)
+  await expect(following(page)).toHaveCount(0)
+  await expect(drawing(page)).toHaveText('')
+
+  // The end of the press gets lost, as when something of the Mac comes over the window.
+  await hold(page, 'TST-19', 'TST-14')
+  await page.evaluate(() => {
+    for (const kind of ['pointerup', 'mouseup']) window.addEventListener(kind, (event) => { event.stopImmediatePropagation() }, { capture: true, once: true })
+  })
+  await page.mouse.up()
+  const other = await center(box(page, 'TST-12'))
+  await page.mouse.move(other.x, other.y, { steps: 4 })
+  await expect(following(page)).toHaveCount(0)
+  await expect(drawing(page)).toHaveText('')
+  await page.mouse.down()
+  await page.mouse.up()
+  expect(await sent(page)).toEqual([])
+  expect(await opened(page)).toEqual(['TST-12'])
+})
+
+test('a press on a box that an agent renames meanwhile opens it: it is still the same issue', async ({ page }) => {
+  await open(page)
+  await box(page, 'TST-12').hover()
+  await page.mouse.down()
+  await agent(page, 'TST-12', { title: 'Another name' })
+  await expect(box(page, 'TST-12')).toContainText('Another name')
+  await page.mouse.up()
+  expect(await opened(page)).toEqual(['TST-12'])
 })
 
 test('a line is chosen with a press and taken away, and one undo brings it back', async ({ page }) => {
@@ -216,6 +350,59 @@ test('in the menu, an issue that would make a circle is off and says why', async
   await expect(one).toContainText('That would make a circle: TST-34 blocks TST-21')
   await page.getByRole('button', { name: 'Back to the lines' }).click()
   await expect(page.getByRole('menu', { name: 'Lines of TST-34' })).toBeVisible()
+})
+
+/** The search for the issue that TST-19 waits for, with something typed in it. */
+async function search(page: Page, typed: string) {
+  await box(page, 'TST-19').focus()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: /^Is blocked by/ }).click()
+  await page.keyboard.type(typed)
+}
+const field = (page: Page) => page.getByRole('searchbox', { name: 'Find an issue' })
+
+test('the search stays while agents change other issues, also if its box goes from the map', async ({ page }) => {
+  await open(page)
+  await search(page, 'claim the')
+  await expect(field(page)).toHaveValue('claim the')
+  await agent(page, 'TST-14', { title: 'Two agents can’t claim the same thing' })
+  await expect(page.getByRole('menuitem', { name: /the same thing/ })).toBeVisible()
+  // The only one that TST-19 waits for. Without it TST-19 has no line, and no box.
+  await agent(page, 'TST-21', DONE)
+  await expect(box(page, 'TST-19')).toHaveCount(0)
+  await expect(field(page)).toHaveValue('claim the')
+  await expect(field(page)).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  expect(await sent(page)).toEqual([relate('TST-14', 'TST-19')])
+  await expect(box(page, 'TST-19')).toBeFocused()
+})
+
+for (const [what, gone, words] of [
+  ['is finished', (page: Page) => agent(page, 'TST-19', DONE), 'TST-19 was finished meanwhile, so no line was drawn.'],
+  ['goes into the trash', (page: Page) => trash(page, 'TST-19'), 'TST-19 went into the trash meanwhile, so no line was drawn.'],
+] as const) {
+  test(`the search closes when its own issue ${what}, and a message says so`, async ({ page }) => {
+    await open(page)
+    await search(page, 'cla')
+    await gone(page)
+    await expect(field(page)).toHaveCount(0)
+    await expect(message(page)).toContainText(words)
+    // The rest of the word does nothing: S would open a menu.
+    await page.keyboard.type('ims')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    expect(await sent(page)).toEqual([])
+    await expect.poll(() => focused(page)).toMatch(/^(TST|OTH)-/)
+  })
+}
+
+test('when an agent takes the last line, the map says that nothing waits any more', async ({ page }) => {
+  await open(page)
+  await box(page, 'TST-19').focus()
+  await page.evaluate(() => { window.mapped.give({ rows: window.mapped.rows.map((row) => ({ ...row, blocked_by: [] })) }) })
+  await expect(page.getByRole('heading', { name: 'Nothing waits for anything' })).toBeVisible()
+  await expect(status(page)).toHaveText('Nothing waits for anything any more.')
 })
 
 test('every box can be reached by the arrows, along the lines and through all of them', async ({ page }) => {
@@ -373,6 +560,98 @@ test('more than 500 in one piece: the chain and two steps around it, "31 more" d
   await expect(note(page)).not.toContainText('512 issues hang together here.')
   await expect(page.locator('.map-more')).toHaveCount(0)
   expect(await focused(page)).toMatch(/^TST-/)
+})
+
+test('as many as hang together, some of the view are drawn, also if a longer chain is far away and hidden', async ({ page }) => {
+  await open(page, { has: 'none' })
+  await page.evaluate(() => {
+    const [like] = window.mapped.rows
+    if (!like) throw new Error('There is no issue.')
+    const row = (number: number, blocked_by: number[], priority = 2) => ({ ...like, id: `TST-${String(number)}`, status_kind: 'todo', flags: [], priority, blocked_by: blocked_by.map((one) => `TST-${String(one)}`) })
+    const mine = Array.from({ length: 602 }, (_, i) => row(i + 1, [i === 0 ? 9_001 : i < 8 ? i : i === 8 ? 1 : i === 9 ? 9 : 10]))
+    const far = Array.from({ length: 30 }, (_, i) => row(9_101 + i, i === 0 ? [] : [9_100 + i], 4))
+    const between = [row(9_001, [9_002], 4), row(9_002, [9_003], 4), row(9_003, [9_004], 4), row(9_004, [9_101], 4)]
+    window.mapped.give({ rows: [...mine, ...far, ...between], view: { filter: [{ by: 'priority', is: true, any: [2] }] } })
+  })
+  await expect(note(page)).toContainText('603 issues hang together here.')
+  // The rest of the 602 is offered where it hangs, and all of it at the top.
+  await page.locator('.map-box[tabindex="0"]').focus()
+  await page.keyboard.press('End')
+  await expect(page.locator('.map-box:not([data-hidden])').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: /^\d+ more that hang on TST-10, draw them$/ })).toBeAttached()
+  await expect(page.getByRole('button', { name: 'Draw all of it' })).toBeVisible()
+})
+
+const goesOn = (page: Page) => page.locator('.map-onward')
+test('as drawn: where the chain goes on out of sight it says how many come, and a press goes there', async ({ page }) => {
+  await open(page, { has: 'big' })
+  // As in `MapBig`: beside the fifth, where the sixth would be cut off.
+  await expect(goesOn(page)).toHaveText('6 more')
+  const [fifth, words] = [await box(page, 'TST-36').boundingBox(), await goesOn(page).boundingBox()]
+  expect(words?.x).toBeGreaterThan((fifth?.x ?? 0) + (fifth?.width ?? 0) + 20)
+  expect((words?.x ?? 0) + (words?.width ?? 0)).toBeLessThan(1194 - 8)
+  // The thick line leads there.
+  const sixth = await page.getByRole('button', { name: /^6 more of the longest chain/ }).getAttribute('aria-label').then((name) => name?.split(' ').at(-1) ?? '')
+  await expect(line(page, 'TST-36', sixth).locator('.map-line')).toHaveAttribute('data-look', 'chain')
+  const end = await line(page, 'TST-36', sixth).locator('.map-head').boundingBox()
+  expect(Math.abs((end?.x ?? 0) + (end?.width ?? 0) - (words?.x ?? 0))).toBeLessThan(5)
+  expect(Math.abs((end?.y ?? 0) + (end?.height ?? 0) / 2 - (words?.y ?? 0) - (words?.height ?? 0) / 2)).toBeLessThan(3)
+  await page.getByRole('button', { name: /^6 more of the longest chain, go on to TST-\d+$/ }).click()
+  await expect.poll(() => focused(page)).toMatch(/^TST-1\d\d$/)
+  const next = String(await focused(page))
+  await expect(page.locator('.map-box:focus .map-step, .react-flow__node:has(.map-box:focus) .map-step')).toHaveText('6')
+  const at = await box(page, next).boundingBox()
+  expect(at?.x).toBeLessThan(60)
+  // From there all of it is in sight.
+  await expect(goesOn(page)).toHaveCount(1)
+  await expect(goesOn(page)).toHaveText('1 more')
+  // Whoever goes there with the arrows sees the box itself, and never the words instead of it.
+  await page.keyboard.press('End')
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft')
+  const now = String(await focused(page))
+  await expect(box(page, now)).toBeInViewport({ ratio: 1 })
+  await expect(box(page, now)).toHaveCSS('opacity', '1')
+})
+
+test('in the smallest window it is as drawn: short words, "2 more" on the third box, and the words at the foot lie over no box', async ({ page }) => {
+  await page.setViewportSize({ width: 748, height: 565 })
+  await open(page)
+  await expect(note(page).locator('p').first()).toHaveText('It begins with TST-21, and that one is stuck.', { useInnerText: true })
+  await expect(goesOn(page)).toHaveText('2 more')
+  const [third, words] = [await box(page, 'TST-34').boundingBox(), await goesOn(page).boundingBox()]
+  expect((words?.y ?? 0) + (words?.height ?? 0) / 2).toBeCloseTo((third?.y ?? 0) + (third?.height ?? 0), -1)
+  const lying = () => page.evaluate(() => {
+    const foot = document.querySelector('.map-foot')?.getBoundingClientRect()
+    if (!foot) throw new Error('There are no words at the foot.')
+    const found: string[] = []
+    for (let x = foot.left; x < foot.right; x += 8) for (let y = foot.top; y < foot.bottom; y += 4) {
+      const one = document.elementsFromPoint(x, y).find((its) => its.closest('.react-flow__node'))
+      if (one) found.push(one.closest('.react-flow__node')?.getAttribute('data-id') ?? '')
+    }
+    return [...new Set(found)]
+  })
+  expect(await lying()).toEqual([])
+  // And no title is cut in two where the map ends.
+  const cut = await page.evaluate(() => {
+    const end = document.querySelector('.react-flow__renderer')?.getBoundingClientRect().bottom ?? 0
+    return [...document.querySelectorAll('.map-box-title')].filter((one) => one.getBoundingClientRect().top < end && one.getBoundingClientRect().bottom > end).map((one) => one.textContent)
+  })
+  expect(cut).toEqual([])
+  await page.mouse.move(400, 300)
+  for (let i = 0; i < 6; i++) {
+    await page.mouse.wheel(0, 40)
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    expect(await lying()).toEqual([])
+  }
+})
+
+test('the three dots cover nothing of who has the issue', async ({ page }) => {
+  await open(page)
+  await box(page, 'TST-14').hover()
+  const node = page.locator('.react-flow__node[data-id="TST-14"]')
+  await expect(node.locator('.map-box-lines')).toHaveCSS('opacity', '1')
+  const [who, dots] = [await node.locator('.map-box-who').boundingBox(), await node.locator('.map-box-lines').boundingBox()]
+  expect((who?.x ?? 0) + (who?.width ?? 0)).toBeLessThanOrEqual(dots?.x ?? 0)
 })
 
 test('a circle is shown as one, and a line taken away ends it', async ({ page }) => {
@@ -549,6 +828,38 @@ test('only the last question counts, however quickly they come', async ({ page }
   await expect(note(page).locator('h2')).toHaveText(/ days$/)
 })
 
+test('while issues stream in, a new map comes at least once a second', async ({ page }) => {
+  await open(page, { rows: '5000', lines: '3000' })
+  const gaps = await page.evaluate(async () => {
+    const foot = () => document.querySelector('.map-foot')?.textContent
+    let [seen, last] = [foot(), performance.now()]
+    const gaps: number[] = []
+    const until = performance.now() + 6_000
+    let count = 0
+    let given = 0
+    while (performance.now() < until) {
+      // A new one every tenth of a second, faster than any answer comes. It waits for nothing, so the
+      // number at the foot says which map this is.
+      if (performance.now() - given > 100) {
+        given = performance.now()
+        const [like] = window.mapped.rows
+        if (like) window.mapped.give({ rows: [...window.mapped.rows, { ...like, id: `TST-${String(90_000 + count++)}`, status_kind: 'todo', blocked_by: [] }] })
+      }
+      await new Promise((done) => setTimeout(done, 5))
+      const now = foot()
+      if (now !== seen) {
+        gaps.push(Math.round(performance.now() - last))
+        ;[seen, last] = [now, performance.now()]
+      }
+    }
+    gaps.push(Math.round(performance.now() - last))
+    return gaps
+  })
+  console.log(`    ${String(gaps.length - 1)} new maps in 6 seconds, after ${gaps.join(', ')} ms`)
+  expect(gaps.length).toBeGreaterThan(4)
+  expect([...gaps].sort((one, other) => one - other)[Math.floor(gaps.length / 2)]).toBeLessThan(1_000)
+})
+
 for (const [name, size, more] of [
   ['light', { width: 1194, height: 826 }, { mode: 'light' }],
   ['dark', { width: 1194, height: 826 }, { mode: 'dark', theme: 'black-sheep' }],
@@ -571,8 +882,8 @@ for (const [name, size, more] of [
 
 test('it can be read in every theme', async ({ page }) => {
   test.slow()
-  // High enough that no box lies under the words at the foot: axe can't tell what is behind those.
-  await page.setViewportSize({ width: 1194, height: 1300 })
+  // So wide and high that no button lies half beyond the edge: axe can’t tell what is behind that.
+  await page.setViewportSize({ width: 1310, height: 1300 })
   for (const { theme, mode } of palettes) {
     await open(page, { theme, mode, has: 'big' })
     await expectNoBarriers(page)

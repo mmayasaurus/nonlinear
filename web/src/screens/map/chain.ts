@@ -64,7 +64,7 @@ export function chainIn(ties: Linked, shown: readonly string[], measure: Measure
 }
 
 /** 1 is urgent, and none comes after low. */
-function urgency(row: Knot | undefined): number {
+export function urgency(row: Knot | undefined): number {
   return row?.priority ? row.priority : Number.MAX_SAFE_INTEGER
 }
 

@@ -26,7 +26,7 @@ test('a map has what is tied, says what isn’t, and which line belongs to the l
   // TST-9 alone. What is finished waits for nothing any more, and nobody asks.
   expect(map.alone).toBe(1)
   // Once the first one is finished, these three can follow.
-  expect(map.follow).toBe(3)
+  expect(map.begins).toEqual({ id: 'TST-1', follow: 3 })
   expect(map.cut).toEqual([])
 })
 
@@ -75,4 +75,36 @@ test('a big piece that is nothing but a circle is drawn from its first issue on'
   expect(map.circles[0]).toHaveLength(700)
   expect(map.boxes.map(({ id }) => id)).toEqual(ids(1, 2, 3, 699, 700))
   expect(map.boxes.filter(({ more }) => more > 0).map(({ more }) => more)).toEqual([695, 695])
+})
+
+test('a big piece shows its own longest chain, also if a longer one lies further away and is hidden', () => {
+  // The view has 602 in one piece. They hang on one that the filter hides, and that leads over two
+  // more to a chain that is longer than theirs.
+  const mine = [...line(1, 8), ...Array.from({ length: 594 }, (_, i) => row(`TST-${String(i + 1_001)}`, [i === 0 ? 'TST-1' : i === 1 ? 'TST-1001' : 'TST-1002']))]
+  mine[0] = row('TST-1', ['TST-9001'])
+  const away = line(9_001, 9_012).map((one) => (one.id === 'TST-9001' ? { ...one, blocked_by: ['TST-9101'] } : one))
+  const far = line(9_201, 9_230)
+  const between = [row('TST-9101', ['TST-9102']), row('TST-9102', ['TST-9103']), row('TST-9103', ['TST-9201'])]
+  const map = outline([...mine, ...away, ...between, ...far], mine, steps)
+  // With the hidden one that they wait for.
+  expect(map.cut).toEqual([603])
+  expect(map.boxes.filter(({ isHidden }) => !isHidden).map(({ id }) => id)).toEqual(ids(1, 2, 3, 4, 5, 6, 7, 8, 1_001, 1_002))
+  expect(map.boxes.filter(({ more }) => more > 0)).toEqual([{ id: 'TST-1002', step: null, isHidden: false, more: 592 }])
+  // The far one is there too: it is the longest.
+  expect(map.boxes.filter(({ step }) => step !== null)).toHaveLength(map.chain.ids.length)
+})
+
+test('it says with what the work can really begin: not with one that waits for a circle', () => {
+  const ring = [row('TST-1', ['TST-2']), row('TST-2', ['TST-1'])]
+  const held = [row('TST-3', ['TST-1']), row('TST-4', ['TST-3']), row('TST-5', ['TST-4'])]
+  // The chain waits for the circle, and nothing else is there.
+  const all = [...ring, ...held]
+  expect(outline(all, all, steps)).toMatchObject({ chain: { ids: ids(3, 4, 5) }, heldBy: ids(1), begins: null })
+  // Something else can begin. What waits for a circle as well can't follow it.
+  const more = [...all, row('TST-7'), row('TST-8', ['TST-7']), row('TST-9', ['TST-7', 'TST-2']), row('TST-10')]
+  expect(outline(more, more, steps)).toMatchObject({ chain: { ids: ids(3, 4, 5) }, heldBy: ids(1), begins: { id: 'TST-7', follow: 1 } })
+  // No chain at all, and still one can begin.
+  const last = [...ring.slice(1), row('TST-1', ['TST-2', 'TST-6']), row('TST-6')]
+  expect(outline(last, last, steps)).toMatchObject({ chain: { ids: [] }, heldBy: [], begins: { id: 'TST-6', follow: 0 } })
+  expect(outline(ring, ring, steps).begins).toBeNull()
 })

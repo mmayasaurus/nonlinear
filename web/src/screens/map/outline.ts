@@ -1,5 +1,5 @@
-import { chainIn, type Chain, type Measure } from './chain.ts'
-import { around, circles, inOrder, linked, type Knot, type Tie } from './links.ts'
+import { chainIn, urgency, type Chain, type Measure } from './chain.ts'
+import { around, circles, inOrder, linked, type Knot, type Linked, type Tie } from './links.ts'
 import { piecesIn } from './pieces.ts'
 
 /** A piece with more issues than this is drawn in parts at first. The owner can have all of it. */
@@ -32,8 +32,12 @@ export interface Outline {
   chain: Chain
   /** What its length counts. Whoever asked for the other one sees this until that is there. */
   measure: Measure
-  /** How many can follow, sooner or later, once the first one of the chain is finished. */
-  follow: number
+  /** With what the work can really begin, and how many can follow, sooner or later, once that is
+      finished: the first one of the chain. If that waits for a circle, another one that waits for
+      nothing. `null` if there is none. */
+  begins: { id: string; follow: number } | null
+  /** Who in a circle holds up the first one of the chain. */
+  heldBy: string[]
   circles: string[][]
   /** Of each piece that isn't drawn whole, how many hang together in it. */
   cut: number[]
@@ -75,7 +79,11 @@ export function outline(all: readonly Knot[], shown: readonly Pick<Knot, 'id'>[]
   }
 
   function longestOf(piece: readonly string[]): string[] {
-    const { ids } = chainIn({ ...ties, rows: new Map(piece.flatMap((id) => { const row = rows.get(id); return row ? [[id, row]] : [] })) }, piece.slice(0, 1), measure, inCircles)
+    // Only the lines within the piece: past what is hidden they could lead to a longer chain that is
+    // no part of it, and then nothing of the piece would be near.
+    const its = new Set(piece)
+    const within = (all: Linked['before']) => new Map(piece.map((id) => [id, (all.get(id) ?? []).filter((one) => its.has(one))]))
+    const { ids } = chainIn({ rows: new Map([...rows].filter(([id]) => its.has(id))), before: within(before), after: within(after) }, piece, measure, inCircles)
     // Nothing but a circle: it begins anywhere.
     return ids.length > 0 ? ids : piece.slice(0, 1)
   }
@@ -98,7 +106,16 @@ export function outline(all: readonly Knot[], shown: readonly Pick<Knot, 'id'>[]
 
   const steps = new Map(chain.ids.map((id, i) => [id, i + 1]))
   const ids = [...drawn].sort(inOrder)
+  const itsCircles = inCircles.filter((circle) => circle.some((id) => pieces.some((piece) => piece.includes(id)) || inView.has(id)))
   const [first] = chain.ids
+  /** All that can't begin before a circle is gone. */
+  const stopped = following(inCircles.flat(), after)
+  const follow = (id: string) => [...following([id], after)].filter((one) => !stopped.has(one)).length - 1
+  function beginning(): Outline['begins'] {
+    if (first !== undefined && !stopped.has(first)) return { id: first, follow: follow(first) }
+    return ids.filter((id) => !before.has(id)).map((id) => ({ id, follow: follow(id) }))
+      .sort((one, other) => other.follow - one.follow || urgency(rows.get(one.id)) - urgency(rows.get(other.id)) || inOrder(one.id, other.id))[0] ?? null
+  }
   return {
     boxes: ids.map((id) => ({ id, step: steps.get(id) ?? null, isHidden: !inView.has(id), more: more.get(id) ?? 0 })),
     ties: ids.flatMap((from) => (after.get(from) ?? []).filter((to) => drawn.has(to)).map((to) => ({
@@ -106,17 +123,18 @@ export function outline(all: readonly Knot[], shown: readonly Pick<Knot, 'id'>[]
     }))),
     chain,
     measure,
-    follow: first === undefined ? 0 : waiting(first, after),
-    circles: inCircles.filter((circle) => circle.some((id) => pieces.some((piece) => piece.includes(id)) || inView.has(id))),
+    begins: beginning(),
+    heldBy: first !== undefined && stopped.has(first) ? (before.get(first) ?? []).filter((id) => stopped.has(id)) : [],
+    circles: itsCircles,
     cut,
     alone: [...inView].filter((id) => !isTied(id)).length,
   }
 }
 
-/** How many wait for this one, or for one that waits for it. */
-function waiting(first: string, after: ReadonlyMap<string, readonly string[]>): number {
-  const seen = new Set([first])
+/** These, and all that wait for one of them, or for one that waits for it. */
+function following(these: readonly string[], after: Linked['after']): Set<string> {
+  const seen = new Set(these)
   // A Set goes on to what was put into it meanwhile.
   for (const id of seen) for (const next of after.get(id) ?? []) seen.add(next)
-  return seen.size - 1
+  return seen
 }
