@@ -1902,6 +1902,14 @@ fn named_in(fake: &Fake) -> Vec<Value> {
     all.collect()
 }
 
+/// What a companion has said besides that. It looks for the process beside everything else, so
+/// nobody can say at which place that word comes, and it may even be behind the end.
+fn besides_names(fake: &Fake) -> Vec<Seen> {
+    let mut asked = fake.asked();
+    asked.retain(|seen| seen.json()["op"].get("runs_as").is_none());
+    asked
+}
+
 /// How often a companion has said that its program runs.
 fn runs_in(fake: &Fake) -> usize {
     let asked = fake.asked();
@@ -2035,7 +2043,7 @@ fn a_late_sign_on_keeps_the_folder_the_program_started_in() {
     program.0.kill().unwrap();
     program.0.wait().unwrap();
     assert!(companion.0.wait().unwrap().success());
-    let asked = fake.asked();
+    let asked = besides_names(&fake);
     let on = asked[0].json();
     assert_eq!(on["op"]["sign_on"]["wrapped"], true);
     assert_eq!(on["place"]["settings"], settings);
@@ -2068,7 +2076,7 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
         Answer::ok(json!({ "known": true, "issues": [] }))
     });
     let ops = || -> Vec<Value> {
-        let asked = fake.asked();
+        let asked = besides_names(&fake);
         asked.iter().map(|seen| seen.json()["op"].clone()).collect()
     };
     until("it says so again and again", || ops().len() >= 4);
