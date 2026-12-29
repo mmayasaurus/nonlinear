@@ -5,8 +5,9 @@ import type { TemplateView } from './made-of.ts'
 interface Taken {
   /** What the server has now. */
   now: TemplateView
-  /** What stood there before this line began, to tell our own earlier save from somebody else's. */
-  origin: TemplateView
+  /** Every confirmed state this line has begun from or saved, to tell our own earlier saves from
+      somebody else's. */
+  states: readonly TemplateView[]
 }
 
 type Change = (template: TemplateView) => TemplateView
@@ -25,9 +26,9 @@ export async function saveTemplateInTurn(
   await inTurn<Taken>(key, async (done) => {
     const base = done ? done.now : given
     const next = change(base)
-    const was = done && same(seen(done.origin), done.origin) ? done.now : seen(base)
+    const was = done && done.states.some((one) => same(seen(one), one)) ? done.now : seen(base)
     if (done && same(next, done.now) && same(was, done.now)) return done
     await save(next, was)
-    return { now: next, origin: done ? done.origin : was }
+    return { now: next, states: done ? [...done.states, next] : [was, next] }
   })
 }

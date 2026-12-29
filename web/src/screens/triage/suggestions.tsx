@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { LabelDot, PriorityMark, priorityName, ProjectMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -68,6 +68,14 @@ export function Suggestions({ issue, known, row, hrefOf, onSettle, onRelate, off
     const value = valueOf(one, known)
     return value ? [{ one, value }] : []
   })
+  /** Which suggestions still have a row that will show an inline refusal when an answer comes. */
+  const shownIds = useRef<ReadonlySet<string>>(new Set())
+  useLayoutEffect(() => {
+    shownIds.current = new Set(some.filter(({ one: { id } }) => pressed[id] !== undefined && told[id] === undefined).map(({ one: { id } }) => id))
+    return () => {
+      shownIds.current = new Set()
+    }
+  })
   if (some.length === 0) return null
   const settle = ({ id, field, to }: Suggestion, name: string, take: boolean) => {
     if (off !== undefined || pressed[id]?.isDone || stateOf(id).isSending) return
@@ -80,9 +88,13 @@ export function Suggestions({ issue, known, row, hrefOf, onSettle, onRelate, off
     }
     setTold(Object.fromEntries(Object.entries(told).filter(([one]) => one !== id)))
     setPressed((before) => ({ ...before, [id]: { take, isDone: false } }))
+    shownIds.current = new Set([...shownIds.current, id])
     const from = seen.fromOf(field)
     const what = `${fields[field]} ${name}`
-    send(id, { no: take ? `${what} wasn’t set on ${issue.id}.` : `The suggestion “${what}” is still at ${issue.id}.` }, async () => {
+    send(id, {
+      no: take ? `${what} wasn’t set on ${issue.id}.` : `The suggestion “${what}” is still at ${issue.id}.`,
+      isSeen: () => shownIds.current.has(id),
+    }, async () => {
       await onSettle({ id: issue.id, suggestion: id, take, from })
       if (take) seen.chose(field, field === 'labels' || field === 'owners' ? { add: [to], remove: [] } : to)
     }, () => {

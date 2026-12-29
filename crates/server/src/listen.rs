@@ -50,8 +50,9 @@ const AGAIN: Duration = Duration::from_millis(50);
 
 /// So many connections can wait until the server takes them. Usually it is 128. When Linux has
 /// no room for one more, it tells the sender that all went well, and can throw away what they
-/// send: of 400 at once, about 80 to 115 never came. A Mac lets them wait outside, and never has
-/// more than 128 here.
+/// send: of 400 at once, about 80 to 115 never came. A Mac never has more than 128 here. Up to
+/// macOS 26 it lets the others wait outside. Since macOS 27 it ends their connection at once, and
+/// `non` asks again with the same request.
 const QUEUE: u32 = 1024;
 
 /// Listens on this Mac's own address, where no other computer can reach it.

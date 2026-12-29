@@ -276,7 +276,8 @@ function Agent({ onNext, ...shared }: Shared) {
   const off = useNotNow()
   // That asks the programs themselves, so it can take a few seconds.
   const { answer, problem } = useAnswer({ window: 'accounts' }, { parts: ['crew'] })
-  const accounts = (answer?.accounts ?? []).filter(({ id }) => id === null)
+  // The usual sign-in of each program, or the first other one if that was taken out of the list.
+  const accounts = (answer?.accounts ?? []).filter((one, _, all) => one === (all.find(({ id, program }) => id === null && program === one.program) ?? all.find(({ program }) => program === one.program)))
   const looks = useBasics().copy === 'everyday'
   const programs = accounts.map((one) => found(one, looks)).sort((one, other) => order.indexOf(one.state) - order.indexOf(other.state))
   const text = textOf('agent')

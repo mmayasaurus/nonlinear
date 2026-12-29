@@ -58,6 +58,11 @@ function useThere<T>(from: T) {
 
 function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
   const { now, latest, setNow } = useThere(from)
+  const server = useRef(from)
+  const lag = useRef(false)
+  useLayoutEffect(() => {
+    if (!lag.current) server.current = now
+  })
   const [tried, setTried] = useState<Tried | null>(null)
   const { now: handOns, latest: handOnsNow, setNow: setHandOns } = useThere(3)
   const { store, isElsewhere, off } = useMade(() => undefined)
@@ -85,11 +90,22 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
       const its = now.find(({ id }) => id === 2)
       if (its) write(`rules-${String(team.id)}`, '2', ['Theirs', 'Mine'].map((name) => textOf({ ...wordsOf(its), name, on: true })).join('\n\n'), textOf(wordsOf(its)))
     },
+    'two-windows-again': () => {
+      const its = now.find(({ id }) => id === 2)
+      if (its) write(`rules-${String(team.id)}`, '2', ['Another window', 'Mine again'].map((name) => textOf({ ...wordsOf(its), name, on: true })).join('\n\n'), textOf(wordsOf(its)))
+    },
     'hand-ons-change': () => {
       setHandOns(7)
     },
     'rule-renamed': () => {
       setNow((all) => all.map((one) => (one.id === 2 ? { ...one, name: 'All of the database' } : one)))
+    },
+    'lag-rules': () => {
+      lag.current = true
+    },
+    'sync-rules': () => {
+      lag.current = false
+      setNow(server.current)
     },
   })
   if (isElsewhere) return elsewhere
@@ -104,13 +120,21 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
         let saved = draft.id ?? 0
         await store.ask(JSON.stringify({ save_rule: draft, from }), () => {
           const { before, id, ...rest } = draft
-          const its = latest.current.find((one) => one.id === id)
+          const current = lag.current ? server.current : latest.current
+          const its = current.find((one) => one.id === id)
           if (id !== null && !its) return 'This rule isn’t there any more.'
           if (its && (!from || textOf(wordsOf(its)) !== textOf({ ...from, before: null }))) return 'Somebody changed this rule meanwhile. Nothing was written over.'
-          saved = id ?? Math.max(0, ...latest.current.map((one) => one.id)) + 1
+          saved = id ?? Math.max(0, ...current.map((one) => one.id)) + 1
           const next: RuleView = { times: 0, ...its, ...rest, id: saved, on: true, switched_off: null }
-          if (its && before === null) setNow((all) => all.map((one) => (one.id === id ? next : one)))
-          else put(next, before)
+          const updated = its && before === null
+            ? current.map((one) => (one.id === id ? next : one))
+            : (() => {
+              const others = current.filter((one) => one.id !== next.id)
+              const at = before === null ? others.length : others.findIndex((one) => one.id === before)
+              return [...others.slice(0, at), next, ...others.slice(at)]
+            })()
+          server.current = updated
+          if (!lag.current) setNow(updated)
           return undefined
         })
         return saved
@@ -263,6 +287,12 @@ function FormNow({ answers }: { answers: Answers }) {
   useAgent({
     'question-gone': () => {
       setWithout('What did you do just before?')
+    },
+    'some-of-gone': () => {
+      setWithout('Who is it for?')
+    },
+    'some-of-back': () => {
+      setWithout(undefined)
     },
   })
   if (isElsewhere) return elsewhere

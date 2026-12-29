@@ -434,7 +434,10 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
           onOpenChange={setRenaming}
           onCancel={() => {
             // What is on its way stays until the server has it.
-            if (isNew && !isNaming) onDrop(NAME)
+            if (isNaming || newName === undefined) return
+            // An empty name, or the old one again, is nothing that anybody wants back.
+            if (isNew) onDrop(NAME)
+            else writing.putAway(NAME, newName.text)
           }}
           name={newName?.text ?? name}
           onName={(now) => { writing.writeOver(NAME, now, name) }}

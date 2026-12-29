@@ -52,6 +52,15 @@ export function markMadeMoved(about: string, from: string): void {
   if (one && one.from === from) one.moved = true
 }
 
+/** The number of the rule that a remaining draft of `new` became, even before `rules` has
+    refreshed to include it. */
+export function madeIdOf(about: string, fresh: Draft | undefined): number | undefined {
+  if (!fresh || fresh.from === '') return undefined
+  const one = made.get(about)
+  if (!one || one.moved || one.from !== fresh.from) return undefined
+  return one.id
+}
+
 /** The number of the rule that a remaining draft of `new` belongs to, once that rule is present
     and has no draft of its own yet. */
 export function madeRuleId(
@@ -60,9 +69,7 @@ export function madeRuleId(
   rules: readonly Pick<RuleView, 'id'>[],
   drafts: Readonly<Record<string, Draft>>,
 ): number | undefined {
-  if (!fresh || fresh.from === '') return undefined
-  const one = made.get(about)
-  if (!one || one.moved || one.from !== fresh.from) return undefined
-  if (drafts[String(one.id)] !== undefined) return undefined
-  return rules.some(({ id }) => id === one.id) ? one.id : undefined
+  const id = madeIdOf(about, fresh)
+  if (id === undefined || drafts[String(id)] !== undefined) return undefined
+  return rules.some((one) => one.id === id) ? id : undefined
 }
