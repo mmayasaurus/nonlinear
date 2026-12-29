@@ -4,6 +4,7 @@ import { AnyBoth } from './any-both.tsx'
 import { AnyParts } from './any-parts.tsx'
 import { AnyTexts } from './any-texts.tsx'
 import { asked } from './asked.ts'
+import { ChatScreens } from './chats.tsx'
 import { CrewScreens } from './crew.tsx'
 import { Gallery } from './gallery.tsx'
 import { IconSets } from './icon-sets.tsx'
@@ -36,6 +37,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
   rooms: { about: 'Rooms: the list, what was said, and who hears it', show: () => <RoomsGallery /> },
   there: { about: 'Who is there, pausing, talk between agents, and taking back', show: () => <ThereGallery /> },
+  chats: { about: 'Chats: one or several, a new one, finding one, and how a model is set', show: () => <ChatScreens /> },
   settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
