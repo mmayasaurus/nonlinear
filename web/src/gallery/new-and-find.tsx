@@ -164,6 +164,10 @@ function useTried(): Tried {
       window.removeEventListener('gallery-try', change)
     }
   }, [])
+  // It is drawn now, and a test can go on. Each time it is a new one, also with the same in it.
+  useEffect(() => {
+    window.dispatchEvent(new Event('gallery-tried'))
+  }, [tried])
   return tried
 }
 
