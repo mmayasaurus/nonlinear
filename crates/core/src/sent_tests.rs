@@ -1,8 +1,10 @@
 //! A request that has attached a file takes the note about it away in a change of its own. In
 //! between, the file can have gone for good and come again.
 
-use super::{is_attached, is_named_from_now};
-use crate::files::written_at;
+use std::time::{Duration, SystemTime};
+
+use super::{is_attached, is_named_from_now, set_time};
+use crate::files::{kept_at, written_at};
 use crate::testing::{Bench, owner_ctx};
 
 #[test]
@@ -55,4 +57,33 @@ fn a_file_gets_another_time_only_when_something_begins_to_name_it() {
     attach(&ids[1]).unwrap();
     attach(&ids[1]).unwrap();
     assert_eq!(times(&b, &sha), (attached, None));
+}
+
+/// Whoever sends a file that is there already puts a new copy in its place. That one is later
+/// than the one before, also if the clock went back meanwhile or the disk keeps only every
+/// other second. An older database can have a note about any time that the file had until now.
+/// If such a note fitted a file that is attached, that database would take it away.
+#[test]
+fn a_file_that_is_sent_again_is_later_than_before() {
+    let b = Bench::quick();
+    let send = || b.store.save_blob(&owner_ctx(), &b"A file"[..]).unwrap().0;
+    let sha = send();
+    let id = b.issue("One");
+    for attached in [false, true] {
+        if attached {
+            b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+        }
+        // It was sent or attached while the clock was an hour ahead.
+        let ahead = SystemTime::now() + Duration::from_secs(3600);
+        set_time(&kept_at(b.dir.path(), &sha).unwrap(), ahead).unwrap();
+        let before = written_at(b.dir.path(), &sha);
+        let note = "UPDATE sent_files SET written = ?1";
+        b.store
+            .without_history(|tx| Ok(tx.conn.execute(note, [before])?))
+            .unwrap();
+        send();
+        let (now, noted) = times(&b, &sha);
+        assert!(now > before, "attached: {attached}, {now:?}, {before:?}");
+        assert_eq!(noted, now, "attached: {attached}");
+    }
 }

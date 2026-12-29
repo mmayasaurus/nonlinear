@@ -20,7 +20,7 @@ use crate::access::find_to_change;
 use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, disk_words};
 use crate::issues::{find_issue, issue_name, one_line, touch};
-use crate::sent::{is_attached, is_named_from_now, set_time};
+use crate::sent::{is_attached, is_later_than_the_one_there, is_named_from_now, set_time};
 use crate::sizes::{PATH, at_most_if_any};
 use crate::store::sync_folder;
 use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, NewFile, Store, Tx};
@@ -396,9 +396,10 @@ fn save(
     note: impl FnOnce(&str, i64) -> Result<Option<SystemTime>, CoreError>,
 ) -> Result<(String, u64), CoreError> {
     let (copy, sha, size) = unfinished(dir, from, limit)?;
-    let found = copy.as_file().metadata();
     // A crash in an earlier one left nothing in here to be wrong.
     let _one_at_a_time = naming.lock().unwrap_or_else(PoisonError::into_inner);
+    is_later_than_the_one_there(copy.path(), dir, &sha)?;
+    let found = copy.as_file().metadata();
     if let Some(time) = note(&sha, written(&found.map_err(|e| write_failed(dir, e))?))? {
         set_time(copy.path(), time).map_err(|e| write_failed(dir, e))?;
     }
