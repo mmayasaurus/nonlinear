@@ -60,7 +60,6 @@ export function IssueBox({ data: { row, box, said, team, isInCircle, isStop } }:
         className="map-box"
         role="link"
         tabIndex={tab}
-        aria-label={said}
         data-key={row.id}
         data-issue={row.id}
         data-chain={box.step !== null || undefined}
@@ -70,13 +69,15 @@ export function IssueBox({ data: { row, box, said, team, isInCircle, isStop } }:
           onOpen(row.id)
         }}
       >
-        <span className="map-box-top">
+        {/* It says more than what can be seen, so it is there in its place. */}
+        <span className="unseen">{said}</span>
+        <span className="map-box-top" aria-hidden="true">
           <StatusMark kind={isStuck ? 'stuck' : row.status_kind} name={statusOf(row, known)} size={15} silent />
           {row.id}
           {row.claim && <span className="map-box-who"><Face name={row.claim.crew} known={known} size={20} /></span>}
         </span>
-        <span className="map-box-title"><Title lines={below === null ? 3 : 2}>{row.title}</Title></span>
-        {below !== null && <span className="map-box-below">{below}</span>}
+        <span className="map-box-title" aria-hidden="true"><Title lines={below === null ? 3 : 2}>{row.title}</Title></span>
+        {below !== null && <span className="map-box-below" aria-hidden="true">{below}</span>}
       </Handle>
       <Handle type="target" position={Position.Left} isConnectableStart={false} className="map-land" aria-hidden="true" />
       {box.step !== null && <span className="map-step" aria-hidden="true">{box.step}</span>}
@@ -84,7 +85,7 @@ export function IssueBox({ data: { row, box, said, team, isInCircle, isStop } }:
         <IconButton icon="more" label={`Lines of ${row.id}`} size={26} excludeFromTabOrder={!isStop} onPress={() => { onLines(row.id) }} />
       </span>
       {box.more > 0 && (
-        <Button className="map-more" aria-label={`Draw the ${String(box.more)} that hang on ${row.id}`} excludeFromTabOrder={!isStop} onPress={() => { onMore(row.id) }}>
+        <Button className="map-more" aria-label={`${String(box.more)} more that hang on ${row.id}, draw them`} excludeFromTabOrder={!isStop} onPress={() => { onMore(row.id) }}>
           {box.more} more
         </Button>
       )}

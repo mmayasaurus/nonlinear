@@ -135,13 +135,14 @@ export function IssueMap(props: IssueMapProps) {
   const tied = useRef(new Map<string, number>())
   const lists = useMemo(() => [{ id: 'map', keys: order }], [order])
   /** Whether all that changed since the last map was asked for here: another filter, days instead
-      of steps, or more of it. An agent's change always brings new rows. */
+      of steps, or more of it. An agent's change always brings new rows. And the first map is no
+      change at all. */
   const wasHere = useRef(false)
   const was = useRef({ all, now, view, wanted })
   useLayoutEffect(() => {
     const before = was.current
     if (before.now === now) return
-    wasHere.current = all === before.all && (view !== before.view || wanted !== before.wanted)
+    wasHere.current = before.now === null || (all === before.all && (view !== before.view || wanted !== before.wanted))
     was.current = { all, now, view, wanted }
   })
   const isOwn = (id: string) => {
@@ -448,9 +449,6 @@ export function IssueMap(props: IssueMapProps) {
           {instead ? <div className="issues-empty">{instead}</div> : (
             <div
               className="map-ground"
-              role="group"
-              aria-label="Map: what waits for what"
-              aria-describedby="map-how"
               aria-busy={isWorking}
               onKeyDown={onKeyDown}
               onFocus={({ target }) => {
@@ -480,6 +478,8 @@ export function IssueMap(props: IssueMapProps) {
               {map && (
                 <Around value={boxes}>
                   <ReactFlow<BoxNode, LineEdge>
+                    aria-label="Map: what waits for what"
+                    aria-describedby="map-how"
                     nodes={nodes}
                     edges={edges}
                     nodeTypes={nodeTypes}

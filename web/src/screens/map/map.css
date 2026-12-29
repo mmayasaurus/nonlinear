@@ -46,6 +46,11 @@
       background-size: 22px 22px;
     }
 
+    /* A layer for what we don't have. It would lie over the words of all boxes. */
+    .react-flow__viewport-portal:empty {
+      display: none;
+    }
+
     .react-flow__attribution {
       right: 18px;
       bottom: 11px;
@@ -166,6 +171,9 @@
     border-radius: 10px;
     background: transparent;
 
+    &:not(.connectionindicator) {
+      visibility: hidden;
+    }
     &.connectingto {
       box-shadow: 0 0 0 3px var(--acc);
     }
@@ -190,6 +198,11 @@
   }
 
   /* There all the time for the keyboard, and to see when it is of use. */
+  .map-box-lines,
+  .map-more {
+    /* React Flow takes the pointer from what a box is in. */
+    pointer-events: all;
+  }
   .map-box-lines {
     position: absolute;
     top: 6px;

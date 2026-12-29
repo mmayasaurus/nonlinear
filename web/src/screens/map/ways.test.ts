@@ -18,6 +18,12 @@ test('right goes along a line to what waits, left to what holds up, the nearest 
   expect(go('TST-14', 'ArrowLeft')).toBeNull()
 })
 
+test('where the longest chain goes on, it goes there and not to the nearest one', () => {
+  const chained = ties.map((tie) => ({ ...tie, isChain: tie.to === 'TST-3' || tie.from === 'TST-3' }))
+  expect(stepFrom([...boxes, { id: 'TST-0', x: 0, y: 190, piece: 0 }], [...chained, { from: 'TST-0', to: 'TST-3', isChain: false }], 'TST-3', 'ArrowLeft')).toBe('TST-1')
+  expect(stepFrom(boxes, chained, 'TST-1', 'ArrowRight')).toBe('TST-3')
+})
+
 test('down alone comes to every box, piece by piece, and up goes back', () => {
   const way = ['TST-1']
   for (let next = go('TST-1', 'ArrowDown'); next !== null; next = go(next, 'ArrowDown')) way.push(next)
