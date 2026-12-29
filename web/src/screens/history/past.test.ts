@@ -196,8 +196,34 @@ test('why something can’t be undone is said once for all that have it, and not
 
 test('a check that waits can be undone once its issue is back', () => {
   const why = 'TST-14 is in the trash.'
-  expect(whyNotUndone([line('check.pass', { why_not: why }), line('check.wait', { why_not: why })])).toEqual([why])
-  expect(whyNotUndone([line('check.pass', { can_undo: true })])).toEqual([])
+  const cameAlong = 'This only came with another change. Take that one back, and this goes with it.'
+  expect(whyNotUndone([
+    line('check.pass', { why_not: why }),
+    line('claim.end', { why_not: cameAlong }),
+    line('comment.add', { why_not: cameAlong }),
+    line('check.wait', { why_not: why }),
+  ])).toEqual([why])
+  expect(whyNotUndone([line('comment.trash', { why_not: why }), line('comment.put_back', { why_not: why })])).toEqual([why])
+  expect(whyNotUndone([
+    line('check.pass', { can_undo: true }),
+    line('claim.end', { why_not: cameAlong }),
+    line('comment.add', { why_not: cameAlong }),
+  ])).toEqual([])
+})
+
+test('deciding, imported and emptied checks each give only their true reason', () => {
+  const checked = "A check can't be taken back, because an agent went on from there. Give the issue another status instead."
+  const claimed = "A claim can't be taken back, because an agent went on from there. End the claim instead."
+  const imported = "An import can't be taken back. Check the original and make another copy."
+  const removed = "This can't be taken back, because what it was about was removed for good."
+  const wentOn = 'Claims, answers, deciding checks and proof can’t be undone, because an agent went on from there.'
+  expect(whyNotUndone([line('check.pass', { why_not: checked }), line('check.fail', { why_not: checked }), line('claim.start', { why_not: claimed })])).toEqual([wentOn])
+  expect(whyNotUndone([line('check.pass', { imported: true, why_not: imported })])).toEqual([
+    'An import can’t be undone. Check the original and make another copy.',
+  ])
+  expect(whyNotUndone([line('check.pass', { why_not: removed }), line('comment.trash', { why_not: removed })])).toEqual([
+    'What was emptied out of the trash for good can’t be undone.',
+  ])
 })
 
 /** What the core writes down for itself, and nobody looks for in a history. */

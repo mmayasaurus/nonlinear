@@ -261,6 +261,7 @@ const wentOn = 'Claims, answers, deciding checks and proof can’t be undone, be
 const isNew = 'What is new can’t be undone. Put it in the trash instead.'
 const settings = 'Settings can’t be undone here. Set them back in Preferences.'
 const gone = 'What was emptied out of the trash for good can’t be undone.'
+const fromImport = 'An import can’t be undone. Check the original and make another copy.'
 const account = 'A new account can’t be undone. Remove it on the page “AI accounts” instead.'
 const removed = 'A removed account can’t be undone. Add it again on the page “AI accounts”.'
 const hooks = 'Hooks can’t be undone here, because they are in the settings of another program. Add them or take them away on the page “Hooks”.'
@@ -269,6 +270,7 @@ const reasons: [RegExp, string][] = [
   [/^(?:issue|label)\.create$|^(?:comment|attachment|link|brain|project|team)\.add$/, isNew],
   [/^pref\.|^backup\.second_folder$/, settings],
   [/^trash\.empty$/, gone],
+  [/^import\./, fromImport],
   [/^account\.add$/, account],
   [/^account\.remove$/, removed],
   [/^hooks\./, hooks],
@@ -278,8 +280,13 @@ const reasons: [RegExp, string][] = [
 export function whyNotUndone(lines: readonly PastLine[]): string[] {
   const said = lines
     .filter((line) => !line.can_undo && !line.undone)
-    .flatMap(({ what, why_not }) => {
-      if (what.startsWith('check.') && why_not !== null) return why_not
+    .flatMap(({ what, why_not, imported }) => {
+      if (imported) return fromImport
+      if (why_not?.startsWith('This only came with another change.')) return []
+      if (why_not?.endsWith('removed for good.')) return gone
+      if (why_not?.endsWith(' is in the trash.') && (what.startsWith('check.') || what === 'comment.trash' || what === 'comment.put_back')) {
+        return why_not
+      }
       return reasons.find(([kind]) => kind.test(what))?.[1] ?? []
     })
   return [...new Set(said)]

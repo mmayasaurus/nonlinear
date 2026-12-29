@@ -3063,3 +3063,160 @@ fn the_comment_of_a_waiting_check_still_came_along_in_the_trash() {
         "This only came with another change. Take that one back, and this goes with it."
     );
 }
+
+#[test]
+fn undo_and_redo_of_a_waiting_check_hold_after_moving_its_comment_by_hand() {
+    use common::bin::put_back;
+    use nonlinear_core::TrashKind;
+
+    let line = |b: &Bench, event| {
+        b.store
+            .history(None, None, 30)
+            .unwrap()
+            .into_iter()
+            .find(|line| line.event == event)
+            .unwrap()
+    };
+
+    // Case A: redo after manually restoring the comment from the trash.
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    let comment = view(&b, &id).comments.last().unwrap().id;
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    assert!(!view(&b, &id).owner_accepts);
+    put_back(&b, TrashKind::Comment, comment);
+    assert!(!view(&b, &id).owner_accepts);
+    assert!(line(&b, back.events[0]).can_undo);
+    let again = b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(again.message, format!("Put back agent-b's check of {id}."));
+    assert!(view(&b, &id).owner_accepts);
+    assert_eq!(view(&b, &id).waiting_check_by.as_deref(), Some("agent-b"));
+    assert!(view(&b, &id).comments.iter().any(|c| c.id == comment));
+    // Taking back that redo leaves the comment outside, where the owner put it.
+    assert!(line(&b, again.events[0]).can_undo);
+    let back_again = b.store.undo(&owner_ctx(), again.events[0], None).unwrap();
+    assert_eq!(
+        back_again.message,
+        format!("Took back agent-b's check of {id}. It waits for a check as before.")
+    );
+    assert!(!view(&b, &id).owner_accepts);
+    assert!(view(&b, &id).comments.iter().any(|c| c.id == comment));
+}
+
+#[test]
+fn undoing_a_redone_waiting_check_holds_after_trashing_its_comment_by_hand() {
+    use common::bin::{empty, trash};
+    use nonlinear_core::TrashKind;
+
+    let line = |b: &Bench, event| {
+        b.store
+            .history(None, None, 30)
+            .unwrap()
+            .into_iter()
+            .find(|line| line.event == event)
+            .unwrap()
+    };
+
+    // Case B: undo after redo and then manually trashing the comment.
+    {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let pass = common::newest_event(&b);
+        let comment = view(&b, &id).comments.last().unwrap().id;
+        let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+        let again = b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+        assert!(view(&b, &id).owner_accepts);
+        trash(&b, TrashKind::Comment, comment);
+        assert!(view(&b, &id).owner_accepts);
+        assert!(line(&b, again.events[0]).can_undo);
+        let back_again = b.store.undo(&owner_ctx(), again.events[0], None).unwrap();
+        assert_eq!(
+            back_again.message,
+            format!("Took back agent-b's check of {id}. It waits for a check as before.")
+        );
+        assert!(!view(&b, &id).owner_accepts);
+        assert!(view(&b, &id).waiting_check_by.is_none());
+        assert!(view(&b, &id).comments.iter().all(|c| c.id != comment));
+        // Redoing that keeps the comment in the trash and restores the wait.
+        assert!(line(&b, back_again.events[0]).can_undo);
+        let once_more = b
+            .store
+            .undo(&owner_ctx(), back_again.events[0], None)
+            .unwrap();
+        assert_eq!(
+            once_more.message,
+            format!("Put back agent-b's check of {id}.")
+        );
+        assert!(view(&b, &id).owner_accepts);
+        assert_eq!(view(&b, &id).waiting_check_by.as_deref(), Some("agent-b"));
+    }
+
+    // Emptying the comment out of the trash takes the offer away too.
+    {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let pass = common::newest_event(&b);
+        let comment = view(&b, &id).comments.last().unwrap().id;
+        let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+        empty(&b, &[(TrashKind::Comment, &comment)]);
+        assert!(!line(&b, back.events[0]).can_undo);
+        assert!(b.store.undo(&owner_ctx(), back.events[0], None).is_err());
+    }
+}
+
+#[test]
+fn moving_to_another_worktree_during_a_claim_marks_a_later_check_from_there() {
+    let (b, id, a, z) = two();
+    let work_a = b.dir.path().join("wt-a");
+    let work_b = b.dir.path().join("wt-b");
+    std::fs::create_dir_all(&work_a).unwrap();
+    std::fs::create_dir_all(&work_b).unwrap();
+    let on = SignOn {
+        program: "test".into(),
+        folder: work_a.clone(),
+        worktree: Some(work_a),
+        external_id: None,
+        hooked: false,
+        wrapped: false,
+        take_over: true,
+    };
+    let session = b
+        .store
+        .sign_on(
+            &Ctx {
+                session: None,
+                ..a.ctx()
+            },
+            on,
+        )
+        .unwrap();
+    let a = Agent { session, ..a };
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let moved = Spot::look_up(&Place {
+        program: "test".into(),
+        folder: work_b.clone(),
+        worktree: Some(work_b.clone()),
+        session: None,
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    b.store.asked_from(&a.session, &moved).unwrap();
+    b.store.handoff(&a.ctx(), &id, notes("Moved here")).unwrap();
+    b.store.unclaim(&a.ctx(), &id, Some("Done here")).unwrap();
+    set_status(&b, &id, "needs_check");
+    let z = sign_in(&b, &z, &work_b, Some("check-run"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(
+        mark(&view(&b, &id)),
+        Some("from the same folder as the work")
+    );
+}

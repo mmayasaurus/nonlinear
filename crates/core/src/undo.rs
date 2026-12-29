@@ -35,7 +35,7 @@ use crate::relations::tie_again;
 use crate::retired::is_about_an_owner;
 use crate::store::{Call, newest_event};
 use crate::things::{Thing, begin};
-use crate::trash::{Binned, let_go_first, put_in, turn_around};
+use crate::trash::{Binned, let_go_first, put_in, take_out, turn_around};
 use crate::undo_ends::{Marks, claims_over, is_a_claim};
 use crate::undo_rules::{Way, events_of_step, verdict_on};
 use crate::views::shown;
@@ -169,20 +169,34 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 }
             }
             Way::Verdict => {
-                if let Some(comment) = event.after["comment"].as_i64()
-                    && let one = Binned::numbered(tx.conn, crate::TrashKind::Comment, comment)?
-                    && one.since.is_none()
-                {
-                    put_in(tx, &one.outside(tx.conn)?, None)?;
-                } else {
-                    // The comment was already in the trash. Only the verdict changes.
-                    let waits = event.after["waits"] == true;
-                    tx.event(
-                        "check.wait",
-                        event.issue,
-                        json!({"waits": waits}),
-                        json!({"waits": !waits}),
-                    )?;
+                let put_back = event.kind == "comment.trash";
+                let comment = event.after["comment"]
+                    .as_i64()
+                    .or_else(|| event.before["comment"].as_i64());
+                let one = comment
+                    .map(|id| Binned::numbered(tx.conn, crate::TrashKind::Comment, id))
+                    .transpose()?;
+                match (put_back, one) {
+                    (true, Some(one)) if one.is_inside() => {
+                        take_out(tx, &one.inside()?, &mut went_too)?;
+                    }
+                    (false, Some(one)) if one.is_outside() => {
+                        put_in(tx, &one.outside(tx.conn)?, None)?;
+                    }
+                    _ => {
+                        // The comment was already where undo would put it. Only the verdict changes.
+                        let waits = match event.kind.as_str() {
+                            "comment.trash" => false,
+                            "comment.put_back" => true,
+                            _ => event.after["waits"] == true,
+                        };
+                        tx.event(
+                            "check.wait",
+                            event.issue,
+                            json!({"waits": waits}),
+                            json!({"waits": !waits}),
+                        )?;
+                    }
                 }
             }
             Way::Outside => {

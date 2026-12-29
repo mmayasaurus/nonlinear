@@ -37,7 +37,7 @@ const booksOnly = new Set(['ask.told', 'ask.over', 'claim.told', 'issue.order'])
 /** Everything that happened to an issue, in one line of time, the newest last. What stands in
     `history` and also shows itself comes once. */
 export function whatHappened(
-  { comments, asks, handoffs }: Pick<IssueView, 'comments' | 'asks' | 'handoffs'>,
+  { comments, asks, handoffs, own_checks = false }: Pick<IssueView, 'comments' | 'asks' | 'handoffs'> & { own_checks?: boolean },
   history: readonly HistoryLine[],
 ): OneDay[] {
   // An imported line or an undo can share a time with a comment without being its verdict.
@@ -85,7 +85,7 @@ export function whatHappened(
       if (what.startsWith('check.') && comments.some((comment) => verdictOf(comment) === line)) return []
       // Without a line it is what somebody said when they finished, and that is a comment.
       if (what === 'proof.add' && !line.after?.startsWith('Line ')) return []
-      return [{ is: 'change', key: `event ${String(event)}`, at, by, says: sentence(line), outside }]
+      return [{ is: 'change', key: `event ${String(event)}`, at, by, says: sentence(line, own_checks), outside }]
     }),
   ]
   const days: OneDay[] = []
@@ -126,7 +126,7 @@ const fields: Record<string, string> = {
 const levels: Record<string, string> = { checks: 'the checks', agent: 'another agent', owner: 'you' }
 
 /** One change as a sentence that begins with who did it. */
-export function sentence(line: HistoryLine): string {
+export function sentence(line: HistoryLine, ownChecks = false): string {
   const { what, by, before, after, at } = line
   const who = called(by)
   const field = fields[what]
@@ -168,8 +168,10 @@ export function sentence(line: HistoryLine): string {
     case 'issue.parent':
       if (!after) return `${who} took it out of ${before ?? 'the issue it belonged to'}`
       return `${who} made it a part of ${after}`
-    case 'issue.proof_level':
-      return after ? `${who} chose who checks it: ${levels[after] ?? after}` : `${who} left it to the team who checks it`
+    case 'issue.proof_level': {
+      const level = after === 'agent' && ownChecks ? 'an agent' : after ? (levels[after] ?? after) : null
+      return level ? `${who} chose who checks it: ${level}` : `${who} left it to the team who checks it`
+    }
     case 'issue.relate':
       return `${who} tied it to another issue${after ? `: ${after}` : ''}`
     case 'issue.unrelate':

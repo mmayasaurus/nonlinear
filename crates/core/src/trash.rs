@@ -375,6 +375,14 @@ impl Binned {
         }
     }
 
+    pub(crate) fn is_inside(&self) -> bool {
+        self.place == Place::Inside
+    }
+
+    pub(crate) fn is_outside(&self) -> bool {
+        self.place == Place::Outside
+    }
+
     /// Whether it stands in the list of the trash, and didn't only go along with something.
     pub(crate) fn is_there_by_itself(&self) -> bool {
         self.place == Place::Inside && self.with.is_none()
@@ -610,7 +618,11 @@ fn went_along(project: i64, issue: i64) -> Said {
 // ---- And out ----
 
 /// Puts one thing back. It is clear by now that it is in the trash.
-fn take_out(tx: &Tx, one: &Binned, over: &mut Vec<ChangedSince>) -> Result<(), CoreError> {
+pub(crate) fn take_out(
+    tx: &Tx,
+    one: &Binned,
+    over: &mut Vec<ChangedSince>,
+) -> Result<(), CoreError> {
     let conn = tx.conn;
     let (name, went_with) = (begin(&one.name), one.went_with());
     if let Some(project) = went_with {

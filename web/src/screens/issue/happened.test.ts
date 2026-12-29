@@ -112,9 +112,20 @@ describe('one change', () => {
     [line('issue.stuck', { after: 'It stops' }), 'agent-a said that it is stuck: “It stops”'],
     [line('issue.flag', { by: 'owner', after: 'Flagged' }), 'You put your flag on it'],
     [line('proof.add', { after: 'Line 2: 200 at once' }), 'agent-a showed that a line works. Line 2: 200 at once'],
+    [line('issue.proof_level', { by: 'owner', after: 'agent' }), 'You chose who checks it: another agent'],
   ])('is one sentence', (given, says) => {
     expect(sentence(given)).toBe(says)
   })
+})
+
+it('says an agent rather than another agent when the team lets agents check their own work', () => {
+  const chosen = line('issue.proof_level', { by: 'owner', after: 'agent' })
+  expect(flat({ ...nothing, own_checks: true }, [chosen])).toMatchObject([
+    { says: 'You chose who checks it: an agent' },
+  ])
+  expect(flat(nothing, [chosen])).toMatchObject([
+    { says: 'You chose who checks it: another agent' },
+  ])
 })
 
 it('what this page has no sentence of its own for is said as the history says it', () => {

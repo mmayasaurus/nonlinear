@@ -419,6 +419,7 @@ impl Store {
                     params![folder, worktree, session],
                     |r| r.get(0),
                 )?;
+                note_place(tx, session, None)?;
                 tx.event(
                     "session.continue",
                     None,
