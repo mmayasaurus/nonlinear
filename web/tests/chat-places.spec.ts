@@ -1048,6 +1048,7 @@ const comesIn = {
 
 for (const [what, comes] of Object.entries(comesIn)) {
   test(`a line between two chats stays in the hand while ${what}`, async ({ page }) => {
+    await page.clock.install()
     await page.setViewportSize(BIG)
     const said = await open(page, `many/writes,second${what.startsWith('another') ? '+yarn' : ''}/letter`)
     const upright = page.locator('[role=separator][aria-orientation=vertical]')
@@ -1088,7 +1089,7 @@ for (const [what, comes] of Object.entries(comesIn)) {
     expect(said).toEqual([])
     // By the keys each step counts, whatever comes in between. After the other window's change they
     // rest first, until there is a pause: the line stands between others now.
-    if (what.startsWith('another')) await page.waitForTimeout(500)
+    if (what.startsWith('another')) await page.clock.runFor(500)
     await upright.focus()
     const now = Number(await upright.getAttribute('aria-valuenow'))
     await page.keyboard.press('ArrowLeft')
@@ -1146,37 +1147,120 @@ test('what another window does to the lines meanwhile stays, but for the one in 
 })
 
 test('a line that is taken again right after it was let go stays in the hand too', async ({ page }) => {
+  await page.clock.install()
   await page.setViewportSize(BIG)
   await open(page, 'many/writes,second')
   const before = await boxOf(page, WRITES)
   const at = await page.getByRole('separator').boundingBox()
   if (!at) throw new Error('There is no line.')
   const [x, y] = [at.x + at.width / 2, at.y + 300]
+  // No picture is drawn between the two, so the first one isn't measured yet.
+  await page.clock.pauseAt(Date.now() + 60_000)
   await page.mouse.move(x, y)
   await page.mouse.down()
   await page.mouse.move(x - 100, y, { steps: 3 })
-  // No hand of a test is as quick as the two pictures after which it is measured.
-  await page.evaluate(([left, top]) => {
-    window.addEventListener('pointerup', () => {
-      requestAnimationFrame(() => {
-        document.querySelector('[role=separator]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: left, clientY: top }))
-      })
-    }, { once: true, capture: true })
-  }, [x - 100, y] as const)
+  await page.clock.runFor(100)
   await page.mouse.up()
-  await picture(page)
-  await picture(page)
+  await page.mouse.down()
+  await page.clock.runFor(100)
   await page.mouse.move(x - 160, y, { steps: 3 })
   await tell(page, 'gallery-words', 'More of it. ')
-  await picture(page)
-  await picture(page)
+  await page.clock.runFor(100)
   const isDragged = ({ width }: Box) => Math.abs(width - before.width + 160) < 3
   expect(isDragged(await boxOf(page, WRITES))).toBe(true)
-  await page.evaluate(() => { document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })) })
-  await expect.poll(async () => JSON.stringify(await kept(page))).not.toContain('"share":0.5')
+  await page.mouse.up()
+  await page.clock.runFor(100)
+  expect(JSON.stringify(await kept(page))).not.toContain('"share":0.5}')
   await tell(page, 'gallery-words', 'And more. ')
-  await stands(page, [WRITES], isDragged, 'and it stays there')
+  await page.clock.runFor(100)
+  expect(isDragged(await boxOf(page, WRITES))).toBe(true)
 })
+
+/** The room for the chats gets lower or narrower. */
+const roomChanges = {
+  'the server says no to something': async (page: Page) => {
+    await tell(page, 'gallery-answer', 'There are 4 more windows already. Close one of them, then try again.')
+    await expect(page.getByText('There are 4 more windows already.')).toBeVisible()
+  },
+  'the window gets lower': (page: Page) => page.setViewportSize({ width: BIG.width, height: BIG.height - 40 }),
+  'the window gets narrower': (page: Page) => page.setViewportSize({ width: BIG.width - 60, height: BIG.height }),
+} as const
+
+for (const [what, changes] of Object.entries(roomChanges)) {
+  for (const along of ['x', 'y'] as const) {
+    test(`a line that is dragged ${along === 'x' ? 'across' : 'up'} stays in the hand while ${what}`, async ({ page }) => {
+      await page.setViewportSize(BIG)
+      await open(page, along === 'x' ? 'many/writes,second' : 'many/writes+second', { wait: '1' })
+      await line(page, SECOND).focus()
+      await arrange(page, 'Open in a window of its own')
+      const size = along === 'x' ? 'width' : 'height'
+      const [before, beside] = [await boxOf(page, WRITES), await boxOf(page, SECOND)]
+      const share = (before[size] - 90) / (before[size] + beside[size])
+      const at = await page.locator('[data-line]').boundingBox()
+      if (!at) throw new Error('There is no line.')
+      const [x, y] = [at.x + at.width / 2, at.y + at.height / 2]
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(along === 'x' ? x - 90 : x, along === 'y' ? y - 90 : y, { steps: 3 })
+      const isDragged = (box: Box) => Math.abs(box[size] - before[size] + 90) < 3
+      await stands(page, [WRITES], isDragged, 'dragged')
+      const [top, height] = await page.locator('.chats-room').evaluate((one) => [one.getBoundingClientRect().top, one.clientHeight])
+      await changes(page)
+      for (let i = 0; i < 4; i++) await picture(page)
+      expect(isDragged(await boxOf(page, WRITES))).toBe(true)
+      await page.mouse.up()
+      const isShared = (one: Box, other: Box) => Math.abs(one[size] / (one[size] + other[size]) - share) < 0.01
+      await expect.poll(async () => ((await kept(page)) as { places: { parts: { share: number }[] } }).places.parts[0]?.share).toBeCloseTo(share, 1)
+      await expect(page.locator('[data-held]')).toHaveCount(0)
+      for (let i = 0; i < 4; i++) await picture(page)
+      expect(isShared(await boxOf(page, WRITES), await boxOf(page, SECOND))).toBe(true)
+      // From then on they stand in the room that there is now.
+      const room = await page.locator('.chats-room').boundingBox()
+      const last = await boxOf(page, SECOND)
+      if (!room) throw new Error('There is no room.')
+      expect(Math.abs(room.y + room.height - last.y - last.height)).toBeLessThan(2)
+      expect(Math.abs(room.x + room.width - last.x - last.width)).toBeLessThan(2)
+      expect(what.includes('narrower') || room.y !== top || room.height !== height).toBe(true)
+    })
+  }
+}
+
+for (const what of ['a line', 'the edge of a floating chat'] as const) {
+  test(`${what} is let go at once if the page never heard that the button was`, async ({ page }) => {
+    await page.setViewportSize(BIG)
+    await open(page, 'many', { kept: JSON.stringify({
+      v: 1, tabs: [2, 5, 1, 6], places: { along: 'across', parts: [{ is: 2, share: 0.5 }, { is: 5, share: 0.5 }] },
+      floats: what === 'a line' ? [] : [{ chat: 1, left: 300, top: 100, width: 400, height: 400 }], windows: [], fills: null, now: 2, last: [],
+    }) })
+    const name = what === 'a line' ? WRITES : SECOND
+    await stands(page, [name], ({ width, height }) => width > 300 && (what === 'a line' || height < 500), 'it stands')
+    const before = await boxOf(page, name)
+    const [x, y] = what === 'a line' ? [before.x + before.width + 4, before.y + 300] : [before.x - 2, before.y + 200]
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - 1, y)
+    await picture(page)
+    await page.mouse.move(x - 80, y)
+    const isHere = ({ width }: Box) => Math.abs(width - before.width - (what === 'a line' ? -80 : 80)) < 4
+    await stands(page, [name], isHere, 'in the hand')
+    await page.evaluate(() => { window.addEventListener('pointerup', (event) => { event.stopImmediatePropagation() }, { once: true, capture: true }) })
+    await page.mouse.up()
+    // The pointer comes back without the button.
+    await page.mouse.move(x - 140, y + 20, { steps: 3 })
+    await expect(page.locator('[data-held]')).toHaveCount(0)
+    await page.mouse.move(x - 180, y + 20, { steps: 3 })
+    for (let i = 0; i < 3; i++) await picture(page)
+    expect(isHere(await boxOf(page, name))).toBe(true)
+    await expect.poll(async () => {
+      const { places, floats } = (await kept(page)) as { places: { parts: { share: number }[] }; floats: { width: number }[] }
+      return what === 'a line' ? (places.parts[0]?.share ?? 1) < 0.49 : (floats[0]?.width ?? 0) > 470
+    }).toBe(true)
+    // And the page goes on.
+    await tab(page, LETTER).focus()
+    await page.keyboard.press('Enter')
+    await expect(chat(page, LETTER)).toBeVisible()
+  })
+}
 
 for (const [how, from] of [['moved by its head', 'head'], ['made bigger by its corner', 'corner'], ['made bigger at its edge', 'edge']] as const) {
   test(`a floating chat that is ${how} stays in the hand, whatever comes in`, async ({ page }) => {

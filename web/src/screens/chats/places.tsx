@@ -79,7 +79,8 @@ function shapeOf({ page }: View, hidden: readonly number[]): string {
 
 /** What the pointer has: a line, or the edge of one that floats. */
 type Grip = { line: Line } | { float: number }
-interface Held { grip: Grip; was: readonly number[] }
+/** `room`: as big as all of it was then. */
+interface Held { grip: Grip; was: readonly number[]; room: Room }
 
 const lineKey = ({ along, before, after }: Line) => `${along} ${before.join()} ${after.join()}`
 
@@ -120,7 +121,8 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
   const isHeld = held !== null
 
   const lay = useEffectEvent(() => {
-    // Whatever comes in meanwhile waits: Dockview would put back what is in the hand.
+    // Whatever comes in meanwhile waits: Dockview would put back what is in the hand. It does that by
+    // itself too when its box gets another size, so that one stays as it is until then.
     if (!api || !box.current || isHeld) return
     const page = asDockview(view, room, hidden)
     const had = document.activeElement instanceof HTMLElement ? document.activeElement.dataset['line'] : undefined
@@ -219,6 +221,11 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
     }
     // It ends whenever it does for Dockview, which lets go of a line when a menu opens there.
     for (const what of ['pointerup', 'pointercancel', ...('line' in held.grip ? ['contextmenu'] : [])]) window.addEventListener(what, end, { signal: ends.signal })
+    // Nobody heard that the button was let go, outside of the window for example. Dockview hears it
+    // from here, before it goes along with the pointer.
+    window.addEventListener('pointermove', ({ buttons }) => {
+      if (buttons === 0) document.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }))
+    }, { signal: ends.signal, capture: true })
     return () => {
       cancelAnimationFrame(next)
       ends.abort()
@@ -232,7 +239,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
     // The last one was let go only a moment ago, and isn't kept yet.
     if (held) keepHeld()
     const grip = line ? { line } : { float: Number(float) }
-    setHeld({ grip, was: measured(grip) })
+    setHeld({ grip, was: measured(grip), room })
   }
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const line = lineAt(event.target)
@@ -246,7 +253,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
   }
 
   return (
-    <div ref={box} className="chats-places" data-held={isHeld || undefined} onPointerDownCapture={onPointerDown} onKeyDown={onKeyDown}>
+    <div ref={box} className="chats-places" data-held={isHeld || undefined} style={held ? { width: held.room.width, height: held.room.height } : undefined} onPointerDownCapture={onPointerDown} onKeyDown={onKeyDown}>
       <Shows value={children}>
         <DockviewReact
           components={components}
