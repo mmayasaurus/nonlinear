@@ -80,6 +80,9 @@ async function slowFrom(page: Page, name: string) {
 }
 /** Long enough for something that must not come. */
 const aMoment = (page: Page) => page.waitForTimeout(600)
+/** The settings take the place of the sidebar. After a step back its entries come up under a
+    pointer that rests, and take no press until it has moved: see `parts/press.ts`. */
+const aimAnew = (page: Page) => page.mouse.move(5, 5)
 
 const file = (call: Asks['call'], title: string, more: Partial<NewIssue> = {}) =>
   call({
@@ -102,7 +105,7 @@ test.describe('Preferences', () => {
 
   test('a name is a draft while it is typed, and Enter or leaving the field saves it', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/preferences' })
-    await expect(heading(page, 'Preferences')).toBeVisible()
+    await expect(heading(page, 'General')).toBeVisible()
     await expect(saved(page)).toHaveText('Everything is saved')
     await name(page).fill('Sam')
     await expect(saved(page)).toHaveText('Your name isn’t saved yet')
@@ -120,6 +123,32 @@ test.describe('Preferences', () => {
     await expect(name(page)).toHaveValue('Alex')
     await expect(saved(page)).toHaveText('Everything is saved')
     await owner(nonlinear).toBe('Alex')
+  })
+
+  test('the list at the left has only what is real, finds a setting on another page, and the way back saves a name', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ path: '/history' })
+    await page.getByRole('link', { name: 'Preferences' }).click()
+    const list = page.getByRole('navigation', { name: 'Settings' })
+    await expect(list.getByRole('heading', { level: 2 })).toHaveText(['Preferences', 'Crew and accounts'])
+    await expect(list.getByRole('link')).toHaveText(['General', 'Appearance', 'Crew', 'AI accounts', 'Hooks'])
+    const find = list.getByRole('searchbox', { name: 'Find a setting' })
+    // No page has a line for these yet, so nothing leads there.
+    for (const words of ['back up', 'command non']) {
+      await find.fill(words)
+      await expect(list.getByRole('status')).toHaveText('Nothing found')
+    }
+    await find.fill('madder')
+    await find.press('Enter')
+    await expect(heading(page, 'Appearance')).toBeVisible()
+    await expect(page.getByRole('radio', { name: 'Fleece' })).toBeFocused()
+    await expect(page).toHaveTitle('Preferences: Appearance')
+    await list.getByRole('link', { name: 'General' }).click()
+    await name(page).pressSequentially('Sam')
+    // Back to where one was before the settings, past every page of them.
+    await list.getByRole('button', { name: 'Back to app' }).click()
+    await expect(heading(page, 'History')).toBeVisible()
+    await owner(nonlinear).toBe('Sam')
+    await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
   })
 
   test('a name that is half typed is still there after a reload, and saves from there', async ({ nonlinear, openWindow }) => {
@@ -154,6 +183,7 @@ test.describe('Preferences', () => {
     await expect(heading(page, 'Trash')).toBeVisible()
     await aMoment(page)
     await owner(nonlinear).toBe(null)
+    await aimAnew(page)
     await page.getByRole('link', { name: 'Preferences' }).click()
     await expect(name(page)).toHaveValue('Here and there')
     await name(page).press('Enter')
@@ -467,7 +497,7 @@ test.describe('Preferences', () => {
     await page.getByRole('button', { name: /^Put back/ }).press('Enter')
     await expect.poll(first.asked).toBe(1)
     await page.getByRole('link', { name: 'Preferences' }).click()
-    await expect(heading(page, 'Preferences')).toBeVisible()
+    await expect(heading(page, 'General')).toBeVisible()
     await expect(saved(page)).toHaveCount(0)
     first.go('answer')
     await expect(saved(page)).toHaveText('Everything is saved')
@@ -529,7 +559,7 @@ test.describe('Preferences', () => {
 
   test('while Nonlinear is away nothing can be changed, the name is kept, and it goes on by itself', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/preferences/look', mayComplain: true })
-    await expect(heading(page, 'Preferences')).toBeVisible()
+    await expect(heading(page, 'Appearance')).toBeVisible()
     await nonlinear.stop()
     await expect(page.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toBeVisible()
     await page.getByRole('radio', { name: 'Madder' }).press('Space')
@@ -568,9 +598,9 @@ test.describe('Preferences', () => {
 
   for (const { name: called, ...look } of looks) {
     test(`it is well made: ${called}`, async ({ nonlinear, openWindow }, testInfo) => {
-      for (const at of ['/preferences/look', '/preferences']) {
+      for (const [at, title] of [['/preferences/look', 'Appearance'], ['/preferences', 'General']] as const) {
         const page = await openWindow({ path: at, mayComplain: true, ...look })
-        await expect(heading(page, 'Preferences')).toBeVisible()
+        await expect(heading(page, title)).toBeVisible()
         await expectWellMade(page)
         await picture(page, testInfo.outputPath(`${at.replaceAll('/', '-')}.png`))
         if (at !== '/preferences') continue
@@ -817,7 +847,7 @@ test.describe('the history', () => {
     await page.getByRole('button', { name: 'Show earlier ones' }).click()
     await expect(lines(page)).toHaveCount(200)
     await page.getByRole('link', { name: 'Preferences' }).click()
-    await expect(heading(page, 'Preferences')).toBeVisible()
+    await expect(heading(page, 'General')).toBeVisible()
     await page.keyboard.press('Meta+[')
     await expect(heading(page, 'History')).toBeVisible()
     await expect(lines(page)).toHaveCount(200)
@@ -880,15 +910,16 @@ test.describe('the trash', () => {
     await throwAway(nonlinear, two)
     await expect(lines(page)).toHaveCount(2)
     await expect(lines(page).filter({ hasText: `${one}, Dye the wool` })).toContainText('Issue with 1 comment')
-    const answers = await hold(page, 'put_back')
+    // Once the server has it, the line goes, and there would be nothing to press again.
+    const first = await holdFirst(page, 'put_back', { reaches: false })
     const back = page.getByRole('button', { name: `Put back ${one}, Dye the wool` })
     await back.press('Enter')
     await back.press('Enter')
-    await expect.poll(answers.asked).toBe(1)
-    answers.letGo()
+    await expect.poll(first.asked).toBe(1)
+    first.go('answer')
     await expect(lines(page)).toHaveCount(1)
     expect((await there(nonlinear, one)).title).toBe('Dye the wool')
-    expect(answers.asked()).toBe(1)
+    expect(first.asked()).toBe(1)
     await page.locator('.toast').filter({ hasText: `${one}, Dye the wool is back.` }).getByRole('button', { name: 'Undo' }).click()
     await expect(lines(page)).toHaveCount(2)
     await expect.poll(() => trashed(nonlinear)).toHaveLength(2)
@@ -903,7 +934,7 @@ test.describe('the trash', () => {
     await page.getByRole('button', { name: `Put back ${one}, Dye the wool` }).press('Enter')
     await expect.poll(first.asked).toBe(1)
     await page.getByRole('link', { name: 'Preferences' }).click()
-    await expect(heading(page, 'Preferences')).toBeVisible()
+    await expect(heading(page, 'General')).toBeVisible()
     await page.keyboard.press('Meta+[')
     await expect(heading(page, 'Trash')).toBeVisible()
     first.go({ no: 'It is too late for that.' })
@@ -942,30 +973,34 @@ test.describe('the trash', () => {
     // Long enough to read it.
     await page.waitForTimeout(2_200)
     await page.getByRole('link', { name: 'Preferences' }).click()
-    await expect(heading(page, 'Preferences')).toBeVisible()
+    await expect(heading(page, 'General')).toBeVisible()
     await aMoment(page)
     await expect(page.locator('.toast, .not-saved-bar')).toHaveCount(0)
     // Whoever goes on at once may not have seen it. Then the window says it.
     await page.goBack()
     await page.getByRole('button', { name: /^Put back/ }).press('Enter')
     await expect(no).toBeVisible()
+    await aimAnew(page)
     await page.getByRole('link', { name: 'Preferences' }).click()
     await expect(page.locator('.toast')).toContainText('It is too late for that.')
   })
 
-  test('from any screen one press on its entry leads there, and by keyboard it is the one before Preferences', async ({ openWindow }) => {
+  test('one press on its entry leads there, the settings lead back to it, and by keyboard it is the one before Preferences', async ({ openWindow }) => {
     const page = await openWindow({ path: '/history' })
     const side = page.getByRole('navigation', { name: 'Main' })
     const [entry, preferences] = [side.getByRole('link', { name: 'Trash', exact: true }), side.getByRole('link', { name: 'Preferences', exact: true })]
-    for (const from of ['History', 'Preferences']) {
-      await expect(heading(page, from)).toBeVisible()
-      await expect(entry).not.toHaveAttribute('aria-current')
-      await entry.click()
-      await expect(heading(page, 'Trash')).toBeVisible()
-      await expect(entry).toHaveAttribute('aria-current', 'page')
-      await expect(side.locator('[aria-current]')).toHaveCount(1)
-      await preferences.click()
-    }
+    await expect(heading(page, 'History')).toBeVisible()
+    await expect(entry).not.toHaveAttribute('aria-current')
+    await entry.click()
+    await expect(heading(page, 'Trash')).toBeVisible()
+    await expect(entry).toHaveAttribute('aria-current', 'page')
+    await expect(side.locator('[aria-current]')).toHaveCount(1)
+    await preferences.click()
+    await expect(heading(page, 'General')).toBeVisible()
+    await expect(side).toHaveCount(0)
+    await page.getByRole('button', { name: 'Back to app' }).click()
+    await expect(heading(page, 'Trash')).toBeVisible()
+    await expect(entry).toHaveAttribute('aria-current', 'page')
     await expect(side.getByRole('link').last()).toHaveText('Preferences')
     await entry.focus()
     await page.keyboard.press('Tab')
@@ -1130,7 +1165,7 @@ test.describe('the trash', () => {
       await expect.poll(() => box.evaluate((one) => one.scrollTop)).toBe(400)
       await page.waitForTimeout(200)
       await page.getByRole('link', { name: 'Preferences' }).click()
-      await expect(heading(page, 'Preferences')).toBeVisible()
+      await expect(heading(page, 'General')).toBeVisible()
       await page.keyboard.press('Meta+[')
       await expect(heading(page, 'Trash')).toBeVisible()
       await expect.poll(() => box.evaluate((one) => one.scrollTop)).toBe(400)
@@ -1388,7 +1423,7 @@ test.describe('the first start', () => {
     const page = await openWindow({ path: '/preferences', mayComplain: true })
     const first = await holdFirst(page, 'accounts')
     const to = (address: string) => page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), address)
-    await expect(heading(page, 'Preferences')).toBeVisible()
+    await expect(heading(page, 'General')).toBeVisible()
     await to('/welcome')
     const program = page.locator('.start-program')
     await expect(program).toContainText('Looking for the programs…')
@@ -1397,7 +1432,7 @@ test.describe('the first start', () => {
     await expect(program).not.toContainText('Looking for')
     const other = await openWindow({ path: '/preferences', mayComplain: true })
     await other.route('**/v1/call', (route) => (inside(route).name === 'accounts' ? route.fulfill(refusal('The programs can’t be read.')) : route.fallback()))
-    await expect(heading(other, 'Preferences')).toBeVisible()
+    await expect(heading(other, 'General')).toBeVisible()
     await other.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), '/welcome')
     await expect(other.locator('.start-program')).toContainText('The programs can’t be read.')
   })

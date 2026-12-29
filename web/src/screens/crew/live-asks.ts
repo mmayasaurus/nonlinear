@@ -30,9 +30,7 @@ export function useCrewLinks(): CrewLinks {
       pull: ({ repo, number }) => `https://github.com/${repo}/pull/${String(number)}`,
       agent: (id) => `${page()}?agent=${String(id)}`,
       questions: () => (isBuilt('/waiting') ? addressOf('/waiting') : undefined),
-      crew: page(),
       accounts: page('accounts'),
-      hooks: page('hooks'),
     }
   }, [isBuilt])
 }

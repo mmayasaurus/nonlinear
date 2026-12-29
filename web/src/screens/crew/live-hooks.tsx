@@ -6,7 +6,7 @@ import type { HookPlace } from '../../wire/HookPlace.ts'
 import { CrewScreen } from './head.tsx'
 import { HooksChange } from './hooks-change.tsx'
 import { HooksPage } from './hooks-page.tsx'
-import { byCrew, HOOKS, useAfterYes, useAskedEvery, useAskedOnReturn, useCrewLinks } from './live-asks.ts'
+import { byCrew, HOOKS, useAfterYes, useAskedEvery, useAskedOnReturn } from './live-asks.ts'
 import type { HookAnswer } from './types.ts'
 
 // The page "Hooks" with what the store has.
@@ -19,7 +19,6 @@ interface Open {
 export function LiveHooks() {
   const store = useStore()
   const off = useNotNow()
-  const links = useCrewLinks()
   const { answer: places, problem } = useAnswer(HOOKS, byCrew)
   // A sign comes without a word, and so does whatever somebody writes into the settings. While
   // the owner waits for the first sign, it is looked for more often.
@@ -35,14 +34,14 @@ export function LiveHooks() {
   }
   if (!places) {
     return (
-      <CrewScreen page="hooks" links={links}>
+      <CrewScreen page="hooks" isLoading={problem === undefined}>
         {problem !== undefined && <div className="crew-empty"><Empty icon="blocked" title="The hooks can’t be shown now">{problem}</Empty></div>}
       </CrewScreen>
     )
   }
   return (
     <>
-      <HooksPage places={places} links={links} off={off} onAdd={ask('add')} onTakeAway={ask('take_away')} onLookAgain={lookAgain} />
+      <HooksPage places={places} off={off} onAdd={ask('add')} onTakeAway={ask('take_away')} onLookAgain={lookAgain} />
       {open && (
         <Asking
           does={open.does}

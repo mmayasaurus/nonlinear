@@ -33,7 +33,5 @@ export interface CrewLinks {
   agent: (id: number) => string
   /** The questions of this agent, in "Waiting on you". */
   questions: (crew: CrewView) => string | undefined
-  crew: string
   accounts: string
-  hooks: string
 }

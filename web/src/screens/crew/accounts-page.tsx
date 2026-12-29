@@ -17,14 +17,12 @@ import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { useRestsWhenItChanges } from './rests.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
-import type { CrewLinks } from './types.ts'
 import { programs } from './words.ts'
 import './settings.css'
 
 export interface AccountsPageProps {
   accounts: readonly AccountView[]
   crew: readonly CrewView[]
-  links: Pick<CrewLinks, 'crew' | 'accounts' | 'hooks'>
   /** The accounts whose own sign-in is open in Terminal. One leaves this list only when its
       program says that it is signed in, or when the owner gives up with "Never mind". */
   signingIn?: readonly string[]
@@ -47,19 +45,21 @@ export interface AccountsPageProps {
 
 /** The accounts that the agents run on. The owner signs in with each program itself. */
 export function AccountsPage({
-  accounts, crew, links, signingIn = [], writing, askedAt, isAsking = false, onAdd, onSignIn, onNeverMind, onAskAgain, off,
+  accounts, crew, signingIn = [], writing, askedAt, isAsking = false, onAdd, onSignIn, onNeverMind, onAskAgain, off,
 }: AccountsPageProps) {
+  /** The first answer takes a few seconds, and until then nobody knows what is on this page. */
+  const isFirst = accounts.length === 0 && askedAt === null
   return (
     <CrewScreen
       page="accounts"
-      links={links}
+      isLoading={isFirst}
       action={isWritingAnAccount(writing.drafts)
-        ? <Button icon="write" onPress={onAdd} off={off} label="Go on writing about a new account">Go on writing</Button>
-        : <Button icon="plus" onPress={onAdd} off={off}>Add an account</Button>}
+        ? <Button data-setting="add-account" icon="write" onPress={onAdd} off={off} label="Go on writing about a new account">Go on writing</Button>
+        : <Button data-setting="add-account" icon="plus" onPress={onAdd} off={off}>Add an account</Button>}
     >
       {accounts.length === 0 ? (
         <div className="crew-empty">
-          {askedAt === null ? (
+          {isFirst ? (
             <Empty icon="key" title="Asking your AI programs">
               Each one says itself how it is signed in. That can take a few seconds.
             </Empty>
@@ -77,7 +77,7 @@ export function AccountsPage({
           foot={
             <span className="settings-asked">
               {askedAt === null ? 'Not asked yet.' : <span>Asked <HeardAt at={askedAt} />.</span>}
-              <Button look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Ask again</Button>
+              <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Ask again</Button>
             </span>
           }
         >

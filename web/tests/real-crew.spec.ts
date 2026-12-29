@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { Page, Route } from '@playwright/test'
 import { callName } from '../src/store/calls.ts'
 import type { Call } from '../src/wire/Call.ts'
+import type { CrewMember } from '../src/wire/CrewMember.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import type { Op } from '../src/wire/Op.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
@@ -103,7 +104,7 @@ test.describe('the crew', () => {
     const second = await file(nonlinear.call, 'Card the fleece', { owners: ['agent-a'] })
     // A page that is loaded anew leaves its stream.
     const page = await openWindow({ path: '/crew', mayComplain: true })
-    await expect(page.getByRole('heading', { name: 'Crew and accounts', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Crew', level: 1 })).toBeVisible()
     await expect(row(page, 'agent-a')).toContainText('Has nothing now')
     const agent = await nonlinear.asAgent('agent-a')
     await claim(agent, first)
@@ -1293,6 +1294,85 @@ test.describe('hooks', () => {
     await button(page, 'Look again Claude').click()
     await expect(line(page, 'Claude')).toContainText('No hooks yet')
     expect(existsSync(it.path)).toBe(true)
+  })
+})
+
+test.describe('in the list of the settings', () => {
+  const list = (page: Page) => page.getByRole('navigation', { name: 'Settings' })
+  const onShift = (page: Page) => list(page).getByRole('group', { name: 'Agents on shift' })
+  const find = (page: Page) => list(page).getByRole('searchbox', { name: 'Find a setting' })
+  const messages = (page: Page) => page.getByRole('region', { name: 'Messages' })
+  /** What is said at this moment. `not.toContainText` would wait until it is gone again. */
+  const said = async (page: Page) => (await messages(page).textContent()) ?? ''
+  const title = (page: Page, name: string) => page.getByRole('heading', { name, level: 1 })
+
+  test('only the real crew stands at its foot, and who is off shift goes by the clock alone', async ({ nonlinear, openWindow }) => {
+    // A page that is loaded anew leaves its stream.
+    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    await page.clock.install()
+    await page.reload()
+    await expect(title(page, 'General')).toBeVisible()
+    // The server for tests has two agents, and both have just begun.
+    await expect(onShift(page).getByRole('link')).toHaveText([/agent-aOn shift$/, /agent-bOn shift$/])
+    // Five seconds before a new minute the clock stands still. An event says after that that the
+    // server is still there: else the page would connect anew, and ask for everything.
+    await page.clock.pauseAt(await page.evaluate(() => Math.ceil((Date.now() + 10_000) / 60_000) * 60_000 - 5_000))
+    const sent = sentBy(page)
+    const wool = await file(nonlinear.call, 'Dye the wool')
+    await expect.poll(() => sent.count('crew')).toBeGreaterThan(0)
+    await rested(page)
+    // Nobody says when an agent goes off shift: it is only not heard from any more. And nobody has
+    // a claim. The store itself asks each minute only for the issues that have one.
+    const isOff = (one: CrewMember) => one.crew.name === 'agent-b'
+    await page.route('**/v1/call', async (route) => {
+      if (callName((route.request().postDataJSON() as Call).op) !== 'crew') return route.fallback()
+      const response = await route.fetch()
+      const all = (await response.json()) as { ok: CrewMember[] }
+      return route.fulfill({ response, json: { ...all, ok: all.ok.map((one) => (isOff(one) ? { ...one, crew: { ...one.crew, on_shift: false } } : one)) } })
+    })
+    await expect(onShift(page).getByRole('link')).toHaveCount(2)
+    await page.clock.fastForward(10_000)
+    await expect(onShift(page).getByRole('link')).toHaveText([/agent-aOn shift$/])
+    await claim(await nonlinear.asAgent('agent-a'), wool)
+    await expect(onShift(page).getByRole('link')).toHaveText([/agent-aWorking$/])
+  })
+
+  test('while a page waits for its answer, the search doesn’t say that something is missing there', async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
+    // From a page outside of the settings: nobody has asked for the crew by then.
+    const open = async (name: string, look: string) => {
+      const page = await openWindow({ path: '/history' })
+      const waits = await hold(page, name)
+      await page.getByRole('link', { name: 'Preferences', exact: true }).click()
+      await find(page).fill(look)
+      await find(page).press('Enter')
+      await expect.poll(() => waits.held.length).toBeGreaterThan(0)
+      return { page, waits }
+    }
+    const crew = await open('crew', 'Retired')
+    await expect(title(crew.page, 'Crew')).toBeVisible()
+    await rested(crew.page)
+    expect(await said(crew.page)).toBe('')
+    await crew.waits.endAll()
+    await expect(messages(crew.page)).toContainText('Nobody is retired right now.')
+
+    const accounts = await open('accounts', 'Ask again')
+    await expect(title(accounts.page, 'AI accounts')).toBeVisible()
+    await expect(accounts.page.getByText('Asking your AI programs')).toBeVisible()
+    await rested(accounts.page)
+    expect(await said(accounts.page)).toBe('')
+    await accounts.waits.endAll()
+    await expect(button(accounts.page, 'Ask again')).toBeFocused()
+    expect(await said(accounts.page)).toBe('')
+
+    const hooks = await open('hooks', 'Add or take away hooks')
+    await expect(title(hooks.page, 'Hooks')).toBeVisible()
+    await rested(hooks.page)
+    expect(await said(hooks.page)).toBe('')
+    await hooks.waits.endAll()
+    // The first button in the list.
+    await expect(hooks.page.locator('main').getByRole('list', { name: 'Hooks' }).getByRole('button').first()).toBeFocused()
+    expect(await said(hooks.page)).toBe('')
   })
 })
 

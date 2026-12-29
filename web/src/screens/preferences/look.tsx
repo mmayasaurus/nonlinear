@@ -6,10 +6,9 @@ import { Segments } from '../../parts/segments.tsx'
 import { fonts } from '../../theme/fonts.ts'
 import type { Look, RowHeight } from '../../theme/look.ts'
 import { themes } from '../../theme/palettes.ts'
-import { PreferencesColumn, PreferencesHead, Setting, type PreferencesPages, type Saving, type Written } from './head.tsx'
+import { PreferencesColumn, PreferencesHead, Setting, type Saving, type Written } from './head.tsx'
 
 export interface PreferencesLookProps {
-  pages: PreferencesPages
   saving: Saving | undefined
   /** The owner's name, if it is written on the first page and the server doesn't have it. */
   written: Written | undefined
@@ -22,10 +21,10 @@ export interface PreferencesLookProps {
 }
 
 /** Preferences, how the app looks. */
-export function PreferencesLook({ pages, saving, written, look, onLook, rowHeight, onRowHeight, off }: PreferencesLookProps) {
+export function PreferencesLook({ saving, written, look, onLook, rowHeight, onRowHeight, off }: PreferencesLookProps) {
   return (
     <div className="prefs">
-      <PreferencesHead on="look" pages={pages} saving={saving} written={written} />
+      <PreferencesHead on="look" saving={saving} written={written} />
       <PreferencesColumn label="Preferences, Appearance" place="preferences-look">
         <Setting name="Theme" hint="Every theme has a light and a dark side.">
           <Themes

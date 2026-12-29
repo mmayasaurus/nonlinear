@@ -8,7 +8,7 @@ import type { Op } from '../../wire/Op.ts'
 import { AccountAdd, isWritingAnAccount } from './account-add.tsx'
 import { AccountsPage } from './accounts-page.tsx'
 import { CrewScreen } from './head.tsx'
-import { ACCOUNTS, askAgain, byCrew, useAfterYes, useAskedEvery, useAskedOnReturn, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
+import { ACCOUNTS, askAgain, byCrew, useAfterYes, useAskedEvery, useAskedOnReturn, useClosesWithYes, useForgets } from './live-asks.ts'
 import { useSignIns, type ToSignIn } from './sign-ins.ts'
 
 // The page "AI accounts" with what the store has. Each program says itself how it is signed in,
@@ -26,7 +26,6 @@ export function LiveAccounts() {
   const store = useStore()
   const { crew } = useBasics()
   const off = useNotNow()
-  const links = useCrewLinks()
   const { answer, problem } = useAnswer(ACCOUNTS, byCrew)
   const writing = useDrafts('crew')
   const [isAdding, setAdding] = useState(false)
@@ -52,7 +51,7 @@ export function LiveAccounts() {
 
   if (!answer && problem !== undefined) {
     return (
-      <CrewScreen page="accounts" links={links}>
+      <CrewScreen page="accounts">
         <div className="crew-empty"><Empty icon="key" title="Your accounts can’t be shown now">{problem}</Empty></div>
       </CrewScreen>
     )
@@ -63,7 +62,6 @@ export function LiveAccounts() {
       <AccountsPage
         accounts={accounts}
         crew={crew}
-        links={links}
         signingIn={signingIn}
         writing={writing}
         askedAt={askedAt}

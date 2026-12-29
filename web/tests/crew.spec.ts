@@ -137,9 +137,9 @@ test('the crew: who is on shift, what each one does, what it runs on', async ({ 
   // agent-f runs on a key from a plan. That costs nothing more, whatever its program calls it.
   await expect(page.locator('.crew-paid')).toContainText('agent-b and agent-c run on a paid key. Each request costs money')
   await expect(page.getByRole('link', { name: 'Sign in with your plan' })).toHaveAttribute('href', '#accounts')
-  // The page that is open says so through its link.
-  await expect(page.getByRole('link', { name: 'Crew', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('link', { name: 'Hooks', exact: true })).not.toHaveAttribute('aria-current')
+  // The page's own name stands at the top, with no top tabs.
+  await expect(page.getByRole('heading', { name: 'Crew', level: 1 })).toBeVisible()
+  await expect(page.getByRole('main').getByRole('navigation')).toHaveCount(0)
 })
 
 test('an agent’s work opens beside the list with Enter, and the focus comes back when it closes', async ({ page }) => {

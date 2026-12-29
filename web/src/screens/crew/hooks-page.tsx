@@ -9,13 +9,11 @@ import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { useRestsWhenItChanges } from './rests.ts'
 import type { HookPlace } from '../../wire/HookPlace.ts'
-import type { CrewLinks } from './types.ts'
 import { programs } from './words.ts'
 import './settings.css'
 
 export interface HooksPageProps {
   places: readonly HookPlace[]
-  links: Pick<CrewLinks, 'crew' | 'accounts' | 'hooks'>
   /** Shows the lines first and asks: it opens `HooksChange`. */
   onAdd: (place: HookPlace) => void
   /** The same for taking them away. */
@@ -26,9 +24,9 @@ export interface HooksPageProps {
 }
 
 /** Where hooks are, and whether signs of them arrive. */
-export function HooksPage({ places, links, onAdd, onTakeAway, onLookAgain, off }: HooksPageProps) {
+export function HooksPage({ places, onAdd, onTakeAway, onLookAgain, off }: HooksPageProps) {
   return (
-    <CrewScreen page="hooks" links={links}>
+    <CrewScreen page="hooks">
       <Settings
         label="Hooks"
         place="hooks"

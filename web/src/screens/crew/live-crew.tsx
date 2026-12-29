@@ -22,7 +22,7 @@ import { AgentSignOn } from './agent-sign-on.tsx'
 import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
 import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
-import { ACCOUNTS, byCrew, byWork, CREW, useAfterYes, useAskedEvery, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
+import { ACCOUNTS, byCrew, byWork, CREW, useAfterYes, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
 import { WorkStrip } from './work-strip.tsx'
 
 // The page "Crew" with what the store has.
@@ -40,9 +40,8 @@ export function LiveCrew() {
   const { crew, retired, teams } = useBasics()
   const off = useNotNow()
   const links = useCrewLinks()
+  // The list of the settings, beside this page, asks for it anew each minute.
   const { answer, problem } = useAnswer(CREW, byWork)
-  // Who is on shift, and when they were last heard from, changes with the time alone.
-  useAskedEvery(CREW, 60_000)
   const asked = useAnswer(ACCOUNTS, byCrew)
   const accounts = asked.answer?.accounts ?? (asked.problem === undefined ? undefined : [])
   const writing = useDrafts('crew')
@@ -75,7 +74,7 @@ export function LiveCrew() {
 
   if (!answer) {
     return (
-      <CrewScreen page="crew" links={links}>
+      <CrewScreen page="crew" isLoading={problem === undefined}>
         {problem !== undefined && <div className="crew-empty"><Empty icon="crew" title="The crew can’t be shown now">{problem}</Empty></div>}
       </CrewScreen>
     )

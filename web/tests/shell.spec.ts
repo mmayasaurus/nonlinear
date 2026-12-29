@@ -201,13 +201,15 @@ test('each screen has an address and a title, and the focus is where it begins',
 
   // A page of a screen, a place of the team, a project, an issue.
   await entry(page, 'Crew and accounts').click()
-  await page.getByRole('navigation', { name: 'Pages of Crew and accounts' }).getByRole('link', { name: 'AI accounts' }).click()
-  await expect(page.getByText('The page “AI accounts”.')).toBeVisible()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'AI accounts' }).click()
+  await expect(heading(page, 'AI accounts')).toBeVisible()
   expect(path(page)).toBe('/crew/accounts')
   await expect(page).toHaveTitle('Crew and accounts: AI accounts')
-  await expect(entry(page, 'Crew and accounts')).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'AI accounts' })).toHaveAttribute('aria-current', 'page')
   expect(await focused(page)).toBe('the screen')
 
+  await page.getByRole('button', { name: 'Back to app' }).click()
+  await expect(heading(page, 'Inbox')).toBeVisible()
   await entry(page, 'project 1').click()
   await expect(heading(page, 'project 1')).toBeVisible()
   expect(path(page)).toMatch(/^\/project\/\d+$/)
@@ -228,7 +230,7 @@ test('going back and forward, by the keys and by the buttons of a mouse', async 
   const page = await openWindow({ ...shell, path: '/waiting' })
   await entry(page, 'Inbox').click()
   await entry(page, 'Preferences').click()
-  await expect(heading(page, 'Preferences')).toBeVisible()
+  await expect(heading(page, 'General')).toBeVisible()
   await keys(page, 'Meta+[')
   await expect(heading(page, 'Inbox')).toBeVisible()
   await keys(page, 'Meta+[')
@@ -244,7 +246,7 @@ test('going back and forward, by the keys and by the buttons of a mouse', async 
 
   const button = (which: number) => page.evaluate((number) => document.body.dispatchEvent(new MouseEvent('mouseup', { button: number, bubbles: true, cancelable: true })), which)
   await button(4)
-  await expect(heading(page, 'Preferences')).toBeVisible()
+  await expect(heading(page, 'General')).toBeVisible()
   await button(3)
   await expect(heading(page, 'Inbox')).toBeVisible()
   // The other buttons lead nowhere.
@@ -711,7 +713,7 @@ test('the same thing written in another way leads to the one address that it has
     ['/team/tst/issues', '/team/TST/issues', 'All issues of Test'],
     ['/team/tst/issues?view=board', '/team/TST/issues?view=board', 'All issues of Test'],
     ['/Waiting/', '/waiting', 'Waiting on you'],
-    ['/crew/crew', '/crew', 'Crew and accounts'],
+    ['/crew/crew', '/crew', 'Crew'],
     ['/', '/waiting', 'Waiting on you'],
   ] as const) {
     // As the first address of a window.
@@ -788,7 +790,7 @@ test('G and a letter lead to a screen, and not while somebody types or something
   await expect(heading(page, 'Waiting on you')).toBeVisible()
   for (const [letter, title, address] of [
     ['i', 'Inbox', '/inbox'],
-    ['c', 'Crew and accounts', '/crew'],
+    ['c', 'Crew', '/crew'],
     ['a', 'All issues of Test', '/team/TST/issues'],
     ['w', 'Waiting on you', '/waiting'],
   ] as const) {
@@ -932,12 +934,12 @@ test('a screen that stands over another one leaves it where it is, and closing l
   await keys(page, 'Meta+]')
   await expect(dialog).toBeVisible()
   await lead(page, '/crew')
-  await expect(page.locator('main h1')).toHaveText('Crew and accounts')
+  await expect(page.locator('main h1')).toHaveText('Crew')
   await keys(page, 'Meta+[')
   await expect(dialog).toBeVisible()
   await keys(page, 'Escape')
   await expect(dialog).toHaveCount(0)
-  await expect(heading(page, 'Crew and accounts')).toBeVisible()
+  await expect(heading(page, 'Crew')).toBeVisible()
   expect(await steps()).toBe(before + 1)
   // Over it lies what was opened last, and the way back is as it was: the dialog, then the Inbox.
   await keys(page, 'Meta+[')
@@ -1063,8 +1065,62 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   // Enter on an entry leads there.
   await entry(page, 'Preferences').focus()
   await keys(page, 'Enter')
-  await expect(heading(page, 'Preferences')).toBeVisible()
+  await expect(heading(page, 'General')).toBeVisible()
   expect(await focused(page)).toBe('the screen')
+})
+
+test('settings pages show the settings list in place of the sidebar, and Back to app or Esc returns', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await entry(page, 'Preferences').click()
+
+  const settingsNav = page.getByRole('navigation', { name: 'Settings' })
+  await expect(settingsNav).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
+  await expect(heading(page, 'General')).toBeVisible()
+  await expectWellMade(page)
+
+  // Visit several settings pages across both groups, keeping their addresses.
+  await settingsNav.getByRole('link', { name: 'Appearance' }).click()
+  expect(path(page)).toBe('/preferences/look')
+  await expect(heading(page, 'Appearance')).toBeVisible()
+  await settingsNav.getByRole('link', { name: 'Hooks' }).click()
+  expect(path(page)).toBe('/crew/hooks')
+  await expect(heading(page, 'Hooks')).toBeVisible()
+
+  // App keys keep working inside settings, and Esc closes dialogs before leaving settings.
+  await keys(page, '?')
+  const shortcuts = page.getByRole('dialog', { name: 'Shortcuts' })
+  await expect(shortcuts).toBeVisible()
+  await keys(page, 'Escape')
+  await expect(shortcuts).toHaveCount(0)
+  await expect(settingsNav).toBeVisible()
+
+  // Back to app returns to where one was before settings.
+  await settingsNav.getByRole('button', { name: 'Back to app' }).click()
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  expect(path(page)).toBe('/inbox')
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+
+  // Same by Esc after entering settings and searching.
+  await entry(page, 'Preferences').click()
+  const search = settingsNav.getByRole('searchbox', { name: 'Find a setting' })
+  await search.click()
+  await search.fill('backups')
+  await search.press('Enter')
+  expect(path(page)).toBe('/preferences/backups')
+  await expect(heading(page, 'Backups')).toBeVisible()
+  await keys(page, 'Escape')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  expect(path(page)).toBe('/inbox')
+
+  // Opened directly in settings: Back to app leads to the first screen.
+  const direct = await openWindow({ ...shell, path: '/preferences/look' })
+  await expect(heading(direct, 'Appearance')).toBeVisible()
+  await direct.getByRole('button', { name: 'Back to app' }).click()
+  await expect(heading(direct, 'Waiting on you')).toBeVisible()
+  expect(path(direct)).toBe('/waiting')
+  await direct.context().close()
 })
 
 test('the sidebar gets wider and narrower by the keyboard and by the pointer, and stays so', async ({ nonlinear, openWindow }) => {
@@ -1357,7 +1413,7 @@ test('a link pressed with ⌘, or with the middle button, opens the same screen 
     if ((request.postData() ?? '').includes('new_window')) more += 1
   })
   await entry(page, 'Preferences').click()
-  await expect(heading(page, 'Preferences')).toBeVisible()
+  await expect(heading(page, 'General')).toBeVisible()
   expect(more).toBe(0)
 
   // What the server answers if the app opens no window is said.
@@ -1663,7 +1719,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       for (const [what, address, title] of [
         ['bar-test-copy', '/waiting', 'Waiting on you'],
         ['bar-none', '/team/TST/issues?copy=everyday', 'All issues of Test'],
-        ['bar-backup', '/crew/accounts?copy=backup', 'Crew and accounts'],
+        ['bar-backup', '/crew/accounts?copy=backup', 'AI accounts'],
         ['bar-practice', '/team/TST/issues?copy=practice', 'All issues of Test'],
         ['nothing-at-this-address', '/mine?copy=everyday', 'Nothing here'],
       ] as const) {
