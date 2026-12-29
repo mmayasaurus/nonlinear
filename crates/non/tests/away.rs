@@ -8,7 +8,7 @@ use std::io::Read;
 use std::net::TcpListener;
 use std::path::Path;
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -115,21 +115,41 @@ fn a_copy_of_the_data_folder_gets_nobodys_answer() {
 
 #[test]
 fn a_server_is_asked_for_every_quarter_of_a_second_for_five_seconds() {
+    let (pause, wait) = (Duration::from_millis(250), Duration::from_secs(5));
+    // The five seconds begin a moment before the first request is here, and on a busy Mac that can
+    // be a long one. So it is tried again then. One that gives up too early does so each time.
+    let mut spans = Vec::new();
+    while spans.len() < 5 {
+        let span = from_the_first_try_to_the_last(pause, wait);
+        if span >= wait.saturating_sub(pause) {
+            return;
+        }
+        spans.push(span);
+    }
+    panic!("it gave up too early: {spans:?}");
+}
+
+/// Has `non` ask a server that breaks off each time, and holds what is so however busy the Mac is.
+fn from_the_first_try_to_the_last(pause: Duration, wait: Duration) -> Duration {
     let dir = data_folder();
     let times = Arc::new(Mutex::new(Vec::new()));
     let asked = Arc::clone(&times);
+    let (first, has_begun) = mpsc::channel();
     let fake = Fake::without_proof(&dir.path().join("data"), move |_| {
         asked.lock().unwrap().push(Instant::now());
+        let _ = first.send(());
         Answer::HangUp
     });
-    let (pause, wait) = (Duration::from_millis(250), Duration::from_secs(5));
     // How long such a pause takes on this Mac just now, and so how many go into the same time.
     let pauses = thread::spawn(move || {
-        let (begun, mut took) = (Instant::now(), Vec::new());
-        while begun.elapsed() < wait {
-            let since = Instant::now();
-            thread::sleep(pause);
-            took.push(since.elapsed());
+        let mut took = Vec::new();
+        if has_begun.recv().is_ok() {
+            let begun = Instant::now();
+            while begun.elapsed() < wait {
+                let since = Instant::now();
+                thread::sleep(pause);
+                took.push(since.elapsed());
+            }
         }
         took
     });
@@ -138,20 +158,21 @@ fn a_server_is_asked_for_every_quarter_of_a_second_for_five_seconds() {
     let said = run(command, None);
     let took = begun.elapsed();
     assert_eq!(plain(1, &said), NOT_RUNNING);
-    // Each of these is so however busy the Mac is.
     assert!(took >= wait, "{took:?}");
     let times = times.lock().unwrap();
     let tries = times.len();
+    assert!(tries >= 3, "{tries}");
     // At least half as many as there are pauses: 10 on a Mac that has nothing else to do.
     let pauses = pauses.join().unwrap();
-    let least = (pauses.len() / 2).max(3);
+    let least = pauses.len() / 2;
     assert!((least..=21).contains(&tries), "{tries} of {least}");
     // The second try comes a pause after the first one ended. Five seconds later there may only be
     // one more. So this doesn't count how long it takes to start the program.
     let since = |nth: usize| times[nth] - times[0];
     let (second, last_but_one) = (since(1), since(tries - 2));
+    assert!(second >= pause, "{second:?}");
     assert!(
-        last_but_one <= second - pause + wait,
+        last_but_one + pause <= second + wait,
         "{last_but_one:?} and {second:?}"
     );
     // Most of the pauses are as long as they should be.
@@ -166,6 +187,7 @@ fn a_server_is_asked_for_every_quarter_of_a_second_for_five_seconds() {
         "{between:?}, where a pause takes {usual:?}"
     );
     assert!(fake.asked().is_empty());
+    since(tries - 1)
 }
 
 #[test]

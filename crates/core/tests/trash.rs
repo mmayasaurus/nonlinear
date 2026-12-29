@@ -2952,6 +2952,9 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
                     let part = u32::try_from(round).unwrap();
                     let stop = if round < STOPS {
                         whole * part / stops
+                    } else if half.load(Ordering::SeqCst) > HALFWAY {
+                        // Only one that comes before it begins is missing.
+                        Duration::ZERO
                     } else {
                         // Up to a fifth before and after it.
                         *middle.lock().unwrap() * (80 + part % 9 * 5) / 100
@@ -2968,6 +2971,7 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
                     // came too early the next one waits longer, and the other way round.
                     let mut middle = middle.lock().unwrap();
                     match left {
+                        _ if stop.is_zero() => {}
                         Left::Half => *middle = stop,
                         _ if round < STOPS => {}
                         Left::Nothing => *middle = *middle * 21 / 20 + Duration::from_micros(100),

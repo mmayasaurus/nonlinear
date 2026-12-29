@@ -108,21 +108,18 @@ fn the_numbers_fit_into_the_window() {
 /// As long as the window may take to show a board: 150 ms, in the program that the owner has. In a
 /// debug build, and while other work goes on, nobody can say how long that is. So it is also held
 /// against something that takes this Mac about a fifth as long, right after it: three small
-/// questions about each of these issues.
+/// questions about each of these issues. They find it by its number alone, so they never get slow
+/// together with the list.
 #[test]
 fn five_thousand_rows_come_in_under_150_ms() {
     let b = Bench::quick();
     b.fill(5000);
     let small_questions = || {
-        let questions = [
-            "SELECT count(*) FROM issues WHERE id = ?1 AND description LIKE '%nothing%'",
-            "SELECT count(*) FROM issue_labels WHERE issue_id = ?1",
-            "SELECT count(*) FROM comments WHERE issue_id = ?1",
-        ];
         let since = Instant::now();
         let ask = |c: &Connection| {
-            for question in questions {
-                let mut question = c.prepare(question)?;
+            let question = "SELECT count(*) FROM issues WHERE id = ?1 AND title LIKE '%nothing%'";
+            let mut question = c.prepare(question)?;
+            for _ in 0..3 {
                 for issue in 1..=5000 {
                     question.query_row([issue], |r| r.get::<_, i64>(0))?;
                 }
