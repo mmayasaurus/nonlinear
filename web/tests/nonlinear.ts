@@ -9,7 +9,7 @@ import { POLICY } from '../scripts/policy.ts'
 import type { AnswerTo } from '../src/store/calls.ts'
 import { lookPrefs } from '../src/theme/look.ts'
 import type { Op } from '../src/wire/Op.ts'
-import { isOnlySlow } from './said.ts'
+import { isOnlyEnded, isOnlySlow } from './said.ts'
 
 // Everything that a test of a screen needs: a real server with a test copy of its own, agents
 // that work in it, and windows on it.
@@ -315,7 +315,7 @@ export const test = base.extend<Tools, Shared>({
         says(`${message.type()}: ${message.text()}`)
       })
       page.on('requestfailed', (request) => {
-        if (!mayComplain) says(`failed: ${new URL(request.url()).pathname}`)
+        if (!mayComplain && !isOnlyEnded(request)) says(`failed: ${new URL(request.url()).pathname}`)
       })
       page.on('pageerror', (error) => {
         says(`error: ${error.message}`)
