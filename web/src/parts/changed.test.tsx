@@ -131,6 +131,9 @@ test('a place that isn’t in this text any more marks nothing', () => {
   const gone: ChangedPlace[] = [{ line: 0, was: 'a', now: 'Other words' }, { line: 90, was: null, now: 'far' }]
   expect(drawn(text, gone)).toBe(drawn(text, []))
   expect(stillThere(text, [...gone, ...places])).toEqual(places)
+  // Somebody has written on behind it.
+  expect(stillThere('A b.\nC', [{ line: 0, was: null, now: 'A b.' }, { line: 0, was: null, now: 'A b.\n' }, { line: 1, was: 'D', now: 'C' }])).toHaveLength(3)
+  expect(stillThere('A b. And c.\nC d', [{ line: 0, was: null, now: 'A b.' }, { line: 1, was: 'D', now: 'C' }])).toEqual([])
 })
 
 test('signs that turn the writing around move no mark', () => {

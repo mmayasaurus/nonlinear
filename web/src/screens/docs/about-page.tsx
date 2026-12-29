@@ -6,6 +6,7 @@ import { dayInWords, useClock, When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
 import { dayAt } from '../../parts/days.ts'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
@@ -36,20 +37,23 @@ export interface AboutProps extends Pick<PageChanges, 'onOwner' | 'onOnlyOwnerWr
   /** The button in the column itself. It is only there where the column covers its other one. */
   onClose: () => void
   closeRef: Ref<HTMLButtonElement>
+  /** Where the focus goes with the column, if the page goes or another one is opened from here. */
+  returnTo: ReturnTo
   off?: string | undefined
 }
 
 /** What else there is to know about a page: who has it open, whose it is and until when it is
     good, what has a link to it, and what became of it. It stands beside the page until its button
     is pressed again. */
-export function About({ page, about, crew, ownerName, faceOf, what, onVersions, onClose, closeRef, onOwner, onOnlyOwnerWrites, onCheck, off }: AboutProps) {
+export function About({ page, about, crew, ownerName, faceOf, what, onVersions, onClose, closeRef, returnTo, onOwner, onOnlyOwnerWrites, onCheck, off }: AboutProps) {
   const face = (name: string, size: number) => <Portrait name={name === 'owner' ? ownerName : name} face={faceOf(name)} owner={name === 'owner'} size={size} silent />
   const owner = usePicked(page.owner, (to) => onOwner(page.id, to))
   const onlyOwner = usePicked(page.only_owner_writes, (to) => onOnlyOwnerWrites(page.id, to))
   const until = usePicked<string | null | undefined>(typeof page.checked === 'object' && 'until' in page.checked ? page.checked.until : undefined, (to) => onCheck(page.id, to ?? null, ''))
+  const box = useGoesAway<HTMLElement>(returnTo)
   const problem = owner.problem ?? onlyOwner.problem ?? until.problem
   return (
-    <aside className="docs-about" aria-label={`About this ${what}`} aria-busy={about === undefined}>
+    <aside ref={box} className="docs-about" aria-label={`About this ${what}`} aria-busy={about === undefined}>
       <Scroller label={`About this ${what}`} className="docs-about-scroll">
         <span className="docs-about-close">
           <IconButton ref={closeRef} icon="close" iconSize={17} label="Close this column" onPress={onClose} />

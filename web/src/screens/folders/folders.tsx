@@ -303,6 +303,7 @@ function OpenedNote({ entry, useNote, usePageVersions, onGone, seen, hrefOf, ...
           setAtVersions(false)
         }}
         pages={linked}
+        returnTo={() => document.querySelector<HTMLElement>('.folder-open')}
         ownerName={props.ownerName}
         faceOf={props.faceOf}
         off={props.textOff}

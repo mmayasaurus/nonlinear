@@ -227,6 +227,20 @@ test.describe('a note', () => {
     await expect(field(page)).toBeFocused()
   })
 
+  test('says why it isn’t saved, also while somebody writes on', async ({ page }) => {
+    await open(page, { open: IDEAS, fails: '' })
+    await asText(page)
+    await page.keyboard.type('Mine')
+    await expect(page.getByRole('alert')).toContainText('What you wrote isn’t saved yet.')
+    await expect(field(page)).toBeFocused()
+    await page.keyboard.type(' and more')
+    await expect(field(page)).toHaveValue(/Mine and moreWhat I want/)
+    await meanwhile(page, 'works')
+    await page.keyboard.type('.')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.locator('.docs-page-facts')).toContainText('Saved in the file')
+  })
+
   test('what another program took out stands where it was, and comes back with one press', async ({ page }) => {
     await open(page, { open: IDEAS, out: '' })
     await expect(page.locator('.docs-strip')).toContainText('Another program took out 2 of your lines, just now.')

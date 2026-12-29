@@ -1,4 +1,4 @@
-import { devices, expect, test, type Page } from '@playwright/test'
+import { devices, expect, test, type Locator, type Page } from '@playwright/test'
 import { enter, expectNoBarriers, heldIn, MOST, openGallery, openStill, palettes, press, pointAt, twice, until } from './gallery.ts'
 import { letters, words } from './texts.ts'
 import { expectBigEnough, expectNothingCutOff, looks } from './well-made.ts'
@@ -391,6 +391,18 @@ test.describe('what an agent changed', () => {
     await expect(page.getByRole('group', { name: 'How claims work, the text' })).toContainText('Anyone after that hears who has it.')
   })
 
+  test('a place that the owner wrote in isn’t counted, also if the server still names it', async ({ page }) => {
+    await open(page, { page: 'changed', raw: '' })
+    await more(page, 'Show as text')
+    const field = asText(page)
+    await field.fill((await field.inputValue()).replace('is told who has it.', 'is told who has it. And I wrote on.'))
+    await button(page, 'New page').focus()
+    await expect(sent(page)).toHaveCount(1)
+    await more(page, 'Show as a page')
+    await expect(page.locator('.docs-strip')).toContainText('agent-d changed 2 places')
+    await expect(page.locator('.page-place')).toHaveCount(2)
+  })
+
   test('the owner’s words aren’t saved yet: the message says that they still have it, and they write nothing over', async ({ page }) => {
     await open(page, { page: 'changed' })
     await more(page, 'Show as text')
@@ -705,6 +717,15 @@ test.describe('both changed the same paragraph', () => {
     await expect(panel(page)).toBeFocused()
   })
 
+  test('after the first of two the other one has the focus, also if the page needs a fresh look', async ({ page }) => {
+    await open(page, { page: 'both', due: '' })
+    await meanwhile(page, 'both-again')
+    await expect(panel(page)).toHaveCount(2)
+    await panel(page).first().getByRole('button', { name: 'Leave it' }).press('Enter')
+    await expect(panel(page)).toHaveCount(1)
+    await expect(panel(page)).toBeFocused()
+  })
+
   test('as text the question stands above it', async ({ page }) => {
     await open(page, { page: 'both' })
     await more(page, 'Show as text')
@@ -900,6 +921,92 @@ test.describe('only me', () => {
   })
 })
 
+test('a page that only the owner sees asks for a fresh look, too, as the list says', async ({ page }) => {
+  await open(page, { page: 'private', due: '' })
+  await expect(line(page, 'What I’m not sure about, needs a fresh look')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Is this page still right?' })).toBeVisible()
+  await button(page, 'No, it needs work…').click()
+  await page.getByRole('textbox', { name: 'What is wrong with it?' }).fill('Too short')
+  await button(page, 'Only keep my words').click()
+  await expect(page.locator('.docs-needs-work')).toContainText('Too short')
+})
+
+// Every place of these pages where a button, a line or a part goes away while it has the focus, and
+// who has it then. Those with a test of their own (the trash, the marks, the name, the list, the
+// column "About this page" in the smallest window) aren't here.
+test.describe('the focus is somewhere when what had it goes', () => {
+  const name = (page: Page) => title(page, 'How claims work').getByRole('button')
+  const press = (page: Page, what: string) => button(page, what).press('Enter')
+  const goes: [string, Record<string, string>, (page: Page) => Promise<void>, (page: Page) => Locator][] = [
+    ['“Back” from what is wrong', { page: '4' }, async (page) => {
+      await press(page, 'No, it needs work…')
+      await press(page, 'Back')
+    }, (page) => page.getByRole('region', { name: 'Is this page still right?' })],
+    ['“Save it” at a text', { page: '1', fails: '' }, async (page) => {
+      await more(page, 'Show as text')
+      await asText(page).fill('Mine')
+      await button(page, 'New page').focus()
+      await expect(button(page, 'Save it')).toBeVisible()
+      await meanwhile(page, 'works')
+      await press(page, 'Save it')
+      await expect(button(page, 'Save it')).toHaveCount(0)
+    }, name],
+    ['“Save it” at a name', { page: '1', fails: '' }, async (page) => {
+      await name(page).press('Enter')
+      await page.getByRole('textbox', { name: 'Name of this page' }).fill('How claims go')
+      await page.keyboard.press('Enter')
+      await expect(button(page, 'Save it')).toBeVisible()
+      await meanwhile(page, 'works')
+      await press(page, 'Save it')
+      await expect(button(page, 'Save it')).toHaveCount(0)
+    }, (page) => title(page, 'How claims go').getByRole('button')],
+    ['“Put them back”', { page: 'out' }, async (page) => {
+      await press(page, 'Put them back')
+    }, (page) => title(page, 'What counts as quiet').getByRole('button')],
+    ['“Leave them out”', { page: 'out' }, async (page) => {
+      await press(page, 'Leave them out')
+    }, (page) => title(page, 'What counts as quiet').getByRole('button')],
+    ['the marks, because words are written that aren’t saved', { page: 'changed' }, async (page) => {
+      await button(page, 'Hide the marks').focus()
+      await meanwhile(page, 'taken-back')
+    }, name],
+    ['the way to another page beside the text', { page: '1', about: '' }, async (page) => {
+      await page.getByRole('complementary').getByRole('link', { name: 'Writing a good brief' }).press('Enter')
+    }, (page) => title(page, 'Writing a good brief').getByRole('button')],
+    ['the way to another page in the text', { page: '1' }, async (page) => {
+      await more(page, 'Show as text')
+      await asText(page).fill('See [[Writing a good brief]].')
+      await button(page, 'New page').focus()
+      await more(page, 'Show as a page')
+      await page.getByRole('group', { name: 'How claims work, the text' }).getByRole('link').press('Enter')
+    }, (page) => title(page, 'Writing a good brief').getByRole('button')],
+    ['the column beside a page that goes', { page: '1', about: '' }, async (page) => {
+      await page.getByRole('complementary').getByRole('switch').focus()
+      await meanwhile(page, 'open-goes')
+    }, (page) => line(page, 'Writing a good brief, needs a fresh look')],
+    ['the versions of a page that goes', { page: '1', versions: '' }, async (page) => {
+      await button(page, 'Put this one back').focus()
+      await meanwhile(page, 'open-goes')
+    }, (page) => page.locator('.docs-open')],
+  ]
+  for (const [what, look, does, has] of goes) {
+    test(what, async ({ page }) => {
+      await open(page, look)
+      await does(page)
+      await expect(has(page)).toBeFocused()
+    })
+  }
+})
+
+test('the versions close when their page goes, and the next page shows itself', async ({ page }) => {
+  await open(page, { page: '1', versions: '' })
+  await meanwhile(page, 'open-goes')
+  await expect(title(page, 'This page isn’t there any more')).toBeVisible()
+  await line(page, 'Writing a good brief, needs a fresh look').click()
+  await expect(title(page, 'Writing a good brief')).toBeVisible()
+  await expect(page.getByRole('region', { name: /^Versions of/ })).toHaveCount(0)
+})
+
 test.describe('all versions', () => {
   const all = (page: Page) => page.getByRole('region', { name: 'Versions of How claims work' })
   const version = (page: Page, name: string) => page.getByRole('listbox', { name: 'Versions' }).getByRole('option', { name })
@@ -970,6 +1077,23 @@ test.describe('the trash', () => {
     await expect.poll(() => hasFocus(page)).toBe('4')
     await expect(page.locator('.toast')).toContainText('“How claims work” is in the trash')
   })
+
+  for (const [what, id, moves, says, next] of [
+    ['a page of one’s own in it', '1', 'own-inside', '3 pages inside it go along.', 'Writing a good brief'],
+    ['a page that others see in one’s own', 'private', 'sixth-inside-own', '1 page inside it goes along.', 'How another tracker sends issues'],
+  ] as const) {
+    test(`${what} goes along, the question says so, and it isn’t the next page`, async ({ page }) => {
+      await open(page, { page: id })
+      // The list is that with a page of one's own.
+      if (id === '1') await open(page, { page: 'private' }).then(() => line(page, 'How claims work').click())
+      await meanwhile(page, moves)
+      await more(page, 'Put it in the trash…')
+      const ask = page.getByRole('dialog', { name: /^Put this page in the trash/ })
+      await expect(ask).toContainText(says)
+      await ask.getByRole('button', { name: 'Put in the trash' }).click()
+      await expect(title(page, next)).toBeVisible()
+    })
+  }
 
   test('its answer takes nobody away from the page that they went to meanwhile', async ({ page }) => {
     await open(page, { page: '3' })

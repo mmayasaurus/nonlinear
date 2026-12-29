@@ -1,9 +1,10 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock, when, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { ChangedPlace } from '../../parts/changed.ts'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import type { PageHref } from '../../parts/markdown.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
@@ -27,6 +28,8 @@ export interface VersionsProps {
   /** Back to the page. */
   onClose: () => void
   pages?: PageHref | undefined
+  /** Where the focus goes if the page goes meanwhile. */
+  returnTo: ReturnTo
   ownerName: string
   faceOf: (name: string) => string | null
   off?: string | undefined
@@ -34,7 +37,7 @@ export interface VersionsProps {
 
 /** All versions of a page at the left, and at the right the one that is chosen beside the page as it
     is now. Pieces that belong together stand at the same height. */
-export function Versions({ page, name, usePageVersions, onPutBack, onClose, pages, ownerName, faceOf, off }: VersionsProps) {
+export function Versions({ page, name, usePageVersions, onPutBack, onClose, pages, returnTo, ownerName, faceOf, off }: VersionsProps) {
   const [chosen, setChosen] = useState<number | null>(null)
   const { versions, compare } = usePageVersions(page, chosen)
   // At first the one before the page as it is now.
@@ -43,11 +46,11 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
   const one = versions?.find(({ version }) => version === chosen)
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('back')
-  const box = useRef<HTMLElement>(null)
+  const box = useGoesAway<HTMLElement>(returnTo)
   useLayoutEffect(() => {
     // The button that led here has gone.
     if (document.activeElement === null || document.activeElement === document.body) box.current?.focus()
-  }, [])
+  }, [box])
   const isNow = one !== undefined && one === newest
   const face = (who: string, size: number) =>
     who === 'outside' ? <Icon name="same" size={size} /> : <Portrait name={who === 'owner' ? ownerName : who} face={faceOf(who)} owner={who === 'owner'} size={size} silent />

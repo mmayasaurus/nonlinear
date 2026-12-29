@@ -22,12 +22,13 @@ test('no page is lost: not one whose page is gone, and not one that lies in itse
 })
 
 test('when a page goes with all that lies in it, the next one is looked at, else the one before', () => {
-  const tree = inTree([page(1), page(2, 1), page(3, 1), page(4)])
-  expect(ids(nextTo(tree, 1))).toEqual([4])
-  expect(ids(nextTo(tree, 2))).toEqual([3, 4, 1])
-  expect(ids(nextTo(tree, 4))).toEqual([3, 2, 1])
-  expect(nextTo(inTree([page(1), page(2, 1)]), 1)).toEqual([])
-  expect(ids(nextTo(tree, 3))).toEqual([4, 2, 1])
+  const next = (pages: PageLine[], id: number) => ids(nextTo(fromTop(inTree(pages)), id, insideOf(inTree(pages), id)))
+  const all = [page(1), page(2, 1), page(3, 1), page(4)]
+  expect(next(all, 1)).toEqual([4])
+  expect(next(all, 2)).toEqual([3, 4, 1])
+  expect(next(all, 4)).toEqual([3, 2, 1])
+  expect(next([page(1), page(2, 1)], 1)).toEqual([])
+  expect(next(all, 3)).toEqual([4, 2, 1])
 })
 
 test('pages that only the owner sees are a group of their own, and none of the others stands in one', () => {

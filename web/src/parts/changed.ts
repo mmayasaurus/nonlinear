@@ -139,7 +139,8 @@ const startsOf = (text: string) => [0, ...[...text.matchAll(/\n/g)].map(({ index
 function isThere({ line, was, now }: ChangedPlace, text: string, starts: readonly number[]): boolean {
   const start = starts[line]
   if (now === null) return was !== null && line <= starts.length
-  return start !== undefined && text.startsWith(now, start)
+  // Whole lines of it: behind the same words somebody can have written on.
+  return start !== undefined && text.startsWith(now, start) && (now.endsWith('\n') || /^\r?(?:\n|$)/.test(text.slice(start + now.length, start + now.length + 2)))
 }
 
 /** Those of the places that are still in this text. Where somebody has written since then,

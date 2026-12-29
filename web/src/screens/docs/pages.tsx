@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
@@ -10,7 +10,7 @@ import { Refused } from '../said/refused.tsx'
 import { Article } from './article.tsx'
 import type { OldVersions, OpenPage, PageChanges, PageLine } from './made-of.ts'
 import { PageTree, type PageTreeRef } from './page-tree.tsx'
-import { fromTop, insideOf, inGroups, nextTo } from './tree.ts'
+import { fromTop, insideOf, inGroups, inTree, nextTo } from './tree.ts'
 import { Versions } from './versions.tsx'
 import './docs.css'
 
@@ -52,17 +52,26 @@ export interface PagesProps extends PageChanges {
 /** What a page is called until somebody has given it a name: right after it is made. */
 const NEW = 'New page'
 
+/** The name of the page that is open, or its place, which hands the focus on once that is here. */
+const placeOfPage = () => {
+  const place = document.querySelector<HTMLElement>('.docs-open')
+  return place?.querySelector<HTMLElement>('.docs-name-words') ?? place
+}
+
 /** The pages of one project: the list of them at the left, and the page that is open. It goes
     below the head of the project. */
 export function Pages(props: PagesProps) {
   const { pages, open, onOpen, onNew, off } = props
   const { shared, own: ownPages } = useMemo(() => inGroups(pages), [pages])
-  const tree = useMemo(() => [...shared, ...ownPages], [shared, ownPages])
+  /** From top to bottom, as the list shows them. */
+  const listed = useMemo(() => [...fromTop(shared), ...fromTop(ownPages)], [shared, ownPages])
+  /** As they lie in each other, whoever sees them. They go along with each other that way. */
+  const whole = useMemo(() => inTree(pages), [pages])
   /** The page that was open last. Without one in the address it stays, as long as it is there. */
   const [last, setLast] = useState(open)
   if (open !== null && open !== last) setLast(open)
   const kept = last !== null && pages.some(({ id }) => id === last) ? last : null
-  const shown = useStaysOpen(open === null ? (kept === null ? null : String(kept)) : String(open), pages.length === 0 ? undefined : String(tree[0]?.id))
+  const shown = useStaysOpen(open === null ? (kept === null ? null : String(kept)) : String(open), pages.length === 0 ? undefined : String(listed[0]?.id))
   /** With little room: somebody looks at the list, and the page waits behind it. */
   const [isAtList, setAtList] = useState(false)
   const list = useRef<PageTreeRef>(null)
@@ -86,9 +95,9 @@ export function Pages(props: PagesProps) {
     cameBack.current = false
     document.querySelector<HTMLElement>('.docs-open .docs-name-words')?.focus()
   })
-  const now = useRef({ open, tree })
+  const now = useRef({ open, listed })
   useLayoutEffect(() => {
-    now.current = { open, tree }
+    now.current = { open, listed }
   })
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('new')
@@ -119,11 +128,19 @@ export function Pages(props: PagesProps) {
     ;(place?.querySelector<HTMLElement>('.docs-name-words') ?? place)?.focus()
   }, [open, isAtList])
 
+  const id = shown === null ? null : Number(shown)
+  const name = pages.find((page) => page.id === id)?.name
+  const isLost = props.isVersionsOpen && name === undefined
+  const closeVersions = useEffectEvent(() => {
+    props.onVersions(false)
+  })
+  // The page went while its versions showed. The next one shows itself, and not its versions.
+  useEffect(() => {
+    if (isLost) closeVersions()
+  }, [isLost])
   if (isNothing) {
     return <None onMake={make} {...{ isSending, off, refused }} />
   }
-  const id = shown === null ? null : Number(shown)
-  const name = pages.find((page) => page.id === id)?.name
   const linked = (to: string) => {
     const page = pages.find((one) => one.name === to)
     return page && props.hrefOf(page)
@@ -143,11 +160,13 @@ export function Pages(props: PagesProps) {
         pages={linked}
         ownerName={props.ownerName}
         faceOf={props.faceOf}
+        returnTo={placeOfPage}
         off={off}
       />
     )
   }
   const isAtPage = open !== null && !isAtList
+  const inside = id === null ? [] : insideOf(whole, id)
   return (
     <Panes>
       <section ref={left} className="docs-list" data-behind={isAtPage || undefined} aria-label="Pages">
@@ -175,7 +194,7 @@ export function Pages(props: PagesProps) {
             key={id}
             {...props}
             id={id}
-            inside={insideOf(tree, id).length}
+            inside={inside.length}
             linked={linked}
             onList={() => {
               setAtList(true)
@@ -189,9 +208,10 @@ export function Pages(props: PagesProps) {
             returnTo={() => {
               // In a narrow window the list isn't there. The name of the next page has the focus,
               // or the place of the page, which hands it on once that is here.
-              const place = document.querySelector<HTMLElement>('.docs-open')
-              if (left.current?.checkVisibility() === false) return place?.querySelector<HTMLElement>('.docs-name-words') ?? place
-              const next = nextTo(tree, id)[0] ?? tree[0]?.page
+              if (left.current?.checkVisibility() === false) return placeOfPage()
+              // It is still there, and somebody pressed a link to another one: that has it then.
+              if (now.current.open !== id && now.current.listed.some((page) => page.id === id)) return placeOfPage()
+              const next = nextTo(listed, id, inside)[0] ?? listed[0]
               if (!next) return null
               list.current?.focusOn(next.id)
               // The line has it by now, unless it is far down and isn't drawn yet. Then the
@@ -202,12 +222,12 @@ export function Pages(props: PagesProps) {
             onGo={(name) => {
               own.current.add(id)
               setGoneHere(id)
-              for (const page of insideOf(tree, id)) own.current.add(page.id)
+              for (const page of inside) own.current.add(page.id)
               toast({ text: `“${name}” is in the trash`, icon: 'trash' })
               // Whoever went to another page meanwhile stays there.
               if (now.current.open !== open) return
-              const here = new Set(fromTop(now.current.tree).map((page) => page.id))
-              const next = nextTo(tree, id).find((page) => here.has(page.id))
+              const here = new Set(now.current.listed.map((page) => page.id))
+              const next = nextTo(listed, id, inside).find((page) => here.has(page.id))
               if (next) onOpen(next.id)
             }}
           />

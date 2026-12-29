@@ -45,7 +45,8 @@ export function DocsScreens() {
   const [store] = useState(madeUp)
   const [all, setAll] = useState<readonly PageView[]>(() =>
     first.map((one) => {
-      const view = one.id === named?.id ? named.view(one) : viewOf(one)
+      const made = one.id === named?.id ? named.view(one) : viewOf(one)
+      const view = from.has('due') && one.id === named?.id ? { ...made, checked: { due: later(today, { days: -3 }) } } : made
       return one.id === 1 && from.has('about') ? { ...view, here: [{ name: 'agent-a', doing: 'Reading for TST-14' }] } : view
     }),
   )
@@ -121,6 +122,13 @@ export function DocsScreens() {
     'third-goes': () => {
       goes(3)
     },
+    // A page that everybody sees lies in one that only the owner sees, and the other way round.
+    'sixth-inside-own': () => {
+      change(6, { parent: 12 })
+    },
+    'own-inside': () => {
+      change(12, { parent: 1 })
+    },
     'fourth-inside': () => {
       change(4, { parent: 1 })
     },
@@ -138,6 +146,18 @@ export function DocsScreens() {
     },
   })
 
+  // The links are those of the app: they lead to a page by its address.
+  const goTo = useEffectEvent(() => {
+    const [, id] = /^#page-(\d+)$/.exec(window.location.hash) ?? []
+    if (id !== undefined) setOpen(Number(id))
+  })
+  useEffect(() => {
+    window.addEventListener('hashchange', goTo)
+    return () => {
+      window.removeEventListener('hashchange', goTo)
+    }
+  }, [])
+
   function usePage(id: number, needsAbout: boolean): OpenPage {
     const page = all.find((one) => one.id === id)
     const name = useWriting(store, id, 'name', page?.name ?? '', (to) => {
@@ -147,7 +167,7 @@ export function DocsScreens() {
       // As the core does it: it finds the places again in the new text, and leaves out those in
       // which somebody has written.
       const lines = to.split('\n')
-      const places = page?.changed?.places.flatMap((place) => {
+      const places = from.has('raw') ? page?.changed?.places : page?.changed?.places.flatMap((place) => {
         const line = lines.indexOf(place.now ?? '')
         return line < 0 ? [] : [{ ...place, line }]
       })

@@ -105,7 +105,7 @@ export function Article(props: ArticleProps) {
     // The place of the page has kept the focus for it.
     if (document.activeElement?.matches('.docs-open')) nameWords.current?.focus()
   }, [])
-  const due = typeof checked === 'object' && 'due' in checked && !page.private && !note ? checked.due : null
+  const due = typeof checked === 'object' && 'due' in checked && !note ? checked.due : null
   // The marks say where in this very text something was changed, and so do the questions. In words
   // of the owner's that the server doesn't have yet, nobody could say that.
   const canMark = !isAsText && text.value === page.text
@@ -121,12 +121,15 @@ export function Article(props: ArticleProps) {
         face={faceOf(one.author)}
         ownerName={ownerName}
         onSettle={(how) => props.onSettle(id, one.id, how)}
-        returnTo={() => box.current?.querySelector<HTMLElement>('.docs-both') ? box.current.querySelector<HTMLElement>('.docs-panel') : toName()}
+        // The next question of this kind, and no other that stands above it.
+        returnTo={() => box.current?.querySelector('.docs-both')?.closest<HTMLElement>('.docs-panel') ?? toName()}
         off={textOff}
       />
     ),
   }))
   const inText = [...questions, ...(leftOut ? leftOutSlots(leftOut) : [])]
+  /** A note is saved while somebody writes on in it, so a no comes then, too, and has to be said. */
+  const isRefusedNote = note !== undefined && text.state !== undefined && 'says' in text.state && text.state.state === 'refused'
   // The lines above the text of a file are shown by themselves, so all others move up.
   const above = note?.above ?? 0
   const cut = (all: string) => (above === 0 ? all : all.split('\n').slice(above).join('\n'))
@@ -197,14 +200,14 @@ export function Article(props: ArticleProps) {
                 />
               </span>
             </div>
-            {needsWork && !page.private && (
+            {needsWork && (
               <p className="docs-needs-work">
                 <span className="unseen">What you said is wrong with it: </span>
                 <Icon name="comment" size={17} />
                 <Words>{needsWork.text}</Words>
               </p>
             )}
-            <NotSavedYet writing={name} what="The new name" isQuiet={isSaving || isIn === 'name' || name.value.trim() === ''} off={textOff} />
+            <NotSavedYet writing={name} what="The new name" isQuiet={isIn === 'name' || name.value.trim() === ''} {...{ isSaving }} returnTo={toName} off={textOff} />
             {/* Always there, so that VoiceOver says what comes. It says it once: the time beside it
                 moves on every minute. */}
             <p role="status" className="unseen">
@@ -303,7 +306,7 @@ export function Article(props: ArticleProps) {
                 />
               )}
             </div>
-            <NotSavedYet writing={text} what="What you wrote" isQuiet={isSaving || isIn === 'text'} off={textOff} />
+            <NotSavedYet writing={text} what="What you wrote" isQuiet={isIn === 'text' && !isRefusedNote} {...{ isSaving }} returnTo={toName} off={textOff} />
           </div>
         </Scroller>
       </article>
@@ -314,6 +317,7 @@ export function Article(props: ArticleProps) {
             onAbout(false)
           }}
           closeRef={aboutCloses}
+          returnTo={() => (aboutOpens.current?.isConnected ? aboutOpens.current : returnTo())}
           onOwner={props.onOwner}
           onOnlyOwnerWrites={props.onOnlyOwnerWrites}
           onCheck={props.onCheck}
@@ -326,19 +330,38 @@ export function Article(props: ArticleProps) {
 interface NotSavedProps {
   writing: Writing
   what: string
-  /** Somebody is still writing there, or it is on its way. That is nothing to speak of yet. */
+  /** Somebody is still writing there. That is nothing to speak of yet. */
   isQuiet: boolean
+  /** Neither is what is on its way, unless somebody pressed "Save it". */
+  isSaving: boolean
+  returnTo: ReturnTo
   off?: string | undefined
 }
 
 /** Words that the server doesn't have, and why, with the way to save them. While all goes well it
     says nothing: a page is saved by itself. */
-function NotSavedYet({ writing: { isWritten, state, saveShown }, what, isQuiet, off }: NotSavedProps) {
-  if (!isWritten || isQuiet) return null
+function NotSavedYet({ writing, isQuiet, isSaving, ...rest }: NotSavedProps) {
+  const [isAsked, setAsked] = useState(false)
+  if (isAsked && !isSaving) setAsked(false)
+  if (!writing.isWritten || (isSaving ? !isAsked : isQuiet)) return null
   return (
-    <div className="docs-not-saved">
+    <SaveIt
+      {...rest}
+      {...{ writing, isSaving }}
+      onSave={() => {
+        setAsked(true)
+        writing.saveShown()
+      }}
+    />
+  )
+}
+
+function SaveIt({ writing: { state }, what, isSaving, onSave, returnTo, off }: Omit<NotSavedProps, 'isQuiet'> & { onSave: () => void }) {
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  return (
+    <div ref={box} className="docs-not-saved">
       <Refused what={`${what} isn’t saved yet.`}>{state && 'says' in state ? state.says : 'Your words are kept as a draft.'}</Refused>
-      <Button size="small" off={off} onPress={saveShown}>
+      <Button size="small" off={off} isPending={isSaving} onPress={onSave}>
         Save it
       </Button>
     </div>

@@ -32,7 +32,8 @@ export function inTree(pages: readonly PageLine[]): readonly Branch[] {
 }
 
 /** The pages of a list: those that others see, too, and below them the owner's own. Each part is
-    a tree by itself, so a page never stands under one that somebody else can't see. */
+    a tree by itself, so a page never stands under one that somebody else can't see. That is only for
+    showing them. What lies in what is asked of `inTree` of them all. */
 export function inGroups(pages: readonly PageLine[]): { shared: readonly Branch[]; own: readonly Branch[] } {
   return { shared: inTree(pages.filter((page) => !page.private)), own: inTree(pages.filter((page) => page.private)) }
 }
@@ -52,11 +53,10 @@ export function insideOf(tree: readonly Branch[], id: number): PageLine[] {
   return []
 }
 
-/** The pages to look at once this one is gone with all that lies in it, the best one first: those
-    below, and then those above. */
-export function nextTo(tree: readonly Branch[], id: number): PageLine[] {
-  const all = fromTop(tree)
-  const goes = new Set([id, ...insideOf(tree, id).map((page) => page.id)])
+/** The pages to look at once this one is gone, the best one first: those below in the list, and then
+    those above. `inside`: what goes along with it, which can stand in the other group. */
+export function nextTo(all: readonly PageLine[], id: number, inside: readonly PageLine[]): PageLine[] {
+  const goes = new Set([id, ...inside.map((page) => page.id)])
   const at = all.findIndex((page) => page.id === id)
   return [...all.slice(at + 1), ...all.slice(0, Math.max(at, 0)).reverse()].filter(({ id: one }) => !goes.has(one))
 }

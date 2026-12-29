@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useClock } from '../../parts/ago.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -44,6 +44,12 @@ export function Check({ page, due, writing, onCheck, onKeepWords, onIssue, onNot
   const { sent, taken, typed, isOwn } = useSentIt(isSending)
   const box = useGoesAway<HTMLElement>(returnTo, isOwn)
   const steps = { today, due, writing, off, typed }
+  const wasWrong = useRef(false)
+  useLayoutEffect(() => {
+    // "Back" has gone with its step. The question has the focus, and none of its answers.
+    if (wasWrong.current && !isWrong) box.current?.focus()
+    wasWrong.current = isWrong
+  }, [isWrong, box])
   return (
     <Panel ref={box} label={isWrong ? 'What is wrong with it?' : 'Is this page still right?'}>
       {isWrong ? (
