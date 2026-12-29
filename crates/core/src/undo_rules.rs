@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::CoreError;
+use crate::accounts::why_it_stays;
 use crate::edit_rules::{Kind, changed_by};
 use crate::label_join::{is_of_a_join, wears};
 
@@ -23,6 +24,8 @@ pub(crate) enum Way {
     Tie,
     /// An issue goes back to its team.
     Team,
+    /// An account gets back its name.
+    Account,
     /// Something comes out of the trash.
     PutBack,
     /// Or goes there again.
@@ -56,9 +59,11 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("create_issue", Ok(())),
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
+    ("move_crew", Ok(())),
     ("place", Ok(())),
     ("put_back", Ok(())),
     ("relate", Ok(())),
+    ("rename_account", Ok(())),
     ("rename_crew", Ok(())),
     ("set_status", Ok(())),
     ("stuck", Ok(())),
@@ -185,6 +190,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "empty_trash",
         Err("What was removed for good can't be taken back."),
     ),
+    // What is said of it goes by what has become of it since.
+    ("remove_account", Err(GONE_ACCOUNT)),
     // ---- Settings ----
     ("count_tokens", Err(SETTING)),
     ("set_pref", Err(SETTING)),
@@ -194,6 +201,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ),
     ("set_second_backup_folder", Err(SETTING)),
     // ---- What agents and Nonlinear do for themselves ----
+    ("after_going_back", Err(OWN)),
     ("ask_for_handoffs", Err(OWN)),
     ("asked_from", Err(OWN)),
     ("backup.failed", Err(OWN)),
@@ -202,6 +210,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("cut_off", Err(OWN)),
     ("finish_emptying", Err(OWN)),
     ("forget_old_replies", Err(OWN)),
+    ("go_back", Err(OWN)),
     ("note_hooks", Err(HOOKS)),
     ("note_watched", Err(OWN)),
     ("replace_keys", Err(OWN)),
@@ -214,14 +223,16 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("sign_off", Err(OWN)),
     ("sign_on", Err(OWN)),
     ("system_notice", Err(OWN)),
+    ("take_away_leftover", Err(OWN)),
     ("told", Err(OWN)),
     ("trouble", Err(OWN)),
 ];
 
 const CLOSED: &str = "This only closed a notice, so there is nothing to take back.";
 const NEW: &str = "Something new can't be taken back. Put it in the trash instead.";
-const ACCOUNT: &str = "A new account can't be taken back. It stays in the list, and its folder with it. Choose \
-     another one for each agent that is on it.";
+const ACCOUNT: &str =
+    "A new account can't be taken back. Remove it on the page \"AI accounts\" instead.";
+const GONE_ACCOUNT: &str = "The end of an account can't be taken back.";
 const HOOKS: &str = "This can't be taken back here, because it is in the settings of another program. Add or take \
      away the hooks on the page about the crew instead.";
 const SETTING: &str = "A setting can't be taken back. Set it to what it was instead.";
@@ -246,6 +257,7 @@ fn way(kind: &str) -> Way {
         "issue.relate" => Way::Untie,
         "issue.unrelate" => Way::Tie,
         "issue.team" => Way::Team,
+        "account.rename" => Way::Account,
         "owner.name" => Way::Called,
         "label.join" | "label.unjoin" => Way::Joined,
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
@@ -316,7 +328,8 @@ impl Verdict {
                  actor = 'owner',
                  iif(kind = 'ask.answer' AND json_valid(after),
                      ifnull((SELECT crew_id IS NULL FROM asks WHERE id = events.after ->> 'ask'),
-                            0), 0)
+                            0), 0),
+                 iif(json_valid(before), before ->> 'account', NULL)
              FROM events WHERE id >= ?1 ORDER BY id",
         )?;
         let mut rows = statement.query((step, GONE))?;
@@ -362,6 +375,9 @@ impl Verdict {
             }
             match kind.as_str() {
                 "issue.status" => moved.push((id, issue)),
+                "account.remove" if refused == Some(GONE_ACCOUNT) => {
+                    refused = Some(why_it_stays(conn, row.get(9)?)?);
+                }
                 "issue.trash" | "issue.put_back" if !along => {
                     binned.insert(issue);
                 }

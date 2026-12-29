@@ -7,7 +7,7 @@ import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { answerOnItsWay, checkOnItsWay } from '../../parts/on-its-way.ts'
+import { answerOnItsWay, checkOnItsWay, commentOnItsWay } from '../../parts/on-its-way.ts'
 import { answerDraft, Question } from '../../parts/question.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { toast, useBelowToasts } from '../../parts/toast.tsx'
@@ -17,6 +17,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import { DropFiles } from '../files/drop.tsx'
 import { Files } from '../files/files.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
+import { finished } from '../waiting/sort.ts'
 import { Activity } from './activity.tsx'
 import { asRow } from './as-row.ts'
 import { Facts } from './facts.tsx'
@@ -176,6 +177,7 @@ function OneIssue(props: IssuePageProps) {
                   <FirstTies {...ties} />
                   <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name)} />
                   <Activity
+                    commentIsGoing={commentOnItsWay(writing.unsaved, issue.id)}
                     days={days}
                     isMore={props.isMoreHistory ?? false}
                     people={people}
@@ -238,11 +240,9 @@ function Foot({ children }: { children: ReactNode }) {
 /** For a change that has no words to put away. */
 const nothing = () => undefined
 
-/** Which check it is: when the work was finished that waits for a check now. The drafts of a
-    check go by it, so that words about one piece of work never stand at the next. An issue
-    that was put there by hand has nobody's last words: then it is the issue as a whole. */
+/** The same check, and the same drafts, as under "Waiting on you". */
 export function checkedSince(issue: IssueView): number {
-  return finishedBy(issue)?.at ?? issue.created_at
+  return finished(issue).finishedAt
 }
 
 /** Whether its title is out of sight above. Then the head of the page says it. */

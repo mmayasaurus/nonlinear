@@ -532,7 +532,10 @@ function Accounts({ accounts, setAccounts, crew, writing, off }: AccountsProps) 
                 send(() => {
                   const family = own_key ? 'GLM' : 'Claude'
                   const guide = own_key ? 'https://example.com/guide' : null
-                  const added: AccountView = { id: 100 + accounts.length, version: null, label, program, own_key, family, signed_in: 'no', installed: true, own_folder: true, guide }
+                  const added: AccountView = {
+                    id: 100 + accounts.length, version: null, label, program, own_key, family, signed_in: 'no', installed: true, own_folder: true, guide,
+                    at_work: [], held: null, sign_out_warning: null,
+                  }
                   setAccounts((now) => [...now, added])
                   if (!own_key) setSigningIn((now) => [...now, label])
                   then()

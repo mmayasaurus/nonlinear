@@ -305,6 +305,29 @@ test('the Mac isn’t asked before a yes, and each answer of both windows does w
   expect(await asked(page)).toEqual(['open settings', 'leave it off'])
 })
 
+test('going back needs a new press when the counts change under a finger or a key', async ({ page }) => {
+  await openStill(page, 'GoBack')
+  const ask = page.getByRole('dialog', { name: /^Go back to / })
+  const go = ask.getByRole('button', { name: /^Go back to / })
+  await settled(page)
+  for (const [key, count] of [['Enter', 10], ['Space', 11], ['pointer', 12]] as const) {
+    await page.clock.runFor(1500)
+    await pointAt(page, go)
+    await go.focus()
+    if (key === 'pointer') await page.mouse.down()
+    else await page.keyboard.down(key)
+    await page.evaluate(() => window.dispatchEvent(new Event('another-comment')))
+    await expect(ask).toContainText(`${String(count)} comments`)
+    await page.clock.runFor(1500)
+    if (key === 'pointer') await page.mouse.up()
+    else await page.keyboard.up(key)
+    expect(await asked(page)).toEqual([])
+  }
+  await page.clock.runFor(1500)
+  await go.press('Enter')
+  expect(await asked(page)).toEqual(['go back {"issues":2,"comments":12,"others":31}'])
+})
+
 test('going back says what is lost and what is kept, and nothing can stop or repeat it halfway', async ({ page }) => {
   await open(page, 'GoBackCounting')
   const ask = page.getByRole('dialog', { name: /^Go back to / })

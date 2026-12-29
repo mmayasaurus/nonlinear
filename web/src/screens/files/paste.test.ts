@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { isTextPaste, pastedFiles } from './drop.tsx'
+import { isTextPaste, pastedFiles, taken } from './drop.tsx'
 
-// That the page of an issue goes by these two is tried in WebKit: tests/files.spec.ts and
+// That the page of an issue goes by these is tried in WebKit: tests/files.spec.ts and
 // tests/issue.spec.ts.
 
 class Field extends EventTarget {
@@ -9,6 +9,16 @@ class Field extends EventTarget {
     return selector.split(', ').includes('textarea') ? this : null
   }
 }
+
+/** What the web view gives along with a paste or a drop. A folder is among the files as well. */
+const copied = (files: File[], folders: File[] = []) => ({
+  files: [...files, ...folders],
+  items: [...files, ...folders].map((file) => ({
+    kind: 'file',
+    getAsFile: () => file,
+    webkitGetAsEntry: () => ({ isDirectory: folders.includes(file) }),
+  })),
+}) as unknown as DataTransfer
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -21,6 +31,13 @@ test('a field keeps a paste of words and a picture, and gives a picture alone aw
   expect(isTextPaste(new Field(), data('Files', 'text/plain'))).toBe(true)
   expect(isTextPaste(new Field(), data('Files'))).toBe(false)
   expect(isTextPaste(new EventTarget(), data('Files', 'text/plain'))).toBe(false)
+})
+
+test('a folder among the files is told apart, and never taken for one of them', () => {
+  const [log, picture, folder] = [new File(['1'], 'log.txt'), new File(['x'], 'a.png'), new File([], 'screenshots')]
+  expect(taken(copied([log, picture]))).toEqual({ files: [log, picture], folders: 0 })
+  expect(taken(copied([log, picture], [folder]))).toEqual({ files: [log, picture], folders: 1 })
+  expect(taken(copied([], [folder]))).toEqual({ files: [], folders: 1 })
 })
 
 test('pictures that are pasted in the same second get names of their own, also in two pastes', () => {

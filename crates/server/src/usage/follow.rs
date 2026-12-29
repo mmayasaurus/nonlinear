@@ -15,7 +15,7 @@ use tokio::task;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
 use crate::door::{App, without_folder};
-use crate::programs::{family_of, name_of};
+use crate::programs::name_of;
 
 use super::tokens::{Counted, Source, how_many, read_session_files};
 
@@ -191,7 +191,7 @@ pub(crate) fn limits(app: &App) -> Result<Vec<AccountLimits>, CoreError> {
         let known: Option<KnownLimits> = app.store.known_limits(account.program, account.id)?;
         Ok(AccountLimits {
             account: account.id,
-            family: family_of(&account).into(),
+            family: account.family().into(),
             name: account.label,
             program: account.program,
             known,

@@ -163,7 +163,7 @@ struct Known {
     is_odd: bool,
     asked: Option<Instant>,
     /// When the last look began that found out everything until then.
-    last_look: Option<Ms>,
+    last_look: Option<(Ms, Option<Ms>)>,
     /// A look had to leave something out. So something may be missing, and nobody can tell for
     /// sure any more how all of it was at the last one.
     left_out: bool,
@@ -331,15 +331,24 @@ impl GitHub {
             waits: self.asking.patience,
             gives_up: self.asking.gives_up,
         };
-        let (asked_at, began) = (app.store.now(), Instant::now());
+        let began = app.store.elapsed();
         let asked = gate.ask(&self.asking.gh, question, patience).await;
-        let worked = began.elapsed();
+        let (awake, elapsed) = app.store.elapsed();
+        let passed = elapsed - began.1;
+        if let Ok(answer) = &asked {
+            if is_stale(passed, awake - began.0, patience.waits) {
+                // Its turn is again at once. That says nothing about how GitHub is.
+                return Err(No::Answer);
+            }
+            if question.is_about_one()
+                && matches!(answer.status, 200 | 304)
+                && let Some(date) = date_of(answer)
+            {
+                app.store.measured_github_time(date, began);
+            }
+        }
         drop(gate);
         let now = app.store.now();
-        if asked.is_ok() && is_stale(now - asked_at, worked, patience.waits) {
-            // Its turn is again at once. That says nothing about how GitHub is.
-            return Err(No::Answer);
-        }
         let away = Went::Away { since: now };
         let answer = match asked {
             Ok(answer) => answer,
@@ -392,7 +401,8 @@ impl GitHub {
                 .line("GitHub wants to be left alone for a while");
             app.live.name(Part::Teams);
         }
-        no.map_or(Ok((answer, asked_at)), Err)
+        // Only local changes, such as moving an issue by hand, need the Mac's time.
+        no.map_or(Ok((answer, now.saturating_sub(passed))), Err)
     }
 
     // ---- For the window ----
@@ -634,18 +644,13 @@ impl GitHub {
                 Err(No::Answer | No::Save) => known.is_odd,
             };
             match looked {
-                Ok(Some(seen)) => {
+                Ok(seen) => {
                     (known.tag, known.until) = (seen.tag, seen.until);
                     known.left_out |= seen.left_out;
-                    known.last_look = (!known.left_out).then_some(began);
+                    known.last_look = (!known.left_out).then_some((began, seen.answered_at));
                     (known.looked_at, known.gone) = (Some(now), false);
                     // If all of it is wanted again, that is for a team that came since.
                     known.was_whole = false;
-                }
-                // As it was the last time.
-                Ok(None) => {
-                    (known.looked_at, known.gone) = (Some(now), false);
-                    known.last_look = (!known.left_out).then_some(began);
                 }
                 Err(No::Gone) => (known.looked_at, known.gone) = (Some(now), true),
                 Err(No::Answer) => {
@@ -678,12 +683,7 @@ impl GitHub {
     }
 
     /// Looks at one repository, and hands what is new there to the core. Nothing if nothing is.
-    async fn look(
-        &self,
-        app: &Arc<App>,
-        repo: &RepoToAsk,
-        known: &Known,
-    ) -> Result<Option<Seen>, No> {
+    async fn look(&self, app: &Arc<App>, repo: &RepoToAsk, known: &Known) -> Result<Seen, No> {
         let address = |state: &str| {
             let name = &repo.name;
             format!("repos/{name}/pulls?state={state}&sort=updated&direction=desc&per_page=50")
@@ -701,7 +701,8 @@ impl GitHub {
         let tag = known.tag.clone().filter(|_| !repo.whole);
         let mut all = Pulls::default();
         if !self.read(app, address("all"), tag, until, &mut all).await? {
-            return Ok(None);
+            // An unchanged answer can still be the first dated look after going back.
+            all.tag.clone_from(&known.tag);
         }
         let odd = open.odd + all.odd;
         // Once, and not each minute if none can be read.
@@ -718,7 +719,7 @@ impl GitHub {
         let left_out = odd > 0 || open.is_cut_short || (all.is_cut_short && until.is_some());
         // By the first answer: whatever was closed since then was open when it was linked.
         let answered_at = open.answered_at.or(all.answered_at);
-        let answered_at = answered_at.unwrap_or_else(|| app.store.now());
+
         let newest = all.seen.iter().map(|(_, pull)| pull.updated_at).max();
         // Those that came last are first, because they are newer.
         let mut seen = all.seen;
@@ -728,7 +729,7 @@ impl GitHub {
         let about = RepoSeen {
             linked_as: repo.name.clone(),
             whole: repo.whole,
-            answered_at,
+            answered_at: answered_at.unwrap_or_else(|| app.store.now()),
             // Without a time in one of the answers nobody can tell for that one.
             ahead: open.ahead.into_iter().chain(all.ahead).min().flatten(),
             last_look: known.last_look,
@@ -743,14 +744,15 @@ impl GitHub {
             blocking(save).await.map_err(|_| No::Save)?
         };
         match saved {
-            Ok(()) => Ok(Some(Seen {
+            Ok(()) => Ok(Seen {
+                answered_at,
                 tag: all.tag,
                 until: newest.max(until),
                 left_out,
-            })),
+            }),
             // Another repository has this name now.
             Err(CoreError::NotFound(_)) => Err(No::Gone),
-            Err(CoreError::Stopping) => Err(No::Save),
+            Err(CoreError::Stopping | CoreError::GoingBack) => Err(No::Save),
             Err(error) => {
                 self.write_down(app, "saving what GitHub said", &error);
                 Err(No::Save)
@@ -777,9 +779,6 @@ impl GitHub {
             question.only = Some(PULLS);
             question.unless = tag.clone().filter(|_| page == 0);
             let (answer, asked_at) = self.ask(app, &question).await?;
-            if answer.status == 304 {
-                return Ok(false);
-            }
             // GitHub gives whole seconds, and it answered after it was asked. So this is less
             // than the truth, if anything, and what happened there never seems later than it was.
             into.ahead
@@ -787,6 +786,9 @@ impl GitHub {
             if page == 0 {
                 into.answered_at = date_of(&answer);
                 into.tag = answer.header("etag").map(Into::into);
+            }
+            if answer.status == 304 {
+                return Ok(false);
             }
             let (lines, odd) = lines_of::<Line>(&answer.body);
             into.odd += odd;
@@ -875,11 +877,9 @@ impl GitHub {
     }
 }
 
-/// Whether too much time has passed since GitHub was asked to tell when it answered. The Mac's
-/// clock goes on while the Mac sleeps, and the one that counts the work stands still.
-fn is_stale(passed: Ms, worked: Duration, patience: Duration) -> bool {
-    let in_ms = |time: Duration| Ms::try_from(time.as_millis()).unwrap_or(Ms::MAX);
-    passed > in_ms(patience) || passed.saturating_sub(in_ms(worked)) > NAP
+/// An answer that took too long, including a nap, has to be asked for again.
+fn is_stale(passed: Ms, awake: Ms, patience: Duration) -> bool {
+    passed > Ms::try_from(patience.as_millis()).unwrap_or(Ms::MAX) || passed - awake > NAP
 }
 
 /// Follows the linked repositories until the server stops. If `gh` is at work then, nobody
@@ -911,6 +911,7 @@ pub(crate) async fn follow(app: Arc<App>) {
 
 /// What a look has found out for the next one.
 struct Seen {
+    answered_at: Option<Ms>,
     tag: Option<String>,
     until: Option<Ms>,
     left_out: bool,

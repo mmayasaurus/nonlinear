@@ -222,6 +222,7 @@ fn the_plans_say_what_was_heard_last_and_never_a_zero_for_nothing() {
         label: "For work".into(),
         program: AiProgram::Claude,
         own_key: false,
+        usual: false,
     };
     let id = w.s.store.add_account(&owner_ctx(), &work, "f").unwrap();
     let limits = [Limit {
@@ -231,9 +232,7 @@ fn the_plans_say_what_was_heard_last_and_never_a_zero_for_nothing() {
         full_again: Some(w.s.store.now() + DAY),
     }];
     let store = &w.s.store;
-    store
-        .save_limits(AiProgram::Claude, Some(id), &limits)
-        .unwrap();
+    store.save_limits(AiProgram::Claude, id, &limits).unwrap();
     let plans: Vec<AccountLimits> = serde_json::from_value(w.asks(WindowOp::Limits)).unwrap();
     let said: Vec<_> = plans
         .iter()
@@ -248,7 +247,7 @@ fn the_plans_say_what_was_heard_last_and_never_a_zero_for_nothing() {
         .collect();
     let expected = [
         (None, "Claude", None),
-        (Some(id), "Claude", Some(35.0)),
+        (id, "Claude", Some(35.0)),
         (None, "Codex", None),
         (None, "Gemini", None),
     ];

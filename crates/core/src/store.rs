@@ -73,6 +73,9 @@ pub struct Store {
     may_commit: Arc<AtomicBool>,
     /// Nothing is saved any more. Looked at by whoever has just got the writer.
     stopping: AtomicBool,
+    /// Nonlinear is going back to a backup, and takes no changes but its own. Looked at by
+    /// whoever has just got the writer, too.
+    no_changes: Arc<AtomicBool>,
     pub(crate) running: Running,
     pub(crate) news: News,
     /// The words of answers in chats that aren't saved yet.
@@ -85,8 +88,25 @@ pub struct Store {
     /// The owner has been told of that.
     pub(crate) told: AtomicBool,
     pub(crate) home: Home,
+    pub(crate) github_time: Arc<Mutex<Option<crate::pulls::GitHubTime>>>,
     clock: Arc<dyn Clock>,
     limits: Limits,
+}
+
+/// While this is there, the store that gave it takes no changes. See
+/// `Store::take_no_changes`.
+pub(crate) struct NoChanges(Arc<AtomicBool>);
+
+impl Drop for NoChanges {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+impl std::fmt::Debug for NoChanges {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NoChanges")
+    }
 }
 
 /// What makes a request the one it was, so that a saved reply is only ever
@@ -129,6 +149,18 @@ impl<'a> Tx<'a> {
     }
 }
 
+/// A backup can predate the word. Never guess a replacement for a damaged one.
+pub(crate) fn word_in(conn: &Connection) -> Result<Option<String>, CoreError> {
+    let sql = "SELECT value FROM settings WHERE key = 'safe.word'";
+    let word: Option<String> = conn.query_row(sql, [], |row| row.get(0)).optional()?;
+    if let Some(word) = &word
+        && (word.len() != 32 || !word.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    {
+        return Err(CoreError::Internal(WRONG_WORD.into()));
+    }
+    Ok(word)
+}
+
 impl Store {
     /// Whoever opens it calls `start_worked` once everything else has worked too.
     pub fn open(home: Home, clock: Arc<dyn Clock>) -> Result<Store, CoreError> {
@@ -153,6 +185,7 @@ impl Store {
         // Looked for only once, even if the rest is tried again. By then the first try
         // may have added to the log, and it would no longer be as it was found.
         let mut found = None;
+        let unchanged = crate::backup_opened::before_opening(&home.dir);
         let open = || {
             if found.is_none() {
                 found = Some(before_start::look(&home, migrations.len(), clock.now())?);
@@ -166,8 +199,12 @@ impl Store {
             Ok((writer, readers, key_reader))
         };
         let (writer, readers, key_reader) = files::opened_after_clearing(&home.dir, open)
-            .map_err(|e| name_folder(e, &home.dir).at_the_start(&home.dir))?;
+            .map_err(|e| name_folder(e, &home.dir).at_the_start(&home.dir))
+            .map_err(|e| crate::go_back::said_at_a_refused_start(e, &home.dir))?;
         home.database_is_open()?;
+        if unchanged {
+            crate::backup_opened::record_database(&home.dir);
+        }
         // If the history can't be read, everything else still can. The first change says so.
         let newest = newest_event(&writer).unwrap_or_default();
         Ok(Store {
@@ -177,6 +214,8 @@ impl Store {
             naming: Mutex::default(),
             may_commit,
             stopping: AtomicBool::new(false),
+            no_changes: Arc::default(),
+            github_time: Arc::default(),
             running: Running::default(),
             news: News::since(newest),
             chat_words: Mutex::default(),
@@ -216,27 +255,17 @@ impl Store {
     ///
     /// One from before there was such a word gets it now.
     pub fn word_for_names(&self) -> Result<String, CoreError> {
-        let look = |conn: &Connection| -> rusqlite::Result<Option<String>> {
-            let sql = "SELECT value FROM settings WHERE key = 'safe.word'";
-            conn.query_row(sql, [], |row| row.get(0)).optional()
-        };
-        let there = self.read(|conn| Ok(look(conn)?))?;
-        let word = match there {
-            Some(word) => word,
-            None => self.without_history(|tx| {
-                tx.conn.execute(
-                    "INSERT OR IGNORE INTO settings
-                     VALUES('safe.word', lower(hex(randomblob(16))))",
-                    [],
-                )?;
-                Ok(look(tx.conn)?.unwrap_or_default())
-            })?,
-        };
-        // With any other one, two databases could share their names.
-        if word.len() != 32 || !word.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-            return Err(CoreError::Internal(WRONG_WORD.into()));
+        if let Some(word) = self.read(word_in)? {
+            return Ok(word);
         }
-        Ok(word)
+        self.without_history(|tx| {
+            tx.conn.execute(
+                "INSERT OR IGNORE INTO settings
+                 VALUES('safe.word', lower(hex(randomblob(16))))",
+                [],
+            )?;
+            word_in(tx.conn)?.ok_or_else(|| CoreError::Internal(WRONG_WORD.into()))
+        })
     }
 
     /// Whether the data folder is still where it was when it was opened, and the
@@ -263,6 +292,48 @@ impl Store {
         self.stopping.store(true, Ordering::SeqCst);
         drop(lock(&self.writer));
         saved.map(drop)
+    }
+
+    /// From here on nothing that anybody asks for is saved, until what this gives back is
+    /// dropped. For going back to a backup: what somebody did after the backup of now was
+    /// made would be gone without a word. What Nonlinear notes by itself is still saved, and
+    /// everybody can still look.
+    ///
+    /// A save that is under way gets through first, so this waits for it. Refused if it is
+    /// so already.
+    pub(crate) fn take_no_changes(
+        &self,
+    ) -> Result<(NoChanges, crate::left_out::AsItIs), CoreError> {
+        let (no, yes) = (Ordering::SeqCst, Ordering::SeqCst);
+        if self
+            .no_changes
+            .compare_exchange(false, true, yes, no)
+            .is_err()
+        {
+            return Err(CoreError::GoingBack);
+        }
+        let taken = NoChanges(Arc::clone(&self.no_changes));
+        // An upload that has noted its file must finish giving it its name first.
+        let _naming = self.naming.lock().unwrap_or_else(PoisonError::into_inner);
+        let writer = lock(&self.writer);
+        // Housekeeping can end a claim even during the pause. Read it while
+        // the last writer is done and the next one cannot start yet.
+        let current = crate::left_out::AsItIs::read(&writer, self.now()).unwrap_or_default();
+        Ok((taken, current))
+    }
+
+    /// Whether Nonlinear is going back to a backup at this moment, and so takes no changes.
+    pub fn is_going_back(&self) -> bool {
+        self.no_changes.load(Ordering::SeqCst)
+    }
+
+    /// Refuses while Nonlinear goes back to a backup. For what changes something without the
+    /// writer.
+    pub fn takes_changes(&self) -> Result<(), CoreError> {
+        match self.is_going_back() {
+            true => Err(CoreError::GoingBack),
+            false => Ok(()),
+        }
     }
 
     /// The writer, for a change.
@@ -374,11 +445,19 @@ impl Store {
             home,
             ..
         } = self;
+        let unchanged = in_place && crate::backup_opened::unchanged_database(&home.dir);
         drop((readers, key_reader, writer));
         // If the disk can't say, something may be left.
         let is_empty = matches!(home.size(LOG), Ok(None | Some(0)));
         // Once more, because closing can take a while.
-        (in_place && is_empty && home.has_its_database()).then_some(home)
+        if in_place && is_empty && home.has_its_database() {
+            if unchanged {
+                crate::backup_opened::record_database(&home.dir);
+            }
+            Some(home)
+        } else {
+            None
+        }
     }
 
     pub fn limits(&self) -> Limits {
@@ -410,6 +489,7 @@ impl Store {
     pub(crate) fn write_anew(&self) -> Result<(), CoreError> {
         let run = || {
             let writer = self.to_save()?;
+            self.takes_changes()?;
             // SQLite builds the new one among its temporary things, and it is as large as the
             // old one.
             writer.pragma_update(None, "temp_store", "FILE")?;
@@ -432,6 +512,16 @@ impl Store {
     /// What the store's clock says.
     pub fn now(&self) -> Ms {
         self.clock.now()
+    }
+
+    /// Time awake and time including sleep. Neither clock can be set.
+    pub fn elapsed(&self) -> (Ms, Ms) {
+        self.clock.elapsed()
+    }
+
+    /// The store's clock, for another store that has to tell the same time.
+    pub(crate) fn clock(&self) -> Arc<dyn Clock> {
+        Arc::clone(&self.clock)
     }
 
     /// For looking only: changes go through `write`. Everything `f` asks sees
@@ -590,6 +680,10 @@ impl Store {
         let now = self.now();
         if let Some(reply) = earlier_reply(&outer, ctx, asked, now)? {
             return Ok(serde_json::from_str(&reply)?);
+        }
+        // After that: whoever asks again for what was done hears what came of it.
+        if ctx.actor != Actor::System {
+            self.takes_changes()?;
         }
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.
         housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits))?;
@@ -909,14 +1003,17 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
             .dir
             .join(format!("{BEFORE_UPGRADE}-{version}-{number}.db"));
     }
-    // Written under another name first, so a half-made copy is never taken for a
-    // whole one. One left by an earlier failure is only ever half a copy.
-    let partial = home.dir.join(format!("{BEFORE_UPGRADE}.partial"));
-    if partial.try_exists().map_err(failed)? {
-        fs::remove_file(&partial).map_err(failed)?;
+    // A file left under the old temporary name may belong to somebody else.
+    let partial = before_start::unfinished(&home.dir, &[]).map_err(failed)?;
+    copy_database(conn, partial.path(), &home.dir)?;
+    partial
+        .persist_noclobber(&copy)
+        .map_err(|error| failed(error.error))?;
+    sync_folder(&home.dir).map_err(failed)?;
+    if let Some(name) = copy.file_name().and_then(|name| name.to_str()) {
+        crate::backup_opened::note_upgrade(&home.dir, name).map_err(failed)?;
     }
-    copy_database(conn, &partial, &home.dir)?;
-    rename_in(&home.dir, &partial, &copy).map_err(failed)
+    Ok(())
 }
 
 /// How many such copies there are in a data folder. One that the owner made of a copy counts

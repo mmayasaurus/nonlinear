@@ -6,7 +6,14 @@ use serde_json::Value;
 
 /// The names that the page knows, the usual one first, as in `web/src/theme/palettes.ts` and
 /// `fonts.ts`. A test there compares them. Nothing else gets into the page.
-const THEMES: [&str; 4] = ["fleece", "black-sheep", "indigo", "madder"];
+const THEMES: [&str; 6] = [
+    "fleece",
+    "black-sheep",
+    "indigo",
+    "madder",
+    "marigold",
+    "sea-glass",
+];
 const FONTS: [&str; 7] = [
     "atkinson",
     "inter",

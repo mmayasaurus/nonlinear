@@ -90,6 +90,16 @@ fn read_name(name: &str) -> Option<(Ms, u32)> {
     same.then_some((at, number))
 }
 
+/// The time alone can't tell two backups from the same second apart.
+pub(crate) fn time_and_number(snapshot: &Snapshot) -> (Ms, u32) {
+    snapshot
+        .dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(read_name)
+        .unwrap_or((snapshot.at, 1))
+}
+
 /// The times of the snapshots that no longer need to be kept.
 ///
 /// What stays is the newest of each of the 24 newest hours. Of what is older
@@ -216,6 +226,29 @@ pub(crate) fn take_away_emptied(top: &Path, now: Ms, made: &Path) {
         if named.is_some_and(|(at, _)| at <= now) && entry.path() != made {
             // Nothing to do about a failure but to leave it.
             let _ = take_away(&entry.path(), &[]);
+        }
+    }
+}
+
+/// Takes away the copies of snapshots in a folder of backups that was brought into a copy of
+/// a backup: each folder that is named as a snapshot and holds nothing but its database. For
+/// `backups_along.rs`, and never for the backups of a data folder.
+pub(crate) fn take_away_brought(top: &Path, made: &crate::backup_opened::Made) {
+    let Ok(entries) = fs::read_dir(top) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_str().and_then(read_name).is_some()
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            let database = entry.path().join(DATABASE);
+            if made.unchanged(top, &database)
+                && only_these(&entry.path(), &[DATABASE]).is_ok_and(|names| names.is_some())
+            {
+                let _ = take_file(&database);
+            }
+            // Copying may have failed before the database was made.
+            let _ = fs::remove_dir(entry.path());
         }
     }
 }

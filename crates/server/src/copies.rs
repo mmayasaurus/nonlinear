@@ -7,20 +7,19 @@
 //!
 //! The owner finds them in the Finder, and may unpack one, write into it or put something
 //! beside it. That is their work. So nothing in there is ever taken away but a copy that is
-//! still exactly as it was made, and a folder with nothing in it but what the Mac itself
-//! puts in folders.
+//! still exactly as it was made, and a folder with nothing in it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, DirBuilder, DirEntry, File, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use axum::http::StatusCode;
-use nonlinear_core::{CoreError, OF_THE_MAC, Store};
+use nonlinear_core::{CoreError, OF_THE_MAC, Store, kept_in_copies};
 use nonlinear_wire::hex;
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
@@ -31,8 +30,6 @@ use crate::refusal::Refusal;
 
 /// Where they are in the data folder.
 const FOLDER: &str = nonlinear_core::FOR_OTHERS;
-/// What stands before the name of a copy's folder until the copy is whole. The Finder
-/// doesn't show such a folder, and nobody would call one of their own like that.
 const UNFINISHED: &str = ".unfinished-";
 /// The permissions of a copy. One that has others was unlocked, and may be open in an
 /// editor.
@@ -162,11 +159,15 @@ impl Copies {
     /// This can take long, and the data folder can be moved meanwhile. So right before anything
     /// goes, it is asked once more whether that is still in its place.
     pub(crate) fn clear(&self, store: &Store, when: When) -> Left {
+        self.clear_at(store.dir(), when, &|| store.is_in_place())
+    }
+
+    pub(crate) fn clear_at(&self, dir: &Path, when: When, in_place: &dyn Fn() -> bool) -> Left {
         let goes_on = || match when {
             When::Start => !self.stops.load(Ordering::SeqCst),
             When::Stop { until } => Instant::now() < until,
         };
-        let top = store.dir().join(FOLDER);
+        let top = dir.join(FOLDER);
         let mut things = 0;
         // A link could lead to a folder of somebody else's.
         if is_folder(&top) {
@@ -185,38 +186,54 @@ impl Copies {
                 }
                 let name = entry.file_name();
                 let name = name.to_string_lossy();
-                self.clear_one(store, &entry.path(), &name, when, &goes_on);
+                self.clear_one(in_place, &entry.path(), &name, when, &goes_on);
                 let is_new = matches!(when, When::Start) && self.given().contains_key(&*name);
                 things += usize::from(!is_new && !is_free(&entry.path()).unwrap_or(false));
             }
             let _nobody_makes_one = self.given();
-            if store.is_in_place() {
-                take_away_if_empty(&top);
+            if in_place() {
+                let _ = fs::remove_dir(&top);
             }
         }
         Left {
             things,
-            all_seen: goes_on() && store.is_in_place(),
+            all_seen: goes_on() && in_place(),
         }
+    }
+
+    /// How many files in there aren't copies as Nonlinear made them: what the owner has
+    /// unpacked, changed or put there. Nothing is taken away. This reads a copy that was
+    /// touched to its end, so nobody should wait for it who has something else to do.
+    pub(crate) fn changed_by_the_owner(&self, store: &Store) -> usize {
+        let top = store.dir().join(FOLDER);
+        if !is_folder(&top) {
+            return 0;
+        }
+        let mut as_made_still = 0;
+        for entry in fs::read_dir(&top).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let folder = entry.path();
+            if !is_folder(&folder) || hash_in(&name).is_none() {
+                continue;
+            }
+            let known = self.given().get(&*name).copied();
+            let untouched =
+                files_in(&folder).filter(|copy| as_made(known, copy, &name, &|| true).is_some());
+            as_made_still += untouched.count();
+        }
+        kept_in_copies(store.dir()).saturating_sub(as_made_still)
     }
 
     fn clear_one(
         &self,
-        store: &Store,
+        in_place: &dyn Fn() -> bool,
         folder: &Path,
         name: &str,
         when: When,
         goes_on: &dyn Fn() -> bool,
     ) {
         if !is_folder(folder) {
-            return;
-        }
-        if is_unfinished(name) {
-            // Nobody makes one meanwhile, so it is from before.
-            let _nobody_makes_one = self.given();
-            if store.is_in_place() {
-                clear_unfinished(folder);
-            }
             return;
         }
         if hash_in(name).is_none() {
@@ -229,13 +246,13 @@ impl Copies {
             .collect();
         let given = self.given();
         let is_new = matches!(when, When::Start) && given.contains_key(name);
-        if is_new || !store.is_in_place() {
+        if is_new || !in_place() {
             return;
         }
         for (marks, copy) in untouched {
             take_away(&copy, &marks);
         }
-        take_away_if_empty(folder);
+        let _ = fs::remove_dir(folder);
     }
 
     fn given(&self) -> MutexGuard<'_, Given> {
@@ -263,7 +280,7 @@ fn find_or_make(
         };
         let path = top.join(&folder).join(name);
         let marks = if is_free(&top.join(&folder))? {
-            make(kept, &path, &top.join(format!("{UNFINISHED}{first}")))?;
+            make(kept, &path, top)?;
             Some(marks(&path).ok_or(ErrorKind::NotFound)?)
         } else {
             // One that somebody has changed stays as it is: that is their work now.
@@ -277,45 +294,24 @@ fn find_or_make(
     }
 }
 
-/// Makes a copy, which gets its place only when it is whole and marked. Until then it is in
-/// the folder `unfinished`.
-fn make(kept: &Path, path: &Path, unfinished: &Path) -> io::Result<()> {
-    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(ErrorKind::InvalidInput.into());
-    };
-    // One can be there from before that couldn't be taken away.
-    clear_unfinished(unfinished);
-    DirBuilder::new().mode(0o700).create(unfinished)?;
-    let made =
-        copy_and_mark(kept, &unfinished.join(name)).and_then(|()| fs::rename(unfinished, folder));
-    if made.is_err() {
-        clear_unfinished(unfinished);
-    }
-    made
-}
-
-fn copy_and_mark(kept: &Path, path: &Path) -> io::Result<()> {
-    // Only what is in the file: what else belongs to it could say how to open it.
-    let mut to = File::options()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?;
-    io::copy(&mut File::open(kept)?, &mut to)?;
-    to.flush()?;
-    mark_as_downloaded(&to)?;
-    to.set_permissions(Permissions::from_mode(ONLY_READ))
-}
-
-/// Takes away a copy that isn't whole. It was never given to anybody, so nobody has to look
-/// at what is in it.
-fn clear_unfinished(folder: &Path) {
-    if is_folder(folder) {
-        for file in files_in(folder) {
-            let _ = fs::remove_file(file);
-        }
+/// Only give the file its name once it is whole and marked. A temporary
+/// name left by a previous run proves nothing about who owns that file.
+fn make(kept: &Path, path: &Path, top: &Path) -> io::Result<()> {
+    let folder = path.parent().ok_or(ErrorKind::InvalidInput)?;
+    let mut copy = tempfile::Builder::new()
+        .prefix(UNFINISHED)
+        .tempfile_in(top)?;
+    io::copy(&mut File::open(kept)?, &mut copy)?;
+    copy.flush()?;
+    mark_as_downloaded(copy.as_file())?;
+    copy.as_file()
+        .set_permissions(Permissions::from_mode(ONLY_READ))?;
+    DirBuilder::new().mode(0o700).create(folder)?;
+    if let Err(error) = copy.persist_noclobber(path) {
         let _ = fs::remove_dir(folder);
+        return Err(error.error);
     }
+    Ok(())
 }
 
 /// Takes away every copy but those of `still`, and counts the changed ones of `before`.
@@ -337,10 +333,6 @@ fn take_away_others(
         }
         let (folder, name) = (entry.path(), entry.file_name());
         let name = name.to_string_lossy();
-        if is_unfinished(&name) {
-            clear_unfinished(&folder);
-            continue;
-        }
         let hash = hash_in(&name).filter(|_| is_folder(&folder));
         let Some(hash) = hash.filter(|hash| !still.contains(*hash)) else {
             continue;
@@ -351,7 +343,7 @@ fn take_away_others(
                 None => changed += u32::from(before.contains(hash)),
             }
         }
-        take_away_if_empty(&folder);
+        let _ = fs::remove_dir(&folder);
         given.remove(&*name);
     }
     changed
@@ -424,11 +416,6 @@ fn hash_in(folder: &str) -> Option<&str> {
     (is_ours && is_hash(hash)).then_some(hash)
 }
 
-/// Whether this is exactly what `make` calls a folder until the copy is whole.
-fn is_unfinished(folder: &str) -> bool {
-    folder.strip_prefix(UNFINISHED).is_some_and(is_hash)
-}
-
 fn is_hash(text: &str) -> bool {
     text.len() == 32 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
@@ -445,26 +432,6 @@ fn hash_of(path: &Path, goes_on: &dyn Fn() -> bool) -> io::Result<Option<String>
         }
     }
     Ok(None)
-}
-
-/// Takes away a folder that holds nothing, or only what the Mac itself put there. If there is
-/// anything else in it, all of it stays.
-fn take_away_if_empty(folder: &Path) {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return;
-    };
-    let mut of_the_mac = Vec::new();
-    for entry in entries {
-        match entry {
-            Ok(entry) if is_of_the_mac(&entry) => of_the_mac.push(entry.path()),
-            _ => return,
-        }
-    }
-    for file in of_the_mac {
-        let _ = fs::remove_file(file);
-    }
-    // Fails if something has come meanwhile.
-    let _ = fs::remove_dir(folder);
 }
 
 fn is_of_the_mac(entry: &DirEntry) -> bool {
