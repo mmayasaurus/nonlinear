@@ -9,7 +9,7 @@ import { toast } from './parts/toast.tsx'
 import { endsClaim } from './screens/issues/ends.ts'
 import { useAnswer, useBasics, useRow, useStore, useUnshown } from './store/hooks.tsx'
 import { nameOfChange, nameOfField, nameOfKey, nameOfValue } from './store/named.ts'
-import { changesBlockers, changesOf, claimIn, isTyped, statusNumber, writtenIn } from './store/ops.ts'
+import { changesLinks, changesOf, claimIn, isTyped, statusNumber, writtenIn } from './store/ops.ts'
 import { same } from './store/shown.ts'
 import type { Unsaved } from './store/store.ts'
 import { words } from './store/words.ts'
@@ -22,7 +22,7 @@ import type { JsonValue } from './wire/serde_json/JsonValue.ts'
 
 /** Something short that the server refused. What was there is back already, and the reason is
     all that is left to say. */
-const isOnlySaid = ({ state, op }: Unsaved) => state === 'refused' && !changesBlockers(op) && writtenIn(op).length === 0
+const isOnlySaid = ({ state, op }: Unsaved) => state === 'refused' && !changesLinks(op) && writtenIn(op).length === 0
 
 // React Aria puts `data-exiting` on `.veil` (ModalOverlay) and `.pop` (Popover).
 // Every `.popup` Dialog lives inside a `.pop` Popover and never gets `data-exiting` itself.
@@ -225,7 +225,7 @@ function ClashOnIssue({ one, id, onClose, until, byItself }: { one: Clashing; id
   // As the server has it. What the owner has changed besides and what still waits would stand
   // there under somebody else's name.
   const view = useSyncExternalStore(store.subscribe, () => store.said({ view: { id } })) as typeof seen
-  const lines = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
+  const lines = useAnswer({ window: { history: { by: 'everyone', issue: id, before: null, limit: 50 } } }, { issues: [id] })
   // The first one that was shown, and the one that is shown now.
   const [shown, setShown] = useState<{ first: Moment; now: Moment }>()
   const cantLoad = view.isGone || view.problem !== undefined || lines.isGone || lines.problem !== undefined

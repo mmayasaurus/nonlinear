@@ -99,7 +99,7 @@ pub(crate) fn field_words(
 }
 
 /// The names of people as the history keeps them.
-fn people(conn: &Connection, kept: &Value) -> Result<Option<String>, CoreError> {
+pub(crate) fn people(conn: &Connection, kept: &Value) -> Result<Option<String>, CoreError> {
     let mut names = Vec::new();
     for person in kept.as_array().into_iter().flatten() {
         names.extend(match person {

@@ -64,7 +64,7 @@ export const ownRows: OwnRow[] = lines.map(([number, kind, crew, due, helps, hou
   const now = Date.now()
   return {
     ...like(number), id: `TST-${String(number)}`, title, order: i, status_kind: kind, status: statuses.find((one) => one.kind === kind)?.id ?? 1,
-    claim: crew === null ? null : { crew, kind: 'work', since: now - 600_000, last_heard: now - 60_000, running_quiet: false },
+    claim: crew === null ? null : { crew, kind: 'work', since: now - 600_000, last_heard: now - 60_000, running_quiet: false, ends_at: now + 29 * 60_000 },
     due_on: due === null ? null : later(today, { days: due }), finished_at: null, flags: number === 21 ? ['stuck'] : [],
     fields: values([[1, helps], [2, hours], [3, first || null]]),
   }

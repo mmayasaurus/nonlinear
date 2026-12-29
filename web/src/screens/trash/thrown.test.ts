@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Holds } from '../../wire/Holds.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
-import { calledInTrash, heldInWords, keptElsewhere, keyOf, stillThere } from './thrown.ts'
+import { calledInTrash, draftsFor, goesOnlyWith, heldInWords, keptElsewhere, keyOf, stillThere, withoutAccount } from './thrown.ts'
 
 const nothing: Holds = {
   open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
@@ -45,6 +45,15 @@ test('what was put back and thrown away again is another thing', () => {
   expect(keyOf(item({ at: 1 }))).not.toBe(keyOf(item({ at: 2 })))
 })
 
+test('a yes about drafts goes with exactly the things shown, including when each went into the trash', () => {
+  const these = [item({}), item({ kind: 'comment', id: '7' })]
+  const drafts = { these, message: 'Remove these too?', shown: 'first', changed: false }
+  expect(draftsFor([item({}), item({ kind: 'comment', id: '7' })], drafts)).toBe(drafts)
+  expect(draftsFor([item({})], drafts)).toBeUndefined()
+  expect(draftsFor([item({}), item({ kind: 'file', id: '7' })], drafts)).toBeUndefined()
+  expect(draftsFor([item({ at: 2 }), item({ kind: 'comment', id: '7' })], drafts)).toBeUndefined()
+})
+
 test('who still has what is removed for good is said as it is', () => {
   expect(keptElsewhere(null, 0, true)).toBe('No backup has them.')
   // "Too" would say the opposite of the sentence before it.
@@ -71,4 +80,38 @@ test('why something of what was removed is still there is said for each reason, 
     // Not "it is tried again": these never go by themselves.
     '3 files of what you removed for good stay, because they may belong to a newer copy of your data. Nonlinear never removes them by itself.',
   ])
+})
+
+test('what is on an issue or in a team that goes for good, and wasn’t chosen, is named before', () => {
+  const issue = item({})
+  const comment = item({ kind: 'comment', id: '7', title: 'It takes a day', on: 'TST-16' })
+  const elsewhere = item({ kind: 'comment', id: '8', on: 'TST-160' })
+  const file = item({ kind: 'file', id: '3', title: 'wool.png', on: 'TST-16' })
+  const all = [issue, comment, elsewhere, file]
+  expect(goesOnlyWith(all, [])).toEqual([])
+  expect(goesOnlyWith(all, [comment])).toEqual([])
+  expect(goesOnlyWith(all, [issue, comment, file])).toEqual([])
+  expect(goesOnlyWith(all, [issue, file])).toEqual([
+    '“It takes a day” is on TST-16 and goes only together with it. Tick it too, or put it back first.',
+  ])
+  expect(goesOnlyWith(all, [issue])).toEqual([
+    '“It takes a day” and wool.png are on TST-16 and go only together with it. Tick them too, or put them back first.',
+  ])
+  const team = item({ kind: 'team', id: 'TST', title: 'Test' })
+  expect(goesOnlyWith([team, ...all], [team])).toEqual([
+    'TST-16, A title, “It takes a day”, “A title” and 1 more are in the team Test and go only together with it. Tick them too, or put them back first.',
+  ])
+  // Of a chosen issue its own sentence says what is on it.
+  expect(goesOnlyWith([team, issue, comment], [team, issue])).toEqual([
+    '“It takes a day” is on TST-16 and goes only together with it. Tick it too, or put it back first.',
+  ])
+  expect(goesOnlyWith([item({ kind: 'team', id: 'TS', title: 'Other' }), issue], [item({ kind: 'team', id: 'TS', title: 'Other' })])).toEqual([])
+})
+
+test('whoever is back without an AI account is named, with what to do', () => {
+  expect(withoutAccount([])).toBeUndefined()
+  expect(withoutAccount([{ id: 1, name: 'agent-a' }])).toBe('agent-a has no AI account. Choose one under Crew and accounts.')
+  expect(withoutAccount([{ id: 1, name: 'agent-a' }, { id: 2, name: 'agent-b' }])).toBe(
+    'agent-a and agent-b have no AI account. Choose one under Crew and accounts.',
+  )
 })

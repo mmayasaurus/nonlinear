@@ -3,7 +3,7 @@ import { agentChanges } from './agent-changes.ts'
 
 const was = {
   id: 1, name: 'agent-a', family: 'Claude', portrait: 'sheep-white', strengths: 'Tricky logic',
-  account: 'Claude, account 1', teams: ['TST', 'WEB'], teams_in_trash: [],
+  account: 'Claude, account 1', teams: ['TST', 'WEB'], teams_in_trash: [], on_shift: true,
 }
 const now = {
   name: 'agent-a', family: 'Claude', portrait: 'sheep-white', strengths: 'Tricky logic',

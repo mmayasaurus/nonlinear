@@ -1,0 +1,46 @@
+/* Only for the gallery: a place as in the window, for screens that fill it. */
+@layer screens {
+  .chats-window {
+    display: flex;
+    height: 100vh;
+    padding: 8px 8px 8px 238px;
+
+    > main {
+      flex: 1;
+      display: flex;
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      overflow: hidden;
+      --ko: var(--panel);
+    }
+    @media (max-width: 1000px) {
+      padding-left: 224px;
+    }
+  }
+
+  .chats-alone {
+    display: flex;
+    height: 100vh;
+  }
+
+  .chats-column {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-width: 0;
+    background: var(--side);
+
+    + .chats-column {
+      margin-left: 9px;
+    }
+    > .chat {
+      flex: 1 1 0;
+    }
+  }
+  .chats-open:has(> .chats-column + .chats-column) {
+    background: var(--side);
+  }
+}

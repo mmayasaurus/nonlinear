@@ -169,8 +169,16 @@ pub struct NewChatFile {
     pub sha: String,
 }
 
-/// A chat with what was said in it last, the oldest of that first.
+/// The owner's message and the older messages that will go before it, in order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatSent {
+    pub said: i64,
+    pub waiting: Vec<i64>,
+}
+
+/// A chat with what was said in it last, the oldest of that first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ChatPage {
     pub chat: ChatRow,
@@ -180,6 +188,8 @@ pub struct ChatPage {
     pub said: Vec<ChatSaid>,
     /// There are older messages. Ask for them with the number of the first one here.
     pub more: bool,
+    // The last reading from the program, if it gave one.
+    pub limit: Option<crate::LimitView>,
 }
 
 /// How a model is set: each setting by its name. Which ones a model has is its program's
@@ -188,3 +198,154 @@ pub struct ChatPage {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(transparent)]
 pub struct Tuning(pub BTreeMap<String, Value>);
+
+impl Tuning {
+    /// The same after a change: it sets what it names, `null` takes one away, and every
+    /// other one stays.
+    #[must_use]
+    pub fn changed(&self, change: &Self) -> Self {
+        let mut all = self.clone();
+        for (name, value) in &change.0 {
+            if value.is_null() {
+                all.0.remove(name);
+            } else {
+                all.0.insert(name.clone(), value.clone());
+            }
+        }
+        all
+    }
+}
+
+/// The window chooses a model by its number in the server's list. Only the server
+/// makes a `NewChat` with a name and a place.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ChatOp {
+    /// Answers a list of `ModelView`.
+    Models,
+    List(ChatFind),
+    Open {
+        chat: i64,
+        before: Option<i64>,
+    },
+    /// Answers the number of the chat.
+    New {
+        model: u32,
+    },
+    /// Answers ChatSent, even if the message has to wait.
+    Say {
+        chat: i64,
+        words: String,
+        files: Vec<NewChatFile>,
+    },
+    /// Like AskAgain, gives the oldest waiting message first. Otherwise
+    /// gives the new answer's number, or null if none began.
+    GoOn {
+        chat: i64,
+    },
+    AskAgain {
+        chat: i64,
+    },
+    Stop {
+        chat: i64,
+    },
+    /// Only what the owner changed. Every setting that isn't named stays as it is, whatever
+    /// this window knows of it. `null` takes one back to its usual.
+    Tune {
+        chat: i64,
+        tuning: Tuning,
+        /// `null`: they stay as they are.
+        instructions: Option<String>,
+    },
+    Model {
+        chat: i64,
+        model: u32,
+    },
+    Rename {
+        chat: i64,
+        name: String,
+    },
+    Usual {
+        model: u32,
+        tuning: Tuning,
+    },
+    /// The numbers of the chats with a program, even a quiet one.
+    WhoWorks,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ModelView {
+    pub id: u32,
+    pub name: String,
+    pub place: ChatPlace,
+    pub can: Vec<ChatSetting>,
+    pub usual: Tuning,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatStep {
+    pub value: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum ChatSetting {
+    Steps {
+        name: String,
+        label: String,
+        steps: Vec<ChatStep>,
+        usual: String,
+    },
+    Switch {
+        name: String,
+        label: String,
+        says: String,
+        on: bool,
+    },
+    Pick {
+        name: String,
+        label: String,
+        says: String,
+        choices: Vec<ChatStep>,
+        usual: String,
+    },
+    Number {
+        name: String,
+        label: String,
+        says: String,
+        from: f64,
+        to: f64,
+        usual: f64,
+    },
+    Words {
+        name: String,
+        label: String,
+        says: String,
+        usual: String,
+    },
+}
+
+/// What one window follows for all of its chats. A whole piece replaces what was
+/// there for this answer. Every other piece goes behind the previous one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(untagged)]
+pub enum ChatNews {
+    Words {
+        chat: i64,
+        said: i64,
+        piece: u32,
+        words: String,
+        whole: bool,
+    },
+    State {
+        chat: i64,
+        state: ChatState,
+    },
+}

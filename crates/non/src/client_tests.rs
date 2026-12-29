@@ -2,16 +2,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use nonlinear_wire::{Notice, NoticeAsk, Op, Place};
+use nonlinear_wire::{FolderId, Notice, NoticeAsk, Op, Place};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::{Client, ClientError, SignedIn};
+use crate::fake::{self, Answer, Fake, Seen};
 use crate::from_where::{Attachable, look};
-use fake::{Answer, Fake, Seen};
-
-#[path = "../tests/common/fake.rs"]
-mod fake;
 
 const SHORT: Duration = Duration::from_millis(600);
 const LONG: Duration = Duration::from_secs(5);
@@ -64,6 +61,28 @@ fn calls(seen: &[Seen]) -> Vec<Value> {
 }
 
 #[test]
+fn the_sandbox_can_refuse_the_first_look() {
+    let home = home();
+    let _fake = Fake::on(home.path(), |_| Answer::ok(json!(null)));
+    let mut client = Client::new(home.path().into());
+    let why =
+        client.open_with(|_, _| Err(ureq::Error::Io(std::io::ErrorKind::PermissionDenied.into())));
+    assert!(
+        matches!(why,Err(ClientError::Words(message)) if message.contains("Carry on") && message.contains("sandbox"))
+    );
+}
+
+#[test]
+fn a_sandbox_isnt_a_missing_server() {
+    let denied = ureq::Error::Io(std::io::ErrorKind::PermissionDenied.into());
+    let said = super::reply(Err(denied), SHORT);
+    assert!(
+        matches!(said, Err(ClientError::Words(ref why)) if why.contains("seems to be running") && why.contains("Carry on") && why.contains("non mcp")),
+        "{said:?}"
+    );
+}
+
+#[test]
 fn a_call_has_a_key_a_place_and_an_id_of_its_own() {
     let home = home();
     let fake = Fake::on(home.path(), |_| Answer::ok(json!(7)));
@@ -85,6 +104,23 @@ fn a_call_has_a_key_a_place_and_an_id_of_its_own() {
     let health: Vec<Seen> = fake.seen().into_iter().filter(Seen::is_health).collect();
     assert_eq!(health.len(), 1);
     assert_eq!(health[0].header("authorization"), None);
+}
+
+#[test]
+fn a_key_file_without_numbers_still_goes_by_name() {
+    let home = home();
+    let _server = Fake::on(home.path(), |_| Answer::ok(json!(1)));
+    let mut client = Client::new(home.path().into());
+    client.crew = Some((
+        nonlinear_wire::FolderId::of(home.path()).unwrap(),
+        2,
+        "AGENT-A".into(),
+    ));
+    assert_eq!(
+        client.sign_in(Some("agent-a"), LONG).unwrap(),
+        SignedIn::Crew
+    );
+    assert_eq!(client.key().unwrap().0, "key-of-a");
 }
 
 #[test]
@@ -205,6 +241,308 @@ fn after_a_break_the_key_is_looked_up_again() {
     assert_eq!(asked[1].header("authorization"), Some("Bearer new-key"));
 }
 
+fn numbered_home(dir: &TempDir) -> PathBuf {
+    let home = dir.path().join("home");
+    fs::create_dir(&home).unwrap();
+    let keys = json!({"crew:1":"AGENT-A", "AGENT-A":"key-of-a"});
+    fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+    fs::write(home.join("read.key"), "key-to-read").unwrap();
+    home
+}
+
+#[test]
+fn a_stop_after_the_key_was_found_is_a_change_only_if_the_lock_goes_too() {
+    let dir = home();
+    let home = dir.path();
+    let _server = Fake::on(home, |_| Answer::ok(Value::Null));
+    let mut client = Client::new(home.into());
+    client.sign_in(None, LONG).unwrap();
+    assert!(client.local_crew_key("agent-a").unwrap().is_some());
+
+    // A normal stop takes only the server's file away.
+    fs::rename(home.join("server.json"), home.join("before")).unwrap();
+    let sign_in = |client: &mut Client| client.sign_in(Some("agent-a"), Duration::ZERO);
+    assert!(matches!(sign_in(&mut client), Err(ClientError::NotRunning)));
+    fs::rename(home.join("nonlinear.lock"), home.join("old")).unwrap();
+    let answer = sign_in(&mut client);
+    assert!(
+        matches!(answer, Err(ClientError::FolderChanged)),
+        "{answer:?}"
+    );
+}
+
+#[test]
+fn a_run_keeps_its_number_while_the_folder_cant_be_read() {
+    let dir = TempDir::new().unwrap();
+    let home = numbered_home(&dir);
+    let fake = Fake::on(&home, |_| Answer::ok(Value::Null));
+    let mut client = Client::new(home.clone());
+    client.bind((fake.file.folder, 1, "AGENT-A".into()));
+    let lock = home.join("nonlinear.lock");
+    let away = home.join("away");
+    fs::rename(&lock, &away).unwrap();
+    let local = client.local_crew_key("agent-a");
+    fs::rename(&away, &lock).unwrap();
+    let keys = json!({
+        "crew:1":"AGENT-B", "AGENT-B":"key-of-a",
+        "crew:2":"AGENT-A", "AGENT-A":"other"
+    });
+    fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+    client.sign_in(Some("agent-a"), LONG).unwrap();
+    assert_eq!(client.signed_key().as_deref(), Some("key-of-a"));
+    assert!(local.is_err());
+}
+
+fn rejected() -> Answer {
+    Answer::Json(
+        401,
+        json!({"message":nonlinear_core::UNKNOWN_KEY,"detail":null}),
+    )
+}
+
+#[test]
+fn a_cached_key_stays_in_its_folder_even_on_the_same_port() {
+    let dir = TempDir::new().unwrap();
+    let home = numbered_home(&dir);
+    let fake = Fake::on(&home, |_| rejected());
+    let mut client = client(&home);
+    fake::go_back(&home);
+    let error = client.call(&place(), view(), LONG).unwrap_err();
+    let failed = crate::words::failed(error, &crate::args::Command::SignOff);
+    assert!(
+        failed.message.contains("data folder changed"),
+        "{}",
+        failed.message
+    );
+    assert!(fake.asked().is_empty());
+}
+
+#[test]
+fn a_lost_reply_is_still_lost_when_the_key_lookup_fails_after_a_401() {
+    for replaced in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let home = numbered_home(&dir);
+        let here = home.clone();
+        let mut first = true;
+        let fake = Fake::on(&home, move |_| {
+            if std::mem::take(&mut first) {
+                return Answer::HangUp;
+            }
+            if replaced {
+                fake::go_back(&here);
+            } else {
+                fs::write(here.join("keys.json"), "?").unwrap();
+            }
+            rejected()
+        });
+        let error = client(&home).call(&place(), Op::SignOff, LONG).unwrap_err();
+        assert!(matches!(error, ClientError::Later(_)), "{error:?}");
+        let failed = crate::words::failed(error, &crate::args::Command::SignOff);
+        let reason = if replaced {
+            "data folder changed"
+        } else {
+            "keys.json"
+        };
+        assert!(
+            failed.message.contains(reason) && failed.message.contains("isn't known"),
+            "{}",
+            failed.message
+        );
+        assert_eq!(fake.asked().len(), 2);
+    }
+}
+
+#[test]
+fn a_broken_or_unreadable_401_doesnt_settle_a_lost_request() {
+    let errors = [true, false].map(|broken| {
+        let dir = TempDir::new().unwrap();
+        let home = numbered_home(&dir);
+        let here = home.clone();
+        let mut first = true;
+        let fake = Fake::on(&home, move |_| {
+            if std::mem::take(&mut first) {
+                return Answer::HangUp;
+            }
+            fs::write(here.join("keys.json"), "?").unwrap();
+            if broken {
+                fs::write(here.join("server.json"), "?").unwrap();
+                Answer::Bytes(b"HTTP/1.1 401 No\r\nContent-Length: 20\r\n\r\n{".to_vec())
+            } else {
+                Answer::Json(401, Value::Null)
+            }
+        });
+        let error = client(&home)
+            .call(&place(), Op::SignOff, SHORT)
+            .unwrap_err();
+        assert_eq!(fake.asked().len(), 2);
+        error
+    });
+    assert!(
+        matches!(
+            errors,
+            [
+                ClientError::Lost { running: false },
+                ClientError::Unclear {
+                    status: Some(401),
+                    ..
+                }
+            ]
+        ),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn a_folder_change_after_an_unreadable_401_keeps_the_loss() {
+    let dir = TempDir::new().unwrap();
+    let home = numbered_home(&dir);
+    let here = home.clone();
+    let mut first = true;
+    let _fake = Fake::on(&home, move |_| {
+        if std::mem::take(&mut first) {
+            return Answer::HangUp;
+        }
+        fake::go_back(&here);
+        Answer::Json(401, Value::Null)
+    });
+    let error = client(&home).call(&place(), Op::RunsOn, LONG).unwrap_err();
+    assert!(
+        matches!(error, ClientError::Later(ref why) if matches!(**why, ClientError::FolderChanged)),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn looking_up_a_new_key_after_a_401_keeps_the_loss_too() {
+    let dir = TempDir::new().unwrap();
+    let home = numbered_home(&dir);
+    let here = home.clone();
+    let mut sent = 0;
+    let fake = Fake::without_proof(&home, move |seen| {
+        if seen.is_health() {
+            let file = nonlinear_wire::ServerFile::read(&here).unwrap();
+            if sent == 2 {
+                // The folder changes as the client reopens with the new key.
+                fake::go_back(&here);
+            }
+            return fake::health(&file, seen);
+        }
+        sent += 1;
+        if sent == 1 {
+            return Answer::HangUp;
+        }
+        let keys = json!({"crew:1":"AGENT-A", "AGENT-A":"new-key"});
+        fs::write(here.join("keys.json"), keys.to_string()).unwrap();
+        rejected()
+    });
+    let on = Op::SignOn {
+        hooked: false,
+        wrapped: true,
+        take_over: false,
+    };
+    let error = client(&home).call(&place(), on, LONG).unwrap_err();
+    assert!(
+        matches!(error, ClientError::Later(ref why) if matches!(**why, ClientError::FolderChanged)),
+        "{error:?}"
+    );
+    assert_eq!(fake.asked().len(), 2);
+}
+
+#[test]
+fn a_retirement_lookup_never_takes_a_number_to_another_folder() {
+    let dir = TempDir::new().unwrap();
+    let home = numbered_home(&dir);
+    let here = home.clone();
+    let mut reading = false;
+    let fake = Fake::without_proof(&home, move |seen| {
+        if seen.is_health() {
+            let file = nonlinear_wire::ServerFile::read(&here).unwrap();
+            if reading {
+                fake::go_back(&here);
+            }
+            return fake::health(&file, seen);
+        }
+        if reading {
+            return Answer::ok(json!("agent-b"));
+        }
+        reading = true;
+        rejected()
+    });
+    let mut client = client(&home);
+    client.inherited = true;
+    let error = client.call(&place(), view(), LONG).unwrap_err();
+    let failed = crate::words::failed(error, &crate::args::Command::SignOff);
+    assert!(
+        failed.message.contains("data folder changed"),
+        "{}",
+        failed.message
+    );
+    assert_eq!(fake.asked().len(), 1);
+}
+
+#[test]
+fn a_refused_numbered_key_can_still_be_in_the_file() {
+    let home = home();
+    let keys = json!({"crew:1":"AGENT-A", "AGENT-A":"key-of-a"});
+    fs::write(home.path().join("keys.json"), keys.to_string()).unwrap();
+    let mut calls = 0;
+    let fake = Fake::on(home.path(), move |_| {
+        calls += 1;
+        if calls == 3 {
+            return Answer::HangUp;
+        }
+        Answer::Json(
+            401,
+            json!({"stand_down":null,"message":nonlinear_core::UNKNOWN_KEY,
+            "detail":null,"notice":null}),
+        )
+    });
+    let mut client = client(home.path());
+    let mut messages = Vec::new();
+    for (op, lost) in [(view(), false), (Op::RunsOn, false), (view(), true)] {
+        let error = client.call(&place(), op, LONG).unwrap_err();
+        assert_eq!(error.is_unsure(), lost);
+        let Some(ClientError::Refused(body)) = error.refusal() else {
+            panic!("the key was refused");
+        };
+        assert!(
+            body.message
+                .contains("may have been retired. Ask the owner"),
+            "{}",
+            body.message
+        );
+        assert!(!body.message.contains("keys.json"));
+        assert_eq!(body.detail["crew_gone"], true);
+        messages.push(body.message);
+    }
+    assert_eq!(messages[0], messages[2]);
+    let asked = fake.asked();
+    assert_eq!(asked.len(), 4);
+    assert_eq!(asked[2].body, asked[3].body);
+}
+
+#[test]
+fn a_refused_read_key_does_not_ask_about_retirement_again() {
+    let home = home();
+    fs::write(home.path().join("keys.json"), "{}").unwrap();
+    let fake = Fake::on(home.path(), |_| {
+        Answer::Json(
+            401,
+            json!({"stand_down":null,"message":nonlinear_core::UNKNOWN_KEY,
+            "detail":null,"notice":null}),
+        )
+    });
+    let mut client = Client::new(home.path().into());
+    client.inherited = true;
+    client.crew = Some((FolderId::of(home.path()).unwrap(), 1, "AGENT-A".into()));
+    assert_eq!(
+        client.sign_in(Some("agent-a"), LONG).unwrap(),
+        SignedIn::Unknown
+    );
+    assert_eq!(client.retired(&place(), "agent-a"), None);
+    assert_eq!(fake.asked().len(), 1);
+}
+
 #[test]
 fn an_answer_with_a_status_is_final() {
     let home = home();
@@ -235,7 +573,7 @@ fn nobody_is_followed_to_another_address() {
         });
         let refused = client(home.path()).call(&place(), view(), LONG);
         assert!(
-            matches!(refused, Err(ClientError::Unclear(_))),
+            matches!(refused, Err(ClientError::Unclear { .. })),
             "{refused:?}"
         );
     }
@@ -302,14 +640,21 @@ fn an_answer_that_never_comes_is_waited_for_once() {
 #[test]
 fn without_a_server_it_gives_up_in_time() {
     let home = home();
-    let gives_up = |what: &str| {
+    let gives_up = |what: &str, silent: bool| {
         let since = Instant::now();
         let mut client = Client::new(home.path().into());
         let none = client.sign_in(Some("agent-a"), SHORT);
-        assert!(
-            matches!(none, Err(ClientError::NotRunning)),
-            "{what}: {none:?}"
-        );
+        if silent {
+            assert!(
+                matches!(&none, Err(ClientError::Words(why)) if why.starts_with("Nonlinear doesn't answer.")),
+                "{none:?}"
+            );
+        } else {
+            assert!(
+                matches!(none, Err(ClientError::NotRunning)),
+                "{what}: {none:?}"
+            );
+        }
         let took = since.elapsed();
         assert!(
             took >= SHORT - Duration::from_millis(250),
@@ -318,13 +663,13 @@ fn without_a_server_it_gives_up_in_time() {
         // Far less than the 5 seconds that it waits otherwise.
         assert!(took < Duration::from_secs(4), "{what}: {took:?}");
     };
-    gives_up("no server.json");
+    gives_up("no server.json", false);
     let _silent = Fake::without_proof(home.path(), |_| Answer::Silence);
-    gives_up("somebody who says nothing");
+    gives_up("somebody who says nothing", true);
     let mut gone = _silent.file.clone();
     gone.port = 1;
     fake::write_server_file(home.path(), &gone);
-    gives_up("nobody at that port");
+    gives_up("nobody at that port", false);
 }
 
 #[test]
@@ -567,7 +912,10 @@ fn an_answer_that_cant_be_read_doesnt_say_what_was_done() {
         let unclear = client(home.path())
             .call(&place(), view(), LONG)
             .unwrap_err();
-        assert!(matches!(unclear, ClientError::Unclear(_)), "{unclear:?}");
+        assert!(
+            matches!(unclear, ClientError::Unclear { .. }),
+            "{unclear:?}"
+        );
         assert!(unclear.is_unsure());
     }
     assert!(!ClientError::NotRunning.is_unsure());

@@ -18,19 +18,49 @@ else
   args=(install webkit)
 fi
 
+hosted=false
 if [ -n "${INSTALL_WEBKIT_CMD:-}" ]; then
   cmd=("$INSTALL_WEBKIT_CMD" "${args[@]}")
 else
-  # A try that ran out of time leaves `apt-get` going: it runs as root, and we can't end it.
-  # The next try waits for it then, or it would be refused at once. Only on GitHub's own
-  # computers, because this is a setting of the whole computer.
-  if [ "$os" = Linux ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
-    echo "DPkg::Lock::Timeout \"$((limit * 4 / 5))\";" | sudo tee /etc/apt/apt.conf.d/90-wait-for-lock
-  fi
   cmd=(npx playwright "${args[@]}")
+  if [ "$os" = Linux ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+    hosted=true
+    archives=/var/cache/apt/archives
+    mirrors=/etc/apt/apt-mirrors.txt
+    cache="$RUNNER_TEMP/webkit-debs"
+    restored=0
+    if [ -d "$cache" ]; then
+      # APT checks partial downloads against the hashes in the signed index.
+      # In the finished folder it can take a file by size alone.
+      sudo mkdir -p "$archives/partial"
+      restored=$(find "$cache" -maxdepth 1 -type f -name '*.deb' \
+        -exec sudo install -p -m 644 -o _apt -t "$archives/partial" {} + -print | wc -l)
+      mv "$cache" "$cache-restored"
+    fi
+    printf 'Restored %d packages for APT to check.\n' "$restored"
+  fi
 fi
 
 run_with_limit() {
+  if "$hosted"; then
+    # Playwright runs as us, but starts apt-get as root. Let systemd stop the
+    # whole group, even if Playwright exits before apt-get lets go of the lock.
+    # Start npx with the runner's PATH and count any repair against this try.
+    sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --same-dir \
+      --setenv="PATH=$PATH" --setenv=CI=true --expand-environment=no \
+      ${PLAYWRIGHT_BROWSERS_PATH+"--setenv=PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH"} \
+      ${XDG_CACHE_HOME+"--setenv=XDG_CACHE_HOME=$XDG_CACHE_HOME"} \
+      --property=RuntimeMaxSec="$limit" --property=TimeoutStopSec="$grace" -- /bin/bash -ec '
+        if [ "$1" -gt 1 ]; then
+          echo "Finishing any interrupted package installs."
+          sudo dpkg --configure -a || true
+          sudo apt-get install --fix-broken --no-remove -y
+        fi
+        shift
+        exec "$@"
+      ' bash "$try" "$@"
+    return $?
+  fi
   if command -v timeout >/dev/null 2>&1; then
     timeout -k "$grace" "$limit" "$@"
     return $?
@@ -62,11 +92,24 @@ run_with_limit() {
 
 try=1
 while [ "$try" -le "$tries" ]; do
+  if "$hosted" && [ "$try" -gt 1 ]; then
+    # APT takes the lowest priority number first, whatever the order of the lines.
+    if [ -f "$mirrors" ]; then
+      sudo sed -i -e 's/priority:1$/priority:2/' -e t -e 's/priority:2$/priority:1/' "$mirrors"
+      echo "Trying these package servers in order of priority:"
+      cat "$mirrors"
+    fi
+  fi
   if run_with_limit "${cmd[@]}"; then
+    if "$hosted"; then
+      mkdir -p "$cache"
+      # APT uses the server's date for If-Range when resuming a download.
+      find "$archives" -maxdepth 1 -type f -name '*.deb' -exec cp -p {} "$cache/" \;
+    fi
     exit 0
   fi
   if [ "$try" -lt "$tries" ]; then
-    echo "WebKit download attempt $try of $tries failed; trying again." >&2
+    echo "WebKit installation attempt $try of $tries failed. Trying again." >&2
     [ "$pause" -gt 0 ] && sleep "$pause"
   fi
   try=$((try + 1))
@@ -77,5 +120,5 @@ if [ "$limit" -ge 60 ] && [ "$((limit % 60))" -eq 0 ]; then
 else
   span="$limit seconds"
 fi
-echo "Could not download WebKit after $tries tries ($span each). The download failed, not the tests." >&2
+echo "Could not install WebKit after $tries tries ($span each). The browser tests have not run." >&2
 exit 1

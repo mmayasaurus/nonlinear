@@ -59,6 +59,7 @@ pub(crate) enum Address<'a> {
     FetchFile(&'a str),
     /// What changed, as it happens.
     Changes,
+    Words,
     /// The page. Every screen has an address of its own, and the same file is there.
     Page,
     /// A file that the page is made of, by its name under `/assets/`.
@@ -84,6 +85,7 @@ impl<'a> Address<'a> {
         if !has_window || path == "/v1" || path.starts_with("/v1/") {
             return match path {
                 "/v1/changes" if has_window => Address::Changes,
+                "/v1/words" if has_window => Address::Words,
                 _ => Address::NoCall,
             };
         }
@@ -102,6 +104,7 @@ impl<'a> Address<'a> {
             Address::SaveFile => "save file",
             Address::FetchFile(_) => "fetch file",
             Address::Changes => "changes",
+            Address::Words => "chat words",
             Address::Page => "page",
             Address::Asset(_) => "part of the page",
             Address::NoCall | Address::NoPage => "unknown address",
@@ -116,6 +119,7 @@ impl<'a> Address<'a> {
             Address::Health
             | Address::FetchFile(_)
             | Address::Changes
+            | Address::Words
             | Address::Page
             | Address::Asset(_)
             | Address::NoCall
@@ -130,7 +134,7 @@ impl<'a> Address<'a> {
         match self {
             Address::SaveFile => Some(Needs::Works),
             Address::FetchFile(_) => Some(Needs::Looks),
-            Address::Changes => Some(Needs::Shows),
+            Address::Changes | Address::Words => Some(Needs::Shows),
             Address::Call => None,
             Address::Health | Address::Page | Address::Asset(_) => None,
             Address::NoCall | Address::NoPage => None,
@@ -145,6 +149,7 @@ impl<'a> Address<'a> {
             | Address::SaveFile
             | Address::FetchFile(_)
             | Address::Changes
+            | Address::Words
             | Address::NoCall => true,
         }
     }
@@ -182,7 +187,7 @@ pub(crate) enum No {
 /// It says nothing about what they may do there. That is `Address::needs`, and for a call
 /// what the call itself needs.
 pub(crate) fn judge(address: Address, from: Source, who: Option<Caller>) -> Result<(), No> {
-    use Address::{Asset, Call, Changes, FetchFile, Health, NoCall, NoPage, Page, SaveFile};
+    use Address::{Asset, Call, Changes, FetchFile, Health, NoCall, NoPage, Page, SaveFile, Words};
     use Source::{Elsewhere, OurPage, Program, Typed};
     match (address, from, who) {
         // Whatever it asks for and whatever it brings along.
@@ -210,8 +215,8 @@ pub(crate) fn judge(address: Address, from: Source, who: Option<Caller>) -> Resu
         (Call | SaveFile | FetchFile(_), OurPage, Some(Caller::Window)) => Ok(()),
         (Call | SaveFile | FetchFile(_), Program, Some(_)) => Ok(()),
 
-        (Changes, OurPage | Program, Some(Caller::Window)) => Ok(()),
-        (Changes, Program, Some(Caller::Owner | Caller::ReadOnly | Caller::Crew(_))) => {
+        (Changes | Words, OurPage | Program, Some(Caller::Window)) => Ok(()),
+        (Changes | Words, Program, Some(Caller::Owner | Caller::ReadOnly | Caller::Crew(_))) => {
             Err(No::OnlyTheWindow)
         }
 
@@ -251,9 +256,8 @@ pub(crate) fn from(headers: &HeaderMap, port: u16) -> Source {
     }
     // This Mac has two names, and to a browser they are two addresses. Our page is at one.
     let here = format!("127.0.0.1:{port}");
-    let ours = origin.is_none_or(|origin| {
-        origin.and_then(|origin| origin.strip_prefix("http://")) == Some(here.as_str())
-    });
+    let expected = format!("http://{here}");
+    let ours = origin.is_none_or(|origin| origin == Some(expected.as_str()));
     if !ours || only(headers, HOST) != Some(here.as_str()) {
         return Source::Elsewhere;
     }
