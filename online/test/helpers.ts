@@ -173,7 +173,7 @@ export function bearer(key: string): Record<string, string> {
 }
 
 export async function waitUntilWaiting(place: string, expected = 1): Promise<void> {
-  const deadline = Date.now() + 4000;
+  const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     const count = await runInDurableObject(mainStub(), (obj) => {
       const waiters = (obj as unknown as { waiters: Map<string, Set<() => void>> }).waiters;

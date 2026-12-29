@@ -3,7 +3,6 @@ import { DurableObject } from "cloudflare:workers";
 export interface Env {
   BOXES: DurableObjectNamespace<Boxes>;
   MAC_DOOR: string;
-  ASSETS: Fetcher;
 }
 
 type DoorPermission = "take" | "put" | "both";

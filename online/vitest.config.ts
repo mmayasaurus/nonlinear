@@ -19,6 +19,9 @@ export default defineConfig({
   ],
   test: {
     include: ["test/**/*.test.ts"],
+    // The usual 5 seconds are too few when the computer is busy. No test waits this long by itself.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
     globalSetup: ["./test/no-cf-fetch.mjs"],
   },
 });

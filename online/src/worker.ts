@@ -61,23 +61,6 @@ function matchRoute(request: Request): RouteKind | null {
   return null;
 }
 
-/**
- * The phone's app, to anybody and without a key. Left to itself Cloudflare's part for files says 405
- * to a wrong method and forwards a path written another way. Here both get the 404.
- */
-async function appFile(request: Request, env: Env): Promise<Response> {
-  const path = new URL(request.url).pathname;
-  const isRead = request.method === "GET" || request.method === "HEAD";
-  if (isRead && !path.includes("%") && !path.includes("//") && !path.includes("/.")) {
-    const file = await env.ASSETS.fetch(request);
-    if (file.status === 200 || file.status === 304) {
-      return file;
-    }
-  }
-  await drain(request);
-  return empty404();
-}
-
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const reject = async (): Promise<Response> => {
@@ -85,9 +68,6 @@ export default {
       return empty404();
     };
 
-    if (!new URL(request.url).pathname.startsWith("/v1/")) {
-      return appFile(request, env).catch((error) => errorResponse(error, Date.now()));
-    }
     const route = matchRoute(request);
     if (!route) {
       return reject();
