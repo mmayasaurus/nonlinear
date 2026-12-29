@@ -1113,7 +1113,7 @@ pub(crate) fn come_on_shift(
 /// folder, and this command knows better: the run is taken away from that shift. It goes on
 /// without the run, with the time of an agent without hooks from when it was last really
 /// heard. If that hook began it and it holds nothing, nothing is left to go on for, and it
-/// ends.
+/// ends. The run is taken away from it all the same: its agent never was in there.
 ///
 /// In a run that `non run` named, the program's own name still tells two apart.
 pub(crate) fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreError> {
@@ -1147,7 +1147,10 @@ pub(crate) fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreEr
         .collect::<Result<Vec<Other>, _>>()?;
     for (other, by_hook, hooked, has_claim, started) in others {
         match by_hook {
-            Some(0) if !has_claim => end(tx, &other, "session.end", Ending::SignedOff)?,
+            Some(0) if !has_claim => {
+                forgets_the_run(tx, &other)?;
+                end(tx, &other, "session.end", Ending::SignedOff)?;
+            }
             Some(before) => leaves_the_run(tx, &other, run, before.max(started))?,
             None if hooked => {
                 tx.conn
@@ -1161,18 +1164,24 @@ pub(crate) fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreEr
     Ok(())
 }
 
-/// Takes a run away from a session that only a hook had put into it. Nothing that was
-/// heard from that run was its agent's, so it counts as last heard from when it really was.
-/// Nobody works in it since then, as after a run that has said its end. So the next
-/// command or the next conversation of its agent goes on with what it holds. Without
-/// that it would pass for somebody at work who names no run, and keep its own agent out.
-fn leaves_the_run(tx: &Tx, session: &str, run: &str, heard: Ms) -> Result<(), CoreError> {
+/// A run that only a hook had put into a session isn't its run any more.
+fn forgets_the_run(tx: &Tx, session: &str) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE sessions SET external_id = NULL, hooked = 0, program_run = NULL,
              program_heard = NULL, run_by_hook = NULL, cleared_at = NULL, cleared_in = NULL
          WHERE id = ?1",
         [session],
     )?;
+    Ok(())
+}
+
+/// Takes a run away from a session that only a hook had put into it. Nothing that was
+/// heard from that run was its agent's, so it counts as last heard from when it really was.
+/// Nobody works in it since then, as after a run that has said its end. So the next
+/// command or the next conversation of its agent goes on with what it holds. Without
+/// that it would pass for somebody at work who names no run, and keep its own agent out.
+fn leaves_the_run(tx: &Tx, session: &str, run: &str, heard: Ms) -> Result<(), CoreError> {
+    forgets_the_run(tx, session)?;
     claims::heard_last(tx, session, heard)?;
     // After the time was counted: the end of this run was never heard, so its agent may
     // have been where nobody saw it, and has the time of one without hooks.

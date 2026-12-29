@@ -173,11 +173,12 @@ impl Store {
                 "UPDATE name_folders SET counts = ?1 WHERE id = ?2",
                 params![counts, id],
             )?;
+            let at = change_time(tx, row.ask)?;
             // Nobody has to be told: whoever waits asks again at its next step.
             tx.conn.execute(
                 "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2, told_at = ?2
                  WHERE id = ?3",
-                params![if counts { YES } else { NO }, tx.now, row.ask],
+                params![if counts { YES } else { NO }, at, row.ask],
             )?;
             let side = |counts: Option<bool>| {
                 json!({
@@ -374,6 +375,13 @@ fn ask(tx: &Tx, asked: &Asked, name: &str) -> Result<(), CoreError> {
     is_asked(tx, ask, &text)
 }
 
+/// The time of a change of this question made now. Always later than how it ended before, even
+/// within a millisecond or if the clock was set back, so that a page can tell the two apart.
+fn change_time(tx: &Tx, ask: i64) -> Result<Ms, CoreError> {
+    let sql = "SELECT max(?1, asked_at, coalesce(answered_at, 0) + 1) FROM asks WHERE id = ?2";
+    Ok(tx.conn.query_row(sql, [tx.now, ask], |r| r.get(0))?)
+}
+
 /// Asks once more what closed without an answer.
 fn ask_again(tx: &Tx, id: i64) -> Result<(), CoreError> {
     let (ask, text): (i64, String) = tx.conn.query_row(
@@ -385,7 +393,7 @@ fn ask_again(tx: &Tx, id: i64) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE asks SET answer = NULL, answered_at = NULL, closed_at = NULL, told_at = NULL,
              asked_at = ?1 WHERE id = ?2",
-        [tx.now, ask],
+        [change_time(tx, ask)?, ask],
     )?;
     is_asked(tx, ask, &text)
 }

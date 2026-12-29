@@ -677,13 +677,103 @@ fn one_command_under_a_retired_name_stops_nobody_else() {
     let asks = |run, folder: &Path| {
         let from = from(folder, Some(run));
         b.store
-            .name_in_folder("agent-b", folder, None, &from)
+            .name_in_folder("agent-b", folder, None, false, &from)
             .unwrap()
     };
     use NameCounts::{No, NotNow, Yes};
     assert_eq!([asks("run-1", &new), asks("run-1", &no)], [NotNow, No]);
     // Whoever was at work under the name still has to stop, and so has whoever had an issue.
     assert_eq!([asks("run-2", &new), asks("run-2", &no)], [Yes, Yes]);
+}
+
+/// The page takes another time for another answer. So each has one of its own, also within a
+/// millisecond, and also if the clock of the Mac was set back meanwhile.
+#[test]
+fn each_answer_is_later_than_the_one_before() {
+    let (b, _) = bench();
+    let there = folder(&b, "there");
+    counts(&b, "agent-a", &there);
+    let ask = question(&b).id;
+    let row = || folders(&b).remove(0);
+    let mut before = row().asked_at;
+    for (step, back) in [(0, 0), (1, 0), (2, MINUTE), (3, 0)] {
+        b.clock.advance(-back);
+        let yes = step % 2 == 0;
+        // From either page: the question itself, or the list of all folders.
+        if step < 2 {
+            let words = if yes { YES } else { "No" };
+            b.store.answer(&owner_ctx(), ask, words).unwrap();
+        } else {
+            b.store
+                .answer_name_folder(&owner_ctx(), row().id, yes)
+                .unwrap();
+        }
+        let at = row().answered_at.unwrap();
+        assert!(at > before || step == 0 && at == before, "{step}: {at}");
+        before = at;
+    }
+    // The same answer once more changes nothing.
+    b.store.answer(&owner_ctx(), ask, "No").unwrap();
+    assert_eq!(row().answered_at, Some(before));
+}
+
+/// Nor does a question that closed and is asked again seem older than it was.
+#[test]
+fn a_question_that_is_asked_again_is_no_older_than_before() {
+    let (b, _) = bench();
+    let there = folder(&b, "there");
+    counts(&b, "agent-a", &there);
+    let first = question(&b).asked_at;
+    turn(&b, false);
+    turn(&b, true);
+    b.clock.advance(-MINUTE);
+    assert_eq!(counts(&b, "agent-a", &there), NameCounts::Asked);
+    let again = question(&b).asked_at;
+    assert!(again > first, "{again} {first}");
+    answer(&b, YES);
+    assert!(folders(&b)[0].answered_at.unwrap() >= again);
+}
+
+/// The file in a folder can say another name than the agent that was started there has. Then a
+/// hook speaks for the wrong one, until the first command of the agent itself. The shift that the
+/// hook began ends with that, and its run was never the other one's: if that one is retired
+/// later, nobody in this run has to stop.
+#[test]
+fn a_shift_that_a_hook_began_under_the_wrong_name_lets_go_of_the_run() {
+    let (b, a) = bench();
+    let other = b.agent("agent-b", "one");
+    let [there, no] = ["there", "no"].map(|name| folder(&b, name));
+    for who in [&a, &other] {
+        b.store.sign_off(&who.ctx()).unwrap();
+    }
+    counts(&b, "agent-b", &there);
+    answer(&b, YES);
+    counts(&b, "agent-b", &no);
+    answer(&b, "No");
+    let named = |who: &Agent| Ctx {
+        session: None,
+        ..who.ctx()
+    };
+    let start = Report::Started(Start::New);
+    let run = spot(&there, "run-1");
+    let heard = b.store.report(&named(&other), "claude", &run, start);
+    assert!(heard.unwrap().known);
+    assert_eq!(b.store.names_in_run("run-1", None).unwrap(), ["agent-b"]);
+    let on = SignOn {
+        program: "claude".into(),
+        folder: there.clone(),
+        worktree: None,
+        external_id: Some("run-1".into()),
+        hooked: false,
+        wrapped: false,
+        take_over: false,
+    };
+    b.store.sign_on(&named(&a), on).unwrap();
+    assert_eq!(b.store.names_in_run("run-1", None).unwrap(), ["agent-a"]);
+    retire(&b, &other);
+    let from = from(&no, Some("run-1"));
+    let its = b.store.name_in_folder("agent-b", &no, None, false, &from);
+    assert_eq!(its.unwrap(), NameCounts::No);
 }
 
 /// Somebody can leave many such folders behind, and each would be a question.
