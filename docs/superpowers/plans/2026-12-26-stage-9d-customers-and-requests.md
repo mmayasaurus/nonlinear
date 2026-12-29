@@ -23,7 +23,7 @@
 | A mail or a message brought in by hand | Most requests are already in your mail or a chat, and two seconds are enough to keep one | first |
 | Forms on GitHub | Whoever uses a public project gets asked the right questions, and nothing new has to be opened | first |
 | Telling those who asked | "It's done" is the message people remember, and agents can write the draft | first |
-| A public page of what is planned | Fewer questions, and people see that something happens | second |
+| A public page of what is planned, and one of what is new | Fewer questions, and people see that something happens | second |
 | A form on the internet | For people without a GitHub account | second, with the door |
 | A page for each client, or for one request | Only worth it if you work for clients, or if many people ask | second, with the door |
 | Sharing one document with somebody outside | Show a page without sending a file that is old tomorrow | second, with the door and stage 7 |
@@ -47,9 +47,9 @@
 
 ### How it works
 
-**1. A request is not an issue.** Linear makes an issue of each mail. Here it waits beside Triage as a line of its own, and a press says "New issue from it" or "Belongs to TST-12". Why: an issue's words go into the history, which can never be changed, and a stranger's name or address must not. So a new issue starts with your words or an agent's, and the request stands beside it, quoted.
+**1. A request is not an issue.** Linear makes an issue of each mail. Here it waits beside Triage as a line of its own, and a press says "New issue from it" or "Belongs to TST-12". Why: an issue's words go into the history, which can never be changed, and a stranger's name or address must not. So a new issue starts with your words or an agent's, and the request stands beside it, quoted. A request holds everything that this person wrote about it, also what comes later.
 
-**2. Who asked.** A person or a company, with a name, and if you want it how to reach them. Nonlinear suggests who it could be by the address, and you confirm, because anybody can write any address into a mail. An address is never a proof of who somebody is.
+**2. Who asked.** A person or a company, with a name, and if you want it how to reach them. A person can belong to a company, and both can have several addresses. Nonlinear suggests who it could be by the address, and you confirm, because anybody can write any address into a mail. Until then the request keeps what its sender says of themselves. An address is never a proof of who somebody is. **Each asker counts once,** however often they write, and your own addresses count for nobody.
 
 **3. What agents see:** on their issue, "3 people asked for this", with the words, marked as outside text. At first no names and no addresses.
 
@@ -98,12 +98,18 @@ The first choice is in bold. Rights and money are in sight, on or off; the rest 
 | Keep what stood in a customer's details before | **No** / For 30 days / As long as the history | "It then stays here and in the backups, also when that person asks you to forget them." | A customer's page, folded. Task 2. In a table of its own that "Forget this person" empties, never in `events`. With it an edit can be taken back |
 | Letters a day; letters an hour from one address; how long a letter may be | **200; 10; 16 KB** | "Strangers can use up the day's allowance, and then the form stops." | The form, folded. Task 13 |
 | This Cloudflare account | **Free** / Paid | "Cloudflare can then bill you." | In sight, and it is the same setting as in [Where it runs](2026-12-27-where-it-runs.md). Task 12 |
+| Record with sound | **No** / Yes | "The microphone hears everybody in the room." | The capture button's small window, in sight. Task 3 |
 | How long a recording may be | **3 minutes** / another number / Until I stop it | "A long one is big, and each file is kept in your backups, too." | Preferences, folded. Task 3 |
 | A big mail | **Asks from 25 MB on** / another number / Never | | Folded. Task 4 |
+| Mails that a program wrote by itself: out of office, not delivered, newsletters | **Left out and counted** / Taken in | | Folded. Tasks 18 and 18b. One that you drop in is always taken |
+| Never a customer | **The addresses that you called yours** ("That's me", one press at a mail) / also others, and whole domains | | Requests, folded. Task 2 |
+| How long a shared page stays | **Until I end it** / A week / A month / Up to a day that I pick | "Whoever has the link can open it all that time." | At each page, in sight. Task 16 |
+
+The pages and forms are made under Requests. The letterbox's switch and the list of every link that is out stand in Preferences, "Who can see what", beside whatever else others can see.
 
 ### What it won't do
 
-Send a mail by itself (Task 20 says why). Be a support desk with times to answer (Linear says the same of its own). Take files through the form at first. Let a visitor search, list or count anything. Put votes into the order of your work. Show an issue to somebody outside: only pages that you wrote for it. (Linear doesn't either.)
+Send a mail by itself (Task 20 says why). Be a support desk with times to answer (Linear says the same of its own). Take files through the form at first. Let a visitor search, list or count anything. Put votes into the order of your work. Show an issue to somebody outside: only pages that you wrote for it. (Linear doesn't either.) Record all the time, so that the last two minutes are there when something goes wrong.
 
 ## What only the owner can decide
 
@@ -144,7 +150,7 @@ Those of 1b, 2 and 3, and:
 ## File Structure
 
 ```
-crates/core/src/customers/  who.rs requests.rs forget.rs answers.rs;   public.rs
+crates/core/src/customers/  who.rs requests.rs forget.rs answers.rs;   public.rs;   from_linear.rs grows (9a)
 crates/core/src/migrations/ NNNN_customers.sql NNNN_public.sql
 crates/wire/src/            customers.rs public.rs front.rs;   fixtures/front.json
 crates/server/src/          mail.rs page_file.rs;   front/ seal.rs post.rs watch.rs
@@ -158,7 +164,7 @@ docs/security/front.md      docs/notes/ stage-9d-trial.md stage-9d-results.md
 ## What can run side by side
 
 ```
-9d-1  1 read, draw, try ─┬─ 2 requests ─┬─ 4 mail by hand ─┬─ 7 the window ─ 9 telling them ─ 10 prove
+9d-1  1 read, draw, try ─┬─ 2 requests ─┬─ 4 mail by hand ─┬─ 7 the window ─ 9 telling them ─ 10 prove          (2b, from Linear, any time after 2)
                          │              ├─ 5 non           │
                          │              └─ 6 forms, GitHub ┘
                          ├─ 3 capture button          └─ 8 what may be public ─ 8b its page
@@ -166,7 +172,7 @@ docs/security/front.md      docs/notes/ stage-9d-trial.md stage-9d-results.md
 last  18 mail by a rule · 18b mail by a domain (after 17) · 19 photos from the phone · 20 votes, colleagues, the rest
 ```
 
-Up to four builders in 9d-1. **What it waits for:** 9d-1 for 1b; Task 3 also for stage 4's shortcut (without it, the button is in the window and the menu bar only); Task 6 for 9a's forms and stage 3's Task 8. 9d-2 for stage 2 being live (its Task 15), and Task 16 for stage 7. **Task 3 can come at any time after 1b,** and it is the one that helps most.
+Up to four builders in 9d-1. **What it waits for:** 9d-1 for 1b; Task 3 also for stage 4's shortcut (without it, the button is in the window and the menu bar only); Task 6 for 9a's forms and stage 3's Task 8; Task 2b for 1c and 9a's Task 18; "what is new" in Task 8 for 9b's Task 16, and Task 9's last step for 9b's Task 2. 9d-2 for stage 2 being live (its Task 15), and Task 16 for stage 7. **Task 3 can come at any time after 1b,** and it is the one that helps most.
 
 # 9d-1: without a new door
 
@@ -175,13 +181,15 @@ Up to four builders in 9d-1. **What it waits for:** 9d-1 for 1b; Task 3 also for
 **Files:** Create: `docs/notes/stage-9d-trial.md`. Modify: this plan, `docs/mockups/`
 
 - [ ] **Step 1: Read this plan against the code as it is by then, and correct it,** and against the plans of 9a, 9e, 4 and 7. Read Linear's pages again.
-- [ ] **Step 2: Draw,** in Fleece light and dark, at 1440 × 900 and 960 × 640: Requests, empty and with twelve; one request with "New issue from it" and "Belongs to…"; "3 people asked for this" on an issue and on a project; a customer; two that are the same; "Forget this person" with what goes and what stays until when; the capture: choosing, marking, one sentence, recording; a mail being dropped in with two files, none ticked; telling five people; the public page, its editor with what is new and what is gone, "Is this meant to be public?". For 9d-2: the form, "Keep this link", a client's page, too many today, on a phone and on a big screen, without Nonlinear's own look if the owner wants it plain.
+- [ ] **Step 2: Draw,** in Fleece light and dark, at 1440 × 900 and 960 × 640: Requests, empty and with twelve; one being written down by hand; one request with "New issue from it" and "Belongs to…"; one with three messages and a sender that nobody has confirmed; "3 people asked for this" on an issue and on a project; "They say: urgent" in Triage; a customer; two that are the same; "Forget this person" with what goes and what stays until when; the capture: choosing, marking, one sentence, what was around it with its ticks, a second picture, recording, with sound, and cutting a film with its still pictures; a mail being dropped in with two files, none ticked; telling five people, one that waits for its second issue, and somebody who wrote again; every link that is out, with its end; what is new; the public page with each of its five words, its editor with what is new and what is gone, "Is this meant to be public?". For 9d-2: the form, "Keep this link", a client's page, too many today, on a phone and on a big screen, without Nonlinear's own look if the owner wants it plain.
 - [ ] **Step 3 (owner): Look at them.** Nothing is built before the yes.
 - [ ] **Step 4: Try:**
 
 | Question | If not as hoped |
 |---|---|
 | `screencapture -i`, `-w`, and `-v` with `-J video`, started by our app: which permission does the Mac ask for, in whose name, and what comes back if it is refused or Escape is pressed? Its own manual says that it is "not very well documented" | Pictures only; or open the Mac's own tool (`⇧⌘5`) and take the file from the owner's hand |
+| Which app and which window were in front when the button was pressed: can ours tell, and what permission does the window's title need? | Only the app, the system and the time |
+| Can our page take still pictures out of such a film (`<video>` and a canvas)? Does `avconvert --start … --duration …` cut one? | An agent gets the film's first picture, and the page says so. A film is recorded anew instead of cut |
 | What is in a `.eml` that is dragged out of Apple's Mail, and out of a browser with a web mail? | "Save as…" first, or paste the text |
 | Does a draft with subject and text open by `mailto:` in the owner's mail program, with line breaks and 1,500 letters? | Copy the text, and open an empty one |
 | GitHub's form file: the page calls it a public preview. Do our kinds of field all come out, and how do the answers stand in the issue's text? | Plain text with headings, as a template |
@@ -192,58 +200,72 @@ Up to four builders in 9d-1. **What it waits for:** 9d-1 for 1b; Task 3 also for
 
 **Files:** Create: `crates/core/src/customers/{who,requests,forget}.rs`, `NNNN_customers.sql`, `crates/wire/src/customers.rs`. Modify: `events.rs`, `search.rs`, `trash.rs`, `rows.rs`, `notices.rs`. Test: `crates/core/tests/{customers,customer_requests}.rs`
 **Interfaces. Produces:** tables
-`customers(id AUTOINCREMENT, name, kind CHECK(kind IN ('person','company')), reach, domain, status, tier, size, income, note, merged_into, trashed_at)`,
-`customer_requests(id AUTOINCREMENT, team_id, customer_id, words, source CHECK(source IN ('hand','mail','github','form','capture')), source_link, came_at, matters, state CHECK(state IN ('new','tied','no')), answered_at, page_id, trashed_at)`,
+`customers(id AUTOINCREMENT, name, kind CHECK(kind IN ('person','company')), company_id, status, tier, size, income, note, merged_into, trashed_at)`,
+`customer_reach(customer_id, kind CHECK(kind IN ('mail','domain','github','other')), value, PRIMARY KEY(customer_id, kind, value))`,
+`customer_requests(id AUTOINCREMENT, team_id, customer_id, source CHECK(source IN ('hand','mail','github','form','capture','chat','support','linear')), source_link, came_at, matters, state CHECK(state IN ('new','tied','no')), answered_at, page_id, trashed_at)`,
+`request_messages(id AUTOINCREMENT, request_id, sender_name, sender_reach, text, at, mail_id)`, what each sender says of themselves, unproven, and the mail's own number,
 `request_ties(request_id, issue_id, project_id, CHECK((issue_id IS NULL) <> (project_id IS NULL)))`,
 `request_files(request_id, name, sha, size, kept)`; `status`, `tier`, `size` and `income` are empty and hidden until the owner uses them; and
 ```rust
-pub struct NewRequest { pub team: String, pub words: String, pub source: Source, pub link: Option<String>, pub from: Option<From>, pub files: Vec<NewFile> }
+pub struct NewRequest { pub team: String, pub words: String, pub source: Source, pub link: Option<String>, pub from: Option<From>, pub mail_id: Option<String>, pub files: Vec<NewFile> }
 pub struct From { pub name: Option<String>, pub reach: Option<String> }                       // as they say it
-pub enum Who { Known(i64), Maybe(Vec<i64>), Nobody }                                          // `Maybe` until the owner confirms
+pub enum Who { Known(i64), Maybe(Vec<i64>), Mine, Nobody }                                    // `Maybe` until the owner confirms; `Mine`: the owner wrote it
 impl Store {
     pub fn add_request(&self, ctx: &Ctx, new: NewRequest) -> Result<(i64, Who), CoreError>;
+    pub fn add_message(&self, ctx: &Ctx, request: i64, more: NewMessage) -> Result<(), CoreError>;            // a later message
     pub fn tie(&self, ctx: &Ctx, request: i64, to: TiedTo) -> Result<(), CoreError>;          // an issue or a project; several ties are fine
-    pub fn asked_for(&self, what: TiedTo, eyes: Eyes) -> Result<Asked, CoreError>;            // Eyes::Crew gets no names and no addresses, by type
+    pub fn asked_for(&self, what: TiedTo, eyes: Eyes) -> Result<Asked, CoreError>;            // Asked: people, of how many companies, without a name. Eyes::Crew gets no names and no addresses, by type
     pub fn merge_customers(&self, ctx: &Ctx, from: i64, into: i64) -> Result<(), CoreError>;
-    pub fn forget(&self, ctx: &Ctx, customer: i64, seen: ForgetList) -> Result<Forgotten, CoreError>;   // the owner only; `seen` is the list that was shown
+    pub fn forget(&self, ctx: &Ctx, whom: Whom, seen: ForgetList) -> Result<Forgotten, CoreError>;   // the owner only; a customer, or a sender that nobody confirmed; `seen` is the list that was shown
 }
 ```
-Free mail addresses (a short list of our own, and the owner can add to it) never make a company out of a domain.
+Free mail services, and those that hide an address (a short list of our own, and the owner can add to it), never make a company out of a domain.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 a_request_is_outside_text_everywhere()           // view, brief, search, notices, MCP: quoted and marked, for each source
 no_word_and_no_address_is_in_the_history()       // marker words in name, address, words, file names: not in events, 1a's requests, log, notices
-an_address_only_suggests_who_it_is()             // same address: Maybe; same domain: Maybe; a free mail domain: Nobody
-five_ask_for_one_thing()                         // one issue, five ties, "5 people", one of them marked as important
+an_address_only_suggests_who_it_is()             // one of several addresses: Maybe; same domain: Maybe; a free or a hiding service: Nobody; the owner's own: Mine, and never a customer
+an_unconfirmed_sender_can_be_forgotten_too()
+a_later_message_makes_no_second_request()        // and no second asker; each message keeps its own sender
+five_ask_for_one_thing()                         // one issue, five ties, "5 people", one of them marked as important; who asks twice is one; "5 people, 2 of them from one company"; "and 1 without a name"
 one_request_can_be_tied_to_an_issue_and_a_project()
 a_tied_issue_that_moves_or_goes_to_the_trash_keeps_its_requests()   // another team, a duplicate (they go along to the one that stays)
 the_crew_gets_no_names()                         // `Asked` for Eyes::Crew has no such field
-two_customers_become_one_and_come_apart_again()
+two_customers_become_one_and_come_apart_again()  // with their addresses
 forgotten_is_gone()                              // tables, files that nobody else uses, search; the ties stay as "somebody"; the bytes of the database file too, as in 1b's Task 5; the answer says which backups still have it, `before-start/` too
 forget_names_what_it_cant_reach()                 // an issue that stage 3 wrote from GitHub, and its history
 forget_takes_only_what_was_shown()               // something came in meanwhile: nothing is taken, and the list is shown anew
 only_the_owner_forgets()
 request_words_never_become_a_title_by_themselves()
-a_filter_asked_by_more_than_two()                // in 1b's `arrange`: how many, whose, which matter
+a_filter_asked_by_more_than_two()                // in 1b's `arrange`: how many, whose, which matter; and sorted by how many
 junk_goes_to_the_trash_by_the_hundred()          // at once, and back
 ```
-- [ ] **Step 2: Run them.** Expected: they don't compile. **Step 3: Implement.** "Forget" is built only after decision 3. It is the second thing, beside the trash, that really removes: add it to `AGENTS.md`, with the owner's yes in the pull request. **Step 4: Run them.** Expected: 15 passed. **Step 5: Commit.** `git commit -m "core: keep what people ask for, apart from the issues and without a trace in the history"`
+- [ ] **Step 2: Run them.** Expected: they don't compile. **Step 3: Implement.** "Forget" is built only after decision 3. It is the second thing, beside the trash, that really removes: add it to `AGENTS.md`, with the owner's yes in the pull request. **Step 4: Run them.** Expected: 17 passed. **Step 5: Commit.** `git commit -m "core: keep what people ask for, apart from the issues and without a trace in the history"`
+
+### Task 2b: What came from Linear
+
+**Files:** Modify: `crates/core/src/from_linear.rs` (9a, Task 18), `customers/forget.rs`. Test: `crates/core/tests/from_linear.rs`. **Waits for:** Task 2, 1c, 9a's Task 18
+
+1c fetches Linear's customers and requests and keeps each record as it came. This makes ours of them: customers with their domains and properties, requests with `source: 'linear'`, their link, and Linear's "important" as `matters`. Words that lie in a comment or an attachment are taken from there. Linear isn't asked again.
+
+- [ ] **Step 1: Write the failing tests:** `each_arrives_and_twice_changes_nothing`; `one_without_a_customer_stays_without`; `one_on_a_project_is_tied_to_the_project`; `what_they_wrote_is_outside_text`; `what_was_changed_here_since_isnt_overwritten`; `forgotten_stays_forgotten` (the record that 1c kept is emptied down to its number, so nothing of it is left, and the next import doesn't bring it back).
+- [ ] **Step 2: Implement, run, commit.** Expected: 6 passed. `git commit -m "core: bring over Linear's customers and what they asked for"`
 
 ### Task 3: The capture button
 
 **Files:** Create: `crates/app/src/capture.rs`, `web/src/screens/capture/`. Modify: `desk.rs`, `menu.rs`, stage 4's `hotkey.rs`. Test: `crates/app/src/capture_tests.rs`, `web/tests/capture.spec.ts`
-**Interfaces. Produces:** `Desk::capture(&self, what: Capture) -> Result<Option<PathBuf>, String>` with `enum Capture { Area, Window, Recording }`; `None` when Escape was pressed; a file of ours that is taken into the attachments and then removed from its first place, or kept if anything failed. **Who may take one:** our page can only ask the Mac to show its own picker. The person choosing the area or the window is the yes, for a recording too, and nothing is taken without it. So a stolen window key can open the picker, and gets nothing unless the owner then picks something. This action starts a program, so stage 11's test that goes through all actions by name gets it as a line of its own.
+**Interfaces. Produces:** `Desk::capture(&self, what: Capture) -> Result<Option<Captured>, String>` with `enum Capture { Area, Window, Recording { sound: bool } }` and `Captured { file: PathBuf, app, window, system, screen, at, commit: Option<String> }`; `commit` if the picture is of a project of yours that Nonlinear itself is running; `None` when Escape was pressed; a file of ours that is taken into the attachments and then removed from its first place, or kept if anything failed. **Who may take one:** our page can only ask the Mac to show its own picker. The person choosing the area or the window is the yes, for a recording too, and nothing is taken without it. So a stolen window key can open the picker, and gets nothing unless the owner then picks something. This action starts a program, so stage 11's test that goes through all actions by name gets it as a line of its own.
 
-- [ ] **Step 1: Write the failing tests:** a picture opens the small window for a new issue with the picture in it, a place for one sentence, team and project as last time; a box, an arrow and a pen, and a black bar that is burned into the picture and not laid over it; Enter files it, Escape asks whether to throw the picture away; with "Also for" it goes to an open issue as a comment, or becomes a request; the Mac says no to screen recording: the page says where to allow it, and that a restart may be needed; a recording has a stop in the menu bar, 3 minutes at first or as long as was set, and says its size; Nonlinear's own window isn't in the picture unless wanted; the picture of a screen is never sent anywhere by itself; nothing is in the log but its size.
+- [ ] **Step 1: Write the failing tests:** a picture opens the small window for a new issue with the picture in it, a place for one sentence, team and project as last time; "One more picture", for before and after; what was around it (app, window, system, time, commit) each with a tick, since an agent asks for that first; a box, an arrow and a pen, and a black bar that is burned into the picture and not laid over it; Enter files it, Escape asks whether to throw the picture away; with "Also for" it goes to an open issue as a comment, or becomes a request; the Mac says no to screen recording: the page says where to allow it, and that a restart may be needed; a recording has a stop in the menu bar, 3 minutes at first or as long as was set, and says its size; its beginning and end can be cut off; before it is filed: "Nothing can be covered in a film. May whoever reads this issue see all of it?"; beside it lie 6 to 16 still pictures, evenly spread, and one for each moment at which you pressed the shortcut again, and `non view` names each with its time, because an agent can't watch a film; sound only where it is on, with the Mac's own question; a film that is bigger than 1b takes stays on this Mac, with "Show in Finder"; the same button in a comment and in stage 7's page puts the picture there; Nonlinear's own window isn't in the picture unless wanted; the picture of a screen is never sent anywhere by itself; nothing is in the log but its size.
 - [ ] **Step 2: Implement** with the Mac's own `screencapture`, as the trial showed it. Marking uses the notes of stage 8 if they are there, else a small canvas of our own with four tools. **Step 3: Commit.** `git commit -m "app, web: take a picture of what is wrong and file it"`
 
 ### Task 4: Mail and messages, brought in by hand
 
 **Files:** Create: `crates/server/src/mail.rs`. Modify: `crates/wire/src/call.rs`, `Cargo.toml`, `web/src/screens/requests/`. Test: `crates/server/tests/mail.rs` with 40 mails made for it
-**Interfaces. Produces:** `pub fn read_mail(bytes: &[u8]) -> Result<Mail, MailError>` with `Mail { subject, from: Option<From>, at, words, cut_quote: bool, files: Vec<MailFile> }`; `OwnerOp::RequestFromMail { sha }`; pasted text goes through `add_request` as it is.
+**Interfaces. Produces:** `pub fn read_mail(bytes: &[u8]) -> Result<Mail, MailError>` with `Mail { id, answers: Vec<String>, by_itself: bool, subject, from: Option<From>, at, words, cut_quote: bool, files: Vec<MailFile> }` (`answers`: from `In-Reply-To` and `References`; `by_itself`: `Auto-Submitted` that isn't "no", a delivery notice, a newsletter); `OwnerOp::RequestFromMail { sha }`; pasted text goes through `add_request` as it is.
 
-- [ ] **Step 1: Write the failing tests:** plain, HTML only, both, several languages and encodings, a forwarded one (who first wrote it, as a suggestion), an answer with the old text below (folded, not thrown away), without a sender, with a false one; 26 MB, 300 parts, a part in a part 50 deep, half a mail, random bytes (`cargo fuzz` isn't needed: 10,000 changed ones in a proptest): an answer in words, never a crash, under a second; HTML becomes text on the Mac, and no address in it is asked for anything; files are listed with name and size, none is kept without a tick, none is opened; a whole folder of mails dropped in at once: one request each, the same one twice only once (`Message-ID`).
+- [ ] **Step 1: Write the failing tests:** plain, HTML only, both, several languages and encodings, a forwarded one (who first wrote it, as a suggestion), an answer with the old text below (folded, not thrown away), also under a head in another language and when the answer itself begins with "On"; one that answers a mail we have: "Belongs to request 12", and one press adds it there; one that a program wrote by itself (taken, and marked so); two files that are called the same; without a sender, with a false one; 26 MB, 300 parts, a part in a part 50 deep, half a mail, random bytes (`cargo fuzz` isn't needed: 10,000 changed ones in a proptest): an answer in words, never a crash, under a second; HTML becomes text on the Mac, and no address in it is asked for anything; files are listed with name and size, none is kept without a tick, none is opened; a whole folder of mails dropped in at once: one request each, the same one twice only once (`Message-ID`).
 - [ ] **Step 2: Implement** with `mail-parser`, version pinned on that day, its page read first. It is a new package, so the coordinator says yes to it before. **Step 3: Commit.** `git commit -m "server: read a mail that was dropped in"`
 
 ### Task 5: `non` and MCP: what people asked for
@@ -258,43 +280,58 @@ junk_goes_to_the_trash_by_the_hundred()          // at once, and back
 Waits for 9a's forms and stage 3's Task 8.
 
 **Files:** Create: `crates/non/src/form.rs`, `NNNN_forms_outside.sql`. Modify: `crates/wire/src/call.rs`, `github_issues.rs`, 9a's forms. Test: `crates/core/tests/forms_outside.rs`, `crates/non/tests/form.rs`
-**Interfaces. Consumes:** 9a's form with its fields. **Produces:** a form gets `for_outside: bool` and for each field `outside: bool` (off at first; owner, project, labels and estimate can never be on); `Op::FormFile { form } -> String`, the text of a GitHub form (`.github/ISSUE_TEMPLATE/<name>.yml`); an issue that stage 3 brings in from somebody outside also becomes a request (`source: 'github'`), tied to it.
+**Interfaces. Consumes:** 9a's form with its fields. **Produces:** a form gets `for_outside: bool` and for each field `outside: bool` (off at first; owner, project and estimate can never be on); `Op::FormFile { form } -> String`, the text of a GitHub form (`.github/ISSUE_TEMPLATE/<name>.yml`); 9a's `AskKind` gets `File`; an issue that stage 3 brings in from somebody outside also becomes a request (`source: 'github'`), tied to it.
 
-- [ ] **Step 1: Write the failing tests:** each kind of field becomes GitHub's (`input`, `textarea`, `dropdown`, `checkboxes`, `markdown`; a date is an `input` with a hint), and the file is taken by GitHub's own rules as read on that day; a form that isn't for outside gives no file; `non form file "Bug"` prints it, and an agent puts it into the repository by a pull request like any other work, so nothing new writes to GitHub; an issue made with it comes back with its fields known again by their headings, and what doesn't fit stays text; a person's GitHub name is a `From` and no account of ours; an issue by the owner's own account is no request.
+**What a stranger's answers may fill.** A question of 9a can fill the title, the type, the priority, the due day or a label (`Fills`). From outside all of these can be asked for, and none is ever set by itself: each answer waits in Triage, or at its request, as a suggestion ("They say: urgent"), and one press takes it. Until then no rule, filter, order or automation goes by it. A question about a label shows the names of that group to everybody, and the page says so before the form is opened. The letterbox's forms (Task 14) go the same way.
+
+- [ ] **Step 1: Write the failing tests:** each kind of field becomes GitHub's (`input`, `textarea`, `dropdown`, `checkboxes`, `markdown`, `upload` for a file; a date is an `input` with a hint), and the file is taken by GitHub's own rules as read on that day; a form that isn't for outside gives no file; `non form file "Bug"` prints it, and an agent puts it into the repository by a pull request like any other work, so nothing new writes to GitHub; an issue made with it comes back with its fields known again by their headings, and what doesn't fit stays text; a file that came along is named, with its link, and fetched only by a press; an answer for the title, type, priority, due day or a label sets nothing, one press takes it, and a Triage rule doesn't see it before that; a person's GitHub name is a `From` and no account of ours; an issue by the owner's own account is no request.
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "core, non: ask the right questions on GitHub and count who asked"`
 
 ### Task 7: Web: requests and customers
 
 **Files:** Create: `web/src/screens/{requests,customers}/`. Modify: `screens/issue/`, `screens/projects/`, `keys.ts`, 9a's Triage. Test: `web/tests/requests.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** Requests is in the sidebar once there is one; new ones first; with one key each: new issue from it (empty title, the request beside it), belongs to… (search, with likely ones on top), no, trash; many at once; who it is: "Maybe …?" and one press; a request on its issue and on its project, with "matters" as a mark and a word; a customer's page with all they asked for and what became of it; merge two; views and filters: asked by more than two, by whom, what matters; follow a customer; save all of a customer, an issue or a project as a table file (CSV; a field that begins with `=`, `+`, `-` or `@` is written so that no table program runs it); before details of a person are saved: "This can't be undone later"; "Forget this person" shows each thing that goes, and until when backups have it; HTML, links and pictures in a request are text; keyboard alone, VoiceOver, Lexend.
+- [ ] **Step 1: Write the failing tests:** Requests is in the sidebar once there is one, and `G` then `Q` opens it; one is written down by hand from there, wherever requests are shown, and with `⌃R` anywhere; new ones first; with one key each: new issue from it (empty title, the request beside it), belongs to… (search, with likely ones on top), no, trash; many at once; who it is: "Maybe …?" and one press; a request on its issue and on its project, with "matters" as a mark and a word; a customer's page with all they asked for and what became of it; a name that is there already is said while it is typed; merge two, with which one stays and each value that will stay shown before the press; views, filters and an order: asked by more than two, by whom, what matters, the most asked for first; follow a customer; save all of a customer, an issue or a project as a table file (CSV; a field that begins with `=`, `+`, `-` or `@` is written so that no table program runs it); before details of a person are saved: "This can't be undone later"; "Forget this person" shows each thing that goes, and until when backups have it; HTML, links and pictures in a request are text; keyboard alone, VoiceOver, Lexend.
 - [ ] **Step 2: Implement** as drawn. **Step 3: Commit.** `git commit -m "web: requests, who asked, and what became of them"`
 
 ### Task 8: Core and `non`: what the world may see
 
 **Files:** Create: `crates/core/src/public.rs`, `NNNN_public.sql`, `crates/server/src/page_file.rs`, `crates/non/src/public.rs`. Test: `crates/core/tests/public.rs`, `crates/server/tests/page_file.rs`
-**Interfaces. Produces:** tables `public_items(id AUTOINCREMENT, team_id, issue_id, project_id, title, words, step CHECK(step IN ('thinking','planned','now','done')), place, on_page)`, `public_pages(id AUTOINCREMENT, kind CHECK(kind IN ('plan','request','client','document')), team_id, customer_id, name, address, reader BLOB, off_at)`, `published(page_id, n, sha, at, PRIMARY KEY(page_id, n))`, the page itself as one of 1a's files (`reader` is the locking half of its reader's key, empty for the plan);
+**Interfaces. Produces:** tables `public_items(id AUTOINCREMENT, team_id, issue_id, project_id, title, words, step CHECK(step IN ('thinking','planned','now','done','wont')), place, on_page)`, `public_pages(id AUTOINCREMENT, kind CHECK(kind IN ('plan','news','request','client','document')), team_id, customer_id, name, address, reader BLOB, off_at)`, `published(page_id, n, sha, at, by, PRIMARY KEY(page_id, n))`, the page itself as one of 1a's files (`reader` is the locking half of its reader's key, empty for the plan);
 ```rust
 pub struct Change { pub new: Vec<String>, pub gone: Vec<String>, pub other: Vec<(String, String)>, pub doubts: Vec<Doubt> }   // Doubt: { where_, what: Crew | Team | Folder | Address | PrivateWord }. The search itself is `look_through` of 9e (Task 10), with the same kinds: whichever is built first makes it. Here it asks, and blacks nothing out
 impl Store { pub fn page_now(&self, page: i64) -> Result<(PageText, Change), CoreError>;  pub fn publish(&self, ctx: &Ctx, page: i64, sha: &str) -> Result<u32, CoreError>; }   // `sha` of what was shown
 pub fn page_file(text: &PageText, look: &PageLook) -> String;      // one HTML file: no script, no address of anybody, fonts of the reader's own device
 ```
-- [ ] **Step 1: Write the failing tests:** an item starts with empty public words, and an empty one can't be on the page; no title, number, name, branch or label of an issue is in the page (marker words in every field of an issue); what was shown is what is published, and if it changed meanwhile, it asks again; each kind of doubt is found, also in capitals, and says where; an issue that is Done moves only its step, and only with decision 5; an item in the trash leaves the page at the next yes, and until then the owner is told that it still stands there; agents write drafts (`non public TST-12 --title … --words …`) and nothing of that is on the page before the yes; the file opens without the internet, by keyboard, at 200% and on a phone, and passes the contrast check; the last 20 published versions can be looked at.
+**What our words are called outside,** in one table, for the plan and for a request's page:
+
+| Here | Outside |
+|---|---|
+| Triage, Backlog | "Thinking about it"; on a request's page "We have it" |
+| To do, and everything in a paused project | "Planned" |
+| In progress, In review, Needs a check | "Being worked on" |
+| Done; where the team uses 9b's releases, only once it is out | "Done" |
+| Canceled | "We won't do this" |
+
+A duplicate has the word of the one that stays. **"What is new"** (`news`) is the text that you approved in 9b's Task 16, looked through once more, and nothing else of the release. The public plan can link to it.
+
+- [ ] **Step 1: Write the failing tests:** an item starts with empty public words, and an empty one can't be on the page; no title, number, name, branch or label of an issue is in the page (marker words in every field of an issue); what was shown is what is published, and if it changed meanwhile, it asks again; each kind of doubt is found, also in capitals, and says where; each kind of status gives its word from the table, a paused project too, and it moves by itself only with decision 5; a draft of what is new can't be published; an item in the trash leaves the page at the next yes, and until then the owner is told that it still stands there; agents write drafts (`non public TST-12 --title … --words …`) and nothing of that is on the page before the yes; the file opens without the internet, by keyboard, at 200% and on a phone, and passes the contrast check; the last 20 published versions can be looked at.
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "core, non: a public page with words written for the public"`
 
 ### Task 8b: Web: the public page
 
 **Files:** Create: `web/src/screens/public/`. Test: `web/tests/public.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** the page as the world will see it, beside its editor; new, gone and changed lines are marked, in words too; a doubt names its place and has "Take it out" and "It is meant to be public"; an agent's draft is taken over with one press, line by line; the Mac's question comes last and says how many lines are new; "Save as a page…" uses 1b's `Desk::save_as`; earlier versions. An agent can put that file into a repository by a pull request; where it stands is the owner's plan. **Step 2: Implement. Step 3: Commit.** `git commit -m "web: write, check and save the public page"`
+- [ ] **Step 1: Write the failing tests:** the page as the world will see it, beside its editor, for the plan and for what is new; new, gone and changed lines are marked, in words too; a doubt names its place and has "Take it out" and "It is meant to be public"; an agent's draft is taken over with one press, line by line; the Mac's question comes last and says how many lines are new; "Save as a page…" uses 1b's `Desk::save_as`; earlier versions. An agent can put that file into a repository by a pull request; where it stands is the owner's plan. **Step 2: Implement. Step 3: Commit.** `git commit -m "web: write, check and save the public page"`
 
 ### Task 9: Telling those who asked
 
 **Files:** Create: `crates/core/src/customers/answers.rs`, `NNNN_answers.sql`. Modify: `crates/wire/src/call.rs`, `desk.rs`, `screens/requests/`. Test: `crates/core/tests/answers.rs`, `web/tests/answers.spec.ts`
 **Interfaces. Produces:** `answers(id AUTOINCREMENT, request_id, words, how CHECK(how IN ('mail','github','page','said')), at)`; `Desk::draft_mail(&self, to: &str, subject: &str, words: &str) -> Result<(), String>`.
 
-- [ ] **Step 1: Write the failing tests:** when an issue with requests is Done, one line waits in the inbox: "5 people asked for this. Tell them?"; an agent's draft is offered, marked as a draft; one text for all, and each can be changed; by mail: one draft for each person in the owner's own program, never several people in one; Nonlinear never says that it was sent: the owner presses "I sent it"; by GitHub: through stage 3's outbox, with its question; "said" for what was told in person; nobody is offered twice for the same thing; an issue that is opened again takes the line back; "We won't do this" goes the same way.
+- [ ] **Step 1: Write the failing tests:** when an issue with requests is Done, one line waits in the inbox: "5 people asked for this. Tell them?"; the same for a project that is finished; one with two ties waits until both are over, and says which one is; where the team uses 9b's releases it waits until the work is out, or until you press "Don't wait"; somebody who writes again: "TST-12 is done, and somebody has more to say about it", with "Open it again", and nothing opens by itself; an agent's draft is offered, marked as a draft; one text for all, and each can be changed; by mail: one draft for each person in the owner's own program, never several people in one; Nonlinear never says that it was sent: the owner presses "I sent it"; by GitHub: through stage 3's outbox, with its question; "said" for what was told in person; nobody is offered twice for the same thing; an issue that is opened again takes the line back; "We won't do this" goes the same way.
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "core, web: tell the people who asked"`
+- [ ] **Step 3: `CustomerChanged` in 9b's `When`,** once 9b's Task 2 is there. Modify: `crates/wire/src/rule.rs`, `automations.rs`. A customer's status, tier or size changed, they asked for something new, or something became important to them: it is set off for what they asked for. Test in `crates/core/tests/automations.rs`: `a_customer_that_changed_sets_off_a_rule_and_isnt_named` (the run, its trial and its history hold numbers and names of fields, no name, no address and no word of theirs; a stranger's new request may set off only what 9b lets an event from outside do). **Commit.** `git commit -m "core: let an automation begin when a customer changed"`
 
 ### Task 10: Prove 9d-1
 
@@ -324,12 +361,12 @@ It begins only with decision 1, and when stage 2 has been live for a month.
 **Interfaces. Produces:**
 ```
 letters(n INTEGER PRIMARY KEY AUTOINCREMENT, form, bytes BLOB, at)      sealed; gone as soon as the Mac has said that it has them
-pages(page TEXT PRIMARY KEY, n, bytes BLOB, at) WITHOUT ROWID           sealed, or open for the public plan and a form's questions
-GET  /v1/page/{page}      POST /v1/letter/{form}      POST /v1/exchange   (the Mac: pages up and off, "taken up to"; back: letters, how many were turned away)
+pages(page TEXT, piece, n, of, bytes BLOB, at, off_at, PRIMARY KEY(page, n, piece))     sealed, or open for the plan, what is new and a form's questions. Pieces as in stage 2 (614,400 bytes): a row holds 8 MB
+GET  /v1/page/{page}/{piece}      POST /v1/letter/{form}      POST /v1/exchange   (the Mac: pages up and off, "taken up to"; back: letters, how many were turned away)
 ```
-One Durable Object, as in stage 2. The Mac's door is a hash that is given when it is put up. The files of the page itself are free and don't count.
+An `n` is handed out once all its pieces are there, and only then the one before it goes. One Durable Object, as in stage 2. The Mac's door is a hash that is given when it is put up. The files of the page itself are free and don't count.
 
-- [ ] **Step 1: Write the failing tests:** an unknown page, one that is off, and one that never was give the same 404 in the same time; a letter of 16 KB goes in, one more byte doesn't; a letter for a form that isn't open: refused; the 201st of a day, and the 11th within an hour while the program is awake: 429 with a sentence and the time; no address of a visitor in the storage or in an answer; the Mac's address with a wrong key: 404; 50 letters at once, none lost; a letter stays until it was taken, also for 60 days, and at 5 MB the box says that it is full and keeps what it has; an exchange that breaks in the middle gives the same letters again; headers: `default-src 'none'`, `script-src 'self'`, `connect-src 'self'`, `frame-ancestors 'none'`, `no-referrer`, `nosniff`, `noindex` on all but a public plan that the owner opened to search engines; nothing in `src/` calls another address or uses `console`.
+- [ ] **Step 1: Write the failing tests:** an unknown page, one that is off, one whose `off_at` has passed while the Mac slept, and one that never was give the same 404 in the same time; a page of 30 MB comes out whole, and one that broke off on its way up leaves the old one there; a letter of 16 KB goes in, one more byte doesn't; a letter for a form that isn't open: refused; the 201st of a day, and the 11th within an hour while the program is awake: 429 with a sentence and the time; no address of a visitor in the storage or in an answer; the Mac's address with a wrong key: 404; 50 letters at once, none lost; a letter stays until it was taken, also for 60 days, and at 5 MB the box says that it is full and keeps what it has; an exchange that breaks in the middle gives the same letters again; headers: `default-src 'none'`, `script-src 'self'`, `connect-src 'self'`, `frame-ancestors 'none'`, `no-referrer`, `nosniff`, `noindex` on all but a plan or a page of what is new that the owner opened to search engines; nothing in `src/` calls another address or uses `console`.
 - [ ] **Step 2: Run** (they fail), **implement, run. Commit.** `git commit -m "front: add a letterbox that can't read its letters"`
 
 ### Task 14: The Mac's side
@@ -339,16 +376,16 @@ One Durable Object, as in stage 2. The Mac's door is a hash that is given when i
 ```rust
 pub fn open_letter(key: &FrontKey, form: &str, bytes: &[u8]) -> Result<Letter, SealError>;      // HPKE Base, info "nonlinear front 1", aad: the form
 pub struct Letter { pub v: u8, pub answers: Vec<(String, String)>, pub page: PageId, pub reader: PublicKey, pub written: Ms }
-pub fn seal_page(key: &FrontKey, reader: &PublicKey, page: &PageId, n: u64, text: &[u8]) -> Result<Vec<u8>, SealError>;   // HPKE Auth: only the reader opens it, only this Mac can have made it; aad: page and n
+pub fn seal_page(key: &FrontKey, reader: &PublicKey, page: &PageId, n: u64, text: &[u8]) -> Result<Vec<u8>, SealError>;   // HPKE Auth: only the reader opens it, only this Mac can have made it; aad: page, n, and which piece of how many
 ```
-- [ ] **Step 1: Write the failing tests:** Rust and the browser open each other's (30 examples, the same file for both); one changed bit, another form, another page, an older `n` swapped in: refused, and an older page is said on the page ("This may be old"); a letter taken twice, before and after a restart and after an old backup, is one request; a letter in a wrong form, with unknown fields, with 16 KB of nothing: the trash with a reason, never a stop for the ones behind it; it asks once a minute, once in 10 minutes when nothing came for a day; without the internet nothing is lost and nothing is said more than once; a customer that was forgotten: their page is off within a minute, or as soon as there is internet; the front key only in the Keychain, and the opening half of a client's link nowhere after it was shown; the phone's post office doesn't know this one, and each goes on when the other fails.
+- [ ] **Step 1: Write the failing tests:** Rust and the browser open each other's (30 examples, the same file for both); one changed bit, another form, another page, a piece left out or in another place, an older `n` swapped in: refused, and an older page is said on the page ("This may be old"); a letter taken twice, before and after a restart and after an old backup, is one request; a letter in a wrong form, with unknown fields, with 16 KB of nothing: the trash with a reason, never a stop for the ones behind it; it asks once a minute, once in 10 minutes when nothing came for a day; without the internet nothing is lost and nothing is said more than once; a customer that was forgotten: their page is off within a minute, or as soon as there is internet; the front key only in the Keychain, and the opening half of a client's link nowhere after it was shown; the phone's post office doesn't know this one, and each goes on when the other fails.
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "server: open letters and put sealed answers where only their reader finds them"`
 
 ### Task 15: What a visitor sees: a form, an answer, a client's page, the plan
 
 **Files:** Create: `front/page/`. Test: `front/test/pages.spec.ts` (Playwright: Safari's, Chrome's and Firefox's engine)
 
-- [ ] **Step 1: Write the failing tests:** a form shows its questions, and says before the button what is kept and for how long; what was typed survives a reload and a lost connection, and is gone from that browser after it was sent; no HTML in a question, an answer or a name does anything; "Keep this link" with a copy button, and nothing is sent to a mail address; the answer's page: the five words, the owner's sentence, "Add something" (one more letter for the same request); without its key: "This link isn't complete"; a client's page with several requests and the parts of the plan that were chosen; the plan without any key; no cookie, nobody else's script, font or picture; everything by keyboard, at 200%, with a screen reader, in light and dark.
+- [ ] **Step 1: Write the failing tests:** a form shows its questions, and says before the button what is kept and for how long; what was typed survives a reload and a lost connection, and is gone from that browser after it was sent; an empty one isn't sent, and says so; no HTML in a question, an answer or a name does anything; "Keep this link" with a copy button, and nothing is sent to a mail address; the answer's page: the five words, the owner's sentence, "Add something" (one more message of the same request); without its key: "This link isn't complete"; a client's page with several requests and the parts of the plan that were chosen; the plan without any key; no cookie, nobody else's script, font or picture; everything by keyboard, at 200%, with a screen reader, in light and dark.
 - [ ] **Step 2: Implement. Step 3: Commit.** `git commit -m "front: a form, a private answer, a page for a client and the public plan"`
 
 ### Task 15b: What the owner sees of it
@@ -366,10 +403,12 @@ pub fn seal_page(key: &FrontKey, reader: &PublicKey, page: &PageId, n: u64, text
 only_what_was_ticked_goes_out()                  // Linear shares the pages below too, also later ones; here a private page could slip out that way
 mentions_and_links_come_out_as_words_the_owner_saw()     // issues, names of the crew, other documents; and the doubts of Task 8
 a_later_change_waits_for_the_next_yes()          // "Update the shared page"
-over_5_mb_of_pictures_is_said_before_it_goes()
-every_link_that_is_out_is_in_one_list_and_can_be_ended()
+its_size_is_said_before_it_goes()                // from 5 MB on, for whoever opens it on a phone; no size is refused
+it_ends_when_it_was_said_to()                    // each choice; then the reader sees "This page is no longer shared"
+sharing_it_again_makes_a_new_link()              // the old one stays dead, whoever kept it
+every_link_that_is_out_is_in_one_list_and_can_be_ended()     // since when, by whom, its last yes, and when it ends
 ```
-And for the reader: to be read only, no comment, pictures inside, all by keyboard, "This page is no longer shared". **Step 2: Implement, run.** Expected: 5 in the core. **Commit.** `git commit -m "core, front: share one document with somebody outside"`
+And for the reader: to be read only, no comment, pictures inside, all by keyboard, "This page is no longer shared". **Step 2: Implement, run.** Expected: 7 in the core. **Commit.** `git commit -m "core, front: share one document with somebody outside"`
 
 ### Task 17: The attack, the yes, and going live
 
@@ -384,13 +423,13 @@ And for the reader: to be read only, no comment, pictures inside, all by keyboar
 
 **Files:** Create: `crates/non/src/mail_in.rs`, `scripts/mail-rule.applescript`, `NNNN_drop_keys.sql`. Modify: `keys.rs`, `auth.rs`, `call.rs`. Test: `crates/server/tests/drop_key.rs`, `crates/non/tests/mail_in.rs`. **Waits for** Task 4 and decision 6.
 
-- [ ] **Step 1: Read and try first.** Apple's guide says that a rule can run a script from Mail's own scripts folder. I could read that only in a search result. If it doesn't work, this task ends here, and mails are dropped in by hand. **Step 2: Write the failing tests:** `a_drop_key_can_put_a_request_in_and_nothing_else` (goes through every action by name; it can't even read what it put in); `a_hundred_mails_at_once_are_a_hundred_requests`; `closed_it_keeps_them_for_the_next_start` (a folder of ours; nothing is thrown away, and after 7 days the owner is told); `the_same_mail_twice_is_one_request`. **Step 3: Implement.** `non request --mail -` with that key. The owner sees the script and puts it there; Nonlinear changes nothing in Mail. **Commit.** `git commit -m "non: take a mail that the Mac's own Mail hands over"`
+- [ ] **Step 1: Read and try first.** Apple's guide says that a rule can run a script from Mail's own scripts folder. I could read that only in a search result. If it doesn't work, this task ends here, and mails are dropped in by hand. **Step 2: Write the failing tests:** `a_drop_key_can_put_a_request_in_and_nothing_else` (goes through every action by name; it can't even read what it put in); `a_hundred_mails_at_once_are_a_hundred_requests`; `closed_it_keeps_them_for_the_next_start` (a folder of ours; nothing is thrown away, and after 7 days the owner is told); `the_same_mail_twice_is_one_request`; `what_a_program_wrote_is_left_out_and_counted` (one press takes one in after all, and the setting all of them); `an_answer_joins_its_request` (from the same address; from another one it is only suggested); `my_own_mail_makes_no_customer`. **Step 3: Implement.** `non request --mail -` with that key. The owner sees the script and puts it there; Nonlinear changes nothing in Mail. **Commit.** `git commit -m "non: take a mail that the Mac's own Mail hands over"`
 
 ### Task 18b: Mail through a domain that the owner has already
 
 **Files:** Create: `front/src/mail.ts`. Modify: `front/wrangler.jsonc`, `docs/security/front.md`, `front/post.rs`. Test: `front/test/mail.test.ts`, `crates/server/tests/front_mail.rs`. **Waits for** Task 17 and decision 6.
 
-- [ ] **Step 1: Write the failing tests:** a mail of up to 1 MB is sealed for the Mac and kept nowhere else; a bigger one goes back to its sender with a sentence; one for an unknown address is refused; an address for each team and each template of 9a; the limits of the letterbox count for mails too; nothing goes out from there, no answer and no "we have it"; the 10 ms of the free plan are enough for 1 MB (measured; else a smaller limit). **Step 2: Implement,** and say in the threat model that Cloudflare sees such a mail before it is sealed. A change to the letterbox needs Tasks 11 and 17 again for that change. **Commit.** `git commit -m "front: take mails for a domain that is there already"`
+- [ ] **Step 1: Write the failing tests:** a mail of up to 1 MB is sealed for the Mac and kept nowhere else; a bigger one goes back to its sender with a sentence; one for an unknown address is refused; an address for each team and each template of 9a; the limits of the letterbox count for mails too; what a program wrote by itself, and answers, go as in Task 18; nothing goes out from there, no answer and no "we have it"; the 10 ms of the free plan are enough for 1 MB (measured; else a smaller limit). **Step 2: Implement,** and say in the threat model that Cloudflare sees such a mail before it is sealed. A change to the letterbox needs Tasks 11 and 17 again for that change. **Commit.** `git commit -m "front: take mails for a domain that is there already"`
 
 ### Task 19: Photos and files from the phone
 
@@ -404,6 +443,7 @@ Each row is a pull request of its own.
 
 | What | Files | Test | Waits for |
 |---|---|---|---|
+| "Let me know when it's there" at a line of the public plan. Behind each press stands somebody who gets an answer, which no vote can say | `front/`, `public.rs` | `whoever_waits_is_a_request_tied_to_that_line` | Task 17 |
 | Votes on the public plan, one for each browser, shown to the owner as "about", never in an order of ours | `front/`, `public.rs`, `screens/public/` | `a_vote_changes_no_order_and_is_called_about` | decision 7, Task 17 |
 | A file with a request through the form, pictures only, up to 2 MB, off at first | `front/`, `front/seal.rs`, `requests.rs` | `a_file_is_kept_only_after_a_tick` | Task 17 again |
 | "Are you human?" by Turnstile, if junk becomes a trouble | `front/` | `without_the_answer_no_letter_goes_in` | a yes: a script and a call to Cloudflare |
@@ -417,11 +457,12 @@ Each row is a pull request of its own.
 
 ## What this plan leaves for later
 
-Requests on the phone (they aren't in its copy yet; a line there means people's details leave the Mac, so ask first). An API for requests (9e). Translation of a request into the owner's language (6a, by the orchestrator's chat). A page in the look of a client's own company.
+Requests on the phone (they aren't in its copy yet; a line there means people's details leave the Mac, so ask first). An API for requests (9e). Translation of a request into the owner's language (6a, by the orchestrator's chat). Turning the speech in a recording into text. A page in the look of a client's own company.
 
 ## Read for this plan, on 2026-12-26
 
 - **In full,** through Linear's documentation tool: `linear.app/docs/customer-requests`, `/linear-asks`, `/linear-asks-email`, `/linear-asks-web-forms`, `/linear-asks-slack`, `/creating-issues` (mail to a team or a template), `/issue-templates` (forms), `/members-roles`, `/documents` (sharing by link).
 - **Through a summary of the page,** so read again before relying on it: Cloudflare: mail prices (receiving unlimited; sending on the free plan only to confirmed addresses), receiving needs Cloudflare's DNS, what a mail program there can do, Turnstile's plans and its call to `challenges.cloudflare.com`; GitHub's form fields ("public preview"); GitHub Pages' limits; `docs.rs/hpke` 0.15.3 (`OpModeS::Base`; its Auth mode has to be read). `crates.io`: `mail-parser` 1.1.2, Rust 1.98 or newer. The Mac's own manual of `screencapture`.
+- **On 2026-12-29, word for word:** Linear's pages on customer requests, on customers for developers, on issues by mail and on documents, and its changelog's entries about them; GitHub's form fields (`upload` is one; the whole form is still a public preview); Cloudflare's limits (8 MB for a row); RFC 3834 (`Auto-Submitted`); the Mac's manuals of `screencapture` (`-g` for sound) and `avconvert`.
 - **From stage 2's plan:** Cloudflare's free limits and how an account is set up.
 - **Not found:** whether one person may have two free accounts at Cloudflare; whether Turnstile takes a `workers.dev` address; a page of Linear's on a public roadmap or a client portal. As far as I could see, it has neither.
