@@ -22,6 +22,7 @@ export interface Carried {
   /** Where the pointer is, in the window. */
   x: number
   y: number
+  isShift: boolean
   /** One that floats goes along with the pointer by itself. */
   isFloat: boolean
   lands: Lands | undefined
@@ -79,6 +80,7 @@ export function useCarry({ view, room, places, tabs, onDrop, after }: Carrying) 
     chat: one.chat,
     x,
     y,
+    isShift,
     isFloat: one.from !== undefined && (one.by === 'corner' || !isShift),
     lands: landsAt(one, x, y, isShift),
   })
@@ -106,6 +108,16 @@ export function useCarry({ view, room, places, tabs, onDrop, after }: Carrying) 
     setBegun(null)
     setCarried(null)
   })
+  // The window gets smaller, or another one changes the page, while the pointer stands still.
+  const again = useEffectEvent(() => {
+    if (begun && carried) setCarried(carryAt(begun, carried.x, carried.y, carried.isShift))
+  })
+  const isCarried = carried !== null
+  useEffect(() => {
+    if (!isCarried) return
+    const soon = window.setTimeout(() => { again() }, 0)
+    return () => { window.clearTimeout(soon) }
+  }, [isCarried, view, room])
   const isBegun = begun !== null
   useEffect(() => {
     if (!isBegun) return

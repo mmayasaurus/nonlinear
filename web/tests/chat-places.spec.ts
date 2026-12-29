@@ -162,6 +162,29 @@ for (const by of ['head', 'tab'] as const) {
   })
 }
 
+for (const [what, isShift, changes] of [
+  ['the window gets lower', true, (page: Page) => page.setViewportSize({ width: BIG.width, height: BIG.height - 60 })],
+  ['the window gets narrower', false, (page: Page) => page.setViewportSize({ width: BIG.width - 120, height: BIG.height })],
+  ['another window puts one away', false, async (page: Page) => { await tell(page, 'gallery-kept', JSON.stringify({ ...await kept(page) as object, places: { along: 'across', parts: [{ is: 5, share: 0.5 }, { is: 1, share: 0.5 }] }, last: ['put away'] })) }],
+] as const) {
+  test(`a chat that is held still is shown where it lands now, after ${what}`, async ({ page }) => {
+    await page.setViewportSize(BIG)
+    await open(page, 'many/runs,second,yarn/letter')
+    await carry(page, tab(page, LETTER), chat(page, SECOND), { x: what.endsWith('narrower') ? 0.4 : 0.7, y: isShift ? 0.8 : 0.5 })
+    if (isShift) await page.keyboard.down('Shift')
+    await expect(landing(page)).toContainText(isShift ? 'Floats here' : `In the place of ${SECOND}`)
+    const before = await landing(page).boundingBox()
+    await changes(page)
+    await expect.poll(() => landing(page).boundingBox()).not.toEqual(before)
+    for (let i = 0; i < 3; i++) await picture(page)
+    const preview = await landing(page).boundingBox()
+    if (!preview) throw new Error('There is no preview.')
+    await expect(landing(page)).not.toContainText('No room here')
+    await page.mouse.up()
+    await stands(page, [LETTER], (box) => isSame(box, preview), 'where the preview was')
+  })
+}
+
 test('the only chat on the page can’t float, and nothing says that it will', async ({ page }) => {
   await page.setViewportSize(BIG)
   await open(page, 'many/runs')
