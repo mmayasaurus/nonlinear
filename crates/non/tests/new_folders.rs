@@ -837,7 +837,11 @@ fn a_no_from_before_nonlinear_went_back_keeps_nobody_from_starting() {
 /// still speak for it.
 #[test]
 fn after_a_yes_a_run_keeps_who_it_is_without_a_key_file_and_without_an_answer() {
-    for is_silent in [false, true] {
+    for what in [
+        "no key file",
+        "no answer to the sign-in",
+        "no answer after it",
+    ] {
         let (dir, _) = with_a_stand_in(|| Answer::HangUp);
         let (home, work) = (dir.path().join("home"), dir.path().join("work"));
         let keys = json!({ "crew:1": "AGENT-A", "AGENT-A": "key" });
@@ -848,8 +852,11 @@ fn after_a_yes_a_run_keeps_who_it_is_without_a_key_file_and_without_an_answer() 
             if seen.is_health() {
                 looks += 1;
                 // The first one is for the question. The key was looked up after it.
-                if looks == 2 && !is_silent {
+                if looks == 2 && what == "no key file" {
                     fs::rename(here.join("keys.json"), here.join("away")).unwrap();
+                }
+                if looks == 2 && what == "no answer to the sign-in" {
+                    return Answer::Silence;
                 }
                 return common::fake::health(&ServerFile::read(&here).unwrap(), seen);
             }
@@ -857,7 +864,7 @@ fn after_a_yes_a_run_keeps_who_it_is_without_a_key_file_and_without_an_answer() 
                 return Answer::ok(json!("yes"));
             }
             asked += 1;
-            match is_silent && asked == 1 {
+            match what == "no answer after it" && asked == 1 {
                 true => Answer::Silence,
                 false => Answer::ok(Value::Null),
             }
@@ -878,7 +885,7 @@ fn after_a_yes_a_run_keeps_who_it_is_without_a_key_file_and_without_an_answer() 
         assert_eq!(
             fs::read_to_string(&there).unwrap(),
             format!("agent-a|{number}|a run\n"),
-            "{is_silent}"
+            "{what}"
         );
         writeln!(program.0.stdin.take().unwrap(), "done").unwrap();
         assert!(program.0.wait().unwrap().success());
@@ -888,10 +895,10 @@ fn after_a_yes_a_run_keeps_who_it_is_without_a_key_file_and_without_an_answer() 
         let calls = calls(&fake);
         let (questions, others): (Vec<_>, Vec<_>) =
             calls.iter().partition(|(op, _)| op == "name_in_folder");
-        assert_eq!(questions.len(), 1, "{is_silent}: {calls:?}");
+        assert_eq!(questions.len(), 1, "{what}: {calls:?}");
         assert!(
             others.iter().all(|(_, key)| key == "Bearer key"),
-            "{is_silent}: {calls:?}"
+            "{what}: {calls:?}"
         );
     }
 }
