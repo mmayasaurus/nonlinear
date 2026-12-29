@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
+import { FromOutside } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { When } from '../../parts/ago.tsx'
 import { MayBeOff } from '../../parts/button.tsx'
@@ -38,9 +39,9 @@ export function PairHere({ talk, faces, href }: PairHereProps) {
           <ol>
             {talk.said.map((one) => (
               <li key={saidKey(one.id)}>
-                <Portrait name={one.by} face={faces(one.by)} size={22} silent />
+                <Portrait name={one.by} face={one.outside ? undefined : faces(one.by)} size={22} silent />
                 <div>
-                  <p><strong><Words>{one.by}</Words></strong> <small><When at={one.at} form="time" /></small></p>
+                  <p><strong><Words>{one.by}</Words></strong> <small><When at={one.at} form="time" /></small>{one.outside && <> <FromOutside /></>}</p>
                   <Markdown text={one.text} outside={one.outside} />
                 </div>
               </li>

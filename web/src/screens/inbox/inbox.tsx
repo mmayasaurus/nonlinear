@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
-import { Flag, flagKind, FlagMark, StatusMark } from '../../icons/marks.tsx'
+import { Flag, flagKind, FlagMark, FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Overdue, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
-import { textOf } from '../../parts/drafts.ts'
+import { textOf, type Sending } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
 import { flagWords } from '../../parts/flag-words.ts'
@@ -23,7 +23,7 @@ import { flagsOf } from '../issues/flags.ts'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
 import type { CircleView } from '../rooms/made-of.ts'
-import { circleSaid, circleWhy, saidKey } from '../rooms/words.ts'
+import { circleSaid, circleWhy, roomKey, saidKey, writerOf } from '../rooms/words.ts'
 import { sayInbox, sortInbox, type InboxKind, type InboxLine } from './lines.ts'
 import './inbox.css'
 
@@ -54,6 +54,9 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   roomHref?: (circle: CircleView) => string
   /** "Leave it", at such a line: it is fine as it is. */
   onLeaveCircle?: (circle: CircleView) => void
+  /** How far that has come, by `roomKey` of the room, also if it was sent before somebody looked at
+      another line and came back. */
+  leaving?: Readonly<Record<string, Sending>>
   off?: string | undefined
 }
 
@@ -267,8 +270,10 @@ function Shown({ line, crew, row: rowOf, hrefOf, today, onGive, off, useSend, us
 
 /** Two agents went back and forth, and nothing changed. The last of what they said, and what the
     owner can do: a word in their room, or nothing. */
-function Circle({ circle, crew, row: rowOf, hrefOf, roomHref, onLeaveCircle, off, returnTo }: InboxProps & { circle: CircleView; returnTo: ReturnTo }) {
-  const acts = useGoesAway<HTMLDivElement>(returnTo)
+function Circle({ circle, crew, row: rowOf, hrefOf, roomHref, onLeaveCircle, leaving, off, returnTo }: InboxProps & { circle: CircleView; returnTo: ReturnTo }) {
+  const { isSaving, refused } = leaving?.[roomKey(circle.room)] ?? { isSaving: false, refused: undefined }
+  const sentIt = useSentIt(isSaving)
+  const acts = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
   const issue = typeof circle.room === 'object' && 'issue' in circle.room ? circle.room.issue : undefined
   const title = issue === undefined ? undefined : rowOf(issue)?.title
   const faceOf = (one: string) => crew.find(({ name }) => name === one)?.portrait
@@ -286,9 +291,9 @@ function Circle({ circle, crew, row: rowOf, hrefOf, roomHref, onLeaveCircle, off
       <ol className="news-circle" aria-label="The last messages">
         {circle.said.map((one) => (
           <li key={saidKey(one.id)}>
-            <Portrait name={one.by} face={faceOf(one.by)} size={26} silent />
+            <Portrait name={one.by} face={writerOf(one, crew)?.portrait} size={26} silent />
             <div>
-              <p><strong><Words>{one.by}</Words></strong> <span className="news-when"><When at={one.at} form="time" /></span></p>
+              <p><strong><Words>{one.by}</Words></strong> <span className="news-when"><When at={one.at} form="time" /></span>{one.outside && <> <FromOutside /></>}</p>
               <Markdown text={one.text} outside={one.outside} />
             </div>
           </li>
@@ -297,8 +302,9 @@ function Circle({ circle, crew, row: rowOf, hrefOf, roomHref, onLeaveCircle, off
       <div ref={acts} className="news-write">
         <div className="opened-acts">
           {roomHref && <Button look="primary" icon="comment" href={roomHref(circle)}>Say something</Button>}
-          {onLeaveCircle && <Button off={off} onPress={() => { onLeaveCircle(circle) }}>Leave it</Button>}
+          {onLeaveCircle && <Button isPending={isSaving} off={off} onPress={() => { sentIt.sent(); onLeaveCircle(circle) }}>Leave it</Button>}
         </div>
+        <Refused what="Not left.">{refused}</Refused>
         <p className="opened-note">A word from you, and they hear of each other again.</p>
       </div>
     </Opened>

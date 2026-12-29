@@ -2108,6 +2108,22 @@ test('a folder that is dropped on the page isn’t attached, and the files besid
   expect((await calls(page)).at(-1)).toEqual(['attach', [expect.stringMatching(/^Pasted .*\.png$/)]])
 })
 
+test('whoever writes a comment from outside looks neither like the owner nor like an agent', async ({ page }) => {
+  await open(page, 'page')
+  await page.evaluate(() => {
+    window.madeUp.change(({ comments }) => ({
+      comments: [...comments, ...['owner', 'agent-a'].map((author, i) => ({ id: 60 + i, author, kind: 'comment', body: `Written outside by ${author}.`, outside: true, at: Date.now(), attachment: null }))],
+    }))
+  })
+  for (const name of ['owner', 'agent-a']) {
+    const said = page.locator('.issue-said').filter({ hasText: `Written outside by ${name}.` })
+    await expect(said.locator('.issue-said-head')).toHaveText(new RegExp(`^${name}.*From outside$`))
+    // A letter in the place of a face, and not that of the owner.
+    await expect(said.locator('.portrait text, svg text').first()).toHaveText(name.charAt(0).toUpperCase())
+    await expect(said).not.toContainText('You')
+  }
+})
+
 test('what somebody outside wrote is marked, each line of it', async ({ page }) => {
   await open(page, 'outside')
   const mark = 'From outside'

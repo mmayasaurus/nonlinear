@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { AgentNow, Line, NamedView, SaidView } from './made-of.ts'
-import { agentsReach, atTime, beginning, choiceSaid, circleSaid, circleWhy, groupsOf, hearingSaid, isSettled, nowSaid, reachOf, roomKey, settledSaid, talksOf, untilDay, whoIsIn, type Hearing } from './words.ts'
+import { agentsReach, atTime, beginning, choiceSaid, circleSaid, circleWhy, groupsOf, hearingSaid, isOwn, isSettled, nowSaid, reachOf, roomKey, settledSaid, talksOf, untilDay, whoIsIn, writerOf, type Hearing } from './words.ts'
 
 /** A Tuesday, 2:55 PM, wherever the test runs. */
 const now = new Date(2026, 11, 29, 14, 55).getTime()
@@ -46,6 +46,22 @@ describe('talks', () => {
     expect(settledSaid('agent-a', 0).many).toBe('no answers')
     expect(beginning('  Do all of them come along?\nI ask because …')).toBe('Do all of them come along?')
     expect(beginning('🎉'.repeat(70))).toBe(`${'🎉'.repeat(60)}…`)
+  })
+  test('how one began, cut at a word, and without letters that turn others around', () => {
+    expect(beginning(`${'word '.repeat(11)}another one`)).toBe(`${'word '.repeat(11).trim()}…`)
+    expect(beginning(`${'word '.repeat(11)}total another`)).toBe(`${'word '.repeat(11)}total…`)
+    expect(beginning('pay\u202egnp.exe\u2066 and ab')).toBe('paygnp.exe and ab')
+  })
+  test('a long chain, in which each answers the one before, is one talk, and takes no time', () => {
+    const count = 10_000
+    const chain = Array.from({ length: count }, (_, i) => said(i + 1, i === 0 ? {} : { answers: { message: i } }))
+    let steps = 0
+    const counted = chain.map((it) => ({ said: new Proxy(it, { get: (one, key) => { if (key === 'answers') steps++; return Reflect.get(one, key) as unknown } }) }))
+    const [talk, ...others] = talksOf(counted)
+    expect(others).toEqual([])
+    expect(talk?.is === 'talk' && talk.answers.length).toBe(count - 1)
+    // Nobody goes up the whole chain for each of them: that would be 50 million steps.
+    expect(steps).toBeLessThan(10 * count)
   })
 })
 
@@ -119,6 +135,8 @@ describe('how far a message got', () => {
     expect(says({ waits: 'working' })).toMatchObject({ sentence: 'agent-b gets this at its next step.' })
     expect(says({ read: at(14, 33) })).toBeNull()
     expect(says({ read: at(14, 33) }, [said(2, { by: 'agent-b', at: at(14, 34) })])).toEqual({ answered: 'agent-b got this at its next step and answered in 3 minutes.' })
+    // Somebody outside who calls themselves the same hasn't answered for it.
+    expect(says({ read: at(14, 33) }, [said(2, { by: 'agent-b', outside: true, at: at(14, 34) })])).toBeNull()
     // The card below says that already.
     expect(says({ not_told: 'rounds' })).toBeNull()
     expect(agentsReach(said(1), [], () => undefined, undefined, now)).toBeNull()
@@ -147,6 +165,13 @@ test('who is in a room, and what they do', () => {
   expect(whoIsIn('everyone', [working, { ...other, family: 'Codex' }]).makers).toBe('')
   expect(whoIsIn({ project: 1 }, [working, { ...other, family: 'Codex' }, { ...off, family: 'GLM' }]).makers).toBe('')
   expect(whoIsIn({ issue: 'TST-1' }, []).many).toBe('Only you')
+})
+
+test('somebody outside is neither the owner nor one of the crew, whatever they call themselves', () => {
+  const crew = [{ name: 'agent-a' }]
+  expect([said(1, { by: 'owner' }), said(1, { by: 'owner', outside: true }), said(1, { by: 'agent-a' })].map(isOwn)).toEqual([true, false, false])
+  expect(writerOf(said(1, { by: 'agent-a' }), crew)).toBe(crew[0])
+  expect(writerOf(said(1, { by: 'agent-a', outside: true }), crew)).toBeUndefined()
 })
 
 test('back and forth', () => {

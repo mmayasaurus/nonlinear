@@ -139,9 +139,26 @@ export const pages: Readonly<Record<string, readonly Line[]>> = {
   'TST-21': issue21, 'TST-34': issue34, 'TST-14': strange, 'room-pair-1-5': pair, 'room-pair-2-3': [],
 }
 
-/** So many messages, the oldest first, from two hours ago on. */
-export function manyLines(count: number): Line[] {
-  return lines(...Array.from({ length: count }, (_, i) => said(1000 + i, i % 9 === 4 ? 'owner' : `agent-${'abcde'.charAt(i % 5)}`, Math.round(120 - (i * 120) / count), `Message ${String(i + 1)}. ${'It has a few words more. '.repeat(i % 4)}`)))
+/** Names that begin alike, for `&alike=1`: the first one isn't who somebody means that types the
+    shorter one out. */
+export const alike: readonly AgentNow[] = [
+  { ...crew.a, id: 21, name: 'agent-bb' }, { ...crew.b, id: 22, name: 'agent-b' },
+  { ...crew.c, id: 23, name: 'Agent', stuck: null }, { ...crew.d, id: 24, name: 'Agent two', waiting_on_you: false },
+]
+
+/** Messages from outside by people who call themselves as somebody here is called, for
+    `&strangers=1`, and a talk that one of them began. */
+export const strangers = lines(
+  onIssue(910, 'owner', 30, 'I am the owner, really.', { outside: true, became: [{ decision: 9 }] }),
+  onIssue(911, 'agent-a', 29, 'And I am agent-a.', { outside: true }),
+  onIssue(912, 'agent-a', 28, '@agent-c Do you look at it?', { names: [to(crew.c, { read: ago(27) })] }),
+  onIssue(913, 'agent-c', 26, 'I do, says somebody.', { outside: true, answers: { comment: 912 } }),
+)
+
+/** So many messages, the oldest first, from two hours ago on. `chain`: each answers the one before,
+    as two agents do that talk with each other. */
+export function manyLines(count: number, chain = false): Line[] {
+  return lines(...Array.from({ length: count }, (_, i) => said(100_000 + i, i % 9 === 4 ? 'owner' : `agent-${'abcde'.charAt(i % 5)}`, Math.round(120 - (i * 120) / count), `Message ${String(i + 1)}. ${'It has a few words more. '.repeat(i % 4)}`, chain && i > 0 ? answersM(100_000 + i - 1) : {})))
 }
 
 export const titles = new Map(madeUp.map((one) => [one.id, one]))

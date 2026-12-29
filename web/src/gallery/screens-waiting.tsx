@@ -10,6 +10,7 @@ import type { InboxLine } from '../screens/inbox/lines.ts'
 import { OWNER } from '../screens/issues/words.tsx'
 import { groupMine } from '../screens/mine/group.ts'
 import { MyIssues } from '../screens/mine/mine.tsx'
+import { roomKey } from '../screens/rooms/words.ts'
 import { aboutOf } from '../screens/panes/store.ts'
 import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
 import { ProjectSettings } from '../screens/project/settings.tsx'
@@ -29,6 +30,7 @@ import { asked as askedLook } from './asked.ts'
 import { changed, madeUp, type MadeUp, type Takes } from './made-up-store.ts'
 import { NamesPage, Part, Row } from './part.tsx'
 import { circle } from './rooms-samples.ts'
+import { useSendings } from './rooms.tsx'
 import './screens-waiting.css'
 
 // "Waiting on you" and what belongs to it, as whole screens with made-up things:
@@ -331,6 +333,7 @@ function InboxNow({ from }: { from: InboxLine[] }) {
   const [isClaimed, setClaimed] = useState(true)
   const [isLong, setLong] = useState(false)
   const { store, isElsewhere, off } = useMade(() => undefined)
+  const { all: leaving, send } = useSendings(store)
   useAgent({
     'line-gone': () => {
       setLines((all) => all.filter(({ id }) => id !== 12))
@@ -373,7 +376,10 @@ function InboxNow({ from }: { from: InboxLine[] }) {
       }}
       waitingHref="#waiting"
       roomHref={(one) => `#room-${one.room_name}`}
-      onLeaveCircle={(one) => { setLines((all) => all.filter(({ circle }) => circle !== one)) }}
+      leaving={leaving}
+      onLeaveCircle={(one) => {
+        send(roomKey(one.room), JSON.stringify({ leave_circle: one.room }), () => { setLines((all) => all.filter(({ circle }) => circle !== one)) })
+      }}
     />
   )
 }

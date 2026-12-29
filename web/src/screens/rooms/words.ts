@@ -1,5 +1,6 @@
 import { when } from '../../parts/ago.tsx'
 import { listed } from '../../parts/listed.ts'
+import { clean } from '../../parts/markdown.tsx'
 import type { Color } from '../../theme/palettes.ts'
 import type { AskView } from '../../wire/AskView.ts'
 import type { Handoff } from '../../wire/Handoff.ts'
@@ -22,6 +23,15 @@ export function saidKey(id: SaidId): string {
   return 'comment' in id ? `c${String(id.comment)}` : `m${String(id.message)}`
 }
 
+/** Whether the owner wrote it. Somebody outside can call themselves whatever they like, so that is
+    asked first, here and in `writerOf`. */
+export const isOwn = ({ by, outside }: Pick<SaidView, 'by' | 'outside'>): boolean => !outside && by === 'owner'
+
+/** The one of the crew who wrote it. Nobody, if it came from outside. */
+export function writerOf<A extends { name: string }>({ by, outside }: Pick<SaidView, 'by' | 'outside'>, crew: readonly A[]): A | undefined {
+  return outside ? undefined : crew.find(({ name }) => name === by)
+}
+
 // ---------- Talks ----------
 
 /** What stands for itself in a room: a message with the answers below it, a question, a handoff. */
@@ -36,16 +46,21 @@ export type Entry = { key: string; at: Ms } & (
     stand for themselves. */
 export function talksOf(lines: readonly Line[]): Entry[] {
   const said = new Map(lines.flatMap((line) => ('said' in line ? [[saidKey(line.said.id), line.said] as const] : [])))
+  /** What each one began with, once somebody went up to it: two agents make a long chain, in which
+      each answers the one before. */
+  const begins = new Map<SaidView, SaidView>()
   const beginOf = (one: SaidView): SaidView => {
-    const seen = new Set<SaidView>()
+    const way = new Set<SaidView>()
     let now = one
-    while (now.answers && !seen.has(now)) {
-      seen.add(now)
+    while (now.answers && !way.has(now) && !begins.has(now)) {
+      way.add(now)
       const before = said.get(saidKey(now.answers))
       if (!before) break
       now = before
     }
-    return now
+    const first = begins.get(now) ?? now
+    for (const each of way) begins.set(each, first)
+    return first
   }
   const entries: Entry[] = []
   const talks = new Map<SaidView, SaidView[]>()
@@ -73,6 +88,9 @@ export function howMany(count: number, one: string, more = `${one}s`): string {
   return `${count.toLocaleString('en-US')} ${count === 1 ? one : more}`
 }
 
+/** Whether there is a settled talk among them. */
+export const hasSettled = (lines: readonly Line[]): boolean => lines.some((line) => 'said' in line && line.said.settled !== null)
+
 /** "Settled by you, 3 answers" */
 export function settledSaid(by: string, answers: number): { who: string; many: string } {
   return { who: `Settled by ${by === 'owner' ? 'you' : by}`, many: answers === 0 ? 'no answers' : howMany(answers, 'answer') }
@@ -80,9 +98,14 @@ export function settledSaid(by: string, answers: number): { who: string; many: s
 
 /** The first words of a talk, for its one line. */
 export function beginning(text: string): string {
-  const [first = ''] = text.trim().split(/\r?\n/)
+  // As `Markdown` shows it: without the letters that nobody sees, and that turn others around.
+  const [first = ''] = clean(text).trim().split(/\r?\n/)
   const letters = Array.from(first)
-  return letters.length > 60 ? `${letters.slice(0, 60).join('').trimEnd()}…` : first
+  if (letters.length <= 60) return first
+  const start = letters.slice(0, 60).join('')
+  // Not in the middle of a word, unless there is only that one.
+  const whole = /\s/.test(letters[60] ?? '') ? start : start.replace(/\s+\S*$/, '')
+  return `${whole.trimEnd()}…`
 }
 
 // ---------- Times inside a sentence ----------
@@ -234,7 +257,7 @@ export function agentsReach(said: SaidView, answers: readonly SaidView[], nameOf
   if (!first || others.length > 0 || said.outside) return null
   const name = first.to === null ? undefined : nameOf(first.to)
   if (name !== undefined && ('told' in first.state || 'read' in first.state)) {
-    const answer = answers.find(({ by }) => by === name)
+    const answer = answers.find(({ by, outside }) => by === name && !outside)
     if (!answer) return null
     const minutes = Math.round((answer.at - said.at) / 60_000)
     const took = minutes < 1 ? 'in less than a minute' : minutes < 120 ? `in ${howMany(minutes, 'minute')}` : `in ${howMany(Math.round(minutes / 60), 'hour')}`

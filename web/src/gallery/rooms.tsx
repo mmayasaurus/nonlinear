@@ -6,6 +6,7 @@ import { answerOnItsWay } from '../parts/on-its-way.ts'
 import { Question, askKey } from '../parts/question.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Become, type Becomes } from '../screens/rooms/become.tsx'
+import { WorkStrip } from '../screens/crew/work-strip.tsx'
 import type { AgentNow, Line, Ms, RoomId, SaidId, SaidView } from '../screens/rooms/made-of.ts'
 import type { Kind, TalkProps } from '../screens/rooms/props.ts'
 import { Rooms as Screen, type RoomProps } from '../screens/rooms/rooms.tsx'
@@ -17,7 +18,8 @@ import type { AskView } from '../wire/AskView.ts'
 import { asked as askedLook, howMany } from './asked.ts'
 import { known, madeUp as issues } from './made-up.ts'
 import { madeUp, type MadeUp } from './made-up-store.ts'
-import { circle as theCircle, crew, everybody, manyLines, pages, rooms as allRooms, titles } from './rooms-samples.ts'
+import { alike, circle as theCircle, crew, everybody as wholeCrew, manyLines, pages, rooms as allRooms, strangers, titles } from './rooms-samples.ts'
+import { members } from './there-samples.ts'
 import './rooms.css'
 import './screens-waiting.css'
 
@@ -33,6 +35,7 @@ const issueOf: TalkProps['issue'] = (id) => {
   return one && { title: one.title, href: `#issue-${id}`, status: one.flags.includes('stuck') ? 'stuck' : one.status_kind }
 }
 
+const everybody = asked.has('alike') ? alike : wholeCrew
 const inRoom: Record<string, readonly AgentNow[]> = {
   'room-everyone': everybody,
   'room-project-1': [{ ...crew.i, leads: 'Claims and status' }, crew.a, crew.b, crew.d, { ...crew.e, finished_at: null, checks: 'TST-28' }, { ...crew.f, shift: { working: ['TST-33'] } }],
@@ -48,9 +51,11 @@ const holders: Record<string, AgentNow> = { 'TST-21': crew.c, 'TST-34': { ...cre
 /** "Rooms" with made-up agents, as big as the window: `gallery.html?only=rooms#TST-21`. The room
     stands behind the #, and without one none was chosen. `&small=1` is the talk alone, 320 pixels
     wide. `&many=200` puts so many messages into "Everyone", and `&first=200` shows so many of
-    them at once, `&away` is a server that doesn't
-    answer, `&fails` one that says no, `&slow` one that takes its time. A test says what somebody
-    else does with the event `gallery-do`. */
+    them at once. With `&chain=1` each of them answers the one before. `&alike=1` is a crew whose
+    names begin alike, and with `&strangers=1` people from outside write on TST-14 who call
+    themselves as somebody here is called. `&away` is a server that doesn't answer, `&fails` one
+    that says no, `&slow` one that takes its time. A test says what somebody else does with the
+    event `gallery-do`. */
 export function RoomsGallery() {
   useLook(askedLook())
   const [store] = useState(madeUp)
@@ -101,7 +106,11 @@ export function useSendings(store: MadeUp) {
 }
 
 function Now({ store, place }: { store: MadeUp; place: string }) {
-  const [all, setAll] = useState<Readonly<Record<string, readonly Line[]>>>(() => (howMany(asked.get('many')) > 0 ? { ...pages, 'room-everyone': manyLines(howMany(asked.get('many'))) } : pages))
+  const [all, setAll] = useState<Readonly<Record<string, readonly Line[]>>>(() => ({
+    ...pages,
+    ...(howMany(asked.get('many')) > 0 && { 'room-everyone': manyLines(howMany(asked.get('many')), asked.has('chain')) }),
+    ...(asked.has('strangers') && { 'TST-14': strangers }),
+  }))
   const [rooms, setRooms] = useState(allRooms)
   const [circle, setCircle] = useState<typeof theCircle | null>(theCircle)
   const [off, setOff] = useState(asked.has('away') ? AWAY : undefined)
@@ -121,8 +130,9 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
   // A large window shows the first one if none was chosen.
   const shown = open ?? rooms[0]
   const key = shown ? roomKey(shown.room) : ''
-  const lines = all[key] ?? []
-  const page = { lines: lines.slice(Math.max(0, lines.length - first)), more: lines.length > first }
+  const said = all[key]
+  // The same page as long as nothing changed in it, as the store has it.
+  const page = useMemo(() => ({ lines: (said ?? []).slice(-first), more: (said ?? []).length > first }), [said, first])
   const writing = store.useDrafts(key)
   const agents = (inRoom[key] ?? []).filter(({ id }) => !retired.includes(id))
 
@@ -143,10 +153,12 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
   // What others do meanwhile.
   useOthers({
     'agent-writes': () => { add(key, 'agent-b', 'Something new from agent-b.') },
+    'stranger-writes': () => { add(key, 'owner', 'Something new from outside.', { outside: true }) },
     'agent-writes-much': () => { for (let i = 0; i < 12; i++) add(key, 'agent-b', `Something new, number ${String(i + 1)}.`) },
     'agent-settles': () => { settle({ message: 26 }, 'agent-a', true, Date.now()) },
     'agent-opens': () => { settle({ message: 20 }, 'agent-e', false, Date.now()) },
     'was-read': () => { change((one) => 'message' in one.id && one.id.message === 7, (one) => ({ names: one.names.map((name) => ({ ...name, state: { read: Date.now() } })) })) },
+    'earlier-come': () => { setLoading(false); setFirst(first + 50) },
     'circle-ends': () => { setCircle(null) },
     'circle-begins': () => { setCircle(theCircle) },
     'agent-gone': () => { setRetired([1]) },
@@ -165,6 +177,8 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     setAll((now) => Object.fromEntries(Object.entries(now).map(([name, some]) => [name, some.map((line) => ('asks' in line ? { asks: { ...line.asks, answer, answered_at: Date.now() } } : line))])))
   }
 
+  // Older messages take their time, if a test says so: somebody can scroll on meanwhile.
+  const [isLoading, setLoading] = useState(false)
   if (!shown) return null
   const id = typeof shown.room === 'object' && 'issue' in shown.room ? shown.room.issue : undefined
   const isPair = typeof shown.room === 'object' && 'pair' in shown.room
@@ -187,6 +201,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     saying: sendings[`say ${key}`] ?? none,
     files,
     settling: sendings,
+    leaving: sendings['circle'] ?? none,
     hidesSettled: hides,
     off,
     issue: issueOf,
@@ -209,7 +224,11 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     onAddFiles: (some) => { setFiles((now) => [...now, ...some.map((file) => ({ key: `${file.name} ${String(next())}`, name: file.name, state: 'here' as const }))]) },
     onLeaveOut: (one) => { setFiles((now) => now.filter((file) => file.key !== one)) },
     onSettle: (talk, settled) => { send(saidKey(talk), JSON.stringify({ settle: { talk, settled } }), () => { settle(talk, 'owner', settled, Date.now()) }) },
-    onEarlier: () => { setFirst(first + 50) },
+    isLoading,
+    onEarlier: () => {
+      if (!asked.has('slow')) setFirst(first + 50)
+      else setLoading(true)
+    },
     onSeen: (upto) => {
       const there = window as unknown as { seen?: string[] }
       there.seen = [...(there.seen ?? []), `${key} ${saidKey(upto)}`]
@@ -220,6 +239,10 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     onCopyLink: (one) => { say(`Copied a link to ${saidKey(one)}`) },
     onMake: (kind, one) => { make(kind, one, one.text) },
     onHideSettled: setHides,
+    agentWork: (agent, onClose) => {
+      const one = members.find(({ crew }) => crew.id === agent)
+      return one && <WorkStrip member={one} links={{ issue: (issue) => `#issue-${issue}`, pull: (pull) => `#pull-${String(pull.number)}`, questions: () => '#waiting' }} onClose={onClose} />
+    },
   }
   const become = making && (
     <Become

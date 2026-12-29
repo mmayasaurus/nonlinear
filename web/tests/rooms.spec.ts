@@ -38,6 +38,8 @@ const enter = async (page: Page, name: string) => {
   await button(page, name).focus()
   await page.keyboard.press('Enter')
 }
+/** What VoiceOver was told about the room, each piece by itself. */
+const news = (page: Page) => page.getByRole('log', { name: 'What happens here' }).locator('p')
 const scrolls = (page: Page) => page.locator('.room-scrolls')
 /** How far it is from the end, in pixels. */
 const fromEnd = (page: Page) => scrolls(page).evaluate((box) => Math.round(box.scrollHeight - box.scrollTop - box.clientHeight))
@@ -299,6 +301,157 @@ test('Esc closes only the names, and a new @ opens them again', async ({ page })
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
 })
 
+test('a name that is typed out whole is the one that Enter takes', async ({ page }) => {
+  await open(page, 'room-everyone', { alike: '1' })
+  await field(page).pressSequentially('@agent-b')
+  await expect(names(page).getByRole('option')).toHaveCount(2)
+  await expect(marked(page)).toHaveText(/^agent-b(?!b)/)
+  await page.keyboard.press('Enter')
+  await expect(field(page)).toHaveValue('@agent-b ')
+  await expect(foot(page)).toHaveText('agent-b hears this at its next step. Everybody else reads it the next time they look.')
+})
+
+test('after a name was taken the list stays closed until a new @', async ({ page }) => {
+  await open(page, 'room-everyone', { alike: '1' })
+  await field(page).pressSequentially('@Agent')
+  await expect(marked(page)).toHaveText(/^Agent(?! two)/)
+  await page.keyboard.press('Enter')
+  await expect(field(page)).toHaveValue('@Agent ')
+  await expect(names(page)).toHaveCount(0)
+  // Neither a letter more nor one less opens it.
+  await page.keyboard.type('x')
+  await page.keyboard.press('Backspace')
+  await expect(field(page)).toHaveValue('@Agent ')
+  await expect(names(page)).toHaveCount(0)
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowRight')
+  await expect(names(page)).toHaveCount(0)
+  await page.keyboard.type('@')
+  await expect(names(page)).toBeVisible()
+  await page.keyboard.press('Backspace')
+  await expect(names(page)).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(sent(page)).toHaveText([say('everyone', '@Agent', [{ crew: 23 }])])
+  // Once it is out of the text, a new one in the same place asks again.
+  await page.keyboard.type('@')
+  await expect(names(page)).toBeVisible()
+})
+
+test('a press beside the names in their list leaves the keyboard in the field', async ({ page }) => {
+  await open(page, 'TST-21')
+  await field(page).pressSequentially('Hi @')
+  await page.locator('.room-names-title').first().click()
+  await expect(field(page)).toBeFocused()
+  await page.locator('.room-names-keys').click()
+  await expect(field(page)).toBeFocused()
+  await expect(names(page)).toBeVisible()
+  await page.keyboard.type('agent-g')
+  await expect(field(page)).toHaveValue('Hi @agent-g')
+})
+
+test('who hears it describes the field, and is said when it changes by itself', async ({ page }) => {
+  await open(page, 'room-everyone')
+  await expect(field(page)).toHaveAccessibleDescription(/^Everybody reads it the next time they look\./)
+  const says = page.locator('.room-write [role=status]').filter({ hasText: 'Everybody reads it' })
+  await field(page).pressSequentially('@agent-a')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('look')
+  await expect(field(page)).toHaveAccessibleDescription(/^agent-a hears this at its next step\./)
+  // What somebody does themselves isn't told to them.
+  await expect(says).toHaveCount(0)
+  await meanwhile(page, 'agent-gone')
+  await expect(field(page)).toHaveAccessibleDescription(/^Everybody reads it the next time they look\./)
+  await expect(says).toHaveCount(1)
+  await page.keyboard.type('!')
+  await expect(says).toHaveCount(0)
+})
+
+test('a name in code names nobody, neither in the field nor in the message', async ({ page }) => {
+  await open(page, 'room-everyone')
+  await field(page).pressSequentially('Run `@agent-b` for @agent-a ')
+  await expect(counts(page)).toHaveText(['@agent-a'])
+  await expect(foot(page)).toContainText('agent-a hears this at its next step.')
+  await page.keyboard.press('Enter')
+  await expect(sent(page)).toHaveText([say('everyone', 'Run `@agent-b` for @agent-a', [{ crew: 1 }])])
+  await expect(lines(page).last().locator('.markdown-name')).toHaveText(['@agent-a'])
+})
+
+test('each piece of news is told, also if it is the same as before', async ({ page }) => {
+  await open(page, 'room-everyone')
+  await expect(news(page)).toHaveCount(0)
+  await meanwhile(page, 'agent-writes')
+  await expect(news(page)).toHaveText(['agent-b wrote something'])
+  await meanwhile(page, 'agent-writes')
+  await expect(news(page)).toHaveText(['agent-b wrote something', 'agent-b wrote something'])
+  // Of old news nothing is left after a while.
+  for (let i = 0; i < 5; i++) {
+    await meanwhile(page, 'agent-writes')
+    await expect(lines(page)).toHaveCount(7 + 3 + i)
+  }
+  await expect(news(page)).toHaveCount(3)
+})
+
+test('whoever writes from outside looks neither like the owner nor like an agent', async ({ page }) => {
+  await open(page, 'TST-14', { strangers: '1' })
+  const owner = line(page, 'c910')
+  await expect(page.locator('.room-own')).toHaveCount(0)
+  await expect(owner.locator('.room-said-head')).toHaveText(/^owner.*From outside$/)
+  await expect(owner).toContainText('This is a decision now.')
+  await expect(button(page, 'More about your message')).toHaveCount(0)
+  const agent = line(page, 'c911')
+  await expect(agent.locator('.room-said-head')).toHaveText(/^agent-a\d.*From outside$/)
+  const face = (of: ReturnType<typeof line>) => of.locator('.portrait, svg').first().evaluate((one) => one.outerHTML)
+  expect(await face(agent)).not.toBe(await face(line(page, 'c912')))
+  await expect(line(page, 'c912')).not.toContainText('got this at its next step and answered')
+  await expect(line(page, 'c912').locator('.room-answers .room-said-head')).toHaveText(/^agent-c\d.*From outside$/)
+  // Somebody else's word doesn't lead to the end, and is news.
+  await meanwhile(page, 'stranger-writes')
+  await expect(news(page).last()).toHaveText('Somebody outside wrote something')
+})
+
+test('the names of two agents stand whole in the heading', async ({ page }) => {
+  for (const room of ['room-pair-1-5', 'room-pair-2-3']) {
+    await open(page, room)
+    // Without its limit a title is as high as all of it.
+    const heights = await page.getByRole('heading', { level: 1 }).locator('.title').evaluate((one: HTMLElement) => {
+      const shown = one.clientHeight
+      one.style.webkitLineClamp = 'none'
+      return { shown, all: one.clientHeight }
+    })
+    expect(heights.all, room).toBe(heights.shown)
+  }
+})
+
+test('the button for earlier messages goes with the last ones, and the focus stays in the talk', async ({ page }) => {
+  await open(page, 'room-everyone', { many: '60' })
+  await enter(page, 'Show earlier messages')
+  await expect(lines(page)).toHaveCount(60)
+  await expect(button(page, 'Show earlier messages')).toHaveCount(0)
+  await expect(scrolls(page)).toBeFocused()
+})
+
+test('“Leave it” goes out once, and a no is said beside it', async ({ page }) => {
+  await open(page, 'TST-34')
+  const card = page.locator('.room-circle')
+  await meanwhile(page, 'holds')
+  await enter(page, 'Leave it')
+  await page.clock.runFor(600)
+  await page.keyboard.press('Enter')
+  await expect(sent(page)).toHaveCount(1)
+  await meanwhile(page, 'fails')
+  await meanwhile(page, 'answers')
+  await expect(card).toContainText('Not left.')
+  await expect(button(page, 'Leave it')).toBeFocused()
+  // It goes by itself after that, and nobody had asked for it now: the keys rest.
+  await meanwhile(page, 'circle-ends')
+  await expect(field(page)).toBeFocused()
+  expect(await page.evaluate(() => {
+    const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    document.querySelector('.room-scrolls')?.dispatchEvent(key)
+    return key.defaultPrevented
+  })).toBe(true)
+})
+
 test('a name counts if it was typed or taken, and not if it was pasted', async ({ page }) => {
   await open(page, 'room-everyone')
   await field(page).focus()
@@ -469,7 +622,7 @@ test('settled talks are one line, and opened and folded with the keyboard', asyn
   await page.clock.runFor(500)
   await page.keyboard.press('Enter')
   await expect(yours.getByRole('button', { name: /^Settled by you/ })).toBeFocused()
-  await expect(page.locator('.room-talk > [role=status]').first()).toHaveText('You settled a talk')
+  await expect(news(page).last()).toHaveText('You settled a talk')
 })
 
 test('a talk that somebody opens at the end of the room stays under the pointer', async ({ page }) => {
@@ -505,7 +658,7 @@ test('somebody else settles a talk or opens it, and a no is said where it was pr
   await expect(talk.getByRole('button', { name: 'Settle it' })).toBeFocused()
   await meanwhile(page, 'agent-settles')
   await expect(talk.getByRole('button', { name: /^Settled by agent-a, 2 answers/ })).toBeFocused()
-  await expect(page.locator('.room-talk > [role=status]').first()).toHaveText('agent-a settled a talk')
+  await expect(news(page).last()).toHaveText('agent-a settled a talk')
   // With the switch they aren't there at all. It stays where it was pressed.
   // The keys rest for a moment, because nobody here had asked for that.
   await page.clock.runFor(500)
@@ -535,7 +688,7 @@ test('two agents went back and forth: say something, leave it, or it ends by its
   await expect(field(page)).toBeFocused()
 
   await meanwhile(page, 'circle-begins')
-  await expect(page.locator('.room-talk > [role=status]').nth(1)).toHaveText('agent-g and agent-f went back and forth 3 times')
+  await expect(page.locator('.room-talk > [role=status]').first()).toHaveText('agent-g and agent-f went back and forth 3 times')
   await button(page, 'Leave it').focus()
   await meanwhile(page, 'circle-ends')
   await expect(field(page)).toBeFocused()
@@ -566,7 +719,7 @@ test('whoever is at the end goes along, and whoever has scrolled up stays there'
   await meanwhile(page, 'agent-writes-much')
   await expect(lines(page).last()).toContainText('number 12')
   await expect.poll(() => fromEnd(page)).toBeLessThan(2)
-  await expect(page.locator('.room-talk > [role=status]').first()).toHaveText('agent-b wrote something')
+  await expect(news(page).last()).toHaveText('agent-b wrote something')
 
   // Up, by a hand's worth.
   await scrolls(page).evaluate((box) => { box.scrollTop = 300 })
@@ -590,6 +743,188 @@ test('whoever is at the end goes along, and whoever has scrolled up stays there'
   await expect.poll(() => fromEnd(page)).toBeLessThan(2)
 })
 
+/** Where a message stands on the screen, once everything has settled. */
+const topOf = async (page: Page, words: string) => {
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50))))
+  return Math.round((await lines(page).filter({ hasText: words }).first().boundingBox())?.y ?? NaN)
+}
+/** WebKit keeps the place of what is read by itself, and an older one doesn't. */
+const holding = [['the web view holds the place itself', 'auto'], ['the web view doesn’t', 'none']] as const
+for (const [name, anchor] of holding) {
+  test(`whoever reads further up stays there while older messages come: ${name}`, async ({ page }) => {
+    await open(page, 'room-everyone', { many: '200', slow: '1' })
+    await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+    await scrolls(page).evaluate((box, how) => { box.style.setProperty('overflow-anchor', how) }, anchor)
+    await enter(page, 'Show earlier messages')
+    // They take their time, and somebody reads on meanwhile.
+    await scrolls(page).evaluate((box) => { box.scrollTop = 600 })
+    const read = 'Message 160.'
+    const before = await topOf(page, read)
+    await meanwhile(page, 'earlier-come')
+    await expect(lines(page)).toHaveCount(100)
+    expect(Math.abs(await topOf(page, read) - before)).toBeLessThan(3)
+  })
+
+  test(`whoever reads further up stays there while the oldest ones go: ${name}`, async ({ page }) => {
+    // The server gives the newest 50, and so each new one takes the oldest one away.
+    await open(page, 'room-everyone', { many: '200' })
+    await scrolls(page).evaluate((box, how) => { box.style.setProperty('overflow-anchor', how) }, anchor)
+    await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+    await scrolls(page).evaluate((box) => { box.scrollTop -= 250 })
+    await expect.poll(() => fromEnd(page)).toBe(250)
+    const read = 'Message 192.'
+    const before = await topOf(page, read)
+    for (const count of [1, 2, 3]) {
+      await meanwhile(page, 'agent-writes-much')
+      await expect(lines(page).filter({ hasText: 'number 12' })).toHaveCount(count)
+      expect(Math.abs(await topOf(page, read) - before)).toBeLessThan(3)
+    }
+  })
+}
+
+const seen = (page: Page) => page.evaluate(() => (window as unknown as { seen?: string[] }).seen ?? [])
+
+test('only what was on the screen is reported as seen', async ({ page }) => {
+  await open(page, 'room-everyone', { many: '200' })
+  await expect.poll(() => seen(page)).toContain('room-everyone m100199')
+  await scrolls(page).evaluate((box) => { box.scrollTop = 300 })
+  await expect.poll(() => fromEnd(page)).toBeGreaterThan(500)
+  await meanwhile(page, 'agent-writes')
+  await expect(lines(page).last()).toContainText('Something new from agent-b.')
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  expect((await seen(page)).at(-1)).toBe('room-everyone m100199')
+  await scrolls(page).evaluate((box) => { box.scrollTop = box.scrollHeight })
+  await expect.poll(async () => (await seen(page)).at(-1)).toBe('room-everyone m5001')
+})
+
+test('in a small window nothing of the first room is seen before somebody opens it', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, '')
+  const everyone = page.getByRole('link', { name: 'Everyone 2 new' })
+  await expect(everyone).toBeVisible()
+  await expect(page.locator('.rooms-list [aria-current]')).toHaveCount(0)
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  expect(await seen(page)).toEqual([])
+  // There is space for both now, and so the first one is there, and was seen.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(scrolls(page)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Everyone', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect.poll(() => seen(page)).toContain('room-everyone m8')
+  await page.setViewportSize({ width: 960, height: 640 })
+  await expect(page.locator('.rooms-list [aria-current]')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Everyone' }).click()
+  await expect(scrolls(page)).toBeVisible()
+})
+
+test('a talk that is folded in the moment in which messages come goes along with them', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Real = window.ResizeObserver
+    window.ResizeObserver = class extends Real {
+      constructor(tell: ResizeObserverCallback) {
+        super((sizes, observer) => {
+          const say = () => {
+            if ((window as unknown as { sizesWait?: boolean }).sizesWait) setTimeout(say, 10)
+            else tell(sizes, observer)
+          }
+          say()
+        })
+      }
+    }
+  })
+  await open(page, 'room-project-1')
+  await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+  const toggle = page.locator('.room-settled-line').last()
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await page.clock.runFor(600)
+  await expect.poll(() => fromEnd(page)).toBeGreaterThan(20)
+  // On a busy computer the sizes are only known when both have happened.
+  await page.evaluate(() => { Object.assign(window, { sizesWait: true }) })
+  await toggle.evaluate((one: HTMLElement) => {
+    one.click()
+    window.dispatchEvent(new CustomEvent('gallery-do', { detail: 'agent-writes-much' }))
+  })
+  await expect(lines(page).last()).toContainText('number 12')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await page.evaluate(() => { Object.assign(window, { sizesWait: false }) })
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)))
+  expect(await fromEnd(page)).toBeLessThan(2)
+  await meanwhile(page, 'agent-writes')
+  await expect(lines(page).last()).toContainText('Something new from agent-b.')
+  await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+})
+
+test('10,000 messages, each an answer to the one before: some of them are in sight, and one gets to all', async ({ page }) => {
+  await open(page, 'room-everyone', { many: '10000', first: '10000', chain: '1' })
+  const messages = page.locator('.room-lines [data-message]')
+  await expect(messages).toHaveCount(300)
+  await expect(messages.last()).toContainText('Message 10000.')
+  await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+  await expect(button(page, 'Show later messages')).toHaveCount(0)
+  // Up, and what is read stays where it is.
+  await button(page, 'Show earlier messages').focus()
+  await expect.poll(() => scrolls(page).evaluate((box) => box.scrollTop)).toBeLessThan(20)
+  const topOfMessage = async (words: string) => {
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50))))
+    return Math.round((await messages.filter({ hasText: words }).first().boundingBox())?.y ?? NaN)
+  }
+  const before = await topOfMessage('Message 9703.')
+  await page.keyboard.press('Enter')
+  await expect(messages.first()).toContainText('Message 9601.')
+  await expect(messages).toHaveCount(300)
+  expect(Math.abs(await topOfMessage('Message 9703.') - before)).toBeLessThan(3)
+  // Those at the end aren't in sight any more, and so nothing that comes there was seen.
+  await meanwhile(page, 'agent-writes')
+  await expect(news(page).last()).toHaveText('agent-b wrote something')
+  await expect(messages.last()).toContainText('Message 9900.')
+  await scrolls(page).evaluate((box) => { box.scrollTop = box.scrollHeight })
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  expect((await seen(page)).at(-1)).toBe('room-everyone m109999')
+  // Down again, with the keyboard, and at the end the focus stays in the page.
+  const low = await topOfMessage('Message 9899.')
+  await button(page, 'Show later messages').focus()
+  await page.keyboard.press('Enter')
+  await expect(messages.last()).toContainText('Message 10000.')
+  expect(Math.abs(await topOfMessage('Message 9899.') - low)).toBeLessThan(3)
+  await button(page, 'Show later messages').focus()
+  await page.keyboard.press('Enter')
+  await expect(messages.last()).toContainText('Something new from agent-b.')
+  await expect(button(page, 'Show later messages')).toHaveCount(0)
+  await expect(scrolls(page)).toBeFocused()
+  await scrolls(page).evaluate((box) => { box.scrollTop = box.scrollHeight })
+  await expect.poll(async () => (await seen(page)).at(-1)).toBe('room-everyone m5001')
+  // From anywhere a word of one's own leads to the end.
+  await button(page, 'Show earlier messages').focus()
+  await page.keyboard.press('Enter')
+  await expect(button(page, 'Show later messages')).toHaveCount(1)
+  await field(page).fill('Here I am')
+  await page.keyboard.press('Enter')
+  await expect(messages.last()).toContainText('Here I am')
+  await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+})
+
+test('a press on somebody who is there shows what they work on, and leads back to them', async ({ page }) => {
+  await open(page, 'TST-21')
+  const person = page.getByRole('complementary', { name: 'In this room' }).getByRole('button', { name: /^agent-g/ })
+  await person.focus()
+  await page.keyboard.press('Enter')
+  const work = page.getByRole('complementary', { name: 'What agent-g is working on' })
+  await expect(work).toContainText('TST-34')
+  await expect(person).toHaveCount(0)
+  await expect(work.getByRole('button', { name: 'Close' })).toBeFocused()
+  await expectWellMade(page)
+  await work.getByRole('button', { name: 'Close' }).press('Enter')
+  await expect(work).toHaveCount(0)
+  await expect(person).toBeFocused()
+  // An agent that leaves the crew takes its strip along, and the keyboard stays in the room.
+  await open(page, 'TST-14')
+  await page.locator('[data-person="1"]').click()
+  await expect(page.getByRole('complementary', { name: 'What agent-a is working on' })).toBeVisible()
+  await meanwhile(page, 'agent-gone')
+  await expect(page.getByRole('complementary', { name: 'What agent-a is working on' })).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+})
+
 test('beside something else the talk is 320 pixels wide', async ({ page }) => {
   await open(page, 'room-everyone', { small: '1' })
   await expect(page.locator('.rooms-narrow')).toBeVisible()
@@ -600,17 +935,31 @@ test('beside something else the talk is 320 pixels wide', async ({ page }) => {
   await expectWellMade(page)
   await field(page).pressSequentially('@')
   await expect(names(page)).toBeInViewport()
+  for (const room of rooms) {
+    await open(page, room, { small: '1', font: 'lexend' })
+    // The sign of a note stands beside its words, and what the field is for stands on one line.
+    for (const note of await page.locator('.room-note').all()) {
+      const [sign, words] = await note.evaluate((one) => [one.firstElementChild, one.lastElementChild].map((part) => part?.getBoundingClientRect()).map((part) => ({ left: part?.left ?? 0, right: part?.right ?? 0 })))
+      expect(sign?.right, room).toBeLessThanOrEqual(words?.left ?? 0)
+    }
+    expect(await field(page).evaluate((one: HTMLTextAreaElement) => {
+      const pen = document.createElement('canvas').getContext('2d')
+      const look = getComputedStyle(one)
+      if (pen) pen.font = `${look.fontWeight} ${look.fontSize} ${look.fontFamily}`
+      return one.clientWidth - parseFloat(look.paddingLeft) - parseFloat(look.paddingRight) - (pen?.measureText(one.placeholder).width ?? Infinity)
+    }), room).toBeGreaterThan(0)
+  }
 })
 
-/** Opens a room with so many messages in sight and writes five letters, and says how long the room
+/** Opens a room with so many messages and writes five letters, and says how long the room
     took, and a letter. */
-async function measure(page: Page, count: number): Promise<{ opens: number; letter: number }> {
-  await open(page, 'TST-21', { many: String(count), first: String(count) })
+async function measure(page: Page, count: number, more: Record<string, string> = {}): Promise<{ opens: number; letter: number }> {
+  await open(page, 'TST-21', { many: String(count), first: String(count), ...more })
   const took = await page.evaluate(async (many) => {
     const drawn = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
     const began = performance.now()
     window.location.hash = 'room-everyone'
-    while (document.querySelectorAll('.room-lines > li[data-key]').length < many) await drawn()
+    while (!document.querySelector('.room-lines')?.textContent.includes(`Message ${String(many)}.`)) await drawn()
     const opens = performance.now() - began
     const one = document.querySelector<HTMLTextAreaElement>('.room-write textarea')
     const all: number[] = []
@@ -630,15 +979,15 @@ async function measure(page: Page, count: number): Promise<{ opens: number; lett
   return took
 }
 
-test('a room with 500 messages in sight opens within a second', async ({ page }) => {
-  let took = await measure(page, 500)
-  if (took.opens >= 1000) took = await measure(page, 500)
+test('a room with 10,000 messages opens within a second', async ({ page }) => {
+  let took = await measure(page, 10_000)
+  if (took.opens >= 1000) took = await measure(page, 10_000)
   expect(took.opens).toBeLessThan(1000)
 })
 
-test('a letter in the field shows at once, also with 1,000 messages in sight', async ({ page }) => {
+test('a letter in the field shows at once, also with 10,000 messages, each an answer to the one before', async ({ page }) => {
   // If a letter had all messages drawn anew before it shows, it would take longer than this.
-  let took = await measure(page, 1000)
-  if (took.letter >= 100) took = await measure(page, 1000)
+  let took = await measure(page, 10_000, { chain: '1' })
+  if (took.letter >= 100) took = await measure(page, 10_000, { chain: '1' })
   expect(took.letter).toBeLessThan(100)
 })

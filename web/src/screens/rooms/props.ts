@@ -37,7 +37,9 @@ export interface TalkProps {
   others: readonly AgentNow[]
   /** The name of the owner, for the letter in their portrait. */
   owner: string
-  /** `null` until it is here. */
+  /** `null` until it is here. The same object as long as nothing in it has changed: all that is
+      worked out from it is worked out once for each. It can have as many messages as it likes, only
+      `MOST` of them are drawn at a time. */
   page: RoomPage | null
   circle: CircleView | null
   /** The drafts of the room: `useDrafts(roomKey(room))`. */
@@ -49,6 +51,8 @@ export interface TalkProps {
   files: readonly GoingAlong[]
   /** The same for each talk that is settled or opened from here, by `saidKey` of its beginning. */
   settling: Readonly<Record<string, Sending>>
+  /** The same for "Leave it". */
+  leaving: Sending
   /** Older lines are on their way. */
   isLoading?: boolean
   /** Talks that are settled aren't shown at all. */
@@ -83,8 +87,8 @@ export interface TalkProps {
 export interface RoomsProps {
   /** As `rooms` of the core gives them: everyone, the projects, the issues, the pairs. */
   rooms: readonly RoomView[]
-  /** The room that is open. `null`: none was chosen. A large window shows the first one then, and
-      a small one only the list. */
+  /** The room that was chosen. `null`: none was. Hand over the first one as `room` then: a large
+      window shows it, and a small one only the list. */
   open: RoomId | null
   /** The crew, for the faces of two agents. */
   crew: readonly Pick<AgentNow, 'id' | 'name' | 'portrait'>[]

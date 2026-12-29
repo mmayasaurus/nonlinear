@@ -16,7 +16,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { SaidView } from './made-of.ts'
 import type { Kind } from './props.ts'
 import { useNow } from './use-now.ts'
-import { atTime, saidKey } from './words.ts'
+import { atTime, isOwn, saidKey } from './words.ts'
 
 /** What is saved: a decision counts for everybody, a fact is good to know. */
 export type Becomes =
@@ -89,7 +89,7 @@ export function Become({ kind, said, face, owner, project, projects, decisions, 
     if (kind === 'decision') onSave({ decision: { ...one, instead_of: instead === ALL ? null : instead } }, then)
     else onSave({ fact: { ...one, check_again_on: again === 0 ? null : later(dayAt(now), { months: again }) } }, then)
   }
-  const isOwn = said.by === 'owner'
+  const isTheirs = isOwn(said)
   return (
     <Dialog
       isOpen
@@ -143,8 +143,8 @@ export function Become({ kind, said, face, owner, project, projects, decisions, 
           )}
           <Row name="Comes from">
             <span className="become-from">
-              <Portrait name={isOwn ? owner : said.by} face={face} owner={isOwn} size={22} silent />
-              <span><Words>{`${isOwn ? 'You' : said.by}, ${atTime(said.at, now).replace(/^at /, '')}`}</Words></span>
+              <Portrait name={isTheirs ? owner : said.by} face={said.outside ? undefined : face} owner={isTheirs} size={22} silent />
+              <span><Words>{`${isTheirs ? 'You' : said.by}, ${atTime(said.at, now).replace(/^at /, '')}`}</Words></span>
             </span>
           </Row>
         </dl>

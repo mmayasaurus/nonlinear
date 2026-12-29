@@ -1,6 +1,7 @@
 import { use, useRef, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -100,7 +101,8 @@ function One({ one, people, to, writing, talkHref, underComment, onEditComment, 
   }
   const said = (title: string, inner: ReactNode, outside = false) => (
     <li data-key={one.key} className="issue-said">
-      <Face of={by} people={people} />
+      {/* Somebody outside can have the name of an agent, and doesn't get its face. */}
+      {outside ? <Portrait name={by} size={22} silent /> : <Face of={by} people={people} />}
       <div className="issue-said-all">
         <div className="issue-said-head">
           <strong>
@@ -119,7 +121,7 @@ function One({ one, people, to, writing, talkHref, underComment, onEditComment, 
   if (one.is === 'handoff') return said(one.title, <Left handoff={one.handoff} />)
   const { comment, title } = one
   return said(
-    title ?? called(by),
+    title ?? (comment.outside ? by : called(by)),
     <>
       <Comment comment={comment} to={to} writing={writing} onEditComment={onEditComment} onTrashComment={onTrashComment} />
       {underComment?.(comment)}
@@ -205,12 +207,13 @@ type CommentProps = Pick<OneProps, 'to' | 'writing' | 'onEditComment' | 'onTrash
 function Comment({ comment, to, writing, onEditComment, onTrashComment }: CommentProps) {
   const { id, author, body, outside, attachment, gone_file: gone } = comment
   const place = placeOf('comment', id)
-  const isMine = author === 'owner'
+  const isMine = !outside && author === 'owner'
+  const whose = outside ? author : called(author)
   return (
     <>
       <TextInPlace
         place={place}
-        label={isMine ? 'Your comment' : `Comment by ${called(author)}`}
+        label={isMine ? 'Your comment' : `Comment by ${whose}`}
         text={body}
         outside={outside}
         writing={writing}
@@ -219,7 +222,7 @@ function Comment({ comment, to, writing, onEditComment, onTrashComment }: Commen
         }}
         comment={{
           isMine,
-          whose: isMine ? 'your' : `${called(author)}’s`,
+          whose: isMine ? 'your' : `${whose}’s`,
           onTrash: () => {
             onTrashComment(id)
           },

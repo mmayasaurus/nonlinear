@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
-import { Button } from '../../parts/button.tsx'
+import { Button, MayBeOff } from '../../parts/button.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
@@ -12,7 +13,7 @@ import type { MadeOf, RoomId, RoomView } from './made-of.ts'
 import type { RoomHere, RoomsProps, TalkProps } from './props.ts'
 import { RoomTalk } from './talk.tsx'
 import { useNow } from './use-now.ts'
-import { groupsOf, isSettled, nowSaid, roomKey, talksOf, whoIsIn } from './words.ts'
+import { groupsOf, hasSettled, nowSaid, roomKey, whoIsIn } from './words.ts'
 import './rooms.css'
 
 /** What came out of a room, for its right side. The words are those of the thing itself. */
@@ -25,18 +26,25 @@ export interface RoomProps extends TalkProps {
   /** "Hide settled" is kept for each room. */
   onHideSettled: (hides: boolean) => void
   cameOut?: readonly CameOut[]
+  /** What one who is in the room is working on, by the number of the agent: a `WorkStrip` with this
+      `onClose`. Nothing if nobody knows it. Without it no name at the right can be pressed. */
+  agentWork?: (agent: number, onClose: () => void) => ReactNode
 }
 
 /** "Rooms": the list, and the room that is open. In a small window there is room for one of the
     two: the room, once somebody has chosen one. "Rooms" in the sidebar leads back to the list. */
-export function Rooms({ list, room }: { list: RoomsProps; room: RoomProps | null }) {
+export function Rooms({ list, room: given }: { list: RoomsProps; room: RoomProps | null }) {
+  const [hasBoth, watch] = useSpaceForBoth()
+  // What isn't on the screen isn't there at all: nobody has seen what is in it.
+  const room = list.open !== null || hasBoth ? given : null
+  // Without a choice a large window shows the first one.
+  const open = list.open ?? (hasBoth ? (list.rooms[0]?.room ?? null) : null)
   return (
-    <div className="rooms-screen">
+    <div ref={watch} className="rooms-screen">
       <div className="rooms-inside" data-chosen={list.open !== null || undefined}>
-        {(list.open === null || !room) && <header className="room-head rooms-title" data-alone={!room || undefined}><h1>Rooms</h1></header>}
-        {room && <RoomHead {...room} mark={<RoomMark room={room.here.room} {...list} size={20} />} />}
+        {room ? <RoomHead {...room} mark={<RoomMark room={room.here.room} {...list} size={20} />} /> : <header className="room-head"><h1>Rooms</h1></header>}
         <div className="rooms-body">
-          <RoomList {...list} />
+          <RoomList {...list} open={open} />
           {room && <Room key={roomKey(room.here.room)} {...room} />}
         </div>
       </div>
@@ -44,14 +52,46 @@ export function Rooms({ list, room }: { list: RoomsProps; room: RoomProps | null
   )
 }
 
+/** The same width as in rooms.css. */
+const BOTH = 900
+
+/** Whether the list and a room have space beside each other. */
+function useSpaceForBoth(): [boolean, (screen: HTMLElement | null) => (() => void) | undefined] {
+  const [hasBoth, setBoth] = useState(false)
+  const watch = useCallback((screen: HTMLElement | null) => {
+    if (!screen) return
+    const look = () => { setBoth(screen.clientWidth > BOTH) }
+    // Before the first picture, so that nothing comes a moment later.
+    look()
+    const size = new ResizeObserver(look)
+    size.observe(screen)
+    return () => { size.disconnect() }
+  }, [])
+  return [hasBoth, watch]
+}
+
 /** One room without its list: the tab "Room" of a project. */
 export function Room(props: RoomProps) {
+  const [agent, setAgent] = useState<number | null>(null)
+  const room = useRef<HTMLDivElement>(null)
+  const isHere = props.here.agents.some(({ id }) => id === agent)
+  const work = agent !== null && isHere ? props.agentWork?.(agent, () => { setAgent(null) }) : null
+  /** Back at the name that was pressed, or at the first one if that agent is gone. */
+  const toName = () => {
+    const names = [...(room.current?.querySelectorAll<HTMLElement>('[data-person]') ?? [])]
+    return names.find((one) => one.dataset['person'] === String(agent)) ?? names[0]
+  }
   return (
-    <div className="room">
+    <div ref={room} className="room">
       <RoomTalk {...props} />
-      <Beside {...props} />
+      {work ? <AtWork returnTo={toName}>{work}</AtWork> : <Beside {...props} onAgent={setAgent} toWork={() => room.current?.querySelector('.room-work button')} />}
     </div>
   )
+}
+
+/** What one of them is working on, in the place of who is there. */
+function AtWork({ returnTo, children }: { returnTo: ReturnTo; children: ReactNode }) {
+  return <div ref={useGoesAway<HTMLDivElement>(returnTo)} className="room-work">{children}</div>
 }
 
 // ---------- The list ----------
@@ -83,13 +123,11 @@ function RoomList(props: RoomsProps) {
 }
 
 function Lines({ some, ...props }: RoomsProps & { some: readonly RoomView[] }) {
-  // Without a choice a large window shows the first room.
-  const shown = props.open ?? props.rooms[0]?.room
   return (
     <ul>
       {some.map(({ room, name, new: fresh }) => {
         const key = roomKey(room)
-        const isOpen = shown !== undefined && roomKey(shown) === key
+        const isOpen = props.open !== null && roomKey(props.open) === key
         const count = isOpen ? 0 : fresh
         return (
           <li key={key} data-key={key}>
@@ -150,6 +188,7 @@ function RoomForIssue({ found, onSearch, onListRoom, off }: RoomsProps) {
 
 function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue }: RoomProps & { mark: ReactNode }) {
   const { many, makers } = whoIsIn(here.room, here.agents)
+  const hasAny = useHasSettled(page)
   const id = typeof here.room === 'object' && 'issue' in here.room ? here.room.issue : undefined
   const known = id === undefined ? undefined : issue(id)
   return (
@@ -157,7 +196,7 @@ function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue
       <span className="room-head-mark">{mark}</span>
       <h1><Title lines={1}>{here.name}</Title></h1>
       <p>{many}{makers !== '' && <span className="room-makers">{makers}</span>}{!many.includes('you') && ', and you'}</p>
-      {hasSettled(page) && <Switch label="Hide settled" isSelected={hidesSettled} onChange={onHideSettled} />}
+      {hasAny && <Switch label="Hide settled" isSelected={hidesSettled} onChange={onHideSettled} />}
       {id !== undefined && known && (
         <Button href={known.href} icon={<StatusMark kind={here.status ?? known.status} size={16} silent />}>{`Open ${id}`}</Button>
       )}
@@ -165,29 +204,37 @@ function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue
   )
 }
 
-const hasSettled = (page: RoomProps['page']) => talksOf(page?.lines ?? []).some(isSettled)
+/** Worked out once for each page, and not for each letter that somebody writes. */
+const useHasSettled = (page: RoomProps['page']) => useMemo(() => hasSettled(page?.lines ?? []), [page])
 
 /** Who is in the room, and what the room is for. */
-function Beside({ here, page, cameOut = [], issue, madeHref }: RoomProps) {
+function Beside({ here, page, cameOut = [], issue, madeHref, agentWork, onAgent, toWork }: RoomProps & { onAgent: (agent: number) => void; toWork: ReturnTo }) {
   const now = useNow()
+  const hasAny = useHasSettled(page)
+  const box = useGoesAway<HTMLElement>(toWork)
   const isPair = typeof here.room === 'object' && 'pair' in here.room
   const about = here.about === undefined ? undefined : issue(here.about)
   const isEmpty = page !== null && page.lines.length === 0
   return (
-    <aside className="room-beside" aria-label="In this room">
+    <aside ref={box} className="room-beside" aria-label="In this room">
       {groupsOf(here.room, here.agents).map(({ title, agents }) => (
         <section key={title}>
           <h2><Words>{title}</Words></h2>
           <ul className="room-people">
             {agents.map((agent) => {
               const { words, color } = nowSaid(agent, here.room, now)
-              return (
-                <li key={agent.id}>
+              const who = (
+                <>
                   <Portrait name={agent.name} face={agent.portrait} size={30} silent />
                   <span>
                     <strong><Words>{agent.name}</Words></strong> <small><Words>{agent.family}</Words></small>
                     <small className="room-person-now" data-loud={color === 'mut' ? undefined : true} style={{ color: `var(--${color})` }}><Words>{words}</Words></small>
                   </span>
+                </>
+              )
+              return (
+                <li key={agent.id}>
+                  {agentWork ? <MayBeOff className="room-person" data-person={agent.id} onPress={() => { onAgent(agent.id) }}>{who}</MayBeOff> : <div className="room-person">{who}</div>}
                 </li>
               )
             })}
@@ -217,7 +264,7 @@ function Beside({ here, page, cameOut = [], issue, madeHref }: RoomProps) {
           </ul>
         </section>
       )}
-      {hasSettled(page) && <About title="Settled">Nothing is left to do about it, so it is folded to one line. An answer opens it again.</About>}
+      {hasAny && <About title="Settled">Nothing is left to do about it, so it is folded to one line. An answer opens it again.</About>}
       <WhatBelongs here={here} isEmpty={isEmpty} />
     </aside>
   )

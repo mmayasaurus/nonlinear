@@ -43,6 +43,7 @@ export interface WriteProps {
   files: readonly GoingAlong[]
   off: string | undefined
   field: RefObject<HTMLTextAreaElement | null>
+  small: boolean
   onSay: (text: string, names: Name[], then: () => void) => void
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
@@ -55,8 +56,11 @@ function calledFor(room: RoomHere['room']): string {
   return 'issue' in room ? 'Write to everybody in this room' : 'Write to both'
 }
 
+/** The same in the field itself where there is less space. VoiceOver hears all of it anyway. */
+const shortFor = (room: RoomHere['room']) => (typeof room === 'object' && 'pair' in room ? 'Write to both' : 'Write to everybody')
+
 /** The line to write in, the list of names behind an @, and who hears it. */
-export function Write({ here, can, writing, saying, files, off, field, onSay, onAddFiles, onLeaveOut }: WriteProps) {
+export function Write({ here, can, writing, saying, files, off, field, small, onSay, onAddFiles, onLeaveOut }: WriteProps) {
   const around = use(AllOff)
   const text = textOf(writing, WORDS)
   const all = [...can.special, ...can.here, ...can.others]
@@ -125,7 +129,7 @@ export function Write({ here, can, writing, saying, files, off, field, onSay, on
       <Field
         label={calledFor(here.room)}
         hideLabel
-        placeholder={calledFor(here.room)}
+        placeholder={small ? shortFor(here.room) : calledFor(here.room)}
         lines={1}
         inputRef={field}
         value={text}
