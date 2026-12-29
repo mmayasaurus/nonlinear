@@ -290,6 +290,11 @@ pub enum ChatOp {
     MacBefore {
         model: i64,
     },
+    /// The key for a model that runs at a port, for the owner to copy into another program. It
+    /// is a new one at each start. Refused for one that has no port.
+    MacKey {
+        model: i64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

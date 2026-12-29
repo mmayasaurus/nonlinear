@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, TcpListener};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -30,7 +30,7 @@ use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 use tempfile::TempDir;
 use tokio::sync::watch;
 
-use super::engine::{Engine, Reach, StartLine, Started};
+use super::engine::{Door, Engine, Reach, StartLine, Started};
 use super::reach;
 use crate::App;
 use crate::log::Log;
@@ -310,13 +310,23 @@ impl Keeper {
                  full, then try again.",
             );
         };
+        if let Door::Here { port, .. } = &self.run.reach.door
+            && TcpStream::connect((Ipv4Addr::LOCALHOST, *port)).is_ok()
+        {
+            // It would pass for the one that we start, and get everything.
+            note.over();
+            return Is::failed(&format!(
+                "Another program uses port {port} already. Set another port for this model, or \
+                 none."
+            ));
+        }
         let begun = Instant::now();
         let Ok(mut program) = Asked::start(self.command(), Stdio::from(input)) else {
             note.over();
             return Is::failed("The program is there but can't be started. Install it again.");
         };
         let is_noted = note.has(&program).is_ok();
-        let mut heard = Lines::of(&mut program, self.run.reach.key.as_deref());
+        let mut heard = Lines::of(&mut program, &self.never_shown());
         let mut is_ready = false;
         let mut asked: Option<Instant> = None;
         let is = loop {
@@ -353,6 +363,20 @@ impl Keeper {
         drop(program);
         note.over();
         is
+    }
+
+    /// What a line of the program mustn't show, and what stands there instead: its key, and
+    /// where the owner's home folder is.
+    fn never_shown(&self) -> Vec<(String, &'static str)> {
+        let key = self.run.reach.key.as_deref();
+        let key = key.map(|key| String::from_utf8_lossy(key.open()).into_owned());
+        let app = self.app.upgrade();
+        let places = app.as_ref().and_then(|app| app.settings.places.as_ref());
+        let home = places.map(|places| places.home.to_string_lossy().into_owned());
+        let both = [(key, "(the key)"), (home, "~")].into_iter();
+        both.filter_map(|(text, instead)| Some((text?, instead)))
+            .filter(|(text, _)| text.len() > 1)
+            .collect()
     }
 
     fn why_it_ended(&self, was_ready: bool, heard: &mut Lines) -> Is {
@@ -419,11 +443,11 @@ struct Lines {
     begun: Vec<Vec<u8>>,
     lines: VecDeque<String>,
     is_kept: bool,
-    key: String,
+    never_shown: Vec<(String, &'static str)>,
 }
 
 impl Lines {
-    fn of(program: &mut Asked, key: Option<&Secret>) -> Lines {
+    fn of(program: &mut Asked, never_shown: &[(String, &'static str)]) -> Lines {
         let mut from: Vec<Box<dyn Read>> = Vec::new();
         if let Some(out) = program.program.stdout.take()
             && never_waits(&out).is_ok()
@@ -435,13 +459,12 @@ impl Lines {
         {
             from.push(Box::new(err));
         }
-        let key = key.map(|key| String::from_utf8_lossy(key.open()).into_owned());
         Lines {
             begun: from.iter().map(|_| Vec::new()).collect(),
             from,
             lines: VecDeque::new(),
             is_kept: true,
-            key: key.unwrap_or_default(),
+            never_shown: never_shown.to_vec(),
         }
     }
 
@@ -488,8 +511,8 @@ impl Lines {
     fn keep(&mut self, line: &[u8]) {
         let text = String::from_utf8_lossy(line);
         let mut text: String = text.chars().filter(|c| !c.is_control()).collect();
-        if !self.key.is_empty() {
-            text = text.replace(&self.key, "(the key)");
+        for (never, instead) in &self.never_shown {
+            text = text.replace(never, instead);
         }
         let text: String = text.trim_end().chars().take(LINE).collect();
         if text.is_empty() {

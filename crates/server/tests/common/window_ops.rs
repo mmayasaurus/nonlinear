@@ -185,6 +185,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Chats(ChatOp::MacStart { model: 1 }),
         WindowOp::Chats(ChatOp::MacStop { model: 1 }),
         WindowOp::Chats(ChatOp::MacBefore { model: 1 }),
+        WindowOp::Chats(ChatOp::MacKey { model: 1 }),
     ]
 }
 
@@ -265,6 +266,7 @@ pub fn window_place(op: &WindowOp) -> usize {
             ChatOp::MacStart { .. } => 65,
             ChatOp::MacStop { .. } => 66,
             ChatOp::MacBefore { .. } => 67,
+            ChatOp::MacKey { .. } => 68,
         },
     }
 }

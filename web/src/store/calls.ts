@@ -148,6 +148,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   mac_start: null
   mac_stop: null
   mac_before: MacWarning[]
+  mac_key: string
 }
 
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
@@ -308,6 +309,7 @@ const windowKinds = {
     mac_start: 'once',
     mac_stop: 'once',
     mac_before: 'looks',
+    mac_key: 'looks',
   },
   rows: 'looks',
   basics: 'looks',

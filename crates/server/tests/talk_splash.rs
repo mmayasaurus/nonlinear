@@ -7,15 +7,16 @@ mod common;
 mod engine;
 
 use std::fs;
-use std::io::Write;
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use common::open::{Got, Open, Sender, until};
 use engine::{Played, as_splash};
+use nonlinear_core::testing::built;
 use nonlinear_server::{Answers, AskedOfMac, Places};
 use nonlinear_wire::{CopyKind, SaidState};
 use rustix::process::{Pid, test_kill_process};
@@ -313,10 +314,12 @@ fn a_start_that_fails_says_why_and_shows_its_last_lines() {
             "error: unrecognized arguments: --x",
             "This version of Splash can't run it",
         ),
-        ("something else", "Splash ended before the model was there."),
+        ("nothing in ~/a", "Splash ended before the model was there."),
     ] {
         let many: String = (0..30).map(|nth| format!("line {nth}\n")).collect();
-        b.played.set("prints", &format!("{many}{prints}\n"));
+        // Where the owner's home folder is stays here too.
+        let printed = prints.replace('~', b.home.path().to_str().unwrap());
+        b.played.set("prints", &format!("{many}{printed}\n"));
         b.ask(json!({ "mac_start": { "model": model } }));
         until("this reason", || {
             let failed = &b.model(model)["state"]["failed"];
@@ -565,6 +568,14 @@ fn what_opens_something_needs_the_macs_own_yes_and_shows_the_whole_line() {
         is_page: false,
     };
     assert_eq!(sender.send("GET /status", b"").status, 401);
+    // The owner can copy the key for another program.
+    let key = b.ask(json!({ "mac_key": { "model": model } }));
+    let sender = Sender {
+        port,
+        key: key.as_str().unwrap(),
+        is_page: false,
+    };
+    assert_eq!(sender.send("GET /status", b"").status, 200);
     // Something that opens nothing asks nobody, and counts from the next start.
     let asked = b.s.desk.asked().len();
     b.set_start(model, open("64K")).ok();
@@ -573,6 +584,50 @@ fn what_opens_something_needs_the_macs_own_yes_and_shows_the_whole_line() {
     b.set_start(model, json!({})).ok();
     assert_eq!(b.s.desk.asked().len(), asked);
     assert_eq!(b.model(model)["line"], "Stays on this Mac.");
+}
+
+#[test]
+fn a_port_that_somebody_else_has_gets_nothing() {
+    let b = bench();
+    let model = b.add("model-a");
+    // Without a port there is no key to copy.
+    b.start(model);
+    b.refused(json!({ "mac_key": { "model": model } }));
+    b.ask(json!({ "mac_stop": { "model": model } }));
+    // It says that it is ready, and would take everything.
+    let port = b.played.here();
+    b.mac(None, None, true);
+    b.set_start(model, json!({ "port": port.to_string() })).ok();
+    b.ask(json!({ "mac_start": { "model": model } }));
+    until("the reason", || {
+        let says = &b.model(model)["state"]["failed"]["says"];
+        says.as_str()
+            .is_some_and(|says| says.contains(&format!("uses port {port} already")))
+    });
+    assert_eq!(b.played.read("starts"), "x\n");
+    assert!(b.played.asked().is_empty());
+}
+
+#[test]
+fn a_model_whose_files_have_gone_says_so_in_the_chat() {
+    let b = bench();
+    let model = b.add("model-a");
+    let chat = b.chat(model);
+    b.waits_until(model, "running");
+    b.ask(json!({ "mac_stop": { "model": model } }));
+    let models = b.home.path().join("models");
+    fs::rename(models.join("model-a"), models.join("moved")).unwrap();
+    b.say(chat, "Hello?");
+    until("the reason", || {
+        let why = b.state(chat)["waits"]["problem"].clone();
+        why.as_str()
+            .is_some_and(|why| why.contains("aren't where they were"))
+    });
+    // What was written waits, and goes once they are back.
+    assert_eq!(b.last(chat), ("Hello?".into(), SaidState::Waits));
+    fs::rename(models.join("moved"), models.join("model-a")).unwrap();
+    b.ask(json!({ "go_on": { "chat": chat } }));
+    b.answered(chat, 1);
 }
 
 #[test]
@@ -655,7 +710,10 @@ fn everything_ends_with_the_server_also_what_ignores_it() {
         if stubborn {
             b.played.set("stubborn", "");
         }
-        b.start(model);
+        b.played.set("hold", "");
+        let chat = b.chat(model);
+        b.say(chat, "Hello?");
+        until("its first words", || b.last(chat).0 == "Here is ");
         let (pid, child) = (b.played.pid(), b.played.read("child"));
         assert!(is_running(&pid) && is_running(&child));
         let since = Instant::now();
@@ -666,6 +724,7 @@ fn everything_ends_with_the_server_also_what_ignores_it() {
         });
         let notes = b.s.store.dir().join("engines");
         assert_eq!(fs::read_dir(notes).unwrap().count(), 0);
+        assert_eq!(b.last(chat), ("Here is ".into(), SaidState::Stopped));
     }
 }
 
@@ -872,4 +931,73 @@ fn no_other_key_reaches_it_and_nothing_starts() {
         assert!((400..500).contains(&got.status), "{op}: {}", got.all());
     }
     assert!(!b.played.has("starts"));
+}
+
+/// The real server program on a data folder, with a page for tests. Gives back what may ask it
+/// for something: its port and the key of its window.
+fn real_server(data: &Path, home: &Path) -> (Child, u16, String) {
+    let mut server = Command::new(built(env!("CARGO_BIN_EXE_nonlinear-server")))
+        .arg("--window-for-tests")
+        .env("NONLINEAR_HOME", data)
+        .env("NONLINEAR_PORT", "0")
+        .env("NONLINEAR_PRETENDS", home)
+        // Nothing that the owner's shell has opens anything.
+        .env("SPLASH_PORT", "9")
+        .env("HF_TOKEN", "abc")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    let mut said = BufReader::new(server.stdout.take().unwrap());
+    said.read_line(&mut line).unwrap();
+    let (address, key) = line.trim().split_once("/#key=").unwrap();
+    let port = address.rsplit(':').next().unwrap().parse().unwrap();
+    // It goes on printing what the Mac would be asked for.
+    std::thread::spawn(move || io::copy(&mut said, &mut io::sink()));
+    (server, port, key.to_owned())
+}
+
+#[test]
+fn after_a_hard_stop_the_next_start_finds_the_model_and_ends_it() {
+    let b = bench();
+    b.add("model-a");
+    let Bench { s, played, home } = b;
+    let dir = s.leave();
+    let data = dir.path().join("data");
+    let (mut server, port, key) = real_server(&data, home.path());
+    let page = Sender {
+        port,
+        key: &key,
+        is_page: true,
+    };
+    page.asks(&chats(json!({ "mac_start": { "model": 1 } })))
+        .ok();
+    until("the model to run", || {
+        let all = page.asks(&chats(json!("mac_models"))).ok();
+        all["models"][0]["state"].get("running").is_some()
+    });
+    let pid = played.pid();
+    let env = played.read("env");
+    assert!(!env.contains("SPLASH_PORT") && !env.contains("HF_TOKEN"));
+    // Stopped hard: nobody is there to end the model, so it goes on.
+    server.kill().unwrap();
+    server.wait().unwrap();
+    assert!(is_running(&pid));
+    assert_eq!(fs::read_dir(data.join("engines")).unwrap().count(), 1);
+    let (mut server, port, key) = real_server(&data, home.path());
+    until("its end", || !is_running(&pid));
+    until("the note to go", || {
+        fs::read_dir(data.join("engines")).unwrap().count() == 0
+    });
+    let page = Sender {
+        port,
+        key: &key,
+        is_page: true,
+    };
+    let all = page.asks(&chats(json!("mac_models"))).ok();
+    assert_eq!(all["models"][0]["state"], "not_running");
+    assert_eq!(played.read("starts"), "x\n", "nothing starts by itself");
+    server.kill().unwrap();
+    server.wait().unwrap();
 }

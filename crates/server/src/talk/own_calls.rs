@@ -13,7 +13,7 @@ use nonlinear_wire::{
 };
 use serde_json::{Value, json};
 
-use super::engine::{Doing, Engine, Opens};
+use super::engine::{Doing, Door, Engine, Opens};
 use super::own::{Own, at_once, line_of, opened};
 use super::reach;
 use super::run::{Is, Run};
@@ -284,6 +284,17 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         ChatOp::MacBefore { model } => {
             let model = store.mac_model(model)?;
             Ok(json!(app.own.before(app, &model)?))
+        }
+        ChatOp::MacKey { model } => {
+            let run = app.own.runs.of(store.mac_model(model)?.id);
+            let run = run.filter(|run| run.is_up() && matches!(run.reach.door, Door::Here { .. }));
+            let key = run.and_then(|run| run.reach.key.clone());
+            let key = key.ok_or_else(|| {
+                Refusal::invalid(
+                    "This model has no port right now, so no other program can use a key for it.",
+                )
+            })?;
+            Ok(json!(String::from_utf8_lossy(key.open())))
         }
         ChatOp::MacAdd { picked } => {
             let added = match app.picks.get(picked) {

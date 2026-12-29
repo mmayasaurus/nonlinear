@@ -206,7 +206,7 @@ impl Own {
             if !before.is_empty() {
                 return Err(TalkError::AskFirst { model: model.id });
             }
-            self.launch(app, &model).map_err(|_| TalkError::Failed)?;
+            self.launch(app, &model).map_err(TalkError::Says)?;
         }
         lock(&self.chats).insert(chat, model.id);
         Ok(Box::new(Conversation {

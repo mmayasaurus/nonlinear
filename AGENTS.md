@@ -49,9 +49,10 @@ Read these before you change anything. The project owner is "the owner".
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Five exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
-  and tokens by day), when the newest second copy of a backup was made,
+  and tokens by day, also those of the owner's own models), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
-  going back, which files were sent, how far the emptying of the trash has
+  going back, which files were sent, how long one of the owner's own models
+  took to start, how far the emptying of the trash has
   come, that the name of a folder goes with that once its agent has left,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
@@ -237,6 +238,37 @@ nowhere else: in no file, database, log, answer or message.
   those are, before the owner says yes.
 - The app adds commands only, never the hook with `mcp_tool` that `non hooks show` has too: a Codex
   before 0.148.0 that finds one runs no hook in that file.
+
+## The owner's own models
+
+They belong to no AI account, and another program runs them: Splash, which Nonlinear starts, and
+later others. `crates/server/src/talk/engine.rs` says what each has to give. Its own file has only
+what is different.
+
+- **Never start the real one,** not even for its version. `crates/server/tests/common/engine.rs`
+  stands in its place: a script called `splash` that runs the test program again. With
+  `nonlinear-server --window-for-tests` that is a `splash` in `.local/bin` of the folder that
+  `NONLINEAR_PRETENDS` names. These tests make socket files, so run them outside a command sandbox:
+  `cargo test -p nonlinear-server --test talk_splash --test talk_own`.
+- What a page may name is a number, a setting of the server's own list, and the owner's words. A
+  file or folder is chosen in the Mac's own window (`MacPick`), and its path stays in the server.
+- What opens something (the internet, a port, a page, a file by its path) and any option that nobody
+  has looked at needs `Desk::yes`, which shows the whole line. It has a switch of its own, and the free
+  line refuses it. A new option goes into `OPTIONS` in `splash_options.rs`, by the maker's own pages,
+  and only one that lets nobody in or out is `Fine`.
+- The key is made at each start. It goes in by the environment and is in no line, log, note or
+  database. What such a program prints is kept only until it is ready, without the key and without
+  the path of the home folder: after that its lines could be about what somebody wrote.
+- The environment has only the names in `PASSED_ON` in `run.rs`. Never pass on all of the owner's: a
+  variable there could open what is shut.
+- **A conversation isn't the program.** Stop, ten quiet minutes and another setting end the first and
+  never the second.
+- `run.rs` begins and ends such a program, and finds it again after a hard stop by a lock that only
+  the program and Nonlinear can hold. Never end a process by a number alone.
+- Where a model runs (`RunsWhere`) decides what is said and whether this Mac's memory is asked
+  about, and never what the model may do.
+- An answer is whole only if its engine said why it ended. `[DONE]` comes after an error, too.
+- No tool is ever sent, also not in the free line of a chat (`free_fields` in `forms.rs`).
 
 ## The Mac app
 

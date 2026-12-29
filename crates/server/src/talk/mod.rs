@@ -54,7 +54,7 @@ pub trait Talk: Send {
     fn end(self: Box<Self>);
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TalkError {
     /// Only before any of the message has left. Never guess this from a broken pipe.
     Forgotten,
@@ -65,6 +65,8 @@ pub enum TalkError {
     AskFirst {
         model: i64,
     },
+    /// Nothing was sent, and this says why, in words for the owner.
+    Says(String),
     Failed,
 }
 

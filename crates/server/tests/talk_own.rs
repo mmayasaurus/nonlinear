@@ -1,0 +1,646 @@
+//! What is the same for all programs that run the owner's own models. The one here isn't
+//! Splash: it runs already, at a port, and Nonlinear neither starts nor ends it. So these
+//! tests also show that another kind of program fits behind the same interface.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+#[path = "common/engine.rs"]
+mod engine;
+
+use std::fs;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+
+use common::open::{Open, until};
+use engine::{Played, as_splash, events};
+use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::{MacEngine, MacModel, ModelAt, NewMacModel};
+use nonlinear_server::Places;
+use nonlinear_server::talk::engine::{
+    Door, Engine, EngineCan, EngineError, EngineLook, EngineModel, Reach, Started, where_line,
+};
+use nonlinear_server::talk::forms::Form;
+use nonlinear_wire::{ChatSetting, EngineKind, RunsWhere, SaidBy, SaidState, Tuning};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+const ANSWER: &str = "Here is an answer.";
+const KNOWS: EngineCan = EngineCan {
+    chat: Some(true),
+    messages: Some(false),
+    responses: Some(false),
+    at_once: 1,
+};
+
+/// An engine that says of itself what a test wants.
+#[derive(Debug, Clone)]
+struct Says {
+    /// Nothing: it isn't running.
+    port: Option<u16>,
+    can: EngineCan,
+    runs: RunsWhere,
+    settings: Vec<&'static str>,
+    loaded: Vec<EngineModel>,
+}
+
+#[derive(Debug, Clone)]
+struct Another(Arc<Mutex<Says>>);
+
+impl Another {
+    fn now(&self) -> Says {
+        self.0.lock().unwrap().clone()
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Says)) {
+        change(&mut self.0.lock().unwrap());
+    }
+}
+
+impl Engine for Another {
+    fn kind(&self) -> EngineKind {
+        EngineKind::Address
+    }
+    fn look(&self, _: &MacEngine, _: &AtomicBool) -> EngineLook {
+        EngineLook {
+            is_there: self.now().port.is_some(),
+            version: None,
+        }
+    }
+    fn models(&self, _: &MacEngine) -> Result<Vec<EngineModel>, EngineError> {
+        Ok(self.now().loaded)
+    }
+    fn reach(&self, _: &MacModel) -> Result<Reach, EngineError> {
+        let port = self.now().port.ok_or(EngineError::NotRunning)?;
+        Ok(Reach {
+            door: Door::Here { v6: false, port },
+            key: None,
+        })
+    }
+    fn runs(&self, _: &MacModel) -> RunsWhere {
+        self.now().runs
+    }
+    fn can(&self, _: &MacModel) -> EngineCan {
+        self.now().can
+    }
+    fn settings(&self, _: &MacModel) -> Vec<ChatSetting> {
+        let all = self.now().settings.into_iter();
+        all.map(|name| ChatSetting::Number {
+            name: name.into(),
+            label: name.into(),
+            says: String::new(),
+            from: 0.0,
+            to: 9.0,
+            usual: 1.0,
+        })
+        .collect()
+    }
+    fn field(&self, name: &str, value: &Value) -> Option<(String, Value)> {
+        Some((format!("their_{name}"), value.clone()))
+    }
+    fn size(&self, _: &MacModel) -> Option<u64> {
+        None
+    }
+    fn ours(&self) -> Option<&dyn Started> {
+        None
+    }
+}
+
+struct Bench {
+    s: Open,
+    played: Played,
+    another: Another,
+    home: TempDir,
+}
+
+/// With one model of that engine, which has the number 1.
+fn bench() -> Bench {
+    let home = TempDir::new().unwrap();
+    let played = as_splash(home.path());
+    let another = Another(Arc::new(Mutex::new(Says {
+        port: Some(played.here()),
+        can: KNOWS,
+        runs: RunsWhere::ThisMac,
+        settings: Vec::new(),
+        loaded: Vec::new(),
+    })));
+    let (places, engine) = (Places::under(home.path()), another.clone());
+    let s = Open::with(|settings| {
+        settings.places = Some(places);
+        settings.engines = vec![Arc::new(engine)];
+        settings.memory = || Some(1 << 40);
+    });
+    // Task 5c adds such a program by its own call.
+    s.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            let sql = "INSERT INTO mac_engines(kind, name, added_at) VALUES('address', 'Tern', 1)";
+            tx.conn.execute(sql, [])?;
+            let after = json!({ "engine": "Tern" });
+            tx.event("mac_engine.change", None, Value::Null, after)
+        })
+        .unwrap();
+    let b = Bench {
+        s,
+        played,
+        another,
+        home,
+    };
+    assert_eq!(b.add("their/model", 2), 1);
+    b
+}
+
+impl Bench {
+    fn add(&self, name: &str, engine: i64) -> i64 {
+        let folder = self.home.path().join("models");
+        fs::create_dir_all(&folder).unwrap();
+        let new = NewMacModel {
+            engine,
+            name: name.replace('/', " "),
+            model: match engine {
+                1 => ModelAt::Folder(folder),
+                _ => ModelAt::Named(name.into()),
+            },
+            helper: None,
+            start: Tuning::default(),
+            opens: Vec::new(),
+        };
+        self.s.store.mac_model_add(&owner_ctx(), &new).unwrap()
+    }
+
+    fn ask(&self, op: Value) -> Value {
+        self.s.asks(&json!({ "chats": op })).ok()
+    }
+
+    fn model(&self, id: i64) -> Value {
+        let all = self.ask(json!("mac_models"));
+        let mut all = all["models"].as_array().unwrap().iter();
+        all.find(|one| one["id"] == id).unwrap().clone()
+    }
+
+    /// The number that the picker has for a model, if it is there.
+    fn choice(&self, model: i64) -> Option<Value> {
+        let all = self.ask(json!("models"));
+        let place = json!({ "mac": { "model": model } });
+        let all = all.as_array().unwrap().clone().into_iter();
+        let mut there = all.filter(|one| one["place"] == place);
+        there.next().map(|one| one["id"].clone())
+    }
+
+    fn chat(&self) -> i64 {
+        let choice = self.choice(1).unwrap();
+        let new = self.ask(json!({ "new": { "model": choice } }));
+        new.as_i64().unwrap()
+    }
+
+    fn say(&self, chat: i64, words: &str) {
+        self.ask(json!({ "say": { "chat": chat, "words": words, "files": [] } }));
+    }
+
+    fn last(&self, chat: i64) -> (String, SaidState) {
+        let said = self.s.store.chat(chat, None).unwrap().said;
+        let last = said.last().unwrap();
+        (last.words.clone(), last.state.clone())
+    }
+
+    /// Says something and waits for the end of the answer, however it went.
+    fn hears(&self, chat: i64, words: &str) -> (String, SaidState) {
+        // By their numbers, because a long chat comes in several pages.
+        let newest = || {
+            let said = self.s.store.chat(chat, None).unwrap().said;
+            said.last().map(|one| (one.id, one.by, one.state.clone()))
+        };
+        let before = newest().map_or(0, |(id, ..)| id);
+        self.say(chat, words);
+        until("the end of the answer", || {
+            newest().is_some_and(|(id, by, state)| {
+                let is_over = !matches!(state, SaidState::Coming | SaidState::Waits);
+                id > before && by == SaidBy::Model && is_over
+            })
+        });
+        self.last(chat)
+    }
+
+    /// Sets what comes in place of the usual answer.
+    fn answers(&self, status: u16, body: &str) {
+        self.played.set("answer", &format!("{status}\n{body}"));
+    }
+}
+
+fn whole() -> (String, SaidState) {
+    (ANSWER.into(), SaidState::Whole)
+}
+
+fn failed(words: (String, SaidState)) -> String {
+    match words.1 {
+        SaidState::Failed(why) => why,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_engine_that_runs_already_answers_and_nothing_is_started() {
+    let b = bench();
+    let view = b.model(1);
+    assert_eq!(view["line"], "Runs on this Mac, in Tern.");
+    assert_eq!(
+        (&view["from"], &view["size"]),
+        (&json!("their/model"), &Value::Null)
+    );
+    assert_eq!(view["can_start"], json!([]));
+    let chat = b.chat();
+    assert_eq!(b.hears(chat, "Hello?"), whole());
+    // It has several models, so it is told which one.
+    assert_eq!(b.played.asked()[0]["body"]["model"], "their/model");
+    assert!(!b.played.has("starts"));
+    let tokens = &b.ask(json!("mac_models"))["tokens"][0];
+    assert_eq!(
+        (&tokens["engine"], &tokens["input"]),
+        (&json!(2), &json!(7))
+    );
+    // It can't be started from here, and it says so.
+    let start = json!({ "chats": { "mac_start": { "model": 1 } } });
+    let refused = b.s.asks(&start).refused(400);
+    assert!(refused.contains("Open it yourself"), "{refused}");
+    // It is closed: what was written stays, and nobody else is asked.
+    b.another.change(|says| says.port = None);
+    let why = failed(b.hears(chat, "Still there?"));
+    assert_eq!(why, "Tern isn't running. Open it, then ask again.");
+    // Something else can have gone in the meantime, too.
+    let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    b.another.change(|says| says.port = Some(port));
+    let why = failed(b.hears(chat, "And now?"));
+    assert_eq!(why, "Tern doesn't answer. Open it, then ask again.");
+    assert_eq!(b.played.asked().len(), 1);
+}
+
+#[test]
+fn words_the_end_and_the_tokens_come_out_the_same_in_each_form() {
+    let b = bench();
+    for (nth, form) in Form::ALL.into_iter().enumerate() {
+        b.played.set("forms", form.path());
+        b.another.change(|says| {
+            says.can.chat = Some(form == Form::Chat);
+            says.can.messages = Some(form == Form::Messages);
+            says.can.responses = Some(form == Form::Responses);
+        });
+        let chat = b.chat();
+        assert_eq!(b.hears(chat, "Hello?"), whole(), "{form:?}");
+        let asked = b.played.asked();
+        assert_eq!(
+            (asked.len(), &asked[nth]["path"]),
+            (nth + 1, &json!(form.path()))
+        );
+        let tokens = b.ask(json!("mac_models"))["tokens"][0].clone();
+        assert_eq!(tokens["input"], 7 * (nth + 1));
+        assert_eq!(tokens["output"], 2 * (nth + 1));
+    }
+}
+
+#[test]
+fn what_it_can_join_goes_by_its_forms() {
+    let b = bench();
+    let is = |chat: bool, messages: bool, responses: bool| EngineCan {
+        chat: Some(chat),
+        messages: Some(messages),
+        responses: Some(responses),
+        at_once: 1,
+    };
+    for (can, crew_in) in [
+        // an_engine_with_only_chat_completions
+        (is(true, false, false), json!([])),
+        // an_engine_with_only_messages
+        (is(false, true, false), json!(["claude"])),
+        // an_engine_with_only_responses
+        (is(false, false, true), json!(["codex"])),
+        (is(false, true, true), json!(["codex", "claude"])),
+    ] {
+        b.another.change(|says| says.can = can);
+        let view = b.model(1);
+        assert_eq!(
+            (&view["can_chat"], &view["crew_in"]),
+            (&json!(true), &crew_in)
+        );
+    }
+    // an_engine_with_none: it isn't offered anywhere.
+    b.another.change(|says| says.can = is(false, false, false));
+    b.ask(json!({ "mac_change": { "model": 1, "change": { "name": "model-b" } } }));
+    assert_eq!(b.model(1)["can_chat"], false);
+    assert_eq!(b.choice(1), None);
+}
+
+#[test]
+fn a_form_that_isnt_known_is_tried_and_the_first_clear_answer_settles_it() {
+    let b = bench();
+    b.another.change(|says| {
+        says.can = EngineCan {
+            chat: None,
+            messages: None,
+            responses: None,
+            at_once: 1,
+        };
+    });
+    assert_eq!(b.model(1)["can_chat"], Value::Null);
+    b.played.set("forms", Form::Responses.path());
+    let chat = b.chat();
+    assert_eq!(b.hears(chat, "Hello?"), whole());
+    // Only one form had the page for it, and the model heard it once.
+    assert_eq!(b.played.asked().len(), 1);
+    let view = b.model(1);
+    assert_eq!(
+        (&view["can_chat"], &view["crew_in"]),
+        (&json!(true), &json!(["codex"]))
+    );
+    // An update took that form away and brought another one.
+    b.played.set("forms", Form::Chat.path());
+    assert_eq!(b.hears(chat, "And now?"), whole());
+    let asked = b.played.asked();
+    assert_eq!(
+        (asked.len(), &asked[1]["path"]),
+        (2, &json!(Form::Chat.path()))
+    );
+    // And then all of them.
+    b.played.set("forms", "");
+    let why = failed(b.hears(chat, "And now?"));
+    assert!(
+        why.starts_with("It answers in no form that Nonlinear speaks."),
+        "{why}"
+    );
+    assert_eq!(b.played.asked().len(), 2);
+    assert_eq!(b.model(1)["can_chat"], false);
+}
+
+#[test]
+fn an_answer_that_breaks_off_is_never_whole() {
+    let b = bench();
+    let chat = b.chat();
+    let all = events(Form::Chat, &["Some ", "words"]);
+    let upto = |count: usize| all[..count].concat();
+    let error = r#"data: {"error":{"message":"the engine stopped"}}"#;
+    for (body, words, state) in [
+        // It ended after some words, without saying that it was done.
+        (upto(4), "Some words", SaidState::Stopped),
+        // Only the mark that nothing more comes.
+        (
+            upto(4) + "data: [DONE]\n\n",
+            "Some words",
+            SaidState::Stopped,
+        ),
+        // Half a line.
+        (
+            upto(3) + "data: {\"choices\":[{\"del",
+            "Some ",
+            SaidState::Stopped,
+        ),
+        // Something that isn't readable, and more after it.
+        (
+            upto(3) + "data: {\"x\n\n" + &all[3..].concat(),
+            "Some ",
+            SaidState::Stopped,
+        ),
+        // An error in the middle, with that mark behind it.
+        (
+            format!("{}{error}\n\ndata: [DONE]\n\n", upto(3)),
+            "Some ",
+            SaidState::Failed("the engine stopped.".into()),
+        ),
+        (String::new(), "", SaidState::Stopped),
+    ] {
+        b.answers(200, &body);
+        assert_eq!(b.hears(chat, "Hello?"), (words.into(), state), "{body}");
+    }
+    // What is new in a stream does no harm.
+    let more = "event: new\ndata: {\"new\":{\"x\":1}}\n\n: a comment\n\n";
+    b.answers(200, &(upto(3) + more + &all[3..].concat()));
+    let whole = ("Some words".to_owned(), SaidState::Whole);
+    assert_eq!(b.hears(chat, "Hello?"), whole);
+    // One that was cut at its longest says so, and can go on.
+    let longest = r#"data: {"choices":[{"delta":{},"finish_reason":"length"}]}"#;
+    b.answers(200, &format!("{}{longest}\n\n", upto(4)));
+    let why = failed(b.hears(chat, "Hello?"));
+    assert!(why.contains("as long as it may be"), "{why}");
+}
+
+#[test]
+fn no_tool_is_sent_and_an_answer_that_calls_one_ends_there() {
+    let b = bench();
+    let chat = b.chat();
+    let call =
+        json!({ "choices": [{ "delta": { "tool_calls": [{ "function": { "name": "x" } }] } }] });
+    let all = events(Form::Chat, &["Some ", "words"]);
+    b.answers(
+        200,
+        &format!("{}data: {call}\n\n{}", all[..3].concat(), all[3..].concat()),
+    );
+    let (words, state) = b.hears(chat, "Hello?");
+    assert_eq!(words, "Some ");
+    assert!(matches!(state, SaidState::Failed(why) if why.contains("tried to use a tool")));
+    let body = b.played.asked()[0]["body"].to_string();
+    assert!(!body.contains("tool"), "{body}");
+}
+
+#[test]
+fn a_setting_that_it_doesnt_have_isnt_there_and_isnt_sent() {
+    let b = bench();
+    b.another
+        .change(|says| says.settings = vec!["warmth", "speed"]);
+    b.ask(json!({ "mac_change": { "model": 1, "change": { "name": "model-b" } } }));
+    let chat = b.chat();
+    let tune = |tuning: Value| {
+        let tune = json!({ "chat": chat, "tuning": tuning, "instructions": "" });
+        b.s.asks(&json!({ "chats": { "tune": tune } }))
+    };
+    tune(json!({ "warmth": 2, "other": 1 })).refused(400);
+    tune(json!({ "warmth": 2, "speed": 3 })).ok();
+    assert_eq!(b.hears(chat, "Hello?"), whole());
+    // An update has only one of them. The chat still has both.
+    b.another.change(|says| says.settings = vec!["speed"]);
+    assert_eq!(b.hears(chat, "And now?"), whole());
+    let asked = b.played.asked();
+    assert_eq!(
+        (
+            &asked[0]["body"]["their_warmth"],
+            &asked[0]["body"]["their_speed"]
+        ),
+        (&json!(2), &json!(3))
+    );
+    assert_eq!(asked[1]["body"].get("their_warmth"), None);
+    assert_eq!(asked[1]["body"]["their_speed"], 3);
+}
+
+#[test]
+fn a_chat_that_is_too_long_says_so_with_both_numbers_and_nothing_is_cut() {
+    let b = bench();
+    let chat = b.chat();
+    for nth in 0..60 {
+        assert_eq!(b.hears(chat, &format!("Question {nth}")), whole());
+    }
+    let sentence = "prompt exceeds the context window: 9000 tokens > 8000 maximum input tokens";
+    let error = json!({ "error": { "message": sentence, "code": "context_length_exceeded" } });
+    b.answers(400, &error.to_string());
+    let why = failed(b.hears(chat, "One more"));
+    assert!(
+        why.starts_with("This chat is too long for this model"),
+        "{why}"
+    );
+    assert!(why.contains("9000") && why.contains("8000"), "{why}");
+    let asked = b.played.asked();
+    let messages = asked.last().unwrap()["body"]["messages"]
+        .as_array()
+        .unwrap();
+    assert_eq!(messages.len(), 121);
+    assert_eq!(messages[0]["content"], "Question 0");
+}
+
+#[test]
+fn a_text_and_a_picture_go_along_and_anything_else_is_said() {
+    let b = bench();
+    let chat = b.chat();
+    let send = |name: &str, bytes: &[u8]| {
+        let (sha, _) = b.s.store.save_blob(&owner_ctx(), bytes).unwrap();
+        let files = json!([{ "name": name, "sha": sha }]);
+        let before = b.played.asked().len();
+        b.ask(json!({ "say": { "chat": chat, "words": "Look.", "files": files } }));
+        until("the end", || {
+            let (_, state) = b.last(chat);
+            !matches!(state, SaidState::Coming | SaidState::Waits)
+        });
+        b.played.asked().get(before).cloned()
+    };
+    let content = |asked: Option<Value>| {
+        let asked = asked.unwrap();
+        let messages = asked["body"]["messages"].as_array().unwrap().clone();
+        messages.last().unwrap()["content"].clone()
+    };
+    let text = content(send("a.txt", b"one\ntwo"));
+    assert_eq!(text, "Look.\n\nThe file \"a.txt\":\none\ntwo");
+    // By what it is, whatever it is called.
+    let picture = content(send("a.txt", b"\x89PNG and more"));
+    assert_eq!(
+        picture[0]["image_url"]["url"],
+        "data:image/png;base64,iVBORyBhbmQgbW9yZQ=="
+    );
+    assert_eq!(picture[1]["text"], "Look.");
+    assert_eq!(send("a.zip", b"PK\0\x03"), None);
+    let why = failed(b.last(chat));
+    assert!(
+        why.starts_with("\"a.zip\" is neither a text nor a picture"),
+        "{why}"
+    );
+}
+
+#[test]
+fn where_it_runs_changes_what_is_said_and_never_what_it_may_do() {
+    let b = bench();
+    let all = [
+        (RunsWhere::ThisMac, "Runs on this Mac, in Tern."),
+        (
+            RunsWhere::MaybeElsewhere,
+            "May run on another computer of yours.",
+        ),
+        (
+            RunsWhere::Computer {
+                id: 1,
+                name: "a-box".into(),
+            },
+            "Runs on a-box. What you write goes there.",
+        ),
+        (
+            RunsWhere::OllamasCloud,
+            "Runs at Ollama. What you write goes there, and it counts toward your account there.",
+        ),
+    ];
+    b.another.change(|says| {
+        says.can.messages = Some(true);
+        says.loaded = vec![EngineModel {
+            name: "big".into(),
+            is_loaded: true,
+            ..EngineModel::default()
+        }];
+    });
+    for (runs, line) in all {
+        b.another.change(|says| says.runs = runs.clone());
+        let view = b.model(1);
+        assert_eq!((&view["line"], &view["runs"]), (&json!(line), &json!(runs)));
+        assert_eq!(
+            (&view["can_chat"], &view["crew_in"]),
+            (&json!(true), &json!(["claude"]))
+        );
+        // Another computer's memory is its own business.
+        let is_here = matches!(runs, RunsWhere::ThisMac | RunsWhere::MaybeElsewhere);
+        let held = json!([{ "held": { "engine": "Tern", "name": "big", "size": null } }]);
+        let expected = if is_here { held } else { json!([]) };
+        let before = json!({ "mac_before": { "model": 1 } });
+        assert_eq!(b.ask(before), expected);
+        let chat = b.chat();
+        assert_eq!(b.hears(chat, "Hello?"), whole(), "{runs:?}");
+    }
+    // One that Nonlinear starts.
+    let said = |is_opened| where_line("Splash", &RunsWhere::ThisMac, true, is_opened);
+    assert_eq!(said(false), "Stays on this Mac.");
+    assert_eq!(said(true), "It no longer stays on this Mac alone.");
+}
+
+#[test]
+fn what_another_program_holds_is_named_before_one_starts_here() {
+    let b = bench();
+    let ours = b.add("model-b", 1);
+    b.another.change(|says| {
+        says.loaded = vec![
+            EngineModel {
+                name: "big".into(),
+                size: Some(5),
+                memory: Some(7),
+                is_loaded: true,
+                ..EngineModel::default()
+            },
+            EngineModel {
+                name: "on the disk only".into(),
+                ..EngineModel::default()
+            },
+        ];
+    });
+    let held = json!([{ "held": { "engine": "Tern", "name": "big", "size": 7 } }]);
+    assert_eq!(b.ask(json!({ "mac_before": { "model": ours } })), held);
+    b.another.change(|says| says.loaded.clear());
+    assert_eq!(b.ask(json!({ "mac_before": { "model": ours } })), json!([]));
+}
+
+#[test]
+fn the_numbers_are_the_owners_and_no_agent_changes_one() {
+    let b = bench();
+    b.another.change(|says| says.can.at_once = 9);
+    let set = |key: &str, value: Value| json!({ "set_pref": { "key": key, "value": value } });
+    for key in ["own.models_at_once", "chats.at_once", "chats.keep_minutes"] {
+        let op = json!({ "window": set(key, json!(3)) });
+        for who in [b.s.crew_key(), b.s.owner_key(), b.s.reader_key()] {
+            b.s.call(&who, &op).refused(403);
+        }
+    }
+    // One chat at a time: the quiet one makes room.
+    b.s.asks(&set("chats.at_once", json!(1))).ok();
+    let (one, two) = (b.chat(), b.chat());
+    assert_eq!(b.hears(one, "Hello?"), whole());
+    assert_eq!(b.hears(two, "Hello?"), whole());
+    assert_eq!(b.ask(json!("who_works")), json!([two]));
+    b.s.asks(&set("chats.at_once", json!(1_000_000_000))).ok();
+    assert_eq!(b.hears(one, "Hello?"), whole());
+    assert_eq!(b.ask(json!("who_works")), json!([one, two]));
+    // Until Nonlinear is quit.
+    b.s.asks(&set("chats.keep_minutes", json!("until_quit")))
+        .ok();
+    let waits = |minutes: i64| {
+        b.s.clock.advance(minutes * 60_000);
+        // The clock of the chats goes round while somebody talks.
+        assert_eq!(b.hears(two, "Hello?"), whole());
+    };
+    waits(100_000);
+    assert_eq!(b.ask(json!("who_works")), json!([one, two]));
+    b.s.asks(&set("chats.keep_minutes", json!(30))).ok();
+    b.s.clock.advance(29 * 60_000);
+    assert_eq!(b.hears(two, "Hello?"), whole());
+    b.s.clock.advance(2 * 60_000);
+    until("the quiet one to go", || {
+        b.ask(json!("who_works")) == json!([two])
+    });
+}

@@ -133,6 +133,9 @@ impl Talks {
             return;
         }
         let mut book = self.book();
+        // One that didn't answer is asked again with the next look.
+        let is_whole = of_accounts.is_some() && own.is_some();
+        let last = book.looked_at;
         let mut offered = Vec::new();
         for (is_own, new) in [(false, of_accounts), (true, own)] {
             offered.extend(new.unwrap_or_else(|| {
@@ -141,6 +144,9 @@ impl Talks {
             }));
         }
         book.offer(offered);
+        if !is_whole {
+            book.looked_at = last;
+        }
     }
 
     /// After a change to the owner's own models.
@@ -313,7 +319,8 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         | ChatOp::MacChange { .. }
         | ChatOp::MacStart { .. }
         | ChatOp::MacStop { .. }
-        | ChatOp::MacBefore { .. } => return own_calls::answer(app, ctx, op),
+        | ChatOp::MacBefore { .. }
+        | ChatOp::MacKey { .. } => return own_calls::answer(app, ctx, op),
     };
     if matches!(op, ChatOp::Tune { .. }) {
         talks.refresh(app, Some(&store.chat_to_run(number)?));
@@ -1046,6 +1053,7 @@ fn wait(error: TalkError) -> ChatWait {
         TalkError::SignIn => ChatWait::SignIn,
         TalkError::NoProgram => ChatWait::NoProgram,
         TalkError::AskFirst { model } => ChatWait::Start { model },
+        TalkError::Says(says) => ChatWait::Problem(says),
         TalkError::Failed | TalkError::Forgotten => problem(),
     }
 }
