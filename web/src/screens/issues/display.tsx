@@ -13,6 +13,9 @@ interface DisplayProps {
   kept: string
   known: Known
   showsProject?: boolean | undefined
+  /** Another way to look at the issues that has no groups, or shows the same on each: what
+      would change nothing there isn't offered. */
+  without?: readonly ('groups' | 'show')[]
 }
 
 const sortNames: Record<SortBy, string> = {
@@ -45,12 +48,12 @@ function idOf(by: GroupBy): string {
 
 /** The button "Display" with what it opens: how the issues are grouped and sorted, and what
     shows on each. Flags always show, so nothing here is about them. */
-export function DisplayMenu({ view, onView, usual, kept, known, showsProject = false }: DisplayProps) {
+export function DisplayMenu({ view, onView, usual, kept, known, showsProject = false, without = [] }: DisplayProps) {
   const ways = groupings(known, showsProject)
   return (
     <Popup label="Display" width={312} button={<Button look="quiet" size="snug" icon="display">Display</Button>}>
       <div className="issue-display">
-        <Line name="Group by">
+        {!without.includes('groups') && <Line name="Group by">
           <Picker
             label="Group by" none="Another way" caret width={214} choices={ways}
             value={idOf(view.groupBy)}
@@ -58,7 +61,7 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
               onView({ ...view, groupBy: ways.find((way) => way.id === id)?.by ?? 'status' })
             }}
           />
-        </Line>
+        </Line>}
         <Line name="Sort by">
           <Picker
             label="Sort by" none="" caret width={190} choices={pickable(sortNames)} value={view.sortBy}
@@ -75,7 +78,7 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
             }}
           />
         </Line>
-        <div className="issue-display-part" role="group" aria-label={`Show on each ${view.layout === 'board' ? 'card' : 'row'}`}>
+        {!without.includes('show') && <div className="issue-display-part" role="group" aria-label={`Show on each ${view.layout === 'board' ? 'card' : 'row'}`}>
           <p>Show on each {view.layout === 'board' ? 'card' : 'row'}</p>
           <div className="issue-display-chips">
             {shows.map((show) => (
@@ -91,7 +94,7 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
             ))}
           </div>
           <p className="issue-display-note">Flags always show.</p>
-        </div>
+        </div>}
         <div className="issue-display-part issue-display-foot">
           <span>{kept}</span>
           <Button

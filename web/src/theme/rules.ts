@@ -34,7 +34,7 @@ export const rules: readonly Rule[] = [
   ...each(4.5, ['panel'], ['stuck']),
   ...each(4.5, ['ink', 'mut'], ['sel']),
   ...each(4.5, ['ink', 'mut', 'stuck'], ['soft']),
-  ...each(4.5, ['acc'], ['side', 'panel', 'card', 'soft']),
+  ...each(4.5, ['acc'], [...grounds, 'soft']),
 
   // Marks, and edges that say something: the ring around what the keyboard is at, the edge of
   // what is chosen, and an empty box to tick. The ring can stand on any ground.
@@ -56,6 +56,14 @@ export const rules: readonly Rule[] = [
   ]),
 ]
 
+/** What only has to hold in the themes that we made. The part of a project's bar that is done is 33%
+    of its color, and the bar's own words can stand on it. "Fix it for me" doesn't go by this: it
+    would have to change a person's text and backgrounds far more often for the sake of these few
+    words, and take twice as long. */
+export const inOurThemes: readonly Rule[] = bars.map((bar) => ({
+  what: `ink on the finished part of a bar of ${bar}`, needs: 4.5, text: 'ink', on: bar, onShare: 0.33, over: 'panel',
+}))
+
 /** How well the two colors of a rule can be told apart. Never rounded: 4.499 is not enough. */
 export function has({ text, on, share, onShare, over = on }: Rule, colors: Colors): number {
   const seen = (color: Color, much?: number) =>
@@ -64,6 +72,6 @@ export function has({ text, on, share, onShare, over = on }: Rule, colors: Color
 }
 
 /** Every rule that these colors don't keep, and what they have instead. */
-export function under(colors: Colors): { rule: Rule; has: number }[] {
-  return rules.map((rule) => ({ rule, has: has(rule, colors) })).filter(({ rule, has }) => has < rule.needs)
+export function under(colors: Colors, which = rules): { rule: Rule; has: number }[] {
+  return which.map((rule) => ({ rule, has: has(rule, colors) })).filter(({ rule, has }) => has < rule.needs)
 }
