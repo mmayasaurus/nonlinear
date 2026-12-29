@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -51,18 +51,27 @@ export function FolderAsk(props: FolderAskProps) {
   const going = folderOnItsWay(unsaved, folder)
   const elsewhere = sayElsewhere(useSaidElsewhere<Stands>(stands, going, askingOnItsWay(unsaved) === false), stands)
   // Here, and not where the two answers are: those go when the question is over. If the server has
-  // kept a newer answer, they come again below that, with the reason.
+  // kept a newer answer, they come again below that.
   const sending = useFolderAnswer(folder, props.useSend)
   const isAgain = !isOpen && (props.isAgain || sending.refused !== undefined)
   const again = useRef<HTMLButtonElement>(null)
+  // Whoever answers again can have gone down to the answers. The reason stands at the top.
+  const top = useRef<HTMLDivElement>(null)
+  const isRefused = sending.refused !== undefined
+  useEffect(() => {
+    if (isRefused) top.current?.scrollIntoView({ block: 'nearest' })
+  }, [isRefused])
   const leave = () => {
     sending.forget()
     setAgain(null)
   }
   return (
     <Opened face={face} who={isOpen ? 'Nonlinear asks you something' : 'Nonlinear asked you this'}>
-      <div className="opened-main">
+      <div ref={top} className="opened-main">
         <h2>{ASKED}</h2>
+        {/* Up here, where it is in sight also in a small window, and where it stays: VoiceOver only
+            reads words that come into something that it knows already. */}
+        <Refused what={sending.what}>{sending.refused}</Refused>
         <p className="folder-says">{isOpen ? WHY : whatItMeans(folder.counts)}</p>
       </div>
       {!isOpen && (
@@ -157,7 +166,6 @@ function Ways({ ask, off, returnTo, isAgain, sending, going, leave }: WaysProps)
         ))}
       </div>
       {going !== undefined && <p className="question-note">On its way: “{going ? YES : NO}”</p>}
-      <Refused what={sending.what}>{sending.refused}</Refused>
     </div>
   )
 }
