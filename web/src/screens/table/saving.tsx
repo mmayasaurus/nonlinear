@@ -145,7 +145,7 @@ export function useSaving({ its, rows, columns, find, heading }: SavingProps): S
   const leave = ({ typed, then }: Asked) => {
     setSeveral(null)
     then?.()
-    if (typed !== undefined) toast({ text: 'Nothing was changed.', note: `You wrote: “${typed}”` })
+    if (typed !== undefined) toast({ text: 'Nothing was changed.', note: `You wrote: “${typed}”`, stays: !isShort(typed) })
   }
   /** A question that went by itself, and why. */
   const [over, setOver] = useState<{ asked: Asked; says: string; isLost: boolean } | null>(null)
@@ -229,8 +229,10 @@ export function useSaving({ its, rows, columns, find, heading }: SavingProps): S
   return { save, asks, pending: several && own ? { ...several.cell, row: asItWouldBe(own, several.make([own]), known) } : null }
 }
 
+const isShort = (value: string) => value.length <= 24
+
 /** A short value stays on one line: “A lot”. */
-const inOne = (value: string) => (value.length > 24 ? value : value.replaceAll(' ', '\u00a0'))
+const inOne = (value: string) => (isShort(value) ? value.replaceAll(' ', '\u00a0') : value)
 
 /** The issue itself if it is still here, else the next one below it, else the one above. */
 function nextOf(id: string, ids: readonly string[], now: readonly IssueRow[]): string | undefined {
