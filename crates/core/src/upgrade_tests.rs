@@ -2,7 +2,7 @@
 //! there are, or with one more. Nothing here counts on how many table files there are.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -205,6 +205,21 @@ fn a_refusal_after_an_upgrade_forgets_nothing_that_has_to_be_told() {
 /// about the old log. The upgrade is what would be saved first.
 #[test]
 fn an_upgrade_never_goes_by_somebody_elses_log() {
+    const HOLD_READ: &str = "NONLINEAR_TEST_HOLD_READ";
+    if let Some(database) = std::env::var_os(HOLD_READ) {
+        let conn = Connection::open(database).unwrap();
+        conn.execute_batch("BEGIN;").unwrap();
+        let value: String = conn
+            .query_row("SELECT value FROM settings WHERE key = 'one'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let mut out = io::stdout().lock();
+        writeln!(out, "HOLDING:{value}").unwrap();
+        out.flush().unwrap();
+        let _ = io::stdin().read_to_end(&mut Vec::new());
+        return;
+    }
     let (dir, elsewhere) = (TempDir::new().unwrap(), TempDir::new().unwrap());
     let (database, log) = (
         dir.path().join("nonlinear.db"),
@@ -220,18 +235,27 @@ fn an_upgrade_never_goes_by_somebody_elses_log() {
         })
         .unwrap();
     // A program of its own: SQLite doesn't notice a lock that this one holds itself.
-    let mut other = Command::new("/usr/bin/sqlite3")
-        .arg(&database)
+    let mut other = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "store::upgrade_tests::an_upgrade_never_goes_by_somebody_elses_log",
+            "--nocapture",
+        ])
+        .env(HOLD_READ, &database)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut ask = other.stdin.take().unwrap();
-    writeln!(ask, "BEGIN; SELECT value FROM settings WHERE key = 'one';").unwrap();
+    let ask = other.stdin.take().unwrap();
     let mut answer = String::new();
     let mut said = BufReader::new(other.stdout.take().unwrap());
-    said.read_line(&mut answer).unwrap();
-    assert_eq!(answer, "more\n");
+    loop {
+        answer.clear();
+        assert!(said.read_line(&mut answer).unwrap() > 0);
+        if answer == "HOLDING:more\n" {
+            break;
+        }
+    }
     store.fold_in_the_log().unwrap();
     drop(store);
     assert!(fs::metadata(&log).unwrap().len() > 0);

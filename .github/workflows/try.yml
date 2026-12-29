@@ -1,0 +1,88 @@
+# Runs Nonlinear's tests on Linux before a branch has a pull request: by hand, or for
+# whatever is pushed to a branch whose name begins with try/.
+# It blocks nothing.
+# WebKit on Linux is not the Mac's WebKit: fonts, layout and rendering can differ.
+# A red browser test here says "look", not "broken". The Mac browser tests in ci.yml decide.
+
+name: Try on Linux
+
+on:
+  push:
+    branches: ["try/**"]
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch or commit to try
+        type: string
+        required: true
+        default: main
+      what:
+        description: What to run
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - rust
+          - browser
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-${{ inputs.branch || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: rust (${{ matrix.part }})
+    if: github.event_name == 'push' || inputs.what == 'all' || inputs.what == 'rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [core-1, core-2, server-1, server-2, non, proof, rest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.branch || github.sha }}
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: scripts/rust-part.sh "${{ matrix.part }}"
+      - if: ${{ !cancelled() && matrix.part == 'proof' }}
+        run: cat target/tmp/proof-times.txt || echo "No proof has run."
+
+  browser:
+    name: browser (${{ matrix.shard }}/8)
+    if: github.event_name == 'push' || inputs.what == 'all' || inputs.what == 'browser'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.branch || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: rustup toolchain install
+      - if: matrix.shard == 1
+        run: |
+          npm run build
+          cargo test --package nonlinear-server --features pages --locked --test pages
+      - id: webkit
+        run: ../scripts/install-webkit.sh
+      # Cut look.spec by itself so its long tests spread across all eight computers.
+      - run: npm run e2e -- look.spec --shard="${{ matrix.shard }}/8"
+      - if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
+        run: npx playwright test --grep-invert look.spec --shard="${{ matrix.shard }}/8"

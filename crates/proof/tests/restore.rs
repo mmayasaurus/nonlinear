@@ -427,7 +427,15 @@ fn newest_backup(data: &Path) -> PathBuf {
     let backups = fs::read_dir(data.join("backups")).unwrap();
     let backups = backups.map(|entry| {
         let entry = entry.unwrap();
-        (entry.metadata().unwrap().created().unwrap(), entry.path())
+        let about = entry.metadata().unwrap();
+        let when = match about.created() {
+            Ok(time) => time,
+            Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
+                about.modified().unwrap()
+            }
+            Err(error) => panic!("reading creation time failed: {error}"),
+        };
+        (when, entry.path())
     });
     // The attached files of all backups lie beside them.
     let backups = backups.filter(|(_, path)| !path.ends_with("files"));

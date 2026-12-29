@@ -2608,6 +2608,7 @@ dependencies = [
  "nonlinear-server",
  "nonlinear-wire",
  "rmcp",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

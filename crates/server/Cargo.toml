@@ -26,7 +26,6 @@ notify = { workspace = true }
 p256 = { workspace = true }
 rust-embed = { workspace = true, optional = true }
 rustix = { workspace = true }
-security-framework = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
@@ -36,6 +35,9 @@ unicode-normalization = { workspace = true }
 ureq = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 zeroize = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { workspace = true }
 
 [dev-dependencies]
 base64 = { workspace = true }
