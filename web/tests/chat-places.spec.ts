@@ -221,6 +221,34 @@ test('a chat that is moved isn’t built anew: words, focus, the place in it and
   expect(said).toEqual([])
 })
 
+test('a chat that got another width while nobody saw it is still read at the same place', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/writes,second+letter')
+  const box = chat(page, WRITES).getByRole('group', { name: 'What was said' })
+  // A first message that takes many more lines in a narrow chat than in a wide one.
+  await tell(page, 'gallery-words', `${'Many words that break elsewhere. '.repeat(120)}\n\n${Array.from({ length: 90 }, (_, i) => `Line ${String(i)}.`).join('\n\n')}\n\n`)
+  await expect(box).toContainText('Line 89.')
+  const top = () => box.evaluate((one) => {
+    const edge = one.getBoundingClientRect().top
+    const first = Array.from(one.querySelectorAll('p')).find((p) => p.getBoundingClientRect().top >= edge)
+    return first?.textContent ?? ''
+  })
+  await box.evaluate((one) => {
+    const there = Array.from(one.querySelectorAll('p')).find((p) => p.textContent === 'Line 20.')
+    one.scrollTop += (there?.getBoundingClientRect().top ?? 0) - one.getBoundingClientRect().top - 5
+  })
+  await expect.poll(top).toBe('Line 20.')
+  await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).click()
+  await expect(chat(page, WRITES)).toBeHidden()
+  // It comes up in a place that is far wider.
+  await line(page, SECOND).focus()
+  await page.keyboard.press('Shift+Meta+Enter')
+  await tab(page, WRITES).click()
+  await expect(chat(page, WRITES)).toBeVisible()
+  await stands(page, [WRITES], ({ width }) => width > 1_000, 'it fills the page')
+  await expect.poll(top).toMatch(/^Line (19|20|21)\.$/)
+})
+
 // ---------------------------------------------------------------- By the keyboard
 
 test('everything goes by the keyboard too, and says where the chat stands now', async ({ page }) => {
@@ -616,7 +644,8 @@ for (const { theme, mode } of palettes) {
     const said = await open(page, 'many', { theme, mode, asks: 'letter', kept: JSON.stringify({
       v: 1, tabs: [20, 1, 5, 6, 2], places: { along: 'across', parts: [{ is: 5, share: 0.5 }, { is: 20, share: 0.5 }] }, floats: [{ chat: 1, left: 640, top: 60, width: 510, height: 480 }], windows: [2], fills: null, now: 1, last: [],
     }) })
-    await expect(chat(page, SECOND).getByRole('button', { name: 'Put it back beside the others' })).toBeVisible()
+    await stands(page, [SECOND], ({ width, height }) => width > 500 && height > 470 && height < 490, 'it floats')
+    await expect(chat(page, SECOND).getByText(', Medium, Fast')).toBeVisible()
     await expectNoBarriers(page)
     await carry(page, tab(page, LETTER), chat(page, RUNS), { x: 0.1, y: 0.5 })
     await expect(landing(page)).toBeVisible()
