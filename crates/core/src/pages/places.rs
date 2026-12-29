@@ -8,6 +8,7 @@ use std::ops::Range;
 use super::compare::{Side, label, says};
 use super::join::Place;
 use super::pieces::PieceKind;
+use super::words::words_of;
 
 // None stands for the text before the first heading.
 type Heading<'t> = Option<&'t str>;
@@ -264,6 +265,21 @@ fn check<'t>(pages: [&Side<'t>; 4]) -> Vec<Doubt<'t>> {
     wrong
 }
 
+/// In some languages a word is one letter. Keep going until the
+/// passage has both six words and ten letters.
+fn passages<'a>(words: &'a [&str]) -> impl Iterator<Item = &'a [&'a str]> {
+    (0..words.len()).filter_map(|start| {
+        let mut letters = 0;
+        for (i, word) in words[start..].iter().enumerate() {
+            letters += word.chars().count();
+            if i >= 5 && letters >= 10 {
+                return Some(&words[start..=start + i]);
+            }
+        }
+        None
+    })
+}
+
 /// A passage that both writers kept once must not end up in two places.
 /// Look within each piece, including across line breaks in a paragraph.
 pub(super) fn doubled(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
@@ -279,29 +295,19 @@ pub(super) fn doubled(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
     for (text, [first, second, now]) in copies {
         for (i, count) in [first, second].into_iter().enumerate() {
             if now > count {
-                extra[i].push(text.split_whitespace().collect::<Vec<_>>());
+                extra[i].push(words_of(text).collect::<Vec<_>>());
             }
         }
     }
     extra.sort_by_key(Vec::len);
     let mut possible = HashSet::new();
     for words in &extra[0] {
-        possible.extend(words.windows(6));
+        possible.extend(passages(words));
     }
     let mut found = HashMap::new();
     for words in &extra[1] {
-        for run in words.windows(6) {
-            if !possible.contains(run) {
-                continue;
-            }
-            let mut letters = 0;
-            let mut words = 0;
-            for word in run {
-                let n = word.chars().filter(|c| c.is_alphanumeric()).count();
-                letters += n;
-                words += usize::from(n > 0);
-            }
-            if letters >= 10 && words >= 3 {
+        for run in passages(words) {
+            if possible.contains(run) {
                 found.insert(run, [const { Vec::new() }; 4]);
             }
         }
@@ -313,8 +319,8 @@ pub(super) fn doubled(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
         }
         for (at, part) in page.parts.iter().enumerate() {
             words.clear();
-            words.extend(part.words.split_whitespace());
-            for run in words.windows(6) {
+            words.extend(words_of(part.words));
+            for run in passages(&words) {
                 if let Some(places) = found.get_mut(run) {
                     places[i].push(at);
                 }

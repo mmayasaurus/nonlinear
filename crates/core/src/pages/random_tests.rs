@@ -1740,3 +1740,26 @@ fn a_question_about_a_doubled_passage_shows_it_once_on_each_side() {
     }
     assert!(joined.text.ends_with("Below.\n\nEnd.\n"));
 }
+
+#[test]
+fn counts_distinguish_unchanged_points_and_ticks_from_edits() {
+    let one = "- [ ] deploy\n";
+    let ticked = "- [x] deploy\n";
+    let two = format!("{ticked}{one}");
+    let cases = [
+        ([one,one,one], ""),
+        ([one,one,one], "- [ ] deploy\n- [ ] deploy\n"),
+        ([&two,&two,&two], "- [x] deploy\n- [x] deploy\n"),
+        ([ticked,one,ticked],ticked),
+    ];
+    let mut errors = Vec::new();
+    for ([base,a,b],text) in cases {
+        for inputs in [[base,a,b],[base,b,a]] {
+            let joined = Joined {text:text.into(), places:vec![], second:vec![]};
+            let pages = [inputs[0],inputs[1],inputs[2],text].map(super::compare::Side::of);
+            let accepts = [super::places::unanswered(pages.each_ref(), &[]).is_empty(), points_agree(inputs,&joined)];
+            if accepts != [false,false] { errors.push((inputs,text,accepts)); }
+        }
+    }
+    assert!(errors.is_empty(),"{errors:?}");
+}

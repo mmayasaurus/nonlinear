@@ -122,14 +122,14 @@ pub(super) fn says<'t>(part: &Part<'t>) -> Cow<'t, str> {
 
 /// Where the mark of a point begins: behind the blanks and the marks of quotes.
 fn mark_at(words: &str) -> usize {
-    words.len() - words.trim_start_matches([' ', '\t', '>']).len()
+    words.len() - words.trim_start_matches([' ', '\t', '>', '\u{feff}']).len()
 }
 
 /// A box and a plain point can have the same label.
 pub(super) fn label(words: &str) -> &str {
     let from = number_at(words).map_or(mark_at(words), |n| n.end) + 1;
     let label = words.get(from..).unwrap_or_default().trim_start();
-    label.strip_prefix("[ ] ").unwrap_or(label)
+    label.strip_prefix("[ ] ").or_else(|| label.strip_prefix("[ ]\t")).unwrap_or(label)
 }
 
 /// How many quotes a part lies in.
@@ -340,8 +340,8 @@ fn stretches(
         && a.iter().zip(&b).all(|(&(i, x), &(j, y))| {
             x == y
                 || old.parts[i].kind == new.parts[j].kind
-                    && !firm.is_in_both[x as usize]
-                    && !firm.is_in_both[y as usize]
+                    && firm.counts[x as usize][1] == 0
+                    && firm.counts[y as usize][0] == 0
         })
     {
         for ((i, x), (j, y)) in a.into_iter().zip(b) {
@@ -424,6 +424,7 @@ struct Firm {
     /// By their keys: whether the words are once in each text and say enough. Then they are the
     /// same part, wherever they stand, and it is taken for no other.
     is_in_both: Vec<bool>,
+    counts: Vec<[u32; 2]>,
 }
 
 impl Firm {
@@ -463,6 +464,7 @@ impl Firm {
             old: weights,
             new: firm(new, new_keys),
             is_in_both,
+            counts,
         }
     }
 
