@@ -243,13 +243,13 @@ const offered: readonly FaceName[] = [
 /** The last step. With `nonAt` it is `StartNon`: it offers the link for the command too. */
 export function StartAgent({ name, onName, programs, whyNone, nonAt, onGo, ...rest }: StartAgentProps) {
   const [face, setFace] = useState<FaceName>('sheep-white')
-  // Until somebody picks one it is the best that was found, also if the list comes later.
+  // A program can leave the list while this step is open.
   const [picked, setPicked] = useState<AiProgram | null>(null)
-  const program = picked ?? programs[0]?.id ?? null
+  const found = programs.find(({ id }) => id === picked) ?? programs[0]
+  const program = found?.id ?? null
   const saving = rest.isGoing ? SAVING : undefined
   const [linksNon, setLinksNon] = useState(true)
   const called = name.trim()
-  const found = programs.find(({ id }) => id === program)
   return (
     <Step
       {...rest}

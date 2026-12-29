@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 // The server says yes before the page has the new list. For that moment the old button is still
 // there, and a second press on it would be sent once more.
@@ -24,12 +24,17 @@ export function useUntilShown<T>(at: number | undefined): UntilShown<T> {
   const [all, setAll] = useState<readonly Done<T>[]>([])
   const now = useRef(all)
   const isLeft = ({ event }: Done<T>) => at === undefined || at < event
-  if (!all.every(isLeft)) setAll(all.filter(isLeft))
+  const left = all.filter(isLeft)
+  if (left.length !== all.length) setAll(left)
+  // Another filter can have an older answer, or none yet. Forget what was shown here.
+  useLayoutEffect(() => {
+    now.current = all
+  }, [all])
   return {
-    done: all.filter(isLeft).map(({ one }) => one),
+    done: left.map(({ one }) => one),
     note: (one, event) => {
       if (event === undefined) return
-      now.current = [...now.current, { one, event }]
+      now.current = [...now.current.filter(isLeft), { one, event }]
       setAll(now.current)
     },
     has: (isIt) => now.current.some((done) => isLeft(done) && isIt(done.one)),

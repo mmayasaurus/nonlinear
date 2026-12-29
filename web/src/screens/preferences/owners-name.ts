@@ -1,7 +1,8 @@
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { useBasics, useDrafts, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { ownerName } from '../../store/ops.ts'
-import type { Store, Unsaved } from '../../store/store.ts'
+import { same } from '../../store/shown.ts'
+import type { Draft, Store, Unsaved } from '../../store/store.ts'
 import type { Writing } from './general.tsx'
 
 // What the agents call the owner is no field of a thing that is edited: a call of its own sets
@@ -24,7 +25,7 @@ type Then = (() => void) | undefined
 
 /** Sends a name. `from` is the one that it was written over: if that isn't there any more, the
     server says so, and `NameChanged` asks. If a name is on its way, this one goes after it. */
-function send(store: Store, name: string, from: string | null, then: Then) {
+function send(store: Store, name: string, from: string | null, then: Then, mine: RefObject<Draft | undefined>) {
   forget(store)
   const typed = store.drafts(ABOUT).drafts[NAME]?.text
   store.send({ owner: { call_owner: { name, from } } }, () => {
@@ -34,6 +35,7 @@ function send(store: Store, name: string, from: string | null, then: Then) {
       // Somebody has written on. That goes on from the name that is there now.
       store.write(ABOUT, NAME, null)
       store.write(ABOUT, NAME, left.text, name)
+      if (same(mine.current, left)) mine.current = { from: name, text: left.text }
     }
     then?.()
   }).answer.catch(() => {
@@ -67,8 +69,8 @@ export function useOwnersName(isShown: boolean): OwnersName {
   const isSaidHere = isShown && named !== undefined && draft?.text.trim() === named
   useLayoutEffect(() => (isSaidHere ? store.showsItself(wasRefused) : undefined), [store, isSaidHere])
 
-  /** Typed in this window, and not sent since. A draft from another day waits for Enter. */
-  const isTyped = useRef(false)
+  /** A draft from another window or another day waits for Enter. */
+  const mine = useRef<Draft | undefined>(undefined)
 
   const save = useMemo(
     () => (then?: () => void) => {
@@ -76,7 +78,7 @@ export function useOwnersName(isShown: boolean): OwnersName {
       const written = store.drafts(ABOUT).drafts[NAME]
       const name = (written?.text ?? now).trim()
       if (name === '') return
-      isTyped.current = false
+      mine.current = undefined
       const before = store.unsaved().findLast(isOnItsWay)
       // Enter twice is one thing.
       if (before && ownerName(before.op) === name) return
@@ -84,15 +86,17 @@ export function useOwnersName(isShown: boolean): OwnersName {
         forget(store)
         if (written) store.putAway(ABOUT, NAME, written.text)
         then?.()
-      } else send(store, name, before ? (ownerName(before.op) ?? null) : (written?.from ?? now) || null, then)
+      } else send(store, name, before ? (ownerName(before.op) ?? null) : (written?.from ?? now) || null, then, mine)
     },
     [store],
   )
   const leave = useMemo(
     () => () => {
-      if (isTyped.current) save()
+      const typed = mine.current
+      mine.current = undefined
+      if (typed && same(typed, store.drafts(ABOUT).drafts[NAME])) save()
     },
-    [save],
+    [save, store],
   )
 
   const writing = useMemo<Writing>(
@@ -101,16 +105,16 @@ export function useOwnersName(isShown: boolean): OwnersName {
       isWritten: draft !== undefined,
       state,
       onChange: (text) => {
-        isTyped.current = true
         forget(store)
         store.write(ABOUT, NAME, text, shown)
+        mine.current = store.drafts(ABOUT).drafts[NAME]
       },
       saveTyped: leave,
       saveShown: () => {
         save()
       },
       reset: () => {
-        isTyped.current = false
+        mine.current = undefined
         forget(store)
         store.write(ABOUT, NAME, null)
       },

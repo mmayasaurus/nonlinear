@@ -49,6 +49,12 @@ export function NameChanged() {
                 name: words.undo,
                 icon: 'undo',
                 onPress: () => {
+                  // Two names can't share the field. Keep the earlier one in sight instead.
+                  const newer = store.drafts(ABOUT).drafts[NAME]
+                  if (newer) {
+                    if (newer.text !== text) toast({ text: words.newerName, note: text, stays: true })
+                    return
+                  }
                   store.write(ABOUT, NAME, text, store.basics()?.owner_name ?? '')
                 },
               },

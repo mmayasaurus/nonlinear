@@ -220,20 +220,41 @@ function useMac() {
   const isAsking = useRef(false)
   useEffect(() => {
     if (!isHere) return
+    let turn = 0
+    let again: ReturnType<typeof setTimeout> | undefined
+    const stop = () => {
+      turn += 1
+      clearTimeout(again)
+    }
     const look = () => {
-      store.call({ window: 'mac_shows' }).then(setSays, () => {
-        // What it said last stays until it answers again.
-      })
+      stop()
+      const mine = turn
+      // The Mac can time out while Nonlinear still answers. Keep the last answer meanwhile.
+      const read = (left: number) => {
+        store.call({ window: 'mac_shows' }).then(
+          (said) => {
+            if (turn === mine) setSays(said)
+          },
+          () => {
+            if (turn === mine && left > 0) again = setTimeout(() => { read(left - 1) }, 1_000)
+          },
+        )
+      }
+      read(2)
     }
     const heard = (event: Event) => {
       const { detail } = event as CustomEvent<unknown>
-      if (detail === 'allowed' || detail === 'unasked' || detail === 'off' || detail === 'unable') setSays(detail)
+      if (detail === 'allowed' || detail === 'unasked' || detail === 'off' || detail === 'unable') {
+        stop()
+        setSays(detail)
+      }
     }
     look()
     const listening = new AbortController()
     window.addEventListener('nonlinear:notices', heard, listening)
     window.addEventListener('focus', look, listening)
     return () => {
+      stop()
       listening.abort()
     }
   }, [store, isHere])

@@ -6,6 +6,7 @@ import type { Call } from '../src/wire/Call.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import type { Op } from '../src/wire/Op.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { toEndOfLine } from './keys.ts'
 
 // "Crew and accounts" on a real server with a real database. The AI programs are small ones of
 // this test, in a home folder that is made up. No real program is started, and no real settings
@@ -471,7 +472,7 @@ test.describe('the crew', () => {
     await expect.poll(() => late.held.length).toBe(1)
     // Everything is another one for a moment, and then the same again.
     for (const field of [nameField(page), goodAt(page)]) {
-      await field.press('Meta+ArrowRight')
+      await field.press(toEndOfLine)
       await field.pressSequentially('!')
       await field.press('Backspace')
     }
@@ -508,7 +509,7 @@ test.describe('the crew', () => {
     const late = await hold(page, 'edit')
     await button(page, 'Save').click()
     await expect.poll(() => late.held.length).toBe(1)
-    await goodAt(page).press('Meta+ArrowRight')
+    await goodAt(page).press(toEndOfLine)
     await goodAt(page).pressSequentially('!')
     await goodAt(page).press('Backspace')
     await nonlinear.call({ edit: [{ what: { crew: id }, changes: [{ field: 'strengths', from: strengths, to: 'Theirs' }] }] })
@@ -901,7 +902,7 @@ test.describe('AI accounts', () => {
     await nonlinear.call({ window: { add_account: { label: 'Codex, account 2', program: 'codex', own_key: false, usual: false } } })
     await expect(line(page, 'Codex, account 2')).toBeVisible()
     await expectRefusalIsSaid(page, () => button(page, 'Add and sign in…').click())
-    await name.press('Meta+ArrowRight')
+    await name.press(toEndOfLine)
     await name.pressSequentially('!')
     await expect(dialog(page).getByRole('alert')).toHaveCount(0)
     const sent = sentBy(page)
@@ -1056,7 +1057,7 @@ test.describe('AI accounts', () => {
     const late = await hold(page, 'add_account')
     await button(page, 'Add and sign in…').click()
     await expect.poll(() => late.held.length).toBe(1)
-    await name.press('Meta+ArrowRight')
+    await name.press(toEndOfLine)
     await name.pressSequentially('!')
     await name.press('Backspace')
     await dialog(page).getByText('Claude', { exact: true }).click()

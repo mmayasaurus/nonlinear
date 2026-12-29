@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use tempfile::TempDir;
 
-use super::{Attachable, look, opened};
+use super::{Attachable, look, may_be_read, opened, path_of};
 
 /// A folder where somebody works, with a harmless file in `d`, and a data folder beside it.
 struct Folders {
@@ -123,4 +123,20 @@ fn what_isnt_a_file_by_the_time_it_is_opened_is_refused_and_keeps_nobody_waiting
         assert_eq!(refused, Ok(true), "{}", instead.display());
     }
     assert!(opened(&folders.given).is_ok());
+}
+
+#[test]
+fn path_of_finds_a_file_through_a_link_and_refuses_a_pipe() {
+    let folders = Folders::new();
+    let link = folders.works.join("to-harmless");
+    symlink(&folders.given, &link).unwrap();
+    let file = fs::File::open(&link).unwrap();
+    assert_eq!(path_of(&file).unwrap(), folders.given);
+
+    let (read_end, _write_end) = std::io::pipe().unwrap();
+    assert!(path_of(&read_end).is_err());
+    assert!(may_be_read(&read_end, &folders.home).is_ok());
+    assert!(may_be_read(&file, &folders.home).is_ok());
+    let secret = fs::File::open(folders.home.join("keys.json")).unwrap();
+    assert!(may_be_read(&secret, &folders.home).is_err());
 }
