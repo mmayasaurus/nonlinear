@@ -21,11 +21,11 @@ import { Title } from '../parts/title.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { checkKey, checkOfDraft, OnlyYou, Verdict } from '../parts/verdict.tsx'
 import { YouWereWriting } from '../parts/you-were-writing.tsx'
-import { usualLook, useLook } from '../theme/look.ts'
+import { useLook } from '../theme/look.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { Flag } from '../wire/Flag.ts'
-import { howMany } from './asked.ts'
+import { asked as askedLook, howMany } from './asked.ts'
 import { Part, Row } from './part.tsx'
 import './gallery.css'
 
@@ -142,6 +142,8 @@ function Asking({ ask, was, writing, off, say, onGone, ofThePage }: BoxProps & {
       kept={new URLSearchParams(window.location.search).get('kept') === 'team' ? 'team' : 'project'}
       writing={writing}
       sending={sending}
+      // Only here, where no store is. A screen asks its own: `answerOnItsWay(useUnsaved(), ask.id)`.
+      onItsWay={undefined}
       off={off}
       face={<Portrait name={ask.crew ?? 'agent-a'} size={32} silent />}
       about={<TextLink href="#TST-14">TST-14, Two agents can’t claim the same issue</TextLink>}
@@ -162,6 +164,8 @@ function Checking({ issue, finishedAt, writing, off, say, onGone, ofThePage }: B
       finishedAt={finishedAt}
       writing={writing}
       sending={sending}
+      // As above. A screen gives `checkOnItsWay(useUnsaved(), issue.id)`.
+      onItsWay={undefined}
       off={off}
       onAccept={(text, then) => {
         sending.send(`accept ${issue}: ${text}`, then)
@@ -192,7 +196,7 @@ function Checking({ issue, finishedAt, writing, off, say, onGone, ofThePage }: B
     another issue), `gallery-file-goes` with the name of a file, `gallery-file-named` (a
     line goes, and a field for its new name comes in the same moment), and `gallery-box-goes`. */
 export function Shared() {
-  useLook({ ...usualLook, mode: 'light' })
+  useLook(askedLook())
   const [did, setDid] = useState<readonly string[]>([])
   const say = (what: string) => {
     setDid((now) => [...now, what])

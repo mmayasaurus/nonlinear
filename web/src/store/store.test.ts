@@ -367,7 +367,7 @@ test('of two edits to one field the last one counts, also if the first is slow o
   }
 })
 
-test.each(['blocked_by', 'not_blocked_by'] as const)('a later title leaves a refused change to %s in the list', async (which) => {
+test.each(['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate', 'not_duplicate'] as const)('a later title leaves a refused change to %s in the list', async (which) => {
   const server = one()
   const store = await open(server)
   server.byHand.add('edit_issue')
@@ -2216,6 +2216,23 @@ test('a change that is on its way for long is said too, and so is what waits beh
   expect(server.rows.get('TST-1')).toMatchObject({ title: 'Mine', priority: 1 })
 })
 
+test('that is said also if the clock only gets there while the page is drawn', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server, { slow: 20 })
+  server.byHand.add('edit')
+  vi.useFakeTimers()
+  store.edit(edit('TST-1', 'title', 'As it was', 'Mine')).catch(() => undefined)
+  // A timer can be early by a part of a millisecond, and by the clock that is a whole one.
+  vi.setSystemTime(Date.now() - 1)
+  const seen: string[] = []
+  store.subscribe(() => {
+    seen.push(...store.unsaved().map(({ state }) => state))
+    if (seen.length === 1) vi.setSystemTime(Date.now() + 1)
+  })
+  await vi.advanceTimersByTimeAsync(25)
+  expect(seen.at(-1)).toBe('only_here')
+})
+
 const heldEdits = (server: Listed): Held[] => server.held.filter(({ name }) => name === 'edit')
 
 test('whoever closes the window is asked first: the line goes on in its order, and only a window with nothing unsaved is done', async () => {
@@ -2351,6 +2368,31 @@ test('a window that goes before anything is loaded opens no stream after that', 
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 1))
   expect(server.streams).toBe(0)
   expect(server.names().filter((name) => name === 'basics')).toHaveLength(1)
+})
+
+test('a comment that was sent leaves only the words written after it', async () => {
+  const store = await open(one())
+  store.write('TST-2', 'comment', 'First.\n\nSecond.')
+  store.putAway('TST-2', 'comment', 'First.')
+  expect(store.drafts('TST-2').drafts['comment']?.text).toBe('Second.')
+})
+
+test('a line of the shared brain keeps its project across windows and saves as the text field', async () => {
+  const server = one()
+  const first = await open(server)
+  first.write('fact-4', 'text.1', 'New words', 'Old words')
+  first.saveDrafts()
+  await until('the words to be saved', () => draftOn(server, 'draft.fact-4.text.1') === 'New words')
+  const next = await open(server)
+  expect(next.allDrafts()).toMatchObject([{ about: 'fact-4', name: 'text.1', from: 'Old words', text: 'New words' }])
+  server.byHand.add('edit')
+  const saved = next.saveField({ fact: 4 }, 'text', 'shown')
+  expect(saved).toBeDefined()
+  await until('the edit', () => server.held.length > 0)
+  expect(server.sent.at(-1)?.op).toEqual({ edit: [{ what: { fact: 4 }, changes: [{ field: 'text', from: 'Old words', to: 'New words' }] }] })
+  held(server).answer([1])
+  await saved
+  expect(next.allDrafts()).toEqual([])
 })
 
 test('a draft is put away by the text that was sent, so what somebody wrote since stays', async () => {

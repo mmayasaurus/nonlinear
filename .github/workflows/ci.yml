@@ -8,11 +8,11 @@ on:
 permissions:
   contents: read
 
-# Keep only the newest run of each pull request. Give every push to main its own group,
-# even if its run ID matches a pull request number.
+# Keep only the newest run of each pull request, and only the newest push to main.
+# An older run ends when a newer one begins.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   guards:
@@ -45,25 +45,239 @@ jobs:
       - run: scripts/check-names.sh
       # The real list stays off GitHub. The pre-push hook checks it locally.
       - run: scripts/check-private.sh
+      - run: scripts/rust-part.sh --check
       - run: scripts/test-guards.sh
+      # Scans crates/app/pages (skipping generated licenses.html) and quoted strings across all
+      # crate sources and web/src. carry-kit is a carrier test harness with .example URLs; linear
+      # is not wired into the app yet.
+      - run: scripts/check-addresses.sh crates/app/pages --skip crates/carry-kit/src --skip crates/linear/src --source crates/*/src web/src
 
-  checks:
+  licenses:
+    needs: guards
+    # This Linux job is required. A skipped job would let a failed guard through,
+    # even when the only changes are to papers.
+    if: ${{ always() && (needs.guards.result != 'success' || needs.guards.outputs.papers != 'true') }}
+    # The license action is a Docker action, so it needs Linux.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - if: needs.guards.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check licenses
+
+  holes:
     needs: guards
     if: needs.guards.outputs.papers != 'true'
-    runs-on: macos-latest
-    timeout-minutes: 45
+    # Known holes in packages, and packages from elsewhere. Apart from everything else, because
+    # one can become known on any day, whatever is being worked on. deny.toml,
+    # web/known-holes.json and online/known-holes.json say how one is let through until it is
+    # mended. It needs no key: the lists are public.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Installs the version and components named in rust-toolchain.toml.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories sources
+      # Goes by the lock file, so nothing has to be installed.
+      - if: ${{ !cancelled() }}
+        run: npm run holes
+        working-directory: web
+      - if: ${{ !cancelled() }}
+        run: npm run holes
+        working-directory: online
+
+  web:
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: &web_directory
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
+      # Exactly what the lock file says. web/.npmrc keeps packages from running programs.
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npm run licenses
+      - run: ../scripts/check-addresses.sh dist
+      # The types that the window shares with the server. Writing them anew has to change
+      # nothing.
       - run: rustup toolchain install
-      - run: cargo fmt --check
+      - run: cargo test --package nonlinear-wire --features types --locked --lib
+      - run: git add --intent-to-add src/wire && git diff --exit-code src/wire
+
+  online:
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: online
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: online/.node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run style
+      - run: npm run types
+      - run: npm test
+      # web/scripts/licenses.ts uses spdx-satisfies from web/node_modules.
+      - run: npm ci
+        working-directory: web
+      - run: npm run licenses
+      - run: rustup toolchain install
+      - run: online/test/kit.sh
+        working-directory: .
+
+  rust:
+    name: rust (${{ matrix.part }})
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
+    # Free Linux runners test every non-Mac crate in seven parallel parts.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [core-1, core-2, server-1, server-2, non, proof, rest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: scripts/rust-part.sh "${{ matrix.part }}"
+      - if: ${{ !cancelled() && matrix.part == 'proof' }}
+        run: cat target/tmp/proof-times.txt || echo "No proof has run."
+
+  browser:
+    name: browser (${{ matrix.shard }}/8)
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
+    # All browser tests run on Linux in eight parts. Mac-only layout checks run in `look`,
+    # and the full Mac browser suite runs on main.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      SHARD: "${{ matrix.shard }}"
+      SHARDS: "8"
+    defaults: *web_directory
+    steps: &browser_steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
+      - run: npm ci
+      # The browser's tests take the gallery from Vite, and the window from a server with the built
+      # page inside. `npm run e2e` builds both, so each part needs Rust.
+      - run: rustup toolchain install
+      # That the server hands out the same page. Once is enough.
+      - if: env.SHARD == '1'
+        run: |
+          npm run build
+          cargo test --package nonlinear-server --features pages --locked --test pages
+      - if: runner.os == 'Linux'
+        id: versions
+        run: |
+          playwright=$(node -p "require('playwright/package.json').version")
+          echo "packages=$ImageOS-$ImageVersion-$playwright" >> "$GITHUB_OUTPUT"
+      - if: runner.os == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: packages
+        with:
+          path: ${{ runner.temp }}/webkit-debs
+          key: webkit-debs-${{ runner.arch }}-${{ steps.versions.outputs.packages }}
+          restore-keys: webkit-debs-${{ runner.arch }}-
+      - id: webkit
+        run: ../scripts/install-webkit.sh
+      # A pull request can read main's cache. Its own would only help reruns of that request.
+      - if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && env.SHARD == '1' && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/webkit-debs
+          key: ${{ steps.packages.outputs.cache-primary-key }}
+      # Playwright cuts its list of tests once, in the middle. The tests of the look stand one after
+      # the other there and take longest, so they are cut by themselves.
+      - run: npm run e2e -- look.spec --shard="$SHARD/$SHARDS"
+      # Each run empties its folder first, so this one has its own inside of the other.
+      - if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
+        run: npx playwright test --grep-invert look.spec --shard="$SHARD/$SHARDS" --output test-results/rest
+      # What a failed test left, with its trace: `npx playwright show-trace <the trace.zip>`.
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ github.job }}-${{ env.SHARD }}-try-${{ github.run_attempt }}
+          path: web/test-results
+          if-no-files-found: ignore
+          retention-days: 5
+
+  mac:
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-      # How long the proofs with the real programs took on this Mac, also if one failed. If the
-      # last of the race needs more than 7 seconds here, fewer should run at once: see the top of
-      # crates/proof/tests/claims_race.rs.
+      - run: cargo test --package nonlinear-app --locked
+      # Only what goes by the Mac runs here; the rest runs on Linux and on main.
+      - run: |
+          cargo test --package nonlinear-wire --locked --lib
+          cargo test --package nonlinear-linear --locked --lib
+          cargo test --package nonlinear-core --locked --lib \
+            --test before_start \
+            --test files \
+            --test home \
+            --test store
+          cargo test --package nonlinear-server --locked --lib \
+            --test copies \
+            --test safe \
+            --test watch \
+            --test window
+          cargo test --package non --locked --lib \
+            --test attaching \
+            --test everyday \
+            --test mcp \
+            --test run
+          cargo test --package nonlinear-proof --locked --test claims_race
+      # Both tests need the Mac's sandbox. On main the full suite in checks runs them.
+      - if: github.event_name == 'pull_request'
+        run: cargo test --package nonlinear-server --package nonlinear-proof --locked --test calls_nobody
       - if: ${{ !cancelled() }}
         run: cat target/tmp/proof-times.txt || echo "No proof has run."
 
@@ -105,6 +319,9 @@ jobs:
           key: ${{ steps.tools.outputs.cache-primary-key }}
       # Fails if anything inside has no text of its license.
       - run: scripts/build-app.sh
+      # Checks the finished release Mac app (including release non, the embedded server, and
+      # web/dist) plus crates/app/pages (Tauri compresses those into the app; licenses.html is skipped).
+      - run: scripts/check-addresses.sh target/aarch64-apple-darwin/release/bundle/macos/Nonlinear.app web/dist crates/app/pages
       - run: scripts/test-app-builds.sh
       # What only a release build can do. HOME is a folder for tests in all of them.
       - run: cargo test --package nonlinear-core --test home --release --features everyday --locked
@@ -167,33 +384,13 @@ jobs:
             while_a_window_is_in_front_the_page_says_it \
             without_the_list_a_window_comes_all_the_same
 
-  licenses:
-    needs: guards
-    # This Linux job is required. A skipped job would let a failed guard through,
-    # even when the only changes are to papers.
-    if: ${{ always() && (needs.guards.result != 'success' || needs.guards.outputs.papers != 'true') }}
-    # The license action is a Docker action, so it needs Linux.
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - if: needs.guards.result != 'success'
-        run: exit 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
-        with:
-          command: check licenses
-
-  holes:
+  look:
     needs: guards
     if: needs.guards.outputs.papers != 'true'
-    # Known holes in packages, and packages from elsewhere. Apart from everything else, because
-    # one can become known on any day, whatever is being worked on. deny.toml,
-    # web/known-holes.json and online/known-holes.json say how one is let through until it is
-    # mended. It needs no key: the lists are public.
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Letters are drawn by the Mac itself, so these two suites run on a Mac on pull requests.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults: *web_directory
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -202,119 +399,60 @@ jobs:
         with:
           node-version-file: web/.node-version
           package-manager-cache: false
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      - run: npm ci
+      - run: npm run build && npx vite build --mode gallery
+      - run: ../scripts/install-webkit.sh
+      - run: npx playwright test look.spec texts.spec
+      # What a failed test left, with its trace: `npx playwright show-trace <the trace.zip>`.
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          command: check advisories sources
-      # Goes by the lock file, so nothing has to be installed.
-      - if: ${{ !cancelled() }}
-        run: npm run holes
-        working-directory: web
-      - if: ${{ !cancelled() }}
-        run: npm run holes
-        working-directory: online
+          name: look-try-${{ github.run_attempt }}
+          path: web/test-results
+          if-no-files-found: ignore
+          retention-days: 5
 
-  web:
+  # On main, the whole Rust test suite and the whole browser suite still run on Macs.
+  checks:
     needs: guards
-    if: needs.guards.outputs.papers != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: web
+    if: github.event_name == 'push' && needs.guards.outputs.papers != 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: web/.node-version
-          package-manager-cache: false
-      # Exactly what the lock file says. web/.npmrc keeps packages from running programs.
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
-      - run: npm run build
-      - run: npm run licenses
-      # The types that the window shares with the server. Writing them anew has to change
-      # nothing.
+      # Installs the version and components named in rust-toolchain.toml.
       - run: rustup toolchain install
-      - run: cargo test --package nonlinear-wire --features types --locked --lib
-      - run: git add --intent-to-add src/wire && git diff --exit-code src/wire
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      # How long the proofs with the real programs took on this Mac, also if one failed. If the
+      # last of the race needs more than 7 seconds here, fewer should run at once: see the top of
+      # crates/proof/tests/claims_race.rs.
+      - if: ${{ !cancelled() }}
+        run: cat target/tmp/proof-times.txt || echo "No proof has run."
 
-  online:
-    needs: guards
-    if: needs.guards.outputs.papers != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: online
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: online/.node-version
-          package-manager-cache: false
-      - run: npm ci
-      - run: npm run style
-      - run: npm run types
-      - run: npm test
-      # web/scripts/licenses.ts uses spdx-satisfies from web/node_modules.
-      - run: npm ci
-        working-directory: web
-      - run: npm run licenses
-      - run: rustup toolchain install
-      - run: online/test/kit.sh
-        working-directory: .
-
-  # A job skipped before its matrix expands would lose the two check names.
   e2e:
     name: e2e (1)
     needs: guards
-    if: needs.guards.outputs.papers != 'true'
-    # The window is a WebKit view on a Mac, so its tests run in WebKit on a Mac. One half of them on
-    # each of two. No more than that: only five Macs run for us at once, and three have other jobs.
+    if: github.event_name == 'push' && needs.guards.outputs.papers != 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     env:
-      HALF: 1
-    defaults: &web_directory
-      run:
-        working-directory: web
-    steps: &browser_steps
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: web/.node-version
-          package-manager-cache: false
-      - run: npm ci
-      # The browser's tests take the gallery from Vite, and the window from a server with the built
-      # page inside. `npm run e2e` builds both, so each half needs Rust.
-      - run: rustup toolchain install
-      # That the server hands out the same page. Once is enough.
-      - if: env.HALF == '1'
-        run: |
-          npm run build
-          cargo test --package nonlinear-server --features pages --locked --test pages
-      - run: npx playwright install webkit
-        id: webkit
-      # Playwright cuts its list of tests once, in the middle. The tests of the look stand one after
-      # the other there and take longest, so they are cut by themselves. Or one Mac had them all.
-      - run: npm run e2e -- look.spec --shard="$HALF/2"
-      - if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
-        run: npx playwright test --grep-invert look.spec --shard="$HALF/2"
+      SHARD: "1"
+      SHARDS: "2"
+    defaults: *web_directory
+    steps: *browser_steps
 
   e2e_other:
     name: e2e (2)
     needs: guards
-    if: needs.guards.outputs.papers != 'true'
+    if: github.event_name == 'push' && needs.guards.outputs.papers != 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     env:
-      HALF: 2
+      SHARD: "2"
+      SHARDS: "2"
     defaults: *web_directory
     steps: *browser_steps

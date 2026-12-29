@@ -7,7 +7,7 @@ use crate::common::bin::{empty, trashed};
 use crate::common::edits::{add, change_it, edit, edit_and_say_yes, new_project, remove};
 use crate::common::newest_event;
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{CoreError, Field, NewLabel, TrashKind, What};
+use nonlinear_core::{ChangedSince, CoreError, Field, NewLabel, TrashKind, What};
 use proptest::prelude::*;
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -73,6 +73,31 @@ fn worn(b: &Bench) -> BTreeSet<(String, i64)> {
     }).unwrap()
 }
 
+/// Whether a question says that something is in the trash, and the database says so too: it is
+/// there, and `before` it had two labels of one group.
+fn no_longer_fits(b: &Bench, before: &BTreeSet<(String, i64)>, one: &ChangedSince) -> bool {
+    let says_so = format!("{} is in the trash. ", one.what);
+    if !(one.also.as_ref()).is_some_and(|also| also.starts_with(&says_so)) {
+        return false;
+    }
+    let is_it = |on: &str| one.what == on || one.what == format!("The project \"{on}\"");
+    let its: Vec<_> = before.iter().filter(|(on, _)| is_it(on)).collect();
+    let Some((name, _)) = its.first() else {
+        return false;
+    };
+    let labels = json!(its.iter().map(|(_, label)| label).collect::<Vec<_>>()).to_string();
+    let sql = "SELECT EXISTS(SELECT 1 FROM issues JOIN teams ON teams.id = team_id
+                             WHERE prefix || '-' || number = ?1 AND issues.trashed_at IS NOT NULL
+                             UNION ALL SELECT 1 FROM projects
+                             WHERE name = ?1 AND trashed_at IS NOT NULL)
+               AND EXISTS(SELECT 1 FROM labels WHERE id IN (SELECT value FROM json_each(?2))
+                          GROUP BY grp HAVING grp IS NOT NULL AND count(*) > 1)";
+    let read = |conn: &rusqlite::Connection| {
+        Ok(conn.query_row(sql, [name, &labels], |r| r.get::<_, bool>(0))?)
+    };
+    b.store.read(read).unwrap()
+}
+
 fn walk(start: [u8; 6], acts: &[Act]) {
     use Act::*;
     let b = Bench::quick();
@@ -123,6 +148,15 @@ fn walk(start: [u8; 6], acts: &[Act]) {
             .unwrap();
         }
     }
+    // Whether one of the two labels was removed for good.
+    let is_gone = |join: &self::Join| {
+        let sql = "SELECT count(*) > 0 FROM labels WHERE id IN (?1, ?2) AND emptied_at IS NOT NULL";
+        let ids = [join.from, join.into];
+        let read = b
+            .store
+            .read(|conn| Ok(conn.query_row(sql, ids, |r| r.get::<_, bool>(0))?));
+        read.unwrap()
+    };
     let mut joins: Vec<self::Join> = Vec::new();
     // Keep each origin separately, even when two have become the same label.
     let mut origins: Vec<_> = worn(&b).into_iter().map(|(on, l)| (on, l, 0)).collect();
@@ -182,6 +216,7 @@ fn walk(start: [u8; 6], acts: &[Act]) {
                 // Try both directions at once too. A changed group in the trash
                 // can mean that what was there before no longer fits.
                 if turn % 2 == 0 {
+                    let joined_at = newest_event(&b);
                     match undo(&b, join.last) {
                         Ok(back) => {
                             assert_eq!(worn(&b), before);
@@ -198,7 +233,22 @@ fn walk(start: [u8; 6], acts: &[Act]) {
                             join.lines.extend(back.events);
                             join.lines.extend(again.events);
                         }
-                        Err(CoreError::ChangedSince { .. }) if loses => assert_eq!(worn(&b), after),
+                        // Something in the trash can have two labels whose group allows only one
+                        // by now. Joining costs no third label, but parting can cost it the
+                        // second. Then the owner is asked, and nothing has changed yet.
+                        Err(CoreError::ChangedSince { changed, .. })
+                            if loses
+                                || changed.iter().all(|one| no_longer_fits(&b, &before, one)) =>
+                        {
+                            if !loses {
+                                assert!(!changed.is_empty());
+                                for one in changed {
+                                    assert_eq!(one.field, Some(Field::Labels));
+                                    assert_ne!(one.now, one.back);
+                                }
+                            }
+                            assert_eq!((worn(&b), newest_event(&b)), (after, joined_at));
+                        }
                         Err(why) => panic!("{why:?}"),
                     }
                 }
@@ -237,16 +287,31 @@ fn walk(start: [u8; 6], acts: &[Act]) {
                 }
                 let done = match result {
                     Ok(done) => done,
-                    Err(CoreError::Invalid(_) | CoreError::NotFound(_)) => {
+                    Err(why @ (CoreError::Invalid(_) | CoreError::NotFound(_))) => {
                         unchanged();
+                        // If a new join would do, only one that was made later can stand in
+                        // the way of doing this one again, and not by putting more into the
+                        // label that goes.
+                        let anew = b.store.before_join(j.from, j.into);
+                        let mut later = joins[index + 1..].iter();
+                        let later = later.any(|later| later.holds && later.into != j.from);
+                        assert!(
+                            j.holds || event != j.last || anew.is_err() || later,
+                            "{why} at {act:?}: {joins:?}"
+                        );
                         continue;
                     }
                     Err(why) => panic!("{why:?}"),
                 };
                 // Even when a loss was agreed, bringing an extra label back
                 // later would be wrong. The join that took it off goes first.
-                for later in &joins {
-                    if later.holds && later.last > j.last {
+                // Doing one again brings none back. So those that were made before
+                // it stay, and so does one that can never go back, or that put
+                // more into the label that goes.
+                for (n, later) in joins.iter().enumerate() {
+                    let made_later = n > index && later.into != j.from;
+                    let counts = j.holds || made_later && !is_gone(later);
+                    if counts && later.holds && later.last > j.last {
                         assert!(
                             !later.removed.contains(&j.from) && !later.removed.contains(&j.into),
                             "out of order: {joins:?}"
@@ -377,6 +442,15 @@ fn a_shared_label_after_emptying() {
 }
 
 #[test]
+fn a_group_changed_while_the_issue_was_in_the_trash() {
+    use Act::*;
+    walk(
+        [0, 0, 0, (1 << 4) | (1 << 7), 0, 0],
+        &[Trash(3, false), Group(4, 1), Join(7, 4)],
+    );
+}
+
+#[test]
 fn a_label_taken_off_by_a_group() {
     use Act::*;
     walk(
@@ -398,6 +472,55 @@ fn an_older_join_repeated_after_a_newer_one() {
             Undo(0, 0, true),
             Undo(1, 0, true),
             Undo(0, 0, true),
+        ],
+    );
+}
+
+#[test]
+fn a_join_repeated_after_its_first_label_got_another_one() {
+    use Act::*;
+    walk(
+        [1, 2, 3, 0, 3, 0],
+        &[
+            Join(1, 2),
+            Undo(0, 0, true),
+            Join(0, 1),
+            Undo(1, 1, true),
+            Undo(1, 1, true),
+            Undo(0, 0, true),
+            Undo(0, 1, true),
+            Undo(1, 1, true),
+        ],
+    );
+}
+
+#[test]
+fn a_join_repeated_after_one_into_its_first_label_took_off_its_second() {
+    use Act::*;
+    walk(
+        [33, 64, 0, 0, 33, 0],
+        &[
+            Join(6, 5),
+            Undo(0, 0, true),
+            Join(0, 6),
+            Undo(1, 1, true),
+            Undo(1, 1, true),
+            Undo(0, 0, true),
+        ],
+    );
+}
+
+#[test]
+fn two_labels_in_the_trash_whose_group_allows_one_by_now() {
+    use Act::*;
+    walk(
+        [0, 0, 0, 0, 0, 9],
+        &[
+            Trash(5, false),
+            Group(3, 1),
+            Group(0, 1),
+            Join(2, 1),
+            Join(3, 0),
         ],
     );
 }

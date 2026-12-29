@@ -351,12 +351,16 @@ impl Before {
             .strip_prefix("http://")?
             .parse::<axum::http::uri::Authority>()
             .ok()?;
-        let stream = tokio::net::TcpStream::connect((
-            host.host().trim_matches(['[', ']']),
-            host.port_u16().unwrap_or(80),
-        ))
+        let stream = task::spawn_blocking(move || {
+            crate::sockets::small_stream((
+                host.host().trim_matches(['[', ']']),
+                host.port_u16().unwrap_or(80),
+            ))
+        })
         .await
-        .ok()?;
+        .ok()??;
+        stream.set_nonblocking(true).ok()?;
+        let stream = tokio::net::TcpStream::from_std(stream).ok()?;
         let (mut send, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
             .await
             .ok()?;

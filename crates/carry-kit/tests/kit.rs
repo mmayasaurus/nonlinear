@@ -154,11 +154,11 @@ passes! {
     the_first_message_must_fit_every_door_and_origin,
     a_room_remembers_no_messages_and_gives_everybody_one_order,
     two_doors_of_one_person_share_the_pace_and_the_wait,
-    a_slow_reader_cannot_hold_up_a_room,
     a_room_only_lets_a_reader_send_a_look,
     an_expiring_door_ends_a_sleeping_line,
     an_open_log_waits_for_a_gap_and_starts_at_its_door,
     a_line_hears_nothing_from_another_room,
+    a_slow_reader_cannot_hold_up_a_room,
     all_rooms_share_one_second_and_each_person_keeps_their_day,
     a_ping_can_come_between_two_pieces_of_the_door_list,
     a_long_message_stops_at_the_header_or_the_next_piece,
@@ -227,6 +227,52 @@ fn the_kit_sees_through_a_liar_as_a_carrier_and_as_a_program() {
         let seen = ours.try_with(&over_http(&address), &address, name);
         assert!(matches!(seen, Err(Stop::Wrong(_))), "{lie:?}: {seen:?}");
         assert!(told.told()[&lie] > 0);
+    }
+}
+
+#[test]
+fn a_bounded_write_buffer_can_hold_eight_mib_of_pongs() {
+    let ours = Ours::with_limits(None, |s| s.limits.piece = Some(4 * 1024 * 1024));
+    let carrier = over_http(&ours.address);
+    for name in [
+        "pongs_do_not_pile_up_before_admission",
+        "pongs_do_not_pile_up_after_admission",
+    ] {
+        assert_eq!(
+            ours.try_with(&carrier, &ours.address, name),
+            Ok(()),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_pong_sample_can_fit_when_pieces_have_no_limit() {
+    let ours = Ours::with_limits(None, |s| s.limits.piece = None);
+    let carrier = over_http(&ours.address);
+    let seen = ours.try_with(
+        &carrier,
+        &ours.address,
+        "pongs_do_not_pile_up_after_admission",
+    );
+    assert!(matches!(seen, Err(Stop::NotLookedAt(_))), "{seen:?}");
+}
+
+#[test]
+fn the_slow_reader_check_does_not_use_up_the_readers_turn() {
+    let ours = Ours::new();
+    let carrier = over_http(&ours.address);
+    for &(name, _) in CHECKS {
+        if matches!(
+            name,
+            "a_slow_reader_cannot_hold_up_a_room" | "a_room_only_lets_a_reader_send_a_look"
+        ) {
+            assert_eq!(
+                ours.try_with(&carrier, &ours.address, name),
+                Ok(()),
+                "{name}"
+            );
+        }
     }
 }
 

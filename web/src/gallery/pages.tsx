@@ -1,0 +1,55 @@
+import type { ReactNode } from 'react'
+import { useLook } from '../theme/look.ts'
+import { AnyBoth } from './any-both.tsx'
+import { AnyParts } from './any-parts.tsx'
+import { AnyTexts } from './any-texts.tsx'
+import { asked } from './asked.ts'
+import { CrewScreens } from './crew.tsx'
+import { Gallery } from './gallery.tsx'
+import { IconSets } from './icon-sets.tsx'
+import { IssueGallery } from './issue.tsx'
+import { Issues } from './issues.tsx'
+import { Lines } from './lines.tsx'
+import { NewAndFindAlone } from './new-and-find.tsx'
+import { NamesPage } from './part.tsx'
+import { PrefsScreens } from './prefs.tsx'
+import { Presses } from './presses.tsx'
+import { OneScreen, screens, WaitingList } from './screens-waiting.tsx'
+import { SettingsSideGallery } from './settings-side.tsx'
+import { Shared } from './shared.tsx'
+import { Screens as UsageAndFiles } from './usage.tsx'
+import { WalkGallery } from './walk.tsx'
+
+/** Everything that the gallery can show alone, by its name: `gallery.html?only=crew`. This is the
+    one list of them. Whoever adds a page adds its name here. */
+export const pages: Readonly<Record<string, { about: string; show: () => ReactNode }>> = {
+  issues: { about: 'All issues: the list and the board', show: () => <Issues /> },
+  issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
+  crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
+  settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },
+  usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
+  prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
+  walk: { about: 'The guided way to whatever gets connected', show: () => <WalkGallery /> },
+  waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },
+  ...Object.fromEntries(Object.keys(screens).map((name) => [name, { about: 'One of “waiting”', show: () => <OneScreen name={name} /> }])),
+  new: { about: 'New issue, the command menu, Search and the shortcuts', show: () => <NewAndFindAlone /> },
+  icons: { about: 'Every icon in every set', show: () => <IconSets /> },
+  shared: { about: 'What all screens share', show: () => <Shared /> },
+  parts: { about: 'Every place where somebody’s text can stand', show: () => <AnyParts /> },
+  texts: { about: 'Any text, as an agent may write it', show: () => <AnyTexts /> },
+  both: { about: 'Any two texts beside each other', show: () => <AnyBoth /> },
+  lines: { about: 'Lists that draw only what is in sight', show: () => <Lines /> },
+  press: { about: 'Presses that are held back', show: () => <Presses /> },
+}
+
+/** What `?only=` asks for. Without it the whole gallery, and for a name that nobody knows a page
+    that says so. */
+export function Page({ only }: { only: string | null }) {
+  if (only === null) return <Gallery />
+  return Object.hasOwn(pages, only) ? pages[only]?.show() : <NoSuchPage name={only} />
+}
+
+function NoSuchPage({ name }: { name: string }) {
+  useLook(asked())
+  return <NamesPage unknown={name} names={Object.entries(pages).map(([one, { about }]) => ({ name: one, href: `/gallery.html?only=${one}`, about }))} />
+}

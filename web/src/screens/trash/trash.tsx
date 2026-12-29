@@ -1,0 +1,277 @@
+import { useState } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import type { IconName } from '../../icons/icons.ts'
+import { FromOutside, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { useClock, When, when } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { Empty } from '../../parts/empty.tsx'
+import { Field } from '../../parts/field.tsx'
+import { useNextLine } from '../../parts/lines.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { Scroller } from '../../parts/scroller.tsx'
+import { Tick } from '../../parts/tick.tsx'
+import { Title } from '../../parts/title.tsx'
+import type { ShownInTrash } from '../../wire/ShownInTrash.ts'
+import type { Trash as InTrash } from '../../wire/Trash.ts'
+import type { TrashItem } from '../../wire/TrashItem.ts'
+import type { TrashKind } from '../../wire/TrashKind.ts'
+import { whoDid } from '../history/past.ts'
+import { Refused } from '../said/refused.tsx'
+import { counted } from '../said/said.ts'
+import {
+  calledInTrash,
+  heldInWords,
+  keptElsewhere,
+  keyOf,
+  stillThere,
+} from './thrown.ts'
+import './trash.css'
+
+export interface TrashProps {
+  trash: InTrash
+  onPutBack: (item: TrashItem) => void
+  /** Those that are being put back now: a second one can be pressed while the first one goes. */
+  puttingBack: readonly ShownInTrash[]
+  /** Opens `TrashEmpty`. Nothing is removed before that has its answer. */
+  onEmpty: () => void
+  /** Why the last thing couldn't be put back and what to do, in the server's words. */
+  error?: string | null
+  off?: string | undefined
+}
+
+/** The trash. Nothing in it is gone. */
+export function Trash({ trash, onPutBack, puttingBack, onEmpty, error = null, off }: TrashProps) {
+  const { items } = trash
+  const busy = new Set(puttingBack.map(keyOf))
+  const still = stillThere(trash)
+  // When a line goes, the next one has the focus, and never a button in it.
+  const list = useNextLine()
+  return (
+    <div className="thrown">
+      <header className="thrown-head">
+        <h1>Trash</h1>
+        <p>Nothing here is gone. It stays until you empty it.</p>
+        {items.length > 0 && (
+          <Button icon="trash" onPress={onEmpty} off={off}>
+            Empty the trash
+          </Button>
+        )}
+      </header>
+      {still.length > 0 && (
+        <div className="thrown-unfinished" role="status">
+          <StatusMark kind="progress" silent />
+          <div>
+            {still.map((sentence) => (
+              <p key={sentence}>{sentence}</p>
+            ))}
+          </div>
+        </div>
+      )}
+      {error !== null && (
+        <div className="thrown-error">
+          <Refused what="It wasn’t put back.">{error}</Refused>
+        </div>
+      )}
+      {items.length === 0 ? (
+        <Empty icon="trash" title="The trash is empty">
+          What you put in the trash stands here, and can be put back.
+        </Empty>
+      ) : (
+        <Scroller label="What is in the trash" className="thrown-scroll">
+          <ul ref={list}>
+            {items.map((item) => (
+              <li key={keyOf(item)} data-key={keyOf(item)} className="thrown-line">
+                <Mark kind={item.kind} />
+                <div>
+                  <strong>
+                    <Title>{calledInTrash(item)}</Title>
+                  </strong>
+                  <small>
+                    <Words>{heldInWords(item)}</Words>
+                    {item.outside && <FromOutside />}
+                  </small>
+                </div>
+                <span className="thrown-when">
+                  <Words>{whoDid(item.by)}</Words>, <Thrown at={item.at} />
+                </span>
+                <Button
+                  size="snug"
+                  icon="undo"
+                  label={`Put back ${calledInTrash(item)}`}
+                  isPending={busy.has(keyOf(item))}
+                  onPress={() => {
+                    onPutBack(item)
+                  }}
+                  off={off}
+                >
+                  Put back
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Scroller>
+      )}
+    </div>
+  )
+}
+
+/** "today at 1:12 PM", and for another day only the day. */
+function Thrown({ at }: { at: number }) {
+  const isToday = useClock((now) => when(at, now, 'on') === 'today')
+  return <When at={at} form={isToday ? 'at' : 'on'} />
+}
+
+const icons: Record<Exclude<TrashKind, 'issue' | 'project'>, IconName> = {
+  comment: 'comment', file: 'file', label: 'tag', fact: 'brain', crew: 'person', team: 'crew', chat: 'comment',
+}
+
+function Mark({ kind }: { kind: TrashKind }) {
+  if (kind === 'issue') return <StatusMark kind="todo" silent />
+  if (kind === 'project') return <ProjectMark color="mut" size={18} />
+  return <Icon name={icons[kind]} color="mut" />
+}
+
+/** What has to be typed before anything is removed for good. */
+const WORD = 'remove'
+
+export interface TrashEmptyProps {
+  isOpen: boolean
+  trash: InTrash
+  onClose: () => void
+  /** Only what the owner ticked, as the list showed it. It can't be undone. */
+  onRemove: (these: ShownInTrash[]) => void
+  /** Set it in the same moment in which `onRemove` is called. */
+  isRemoving: boolean
+  /** Why it was refused and what to do, in the server's words: a thing is another one by now,
+      or there is no room. The question stays, with what was ticked. */
+  error?: string | null
+  off?: string | undefined
+}
+
+/** Emptying the trash: everything is listed, nothing is ticked at first, and a word has to be
+    typed. */
+export function TrashEmpty(props: TrashEmptyProps) {
+  // Each time it opens nothing is ticked, and nothing is typed.
+  return props.isOpen ? <Emptying {...props} /> : null
+}
+
+function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: TrashEmptyProps) {
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
+  const [typed, setTyped] = useState('')
+  const { items, in_backups_until: until, other_copies: copies } = trash
+  // Something can be put back meanwhile, in another window. Then it isn't among them any more.
+  const chosen = items.filter((item) => ticked.has(keyOf(item)))
+  // Only of what goes: a file that stays in the trash is no reason to speak of files.
+  const hasFiles = chosen.some(({ kind, holds }) => kind === 'file' || holds.files > 0)
+  const isAll = chosen.length === items.length
+  const isSure = typed.trim().toLowerCase() === WORD
+  const untilDay = useClock((now) => (until === null ? '' : when(until, now, 'plain')))
+  // While it removes, what is ticked is what goes. Nothing can be added to it.
+  const busy = off ?? (isRemoving ? 'Not while these are being removed' : undefined)
+  const list = useNextLine()
+  const close = () => {
+    if (!isRemoving) onClose()
+  }
+  return (
+    <Dialog
+      title="Remove these for good?"
+      width={640}
+      isOpen
+      onClose={close}
+      stays
+      note={
+        <div className="empty-sure">
+          <span aria-hidden="true">
+            Type <strong>{WORD}</strong> to go on
+          </span>
+          <Field
+            label={`Type ${WORD} to go on`}
+            hideLabel
+            look="medium"
+            value={typed}
+            onChange={setTyped}
+            autoComplete="off"
+            spellCheck="false"
+            off={busy}
+          />
+        </div>
+      }
+      actions={
+        <>
+          {/* Above the word that was typed, over the whole width: in the list it could be out of sight. */}
+          {error !== null && (
+            <div className="empty-no">
+              <Refused what="That didn’t work.">{error}</Refused>
+            </div>
+          )}
+          <Button onPress={close} isDisabled={isRemoving}>
+            Cancel
+          </Button>
+          <Button
+            look="danger"
+            isDisabled={!isSure || chosen.length === 0}
+            isPending={isRemoving}
+            onPress={() => {
+              onRemove(chosen.map(({ kind, id, at }) => ({ kind, id, at })))
+            }}
+            off={off}
+          >
+            {isRemoving
+              ? 'Removing…'
+              : chosen.length === 0
+                ? 'Nothing is ticked'
+                : `Remove ${counted(chosen.length, 'thing')} for good`}
+          </Button>
+        </>
+      }
+    >
+      <div className="empty-top">
+        <span>Tick what should go. Everything else stays in the trash.</span>
+        <Button
+          look="text"
+          onPress={() => {
+            setTicked(new Set(isAll ? [] : items.map(keyOf)))
+          }}
+          off={busy}
+        >
+          {isAll ? 'Tick none' : 'Tick all'}
+        </Button>
+      </div>
+      <Scroller label="What is in the trash" className="empty-scroll">
+        <ul ref={list}>
+          {items.map((item) => {
+            const key = keyOf(item)
+            return (
+              <li key={key} data-key={key} className="empty-line" data-goes={ticked.has(key) || undefined}>
+                <Tick
+                  label={`${calledInTrash(item)}. ${heldInWords(item)}`}
+                  hideLabel
+                  isSelected={ticked.has(key)}
+                  onChange={(on) => {
+                    const now = new Set(ticked)
+                    if (on) now.add(key)
+                    else now.delete(key)
+                    setTicked(now)
+                  }}
+                  off={busy}
+                />
+                <Mark kind={item.kind} />
+                <span className="empty-name">
+                  <Title>{calledInTrash(item)}</Title>
+                </span>
+                <small>
+                  <Words>{heldInWords(item)}</Words>
+                </small>
+              </li>
+            )
+          })}
+        </ul>
+      </Scroller>
+      <p className="empty-warning">
+        <strong>This can’t be undone.</strong> The history still says who did what and when, but the words are gone.{' '}
+        {keptElsewhere(until === null ? null : untilDay, copies, hasFiles)}
+      </p>
+    </Dialog>
+  )
+}

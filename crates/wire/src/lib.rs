@@ -10,6 +10,7 @@ mod edit;
 mod hooks;
 mod paid;
 mod path;
+pub mod phone;
 mod pulls;
 mod quote;
 mod rows;
@@ -22,6 +23,7 @@ mod types_tests;
 mod undone;
 mod usage;
 mod views;
+mod walk;
 mod window;
 mod words;
 
@@ -54,8 +56,8 @@ pub use rows::{
     ProjectView, Rows, RowsPage, StatusView, TeamView,
 };
 pub use server_file::{
-    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, EVERYDAY_FOLDER, FolderId, Health, NoServer,
-    OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, hex,
+    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_NUMBER, EVERYDAY_FOLDER, FolderId, Health,
+    NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, everyday_folder, hex,
 };
 pub use shell::for_a_shell;
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
@@ -73,6 +75,9 @@ pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
     NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
+};
+pub use walk::{
+    Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,
 };
 pub use window::{
     AiProgram, BackupsView, BeforeGoingBack, Cloud, FromBefore, GO_BACK_PAGE, KeptCopies, Leftover,

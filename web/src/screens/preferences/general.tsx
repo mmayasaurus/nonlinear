@@ -1,0 +1,216 @@
+import { StatusMark } from '../../icons/marks.tsx'
+import { useRef } from 'react'
+import { Button } from '../../parts/button.tsx'
+import type { DraftState } from '../../parts/drafts.ts'
+import { Field } from '../../parts/field.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { Switch } from '../../parts/tick.tsx'
+import { About } from '../said/about.tsx'
+import { PreferencesColumn, PreferencesHead, Setting, type Saving } from './head.tsx'
+import { tellings, type Telling } from './telling.ts'
+
+/** What the Mac says about notices of Nonlinear. `unasked`: it hasn't asked the owner yet. */
+export type MacNotices = 'allowed' | 'unasked' | 'off'
+
+/** A field of something that is there, as `useField` of the store gives it: hand that on as it
+    is. What is written is a draft until the server has it, and the store keeps the draft. So
+    it is still there after a no, after the page was left, and while Nonlinear doesn't answer. */
+export interface Writing {
+  /** What the field shows: what somebody is writing, or else what is there. */
+  value: string
+  /** Each letter. */
+  onChange: (text: string) => void
+  /** For a field that is left: sends what was typed in this window. */
+  saveTyped: () => void
+  /** For Enter: sends what the field shows, whenever it was written. */
+  saveShown: () => void
+  /** Throws away what was written, and shows what is there: for Esc. */
+  reset: () => void
+  /** Somebody has written something here that the server doesn't have as the field's value. */
+  isWritten: boolean
+  /** Whether the server has what is being written, as a draft. */
+  state?: DraftState | undefined
+}
+
+export interface PreferencesProps {
+  /** Whether the switches of this page have arrived. The name says for itself whether it has. */
+  saving: Saving
+  /** What the agents call the owner: `useField` of the store for it. An empty name is never
+      sent from here. */
+  name: Writing
+  /** The name that the server didn't take, and why, in its words. It is said only as long as
+      that name stands in the field, with or without spaces at its ends. */
+  nameRefused?: { name: string; why: string } | null
+  /** `null`: the Mac hasn't said yet. */
+  atLogin: boolean | null
+  onAtLogin: (on: boolean) => void
+  /** Where the command `non` is. `null`: nowhere yet that agents look. */
+  non: { path: string; works: boolean } | null
+  /** Opens the Mac's window to choose a folder. */
+  onMoveNon: () => void
+  /** What the Mac tells the owner. */
+  tells: readonly Telling[]
+  onTell: (what: Telling, on: boolean) => void
+  mac: MacNotices
+  /** With `unasked` it opens `TellMe`, and with `off` the Mac's settings. */
+  onMac: () => void
+  off?: string | undefined
+}
+
+/** Preferences, the first page. */
+export function Preferences({
+  saving, name, nameRefused = null, atLogin, onAtLogin, non, onMoveNon, tells, onTell, mac, onMac, off,
+}: PreferencesProps) {
+  const switches = useRef<HTMLDivElement>(null)
+  const refused = name.isWritten && nameRefused?.name.trim() === name.value.trim() ? nameRefused.why : null
+  return (
+    <div className="prefs">
+      <PreferencesHead
+        on="general"
+        saving={saving}
+        written={name.isWritten ? { what: 'Your name', wasRefused: refused !== null } : undefined}
+      />
+      <PreferencesColumn label="Preferences, General">
+        <Setting name="Your name" hint="Your agents call you this.">
+          <Name name={name} refused={refused} off={off} />
+        </Setting>
+        <Setting name="Start by itself" hint="Then your agents can use it before you open it.">
+          <div className="prefs-switches">
+            <Switch
+              label="When you log in to this Mac"
+              isSelected={atLogin ?? false}
+              onChange={onAtLogin}
+              off={off ?? (atLogin === null ? 'Your Mac hasn’t said yet whether it does' : undefined)}
+            />
+          </div>
+        </Setting>
+        <Setting
+          name="The command non"
+          about={<About what="What the command non is">Your agents talk to Nonlinear with it.</About>}
+        >
+          <div className="prefs-non">
+            {non && <code>{non.path}</code>}
+            <span className={non?.works ? 'prefs-works' : 'prefs-works prefs-works-not'}>
+              <StatusMark kind={non?.works ? 'done' : non ? 'stuck' : 'todo'} size={16} silent />
+              {non === null
+                ? 'It isn’t where your agents look for it yet'
+                : non.works
+                  ? 'It works'
+                  : 'It isn’t there any more'}
+            </span>
+            <Button onPress={onMoveNon} off={off}>
+              {non ? 'Put it somewhere else…' : 'Choose a place…'}
+            </Button>
+          </div>
+        </Setting>
+        <Setting name="Tell me on the Mac" hint="Inbox and Waiting on you show all of it in any case.">
+          {mac !== 'allowed' && (
+            <MacShowsNone mac={mac} onMac={onMac} returnTo={() => switches.current} off={off} />
+          )}
+          {/* It can have the focus, for the moment after the box above it went. */}
+          <div className="prefs-switches prefs-switches-two" ref={switches} tabIndex={-1} role="group" aria-label="What your Mac tells you">
+            {tellings.map(({ id, name: what }) => (
+              <Switch
+                key={id}
+                label={what}
+                isSelected={tells.includes(id)}
+                onChange={(on) => {
+                  onTell(id, on)
+                }}
+                off={off}
+              />
+            ))}
+          </div>
+        </Setting>
+      </PreferencesColumn>
+    </div>
+  )
+}
+
+/** Key handling for "Your name": plain Enter saves a non-empty name, Esc resets when something
+    was written, and every other key (including ⌘[ and Esc when nothing was written) passes on. */
+export function onNameKeyDown(
+  event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; continuePropagation: () => void },
+  name: Pick<Writing, 'value' | 'isWritten' | 'saveShown' | 'reset'>,
+) {
+  if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.altKey && name.value.trim() !== '') {
+    name.saveShown()
+  } else if (event.key === 'Escape' && name.isWritten) {
+    name.reset()
+  } else {
+    event.continuePropagation()
+  }
+}
+
+function Name({ name, refused, off }: { name: Writing; refused: string | null; off: string | undefined }) {
+  // The draft is the store's, so nothing of it is kept here.
+  const isEmpty = name.value.trim() === ''
+  return (
+    <Field
+      label="Your name"
+      hideLabel
+      look="medium"
+      width={300}
+      value={name.value}
+      onChange={name.onChange}
+      onBlur={() => {
+        if (!isEmpty) name.saveTyped()
+      }}
+      // A key that an input method takes never gets here.
+      onKeyDown={(event) => {
+        onNameKeyDown(event, name)
+      }}
+      error={
+        isEmpty && name.isWritten ? (
+          'Your agents have to call you something. Write a name.'
+        ) : refused !== null ? (
+          <>
+            It wasn’t saved. <Words>{refused}</Words>
+          </>
+        ) : undefined
+      }
+      off={off}
+    />
+  )
+}
+
+const macSays = {
+  off: {
+    mark: 'stuck',
+    said: 'Your Mac shows none of these.',
+    more: 'Notifications from Nonlinear are turned off in its settings.',
+    go: 'Open the Mac’s settings',
+  },
+  unasked: {
+    mark: 'todo',
+    said: 'Your Mac doesn’t show these yet.',
+    more: 'It hasn’t asked you yet.',
+    go: 'Let my Mac ask…',
+  },
+} as const
+
+interface MacShowsNoneProps {
+  mac: 'unasked' | 'off'
+  onMac: () => void
+  returnTo: ReturnTo
+  off: string | undefined
+}
+
+/** That the Mac shows none of it, and the way to change that. Once the Mac allows notices this
+    goes, maybe with the focus on its button: the switches below have it then. */
+function MacShowsNone({ mac, onMac, returnTo, off }: MacShowsNoneProps) {
+  const { mark, said, more, go } = macSays[mac]
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  return (
+    <div className="prefs-mac" role="status" ref={box}>
+      <StatusMark kind={mark} silent />
+      <p>
+        <strong>{said}</strong> {more}
+      </p>
+      <Button onPress={onMac} off={off}>
+        {go}
+      </Button>
+    </div>
+  )
+}

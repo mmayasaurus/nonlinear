@@ -1241,6 +1241,33 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.sign_off(&ctx(1)).unwrap(),
         &[("agent-b", "session.end", &there, "")],
     );
+    let title = b.store.view_issue(two).unwrap().title;
+    let same = nonlinear_wire::Change {
+        field: nonlinear_wire::Field::Title,
+        from: json!(title),
+        to: json!(title),
+    };
+    says(
+        &|| {
+            done(
+                b.store
+                    .edit_issue(
+                        &owner(),
+                        two,
+                        slice::from_ref(&same),
+                        Default::default(),
+                        true,
+                    )
+                    .unwrap(),
+            )
+        },
+        &[(
+            "owner",
+            "issue.outside",
+            "",
+            "Includes text from outside the crew",
+        )],
+    );
     let replies = "SELECT count(*) || ' replies older than 7 days' FROM requests";
     let replies: String = b
         .store
@@ -1430,6 +1457,35 @@ fn notice_text(b: &Bench) -> String {
     other.store.tell_trouble(Trouble::OldReplies, true).unwrap();
     assert!(b.store.open_asks().unwrap().is_empty());
     other.store.open_asks().unwrap().remove(0).question
+}
+
+#[test]
+fn history_warns_on_both_sides_of_an_outside_title_after_undo() {
+    let b = Bench::quick();
+    let id = b.issue("Mine");
+    let title = |from: &str, to: &str, outside| {
+        let change = common::edits::change(nonlinear_core::Field::Title, json!(from), json!(to));
+        b.store
+            .edit_issue(&owner_ctx(), &id, &[change], Default::default(), outside)
+            .unwrap()[0]
+    };
+    let outside = title("Mine", "From outside", true);
+    let clean = title("From outside", "Clean", false);
+    for event in [clean, outside] {
+        b.store.undo(&owner_ctx(), event, None).unwrap();
+    }
+    assert!(!b.store.view_issue(&id).unwrap().outside);
+    for issue in [Some(id.as_str()), None] {
+        let lines = b.store.history(issue, None, 20).unwrap();
+        let quoted: Vec<_> = lines
+            .iter()
+            .filter(|line| {
+                [line.before.as_deref(), line.after.as_deref()].contains(&Some("From outside"))
+            })
+            .collect();
+        assert_eq!(quoted.len(), 4);
+        assert!(quoted.iter().all(|line| line.outside), "{quoted:?}");
+    }
 }
 
 #[test]
@@ -1869,11 +1925,7 @@ fn the_world_of_the_tests_follows_an_issue_from_team_to_team() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
-        ..ProptestConfig::with_cases(32)
-    })]
+    #![proptest_config(common::proptest_cases(32))]
 
     #[test]
     fn whoever_follows_the_changes_holds_what_is_there(

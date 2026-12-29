@@ -47,6 +47,7 @@ The approved look, and the scripts that draw it.
 - `github_fixes.py`: stage 3 fixes against the plan and the screens still missing (set `github2`): `TeamProofChecks` with GitHub automatic checks counted, `PullOutside` marked as outside text without moving the issue to In review, `PullThreadsAccount` with "from your account", bots and outside logins, `PullIssueFixed` removing `sync.rs` from the conflict line and adding manual link and unlink, `MergeWhoFixed` with "Was that you?" in Inbox and GitHub Pro / branch protection limits, `GitHubLimitFixed` attributing the non-Nonlinear share to agents and other programs on GraphQL's 5,000 points, `RepoSyncFull` with owner-only "Also on GitHub", People you trust, whose pull requests count, public repository titles and folded branch/allowance/late-check options, `WorktreesAuto` with automatic clearing, quiet time and "Take it away anyway" moving the folder to the Mac's Trash, and `MoveStoppedAnyway` with "Move anyway" beside "Wait"
 - `tools_more.py`: tools and skills, second set (set `tools2`): `ToolsUpdated` (+ Small) with the two-group rule in sight, "Not for me" and "Show more" on suggestions, folded company plug-ins and "Search the Registry, too", "Are these the same?", and "Sign-ins of other apps" with recent uses; `ToolOpenTwoGroups` (+ Dark, + Small) with two groups only ("Only reads" and "Can change things"), all "always allowed" rows in sight with use count and "Ask me again", "All projects" with one press to narrow, "Also for agents that I open myself", and per-section "More options"; `ToolAddChecked` with two groups, "Says that it only reads (Nobody here has checked)", "Nobody here has looked at this one", "Keep its own" vs "Use the new one", and pinned version vs "Always the newest"; `ToolChanged` with old vs new side by side and "Always" ended; `MayToolPane` (+ Dark) for a changing tool action with exact payload, red sends-to-others warning and finished-agent note; `MaySignInPane` (+ Dark) and `MaySignInMore` for another app's sign-in; `SignInTrouble` with the two end states; and `AddSkillOdd` listing odd skills first with the three choices for a key in text
 - `settings_list.py`: Preferences and Crew and accounts with a grouped left list taking the place of the sidebar while keeping "Waiting on you" and the four live agents in a quiet strip at the bottom (set `settings`): `SettingsGeneral` (+ Dark, + Small) with all 12 Preferences pages in three groups (**You**, **This Mac**, **Phones and people**) and the cross-link to Crew and accounts; `SettingsNotices` with the "Notices on this Mac are turned off" bar; `SettingsAppearance` moving the approved look into the new frame; `SettingsSeeWhat` (+ Small) with all four honest parts of what leaves this Mac or lets somebody in; `CrewList` (+ Small) with all 9 Crew and accounts pages in three groups (**Crew**, **Accounts**, **Tools**) and "Who is there"; `CrewAccounts` (+ Dark) with the small Hooks summary card ("3 of 6 programs send signs · Manage hooks…"); `CrewRules` with the top `Rules | Instructions` switch and "What protects you" in sight; `SettingsFind` searching "night" with three hits and the list grayed below; `SettingsBeside` comparing the list beside the sidebar; and `SettingsToday` showing the six Stage 1 rows from the first day
+- `folders.py`: a name that stands in a file of a folder, asked about once for each new folder and name (set `folders1`): `FolderAsk` (+ Dark, + Small) under "Waiting on you" with the name, the whole path, which worktrees share the answer, what the agent can and can't do until then, and two answers; `FolderAskTwo` with two of them among other questions, one in a folder without git; `FolderAnswered` after a yes and after a no; `FolderSettings` (+ Small) with the switch "Ask once for each new folder" and all folders with their answer; `FolderSettingsEmpty` with the little i open; `FolderWay` with the way there from "Who is there"; and `FolderNotice` on the Mac
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
@@ -78,6 +79,14 @@ Names, counts, times and sums are samples, and they don't always agree from one 
 - **Another model in the middle of a chat** gets the chat so far as its first message, and one line says so.
 - **What costs money beyond a plan is never on by itself.** Claude's fast mode is paid from usage credits even while the plan has room, so it is off and says why. Google's AI credits, which go on after a plan is used up, stay off too. Codex's fast mode uses more of the plan, so it is an ordinary switch.
 - When rooms come (stage 5), *Chats* is where you talk with one, *Rooms* where several do. So the one-to-one part of `Rooms` and `ChatWork` moves here.
+
+**A name in a new folder** (`folders.py`):
+
+- Nonlinear asks, not the agent: nobody knows yet who that is. So the question has our own mark and no portrait. The name and the folder are plain text, each on a line of its own and never inside a sentence. The path is never cut, and breaks behind a slash.
+- There are two answers and no field for own words. In the smallest window they stand beside each other, so that both stay in sight below a long path. The line about worktrees is there only if git keeps the project. Otherwise it says "This folder only".
+- "Names in folders" is one step behind "Who is there" in Crew and accounts, because it is about who counts as one of the crew. That page is also there from the first day, when it is still called "Crew". The card on it says whether Nonlinear asks, and that is never folded.
+- Yes and No at each folder are the approved switch between a few choices. One press gives the other answer, with no second question. While a folder waits, neither is chosen.
+- `CrewList` doesn't have the card yet. `FolderWay` is the same page with it.
 
 **In the drawings, but not in stage 1b:** Calendar and Table; Docs and Rooms; the pages Plan, Docs and Room of a project; what a card, a pull request or the strip says about checks and review comments on GitHub; "Second opinion", "Pause" and "Start with a brief"; `ChatWork`. The sidebar and the tabs show only what exists.
 
@@ -183,6 +192,9 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | A chat that stopped, a plan that is used up, not signed in, a model that didn't start; dark | `ChatTroubles`, `ChatTroublesDark` |
 | Finding a chat; files that go along, and one that can't; a chat in a window of its own | `ChatSearch`, `ChatFiles`, `ChatWindow` |
 | Adding a model of this Mac; nothing there to run one | `ChatModelAdd`, `ChatNoSplash` |
+| **Names in folders** (stage 1b) | |
+| A name in a new folder; two of them among other questions; after a yes and after a no | `FolderAsk`, `FolderAskTwo`, `FolderAnswered`, `FolderAskDark`, `FolderAskSmall` |
+| The switch and all folders with their answers; none yet; the way there from "Who is there"; the notice on the Mac | `FolderSettings`, `FolderSettingsEmpty`, `FolderWay`, `FolderSettingsSmall`, `FolderNotice` |
 
 ## What is drawn for the later stages
 
@@ -243,6 +255,7 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 - Agents may fill in own fields, never over what the owner wrote, and each field has a switch for it.
 - Shift-Option-Command-N opens the small window from any app.
 - With favorites in the sidebar, "On shift now" is one line of faces.
+- In Stamp, the paper clip has a thinner line, the pieces of the dashed square end flat, and the pointer over a screen has a gap around it. With the thick line of the others they lost their shape.
 
 ### Stages 5 and 6: rooms and the orchestrator
 

@@ -299,6 +299,7 @@ pub struct PlaceNow {
 /// Which way a frame goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub enum Way {
     ToPhone,
     ToMac,
@@ -309,9 +310,11 @@ pub enum Way {
 /// The open head of a frame: all that a carrier learns about it. It may hold more, and that
 /// is handed on as it came.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Head {
     pub v: u8,
     pub mailbox: String,
+    #[serde(deserialize_with = "way_as_text")]
     pub way: Way,
     /// Mail has series 0.
     pub series: i64,
@@ -320,6 +323,12 @@ pub struct Head {
     pub piece: (u16, u16),
     /// The ones before this whole may go once all its pieces are there.
     pub fresh: bool,
+}
+
+// Serde would also accept a direction written as an object.
+fn way_as_text<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Way, D::Error> {
+    use serde::de::IntoDeserializer;
+    Way::deserialize(String::deserialize(d)?.into_deserializer())
 }
 
 /// 2 bytes with the length of the head, the higher one first, then the head as JSON, then
@@ -338,13 +347,22 @@ impl Frame {
 
     /// `None` if this can't be a frame, by its shape alone.
     pub fn head(&self) -> Option<Head> {
+        self.head_any_version().filter(|h| h.v == 1)
+    }
+
+    /// Only after opening the seal can we tell the reader to update.
+    pub fn head_any_version(&self) -> Option<Head> {
         let (length, rest) = self.0.split_first_chunk::<2>()?;
         let length = usize::from(u16::from_be_bytes(*length));
-        let head: Head = serde_json::from_slice(rest.get(..length)?).ok()?;
+        let json = rest.get(..length)?;
+        // Serde also reads a struct from a list in field order. The page
+        // and the carrier need an object with the fields named.
+        if length > HEAD_MOST || !json.trim_ascii_start().starts_with(b"{") {
+            return None;
+        }
+        let head: Head = serde_json::from_str(std::str::from_utf8(json).ok()?).ok()?;
         let (piece, of) = head.piece;
-        let fits = length <= HEAD_MOST
-            && head.v == 1
-            && is_hex(&head.mailbox)
+        let fits = is_hex(&head.mailbox)
             && (1..=NUMBER_MOST).contains(&head.n)
             && u64::try_from(head.series).is_ok_and(|series| series <= NUMBER_MOST)
             && (1..=of).contains(&piece)
@@ -363,6 +381,7 @@ impl Frame {
 
 /// How far somebody has come. The series counts first, then the number.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Mark {
     pub series: i64,
     pub n: u64,

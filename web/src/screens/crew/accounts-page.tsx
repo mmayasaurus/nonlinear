@@ -1,0 +1,226 @@
+import { useRef, type ReactElement, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { StatusMark } from '../../icons/marks.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
+import type { Drafting } from '../../parts/drafts.ts'
+import { Empty } from '../../parts/empty.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { listed } from '../../parts/listed.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { Menu, MenuItem } from '../../parts/menu.tsx'
+import type { CrewView } from '../../wire/CrewView.ts'
+import { isWritingAnAccount } from './account-add.tsx'
+import { stateOf } from './account-state.tsx'
+import { Settings, SettingsLine } from '../../parts/settings.tsx'
+import { CrewScreen } from './head.tsx'
+import { HeardAt } from './heard.tsx'
+import { useRestsWhenItChanges } from './rests.ts'
+import type { AccountView } from '../../wire/AccountView.ts'
+import { programs } from './words.ts'
+import './settings.css'
+
+export interface AccountsPageProps {
+  accounts: readonly AccountView[]
+  crew: readonly CrewView[]
+  /** The accounts whose own sign-in is open in Terminal. One leaves this list only when its
+      program says that it is signed in, or when the owner gives up with "Never mind". */
+  signingIn?: readonly string[]
+  /** The drafts of the page: an account that somebody began to add. */
+  writing: Drafting
+  /** When the programs were asked last. Nothing while that is still going on for the first time. */
+  askedAt: number | null
+  /** They are being asked right now. */
+  isAsking?: boolean
+  onAdd: () => void
+  /** Opens the program's own sign-in in Terminal. Nonlinear has none of its own. */
+  onSignIn: (account: AccountView) => void
+  /** The owner gives up on that sign-in: the line says again how the account really is. Nothing
+      is closed in Terminal. */
+  onNeverMind: (account: AccountView) => void
+  /** Asks every program again how it is signed in. */
+  onAskAgain: () => void
+  off?: string | undefined
+}
+
+/** The accounts that the agents run on. The owner signs in with each program itself. */
+export function AccountsPage({
+  accounts, crew, signingIn = [], writing, askedAt, isAsking = false, onAdd, onSignIn, onNeverMind, onAskAgain, off,
+}: AccountsPageProps) {
+  return (
+    <CrewScreen
+      page="accounts"
+      action={isWritingAnAccount(writing.drafts)
+        ? <Button data-setting="add-account" icon="write" onPress={onAdd} off={off} label="Go on writing about a new account">Go on writing</Button>
+        : <Button data-setting="add-account" icon="plus" onPress={onAdd} off={off}>Add an account</Button>}
+    >
+      {accounts.length === 0 ? (
+        <div className="crew-empty">
+          <Empty icon="key" title="No account yet">
+            Add the first account, and sign in with the program itself.
+          </Empty>
+        </div>
+      ) : (
+        <Settings
+          label="AI accounts"
+          intro="Your agents run on these. You sign in with each program itself. Nonlinear never sees your password."
+          foot={
+            <span className="settings-asked">
+              {askedAt === null ? 'Not asked yet.' : <span>Asked <HeardAt at={askedAt} />.</span>}
+              <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Ask again</Button>
+            </span>
+          }
+        >
+          {accounts.map((account) => (
+            <AccountLine
+              key={account.label}
+              account={account}
+              users={crew.filter((one) => one.account === account.label)}
+              isSigningIn={signingIn.includes(account.label)}
+              isAsking={isAsking}
+              off={off}
+              onSignIn={() => { onSignIn(account) }}
+              onNeverMind={() => { onNeverMind(account) }}
+              onAskAgain={onAskAgain}
+            />
+          ))}
+        </Settings>
+      )}
+    </CrewScreen>
+  )
+}
+
+interface AccountLineProps {
+  account: AccountView
+  users: readonly CrewView[]
+  isSigningIn: boolean
+  isAsking: boolean
+  off: string | undefined
+  onSignIn: () => void
+  onNeverMind: () => void
+  onAskAgain: () => void
+}
+
+function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onNeverMind, onAskAgain }: AccountLineProps) {
+  const { label, program, signed_in, guide } = account
+  const { name, maker } = programs[program]
+  const { is, words } = stateOf(account)
+  // What the program says goes first. If it isn't on this Mac, or doesn't say, a sign-in that
+  // was opened before came to nothing, and the line may not hide that.
+  const isOpen = isSigningIn && (is === 'paid' || is === 'out')
+  useRestsWhenItChanges(`${is} ${String(isOpen)}`)
+  const who = listed(users.map((one) => one.name))
+  const line = {
+    name: label,
+    faces: users.length > 0 && users.map((one) => <Portrait key={one.id} name={one.name} face={one.portrait} size={26} />),
+  }
+  // The button that had the focus can go: after "Never mind", or when the line changes by
+  // itself. Then the main one that is there now gets it, which is the last.
+  const box = useRef<HTMLSpanElement>(null)
+  const mainOne = () => [...(box.current?.querySelectorAll<HTMLElement>('button, a, [role=link]') ?? [])].at(-1)
+  /** By its `key` a button stays the same one: "Sign in…" keeps the focus when it becomes "Open
+      it again" and "Never mind" comes in before it. */
+  const act = (...buttons: ReactElement[]) => (
+    <span ref={box} className="account-does">
+      {buttons.map((one) => <Goes key={one.key} returnTo={mainOne}>{one}</Goes>)}
+    </span>
+  )
+  // The words before the name of the account are those of the button.
+  const again = act(<Button key="again" onPress={onAskAgain} isPending={isAsking} off={off} label={`Ask again ${label}`}>Ask again</Button>)
+  const signIn = (look: 'primary' | 'secondary', said: string) => (
+    <Button key="sign-in" look={look} onPress={onSignIn} off={off} label={`${said} ${label}`}>{said}</Button>
+  )
+
+  if (isOpen) {
+    return (
+      <SettingsLine
+        {...line}
+        isNow
+        mark={is === 'paid' ? <KeyMark isPaid /> : <StatusMark kind="progress" silent />}
+        state={`${maker}’s own sign-in is open in Terminal`}
+        tone="ink"
+        action={act(
+          <Button key="never-mind" look="quiet" onPress={onNeverMind} label={`Never mind ${label}`}>Never mind</Button>,
+          signIn('secondary', 'Open it again'),
+        )}
+      >
+        <p>
+          Follow it there. It may send you to your browser. When you are done, this line changes by itself.
+          {is === 'paid' && ' Until then each request still costs money.'}
+        </p>
+      </SettingsLine>
+    )
+  }
+  switch (is) {
+    case 'plan':
+      return (
+        <SettingsLine
+          {...line}
+          mark={<StatusMark kind="done" silent />}
+          state={words}
+          action={act(
+            <Menu
+              key="more"
+              label={label}
+              button={<IconButton icon="more" label={`More about ${label}`} size={32} iconSize={18} />}
+              returnTo={mainOne}
+            >
+              <MenuItem icon="undo" off={off} onAction={onAskAgain}>Ask again</MenuItem>
+              <MenuItem icon="key" off={off} onAction={onSignIn} note={`Opens ${maker}’s own sign-in in Terminal`}>
+                Sign in again…
+              </MenuItem>
+            </Menu>,
+          )}
+        />
+      )
+    case 'own':
+      return (
+        <SettingsLine
+          {...line}
+          mark={<KeyMark />}
+          state={words}
+          action={guide !== null && act(<Button key="guide" href={guide} icon="link" label={`Its maker’s guide for ${label}`}>Its maker’s guide</Button>)}
+        >
+          <p>
+            The key goes into its own settings, and you put it there yourself. Nonlinear never sees it, so it can’t
+            check it.{guide !== null && ' The guide shows where it goes.'}
+          </p>
+        </SettingsLine>
+      )
+    case 'paid':
+      return (
+        <SettingsLine {...line} mark={<KeyMark isPaid />} state={words} tone="stuck" action={act(signIn('primary', 'Sign in…'))}>
+          <p>Each request costs money, and your plan isn’t used. Sign in with your plan instead.</p>
+        </SettingsLine>
+      )
+    case 'out':
+      return (
+        <SettingsLine {...line} mark={<StatusMark kind="todo" silent />} state={words} tone="prog" action={act(signIn('secondary', 'Sign in…'))}>
+          <p>
+            {who && `${who} can’t start until you sign in. `}The sign-in is {maker}’s own and opens in Terminal.
+          </p>
+        </SettingsLine>
+      )
+    case 'missing':
+      return (
+        <SettingsLine {...line} mark={<StatusMark kind="todo" silent />} state={words} tone="prog" action={again}>
+          <p>{who && `${who} can’t start without it. `}Install {name} first, and then ask again.</p>
+        </SettingsLine>
+      )
+    case 'unknown':
+      return (
+        <SettingsLine {...line} mark={<Icon name="away" size={18} color="prog" />} state={words} tone="prog" action={again}>
+          <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>
+        </SettingsLine>
+      )
+  }
+}
+
+/** Around a button that can go while it has the focus. */
+function Goes({ returnTo, children }: { returnTo: ReturnTo; children: ReactNode }) {
+  return <span ref={useGoesAway<HTMLSpanElement>(returnTo)} className="account-does">{children}</span>
+}
+
+function KeyMark({ isPaid = false }: { isPaid?: boolean }) {
+  return <Icon name="key" size={20} color={isPaid ? 'stuck' : 'mut'} />
+}

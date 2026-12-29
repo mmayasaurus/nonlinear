@@ -566,7 +566,7 @@ fn a_run_cannot_take_an_accounts_name_from_another_folder() {
     let (_, folder) = with_folder(&b, "Second");
     let outside = b.dir.path().join(folder.file_name().unwrap());
     let start = launch(&b, &one, "run-1", Some(SettingsOf::Folder(outside)));
-    assert!(invalid(start.map(drop)).contains("Try again"));
+    assert!(matches!(start, Err(CoreError::AccountFolderGone(why)) if why.contains("Try again")));
 }
 
 #[test]
@@ -583,7 +583,9 @@ fn a_run_holds_the_folder_it_was_given_or_doesnt_start() {
     assert!(invalid(remove(&b, second, &[])).contains("still at work"));
     says(&b, &one, &spot, Report::Ended);
     remove(&b, second, &[]).unwrap();
-    assert!(invalid(start("run-2").map(drop)).contains("Try again"));
+    assert!(
+        matches!(start("run-2"), Err(CoreError::AccountFolderGone(why)) if why.contains("Try again"))
+    );
     assert_eq!(open_on(&b), []);
 }
 

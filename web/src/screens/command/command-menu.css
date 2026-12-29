@@ -1,0 +1,72 @@
+@layer screens {
+  .command {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /* The marks are of different widths. The words begin at the same place. */
+  .command-lead {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    width: 20px;
+  }
+
+  .command-id {
+    display: inline-block;
+    min-width: 57px;
+    padding-right: 8px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  /* The first line of a group comes into sight with the title above it: that says which issue
+     the lines change. Room for a title of two lines. */
+  .command .pop-title + .pop-line {
+    scroll-margin-top: 56px;
+  }
+
+  /* The number stays beside a title of two lines. */
+  .command-issue {
+    display: flex;
+    align-items: baseline;
+  }
+
+  .command .pop-line[data-focused] .flag {
+    /* On the mark of the line, only the sign of a flag keeps its color: the word has to be
+       read. The part sets its color itself, so this has to go before that. */
+    color: var(--ink) !important;
+  }
+
+  /* A long title of an issue doesn't push the lines out of sight, and neither does the last
+     change, which can be one of such a title. Other notes have to be read to their end. */
+  .command .pop-line[data-key^='undo of'] .pop-note,
+  .command .pop-title > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+
+  .command-foot {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    /* The button is higher than the words. The foot isn't. */
+    margin: -4px 0;
+
+    > span {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    > .button {
+      margin-left: auto;
+      font-size: 13px;
+    }
+  }
+}

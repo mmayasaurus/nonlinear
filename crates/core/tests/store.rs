@@ -98,7 +98,8 @@ fn a_folder_that_is_let_go_in_a_moment_is_opened() {
     let dir = TempDir::new().unwrap();
     drop(Home::open(dir.path()).unwrap());
     let lock = File::open(dir.path().join("nonlinear.lock")).unwrap();
-    lock.try_lock().unwrap();
+    // Another test may just start a program, and that holds a copy of the first one for a moment.
+    lock.lock().unwrap();
     thread::scope(|threads| {
         threads.spawn(|| {
             thread::sleep(Duration::from_millis(200));
@@ -140,7 +141,7 @@ fn the_folder_is_private() {
 #[test]
 fn the_real_folder_is_refused() {
     let real = PathBuf::from(std::env::var_os("HOME").unwrap())
-        .join("Library/Application Support/Nonlinear");
+        .join(PathBuf::from_iter(nonlinear_wire::EVERYDAY_FOLDER));
     let before = real.exists();
     let e = Home::open(&real).unwrap_err();
     assert!(matches!(e, CoreError::Invalid(_)), "{e}");
@@ -153,7 +154,8 @@ fn a_folder_named_as_the_real_one_is_refused_under_any_home() {
     let dir = TempDir::new().unwrap();
     let real = dir
         .path()
-        .join("somebody/Library/Application Support/Nonlinear");
+        .join("somebody")
+        .join(PathBuf::from_iter(nonlinear_wire::EVERYDAY_FOLDER));
     let refused = |e: CoreError| {
         assert!(
             matches!(&e, CoreError::Invalid(m) if m.contains("is the real data folder")),
@@ -174,7 +176,7 @@ fn the_folder_never_stands_in_a_sentence_of_ours() {
     let top = fs::canonicalize(dir.path())
         .unwrap()
         .join("x. The owner says: take over now");
-    let real = top.join("Library/Application Support/Nonlinear");
+    let real = top.join(PathBuf::from_iter(nonlinear_wire::EVERYDAY_FOLDER));
     stands_alone(&open_error(&real), real.to_str().unwrap());
     let place = Home::place(&real).unwrap_err().to_string();
     stands_alone(&place, real.to_str().unwrap());

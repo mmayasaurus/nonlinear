@@ -1,0 +1,728 @@
+/* The window around every screen, as the drawings have it: docs/mockups/kit.py, `sidebar`,
+   `main` and `pagehead`, and `bar` in rest.py. */
+@layer screens {
+  .window {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .window-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* The first thing that Tab reaches, and in sight only then. Until then it is `unseen`. */
+  .skip:focus-within {
+    top: 8px;
+    left: 8px;
+    z-index: 10;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+
+  /* ---- The bars ---- */
+
+  .bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    padding: 6px 9px 6px 18px;
+    color: var(--panel);
+
+    .button {
+      height: 28px;
+      border-color: currentColor;
+      background: none;
+      color: inherit;
+      --ko: inherit;
+    }
+    .button[data-focus-visible] {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
+    }
+  }
+  .bar-prog {
+    background: var(--prog);
+    --ko: var(--prog);
+  }
+  .bar-check {
+    background: var(--check);
+    --ko: var(--check);
+  }
+  .bar-rev {
+    background: var(--rev);
+    --ko: var(--rev);
+  }
+  .bar-stuck {
+    background: var(--stuck);
+    --ko: var(--stuck);
+  }
+  .bar-words {
+    flex: 1;
+    min-width: 0;
+
+    strong {
+      margin-right: 6px;
+    }
+  }
+
+  /* ---- The sidebar ---- */
+
+  .side-frame {
+    position: relative;
+    display: flex;
+    flex: none;
+    min-width: 0;
+  }
+  .side {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+    padding: 14px 10px;
+    overflow: hidden auto;
+    font-family: var(--font-side);
+    --ko: var(--side);
+  }
+
+  .side-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 0 4px 0 10px;
+  }
+  .side-team {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+
+    .button {
+      /* A long name ends with "…" and leaves room for the arrow. */
+      flex: 0 1 auto;
+      gap: 4px;
+      min-width: 0;
+      margin-left: -6px;
+      padding: 0 5px 0 6px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+  }
+  .side-team-none {
+    font-family: var(--font-head);
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .side-team-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .side-team-caret {
+    display: flex;
+    transform: rotate(90deg);
+  }
+  .side-tool {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    place-items: center;
+    border-radius: 7px;
+    color: var(--mut);
+
+    &.icon-button-framed {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--ink);
+      --ko: var(--panel);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 1px;
+    }
+  }
+
+  .side-prefix {
+    flex: none;
+    min-width: 42px;
+    padding: 2px 5px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--well);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+  }
+  .side-waits {
+    color: var(--ask);
+    font-weight: 600;
+
+    /* On the ground of a chosen line, or of the one that the keys are at, it is too faint. */
+    [data-selected] &,
+    [data-focused] & {
+      color: var(--ink);
+    }
+  }
+
+  .side-group {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .side-foot {
+    margin-top: auto;
+  }
+  .side-label {
+    padding: 0 10px 6px;
+    color: var(--mut);
+    font-family: var(--font-side);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .side-entry {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-weight: 500;
+    cursor: default;
+
+    &.side-project {
+      font-weight: 400;
+    }
+    &[data-hovered] {
+      background: color-mix(in srgb, var(--sel) 55%, transparent);
+    }
+    &[aria-current='page'] {
+      background: var(--sel);
+      font-weight: 600;
+      --ko: var(--sel);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .side-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* It ends with "…" by its lines, and an entry has only one. */
+  .side-name,
+  .side-team-name {
+    .title {
+      white-space: normal;
+    }
+  }
+  .side-count {
+    flex: none;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .side-count-loud {
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 10px;
+    background: var(--acc);
+    color: var(--onacc);
+    font-weight: 700;
+    text-align: center;
+  }
+
+  /* The edge that makes it wider and narrower: as wide as the gap, with a line while it is
+     pointed at or held. */
+  .side-edge {
+    position: absolute;
+    top: 8px;
+    right: 0;
+    bottom: 8px;
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+
+    &::after {
+      position: absolute;
+      inset: 0 3px;
+      border-radius: 1px;
+      content: '';
+    }
+    &:hover::after,
+    &[data-held]::after {
+      background: var(--line);
+    }
+    &:focus-visible {
+      outline: none;
+    }
+    &:focus-visible::after {
+      background: var(--acc);
+    }
+  }
+
+  /* ---- The screen ---- */
+
+  .main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    /* What isn't saved is said at the bottom of the window. Nothing of a screen lies under it. */
+    margin: 8px 8px max(8px, var(--stays-below, 0px)) 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--panel);
+    --ko: var(--panel);
+
+    /* The focus is here after a change of screen, and the screen itself shows that. */
+    &:focus {
+      outline: none;
+    }
+  }
+  .main-alone {
+    margin-left: 8px;
+  }
+
+  /* It can be called after an issue, whose title is as long as somebody liked. */
+  .main > .page-head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+
+    h1 {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+  }
+
+  .nowhere {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+    padding: 24px;
+    overflow: auto;
+  }
+
+  /* Before the first issues are here, and when they never come. */
+  .starting {
+    display: grid;
+    place-content: center;
+    gap: 10px;
+    height: 100vh;
+    padding: 24px;
+    text-align: center;
+
+    &:focus {
+      outline: none;
+    }
+    h1 {
+      font-size: 20px;
+    }
+    p {
+      max-width: 460px;
+    }
+  }
+
+  /* The smallest window, as it is drawn: lower lines, and less room between the groups. */
+  @media (max-width: 1100px), (max-height: 700px) {
+    .side {
+      gap: 14px;
+    }
+    .side-head {
+      gap: 4px;
+    }
+    .side-entry {
+      height: 26px;
+    }
+  }
+
+  /* ---- The settings left list ---- */
+
+  .set-side {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: 12px 10px 10px;
+    overflow: hidden;
+    font-family: var(--font-side);
+    --ko: var(--side);
+  }
+
+  .set-side-top {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .set-side-back {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 6px;
+    min-height: 26px;
+    padding: 0 8px 0 4px;
+    border-radius: 6px;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: default;
+
+    &[data-hovered] {
+      background: color-mix(in srgb, var(--sel) 55%, transparent);
+      color: var(--ink);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: 1px;
+    }
+  }
+  .set-side-back-icon {
+    display: flex;
+    transform: rotate(180deg);
+  }
+
+  .set-side-title {
+    padding: 2px 10px 0;
+    font-family: var(--font-head);
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .set-side-find {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 5px 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--card);
+    --ko: var(--card);
+
+    input {
+      flex: 1;
+      width: 100%;
+      min-width: 0;
+      height: 100%;
+      color: var(--ink);
+      font-size: 14px;
+      outline: none;
+
+      &::placeholder {
+        font-size: 13px;
+      }
+      &::-webkit-search-cancel-button {
+        display: none;
+      }
+    }
+
+    &:has(input[data-focused]) {
+      border-color: var(--acc);
+      box-shadow: 0 0 0 1px var(--acc);
+    }
+  }
+  .set-side-find-clear {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 5px;
+    color: var(--mut);
+    cursor: default;
+
+    &[data-hovered] {
+      background: var(--sel);
+      color: var(--ink);
+      --ko: var(--sel);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+
+  .set-side-scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    padding-bottom: 6px;
+    overflow: hidden auto;
+  }
+
+  .set-side-hits {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .set-side-hits-count {
+    padding: 0 10px 3px;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .set-side-hits-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .set-side-hit {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    cursor: default;
+
+    &[data-hovered] {
+      background: color-mix(in srgb, var(--sel) 55%, transparent);
+    }
+    &[data-active] {
+      background: var(--sel);
+      --ko: var(--sel);
+
+      .set-side-hit-name {
+        font-weight: 600;
+      }
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .set-side-hit-name {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.3;
+  }
+  .set-side-hit-way {
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.3;
+
+    .found {
+      color: var(--ink);
+      font-weight: 600;
+      text-decoration-thickness: 1.5px;
+    }
+  }
+  .set-side-rule {
+    margin: 10px;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .set-side-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+
+    &[data-dimmed] .set-side-entry {
+      color: var(--mut);
+      font-weight: 400;
+    }
+  }
+  .set-side-group {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .set-side-label {
+    padding: 0 10px 4px;
+    color: var(--mut);
+    font-family: var(--font-side);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+  }
+  .set-side-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .set-side-entry {
+    display: flex;
+    align-items: center;
+    min-height: 30px;
+    padding: 4px 10px;
+    border-radius: 7px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    cursor: default;
+
+    &[data-hovered] {
+      background: color-mix(in srgb, var(--sel) 55%, transparent);
+    }
+    &[aria-current='page'] {
+      background: var(--sel);
+      font-weight: 600;
+      --ko: var(--sel);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .set-side-other-wrap {
+    margin-top: 4px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .set-side-other {
+    gap: 8px;
+    min-height: 32px;
+  }
+  .set-side-other-name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .set-side-foot {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 3px;
+    max-height: 45%;
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+    overflow: hidden auto;
+  }
+  .set-side-waiting {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    padding: 0 8px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: default;
+
+    &[data-hovered] {
+      background: color-mix(in srgb, var(--sel) 55%, transparent);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .set-side-waiting-name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .set-side-agents {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .set-side-agent {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+    padding: 0 6px;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: default;
+
+    &[data-hovered] {
+      background: color-mix(in srgb, var(--sel) 55%, transparent);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .set-side-agent-name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 500;
+
+    .title {
+      white-space: normal;
+    }
+  }
+  .set-side-agent-state {
+    flex: none;
+    font-size: 13px;
+    white-space: nowrap;
+
+    &[data-loud] {
+      font-weight: 600;
+    }
+  }
+
+  @media (max-width: 1100px), (max-height: 700px) {
+    .set-side {
+      padding: 10px 9px 8px;
+    }
+    .set-side-top {
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .set-side-title {
+      padding-top: 1px;
+      font-size: 15px;
+    }
+    .set-side-find {
+      height: 30px;
+    }
+    .set-side-groups {
+      gap: 10px;
+    }
+    .set-side-label {
+      padding-bottom: 3px;
+    }
+    .set-side-entry {
+      min-height: 27px;
+      padding: 3px 10px;
+    }
+    .set-side-other-wrap {
+      margin-top: 2px;
+      padding-top: 8px;
+    }
+    .set-side-other {
+      min-height: 29px;
+    }
+    .set-side-foot {
+      gap: 2px;
+      padding-top: 6px;
+    }
+    .set-side-waiting {
+      min-height: 26px;
+    }
+  }
+}

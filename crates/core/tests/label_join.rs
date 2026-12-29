@@ -1088,6 +1088,61 @@ fn putting_a_label_back_by_hand_doesnt_take_back_its_join() {
 }
 
 #[test]
+fn joins_replayed_in_order_still_go_back_in_reverse_order() {
+    let b = Bench::quick();
+    let blue = label(&b, "blue");
+    let small = label_of(&b, Some("TST"), Some("Size"), "small");
+    let everywhere = label_of(&b, None, None, "Everywhere");
+    let id = issue(&b, "One", &[blue]);
+    let first = join(&b, blue, small).unwrap()[0];
+    let second = join(&b, small, everywhere).unwrap()[0];
+    let back = undo(&b, second).unwrap().events[0];
+    let earlier = undo(&b, first).unwrap().events[0];
+    let first_again = undo(&b, earlier).unwrap().events[0];
+    assert_eq!(worn(&b, &id), set_of(&[small]));
+    let second_again = undo(&b, back).unwrap().events[0];
+    let at = newest_event(&b);
+    assert_eq!(
+        invalid(undo(&b, first_again)),
+        "The label \"Size › small\" was joined into \"Everywhere\" since then. Take that back first, then this."
+    );
+    assert_eq!(
+        (worn(&b, &id), newest_event(&b)),
+        (set_of(&[everywhere]), at)
+    );
+    undo(&b, second_again).unwrap();
+    undo(&b, first_again).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[blue]));
+}
+
+#[test]
+fn rejoining_a_label_keeps_the_new_group_rule_even_when_it_comes_back_again() {
+    let b = Bench::quick();
+    let everywhere = label_of(&b, None, None, "Everywhere");
+    let good = label_of(&b, None, Some("Mood"), "Good");
+    let bad = label_of(&b, Some("TST"), Some("Mood"), "Bad");
+    let joined = join(&b, bad, everywhere).unwrap()[0];
+    common::edits::change_it(
+        &b,
+        What::Label(good),
+        Field::PickOne,
+        json!(true),
+        json!(false),
+    )
+    .unwrap();
+    let together = common::asked::all(&b);
+    let apart = undo(&b, joined).unwrap().events[0];
+    let both = basics(&b).labels;
+    for id in [good, bad] {
+        assert!(both.iter().any(|label| label.id == id && !label.pick_one));
+    }
+    let again = undo(&b, apart).unwrap().events[0];
+    assert_eq!(common::asked::all(&b), together);
+    undo(&b, again).unwrap();
+    assert_eq!(basics(&b).labels, both);
+}
+
+#[test]
 fn the_last_join_into_the_same_label_goes_back_first() {
     let b = Bench::quick();
     let (a, into, c) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
@@ -1102,6 +1157,11 @@ fn the_last_join_into_the_same_label_goes_back_first() {
     undo(&b, back).unwrap();
     assert_eq!(invalid(undo(&b, earlier)), why);
     assert_eq!(worn(&b, &id), set_of(&[a, into]));
+    // What it says works, and then the other one follows.
+    let back = undo(&b, second).unwrap().events[0];
+    undo(&b, earlier).unwrap();
+    undo(&b, back).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[into]));
 }
 
 #[test]
@@ -1265,4 +1325,302 @@ fn only_the_latest_step_of_a_repeated_join_says_what_it_took_off() {
     undo(&b, second).unwrap();
     undo(&b, first).unwrap();
     assert_eq!(worn_by_project(&b, project), set_of(&[a, x]));
+}
+
+// ---- Several joins, taken back and done again ----
+
+/// The walk came upon this one. Two labels were joined into the same third one, first "Red" and
+/// then "Huge". Both joins are taken back, the last one first, and done again in the order in
+/// which they were made. That the first is done again by then is no reason to refuse the second.
+#[test]
+fn two_joins_into_one_label_are_done_again_one_after_the_other() {
+    let b = Bench::quick();
+    let red = label(&b, "Red");
+    let huge = label_of(&b, Some("TST"), Some("Size"), "Huge");
+    let good = label_of(&b, None, Some("Mood"), "Good");
+    let id = issue(&b, "Has Red", &[red]);
+    let first = join(&b, red, good).unwrap()[0];
+    let second = join(&b, huge, good).unwrap()[0];
+    let second_back = undo(&b, second).unwrap().events[0];
+    let first_back = undo(&b, first).unwrap().events[0];
+    assert_eq!(worn(&b, &id), set_of(&[red]));
+    undo(&b, first_back).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[good]));
+    undo(&b, second_back).unwrap();
+    assert_eq!(names(&b), ["Good"]);
+    // And back once more, by the lines of the first time.
+    undo(&b, second).unwrap();
+    undo(&b, first).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[red]));
+    assert_eq!(names(&b).len(), 3);
+}
+
+/// Takes back what an event says, with a yes to whatever is asked. Gives back the first line of
+/// what that did.
+fn back(b: &Bench, event: i64) -> i64 {
+    let undone = match undo(b, event) {
+        Err(CoreError::ChangedSince { shown, .. }) => {
+            b.store.undo(&owner_ctx(), event, Some(&shown))
+        }
+        other => other,
+    };
+    undone.unwrap().events[0]
+}
+
+/// However several joins hang together: all go back, all are done again, and all go back once
+/// more. After each step everything has the labels that it had there the first time.
+#[test]
+fn joins_that_hang_together_go_back_and_there_again() {
+    const A: usize = 0;
+    const B: usize = 1;
+    const C: usize = 2;
+    const D: usize = 3;
+    const BIG: usize = 4;
+    const SMALL: usize = 5;
+    let all_ways: &[&[(usize, usize)]] = &[
+        // Into the same one.
+        &[(A, B), (C, B)],
+        &[(A, D), (B, D), (C, D)],
+        // A label that others were joined into is joined on.
+        &[(A, B), (B, C)],
+        &[(A, B), (B, C), (C, D)],
+        &[(A, C), (B, C), (C, D)],
+        &[(A, B), (C, D), (B, D)],
+        // In a group that allows one label, the second join takes off what the first put on.
+        &[(A, BIG), (B, SMALL)],
+        &[(A, BIG), (C, SMALL), (B, BIG)],
+        // The first takes off what the second is about.
+        &[(A, BIG), (SMALL, C)],
+        &[(A, BIG), (BIG, SMALL), (SMALL, D)],
+    ];
+    for joins in all_ways {
+        let b = Bench::quick();
+        let labels = [
+            label(&b, "A"),
+            label(&b, "B"),
+            label(&b, "C"),
+            label(&b, "D"),
+            label_of(&b, Some("TST"), Some("Size"), "Big"),
+            label_of(&b, Some("TST"), Some("Size"), "Small"),
+        ];
+        let [a, second, c, d, _, small] = labels;
+        let ids = [
+            issue(&b, "A", &[a]),
+            issue(&b, "B and C", &[second, c]),
+            issue(&b, "A, B, C and D", &[a, second, c, d]),
+            issue(&b, "A and Small", &[a, small]),
+            issue(&b, "In the trash", &[a, second, small]),
+        ];
+        trash(&b, TrashKind::Issue, &ids[4]);
+        let project = b
+            .store
+            .add_project(&owner_ctx(), new_project("A project"))
+            .unwrap();
+        let add = json!({ "add": [a, c, small], "remove": [] });
+        common::edits::change_it(&b, What::Project(project), Field::Labels, json!(null), add)
+            .unwrap();
+        let all = || {
+            let mut all: Vec<_> = ids.iter().map(|id| worn(&b, id)).collect();
+            all.push(worn_by_project(&b, project));
+            (all, names(&b))
+        };
+        // What was there before each of them, and after the last one.
+        let mut there = vec![all()];
+        let mut lines = Vec::new();
+        for &(from, into) in *joins {
+            let (from, into) = (labels[from], labels[into]);
+            let seen = b.store.before_join(from, into).unwrap().mark;
+            let made = b.store.join_labels(&owner_ctx(), from, into, Some(&seen));
+            lines.push(made.unwrap()[0]);
+            there.push(all());
+        }
+        for round in 0..3 {
+            for at in (0..joins.len()).rev() {
+                lines[at] = back(&b, lines[at]);
+                assert_eq!(all(), there[at], "{joins:?}, back to {at}, round {round}");
+            }
+            for at in 0..joins.len() {
+                lines[at] = back(&b, lines[at]);
+                assert_eq!(all(), there[at + 1], "{joins:?}, {at} again, round {round}");
+            }
+        }
+    }
+}
+
+/// A join whose label was removed for good never goes back. So it can't be asked to go first, or
+/// nobody could ever do the one before it again.
+#[test]
+fn a_join_is_done_again_beside_a_later_one_that_cant_go_back() {
+    let b = Bench::quick();
+    let (a, into, c) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
+    let id = issue(&b, "Both", &[a, c]);
+    let first = join(&b, a, into).unwrap()[0];
+    let first_back = back(&b, first);
+    // Somebody joins another label into the same one, and removes that for good.
+    join(&b, c, into).unwrap();
+    empty(&b, &[(TrashKind::Label, &c)]);
+    assert_eq!(worn(&b, &id), set_of(&[a, into]));
+    back(&b, first_back);
+    assert_eq!(worn(&b, &id), set_of(&[into]));
+    // It is the last one now, so it goes back.
+    back(&b, first);
+    assert_eq!(names(&b), ["A", "B"]);
+}
+
+/// While another join has taken one of the two labels away, it does stand in the way. What the
+/// refusal says to do works, whichever of the two labels it is.
+#[test]
+fn a_join_isnt_done_again_while_another_one_has_taken_its_label() {
+    for second_too in [false, true] {
+        let b = Bench::quick();
+        let (a, into, c) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
+        let id = issue(&b, "Has A", &[a]);
+        let first = join(&b, a, into).unwrap()[0];
+        let first_back = back(&b, first);
+        let (gone, name) = if second_too { (into, "B") } else { (a, "A") };
+        let other = join(&b, gone, c).unwrap()[0];
+        let there = (worn(&b, &id), newest_event(&b));
+        assert_eq!(
+            invalid(undo(&b, first_back)),
+            format!(
+                "The label \"{name}\" was joined into \"C\" since then. Take that back first, then this."
+            )
+        );
+        assert_eq!((worn(&b, &id), newest_event(&b)), there);
+        let other_back = back(&b, other);
+        back(&b, first_back);
+        assert_eq!(worn(&b, &id), set_of(&[into]));
+        if second_too {
+            // The other one can follow, because "B" is there.
+            back(&b, other_back);
+            assert_eq!(worn(&b, &id), set_of(&[c]));
+        } else {
+            // "A" is joined into "B" now, so it can't be joined into "C" too.
+            assert_eq!(
+                invalid(undo(&b, other_back)),
+                "The label \"A\" was joined into \"B\" since then. Take that back first, then this."
+            );
+            back(&b, first);
+            back(&b, other_back);
+            assert_eq!(worn(&b, &id), set_of(&[c]));
+        }
+    }
+}
+
+/// The label that another join took away can come back by hand where that join can't go back any
+/// more, because its own label was removed for good. The refusal leads there.
+#[test]
+fn a_join_is_done_again_once_its_label_is_back_from_a_join_that_stays() {
+    let b = Bench::quick();
+    let (a, into, c) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
+    let id = issue(&b, "Has A", &[a]);
+    let first = join(&b, a, into).unwrap()[0];
+    let first_back = back(&b, first);
+    join(&b, into, c).unwrap();
+    trash(&b, TrashKind::Label, c);
+    empty(&b, &[(TrashKind::Label, &c)]);
+    let there = (worn(&b, &id), newest_event(&b));
+    let why = undo(&b, first_back).unwrap_err();
+    assert_eq!(why.to_string(), "The label \"B\" is in the trash.");
+    assert_eq!((worn(&b, &id), newest_event(&b)), there);
+    put_back(&b, TrashKind::Label, into);
+    back(&b, first_back);
+    assert_eq!(worn(&b, &id), set_of(&[into]));
+    // Without its second label there is nothing to join it into.
+    let first_back = back(&b, first);
+    trash(&b, TrashKind::Label, into);
+    empty(&b, &[(TrashKind::Label, &into)]);
+    let why = undo(&b, first_back).unwrap_err();
+    assert_eq!(why.to_string(), "Label number 2 was removed for good.");
+}
+
+/// While "B" and "C" are apart, "A" is joined into "B". That only puts more into "B", so "B" can
+/// be joined into "C" again. The owner is asked, because more things have "B" by now.
+#[test]
+fn a_join_is_done_again_after_its_first_label_got_another_one() {
+    let b = Bench::quick();
+    let (a, middle, c) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
+    let ids = [issue(&b, "Has A", &[a]), issue(&b, "Has B", &[middle])];
+    let all = || ids.clone().map(|id| worn(&b, &id));
+    let later = join(&b, middle, c).unwrap()[0];
+    let later_back = back(&b, later);
+    let first = join(&b, a, middle).unwrap()[0];
+    let CoreError::ChangedSince { changed, .. } = undo(&b, later_back).unwrap_err() else {
+        panic!("not asked");
+    };
+    assert_eq!(
+        changed[0].also.as_deref(),
+        Some("By now TST-1 has the label \"B\" too. It would have \"C\" instead.")
+    );
+    back(&b, later_back);
+    assert_eq!(all(), [set_of(&[c]), set_of(&[c])]);
+    // It was done last, so it goes back first. What each refusal says works.
+    assert_eq!(
+        invalid(undo(&b, first)),
+        "The label \"B\" was joined into \"C\" since then. Take that back first, then this."
+    );
+    let later_back = back(&b, later);
+    let first_back = back(&b, first);
+    assert_eq!(all(), [set_of(&[a]), set_of(&[middle])]);
+    // With "B" gone into "C", "A" can't be joined into it.
+    back(&b, later_back);
+    assert_eq!(
+        invalid(undo(&b, first_back)),
+        "The label \"B\" was joined into \"C\" since then. Take that back first, then this."
+    );
+    let later_back = back(&b, later);
+    back(&b, first_back);
+    back(&b, later_back);
+    assert_eq!(all(), [set_of(&[c]), set_of(&[c])]);
+}
+
+/// An older join that was done again has taken a label of the newer one. That is in the way until
+/// the label is back by hand, whichever of the two it is.
+#[test]
+fn a_join_is_done_again_once_its_taken_label_is_back_by_hand() {
+    for as_its_second in [false, true] {
+        let b = Bench::quick();
+        let (a, into, c) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
+        let ids = [issue(&b, "Has A", &[a]), issue(&b, "Has C", &[c])];
+        let all = || ids.clone().map(|id| worn(&b, &id));
+        let older = join(&b, a, into).unwrap()[0];
+        let older_back = back(&b, older);
+        let (from, to) = if as_its_second { (c, a) } else { (a, c) };
+        let newer = join(&b, from, to).unwrap()[0];
+        let newer_back = back(&b, newer);
+        back(&b, older_back);
+        assert_eq!(
+            invalid(undo(&b, newer_back)),
+            "The label \"A\" was joined into \"B\" since then. Take that back first, then this."
+        );
+        put_back(&b, TrashKind::Label, a);
+        back(&b, newer_back);
+        let second = if as_its_second { a } else { c };
+        assert_eq!(all(), [set_of(&[into]), set_of(&[second])]);
+        // And all the way back.
+        back(&b, newer);
+        trash(&b, TrashKind::Label, a);
+        back(&b, older);
+        assert_eq!(all(), [set_of(&[a]), set_of(&[c])]);
+    }
+}
+
+/// Two labels that were joined the other way round since. That one has taken the second label, so
+/// it does stand in the way, although it also put more into the first.
+#[test]
+fn a_join_isnt_done_again_while_the_opposite_one_holds() {
+    let b = Bench::quick();
+    let (a, other) = (label(&b, "A"), label(&b, "B"));
+    let id = issue(&b, "Has B", &[other]);
+    let first = join(&b, a, other).unwrap()[0];
+    let first_back = back(&b, first);
+    let opposite = join(&b, other, a).unwrap()[0];
+    assert_eq!(
+        invalid(undo(&b, first_back)),
+        "The label \"B\" was joined into \"A\" since then. Take that back first, then this."
+    );
+    back(&b, opposite);
+    back(&b, first_back);
+    assert_eq!(worn(&b, &id), set_of(&[other]));
+    assert_eq!(names(&b), ["B"]);
 }

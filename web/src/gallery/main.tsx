@@ -1,36 +1,17 @@
 import '../theme/theme.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { AnyBoth } from './any-both.tsx'
-import { AnyParts } from './any-parts.tsx'
-import { AnyTexts } from './any-texts.tsx'
-import { Gallery } from './gallery.tsx'
-import { Issues } from './issues.tsx'
-import { Lines } from './lines.tsx'
-import { Presses } from './presses.tsx'
-import { Shared } from './shared.tsx'
+import { IconsProvider } from '../icons/ink.tsx'
+import { Page } from './pages.tsx'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('gallery.html has no element with the id "root".')
-const only = new URLSearchParams(window.location.search).get('only')
+const from = new URLSearchParams(window.location.search)
 createRoot(root).render(
   <StrictMode>
-    {only === 'texts' ? (
-      <AnyTexts />
-    ) : only === 'both' ? (
-      <AnyBoth />
-    ) : only === 'parts' ? (
-      <AnyParts />
-    ) : only === 'issues' ? (
-      <Issues />
-    ) : only === 'lines' ? (
-      <Lines />
-    ) : only === 'press' ? (
-      <Presses />
-    ) : only === 'shared' ? (
-      <Shared />
-    ) : (
-      <Gallery />
-    )}
+    {/* Nobody can choose a set in the window yet. Here it is in the address: `?icons=stamp`. */}
+    <IconsProvider set={from.get('icons') ?? 'pencil'}>
+      <Page only={from.get('only')} />
+    </IconsProvider>
   </StrictMode>,
 )

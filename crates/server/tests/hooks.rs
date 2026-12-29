@@ -7,12 +7,14 @@ mod common;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 
-use common::open::{Open, files_in, holds};
+use common::open::{LONG, Open, files_in, holds};
 use common::window_ops::places;
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::Places;
-use nonlinear_wire::{CopyKind, HookChange, HookPlace, HookedPart};
+use nonlinear_wire::{ACCOUNTS_FOLDER, CopyKind, HookChange, HookPlace, HookedPart};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -309,20 +311,33 @@ fn what_is_done_already_isnt_refused() {
 #[test]
 fn one_change_is_made_at_a_time() {
     let b = test();
-    let long = "x".repeat(3 * 1024 * 1024);
-    fs::write(b.settings(), json!({ "note": long }).to_string()).unwrap();
-    let is_busy = (0..20).any(|_| {
-        let seen = b.look("claude", "add").seen;
-        let answers: Vec<u16> = std::thread::scope(|scope| {
-            let all: Vec<_> = (0..6)
-                .map(|_| scope.spawn(|| b.yes("claude", "add", &seen).status))
-                .collect();
-            all.into_iter().map(|one| one.join().unwrap()).collect()
-        });
-        b.does("claude", "take_away");
-        answers.contains(&429)
+    let b = &b;
+    let seen = &b.look("claude", "add").seen;
+    std::thread::scope(|scope| {
+        // A change is only over once the history has it. While nobody can save anything, the
+        // first one goes on for as long as this wants.
+        let (holds, is_held) = mpsc::channel();
+        let (lets_go, goes) = mpsc::channel::<()>();
+        let hold = move |_: &mut Connection| {
+            holds.send(()).unwrap();
+            // It ends in any case, also if something fails below.
+            let _ = goes.recv();
+            Ok(())
+        };
+        scope.spawn(move || b.s.store.with_writer(hold).unwrap());
+        is_held.recv_timeout(LONG).unwrap();
+
+        let (says, answers) = mpsc::channel();
+        for says in [says.clone(), says] {
+            scope.spawn(move || says.send(b.yes("claude", "add", seen)).unwrap());
+        }
+        let why = answers.recv_timeout(LONG).unwrap().refused(429);
+        assert!(why.contains("busy with the last one of these"), "{why}");
+        assert!(answers.try_recv().is_err());
+        drop(lets_go);
+        answers.recv_timeout(LONG).unwrap().ok();
     });
-    assert!(is_busy);
+    assert!(b.place("claude").added);
 }
 
 #[test]
@@ -482,10 +497,11 @@ fn every_folder_of_settings_has_a_line_of_its_own() {
     assert_eq!(told, expected);
     assert_eq!(list[1].file, "~/.codex/hooks.json");
     assert_eq!(list[2].file, "~/my-codex/hooks.json");
+    let accounts_prefix = format!("~/{}/claude-", ACCOUNTS_FOLDER.join("/"));
     assert!(
-        list[3]
-            .file
-            .starts_with("~/Library/Application Support/Nonlinear Accounts/claude-")
+        list[3].file.starts_with(&accounts_prefix),
+        "{}",
+        list[3].file
     );
     for one in &list {
         assert_eq!((one.added, &one.trouble), (false, &None), "{one:?}");
@@ -496,9 +512,7 @@ fn every_folder_of_settings_has_a_line_of_its_own() {
     b.s.asks(&json!({ "hook_change": { "place": "/etc/hosts", "does": "add" } }))
         .refused(404);
     // Starting the program once wouldn't bring this one back.
-    let all = b
-        .home
-        .join("Library/Application Support/Nonlinear Accounts");
+    let all = b.home.join(PathBuf::from_iter(ACCOUNTS_FOLDER));
     let name = b.s.store.accounts().unwrap()[3].folder.clone().unwrap();
     let folder = all.join(name);
     let other = b.home.join("other");
@@ -568,9 +582,7 @@ fn a_sign_counts_for_the_settings_that_the_session_read() {
     assert_eq!(signs(&b), is(true, false, false));
     let folder = nonlinear_core::Store::accounts(&b.s.store).unwrap();
     let folder = folder[3].folder.clone().unwrap();
-    let all = b
-        .home
-        .join("Library/Application Support/Nonlinear Accounts");
+    let all = b.home.join(PathBuf::from_iter(ACCOUNTS_FOLDER));
     speaks(&b, "claude", Some(&all.join(&folder)));
     assert_eq!(signs(&b), is(true, false, true));
     // The usual folder by its name, through a link, is still the usual one.

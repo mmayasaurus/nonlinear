@@ -120,6 +120,7 @@
     }
     &[data-pressed] {
       background: var(--sel);
+      --ko: var(--sel);
       filter: brightness(0.94);
     }
   }

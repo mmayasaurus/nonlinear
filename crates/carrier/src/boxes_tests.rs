@@ -369,6 +369,34 @@ fn a_door_taken_away_between_checks_cant_start_looking() {
 }
 
 #[test]
+fn enabling_the_limit_counts_the_last_second_of_unlimited_work() {
+    use crate::rooms::Live;
+    use nonlinear_wire::carry::News;
+    let mut live = Live::default();
+    live.limits.per_second = None;
+    let first = PlaceId::random().unwrap();
+    let other = PlaceId::random().unwrap();
+    for look in [false, true] {
+        assert!(matches!(
+            live.send(&first, &first, &mut 0, (look, 0), 100, 100),
+            News::Pace { accepted: true, .. }
+        ));
+    }
+    live.limits.per_second = Some(1);
+    assert!(matches!(
+        live.send(&other, &other, &mut 0, (false, 0), 1099, 1099),
+        News::Pace {
+            accepted: false,
+            ..
+        }
+    ));
+    assert!(matches!(
+        live.send(&first, &first, &mut 0, (false, 0), 1100, 1100),
+        News::Pace { accepted: true, .. }
+    ));
+}
+
+#[test]
 fn twenty_in_any_second_and_the_pace_doubles_at_half_a_day() {
     use crate::rooms::Live;
     use nonlinear_wire::carry::News;

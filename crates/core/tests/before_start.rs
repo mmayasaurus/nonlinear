@@ -5,13 +5,13 @@
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process::{self, Command};
+use std::process::Command;
 use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use jiff::{Timestamp, civil};
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
     AskView, Clock, CoreError, Found, Home, Kept, LastLog, Ms, Store, SystemClock, ToTell, Tx,
@@ -65,7 +65,11 @@ fn damage(database: &mut [u8]) {
 }
 
 fn why_not(folder: &Path) -> CoreError {
-    open(folder).err().expect("a refusal")
+    why_not_at(folder, Arc::new(SystemClock))
+}
+
+fn why_not_at(folder: &Path, clock: Arc<dyn Clock>) -> CoreError {
+    open_at(folder, clock).err().expect("a refusal")
 }
 
 fn names(folder: &Path) -> Vec<String> {
@@ -770,11 +774,14 @@ fn a_text_beside_the_copies_says_how_to_use_them() {
 #[test]
 fn a_text_that_cant_be_written_stops_nothing() {
     let (_dir, folder) = cut_off();
+    // Keep copy 1 without changing the database, then remove the text and close `before-start`
+    // so the next open reuses copy 1 and fails to write the text.
+    drop(open(&folder).unwrap());
     let copies = folder.join("before-start");
-    fs::create_dir(&copies).unwrap();
-    no_new_files(&copies, "+a");
-    let found = is_cut_off_again(&folder);
-    no_new_files(&copies, "-a");
+    fs::remove_file(copies.join(READ_ME)).unwrap();
+    fs::set_permissions(&copies, Permissions::from_mode(0o500)).unwrap();
+    let found = open(&folder).unwrap().found().clone();
+    fs::set_permissions(&copies, Permissions::from_mode(0o700)).unwrap();
     assert_eq!(found.copy, kept(1).copy);
     let why = found.no_text.unwrap();
     assert!(why.contains("Permission denied"), "{why}");
@@ -809,7 +816,11 @@ fn stopped_hard(folder: &Path) -> (TempDir, PathBuf) {
 
 /// A start that goes on and has told the owner, and what the owner is told then.
 fn told(folder: &Path) -> (Store, Vec<AskView>) {
-    let store = open(folder).unwrap();
+    told_at(folder, Arc::new(SystemClock))
+}
+
+fn told_at(folder: &Path, clock: Arc<dyn Clock>) -> (Store, Vec<AskView>) {
+    let store = open_at(folder, clock).unwrap();
     store.start_worked().unwrap();
     store.tell_cut_off().unwrap();
     store.forget_what_was_told().unwrap();
@@ -932,7 +943,8 @@ fn a_notice_points_to_the_text_if_that_is_there() {
         if !has_a_copy {
             no_number_is_left(&copies);
         } else if !has_the_text {
-            no_new_files(&copies, "+a");
+            // A folder in its place stops the text from being written and isn't taken for it.
+            fs::create_dir(copies.join(READ_ME)).unwrap();
         }
         let store = open(&folder).unwrap();
         store.start_worked().unwrap();
@@ -964,13 +976,6 @@ fn a_notice_points_to_the_text_if_that_is_there() {
             "{what}: {said}"
         );
     }
-}
-
-/// Folders can be made in there then, but no files.
-fn no_new_files(folder: &Path, how: &str) {
-    let mut chmod = Command::new("/bin/chmod");
-    let changed = chmod.args([how, "everyone deny add_file"]).arg(folder);
-    assert!(changed.status().unwrap().success());
 }
 
 /// What the owner is told starts with one of these, and nothing else does.
@@ -1410,9 +1415,26 @@ fn what_was_told_isnt_told_again() {
 /// only of the first.
 #[test]
 fn a_second_loss_is_written_down_although_the_first_still_is() {
+    // The second time with the end of the year between the two.
+    let next_year = civil::date(2027, 1, 1).to_zoned_datetime(TimeZone::system());
+    let next_year = next_year.unwrap().timestamp().as_millisecond();
+    for (first, words) in [
+        (next_year - 120_000, "on 31 December at 23:58."),
+        (next_year - 1, "on 31 December 2026 at 23:59."),
+    ] {
+        let clock = Arc::new(TestClock::new());
+        clock.advance(first - clock.now());
+        let said = a_second_loss_after_the_first(&clock);
+        let words = format!("It also happened {words}");
+        assert!(said.contains(&words), "{words} {said}");
+    }
+}
+
+/// What is said of the second one, some seconds after the first.
+fn a_second_loss_after_the_first(clock: &Arc<TestClock>) -> String {
     let (_dir, folder) = cut_off();
     without_its_log(&folder);
-    let store = open(&folder).unwrap();
+    let store = open_at(&folder, clock.clone()).unwrap();
     store.start_worked().unwrap();
     let note = fs::read(folder.join(TO_TELL)).unwrap();
     store.tell_cut_off().unwrap();
@@ -1430,19 +1452,19 @@ fn a_second_loss_is_written_down_although_the_first_still_is() {
     damage(&mut damaged);
     fs::write(folder.join(DATABASE), damaged).unwrap();
     for _ in 0..2 {
-        let why = why_not(&folder).to_string();
+        clock.advance(10_000);
+        let why = why_not_at(&folder, clock.clone()).to_string();
         assert!(why.contains("The database file is damaged"), "{why}");
     }
 
     fs::write(folder.join(DATABASE), right).unwrap();
-    let (_store, asks) = told(&folder);
+    let (_store, asks) = told_at(&folder, clock.clone());
     assert_eq!(asks.len(), 1, "{asks:?}");
     let said = &asks[0].question;
     assert!(said.contains("the second time"), "{said}");
     assert!(said.contains("the end of its log"), "{said}");
     assert!(asks[0].asked_at > first.asked_at, "{asks:?}");
-    let words = format!("It also happened {}.", on(first.asked_at));
-    assert!(said.contains(&words), "{words} {said}");
+    said.clone()
 }
 
 /// The newest copy can be newer than any backup. But a refusal never points to what isn't
@@ -1494,13 +1516,29 @@ fn a_refusal_names_only_what_there_is_to_go_back_to() {
 }
 
 /// The names of the files that are open in this folder, each as often as it is open.
+#[cfg(target_os = "macos")]
 fn open_files(folder: &Path) -> Vec<String> {
     let mut list = Command::new("/usr/sbin/lsof");
-    list.args(["-n", "-P", "-F", "n", "-p", &process::id().to_string()]);
+    list.args(["-n", "-P", "-F", "n", "-p", &std::process::id().to_string()]);
     let list = String::from_utf8(list.output().unwrap().stdout).unwrap();
     let inside = format!("n{}/", folder.display());
     let names = list.lines().filter_map(|line| line.strip_prefix(&inside));
     let mut names: Vec<_> = names.map(str::to_owned).collect();
+    names.sort();
+    names
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open_files(folder: &Path) -> Vec<String> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir("/proc/self/fd").unwrap().flatten() {
+        let Ok(target) = fs::read_link(entry.path()) else {
+            continue;
+        };
+        if let Ok(rest) = target.strip_prefix(folder) {
+            names.push(rest.to_string_lossy().into_owned());
+        }
+    }
     names.sort();
     names
 }

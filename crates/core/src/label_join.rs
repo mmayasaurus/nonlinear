@@ -535,8 +535,9 @@ pub(crate) fn turned_around(
 }
 
 /// A label can come out of the trash by hand while its join still holds. Only the
-/// history says which joins hold. Work backwards through joins that share a label,
-/// even when the owner asks to do one again.
+/// history says which joins hold. Work backwards through joins that share a label, even
+/// when the owner asks to do one again. Then those that were made before it come first, as
+/// they did the first time.
 pub(crate) fn current_join(
     conn: &Connection,
     event: &Event,
@@ -545,7 +546,7 @@ pub(crate) fn current_join(
     let first = original_step(conn, event.id)?
         .ok_or_else(|| CoreError::Invalid("This join can't be found.".into()))?;
     let Some((latest, holds)) =
-        last_about(conn, first, at)?.filter(|(_, holds)| *holds == (event.kind == JOIN))
+        last_about(conn, first, at, None)?.filter(|(_, holds)| *holds == (event.kind == JOIN))
     else {
         return Err(CoreError::Invalid(
             "This was taken back already, so nothing changed.".into(),
@@ -579,12 +580,22 @@ pub(crate) fn current_join(
         let Some(original) = original_step(conn, step)? else {
             continue;
         };
-        if last_about(conn, original, at)? != Some((step, true)) {
+        if last_about(conn, original, at, None)? != Some((step, true)) {
             continue;
         }
-        let (left, in_trash, left_gone) = label(row.get(1)?)?;
-        let (right, _, right_gone) = label(row.get(2)?)?;
-        if left_gone || right_gone {
+        let taken = row.get(1)?;
+        let (left, in_trash, left_gone) = label(taken)?;
+        let kept = row.get(2)?;
+        let (right, _, right_gone) = label(kept)?;
+        let is_gone = left_gone || right_gone;
+        // Joining again starts from today's labels. A join from before is only in the way if it
+        // has taken one of the two. The same goes for one that put more into the first label.
+        // And one that can never go back can't be asked to go first.
+        let took_one = in_trash && [from, into].contains(&taken);
+        if !holds && (is_gone || (original < first || kept == from) && !took_one) {
+            continue;
+        }
+        if is_gone {
             return Err(CoreError::Invalid(
                 "A later join used a label that was removed for good. Neither join can be taken back.".into(),
             ));

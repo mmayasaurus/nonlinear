@@ -2,11 +2,12 @@
 //! that one before it sends a key. Both sides need this, and it has to be the same
 //! on both.
 
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rand::TryRng;
 use rand::rngs::SysRng;
@@ -23,6 +24,10 @@ pub const SERVER_FILE: &str = "server.json";
 /// The file there with the keys of the agents.
 pub const CREW_FILE: &str = "keys.json";
 
+/// In the same file, entries from crew numbers to the names above their keys.
+/// A name is always in capitals, so it can never begin with this.
+pub const CREW_NUMBER: &str = "crew:";
+
 /// The file there with the key that can only read.
 pub const READ_FILE: &str = "read.key";
 
@@ -30,11 +35,42 @@ pub const READ_FILE: &str = "read.key";
 pub const OWNER_FILE: &str = "owner.key";
 
 /// Where the everyday data folder is in a person's home.
+#[cfg(target_os = "macos")]
 pub const EVERYDAY_FOLDER: [&str; 3] = ["Library", "Application Support", "Nonlinear"];
+/// Where the everyday data folder is in a person's home when `XDG_DATA_HOME` isn't set.
+#[cfg(not(target_os = "macos"))]
+pub const EVERYDAY_FOLDER: [&str; 3] = [".local", "share", "nonlinear"];
 
 /// Where the folders of the AI accounts are in a person's home, each with a random name.
 /// Programs may keep sign-ins there, so it is outside the data folder and every backup.
+#[cfg(target_os = "macos")]
 pub const ACCOUNTS_FOLDER: [&str; 3] = ["Library", "Application Support", "Nonlinear Accounts"];
+/// Where the folders of the AI accounts are in a person's home, each with a random name.
+/// Programs may keep sign-ins there, so it is outside the data folder and every backup.
+#[cfg(not(target_os = "macos"))]
+pub const ACCOUNTS_FOLDER: [&str; 3] = [".local", "share", "nonlinear-accounts"];
+
+/// Where the everyday data folder is on this computer. On Linux `XDG_DATA_HOME` comes first
+/// if it is a whole path.
+pub fn everyday_folder() -> Option<PathBuf> {
+    let home = std::env::home_dir();
+    let xdg = std::env::var_os("XDG_DATA_HOME");
+    everyday_folder_in(home.as_deref(), xdg.as_deref(), cfg!(target_os = "macos"))
+}
+
+fn everyday_folder_in(home: Option<&Path>, xdg: Option<&OsStr>, is_mac: bool) -> Option<PathBuf> {
+    if is_mac {
+        return Some(home?.join(PathBuf::from_iter([
+            "Library",
+            "Application Support",
+            "Nonlinear",
+        ])));
+    }
+    if let Some(xdg) = xdg.map(Path::new).filter(|path| path.is_absolute()) {
+        return Some(xdg.join("nonlinear"));
+    }
+    Some(home?.join(PathBuf::from_iter([".local", "share", "nonlinear"])))
+}
 
 /// The file in a data folder that carries the lock.
 const LOCK: &str = "nonlinear.lock";
@@ -234,4 +270,44 @@ fn bytes(text: &str) -> Option<[u8; 32]> {
         *byte = digit(pair[0])? << 4 | digit(pair[1])?;
     }
     Some(all)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+    use std::path::Path;
+
+    use super::everyday_folder_in;
+
+    #[test]
+    fn everyday_folder_uses_xdg_when_it_is_a_whole_path() {
+        let home = Path::new("/home/someone");
+        let xdg = OsStr::new("/srv/data");
+        assert_eq!(
+            everyday_folder_in(Some(home), Some(xdg), false),
+            Some(Path::new("/srv/data/nonlinear").into())
+        );
+        assert_eq!(
+            everyday_folder_in(None, Some(xdg), false),
+            Some(Path::new("/srv/data/nonlinear").into())
+        );
+        for ignored in [
+            None,
+            Some(OsStr::new("")),
+            Some(OsStr::new("relative/data")),
+        ] {
+            assert_eq!(
+                everyday_folder_in(Some(home), ignored, false),
+                Some(Path::new("/home/someone/.local/share/nonlinear").into()),
+                "{ignored:?}"
+            );
+        }
+        assert_eq!(everyday_folder_in(None, None, false), None);
+        // On a Mac, XDG_DATA_HOME has no say.
+        assert_eq!(
+            everyday_folder_in(Some(home), Some(xdg), true),
+            Some(Path::new("/home/someone/Library/Application Support/Nonlinear").into())
+        );
+        assert_eq!(everyday_folder_in(None, Some(xdg), true), None);
+    }
 }

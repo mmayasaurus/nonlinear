@@ -1,0 +1,99 @@
+import { useEffect, useRef, type ReactNode } from 'react'
+import { Logo, StatusMark } from '../../icons/marks.tsx'
+import { Button } from '../../parts/button.tsx'
+import { Scroller } from '../../parts/scroller.tsx'
+import { Refused } from '../said/refused.tsx'
+import './welcome.css'
+
+const steps = ['You', 'Your first team', 'A second backup folder', 'Your first agent'] as const
+
+/** Why nothing of a step can be changed while it is being saved: what is typed then would be
+    lost with the step, and nobody would see it go. */
+export const SAVING = 'Not while this is being saved'
+
+/** What every step of the first start has. */
+export interface StepProps {
+  /** It is being saved now. */
+  isGoing: boolean
+  /** Why it couldn't be saved and what to do, in the server's words. */
+  error: string | null
+}
+
+interface AroundProps extends StepProps {
+  /** Which one of the four, from 0. */
+  at: 0 | 1 | 2 | 3
+  title: string
+  text: string
+  /** What a word of this step means: an `About`. It stands behind the text. */
+  about?: ReactNode
+  children: ReactNode
+  /** What the main button says. */
+  go: string
+  /** Something here is still missing. */
+  isWaiting?: boolean
+  onGo: () => void
+  /** Leaves this step for later. Without it there is no such button. */
+  onLater?: () => void
+}
+
+/** One step of the first start, alone in the window. The four of them stand at the left, with
+    the marks that issues have too. */
+export function Step({ at, title: head, text, about, children, go, isWaiting = false, isGoing, error, onGo, onLater }: AroundProps) {
+  const main = useRef<HTMLElement>(null)
+  // A step without a field has nothing that takes the focus by itself. Then the page has it,
+  // so that the keys are somewhere, and Enter does nothing yet.
+  useEffect(() => {
+    if (!main.current?.contains(document.activeElement)) main.current?.focus()
+  }, [at])
+  return (
+    <div className="start">
+      <nav aria-label="Setting up">
+        <div className="start-name">
+          <Logo />
+          <strong>Nonlinear</strong>
+        </div>
+        <ol>
+          {steps.map((name, i) => (
+            <li key={name} aria-current={i === at ? 'step' : undefined}>
+              <StatusMark kind={i < at ? 'done' : i === at ? 'progress' : 'todo'} silent={i >= at} />
+              {name}
+            </li>
+          ))}
+        </ol>
+        <p>You can change all of this later.</p>
+      </nav>
+      <main tabIndex={-1} ref={main}>
+        <Scroller label={head} className="start-scroll">
+          <form
+            // Each step is new on the page, whoever draws it: its buttons say the same as
+            // those of the step before, and mean something else.
+            key={at}
+            className="start-step"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!isWaiting && !isGoing) onGo()
+            }}
+          >
+            <h1>{head}</h1>
+            <p className="start-text">
+              {text}
+              {about}
+            </p>
+            {children}
+            {error !== null && <Refused>{error}</Refused>}
+            <div className="start-go">
+              <Button type="submit" look="primary" size="large" isDisabled={isWaiting} isPending={isGoing}>
+                {go}
+              </Button>
+              {onLater && (
+                <Button look="quiet" onPress={onLater} off={isGoing ? SAVING : undefined}>
+                  Do this later
+                </Button>
+              )}
+            </div>
+          </form>
+        </Scroller>
+      </main>
+    </div>
+  )
+}
