@@ -7,7 +7,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | [1a, the core and `non`](2026-12-24-stage-1a-core-and-non.md) | merged |
 | [A safe start](2026-12-25-safe-start.md), added on 2026-12-25 | merged |
 | [1b, the window](2026-12-26-stage-1b-the-window.md) | drawn and approved; the core, the server, the app, the store and nearly all screens merged. In work: real data in one screen after the other. Then 19 and 20 |
-| [1c, the practice copy](2026-12-26-stage-1c-the-practice-copy.md) | planned, and read against the code; reading teams from Linear is merged |
+| [1c, the trial copy](2026-12-26-stage-1c-the-practice-copy.md) | planned, and read against the code; reading teams from Linear is merged |
 | [2, the phone](2026-12-26-stage-2-the-phone.md) | drawn and approved, planned; the sealing, the live line, the phone's screens and the guided ways are merged; goes live only after a security review and a separate yes |
 | [3, GitHub in full](2026-12-26-stage-3-github-in-full.md) | drawn and approved, planned |
 | [4, make it yours](2026-12-26-stage-4-make-it-yours.md) | drawn and approved, planned; two themes, own colors that stay readable and the three icon sets are merged |
@@ -32,6 +32,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | [Where work is saved](2026-12-27-where-work-is-saved.md), added on 2026-12-27 | planned and decided. Places in a cloud, backups there, a copy in one's own database |
 | [Finding things](2026-12-27-finding-things.md), added on 2026-12-27 | [Trial](../../notes/finding-trial.md) done on 2026-12-28. Today's words with EmbeddingGemma 2 found 40 of 50 instead of 15. Planned on this Mac for the owner and agents, with maps of pages and code. On 2026-12-28 the owner chose one-press "Get it ready", with an engine already on this Mac under "More options" |
 | [One page, several plans](2026-12-28-one-page-several-plans.md), added on 2026-12-28 | Brings every page touched by more than one plan together in top-to-bottom order, resolves cross-plan conflicts, and lists older drawings that changed |
+| [One of each](2026-12-29-one-of-each.md), added on 2026-12-29 | Says for each setting, list, word and store that several plans need where its one home is and which task builds it. Whoever writes a plan looks there first |
 
 **Planned doesn't mean decided.** Each plan has a part "What only the owner can decide", or names such points at the task that needs them, with a recommendation. The drawings that are approved, and what the owner decided with them, are in [the guide to the drawings](../../mockups/README.md).
 
@@ -63,9 +64,9 @@ lane M     13's Task 1 after 1b's 9 to 18b and before its 19 ▸ 13's part two a
 lane N     finding things: trial done ▸ issues, decisions and comments after 1b's 20 ▸ pages with 7a's 4 to 6, folders with 7b ▸ the map of the code after 11a ▸ code by meaning (off at first)
 later      5;  12a + crew ▸ 6a (does not wait for 5, see 2026-12-28-one-page-several-plans.md);  the canvas, second part;  7;  9a to 9f beside each other;  10
            12a ▸ "Automatic" (6c);  12b ▸ instructions (6c);  6b ▸ 6c ▸ 6d, with 11a's 3 and 4 and 9c's 2 to 4 before 6d
-           9e's 10b after 1b, before its 7;  9e's 9, 10 and 10b, and 12a ▸ its 10c;  2, 7 and 12a ▸ 9f's 6b ▸ the first half of its part two ▸ 9g;  10 ▸ 9f's 13b
+           9i's 6 (the one look for keys) ▸ 9e's 10b, before its 7;  9e's 9, 10 and 10b, and 12a ▸ its 10c;  2, 7 and 12a ▸ 9f's 6b ▸ the first half of its part two ▸ 9g;  10 ▸ 9f's 13b
            9h's 2 to 5, 8, 10 and 11 now, and its 6, 7 and 9 after 1b's 9 to 17;  its 5 before 4's 5, its 4 before 3's 4 and 9b's 4;  4's 5 before 9b's 2;  9h's 12 with 4's 3 and 9;  9h's 22 and 23 before 6b's first real goal
-           9i's 2 ▸ 3 (the way back for files) now, and before 12b is turned on;  its 10, 13, 15, 17, 26 and 28 now, and of its 5 and 6 the parts that only read words;  its 6 before 6b's first real goal;  its 4, 9, 11, 12, 16 and 24 after 12b;  the rest with the stage each adds to
+           9i's 2 ▸ 3 (the way back for files) now, and before 12b is turned on;  its 10, 13, 15, 17 and 26 now, 28 after 13's 1, and of its 5 and 6 the parts that only read words;  its 6 before 6b's first real goal;  its 4, 9, 11, 12, 16 and 24 after 12b;  the rest with the stage each adds to
            the list of what can happen (`event_version.rs`) with 9e's 4 or with 14's 2, whichever is first
 last       14, add-ons (named places and packs can come early after 1b, 9h's 5, 9e's 10d and 13's 1; then rights, pieces, workers, Make me an add-on, sharing, marketplace, attack)  ·  15, a Windows version (1 trials ▸ 2 to 6 core, server and non, with 7 pages and keys beside them ▸ the owner tries both in Edge, with 8 CI beside it ▸ 9 and 10 Windows app on a real PC)
 ```
@@ -78,5 +79,5 @@ last       14, add-ons (named places and packs can come early after 1b, 9h's 5, 
 4. **Three or four builders at once** on one Mac, and long test runs one after another. More makes the tests slow, and then they fail for no reason.
 5. **Every piece keeps its own check:** built with the tests first, read by somebody who didn't build it, all tests run once more before it is merged. What touches the database, keys, the internet or removing files is also attacked by a fresh agent. A screen isn't, but it is used once by hand.
 6. **Whoever builds something that gets connected brings its walk in the same pull request:** the steps as data, and what each one is looked at with. The part for it is made once, in [stage 2](2026-12-26-stage-2-the-phone.md), Task 10b. Somebody who has never done it goes through the walk once before it is merged, and every stop is mended. A walk names its chapter in the setup of [stage 13](2026-12-27-stage-13-for-everybody.md), so it can't be forgotten there. Which kinds of connection there are stands in one place, in stage 13's Task 1.
-7. **No limit of our own stops the owner** (the design, 2.1, rule 12). Whoever makes a setting brings its row for the table of stage 13: the first choice and why, the others, one sentence on what can go wrong, and an end that means "never" for each length of time. Where a plan says "never", "at most" or "only the owner", its "What can be set" goes before that sentence. A setting is made by one plan, and the others point there. What a word means stands behind the little "i" on a page, never in the open.
+7. **No limit of our own stops the owner** (the design, 2.1, rule 12). Whoever makes a setting brings its row for the table of stage 13: the first choice and why, the others, one sentence on what can go wrong, and an end that means "never" for each length of time. Where a plan says "never", "at most" or "only the owner", its "What can be set" goes before that sentence. A setting is made by one plan, and the others point there: [One of each](2026-12-29-one-of-each.md) says where. What a word means stands behind the little "i" on a page, never in the open.
 8. **What only the owner can do is collected,** so that nothing waits longer than it must: drawings in groups, decisions with a recommendation, tries on the real Mac.
