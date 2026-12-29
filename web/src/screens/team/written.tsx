@@ -19,6 +19,9 @@ interface Written {
   clean?: (text: string) => string
   /** Whether it can be saved like that. */
   isWhole?: (text: string) => boolean
+  /** Whether saves of this field are already lined up in turn, so `onSave` wants the draft's own
+      `from` rather than the last unconfirmed send. */
+  inTurn?: boolean
   /** `from`: what stood there when the writing began. `then` once the server has it. */
   onSave: (from: string, to: string, then: () => void) => void
 }
@@ -27,7 +30,7 @@ const asItIs = (text: string) => text
 
 /** A text that is changed where it stands. With each letter it is a draft, and it stays one until
     the server has just those words. */
-export function useWritten({ name, text, writing, isSending, off, clean = asItIs, isWhole = () => true, onSave }: Written) {
+export function useWritten({ name, text, writing, isSending, off, clean = asItIs, isWhole = () => true, inTurn = false, onSave }: Written) {
   /** What was sent last. While that is on its way, the next change begins where it ends. */
   const sent = useRef<string | null>(null)
   const draft: Draft | undefined = writing.drafts[name]
@@ -49,7 +52,7 @@ export function useWritten({ name, text, writing, isSending, off, clean = asItIs
         return
       }
       sent.current = to
-      onSave(before ?? from, to, () => {
+      onSave(inTurn ? from : (before ?? from), to, () => {
         writing.putAway(name, written)
       })
     },

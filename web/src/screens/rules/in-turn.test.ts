@@ -62,3 +62,59 @@ test('the same words go out once, and after a no the next one goes out as it was
   asked[3]?.yes(2)
   await last
 })
+
+test('a fourth save waits for the third, and goes on from it', async () => {
+  const { asked, save } = slow()
+  const first = saveInTurn('rules-1', '2', draft('A', { id: 2 }), save)
+  const second = saveInTurn('rules-1', '2', draft('B', { id: 2 }), save)
+  const third = saveInTurn('rules-1', '2', draft('C', { id: 2 }), save)
+  await turn()
+  expect(asked.map((one) => one.draft.name)).toEqual(['A'])
+  asked[0]?.yes(2)
+  await first
+  await turn()
+  expect(asked.map((one) => one.draft.name)).toEqual(['A', 'B'])
+  // While the second is on its way, the third is already waiting behind it.
+  const fourth = saveInTurn('rules-1', '2', draft('D', { id: 2 }), save)
+  await turn()
+  expect(asked).toHaveLength(2)
+  asked[1]?.yes(2)
+  await second
+  await turn()
+  expect(asked.map((one) => one.draft.name)).toEqual(['A', 'B', 'C'])
+  expect(asked[2]?.draft).toMatchObject({ id: 2, name: 'C', from: { name: 'B' } })
+  asked[2]?.yes(2)
+  await third
+  await turn()
+  expect(asked.map((one) => one.draft.name)).toEqual(['A', 'B', 'C', 'D'])
+  expect(asked[3]?.draft).toMatchObject({ id: 2, name: 'D', from: { name: 'C' } })
+  asked[3]?.yes(2)
+  await fourth
+})
+
+test('a fourth save under a new rule’s number still waits for the third that was queued before it', async () => {
+  const { asked, save } = slow()
+  const first = saveInTurn('rules-1', 'new', draft('A'), save)
+  const second = saveInTurn('rules-1', 'new', draft('B'), save)
+  const third = saveInTurn('rules-1', 'new', draft('C'), save)
+  await turn()
+  asked[0]?.yes(7)
+  await expect(first).resolves.toBe(7)
+  await turn()
+  expect(asked.map((one) => one.draft.name)).toEqual(['A', 'B'])
+  const fourth = saveInTurn('rules-1', '7', draft('D', { id: 7 }), save)
+  await turn()
+  expect(asked).toHaveLength(2)
+  asked[1]?.yes(7)
+  await second
+  await turn()
+  expect(asked.map((one) => one.draft.name)).toEqual(['A', 'B', 'C'])
+  expect(asked[2]?.draft).toMatchObject({ id: 7, name: 'C', from: { name: 'B' } })
+  asked[2]?.yes(7)
+  await third
+  await turn()
+  expect(asked.map((one) => one.draft.name)).toEqual(['A', 'B', 'C', 'D'])
+  expect(asked[3]?.draft).toMatchObject({ id: 7, name: 'D', from: { name: 'C' } })
+  asked[3]?.yes(7)
+  await fourth
+})

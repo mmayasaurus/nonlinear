@@ -73,6 +73,10 @@ test('each form has its own answers, and begins with what another one says that 
   // Emptied here is empty here, and there is nothing of another form that could stand in for it.
   expect(answersIn(withAnswer(both, 'What did you do?', ''), [pickOne])).toEqual({ 'What did you do?': '' })
   expect(answersIn(form(8, { template: 5, answers: { 'What did you do?': 'A long story' } }), [pickOne])).toEqual({})
+  // An answer can be put back into a named form without changing which form is open.
+  const back = withAnswer({ ...form(8), answers: [{ template: 5, answers: { 'What did you do?': '' } }] }, 'What did you do?', 'A long story', 5)
+  expect(back.template).toBe(8)
+  expect(back.answers).toEqual([{ template: 5, answers: { 'What did you do?': 'A long story' } }])
 })
 
 test('an issue takes out of the draft only what went into it', () => {

@@ -123,7 +123,11 @@ function isShort({ any }: Node): boolean {
 /** Half out of sight, at the edge of something that scrolls. */
 function isCut(page: Page, { target }: Node): Promise<boolean> {
   return page.locator(target.join(' ')).evaluate((one) => {
-    const { top, bottom } = one.getBoundingClientRect()
+    // Its box, and its lines: the letters of a line reach out of a box that is tight around them.
+    const lines = document.createRange()
+    lines.selectNodeContents(one)
+    const all = [one.getBoundingClientRect(), ...lines.getClientRects()]
+    const [top, bottom] = [Math.min(...all.map((it) => it.top)), Math.max(...all.map((it) => it.bottom))]
     for (let box = one.parentElement; box; box = box.parentElement) {
       if (box.scrollHeight <= box.clientHeight || getComputedStyle(box).overflowY !== 'auto') continue
       const edge = box.getBoundingClientRect()

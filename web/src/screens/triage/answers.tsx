@@ -72,7 +72,8 @@ export function Answers(props: ShownProps) {
     then?.()
     if (begun) writing.putAway(TAKE, begun.text)
   }
-  const to = ways.find((one) => one.name === taking.to) ?? ways.find(({ kind }) => kind === 'todo') ?? ways[0]
+  const usual = ways.find(({ kind }) => kind === 'todo') ?? ways[0]
+  const to = ways.find((one) => one.name === taking.to) ?? usual
   const take = () => {
     if (!to) return
     // Only the way to To do asks. What waits in the backlog needn't be complete.
@@ -259,7 +260,7 @@ export function Answers(props: ShownProps) {
             value={to.id}
             onChange={(picked) => {
               const now = ways.find((one) => one.id === picked)
-              if (now) choose({ ...taking, to: now.kind === 'todo' ? null : now.name })
+              if (now) choose({ ...taking, to: now === usual ? null : now.name })
             }}
           />
           {to.kind === 'todo' ? 'and an agent can begin on it.' : 'and no agent begins on it yet.'}

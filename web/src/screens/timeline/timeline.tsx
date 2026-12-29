@@ -551,8 +551,11 @@ function useHolding(
     onMove: ({ deltaX, pointerType }) => {
       if (pointerType === 'keyboard' || state.current.isLetGo) return
       state.current.pixels += deltaX
-      noteDrag(Math.abs(state.current.pixels) >= PRESS)
-      setHeld({ which, pixels: state.current.pixels })
+      const { pixels } = state.current
+      const isDrag = Math.abs(pixels) >= PRESS
+      noteDrag(isDrag)
+      // Less is a press: nothing moves then, so nothing looks as if it did.
+      setHeld(isDrag ? { which, pixels } : null)
     },
     onMoveEnd: () => {
       listening.current?.abort()
@@ -602,11 +605,10 @@ function besideSaid({ bar, part, isInside }: BesideProps, { known, today, isNarr
   const day = dayInWords(to, today, 'plain')
   if (bar.kind === 'project') {
     const state = bar.project?.state
-    if (state === 'completed') return 'Finished'
-    if (state === 'canceled') return 'Canceled'
+    const over = state === 'completed' ? 'finished' : state === 'canceled' ? 'canceled' : null
     // The year stays where it has to be said.
     const until = end === 'open' ? 'no end yet' : `until ${isNarrow && !isInside && !day.includes(',') ? short.format(Date.parse(`${to}T12:00Z`)) : day}`
-    const words = [until, part > 0 && part < 1 && `${String(Math.floor(part * 100))}% done`].filter(Boolean).join(', ')
+    const words = over ?? [until, part > 0 && part < 1 && `${String(Math.floor(part * 100))}% done`].filter(Boolean).join(', ')
     // While it is folded nobody sees which of its issues are late.
     if (bar.lateOnes === 0 || !isFolded(bar.project)) return `${words.charAt(0).toUpperCase()}${words.slice(1)}`
     return <><strong className="timeline-late-ones">{counted(bar.lateOnes)} {bar.lateOnes === 1 ? 'is' : 'are'} late</strong>, {words}</>
