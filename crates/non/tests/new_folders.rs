@@ -25,7 +25,7 @@ use tempfile::TempDir;
 
 const YES: &str = "Yes, that is them";
 
-/// A team on a server that asks about new folders, as it does from the start.
+/// A team whose owner has turned on that they are asked about new folders.
 fn team() -> Team {
     let server = Server::start();
     server.store.ask_about_folders(&owner_ctx(), true).unwrap();
@@ -75,6 +75,9 @@ fn on_shift(team: &Team) -> i64 {
         .unwrap()
 }
 
+/// Whoever is somebody else needs to know what to do.
+const OTHER_NAME: &str = "If the owner gave you another name, use that one.";
+
 /// What stands in every text about it: who, and in which file.
 fn names(there: &Agent) -> String {
     let file = there.folder.join(".fleet-agent");
@@ -101,6 +104,7 @@ fn a_command_does_nothing_under_that_name_until_the_owner_says_yes() {
         );
         assert!(why.contains(&names(&there)), "{why}");
         assert!(why.ends_with("So nothing was done.\n"), "{why}");
+        assert!(why.contains(OTHER_NAME), "{why}");
         assert!(!why.contains("whether that was done"), "{why}");
     }
     // What anybody may read it can read too, and hears why it only reads.
@@ -138,15 +142,63 @@ fn after_a_no_the_name_counts_as_none() {
         "{why}"
     );
     assert!(why.contains(&names(&there)), "{why}");
+    assert!(why.contains(OTHER_NAME), "{why}");
+    // It stays so, and every look would say it. One line is enough for that.
+    let once = "A file here gives you a name, and the owner said that it doesn't count. So this \
+                only reads.\n";
     let said = there.non(&["view", &id]);
-    assert_eq!(said.code, Some(0), "{said:?}");
-    assert!(said.err.contains("\nSo this only reads.\n"), "{said:?}");
+    assert_eq!((said.code, said.err.as_str()), (Some(0), once), "{said:?}");
+    let mut mcp = Mcp::start(&there);
+    let said = mcp.does("view", json!({ "id": id, "folder": there.folder }));
+    assert!(said.starts_with(&format!("{once}\n")), "{said}");
+    assert!(said.contains("> One"), "{said}");
+    let refused = mcp.fails("claim", json!({ "ids": [id], "folder": there.folder }));
+    assert!(refused.contains(&names(&there)), "{refused}");
     assert_eq!((open(&team).len(), on_shift(&team)), (0, 0));
     // They can change their mind.
     let row = folders(&team)[0].id;
     let store = &team.server.store;
     store.answer_name_folder(&owner_ctx(), row, true).unwrap();
     there.does(&["claim", &id]);
+}
+
+/// The name of somebody who was retired says "stop working". A file that came along with
+/// somebody else's repository mustn't say that to whoever starts there.
+#[test]
+fn a_retired_name_in_a_file_stops_nobody_without_a_yes() {
+    let team = team();
+    let b = team.agent("agent-b");
+    let id = team.issue("One");
+    let [yes, no, new] = ["yes", "no", "new"].map(|name| brought_along(&b, name));
+    for (there, says) in [(&yes, YES), (&no, "No")] {
+        there.fails(1, &["mine"]);
+        owner_says(&team, says);
+    }
+    let name = nonlinear_wire::name_key(&team.real("agent-b"));
+    let crew = team.server.store.crew_keys_by_name().unwrap();
+    let (crew, _) = crew.into_iter().find(|(_, key)| *key == name).unwrap();
+    team.owner(json!({ "owner": { "trash": [{ "kind": "crew", "id": crew.to_string() }] } }));
+
+    for there in [&no, &new] {
+        let said = there.non(&["view", &id]);
+        assert_eq!(said.code, Some(0), "{said:?}");
+        assert!(said.out.contains("> One"), "{said:?}");
+        assert!(!said.err.contains("STAND DOWN"), "{said:?}");
+        let why = there.fails(1, &["claim", &id]);
+        assert!(why.starts_with("A file gives you a name, and"), "{why}");
+        assert!(why.contains(OTHER_NAME), "{why}");
+        assert!(!why.contains("STAND DOWN"), "{why}");
+    }
+    assert_eq!(starts(&no, claude("run-1")), None);
+    let said = context(starts(&new, claude("run-2")));
+    assert!(!said.contains("STAND DOWN"), "{said}");
+    let said = said_by(&new, SHOW);
+    assert_eq!((said.code, &*said.out), (Some(0), "none|none|a run\n"));
+    assert_eq!(open(&team).len(), 0);
+
+    // Where the owner said that it is them, they have to stop.
+    let why = yes.fails(2, &["view", &id]);
+    assert!(why.contains("STAND DOWN"), "{why}");
 }
 
 /// Only what a file says is asked about. Whoever is on shift is never thrown out, also where
@@ -338,6 +390,40 @@ fn whoever_signs_off_after_the_yes_isnt_signed_on_again() {
     typed.does(&["sign-off"]);
     assert_eq!(uses_a_tool(&there, session), None);
     assert_eq!(on_shift(&team), 0);
+}
+
+/// The same if no hook came in between. In a run that `non run` has named, too.
+#[test]
+fn whoever_comes_and_goes_between_two_hooks_isnt_signed_on_again() {
+    for run in [None, Some("a-run")] {
+        let team = team();
+        let a = team.agent("agent-a");
+        let mut there = brought_along(&a, "new");
+        if let Some(run) = run {
+            there = there.with("NONLINEAR_SESSION", run);
+        }
+        let (first, second) = (claude("run-1"), claude("run-2"));
+        context(starts(&there, first));
+        owner_says(&team, YES);
+        let typed = there.with("CLAUDE_CODE_SESSION_ID", "run-1");
+        typed.does(&["sign-on"]);
+        typed.does(&["sign-off"]);
+        assert_eq!(uses_a_tool(&there, first), None, "{run:?}");
+        assert_eq!(on_shift(&team), 0, "{run:?}");
+
+        // Whoever only looks isn't on shift by that, so the hooks still have to bring it there.
+        let row = folders(&team)[0].id;
+        let store = &team.server.store;
+        let says = |counts| store.answer_name_folder(&owner_ctx(), row, counts).unwrap();
+        says(false);
+        assert_eq!(starts(&there, second), None);
+        says(true);
+        there.with("CLAUDE_CODE_SESSION_ID", "run-2").ok(&["mine"]);
+        assert_eq!(on_shift(&team), 0, "{run:?}");
+        let said = context(uses_a_tool(&there, second));
+        assert!(said.starts_with("The owner said yes"), "{run:?}: {said}");
+        assert_eq!(on_shift(&team), 1, "{run:?}");
+    }
 }
 
 /// Two in the same folder are one question, however they come there.

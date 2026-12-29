@@ -240,7 +240,6 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
         once(true).forget();
         once(false).forget();
     }
-    let home_name = home.to_string_lossy().into_owned();
     let mut client = Client::hurried(home, most);
     // That somebody signed on from this very run is known. A name that a folder says is
     // only what is usual there. So the run is asked about first, and the place counts if
@@ -251,7 +250,7 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     // The words for a run that has waited for a yes, and what notes that it does.
     let mut at_last = None;
     if let Some(file) = named.as_ref().and_then(InFile::of) {
-        let waits = Waits::new(&[&home_name, run, own], &file);
+        let waits = Waits::new(client.home(), &place, &file);
         if !names.is_empty() {
             // It came on shift in some other way, and waits for nothing any more.
             waits.forget();
@@ -373,7 +372,7 @@ fn say(program: Program, event: &Event, text: &str) -> Option<Printed> {
 
 /// What a run has heard about the name in the file of its folder. It is kept as `Once` keeps
 /// things, because each hook is a program of its own.
-struct Waits {
+pub(crate) struct Waits {
     /// It isn't on shift, because the name didn't count.
     waits: Once,
     /// It has heard of a no, or there was one from the start.
@@ -393,17 +392,20 @@ enum Next {
 }
 
 impl Waits {
-    fn new(run: &[&str], file: &InFile) -> Waits {
-        let path = file.path();
+    /// A command whose program doesn't tell it the name of its run finds nothing here.
+    pub(crate) fn new(home: &Path, place: &Place, file: &InFile) -> Waits {
+        let (home, path) = (home.to_string_lossy(), file.path());
         let path = path.to_string_lossy();
-        let of = |what| Once::new(&[run, &[&*file.name, &*path, what]].concat());
+        let part = |part: &Option<String>| part.clone().unwrap_or_default();
+        let (run, own) = (part(&place.session), part(&place.program_run));
+        let of = |what| Once::new(&[&*home, &*run, &*own, &*file.name, &*path, what]);
         Waits {
             waits: of("waits"),
             knows_no: of("knows no"),
         }
     }
 
-    fn forget(&self) {
+    pub(crate) fn forget(&self) {
         self.waits.forget();
         self.knows_no.forget();
     }

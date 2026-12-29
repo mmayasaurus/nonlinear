@@ -81,12 +81,14 @@ pub(crate) fn not_there(says: NameCounts, file: &InFile) -> String {
         NameCounts::NotNow => (
             "the owner hasn't said yet whether it counts in that folder",
             "Nonlinear can't ask them just now. Carry on with your work, and don't give that name \
-             in another way. You can read all the same. Try again in a few minutes.",
+             in another way. If the owner gave you another name, use that one. You can read all \
+             the same. Try again in a few minutes.",
         ),
         NameCounts::Asked | NameCounts::Yes => (
             "the owner hasn't said yet whether it counts in that folder",
             "The owner is being asked. Carry on with your work, and don't give that name in \
-             another way. You can read all the same. Once they have said yes, it counts by itself.",
+             another way. If the owner gave you another name, use that one. You can read all the \
+             same. Once they have said yes, it counts by itself.",
         ),
     };
     format!(
@@ -95,6 +97,10 @@ pub(crate) fn not_there(says: NameCounts, file: &InFile) -> String {
         quoted("", &file.path().to_string_lossy())
     )
 }
+
+/// All that a look says about it after a no. That is for good, and each look would say it.
+pub(crate) const READS_AFTER_A_NO: &str =
+    "A file here gives you a name, and the owner said that it doesn't count. So this only reads.\n";
 
 /// The same for a session that has just started, or that has waited for the answer. Its hooks
 /// ask again by themselves.

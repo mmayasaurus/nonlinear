@@ -16,8 +16,8 @@ pub enum NameCounts {
     No,
     /// The owner is asked, and hasn't answered yet.
     Asked,
-    /// It doesn't count, and nobody can be asked about it now: nothing can be saved, or too many
-    /// such questions are open already.
+    /// It doesn't count, and nobody can be asked about it now: nothing can be saved, too many such
+    /// questions are open already, or the owner has retired who is named.
     NotNow,
 }
 
