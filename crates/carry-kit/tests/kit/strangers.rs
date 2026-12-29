@@ -182,7 +182,8 @@ fn a_file_that_nobody_reads_gives_way_to_others() {
     unread.write_all(b"X").unwrap();
     let (first, _) = head(&mut unread);
     assert!(first.starts_with("http/1.1 200 ok"));
-    let _others: Vec<_> = (0..3).map(|_| connect(&ours)).collect();
+    // Reading the head let a little more go out, so the first of these may be older than that.
+    let _others: Vec<_> = (0..10).map(|_| connect(&ours)).collect();
     assert!(ends_unread(&mut unread));
 }
 
@@ -342,7 +343,16 @@ fn claims_go_before_a_phone_whose_list_is_on_its_way() {
     for line in &mut claims {
         claim(line, 1024 * 1024 - 100);
     }
-    is_refused(&mut claims[0]);
+    // They arrive together, so any of them can be the one that goes.
+    let since = Instant::now();
+    let gone = loop {
+        if let Some(gone) = claims.iter_mut().position(|line| !still_waits(line)) {
+            break gone;
+        }
+        assert!(since.elapsed() < LONG, "all of them stayed");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    is_refused(&mut claims[gone]);
     phone.get_mut().write_all(&list[60..]).unwrap();
     says_open(&mut phone);
 }
@@ -813,6 +823,7 @@ fn an_unread_file_gives_way_also_if_more_came_with_its_body() {
         )
         .unwrap();
     assert!(head(&mut unread).0.starts_with("http/1.1 200 ok"));
-    let _others: Vec<_> = (0..3).map(|_| connect(&ours)).collect();
+    // Reading the head let a little more go out, so the first of these may be older than that.
+    let _others: Vec<_> = (0..10).map(|_| connect(&ours)).collect();
     assert!(ends_unread(&mut unread));
 }
