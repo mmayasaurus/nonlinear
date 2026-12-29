@@ -39,7 +39,7 @@ use crate::store::{Call, newest_event};
 use crate::things::{Thing, begin};
 use crate::trash::{Binned, let_go_first, put_in, take_out, turn_around};
 use crate::undo_ends::{Marks, claims_over, is_a_claim};
-use crate::undo_rules::{Way, events_of_step, verdict_on};
+use crate::undo_rules::{Way, events_of_step, held_after, verdict_on};
 use crate::views::shown;
 use crate::{
     Actor, Change, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, MovedIssue, Ms, Store, Tx,
@@ -99,6 +99,8 @@ impl Event {
     }
 }
 
+const AS_BEFORE: &str = "It is as it was before already, so nothing changed.";
+
 fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
     let at = newest_event(tx.conn)?;
     let for_event = |id| verdict_on(tx.conn, id)?.map_err(|why| CoreError::Invalid(why.into()));
@@ -116,6 +118,20 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         }
     }
     let taking_back = verdict.ways.first().map(|(first, _)| *first);
+    // The check can have been taken back or put back by another line already.
+    if let Some(first) = taking_back
+        && verdict.ways.iter().any(|(_, way)| *way == Way::Verdict)
+        && held_after(tx.conn, first, first - 1)? == held_after(tx.conn, first, at)?
+    {
+        return Ok(Undone {
+            events: Vec::new(),
+            message: AS_BEFORE.into(),
+            over: Vec::new(),
+            had: Vec::new(),
+            needs_account: Vec::new(),
+            moved: Vec::new(),
+        });
+    }
     let call = tx.call.map(|call| Call {
         undoes: taking_back,
         ..call
@@ -333,9 +349,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let had = said.had_it(tx.conn)?;
     let events = events_of_step(tx.conn, at)?;
     let message = match events.as_slice() {
-        [] if said.level_stays.is_empty() => {
-            "It is as it was before already, so nothing changed.".into()
-        }
+        [] if said.level_stays.is_empty() => AS_BEFORE.into(),
         _ => said.message(tx.conn, &had, &over, step.first().copied())?,
     };
     Ok(Undone {

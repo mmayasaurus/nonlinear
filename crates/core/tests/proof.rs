@@ -3284,3 +3284,37 @@ fn a_folder_counts_only_for_the_issue_that_the_agent_spoke_about_there() {
         assert_eq!(mark(&view(&b, &first)), expected, "{said}");
     }
 }
+
+/// A check taken back twice, by two of its lines: the second one finds nothing to do.
+#[test]
+fn an_undo_that_finds_the_check_as_it_wants_it_changes_nothing() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    let undo = |event| b.store.undo(&owner_ctx(), event, None).unwrap();
+    let back = undo(pass);
+    let again = undo(back.events[0]);
+    assert!(view(&b, &id).owner_accepts);
+    let back_again = undo(pass);
+    assert!(!view(&b, &id).owner_accepts);
+    // The line that put it back still offers Undo.
+    let offered = b.store.history(None, None, 30).unwrap();
+    assert!(
+        offered
+            .iter()
+            .any(|line| line.event == again.events[0] && line.can_undo)
+    );
+    let at = common::newest_event(&b);
+    let said = undo(again.events[0]);
+    assert_eq!(
+        said.message,
+        "It is as it was before already, so nothing changed."
+    );
+    assert!(said.events.is_empty() && said.had.is_empty());
+    assert_eq!(common::newest_event(&b), at);
+    assert!(!view(&b, &id).owner_accepts);
+    // The newest line still puts it back.
+    undo(back_again.events[0]);
+    assert!(view(&b, &id).owner_accepts);
+}
