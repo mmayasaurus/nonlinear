@@ -1,11 +1,13 @@
 import { useState, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
+import { toast } from '../../parts/toast.tsx'
+import type { Emptied } from '../../wire/Emptied.ts'
 import type { Op } from '../../wire/Op.ts'
 import { TrashScreen } from './live.tsx'
 import type { TrashEmptyProps, TrashProps } from './trash.tsx'
 
-const send = vi.fn<(op: Op) => void>()
+const send = vi.fn<(op: Op, then: (done: Emptied) => void) => void>()
 let data = 1
 const forget = () => {
   delete removing.refused
@@ -15,6 +17,7 @@ const removing: { send: typeof send; forget: typeof forget; refused?: string; sh
 beforeEach(() => {
   data = 1
   send.mockClear()
+  vi.mocked(toast).mockClear()
   forget()
 })
 vi.mock('react', async (original) => ({
@@ -29,8 +32,40 @@ vi.mock('../../store/hooks.tsx', () => ({
   useSend: () => removing,
 }))
 vi.mock('../shell/undoing.tsx', () => ({ useUndoing: () => ({}) }))
+vi.mock('../../parts/toast.tsx', () => ({ toast: vi.fn() }))
 
 type Screen = ReactElement<{ children: [ReactElement<TrashProps>, ReactElement<TrashEmptyProps>] }>
+
+test('a late answer after a backup announces the removal but closes only its own question', () => {
+  const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]
+  const done = { removed: 1, finished: true, changed_copies: 0 }
+  function Window() {
+    const [step, setStep] = useState(0)
+    const [trash, box] = (TrashScreen() as Screen).props.children
+    if (step === 0) trash.props.onEmpty()
+    else if (step === 1) {
+      box.props.onRemove(these)
+      data++
+    } else if (step === 2) {
+      expect(box.props.isOpen).toBe(false)
+      trash.props.onEmpty()
+    } else if (step === 3) {
+      expect(box.props.isOpen).toBe(true)
+      box.props.onRemove(these)
+      send.mock.calls[0]?.[1](done)
+    } else if (step === 4) {
+      expect(toast).toHaveBeenCalledWith({ text: '1 thing was removed for good.' })
+      expect(box.props.isOpen).toBe(true)
+      send.mock.calls[1]?.[1](done)
+    } else {
+      expect(box.props.isOpen).toBe(false)
+      return null
+    }
+    setStep(step + 1)
+    return null
+  }
+  renderToStaticMarkup(<Window />)
+})
 
 test('a backup ends the question even if a press is on its way and the earlier refusal goes', () => {
   const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]

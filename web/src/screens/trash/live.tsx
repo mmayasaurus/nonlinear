@@ -35,7 +35,8 @@ export function TrashScreen() {
   const { answer: trash, at, problem } = useAnswer({ window: 'trash' }, { parts: ['trash'] })
   const unsaved = useUnsaved()
   const data = useSyncExternalStore(store.subscribe, store.data)
-  const [asking, setAsking] = useState<{ data: number; sent?: { these: ShownInTrash[]; drafts?: DraftQuestion } }>()
+  const [asking, setAsking] = useState<{ data: number; key: symbol; sent?: { these: ShownInTrash[]; drafts?: DraftQuestion } }>()
+  const begin = () => { setAsking({ data, key: Symbol() }) }
   // Going back to a backup ends the question, even if the same things are in its trash.
   const open = asking?.data === data
   const [closed, setClosed] = useState<number>()
@@ -100,7 +101,7 @@ export function TrashScreen() {
         puttingBack={[...trash.items.filter((item) => going.some((one) => isSame(one, item))), ...isBack.done]}
         onEmpty={() => {
           removing.forget()
-          setAsking({ data })
+          begin()
         }}
         refused={refused.map((one) => {
           const item = trash.items.find((other) => putBackBy(one)?.some((it) => isSame(it, other)))
@@ -124,10 +125,11 @@ export function TrashScreen() {
         onRemove={(these, question) => {
           // A press can have begun before another window went back to a backup.
           if (!open || data !== store.data()) return
-          setAsking({ data, sent: { these, drafts: question } })
+          setAsking({ ...asking, sent: { these, drafts: question } })
           const empty_trash = question ? { these, anyway: question.shown } : these
           removing.send({ owner: { empty_trash } }, (done) => {
-            setAsking(undefined)
+            // A retry belongs to this question, even if another has opened since.
+            setAsking((now) => (now?.key === asking.key ? undefined : now))
             const removed = done?.removed ?? these.length
             const kept = done?.changed_copies ?? 0
             toast({
@@ -141,7 +143,7 @@ export function TrashScreen() {
         isRemoving={removing.isSaving}
         error={removing.shown === undefined ? removing.refused : undefined}
         onChange={() => {
-          setAsking({ data })
+          begin()
           if (removing.refused !== undefined) removing.forget()
         }}
         off={off}
