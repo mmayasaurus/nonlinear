@@ -28,6 +28,7 @@ pub(super) const SAMPLES: &[&str] = &[
     "> [!note] A title\n> The words of it.\n>\n> - a point\n> - another\n\n> [!warning]- Folded\n> inside\n",
     "> [!tip]\n>\n> ```\n> code\n>\n> more\n> ```\n",
     // Tables.
+    "|a|b|\n|-|-|\n|one|two|three|\n|one|two|four|five|\n",
     "| a | b |\n|---|---|\n| 1 | 2 |\n| `x \\| y` | \\| |\n| only one |\n\nafter\n",
     "words right above\n| a | b |\n|:--|--:|\n| 1 | 2 |\nwords right below\n",
     "a | b\n--|--\n1 | 2\n",

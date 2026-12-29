@@ -185,6 +185,13 @@ export function choiceOf(op: Op): string | undefined {
 /** What it changes. Of two that change the same thing, one goes after the other. */
 export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
   if (choice !== undefined) return [choice]
+  // A model has its own settings. Neither change may pass the other, even after the chat closes.
+  if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'chats' in op.window) {
+    const { chats } = op.window
+    if (typeof chats === 'object' && ('tune' in chats || 'model' in chats)) {
+      return [`chat ${String('tune' in chats ? chats.tune.chat : chats.model.chat)}`]
+    }
+  }
   const pref = prefOf(op)
   // Its blockers are no field, and one that changes only those has to wait for its turn too.
   if (typeof op === 'object' && 'edit_issue' in op) return [JSON.stringify({ issue: op.edit_issue.id })]
