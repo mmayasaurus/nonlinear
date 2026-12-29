@@ -46,7 +46,7 @@ The first choice is in bold. What a number below fills in can be any other numbe
 | Close quiet issues | **Never** / after 180 days | "An old issue is often a finding that nobody read." | Automations. 29 |
 | Open parts of an issue that you accept | **Ask me** / Leave them open / Cancel them / Mark them done | "Done without proof." | Team, Proof. 29 |
 | A canceled issue's pull requests | **Ask me** / Close them / Leave them | "It closes them in your name on GitHub." | A repository's page. 31 |
-| Keep a recording | **Always** / until its words and pictures are there | "Then you can't listen again." | Files. 34 |
+| Write down what is said in a film | **Yes, on this Mac** / When I press / No | "A long film keeps the Mac busy." | Files. 34 |
 | A channel for each project; what may be asked in Slack | **By hand** / For each new one · **Nothing** / Look and file | "Whoever writes there can read your issues." | Slack's page, in sight. 36 |
 
 ### What it won't do
@@ -451,14 +451,14 @@ What a run may change, and that a program can set one off, is in 9b (Tasks 2 and
 
 ### Task 34: Recordings that can be read
 
-**Files:** Create: `crates/listen/` (a small Swift program), `NNNN_heard.sql`, `web/src/parts/film-words.tsx`. Modify: 9d's `capture.rs`, `attach`, `search.rs`, `brief_parts.rs`. Test: `crates/core/tests/heard.rs`, `web/tests/film-words.spec.ts`. **Waits for:** 9d's Tasks 1 and 3; the search for Finding things, Task 3
+**Files:** Create: `crates/listen/` (a small Swift program), `NNNN_heard.sql`, `web/src/parts/film-words.tsx`. Modify: `files.rs`, `search.rs`, `brief_parts.rs`, `screens/files/`. Test: `crates/core/tests/heard.rs`, `web/tests/film-words.spec.ts`. **Waits for:** 9d's Tasks 1 and 3; the search for Finding things, Task 3
 
-An agent can read text and look at pictures. As far as our plans know, none watches a film.
+9d records, with sound if you turn that on, and puts still pictures beside the film. This writes down what was said, so an agent knows what each picture is about.
 
-**Interfaces. Produces:** `heard(id, version_id, from_ms, to_ms, words, mended_by)`; `stills(version_id, at_ms, sha)`; `heard::pick(words: &[Heard], scenes: &[Ms]) -> Vec<Ms>`, pure.
+**Interfaces. Produces:** `heard(id, version_id, from_ms, to_ms, words, mended_by)`; `heard::beside(words: &[Heard], stills: &[Ms]) -> Vec<(Ms, String)>`, pure: which words belong to which picture.
 
-- [ ] **Step 1: The trial, with 9d's Task 1:** does the Mac's own recording take the microphone along, and what does the Mac ask? `SpeechTranscriber` (Apple, from macOS 26, for Swift only) works on this Mac: which languages, how long for 3 minutes, and does fetching a language file need a press? An older Mac: no words, and it says so.
-- [ ] **Step 2: Write the failing tests:** `nothing_leaves_the_mac`; words stand under the film with their times, and a press goes there; a mended word stays mended; `0:23` in a comment is a link; search finds them; the brief has the words and up to 10 pictures, one for each big change on the screen; "Copy as Markdown" has the words; it works for every film and sound that is dropped in; silence makes nothing; what a stranger says is outside text; it goes on after a hard stop.
+- [ ] **Step 1: The trial, with 9d's Task 1:** `SpeechTranscriber` (Apple, from macOS 26, for Swift only) works on this Mac: which languages, how long for 3 minutes, and does fetching a language file need a press? An older Mac: no words, and it says so.
+- [ ] **Step 2: Write the failing tests:** `nothing_leaves_the_mac`; words stand under the film with their times, and a press goes there; a mended word stays mended; `0:23` in a comment is a link; search finds them; the brief has each still picture with its time and what was said there; "Copy as Markdown" has the words; it works for every film and sound that is dropped in; silence makes nothing; what a stranger says is outside text; it goes on after a hard stop.
 - [ ] **Step 3: Run, implement, run. Commit.** `git commit -m "app, core, web: write down what is said in a recording"`
 
 ### Task 35: Pages from Notion, Confluence and Google Docs

@@ -35,7 +35,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | An issue that is named in a text becomes "related" by itself | 9h, Task 10: it stands under "Named in". That it counts as related is a choice for each team |
 | Many issues from one pasted list | 9h, Task 3. Out of pasted notes: 6a |
 | An issue with sub-issues becomes a project | 9h, Task 27 |
-| Quiet issues close by themselves; a parent closes with its last sub-issue, or the other way round | 9b lists quiet ones once a month and sends a finished parent to "Needs a check", both off at first. Closing by itself, and what becomes of open parts: 9h, Task 29, off at first too |
+| Quiet issues close by themselves; a parent closes with its last sub-issue, or the other way round | Two recipes in 9b, off at first: once a month a list of quiet ones (Task 5), and a parent whose last part has ended goes to "Needs a check" (Task 2). Closing by itself, and what becomes of open parts: 9h, Task 29, off at first too |
 | A link that opens a new issue with fields filled in | 9e |
 
 ## Views and getting around
@@ -82,12 +82,12 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Project and initiative updates, progress reports, updates drafted by an agent | 9a |
 | A reminder when an update is due, a mark when one is old | 9a |
 | Comments on projects and initiatives | On a project 5, as its room, where a word about an update goes too (9a, Task 10). On an initiative 9h, Task 16 |
-| Draft projects | 9a |
+| Draft projects | 9a, Task 2: a real project in which no agent begins, and that only those who lead it see |
 | Initiatives, sub-initiatives, team initiatives, initiative properties | 9a |
 | Cycles, with a break between two, how much usually gets done in one, and unfinished work that moves on | 9a |
 | Cycles in another calendar program | 9a, Task 17, as a file; 9e, Task 10e, as an address that a calendar program follows |
 | Triage, triage rules, triage responsibility | 9a |
-| Triage suggestions (duplicates, labels, owner), each with its reason | Duplicates 1a, the rest 9a |
+| Triage suggestions (duplicates, related issues, team, project, labels, owner), each with its reason | Likely duplicates 1a, the rest 9a, Task 6, also for issues that aren't in Triage |
 | For each kind of suggestion: show it, do it by itself, or hide it | 9h, Task 28 |
 | Releases and release pipelines, a stage that takes nothing new any more, and a list of what is new for each release. In Linear the build reports what went out; here Nonlinear looks at GitHub | 9b |
 
@@ -139,7 +139,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 |---|---|
 | Pull requests linked to issues, status moves by itself | Basic 1b, full 3 |
 | Four kinds of link: finishes the issue, part of it, only related, not this one | The database has all four since 1b, but only words such as "Fixes" are read, and a bare number counts as "finishes it". Reading the others: 9h, Task 4. By hand: 3, Task 4 |
-| Words in a commit, and a status for each target branch ("in testing", "out") | 9b |
+| Words in a commit, and a status for each target branch ("in testing", "out") | 9b, Task 4, also for a merge that takes work back |
 | Canceling an issue closes its pull requests | 9h, Task 31, after a question |
 | Pull requests without an issue, and making an issue from one | 3 |
 | Two-way sync with GitHub issues | 3 |
