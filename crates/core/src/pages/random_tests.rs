@@ -756,6 +756,74 @@ fn every_box_keeps_its_own_tick_and_words() {
             }
         }
     }
+
+    // A moved tick must be shown by its own writer. A question about
+    // a twin with another list sign cannot answer for it.
+    for round in 0..rounds(500) {
+        let task = dice.pick(&["server", "mail", "front door", "test results"]);
+        let words = format!("check the {task}");
+        let [sign, one, other] = [["-", "+", "*"], ["+", "*", "-"], ["*", "-", "+"]][dice.below(3)];
+        let tick = format!("{sign} [x] {words}");
+        let unticked = format!("{sign} [ ] {words}");
+        let mut pages = [String::new(), String::new(), String::new()];
+        let aside = dice.one_in(2);
+        if aside {
+            // A short number can pull the following paragraph into
+            // the point when the old stretch is put back.
+            let wide = 10 + dice.below(90);
+            let narrow = 1 + dice.below(9);
+            let indent = " ".repeat(2 + dice.below(3));
+            let child = dice.pick(&["child text to move", "other words to move"]);
+            pages = [
+                format!(
+                    "{wide}. top item\n\n{indent}old paragraph\n\n- !\n  - !\n    - {child}\n\nMiddle.\n\n- parent\n  - next\n\n"
+                ),
+                format!(
+                    "{}. top item\n\nnew paragraph\n\n- !\n  - !\n    - {child} again\n\nMiddle changed.\n\n",
+                    wide + 1
+                ),
+                format!(
+                    "{narrow}. top item\n\nmore prose\n\n- !\n  - !\n\nMiddle.\n\n- parent\n  - next\n    - {child}\n\n"
+                ),
+            ];
+        }
+        let twin = dice.one_in(2) || !aside;
+        if twin {
+            pages[0] += &format!("# Earlier\n{one} [x] {words}\n\n");
+            pages[1] += "# Earlier\n\n";
+            pages[2] += &format!("# Earlier\n{other} [x] {words}\n\n");
+            pages[1] += &format!("# Here\n{unticked}\n\n# Later\n{one} [ ] check the notes\n");
+        } else {
+            pages[1] += &format!("# Here\n{unticked}\n\n# Later\n");
+        }
+        pages[0] += &format!("# Here\n{tick}\n\n# Later\n");
+        pages[2] += &format!("# Here\n\n# Later\n{tick}\n");
+        if aside {
+            for (page, number) in pages.iter_mut().zip([1, 2, 3 + dice.below(7)]) {
+                *page += &format!("\n{number}. last item\n");
+            }
+        }
+        let [old, edit, moved] = pages;
+        for (a, b, writer) in [(&edit, &moved, 1), (&moved, &edit, 0)] {
+            let joined = join(&old, a, b);
+            let kept = joined
+                .text
+                .lines()
+                .skip_while(|l| *l != "# Later")
+                .skip(1)
+                .take_while(|l| !l.starts_with('#'))
+                .any(|l| l == tick);
+            let asked = joined.places.iter().any(|p| {
+                [&p.first, &p.second][writer]
+                    .as_ref()
+                    .is_some_and(|s| s.lines().any(|l| l == tick))
+            });
+            assert!(
+                kept || asked,
+                "round {round}\n{old:?}\n{a:?}\n{b:?}\n{joined:?}"
+            );
+        }
+    }
 }
 
 /// The words of a line and its tick.

@@ -620,7 +620,7 @@ pub(super) fn matching_points(base: &Side, was: &[usize], now: &Side) -> Vec<(us
         }
         return pairs;
     }
-    candidates(&old, &new)
+    candidates(&old, &new, Some(base.parts.len()))
         .into_iter()
         .filter_map(|pair| {
             let (a, b) = (&old[pair.was], &new[pair.now]);
@@ -740,7 +740,7 @@ impl Known {
         for point in &mut came {
             point.stretch = stretches.partition_point(|s| s.came.end <= point.part);
         }
-        let mut pairs = candidates(&went, &came);
+        let mut pairs = candidates(&went, &came, None);
         pairs.retain(|pair| {
             let (a, b) = (&went[pair.was], &came[pair.now]);
             a.stretch == b.stretch && has_box(a.part, b.part) && a.shared_words(b) >= 2
@@ -825,7 +825,7 @@ fn is_row(part: &Part) -> bool {
     part.kind == PieceKind::Row && !is_head(part)
 }
 
-fn same_kind(a: &Part, b: &Part) -> bool {
+pub(super) fn same_kind(a: &Part, b: &Part) -> bool {
     discriminant(&a.kind) == discriminant(&b.kind)
 }
 
@@ -1010,7 +1010,7 @@ impl Compared {
             let fresh = fresh.filter(|&now| self.origins[now] == Origin::New);
             came.extend(fresh.map(|now| Look::of(&new.parts[now], now, number)));
         }
-        let mut pairs = candidates(&went, &came);
+        let mut pairs = candidates(&went, &came, None);
         // The order never depends on chance.
         pairs.sort_by(|a, b| {
             b.alike
@@ -1262,7 +1262,7 @@ const ENOUGH: usize = 3;
 const NEAR: usize = 3;
 
 /// The work grows with the length of the text, and not with its square.
-fn candidates(went: &[Look], came: &[Look]) -> Vec<Pair> {
+fn candidates(went: &[Look], came: &[Look], base_len: Option<usize>) -> Vec<Pair> {
     let mut pairs = Vec::new();
     if went.is_empty() || came.is_empty() {
         return pairs;
@@ -1288,9 +1288,15 @@ fn candidates(went: &[Look], came: &[Look]) -> Vec<Pair> {
         if to - from <= FULL {
             seen.extend(from..to);
         } else {
-            let first = went.partition_point(|other| other.stretch < look.stretch);
-            let end = went.partition_point(|other| other.stretch <= look.stretch);
-            let middle = from + (was - first) * (to - from) / (end - first);
+            let middle = if let Some(len) = base_len {
+                // The check only passes the doubtful points. Their positions
+                // in that short list say nothing about where they stood.
+                look.part * came.len() / len
+            } else {
+                let first = went.partition_point(|other| other.stretch < look.stretch);
+                let end = went.partition_point(|other| other.stretch <= look.stretch);
+                from + (was - first) * (to - from) / (end - first)
+            };
             seen.extend(middle.saturating_sub(AROUND).max(from)..(middle + AROUND).min(to));
         }
         let mut clues: Vec<&Vec<usize>> = look

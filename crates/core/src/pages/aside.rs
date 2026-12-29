@@ -376,11 +376,14 @@ impl<'s, 't> Stretches<'s, 't> {
         &self,
         stretches: BTreeSet<usize>,
         compared: [&Compared; 2],
-    ) -> super::join::Without {
+    ) -> Option<super::join::Without> {
+        if stretches.is_empty() {
+            return None;
+        }
         let stretches = self.with_moved(stretches, compared);
         let mut text = String::new();
         let mut all = Vec::new();
-        let mut original = Vec::new();
+        let mut written = Vec::new();
         for stretch in 0..=self.posts.len() {
             let is_aside = stretches.contains(&stretch);
             let from = if is_aside { BASE } else { SECOND };
@@ -388,13 +391,13 @@ impl<'s, 't> Stretches<'s, 't> {
             for at in self.range(from, stretch) {
                 text.push_str(side.gaps[at]);
                 text.push_str(side.parts[at].words);
-                original.push((from == SECOND).then_some(side.parts[at].original));
+                written.push((from, &side.parts[at]));
             }
             if let Some(post) = self.posts.get(stretch) {
                 text.push_str(side.gaps[post[from]]);
                 let part = &self.sides.second.parts[post[SECOND]];
                 text.push_str(part.words);
-                original.push(Some(part.original));
+                written.push((SECOND, part));
             } else {
                 text.push_str(side.gaps.last().copied().unwrap_or_default());
             }
@@ -427,7 +430,20 @@ impl<'s, 't> Stretches<'s, 't> {
                 });
             }
         }
-        (text, all, original)
+        // A different list number can pull the next paragraph into the point.
+        // Then the part numbers below it would name the wrong lines.
+        let again = Side::of(&text);
+        if again.parts.len() != written.len() {
+            return None;
+        }
+        let mut original = Vec::new();
+        for ((from, part), read) in written.into_iter().zip(&again.parts) {
+            if part.words != read.words || !super::compare::same_kind(part, read) {
+                return None;
+            }
+            original.push((from == SECOND).then_some(part.original));
+        }
+        Some((text, all, original))
     }
 }
 

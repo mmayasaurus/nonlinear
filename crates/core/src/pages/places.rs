@@ -206,37 +206,17 @@ pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<Stri
             counts[text].ticks += usize::from(point.ticked);
         }
     }
-    // The piece locates a question among repeated labels. If that writer
-    // had no such point there, use the heading of the quoted part.
+    // The question can stand under a different heading from the point it quotes.
     let mut named = [HashMap::new(), HashMap::new()];
     for question in questions {
-        let anchor = question.piece.and_then(|piece| {
-            let at = pages[3]
-                .parts
-                .binary_search_by_key(&piece, |p| p.piece)
-                .ok()?;
-            Some(homes[3][at])
-        });
         for (i, parts) in question.parts.iter().enumerate() {
-            let mut heading = anchor;
             for &at in parts {
                 let part = &pages[i + 1].parts[at];
-                match part.kind {
-                    PieceKind::Heading(_) => heading = Some(homes[i + 1][at]),
-                    PieceKind::Item { tick, .. } => {
-                        let label = words(part);
-                        let home = heading
-                            .filter(|&h| {
-                                points
-                                    .get(&(h, label.as_str()))
-                                    .is_some_and(|counts| counts[i + 1].points > 0)
-                            })
-                            .unwrap_or(homes[i + 1][at]);
-                        let n = named[i].entry((home, label)).or_insert(Count::default());
-                        n.points += 1;
-                        n.ticks += usize::from(tick == Some(true));
-                    }
-                    _ => {}
+                if let PieceKind::Item { tick, .. } = part.kind {
+                    let key = (homes[i + 1][at], words(part));
+                    let n = named[i].entry(key).or_insert(Count::default());
+                    n.points += 1;
+                    n.ticks += usize::from(tick == Some(true));
                 }
             }
         }

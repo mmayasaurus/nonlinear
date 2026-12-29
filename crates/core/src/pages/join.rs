@@ -197,7 +197,7 @@ fn try_to_join(
             let stretches = Stretches::of(&sides, posts);
             let here = stretches.around(&found, &again);
             let compared = [&work.by_first, &work.by_second];
-            without = Some((!here.is_empty()).then(|| stretches.set_aside(here, compared)));
+            without = Some(stretches.set_aside(here, compared));
         }
         if moved {
             break;

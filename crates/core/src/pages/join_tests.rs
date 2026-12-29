@@ -3538,3 +3538,73 @@ fn a_heading_only_one_wrote_does_not_hide_the_other_answer() {
         );
     }
 }
+
+#[test]
+fn a_numbered_point_that_absorbs_a_paragraph_cannot_shift_a_tick() {
+    let base = "10. post item\n\n   paragraph after\n\n- !\n  - !\n    - child line one two three\n\nMid text.\n\n- p2\n  - c2\n\n# A\n- [x] deploy the app\n\n# B\n\n1. start task\n";
+    let first = "11. post item\n\nparagraph first\n\n- !\n  - !\n    - child line one two four\n\nMid text first.\n\n# A\n- [ ] deploy the app\n\n# B\n\n2. start task\n";
+    let second = "1. post item\n\nparagraph second\n\n- !\n  - !\n\nMid text.\n\n- p2\n  - c2\n    - child line one two three\n\n# A\n\n# B\n- [x] deploy the app\n\n5. start task\n";
+    for (a, b, writer) in [(first, second, 1), (second, first, 0)] {
+        let joined = join(base, a, b);
+        assert!(
+            joined.text.contains("# B\n- [x] deploy the app\n")
+                || joined.places.iter().any(|p| [&p.first, &p.second][writer]
+                    .as_ref()
+                    .is_some_and(|s| s.lines().any(|l| l == "- [x] deploy the app"))),
+            "{joined:?}"
+        );
+    }
+}
+
+#[test]
+fn a_tick_under_another_heading_cannot_answer_for_a_moved_box() {
+    let base = "# A\n+ [x] deploy the app\n\n# B\n- [x] deploy the app\n\n# C\n";
+    let first = "# A\n\n# B\n- [ ] deploy the app\n\n# C\n+ [ ] deploy the web\n";
+    let second = "# A\n* [x] deploy the app\n\n# B\n\n# C\n- [x] deploy the app\n";
+    for (a, b, writer) in [(first, second, 1), (second, first, 0)] {
+        let joined = join(base, a, b);
+        assert!(
+            joined.text.contains("# C\n- [x] deploy the app\n")
+                || joined.places.iter().any(|p| [&p.first, &p.second][writer]
+                    .as_ref()
+                    .is_some_and(|s| s.lines().any(|l| l == "- [x] deploy the app"))),
+            "{joined:?}"
+        );
+    }
+}
+
+#[test]
+fn sparse_changes_near_the_end_of_a_long_list_keep_both_additions() {
+    let mut lines = String::new();
+    for words in ["alpha beta gamma", "delta epsilon zeta"] {
+        for i in 0..350 {
+            lines += &format!("- [ ] {words} {i}\n");
+        }
+    }
+    let [mut base, mut a, mut b] = [lines.clone(), lines.clone(), lines];
+    for j in 0..95 {
+        base += &format!("- [ ] alpha delta special{j}\n");
+        a += &format!("- [ ] alpha delta\n- [ ] read special{j} notes\n");
+        b += &format!("- [ ] alpha delta\n- [ ] write special{j} notes\n");
+    }
+    for joined in [join(&base, &a, &b), join(&base, &b, &a)] {
+        assert!(
+            joined.places.is_empty(),
+            "{} questions, first {:?}",
+            joined.places.len(),
+            joined.places.first().map(|p| p.piece)
+        );
+        assert_eq!(joined.text.matches("- [ ] alpha delta\n").count(), 95);
+        for j in 0..95 {
+            for verb in ["read", "write"] {
+                assert_eq!(
+                    joined
+                        .text
+                        .matches(&format!("- [ ] {verb} special{j} notes\n"))
+                        .count(),
+                    1
+                );
+            }
+        }
+    }
+}
