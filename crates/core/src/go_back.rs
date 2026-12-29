@@ -687,9 +687,10 @@ impl Store {
         // has, and the next start tries again.
         let is_named = matches!(finished, Some((_, true)));
         let mut went = finished.map(|(went, _)| went);
-        let left = self.left_by_going_back();
+        let left = self.left_by_going_back_checked();
         let unheard: Vec<_> = left
             .iter()
+            .flatten()
             .filter_map(|copy| {
                 let note = own_note(&copy.folder)?;
                 (!note.heard).then_some((&copy.folder, note))
@@ -741,7 +742,7 @@ impl Store {
             }
             if !unheard.is_empty() {
                 raise(tx, &NOT_GONE_BACK, &NOT_GONE_BACK.text())
-            } else if left.is_empty() {
+            } else if left.as_ref().is_some_and(Vec::is_empty) {
                 no_longer_applies(tx, &NOT_GONE_BACK)
             } else {
                 Ok(())
@@ -831,20 +832,19 @@ impl Store {
         }
     }
 
-    /// The copies that going back had prepared for this data folder when it was cut off,
-    /// before anything was changed. Each can be taken away.
-    pub fn left_by_going_back(&self) -> Vec<Leftover> {
+    /// Like `left_by_going_back`, but returns `None` when going back is under way or the folder
+    /// above the data folder can't be read, so callers don't mistake an error for "nothing left".
+    fn left_by_going_back_checked(&self) -> Option<Vec<Leftover>> {
         // What is beside the data folder at this moment is being made, or about to be used.
         if self.is_going_back() {
-            return Vec::new();
+            return None;
         }
-        let Some(above) = self.dir().parent() else {
-            return Vec::new();
-        };
+        let above = self.dir().parent()?;
+        let entries = fs::read_dir(above).ok()?;
         // The folder from before, if it still has the name from the moment of the change.
         let from_before = note_in(self.dir()).map(|note| note.ending);
-        let entries = fs::read_dir(above).into_iter().flatten().flatten();
         let mut found: Vec<Leftover> = entries
+            .flatten()
             .filter_map(|entry| {
                 let folder = entry.path();
                 let note = own_note(&folder)?;
@@ -859,7 +859,13 @@ impl Store {
             })
             .collect();
         found.sort_by(|one, other| one.folder.cmp(&other.folder));
-        found
+        Some(found)
+    }
+
+    /// The copies that going back had prepared for this data folder when it was cut off,
+    /// before anything was changed. Each can be taken away.
+    pub fn left_by_going_back(&self) -> Vec<Leftover> {
+        self.left_by_going_back_checked().unwrap_or_default()
     }
 
     /// Takes away what going back had prepared when it was cut off, and closes the notice
@@ -867,8 +873,16 @@ impl Store {
     pub fn take_away_what_going_back_left(&self) -> Result<Vec<PathBuf>, CoreError> {
         self.takes_changes()?;
         self.sweep();
+        let Some(all_left) = self.left_by_going_back_checked() else {
+            let above = self.dir().parent().unwrap_or(self.dir());
+            return Err(CoreError::Internal(about_path(
+                "The folder beside Nonlinear's data folder couldn't be read, so nothing was taken \
+                 away. Check your permissions on it, then try again.",
+                above,
+            )));
+        };
         let mut stay = Vec::new();
-        for left in self.left_by_going_back() {
+        for left in all_left {
             if !take_away_leftover(&left.folder)? {
                 stay.push(left.folder);
             }
@@ -1324,8 +1338,7 @@ const MISSING_BEFORE: &str = "The folder with everything from before isn't where
 
 fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
     let accounts = if note.check_accounts {
-        " The backup brought back the list of AI accounts and who uses them. It didn't bring back \
-         sign-ins or account folders. Check each agent's account before starting a program."
+        put_back::ACCOUNTS_NOTICE
     } else {
         ""
     };

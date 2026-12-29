@@ -65,7 +65,8 @@ impl Store {
     /// Whether there is a backup, or another copy of the database, that can still have what was
     /// there until this moment. Also if nobody can tell.
     pub(crate) fn has_copies_from(&self, at: Ms) -> bool {
-        let is_from_before = |all: Vec<Ms>| all.iter().any(|made| *made <= at);
+        let is_from_before =
+            |(all, complete): (Vec<Ms>, bool)| !complete || all.iter().any(|made| *made <= at);
         self.other_copies() > 0 || self.backups_made().map_or(true, is_from_before)
     }
 
@@ -73,24 +74,29 @@ impl Store {
     /// which the last of them goes, and then the time for which a file that no backup needs
     /// any more is set aside, until the backup of the hour after that takes it away.
     fn in_backups_until(&self) -> Result<Option<Ms>, CoreError> {
-        let last = all_gone_by(&self.backups_made()?, self.now());
+        let (all, _) = self.backups_made()?;
+        let last = all_gone_by(&all, self.now());
         Ok(last.map(|gone| gone + ASIDE_FOR + HOUR))
     }
 
-    /// When each backup was made that is there now. Those in a second folder count if its disk
-    /// is there.
-    fn backups_made(&self) -> Result<Vec<Ms>, CoreError> {
+    /// When each backup was made that is there now, and whether every present backup folder
+    /// could be read. Those in a second folder count if its disk is there.
+    fn backups_made(&self) -> Result<(Vec<Ms>, bool), CoreError> {
         let mut all: Vec<Ms> = self.snapshots()?.iter().map(|one| one.at).collect();
+        let mut complete = true;
         if let Some(second) = self
             .second_choice()?
             .folder
             .filter(|folder| is_there(folder))
         {
-            // What can't be read there says nothing about the others.
-            let there = snapshots_in(&second).unwrap_or_default();
-            all.extend(there.iter().map(|one| one.at));
+            match snapshots_in(&second) {
+                Ok(there) => all.extend(there.iter().map(|one| one.at)),
+                // What can't be read there says nothing about the others,
+                // but callers asking if any copy may remain must assume yes.
+                Err(_) => complete = false,
+            }
         }
-        Ok(all)
+        Ok((all, complete))
     }
 
     /// What goes along if something goes into the trash, and who stands in the way.

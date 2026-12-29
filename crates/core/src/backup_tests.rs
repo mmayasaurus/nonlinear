@@ -408,3 +408,47 @@ fn the_copy_after_going_back_does_not_clear_a_warning_about_the_restored_files()
     store.copy_after_going_back(snapshot, &folder).unwrap();
     assert_eq!(store.read(Lacking::of).unwrap(), before);
 }
+
+/// If the backup folder can't be read when `tell` checks whether the clock jumped ahead,
+/// nothing about the `JUMPED` notice may change — it must stay open.
+#[test]
+fn an_unreadable_backup_folder_does_not_close_the_clock_notice() {
+    use std::os::unix::fs::PermissionsExt;
+    struct RestoreMode(PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    const DAY: crate::Ms = 24 * 60 * 60_000;
+    let b = Bench::new();
+    // Two backups in the same hour so stage pruning would drop the earlier one once old.
+    b.store.back_up().unwrap();
+    b.clock.advance(60_000);
+    b.store.back_up().unwrap();
+    // Jump ahead more than a month (`JUMP = 32 days`) so `waits_for_the_clock` raises `JUMPED`.
+    b.clock.advance(40 * DAY);
+    b.store.back_up().unwrap();
+
+    let clock_notice = crate::backup_notices::JUMPED.what;
+    assert!(
+        told(&b).iter().any(|text| text.starts_with(clock_notice)),
+        "clock notice must be open before the unreadable tell: {:?}",
+        told(&b)
+    );
+
+    let backups = b.store.backups();
+    let guard = RestoreMode(backups.clone());
+    fs::set_permissions(&backups, fs::Permissions::from_mode(0o000)).unwrap();
+    b.store
+        .tell(&made(&[]), None, b.store.now(), None, Second::NotChosen)
+        .unwrap();
+    drop(guard);
+
+    assert!(
+        told(&b).iter().any(|text| text.starts_with(clock_notice)),
+        "unreadable backup folder closed the clock notice: {:?}",
+        told(&b)
+    );
+}

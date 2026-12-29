@@ -4407,3 +4407,49 @@ fn if_the_numbers_cant_be_read_the_owner_hears_that_an_id_can_come_again() {
         );
     }
 }
+
+/// If the folder above the data folder can't be listed, `after_going_back` must not close the
+/// notice about leftover copies, and `take_away_what_going_back_left` must not falsely close it.
+#[test]
+fn an_unreadable_parent_folder_does_not_close_the_leftover_notice() {
+    use std::os::unix::fs::PermissionsExt;
+    struct RestoreMode(PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    drop(p.store.get_ready_to_go_back(&snapshot.dir).unwrap());
+    p.store.after_going_back().unwrap();
+    let has_notice = || {
+        notices(&p.store)
+            .iter()
+            .any(|text| text.starts_with(NOT_GONE_BACK))
+    };
+    assert!(has_notice(), "leftover notice must be open first");
+
+    let above = p.data.parent().unwrap().to_owned();
+    let guard = RestoreMode(above.clone());
+    // Searchable (so `data/` still opens and writes), but unreadable to `read_dir`.
+    fs::set_permissions(&above, fs::Permissions::from_mode(0o111)).unwrap();
+
+    p.store.after_going_back().unwrap();
+    assert!(
+        has_notice(),
+        "unreadable parent folder closed NOT_GONE_BACK in after_going_back"
+    );
+
+    let err = p.store.take_away_what_going_back_left();
+    assert!(
+        err.is_err(),
+        "take_away_what_going_back_left must fail when parent folder can't be listed"
+    );
+    assert!(
+        has_notice(),
+        "unreadable parent folder closed NOT_GONE_BACK in take_away_what_going_back_left"
+    );
+    drop(guard);
+}

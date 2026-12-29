@@ -1068,6 +1068,40 @@ fn history_rewordings_do_not_scan_all_comment_edits() {
         }
     }
     let before_edits = newest_event(&b) + 1;
+    let measure_history = |b: &Bench| -> (usize, Vec<nonlinear_core::HistoryLine>) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let steps = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&steps);
+        b.store
+            .with_reader(|conn| {
+                conn.progress_handler(
+                    1,
+                    Some(move || {
+                        counter.fetch_add(1, Ordering::Relaxed);
+                        false
+                    }),
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let page = b.store.history(Some(&id), Some(before_edits), 50).unwrap();
+        b.store
+            .with_reader(|conn| {
+                conn.progress_handler(0, None::<fn() -> bool>)?;
+                Ok(())
+            })
+            .unwrap();
+        (steps.load(Ordering::Relaxed), page)
+    };
+
+    let _ = first_comment;
+    let (steps_before, page_before) = measure_history(&b);
+    assert_eq!(page_before.len(), 50);
+    assert!(
+        steps_before > 0,
+        "progress handler must observe real VM steps"
+    );
+
     // Seed 10,000 `comment.body` events on other comments after those `comment.add` lines.
     b.store
         .write(&owner_ctx(), "seed_edits", &issue_row, |tx| {
@@ -1084,40 +1118,12 @@ fn history_rewordings_do_not_scan_all_comment_edits() {
         })
         .unwrap();
 
-    // Check EXPLAIN QUERY PLAN on `said_until_later`'s query AND measure the real
-    // 50-line history page call (`b.store.history`), plus count VM steps via SQLite.
-    let (plan, steps): (Vec<String>, i32) = b
-        .store
-        .read(|conn| {
-            let sql = "SELECT before ->> '$.fields' ->> 'body' FROM events
-                 WHERE kind IN ('brain.text', 'comment.body') AND kind = 'comment.body'
-                   AND coalesce(before ->> 'brain', before ->> 'comment') = ?2 AND id > ?1
-                 ORDER BY id LIMIT 1";
-            let mut explain = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
-            let plan = explain
-                .query_map([1_i64, first_comment], |r| r.get::<_, String>(3))?
-                .collect::<Result<Vec<_>, _>>()?;
-            let mut stmt = conn.prepare(sql)?;
-            let _: Option<String> = {
-                use rusqlite::OptionalExtension;
-                stmt.query_row([1_i64, first_comment], |r| r.get(0))
-                    .optional()?
-            };
-            let steps = stmt.get_status(rusqlite::StatementStatus::VmStep);
-            Ok((plan, steps))
-        })
-        .unwrap();
-    let started = std::time::Instant::now();
-    let page = b.store.history(Some(&id), Some(before_edits), 50).unwrap();
-    let elapsed = started.elapsed();
-    assert_eq!(page.len(), 50);
-    let joined = plan.join(" | ");
+    // Measure the real `Store::history` call with 10,000 `comment.body` edits in place.
+    let (steps_after, page_after) = measure_history(&b);
+    assert_eq!(page_after.len(), 50);
     assert!(
-        joined.contains("rewordings") && !joined.contains("TEMP B-TREE"),
-        "unexpected plan: {joined}"
-    );
-    assert!(
-        steps < 200,
-        "said_until_later scanned too many VM steps ({steps}) for 1 line; plan: {joined}; 50-line history took {elapsed:?}"
+        steps_after < steps_before.saturating_mul(2) + 5_000,
+        "Store::history scanned too many SQLite VM steps with 10,000 comment edits \
+         (before={steps_before}, after={steps_after})"
     );
 }

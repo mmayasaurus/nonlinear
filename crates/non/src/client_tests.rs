@@ -926,3 +926,34 @@ fn a_file_that_was_only_sent_leaves_nothing_unsure() {
     let bodies = asked.iter().map(|seen| seen.body.as_slice());
     assert_eq!(bodies.collect::<Vec<_>>(), [b"what is in it"; 2]);
 }
+
+/// An earlier run of `agent-c` (crew 2) must never get `agent-d`'s key after a restore by hand:
+/// when `agent-d` gets crew 3 (and `crew:highest` is ignored as a key lookup), `local_crew_key`
+/// returns `None` while keeping `client.crew` bound so callers report `LOST_NUMBER`.
+#[test]
+fn an_earlier_run_does_not_get_a_new_agents_key_after_a_restore_by_hand() {
+    let home = home();
+    fs::write(home.path().join("nonlinear.lock"), "").unwrap();
+    let folder = FolderId::of(home.path()).unwrap();
+
+    // After restore without agent-c, keys.json keeps `crew:highest = "2"` until agent-d (3) arrives.
+    for keys in [
+        json!({
+            "crew:1": "AGENT-A",
+            "AGENT-A": "key-of-a",
+            "crew:highest": "2"
+        }),
+        json!({
+            "crew:1": "AGENT-A",
+            "AGENT-A": "key-of-a",
+            "crew:3": "AGENT-D",
+            "AGENT-D": "key-of-d"
+        }),
+    ] {
+        fs::write(home.path().join("keys.json"), keys.to_string()).unwrap();
+        let mut client = Client::new(home.path().into());
+        client.bind((folder, 2, "AGENT-C".into()));
+        assert_eq!(client.local_crew_key("agent-c").unwrap(), None);
+        assert_eq!(client.crew, Some((folder, 2, "AGENT-C".into())));
+    }
+}

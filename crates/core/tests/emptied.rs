@@ -1819,3 +1819,42 @@ fn a_pause_before_taking_a_file_away_leaves_it_for_later() {
     pause_after_reading_what_is_left(b, &backup.dir);
     assert!(!at.exists());
 }
+
+/// When the second backup folder is present on disk but unreadable, emptying the trash must
+/// still assume backups may hold what was removed, never say "Nothing of it is left".
+#[test]
+fn an_unreadable_second_backup_folder_still_counts_as_having_backups() {
+    struct RestoreMode(PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, Permissions::from_mode(0o700));
+        }
+    }
+
+    let b = Bench::quick();
+    let disk = TempDir::new().unwrap();
+    b.store
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .unwrap();
+    let second = b.store.second_folder().unwrap().unwrap().own;
+    let id = b.issue("In second backup");
+    let first = b.store.back_up().unwrap();
+    // Remove the first copy so only the second backup folder holds the backup.
+    fs::remove_dir_all(&first.dir).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+
+    let guard = RestoreMode(second.clone());
+    fs::set_permissions(&second, Permissions::from_mode(0o000)).unwrap();
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    drop(guard);
+
+    let lines = b.store.history(None, None, 10).unwrap();
+    let line = lines
+        .into_iter()
+        .find(|line| line.what == "trash.finished")
+        .unwrap();
+    assert_eq!(
+        line.after.as_deref(),
+        Some("Nothing of it is left but in backups")
+    );
+}

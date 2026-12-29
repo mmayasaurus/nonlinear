@@ -806,12 +806,14 @@ fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
 /// What has to happen before any change. Time asleep is made up for first, so
 /// that it can't end a claim. While a freshly opened backup hasn't been settled yet,
 /// claims from that day aren't ended as "quiet": the restore ends them with its note.
+/// Claims taken on after the start still expire normally.
 fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
     claims::catch_up(tx)?;
-    if put_back::is_pending(tx.conn)? {
-        return Ok(());
+    match put_back::skip_claims_through(tx.conn)? {
+        Some(None) => Ok(()),
+        Some(Some(through)) => claims::end_quiet_after(tx, through),
+        None => claims::end_quiet(tx),
     }
-    claims::end_quiet(tx)
 }
 
 fn earlier_reply(
@@ -951,7 +953,7 @@ fn open_database(home: &Home, migrations: &[TableFile], now: Ms) -> Result<Conne
     // One from before there was such a mark. Every other one has it by now.
     shape::note(&conn, &shape::mark_after(migrations)?)?;
     if version > 0 {
-        put_back::note(&mut conn, now)?;
+        put_back::note(&mut conn, &home.dir, now)?;
     }
 
     let journal: String =
@@ -1003,6 +1005,9 @@ pub(crate) fn known_version(
         )));
     }
     if !shape::is_as_made(conn, version, steps)? {
+        if version == 0 {
+            home.may_begin()?;
+        }
         return Err(other_shape());
     }
     Ok(version)

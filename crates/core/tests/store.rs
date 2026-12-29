@@ -749,15 +749,16 @@ fn nothing_new_begins_where_there_was_a_database() {
             make(&database);
         }
         let before = fs::read(&database).ok();
-        let expected = if foreign {
-            CantUse::OtherShape
-        } else {
-            CantUse::NothingThere
-        };
         for _ in 0..2 {
             let e = open(&folder).unwrap_err();
             assert!(
-                matches!(&e, CoreError::CantUse { why, .. } if *why == expected),
+                matches!(
+                    &e,
+                    CoreError::CantUse {
+                        why: CantUse::NothingThere,
+                        ..
+                    }
+                ),
                 "{e}"
             );
             let place = fs::canonicalize(&folder).unwrap();

@@ -705,8 +705,10 @@ fn is_the_same(old: &Look, new: &Look) {
         "session.end",
         "session.end",
         "ask.new",
+        "note",
     ];
     assert_eq!(since, expected);
+    let newest_event = new.texts("SELECT CAST(max(id) AS TEXT) FROM events")[0].clone();
     let tables = "SELECT name FROM sqlite_schema
                   WHERE type = 'table' AND name NOT LIKE 'search_%' AND name NOT LIKE 'sqlite_%'";
     for table in old.texts(tables) {
@@ -722,6 +724,8 @@ fn is_the_same(old: &Look, new: &Look) {
             // The notice.
             "asks" => 1,
             "events" => since.len(),
+            // GitHub restore baseline (`pulls.restore_event` and `pulls.github`).
+            "settings" => 2,
             _ => 0,
         };
         assert_eq!(is.len(), was.len() + more, "{table}");
@@ -742,5 +746,15 @@ fn is_the_same(old: &Look, new: &Look) {
             }
         }
         assert_eq!(is[..was.len()], was, "{table}");
+        if table == "settings" {
+            let expected_settings = [
+                vec![
+                    Cell::Text("pulls.restore_event".into()),
+                    Cell::Text(newest_event.clone()),
+                ],
+                vec![Cell::Text("pulls.github".into()), Cell::Text(String::new())],
+            ];
+            assert_eq!(&is[was.len()..], &expected_settings, "settings");
+        }
     }
 }

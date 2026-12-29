@@ -497,10 +497,18 @@ impl Store {
 
 /// Marks every answer that was still coming as stopped, with the words that were saved.
 pub(crate) fn end_coming(tx: &Tx) -> Result<u32, CoreError> {
+    end_coming_through(tx, None)
+}
+
+/// Like `end_coming`, but stops only answers with `id <= through` when `through` is `Some`.
+pub(crate) fn end_coming_through(tx: &Tx, through: Option<i64>) -> Result<u32, CoreError> {
     let mut statement = tx.conn.prepare(COMING)?;
-    let coming = statement
+    let coming: Vec<i64> = statement
         .query_map([], |r| r.get(0))?
-        .collect::<Result<Vec<i64>, _>>()?;
+        .collect::<Result<Vec<i64>, _>>()?
+        .into_iter()
+        .filter(|said| through.is_none_or(|max| *said <= max))
+        .collect();
     for said in &coming {
         end_answer(tx, *said, "stopped", None, true)?;
     }

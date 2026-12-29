@@ -763,13 +763,16 @@ impl Store {
         choice: Option<&Choice>,
         second: Second,
     ) -> Result<(), CoreError> {
-        let there = snapshots_in(&self.backups()).unwrap_or_default();
-        let times: Vec<Ms> = there.iter().map(|snapshot| snapshot.at).collect();
+        let times: Option<Vec<Ms>> = snapshots_in(&self.backups())
+            .ok()
+            .map(|there| there.into_iter().map(|snapshot| snapshot.at).collect());
         let told = self.write(&SYSTEM, "backup.told", &(), |tx| {
-            if waits_for_the_clock(&times, now) {
-                raise(tx, &JUMPED, &JUMPED.text())?;
-            } else {
-                no_longer_applies(tx, &JUMPED)?;
+            if let Some(times) = &times {
+                if waits_for_the_clock(times, now) {
+                    raise(tx, &JUMPED, &JUMPED.text())?;
+                } else {
+                    no_longer_applies(tx, &JUMPED)?;
+                }
             }
             // Another choice has closed what was open about the one before. What
             // came of that concerns nobody any more, and the next backup speaks

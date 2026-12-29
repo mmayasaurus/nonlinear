@@ -135,6 +135,9 @@ pub struct App {
     /// The note about what the owner has been told couldn't be taken away, and the log says
     /// why.
     pub(crate) couldnt_forget: AtomicBool,
+    /// Whether `after_going_back` has succeeded once in this run. Until then, each round tries
+    /// again.
+    pub(crate) settled_going_back: AtomicBool,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
     /// Says to every page what changed.
@@ -193,6 +196,7 @@ impl App {
             moved: Arc::default(),
             news: Arc::default(),
             couldnt_forget: AtomicBool::default(),
+            settled_going_back: AtomicBool::default(),
             here,
             live,
             busy: Busy::default(),

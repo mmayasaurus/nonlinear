@@ -82,6 +82,7 @@ impl Jobs {
             store.tell_cut_off()
         });
         forget_what_was_told(&self.app);
+        try_after_going_back(&self.app, false);
         let now = match catch_unwind(AssertUnwindSafe(|| self.app.store.now())) {
             Ok(now) => now,
             Err(_) => return Folder::InPlace,
@@ -335,16 +336,22 @@ pub(crate) fn tell_what_was_found(app: &App) {
 /// it got ready to: gives the folder with everything from before its name, if it doesn't
 /// have it yet, and tells the owner which of the two it was. The claims in a backup that
 /// Nonlinear went back to were ended before it came here. Whatever goes wrong, the server
-/// goes on, and the next start tries again.
+/// goes on, and each regular round tries again until it succeeds once.
 pub(crate) fn say_if_it_went_back(app: &App) {
+    try_after_going_back(app, true);
+}
+
+fn try_after_going_back(app: &App, say_so: bool) {
     // A backup that is looked into is a copy of its own, and nobody goes back in there.
-    if app.is_only_looked_at() {
+    if app.is_only_looked_at() || app.settled_going_back.load(Ordering::SeqCst) {
         return;
     }
     let log = &app.settings.log;
     let name = "saying whether Nonlinear went back to a backup";
-    attempt(app, name, true, |store| {
-        if let Some(went) = store.after_going_back()? {
+    attempt(app, name, say_so, |store| {
+        let went = store.after_going_back()?;
+        app.settled_going_back.store(true, Ordering::SeqCst);
+        if let Some(went) = went {
             log.line("Nonlinear went back to a backup before this start. The owner was told.");
             if let Some((snapshot, folder)) = went.second {
                 drop(backup_job(&app.store, log, &app.live, move |store, _| {
@@ -422,7 +429,7 @@ fn attempt(
     }
     let done = catch_unwind(AssertUnwindSafe(|| work(store)));
     match &done {
-        Ok(Ok(()) | Err(CoreError::GoingBack)) => return true,
+        Ok(Ok(()) | Err(CoreError::Stopping | CoreError::GoingBack)) => return true,
         _ if !say_so => {}
         Ok(Err(error)) => write_down(store, log, name, error),
         Err(_) => log.line(format!("{name} crashed")),
