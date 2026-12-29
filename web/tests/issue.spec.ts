@@ -113,6 +113,21 @@ const shows = (page: Page, sample: Show | null) =>
     window.madeUp.show(now)
   }, sample)
 
+// Else a test writes into the page that is just going, if the next one has a field of the same
+// name, or it presses Enter while the page still thinks that Nonlinear answers.
+test('another issue, or that Nonlinear doesn’t answer, is on the page before a test goes on', async ({ page }) => {
+  await open(page, 'stuck')
+  const seen = await page.evaluate((why) => {
+    const accept = () => [...document.querySelectorAll('.verdict button')].find((one) => one.textContent.includes('Accept'))
+    const before = accept() !== undefined
+    window.madeUp.show('check')
+    const shown = accept() !== undefined
+    window.madeUp.off(why)
+    return { before, shown, off: accept()?.matches('[data-off]') ?? false }
+  }, AWAY)
+  expect(seen).toEqual({ before: false, shown: true, off: true })
+})
+
 test.describe('to look at', () => {
   test('no barriers on the stuck issue, in every theme, light and dark', async ({ page }) => {
     const said = await open(page, 'stuck')
@@ -895,6 +910,7 @@ test.describe('its texts', () => {
     await field(page, 'What you saw').fill('Looks right')
     await button(page, 'Accept').click()
     await expect(page.locator('.verdict')).toContainText(`Not sent. ${no}`)
+    await expect(page.locator('.verdict')).toContainText('What you wrote is still here.')
     await button(page, 'Send back…').click()
     await page.keyboard.type('The card still shows it')
     await button(page, 'Send it back').click()
