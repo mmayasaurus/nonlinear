@@ -59,7 +59,20 @@ pub(crate) const SYSTEM: Ctx = Ctx {
     request_id: None,
 };
 
+// Chats must still be able to save their last words before the writer
+// closes. A removal waiting for its turn must already stand down.
+#[derive(Default)]
+struct Pauses {
+    count: u64,
+    paused: bool,
+    stopping: bool,
+}
+
+// Pass the original check on, or a pause that came and went would be missed.
+pub(crate) type BeforePause<'a> = &'a dyn Fn() -> Result<(), CoreError>;
+
 pub struct Store {
+    pauses: Mutex<Pauses>,
     // Closed in this order: the readers, the writer, then the folder's lock.
     readers: Readers,
     /// For checking keys, which comes before every request. So no look keeps
@@ -97,11 +110,17 @@ pub struct Store {
 
 /// While this is there, the store that gave it takes no changes. See
 /// `Store::take_no_changes`.
-pub(crate) struct NoChanges(Arc<AtomicBool>);
+pub(crate) struct NoChanges {
+    paused: Arc<AtomicBool>,
+    pub(crate) resume: Option<Box<dyn FnOnce() + Send + Sync>>,
+}
 
 impl Drop for NoChanges {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        self.paused.store(false, Ordering::SeqCst);
+        if let Some(resume) = self.resume.take() {
+            resume();
+        }
     }
 }
 
@@ -224,6 +243,7 @@ impl Store {
             writer: Mutex::new(writer),
             naming: Mutex::default(),
             may_commit,
+            pauses: Mutex::default(),
             stopping: AtomicBool::new(false),
             no_changes: Arc::default(),
             github_time: Arc::default(),
@@ -324,7 +344,10 @@ impl Store {
         {
             return Err(CoreError::GoingBack);
         }
-        let taken = NoChanges(Arc::clone(&self.no_changes));
+        let taken = NoChanges {
+            paused: Arc::clone(&self.no_changes),
+            resume: None,
+        };
         // An upload that has noted its file must finish giving it its name first.
         let _naming = self.naming.lock().unwrap_or_else(PoisonError::into_inner);
         let writer = lock(&self.writer);
@@ -332,6 +355,41 @@ impl Store {
         // the last writer is done and the next one cannot start yet.
         let current = crate::left_out::AsItIs::read(&writer, self.now()).unwrap_or_default();
         Ok((taken, current))
+    }
+
+    /// Called as soon as the server begins stopping the chat programs.
+    pub fn pause_removals(&self, stopping: bool) {
+        let mut pauses = self.pauses.lock().unwrap_or_else(PoisonError::into_inner);
+        pauses.count += 1;
+        pauses.paused = true;
+        pauses.stopping |= stopping;
+    }
+
+    pub fn allow_removals(&self) {
+        self.pauses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .paused = false;
+    }
+
+    /// Ask again after a wait, including the wait for the writer. A pause
+    /// that was called off meanwhile still cancels the old request.
+    pub fn before_pause(&self) -> impl Fn() -> Result<(), CoreError> + '_ {
+        let state = || self.pauses.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = {
+            let now = state();
+            (!now.paused && !self.is_going_back()).then_some(now.count)
+        };
+        move || {
+            let now = state();
+            if now.stopping {
+                Err(CoreError::Stopping)
+            } else if count != Some(now.count) || self.is_going_back() {
+                Err(CoreError::GoingBack)
+            } else {
+                Ok(())
+            }
+        }
     }
 
     /// Whether Nonlinear is going back to a backup at this moment, and so takes no changes.
@@ -498,17 +556,17 @@ impl Store {
     ///
     /// SQLite changes nothing of what is in it (sqlite.org: lang_vacuum.html), so no history
     /// is needed.
-    pub(crate) fn write_anew(&self) -> Result<(), CoreError> {
+    pub(crate) fn write_anew(&self, check: BeforePause<'_>) -> Result<(), CoreError> {
         let run = || {
             let writer = self.to_save()?;
-            self.takes_changes()?;
+            check()?;
             // SQLite builds the new one among its temporary things, and it is as large as the
             // old one.
             writer.pragma_update(None, "temp_store", "FILE")?;
-            let done = writer.execute_batch("VACUUM");
+            let done = check().and_then(|()| Ok(writer.execute_batch("VACUUM")?));
             // However it ended.
             writer.pragma_update(None, "temp_store", TEMPORARY)?;
-            Ok(done?)
+            done
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
     }

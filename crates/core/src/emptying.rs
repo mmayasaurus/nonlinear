@@ -33,7 +33,7 @@ use crate::name_folders::question;
 use crate::room::NoRoom;
 use crate::sent::{needed, those_that_stay};
 use crate::sizes::changed_at_once;
-use crate::store::SYSTEM;
+use crate::store::{BeforePause, SYSTEM};
 use crate::things::begin;
 use crate::trash::{Binned, in_events, may_use_it, table, word};
 use crate::undo_rules::GONE;
@@ -153,12 +153,14 @@ impl Store {
         changed_at_once(these.len())?;
         // Before the first row is touched. It costs time with every change, so it goes off
         // again once all is done.
-        let paused = self.is_going_back();
+        let check = self.before_pause();
+        let paused = check().is_err();
         if !paused {
             self.overwrite_what_goes(true)?;
         }
         // Keep the request hash of a plain list for retries from older windows.
         let removed = self.write(ctx, "empty_trash", asked, |tx| {
+            check()?;
             // If the pause ended meanwhile, we still didn't turn on overwriting.
             if paused {
                 return Err(CoreError::GoingBack);
@@ -189,6 +191,7 @@ impl Store {
                 )));
             }
             empty(tx, self.dir(), &chosen, these, anyway)?;
+            check()?;
             Ok(u32::try_from(chosen.len()).unwrap_or(u32::MAX))
         });
         if !paused && removed.is_err() {
@@ -196,7 +199,7 @@ impl Store {
         }
         let removed = removed?;
         // What was chosen is gone, whatever comes of the traces. They are tried again.
-        let finished = self.finish_emptying().unwrap_or(false);
+        let finished = self.finish_before_pause(&check).unwrap_or(false);
         let has_no_words = |todo: Option<Unfinished>| todo.is_none_or(|todo| todo.written_anew);
         if !paused && has_no_words(self.read(Unfinished::of)?) {
             // Also if nothing went just now: nothing was chosen, or it was done before.
@@ -219,8 +222,12 @@ impl Store {
     /// Says whether nothing is left of it, but for the name of a folder that an agent is still
     /// at work in.
     pub fn finish_emptying(&self) -> Result<bool, CoreError> {
+        self.finish_before_pause(&self.before_pause())
+    }
+
+    fn finish_before_pause(&self, check: BeforePause<'_>) -> Result<bool, CoreError> {
         // Even a saved reply can bring us here again.
-        self.takes_changes()?;
+        check()?;
         let Some(todo) = self.read(Unfinished::of)? else {
             return Ok(true);
         };
@@ -228,20 +235,18 @@ impl Store {
         if !self.is_in_place() {
             return Ok(false);
         }
-        let Some(todo) = self.forget_folders(todo)? else {
+        let Some(todo) = self.forget_folders(todo, check)? else {
             return Ok(true);
         };
-        self.takes_changes()?;
+        check()?;
         if todo.only_folders {
             return Ok(true);
         }
         // Whatever comes of the files: one that is locked holds up nothing else.
-        let files = self.take_files_away(&todo);
-        if matches!(files, Err(CoreError::GoingBack)) {
-            return Err(CoreError::GoingBack);
-        }
+        let files = self.take_files_away(&todo, check);
+        check()?;
         if !todo.only_files {
-            if !todo.written_anew && !self.leaves_no_words(&todo)? {
+            if !todo.written_anew && !self.leaves_no_words(&todo, check)? {
                 return Ok(false);
             }
             // All that was in the database before is written over once the log is in there, and
@@ -254,7 +259,7 @@ impl Store {
         let stay = self.read(|conn| those_that_stay(conn, self.dir(), todo.files.iter()))?;
         if files.is_err() || stay != FilesThatStay::default() {
             if !todo.only_files {
-                self.note(&todo, |now| {
+                self.note(&todo, check, |now| {
                     now.only_files = true;
                     // One can stay for good, and nobody has to remember all the others as long.
                     let all = now.files.len();
@@ -263,7 +268,7 @@ impl Store {
                     now.gone += all - now.files.len();
                 })?;
             }
-            self.takes_changes()?;
+            check()?;
             return files.map(|()| false);
         }
         // Before the change, because it looks at the disk.
@@ -272,7 +277,7 @@ impl Store {
         // only a note of the program's own. Whatever changes either of the two has another round.
         let is_said = !(todo.told && !todo.sessions.is_empty());
         let finish = |tx: &Tx| {
-            self.takes_changes()?;
+            check()?;
             // Somebody may have emptied more of it meanwhile, and finishes that.
             let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
             let Some(mut now) = now else {
@@ -321,14 +326,18 @@ impl Store {
     /// Once a session has ended, nobody goes by its folder any more. If that is called like
     /// something that was removed while an agent was at work there, its name goes now, and its
     /// traces as those of everything else.
-    fn forget_folders(&self, todo: Unfinished) -> Result<Option<Unfinished>, CoreError> {
+    fn forget_folders(
+        &self,
+        todo: Unfinished,
+        check: BeforePause<'_>,
+    ) -> Result<Option<Unfinished>, CoreError> {
         if self.read(|conn| ended(conn, &todo.sessions))?.is_empty() {
             return Ok(Some(todo));
         }
         self.overwrite_what_goes(true)?;
         // Nobody has decided anything, so the history has no line for it.
         let now = self.without_history(|tx| {
-            self.takes_changes()?;
+            check()?;
             let Some(mut now) = Unfinished::of(tx.conn)? else {
                 return Ok(None);
             };
@@ -352,7 +361,11 @@ impl Store {
     /// program that begins to read meanwhile, and keeps the log from being emptied, doesn't
     /// cost all of it again. Says no if somebody reads the log already, or if more was removed
     /// meanwhile.
-    fn leaves_no_words(&self, todo: &Unfinished) -> Result<bool, CoreError> {
+    fn leaves_no_words(
+        &self,
+        todo: &Unfinished,
+        check: BeforePause<'_>,
+    ) -> Result<bool, CoreError> {
         self.overwrite_what_goes(true)?;
         // Before the long part: as long as somebody reads the log, nothing can leave it.
         if !self.log_is_empty()? {
@@ -361,8 +374,8 @@ impl Store {
         if let Some(disk) = self.lacks_room()? {
             return Err(disk.refusal());
         }
-        if let Err(error) = self.write_anew() {
-            if matches!(error, CoreError::GoingBack) {
+        if let Err(error) = self.write_anew(check) {
+            if matches!(error, CoreError::GoingBack | CoreError::Stopping) {
                 return Err(error);
             }
             // The log can have grown to the size of the database until then, and would stay
@@ -370,7 +383,7 @@ impl Store {
             let _ = self.log_is_empty();
             return Err(error);
         }
-        let noted = self.note(todo, |now| now.written_anew = true)?;
+        let noted = self.note(todo, check, |now| now.written_anew = true)?;
         if noted {
             self.overwrite_what_goes(false)?;
         }
@@ -378,11 +391,16 @@ impl Store {
     }
 
     /// Notes how far it has come. Says no if more was removed meanwhile.
-    fn note(&self, todo: &Unfinished, how: impl Fn(&mut Unfinished)) -> Result<bool, CoreError> {
+    fn note(
+        &self,
+        todo: &Unfinished,
+        check: BeforePause<'_>,
+        how: impl Fn(&mut Unfinished),
+    ) -> Result<bool, CoreError> {
         // It changes nothing that anybody would look for in the history.
         self.without_history(|tx| {
             // The pause can have begun while SQLite was writing the database anew.
-            self.takes_changes()?;
+            check()?;
             let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
             let Some(mut now) = now else {
                 return Ok(false);
@@ -402,17 +420,21 @@ impl Store {
     }
 
     /// Takes away the files of what was removed, if nothing else needs them.
-    fn take_files_away(&self, todo: &Unfinished) -> Result<(), CoreError> {
+    fn take_files_away(&self, todo: &Unfinished, check: BeforePause<'_>) -> Result<(), CoreError> {
         // Nobody has to wait for a file that is another one by now, or gone.
         let is_there = |(sha, at): (&String, &i64)| written_at(self.dir(), sha) == Some(*at);
         if !todo.files.iter().any(is_there) {
             return Ok(());
         }
         self.while_nobody_writes(|conn| {
-            self.takes_changes()?;
+            check()?;
             let needed = needed(conn, self.now())?;
             let files = todo.files.iter().filter(|(sha, _)| !needed.contains(*sha));
-            take_away(self, files.map(|(sha, written)| (sha.as_str(), *written)))
+            take_away(
+                self,
+                files.map(|(sha, written)| (sha.as_str(), *written)),
+                check,
+            )
         })
     }
 }
@@ -582,6 +604,15 @@ fn empty(
             .collect::<Vec<_>>();
         statement.execute(used.as_slice())?;
     }
+    // An upload can still be on its way to an issue, even when the same
+    // bytes just went with a chat. Otherwise the last copy takes its receipts.
+    tx.conn.execute(
+        "DELETE FROM file_senders WHERE at <= ?1 OR (
+             NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = file_senders.sha)
+         AND NOT EXISTS(SELECT 1 FROM chat_files WHERE sha = file_senders.sha)
+         AND NOT EXISTS(SELECT 1 FROM sent_files WHERE sha = file_senders.sha AND at > ?1))",
+        [tx.now - crate::sent::UNATTACHED],
+    )?;
     if going.of(TrashKind::Team).next().is_some() {
         repositories_of_nobody(tx.conn)?;
     }
