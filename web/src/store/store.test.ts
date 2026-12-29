@@ -5779,21 +5779,25 @@ test('what the owner kept is alone in the field, also if another window had join
 
 test('whoever goes on typing is told too that nothing is saved: the time counts from the first save that waits', async () => {
   const server = one()
-  const store = await open(server, { slow: 20 })
+  const store = await open(server)
   server.byHand.add('rows')
   server.change('TST-2', { priority: 1 })
   await until('the rows to be asked for', () => server.held.length === 1)
   const first = held(server)
   server.cut()
   await until('the rows to be asked for again', () => server.streams === 1 && server.held.length === 1 && server.held[0] !== first)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const states: (string | undefined)[] = []
   let text = ''
-  // Each pause saves the draft, and the new one takes the place of the one that waits.
-  await until('it to be said while somebody types', () => {
+  // Each second a pause: it saves the draft, and the new one takes the place of the one that waits.
+  for (let second = 0; second <= 6; second++) {
     text += 'a'
     store.write('TST-1', 'comment', text)
     store.saveDrafts()
-    return store.drafts('TST-1').states['comment']?.state === 'only_here'
-  })
+    states.push(store.drafts('TST-1').states['comment']?.state)
+    vi.setSystemTime(Date.now() + 1_000)
+  }
+  expect(states).toEqual(['saving', 'saving', 'saving', 'saving', 'saving', 'only_here', 'only_here'])
   expect(store.standing().is).toBe('here')
   expect(server.names()).not.toContain('set_draft')
   expect(store.unshown()).toMatchObject([{ state: 'only_here', says: words.notTakenYet }])

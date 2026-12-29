@@ -938,7 +938,6 @@ export class Store {
       }
       return (asked.next ??= asked.underWay.then(next, next))
     }
-    asked.isOld = false
     const stream = until ?? this.#stream?.signal
     const ends = new AbortController()
     const end = () => { ends.abort() }
@@ -959,6 +958,7 @@ export class Store {
   }
 
   async #askNow(asked: Asked, until?: AbortSignal) {
+    asked.isOld = false
     clearTimeout(asked.retry)
     delete asked.retry
     const number = (asked.asked = ++this.#asks)
