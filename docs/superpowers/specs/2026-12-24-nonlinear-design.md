@@ -189,7 +189,7 @@ Some plans stand beside the stages, because they belong to several of them: [too
 | Those chats working in a project, with the hooks; one of your own models, here or on another computer of yours, as one of the crew (at first under an agent's supervision, a setting) or as a helper that an agent asks | Stage 12, second part |
 | Notices and flags in the app | Stage 1. On the phone: stage 2 |
 | Public GitHub repo, pull requests as we build, a license | Before stage 1 starts |
-| A how-to guide that explains every screen and what to do there, always at hand and searchable, behind a small "?" and as the first book in Docs *(2026-12-29)* | `2026-12-29-the-guide.md`: the "?" in every screen's top bar and the guide beside the screen, with the first real use of 1b, the book with stage 7, in search and for agents with finding things and stage 12. From then on every screen brings its article |
+| A how-to guide that explains every screen and what to do there, always at hand and searchable, behind a small "?" and as the first book in Docs *(2026-12-29)* | `2026-12-29-the-guide.md`: the "?" in every screen's top bar, the guide beside the screen and its articles at the end of `⌘K` with the first real use of 1b, the book with stage 7, on the search screen and for agents with finding things and stage 12. From then on every screen brings its article |
 | Looks like Linear, just better | Throughout |
 
 ## 1.9 What it has that Linear doesn't
