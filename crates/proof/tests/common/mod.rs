@@ -14,7 +14,8 @@ pub mod timed;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::{PoisonError, RwLock};
 use std::thread;
 
 use nonlinear_core::testing::built;
@@ -32,6 +33,17 @@ pub fn non_program() -> &'static str {
 /// The same for the server.
 pub fn server_program() -> &'static str {
     built(env!("CARGO_BIN_EXE_proof-server"))
+}
+
+/// Held alone while a program is started that goes on for long, and together by the short ones.
+/// On a Mac a pipe can't be made private in one step. A server started right then would hold the
+/// pipe of a `non` as well, and whoever reads what that said would wait until the server ends.
+static STARTS: RwLock<()> = RwLock::new(());
+
+/// Starts a program that goes on beside others.
+pub fn starts_alone(command: &mut Command) -> Child {
+    let _alone = STARTS.write().unwrap_or_else(PoisonError::into_inner);
+    command.spawn().unwrap()
 }
 
 /// Somebody who types `non` in a folder of their own.
@@ -99,7 +111,12 @@ impl Agent {
     }
 
     pub fn says(&self, words: &[&str]) -> Said {
-        let output = self.command(words).output().unwrap();
+        let mut command = self.command(words);
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let starts = STARTS.read().unwrap_or_else(PoisonError::into_inner);
+        let child = command.spawn().unwrap();
+        drop(starts);
+        let output = child.wait_with_output().unwrap();
         Said {
             code: output.status.code(),
             out: String::from_utf8(output.stdout).unwrap(),
