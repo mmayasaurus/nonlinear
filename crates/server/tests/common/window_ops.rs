@@ -5,8 +5,8 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, ChatFind, ChatOp, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, Tuning,
-    WhichAccount, WindowOp,
+    AiProgram, ChatFind, ChatOp, HistoryBy, HookDoes, NewAccount, Newest, Rows, SignInTo, TrashId,
+    TrashKind, Tuning, WhichAccount, WindowOp,
 };
 use serde_json::json;
 
@@ -27,6 +27,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             issue: None,
             before: None,
             limit: 10,
+            by: HistoryBy::Agents,
         },
         WindowOp::ChangesSince { at: 0 },
         WindowOp::SetPref {
@@ -105,6 +106,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             value: json!({ "from": word, "text": word }),
         },
         WindowOp::BeforeJoin { from: 1, into: 2 },
+        // ---- The backups ----
         WindowOp::LookInside {
             backup: format!("/{word}").into(),
         },
@@ -139,6 +141,24 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             account: SECOND,
             moves: Vec::new(),
         },
+        // ---- What the screens read beside the rows ----
+        WindowOp::Alike {
+            team: "TST".into(),
+            title: word.into(),
+            parent: Some("TST-1".into()),
+        },
+        WindowOp::TimeSpent { id: "TST-1".into() },
+        WindowOp::AsText { id: "TST-1".into() },
+        WindowOp::Brain {
+            project: None,
+            before: None,
+            limit: 10,
+        },
+        WindowOp::HasEvent(Newest {
+            event: 1,
+            at: 2,
+            what: word.into(),
+        }),
         WindowOp::Chats(ChatOp::Models),
         WindowOp::Chats(ChatOp::List(ChatFind {
             words: word.into(),
@@ -230,20 +250,25 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::RenameAccount { .. } => 44,
         WindowOp::MoveCrew { .. } => 45,
         WindowOp::RemoveAccount { .. } => 46,
+        WindowOp::Alike { .. } => 47,
+        WindowOp::TimeSpent { .. } => 48,
+        WindowOp::AsText { .. } => 49,
+        WindowOp::Brain { .. } => 50,
+        WindowOp::HasEvent(_) => 51,
         WindowOp::Chats(op) => match op {
-            ChatOp::Models => 47,
-            ChatOp::List(_) => 48,
-            ChatOp::Open { .. } => 49,
-            ChatOp::New { .. } => 50,
-            ChatOp::Say { .. } => 51,
-            ChatOp::GoOn { .. } => 52,
-            ChatOp::AskAgain { .. } => 53,
-            ChatOp::Stop { .. } => 54,
-            ChatOp::Tune { .. } => 55,
-            ChatOp::Model { .. } => 56,
-            ChatOp::Rename { .. } => 57,
-            ChatOp::Usual { .. } => 58,
-            ChatOp::WhoWorks => 59,
+            ChatOp::Models => 52,
+            ChatOp::List(_) => 53,
+            ChatOp::Open { .. } => 54,
+            ChatOp::New { .. } => 55,
+            ChatOp::Say { .. } => 56,
+            ChatOp::GoOn { .. } => 57,
+            ChatOp::AskAgain { .. } => 58,
+            ChatOp::Stop { .. } => 59,
+            ChatOp::Tune { .. } => 60,
+            ChatOp::Model { .. } => 61,
+            ChatOp::Rename { .. } => 62,
+            ChatOp::Usual { .. } => 63,
+            ChatOp::WhoWorks => 64,
         },
     }
 }

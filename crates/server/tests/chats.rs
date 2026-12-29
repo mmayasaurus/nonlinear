@@ -725,7 +725,12 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::ShowFromBefore { .. }
                 | WindowOp::TakeAwayLeftover
                 | WindowOp::BeforeGoingBack { .. }
-                | WindowOp::GoBack { .. } => "nothing",
+                | WindowOp::GoBack { .. }
+                | WindowOp::HasEvent(_)
+                | WindowOp::Brain { .. }
+                | WindowOp::Alike { .. }
+                | WindowOp::TimeSpent { .. }
+                | WindowOp::AsText { .. } => "nothing",
                 WindowOp::Chats(chat) => match chat {
                     ChatOp::New { .. }
                     | ChatOp::Say { .. }
@@ -780,8 +785,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             _ => assert_eq!(after, before, "{op:?}"),
         }
     }
-    assert_eq!(starts, [50, 51, 52, 53]);
-    assert_eq!(asks, [47]);
+    assert_eq!(starts, [55, 56, 57, 58]);
+    assert_eq!(asks, [52]);
 }
 
 async fn stream(s: &Server, page: &Agent, path: &str) -> Body {

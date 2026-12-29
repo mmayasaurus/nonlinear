@@ -52,6 +52,7 @@ export const words = {
   itWas: (what: string) => `${what}.`,
   undo: 'Undo',
   newerChoice: 'You chose something else since then. The newer choice stays.',
+  newerName: 'A newer name is in the field. You can copy the earlier name below.',
   met: (line: string) => `${line} (met)`,
   windowStays: 'This window stays as it is, because something in it isn’t saved yet.',
   /** The two values of a field that somebody else changed first. `name` is the field's. */
