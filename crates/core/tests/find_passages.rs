@@ -665,6 +665,19 @@ fn a_blank_line_after_a_quote_stays_with_it() {
 }
 
 #[test]
+fn a_quoted_sentence_keeps_its_marks_when_a_passage_starts() {
+    for mark in ["> ", "> > ", ">"] {
+        let first = format!("{mark}One sentence.\n");
+        let next = format!("{mark}Another follows.\n");
+        let text = format!("{first}{next}");
+        let p = cut(&text, 3);
+        assert_eq!(p.len(), 2);
+        assert_eq!(p[0].text, first);
+        assert_eq!(p[1].text, next);
+    }
+}
+
+#[test]
 fn a_long_quoted_point_breaks_between_paragraphs() {
     let mut text = String::new();
     for i in 1..=5 {
@@ -673,11 +686,11 @@ fn a_long_quoted_point_breaks_between_paragraphs() {
         }
         for line in 0..8 {
             let mark = if (i, line) == (1, 0) { "> - " } else { ">   " };
-            text.push_str(&format!("{mark}{i} {}\n", "word ".repeat(11)));
+            text.push_str(&format!("{mark}{i} {}\n", "word ".repeat(10)));
         }
     }
     let p = cut(&text, 300);
-    assert!(p[1].text.starts_with(">   4 "));
+    assert_eq!(p[1].at.from as usize, text.find(">   4 ").unwrap());
     whole(&text, 300);
     let p = cut("> - > > one two", 1);
     assert!(

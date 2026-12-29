@@ -71,17 +71,22 @@ fn heading(text: &str, depth: usize) -> Arc<str> {
 fn starts(text: &str) -> impl Iterator<Item = (usize, usize, bool)> {
     let mut inside = false;
     let mut prefix = true;
+    let mut quote = None;
     let mut sentence = false;
     text.grapheme_indices(true)
         .filter_map(move |(at, cluster)| {
             let c = cluster.chars().next()?;
             if c.is_whitespace() {
                 inside = false;
-                prefix |= matches!(c, '\n' | '\r');
+                if matches!(c, '\n' | '\r') {
+                    prefix = true;
+                    quote = None;
+                }
                 return None;
             }
-            // Quoting a paragraph adds marks to each line, but no words.
+            // Keep the quote marks with the first word without counting them as words.
             if prefix && c == '>' {
+                quote.get_or_insert(at);
                 return None;
             }
             // A list mark can stand between two quote marks.
@@ -92,6 +97,7 @@ fn starts(text: &str) -> impl Iterator<Item = (usize, usize, bool)> {
                 return None;
             }
             let half = matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}');
+            let at = quote.take().unwrap_or(at);
             let begins = half || !inside;
             let after = sentence;
             sentence = matches!(c, '.' | '?' | '!');
