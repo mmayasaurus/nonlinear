@@ -347,19 +347,28 @@ test('a floating chat gets another size at its edge, and that is kept', async ({
   await open(page, 'many/runs,second/letter')
   await arrange(page, 'Float over the others')
   await stands(page, [RUNS], ({ height }) => height < 500, 'it floats')
-  const before = await boxOf(page, RUNS)
-  await page.mouse.move(before.x, before.y + 200)
-  await page.mouse.move(before.x - 2, before.y + 200)
-  await page.mouse.down()
-  // Dockview takes the first move only for where it begins. A hand makes many of them.
-  await expect(async () => {
-    await page.mouse.move(before.x - 60, before.y + 200)
-    await page.mouse.move(before.x - 120, before.y + 200)
-    expect((await boxOf(page, RUNS)).width).toBeGreaterThan(before.width + 40)
-  }).toPass()
-  await page.mouse.up()
-  const { width } = await boxOf(page, RUNS)
-  await expect.poll(async () => ((await kept(page)) as { floats: { width: number }[] }).floats[0]?.width ?? 0).toBeGreaterThan(width - 3)
+  const keptWidth = async () => ((await kept(page)) as { floats: { width: number }[] }).floats[0]?.width ?? 0
+  const picture = () => page.evaluate(() => new Promise((then) => requestAnimationFrame(() => requestAnimationFrame(then))))
+  const drag = async (by: number) => {
+    const { x, y } = await boxOf(page, RUNS)
+    await page.mouse.move(x - 2, y + 200)
+    await page.mouse.down()
+    // Dockview takes the first move only for where it begins. The browser makes one of several
+    // that come at once, and then nothing would be left of them.
+    await page.mouse.move(x - 2 + Math.sign(by), y + 200)
+    await picture()
+    await page.mouse.move(x - 2 + by, y + 200)
+    await picture()
+    await page.mouse.up()
+  }
+  await drag(-120)
+  await expect.poll(keptWidth).toBeGreaterThan(600)
+  await drag(200)
+  await expect.poll(keptWidth).toBeLessThan(460)
+  // Never smaller than a chat can be.
+  await drag(400)
+  await expect.poll(keptWidth).toBe(320)
+  await stands(page, [RUNS], ({ width }) => width > 315, 'wide enough')
 })
 
 // ---------------------------------------------------------------- What is kept

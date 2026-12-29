@@ -92,6 +92,9 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
   const hidden = inTabs(view).filter((chat) => wasThere.has(chat))
   const shape = shapeOf(view, hidden)
   const shown = useRef('')
+  /** Lets one that has just begun to float get smaller again by a hand. */
+  const release = useRef(0)
+  useEffect(() => () => { window.clearTimeout(release.current) }, [])
 
   const lay = useEffectEvent(() => {
     if (!api || !box.current) return
@@ -102,6 +105,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
     } else {
       const had = document.activeElement instanceof HTMLElement ? document.activeElement.dataset['line'] : undefined
       shown.current = shape
+      window.clearTimeout(release.current)
       api.fromJSON(page, { reuseExistingPanels: true })
       api.layout(room.width, room.height, true)
       setSizes(api, view)
@@ -110,6 +114,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
       for (const { chat, width, height } of view.page.floats) {
         api.getPanel(String(chat))?.group.api.setConstraints({ minimumWidth: width, minimumHeight: height })
       }
+      release.current = window.setTimeout(() => { setLeast(api, 'floating') }, 100)
       beQuiet(api)
       if (had !== undefined) window.queueMicrotask(() => box.current?.querySelector<HTMLElement>(`[data-line="${had}"]`)?.focus())
     }
