@@ -15,7 +15,10 @@ interface Had {
 
 /** A table goes by its label: what is in it is just what changes. */
 const saidBy = (one: Element) => `${one.tagName} ${one.getAttribute('aria-label') ?? one.textContent}`
-const reachedIn = (box: Element) => [...box.querySelectorAll<HTMLElement>(REACHED)]
+/** What the page itself has put into the text knows by itself where the focus goes. The answer to one
+    question is never that to another, whatever its words are. */
+const isOurs = (one: Element) => one.closest('.markdown-slot') === null
+const reachedIn = (box: Element) => [...box.querySelectorAll<HTMLElement>(REACHED)].filter(isOurs)
 
 /** For a text that is drawn anew when somebody else changes it, as with the marks of a change. A
     link or a table in it that had the focus is another element then, and nothing would have the
@@ -32,7 +35,8 @@ export function useKeepsFocus(returnTo: ReturnTo): RefObject<HTMLDivElement | nu
     if (!around) return
     let had: Had | null = null
     const come = ({ target }: FocusEvent) => {
-      if (!(target instanceof Element)) return
+      had = null
+      if (!(target instanceof Element) || !isOurs(target)) return
       const said = saidBy(target)
       had = { one: target, said, nth: reachedIn(around).filter((one) => saidBy(one) === said).indexOf(target as HTMLElement) }
     }

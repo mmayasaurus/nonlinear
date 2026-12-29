@@ -117,10 +117,16 @@
       text-decoration-style: dotted;
     }
   }
+  .page-beside {
+    position: absolute;
+    left: 0;
+    pointer-events: none;
+  }
   .page-place {
     position: absolute;
     left: -18px;
     width: 3px;
+    height: 100%;
     border-radius: 2px;
     background: var(--acc);
 

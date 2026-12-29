@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { AnyWords } from '../any-words.tsx'
 import type { ChangedPlace } from '../changed.ts'
-import { Markdown } from '../markdown.tsx'
+import { Markdown, type PageHref, type Slot } from '../markdown.tsx'
 import './page.css'
 
 /** Beside a place: a line as high as it, and its number. */
@@ -31,16 +32,17 @@ function besideOf(box: HTMLElement): Beside[] {
   return [...found.values()]
 }
 
-interface ChangedTextProps {
+interface MarkedTextProps {
   text: string
   places: readonly ChangedPlace[]
-  /** What it is the text of, for VoiceOver. */
-  name: string
+  slots?: readonly Slot[]
+  pages?: PageHref | undefined
+  /** What stands beside a place, by its number: "1". */
+  children: (place: string) => ReactNode
 }
 
-/** The text of a page with what somebody has just changed in it. It can only be read: the old
-    words are in it too. */
-export function ChangedText({ text, places, name }: ChangedTextProps) {
+/** A text with marks in it, and with something beside each place that has them. */
+export function MarkedText({ text, places, slots, pages, children }: MarkedTextProps) {
   const box = useRef<HTMLDivElement>(null)
   const [beside, setBeside] = useState<readonly Beside[]>([])
   useLayoutEffect(() => {
@@ -62,16 +64,33 @@ export function ChangedText({ text, places, name }: ChangedTextProps) {
     }
   }, [text, places])
   return (
-    <div className="page-text page-changed" role="group" aria-label={`${name}, the text with the marks`}>
+    <div className="page-changed">
       <div ref={box}>
-        <Markdown text={text} places={places} />
+        <Markdown text={text} places={places} pages={pages} {...(slots && { slots })} />
       </div>
-      {/* VoiceOver hears the number where the words are: "Place 1. New: …" */}
       {beside.map(({ name: number, top, height }) => (
-        <span key={number} className="page-place" aria-hidden="true" style={{ top, height }}>
-          <span>{number}</span>
+        <span key={number} className="page-beside" style={{ top, height }}>
+          <AnyWords inRow>{children(number)}</AnyWords>
         </span>
       ))}
+    </div>
+  )
+}
+
+interface ChangedTextProps extends Omit<MarkedTextProps, 'children'> {
+  /** What it is the text of, for VoiceOver. */
+  name: string
+}
+
+/** The text of a page with what somebody has just changed in it. It can only be read: the old
+    words are in it too. */
+export function ChangedText({ name, ...rest }: ChangedTextProps) {
+  return (
+    <div className="page-text" role="group" aria-label={`${name}, the text with the marks`}>
+      <MarkedText {...rest}>
+        {/* VoiceOver hears the number where the words are: "Place 1. New: …" */}
+        {(number) => <span className="page-place" aria-hidden="true"><span>{number}</span></span>}
+      </MarkedText>
     </div>
   )
 }

@@ -10,7 +10,7 @@ const open = (page: Page, look: Record<string, string> = {}) => openDocs(page, o
 const still = (page: Page, look: Record<string, string> = {}) => openDocs(page, openStill, look)
 async function openDocs<T>(page: Page, how: (page: Page, look: Record<string, string>) => Promise<T>, look: Record<string, string>) {
   const said = await how(page, { only: 'docs', ...look })
-  await expect(look['empty'] === undefined && look['home'] === undefined && page.viewportSize()?.width !== 960 ? tree(page).getByRole('row').first() : page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(look['empty'] === undefined && look['home'] === undefined && look['versions'] === undefined && page.viewportSize()?.width !== 960 ? tree(page).getByRole('row').first() : page.getByRole('heading', { level: 1 })).toBeVisible()
   return said
 }
 const tree = (page: Page) => page.getByRole('treegrid', { name: 'Pages' })
@@ -30,7 +30,9 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
 })
 
-const states: Record<string, string>[] = [{ page: '1' }, { page: 'changed', about: '' }, { empty: '' }, { home: '' }]
+const states: Record<string, string>[] = [
+  { page: '1' }, { page: 'changed', about: '' }, { empty: '' }, { home: '' }, { page: 'both' }, { page: 'out' }, { page: '4' }, { page: 'private' }, { page: '1', versions: '' },
+]
 for (const { theme, mode } of palettes) {
   // The usual theme with every state, and the one with the most colors in all the others.
   test(`${theme}, ${mode}: the pages can be read, and have nothing to complain about`, async ({ page }) => {
@@ -542,8 +544,8 @@ test.describe('about this page', () => {
     await expect(about).toHaveCount(0)
     await expect(button(page, 'About this page')).toHaveAttribute('aria-expanded', 'false')
     await button(page, 'About this page').click()
-    await expect(about.getByRole('heading')).toHaveText(['Here now', 'Pages that link here', 'Earlier versions'])
-    await expect(about).toContainText('What agent-c wrote wasn’t taken')
+    await expect(about.getByRole('heading')).toHaveText(['This page', 'Pages that link here', 'Versions'])
+    await expect(about).toContainText('agent-d changed 3 places')
     await line(page, 'When a claim ends').click()
     await expect(about).toBeVisible()
     await page.mouse.move(5, 5)
@@ -554,6 +556,367 @@ test.describe('about this page', () => {
   test('says so while it is looked up', async ({ page }) => {
     await open(page, { page: '1', about: '', looking: '' })
     await expect(page.getByRole('complementary', { name: 'About this page' })).toHaveAttribute('aria-busy', 'true')
+  })
+})
+
+test.describe('about this page, what can be changed', () => {
+  const about = (page: Page) => page.getByRole('complementary', { name: 'About this page' })
+  const pick = async (page: Page, what: string, choice: string | RegExp) => {
+    await about(page).getByRole('button', { name: new RegExp(what) }).click()
+    await page.getByRole('option', { name: choice }).click()
+  }
+
+  test('says who has it open, also while it is closed', async ({ page }) => {
+    await open(page, { page: 'both' })
+    await expect(page.getByRole('button', { name: 'About this page, agent-d has it open' })).toBeVisible()
+  })
+
+  test('who looks after it is picked, and so is nobody', async ({ page }) => {
+    await open(page, { page: '1', about: '' })
+    await pick(page, 'Looked after by', 'agent-b')
+    await expect(sent(page)).toHaveText(['{"page_owner":{"page":1,"owner":"agent-b"}}'])
+    await expect(page.locator('.docs-page-facts')).toContainText('agent-b’s page')
+    await pick(page, 'Looked after by', 'Nobody')
+    await expect(page.locator('.docs-page-facts')).toContainText('Nobody looks after it')
+  })
+
+  test('until when it is good: a time, a day, or for good', async ({ page }) => {
+    await open(page, { page: '4', about: '' })
+    await pick(page, 'Good until', /^For good/)
+    await expect(sent(page)).toHaveText(['{"check_page":{"page":4,"until":null,"how":""}}'])
+    await expect(page.locator('.docs-page-facts')).toContainText('Checked, for good')
+    await pick(page, 'Good until', /^Until a day/)
+    const days = page.getByRole('dialog', { name: 'Good until' })
+    await expect(days).toBeVisible()
+    await page.keyboard.type('in 5 days')
+    await page.keyboard.press('Enter')
+    await expect(days).toHaveCount(0)
+    await expect(page.locator('.docs-page-facts')).toContainText('Checked, good until')
+    await expect(about(page).getByRole('button', { name: /Good until/ })).toBeFocused()
+  })
+
+  test('only I write here: on and off, and a no takes it back and says why', async ({ page }) => {
+    await open(page, { page: '1', about: '', fails: '' })
+    const only = about(page).getByRole('switch', { name: 'Only I write here' })
+    await only.press('Space')
+    await expect(about(page).getByRole('alert')).toContainText('Nothing was changed.')
+    await expect(only).not.toBeChecked()
+    await meanwhile(page, 'works')
+    await only.press('Space')
+    // It shows at once, and stays.
+    await expect(only).toBeChecked()
+    await expect(about(page).getByRole('alert')).toHaveCount(0)
+    await expect(only).toBeChecked()
+    await expect(sent(page)).toHaveText(['{"only_owner_writes":{"page":1,"isOn":true}}', '{"only_owner_writes":{"page":1,"isOn":true}}'])
+  })
+
+  test('in the smallest window the column has its own way to close it, and the focus goes there and back', async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 640 })
+    await open(page, { page: '1' })
+    await enter(page, 'About this page')
+    await expect(about(page)).toBeVisible()
+    await expect(button(page, 'Close this column')).toBeFocused()
+    await expect(button(page, 'About this page')).toBeHidden()
+    await page.keyboard.press('Enter')
+    await expect(about(page)).toHaveCount(0)
+    await expect(button(page, 'About this page')).toBeFocused()
+  })
+})
+
+test.describe('both changed the same paragraph', () => {
+  const panel = (page: Page) => page.getByRole('region', { name: 'You both changed this paragraph' })
+  const text = (page: Page) => page.getByRole('group', { name: 'How claims work, the text' })
+
+  test('both texts stand where the paragraph is, with what each of them changed', async ({ page }) => {
+    await open(page, { page: 'both' })
+    await expect(panel(page).getByRole('region', { name: 'You' }).locator('mark')).toHaveText([/45$/])
+    await expect(panel(page).getByRole('region', { name: 'agent-d' }).locator('mark')).toHaveText([/A file that changes counts, too\.$/])
+    // Between the paragraph above and the title below, and nowhere twice.
+    const [above, its, below] = await Promise.all([text(page).getByText('A claim means'), panel(page), page.getByRole('heading', { name: 'When it ends' })].map(async (one) => (await one.boundingBox())?.y ?? 0))
+    expect(above ?? 0).toBeLessThan(its ?? 0)
+    expect(its ?? 0).toBeLessThan(below ?? 0)
+    await expect(text(page).locator('p').filter({ hasText: /^A claim ends after .*45 quiet minutes\.$/ })).toHaveCount(1)
+  })
+
+  for (const [answer, how, stays] of [
+    ['Take it', 'take', ['A claim ends after 30 quiet minutes. A file that changes counts, too.']],
+    ['Keep both', 'both', ['A claim ends after 45 quiet minutes.', 'A claim ends after 30 quiet minutes. A file that changes counts, too.']],
+    ['Leave it', 'leave', ['A claim ends after 45 quiet minutes.']],
+  ] as const) {
+    test(`“${answer}”: one press, however often it is pressed, and the focus goes to the name`, async ({ page }) => {
+      await open(page, { page: 'both' })
+      await meanwhile(page, 'holds')
+      await button(page, answer).focus()
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('Enter')
+      await meanwhile(page, 'answers')
+      await expect(panel(page)).toHaveCount(0)
+      await expect(sent(page)).toHaveText([`{"settle_beside":{"id":7,"how":"${how}"}}`])
+      await expect(text(page).locator('.markdown > p:nth-child(n + 2)')).toHaveText([...stays])
+      await expect(title(page, 'How claims work').getByRole('button')).toBeFocused()
+      // Whatever isn't on the page now can still be had.
+      if (how !== 'both') await expect(page.locator('.toast')).toContainText('still in the versions')
+    })
+  }
+
+  test('a no leaves both, and says why', async ({ page }) => {
+    await open(page, { page: 'both', fails: '' })
+    await button(page, 'Take it').click()
+    await expect(panel(page).getByRole('alert')).toContainText('Both are still here.')
+    await expect(button(page, 'Take it')).toBeEnabled()
+  })
+
+  test('after the first of two the other one has the focus, and none of its answers', async ({ page }) => {
+    await open(page, { page: 'both' })
+    await meanwhile(page, 'both-again')
+    await expect(panel(page)).toHaveCount(2)
+    await panel(page).nth(1).getByRole('button', { name: 'Leave it' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(panel(page)).toHaveCount(1)
+    await expect(panel(page)).toBeFocused()
+  })
+
+  test('as text the question stands above it', async ({ page }) => {
+    await open(page, { page: 'both' })
+    await more(page, 'Show as text')
+    await expect(asText(page)).toBeVisible()
+    expect((await panel(page).boundingBox())?.y ?? 9_999).toBeLessThan((await asText(page).boundingBox())?.y ?? 0)
+  })
+})
+
+test.describe('an agent took out what the owner wrote', () => {
+  const gone = (page: Page) => page.getByRole('region', { name: 'What you wrote, and was taken out' })
+
+  test('it is shown where it stood, and one press puts it back', async ({ page }) => {
+    await open(page, { page: 'out' })
+    await expect(page.locator('.docs-strip')).toContainText('agent-e took out 2 paragraphs, 1 minute ago.')
+    await expect(page.locator('.docs-page [role=status]')).toContainText('agent-e took out 2 paragraphs that you wrote.')
+    await expect(gone(page)).toContainText('You wrote this. It isn’t on the page any more.')
+    await expect(gone(page).locator('.markdown p')).toHaveCount(2)
+    await button(page, 'Put them back').click()
+    await expect(sent(page)).toHaveText(['{"take_back_pieces":{"page":3,"version":5}}'])
+    await expect(gone(page)).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'What counts as quiet, the text' })).toContainText('When I’m at lunch, nothing should end.')
+    await expect(title(page, 'What counts as quiet').getByRole('button')).toBeFocused()
+  })
+
+  test('whoever leaves it out can still put it back', async ({ page }) => {
+    await open(page, { page: 'out' })
+    await button(page, 'Leave them out').click()
+    await expect(gone(page)).toHaveCount(0)
+    await expect(page.locator('.toast')).toContainText('What you wrote is still in the versions.')
+    await page.locator('.toast').getByRole('button', { name: 'Put them back' }).click()
+    await expect(sent(page)).toHaveText(['{"leave_out":{"page":3,"version":5}}', '{"take_back_pieces":{"page":3,"version":5}}'])
+    await expect(page.getByRole('group', { name: 'What counts as quiet, the text' })).toContainText('The night counts, too.')
+  })
+
+  test('a no leaves it as it is, and says why', async ({ page }) => {
+    await open(page, { page: 'out', fails: '' })
+    for (const press of ['Put them back', 'Leave them out']) {
+      await button(page, press).click()
+      await expect(page.locator('.docs-changed').getByRole('alert')).toContainText('Nothing was changed.')
+      await expect(gone(page)).toBeVisible()
+      await page.mouse.move(5, 5)
+    }
+  })
+})
+
+test.describe('a page that needs a fresh look', () => {
+  const ask = (page: Page) => page.getByRole('region', { name: 'Is this page still right?' })
+  const wrong = (page: Page) => page.getByRole('region', { name: 'What is wrong with it?' })
+  const how = (page: Page) => page.getByRole('textbox', { name: 'How you know' })
+
+  test('it is right for one more month, with how somebody knows, and no answer is filled', async ({ page }) => {
+    await open(page, { page: '4' })
+    await expect(ask(page)).toContainText(/It was good until \w+ \d+\. Nobody has checked it since\./)
+    await expect(ask(page).locator('.button-primary')).toHaveCount(0)
+    await expect(ask(page).getByRole('radio', { name: '1 month' })).toBeChecked()
+    await how(page).fill('I read it')
+    await button(page, 'Yes, it is still right').focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await expect(ask(page)).toHaveCount(0)
+    await expect(sent(page)).toHaveText([/^{"check_page":{"page":4,"until":"\d{4}-\d\d-\d\d","how":"I read it"}}$/])
+    await expect(page.locator('.docs-page-facts')).toContainText('Checked, good until')
+    await expect(line(page, 'Writing a good brief')).toBeVisible()
+    await expect(title(page, 'Writing a good brief').getByRole('button')).toBeFocused()
+  })
+
+  test('for good, or until a day that is picked and can be changed', async ({ page }) => {
+    await open(page, { page: '4' })
+    await ask(page).getByRole('radio', { name: 'Until a day…' }).click()
+    const days = page.getByRole('dialog', { name: 'Good until' })
+    await expect(days).toBeVisible()
+    // Nothing picked, nothing changed.
+    await page.keyboard.press('Escape')
+    await expect(days).toHaveCount(0)
+    await expect(ask(page).getByRole('radio', { name: '1 month' })).toBeChecked()
+    await ask(page).getByRole('radio', { name: 'Until a day…' }).press('Enter')
+    await expect(days).toBeVisible()
+    await page.keyboard.type('in 5 days')
+    await page.keyboard.press('Enter')
+    await expect(ask(page).getByRole('radio', { name: 'Until a day…' })).toBeChecked()
+    await ask(page).getByRole('button', { name: /^until / }).press('Enter')
+    await expect(days).toBeVisible()
+    await page.keyboard.press('Escape')
+    await ask(page).getByRole('radio', { name: 'For good' }).press('Enter')
+    await expect(ask(page).getByRole('button', { name: /^until / })).toHaveCount(0)
+    await button(page, 'Yes, it is still right').press('Enter')
+    await expect(sent(page)).toHaveText(['{"check_page":{"page":4,"until":null,"how":""}}'])
+  })
+
+  test('it needs work: the words are kept beside the page, which still needs a fresh look', async ({ page }) => {
+    await open(page, { page: '4' })
+    await button(page, 'No, it needs work…').press('Enter')
+    const field = page.getByRole('textbox', { name: 'What is wrong with it?' })
+    await expect(field).toBeFocused()
+    await expect(button(page, 'Only keep my words')).toBeDisabled()
+    await page.keyboard.type('The pages that fit are missing.')
+    // Back and forth, and to another page: nothing of it is gone.
+    await button(page, 'Back').click()
+    await line(page, 'How claims work').click()
+    await line(page, 'Writing a good brief, needs a fresh look').click()
+    await button(page, 'No, it needs work…').click()
+    await expect(field).toHaveValue('The pages that fit are missing.')
+    await button(page, 'Only keep my words').click()
+    await expect(wrong(page)).toHaveCount(0)
+    await expect(sent(page)).toHaveText(['{"needs_work":{"page":4,"words":"The pages that fit are missing."}}'])
+    await expect(page.locator('.docs-needs-work')).toContainText('The pages that fit are missing.')
+    await expect(page.locator('.docs-page-facts')).toContainText('Needs a fresh look')
+    await expect(title(page, 'Writing a good brief').getByRole('button')).toBeFocused()
+  })
+
+  test('an issue is made of it, and the words stay if that is closed without one', async ({ page }) => {
+    await open(page, { page: '4', closes: '' })
+    await button(page, 'No, it needs work…').click()
+    await page.getByRole('textbox', { name: 'What is wrong with it?' }).fill('Too old')
+    await button(page, 'Make an issue of it…').click()
+    await expect(sent(page)).toHaveText(['{"new_issue":{"page":4,"words":"Too old"}}'])
+    await expect(button(page, 'Make an issue of it…')).toBeEnabled()
+    await expect(page.getByRole('textbox', { name: 'What is wrong with it?' })).toHaveValue('Too old')
+  })
+
+  test('a no keeps the question and the words, and "Not now" only closes it until somebody comes back', async ({ page }) => {
+    await open(page, { page: '4', fails: '' })
+    await how(page).fill('I read it')
+    await button(page, 'Yes, it is still right').click()
+    await expect(ask(page).getByRole('alert')).toContainText('It isn’t checked.')
+    await expect(how(page)).toHaveValue('I read it')
+    await button(page, 'Not now').press('Enter')
+    await expect(ask(page)).toHaveCount(0)
+    await expect(title(page, 'Writing a good brief').getByRole('button')).toBeFocused()
+    await line(page, 'How claims work').click()
+    await line(page, 'Writing a good brief, needs a fresh look').click()
+    await expect(how(page)).toHaveValue('I read it')
+  })
+
+  test('if somebody else checks it meanwhile, the words can still be had, and the keys rest', async ({ page }) => {
+    await still(page, { page: '4' })
+    await how(page).focus()
+    await page.keyboard.type('I read')
+    await meanwhile(page, 'checks-4')
+    await until(page, () => expect(ask(page)).toHaveCount(0, { timeout: 1 }))
+    // The rest of the word doesn't press the name.
+    await page.keyboard.press('Enter')
+    await page.clock.runFor(16)
+    await expect(page.getByRole('textbox', { name: 'Name of this page' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('I read')
+  })
+})
+
+test.describe('only me', () => {
+  test('such a page has a group of its own, and says that no agent sees it', async ({ page }) => {
+    await open(page, { page: 'private' })
+    await expect(tree(page).getByRole('row')).toHaveText([/^How claims/, /^When/, /^What counts/, /^Writing/, /^How another/, /^Trackers/, 'Only me', 'What I’m not sure about'])
+    await expect(page.locator('.docs-page-facts')).toContainText('Only me')
+    await expect(page.getByRole('region', { name: 'Who sees this page' })).toContainText('Only you see this page. No agent does, either.')
+    // The keys pass the title of the group by.
+    await line(page, 'Trackers we looked at').focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(line(page, 'What I’m not sure about')).toBeFocused()
+    await button(page, 'Docs').click()
+    await expect(page.getByRole('table').getByRole('row', { name: /What I’m not sure about/ })).toContainText('Only me')
+  })
+
+  test('one question comes before anybody else sees it', async ({ page }) => {
+    await open(page, { page: 'private' })
+    await button(page, 'Change…').press('Enter')
+    await expect(page.getByText('What an agent reads goes to the company behind it.')).toBeVisible()
+    await button(page, 'Keep it for me').press('Enter')
+    await expect(button(page, 'Change…')).toBeFocused()
+    await expect(button(page, 'Let them see it')).toHaveCount(0)
+    await expect(sent(page)).toHaveCount(0)
+    await button(page, 'Change…').press('Enter')
+    await button(page, 'Let them see it').focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('region', { name: 'Who sees this page' })).toHaveCount(0)
+    await expect(sent(page)).toHaveText(['{"private":{"page":12,"isOn":false}}'])
+    await expect(tree(page).getByRole('row', { name: 'Only me', exact: true })).toHaveCount(0)
+    await expect(line(page, 'What I’m not sure about')).toBeVisible()
+    await expect(title(page, 'What I’m not sure about').getByRole('button')).toBeFocused()
+  })
+
+  test('a no says that still nobody else sees it', async ({ page }) => {
+    await open(page, { page: 'private', fails: '' })
+    await button(page, 'Change…').click()
+    await button(page, 'Let them see it').click()
+    await expect(page.getByRole('region', { name: 'Who sees this page' }).getByRole('alert')).toContainText('Still only you see it.')
+  })
+})
+
+test.describe('all versions', () => {
+  const all = (page: Page) => page.getByRole('region', { name: 'Versions of How claims work' })
+  const version = (page: Page, name: string) => page.getByRole('listbox', { name: 'Versions' }).getByRole('option', { name })
+
+  test('an older one stands beside the page as it is now, each with its own words, and who wrote them', async ({ page }) => {
+    await open(page, { page: '1', about: '' })
+    await button(page, 'See all').press('Enter')
+    await expect(all(page)).toBeFocused()
+    await expect(version(page, 'You checked it')).toHaveAttribute('aria-selected', 'true')
+    await expect(all(page).locator('.docs-stretch del')).toHaveText([/has to wait$/])
+    await expect(all(page).locator('.docs-stretch mark')).toHaveText([/is told who has it$/, /Its files still change$/, /It doesn’t end yet$/, /What happens while the Mac sleeps$/])
+    await expect(all(page).getByText('agent-d wrote this')).toHaveCount(3)
+    await expect(button(page, 'New issue')).toHaveClass(/button-secondary/)
+    // What belongs together stands at the same height.
+    for (const what of ['When it ends', 'Still to decide']) {
+      const [left, right] = await all(page).getByRole('heading', { name: what }).all()
+      expect(Math.abs(((await left?.boundingBox())?.y ?? 0) - ((await right?.boundingBox())?.y ?? 99))).toBeLessThan(1)
+    }
+  })
+
+  test('is put back with one press, and the page is there again with the focus on its name', async ({ page }) => {
+    await open(page, { page: '1', versions: '' })
+    await version(page, 'agent-a changed 1 place').click()
+    await button(page, 'Put this one back').focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await expect(title(page, 'How claims work').getByRole('button')).toBeFocused()
+    await expect(sent(page)).toHaveText(['{"put_back":{"page":1,"version":6}}'])
+    await expect(page.locator('.toast')).toContainText('What was there before is still in the versions.')
+  })
+
+  test('a no says why, and the way back leads to the page', async ({ page }) => {
+    await open(page, { page: '1', versions: '', fails: '' })
+    await button(page, 'Put this one back').click()
+    await expect(all(page).getByRole('alert')).toContainText('Nothing was put back.')
+    await version(page, 'agent-d changed 3 places').click()
+    await expect(button(page, 'Put this one back')).toHaveCount(0)
+    await expect(all(page)).toContainText('This is the page as it is now.')
+    await button(page, 'How claims work').press('Enter')
+    await expect(title(page, 'How claims work').getByRole('button')).toBeFocused()
+  })
+
+  test('in the smallest window the list is a menu at the older one', async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 640 })
+    await openGallery(page, { only: 'docs', page: '1', versions: '' })
+    await expect(page.getByRole('listbox', { name: 'Versions' })).toBeHidden()
+    await all(page).getByRole('button', { name: /^Another version than/ }).click()
+    await page.getByRole('menuitemradio', { name: 'You began this page' }).click()
+    await expect(all(page).locator('.docs-versions-head')).toContainText('You began this page')
+    await all(page).getByRole('button', { name: /^Another version than/ }).press('Enter')
+    await page.getByRole('menuitem', { name: 'Back to How claims work' }).click()
+    await expect(title(page, 'How claims work').getByRole('button')).toBeFocused()
   })
 })
 
@@ -642,6 +1005,21 @@ test('in the smallest window either the list or the page shows, and the focus go
   await expect(title(page, 'When a claim ends').getByRole('button')).toBeFocused()
   await button(page, 'No page in the address').click()
   await expect(tree(page)).toBeVisible()
+})
+
+test('in the smallest window a button beside the name shows the list, and the page that was open is marked in it', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, { page: '4' })
+  await enter(page, 'Show the list of pages')
+  await expect(line(page, 'Writing a good brief, needs a fresh look')).toBeFocused()
+  await expect(tree(page).locator('[aria-current]')).toHaveText(/Writing a good brief/)
+  // Also the page that is open already.
+  await page.keyboard.press('Enter')
+  await expect(title(page, 'Writing a good brief').getByRole('button')).toBeFocused()
+  await button(page, 'No page in the address').click()
+  await expect(tree(page).locator('[aria-current]')).toHaveText(/Writing a good brief/)
+  await line(page, 'How claims work').click()
+  await expect(title(page, 'How claims work')).toBeVisible()
 })
 
 test('a page that takes a moment has the focus once it is there, in the smallest window', async ({ page }) => {

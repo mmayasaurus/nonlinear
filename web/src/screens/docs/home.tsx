@@ -19,7 +19,7 @@ import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import type { PageLine } from './made-of.ts'
 import { fromTop, insideOf, inTree } from './tree.ts'
-import { needsCheck, stateInTable, whoIs } from './words.ts'
+import { needsCheck, onlyMe, stateInTable, whoIs } from './words.ts'
 import './docs.css'
 
 export interface DocsProps {
@@ -185,8 +185,8 @@ interface RowProps extends Pick<DocsProps, 'ownerName' | 'faceOf'> {
   today: string
 }
 
-function Row({ page: { id, name, owner, at, checked }, inside, href, project, today, ownerName, faceOf }: RowProps) {
-  const { says, icon, color } = stateInTable(checked, today)
+function Row({ page: { id, name, owner, at, checked, private: isPrivate }, inside, href, project, today, ownerName, faceOf }: RowProps) {
+  const { says, icon, color } = isPrivate ? onlyMe : stateInTable(checked, today)
   return (
     <tr data-key={id} tabIndex={-1}>
       <th scope="row">

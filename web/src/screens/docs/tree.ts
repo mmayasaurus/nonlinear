@@ -31,6 +31,12 @@ export function inTree(pages: readonly PageLine[]): readonly Branch[] {
   return top
 }
 
+/** The pages of a list: those that others see, too, and below them the owner's own. Each part is
+    a tree by itself, so a page never stands under one that somebody else can't see. */
+export function inGroups(pages: readonly PageLine[]): { shared: readonly Branch[]; own: readonly Branch[] } {
+  return { shared: inTree(pages.filter((page) => !page.private)), own: inTree(pages.filter((page) => page.private)) }
+}
+
 /** The pages from top to bottom, as the tree shows them. */
 export function fromTop(tree: readonly Branch[]): PageLine[] {
   return tree.flatMap(({ page, inside }) => [page, ...fromTop(inside)])
@@ -53,9 +59,4 @@ export function nextTo(tree: readonly Branch[], id: number): PageLine[] {
   const goes = new Set([id, ...insideOf(tree, id).map((page) => page.id)])
   const at = all.findIndex((page) => page.id === id)
   return [...all.slice(at + 1), ...all.slice(0, Math.max(at, 0)).reverse()].filter(({ id: one }) => !goes.has(one))
-}
-
-/** The first of them: the one below, else the one above. */
-export function afterGone(tree: readonly Branch[], id: number): PageLine | undefined {
-  return nextTo(tree, id)[0]
 }

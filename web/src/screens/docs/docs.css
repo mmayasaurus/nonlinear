@@ -59,6 +59,13 @@
       color: var(--ink);
     }
   }
+  .docs-tree-title {
+    padding: 18px 10px 6px;
+    outline: none;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 500;
+  }
   .docs-list-foot {
     display: flex;
     flex-direction: column;
@@ -94,6 +101,11 @@
     max-width: 638px;
     margin: 0 auto;
     padding-inline: 7px;
+  }
+
+  /* Only where there is no room for the list beside the page. */
+  .docs-page-list {
+    display: none;
   }
 
   .docs-name {
@@ -147,6 +159,32 @@
   .docs-page-more {
     display: flex;
   }
+  .docs-about-button {
+    display: flex;
+
+    .button[aria-expanded='true'] {
+      background: var(--sel);
+      --ko: var(--sel);
+      color: var(--ink);
+      font-weight: 600;
+    }
+  }
+  .docs-needs-work {
+    display: flex;
+    gap: 9px;
+    margin: -8px 0 20px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+
+    svg {
+      flex: none;
+      margin-top: 2px;
+      color: var(--mut);
+    }
+  }
+  .docs-page .were-writing {
+    margin-bottom: 20px;
+  }
   .docs-goes-along,
   .docs-goes-back {
     display: block;
@@ -168,6 +206,19 @@
     background: var(--soft);
     --ko: var(--soft);
     line-height: 1.45;
+
+    &[data-quiet] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+  }
+  .docs-strip-icon {
+    display: flex;
+    color: var(--acc);
+
+    [data-quiet] > & {
+      color: var(--mut);
+    }
   }
   .docs-strip-says {
     flex: 1 1 200px;
@@ -188,6 +239,184 @@
     margin-left: 14px;
     color: var(--mut);
     font-size: 13px;
+  }
+
+  /* What the page asks. */
+  .docs-panel {
+    margin-bottom: 20px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+    outline-offset: -2px;
+    overflow: hidden;
+    color: var(--ink);
+    font-family: var(--font-app);
+    font-size: 14px;
+    line-height: 1.45;
+
+    h3 {
+      font-size: 15px;
+      font-weight: 700;
+    }
+  }
+  .docs-panel-inside {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 15px 18px 17px;
+
+    h3 + p {
+      margin-top: -11px;
+    }
+    h3 + .field {
+      margin-top: -5px;
+    }
+  }
+  .docs-panel-note {
+    margin-top: -3px;
+    color: var(--mut);
+  }
+  .docs-panel-no {
+    padding: 0 18px 15px;
+  }
+  .docs-answers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .docs-check-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 0;
+
+    + .docs-check-line {
+      margin-top: -5px;
+    }
+  }
+  .docs-check-label {
+    flex: none;
+    width: 104px;
+    font-weight: 600;
+  }
+  .docs-check-for {
+    display: flex;
+  }
+  .docs-check-until {
+    margin-left: 12px;
+    color: var(--mut);
+  }
+  .docs-check-how {
+    flex: 1;
+    min-width: 200px;
+  }
+
+  .docs-only-me {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 8px 9px 18px;
+    background: var(--well);
+    --ko: var(--well);
+
+    > span {
+      flex: 1;
+    }
+    .button[aria-expanded='true'] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+  }
+  .docs-only-me-ask {
+    border-top: 1px solid var(--line);
+  }
+
+  .docs-both-title {
+    padding: 11px 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  .docs-both {
+    display: flex;
+
+    > section {
+      flex: 1;
+      min-width: 0;
+      padding: 14px 18px 17px;
+
+      + section {
+        border-left: 1px solid var(--line);
+      }
+    }
+    .docs-about-who {
+      margin-bottom: 9px;
+    }
+    small {
+      display: block;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .docs-both-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px 10px 18px;
+    border-top: 1px solid var(--line);
+    background: var(--well);
+    --ko: var(--well);
+
+    > span {
+      flex: 1;
+    }
+  }
+
+  .docs-left-out {
+    margin-bottom: 20px;
+    padding: 12px 18px 15px;
+    border: 1.5px dashed var(--mut);
+    border-radius: 9px;
+    color: var(--mut);
+    font-size: 16px;
+    line-height: 1.6;
+
+    > p {
+      margin-bottom: 7px;
+      color: var(--ink);
+      font-family: var(--font-app);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .markdown p {
+      margin-bottom: 10px;
+    }
+    .markdown > :last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  .docs-properties {
+    margin-bottom: 18px;
+    padding: 7px 16px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+
+    > div {
+      display: flex;
+      align-items: baseline;
+      min-height: 26px;
+      line-height: 26px;
+    }
+    dt {
+      flex: none;
+      width: 92px;
+      color: var(--mut);
+    }
+    dd {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
   }
 
   .docs-not-saved {
@@ -227,7 +456,7 @@
 
   /* ---------- About this page ---------- */
   .docs-about {
-    flex: 0 0 232px;
+    flex: 0 0 256px;
     display: flex;
     min-width: 0;
     border-left: 1px solid var(--line);
@@ -240,8 +469,9 @@
     outline-offset: -2px;
     line-height: 1.4;
 
-    section + section {
-      margin-top: 22px;
+    section + section,
+    section + .docs-about-note {
+      margin-top: 20px;
       padding-top: 18px;
       border-top: 1px solid var(--line);
     }
@@ -258,6 +488,46 @@
       display: block;
       color: var(--mut);
       font-size: 13px;
+    }
+  }
+  .docs-about-close {
+    display: none;
+  }
+  [data-close] > ul {
+    gap: 0;
+  }
+  .docs-about-fact {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+
+    > span:first-child {
+      flex: 1;
+      color: var(--mut);
+    }
+    strong {
+      font-weight: 500;
+    }
+    .picker-plain {
+      max-width: 100%;
+      margin-left: 0;
+    }
+    .picker-button {
+      padding: 0 2px 0 6px;
+    }
+    .picker-words {
+      color: var(--ink);
+    }
+  }
+  .docs-about-switch {
+    padding-top: 6px;
+
+    .switch-field {
+      margin-left: -6px;
+    }
+    small {
+      margin-top: 1px;
     }
   }
   .docs-about-who {
@@ -299,8 +569,215 @@
     .docs-page-scroll {
       padding: 18px 45px 40px;
     }
+    .docs-page-inside {
+      position: relative;
+    }
+    .docs-page-list {
+      position: absolute;
+      left: -31px;
+      top: 1px;
+      display: block;
+    }
+    /* The column has its own way to close it, and there is no room for both. */
+    .docs-page[data-about] {
+      .docs-page-scroll {
+        padding: 18px 13px 40px 39px;
+      }
+      .docs-about-button {
+        display: none;
+      }
+    }
+    .docs-about {
+      position: relative;
+    }
+    .docs-about-close {
+      position: absolute;
+      right: 14px;
+      top: 18px;
+      display: block;
+    }
     .docs-name {
       font-size: 27px;
+    }
+  }
+
+  /* ---------- All versions of a page ---------- */
+  .docs-versions {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    outline: none;
+  }
+  .docs-versions-list {
+    flex: 0 0 262px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    padding-top: 14px;
+    border-right: 1px solid var(--line);
+
+    > .button {
+      max-width: calc(100% - 20px);
+      margin-left: 10px;
+      padding: 0 10px;
+      overflow: hidden;
+    }
+    .pane-list-around {
+      flex: 1;
+      align-self: stretch;
+      border: 0;
+    }
+  }
+  .docs-versions-back {
+    display: flex;
+    transform: rotate(180deg);
+  }
+  .docs-versions-down {
+    display: flex;
+    transform: rotate(90deg);
+  }
+  .docs-version {
+    min-width: 0;
+    line-height: 1.4;
+
+    strong {
+      font-weight: 600;
+    }
+    small {
+      display: block;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .docs-versions-both {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  /* The older one has 13 pixels less, because the other one has room for a face beside its places. */
+  .docs-versions-head,
+  .docs-stretch {
+    display: grid;
+    grid-template-columns: calc(50% - 6.5px) calc(50% + 6.5px);
+
+    > div {
+      min-width: 0;
+      padding-inline: 26px 22px;
+
+      + div {
+        padding-left: 38px;
+        border-left: 1px solid var(--line);
+      }
+    }
+  }
+  .docs-versions-head > div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 62px;
+    padding-block: 6px;
+    border-bottom: 1px solid var(--line);
+    line-height: 1.35;
+
+    > span {
+      flex: 1;
+      min-width: 0;
+    }
+    small {
+      display: block;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .docs-versions-title {
+    display: flex;
+    align-items: center;
+    font-size: 15px;
+
+    /* The list is beside it. */
+    .button {
+      display: none;
+    }
+  }
+  .docs-versions-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    outline-offset: -2px;
+
+    > div {
+      min-height: 100%;
+      display: grid;
+    }
+  }
+  .docs-stretches {
+    display: flex;
+    flex-direction: column;
+
+    /* The line between the two goes on to the end. */
+    &::after {
+      content: '';
+      flex: 1;
+      margin-left: calc(50% - 6.5px);
+      border-left: 1px solid var(--line);
+    }
+    .page-text {
+      padding-block: 8px;
+      font-size: 15px;
+      line-height: 1.55;
+    }
+    > :first-child > .page-text {
+      padding-top: 18px;
+    }
+    .markdown-title {
+      margin-top: 8px;
+      font-size: 17px;
+    }
+    table {
+      font-size: 14px;
+      line-height: 1.35;
+    }
+    :is(th, td) {
+      padding: 7px 11px;
+    }
+  }
+  .docs-stretch-by {
+    position: absolute;
+    left: -28px;
+    top: 2px;
+    display: flex;
+    pointer-events: auto;
+  }
+  .docs-versions-says {
+    padding: 18px 26px;
+    color: var(--mut);
+  }
+  .docs-versions-foot {
+    padding: 12px 26px 14px;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 13px;
+  }
+  @container screen (max-width: 860px) {
+    .docs-versions-list {
+      display: none;
+    }
+    .docs-versions-title .button {
+      display: inline-flex;
+      height: 24px;
+      padding: 0 6px;
+    }
+    .docs-versions-head,
+    .docs-stretch {
+      > div {
+        padding-inline: 18px 14px;
+
+        + div {
+          padding-left: 34px;
+        }
+      }
     }
   }
 

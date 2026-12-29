@@ -14,6 +14,10 @@ export interface ChangedPlace {
   was: string | null
   /** What stands there now. `null`: nothing, it was taken out. */
   now: string | null
+  /** For two texts side by side, of which each shows only its own words. `new`: what is gone
+      isn't put in, because it stands in the other one. `gone`: this is the older text, so the
+      words that only it has are crossed out. `was` is what stands in the other one then. */
+  shows?: 'new' | 'gone'
 }
 
 export interface Run {
@@ -123,6 +127,8 @@ interface Spot {
   /** All of it was taken out: what stood there. */
   out: string | null
   was: string | null
+  /** The words that only this text has are those that are gone. */
+  isOld: boolean
   isSaid: boolean
 }
 
@@ -151,8 +157,8 @@ function spotsIn(text: string, places: readonly ChangedPlace[]): Spot[] {
   const starts = startsOf(text)
   return places.flatMap((place, i): Spot[] => {
     if (!isThere(place, text, starts)) return []
-    const { line, was, now } = place
-    const spot = { name: String(i + 1), line, end: line, fresh: [], gone: [], out: null, was, isSaid: false } satisfies Spot
+    const { line, was, now, shows } = place
+    const spot = { name: String(i + 1), line, end: line, fresh: [], gone: [], out: null, was: shows ? null : was, isOld: shows === 'gone', isSaid: false } satisfies Spot
     if (now === null) return [{ ...spot, out: was }]
     const end = line + now.replace(/\n$/, '').split('\n').length
     const [fresh, gone]: [Spot['fresh'], Spot['gone']] = [[], []]
@@ -164,10 +170,12 @@ function spotsIn(text: string, places: readonly ChangedPlace[]): Spot[] {
         // A word that only became bold isn't gone. In code every sign counts.
         const next = runs[i + 1]
         const isSame = next?.kind === 'new' && !isCode(now) && plainWords(next.text) === words
-        if (words !== '' && !isSame) gone.push({ at, words })
+        if (words !== '' && !isSame && !shows) gone.push({ at, words })
         continue
       }
-      if (run.kind === 'new' && run.text.trim() !== '') fresh.push({ from: at, to: at + run.text.length })
+      // Without the blanks around it: a mark on them only looks as if something were missing.
+      const [before = ''] = /^\s*/.exec(run.text) ?? []
+      if (run.kind === 'new' && run.text.trim() !== '') fresh.push({ from: at + before.length, to: at + run.text.trimEnd().length })
       at += run.text.length
     }
     return [{ ...spot, end, fresh, gone }]
@@ -189,7 +197,11 @@ function placeName(spot: Spot): string {
   return `Place ${spot.name}. `
 }
 const goneIn = (spot: Spot, value: string) => wrapped('del', [unseen(`${placeName(spot)}Gone: `), words(value), unseen('.')], { className: 'changed-gone' })
-const freshIn = (spot: Spot, inside: Piece) => wrapped('mark', [unseen(`${placeName(spot)}New: `), inside], { className: 'changed-new' })
+/** What only this text has. In the older one of two that is what is gone by now. */
+const freshIn = (spot: Spot, inside: Piece, more?: Record<string, string>) =>
+  spot.isOld
+    ? wrapped('del', [unseen(`${placeName(spot)}Gone: `), inside], { className: 'changed-gone', ...more })
+    : wrapped('mark', [unseen(`${placeName(spot)}New: `), inside], { className: 'changed-new', ...more })
 
 const code = (source: string): Piece => {
   const lines = source.replace(/\n$/, '').split('\n').slice(1)
@@ -253,7 +265,7 @@ function codeMarked(piece: Piece, spots: readonly Spot[]): Piece[] {
   const isFresh = spot.fresh.some((one) => one.from < to && one.to > from)
   if (!isFresh && gone.length === 0) return [piece]
   const was = spot.was !== null && spot.line === line && isCode(spot.was) ? [codeGone(spot, spot.was)] : gone.map(({ words }) => goneIn(spot, words))
-  return [...was, wrapped('mark', [unseen(`${placeName(spot)}New: `), piece], { className: 'changed-new', dataChanged: spot.name })]
+  return [...was, freshIn(spot, piece, { dataChanged: spot.name })]
 }
 
 /** The children of the last piece of a place that begins before this point. */

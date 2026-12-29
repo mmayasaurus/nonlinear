@@ -180,3 +180,37 @@ test('on any page the marks change nothing but themselves', () => {
   }
   expect(marks).toBeGreaterThan(80)
 })
+
+test('of two texts side by side each marks only its own words', () => {
+  const was = 'Anyone after that has to wait.'
+  const now = 'Anyone after that is told who has it.'
+  const older = drawn(was, [{ line: 0, was: now, now: was, shows: 'gone' }])
+  expect(all(older, 'del')).toEqual(['has to wait'])
+  expect(all(older, 'mark')).toEqual([])
+  expect(older.replace(/<[^>]*>/g, '')).toContain('Place 1. Gone: has to wait')
+  const newer = drawn(now, [{ line: 0, was, now, shows: 'new' }])
+  expect(all(newer, 'mark')).toEqual(['is told who has it'])
+  expect(all(newer, 'del')).toEqual([])
+  // A row that only the older one has, and a block of code.
+  expect(all(drawn(text, [{ line: 6, was: null, now: '| The work is finished | The issue goes to review |', shows: 'gone' }]), 'del')).toEqual(['The work is finished', 'The issue goes to review'])
+  expect(all(drawn('```\na\n```', [{ line: 0, was: null, now: '```\na\n```', shows: 'gone' }]).replace(/\n/g, ' '), 'del').join('')).toContain('<pre>')
+})
+
+test('what the page puts into a text stands at its line, and in the place of a paragraph', () => {
+  const slot = (line: number, now: string | null, key = 'a') => ({ key, line, now, show: `(slot ${key})` })
+  const order = (html: string) => html.replace(/<span class="unseen">[^<]*<\/span>/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
+  const put = (...slots: ReturnType<typeof slot>[]) => {
+    renew()
+    return order(renderToStaticMarkup(<Markdown text={text} slots={slots} />))
+  }
+  expect(put(slot(0, `${FIRST}is told who has it.`))).toMatch(/^ \(slot a\) When it ends/)
+  // Only a part of a piece, or a row: that stays, and the slot comes below.
+  expect(put(slot(7, '| Its files still change | It doesn’t end yet |'))).toMatch(/Its files still change.*The claim ends \(slot a\) The notes stay/)
+  // What is gone stood between two pieces, or at the end.
+  expect(put(slot(2, null))).toMatch(/who has it\. \(slot a\) When it ends/)
+  expect(put(slot(1, null, 'a'), slot(1, null, 'b'))).toMatch(/who has it\. \(slot a\) \(slot b\) When it ends/)
+  expect(put(slot(40, null))).toMatch(/Mac sleeps \(slot a\) $/)
+  // A text that gets no format has it above.
+  renew()
+  expect(order(renderToStaticMarkup(<Markdown text={'word '.repeat(12_000)} slots={[slot(0, null)]} />))).toMatch(/^\(slot a\)/)
+})
