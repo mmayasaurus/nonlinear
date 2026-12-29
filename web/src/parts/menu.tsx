@@ -29,7 +29,7 @@ import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { AnyWords } from './any-words.tsx'
 import { Lead } from './button.tsx'
-import { reasonOf, restKeys, useHanging, useHasGoneOn, type ReturnTo } from './hanging.ts'
+import { reasonOf, restKeys, useHanging, type ReturnTo } from './hanging.ts'
 import { useLinks, whereTo } from './link.tsx'
 import { Words } from './long-words.tsx'
 import type { CanBeOff } from './off.tsx'
@@ -438,7 +438,6 @@ export function SubMenu({ label, icon, note, right, off, width = 220, ...list }:
 /** The window of a menu beside another one. It closes when its line goes off. */
 function Beside({ isOff, width, children }: { isOff: boolean; width: number; children: ReactNode }) {
   const state = use(OverlayTriggerStateContext)
-  const hasGoneOn = useHasGoneOn(state?.isOpen ?? false)
   const close = useEffectEvent(() => {
     if (!state?.isOpen) return
     restKeys()
@@ -454,10 +453,12 @@ function Beside({ isOff, width, children }: { isOff: boolean; width: number; chi
       crossOffset={-7}
       style={{ width }}
       restoreFocus={({ defaultTarget }) => {
-        if (hasGoneOn()) return document.body
+        // If the menu around it has gone too, that one gives the focus back. It knows where to, and
+        // whether somebody has gone on.
+        if (!defaultTarget?.closest('.pop, .pop-alone')) return document.body
         // The line can't have the focus while it is off, but the menu around it can. React
         // Aria itself would only ask that menu for the line again.
-        const menu = isOff ? defaultTarget?.closest<HTMLElement>('[role=menu]') : null
+        const menu = isOff ? defaultTarget.closest<HTMLElement>('[role=menu]') : null
         menu?.focus()
         return menu ?? defaultTarget
       }}
