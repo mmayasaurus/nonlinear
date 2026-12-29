@@ -1692,12 +1692,44 @@ for wf in "$root/.github/workflows/ci.yml" "$root/.github/workflows/try.yml"; do
     status=1; out="$wf"
     fail "$wf must call scripts/rust-part.sh"
   fi
+done
+
+night="$root/.github/workflows/night.yml"
+for wf in "$root/.github/workflows/ci.yml" "$root/.github/workflows/try.yml" "$night"; do
   bad_uses="$(grep -E '^[[:space:]]*-?[[:space:]]*uses:' "$wf" | grep -vE '@[0-9a-f]{40}([[:space:]]|#|$)' || true)"
   if [ -n "$bad_uses" ]; then
     status=1; out="$bad_uses"
     fail "$wf must pin every action to a 40-hex commit SHA"
   fi
 done
+
+if ! grep -qx 'permissions:' "$night" || ! grep -qx '  contents: read' "$night" ||
+   grep -Eq ':[^[:alnum:]]*write|^[[:space:]]+permissions:' "$night"; then
+  status=1; out="$night"
+  fail "Give Night only read access to the repository"
+fi
+
+# Read continued lines together so both names in a pair are checked.
+# shellcheck disable=SC2162
+while read command _ crate target names; do
+  [ "$command" = run ] || continue
+  file="$root/crates/$crate/tests/$target"
+  status=1; out="$file.rs"
+  grep -qF '#[test]' "$file.rs" || fail "Check the test program $target in scripts/night.sh"
+  for name in $names; do
+    [ "$name" != --ignored ] || continue
+    source="$file.rs"
+    if [[ "$name" == *::* ]]; then source="$file/${name%%::*}.rs"; fi
+    grep -qF "fn ${name##*::}(" "$source" || fail "Check the test $name in scripts/night.sh"
+  done
+done < "$scripts/night.sh"
+
+# Cargo exits successfully when a filter matches nothing.
+printf '%s\n' '#!/bin/sh' 'echo "test result: ok. 0 passed; 0 failed"' >"$tmp/cargo"
+chmod +x "$tmp/cargo"
+status=0
+out="$(PATH="$tmp:$PATH" "$scripts/night.sh" chats 1 2>&1)" || status=$?
+[ "$status" -eq 1 ] || fail "Night must fail when no test ran"
 
 ci="$root/.github/workflows/ci.yml"
 if ! grep -qF "always() && (needs.guards.result != 'success' || needs.guards.outputs.papers != 'true')" "$ci" ||

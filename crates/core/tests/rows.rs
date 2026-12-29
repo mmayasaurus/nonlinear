@@ -413,11 +413,7 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
-        ..ProptestConfig::with_cases(32)
-    })]
+    #![proptest_config(common::proptest_cases(32))]
 
     #[test]
     fn a_row_says_the_same_as_the_whole_issue(
