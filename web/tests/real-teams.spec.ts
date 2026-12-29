@@ -151,7 +151,7 @@ test.describe('projects', () => {
     // The window has gone, so the bar at the edge says it, and the words are still a draft.
     await button(page, 'Look at it').click()
     await expect(page.getByText('The test said no.')).toBeVisible()
-    expect(JSON.stringify(await nonlinear.call({ window: 'drafts' }))).toContain('Day shift')
+    await expect.poll(async () => JSON.stringify(await nonlinear.call({ window: 'drafts' }))).toContain('Day shift')
   })
 
   test('its settings are saved one by one, a second window follows, and two at once are asked about', async ({ nonlinear, openWindow }) => {
@@ -176,6 +176,52 @@ test.describe('projects', () => {
     await expect(both).toContainText('Pleasant all day.')
     await expect(both).toContainText('Calm at night.')
     expect((await projectNow(nonlinear, id))?.goal).toBe('Pleasant all day.')
+  })
+
+  test('⌘Z takes back what was changed in its settings, before anything older, and names it on the page of an issue', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const issue = await file(nonlinear.call, 'Dye the wool', { project: id })
+    const priority = async () => (await nonlinear.call({ view: { id: issue } })).priority
+    const undo = async () => {
+      await page.locator('main').focus()
+      await page.keyboard.press('Meta+z')
+    }
+    const page = await openWindow({ path: `/issue/${issue}` })
+    await page.locator('[data-fact=priority]').getByRole('button').click()
+    await page.getByRole('option', { name: 'High' }).click()
+    await expect.poll(priority).toBe(2)
+    await page.getByRole('link', { name: 'Look and feel' }).first().click()
+    await heading(page, 'Look and feel').getByRole('button').click()
+    await inMenu(page, 'Settings of this project').click()
+    await expect(heading(page, 'Settings of Look and feel')).toBeVisible()
+    await page.getByRole('radio', { name: 'Paused' }).click()
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.state).toBe('paused')
+    await field(page, 'Name').fill('Look')
+    // The answer to this one is still on its way when somebody presses ⌘Z.
+    const letGo = await holdAnswer(page, '"field":"name"')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.name).toBe('Look')
+    await page.getByRole('link', { name: 'All issues' }).first().click()
+    await expect(heading(page, 'All issues')).toBeVisible()
+    await undo()
+    letGo()
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.name).toBe('Look and feel')
+    expect(await projectNow(nonlinear, id)).toMatchObject({ state: 'paused' })
+
+    await page.locator(`[data-issue="${issue}"]`).focus()
+    await page.keyboard.press('Enter')
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
+    await undo()
+    const elsewhere = page.getByRole('alertdialog', { name: 'Undo a change that isn’t on this page?' })
+    await expect(elsewhere).toContainText('The last change of this window was on no issue: The state of Look and feel was changed.')
+    await away(page)
+    await elsewhere.getByRole('button', { name: 'Undo it' }).click()
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.state).toBe('planned')
+    await expect(elsewhere).toHaveCount(0)
+    expect(await priority()).toBe(2)
+    // Then the one before it, which is on this page.
+    await undo()
+    await expect.poll(priority).toBe(0)
   })
 
   test('what a reload finds half written is still there, and each refusal is said', async ({ nonlinear, openWindow }) => {

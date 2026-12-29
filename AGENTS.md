@@ -708,7 +708,8 @@ made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a 
 - **After a change:** `useUndoing()` from `./shell/undoing.tsx`. `changed(text, events, issues)` says
   it with an "Undo", for whatever doesn't show where it was pressed. `undo(event, together)` is for a
   line of the history, and asks first if it takes back more than that line says.
-  `noted(events, issues)` is for a change that shows by itself: ⌘Z takes it back too. Give
+  `noted(events, issues, text)` is for a change that shows by itself: ⌘Z takes it back too. `text`
+  says what was changed if it is no issue, and `onSent` of `useField` hands you what a field sends. Give
   `sent(answer)` each of these calls at once, so that ⌘Z waits for it and doesn't take back the
   change before. ⌘Z never touches a change that this window didn't make.
 - **An issue that goes to another team** gets another ID and is the same issue. Its screen goes on,
