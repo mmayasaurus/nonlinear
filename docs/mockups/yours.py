@@ -159,15 +159,18 @@ def LookSeaGlass(): return bothsides("Sea Glass", "sea", "Yarn", ROUND)
 
 # ------------------------------------------------ The same issues, seen in six ways
 VIEWS = [("board", "board", "Board", "FlagsBoard"), ("list", "list", "List", "FlagsList"), ("calendar", "calendar", "Calendar", "PlanCalendar"), ("table", "table", "Table", "PlanTable"), ("timeline", "timeline", "Timeline", "PlanTimeline"), ("map", "map", "Map", "PlanMap")]
-def views(p, on, small=False, extra=""):
-    """The bar over the issues. In the smallest window only the view that is on says its name. `extra`: what only this view has to set."""
+def views(p, on, small=False, extra="", display=""):
+    """The bar over the issues. In the smallest window only the view that is on says its name. `extra`: what only this view has to set. `display`: what is open under Display."""
     def v(k, ic, l, to):
         here = k == on
         return f'<a href="{to}.dc.html" {"aria-current=\"page\"" if here else ""} aria-label="{l}" style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 {9 if small else 10}px; border-radius: 6px; {"background: var(--card); --ko: var(--card); box-shadow: 0 0 0 1px var(--line); font-weight: 600" if here else MUT}">{p.ic(ic, 16)}{l if here or not small else ""}</a>'
     b = lambda ic, l: f'<button style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: none; {MUT}; font-weight: 500">{p.ic(ic, 16)}{l}</button>'
-    return f'<div style="display: flex; align-items: center; gap: 8px; padding: 10px 18px"><div style="--ko: var(--well); display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--well)">{"".join(v(*x) for x in VIEWS)}</div>{extra}<div style="margin-left: auto; display: flex; gap: 2px">{b("filter", "Filter")}{b("display", "Display")}</div></div>'
-def seen(p, on, inner, small=False, extra=""):
-    return sidebar(p, "board", small) + main(projhead(p, "issues", small) + views(p, on, small, extra) + inner)
+    six = "".join(v(*x) for x in VIEWS)  # first, because an icon is listed where it first comes up
+    sieve, shown = b("filter", "Filter"), b("display", "Display")
+    if display: shown = f'<span style="position: relative; display: flex">{shown.replace("<button ", "<button aria-expanded=" + chr(34) + "true" + chr(34) + " ", 1).replace(f"background: none; {MUT}; font-weight: 500", "background: var(--sel); --ko: var(--sel); font-weight: 600", 1)}{display}</span>'
+    return f'<div style="display: flex; align-items: center; gap: 8px; padding: 10px 18px"><div style="--ko: var(--well); display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--well)">{six}</div>{extra}<div style="margin-left: auto; display: flex; gap: 2px">{sieve}{shown}</div></div>'
+def seen(p, on, inner, small=False, extra="", display=""):
+    return sidebar(p, "board", small) + main(projhead(p, "issues", small) + views(p, on, small, extra, display) + inner)
 def turner(p, t, name):
     """A heading with a step back and a step on, and the way to today."""
     turn = lambda l, way: f'<button aria-label="{l}" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}"><span style="display: flex; transform: rotate({way}deg)">{p.ic("chevron", 16)}</span></button>'
@@ -183,8 +186,8 @@ HAS_ = {14: "Merino", 15: "Jacob", 28: "Madder", 34: "Niddy", 21: "Weld", 12: "S
 DUES = {1: [22], 3: [24], 7: [32], 10: [30], 14: [29], 17: [20], 21: [3], 24: [21, 23], 28: [14, 15, 12], 29: [28, 6], 30: [34, 9, 33, 37], 31: [35], 35: [36], 36: [17], 38: [13]}
 # week: (first column, how many, which project, what it says)
 BANDS = {2: [(1, 6, 0, "Claims and status, from December 14")], 3: [(0, 7, 0, "")], 4: [(0, 7, 0, "Claims and status, until January 3")], 5: [(0, 1, 0, ""), (1, 6, 1, "Phone app, from January 4")]}
-def PlanCalendar():
-    p = Page()
+def monthgrid(p, dues=DUES, bands=BANDS, now=26, late_on=24, aim=33, opened=0, over=""):
+    """December 2026. `now`: today. `aim`: the day that something is held over. `opened`: the day whose "more" was pressed, and `over` is what it opens."""
     def one(n, high):
         """`high`: there is room for a second line."""
         st = KIND(n)
@@ -197,27 +200,38 @@ def PlanCalendar():
         for i in range(7):
             d = w * 7 + i - 1  # December 1 is a Tuesday, so the first Sunday is November 29
             real = 30 + d if d < 1 else d if d < 32 else d - 31
-            far, today, aim = d < 1 or d > 31, d == 26, d == 33
-            ns = DUES.get(d, [])
+            far, today, here = d < 1 or d > 31, d == now, d == aim
+            ns = dues.get(d, [])
             show, more = (ns, 0) if len(ns) < 4 else (ns[:2], len(ns) - 2)
-            look = "background: var(--acc); color: var(--onacc); font-weight: 700" if today else MUT if far or d < 26 else "font-weight: 600"
+            look = "background: var(--acc); color: var(--onacc); font-weight: 700" if today else MUT if far or d < now else "font-weight: 600"
             num = f'<span style="display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 4px; box-sizing: border-box; border-radius: 11px; {look}; font-size: 13px">{"Jan " if d == 32 else ""}{real}</span>'
-            late = '<span style="font-size: 13px; font-weight: 600; color: var(--prog)">2 late</span>' if d == 24 else ""
-            room = '<span style="flex: none; height: 20px"></span>' if w in BANDS else ""
-            rest = f'<button style="align-self: flex-start; height: 20px; margin-left: 1px; padding: 0 5px; border: 0; border-radius: 5px; background: none; font-size: 13px; font-weight: 600; color: var(--acc)">{more} more</button>' if more else ""
-            drop = '<span style="margin: 2px 3px 0; padding: 4px 7px; border-radius: 6px; font-size: 13px; font-weight: 600; background: var(--soft)">Due January 2</span>' if aim else ""
+            late = '<span style="font-size: 13px; font-weight: 600; color: var(--prog)">2 late</span>' if d == late_on else ""
+            room = '<span style="flex: none; height: 20px"></span>' if w in bands else ""
+            rest = f'<button {"aria-expanded=" + chr(34) + "true" + chr(34) + " " if d == opened else ""}style="align-self: flex-start; height: 20px; margin-left: 1px; padding: 0 5px; border: 0; border-radius: 5px; background: {"var(--sel)" if d == opened else "none"}; font-size: 13px; font-weight: 600; color: var(--acc)">{more} more</button>' if more else ""
+            drop = '<span style="margin: 2px 3px 0; padding: 4px 7px; border-radius: 6px; font-size: 13px; font-weight: 600; background: var(--soft)">Due January 2</span>' if here else ""
             ground = f"background: var(--{'well' if far else 'panel'})"
             cells.append(f'<div role="gridcell" aria-label="{"January" if d > 31 else "November" if d < 1 else "December"} {real}" style="min-width: 0; box-sizing: border-box; padding: 4px 4px 0; display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--line){"; border-left: 1px solid var(--line)" if i else ""}; {ground}"><span style="flex: none; display: flex; align-items: center; justify-content: space-between; padding-right: 3px; height: 22px">{num}{late}</span>{room}{"".join(one(n, len(ns) < 3) for n in show)}{rest}{drop}</div>')
-        bars = "".join(f'<span style="position: absolute; top: 28px; left: calc(100% / 7 * {a} + {0 if a == 0 else 4}px); width: calc(100% / 7 * {n} - {0 if a + n == 7 and a == 0 else 4}px); height: 18px; box-sizing: border-box; padding: 0 8px; display: flex; align-items: center; gap: 6px; border-radius: {"0" if a == 0 else "6px"} {"0 0" if a + n == 7 else "6px 6px"} {"0" if a == 0 else "6px"}; background: color-mix(in srgb, var({PROJ[c][1]}) 16%, var(--panel)); font-size: 13px; font-weight: 600; white-space: nowrap">{wave(PROJ[c][1], 14) + t if t else ""}</span>' for a, n, c, t in BANDS.get(w, []))
-        weeks.append(f'<div role="row" style="position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr))">{"".join(cells)}{bars}{aimed if w == 4 else ""}</div>')
+        bars = "".join(f'<span style="position: absolute; top: 28px; left: calc(100% / 7 * {a} + {0 if a == 0 else 4}px); width: calc(100% / 7 * {n} - {0 if a + n == 7 and a == 0 else 4}px); height: 18px; box-sizing: border-box; padding: 0 8px; display: flex; align-items: center; gap: 6px; border-radius: {"0" if a == 0 else "6px"} {"0 0" if a + n == 7 else "6px 6px"} {"0" if a == 0 else "6px"}; background: color-mix(in srgb, var({PROJ[c][1]}) 16%, var(--panel)); font-size: 13px; font-weight: 600; white-space: nowrap">{wave(PROJ[c][1], 14) + t if t else ""}</span>' for a, n, c, t in bands.get(w, []))
+        weeks.append(f'<div role="row" style="position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr))">{"".join(cells)}{bars}{aimed if w == 4 and aim else ""}</div>')
     names = "".join(f'<span role="columnheader" style="padding: 0 0 6px 8px; font-size: 13px; font-weight: 500; {MUT}">{d}</span>' for d in ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"))
-    grid = f'<div role="grid" aria-label="December 2026" style="flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line)"><div role="row" style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr))">{names}</div>{"".join(weeks)}</div>'
-    loose = lambda n, note="", gone=False: f'<a {issue_link(n)} style="display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; border: 1px {"dashed" if gone else "solid"} var(--line); border-radius: 8px; background: var(--card); --ko: var(--card); line-height: 1.3{"; opacity: .4" if gone else ""}">{p.st(KIND(n), 16)}<span style="font-weight: 500">{NAME(n)}{note}</span></a>'
-    late = lambda n: loose(n, '<br><span style="font-size: 13px; font-weight: 600; color: var(--prog)">2 days late</span>')
+    side_by = "; position: relative" if over else ""
+    return f'<div role="grid" aria-label="December 2026" style="flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line){side_by}"><div role="row" style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr))">{names}</div>{"".join(weeks)}{over}</div>'
+def loose(p, n, note="", gone=False):
+    """An issue as a small card: in the list at the side, and while it is held."""
+    return f'<a {issue_link(n)} style="display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; border: 1px {"dashed" if gone else "solid"} var(--line); border-radius: 8px; background: var(--card); --ko: var(--card); line-height: 1.3{"; opacity: .4" if gone else ""}">{p.st(KIND(n), 16)}<span style="font-weight: 500">{NAME(n)}{note}</span></a>'
+def dateless(p, late_=(21, 23), rows=(19, 16, 25), n=9, gone=19):
+    """The list at the side: what is late, and what has no date. `gone`: the one that is held right now."""
+    late = lambda n: loose(p, n, '<br><span style="font-size: 13px; font-weight: 600; color: var(--prog)">2 days late</span>')
     head = lambda t, n: f'<h3 style="margin: 0; display: flex; justify-content: space-between; font-size: 14px; font-weight: 700">{t}<span style="font-weight: 400; {MUT}">{n}</span></h3>'
-    side = f'<aside aria-label="Late, and without a date" style="flex: none; width: 246px; box-sizing: border-box; padding: 2px 16px 0; display: flex; flex-direction: column; gap: 8px">{head("Late", 2)}{late(21)}{late(23)}<div style="height: 8px"></div>{head("Without a date", 9)}<span style="display: flex; align-items: center; gap: 8px; height: 32px; box-sizing: border-box; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; {MUT}">{p.ic("search", 15)}Find one</span>{loose(19, gone=True)}{loose(16)}{loose(25)}<button style="align-self: flex-start; padding: 2px 0; border: 0; background: none; font-weight: 600; color: var(--acc)">6 more</button><p style="margin: 4px 0 0; font-size: 13px; line-height: 1.6; {MUT}">Drag one onto a day, or choose it, press {kbd("D")} and say when.</p></aside>'
-    held = f'<div style="position: absolute; z-index: 2; left: 1084px; top: 741px; width: 214px; border-radius: 8px; box-shadow: 0 12px 28px rgba(10, 14, 20, .26); transform: rotate(-2deg)">{loose(19).replace("var(--line)", "var(--acc)", 1)}</div>'
-    bar = f'<div style="display: flex; align-items: center; gap: 2px; padding: 2px 18px 12px 12px">{turner(p, "December 2026", "month")}<span style="margin-left: 14px">{seg(p, "Month", "Month", "Week")}</span></div>'
+    more = f'<button style="align-self: flex-start; padding: 2px 0; border: 0; background: none; font-weight: 600; color: var(--acc)">{n - len(rows)} more</button>' if n > len(rows) else ""
+    return f'<aside aria-label="Late, and without a date" style="flex: none; width: 246px; box-sizing: border-box; padding: 2px 16px 0; display: flex; flex-direction: column; gap: 8px">{head("Late", len(late_))}{"".join(map(late, late_))}<div style="height: 8px"></div>{head("Without a date", n)}<span style="display: flex; align-items: center; gap: 8px; height: 32px; box-sizing: border-box; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; {MUT}">{p.ic("search", 15)}Find one</span>{"".join(loose(p, x, gone=x == gone) for x in rows)}{more}<p style="margin: 4px 0 0; font-size: 13px; line-height: 1.6; {MUT}">Drag one onto a day, or choose it, press {kbd("D")} and say when.</p></aside>'
+def calendarbar(p, t, on):
+    return f'<div style="display: flex; align-items: center; gap: 2px; padding: 2px 18px 12px 12px">{turner(p, t, on.lower())}<span style="margin-left: 14px">{seg(p, on, "Month", "Week")}</span></div>'
+def PlanCalendar():
+    p = Page()
+    grid, side = monthgrid(p), dateless(p)
+    held = f'<div style="position: absolute; z-index: 2; left: 1084px; top: 741px; width: 214px; border-radius: 8px; box-shadow: 0 12px 28px rgba(10, 14, 20, .26); transform: rotate(-2deg)">{loose(p, 19).replace("var(--line)", "var(--acc)", 1)}</div>'
+    bar = calendarbar(p, "December 2026", "Month")
     return screen("Calendar", p, seen(p, "calendar", bar + f'<div style="flex: 1; min-height: 0; display: flex">{grid}{side}</div>') + held)
 
 # ------------------------------------------------ Table, with fields of one's own
@@ -226,7 +240,8 @@ HELPS = {"A lot": "--done", "Some": "--rev", "A little": "--mut"}
 ROWS = [("progress", [(21, "Dec 24", "A lot", 12, True), (14, "Dec 28", "A lot", 6, False), (15, "Dec 28", "", 4, True), (34, "Dec 30", "Some", 3, False), (33, "Dec 30", "A little", 2, False)]),
         ("review", [(12, "Dec 28", "Some", 5, True), (28, "Dec 29", "A lot", 8, False), (9, "Dec 30", "A little", 3, True)]),
         ("todo", [(23, "Dec 24", "Some", 2, False), (37, "Dec 30", "A little", 4, False), (35, "Dec 31", "A lot", 2, True), (36, "Jan 4", "Some", 1, True), (17, "Jan 5", "A lot", 4, False), (13, "Jan 7", "A lot", 9, True), (19, "", "Some", 3, False)])]
-def tablebody(p, small=False, editing=True):
+def tablebody(p, small=False, editing=True, groups=ROWS, late="Dec 24", picked=(), over=None):
+    """`picked`: the rows that are ticked. `over`: (issue, what is open under its cell "How much it helps")."""
     cols = "34px minmax(0, 1fr) 122px 76px 112px 66px 40px" if small else "38px 68px minmax(0, 1fr) 118px 112px 80px 166px 118px 128px 36px"
     def h(t, ic="", sort=False):
         arrow = f'<span aria-label="sorted" style="display: flex; transform: rotate(90deg); color: var(--ink)">{p.ic("chevron", 13)}</span>' if sort else ""
@@ -236,26 +251,27 @@ def tablebody(p, small=False, editing=True):
     head = f'<div role="row" style="display: grid; grid-template-columns: {cols}; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line)">{"".join(heads)}</div>'
     cell = lambda inner, extra="": f'<span role="gridcell" style="min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 10px; border-left: 1px solid var(--line); {extra}">{inner}</span>'
     out = []
-    for st, rows in ROWS:
+    for st, rows in groups:
         sums = f"{sum(r[3] for r in rows)} hours saved"
         out.append(f'<h2 style="--ko: var(--well); margin: 0; display: flex; align-items: center; gap: 9px; height: {32 if small else 35}px; padding: 0 12px; background: var(--well); border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 600"><span style="display: flex; transform: rotate(90deg); {MUT}">{p.ic("chevron", 13)}</span>{p.st(st)}{STAT[st][0]}<span style="font-weight: 400; {MUT}">{len(rows)}</span><span style="margin-left: auto; font-size: 13px; font-weight: 400; {MUT}">{sums}</span></h2>')
         for n, due, helps, hours, first in rows:
-            here = editing and n == 15
+            asks = over and n == over[0]
+            here = editing and n == 15 or asks
             name = HAS_.get(n)
             face = f"{p.av(name, 20)}{name}" if name else f'<span style="{MUT}">Nobody yet</span>'
             opts = "".join(menuline(dot(c), x, kbd(str(i + 1)), on=i == 0) for i, (x, c) in enumerate(HELPS.items()))
-            menu = f'<span role="listbox" aria-label="How much it helps" style="{POP}; position: absolute; z-index: 3; top: calc(100% + 4px); left: -1px; width: 208px; display: block">{opts}<span style="display: block; margin: 5px 4px; border-top: 1px solid var(--line)"></span>{menuline(p.ic("plus", 16, MUT), "Another choice…")}</span>' if here else ""
-            pill = f'<span style="{MUT}">Pick one</span>' if here else f'<span style="display: inline-flex; align-items: center; gap: 7px; white-space: nowrap">{dot(HELPS[helps])}{helps}</span>' if helps else ""
-            cells = [f'<span style="display: grid; place-items: center">{tick(p, False)}</span>',
+            menu = f'<span role="listbox" aria-label="How much it helps" style="{POP}; position: absolute; z-index: 3; top: calc(100% + 4px); left: -1px; width: 208px; display: block">{opts}<span style="display: block; margin: 5px 4px; border-top: 1px solid var(--line)"></span>{menuline(p.ic("plus", 16, MUT), "Another choice…")}</span>' if here and not asks else over[1] if asks else ""
+            pill = f'<span style="{MUT}">Pick one</span>' if here and not asks else f'<span style="display: inline-flex; align-items: center; gap: 7px; white-space: nowrap">{dot(HELPS[helps])}{helps}</span>' if helps else ""
+            cells = [f'<span style="display: grid; place-items: center">{tick(p, n in picked)}</span>',
                      "" if small else cell(f"NON-{n}", f"font-size: 13px; {MUT}; border-left: 0"),
                      cell(f'<span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500">{NAME(n)}</span>', "border-left: 0" if small else ""),
                      "" if small else cell(p.st(KIND(n), 16) + STAT[KIND(n)][0], "white-space: nowrap"),
                      cell(face, "white-space: nowrap"),
-                     cell(due or f'<span style="{MUT}">None</span>', "white-space: nowrap" + ("; font-weight: 600; color: var(--prog)" if due == "Dec 24" else "")),
+                     cell(due or f'<span style="{MUT}">None</span>', "white-space: nowrap" + ("; font-weight: 600; color: var(--prog)" if due == late else "")),
                      cell(pill + menu, "position: relative; outline: 2px solid var(--acc); outline-offset: -2px; background: var(--card)" if here else ""),
                      cell(str(hours), "justify-content: flex-end; font-variant-numeric: tabular-nums"),
                      "" if small else cell(tick(p, first), "justify-content: center")]
-            out.append(f'<div role="row" style="position: relative; {"z-index: 2; " if here else ""}display: grid; grid-template-columns: {cols}; height: {34 if small else 37}px; border-bottom: 1px solid var(--line)">{"".join(cells)}</div>')
+            out.append(f'<div role="row" style="position: relative; {"z-index: 2; " if here else ""}display: grid; grid-template-columns: {cols}; height: {34 if small else 37}px; border-bottom: 1px solid var(--line){"; background: var(--soft); --ko: var(--soft)" if n in picked else ""}">{"".join(cells)}</div>')
     return f'<div role="grid" aria-label="Issues" style="flex: 1; min-height: 0; overflow: hidden">{head}{"".join(out)}</div>'
 def PlanTable(small=False):
     p = Page()
@@ -281,40 +297,58 @@ def FieldNew():
 # ------------------------------------------------ Timeline
 PX, LEFT, NOW = 11, 334, 19  # pixels for a day, the width of the names, and today. Day 0 is December 7
 # project, its color, from, to, how much is done, open or folded, what it says, [(issue, from or None, to)], how many without dates
-LINES = [("Claims and status", "--prog", 7, 27, .62, True, "Until January 3", [(21, 9, 17), (14, 14, 21), (15, 16, 21), (28, 17, 22), (34, 18, 23), (35, 22, 24), (36, None, 28)], 9),
+# An issue can say more: "late" (how much), "soft" (nobody planned a beginning, so it is the day somebody began), or anything beside its bar.
+LINES = [("Claims and status", "--prog", 7, 27, .62, True, "Until January 3", [(21, 9, 17, {"late": "2 days late"}), (14, 14, 21), (15, 16, 21), (28, 17, 22), (34, 18, 23), (35, 22, 24), (36, None, 28, {"says": "Due January 4, nobody has begun"})], 9),
          ("Phone app", "--rev", 28, 63, 0, True, "Until February 8", [(18, 28, 38), (40, 36, 50), (41, 48, 63)], 0),
          ("Look and feel", "--merg", 21, 49, .2, True, "Until January 25", [(26, 21, 33), (42, 14, 23)], 0),
          ("GitHub", "--done", -4, 14, 1, False, "Finished on December 21", [], 0), ("Rooms", "--ask", 44, 64, 0, False, "Until February 9", [], 0)]
-def PlanTimeline(**how):
-    """`how`: another look for the whole window, as screen() takes it."""
-    p = Page()
+MONTHS = [("December 2026", 0), ("January", 25), ("February", 56)]
+MONDAYS = [(0, 7), (7, 14), (14, 21), (21, 28), (28, 4), (35, 11), (42, 18), (49, 25), (63, 8), (70, 15)]
+def timegrid(p, lines=LINES, px=PX, left_=LEFT, now_=NOW, day=26, months_=MONTHS, days=MONDAYS, cuts=range(7, 81, 7), wide=None, shade=()):
+    """`px`: pixels for a day. `now_`: today, counted from the first day, which is number `day` of its month. `cuts`: where a thin line stands. `wide`: how many days there is room for. What begins later is named at the edge. `shade`: days on a quiet ground."""
+    LEFT, PX, NOW = left_, px, now_
     x = lambda d: LEFT + d * PX
     rows = []
     row_ = lambda name, bar, pad: f'<div role="row" style="position: relative; height: 37px; box-sizing: border-box; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent)">{bar}<span style="position: absolute; z-index: 2; inset: 0 auto 0 0; width: {LEFT}px; box-sizing: border-box; padding: 0 12px 0 {pad}px; display: flex; align-items: center; gap: 9px; border-right: 1px solid var(--line); background: var(--panel)">{name}</span></div>'
     beside = lambda left, t, look=MUT: f'<span style="position: absolute; z-index: 1; left: {left}px; top: 4px; display: flex; align-items: center; gap: 6px; height: 28px; padding-right: 5px; background: var(--panel); font-size: 13px; white-space: nowrap; {look}">{t}</span>'
-    for name, c, a, b, part, opened, words, issues, loose in LINES:
-        left, wide = x(max(a, 0)), (b - max(a, 0)) * PX
-        bar = f'<span style="position: absolute; left: {left}px; top: 8px; width: {wide}px; height: 22px; box-sizing: border-box; border: 1.5px solid var({c}); border-radius: {"0 7px 7px 0" if a < 0 else "7px"}; overflow: hidden; background: color-mix(in srgb, var({c}) 12%, var(--panel))"><span style="position: absolute; inset: 0 auto 0 0; width: {part * 100:.0f}%; background: color-mix(in srgb, var({c}) 38%, var(--panel))"></span></span>'
-        bar += beside(left + wide + 10, words + (f", {part * 100:.0f}% done" if 0 < part < 1 else ""))
+    for name, c, a, b, part, opened, words, issues, loose in lines:
+        fold_ = f'<span style="display: flex; transform: rotate({90 if opened else 0}deg); {MUT}">{p.ic("chevron", 14)}</span>{wave(c, 18)}<strong>{name}</strong>' if wide else ""
+        if wide and a >= wide:
+            rows.append(row_(fold_, f'<span style="position: absolute; right: 14px; top: 4px; display: flex; align-items: center; gap: 6px; height: 28px; font-size: 13px; {MUT}">{words}{p.ic("chevron", 13)}</span>', 12)); continue
+        left, long = x(max(a, 0)), (min(b, wide or b) - max(a, 0)) * PX
+        ends = bool(wide) and b > wide  # it goes on beyond the edge
+        bar = f'<span style="position: absolute; left: {left}px; top: 8px; width: {long}px; height: 22px; box-sizing: border-box; border: 1.5px solid var({c}); border-radius: {"0 7px 7px 0" if a < 0 else "7px 0 0 7px" if ends else "7px"}; overflow: hidden; background: color-mix(in srgb, var({c}) 12%, var(--panel))"><span style="position: absolute; inset: 0 auto 0 0; width: {part * 100 * (b - max(a, 0)) / (long / PX) if ends else part * 100:.0f}%; background: color-mix(in srgb, var({c}) 38%, var(--panel))"></span></span>'
+        said = words + (f", {part * 100:.0f}% done" if 0 < part < 1 else "")
+        if "<" in words: said = f"<span>{said}</span>"  # so that all of it is one line of words
+        bar += f'<span style="position: absolute; z-index: 1; left: {left + 12}px; top: 8px; height: 22px; font-size: 13px; line-height: 22px; font-weight: 600; white-space: nowrap">{said}</span>' if ends else beside(left + long + 10, said)
         rows.append(row_(f'<span style="display: flex; transform: rotate({90 if opened else 0}deg); {MUT}">{p.ic("chevron", 14)}</span>{wave(c, 18)}<strong>{name}</strong>', bar, 12))
-        for n, s, e in issues if opened else []:
+        for n, s, e, *more in issues if opened else []:
+            more = more[0] if more else {}
             st, sc, face = KIND(n), STAT[KIND(n)][1], HAS_.get(n)
             if s is None:
-                mark = f'<span style="position: absolute; left: {x(e) - 6}px; top: 13px; width: 11px; height: 11px; box-sizing: border-box; border: 2px solid var({sc}); border-radius: 2px; transform: rotate(45deg); background: var(--panel)"></span>' + beside(x(e) + 15, "Due January 4, nobody has begun")
+                mark = f'<span style="position: absolute; left: {x(e) - 6}px; top: 13px; width: 11px; height: 11px; box-sizing: border-box; border: 2px solid var({sc}); border-radius: 2px; transform: rotate(45deg); background: var(--panel)"></span>' + beside(x(e) + 15, more["says"])
             else:
-                mark = f'<span style="position: absolute; left: {x(s)}px; top: 11px; width: {(e - s) * PX}px; height: 15px; box-sizing: border-box; border-radius: 5px; border: 1px solid var({sc}); background: color-mix(in srgb, var({sc}) 30%, var(--panel))"></span>'
-                if n == 21: mark += f'<span style="position: absolute; left: {x(e)}px; top: 18px; width: {(NOW - e) * PX}px; border-top: 2px dashed var(--prog)"></span>' + beside(x(NOW) + 10, "2 days late", "font-weight: 600; color: var(--prog)")
-                else: mark += beside(x(e) + 9, p.av(face, 18) + face if face else "Nobody yet")
+                mark = f'<span style="position: absolute; left: {x(s)}px; top: 11px; width: {(e - s) * PX}px; height: 15px; box-sizing: border-box; border-radius: 5px; border: 1px {"dashed" if more.get("soft") else "solid"} var({sc}); background: color-mix(in srgb, var({sc}) {12 if more.get("soft") else 30}%, var(--panel))"></span>'
+                if "late" in more: mark += f'<span style="position: absolute; left: {x(e)}px; top: 18px; width: {(NOW - e) * PX}px; border-top: 2px dashed var(--prog)"></span>' + beside(x(NOW) + 10, more["late"], "font-weight: 600; color: var(--prog)")
+                else: mark += beside(x(e) + 9, (p.av(face, 18) + face if face else "Nobody yet") + (f", {more['says']}" if "says" in more else ""))
             rows.append(row_(f'{p.st(st, 16)}<span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{NAME(n)}</span>', mark, 38))
         if loose and opened: rows.append(row_(f'<span style="display: flex; {MUT}">{p.ic("calendar", 16)}</span><button style="padding: 0; border: 0; background: none; font-weight: 500; {MUT}">{loose} without dates</button>', "", 38))
-    weeks = "".join(f'<span style="position: absolute; left: {x(d) + 5}px; bottom: 5px; font-size: 13px; {MUT}">{t}</span>' for d, t in [(0, 7), (7, 14), (14, 21), (21, 28), (28, 4), (35, 11), (42, 18), (49, 25), (63, 8), (70, 15)])
-    months = "".join(f'<span style="position: absolute; left: {x(d) + 5}px; top: 6px; font-size: 14px; font-weight: 700">{t}</span>' for t, d in (("December 2026", 0), ("January", 25), ("February", 56)))
-    head = f'<div style="position: relative; height: 52px; box-sizing: border-box; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line)">{months}{weeks}<span style="position: absolute; left: {x(NOW)}px; bottom: 4px; transform: translateX(-50%); padding: 0 8px; border-radius: 10px; background: var(--acc); color: var(--onacc); font-size: 13px; font-weight: 700; line-height: 20px">26</span></div>'
-    rules = "".join(f'<span style="position: absolute; top: 0; bottom: 0; left: {x(d)}px; border-left: 1px solid color-mix(in srgb, var(--line) 60%, transparent)"></span>' for d in range(7, 81, 7))
+    weeks = "".join(f'<span style="position: absolute; left: {x(d) + 5}px; bottom: 5px; font-size: 13px; {MUT}">{t}</span>' for d, t in days)
+    months = "".join(f'<span style="position: absolute; left: {x(d) + 5}px; top: 6px; font-size: 14px; font-weight: 700">{t}</span>' for t, d in months_)
+    head = f'<div style="position: relative; height: 52px; box-sizing: border-box; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line)">{months}{weeks}<span style="position: absolute; left: {x(NOW)}px; bottom: 4px; transform: translateX(-50%); padding: 0 8px; border-radius: 10px; background: var(--acc); color: var(--onacc); font-size: 13px; font-weight: 700; line-height: 20px">{day}</span></div>'
+    rules = "".join(f'<span style="position: absolute; top: 0; bottom: 0; left: {x(d)}px; border-left: 1px solid color-mix(in srgb, var(--line) 60%, transparent)"></span>' for d in cuts)
+    rules = "".join(f'<span style="position: absolute; top: 0; bottom: 0; left: {x(d)}px; width: {PX}px; background: var(--well)"></span>' for d in shade) + rules
     now = f'<span style="position: absolute; top: 0; bottom: 0; left: {x(NOW) - 1}px; border-left: 2px solid var(--acc)"></span>'
-    grid = f'<div role="grid" aria-label="Timeline" style="flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden">{head}<div style="position: relative; flex: 1; min-height: 0; overflow: hidden">{rules}{now}<div style="position: relative">{"".join(rows)}</div></div></div>'
-    bar = f'<div style="display: flex; align-items: center; gap: 2px; padding: 2px 18px 12px 12px">{turner(p, "December to February", "month")}<span style="margin-left: 14px">{seg(p, "Month", "Week", "Month", "Quarter")}</span><span style="margin-left: auto; font-size: 13px; {MUT}">Drag a bar to move it, or its end to give it more time.</span></div>'
-    top_ = f'<header style="display: flex; align-items: center; gap: 14px; min-height: 57px; box-sizing: border-box; padding: 12px 18px; border-bottom: 1px solid var(--line)"><h1 style="margin: 0; font-size: 17px; font-weight: 700">All issues</h1><span style="{MUT}">5 projects</span><button style="{PRIM}; margin-left: auto">{p.ic("plus", 16)}New issue</button></header>'
+    return f'<div role="grid" aria-label="Timeline" style="flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden">{head}<div style="position: relative; flex: 1; min-height: 0; overflow: hidden">{rules}{now}<div style="position: relative">{"".join(rows)}</div></div></div>'
+def timebar(p, t, on, hint="Drag a bar to move it, or its end to give it more time."):
+    said = f'<span style="margin-left: auto; font-size: 13px; {MUT}">{hint}</span>' if hint else ""
+    return f'<div style="display: flex; align-items: center; gap: 2px; padding: 2px 18px 12px 12px">{turner(p, t, on.lower())}<span style="margin-left: 14px">{seg(p, on, "Week", "Month", "Quarter")}</span>{said}</div>'
+def allhead(p, sub="5 projects"):
+    return f'<header style="display: flex; align-items: center; gap: 14px; min-height: 57px; box-sizing: border-box; padding: 12px 18px; border-bottom: 1px solid var(--line)"><h1 style="margin: 0; font-size: 17px; font-weight: 700">All issues</h1><span style="{MUT}">{sub}</span><button style="{PRIM}; margin-left: auto">{p.ic("plus", 16)}New issue</button></header>'
+def PlanTimeline(**how):
+    """`how`: another look for the whole window, as screen() takes it."""
+    p = Page()
+    grid, bar, top_ = timegrid(p), timebar(p, "December to February", "Month"), allhead(p)
     return screen("Timeline", p, sidebar(p, "list") + main(top_ + views(p, "timeline") + bar + grid), **how)
 
 # ------------------------------------------------ Map of what waits for what
@@ -323,9 +357,16 @@ BW, BH = 190, 86
 SPOTS = {21: (28, 216, "chain"), 33: (264, 128, "chain"), 34: (500, 216, "chain"), 35: (736, 128, "chain"), 36: (972, 216, "chain"), 19: (264, 330, ""), "WEB-12": (500, 26, "else"),
          14: (28, 462, ""), 17: (264, 462, ""), 25: (500, 520, ""), 15: (28, 580, ""), 12: (736, 462, ""), 23: (972, 462, "")}
 TIES = [(21, 33), (33, 34), (34, 35), (35, 36), (21, 19), (14, 17), (17, 25), (15, 25), (12, 23), ("WEB-12", 35)]
-def mapbody(p):
+CHAIN = (21, 33, 34, 35, 36)
+def mapnote(p, head, t, more="", wide=330):
+    return f'<div style="{POP}; position: absolute; left: 28px; top: 22px; width: {wide}px; padding: 11px 14px 12px; box-shadow: 0 4px 14px rgba(10, 14, 20, .1)"><p style="margin: 0; display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 700"><span style="width: 24px; height: 4px; border-radius: 2px; background: var(--acc)"></span>{head}</p><p style="margin: 4px 0 0; line-height: 1.45; {MUT}">{t}</p>{more}</div>'
+FIRSTNOTE = ("Longest chain, 5 steps", "It begins with NON-21, and that one is stuck. Once it moves, 5 other issues can follow.")
+ALONE = "8 more issues wait for nothing, and nothing waits for them. Draw a line from one issue to another, and it waits."
+def mapbody(p, spots=SPOTS, ties_=TIES, chain=CHAIN, note=None, foot=ALONE, box_=(BW, BH), face_=None, over=""):
+    """`spots`: (left, top, kind), or for an issue that these drawings don't have, also (mark, name, what stands under it). `face_`: draws one box in another way, or gives nothing. `over`: what else lies on it."""
+    SPOTS, TIES, (BW, BH) = spots, ties_, box_
     def tie(a, b):
-        (ax, ay, ak), (bx, by, bk) = SPOTS[a], SPOTS[b]
+        (ax, ay, ak, *_), (bx, by, bk, *_) = SPOTS[a], SPOTS[b]
         x1, y1, x2, y2 = ax + BW, ay + BH / 2, bx - 10, by + BH / 2
         if b == 25: y2 += 14 if a == 15 else -14
         if (a, b) == ("WEB-12", 35): y2 -= 22
@@ -334,18 +375,19 @@ def mapbody(p):
         return f'<path d="M{x1} {y1}C{m} {y1} {m} {y2} {x2} {y2}" fill="none" style="stroke: {c}" stroke-width="{w}" {more}></path><path d="M{x2 - 1} {y2 - 6}l10 6-10 6z" style="fill: {c}"></path>'
     ties = f'<svg width="1194" height="740" viewBox="0 0 1194 740" aria-hidden="true" style="position: absolute; left: 0; top: 0">{"".join(tie(*t) for t in reversed(TIES))}</svg>'
     def box(n):
-        x, y, k = SPOTS[n]
+        x, y, k, *_ = SPOTS[n]
+        if face_ and face_(n): return face_(n)
         place = f"position: absolute; left: {x}px; top: {y}px; width: {BW}px; height: {BH}px; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; display: flex; flex-direction: column; gap: 5px"
         if k == "else": return f'<a style="{place}; border: 1.5px dashed var(--mut); background: var(--panel); --ko: var(--panel); {MUT}"><span style="display: flex; align-items: center; gap: 6px; font-size: 13px">{p.st("progress", 15)}WEB-12</span><span style="font-weight: 600; line-height: 1.25">Read the export file</span><span style="font-size: 13px; line-height: 1.2">Not in this view</span></a>'
         face = HAS_.get(n)
         return f'<a {issue_link(n)} style="{place}; --ko: var(--card); border: {"2px solid var(--acc)" if k else "1px solid var(--line)"}; background: var(--card)"><span style="display: flex; align-items: center; gap: 6px; height: 20px; font-size: 13px; {MUT}">{p.st(KIND(n), 15)}NON-{n}<span style="margin-left: auto; display: flex">{p.av(face, 20) if face else ""}</span></span><span style="font-weight: 600; line-height: 1.25">{NAME(n)}</span></a>'
-    steps = "".join(f'<span aria-label="Step {i + 1}" style="position: absolute; left: {SPOTS[n][0] + BW / 2 - 11}px; top: {SPOTS[n][1] - 11}px; width: 22px; border-radius: 11px; background: var(--acc); color: var(--onacc); font-size: 13px; font-weight: 700; line-height: 22px; text-align: center">{i + 1}</span>' for i, n in enumerate((21, 33, 34, 35, 36)))
-    note = f'<div style="{POP}; position: absolute; left: 28px; top: 22px; width: 330px; padding: 11px 14px 12px; box-shadow: 0 4px 14px rgba(10, 14, 20, .1)"><p style="margin: 0; display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 700"><span style="width: 24px; height: 4px; border-radius: 2px; background: var(--acc)"></span>Longest chain, 5 steps</p><p style="margin: 4px 0 0; line-height: 1.45; {MUT}">It begins with NON-21, and that one is stuck. Once it moves, 5 other issues can follow.</p></div>'
+    steps = "".join(f'<span aria-label="Step {i + 1}" style="position: absolute; left: {SPOTS[n][0] + BW / 2 - 11}px; top: {SPOTS[n][1] - 11}px; width: 22px; border-radius: 11px; background: var(--acc); color: var(--onacc); font-size: 13px; font-weight: 700; line-height: 22px; text-align: center">{i + 1}</span>' for i, n in enumerate(chain))
+    note = note or mapnote(p, *FIRSTNOTE)
     zoom = "".join(f'<button aria-label="{l}" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; font-size: 18px; font-weight: 600">{t}</button>' for l, t in (("Closer", "+"), ("Further away", "−")))
     zoom = f'<div style="{POP}; position: absolute; right: 18px; bottom: 38px; padding: 3px; box-shadow: none">{zoom}</div>'
-    foot = f'<p style="position: absolute; left: 28px; right: 18px; bottom: 11px; margin: 0; display: flex; justify-content: space-between; font-size: 13px; {MUT}"><span>8 more issues wait for nothing, and nothing waits for them. Draw a line from one issue to another, and it waits.</span><span>React Flow</span></p>'
+    foot = f'<p style="position: absolute; left: 28px; right: 18px; bottom: 11px; margin: 0; display: flex; justify-content: space-between; font-size: 13px; {MUT}"><span>{foot}</span><span>React Flow</span></p>'
     dots = "background-image: radial-gradient(color-mix(in srgb, var(--mut) 30%, transparent) 1px, transparent 1.2px); background-size: 22px 22px"
-    return f'<div role="group" aria-label="Map: what waits for what" style="position: relative; flex: 1; min-height: 0; overflow: hidden; border-top: 1px solid var(--line); background-color: var(--well); {dots}">{ties}{"".join(box(n) for n in SPOTS)}{steps}{note}{zoom}{foot}</div>'
+    return f'<div role="group" aria-label="Map: what waits for what" style="position: relative; flex: 1; min-height: 0; overflow: hidden; border-top: 1px solid var(--line); background-color: var(--well); {dots}">{ties}{"".join(box(n) for n in SPOTS)}{steps}{note}{zoom}{foot}{over}</div>'
 def PlanMap():
     p = Page()
     extra = f'<span style="margin-left: 10px; display: inline-flex; align-items: center; gap: 9px; {MUT}">Longest by {seg(p, "Steps", "Steps", "Planned days")}</span>'
