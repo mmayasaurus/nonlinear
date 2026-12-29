@@ -153,8 +153,11 @@ fn window_asks(server: &Server, key: &str, op: Value) -> Value {
 
 /// What `non view` printed, without the one line that is only there for `non edit`. A copy
 /// that is pasted somewhere has no use for it.
-fn without_the_number(printed: &str) -> String {
+fn without_what_is_for_agents(printed: &str) -> String {
     let number = "The number of its title and description: ";
+    let who = "\n\nI don't know which agent you are. This reading won't count toward a check or proof. \
+               Give your name with --agent NAME.\n";
+    let printed = printed.strip_suffix(who).expect(printed).to_owned() + "\n";
     let lines: Vec<&str> = printed.split('\n').collect();
     let named = lines.iter().filter(|line| line.starts_with(number));
     assert_eq!(named.count(), 1, "{printed}");
@@ -163,8 +166,9 @@ fn without_the_number(printed: &str) -> String {
 }
 
 /// "Copy as Markdown" in the window is what `non view` prints for the owner, to the letter,
-/// for an issue of which `non view` shows everything and names no command for more. Only the
-/// number that `non edit` asks for isn't in it.
+/// for an issue of which `non view` shows everything and names no command for more. Only what
+/// is for agents isn't in it: the number that `non edit` asks for, and that a reading without
+/// a name doesn't count.
 #[test]
 fn the_window_copies_an_issue_as_non_view_prints_it() {
     let (server, key) = with_a_window();
@@ -193,7 +197,7 @@ fn the_window_copies_an_issue_as_non_view_prints_it() {
     let owner = team.nobody().with("TZ", zone);
     // Twice, in case midnight is between the two: then a time gets its day.
     let same = (0..2).any(|_| {
-        let printed = without_the_number(&owner.does(&["view", &id]));
+        let printed = without_what_is_for_agents(&owner.does(&["view", &id]));
         let copied = window_asks(
             &server,
             &key,
@@ -276,7 +280,7 @@ fn the_window_copies_no_character_that_non_view_would_mark() {
         let id = team.issue_with(new);
         // Twice, in case midnight is between the two: then a time gets its day.
         let same = (0..2).any(|_| {
-            let printed = without_the_number(&owner.does(&["view", &id]));
+            let printed = without_what_is_for_agents(&owner.does(&["view", &id]));
             let asked = json!({ "as_text": { "id": team.real(&id) } });
             let copied = window_asks(&server, &key, asked);
             let copied = team.plain(copied.as_str().unwrap());

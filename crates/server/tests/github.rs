@@ -1533,10 +1533,11 @@ fn the_stand_in_answers_as_the_real_one() {
 fn one_that_is_always_too_slow_holds_up_no_other() {
     let gh = Gh::new();
     let slow = "somebody/slow";
-    // Only for this one there is never an answer. Every other question has one at once.
+    // Only for this one no answer comes while somebody waits for it. Every other question has one
+    // at once. The last one that is asked outlives the test for a moment, so it isn't long.
     let script = SCRIPT.replacen(
         "a=\"$d/answers/",
-        "case \"$7\" in repos/somebody/slow/*) exec sleep 600;; esac\na=\"$d/answers/",
+        "case \"$7\" in repos/somebody/slow/*) exec sleep 30;; esac\na=\"$d/answers/",
         1,
     );
     assert_ne!(script, SCRIPT);

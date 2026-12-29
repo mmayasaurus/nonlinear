@@ -1459,6 +1459,8 @@ fn folders_that_never_answer_leave_threads_for_everybody_else() {
         ask_from("hangs");
     }
     others_are_answered();
+    // On a busy computer the first of them can come later than that answer.
+    until("one of them to hang", || WAITING.load(Ordering::SeqCst) > 0);
     let of_one = WAITING.load(Ordering::SeqCst);
     assert!((1..=8).contains(&of_one), "{of_one}");
     assert_eq!(healthy().status, 200);

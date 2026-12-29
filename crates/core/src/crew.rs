@@ -1315,6 +1315,9 @@ fn start(
         Value::Null,
         json!({ "session": id, "program": on.program, "folder": folder, "worktree": worktree }),
     )?;
+    tx.shifts
+        .borrow_mut()
+        .push(crate::brief::Shift::Began(crew, id.clone()));
     Ok(id)
 }
 
@@ -1442,6 +1445,9 @@ fn end(tx: &Tx, id: &str, kind: &str, ending: Ending) -> Result<(), CoreError> {
         params![tx.now, id],
     )?;
     tx.event(kind, None, json!({ "session": id }), Value::Null)?;
+    tx.shifts
+        .borrow_mut()
+        .push(crate::brief::Shift::Ended(id.to_owned()));
     for claim in claims::held_by(tx.conn, id)? {
         claims::end(tx, &claim, ending, None)?;
     }

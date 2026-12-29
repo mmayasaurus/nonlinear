@@ -24,7 +24,7 @@ afterEach(() => {
 
 type Box = ReactElement<{
   onFocusCapture?: (event: { target: Line }) => void
-  onKeyDownCapture?: (event: { key: string; target: EventTarget; nativeEvent: Event }) => void
+  onKeyDownCapture?: (event: { key: string; target: EventTarget; nativeEvent: Event; preventDefault: () => void; stopPropagation: () => void }) => void
 }>
 
 const nothing = () => undefined
@@ -50,7 +50,15 @@ for (const screen of ['search', 'command menu']) {
     const keys = inGroups(hits.slice(0, 2), 'all').flatMap((group) => group.hits.map(({ key }) => key))
     const enter = (box: Box) => {
       const nativeEvent = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter' })
-      box.props.onKeyDownCapture?.({ key: 'Enter', target: field, nativeEvent })
+      // React asks the browser's event once, when it makes its own of it. So a screen that goes by
+      // its own only hears of what was done to that one.
+      const own = { isPrevented: false, isStopped: false }
+      box.props.onKeyDownCapture?.({
+        key: 'Enter', target: field, nativeEvent,
+        preventDefault: () => { own.isPrevented = true },
+        stopPropagation: () => { own.isStopped = true },
+      })
+      expect(own).toEqual({ isPrevented: nativeEvent.defaultPrevented, isStopped: nativeEvent.defaultPrevented })
       return nativeEvent.defaultPrevented
     }
     let again: () => boolean = () => { throw new Error('No second visit') }
