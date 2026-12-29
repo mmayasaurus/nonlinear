@@ -1,3 +1,4 @@
+import { ACCEPTED } from '../parts/drafts.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Op } from '../wire/Op.ts'
@@ -69,6 +70,9 @@ export interface Before {
 interface Waiting {
   key: number
   at: number
+  /** Since when something in its place waits. Whoever goes on typing puts a newer draft into the
+      place of the one before with each pause, and nothing is saved all that time. */
+  since: number
   /** Retrying an older edit never makes it newer than another refusal. */
   first: number
   /** Repeating a call under the same id never does it twice. */
@@ -132,6 +136,8 @@ export interface Around {
   ownerNow: () => string | null | undefined
   /** The same of a list of lines, which has to be asked for. Nothing if it isn't one. */
   listNow: (what: What, field: Field) => Promise<JsonValue> | undefined
+  /** Whether the field of a check has these words already. */
+  hasCheckDraft: (about: string, text: string) => boolean
   keepDraft: (about: string, name: string, draft: { from: string; text: string }, now?: boolean) => void
   /** Somebody answered the question about two texts of a field. `asked` is the owner's text
       that it was about, `shown` what it showed as being there. `kept`: that one stays. */
@@ -166,6 +172,9 @@ const withExpectations = new Set(['edit', 'edit_issue', 'place', 'set_draft', 'm
 
 /** It is sent by itself, now or as soon as Nonlinear answers. */
 const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state === 'waiting' && held === undefined)
+
+/** Since when it waits for Nonlinear: since it was sent, or since it could have been. */
+const waitsSince = ({ state, sentAt, since }: Waiting) => (state === 'sending' ? sentAt : since)
 
 // Undo concerns the whole edit, even if just one of its fields changed again.
 const inPieces = (field: Field) => field === 'owners' || field === 'labels'
@@ -216,6 +225,7 @@ export class Line {
       for (const { what, change } of changesOf(op)) this.#passedBy(what, change, first ?? key)
       const one: Waiting = {
         key, at,
+        since: at,
         first: first ?? key,
         id: repeat ?? crypto.randomUUID(),
         ...(repeat && { mayBeDone: true }),
@@ -233,6 +243,7 @@ export class Line {
       }
       const replaces = pref ? prefThing(pref.key) : choice
       for (const passed of replaces === undefined ? [] : this.#passed(replaces, one)) {
+        if (isOnItsWay(passed)) one.since = Math.min(one.since, passed.since)
         if (pref) {
           tell.push(...passed.tell)
           after.push(...passed.then)
@@ -268,7 +279,7 @@ export class Line {
     if ('prove' in old && 'prove' in next && old.prove.text && old.prove.text !== next.prove.text) {
       return { id: old.prove.id, name: 'prove', text: old.prove.text }
     }
-    if ('check' in old && 'check' in next && !isKeptIn(next.check.text, old.check.text)) {
+    if ('check' in old && 'check' in next && old.check.text !== ACCEPTED && !isKeptIn(next.check.text, old.check.text)) {
       return { id: old.check.id, name: 'check', text: old.check.text }
     }
     return undefined
@@ -276,7 +287,8 @@ export class Line {
 
   #keepReason(one: Waiting, next: Op) {
     const reason = this.#reason(one.op, next)
-    if (reason) this.#around.keepDraft(reason.id, reason.name, { from: '', text: reason.text }, true)
+    if (!reason || (reason.name === 'check' && this.#around.hasCheckDraft(reason.id, reason.text))) return
+    this.#around.keepDraft(reason.id, reason.name, { from: '', text: reason.text }, true)
   }
 
   #newer(one: Waiting) {
@@ -287,6 +299,7 @@ export class Line {
   /** Sends whatever can go. Of those that change the same thing the first one goes, and the
       next one after its answer: so no two answers can come the wrong way round. */
   send() {
+    this.#lookLater()
     if (!this.#around.canSend()) return
     const busy = new Set<string>()
     for (const one of this.#all) {
@@ -381,21 +394,21 @@ export class Line {
   /** Draws once more when the oldest one that is on its way has been so for long. */
   #lookLater() {
     if (this.#later !== undefined) return
-    const sent = this.#all.filter((one) => one.state === 'sending' && !this.#hasNoAnswer(one)).map(({ sentAt }) => sentAt)
-    if (sent.length === 0) return
+    const waits = this.#all.filter((one) => isOnItsWay(one) && !this.#hasNoAnswer(one)).map(waitsSince)
+    if (waits.length === 0) return
     this.#later = setTimeout(() => {
       this.#later = undefined
       // Before it is drawn. If the time were up only after that, nobody would draw it again.
       this.#lookLater()
       this.#around.draw()
       // Never longer than the patience itself, whatever the clock says by now.
-    }, Math.min(this.#around.slow, Math.max(1, Math.min(...sent) + this.#around.slow - Date.now())))
+    }, Math.min(this.#around.slow, Math.max(1, Math.min(...waits) + this.#around.slow - Date.now())))
   }
 
-  /** Nonlinear is asked, and hasn't said yes or no: after the first try, or for long. Also if
-      the Mac's clock was set back since it was sent: then nobody knows how long it has been. */
+  /** Nonlinear hasn't said yes or no to it: after the first try, or for long. Also if the
+      Mac's clock was set back since then: nobody knows how long it has been. */
   #hasNoAnswer(one: Waiting): boolean {
-    return one.unsure || one.isSlow === true || (one.state === 'sending' && Math.abs(Date.now() - one.sentAt) >= this.#around.slow)
+    return one.unsure || one.isSlow === true || Math.abs(Date.now() - waitsSince(one)) >= this.#around.slow
   }
 
   /** The same, or it waits behind one of which that is so. */

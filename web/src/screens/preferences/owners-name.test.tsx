@@ -77,6 +77,28 @@ test('leaving still saves what was typed here while the previous name was on its
   renderToStaticMarkup(<Field />)
 })
 
+test('whoever goes back to an earlier name while a later one is on its way keeps it in the field', () => {
+  const sent = vi.spyOn(store, 'send')
+  function Field() {
+    const { writing, leave } = useOwnersName(true)
+    writing.onChange('First')
+    writing.saveShown()
+    writing.onChange('Second')
+    writing.saveShown()
+    writing.onChange('First')
+    sent.mock.calls[0]?.[1]?.(undefined)
+    expect(store.drafts(ABOUT).drafts[NAME]?.text).toBe('First')
+    sent.mock.calls[1]?.[1]?.(undefined)
+    expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'First', from: 'Second' })
+    // It was typed here, so leaving the field saves it.
+    store.unsaved()[0]?.drop()
+    leave()
+    expect(sent).toHaveBeenLastCalledWith({ owner: { call_owner: { name: 'First', from: 'Second' } } }, expect.any(Function))
+    return null
+  }
+  renderToStaticMarkup(<Field />)
+})
+
 for (const [text, from] of [['More', ''], ['Here', 'Changed']] as const) {
   test(`leaving the field or the page skips a replacement draft, but Enter sends it (${text})`, () => {
     const sent = vi.spyOn(store, 'send')
