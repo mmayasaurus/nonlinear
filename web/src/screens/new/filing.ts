@@ -44,8 +44,10 @@ interface Sent extends Note {
   key?: number | undefined
   /** From before the page was loaded anew. */
   isFromBefore?: boolean
-  /** Somebody pressed again, so the answer can be from long ago. */
+  /** Somebody pressed again. */
   isAgain?: boolean
+  /** It had no answer for long, or none at all, so the one that comes can be from long ago. */
+  mayBeOld?: boolean
   /** The server said yes, and is asked whether the issue is still there. */
   isLookedUp?: boolean
   /** The server said that it looks like these. */
@@ -357,6 +359,7 @@ export class NewIssues {
       const one = unsaved.find(({ key }) => key === sent.key)
       // Whoever waits for the answer hears of it a moment later.
       if (!one || one.needsYou) setTimeout(() => { this.#settle(sent) })
+      if (one?.mayBeDone === true || one?.state === 'only_here') sent.mayBeOld = true
       if (one?.state === 'only_here') unsure[sent.id] = one.says
       else creating = sent.id
     }
@@ -392,6 +395,7 @@ export class NewIssues {
   #nobodyKnows(sent: Sent, why: string) {
     const { id, texts } = sent
     this.#mayBeFiled.set(id, sent)
+    sent.mayBeOld = true
     // With other words in it by now, one more press would be another issue.
     const isAsSent = isSameText(this.#textsOf(id), texts)
     if (isAsSent) this.#isUnclear(id, why)
@@ -430,11 +434,12 @@ export class NewIssues {
   }
 
   /** The server says yes. The same number gets its first answer again, however long ago that was,
-      and by now the issue can be in the trash. */
+      and by now the issue can be in the trash. Whoever got the answer straight away needn't ask:
+      the next issue can be written already, and waits for this one. */
   #isFiled(sent: Sent, filed: Filed | undefined) {
     // Without an answer it was done long ago, and the store says that by itself.
-    if (!filed) {
-      this.#ends(sent, undefined)
+    if (!filed || (sent.isAgain !== true && sent.mayBeOld !== true)) {
+      this.#ends(sent, filed)
       return
     }
     sent.isLookedUp = true
