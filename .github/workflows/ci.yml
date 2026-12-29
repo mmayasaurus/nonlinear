@@ -47,6 +47,10 @@ jobs:
       - run: scripts/check-private.sh
       - run: scripts/rust-part.sh --check
       - run: scripts/test-guards.sh
+      # Scans crates/app/pages (skipping generated licenses.html) and quoted strings across all
+      # crate sources and web/src. carry-kit is a carrier test harness with .example URLs; linear
+      # is not wired into the app yet.
+      - run: scripts/check-addresses.sh crates/app/pages --skip crates/carry-kit/src --skip crates/linear/src --source crates/*/src web/src
 
   licenses:
     needs: guards
@@ -113,6 +117,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run licenses
+      - run: ../scripts/check-addresses.sh dist
       # The types that the window shares with the server. Writing them anew has to change
       # nothing.
       - run: rustup toolchain install
@@ -230,6 +235,9 @@ jobs:
             --test mcp \
             --test run
           cargo test --package nonlinear-proof --locked --test claims_race
+      # Both tests need the Mac's sandbox. On main the full suite in checks runs them.
+      - if: github.event_name == 'pull_request'
+        run: cargo test --package nonlinear-server --package nonlinear-proof --locked --test calls_nobody
       - if: ${{ !cancelled() }}
         run: cat target/tmp/proof-times.txt || echo "No proof has run."
 
@@ -271,6 +279,9 @@ jobs:
           key: ${{ steps.tools.outputs.cache-primary-key }}
       # Fails if anything inside has no text of its license.
       - run: scripts/build-app.sh
+      # Checks the finished release Mac app (including release non, the embedded server, and
+      # web/dist) plus crates/app/pages (Tauri compresses those into the app; licenses.html is skipped).
+      - run: scripts/check-addresses.sh target/aarch64-apple-darwin/release/bundle/macos/Nonlinear.app web/dist crates/app/pages
       - run: scripts/test-app-builds.sh
       # What only a release build can do. HOME is a folder for tests in all of them.
       - run: cargo test --package nonlinear-core --test home --release --features everyday --locked
