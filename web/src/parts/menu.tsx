@@ -220,7 +220,7 @@ export function Searched({
     the focus. So if the list scrolls, nothing in it could be reached without the pointer.
     Then Tab gets to the list itself, and the arrow keys and Enter go on there. React Aria
     takes the list out of the way of Tab, and says so anew when it draws. */
-function Reached({ children }: { children: ReactNode }) {
+export function Reached({ children }: { children: ReactNode }) {
   const search = use(AutocompleteStateContext)
   // The line to search with names the marked line for VoiceOver. After a letter React Aria names
   // the next one half a second later, and if none is marked, never. By then the lines can be new

@@ -16,7 +16,7 @@ interface DropFilesProps {
 
 /** A small window has files of its own, and so has the ground around one. What is let go or
     pasted there isn't for the issue behind it. */
-const inSmallWindow = (at: EventTarget | null) => at instanceof Element && at.closest('[role=dialog], [role=alertdialog], .veil') !== null
+export const inSmallWindow = (at: EventTarget | null) => at instanceof Element && at.closest('[role=dialog], [role=alertdialog], .veil') !== null
 
 /** A text copied together with its picture, as from a spreadsheet, belongs in the field. */
 export function isTextPaste(at: EventTarget | null, data: DataTransfer) {
