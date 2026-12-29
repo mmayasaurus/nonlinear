@@ -227,7 +227,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
   }
   return (
     <div
-      className="pick"
+      className="chat-pick"
       onFocusCapture={(event) => {
         if (!event.currentTarget.contains(event.target)) return
         // The keys stay in the line to search with. React Aria tells the marked line.
@@ -295,7 +295,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
               >
                 {groups.map((group) => (
                   <ListBoxSection key={group.id} id={group.id}>
-                    <Header className="pick-group">
+                    <Header className="chat-pick-group">
                       <strong><Words>{group.name}</Words></strong>
                       <Allowance group={group} />
                     </Header>
@@ -311,7 +311,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
                         key={one.id}
                         id={one.id}
                         data-key={one.id}
-                        className="pick-line pick-off"
+                        className="chat-pick-line pick-off"
                         textValue={`${one.account.account.label}. ${whyWords[one.why].state}. ${whyWords[one.why].does ?? ''}`}
                         // Its line is there for nothing else. A choice says nothing if it is marked already.
                         onPress={() => {
@@ -364,7 +364,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
 function Line({ model, notes, runs }: { model: ModelView; notes: readonly (string | false | undefined)[]; runs: RunsAt | undefined }) {
   const note = notes.filter(Boolean).join(' · ')
   return (
-    <ListBoxItem id={keyOf(model)} className="pick-line" textValue={`${model.name}${note === '' ? '' : `, ${note}`}`}>
+    <ListBoxItem id={keyOf(model)} className="chat-pick-line" textValue={`${model.name}${note === '' ? '' : `, ${note}`}`}>
       <Icon {...placeIcon(model.place, runs)} size={17} />
       <span className="pick-name"><Words>{model.name}</Words></span>
       {note !== '' && <span className="pick-note"><Words>{note}</Words></span>}

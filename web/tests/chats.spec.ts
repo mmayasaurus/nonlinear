@@ -1082,7 +1082,7 @@ test('a chat is found by its words, and Enter opens it', async ({ page }) => {
   await expect(page.getByRole('option').first()).toContainText('Open')
   await page.keyboard.type('green yarn')
   await expect(page.getByRole('listbox', { name: 'Chats with “green yarn”' }).getByRole('option')).toHaveCount(3)
-  await expect(page.locator('.find-line mark').first()).toHaveText('green')
+  await expect(page.locator('.chat-find-line mark').first()).toHaveText('green')
   await expect(page.getByRole('dialog')).toContainText('3 chats. 1 more is in the trash.')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')

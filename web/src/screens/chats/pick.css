@@ -1,6 +1,6 @@
 @layer screens {
   /* A line to search with, a list below it, and what it leads to beside that. */
-  .pick {
+  .chat-pick {
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -62,7 +62,7 @@
     overflow: auto;
   }
 
-  .pick-group {
+  .chat-pick-group {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -85,12 +85,12 @@
     margin-left: auto;
     text-align: right;
   }
-  .pick-group [data-little] {
+  .chat-pick-group [data-little] {
     color: var(--prog);
     font-weight: 600;
   }
 
-  .pick-line {
+  .chat-pick-line {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -130,7 +130,7 @@
     font-weight: 400;
     text-align: right;
   }
-  .pick-line[data-selected] .pick-note {
+  .chat-pick-line[data-selected] .pick-note {
     color: var(--ink);
   }
 
