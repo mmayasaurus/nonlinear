@@ -58,6 +58,8 @@ test('a chain that waits for a circle doesn’t say that it begins', () => {
   }
   const chain = [...ring, row('TST-3', ['TST-1']), row('TST-4', ['TST-3'])]
   expect(said(chain)).toBe('It can’t begin: TST-3 waits for TST-1, and that one waits in a circle. Nothing else here can begin either.')
+  // One that no line leads to waits for nothing, so it can begin. The foot of the map counts those.
+  expect(said([...chain, row('TST-5')])).toBe('It can’t begin: TST-3 waits for TST-1, and that one waits in a circle.')
   expect(said([...chain.filter(({ id }) => id !== 'TST-3'), row('TST-3', ['TST-1', 'TST-2'])])).toBe('It can’t begin: TST-3 waits for TST-1 and TST-2, and those wait in a circle. Nothing else here can begin either.')
   // Of a piece that isn't drawn whole nobody knows it.
   const its = outline(chain, chain, { measure: 'steps', opened: [], isAll: false })

@@ -18,7 +18,7 @@ export function chainHead({ length }: Chain, measure: Measure): string {
 
 /** With what the work can begin, and what hangs on that. `begins` is the row of that one. In the
     smallest window there is no room for the `rest`. What is `undated` always stands there. */
-export function chainNote({ chain, begins, heldBy, cut }: Outline, row: LinkedRow | undefined): { short: string; rest: string; undated: string } {
+export function chainNote({ chain, begins, heldBy, cut, alone }: Outline, row: LinkedRow | undefined): { short: string; rest: string; undated: string } {
   const [first] = chain.ids
   const isStuck = row?.flags.includes('stuck') ?? false
   const beginsWith = (lead: string) => (row ? `${lead} ${row.id}${isStuck ? ', and that one is stuck' : ''}.` : '')
@@ -29,8 +29,8 @@ export function chainNote({ chain, begins, heldBy, cut }: Outline, row: LinkedRo
   if (first === undefined) return { short: beginsWith('What can begin is'), rest, undated }
   if (heldBy.length === 0) return { short: beginsWith('It begins with'), rest, undated }
   const held = `It can’t begin: ${first} waits for ${few(heldBy)}, and ${heldBy.length === 1 ? 'that one waits' : 'those wait'} in a circle.`
-  // Where not all is drawn, something else could begin all the same.
-  const nothingElse = cut.length > 0 ? '' : 'Nothing else here can begin either.'
+  // Where not all is drawn, something else could begin all the same. What has no line can, too.
+  const nothingElse = cut.length > 0 || alone > 0 ? '' : 'Nothing else here can begin either.'
   return { short: [held, row ? beginsWith('What can begin is') : nothingElse].filter(Boolean).join(' '), rest, undated }
 }
 
