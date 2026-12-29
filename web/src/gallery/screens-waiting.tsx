@@ -381,9 +381,9 @@ function FoldersNow({ from = listedFolders, asks: first = true, isClosed = false
 }
 
 /** The same page beside the list of the settings, as `settings-side.tsx` shows it. */
-export function FoldersInSettings(where: { crewHref: string; askHref: string }) {
+export function FoldersInSettings({ isEmpty = false, ...where }: { crewHref: string; askHref: string; isEmpty?: boolean }) {
   const [store] = useState(madeUp)
-  return <Made value={{ store, isElsewhere: false, off: undefined, lose: () => undefined }}><FoldersNow {...where} /></Made>
+  return <Made value={{ store, isElsewhere: false, off: undefined, lose: () => undefined }}><FoldersNow {...where} {...(isEmpty && { from: [] })} /></Made>
 }
 
 // ---------- Inbox ----------

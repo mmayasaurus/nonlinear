@@ -3,6 +3,7 @@
 // and missing settings) without duplicating frame logic.
 import { useEffect, useState } from 'react'
 import { accounts, hookPlaces, members, retired } from '../../../gallery/crew-samples.ts'
+import { FoldersInSettings } from '../../../gallery/screens-waiting.tsx'
 import type { Drafting } from '../../../parts/drafts.ts'
 import { toast } from '../../../parts/toast.tsx'
 import { usualLook, type Look } from '../../../theme/look.ts'
@@ -164,7 +165,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
 
 export function MadeUpCrew({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const pageId = page === 'accounts' || page === 'hooks' ? page : 'crew'
+  const pageId = page === 'accounts' || page === 'hooks' || page === 'folders' ? page : 'crew'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   if (!isLoaded) return <CrewScreen page={pageId} isLoading />
   const isEmpty = mode === 'empty'
@@ -196,6 +197,7 @@ export function MadeUpCrew({ page }: ScreenProps) {
       />
     )
   }
+  if (page === 'folders') return <FoldersInSettings crewHref="/crew" askHref="/waiting?open=ask-" isEmpty={isEmpty} />
   return (
     <CrewPage
       members={members}
@@ -210,6 +212,7 @@ export function MadeUpCrew({ page }: ScreenProps) {
       onShowSignOn={nothing}
       onRetire={nothing}
       onBringBack={nothing}
+      folders={{ ask: true, folders: isEmpty ? 0 : 5, waiting: isEmpty ? 0 : 1, href: '/crew/folders' }}
     />
   )
 }

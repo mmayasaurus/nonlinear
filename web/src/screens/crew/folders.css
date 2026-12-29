@@ -178,5 +178,19 @@
       flex: 1;
       min-width: 0;
     }
+
+    /* Beside somebody's work there is little room, and how it stands goes below. */
+    @container (max-width: 560px) {
+      flex-wrap: wrap;
+      gap: 5px 12px;
+
+      h2 {
+        flex: 1;
+      }
+      p {
+        flex-basis: 100%;
+        order: 1;
+      }
+    }
   }
 }

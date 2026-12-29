@@ -8,8 +8,8 @@ export const tellings = [
   { id: 'sent_back', name: 'Work was sent back', usual: false },
   { id: 'from_nonlinear', name: 'Nonlinear itself has trouble', usual: true },
   { id: 'needs_somebody', name: 'An issue needs somebody', usual: false },
-  { id: 'new_folder', name: 'Nonlinear asks me about a new folder', usual: true },
   { id: 'reported', name: 'An agent passed on my answer', usual: false },
+  { id: 'new_folder', name: 'An agent is in a new folder', usual: true },
 ] as const
 
 export type Telling = (typeof tellings)[number]['id']

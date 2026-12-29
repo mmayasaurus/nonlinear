@@ -459,6 +459,12 @@ test('in the real Shell: renamed buttons keep focus via data-setting and missing
   await expect(messages).toContainText('There is no account to ask yet.')
 })
 
+/** The name of the page that this one stands behind, if it does. */
+const crewBefore = (id: keyof typeof crewPages) => {
+  const { behindPage } = crewSearch[id]
+  return behindPage && crewPages[behindPage]
+}
+
 test('every search entry beside Preferences and Crew finds a real control on its page', async ({ openWindow }) => {
   test.slow()
   const page = await openWindow({ ...shell, path: '/preferences' })
@@ -470,17 +476,26 @@ test('every search entry beside Preferences and Crew finds a real control on its
   const allPages = [
     ...Object.entries(preferencesPages).map(([id, name]) => ({
       name,
+      before: undefined,
       settings: preferencesSearch[id as keyof typeof preferencesPages].settings ?? [],
     })),
     ...Object.entries(crewPages).map(([id, name]) => ({
       name,
+      before: crewBefore(id as keyof typeof crewPages),
       settings: crewSearch[id as keyof typeof crewPages].settings ?? [],
     })),
   ]
 
-  for (const { name: pageName, settings } of allPages) {
+  for (const { name: pageName, before, settings } of allPages) {
     await test.step(pageName, async () => {
-      await side.getByRole('link', { name: pageName, exact: true }).click()
+      const link = side.getByRole('link', { name: pageName, exact: true })
+      if (before === undefined) await link.click()
+      else {
+        // It has no line of its own: the page before it leads there.
+        await side.getByRole('link', { name: before, exact: true }).click()
+        await expect(link).toHaveCount(0)
+        await page.getByRole('region', { name: pageName }).getByRole('link').click()
+      }
       await expect(heading(page, pageName)).toBeVisible()
       for (const setting of settings) {
         await search.click()

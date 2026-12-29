@@ -154,6 +154,9 @@ test('one that closed because the question was turned off has no answer, and the
   // Turned on again, the same question can come back.
   const back = lookAgain(seen, [open], { ask: true, folders: [folder(1)] }, NOW + 10 * MINUTE)
   expect(foldersOver(back, [open], { ask: true, folders: [folder(1)] }, NOW)).toEqual([])
+  // Turned off once more, it is the later time.
+  const again = lookAgain(back, [], off, NOW + 12 * MINUTE)
+  expect(foldersOver(again, [], off, NOW + 12 * MINUTE).map(({ answered_at }) => answered_at)).toEqual([NOW + 12 * MINUTE])
   // The same map as long as nothing is new, or the page would draw itself for ever.
   expect(lookAgain(back, [open], { ask: true, folders: [folder(1)] }, NOW + 11 * MINUTE)).toBe(back)
 })
