@@ -260,7 +260,26 @@ export function reasonOf(button: ReactElement | undefined): string | undefined {
 export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
   const [before, setBefore] = useState<{ isOpen: boolean; had: () => HTMLElement | null }>({ isOpen: false, had: () => null })
   if (isOpen !== before.isOpen) setBefore({ isOpen, had: isOpen ? asItIs(document.activeElement) : before.had })
-  return focusAfter(returnTo, before.had)
+  const pick = focusAfter(returnTo, before.had)
+  return (from: { defaultTarget: Element | null }) => {
+    const to = pick(from)
+    if (to) focusOnceFree(to)
+    return to
+  }
+}
+
+/** While a window is open, nothing behind it can take the focus: React Aria sets `inert` there. It
+    gives the focus back in the next picture, but takes `inert` away in an effect, and on a slow
+    computer that comes later. Then the focus would be nowhere. */
+function focusOnceFree(to: HTMLElement) {
+  if (!to.closest('[inert]')) return
+  const looking = new MutationObserver(() => {
+    if (to.isConnected && to.closest('[inert]')) return
+    looking.disconnect()
+    // Whoever went somewhere else meanwhile stays there.
+    if (document.activeElement === document.body) to.focus()
+  })
+  looking.observe(document, { subtree: true, attributes: true, attributeFilter: ['inert'] })
 }
 
 /** React Aria proposes what had the focus before. But if that is gone, it proposes what is

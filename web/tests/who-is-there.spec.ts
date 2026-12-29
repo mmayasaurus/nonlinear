@@ -294,6 +294,28 @@ test.describe('pausing', () => {
     await expect(page.getByRole('region', { name: 'Paused' }).getByRole('listitem')).toHaveCount(1)
   })
 
+  test('the focus comes back also if the page behind the window is free only a moment later', async ({ page }) => {
+    // So it is on a slow computer: React Aria gives the focus back in the next picture, and frees the
+    // page in an effect that can come after it.
+    await page.addInitScript(() => {
+      const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'inert')
+      Object.defineProperty(HTMLElement.prototype, 'inert', {
+        configurable: true,
+        get(this: HTMLElement) { return real?.get?.call(this) as boolean },
+        set(this: HTMLElement, now: boolean) {
+          if (now) real?.set?.call(this, true)
+          else setTimeout(() => { real?.set?.call(this, false) }, 100)
+        },
+      })
+    })
+    await open(page, 'board', { paused: '1' })
+    await enter(page, 'Another time…')
+    await pick(page, 'For 1 hour')
+    await enter(page, 'Pause until 3:55 PM')
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(button(page, 'Another time…')).toBeFocused()
+  })
+
   test('the bar on a board says until when, and what comes later is read out', async ({ page }) => {
     await open(page, 'board')
     const bar = page.locator('.paused-bar').getByRole('status')
