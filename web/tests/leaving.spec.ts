@@ -67,6 +67,8 @@ test('after the last answer when going back, no letter can arrive before the win
     await field.focus()
     expect(await asked(page, how, true)).toBe('done')
     await page.keyboard.type('late')
+    // The focus stays where it is, so that nothing is sent because a field was left.
+    await expect(field).toBeFocused()
     // If the answer took too long to arrive, the window stays and takes letters again.
     await asked(page, 'stayed', true)
     await expect(field).toHaveValue('')
