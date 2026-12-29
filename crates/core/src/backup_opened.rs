@@ -189,6 +189,11 @@ impl Store {
     }
 }
 
+/// Whether `folder` is a copy that was made to look into a backup.
+pub(crate) fn is_opened(folder: &Path) -> bool {
+    note_in(folder).is_some()
+}
+
 /// What the note in a folder says, if this is a copy that was made to look into: a real
 /// folder with such a name, and with the note in it. No link is followed.
 fn note_in(folder: &Path) -> Option<Note> {

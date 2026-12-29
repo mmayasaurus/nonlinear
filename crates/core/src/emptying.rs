@@ -25,7 +25,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::backup_files::without_name;
 use crate::claims::without_quotes;
 use crate::emptying_ties::Gone;
-use crate::files::{take_away, written_at};
+use crate::files::{has_damaged_copy, take_away, take_away_damaged, written_at};
 use crate::issues::issue_name;
 use crate::moved_issues::old_ids;
 use crate::room::NoRoom;
@@ -62,6 +62,9 @@ struct Unfinished {
     /// By their hashes, the files of what was removed, each with when it was written. One that
     /// is sent again after this is another one.
     files: BTreeMap<String, i64>,
+    /// Hashes of removed files whose set-aside copies in `files/damaged` have to go too.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    damaged: BTreeSet<String>,
     /// How many there were besides these. They are gone.
     gone: usize,
     /// Nothing of the words is left in the database any more, only files.
@@ -253,7 +256,19 @@ impl Store {
         }
         // Until they are gone, nobody is told that they are.
         let stay = self.read(|conn| those_that_stay(conn, self.dir(), todo.files.iter()))?;
-        if files.is_err() || stay != FilesThatStay::default() {
+        let damaged_stay = self.read(|conn| {
+            if todo.damaged.is_empty() {
+                return Ok(false);
+            }
+            let needed = needed(conn, self.now())?;
+            for sha in &todo.damaged {
+                if !needed.contains(sha) && has_damaged_copy(self.dir(), sha).unwrap_or(true) {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })?;
+        if files.is_err() || stay != FilesThatStay::default() || damaged_stay {
             if !todo.only_files {
                 self.note(&todo, |now| {
                     now.only_files = true;
@@ -261,6 +276,8 @@ impl Store {
                     let all = now.files.len();
                     now.files
                         .retain(|sha, _| written_at(self.dir(), sha).is_some());
+                    now.damaged
+                        .retain(|sha| has_damaged_copy(self.dir(), sha).unwrap_or(true));
                     now.gone += all - now.files.len();
                 })?;
             }
@@ -283,6 +300,7 @@ impl Store {
             let at_work = !now.sessions.is_empty();
             if at_work {
                 now.files.clear();
+                now.damaged.clear();
                 now.gone = 0;
                 (now.only_files, now.only_folders) = (true, true);
                 now.save(tx)?;
@@ -406,14 +424,17 @@ impl Store {
     fn take_files_away(&self, todo: &Unfinished) -> Result<(), CoreError> {
         // Nobody has to wait for a file that is another one by now, or gone.
         let is_there = |(sha, at): (&String, &i64)| written_at(self.dir(), sha) == Some(*at);
-        if !todo.files.iter().any(is_there) {
+        if !todo.files.iter().any(is_there) && todo.damaged.is_empty() {
             return Ok(());
         }
         self.while_nobody_writes(|conn| {
             self.takes_changes()?;
             let needed = needed(conn, self.now())?;
             let files = todo.files.iter().filter(|(sha, _)| !needed.contains(*sha));
-            take_away(self, files.map(|(sha, written)| (sha.as_str(), *written)))
+            let live = take_away(self, files.map(|(sha, written)| (sha.as_str(), *written)));
+            let damaged = todo.damaged.iter().filter(|sha| !needed.contains(*sha));
+            let aside = take_away_damaged(self, damaged.map(String::as_str));
+            live.and(aside)
         })
     }
 }
@@ -560,7 +581,9 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     rejected_answers(tx.conn, &going)?;
     todo.sessions.extend(folders_named_after_it(tx, &going)?);
     names_in_notices(tx, &going)?;
-    todo.files.extend(its_files(tx.conn, dir, &going)?);
+    let (live_files, damaged_files) = its_files(tx.conn, dir, &going)?;
+    todo.files.extend(live_files);
+    todo.damaged.extend(damaged_files);
     let gone = Gone {
         issues: going.list(TrashKind::Issue),
         projects: going.list(TrashKind::Project),
@@ -1137,13 +1160,14 @@ fn repositories_of_nobody(conn: &Connection) -> Result<(), CoreError> {
     )
 }
 
-/// The files of what goes, each as it is now. One that something else has too stays all the
-/// same: that is looked at once more right before they go.
+/// The files of what goes, each as it is now, and any hashes with set-aside copies in
+/// `files/damaged`. One that something else has too stays all the same: that is looked at
+/// once more right before they go.
 fn its_files(
     conn: &Connection,
     dir: &Path,
     going: &Going,
-) -> Result<BTreeMap<String, i64>, CoreError> {
+) -> Result<(BTreeMap<String, i64>, BTreeSet<String>), CoreError> {
     let mut statement = conn.prepare(
         "SELECT sha FROM attachment_versions
          WHERE attachment_id IN (SELECT value FROM json_each(?1))
@@ -1154,11 +1178,17 @@ fn its_files(
     let hashes = statement
         .query_map(lists, |r| r.get(0))?
         .collect::<Result<Vec<String>, _>>()?;
-    let found = hashes.into_iter().filter_map(|sha| {
-        let written = written_at(dir, &sha)?;
-        Some((sha, written))
-    });
-    Ok(found.collect())
+    let mut live = BTreeMap::new();
+    let mut damaged = BTreeSet::new();
+    for sha in hashes {
+        if let Some(written) = written_at(dir, &sha) {
+            live.insert(sha.clone(), written);
+        }
+        if has_damaged_copy(dir, &sha).unwrap_or(true) {
+            damaged.insert(sha);
+        }
+    }
+    Ok((live, damaged))
 }
 
 // ---- The history and the saved replies ----

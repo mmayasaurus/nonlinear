@@ -6,6 +6,7 @@ use std::fs::{self, DirBuilder, File, Metadata, Permissions, TryLockError};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{self, Component, Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -58,9 +59,10 @@ pub struct Home {
     /// Locked until this is dropped.
     lock: File,
     /// Which files the database and its log were once it was open. Nothing before
-    /// that.
+    /// that. The log stays empty until it has content: disks such as ExFAT give an
+    /// empty file only a stand-in number that changes on the first write.
     database: Option<(u64, u64)>,
-    log: Option<(u64, u64)>,
+    log: Mutex<Option<(u64, u64)>>,
     /// Whether a database is made if there is none.
     may_begin: bool,
     /// Whether it was opened as the owner's own.
@@ -144,7 +146,7 @@ impl Home {
                 dir: resolved,
                 lock,
                 database: None,
-                log: None,
+                log: Mutex::new(None),
                 may_begin: true,
                 everyday: false,
             }),
@@ -198,14 +200,46 @@ impl Home {
     /// whatever it puts from there into the database and whoever else comes and
     /// goes. It takes the file away only when the last one closes.
     pub(crate) fn database_is_open(&mut self) -> Result<(), CoreError> {
-        let file = |name: &str| {
+        let meta = |name: &str| {
             fs::symlink_metadata(self.dir.join(name))
-                .map(|found| number(&found))
                 .map_err(|error| CoreError::Internal(disk_words(&self.dir, &error)))
         };
-        let (database, log) = (file(DATABASE)?, file(LOG)?);
-        (self.database, self.log) = (Some(database), Some(log));
+        let (database, log) = (meta(DATABASE)?, meta(LOG)?);
+        self.database = Some(number(&database));
+        *self.log.lock().unwrap_or_else(PoisonError::into_inner) =
+            (log.len() > 0).then(|| number(&log));
         Ok(())
+    }
+
+    /// Notes the log's number once it has content. On disks such as ExFAT an empty
+    /// file only has a stand-in number until its first write.
+    pub(crate) fn note_log(&self) {
+        if self.database.is_none() {
+            return;
+        }
+        let mut noted = self.log.lock().unwrap_or_else(PoisonError::into_inner);
+        if noted.is_none()
+            && let Ok(found) = fs::symlink_metadata(self.dir.join(LOG))
+            && found.len() > 0
+        {
+            *noted = Some(number(&found));
+        }
+    }
+
+    /// On disks such as ExFAT, truncating the log to zero bytes can give it a fresh
+    /// stand-in number. Forget the old one only when the log is genuinely empty now.
+    pub(crate) fn log_was_emptied(&self) {
+        if self.database.is_none() {
+            return;
+        }
+        let mut noted = self.log.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(old) = *noted
+            && let Ok(found) = fs::symlink_metadata(self.dir.join(LOG))
+            && found.len() == 0
+            && number(&found) != old
+        {
+            *noted = None;
+        }
     }
 
     /// What isn't where it was when it was opened, if anything: the folder at its
@@ -222,7 +256,20 @@ impl Home {
         if !folder {
             return Some(Moved::Folder);
         }
-        let log = self.is_the_one(LOG, self.log, |_| true);
+        self.database?;
+        let mut noted = self.log.lock().unwrap_or_else(PoisonError::into_inner);
+        let log = match *noted {
+            Some(mine) => self.looks(LOG, |there| number(there) == mine),
+            None => match fs::symlink_metadata(self.dir.join(LOG)) {
+                Ok(there) => {
+                    if there.len() > 0 {
+                        *noted = Some(number(&there));
+                    }
+                    true
+                }
+                Err(error) => error.kind() != io::ErrorKind::NotFound,
+            },
+        };
         (!log).then_some(Moved::Log)
     }
 
@@ -685,17 +732,17 @@ mod tests {
         // Before one is open, only the folder counts.
         assert_eq!(home.moved(), None);
         fs::write(home.dir.join("nonlinear.db"), "").unwrap();
-        fs::write(home.dir.join("nonlinear.db-wal"), "").unwrap();
+        fs::write(home.dir.join("nonlinear.db-wal"), "wal").unwrap();
         home.database_is_open().unwrap();
         assert_eq!(home.moved(), None);
         let other = |(disk, file)| [Some((disk + 1, file)), Some((disk, file + 1))];
-        let (database, log) = (home.database, home.log);
+        let (database, log) = (home.database, *home.log.get_mut().unwrap());
         for log in other(log.unwrap()) {
-            home.log = log;
+            *home.log.get_mut().unwrap() = log;
             assert_eq!(home.moved(), Some(Moved::Log));
             assert!(home.has_its_database());
         }
-        home.log = log;
+        *home.log.get_mut().unwrap() = log;
         for database in other(database.unwrap()) {
             home.database = database;
             assert_eq!(home.moved(), Some(Moved::Folder));
@@ -709,5 +756,32 @@ mod tests {
         let real = dir.path().join("Nonlinear");
         Home::open_outside(&dir.path().join("Nonlinear-test"), &real).unwrap();
         assert!(!real.exists());
+    }
+
+    /// ExFAT gives an empty file a stand-in inode, and another number once it has content.
+    #[test]
+    fn an_empty_log_whose_number_changes_when_written_is_not_treated_as_moved() {
+        let dir = TempDir::new().unwrap();
+        let mut home =
+            Home::open_outside(&dir.path().join("data"), &dir.path().join("real")).unwrap();
+        fs::write(home.dir.join("nonlinear.db"), "db").unwrap();
+        let wal = home.dir.join("nonlinear.db-wal");
+        fs::write(&wal, "").unwrap();
+        home.database_is_open().unwrap();
+        assert_eq!(home.moved(), None);
+
+        // Simulate ExFAT changing the empty log's inode once it gets content.
+        fs::remove_file(&wal).unwrap();
+        fs::write(&wal, "first write").unwrap();
+        assert_eq!(
+            home.moved(),
+            None,
+            "empty log getting its first real number should not count as moved"
+        );
+
+        // Once it has content, a swap after that must still be caught.
+        fs::remove_file(&wal).unwrap();
+        fs::write(&wal, "swapped log").unwrap();
+        assert_eq!(home.moved(), Some(Moved::Log));
     }
 }

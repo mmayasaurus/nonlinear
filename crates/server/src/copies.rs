@@ -19,7 +19,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use axum::http::StatusCode;
-use nonlinear_core::{CoreError, OF_THE_MAC, Store, kept_in_copies};
+use nonlinear_core::{Actor, CoreError, OF_THE_MAC, Store, kept_in_copies};
 use nonlinear_wire::hex;
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
@@ -94,20 +94,21 @@ impl Copies {
         id: i64,
         version: Option<u32>,
         what_for: For,
+        as_it_is: bool,
     ) -> Result<PathBuf, Refusal> {
         let file = store.attached_file(id, version)?;
-        let kept = store.blob_path(&file.sha)?;
+        let kept = store.blob_for(Actor::Owner, &file.sha, as_it_is)?;
         let name = match what_for {
             For::Showing => plain_name(&file.name),
             For::Opening => {
-                let ending = ending_to_open(&file.name, &kept)?;
+                let ending = ending_to_open(&file.name, &kept.path)?;
                 let (before, _) = file.name.rsplit_once('.').unwrap_or((&file.name, ""));
                 opened_name(before, ending)
             }
         };
         let top = store.dir().join(FOLDER);
         // Held while it is copied. Only a page waits for this, and only for the Mac.
-        find_or_make(&mut self.given(), &top, &kept, &file.sha, &name).map_err(|_| {
+        find_or_make(&mut self.given(), &top, &kept.path, &kept.sha, &name).map_err(|_| {
             Refusal::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Nonlinear couldn't make a copy of that file in the folder \"copies\" in its data \

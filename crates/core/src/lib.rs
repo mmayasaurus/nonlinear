@@ -133,6 +133,7 @@ pub use cut_off::{Found, LastLog, from_when};
 pub use disk::wait_for_the_disk;
 pub use error::{CoreError, StandDownCode, UNKNOWN_KEY, given_back, without_path};
 pub use events::{Actor, Ctx};
+pub use files::BlobAt;
 pub use go_back::{
     FromBefore, GoingBack, Leftover, NotInIt, Step, WAIT_FOR_BACKUP, WentBack,
     folder_before_restore, go_back, take_away_leftover,

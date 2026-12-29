@@ -89,6 +89,7 @@ impl Store {
                 "DELETE FROM settings WHERE key = ?1",
                 [crate::backup_known::SECOND_COPIED],
             )?;
+            crate::backup_files::ReadParts::clear_second(tx)?;
             tx.event("backup.second_folder", None, json!(before), json!(chosen))?;
             // The next backup says so if the new one can't be reached either.
             no_longer_applies(tx, &UNREACHABLE)?;

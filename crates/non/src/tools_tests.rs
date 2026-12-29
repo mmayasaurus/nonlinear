@@ -144,6 +144,15 @@ fn a_text_that_looks_like_an_option_goes_behind_dashes_in_the_line() {
 }
 
 #[test]
+fn an_agent_name_beginning_with_a_dash_uses_equals_in_the_line() {
+    let typed = tool("mine")
+        .typed(given(json!({})), Some("--json"))
+        .unwrap();
+    assert_eq!(typed.line.unwrap(), "non '--agent=--json' mine");
+    assert!(matches!(typed.command, crate::args::Command::Mine));
+}
+
+#[test]
 fn what_doesnt_fit_is_said_in_words() {
     for (name, value, said) in [
         ("claim", json!({}), "`claim` needs `ids`: "),

@@ -135,6 +135,13 @@ impl From<CoreError> for Refusal {
                 nothing_done: false,
             },
             CoreError::NotFound(message) => Refusal::new(StatusCode::NOT_FOUND, message),
+            CoreError::DamagedFile(message) => Refusal {
+                status: StatusCode::CONFLICT,
+                stand_down: None,
+                message,
+                detail: json!({ "damaged": true }),
+                nothing_done: false,
+            },
             CoreError::Invalid(message) | CoreError::CantUse { message, .. } => {
                 Refusal::invalid(message)
             }

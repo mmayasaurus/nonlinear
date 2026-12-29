@@ -8,10 +8,14 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, RwLock, TryLockError};
+use std::time::Instant;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::backup_files::{Lacking, tell_of_files};
+use crate::backup_files::{
+    Lacking, Mended, READ_BUDGET, ReadParts, add_doubted, forget_doubted, load_doubted,
+    tell_of_files,
+};
 use crate::backup_keep::{
     BACKUPS, no_longer_needed, snapshots_in, take_away_emptied, take_away_old, time_and_number,
     waits_for_the_clock,
@@ -71,6 +75,13 @@ pub(crate) struct Running {
     /// Backups needed for going back or still being copied to the second folder.
     /// Neither folder lets them go meanwhile.
     held: Mutex<Vec<Ms>>,
+    /// Damaged files noticed when somebody tried to read or attach them, so the next backup
+    /// reads them whole even if the database couldn't be written right then.
+    doubted: Mutex<BTreeSet<String>>,
+    /// Files already put back on disk whose notice has not been saved yet.
+    mended: Mutex<Mended>,
+    /// Held while saving the notice for `mended`, always taken before the store's writer.
+    telling_mended: Mutex<()>,
 }
 
 /// Keeps backups from being taken away for as long as this is there.
@@ -365,6 +376,9 @@ impl Store {
             version: checked.version,
             missing: BTreeSet::new(),
             mend: BTreeSet::new(),
+            mend_why: None,
+            read_parts: Vec::new(),
+            checked_doubted: BTreeSet::new(),
         };
         drop(checked);
         let at = first.snapshot.at;
@@ -470,6 +484,46 @@ impl Store {
     /// Both while no other backup may, so that what is told last is about the
     /// last one. Telling waits for the store's writer. Nobody who has that waits
     /// for this lock, so it can't take for ever.
+    /// Notes a damaged file so the next backup reads it whole regardless of its turn.
+    pub(crate) fn note_doubted(&self, sha: &str) {
+        lock(&self.running.doubted).insert(sha.to_owned());
+        if !self.is_going_back()
+            && !self.is_stopping()
+            && !crate::backup_opened::is_opened(self.dir())
+        {
+            let _ = self.try_without_history(|tx| add_doubted(tx, sha));
+        }
+    }
+
+    pub(crate) fn remember_mended(&self, gone: BTreeSet<String>, damaged: BTreeSet<String>) {
+        lock(&self.running.mended).extend(gone, damaged);
+    }
+
+    pub(crate) fn pending_mended(&self) -> Mended {
+        lock(&self.running.mended).clone()
+    }
+
+    pub(crate) fn clear_mended(&self, told: &Mended) {
+        lock(&self.running.mended).remove(told);
+    }
+
+    pub(crate) fn lock_telling_mended(&self) -> MutexGuard<'_, ()> {
+        lock(&self.running.telling_mended)
+    }
+
+    fn clear_checked_doubted(&self, checked: &BTreeSet<String>) {
+        if checked.is_empty() {
+            return;
+        }
+        {
+            let mut doubted = lock(&self.running.doubted);
+            for sha in checked {
+                doubted.remove(sha);
+            }
+        }
+        let _ = self.without_history(|tx| forget_doubted(tx, checked));
+    }
+
     fn first_step(&self, now: Ms, written: &dyn Fn(&Path)) -> Result<(Made, u64), CoreError> {
         let mut made = match self.first_copy(now, written) {
             Ok(made) => made,
@@ -481,8 +535,15 @@ impl Store {
                 return Err(error);
             }
         };
+        if self.may_go_on() {
+            let _ = self.without_history(|tx| ReadParts::record(tx, false, &made.read_parts, now));
+        }
         if !made.mend.is_empty() && !self.is_going_back() {
-            self.mend_files(&mut made, &self.backups(), false)?;
+            self.mend_files(&mut made, &self.backups(), false);
+        }
+        if self.may_go_on() {
+            let _ = self.tell_mended();
+            self.clear_checked_doubted(&made.checked_doubted);
         }
         let number = self.running.made.fetch_add(1, Ordering::SeqCst) + 1;
         // If this can't be saved, the next one tries again.
@@ -549,16 +610,27 @@ impl Store {
             return Ok(());
         }
         if let Second::Copied(made) = &second {
+            if self.may_go_on() {
+                let read_parts = made.read_parts.clone();
+                let _ = self.without_history(|tx| {
+                    if kept_choice(tx.conn)? == choice.kept {
+                        ReadParts::record(tx, true, &read_parts, now)?;
+                    }
+                    Ok(())
+                });
+            }
             if !first.missing.is_empty() {
                 // A failed copy can reveal damage even when the length was right.
                 first
                     .mend
                     .extend(first.missing.difference(&made.missing).cloned());
-                self.mend_files(first, top, true)?;
+                self.mend_files(first, top, true);
             }
             // A partial copy keeps the mark until its notice is saved.
             let finished = number.is_none() && made.missing.is_empty();
-            let _ = self.note_second_copy(&choice, made.snapshot.at, finished);
+            if self.may_go_on() {
+                let _ = self.note_second_copy(&choice, made.snapshot.at, finished);
+            }
         }
         if let Some(place) = &place {
             // Before it is told, or another backup could say that it's late after
@@ -569,6 +641,9 @@ impl Store {
         // And its place only goes back after that, so that no later copy in this
         // folder is told of first.
         let told = self.tell(first, number, now, Some(&choice), second);
+        if self.may_go_on() {
+            let _ = self.tell_mended();
+        }
         // Only after a copy that counts: then the folder is there, its disk has just
         // answered, and its old backups were just cleared.
         if copied && let Some(meddle) = cleanup {
@@ -671,6 +746,11 @@ impl Store {
         self.still_in_place()?;
         let top = self.backups();
         make_folder(self.dir(), &top)?;
+        let mut doubted = Lacking::of(conn)?.all();
+        doubted.extend(load_doubted(conn));
+        doubted.extend(lock(&self.running.doubted).iter().cloned());
+        let read_parts = ReadParts::of(conn).first();
+        let started = Instant::now();
         let order = Order {
             top: &top,
             live: Some(self.dir()),
@@ -680,7 +760,9 @@ impl Store {
             fetch: &|sha| {
                 Ok(take_back(&top, sha, &self.running.known) || copy_kept(self.dir(), &top, sha)?)
             },
-            doubted: &Lacking::of(conn)?.all(),
+            doubted: &doubted,
+            read_parts: &read_parts,
+            within_budget: &|| started.elapsed() < READ_BUDGET,
             version: conn.query_row("PRAGMA user_version", [], |row| row.get(0))?,
             may_count: &|| self.still_in_place(),
         };
@@ -711,8 +793,16 @@ impl Store {
             _ => return Second::Failed(CoreError::Invalid(UNREACHABLE.text())),
         }
         // If this could be the only copy, check it even outside its turn.
-        let mut doubted = self.read(Lacking::of).unwrap_or_default().all();
+        let (mut doubted, read_parts) = self
+            .read(|conn| {
+                let mut doubted = Lacking::of(conn)?.all();
+                doubted.extend(load_doubted(conn));
+                Ok((doubted, ReadParts::of(conn).second()))
+            })
+            .unwrap_or_else(|_| (BTreeSet::new(), [None; 256]));
+        doubted.extend(lock(&self.running.doubted).iter().cloned());
         doubted.extend(first.missing.iter().cloned());
+        let started = Instant::now();
         let order = Order {
             top,
             live: None,
@@ -725,6 +815,8 @@ impl Store {
                 Ok(taken || (!first.missing.contains(sha) && self.fetch_for_second(top, sha)?))
             },
             doubted: &doubted,
+            read_parts: &read_parts,
+            within_budget: &|| started.elapsed() < READ_BUDGET,
             // What it is copied from goes by its path in the data folder.
             may_count: &|| self.still_in_place(),
         };
@@ -782,6 +874,7 @@ impl Store {
     ) -> Result<(), CoreError> {
         let there = snapshots_in(&self.backups()).unwrap_or_default();
         let times: Vec<Ms> = there.iter().map(|snapshot| snapshot.at).collect();
+        let mut keep_silently = None;
         let told = self.write(&SYSTEM, "backup.told", &(), |tx| {
             if waits_for_the_clock(&times, now) {
                 raise(tx, &JUMPED, &JUMPED.text())?;
@@ -802,7 +895,7 @@ impl Store {
             // Only the newest backup of this data can speak for its files.
             // A copy from before going back has no number in this run.
             if number == Some(self.running.made.load(Ordering::SeqCst)) {
-                tell_of_files(tx, first, missing_there)?;
+                keep_silently = tell_of_files(tx, first, missing_there)?;
             }
             if number.is_none() {
                 let backup = time_and_number(&first.snapshot);
@@ -855,6 +948,11 @@ impl Store {
             Ok(())
         });
         if told.is_ok() {
+            if let Some(lacking) = keep_silently
+                && self.may_go_on()
+            {
+                let _ = self.without_history(|tx| lacking.keep_fields(tx));
+            }
             return Ok(());
         }
         // Nobody would hear of the trouble, so it is given back instead.

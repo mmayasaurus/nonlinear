@@ -76,7 +76,11 @@ pub(crate) const SPELLING: &str =
 /// Adds an option to a command that somebody may copy.
 pub(crate) fn with_option(command: &mut String, name: &str, value: Option<&str>) {
     if let Some(value) = value {
-        command.push_str(&format!(" {name} {}", for_a_shell(value)));
+        if value.starts_with('-') {
+            command.push_str(&format!(" {name}={}", for_a_shell(value)));
+        } else {
+            command.push_str(&format!(" {name} {}", for_a_shell(value)));
+        }
     }
 }
 

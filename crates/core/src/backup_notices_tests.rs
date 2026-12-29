@@ -60,5 +60,21 @@ fn a_damaged_database_is_told_with_what_people_can_do() {
 #[test]
 fn the_other_advice_about_a_backup_names_the_files_too() {
     assert!(crate::error::WRONG_WORD.contains("beside the backups"));
-    assert!(super::NOT_COPIED.advice.contains("beside the backups"));
+    assert!(super::NOT_COPIED.advice.contains("second backups"));
+}
+
+#[test]
+fn missing_file_advice_tells_you_to_connect_the_second_disk() {
+    assert!(
+        super::NOT_COPIED.advice.contains(
+            "Connect the disk with your second backups. The next backup looks there by itself."
+        ),
+        "{}",
+        super::NOT_COPIED.advice
+    );
+    assert!(
+        !super::NOT_COPIED.advice.contains("Look in the folder"),
+        "{}",
+        super::NOT_COPIED.advice
+    );
 }

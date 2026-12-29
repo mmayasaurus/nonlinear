@@ -60,6 +60,9 @@ pub enum CoreError {
     NotFound(String),
     #[error("{0}")]
     Invalid(String),
+    /// The stored file on disk does not match its hash; the owner may still ask for it as it is.
+    #[error("{0}")]
+    DamagedFile(String),
     /// The request was carried out, but its answer is gone.
     #[error("{0}")]
     AlreadyDone(String),

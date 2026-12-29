@@ -3,10 +3,11 @@ use std::time::Duration;
 use nonlinear_wire::{CRASHED, ErrorBody, Me, Role, for_a_shell};
 use serde_json::Value;
 
-use super::{failed, hint, not_saved, retired, summed_up, whoami};
-use crate::args::Command;
+use super::{attach_line, failed, hint, not_saved, retired, summed_up, whoami, with_option};
+use crate::args::{Cli, Command};
 use crate::client::{ClientError, PATIENCE};
 use crate::show::Show;
+use clap::Parser;
 
 #[test]
 fn a_word_stays_one_word_in_a_shell() {
@@ -20,6 +21,27 @@ fn a_word_stays_one_word_in_a_shell() {
         ("", "''"),
     ] {
         assert_eq!(for_a_shell(word), written);
+    }
+}
+
+#[test]
+fn a_proposed_option_value_beginning_with_a_dash_still_parses() {
+    let mut options = String::new();
+    with_option(&mut options, "--name", Some("--anyway"));
+    let line = attach_line(
+        "TST-1",
+        std::path::Path::new("plain.txt"),
+        &(options + " --anyway"),
+    );
+    assert_eq!(line, "non attach TST-1 plain.txt --name=--anyway --anyway");
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let parsed = Cli::try_parse_from(words).expect("proposed command should parse");
+    match parsed.command {
+        Command::Attach { name, anyway, .. } => {
+            assert_eq!(name.as_deref(), Some("--anyway"));
+            assert!(anyway);
+        }
+        other => panic!("{other:?}"),
     }
 }
 

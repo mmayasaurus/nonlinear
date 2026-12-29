@@ -1819,3 +1819,106 @@ fn a_pause_before_taking_a_file_away_leaves_it_for_later() {
     pause_after_reading_what_is_left(b, &backup.dir);
     assert!(!at.exists());
 }
+
+#[test]
+fn emptying_takes_away_set_aside_damaged_copies_and_only_those() {
+    let b = Bench::quick();
+    let one = b.issue("One");
+    let two = b.issue("Two");
+    let gone = attach(&b, &owner_ctx(), &one, "gone.txt", b"secret-one");
+    let shared = attach(&b, &owner_ctx(), &one, "shared.txt", b"shared-bytes");
+    let keep = attach(&b, &owner_ctx(), &one, "keep.txt", b"stays-here");
+    let _also = attach(&b, &owner_ctx(), &two, "still.txt", b"shared-bytes");
+    let missing_live = attach(&b, &owner_ctx(), &one, "only_damaged.txt", b"only-damaged");
+    let [gone_sha, shared_sha, keep_sha, missing_sha] =
+        [gone, shared, keep, missing_live].map(|id| file_of(&b, id));
+    b.store.back_up().unwrap();
+    for sha in [&gone_sha, &shared_sha, &keep_sha, &missing_sha] {
+        let at = b.store.blob_path(sha).unwrap();
+        fs::write(&at, b"bad").unwrap();
+    }
+    b.store.back_up().unwrap();
+    let aside = b.dir.path().join("files/damaged");
+    fs::write(aside.join("owners-note.txt"), b"mine").unwrap();
+    // Remove the live copy of `missing_live` before emptying so only its damaged copy stays.
+    fs::remove_file(b.store.blob_path(&missing_sha).unwrap()).unwrap();
+    let damaged_names = || -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(&aside)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(damaged_names().len(), 5);
+
+    for file in [gone, shared, missing_live] {
+        trash(&b, TrashKind::File, file);
+    }
+    let chosen = shown(
+        &b.store,
+        &these(&[
+            (TrashKind::File, &gone),
+            (TrashKind::File, &shared),
+            (TrashKind::File, &missing_live),
+        ]),
+    );
+    let emptied = b.store.empty_trash(&owner_ctx(), &chosen).unwrap();
+    assert!(emptied.finished);
+    assert!(!b.store.trashed().unwrap().unfinished);
+    let left = damaged_names();
+    assert!(
+        !left.iter().any(|name| name.starts_with(&gone_sha)),
+        "damaged copy of removed file stayed: {left:?}"
+    );
+    assert!(
+        !left.iter().any(|name| name.starts_with(&missing_sha)),
+        "damaged copy of file without live copy stayed: {left:?}"
+    );
+    assert!(
+        left.iter().any(|name| name.starts_with(&shared_sha)),
+        "shared damaged copy was removed: {left:?}"
+    );
+    assert!(
+        left.iter().any(|name| name.starts_with(&keep_sha)),
+        "unrelated damaged copy was removed: {left:?}"
+    );
+    assert!(
+        left.iter().any(|name| name == "owners-note.txt"),
+        "owner's file was removed: {left:?}"
+    );
+}
+
+#[test]
+fn emptying_cut_off_with_a_set_aside_copy_never_says_finished_until_it_goes() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let file = attach(&b, &owner_ctx(), &id, "secret.txt", b"top-secret");
+    let sha = file_of(&b, file);
+    let live = b.store.blob_path(&sha).unwrap();
+    b.store.back_up().unwrap();
+    fs::write(&live, b"bad").unwrap();
+    b.store.back_up().unwrap();
+    let aside = b.dir.path().join("files/damaged");
+    assert_eq!(fs::read_dir(&aside).unwrap().count(), 1);
+
+    trash(&b, TrashKind::File, file);
+    let one = shown(&b.store, &these(&[(TrashKind::File, &file)]));
+    // Live file can go and DB can vacuum, while files/damaged cannot be changed.
+    fs::set_permissions(&aside, Permissions::from_mode(0o500)).unwrap();
+    let emptied = b.store.empty_trash(&owner_ctx(), &one).unwrap();
+    assert!(!emptied.finished, "said finished while damaged copy stays");
+    assert!(!live.exists(), "live file should already be gone");
+    assert!(b.store.trashed().unwrap().unfinished);
+    assert!(b.store.finish_emptying().is_err());
+
+    // Simulate a cut-off and restart in the middle (after live file went and DB vacuumed).
+    let dir = b.dir;
+    drop(b.store);
+    fs::set_permissions(&aside, Permissions::from_mode(0o700)).unwrap();
+    let store = open(dir.path());
+    assert!(store.trashed().unwrap().unfinished);
+    assert!(store.finish_emptying().unwrap());
+    assert!(!store.trashed().unwrap().unfinished);
+    assert_eq!(fs::read_dir(&aside).unwrap().count(), 0);
+}

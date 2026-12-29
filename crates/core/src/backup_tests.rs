@@ -72,6 +72,9 @@ fn made(missing: &[&str]) -> Made {
         },
         version: 1,
         mend: Default::default(),
+        mend_why: None,
+        read_parts: Vec::new(),
+        checked_doubted: Default::default(),
         missing: missing.iter().map(|sha| (*sha).to_owned()).collect(),
     }
 }
@@ -408,4 +411,113 @@ fn the_copy_after_going_back_does_not_clear_a_warning_about_the_restored_files()
     assert!(!before.all().is_empty());
     store.copy_after_going_back(snapshot, &folder).unwrap();
     assert_eq!(store.read(Lacking::of).unwrap(), before);
+}
+
+#[test]
+fn a_missing_second_disk_during_mending_says_to_connect_the_second_disk() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+    b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    let disk = TempDir::new().unwrap();
+    let own = choose(&b, disk.path());
+    let choice = b.store.second_choice().unwrap();
+    let mut first = made(&[&sha]);
+    first.mend.insert(sha.clone());
+    // The second disk disappeared right before mending from it.
+    let missing = disk.path().join("gone");
+    b.store.mend_files(&mut first, &missing, true);
+    let copied = Second::Copied(made(&[]));
+    b.store
+        .tell(&first, Some(0), b.store.now(), Some(&choice), copied)
+        .unwrap();
+    let notices = told(&b);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(
+        notices[0].contains("Connect the disk with your second backups"),
+        "expected second-disk advice, got: {}",
+        notices[0]
+    );
+    let _ = own;
+}
+
+/// Minor 7 check 1: `mend_files` checks `is_in_place` before `checked_copy` writes into `files/tmp`.
+#[test]
+fn mending_checks_in_place_before_copying_a_replacement() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+    b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    b.store.back_up().unwrap();
+    let live = b.store.blob_path(&sha).unwrap();
+    fs::write(&live, b"bad").unwrap();
+
+    let mut first = made(&[]);
+    first.mend.insert(sha.clone());
+    let swapped = Swapped::new(&b, |_| ());
+    let own_backups = swapped.aside.path().join("own/backups");
+    b.store.mend_files(&mut first, &own_backups, false);
+    assert_eq!(
+        fs::read_dir(b.dir.path()).unwrap().count(),
+        0,
+        "swapped folder was written into before the check"
+    );
+    assert!(first.mend.contains(&sha));
+    swapped.put_back(&b);
+}
+
+/// Minor 7 check 2: `mend_files` rechecks `is_in_place` inside `put_back` after waiting for
+/// `while_no_first_copy`, even when the swapped folder already holds a whole copy so `put_file_back`
+/// would not even run.
+#[test]
+fn mending_from_second_rechecks_in_place_after_waiting_for_first_copy() {
+    let b = Bench::new();
+    let disk = TempDir::new().unwrap();
+    let own = choose(&b, disk.path());
+    let id = b.issue("one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+    b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    b.store.back_up().unwrap();
+    let live = b.store.blob_path(&sha).unwrap();
+    fs::write(&live, b"bad").unwrap();
+    fs::write(
+        b.store.backups().join("files").join(&sha[..2]).join(&sha),
+        b"bad",
+    )
+    .unwrap();
+
+    let mut first = made(&[&sha]);
+    first.mend.insert(sha.clone());
+    let held = lock(&b.store.running.first);
+    thread::scope(|s| {
+        let store = &b.store;
+        let own = &own;
+        let first = &mut first;
+        let worker = s.spawn(move || {
+            store.mend_files(first, own, true);
+        });
+        // `checked_copy` creates a temporary copy in `files/tmp` before blocking on `running.first`.
+        let tmp = b.dir.path().join("files/tmp");
+        until("replacement copy written", || {
+            fs::read_dir(&tmp)
+                .ok()
+                .is_some_and(|mut entries| entries.next().is_some())
+        });
+        // Swap the folder for another that already has a whole file, so `is_whole` would be true
+        // and `put_file_back` would be skipped if `put_back` did not recheck `is_in_place`.
+        let swapped = Swapped::new(&b, |other| {
+            let folder = other.join("files").join(&sha[..2]);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(&sha), b"right").unwrap();
+        });
+        drop(held);
+        worker.join().unwrap();
+        assert!(
+            !b.dir.path().join("backups").exists(),
+            "swapped folder received a backup file copy"
+        );
+        swapped.put_back(&b);
+    });
+    assert!(first.mend.contains(&sha));
+    assert!(first.missing.contains(&sha));
 }

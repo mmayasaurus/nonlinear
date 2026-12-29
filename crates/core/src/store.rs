@@ -398,7 +398,11 @@ impl Store {
             // However it ended: the time above is used up then, and whoever saves next
             // wouldn't wait at all.
             writer.busy_timeout(BUSY_TIMEOUT)?;
-            Ok(folded?)
+            let folded = folded?;
+            if !folded.0 {
+                self.home.log_was_emptied();
+            }
+            Ok(folded)
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
     }
@@ -654,6 +658,42 @@ impl Store {
         run().map_err(|e| name_folder(e, &self.home.dir))
     }
 
+    /// Whether Nonlinear is stopping.
+    pub(crate) fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
+    }
+
+    /// Best-effort note to the database that never waits for a busy writer.
+    pub(crate) fn try_without_history<T>(
+        &self,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> Result<Option<T>, CoreError> {
+        let Ok(mut conn) = self.writer.try_lock() else {
+            return Ok(None);
+        };
+        if self.stopping.load(Ordering::SeqCst) || self.is_going_back() {
+            return Ok(None);
+        }
+        let run = |conn: &mut Connection| {
+            let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits);
+            let value = f(&tx)?;
+            let news = self.commit(transaction)?;
+            Ok::<_, CoreError>((value, news))
+        };
+        conn.busy_timeout(Duration::from_millis(50))?;
+        let outcome = run(&mut conn);
+        let _ = conn.busy_timeout(BUSY_TIMEOUT);
+        drop(conn);
+        match outcome {
+            Ok((value, news)) => {
+                self.news.tell(news);
+                Ok(Some(value))
+            }
+            Err(error) => Err(name_folder(error, &self.home.dir)),
+        }
+    }
+
     /// The only way anything is saved. Gives back the number of the newest event, if
     /// there are new ones, for `News::tell` once the writer is free.
     fn commit(&self, transaction: Transaction) -> rusqlite::Result<Option<i64>> {
@@ -662,7 +702,10 @@ impl Store {
         self.may_commit.store(true, Ordering::SeqCst);
         let committed = transaction.commit();
         self.may_commit.store(false, Ordering::SeqCst);
-        committed.map(|()| self.news.saved(newest))
+        committed.map(|()| {
+            self.home.note_log();
+            self.news.saved(newest)
+        })
     }
 
     fn transact<T: Serialize + DeserializeOwned>(

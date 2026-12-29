@@ -112,15 +112,33 @@ pub enum WindowOp {
     /// is the one line that they read above it.
     PickFolder { why: String },
     /// Lets the owner save a copy of an attachment, by its number. Without a version it is
-    /// the newest one. Answers where it is now, or `null` if they didn't save it.
-    SaveAs { id: i64, version: Option<u32> },
+    /// the newest one. Answers where it is now, or `null` if they didn't save it. With
+    /// `as_it_is`, saves a damaged file as it currently is on disk instead of refusing.
+    SaveAs {
+        id: i64,
+        version: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        as_it_is: bool,
+    },
     /// Opens an `http` or `https` address in the owner's browser.
     OpenLink { url: String },
     /// Opens a copy of an attachment in the program that the Mac chooses. Refused for
-    /// every file that isn't surely a picture, a PDF, plain text, a sound or a video.
-    OpenFile { id: i64, version: Option<u32> },
-    /// Shows a copy of an attachment in the Finder, whatever kind of file it is.
-    ShowInFinder { id: i64, version: Option<u32> },
+    /// every file that isn't surely a picture, a PDF, plain text, a sound or a video. With
+    /// `as_it_is`, opens a damaged file as it currently is on disk if its kind is still safe.
+    OpenFile {
+        id: i64,
+        version: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        as_it_is: bool,
+    },
+    /// Shows a copy of an attachment in the Finder, whatever kind of file it is. With
+    /// `as_it_is`, shows a damaged file as it currently is on disk instead of refusing.
+    ShowInFinder {
+        id: i64,
+        version: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        as_it_is: bool,
+    },
     /// Opens another window. `address` is one of our own page, from the first `/` on, such
     /// as `/issues/ABC-12`.
     NewWindow { address: String },

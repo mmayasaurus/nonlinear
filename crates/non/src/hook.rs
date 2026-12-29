@@ -13,7 +13,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_wire::{Op, Place, Report, Reported, SettingsOf, Start, for_a_shell, name_key};
+use nonlinear_wire::{Op, Place, Report, Reported, SettingsOf, Start, name_key};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -264,7 +264,8 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
             let mut text =
                 format!("{who} agents have signed on here. To see your issues, use your name:");
             for name in names {
-                text.push_str(&format!("\nnon mine --agent {}", for_a_shell(&name)));
+                text.push_str("\nnon mine");
+                crate::words::with_option(&mut text, "--agent", Some(&name));
             }
             (Some(text), None)
         }

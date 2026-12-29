@@ -2,22 +2,30 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::BTreeSet;
+use std::fs;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::{HOUR, is_due, text, without_name};
+use tempfile::TempDir;
 
-/// How many days it takes until every file had its turn, on a Mac that is on in
-/// these hours of each day. Nothing if some never have.
-fn days_until_all_are_read(first_day: i64, on: &[i64]) -> Option<i64> {
+use super::{HOUR, copy_files, due_parts, text, without_name};
+use crate::backup_make::Order;
+use crate::files::{Of, StoredFile};
+
+/// How many days it takes until every file has been read again (starting from a steady state
+/// where all 256 parts were read at the start of day 0), on a Mac that is on in these hours
+/// of each day, assuming at most `per_backup` parts fit within the ~1-minute budget.
+fn days_until_all_are_read(first_day: i64, on: &[i64], per_backup: usize) -> Option<i64> {
+    let start = first_day * 24 * HOUR;
+    let mut last = [Some(start); 256];
     let mut read = BTreeSet::new();
-    for day in 0..400 {
+    for day in 0..30 {
         for hour in on {
             // Somewhere within that hour.
             let now = ((first_day + day) * 24 + hour) * HOUR + 1_234_567;
-            let due: Vec<u8> = (0..=255)
-                .filter(|part| is_due(&format!("{part:02x}5a"), now))
-                .collect();
-            assert_eq!(due.len(), 2, "each hour has two parts of the files");
-            read.extend(due);
+            for part in due_parts(&last, now).into_iter().take(per_backup) {
+                last[usize::from(part)] = Some(now);
+                read.insert(part);
+            }
         }
         if read.len() == 256 {
             return Some(day + 1);
@@ -30,18 +38,76 @@ fn days_until_all_are_read(first_day: i64, on: &[i64]) -> Option<i64> {
 fn a_mac_that_is_on_for_three_hours_a_day_reads_every_file() {
     for first in 0..24 {
         let on = [first, (first + 1) % 24, (first + 2) % 24];
-        let days = days_until_all_are_read(20_000, &on);
-        assert!(days.is_some_and(|days| days <= 166), "{on:?}: {days:?}");
+        let days = days_until_all_are_read(20_000, &on, 256);
+        assert!(days.is_some_and(|days| days <= 7), "{on:?}: {days:?}");
     }
+}
+
+#[test]
+fn a_mac_that_is_on_for_two_hours_a_day_reads_every_file_in_a_week() {
+    for first in 0..24 {
+        let on = [first, (first + 1) % 24];
+        let days = days_until_all_are_read(20_000, &on, 256);
+        assert!(days.is_some_and(|days| days <= 7), "{on:?}: {days:?}");
+    }
+    // Even if one backup's ~1-minute budget only finishes 128 parts, the next hour finishes
+    // the rest within the same 7 days.
+    let days = days_until_all_are_read(20_000, &[9, 10], 128);
+    assert_eq!(days, Some(7));
 }
 
 #[test]
 fn a_mac_that_is_always_on_reads_every_file_in_a_week() {
     let on: Vec<i64> = (0..24).collect();
     for first_day in [0, 19_999, 20_000, 20_123] {
-        let days = days_until_all_are_read(first_day, &on);
+        let days = days_until_all_are_read(first_day, &on, 256);
         assert!(days.is_some_and(|days| days <= 7), "{days:?}");
     }
+}
+
+#[test]
+fn periodic_reading_stops_when_the_budget_runs_out_and_continues_next_time() {
+    let top = TempDir::new().unwrap();
+    let live = TempDir::new().unwrap();
+    let mut files = Vec::new();
+    for part in 0..4u8 {
+        let sha = format!("{part:02x}{}", "0".repeat(62));
+        for dir in [top.path(), live.path()] {
+            let folder = dir.join("files").join(&sha[..2]);
+            fs::create_dir_all(&folder).unwrap();
+            // Wrong bytes, right length: caught only when read whole.
+            fs::write(folder.join(&sha), b"bad!").unwrap();
+        }
+        files.push(StoredFile {
+            of: Of::Attachment(i64::from(part) + 1),
+            name: format!("{part}.txt"),
+            sha,
+            size: 4,
+        });
+    }
+    let mut last = [Some(1000); 256];
+    for slot in &mut last[..4] {
+        *slot = None;
+    }
+    // Budget allows 2 parts in this backup.
+    let calls = AtomicUsize::new(0);
+    let order = Order {
+        top: top.path(),
+        live: Some(live.path()),
+        now: 1000,
+        version: 1,
+        fetch: &|_| Ok(false),
+        doubted: &BTreeSet::new(),
+        read_parts: &last,
+        within_budget: &|| calls.fetch_add(1, Ordering::SeqCst) < 1,
+        may_count: &|| Ok(()),
+    };
+    let mut mend = BTreeSet::new();
+    let (missing, read_parts) = copy_files(files, &order, &mut mend).unwrap();
+    assert_eq!(read_parts, [0, 1]);
+    assert_eq!(missing.len(), 2);
+    assert!(missing.contains(&format!("00{}", "0".repeat(62))));
+    assert!(missing.contains(&format!("01{}", "0".repeat(62))));
 }
 
 /// A name can be a part of another name, or of what Nonlinear says.

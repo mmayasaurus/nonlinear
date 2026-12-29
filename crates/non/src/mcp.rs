@@ -467,9 +467,7 @@ fn started_in() -> Option<PathBuf> {
 fn which_conversation(line: Option<&str>) -> Failed {
     let next = match line {
         Some(line) => format!("Type it as a command instead, in the folder you work in:\n{line}"),
-        None => "Use the tool for a text that is just a dash. In a command that option would \
-                 read standard input."
-            .into(),
+        None => "Only the tool can send this text. Send it again once the tool works.".into(),
     };
     Failed::new(format!(
         "This tool can't tell which conversation you're in, so nothing was done. {next}\nIf this comes each time, tell the \

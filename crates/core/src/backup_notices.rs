@@ -3,6 +3,8 @@
 //! closed it, it stays away for a while, but only until that trouble is over: the
 //! next one is new.
 
+use std::collections::BTreeSet;
+
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use rusqlite::params;
@@ -117,8 +119,9 @@ pub(crate) const NOT_COPIED: About = About {
     what: "Some attached files couldn't be copied into the last backup.",
     advice: "If it's all of them, check that the folder \"files\" in Nonlinear's data folder is \
              there, that it's a real folder and not a link, and that you're allowed to open it. \
-             No good copy was found for these files. Look in the folder \"files\" beside the backups \
-             on another disk. If you still have the originals, attach them again.",
+             No good copy was found for these files. Connect the disk with your second backups. \
+             The next backup looks there by itself. If you still have the originals, attach them \
+             again.",
     // What is lost stays lost, and the owner has seen which files they are.
     quiet: None,
 };
@@ -150,10 +153,12 @@ impl About {
 
     /// With the files it is about, each on a line of its own.
     pub(crate) fn listing(&self, files: &str) -> String {
-        format!(
-            "{} Missing or damaged:\n{files}\n{}",
-            self.what, self.advice
-        )
+        self.listing_with(files, self.advice)
+    }
+
+    /// With the files it is about and advice specific to why it failed.
+    pub(crate) fn listing_with(&self, files: &str, advice: &str) -> String {
+        format!("{} Missing or damaged:\n{files}\n{advice}", self.what)
     }
 }
 
@@ -210,7 +215,42 @@ pub(crate) fn told_otherwise(tx: &Tx, about: &About) -> Result<(), CoreError> {
 }
 
 /// What closes a notice when it has happened once more.
-const NEWER: &str = "A newer notice takes the place of this one.";
+pub(crate) const NEWER: &str = "A newer notice takes the place of this one.";
+
+/// Closes older open notices starting with `prefix` whose listed files are all covered by
+/// `new_text`. Notices that list additional files or that were truncated stay open.
+pub(crate) fn close_covered(tx: &Tx, prefix: &str, new_text: &str) -> Result<(), CoreError> {
+    let Some(covered) = listed_files(new_text) else {
+        return Ok(());
+    };
+    let mut found = tx.conn.prepare(
+        "SELECT id, question FROM asks
+         WHERE closed_at IS NULL AND issue_id IS NULL AND crew_id IS NULL
+           AND substr(question, 1, length(?1)) = ?1",
+    )?;
+    let rows: Vec<(i64, String)> = found
+        .query_map([prefix], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (id, open) in rows {
+        if listed_files(&open).is_some_and(|older| older.is_subset(&covered)) {
+            close_notice(tx, id, NEWER)?;
+        }
+    }
+    Ok(())
+}
+
+fn listed_files(notice: &str) -> Option<BTreeSet<&str>> {
+    let mut files = BTreeSet::new();
+    for line in notice.lines() {
+        if line.starts_with("And ") && line.ends_with(" more.") {
+            return None;
+        }
+        if line.starts_with("> ") {
+            files.insert(line);
+        }
+    }
+    (!files.is_empty()).then_some(files)
+}
 
 /// The same, because it has happened once more and a newer notice says so. Gives back when
 /// each of those was that the owner hasn't closed themselves, the newest first. One that they

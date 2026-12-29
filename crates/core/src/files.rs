@@ -31,6 +31,93 @@ const NAME_LIMIT: usize = 255;
 const PIECE: usize = 64 * 1024;
 /// How the name of a copy starts until it is whole.
 const UNFINISHED: &str = "save-";
+/// Folder inside `files/` where replaced damaged files are kept.
+const DAMAGED_FOLDER: &str = "damaged";
+
+/// Where a kept file is on disk, along with the hash of what is actually in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlobAt {
+    pub path: PathBuf,
+    pub sha: String,
+    pub damaged: bool,
+}
+
+/// What happened when a backup tried to put a live file back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PutBack {
+    /// The live database no longer names this file (e.g. removed for good).
+    Unneeded,
+    /// Replaced a damaged live file after setting it aside in `files/damaged`.
+    Replaced,
+    /// Restored a missing live file.
+    Restored,
+}
+
+/// Why a live file couldn't be put back from a backup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PutBackWhy {
+    Link,
+    NotAFolder,
+    NotAFile,
+    DiskFull,
+    SecondUnavailable,
+    FirstUnavailable,
+    CantWrite,
+    Stopped,
+}
+
+impl PutBackWhy {
+    pub(crate) fn from_core_error(error: &CoreError) -> PutBackWhy {
+        match error {
+            CoreError::Stopping | CoreError::GoingBack => PutBackWhy::Stopped,
+            CoreError::Invalid(message) if message.contains("is a link") => PutBackWhy::Link,
+            CoreError::Invalid(message) if message.contains("isn't a folder") => {
+                PutBackWhy::NotAFolder
+            }
+            CoreError::Internal(message) if message == crate::error::DISK_FULL => {
+                PutBackWhy::DiskFull
+            }
+            _ => PutBackWhy::CantWrite,
+        }
+    }
+
+    fn from_io(error: &io::Error) -> PutBackWhy {
+        match error.kind() {
+            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => PutBackWhy::DiskFull,
+            _ => PutBackWhy::CantWrite,
+        }
+    }
+
+    pub(crate) fn advice(self) -> &'static str {
+        match self {
+            PutBackWhy::Link => {
+                "Keep the backup. Something in \"files\" is a link, and Nonlinear doesn't replace \
+                 or follow links. Move the real folder or file back into place, then back up again."
+            }
+            PutBackWhy::NotAFolder => {
+                "Keep the backup. A folder inside \"files\" isn't a folder. Move what is in its \
+                 place somewhere else, then back up again."
+            }
+            PutBackWhy::NotAFile => {
+                "Keep the backup. Something that isn't an ordinary file is in \"files\" where an \
+                 attached file belongs. Move it out of the way, then back up again."
+            }
+            PutBackWhy::DiskFull => {
+                "Keep the backup. Free up some space on the disk, then back up again."
+            }
+            PutBackWhy::SecondUnavailable => {
+                "Keep the backup. Connect the disk with your second backups, then back up again."
+            }
+            PutBackWhy::FirstUnavailable => {
+                "Keep the backup. Check that you're allowed to read the folder \"backups\", then \
+                 back up again."
+            }
+            PutBackWhy::CantWrite | PutBackWhy::Stopped => {
+                crate::backup_notices::NOT_PUT_BACK.advice
+            }
+        }
+    }
+}
 
 impl Store {
     /// Keeps a copy of what `from` gives, and gives back its hash and size. The
@@ -119,7 +206,11 @@ impl Store {
         if self.read(|conn| recorded(conn, &saved))? {
             return Ok(None);
         }
-        saved.checked_size(self.dir())
+        let checked = saved.checked_size(self.dir())?;
+        if checked.is_none() {
+            self.note_doubted(&saved.sha);
+        }
+        Ok(checked)
     }
 
     /// The hash of every file that is attached somewhere, with each name that it has there.
@@ -199,22 +290,57 @@ impl Store {
 
     /// Where the saved file with this hash is.
     pub fn blob_path(&self, sha: &str) -> Result<PathBuf, CoreError> {
+        self.blob_for(Actor::System, sha, false)
+            .map(|blob| blob.path)
+    }
+
+    /// Where the saved file with this hash is, for this caller. A damaged file is noted so the
+    /// next backup reads it whole; the owner may ask for it `as_it_is`, while agents only hear
+    /// that it is damaged.
+    pub fn blob_for(&self, actor: Actor, sha: &str, as_it_is: bool) -> Result<BlobAt, CoreError> {
         match saved(self.dir(), sha) {
-            Ok(saved) if saved.checked_size(self.dir())?.is_some() => Ok(saved.path),
-            Ok(_) => Err(CoreError::Invalid(
-                "This file is damaged. The next backup will look for a good copy. \
-                 Tell the owner if the file is still damaged then."
-                    .into(),
-            )),
+            Ok(saved) => {
+                let (actual, _) = saved.actual_sha(self.dir())?;
+                if actual == saved.sha {
+                    return Ok(BlobAt {
+                        path: saved.path,
+                        sha: actual,
+                        damaged: false,
+                    });
+                }
+                self.note_doubted(&saved.sha);
+                if actor == Actor::Owner && as_it_is {
+                    Ok(BlobAt {
+                        path: saved.path,
+                        sha: actual,
+                        damaged: true,
+                    })
+                } else if actor == Actor::Owner {
+                    Err(CoreError::DamagedFile(
+                        "This file is damaged. The next backup will look for a good copy. \
+                         You can still open or save it as it is."
+                            .into(),
+                    ))
+                } else {
+                    Err(CoreError::Invalid(
+                        "This file is damaged. The next backup will look for a good copy. \
+                         Tell the owner if the file is still damaged then."
+                            .into(),
+                    ))
+                }
+            }
             Err(CoreError::NotFound(_))
                 if self
                     .read(|conn| Ok(crate::sent::is_named(conn, &sha.to_ascii_lowercase())?))? =>
             {
-                Err(CoreError::NotFound(
+                let message = if actor == Actor::Owner {
                     "This file is missing from the data folder. The next backup will look for a \
-                 good copy. Tell the owner if the file is still missing then."
-                        .into(),
-                ))
+                     good copy."
+                } else {
+                    "This file is missing from the data folder. The next backup will look for a \
+                     good copy. Tell the owner if the file is still missing then."
+                };
+                Err(CoreError::NotFound(message.into()))
             }
             Err(error) => Err(error),
         }
@@ -282,9 +408,13 @@ struct Saved {
 }
 
 impl Saved {
-    fn checked_size(&self, dir: &Path) -> Result<Option<u64>, CoreError> {
+    fn actual_sha(&self, dir: &Path) -> Result<(String, u64), CoreError> {
         let file = File::open(&self.path).map_err(|_| cant_look(dir))?;
-        let (sha, size) = copy_and_hash(dir, file, &mut io::sink(), u64::MAX)?;
+        copy_and_hash(dir, file, &mut io::sink(), u64::MAX)
+    }
+
+    fn checked_size(&self, dir: &Path) -> Result<Option<u64>, CoreError> {
+        let (sha, size) = self.actual_sha(dir)?;
         Ok((sha == self.sha).then_some(size))
     }
 }
@@ -464,32 +594,194 @@ pub(crate) fn checked_copy(
 
 impl Store {
     /// Keep a damaged file under another name before the good copy takes its place.
-    /// If that cannot be done, leave it where it is. Never follow or replace a link.
-    pub(crate) fn put_file_back(&self, copy: NamedTempFile, sha: &str) -> Result<bool, CoreError> {
+    /// If that cannot be done, leave it where it is. Never follow or replace a link,
+    /// and never bring back a file the live database no longer names.
+    pub(crate) fn put_file_back(
+        &self,
+        copy: NamedTempFile,
+        sha: &str,
+    ) -> Result<PutBack, PutBackWhy> {
         let dir = self.dir();
-        let failed = |error| write_failed(dir, error);
         let _alone = self.naming.lock().unwrap_or_else(PoisonError::into_inner);
-        if !self.is_in_place() || self.is_going_back() {
-            return Err(cant_look(dir));
-        }
-        let (folder, path) = place(dir, sha);
-        make_folder(dir, &folder)?;
-        let old = look(dir, &path)?;
-        if let Some(found) = &old {
-            if !found.is_file() {
-                return Err(cant_look(dir));
+        let outcome = self.while_nobody_writes(|conn| {
+            if !self.is_in_place() || self.is_going_back() {
+                return Ok(Err(PutBackWhy::Stopped));
             }
-            let aside = dir.join("files/damaged");
-            make_folder(dir, &aside)?;
-            let name = format!("{sha}-{}", crate::backup_make::random_ending()?);
-            fs::hard_link(&path, aside.join(name)).map_err(failed)?;
-            sync_folder(&aside)
-                .and_then(|()| sync_folder(&dir.join("files")))
-                .map_err(failed)?;
+            if !crate::sent::is_named(conn, sha)? {
+                return Ok(Ok(PutBack::Unneeded));
+            }
+            let (folder, path) = place(dir, sha);
+            if let Err(error) = make_folder(dir, &folder) {
+                return Ok(Err(PutBackWhy::from_core_error(&error)));
+            }
+            let old = match look(dir, &path) {
+                Ok(old) => old,
+                Err(error) => return Ok(Err(PutBackWhy::from_core_error(&error))),
+            };
+            let mut renamed_aside = None;
+            if let Some(found) = &old {
+                if found.is_symlink() {
+                    return Ok(Err(PutBackWhy::Link));
+                }
+                if !found.is_file() {
+                    return Ok(Err(PutBackWhy::NotAFile));
+                }
+                let aside = dir.join("files").join(DAMAGED_FOLDER);
+                if let Err(error) = make_folder(dir, &aside) {
+                    return Ok(Err(PutBackWhy::from_core_error(&error)));
+                }
+                let ending = match crate::backup_make::random_ending() {
+                    Ok(ending) => ending,
+                    Err(error) => return Ok(Err(PutBackWhy::from_core_error(&error))),
+                };
+                let dest = aside.join(format!("{sha}-{ending}"));
+                match set_aside_with(dir, &path, &aside, &dest, |from, to| {
+                    fs::hard_link(from, to)
+                }) {
+                    Ok(true) => renamed_aside = Some((aside, dest)),
+                    Ok(false) => {}
+                    Err(why) => return Ok(Err(why)),
+                }
+            }
+            if let Err(error) = finish(dir, copy, sha) {
+                if let Some((aside, dest)) = renamed_aside {
+                    let _ = fs::rename(&dest, &path);
+                    let _ = sync_folder(&folder);
+                    let _ = sync_folder(&aside);
+                }
+                return Ok(Err(PutBackWhy::from_core_error(&error)));
+            }
+            Ok(Ok(if old.is_some() {
+                PutBack::Replaced
+            } else {
+                PutBack::Restored
+            }))
+        });
+        match outcome {
+            Ok(result) => result,
+            Err(error) => Err(PutBackWhy::from_core_error(&error)),
         }
-        finish(dir, copy, sha)?;
-        Ok(old.is_some())
     }
+}
+
+/// Moves or links a damaged file into `files/damaged`. Uses a hard link where supported so the
+/// old file stays in place until the new one replaces it atomically, and falls back to renaming
+/// on disks without hard links (such as ExFAT). Returns `true` if it renamed.
+fn set_aside_with(
+    dir: &Path,
+    path: &Path,
+    aside: &Path,
+    dest: &Path,
+    link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> Result<bool, PutBackWhy> {
+    let failed = |error: io::Error| PutBackWhy::from_io(&error);
+    let renamed = match link(path, dest) {
+        Ok(()) => false,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            if look(dir, dest)
+                .map_err(|error| PutBackWhy::from_core_error(&error))?
+                .is_some()
+            {
+                return Err(PutBackWhy::CantWrite);
+            }
+            fs::rename(path, dest).map_err(failed)?;
+            if let Some(parent) = path.parent() {
+                sync_folder(parent).map_err(failed)?;
+            }
+            true
+        }
+        Err(error) => return Err(failed(error)),
+    };
+    sync_folder(aside)
+        .and_then(|()| sync_folder(&dir.join("files")))
+        .map_err(failed)?;
+    Ok(renamed)
+}
+
+fn is_damaged_name(name: &std::ffi::OsStr, sha: &str) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+    let Some(rest) = name
+        .strip_prefix(sha)
+        .and_then(|rest| rest.strip_prefix('-'))
+    else {
+        return false;
+    };
+    rest.len() == 8 && rest.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Whether `files/damaged` holds a set-aside copy of `sha`. Fails if the folder is a link or
+/// cannot be read, so emptying never reports finished while a copy may remain.
+pub(crate) fn has_damaged_copy(dir: &Path, sha: &str) -> Result<bool, CoreError> {
+    let files = dir.join("files");
+    let aside = files.join(DAMAGED_FOLDER);
+    for folder in [&files, &aside] {
+        let Some(found) = look(dir, folder)? else {
+            return Ok(false);
+        };
+        real_folder(dir, folder, &found)?;
+    }
+    let sha = sha.to_ascii_lowercase();
+    let entries = fs::read_dir(&aside).map_err(|_| cant_look(dir))?;
+    for entry in entries {
+        let entry = entry.map_err(|_| cant_look(dir))?;
+        if entry.file_type().map_err(|_| cant_look(dir))?.is_file()
+            && is_damaged_name(&entry.file_name(), &sha)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Takes away the set-aside copies in `files/damaged` for these hashes, and only those.
+/// Only for while nobody writes.
+pub(crate) fn take_away_damaged<'a>(
+    store: &Store,
+    shas: impl Iterator<Item = &'a str>,
+) -> Result<(), CoreError> {
+    let shas: BTreeSet<String> = shas.map(str::to_ascii_lowercase).collect();
+    if shas.is_empty() {
+        return Ok(());
+    }
+    let dir = store.dir();
+    let failed = |error| write_failed(dir, error);
+    let files = dir.join("files");
+    let aside = files.join(DAMAGED_FOLDER);
+    for folder in [&files, &aside] {
+        let Some(found) = look(dir, folder)? else {
+            return Ok(());
+        };
+        real_folder(dir, folder, &found)?;
+    }
+    let entries = fs::read_dir(&aside).map_err(|_| cant_look(dir))?;
+    let mut removed = false;
+    let mut done = Ok(());
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => {
+                done = done.and(Err(cant_look(dir)));
+                continue;
+            }
+        };
+        if !store.is_in_place() {
+            break;
+        }
+        let name = entry.file_name();
+        let matches = shas.iter().any(|sha| is_damaged_name(&name, sha));
+        if matches && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            match fs::remove_file(entry.path()) {
+                Ok(()) => removed = true,
+                Err(error) => done = done.and(Err(failed(error))),
+            }
+        }
+    }
+    if removed {
+        done = done.and(sync_folder(&aside).map_err(failed));
+    }
+    done
 }
 
 /// Where the files in a folder have the one with this hash, if they do. No link

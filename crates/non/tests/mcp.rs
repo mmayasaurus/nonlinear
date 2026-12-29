@@ -541,7 +541,7 @@ fn a_dash_in_an_option_is_never_offered_as_a_command_to_type() {
     ] {
         let said = mcp.fails(name, given);
         assert!(
-            !said.contains("=-") && said.contains("standard input"),
+            !said.contains("=-") && said.contains("Only the tool can send this text."),
             "{said}"
         );
     }

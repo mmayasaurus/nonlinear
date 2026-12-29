@@ -23,7 +23,10 @@ Read these before you change anything. The project owner is "the owner".
   backup, no other copy of the database and the database itself needs it any
   more. That is set aside in the backup folder first, in `set-aside`, and goes a
   day later, together with the `._` file that the Mac puts beside it on some
-  disks. Every start also clears what was left unfinished in `before-start/`. `crates/core/src/backup_let_go.rs` is the only code that does it,
+  disks. Every start also clears what was left unfinished in `before-start/`. When a backup replaces
+  a damaged attached file in `files/`, the old file is kept in `files/damaged/` and is never
+  cleared by itself; emptying the trash takes away the copies in `files/damaged/` of what it
+  removes, and only of that. `crates/core/src/backup_let_go.rs` is the only code that does it,
   and `crates/core/src/backup_needs.rs` says what is needed. Whoever keeps a
   copy of the database in a new place, or lets a database name a file in a new
   way, changes that file too.
@@ -71,7 +74,9 @@ Read these before you change anything. The project owner is "the owner".
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
-  going back, which files were sent, that its database was put back from a
+  going back, when each of the 256 parts of the attached files was read last for
+  backups, which damaged files have been noticed for the next backup, which
+  attached files couldn't be put back without changing the backup counts, which files were sent, that its database was put back from a
   backup until the owner is told, and that no key from before opens anything
   then, that the numbers in the copy of a backup go on above those given out
   (one line in the history says that all the same), from which number on a

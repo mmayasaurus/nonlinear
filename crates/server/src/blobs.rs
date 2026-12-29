@@ -157,13 +157,23 @@ pub(crate) async fn fetch(
     caller: Caller,
     headers: &HeaderMap,
     sha: &str,
+    query: Option<&str>,
 ) -> Result<Good, Refusal> {
+    let as_it_is = match query {
+        None | Some("") => false,
+        Some("as_it_is=1" | "as_it_is=true") => true,
+        Some(_) => {
+            return Err(Refusal::invalid(
+                "This address takes only as_it_is=1, or nothing after the hash.",
+            ));
+        }
+    };
     seen_at(app, caller, Needs::Looks, headers).await?;
     let (store, sha) = (Arc::clone(&app.store), sha.to_owned());
     let find = move || {
         // It may have waited since its key was looked at.
         store.still_here(caller.actor())?;
-        open(&store.blob_path(&sha)?)
+        open(&store.blob_for(caller.actor(), &sha, as_it_is)?.path)
     };
     let (file, size) = blocking(find).await??;
     let pieces = stream::try_unfold(file, |mut file| async move {

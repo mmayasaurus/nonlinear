@@ -137,8 +137,16 @@ pub(crate) fn unknown(name: &str, agent: Option<&str>) -> String {
 /// How a command begins that somebody types instead of using a tool. `agent` is the name that
 /// `non mcp` was started with: without it the command would be somebody else's, or nobody's.
 fn start(agent: Option<&str>) -> Vec<String> {
-    let name = agent.into_iter().flat_map(|name| ["--agent", name]);
-    ["non"].into_iter().chain(name).map(str::to_owned).collect()
+    let mut words = vec!["non".to_owned()];
+    if let Some(name) = agent {
+        if name.starts_with('-') {
+            words.push(format!("--agent={name}"));
+        } else {
+            words.push("--agent".to_owned());
+            words.push(name.to_owned());
+        }
+    }
+    words
 }
 
 fn tool_name(command: &str) -> String {

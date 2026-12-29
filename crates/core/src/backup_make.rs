@@ -15,7 +15,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use crate::backup_files::copy_files;
 use crate::backup_keep::{PARTIAL, name_of, take_away_partial, take_away_unfinished};
 use crate::disk::wait_for_the_disk;
-use crate::files::{StoredFile, files_in_use, look, remove_unfinished, write_failed};
+use crate::files::{PutBackWhy, StoredFile, files_in_use, look, remove_unfinished, write_failed};
 use crate::guarded;
 use crate::store::rename_in;
 use crate::{CoreError, Ms, Snapshot};
@@ -36,6 +36,10 @@ pub(crate) struct Order<'a> {
     pub fetch: &'a dyn Fn(&str) -> Result<bool, CoreError>,
     /// The hashes of those that were bad before.
     pub doubted: &'a BTreeSet<String>,
+    /// When each of the 256 hash-prefix parts was last read whole for this folder.
+    pub read_parts: &'a [Option<Ms>; 256],
+    /// Whether this backup still has time budget left to read more periodic parts.
+    pub within_budget: &'a dyn Fn() -> bool,
     /// Asked right before it counts. If this refuses, it never does.
     pub may_count: &'a dyn Fn() -> Result<(), CoreError>,
 }
@@ -48,6 +52,12 @@ pub(crate) struct Made {
     pub missing: BTreeSet<String>,
     /// Live files to look for once the backup counts.
     pub mend: BTreeSet<String>,
+    /// Why live files couldn't be put back, if any failed.
+    pub mend_why: Option<PutBackWhy>,
+    /// Which of the 256 hash-prefix parts were read whole in this backup.
+    pub read_parts: Vec<u8>,
+    /// Which doubted hashes this backup checked.
+    pub checked_doubted: BTreeSet<String>,
 }
 
 /// Makes a snapshot. `write` fills a new, empty file with the database, and
@@ -83,24 +93,28 @@ pub(crate) fn make(
         // What can't be removed now goes when the next backup starts.
         let _ = take_away_partial(&partial);
     }
-    let (bytes, missing) = made?;
+    let (bytes, missing, read_parts) = made?;
     Ok(Made {
         snapshot: Snapshot { at, dir, bytes },
         version: order.version,
         missing,
         mend,
+        mend_why: None,
+        read_parts,
+        checked_doubted: order.doubted.clone(),
     })
 }
 
 /// Everything but the name: the database, its check, and the attachments. Gives
-/// back the database's size, and the attachments that couldn't be copied.
+/// back the database's size, the attachments that couldn't be copied, and the
+/// hash-prefix parts read whole.
 fn fill(
     order: &Order,
     partial: &Path,
     write: impl FnOnce(&Path) -> Result<(), CoreError>,
     written: &dyn Fn(&Path),
     mend: &mut BTreeSet<String>,
-) -> Result<(u64, BTreeSet<String>), CoreError> {
+) -> Result<(u64, BTreeSet<String>, Vec<u8>), CoreError> {
     let failed = |error| write_failed(order.top, error);
     let db = partial.join(DATABASE);
     new_file(&db).map_err(failed)?;
@@ -109,11 +123,15 @@ fn fill(
     let copy = Checked::open(&db)
         .filter(|copy| copy.version == order.version)
         .ok_or_else(damaged)?;
-    let missing = copy_files(copy.files().map_err(|_| damaged())?, order, mend)?;
+    let (missing, read_parts) = copy_files(copy.files().map_err(|_| damaged())?, order, mend)?;
     File::open(partial)
         .and_then(|folder| wait_for_the_disk(&folder))
         .map_err(failed)?;
-    Ok((fs::metadata(&db).map_err(failed)?.len(), missing))
+    Ok((
+        fs::metadata(&db).map_err(failed)?.len(),
+        missing,
+        read_parts,
+    ))
 }
 
 /// The first name for this time that nothing has, neither a snapshot nor one

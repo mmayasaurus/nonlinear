@@ -19,6 +19,8 @@ fn a_backup_folder_that_is_gone_is_never_made() {
         version: 1,
         fetch: &|_| panic!("nothing to copy into"),
         doubted: &BTreeSet::new(),
+        read_parts: &[None; 256],
+        within_budget: &|| true,
         may_count: &|| Ok(()),
     };
     let made = make(&order, |_| panic!("nothing to write into"), &|_| ());

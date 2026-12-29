@@ -303,3 +303,64 @@ fn a_file_under_several_names_is_read_once() {
     ];
     assert_eq!(read, expected);
 }
+
+#[test]
+fn a_damaged_file_is_set_aside_by_renaming_when_hard_links_are_unsupported() {
+    let dir = TempDir::new().unwrap();
+    let files = dir.path().join("files");
+    let part = files.join("ab");
+    let aside = files.join("damaged");
+    fs::create_dir_all(&part).unwrap();
+    fs::create_dir_all(&aside).unwrap();
+    let live = part.join("ab00");
+    let dest = aside.join("ab00-12345678");
+    fs::write(&live, b"damaged bytes").unwrap();
+
+    let result = super::set_aside_with(dir.path(), &live, &aside, &dest, |_, _| {
+        Err(io::Error::from(ErrorKind::Unsupported))
+    });
+    assert!(result.is_ok(), "failed without hard links: {result:?}");
+    assert_eq!(fs::read(&dest).unwrap(), b"damaged bytes");
+    assert!(!live.exists());
+}
+
+/// Minor 7 check 3: `put_file_back` itself refuses a paused or swapped data folder.
+#[test]
+fn put_file_back_refuses_a_swapped_or_paused_folder() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+    b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    let live = b.store.blob_path(&sha).unwrap();
+    // Keep a good copy outside the data folder.
+    let good = TempDir::new().unwrap();
+    let good_folder = good.path().join("files").join(&sha[..2]);
+    fs::create_dir_all(&good_folder).unwrap();
+    fs::write(good_folder.join(&sha), b"right").unwrap();
+    fs::write(&live, b"bad").unwrap();
+
+    // Paused for going back.
+    let copy = super::checked_copy(good.path(), b.dir.path(), &sha)
+        .unwrap()
+        .unwrap();
+    let (paused, _) = b.store.take_no_changes().unwrap();
+    let outcome = b.store.put_file_back(copy, &sha);
+    assert_eq!(outcome, Err(super::PutBackWhy::Stopped));
+    assert_eq!(fs::read(&live).unwrap(), b"bad");
+    drop(paused);
+
+    // Swapped folder.
+    let copy = super::checked_copy(good.path(), b.dir.path(), &sha)
+        .unwrap()
+        .unwrap();
+    let aside = TempDir::new().unwrap();
+    let other = aside.path().join("other");
+    fs::create_dir(&other).unwrap();
+    fs::rename(b.dir.path(), aside.path().join("own")).unwrap();
+    fs::rename(&other, b.dir.path()).unwrap();
+    let outcome = b.store.put_file_back(copy, &sha);
+    assert_eq!(outcome, Err(super::PutBackWhy::Stopped));
+    assert_eq!(fs::read_dir(b.dir.path()).unwrap().count(), 0);
+    fs::rename(b.dir.path(), aside.path().join("other")).unwrap();
+    fs::rename(aside.path().join("own"), b.dir.path()).unwrap();
+}

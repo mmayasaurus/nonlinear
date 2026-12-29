@@ -348,7 +348,7 @@ impl App {
             }
             (Address::SaveFile, Some(caller)) => blobs::save(self, caller, headers, body).await,
             (Address::FetchFile(sha), Some(caller)) => {
-                blobs::fetch(self, caller, headers, sha).await
+                blobs::fetch(self, caller, headers, sha, request.uri.query()).await
             }
             (Address::Changes, Some(_)) => {
                 live::follow(self, request.uri.query(), link).map(Good::Whole)

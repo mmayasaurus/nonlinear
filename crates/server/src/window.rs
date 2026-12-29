@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::http::{StatusCode, Uri};
-use nonlinear_core::{CoreError, Ctx, FOR_OTHERS, new_key, others_in_copy};
+use nonlinear_core::{Actor, CoreError, Ctx, FOR_OTHERS, new_key, others_in_copy};
 use nonlinear_wire::{CopyKind, GO_BACK_PAGE, KeptCopies, Part, WindowOp, is_readable_line};
 use serde_json::{Value, json};
 use tokio::task;
@@ -218,12 +218,17 @@ pub(crate) async fn answer(
             })
             .await
         }
-        WindowOp::SaveAs { id, version } => {
+        WindowOp::SaveAs {
+            id,
+            version,
+            as_it_is,
+        } => {
             takes_its_time(link);
             let turn = app.busy.with_dialog("save as")?;
             let find = move |app: &App| {
                 let file = app.store.attached_file(id, version)?;
-                Ok((plain_name(&file.name), app.store.blob_path(&file.sha)?))
+                let kept = app.store.blob_for(Actor::Owner, &file.sha, as_it_is)?;
+                Ok((plain_name(&file.name), kept.path))
             };
             ask(&app, window, turn, find, |desk, (name, from)| {
                 desk.save_as(&name, &from).map(|to| json!(to))
@@ -238,17 +243,31 @@ pub(crate) async fn answer(
             })
             .await
         }
-        WindowOp::OpenFile { id, version } => {
+        WindowOp::OpenFile {
+            id,
+            version,
+            as_it_is,
+        } => {
             let turn = app.busy.with("open file")?;
-            let copy = move |app: &App| app.copies.of(&app.store, id, version, For::Opening);
+            let copy = move |app: &App| {
+                app.copies
+                    .of(&app.store, id, version, For::Opening, as_it_is)
+            };
             ask(&app, window, turn, copy, |desk, copy| {
                 desk.open_file(&copy).map(|()| Value::Null)
             })
             .await
         }
-        WindowOp::ShowInFinder { id, version } => {
+        WindowOp::ShowInFinder {
+            id,
+            version,
+            as_it_is,
+        } => {
             let turn = app.busy.with("show in finder")?;
-            let copy = move |app: &App| app.copies.of(&app.store, id, version, For::Showing);
+            let copy = move |app: &App| {
+                app.copies
+                    .of(&app.store, id, version, For::Showing, as_it_is)
+            };
             ask(&app, window, turn, copy, |desk, copy| {
                 desk.show_in_finder(&copy).map(|()| Value::Null)
             })

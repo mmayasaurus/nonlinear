@@ -36,6 +36,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::SaveAs {
             id: 1,
             version: None,
+            as_it_is: false,
         },
         WindowOp::OpenLink {
             url: format!("https://example.com/{word}"),
@@ -43,10 +44,12 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::OpenFile {
             id: 1,
             version: None,
+            as_it_is: false,
         },
         WindowOp::ShowInFinder {
             id: 1,
             version: None,
+            as_it_is: false,
         },
         WindowOp::NewWindow {
             address: format!("/{word}"),
