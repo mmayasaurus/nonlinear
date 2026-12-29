@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { button, called, enter, expectGood, looks, open, others, shown } from './planning.ts'
+import { button, called, enter, expectGood, expectGoodInside, looks, open, others, shown, smallLooks } from './planning.ts'
 
 // The next update of a project, the graph when there is no day to say, and a project that waits.
 
@@ -147,6 +147,16 @@ test('if an agent writes its draft anew, nothing is published in that moment, an
   await enter(page, 'Publish')
   expect(await called(page)).toEqual(['onPublish 2 on_track: Nobody has read this.'])
 })
+
+for (const { size: window, ...look } of smallLooks) {
+  test(`${look.theme}, ${look.mode}: what is said about a new draft can be read, and fits`, async ({ page }) => {
+    await page.setViewportSize(window)
+    await open(page, 'UpdateWrite', look)
+    await others(page, { draft: anew })
+    await expect(page.locator('.update-anew')).not.toBeEmpty()
+    await expectGoodInside(page, 'main')
+  })
+}
 
 test('only another health is a change too, also beside the one that the owner chose', async ({ page }) => {
   await open(page, 'UpdateWrite')
