@@ -7,17 +7,18 @@
 mod common;
 
 use std::cell::Cell;
-use std::fs::{self, OpenOptions, Permissions};
+use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::slice;
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use common::open::{LONG, Open, until};
-use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::testing::{owner_ctx, stand_in};
 use nonlinear_core::{Change, Edit, Field, NewIssue, What};
 use nonlinear_server::{Asking, Settings};
 use nonlinear_wire::{CopyKind, PullState};
@@ -35,8 +36,7 @@ const BEFORE: &str = "2026-12-27T00:59:00Z";
 
 /// Writes down what it was asked, and gives the answer that was prepared for that address. As
 /// GitHub does, it says that nothing has changed if it is given the tag of the answer.
-const SCRIPT: &str = r#"#!/bin/sh
-d="$(dirname "$0")"
+const SCRIPT: &str = r#"d="$(dirname "$0")"
 n=$(ls "$d/calls" | wc -l | tr -d ' ')
 {
     for word in "$@"; do printf '%s\n' "$word"; done
@@ -63,6 +63,22 @@ fi
 cat "$a/printed"
 exit "$(cat "$a/exit")"
 "#;
+
+/// The script, which has been started once. macOS looks at each new file when it is started for
+/// the first time, and that can take longer than a test waits. So all tests here share one, and
+/// nobody measures anything before this gives it back.
+fn started() -> &'static Path {
+    static STARTED: OnceLock<PathBuf> = OnceLock::new();
+    STARTED.get_or_init(|| {
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        // In a folder of its own first, because these tests may run twice at the same time.
+        let own = TempDir::new_in(folder).unwrap();
+        stand_in(&own.path().join("gh"), SCRIPT);
+        let script = folder.join("gh-for-tests");
+        fs::rename(own.path().join("gh"), &script).unwrap();
+        script
+    })
+}
 
 struct Gh {
     dir: TempDir,
@@ -101,12 +117,10 @@ impl Gh {
         self.dir.path().join("gh")
     }
 
-    /// Under another name first, because nobody may start half of it.
+    /// A link, so that the script finds what belongs to this test beside the name that it was
+    /// started by.
     fn install(&self) {
-        let new = self.dir.path().join("new");
-        fs::write(&new, SCRIPT).unwrap();
-        fs::set_permissions(&new, Permissions::from_mode(0o755)).unwrap();
-        fs::rename(new, self.path()).unwrap();
+        symlink(started(), self.path()).unwrap();
     }
 
     fn prints_with(&self, address: &str, tag: Option<&str>, exit: i32, printed: &str) {
