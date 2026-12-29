@@ -9111,9 +9111,186 @@
    "page": "later",
    "expand": "fill"
   },
+  "RoomUnread.dc.html": {
+   "x": 0,
+   "y": 155270,
+   "w": 1440,
+   "h": 900,
+   "title": "Room: unread divider, search and answering below a message",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomMessageStates.dc.html": {
+   "x": 1520,
+   "y": 155270,
+   "w": 1440,
+   "h": 880,
+   "title": "Rooms and the crew: settling, trashing, read count, outside decision, menu and notices",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomSwitchSmall.dc.html": {
+   "x": 3040,
+   "y": 155270,
+   "w": 960,
+   "h": 640,
+   "title": "Switching rooms, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomUnreadDark.dc.html": {
+   "x": 4080,
+   "y": 155270,
+   "w": 1440,
+   "h": 900,
+   "title": "Room: unread divider, search and answering, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "LeadMainMerge.dc.html": {
+   "x": 0,
+   "y": 156400,
+   "w": 1440,
+   "h": 900,
+   "title": "Merging while the main branch fails",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LeadStopping.dc.html": {
+   "x": 1520,
+   "y": 156400,
+   "w": 1440,
+   "h": 900,
+   "title": "Stopping everything, with one agent still working",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LeadYesChanged.dc.html": {
+   "x": 3040,
+   "y": 156400,
+   "w": 1440,
+   "h": 900,
+   "title": "The yes frame after a change, with two repositories",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LeadStates.dc.html": {
+   "x": 4560,
+   "y": 156400,
+   "w": 1440,
+   "h": 890,
+   "title": "The orchestrator: options, changes, replies, step menu, empty and loading",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LeadFailedButtonsSmall.dc.html": {
+   "x": 6080,
+   "y": 156400,
+   "w": 960,
+   "h": 640,
+   "title": "Three tries with Pause and Stop everything, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LeadMainMergeDark.dc.html": {
+   "x": 7120,
+   "y": 156400,
+   "w": 1440,
+   "h": 900,
+   "title": "Merging while the main branch fails, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "PageMove.dc.html": {
+   "x": 0,
+   "y": 157530,
+   "w": 1440,
+   "h": 900,
+   "title": "Moving a page in the tree",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PageShare.dc.html": {
+   "x": 1520,
+   "y": 157530,
+   "w": 1440,
+   "h": 900,
+   "title": "Share a page: three choices and back to Only me",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DocsFileBoth.dc.html": {
+   "x": 3040,
+   "y": 157530,
+   "w": 1440,
+   "h": 900,
+   "title": "Both changed a file",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DocsFileVersions.dc.html": {
+   "x": 4560,
+   "y": 157530,
+   "w": 1440,
+   "h": 900,
+   "title": "Versions of a file",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DocsPasswords.dc.html": {
+   "x": 6080,
+   "y": 157530,
+   "w": 1440,
+   "h": 900,
+   "title": "Changing a file that may hold passwords",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DocsFolderStates.dc.html": {
+   "x": 7600,
+   "y": 157530,
+   "w": 1440,
+   "h": 890,
+   "title": "Docs and folders: new, rename, trash, password switch, Filter and table",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DocsListSmall.dc.html": {
+   "x": 9120,
+   "y": 157530,
+   "w": 960,
+   "h": 640,
+   "title": "Pages list button and drawer, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DocsFileBothDark.dc.html": {
+   "x": 10160,
+   "y": 157530,
+   "w": 1440,
+   "h": 900,
+   "title": "Both changed a file, dark",
+   "page": "later",
+   "expand": "fill"
+  },
   "CanvasAll.dc.html": {
    "x": 0,
-   "y": 155500,
+   "y": 158890,
    "w": 1440,
    "h": 900,
    "title": "All canvases of a project",
@@ -9123,7 +9300,7 @@
   },
   "CanvasEmpty.dc.html": {
    "x": 1520,
-   "y": 155500,
+   "y": 158890,
    "w": 1440,
    "h": 900,
    "title": "An empty canvas, and how one begins",
@@ -9133,7 +9310,7 @@
   },
   "CanvasSketch.dc.html": {
    "x": 3040,
-   "y": 155500,
+   "y": 158890,
    "w": 1440,
    "h": 900,
    "title": "A sketch by hand, and the screen made from it",
@@ -9143,7 +9320,7 @@
   },
   "CanvasMark.dc.html": {
    "x": 0,
-   "y": 156630,
+   "y": 160020,
    "w": 1440,
    "h": 900,
    "title": "Marking a spot, an area and a part, and writing the note",
@@ -9153,7 +9330,7 @@
   },
   "CanvasThread.dc.html": {
    "x": 1520,
-   "y": 156630,
+   "y": 160020,
    "w": 1440,
    "h": 900,
    "title": "The answer to a note, while the screen changes",
@@ -9163,7 +9340,7 @@
   },
   "CanvasMarkDark.dc.html": {
    "x": 3040,
-   "y": 156630,
+   "y": 160020,
    "w": 1440,
    "h": 900,
    "title": "Marking, dark",
@@ -9172,7 +9349,7 @@
   },
   "CanvasWait.dc.html": {
    "x": 4560,
-   "y": 156630,
+   "y": 160020,
    "w": 960,
    "h": 640,
    "title": "An agent waits for the next note, smallest window",
@@ -9182,7 +9359,7 @@
   },
   "CanvasTalk.dc.html": {
    "x": 0,
-   "y": 157760,
+   "y": 161150,
    "w": 1440,
    "h": 900,
    "title": "Talking beside the canvas, with the agent\u2019s work",
@@ -9192,7 +9369,7 @@
   },
   "CanvasTwo.dc.html": {
    "x": 1520,
-   "y": 157760,
+   "y": 161150,
    "w": 1440,
    "h": 900,
    "title": "Two agents at once",
@@ -9202,7 +9379,7 @@
   },
   "CanvasTalkSmall.dc.html": {
    "x": 3040,
-   "y": 157760,
+   "y": 161150,
    "w": 960,
    "h": 640,
    "title": "Talking beside the canvas, smallest window",
@@ -9212,7 +9389,7 @@
   },
   "CanvasVersions.dc.html": {
    "x": 0,
-   "y": 158890,
+   "y": 162280,
    "w": 1440,
    "h": 900,
    "title": "Several versions, and picking one",
@@ -9222,7 +9399,7 @@
   },
   "CanvasChanged.dc.html": {
    "x": 1520,
-   "y": 158890,
+   "y": 162280,
    "w": 1440,
    "h": 900,
    "title": "What changed between two versions",
@@ -9232,7 +9409,7 @@
   },
   "CanvasIssues.dc.html": {
    "x": 3040,
-   "y": 158890,
+   "y": 162280,
    "w": 1440,
    "h": 900,
    "title": "Turn into issues",
@@ -9242,7 +9419,7 @@
   },
   "CanvasTry.dc.html": {
    "x": 4560,
-   "y": 158890,
+   "y": 162280,
    "w": 1440,
    "h": 900,
    "title": "Try it, in a window of its own",
@@ -9252,7 +9429,7 @@
   },
   "CanvasVersionsDark.dc.html": {
    "x": 6080,
-   "y": 158890,
+   "y": 162280,
    "w": 1440,
    "h": 900,
    "title": "Several versions, dark",
@@ -9261,7 +9438,7 @@
   },
   "CanvasGuess.dc.html": {
    "x": 0,
-   "y": 160020,
+   "y": 163410,
    "w": 1440,
    "h": 900,
    "title": "A note that isn\u2019t sure of its place",
@@ -9271,7 +9448,7 @@
   },
   "CanvasLost.dc.html": {
    "x": 1520,
-   "y": 160020,
+   "y": 163410,
    "w": 1440,
    "h": 900,
    "title": "A note that lost its place",
@@ -9281,7 +9458,7 @@
   },
   "CanvasPlace.dc.html": {
    "x": 3040,
-   "y": 160020,
+   "y": 163410,
    "w": 960,
    "h": 640,
    "title": "Putting a note elsewhere, smallest window",
@@ -9291,7 +9468,7 @@
   },
   "CanvasList.dc.html": {
    "x": 0,
-   "y": 161150,
+   "y": 164540,
    "w": 1440,
    "h": 900,
    "title": "The list of all things, for the keyboard and VoiceOver",
@@ -9301,7 +9478,7 @@
   },
   "CanvasIssue.dc.html": {
    "x": 1520,
-   "y": 161150,
+   "y": 164540,
    "w": 1440,
    "h": 900,
    "title": "A canvas on the page of an issue",
@@ -9311,7 +9488,7 @@
   },
   "CanvasListSmall.dc.html": {
    "x": 3040,
-   "y": 161150,
+   "y": 164540,
    "w": 960,
    "h": 640,
    "title": "The list of all things, smallest window",
@@ -9321,7 +9498,7 @@
   },
   "CanvasNoAnswer.dc.html": {
    "x": 0,
-   "y": 162280,
+   "y": 165670,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer",
@@ -9331,7 +9508,7 @@
   },
   "CanvasNoAnswerDark.dc.html": {
    "x": 1520,
-   "y": 162280,
+   "y": 165670,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer, dark",
@@ -9340,7 +9517,7 @@
   },
   "CanvasNoAnswerClose.dc.html": {
    "x": 3040,
-   "y": 162280,
+   "y": 165670,
    "w": 960,
    "h": 640,
    "title": "Closing the window before it is saved, smallest window",
@@ -9350,7 +9527,7 @@
   },
   "Code.dc.html": {
    "x": 0,
-   "y": 163640,
+   "y": 167030,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, live while an agent works",
@@ -9360,7 +9537,7 @@
   },
   "CodeBeside.dc.html": {
    "x": 1520,
-   "y": 163640,
+   "y": 167030,
    "w": 1440,
    "h": 900,
    "title": "One changed file: old and new beside each other",
@@ -9370,7 +9547,7 @@
   },
   "CodeBelow.dc.html": {
    "x": 3040,
-   "y": 163640,
+   "y": 167030,
    "w": 1440,
    "h": 900,
    "title": "One changed file: one below the other",
@@ -9380,7 +9557,7 @@
   },
   "CodeDark.dc.html": {
    "x": 4560,
-   "y": 163640,
+   "y": 167030,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, dark",
@@ -9389,7 +9566,7 @@
   },
   "CodeSmall.dc.html": {
    "x": 6080,
-   "y": 163640,
+   "y": 167030,
    "w": 960,
    "h": 640,
    "title": "The code of an issue, smallest window",
@@ -9399,7 +9576,7 @@
   },
   "CodeNote.dc.html": {
    "x": 0,
-   "y": 164770,
+   "y": 168160,
    "w": 1440,
    "h": 900,
    "title": "Marking lines and writing a note",
@@ -9409,7 +9586,7 @@
   },
   "CodeNotes.dc.html": {
    "x": 1520,
-   "y": 164770,
+   "y": 168160,
    "w": 1440,
    "h": 900,
    "title": "The agent\u2019s answer, right at the lines",
@@ -9419,7 +9596,7 @@
   },
   "CodeAgents.dc.html": {
    "x": 3040,
-   "y": 164770,
+   "y": 168160,
    "w": 1440,
    "h": 900,
    "title": "Several agents at work, beside each other",
@@ -9429,7 +9606,7 @@
   },
   "CodeChat.dc.html": {
    "x": 4560,
-   "y": 164770,
+   "y": 168160,
    "w": 1440,
    "h": 900,
    "title": "A chat beside the code, with the agent\u2019s issues and pull requests",
@@ -9439,7 +9616,7 @@
   },
   "CodeEdit.dc.html": {
    "x": 0,
-   "y": 165900,
+   "y": 169290,
    "w": 1440,
    "h": 900,
    "title": "Writing by hand, while an agent writes in the same file",
@@ -9449,7 +9626,7 @@
   },
   "CodeBoth.dc.html": {
    "x": 1520,
-   "y": 165900,
+   "y": 169290,
    "w": 1440,
    "h": 900,
    "title": "You both changed the same lines",
@@ -9459,7 +9636,7 @@
   },
   "CodeGone.dc.html": {
    "x": 3040,
-   "y": 165900,
+   "y": 169290,
    "w": 1440,
    "h": 900,
    "title": "An agent\u2019s write took your lines out",
@@ -9469,7 +9646,7 @@
   },
   "CodeFind.dc.html": {
    "x": 0,
-   "y": 167030,
+   "y": 170420,
    "w": 1440,
    "h": 900,
    "title": "Finding a file or a word",
@@ -9479,7 +9656,7 @@
   },
   "CodeError.dc.html": {
    "x": 1520,
-   "y": 167030,
+   "y": 170420,
    "w": 1440,
    "h": 900,
    "title": "An error, with its explanation",
@@ -9489,7 +9666,7 @@
   },
   "CodeTerminal.dc.html": {
    "x": 0,
-   "y": 168160,
+   "y": 171550,
    "w": 1440,
    "h": 900,
    "title": "The terminal below",
@@ -9499,7 +9676,7 @@
   },
   "CodeApp.dc.html": {
    "x": 1520,
-   "y": 168160,
+   "y": 171550,
    "w": 1440,
    "h": 900,
    "title": "The running app beside the code",
@@ -9509,7 +9686,7 @@
   },
   "CodeTests.dc.html": {
    "x": 3040,
-   "y": 168160,
+   "y": 171550,
    "w": 1440,
    "h": 900,
    "title": "Tests that ran, in plain words",
@@ -9519,7 +9696,7 @@
   },
   "ShowMe.dc.html": {
    "x": 0,
-   "y": 169290,
+   "y": 172680,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed: in words and pictures",
@@ -9529,7 +9706,7 @@
   },
   "ShowMeDark.dc.html": {
    "x": 1520,
-   "y": 169290,
+   "y": 172680,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed, dark",
@@ -9538,7 +9715,7 @@
   },
   "ShowMeSmall.dc.html": {
    "x": 3040,
-   "y": 169290,
+   "y": 172680,
    "w": 960,
    "h": 640,
    "title": "Show me what changed, smallest window",
@@ -9548,7 +9725,7 @@
   },
   "AskLook.dc.html": {
    "x": 0,
-   "y": 170420,
+   "y": 173810,
    "w": 1440,
    "h": 900,
    "title": "Before a command that only reads",
@@ -9558,7 +9735,7 @@
   },
   "AskSend.dc.html": {
    "x": 1520,
-   "y": 170420,
+   "y": 173810,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out",
@@ -9568,7 +9745,7 @@
   },
   "AskUnknown.dc.html": {
    "x": 3040,
-   "y": 170420,
+   "y": 173810,
    "w": 1440,
    "h": 900,
    "title": "Before a command that Nonlinear can\u2019t explain",
@@ -9578,7 +9755,7 @@
   },
   "AskChanged.dc.html": {
    "x": 4560,
-   "y": 170420,
+   "y": 173810,
    "w": 1440,
    "h": 900,
    "title": "A command that isn\u2019t what it was",
@@ -9588,7 +9765,7 @@
   },
   "AskSendDark.dc.html": {
    "x": 6080,
-   "y": 170420,
+   "y": 173810,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out, dark",
@@ -9597,7 +9774,7 @@
   },
   "AskSendSmall.dc.html": {
    "x": 7600,
-   "y": 170420,
+   "y": 173810,
    "w": 960,
    "h": 640,
    "title": "The part that sends is ticked, smallest window",
@@ -9607,7 +9784,7 @@
   },
   "CodeMain.dc.html": {
    "x": 0,
-   "y": 171550,
+   "y": 174940,
    "w": 1440,
    "h": 900,
    "title": "The main copy, which can only be read",
@@ -9617,7 +9794,7 @@
   },
   "CodeReview.dc.html": {
    "x": 1520,
-   "y": 171550,
+   "y": 174940,
    "w": 1440,
    "h": 900,
    "title": "Reviewing a pull request, with the talks from GitHub",
@@ -9627,7 +9804,7 @@
   },
   "CodeReviewSend.dc.html": {
    "x": 3040,
-   "y": 171550,
+   "y": 174940,
    "w": 1440,
    "h": 900,
    "title": "Before a review is sent",
@@ -11095,6 +11272,24 @@
   "TimelineEdgesDark.dc.html",
   "ProjectStepAddDark.dc.html",
   "TriageTeamsDark.dc.html",
+  "RoomUnread.dc.html",
+  "RoomMessageStates.dc.html",
+  "RoomSwitchSmall.dc.html",
+  "RoomUnreadDark.dc.html",
+  "LeadMainMerge.dc.html",
+  "LeadStopping.dc.html",
+  "LeadYesChanged.dc.html",
+  "LeadStates.dc.html",
+  "LeadFailedButtonsSmall.dc.html",
+  "LeadMainMergeDark.dc.html",
+  "PageMove.dc.html",
+  "PageShare.dc.html",
+  "DocsFileBoth.dc.html",
+  "DocsFileVersions.dc.html",
+  "DocsPasswords.dc.html",
+  "DocsFolderStates.dc.html",
+  "DocsListSmall.dc.html",
+  "DocsFileBothDark.dc.html",
   "CanvasAll.dc.html",
   "CanvasEmpty.dc.html",
   "CanvasSketch.dc.html",
