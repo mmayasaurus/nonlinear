@@ -193,6 +193,245 @@
     }
   }
 
+  .lead-did > section {
+    max-width: 590px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    overflow: hidden;
+    --ko: var(--card);
+
+    h3 {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 38px;
+      padding: 4px 13px;
+      background: var(--well);
+      font-size: 14px;
+      font-weight: 600;
+      --ko: var(--well);
+
+      > span {
+        flex: 1;
+        min-width: 0;
+      }
+      .mark {
+        margin: 0 2px;
+        vertical-align: -3px;
+      }
+      time {
+        color: var(--mut);
+        font-family: var(--font-app);
+        font-size: 13px;
+        font-weight: 400;
+      }
+    }
+    > ul > li {
+      border-top: 1px solid var(--line);
+
+      &:focus-visible {
+        outline: 2px solid var(--acc);
+        outline-offset: -2px;
+      }
+      &[data-back] {
+        color: var(--mut);
+      }
+    }
+    .refused:not(:empty) {
+      padding: 0 13px 9px;
+    }
+  }
+  .lead-did-issue {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    border-radius: 4px;
+    white-space: nowrap;
+
+    &[data-hovered] {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+  .lead-did-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    padding: 5px 7px 5px 13px;
+    line-height: 1.4;
+  }
+  .lead-did-words {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    strong {
+      font-weight: 600;
+    }
+    .mark {
+      margin-right: 4px;
+      vertical-align: -2px;
+    }
+  }
+  .lead-did-back:not(:empty) {
+    flex: none;
+    margin-right: 6px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  /* What it did beside talking, in one line. */
+  .lead-step > * {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 32px;
+    padding: 5px 11px;
+    border-radius: 8px;
+    background: var(--well);
+    font-size: 13px;
+    --ko: var(--well);
+
+    > .mark,
+    > time {
+      flex: none;
+      color: var(--mut);
+    }
+    > .lead-step-words {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    &[data-hovered] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: 1px;
+    }
+  }
+
+  /* What it offers, and what it asks. */
+  .lead-card {
+    max-width: 590px;
+    padding: 14px 16px 15px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    --ko: var(--card);
+
+    h3 {
+      font-size: 15px;
+    }
+  }
+  .lead-card-asks {
+    padding: 13px 15px;
+    border: 1.5px solid var(--acc);
+
+    h3 {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+    }
+    > p {
+      margin-top: 6px;
+      font-size: 15px;
+      text-wrap: pretty;
+    }
+    > .lead-card-foot {
+      margin-top: 10px;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .lead-card-top {
+    display: flex;
+    gap: 13px;
+
+    > div {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+  .lead-card-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: var(--well);
+    --ko: var(--well);
+  }
+  .lead-card-why {
+    display: flex;
+    gap: 8px;
+    margin-top: 11px;
+    color: var(--mut);
+
+    > .portrait {
+      flex: none;
+    }
+    > span {
+      min-width: 0;
+    }
+  }
+  .lead-card-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 13px;
+
+    /* An answer can be a whole sentence. */
+    .button {
+      flex: 0 1 auto;
+      height: auto;
+      min-height: 32px;
+      padding: 5px 12px;
+      text-align: left;
+      white-space: normal;
+    }
+  }
+  .lead-card > .refused:not(:empty) {
+    margin-top: 9px;
+  }
+  /* What became of it. */
+  .lead-took {
+    display: flex;
+    gap: 10px;
+    max-width: 590px;
+    padding: 11px 14px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    --ko: var(--card);
+
+    > .mark {
+      flex: none;
+    }
+    strong {
+      display: block;
+      font-weight: 600;
+    }
+    span {
+      color: var(--mut);
+    }
+  }
+
   /* ---------- The line to write in ---------- */
   .lead-write {
     flex: none;

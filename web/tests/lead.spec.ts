@@ -170,9 +170,159 @@ test('in the smallest window the panel has the room, and the page is as it was o
   await expect(board).toBeVisible()
 })
 
+// ---------------------------------------------------------------- What it changed
+
+const changes = (page: Page) => panel(page).getByRole('region', { name: 'What agent-e changed' })
+const row = (page: Page, words: string) => changes(page).getByRole('listitem').filter({ hasText: words })
+
+test('each change says what it was and what it is now, and one that was taken back says so', async ({ page }) => {
+  await open(page, 'board')
+  await expect(changes(page).getByRole('heading')).toHaveText(/^Changed\s+TST-23\s*(?:\d+:\d\d [AP]M|Yesterday)$/)
+  await expect(changes(page).getByRole('listitem')).toHaveText([/^Priority from Medium to High\s*Undo$/, /^Place in To do from 2 to 1\s*Undo$/, /^Owner from nobody to agent-b\s*Taken back$/])
+})
+
+test('“Undo” takes back one change, its line has the focus then, and Enter doesn’t press the next one', async ({ page }) => {
+  await open(page, 'board', { wait: '1' })
+  await press(page, 'Undo: Priority')
+  await page.keyboard.press('Enter')
+  await expect(row(page, 'Priority')).not.toContainText('Taken back')
+  await answer(page)
+  await expect(row(page, 'Priority')).toContainText('Taken back')
+  await expect(row(page, 'Priority')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(row(page, 'Place in To do')).toContainText('Undo')
+  expect(await did(page)).toEqual([['undo', 501, null]])
+})
+
+test('a no to an undo stands at its line, and it can be tried again', async ({ page }) => {
+  await open(page, 'board', { wait: '1' })
+  await press(page, 'Undo: Priority')
+  await answer(page, 'The disk is full. Make some room, and try again.')
+  await expect(row(page, 'Priority')).toContainText('Not taken back. The disk is full. Make some room, and try again.')
+  await expect(row(page, 'Place in To do')).not.toContainText('Not taken back')
+  await expect(button(page, 'Undo: Priority')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await answer(page)
+  await expect(row(page, 'Priority')).toContainText('Taken back')
+  await expect(row(page, 'Priority')).not.toContainText('disk')
+})
+
+test('if somebody changed it since, both values are shown, and nothing is written over by itself', async ({ page }) => {
+  await open(page, 'board')
+  await page.evaluate(() => { window.lead.changedSince() })
+  await press(page, 'Undo: Priority')
+  const asks = page.getByRole('alertdialog', { name: 'The priority of TST-23 has changed since then' })
+  await expect(asks).toBeVisible()
+  await press(page, /^Keep Urgent/)
+  await expect(asks).toHaveCount(0)
+  await expect(row(page, 'Priority')).not.toContainText('Taken back')
+  await expect(button(page, 'Undo: Priority')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await press(page, /^Put back Medium/)
+  await expect(row(page, 'Priority')).toContainText('Taken back')
+  expect(await did(page)).toEqual([['undo', 501, null], 'keep', ['undo', 501, null], ['undo', 501, 'mark-1']])
+})
+
+test('somebody else takes a change back while its button has the focus: the line keeps it', async ({ page }) => {
+  await open(page, 'board')
+  await button(page, 'Undo: Priority').focus()
+  await page.evaluate(() => {
+    window.lead.below((all) => Object.fromEntries(Object.entries(all).map(([id, its]) => [id, { ...its, did: (its.did ?? []).map((one) => ({ ...one, lines: one.lines.map((line) => ({ ...line, undone: true })) })) }])))
+  })
+  await expect(row(page, 'Priority')).toBeFocused()
+  await expect(row(page, 'Priority').getByRole('status').filter({ hasText: 'Taken back' })).toHaveCount(1)
+  expect(await did(page)).toEqual([])
+})
+
+// ---------------------------------------------------------------- What it offers, and what it asks
+
+const offer = (page: Page) => panel(page).getByRole('region', { name: 'agent-e offers something' })
+const question = (page: Page) => panel(page).getByRole('region', { name: 'agent-e asks you' })
+
+test('an offer says what its button does, and below that why, in the orchestrator’s words', async ({ page }) => {
+  await open(page, 'offers')
+  await expect(offer(page)).toMatchAriaSnapshot(`
+    - region "agent-e offers something":
+      - heading "TST-19, “Look for duplicates before filing a new issue”" [level=3]
+      - paragraph: It goes to the trash. Nobody has it, and you can take it out again.
+      - paragraph:
+        - img "agent-e"
+        - text: “The window for a new issue shows them already, so nothing is left to do.”
+      - button "Put TST-19 in the trash"
+      - button "Leave it"
+  `)
+})
+
+test('taking an offer twice does it once, and then it says what was done', async ({ page }) => {
+  await open(page, 'offers', { wait: '1' })
+  await press(page, 'Put TST-19 in the trash')
+  await page.keyboard.press('Enter')
+  await expect(button(page, 'Leave it')).toBeDisabled()
+  await answer(page)
+  await expect(offer(page)).toHaveCount(0)
+  await expect(panel(page).getByRole('status').filter({ hasText: 'You put TST-19 in the trash' })).toHaveCount(1)
+  await expect(field(page)).toBeFocused()
+  expect(await did(page)).toEqual([['take', 7]])
+})
+
+test('a no to an offer stands at it, and its button can be pressed again', async ({ page }) => {
+  await open(page, 'offers', { wait: '1' })
+  await press(page, 'Put TST-19 in the trash')
+  await answer(page, 'agent-b has it since a minute ago.')
+  await expect(offer(page)).toContainText('Nothing was changed. agent-b has it since a minute ago.')
+  await expect(button(page, 'Put TST-19 in the trash')).toBeFocused()
+  await press(page, 'Leave it')
+  await answer(page)
+  await expect(panel(page)).toContainText('You left it as it is')
+  expect(await did(page)).toEqual([['take', 7], ['leave', 7]])
+})
+
+test('writing “yes” takes no offer', async ({ page }) => {
+  await open(page, 'offers')
+  await field(page).fill('yes')
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([['say', 'yes']])
+  await expect(offer(page)).toBeVisible()
+})
+
+test('no answer to a question is pushed: all of them look the same', async ({ page }) => {
+  await open(page, 'offers')
+  const looks = await question(page).getByRole('button').evaluateAll((all) => all.map((one) => { const { backgroundColor, color, borderColor } = getComputedStyle(one); return [backgroundColor, color, borderColor].join() }))
+  expect(looks).toHaveLength(3)
+  expect(new Set(looks).size).toBe(1)
+  await expect(question(page)).toContainText('An answer is only an answer. It starts nothing and changes nothing.')
+})
+
+test('an answer goes out once, the others wait with it, and a no gives all of them back', async ({ page }) => {
+  await open(page, 'offers', { wait: '1' })
+  await press(page, 'How it looks')
+  await page.keyboard.press('Enter')
+  await expect(button(page, 'The phone app')).toBeDisabled()
+  await answer(page, 'The question was closed meanwhile.')
+  await expect(question(page)).toContainText('Not sent. The question was closed meanwhile.')
+  await expect(button(page, 'The phone app')).toBeEnabled()
+  await press(page, 'The phone app')
+  await answer(page)
+  await expect(question(page)).toHaveCount(0)
+  await expect(panel(page)).toContainText('You answered agent-e“The phone app”')
+  await expect(field(page)).toBeFocused()
+  expect(await did(page)).toEqual([['answer', 31, 'How it looks'], ['answer', 31, 'The phone app']])
+})
+
+test('an offer that is over while its button has the focus says why, and the focus goes to the line', async ({ page }) => {
+  await open(page, 'offers')
+  await button(page, 'Leave it').focus()
+  await page.evaluate(() => {
+    window.lead.below((all) => Object.fromEntries(Object.entries(all).map(([id, its]) => [id, { ...its, offers: (its.offers ?? []).map((one) => ({ ...one, state: { over: 'agent-b took TST-19 since.' } })) }])))
+  })
+  await expect(offer(page)).toHaveCount(0)
+  await expect(panel(page).getByRole('status').filter({ hasText: 'This isn’t offered any more' })).toContainText('agent-b took TST-19 since.')
+  await expect(field(page)).toBeFocused()
+})
+
 // ---------------------------------------------------------------- How all of it looks
 
-const everything = ['board', 'issue']
+const everything = ['board', 'issue', 'offers']
 for (const show of everything) {
   test(`${show}: nothing keeps anybody out in any theme`, async ({ page }) => {
     test.slow()
@@ -188,7 +338,7 @@ for (const show of everything) {
       await page.setViewportSize(size)
       await open(page, show, { font })
       // The page of an issue has tests of its own, and in a small window the page is out of sight.
-      if (show === 'issue' || size === SMALL) await page.locator('.lead-page').evaluate((one) => { one.style.display = 'none' })
+      if (show === 'issue' || size === SMALL) await page.evaluate(() => { document.querySelector<HTMLElement>('.lead-page')?.style.setProperty('display', 'none') })
       await expectNothingCutOff(page)
       await expectBigEnough(page)
     }

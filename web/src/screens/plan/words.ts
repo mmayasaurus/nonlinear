@@ -1,7 +1,8 @@
 import type { Color } from '../../theme/palettes.ts'
 import { flagWords } from '../../parts/flag-words.ts'
 import { statusName } from '../../icons/marks.tsx'
-import type { LiveIssue, Orchestrator } from './made-of.ts'
+import { isLong, pastInWords, whoDid } from '../history/past.ts'
+import type { DidLine, LiveIssue, OfferView, Orchestrator } from './made-of.ts'
 
 // What these pages say, wherever it is more than a fixed sentence.
 
@@ -52,4 +53,72 @@ export function intoLine(there: string, words: string): string {
 export function ask(issue: string | null, words: string): string {
   if (issue === null || new RegExp(`(?:^|[^\\w-])${issue}(?![\\w-])`).test(words)) return words
   return `${issue} ${words}`
+}
+
+// ---------------------------------------------------------------- What it changed
+
+/** What the history calls a field, as a line begins with it. */
+const fields: Readonly<Record<string, string>> = {
+  priority: 'Priority', status: 'Status', owners: 'Owner', title: 'Title', type: 'Type', area: 'Area', due_on: 'Due date',
+  project: 'Project', parent: 'Issue above it', estimate: 'Estimate',
+}
+
+/** A change in words: "Priority" with what was there and what is there since, or a whole sentence
+    where no two values can be said side by side. */
+export function changeInWords(line: DidLine): { says: string; before?: string; after?: string } {
+  const { what, before, after, by, column } = line
+  if (what === 'goal.wish') return { says: after === null ? 'Took your words out' : 'Added your words' }
+  const [thing, field = ''] = what.split('.')
+  if (what === 'issue.order' && before !== null && after !== null) return { says: column ? `Place in ${column}` : 'Place in its column', before, after }
+  if (what === 'issue.label' && (before === null) !== (after === null)) return { says: after === null ? `Took off the label ${before ?? ''}` : `Added the label ${after}` }
+  const name = thing === 'issue' ? fields[field] : undefined
+  if (name !== undefined && !isLong(line)) {
+    const none = field === 'owners' ? 'nobody' : 'nothing'
+    return { says: name, before: before ?? none, after: after ?? none }
+  }
+  // As the history says it, without who did it: that stands above.
+  const said = pastInWords(line).slice(whoDid(by).length).trim()
+  return { says: `${said.charAt(0).toUpperCase()}${said.slice(1)}` }
+}
+
+/** The button of a line, or why it has none. All that one call did goes back together, so only
+    the first of its lines has a button. */
+export function undoOf(line: DidLine, lines: readonly DidLine[]): { button: string } | { why: string } {
+  if (!line.can_undo) return { why: 'Can’t be undone' }
+  const same = lines.filter(({ step, can_undo: can }) => can && step !== null && step === line.step)
+  if (same.length < 2) return { button: 'Undo' }
+  return same[0] === line ? { button: same.length === 2 ? 'Undo both' : `Undo all ${String(same.length)}` } : { why: 'Goes back with the lines beside it' }
+}
+
+// ---------------------------------------------------------------- What it offers
+
+/** So much of a title stands on an offer. */
+const MOST = 80
+
+const letters = new Intl.Segmenter('en')
+function cut(text: string): string {
+  const all = Array.from(letters.segment(text.slice(0, MOST * 20)), ({ segment }) => segment)
+  return all.length > MOST ? `${all.slice(0, MOST - 1).join('').trimEnd()}…` : text
+}
+
+/** What an offer is about. What somebody wrote stands in quotation marks, so that a title such as
+    "Press here, it’s safe" never looks like words of ours. */
+export function offerTitle({ what, title }: Pick<OfferView, 'what' | 'title'>): string {
+  if ('new_goal' in what) return `“${cut(what.new_goal.text.trim())}”`
+  if ('make_issues' in what) return issuesOf(what.make_issues.issues.length)
+  const id = 'trash' in what ? what.trash.issue : 'give_to' in what ? what.give_to.issue : 'end_claim' in what ? what.end_claim.issue : what.mark_done.issue
+  return title === null ? id : `${id}, “${cut(title.trim())}”`
+}
+
+const issuesOf = (count: number) => `${String(count)} ${count === 1 ? 'issue' : 'issues'}`
+
+/** What became of an offer, as its heading. */
+export function tookInWords({ what, state }: Pick<OfferView, 'what' | 'state'>, nameOf: (crew: number) => string): string {
+  if (state === 'left') return 'You left it as it is'
+  if (state !== 'taken') return 'This isn’t offered any more'
+  if ('trash' in what) return `You put ${what.trash.issue} in the trash`
+  if ('give_to' in what) return `You gave ${what.give_to.issue} to ${nameOf(what.give_to.crew)}`
+  if ('end_claim' in what) return `You ended the claim on ${what.end_claim.issue}`
+  if ('mark_done' in what) return `You marked ${what.mark_done.issue} as done`
+  return 'make_issues' in what ? 'You made issues of your notes' : 'You made this a goal'
 }

@@ -15,14 +15,21 @@ import {
   Fine, isBusy, issueFrom, modelOf, More, OtherModel, plainWords, Said, Trouble, Tune, useFollowing, useTuner, useWish, whyHeld, whyNoSending, WORDS, Write,
   type ChatProps, type ChatWriting,
 } from './from-chats.ts'
+import { Changed, type Undoing } from './changed.tsx'
 import { Live, type IssuesHere } from './live.tsx'
 import type { BelowAll } from './made-of.ts'
+import { Asks, Offer, Step } from './offer.tsx'
 import { PageHeadTabs, type PageTab } from './tabs.tsx'
 import { ask, intoLine, type LeadName } from './words.ts'
 import './plan.css'
 
 /** The draft that says which issue the next message is about, among those of the chat. */
 export const ABOUT = 'about'
+
+/** Where the answer to each of these is told, in `saving`. */
+export const takePlace = (offer: number) => `take ${String(offer)}`
+export const leavePlace = (offer: number) => `leave ${String(offer)}`
+export const askPlace = (ask: number) => `answer ${String(ask)}`
 
 /** Puts the number of an issue into the line of the chat. What stands in the line stays. */
 export function askAbout(writing: Pick<ChatWriting, 'write'>, issue: string) {
@@ -47,7 +54,7 @@ export function goToLine() {
 
 export type LeadChat = Omit<ChatProps, 'panes' | 'putAway' | 'moves' | 'isNow'>
 
-export interface TalkProps extends IssuesHere {
+export interface TalkProps extends IssuesHere, Undoing {
   lead: LeadName
   /** Its `portrait`. */
   face: string | null
@@ -56,6 +63,9 @@ export interface TalkProps extends IssuesHere {
   /** Its chat, as the page of the chats has it. */
   chat: LeadChat
   below: BelowAll
+  onTakeOffer: (offer: number, then: () => void) => void
+  onLeaveOffer: (offer: number, then: () => void) => void
+  onAnswer: (ask: number, answer: string, then: () => void) => void
   /** One sentence below the line: what a message can set off, and what not. */
   foot: string
   /** The same chat on the page Chats. */
@@ -71,8 +81,10 @@ export function Talk(props: TalkProps) {
   return <One key={props.chat.page.chat.id} {...props} />
 }
 
-function One({ lead, face, project, chat: { page, models, accounts, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf }, below, foot, onChats, place, ...here }: TalkProps) {
+function One({ lead, face, project, chat: { page, models, accounts, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf }, below, foot, onChats, place, issueOf, hrefOf, known, onTakeOffer, onLeaveOffer, onAnswer, ...undoing }: TalkProps) {
   const { chat, said } = page
+  const here = { issueOf, hrefOf, known }
+  const sent = undoing.saving
   const model = modelOf(chat, models)
   const about = model && more[model.id]
   const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
@@ -155,9 +167,30 @@ function One({ lead, face, project, chat: { page, models, accounts, more = {}, m
           <ol>
             {said.flatMap((one) => {
               const its = below[one.id]
+              const card = { lead, face, off, returnTo: field }
               return [
                 <Said key={one.id} one={one} model={lead.start} waitsFor={waitsFor} isLast={one === last} pictureOf={pictureOf} />,
+                ...(its?.steps ?? []).map((step) => <Step key={`step ${step.key}`} step={step} />),
                 its?.issues && <Live key={`${String(one.id)} issues`} ids={its.issues} said={one.at} {...here} />,
+                ...(its?.did ?? []).map((did, i) => {
+                  const row = did.issue === null ? undefined : issueOf(did.issue)
+                  return <Changed key={`${String(one.id)} did ${String(did.lines[0]?.event ?? i)}`} {...undoing} did={did} who={lead.name} off={off} issue={row && { kind: row.status_kind, href: hrefOf(row.id) }} />
+                }),
+                ...(its?.offers ?? []).map((offer) => (
+                  <Offer
+                    key={`offer ${String(offer.id)}`}
+                    {...card}
+                    offer={offer}
+                    nameOf={(crew) => known.crew.find(({ id }) => id === crew)?.name ?? 'somebody else'}
+                    taking={sent[takePlace(offer.id)]}
+                    leaving={sent[leavePlace(offer.id)]}
+                    onTake={(then) => { onTakeOffer(offer.id, then) }}
+                    onLeave={(then) => { onLeaveOffer(offer.id, then) }}
+                  />
+                )),
+                ...(its?.asks ?? []).map((one) => (
+                  <Asks key={`ask ${String(one.id)}`} {...card} ask={one} sending={sent[askPlace(one.id)]} onAnswer={(words, then) => { onAnswer(one.id, words, then) }} />
+                )),
               ]
             })}
           </ol>

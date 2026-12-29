@@ -9,7 +9,7 @@ import type { ChatDoes, GoingAlong } from '../screens/chats/props.ts'
 import { Issues } from '../screens/issues/issues.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
 import { AskAbout, Beside } from '../screens/plan/beside.tsx'
-import type { BelowAll, LiveIssue } from '../screens/plan/made-of.ts'
+import type { BelowAll, LiveIssue, OfferState } from '../screens/plan/made-of.ts'
 import { askAbout, goToLine, Talk, type LeadChat, type TalkProps } from '../screens/plan/talk.tsx'
 import { leadName } from '../screens/plan/words.ts'
 import { useLook } from '../theme/look.ts'
@@ -33,16 +33,18 @@ export interface Others {
   page: (by: (now: ChatPage) => ChatPage) => void
   below: (by: (now: BelowAll) => BelowAll) => void
   off: (why: string | null) => void
+  /** From now on an undo finds that somebody has changed the priority since. */
+  changedSince: () => void
 }
 
 /** Everything about a project's orchestrator, with made-up data: `gallery.html?only=lead&show=board`.
-    Others: `issue`. `&off=1`, `&wait=1` (nothing is answered before the event `gallery-answer`),
+    Others: `issue`, and `offers` in a panel that is as wide as a chat. `&off=1`, `&wait=1` (nothing is answered before the event `gallery-answer`),
     `&closed=1` (the panel is closed at first), `&unnamed=1` (the owner gave it no name). What was
     asked for is in `window.did`. */
 export function LeadScreens() {
   useLook(look())
   const show = asked.get('show') ?? 'board'
-  const page = show === 'issue' ? <BesideIssue /> : <BesideBoard />
+  const page = show === 'issue' ? <BesideIssue /> : show === 'offers' ? <Offers /> : <BesideBoard />
   return (
     <LinksProvider openLink={(address) => { say(`This would open ${address}`) }} issue={titleOf}>
       <div className="gallery-lead">
@@ -83,11 +85,27 @@ export function useLead(sample: LeadSample) {
   const writing = useMadeUpDrafts(asked.get('typed') === null ? {} : { words: asked.get('typed') ?? '' })
   const server = useServer()
   const next = useRef(1000)
+  const isChanged = useRef(false)
+  const [changed, setChanged] = useState<TalkProps['changed']>()
+  /** Takes back whatever has this event, and all of the same step. */
+  const takeBack = (event: number) => {
+    setBelow((all) => Object.fromEntries(Object.entries(all).map(([id, its]) => [id, {
+      ...its,
+      did: its.did?.map((did) => {
+        const step = did.lines.find((line) => line.event === event)?.step
+        return { ...did, lines: did.lines.map((line) => (line.event === event || (step != null && line.step === step) ? { ...line, undone: true } : line)) }
+      }) ?? [],
+    }])))
+  }
+  const offer = (id: number, state: OfferState) => {
+    setBelow((all) => Object.fromEntries(Object.entries(all).map(([said, its]) => [said, { ...its, offers: (its.offers ?? []).map((it) => (it.id === id ? { ...it, state } : it)) }])))
+  }
   const others = useEffectEvent((): Others => ({
     issues: setIssues,
     page: setPage,
     below: setBelow,
     off: (why) => { setOff(why ?? undefined) },
+    changedSince: () => { isChanged.current = true },
   }))
   useEffect(() => {
     const there = window as unknown as { lead?: Others }
@@ -135,6 +153,31 @@ export function useLead(sample: LeadSample) {
     issueOf: (id) => issues.find((row) => row.id === id),
     hrefOf: (id) => `#${id}`,
     known,
+    ownerName: 'Owner',
+    faceOf: (name) => known.crew.find((it) => it.name === name)?.portrait ?? null,
+    saving: server.saving,
+    changed,
+    onKeep: () => { did('keep'); setChanged(undefined) },
+    onTakeOffer: (id, then) => { did('take', id); server.send(`take ${String(id)}`, () => { then(); offer(id, 'taken') }) },
+    onLeaveOffer: (id, then) => { did('leave', id); server.send(`leave ${String(id)}`, () => { then(); offer(id, 'left') }) },
+    onAnswer: (id, answer, then) => {
+      did('answer', id, answer)
+      server.send(`answer ${String(id)}`, () => {
+        then()
+        setBelow((all) => Object.fromEntries(Object.entries(all).map(([said, its]) => [said, { ...its, asks: (its.asks ?? []).map((it) => (it.id === id ? { ...it, answer, answered_at: Date.now() } : it)) }])))
+      })
+    },
+    onUndo: (event, anyway) => {
+      did('undo', event, anyway)
+      server.send(`undo ${String(event)}`, () => {
+        if (isChanged.current && anyway === null) {
+          setChanged({ event, shown: 'mark-1', since: [{ what: 'TST-23', field: 'priority', called: 'priority', now: 'Urgent', back: 'Medium', by: 'agent-a', at: Date.now() - 60_000, also: null }] })
+          return
+        }
+        setChanged(undefined)
+        takeBack(event)
+      })
+    },
   }
   return { talk, writing, issues, server, off, setBelow, setIssues }
 }
@@ -195,4 +238,17 @@ function BesideIssue() {
   const { talk, writing } = useLead(leadSamples.issue)
   const { ask, panel } = usePanel(talk, () => { askAbout(writing, 'TST-14') })
   return <OneIssue around={(page) => page} given={{ ask, panel }} />
+}
+
+/** As wide as a chat on the page of the chats. */
+function Offers() {
+  const { talk } = useLead(leadSamples.offers)
+  return (
+    <>
+      <h1 className="unseen">What it offers</h1>
+      <div className="gallery-lead-wide">
+        <Talk {...talk} place={{ is: 'beside', onClose: () => { say('This would close it') }, returnTo: () => null }} />
+      </div>
+    </>
+  )
 }

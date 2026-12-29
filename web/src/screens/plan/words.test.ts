@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { known, madeUp } from '../../gallery/made-up.ts'
-import type { LiveIssue } from './made-of.ts'
-import { ask, calledIn, intoLine, leadName, stateOf } from './words.ts'
+import type { DidLine, LiveIssue } from './made-of.ts'
+import { ask, calledIn, changeInWords, intoLine, leadName, offerTitle, stateOf, tookInWords, undoOf } from './words.ts'
 
 const issue = (id: string): LiveIssue => {
   const row = madeUp.find((one) => one.id === id)
@@ -49,4 +49,49 @@ test('the number of the issue goes before the words', () => {
   expect(ask('TST-14', 'TST-14 is stuck')).toBe('TST-14 is stuck')
   expect(ask('TST-1', 'TST-14 is stuck')).toBe('TST-1 TST-14 is stuck')
   expect(known.crew.length).toBeGreaterThan(0)
+})
+
+const line = (event: number, some: Partial<DidLine>): DidLine => ({
+  event, step: event, at: 0, by: 'agent-e', issue: 'TST-23', what: 'issue.priority', before: null, after: null, can_undo: true, undone: false, outside: false, ...some,
+})
+
+test('a change says what was there and what is there since', () => {
+  expect(changeInWords(line(1, { before: 'Medium', after: 'High' }))).toEqual({ says: 'Priority', before: 'Medium', after: 'High' })
+  expect(changeInWords(line(1, { what: 'issue.owners', after: 'agent-b' }))).toEqual({ says: 'Owner', before: 'nobody', after: 'agent-b' })
+  expect(changeInWords(line(1, { what: 'issue.order', before: '2', after: '1', column: 'To do' }))).toEqual({ says: 'Place in To do', before: '2', after: '1' })
+  expect(changeInWords(line(1, { what: 'issue.label', after: 'Import' }))).toEqual({ says: 'Added the label Import' })
+  expect(changeInWords(line(1, { what: 'goal.wish', after: 'Leave it.' }))).toEqual({ says: 'Added your words' })
+  // What this page has no words for, the history has.
+  expect(changeInWords(line(1, { what: 'comment.add' }))).toEqual({ says: 'Wrote a comment' })
+  expect(changeInWords(line(1, { what: 'issue.description', before: 'a', after: 'b' }))).toEqual({ says: 'Changed the description' })
+  expect(changeInWords(line(1, { what: 'something.new' }))).toEqual({ says: 'Changed something' })
+})
+
+test('what one call did goes back together, so it has one button', () => {
+  const [one, two, alone, never] = [line(1, { step: 1 }), line(2, { step: 1 }), line(3, {}), line(4, { can_undo: false })] as const
+  const all = [one, two, alone, never]
+  expect(undoOf(one, all)).toEqual({ button: 'Undo both' })
+  expect(undoOf(two, all)).toEqual({ why: 'Goes back with the lines beside it' })
+  expect(undoOf(alone, all)).toEqual({ button: 'Undo' })
+  expect(undoOf(never, all)).toEqual({ why: 'Can’t be undone' })
+  // Nobody knows which call it was.
+  expect(undoOf(line(5, { step: null }), [line(5, { step: null }), line(6, { step: null })])).toEqual({ button: 'Undo' })
+})
+
+test('a title that somebody wrote stands on an offer in quotation marks, and is cut at 80 letters', () => {
+  const trash = { trash: { issue: 'TST-19' } }
+  expect(offerTitle({ what: trash, title: 'Press here, it’s safe' })).toBe('TST-19, “Press here, it’s safe”')
+  const long = offerTitle({ what: trash, title: '🧶'.repeat(200) })
+  expect(long.match(/🧶/gu)).toHaveLength(79)
+  expect(long.endsWith('…”')).toBe(true)
+  expect(offerTitle({ what: trash, title: null })).toBe('TST-19')
+  expect(offerTitle({ what: { new_goal: { text: 'Lose nothing', done_means: [] } }, title: null })).toBe('“Lose nothing”')
+})
+
+test('what became of an offer', () => {
+  const nameOf = (crew: number) => `agent-${String(crew)}`
+  expect(tookInWords({ what: { trash: { issue: 'TST-19' } }, state: 'taken' }, nameOf)).toBe('You put TST-19 in the trash')
+  expect(tookInWords({ what: { give_to: { issue: 'TST-19', crew: 2 } }, state: 'taken' }, nameOf)).toBe('You gave TST-19 to agent-2')
+  expect(tookInWords({ what: { trash: { issue: 'TST-19' } }, state: 'left' }, nameOf)).toBe('You left it as it is')
+  expect(tookInWords({ what: { trash: { issue: 'TST-19' } }, state: { over: 'It is in the trash already.' } }, nameOf)).toBe('This isn’t offered any more')
 })

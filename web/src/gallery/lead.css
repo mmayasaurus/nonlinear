@@ -21,6 +21,16 @@
     }
   }
 
+  .gallery-lead-wide {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+
+    > .lead-talk {
+      flex: 0 1 805px;
+    }
+  }
+
   .gallery-lead-faces {
     display: flex;
     gap: 4px;
