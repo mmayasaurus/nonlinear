@@ -1,6 +1,6 @@
 // How amounts and lists are said, the same on every screen.
 
-/** "2.1 GB", as the Finder counts: a thousand bytes are a KB. */
+/** "2.1 GB", "3.1 MB" and "48 MB", as the Finder counts: a thousand bytes are a KB. */
 export function sizeInWords(bytes: number): string {
   const units = ['KB', 'MB', 'GB', 'TB']
   let size = bytes / 1000
@@ -9,7 +9,7 @@ export function sizeInWords(bytes: number): string {
     size /= 1000
     unit++
   }
-  const digits = unit < 2 || size >= 100 ? 0 : 1
+  const digits = unit === 0 || size >= (unit === 1 ? 10 : 100) ? 0 : 1
   return `${size.toLocaleString('en', { maximumFractionDigits: digits })} ${units[unit] ?? ''}`
 }
 

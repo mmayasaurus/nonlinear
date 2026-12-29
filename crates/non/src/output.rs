@@ -7,7 +7,7 @@ use std::io::{self, BufWriter, ErrorKind, Write};
 use std::os::fd::AsFd;
 
 use nix::unistd::dup2_stdout;
-use nonlinear_wire::{hidden_in, is_hidden};
+use nonlinear_wire::{hides_in, is_plain, line_shown, text_shown};
 use serde::Serialize;
 use serde_json::ser::{Formatter, Serializer};
 use serde_json::{Error, Value};
@@ -63,13 +63,14 @@ fn write(to: impl Write, what: What) -> io::Result<()> {
     let mut to = BufWriter::new(to);
     match what {
         What::Text(text) => {
+            // The step itself is in `wire`, where the window's copy of an issue has it too.
             for line in text.strip_suffix('\n').unwrap_or(text).split('\n') {
-                safely(line, &mut to)?;
+                to.write_all(line_shown(line).as_bytes())?;
                 to.write_all(b"\n")?;
             }
         }
         What::Json(value) => {
-            json(value, &mut to, odd)?;
+            json(value, &mut to, hides_in)?;
             to.write_all(b"\n")?;
         }
     }
@@ -79,13 +80,7 @@ fn write(to: impl Write, what: What) -> io::Result<()> {
 /// A text as `What::Text` would print it, for one that goes out inside of JSON, and
 /// that somebody reads after that has been undone.
 pub(crate) fn as_text(text: &str) -> String {
-    let lines = text.split('\n').map(|line| {
-        let mut shown = Vec::new();
-        // Writing to memory never fails.
-        let _ = safely(line, &mut shown);
-        String::from_utf8_lossy(&shown).into_owned()
-    });
-    lines.collect::<Vec<_>>().join("\n")
+    text_shown(text)
 }
 
 /// A value as JSON in plain ASCII, for a header.
@@ -96,36 +91,6 @@ pub(crate) fn ascii(value: &impl Serialize) -> Result<String, Error> {
     })?;
     // Nothing else is in it.
     Ok(String::from_utf8_lossy(&written).into_owned())
-}
-
-/// Each character of a text, and whether it could hide something. The text is
-/// taken for a piece out of the middle of a line, so a joiner at its beginning
-/// counts as one that nothing needs.
-fn odd(text: &str) -> Vec<(char, bool)> {
-    let mut marked = hidden_in(&format!("x{text}")).into_iter();
-    marked.next();
-    marked
-        .map(|(c, why)| {
-            // These two break a line without being control characters.
-            let breaks = matches!(c, '\u{2028}' | '\u{2029}');
-            (c, why.is_some() || is_hidden(c) || breaks)
-        })
-        .collect()
-}
-
-fn plain(text: &str) -> bool {
-    text.bytes().all(|b| matches!(b, b' '..=b'~' | b'\t'))
-}
-
-fn safely(line: &str, to: &mut impl Write) -> io::Result<()> {
-    if plain(line) {
-        return to.write_all(line.as_bytes());
-    }
-    for (c, odd) in odd(line) {
-        let shown = if odd && c != '\t' { '\u{fffd}' } else { c };
-        to.write_all(shown.encode_utf8(&mut [0; 4]).as_bytes())?;
-    }
-    Ok(())
 }
 
 /// Says of each character of a text whether it has to be escaped.
@@ -144,7 +109,7 @@ impl Formatter for Escaped {
     where
         W: ?Sized + Write,
     {
-        if plain(text) {
+        if is_plain(text) {
             return to.write_all(text.as_bytes());
         }
         for (c, escape) in (self.0)(text) {

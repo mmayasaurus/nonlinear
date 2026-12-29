@@ -5,7 +5,7 @@ import { goesWithOthers, goingBack, hasValues, inDays, inSteps, isAllHere, isLon
 
 const line = (what: string, more: Partial<PastLine> = {}): PastLine => ({
   event: 1, at: 0, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, step: null, can_undo: false, undone: false,
-  outside: false, ...more,
+  outside: false, together: 0, undone_by: null, why_not: null, ...more,
 })
 const says = (what: string, more?: Partial<PastLine>) => pastInWords(line(what, more))
 
@@ -102,48 +102,41 @@ test('a day that comes twice has two keys, and what is new on top changes none o
 })
 
 test('who took back several changes meanwhile is said, or only that somebody did', () => {
-  expect(takenBackBy({ undone_by: 'agent-a', together: 20 })).toBe('agent-a took these 20 changes back already.')
-  expect(takenBackBy({ undone_by: 'owner', together: 2 })).toBe('You took these 2 changes back already.')
+  expect(takenBackBy({ undone_by: 'owner' })).toBe('You took these changes back already.')
   expect(takenBackBy({ undone_by: 'agent-a' })).toBe('agent-a took these changes back already.')
-  expect(takenBackBy({})).toBe('These changes were taken back already.')
-  expect(takenBackBy({ together: 20 })).toBe('These 20 changes were taken back already.')
+  expect(takenBackBy({ undone_by: null })).toBe('These changes were taken back already.')
 })
 
 describe('what goes back with a line', () => {
   const made = (event: number, step: number | null, more: Partial<PastLine> = {}) => line('issue.priority', { event, step, can_undo: true, ...more })
 
-  test('one issue can’t tell whether the same call changed another issue', () => {
-    const one = made(12, 12)
-    const goes = goingBack([one], false)
-    expect(goesWithOthers(goes(one))).toBe(true)
-    expect(goes(one).isAll).toBe(false)
-    expect(goesWithOthers(goes({ ...one, together: 1 }))).toBe(false)
-    expect(goes({ ...one, together: 3 })).toEqual({ others: 2, isAll: true, isCut: false })
-  })
-
-  test('one change goes back alone in the full history, also if something came along with it', () => {
+  test('one change goes back alone, also if something came along with it', () => {
     const lines = [made(12, 12), made(11, 10), line('claim.end', { event: 10, step: 10 }), made(9, null)]
-    const asks = (all: boolean) => lines.map((one) => goesWithOthers(goingBack(lines, all)(one)))
-    expect(asks(true)).toEqual([false, false, false, false])
-    expect(asks(false)).toEqual([true, true, false, false])
+    for (const isEverything of [true, false]) {
+      const goes = goingBack(lines, isEverything)
+      expect(lines.map((one) => goesWithOthers(goes(one)))).toEqual([false, false, false, false])
+    }
   })
 
   test('the whole call is counted if its first line is here, and a number is said only if nothing can be missing', () => {
     const lines = [made(12, 10), made(11, 10), made(10, 10)]
-    expect(goingBack(lines, true)(lines[0] as PastLine)).toEqual({ others: 2, isAll: true, isCut: false })
-    // The same call may have changed other issues, whose lines aren't in the history of this one.
-    expect(goingBack(lines, false)(lines[0] as PastLine)).toEqual({ others: 2, isAll: false, isCut: false })
+    expect(goingBack(lines, true)(lines[0] as PastLine)).toEqual({ others: 2, issues: 0, isCut: false })
+    // The same call changed no other issue, so in the history of this one they are all here too.
+    expect(goingBack(lines, false)(lines[0] as PastLine)).toEqual({ others: 2, issues: 0, isCut: false })
     // Its first line is further back: there are surely more, and nobody knows how many.
     const cut = goingBack(lines.slice(0, 1), true)(lines[0] as PastLine)
-    expect(cut).toEqual({ others: 0, isAll: false, isCut: true })
+    expect(cut).toEqual({ others: 0, issues: 0, isCut: true })
     expect(goesWithOthers(cut)).toBe(true)
   })
 
-  test('what the server says counts more than what is here, and what is taken back takes nothing along', () => {
-    const lines = [made(12, 10, { together: 20 }), made(11, 11, { can_undo: false, undone: true }), made(9, 3, { can_undo: false })]
-    const goes = goingBack(lines, true)
-    expect(lines.map((one) => goes(one).others)).toEqual([19, 0, 0])
-    expect(lines.map((one) => goes(one).isAll)).toEqual([true, true, true])
+  test('one change of this issue takes along those of other issues, and what is taken back takes nothing along', () => {
+    // Of a call that set the priority of twenty issues, the history of one of them has one line.
+    const lines = [made(12, 12, { together: 19 }), made(11, 11, { can_undo: false, undone: true, together: 19 }), made(9, 3, { can_undo: false })]
+    const goes = goingBack(lines, false)
+    expect(lines.map((one) => goes(one))).toEqual([{ others: 0, issues: 19, isCut: true }, { others: 0, issues: 0, isCut: false }, { others: 0, issues: 0, isCut: false }])
+    expect(lines.map((one) => goesWithOthers(goes(one)))).toEqual([true, false, false])
+    // In the history of everything their lines are here as well.
+    expect(goingBack(lines, true)(lines[0] as PastLine)).toEqual({ others: 0, issues: 19, isCut: false })
   })
 
   test('the question counts the issues only if none can be missing', () => {
@@ -161,11 +154,10 @@ describe('what goes back with a line', () => {
     const lines = [made(12, 10), made(11, 10), made(10, 10)]
     const isHere = (all: PastLine[], isEverything: boolean) => isAllHere(all[0] as PastLine, all, goingBack(all, isEverything))
     expect(isHere(lines, true)).toBe(true)
-    expect(isHere(lines, false)).toBe(false)
+    expect(isHere(lines, false)).toBe(true)
     expect(isHere(lines.slice(0, 2), true)).toBe(false)
-    // The server says that there were twenty, and three of them are here.
-    expect(isHere(lines.map((one) => ({ ...one, together: 20 })), true)).toBe(false)
-    expect(isHere(lines.map((one) => ({ ...one, together: 3 })), false)).toBe(true)
+    // The call changed other issues too, and this is the history of one.
+    expect(isHere(lines.map((one) => ({ ...one, together: 2 })), false)).toBe(false)
   })
 
   test('lines stand together if one call made them, and what nobody asked for stands alone', () => {

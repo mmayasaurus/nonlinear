@@ -30,9 +30,9 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 **What was in conflict:** Stage 1b drew 3 top tabs (`General`, `Appearance`, `Backups`). Stage 2 added `Phones`. Stage 9f and Stage 13 moved your name into a new `You` tab and added `People` and `Who can see what`. Later plans added `Places`, `Finding`, `How it gets there`, and `New versions`. Twelve tabs cannot fit across the top. Also, Stage 2 called phone notice times "Quiet hours", clashing with `More AI programs`.
 
-**How it is now:** The list stands at the left from the first day (the owner, 2026-12-28; `settings_list.py`). "Back to app", "Find a setting" and the list take the place of the app's sidebar; "Waiting on you" and the agents on shift stay at its foot. Stage 1b builds `SettingsToday`: one list with **Preferences** (`General` with `Your name` and the 3 Mac notices, `Appearance`, `Backups`) and **Crew and accounts** (`Crew`, `AI accounts`, `Hooks`). Once the shared list splits (decision 1), Preferences has its own list in three groups (**You**, **This Mac**, **Phones and people**), twelve pages in the end. `Your name` stays on `General` until stage 9f builds `Your profile`, and the Mac notices stay there until the split, which brings `Notices`.
+**How it is now:** The list stands at the left from the first day (the owner, 2026-12-28; `settings_list.py`). "Back to app", "Find a setting" and the list take the place of the app's sidebar; "Waiting on you" and the agents on shift stay at its foot. Stage 1b builds `SettingsToday`: one list with **Preferences** (`General` with `Your name` and the 3 Mac notices, `Appearance`, `Backups`) and **Crew and accounts** (`Crew`, `AI accounts`, `Hooks`). Once the shared list splits (decision 1), Preferences has its own list in three groups (**You**, **This Mac**, **Phones and people**), twelve pages in the end, and a thirteenth, `Add-ons`, with stage 14. `Your name` stays on `General` until stage 9f builds `Your profile`, and the Mac notices stay there until the split, which brings `Notices`.
 
-**How it grows:** 1b (`General`, `Appearance`, `Backups`) -> 1c (Practice copy row on `General`) -> 13 Task 1 (easy settings order) -> 2 (`Phones` with **Notices at night**) -> Where it runs (`How it gets there`) -> Where work is saved (`Where work is saved`, backups to a place) -> Finding things (`Finding`) -> 4 (`Appearance` looks, Quick-Add) -> 7 (pictures/films) -> 9a (time zone) -> 9d (recording/mail limits) -> 9e (private word list, Connections) -> 9f (`Your profile`, `People`, `Who can see what`) -> 9g (presence) -> 13 (`New versions`, setup check, uninstall).
+**How it grows:** 1b (`General`, `Appearance`, `Backups`) -> 1c (Practice copy row on `General`) -> 13 Task 1 (easy settings order) -> 2 (`Phones` with **Notices at night**) -> Where it runs (`How it gets there`) -> Where work is saved (`Where work is saved`, backups to a place) -> Finding things (`Finding`) -> 4 (`Appearance` looks, Quick-Add) -> 7 (pictures/films) -> 9a (time zone) -> 9d (recording/mail limits) -> 9e (private word list, Connections) -> 9f (`Your profile`, `People`, `Who can see what`) -> 9g (presence) -> 9h (the key that sends, a look as a line, films in words) -> 13 (`New versions`, setup check, uninstall) -> 14 (`Add-ons`, between `Finding` and `New versions`; its first part can come early).
 
 ### Group 1: You
 
@@ -40,19 +40,19 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
-| Picture, name, username, short line | `Your profile` · `Name` · `Username` · `About you` · `Change...` | 1b (17), 9f (6a, 11a) | In sight |
-| What others see on your profile | `What others see` (7 rows, each with `Who can see this`: `Only me`, `People I pick`, `Everybody I share with`, `Everybody in the organization`) | 9f (11a, 11b) | In sight (rights) |
-| GitHub profile sync | `Match my GitHub name and picture` | 9f (11a) | Under "More options" |
-| Extra profile fields | `What you do`, `Status`, `Pronouns`, `Time zone`, `Usual hours`, `Links`, `Ask me about` (each with `Who can see this`, all `Only me` at first) | 9f (11a) | Under "More options" |
+| Picture, name, username, short line | `Your profile` · `Name` · `Username` · `About you` · `Change...` | 1b (17), 9f (7h, 11d) | In sight |
+| What others see on your profile | `What others see` (7 rows, each with `Who can see this`: `Only me`, `People I pick`, `Everybody I share with`, `Everybody in the organization`) | 9f (7i, 11d, 11e) | In sight (rights) |
+| GitHub profile sync | `Match my GitHub name and picture` | 9f (7h, 11d) | Under "More options" |
+| Extra profile fields | `What you do`, `Status`, `Pronouns`, `Time zone`, `Usual hours`, `Links`, `Ask me about` (each with `Who can see this`, all `Only me` at first) | 9f (7h, 11d) | Under "More options" |
 
 #### 1.2 Appearance
 
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
 | Light or dark & built-in themes | `Light`, `Dark`, `Match this Mac` · Theme tiles | 1b (17) | In sight |
-| Saved looks, colors, fonts, icons | `Colors` · `Fonts` · `Icons` · `Save this look...` | 4 (2, 3, 4) | In sight |
+| Saved looks, colors, fonts, icons | `Colors` · `Fonts` · `Icons` · `Save this look...` · `Copy this look` / `Paste a look` | 4 (6, 7b, 8a, 8c), 9h (14) | In sight |
 | Text size & list density | `Text size` · `Row height` (`Roomy`, `Tight`) | 1b (17) | In sight |
-| Menu bar titles | `Show in the menu bar` (count only / active issue / off) | 4 (6) | Under "More options" |
+| Menu bar titles | `Show in the menu bar` (count only / active issue / off) | 4 (15) | Under "More options" |
 
 #### 1.3 Notices
 
@@ -70,15 +70,17 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
 | Start at login | `Start Nonlinear when this Mac starts` | 1b (17), 13 (1) | In sight |
-| Quick-Add shortcut | `Quick-Add shortcut` (change or `None`) | 4 (6) | In sight |
-| Practice copy from Linear | `Bring a practice copy from Linear` · `Start a practice copy...` (or open/remove copy) | 1c (1, 10) | In sight |
+| The key that sends | `Send with` (`⌘Enter` / `Enter`), for comments, answers and messages | 9h (9) | In sight |
+| Quick-Add shortcut | `Quick-Add shortcut` (change or `None`) | 4 (16) | In sight |
+| Practice copy from Linear | `Bring a practice copy from Linear` · `Start a practice copy...` (or open/remove copy) | 1c (7) | In sight |
 | Settings page style | `Settings pages`: `Keep them short` / `Show everything in sight` | 13 (1) | In sight |
 | Setup & checkup links | `How am I set up?` · `Go through the setup again` · `Save my setup as an example` | 13 (12, 13) | In sight |
-| Private word list | `Never send these` (words kept off GitHub and outside services) | 9e (11) | In sight (rights) |
-| Workspace time zone | `Time zone for deadlines and days` (`This Mac's time zone` / choose) | 9a (1) | Under "More options" |
+| Private word list | `Never send these` (words kept off GitHub and outside services) | 9e (10b) | In sight (rights) |
+| Workspace time zone | `Time zone for deadlines and days` (`This Mac's time zone` / choose) | 9a (9) | Under "More options" |
+| Week & first page | `The week begins on` (`As the Mac has it` / a day), for every calendar and "this week" · `Open with` (`Where I was` / a page) | 13 (1), 4 (11) | Under "More options" |
 | Command line tool (`non`) | `non on this Mac` (path and install check) | 1b (17), 13 (1) | Under "More options" |
-| Pictures & films in pages | `Load pictures from the internet` (`Off` / `On`) · `Videos` (`Link` / `Play here`) | 7 (5) | Under "More options" |
-| Mail & screen recordings | `Longest screen recording` (minutes / `No limit`) · `Biggest mail attachment` (MB / `No limit`) | 9d (4, 6) | Under "More options" |
+| Pictures & films in pages | `Load pictures from the internet` (`Off` / `On`) · `Videos` (`Link` / `Play here`) · `Write down what is said in a film` (`Yes, on this Mac` / `When I press` / `No`, 9h) | 7 (12), 9h (34) | Under "More options" |
+| Mail & screen recordings | `Longest screen recording` (minutes / `No limit`) · `Biggest mail attachment` (MB / `No limit`) | 9d (3, 4) | Under "More options" |
 | Trouble & uninstall | `Report trouble...` · `Take Nonlinear off this Mac...` | 13 (7, 8) | Under "More options" |
 
 #### 1.5 Backups
@@ -98,16 +100,24 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | For all projects | `New projects save files to`: `This Mac` (or chosen place) | Where work is saved (11, 11e) | In sight |
 | Per-kind places & cloud-only | `Files`, `Documents`, `Attachments`, `Conversations`, `Backups`, `Keep on this Mac or only in the cloud` (link to `AI accounts > More options > Conversations` for how long conversations are kept) | Where work is saved (11e), 12 (9c) | Under "More options" |
 | Copy in your own database | `Copy in my database` (Supabase / Postgres, what goes there, pause/stop) | Where work is saved (12) | Under "More options" |
-| Move main data folder | `Where Nonlinear keeps its own files` (`This Mac` / another disk) | Where work is saved (10a) | Under "More options" |
+| Move main data folder | `Where Nonlinear keeps its own files` (`This Mac` / another disk) | Where work is saved (10) | Under "More options" |
 
 #### 1.7 Finding
 
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
-| Finding switch | `Finding`: `On` / `Only by words` | Finding things (10) | In sight |
-| Find by meaning setup card | `Find by meaning` · `Get it ready` (one press; size and "stays on this Mac" in sight) or `Ready` status | Finding things (10) | In sight |
-| Local engine, memory & limits | `Engine` (built-in or Ollama/LM Studio already on Mac), `Memory for it` (`1 GB` / `As much as it takes` / `Other...`), `What of them`, `Code by meaning` (`Off` / `On, per folder or repository`), `Briefing limits` (number / `No limit`), `Pause on battery` | Finding things (9, 10, 11) | Under "More options" |
-| Added folders note | `Added folders follow "May agents see it?", with a switch for your search.` | Finding things (7, 10) | In sight |
+| Finding switch | `Finding`: `On` / `Only by words` | Finding things (7) | In sight |
+| Find by meaning setup card | `Find by meaning` · `Get it ready` (one press; size and "stays on this Mac" in sight) or `Ready` status | Finding things (7) | In sight |
+| Local engine, memory & limits | `Engine` (built-in or Ollama/LM Studio already on Mac), `Memory for it` (`1 GB` / `As much as it takes` / `Other...`), `What of them`, `Code by meaning` (`Off` / `On, per folder or repository`), `Briefing limits` (number / `No limit`), `Pause on battery` | Finding things (7, 9, 11) | Under "More options" |
+| Added folders note | `Added folders follow "May agents see it?", with a switch for your search.` | Finding things (7) | In sight |
+
+#### 1.7b Add-ons *(with stage 14, not drawn yet)*
+
+| Part | Words on the screen | From plan (task) | In sight or under "More options" |
+|---|---|---|---|
+| Switch & list | `Add-ons` (`On` / `Off`) · each add-on with what it may do, `Turn off`, `Take out` · `Start without add-ons` | 14 (3, 4) | In sight (rights) |
+| Getting more | `Browse add-ons` · `Make me an add-on` · `Updates` (`Ask me` / `By themselves, if they don't want more` / `Never`) · `Lists` | 14 (7, 10) | In sight |
+| Limits | `Fetch the lists`, `Memory of a worker`, `Very big add-ons`, `What was in the trash` (each with `Never` or `No limit`) | 14 (3, 6, 10) | Under "More options" |
 
 #### 1.8 New versions
 
@@ -125,11 +135,11 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
-| Paired phones & another Mac | List of phones (and `Another Mac`, 13 Task 12c) · `Add a phone...` · `Cancel` / `Switch off` | 2 (4, 12), 13 (12c) | In sight |
-| What a phone may do | `Answer questions`, `Check issues`, `Comment and create`, `Start or stop agents` (rights per phone) | 2 (4) | In sight (rights) |
+| Paired phones & another Mac | List of phones (and `Another Mac`, 13 Task 12c) · `Add a phone...` · `Cancel` / `Switch off` | 2 (8, 11), 13 (12c) | In sight |
+| What a phone may do | `Answer questions`, `Check issues`, `Comment and create`, `Start or stop agents` (rights per phone) | 2 (7, 11) | In sight (rights) |
 | Notices at night | `Notices at night`: `Quiet from [10:00 PM] to [7:00 AM]` / `Never quiet` · `Urgent still comes through` | 2 (11, 12) | In sight |
-| What goes along & allowance | `What goes to the phone` (issues, recent days / `No limit`, pictures) · online copy allowance bar | 2 (4, 12) | Under "More options" |
-| On my phone, too (shared) | `Shared projects on my phone, too` | 9f (8) | Under "More options" |
+| What goes along & allowance | `What goes to the phone` (issues, recent days / `No limit`, pictures) · online copy allowance bar | 2 (7, 11) | Under "More options" |
+| On my phone, too (shared) | `Shared projects on my phone, too` | 9f (10f) | Under "More options" |
 
 #### 1.10 How it gets there
 
@@ -143,10 +153,10 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
-| People list & invite | People you share with (name, role, last seen) · `Invite somebody...` · `Share everything with...` | 9f (7, 10) | In sight |
-| Groups & roles | `Groups` · `Roles` · `Each new person needs my yes` | 9f (7, 10, 12) | In sight (rights) |
+| People list & invite | People you share with (name, role, last seen) · `Invite somebody...` · `Share everything with...` | 9f (9, 11c) | In sight |
+| Groups & roles | `Groups` · `Roles` · `Each new person needs my yes` | 9f (6, 7d, 9, 11, 11c) | In sight (rights) |
 | Presence & live editing | `Show where I am` (`On` / `Off`) · `Who is at it` | 9g (5) | In sight |
-| Live & profile sync pace | `Live updates pace`, `Profile sync interval` (minutes / `Never`) | 9f (11), 9g (5) | Under "More options" |
+| Live & profile sync pace | `Live updates pace`, `Profile sync interval` (minutes / `Never`) | 9f (6b, 7j) | Under "More options" |
 
 #### 1.12 Who can see what
 
@@ -154,11 +164,11 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
-| Preview as someone else | `See yourself as somebody else...` | 9f (11d) | In sight |
-| Shared projects, issues, pages, files | One list of everything shared outside this Mac, with who can see it and a button to tighten it | 9f (7e, 11d) | In sight (rights) |
-| External places, database copy, lent models, carrier | Every cloud place, database copy, lent model and carrier that sees any data, with `Open` link | Where work is saved (11, 12), Where it runs (8, 22), 9f (11d) | In sight (rights) |
-| Connections (mail, webhooks, Slack, copies) | `Other apps and mail`: incoming mail, webhooks, Slack/Discord, `Send a copy` destinations, API keys for other apps | 9e (2, 4, 8, 9, 10, 10b) | In sight (rights) |
-| Who can get in & The log | `Who can get in` (company sign-in, passkeys, session lifetime / `Never`) · `The log` (security & access log) | 9f (1, 12) | Under "More options" (in sight once org sign-in is on) |
+| Preview as someone else | `See yourself as somebody else...` | 9f (11e) | In sight |
+| Shared projects, issues, pages, files | One list of everything shared outside this Mac, with who can see it and a button to tighten it | 9f (7i, 11e) | In sight (rights) |
+| External places, database copy, lent models, carrier | Every cloud place, database copy, lent model and carrier that sees any data, with `Open` link | Where work is saved (11, 12), Where it runs (8, 22), 9f (11e) | In sight (rights) |
+| Connections (mail, webhooks, Slack, copies) | `Other apps and mail`: incoming mail (9d), webhooks, Slack/Discord, a channel for a project and what may be asked in Slack (9h), `Send a copy` destinations, API keys for other apps | 9d (18, 18b), 9e (3, 6, 8, 10c, 15), 9h (36) | In sight (rights) |
+| Who can get in & The log | `Who can get in` (each way in, with `Close`; a key that nobody uses; `A new way in`; a company's sign-in) · `The log` (security & access log) | 9f (2, 4, 14) | Under "More options" (in sight once org sign-in is on) |
 
 ---
 
@@ -180,39 +190,39 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
-| Top actions | `Add an agent` · `Pause all` · `Stop everything` | 1b (16), 5 (6) | In sight |
-| Crew list & live strip | Agents grouped by shift (`On shift`, `Working`, `Resting`, `Out of plan`, `Off`, `Stopped`); live spend beside agents on an API key; clicking an agent opens its work strip and profile | 1b (16), 5 (6), API keys (9), 9f (11a) | In sight (money) |
-| Talk between agents | `May agents talk to each other in rooms?` (`On` / `Off`) · `Limit back-and-forth` (turns / `No limit`) | 5 (4, 8) | Under "More options" |
+| Top actions | `Add an agent` · `Pause all` · `Stop everything` | 1b (16), 5 (9, 13) | In sight |
+| Crew list & live strip | Agents grouped by shift (`On shift`, `Working`, `Resting`, `Out of plan`, `Off`, `Stopped`); live spend beside agents on an API key; clicking an agent opens its work strip and profile | 1b (16), 5 (8, 13), API keys (9), 9f (11d) | In sight (money) |
+| Talk between agents | `May agents talk to each other in rooms?` (`On` / `Off`) · `Limit back-and-forth` (turns / `No limit`) | 5 (3, 13) | Under "More options" |
 | Cloud agents (Stage 10) | `Agents from outside` (active tickets, stays, `New ticket...`, time limit / `No limit`) | 10 (9) | In sight once used (rights) |
 
 #### 2.2 Who does what
 
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
-| Main agent card | `Main agent` (any signed-in account or own model, with honest line on what it can do) · `Change...` | 6a (4), 6c (37) | In sight |
-| Who picks the agent | `Who picks?`: `I choose` / `My choices first` / `Main picks` | 6c (35) | In sight |
-| Helpers of agents | `Helpers of agents`: `Agents may start helpers of their own` (`Off` / `On`) + `At most` (`2`, `4`, `Other...`, `No limit`) | 6 (19), 6c (40) | In sight (rights and money) |
-| Jobs list | Main jobs (`Plan`, `Build`, `Review`, `Tests`, `Write`, `Quick questions`) with who does each and `Change...` | 6c (35, 36) | In sight |
-| More jobs & handover | Extra jobs, handover wait time (minutes / `Never`), `Share work between accounts` (any company with 2+ accounts) | 6c (35, 36), 6d (58) | Under "More options" |
+| Main agent card | `Main agent` (any signed-in account or own model, with honest line on what it can do) · `Change...` | 6c (37, 41) | In sight |
+| Who picks the agent | `Who picks?`: `I choose` / `My choices first` / `Main picks` | 6c (26, 41) | In sight |
+| Helpers of agents | `Helpers of agents`: `Agents may start helpers of their own` (`Off` / `On`) + `At most` (`2`, `4`, `Other...`, `No limit`) | 6c (41) | In sight (rights and money) |
+| Jobs list | Main jobs (`Plan`, `Build`, `Review`, `Tests`, `Write`, `Quick questions`) with who does each and `Change...` | 6c (26, 41) | In sight |
+| More jobs & handover | Extra jobs, handover wait time (minutes / `Never`), `Share work between accounts` (any company with 2+ accounts) | 6c (26, 41) | Under "More options" |
 
 #### 2.3 Ways of working
 
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
 | Wish box | `What should be different?` (plain-English input that proposes a rule or way change) | 6d (54b) | In sight |
-| Ways list | `Quick`, `Usual`, `Careful`, and your own ways (steps, cost, what can't be done) · `New way...` | 6d (47, 48, 56) | In sight |
-| Which issues go which way | Rules matching issues (team, type, label, risk) to a way | 6d (48) | In sight |
-| Earlier versions & files | Earlier versions of a way, `.nonlinear/ways.json` export/import | 6d (49, 57) | Under "More options" |
+| Ways list | `Quick`, `Usual`, `Careful`, and your own ways (steps, cost, what can't be done) · `New way...` | 6d (44, 54) | In sight |
+| Which issues go which way | Rules matching issues (team, type, label, risk) to a way | 6d (44, 54) | In sight |
+| Earlier versions & files | Earlier versions of a way, `.nonlinear/ways.json` export/import | 6d (44, 57) | Under "More options" |
 
 #### 2.4 Rules *(with `Rules | Instructions` switch at top, my pick)*
 
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
-| Top switch & Wish box | `Rules` / `Instructions` · `What should be different?` | 6c (29), 6d (54b) | In sight |
-| What protects you (Rules view) | `Somebody else reviews` · `No force on GitHub` · `Also for agents I open myself` · `Automatic reviews` (link per repo) · links to `Proof` and `What agents may change` | 6d (51, 52, 53) | In sight (rights, never folded) |
-| Your rules (Rules view) | List of rules (`Nonlinear makes sure` / `Every agent is told` / stronger offers) · `New rule...` | 6d (50, 51) | In sight |
-| Numbers behind rules (Rules view) | Review rounds (`3` / `Other...` / `No limit`), daily review cap (`10` / `Other...` / `No limit`), how much of an allowance goals may use (`80%` / `Other...`), when a run rests (`95%` used / `Never by itself`), after how long it counts as hanging (`10 minutes` / `Other...` / `Never by itself`), and the other numbers of that plan's table (none of them has to do with **Quiet hours**) | 6d (51, 52) | Under "More options" |
-| Instructions (Instructions view) | `What agents are told before they begin` (Everybody, Company, Account, Model, Job, Team, Project, Agent) · `Revise company text` · `What an agent really gets` | 6c (29, 30, 31) | In sight (company-text overrides under "More options") |
+| Top switch & Wish box | `Rules` / `Instructions` · `What should be different?` | 6c (34), 6d (54b) | In sight |
+| What protects you (Rules view) | `Somebody else reviews` · `No force on GitHub` · `Also for agents I open myself` · `Automatic reviews` (link per repo) · links to `Proof` and `What agents may change` | 6d (45, 52, 54) | In sight (rights, never folded) |
+| Your rules (Rules view) | List of rules (`Nonlinear makes sure` / `Every agent is told` / stronger offers) · `New rule...` | 6d (45, 46, 54) | In sight |
+| Numbers behind rules (Rules view) | Review rounds (`3` / `Other...` / `No limit`), daily review cap (`10` / `Other...` / `No limit`), how much of an allowance goals may use (`80%` / `Other...`), when a run rests (`95%` used / `Never by itself`), after how long it counts as hanging (`10 minutes` / `Other...` / `Never by itself`), and the other numbers of that plan's table (none of them has to do with **Quiet hours**) | 6d (49, 54) | Under "More options" |
+| Instructions (Instructions view) | `What agents are told before they begin` (Everybody, Company, Account, Model, Job, Team, Project, Agent) · `Revise company text` · `What an agent really gets` | 6c (29, 32, 34) | In sight (company-text overrides under "More options") |
 
 ### Group 2: Accounts
 
@@ -220,13 +230,15 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
-| Top button & accounts list | `Add an account` (2-step form for 9 companies + `Another service...` + `Another program...`) · Each account shows status, allowance bar or `Not known`, and money warning (`Extra Usage`, `Auto Top-up`, `Credits Pack`, `Paid credits`) | 1b (16), More AI programs (2, 3, 4), OpenRouter (1, 2) | In sight (money) |
-| Per-account page (clicking one) | `Works by itself` (`Only what I start and follow` / `Also by itself`, company rule only when risky choice is picked, then behind "i") · `If this account gets signed out` (`Ask me each time` / `Yes, without asking` / `No, wait for me`) · `Paid credits of this account` (`Never` / `Ask me each time` / `Yes`) · `Contributor mode` (Muse) · `Small questions` (ChatGPT) | More AI programs (3, 5, 7, 8), 12 (8) | In sight (money and rights) |
-| Hooks card (my pick) | `Hooks`: `3 of 6 programs send signs` · `Manage hooks...` (opens full `Hooks` page with `Add hooks...` / `Take away`) | 1b (16), More AI programs (6) | In sight |
+| Top button & accounts list | `Add an account` (2-step form for 9 companies + `Another service...` + `Another program...`) · Each account shows status, allowance bar or `Not known`, and money warning (`Extra Usage`, `Auto Top-up`, `Credits Pack`, `Paid credits`) | 1b (16), More AI programs (2, 3), OpenRouter (1, 2) | In sight (money) |
+| Per-account page (clicking one) | `Works by itself` (`Only what I start and follow` / `Also by itself`, company rule only when risky choice is picked, then behind "i") · `If this account gets signed out` (`Ask me each time` / `Yes, without asking` / `No, wait for me`) · `Paid credits of this account` (`Never` / `Ask me each time` / `Yes`) · `Contributor mode` (Muse) · `Small questions` (ChatGPT) | More AI programs (3, 3b, 6, 8b), 12 (8) | In sight (money and rights) |
+| What a program may do | `Kimi can change files and run commands on this Mac without asking you.` (only at a program that wasn't shown to ask first) · `Also my Anthropic profiles on this Mac` (`Off` / `On`, real money) | More AI programs (3), API keys (7) | In sight (money and rights) |
+| Right for agents | `Agents may add services and programs` (`No` / `Ask me each time` / `Yes`): "Then an agent can have any program on this Mac started." | OpenRouter (6) | In sight (rights) |
+| Hooks card (my pick) | `Hooks`: `3 of 6 programs send signs` · `Manage hooks...` (opens full `Hooks` page with `Add hooks...` / `Take away`) | 1b (16), More AI programs (3) | In sight |
 | Quiet hours (agents only) | `Quiet hours` (`Off` / `On`, `From [11:00 PM] to [7:00 AM]`, `All accounts` / `Only some`) | More AI programs (3) | Under "More options" |
-| Moving between accounts | `When an account is nearly used up`: `Suggest it, and wait for my yes` / `Move them by itself` (company rule only if picked) | 5 (7), More AI programs (3) | Under "More options" |
+| Moving between accounts | `When an account is nearly used up`: `Suggest it, and wait for my yes` / `Move them by itself` (company rule only if picked) | 5 (8), More AI programs (3) | Under "More options" |
 | Conversations (how long kept) | `Conversations`: `Keep conversations` (`For good` / `90 days` / `30 days` / `Only while open`) + per-account native retention (links to `Preferences > Where work is saved` for where copies live) | 12 (9c), Where work is saved (11e) | Under "More options" |
-| Per-account extra options | `Also for other things` (auto sign-in), `Sign-in tries` (count / `No limit`), `Claude Code's messages between sessions` | More AI programs (5), 12b (15) | Under "More options" |
+| Per-account extra options | `Also for other things` (auto sign-in), `Sign-in tries` (count / `No limit`), `Claude Code's messages between sessions` | More AI programs (3b), 12b (12) | Under "More options" |
 
 #### 2.6 API keys
 
@@ -241,10 +253,11 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
-| On this Mac | Running, installed and found models (Splash, Ollama, LM Studio, llama.cpp) · `Start` / `Stop` / `Use it here` · `Add a model...` · Per-model `Quick helper` switch (`Ask your own model for a quick answer`, 12 Task 15b) | 12a (8), 12b (15b) | In sight |
-| Shut-in & sleep settings | `Stays on this Mac` (shut-in), `Sleeps after` (minutes / `Never`), `Ask before starting big models`, `Keep in memory` | 12a (8) | Under "More options" (shut-in rights in sight on model page) |
-| Ollama cloud models | `Show cloud models from Ollama` (`Off` / `On`) · `Daily token limit` (number / `No limit`) | 12a (8) | Under "More options" (money/cloud line in sight when on) |
-| On your other computers | Other Macs/computers on your network (`Add a computer...`) · Models lent by people you share with | Where it runs (22) | In sight |
+| On this Mac | Running, installed and found models (Splash, Ollama, LM Studio, llama.cpp) · `Start` / `Stop` / `Use it here` · `Add a model...` · Per-model `Quick helper` switch (`Ask your own model for a quick answer`, 12 Task 15b) | 12a (5 to 5c, 8), 12b (15b) | In sight |
+| Shut-in & sleep settings | `Stays on this Mac` (shut-in), `Sleeps after` (minutes / `Never`), `Ask before starting big models`, `Keep in memory` | 12a (5, 5b, 8) | Under "More options" (shut-in rights in sight on model page) |
+| Ollama cloud models | `Show cloud models from Ollama` (`Off` / `On`) · `Daily token limit` (number / `No limit`) | 12a (5d, 8) | Under "More options" (money/cloud line in sight when on) |
+| On your other computers | Other computers, at home or rented (`Add a computer...`) · Models lent by people you share with | 12a (5d, 8), Where it runs (22) | In sight |
+| Right for agents | `Agents may add addresses` (`No` / `Ask me each time` / `Yes`, for one agent, a project or all): "A text that misleads an agent can then send your words anywhere." Another right than the one for services and programs in 2.5 | 12b (16) | In sight (rights) |
 
 ### Group 3: Tools
 
@@ -257,7 +270,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | Sign-ins of other apps (Tools view) | Tools found in apps that do not have an account in Nonlinear | Tools and skills (A) | In sight |
 | Three that could help (Tools view) | At most 3 suggestions from Nonlinear's checked list, `Add...` (full maker/where/rights sheet) | Tools and skills (D) | In sight |
 | Extra tool controls (Tools view) | `Who may use which tool`, `Tools that are turned off`, `Agents opened outside of Nonlinear`, `MCP Registry & plug-ins` | Tools and skills (B, D) | Under "More options" |
-| Your skills (Skills view) | First-look `Bring them all in` card, then skills list with `Agents get it` (`When it fits` / `Always` / `Only when I say so`), `Found in`, `Opened` counts, unused-skill suggestion · `Add a skill` | Tools and skills (C) | In sight |
+| Your skills (Skills view) | First-look `Bring them all in` card, then skills list with `Agents get it` (`When it fits` / `Always` / `Only when I say so`), `Found in`, `Opened` counts, unused-skill suggestion · `Add a skill` | Tools and skills (C), 9h (26) | In sight |
 | Extra skill controls (Skills view) | `How many skills a run gets at most` (`8` / `20` / `All`), `Automatic skill updates` | Tools and skills (C) | Under "More options" |
 
 #### 2.9 Worktrees
@@ -276,28 +289,28 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 **How it is now:** Team settings keeps its tabs (`General`, `Statuses`, `Labels`, `Proof`, `GitHub`, plus `Own fields` in 4, `Automations` in 9b, `People` in 9f). `Proof` keeps **three levels**; **Checks** counts GitHub checks once a repository is linked; **Nobody has to check** lives under **Who checks**. On `GitHub`, Nonlinear never merges by itself outside a goal; in a goal it merges only where turned on at **A repository's page**.
 
-**How it grows:** 1b (`General`, `Statuses`, `Labels`, `Proof`, `GitHub`) -> 3 (`Proof` + GitHub checks, `GitHub` status moves & `Merging`) -> 4 (`Own fields`) -> 5 (settle what you began) -> 6 (goal merge safeguards on `GitHub`) -> 6d (several agents joining, `Proof` "Nobody has to check" under Who checks) -> 9a (Triage, estimates, cycles, templates, recurring) -> 9b (`Automations`, `Proof` "Done means" & prerequisites) -> 9c (`Must be mended` holds back `Clean`) -> 9d (agents see who asked) -> 9e (sync with another tracker) -> 9f (`People`, private team, sub-teams).
+**How it grows:** 1b (`General`, `Statuses`, `Labels`, `Proof`, `GitHub`) -> 3 (`Proof` + GitHub checks, `GitHub` status moves & `Merging`) -> 4 (`Own fields`) -> 5 (settle what you began) -> 6 (goal merge safeguards on `GitHub`) -> 6d (several agents joining, `Proof` "Nobody has to check" under Who checks) -> 9a (Triage, estimates, cycles, templates, recurring) -> 9b (`Automations`, `Proof` "Done means" & prerequisites) -> 9c (`Must be mended` holds back `Clean`) -> 9d (agents see who asked) -> 9e (sync with another tracker) -> 9f (`People`, private team, sub-teams) -> 9h (labels with their line, kinds of suggestion, open parts, quiet issues).
 
 | Tab | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| General | Name & prefix | `Team name` · `Prefix` (read-only, e.g. `TST`) | 1b (13) | In sight |
+| General | Name, prefix, `Like` | `Team name` · `Prefix` (read-only, e.g. `TST`) · in "Add a team": `Like` another one (9h) | 1b (13), 9h (11) | In sight |
 | General | Joining & agents | `Several agents on one issue` (`Off` / `On`) · `Agents see who asked` (`Off` / `On`, 9d) | 6d (53), 9d (5) | In sight (rights) |
-| General | Triage, estimates & cycles | `Triage` (`Off` / `On`, `What agents file waits in Triage`, `Who may sort Triage`) · `Estimates` (`Off` / scale) · `Cycles` (`Off` / length & start day) | 9a (2, 4, 5) | In sight |
-| General | Sync with another tracker | `Keep in step with another tracker` (Linear/GitHub/Jira summary + `Change...`) | 9e (10) | In sight (rights) |
-| General | Quiet claim, settle, templates, recurring | `Claim goes quiet after` (`30 min` / `Other...` / `Never`), `Agents may settle what you began` (5), `Templates`, `Triage rules`, `Recurring issues` | 1b (13), 5 (4), 9a (3, 7, 8) | Under "More options" |
-| General | Trash / retire team | `Retire this team...` / `Put this team in the trash...` | 1b (13), 9f (12) | Under "More options" |
+| General | Triage, estimates & cycles | `Triage` (`Off` / `On`, `What agents file waits in Triage`, `Who may sort Triage`, and for each kind of suggestion `Show it` / `Do it by itself` / `Hide it`, 9h) · `Estimates` (`Off` / `Any number` / scale) · `Cycles` (`Off` / length & start day) | 9a (2, 5, 15), 9h (28) | In sight |
+| General | Sync with another tracker | `Keep in step with another tracker` (Linear/GitHub/Jira summary + `Change...`) | 9e (13b) | In sight (rights) |
+| General | Quiet claim, settle, templates, recurring | `Claim goes quiet after` (`30 min` / `Other...` / `Never`), `Agents may settle what you began` (5), `Templates`, `Triage rules`, `Recurring issues`, `A named issue becomes related` (`No` / `Yes`, 9h), `Sum up long talks` (`When I press` / by itself / `Never`, 9h) | 1b (13), 5 (11b), 9a (3, 4, 12), 9h (10, 17) | Under "More options" |
+| General | Trash / retire team | `Retire this team...` / `Put this team in the trash...` | 1b (13), 9f (3) | Under "More options" |
 | Statuses | Ordered statuses | List of statuses (rename, hide, add, reorder; grouped by Backlog / Open / Active / Review / Done / Cancelled) | 1b (13) | In sight |
-| Labels | Label groups & labels | Label groups (`Pick one only` switch), labels, color, `Join two labels...`, trash | 1b (13) | In sight |
-| Proof | Three proof levels | `Checks` (`Checks are enough`, counts GitHub's own checks once a repository is linked) · `Another agent` · `You` (`I want to see it` label always uses `You`) | 1b (13), 3 (1) | In sight (rights) |
+| Labels | Label groups & labels | Label groups (`Pick one only` switch), labels, color, `Join two labels...`, trash · What each is for, how often it is used, `Retire`, `Agents may make labels` (9h) | 1b (13), 9h (2) | In sight |
+| Proof | Three proof levels | `Checks` (`Checks are enough`, counts GitHub's own checks once a repository is linked) · `Another agent` · `You` (`I want to see it` label always uses `You`) | 1b (13), 3 (2) | In sight (rights) |
 | Proof | Who checks | For all types of work, or another choice for one of them: `Another kind of model, if there is one` (at first) · `Any agent that didn't do it` · `Nobody has to check` (shows: `"Done" then only means that an agent said so.`) | 1b (13), 6c (35), 6d (51) | In sight (rights) |
-| Proof | Before work starts | `Don't start without "Done means"` · `What has to be there first` (`needs_first`) | 9b (3, 6) | Under "More options" |
-| GitHub | Linked repositories | List of repositories (clicking one opens **A repository's page**) · `Link a repository...` | 1b (13), 3 (1) | In sight |
-| GitHub | Status moves on pull request | `When a pull request opens / is ready / is merged, move the issue to...` | 3 (2) | In sight |
-| GitHub | Merging (outside a goal) | `Outside of a goal, Nonlinear never merges by itself.` · `Who may merge`: `An agent when clean` / `An agent after my yes` / `Only me` · `In a goal, turn merging on per repository.` | 3 (4), 6 (19), 9c (10) | In sight (rights) |
-| GitHub | Merging rules | `How work goes in` (`Merge commit` / `Squash`), `If a repository has no checks` (`Wait for a look` / `Counts as fine`), `"Must be mended" holds back "Clean"` (9c), `Files that start programs by themselves` (6), `Past a rule of GitHub's, if my account may` (6) | 3 (4), 6 (19), 9c (10) | Under "More options" (rights lines stay in sight when turned on) |
-| Own fields | Custom fields | Add, edit, reorder and hide team fields (text, number, pick one, date, yes/no) | 4 (9) | In sight |
-| Automations | Rules & response targets | `Automations` (when X happens, do Y) · `Response-time targets` · `Scheduled reports` | 9b (2, 7, 8, 12) | In sight |
-| People | Team access & sub-teams | `Who can see this team` (`Only me` / `People I pick` / `Everybody I share with`) · `Sub-teams` | 9f (7, 12) | In sight (rights) |
+| Proof | Before work starts, and open parts | `Don't start without "Done means"` · `What has to be there first` (`needs_first`) · `Open parts of an issue that you accept` (`Ask me` / `Leave them open` / `Cancel them` / `Mark them done`, 9h) | 9b (3, 6), 9h (29) | Under "More options" |
+| GitHub | Linked repositories | List of repositories (clicking one opens **A repository's page**) · `Link a repository...` | 1b (13), 3 (9) | In sight |
+| GitHub | Status moves on pull request | `When a pull request opens / is ready / is merged, move the issue to...` | 3 (4) | In sight |
+| GitHub | Merging (outside a goal) | `Outside of a goal, Nonlinear never merges by itself.` · `Who may merge`: `An agent when clean` / `An agent after my yes` / `Only me` · `In a goal, turn merging on per repository.` | 3 (2), 6 (19), 9c (10) | In sight (rights) |
+| GitHub | Merging rules | `How work goes in` (`Merge commit` / `Squash`), `If a repository has no checks` (`Wait for a look` / `Counts as fine`), `"Must be mended" holds back "Clean"` (9c), `Files that start programs by themselves` (6), `Past a rule of GitHub's, if my account may` (6) | 3 (2), 6 (19), 9c (10) | Under "More options" (rights lines stay in sight when turned on) |
+| Own fields | Custom fields | Add, edit, reorder and hide team fields (text, number, pick one, date, yes/no) | 4 (4, 9) | In sight |
+| Automations | Rules & response targets | `Automations` (when X happens, do Y) · `Response-time targets` · `Scheduled reports` · `Close quiet issues` (off, 9h) · what each run did (9h) | 9b (2, 6, 7, 8, 13), 9h (29, 30) | In sight |
+| People | Team access & sub-teams | `Who can see this team` (`Only me` / `People I pick` / `Everybody I share with`) · `Sub-teams` | 9f (7, 11) | In sight (rights) |
 
 ---
 
@@ -311,12 +324,12 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Section | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| Basics | Core fields | `Name` · `What it is for` · `State` (`Draft` toggle from 9a) · `From` / `To` (with precision from 9a) · `Lead` (person or main agent, link to `Plan > Permissions`) | 1b (13), 6a (4), 9a (10), 13 (1) | In sight |
-| Basics | Extra project fields | `Mark and color`, `Priority`, `Labels`, `Called here` (alias), `Waits for` (dependencies, 9a), `Update cadence` (every week / `Never`, 9a), `Phone notices for this project` (2) | 1b (13), 2 (11), 9a (10, 11), 13 (1) | Under "More options" |
+| Basics | Core fields | `Name` · `What it is for` · `State` (`Draft` toggle from 9a) · `From` / `To` (with precision from 9a) · `Lead` (person or main agent, link to `Plan > Permissions`) | 1b (13), 6c (37), 9a (8, 10), 13 (1) | In sight |
+| Basics | Extra project fields | `Mark and color`, `Priority`, `Labels`, `Called here` (alias), `Waits for` (dependencies, 9a), `Update cadence` (every week / `Never`, 9a), `Phone notices for this project` (2) | 1b (13), 2 (11), 9a (8, 10), 13 (1) | Under "More options" |
 | How to work here | Project instructions | `How to work here` (single field shared by 1b and 6c `Instructions`) | 1b (13), 6c (29) | In sight |
-| Agents here | Starting work & edits | `May Nonlinear begin work by itself?` (`No, I start it` / `What an automation of mine says` / `Whatever is ready and unclaimed`) · `What agents may do without asking` (`Ask me` / `Everything in its own copy` / `Everything`) + `Always allowed commands` | 6 (19), 12b (15) | In sight (rights) |
-| Agents here | Chat approval & GitHub sign-in | `My yes in the chat counts` (`No` / `Yes`) · `Workers use your sign-in at GitHub` (`No, Nonlinear does it for them` / `Yes`) | 6 (19), Tools and skills (B) | In sight (rights) |
-| Agents here | Helpers of agents link | `Helpers of agents`: shows current setting (`Off` / `Up to N` / `No limit`) · `Change under Who does what...` (never a second switch here) | 6 (19), 6c (40) | In sight (rights) |
+| Agents here | Starting work & edits | `May Nonlinear begin work by itself?` (`No, I start it` / `What an automation of mine says` / `Whatever is ready and unclaimed`) · `What agents may do without asking` (`Ask me` / `Everything in its own copy` / `Everything`) + `Always allowed commands` | 6 (11, 14), 12b (15) | In sight (rights) |
+| Agents here | Chat approval & GitHub sign-in | `My yes in the chat counts` (`No` / `Yes`) · `Workers use your sign-in at GitHub` (`No, Nonlinear does it for them` / `Yes`) | 6 (11, 13), Tools and skills (B) | In sight (rights) |
+| Agents here | Helpers of agents link | `Helpers of agents`: shows current setting (`Off` / `Up to N` / `No limit`) · `Change under Who does what...` (never a second switch here) | 6c (41) | In sight (rights) |
 | Runs on (API keys) | Plan or API key | `New issues run on` (`Plan only` / `Plan first, then API` / `Only on API`) · `Which key` (`Choose the key for me` or one key) · `Limit per issue` (`$5` / `$10` / `$25` / `Other...` / `No limit`) | API keys (8), 6c (39) | In sight once a key exists (money) |
 | Runs on (API keys) | Allowed keys & fallback | `Keys allowed in this project` (tick per key + `Agents may use this key by themselves` switch) · `When a key is used up` (`Rest` / `Try the next key` / `Go back to the plan`) | API keys (8) | In sight once a key exists (money and rights) |
 | Runs on (API keys) | Cloud & test switches | `Cloud runs where GitHub can't protect the main branch` (`Only where GitHub protects it` / `Also without that`) · `Environment names for tests of your own programs` | API keys (6b, 13) | Under "More options" (cloud switch in sight once Part B is used) |
@@ -334,22 +347,22 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 **How it is now:** Reached from `Team settings > GitHub` by clicking a repository. Every right and safety switch stands in sight, in clear grouped cards, with technical knobs folded under **More options**. Who may mark something `"Also on GitHub"` is a choice here: `Only me` at first, or `My agents too`. Goal auto-merging is turned on or off here, per repository.
 
-**How it grows:** 1b (link repo) -> 3 (Issues sync, trust, public wording, branches, More options) -> 11 (hidden password files, code on phone, write in main copy) -> Finding things (repo map, code by meaning) -> API keys Part B (cloud repo token & branch check) -> 6 (merging in goals switch) -> 9b (branch rules & release tracks) -> 9c (risk paths) -> 6d (automatic reviews, `.nonlinear/ways.json`) -> 9f (Who can see this).
+**How it grows:** 1b (link repo) -> 3 (Issues sync, trust, public wording, branches, More options) -> 11 (hidden password files, code on phone, write in main copy) -> Finding things (repo map, code by meaning) -> API keys Part B (cloud repo token & branch check) -> 6 (merging in goals switch) -> 9b (branch rules & release tracks) -> 9c (risk paths) -> 6d (automatic reviews, `.nonlinear/ways.json`) -> 9f (Who can see this) -> 9h (chats on the phone, what tests need, signed commits, a canceled issue's pull requests).
 
 | Section | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| Header | Repository identity | `GitHub > [owner/repo]` · `Public` / `Private` · `Last looked ...` · `Open on GitHub` · `Local folder on this Mac` | 1b (13), 3 (1) | In sight |
-| Issues on GitHub | Sync direction & owner rule | `Off` / `From GitHub` / `Both ways` · `Bring the N open ones` · `What goes out / never goes out` · `Who may mark something "Also on GitHub"?`: `Only me` (at first; an agent can suggest it) / `My agents too` (at once, without asking) · `Lately` | 3 (5, 6) | In sight (rights) |
+| Header | Repository identity | `GitHub > [owner/repo]` · `Public` / `Private` · `Last looked ...` · `Open on GitHub` · `Local folder on this Mac` | 1b (13), 3 (9) | In sight |
+| Issues on GitHub | Sync direction & owner rule | `Off` / `From GitHub` / `Both ways` · `Bring the N open ones` · `What goes out / never goes out` · `Who may mark something "Also on GitHub"?`: `Only me` (at first; an agent can suggest it) / `My agents too` (at once, without asking) · `Lately` | 3 (8, 9) | In sight (rights) |
 | Merging in goals | Per-repo goal merge switch | `In a goal, may Nonlinear merge clean pull requests here?`: `Ask me` / `By itself, when clean and proven` (outside of a goal, Nonlinear never merges by itself) | 6 (19) | In sight (rights) |
-| Who counts & public wording | Trust & public titles | `People you trust` (`Nobody` / named GitHub users / `Everybody who may push`) · `Whose pull requests count` · `In public repositories` (`Only the number` / `Also the title`) | 3 (5, 6) | In sight (rights) |
-| Code and secrets | Hidden files & phone code | `May models get hidden password files?` (`No` / `This one, once` / `Those I took out`) · `Code on the phone` (`Off` / `On`) | 11 (2, 10) | In sight (rights) |
-| Code and secrets | What may be written, hidden or lost | `Write in the main copy too` (`No` / `Yes`, 11) · `Files that Nonlinear hides` (11) · `Ignored files that may vanish in worktrees` (3) | 3 (9), 11 (2) | In sight, also while they are off (rights, and what could be lost) |
+| Who counts & public wording | Trust & public titles | `People you trust` (`Nobody` / named GitHub users / `Everybody who may push`) · `Whose pull requests count` · `In public repositories` (`Only the number` / `Also the title`) | 3 (4, 5, 8) | In sight (rights) |
+| Code and secrets | Hidden files & phone code | `May models get hidden password files?` (`No` / `This one, once` / `Those I took out`) · `Code on the phone` (`Off` / `On`) · `Chats on the phone` (`No` / `Yes`, 9h) · `What the tests need` (`Tell me what is missing` / `Copy these files` / `Keep them in the Keychain`, 9h) | 11 (3, 8), 9h (21, 22) | In sight (rights) |
+| Code and secrets | What may be written, hidden or lost | `Write in the main copy too` (`No` / `Yes`, 11) · `Files that Nonlinear hides` (11) · `Ignored files that may vanish in worktrees` (3) | 3 (7), 11 (3) | In sight, also while they are off (rights, and what could be lost) |
 | Automatic reviews | Reviews for your own agents | `Reviews for pull requests of agents you opened`: `A press begins them` / `By themselves` (`10 a day` / `Other...` / `No limit`, ticks for drafts and strangers) | 6d (52), 9c (5) | In sight (rights and money) |
 | Finding in this repository | Map & code by meaning | `The map of a repository` (`On` / `Off`) · `Code by meaning` (`Off` / `On`) | Finding things (9, 11) | In sight (`Code by meaning` may also sit in More options until enabled) |
 | Way of working | Repo way file | `This repository's way (.nonlinear/ways.json) counts by itself` (`Off` / `On`) | 6d (57) | In sight (rights) |
 | Cloud runs | GitHub token & branch check | `GitHub token for this repository` · `Main branch protection` status | API keys (13) | In sight once Part B is used (rights) |
 | Who can see this | Private repo sharing | `Who can see this` (`Only me` at first for private repos; notes `Nonlinear can't find out who may see it at GitHub`) | 9f (7i) | In sight (rights) |
-| More options | Extra repository rules | `Which branch counts`, `The branch after a merge` (`Stays` / `Goes`), `GitHub hourly allowance share` (`1,500` / `Other...` / `No limit`), `Wait for a late check` (`24 hours` / `Other...` / `Until it is there`), `Lock files ignored for overlaps`, `Custom risk paths` (9c), `Branch rules & release tracks` (9b) | 3 (3, 7, 9), 9b (4, 15), 9c (2) | Under "More options" |
+| More options | Extra repository rules | `Which branch counts`, `The branch after a merge` (`Stays` / `Goes`), `GitHub hourly allowance share` (`1,500` / `Other...` / `No limit`), `Wait for a late check` (`24 hours` / `Other...` / `Until it is there`), `Lock files ignored for overlaps`, `Custom risk paths` (9c), `Branch rules & release tracks` (9b), `Commits by agents` (`As your git has it` / `Always signed` / `Never signed`, 9h), `A canceled issue's pull requests` (`Ask me` / `Close them` / `Leave them`, 9h) | 3 (3, 4, 7), 9b (4, 15), 9c (2), 9h (23, 31) | Under "More options" |
 
 ---
 
@@ -365,28 +378,28 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Order | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| 1 | Header bar | Breadcrumb (`Project > TST-14`) · Tabs (`Issue` / `Code`) · Bell (2) · `Who can see this` (9f) · `Ask about this` (6a) · Menu `...` (`Snooze`, `Copy as Markdown`, `History`, `Move team`, `Trash`) | 1b (11), 2 (11), 4 (5), 6a (5), 9f (7), 11 (6) | In sight (extra actions in `...` menu) |
-| 2 | Title & active status bars | Editable title · Active bars only when present: `From outside` (Stranger, 3), `Also on GitHub` conflict (3), `Nobody checked this` (own model alone, 12), `Who goes first` overlap (3), `Went on with [key]` (API keys), `Stuck` / `Needs your check` / `Open question` (1b), `Triage` (9a), `Passed to [person]` (`I'm on it` / `Ask [person]`, 9f) | 1b (11), 3 (3, 5, 6), 9a (2), 9f (7g), 12 (8), API keys (8) | In sight only when active |
-| 3 | Description & reactions | Full page description (Markdown -> Milkdown editor) · Reaction chips | 1b (11), 4 (8), 7 (4) | In sight |
+| 1 | Header bar | Breadcrumb (`Project > TST-14`) · Tabs (`Issue` / `Code`) · Bell (2) · `Who can see this` (9f) · `Ask about this` (6a) · Menu `...` (`Snooze`, `Copy as Markdown`, `Open in…` and `Copy for an agent` (9h), `History`, `Move team`, `Trash`) | 1b (10), 2 (11), 4 (3, 9), 6a (5), 9f (11e), 9h (19), 11 (6) | In sight (extra actions in `...` menu) |
+| 2 | Title & active status bars | Editable title · Active bars only when present: `From outside` (Stranger, 3), `Also on GitHub` conflict (3), `Nobody checked this` (own model alone, 12), `Who goes first` overlap (3), `Went on with [key]` (API keys), `Stuck` / `Needs your check` / `Open question` (1b), `Triage` (9a), `Passed to [person]` (`I'm on it` / `Ask [person]`, 9f), `Reminds you on...` (9h) | 1b (10), 3 (8, 9), 9a (5), 9f (7f), 9h (12), 12 (8), API keys (8) | In sight only when active |
+| 3 | Description & reactions | Full page description (Markdown -> Milkdown editor) · Reaction chips · Notes on some words (9h) | 1b (10), 4 (5, 9), 7 (11), 9h (18) | In sight |
 | 4 | Its way (`<Steps>`) | Steps bar (Plan, Build, Review, Merge, Afterwards), active round, findings, `Change the way...` | 6d (54) | In sight when a way is set |
 | 5 | Pull request & where the work is | Branch/worktree, PR state, checks, review threads, conflicts, preview link, PR chain & risk badge (9c), `Let [agent] merge it...` / `Merge` (3, 9c) | 3 (2, 4), 9b (15), 9c (2, 6, 10) | In sight when linked |
-| 6 | Done means | Checklist of proof items and their check state | 1b (11) | In sight |
+| 6 | Done means | Checklist of proof items and their check state, with pictures before and after (9h) | 1b (10), 9h (24) | In sight |
 | 7 | Canvases | Attached canvases strip (preview thumbnails, open canvas) | 8 (7) | In sight when present |
-| 8 | Files & links | Attached files with versions, inline preview, edit-in-app, quiet `On this Mac` / place label · External links (1c) | 1b (11), 1c (4), 7 (3), Where work is saved (11e) | In sight when present |
-| 9 | Requests | `N people asked for this` (opens linked customer requests) | 9d (3) | In sight when present |
-| 10 | Relations | `Blocks`, `Is blocked by`, `Belongs to`, `Sub-issues` (with Hill position, 9b), `Same as`, `Has to do with` | 1b (11), 9b (13) | In sight when present (Add button always there) |
+| 8 | Files & links | Attached files with versions, inline preview, edit-in-app, quiet `On this Mac` / place label · External links (1c) | 1b (10), 1c (4), 7 (18), Where work is saved (11e) | In sight when present |
+| 9 | Requests | `N people asked for this` (opens linked customer requests) | 9d (7) | In sight when present |
+| 10 | Relations | `Blocks`, `Is blocked by`, `Belongs to`, `Sub-issues` (with Hill position, 9b), `Same as`, `Has to do with` · `Named in` (9h) | 1b (10), 9b (18), 9h (10) | In sight when present (Add button always there) |
 | 11 | Pinned chats, cloud run & helper notes | Pinned chats (12) · Cloud run status (API keys Part B) · Folded `Helper asked` lines (12b) | 12 (9b, 15b), API keys (15) | Pinned chats & live cloud run in sight; helper lines folded |
-| 12 | Talk and history (Issue's room) | Comments with `@name` delivery states, reactions (4), `Make an issue / decision / fact` (5), `Hide settled` toggle (5), composer with the `Also on GitHub` switch (3; for whoever may, see A repository's page), handoffs & history link | 1b (11), 3 (6), 4 (8), 5 (3, 4) | In sight (settled threads folded) |
+| 12 | Talk and history (Issue's room) | Comments with `@name` delivery states, reactions (4), `Make an issue / decision / fact` (5), `Hide settled` toggle (5), the answer that settled it and `Sum up` (9h), composer with the `Also on GitHub` switch (3; for whoever may, see A repository's page), handoffs & history link | 1b (10), 3 (8), 4 (5, 9), 5 (5, 11, 11b), 9h (17) | In sight (settled threads folded) |
 
 ### 6.2 Right side panel (top to bottom)
 
 | Order | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| 1 | Claim card | Who has it, since when, last heard, key & live run spend (API keys), joined agents (6d), `Away until...` (9f), `End claim`, `Give it to...`, `Go on with somebody else now` (6c) | 1b (11), 5 (6), 6c (38), 6d (53), 9f (7g), API keys (9) | In sight |
-| 2 | Core properties | `Status`, `Priority`, `Owner`, `Labels`, `Project`, `Area`, `Type`, `Due` | 1b (11) | In sight |
-| 3 | Planning & schedule | `Estimate` (+ vote, 9a), `Milestone` (9a), `Cycle` (9a), `Starts on` (4), `Snoozed until` (4, when active), `Recurring` (9a, when active), `Own fields` (4) | 4 (5, 9), 9a (4, 5, 8, 9) | In sight when enabled for the team |
-| 4 | Work & cost properties | `Way` (6d), `Runs on` (`Plan only` / `Plan first, then API` / `Only on API` + key & per-issue limit, API keys / 6c), `Spent` (when on key), `Skills` (`Got N, opened M`, Tools and skills), `Save to` (Where work is saved), `Checked by` (Proof level, 1b/3) | 1b (11), 3 (1), 6c (39), 6d (54), API keys (8), Tools and skills (17), Where work is saved (11e) | In sight (only when relevant, e.g. `Runs on`/`Spent` once a key exists; `Save to` once a second place exists) |
-| 5 | Targets, GitHub, sharing & time | `Target` & `Release` (9b), `On GitHub` + `Also on GitHub` switch (3), `Changes` / `Same files` / `Branch` / `Preview` (1b, 3), `Who can see this` (9f), `Time spent` (1b) | 1b (11), 3 (2, 3, 6), 9b (7, 15), 9f (7) | In sight when active |
+| 1 | Claim card | Who has it, since when, last heard, key & live run spend (API keys), joined agents (6d), `Away until...` (9f), `End claim`, `Give it to...`, `Go on with somebody else now` (6c) | 1b (10), 5 (13), 6c (38), 6d (53), 9f (7f), API keys (9) | In sight |
+| 2 | Core properties | `Status`, `Priority`, `Owner`, `Labels`, `Project`, `Area`, `Type`, `Due` | 1b (10) | In sight |
+| 3 | Planning & schedule | `Estimate` (+ vote, 9a), `Milestone` (9a), `Cycle` (9a), `Starts on` (4), `Snoozed until` (4, when active), `Recurring` (9a, when active), `Own fields` (4) | 4 (3, 4, 9), 9a (2, 8, 12, 13, 15) | In sight when enabled for the team |
+| 4 | Work & cost properties | `Way` (6d), `Runs on` (`Plan only` / `Plan first, then API` / `Only on API` + key & per-issue limit, API keys / 6c), `Spent` (when on key), `Skills` (`Got N, opened M`, Tools and skills), `Save to` (Where work is saved), `Checked by` (Proof level, 1b/3) | 1b (10), 3 (2), 6c (39), 6d (54), API keys (8), Tools and skills (17), Where work is saved (11e) | In sight (only when relevant, e.g. `Runs on`/`Spent` once a key exists; `Save to` once a second place exists) |
+| 5 | Targets, GitHub, sharing & time | `Target` & `Release` (9b), `On GitHub` + `Also on GitHub` switch (3), `Changes` / `Same files` / `Branch` / `Preview` (1b, 3), `Who can see this` (9f), `Time spent` (1b), time in each status (9h) | 1b (10), 3 (2, 5, 8), 9b (7, 15), 9f (11e), 9h (8) | In sight when active |
 
 ---
 
@@ -402,9 +415,9 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Group | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| 1. From Nonlinear | System & money stops | `Backup failed` · `Run cut off` · `Key paused or reached its limit` (once per key) · `Upload failed / Disk is away` | 1b (12), 12 (9), API keys (7), Where work is saved (11) | In sight (counted in badge) |
-| 2. To answer | Questions & permissions | Agent questions (choices + agent's pick) · `May I?` command/tool/borrowed-sign-in asks · Signed-out account asks (`Try signing in again` / `Same account?`) · Out-of-plan >6h with an issue (5) · Goal piece failed 3 times (6) · Goal `OwnerPresses` merge & person's GitHub review thread (6) · Still open after last review round (6d) · Chats waiting for you (12b) · Cloud agent first stay `Is that your agent?` (10) | 1b (12), 5 (7), 6 (11, 19), 6d (52), 10 (9), 12b (15), More AI programs (5), Tools and skills (B) | In sight (counted in badge) |
-| 3. To check | Issues awaiting proof check | Issues in `Needs your check` with proof (`Accept`, `Send back`, `Ask [person]` in 9f) · Merged before review rounds check (6d) | 1b (12), 6d (52), 9f (7g) | In sight (counted in badge) |
+| 1. From Nonlinear | System & money stops | `Backup failed` · `Run cut off` · `Key paused or reached its limit` (once per key) · `Upload failed / Disk is away` | 1b (12), 12b (12), API keys (7), Where work is saved (11) | In sight (counted in badge) |
+| 2. To answer | Questions & permissions | Agent questions (choices + agent's pick) · `May I?` command/tool/borrowed-sign-in asks · Signed-out account asks (`Try signing in again` / `Same account?`) · Out-of-plan >6h with an issue (5) · Goal piece failed 3 times (6) · Goal `OwnerPresses` merge & person's GitHub review thread (6) · Still open after last review round (6d) · Chats waiting for you (12b) · Cloud agent first stay `Is that your agent?` (10) | 1b (12), 5 (8), 6 (16, 19), 6d (49), 10 (9), 12b (15), More AI programs (3b), Tools and skills (B) | In sight (counted in badge) |
+| 3. To check | Issues awaiting proof check | Issues in `Needs your check` with proof (`Accept`, `Send back`, `Ask [person]` in 9f) · Merged before review rounds check (6d) | 1b (12), 6d (49), 9f (7f) | In sight (counted in badge) |
 | 4. Passed on for you | Reported answers | Answers passed on by an agent (`Yes, I said that` / `That's not what I said`) | 1b (12) | In sight (not counted in badge) |
 | 5. Over | Recently resolved | Answered and resolved items, dimmed at the bottom | 1b (12) | In sight (folded/scrolled below; not counted) |
 
@@ -413,9 +426,9 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | Group | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
 | Top bar | Actions | `Inbox` · `What happened. Nothing here waits for an answer.` · `Mark all as read` | 1b (12) | In sight |
-| 1. While you were away | May need a look | Top section (not a separate page; moves down once seen): stuck, sent back, needs somebody, `This is unusual` spend (API keys), merged with failed checks / `Was that you?` (3), `WentInCircles` (5), automation/rule switched off (9b), `HeldBack` secret (9f), urgent Triage (9a), `NoteLost` (8), target near/missed (9b), `PageDue` (7) | 1b (12), 2 (11), 3 (4), 5 (8), 7 (6), 8 (6), 9a (2), 9b (2, 8), 9f (7), API keys (6) | In sight |
-| 1. While you were away | Went well | Collapsed count or short lines: finished issues, merged PRs, finished goal one-liner (6), `Rule got stronger` with `Undo` (6d), auto-removed worktree with `Bring it back` (3), first auto sign-in news (More AI), plan-to-API switch (API keys), tool change news (Tools), `NoteAnswered` (8), `N people asked for this` (9d) | 1b (12), 2 (11), 3 (9), 6 (14), 6d (51), 8 (6), 9d (3), API keys (8), More AI programs (5), Tools and skills (B) | In sight (quiet summary) |
-| 2. What matters / The rest | Filter switch & older news | Two-way filter (`What matters` / `The rest`; any kind can be moved between them) · `Before that`: comments, `@you` in rooms (`NamedYou`, 5), snoozed issue woke early (4), daily Triage summary & cycle end (9a), reports (9b), cloud agent stay (10), Linear changes for a week (3), mail waiting >30 days (2), shared-home news (9f) | 1b (12), 2 (11), 3 (6), 4 (5), 5 (3), 9a (2, 5), 9b (12), 9f (9), 10 (9) | In sight (`Move kind to What matters / The rest` in item menu) |
+| 1. While you were away | May need a look | Top section (not a separate page; moves down once seen): stuck, sent back, needs somebody, `This is unusual` spend (API keys), merged with failed checks / `Was that you?` (3), `WentInCircles` (5), automation/rule switched off (9b), `HeldBack` secret (9f), urgent Triage (9a), `NoteLost` (8), target near/missed (9b), `PageDue` (7) | 1b (12), 2 (11), 3 (4), 5 (3), 7 (5), 8 (4), 9a (5), 9b (2, 8), 9f (7c), API keys (6) | In sight |
+| 1. While you were away | Went well | Collapsed count or short lines: finished issues, merged PRs, finished goal one-liner (6), `Rule got stronger` with `Undo` (6d), auto-removed worktree with `Bring it back` (3), first auto sign-in news (More AI), plan-to-API switch (API keys), tool change news (Tools), `NoteAnswered` (8), `N people asked for this` (9d) | 1b (12), 2 (11), 3 (7), 6 (14), 6d (51), 8 (4), 9d (9), API keys (8), More AI programs (3b), Tools and skills (B) | In sight (quiet summary) |
+| 2. What matters / The rest | Filter switch & older news | Two-way filter (`What matters` / `The rest`; any kind can be moved between them) · `Before that`: comments, `@you` in rooms (`NamedYou`, 5), snoozed issue woke early (4), daily Triage summary & cycle end (9a), reports (9b), cloud agent stay (10), Linear changes for a week (3), mail waiting >30 days (2), shared-home news (9f), an issue in a view that you follow, reminders (9h) | 1b (12), 2 (11), 3 (11), 4 (3), 5 (3), 9a (5, 15), 9b (13), 9f (10d), 9h (12, 13), 10 (9) | In sight (`Move kind to What matters / The rest` in item menu) |
 
 ---
 
@@ -429,12 +442,12 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Order | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| 1 | Chat head | Agent face / cloud / Mac mark · Chat or agent name (switcher on Canvas/Code) · Live spend pill (`$1.85 this run · [key]`) or `On this Mac · Costs nothing` (no model picker here) · `Fill` / `Beside` · `More ...` · `Close` | 12a (5), 6c (36), API keys (9) | In sight (extra actions like Pin to issue, Rename, Own window in `...`) |
-| 2 | Work strip | Only when attached to work: issue status, ID, title, PR & checks (`TST-14 · PR 33 · 5 of 6 checks passed`) · `<Steps>` summary (6d) · `Runs in another app` banner (5) · `Go on from here` banner on a shared/copied chat (9f) | 12b (12), 5 (12), 6d (54), 9f (13c) | In sight when active |
-| 3 | Messages stream | Messages, collapsed work/tool steps (with cost when on key), `<Offer>` cards (6a, 6c), `WishBox` rule/way cards (6d), quiet `HandedOn` / `Why?` / `Ask somebody else` lines (6c), room cross-note (5), `May I?` cards (12b, Tools), stop/limit cards (`ChatTroubles`, `RunStopped`, `ChatGptFull`) | 12a (5, 7), 12b (13, 15), 5 (4), 6a (4), 6c (36), 6d (54b), API keys (9), More AI programs (8b) | In sight |
-| 4 | Context strip above text box | Only when present: selected canvas part chip (`About: ...`, 8), marked code lines chip (`claims.rs, lines 41 to 46`, 11c), attached files + unsupported-picture notice (12a) | 8 (5), 11c (14), 12a (6) | In sight when active |
-| 5 | Text box row | Input box · **Combined model and effort button** (`Opus 5.6, High v` or `Automatic, now Haiku 5.5 v`, opening Model [Automatic first], Effort, `Just talk` / `Works in [project]`, Instructions for this chat, and folded `Everything there is to set...` for local models) · Paperclip (`Add a file`) · `Send` / `Stop` | 12a (5, 6), 12b (12), 6c (36) | In sight (local model tuning knobs folded inside the popover) |
-| 6 | Quiet line below text box | Where it runs, rights and cost in one line (`Stays on this Mac. Just talks, and costs nothing.` / `Works in [project] on [key] · Asks before it runs something new.` / `Using ChatGPT plan · Manage usage`) · `Only me` / shared badge in shared projects (9f) · `Draft saved` | 12a (5), 12b (12), API keys (9), More AI programs (8b), 9f (13c) | In sight (money and rights) |
+| 1 | Chat head | Agent face / cloud / Mac mark · Chat or agent name (switcher on Canvas/Code) · Live spend pill (`$1.85 this run · [key]`) or `On this Mac · Costs nothing` (no model picker here) · `Fill` / `Beside` · `More ...` · `Close` | 12a (6, 7), 6c (28), API keys (9) | In sight (extra actions like Pin to issue, Rename, Own window in `...`) |
+| 2 | Work strip | Only when attached to work: issue status, ID, title, PR & checks (`TST-14 · PR 33 · 5 of 6 checks passed`) · `<Steps>` summary (6d) · `Runs in another app` banner (5) · `Go on from here` banner on a shared/copied chat (9f) | 12b (14), 5 (12), 6d (54), 9f (13c) | In sight when active |
+| 3 | Messages stream | Messages, collapsed work/tool steps (with cost when on key), `<Offer>` cards (6a, 6c), `WishBox` rule/way cards (6d), quiet `HandedOn` / `Why?` / `Ask somebody else` lines (6c), room cross-note (5), `May I?` cards (12b, Tools), stop/limit cards (`ChatTroubles`, `RunStopped`, `ChatGptFull`) | 12a (6), 12b (14, 15), 5 (12), 6a (4), 6c (28), 6d (54b), API keys (9), More AI programs (8b) | In sight |
+| 4 | Context strip above text box | Only when present: selected canvas part chip (`About: ...`, 8), marked code lines chip (`claims.rs, lines 41 to 46`, 11c), attached files + unsupported-picture notice (12a), messages that wait their turn (9h) | 8 (13), 9h (20), 11c (15), 12a (6) | In sight when active |
+| 5 | Text box row | Input box · **Combined model and effort button** (`Opus 5.6, High v` or `Automatic, now Haiku 5.5 v`, opening Model [Automatic first], Effort, `Just talk` / `Works in [project]`, Instructions for this chat, and folded `Everything there is to set...` for local models) · Paperclip (`Add a file`) · `Send` / `Stop` | 12a (6, 8), 12b (14), 6c (28) | In sight (local model tuning knobs folded inside the popover) |
+| 6 | Quiet line below text box | Where it runs, rights and cost in one line (`Stays on this Mac. Just talks, and costs nothing.` / `Works in [project] on [key] · Asks before it runs something new.` / `Using ChatGPT plan · Manage usage`) · `Only me` / shared badge in shared projects (9f) · `Draft saved` | 12a (5 to 5d, 6), 12b (14), API keys (9), More AI programs (8b), 9f (13c) | In sight (money and rights) |
 
 ---
 
@@ -448,10 +461,10 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Tab | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| AI plans | Top summary | One plain sentence on the tightest plan + `Asked X min ago · Ask again` | 1b (18b), More AI programs (4) | In sight |
-| AI plans | Your plans | One row per signed-in account, each allowance as its own bar (tightest first), `At this speed it runs out...`, handover suggestion at 90% (5), `Doesn't tell how much is used` + link to company page (More AI), free daily requests (OpenRouter) | 1b (18b), 5 (7), More AI programs (4), OpenRouter (2) | In sight |
-| AI plans | Tokens | `Tokens` + time span (`7 days` / `30 days` / `90 days` / `All`), daily bar chart + `Show as a table`, segmented table (`By agent`, `By program`, `By account`, `By model`, `By issue`), `Not counted` for programs without session files, automatic code reviews as their own line (9c), opt-in card when off, small "what it would have cost" note | 1b (18b), 9c (8), More AI programs (4) | In sight |
-| AI plans | Your own models | Divided by computer (this Mac, other computers, lent models): tokens by chats, helpers, crew; no dollars and no plan share; daily token limit used for Ollama cloud models with `Nonlinear can't see what it cost` | 12a (8), Where it runs (22) | In sight once local models are used |
+| AI plans | Top summary | One plain sentence on the tightest plan + `Asked X min ago · Ask again` | 1b (18b), More AI programs (2, 4 to 7) | In sight |
+| AI plans | Your plans | One row per signed-in account, each allowance as its own bar (tightest first), `At this speed it runs out...`, handover suggestion at 90% (5), `Doesn't tell how much is used` + link to company page (More AI), free daily requests (OpenRouter) | 1b (18b), 5 (8), More AI programs (2, 4 to 7), OpenRouter (2) | In sight |
+| AI plans | Tokens | `Tokens` + time span (`7 days` / `30 days` / `90 days` / `All`), daily bar chart + `Show as a table`, segmented table (`By agent`, `By program`, `By account`, `By model`, `By issue`), `Not counted` for programs without session files, automatic code reviews as their own line (9c), opt-in card when off, small "what it would have cost" note | 1b (18b), 9c (8), More AI programs (2, 4 to 7) | In sight |
+| AI plans | Your own models | Divided by computer (this Mac, other computers, lent models): tokens by chats, helpers, crew; no dollars and no plan share; daily token limit used for Ollama cloud models with `Nonlinear can't see what it cost` | 12a (5, 5d, 8), Where it runs (22) | In sight once local models are used |
 | API keys *(shown once a key exists)* | Top summary & limits right now | `$90.00 spent this month · $12.60 today` · price list date · `Manage keys` · Bars for `All keys together` and each key, plan-credit note, live balance with age (OpenRouter/Moonshot/DeepSeek) | API keys (9), OpenRouter (2) | In sight (money) |
 | API keys | Dollars spent | Time span (`7 days` / `30 days` / `90 days` / `All`), daily spend bar chart + `Show as a table`, segmented breakdown (`By key`, `By issue`, `By agent`, `Tests`), `Counted` vs `Estimated` columns, `and N requests whose cost nobody told`, billing links | API keys (9) | In sight (money) |
 | Work | Top summary & finished chart | One status sentence + time span (`7 days` / `30 days` / `90 days` / `All`) · Finished and new issues by day chart + `Show as a table` | 1b (18b), 9b (10) | In sight |
@@ -475,7 +488,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | Tab 2: Inbox | Top `Inbox | Rooms` switch (from Stage 5) | `Inbox` / `Rooms` right under the header (`Mark all as read` + your face on the right) | 2 (11), 5 (14) | In sight |
 | Tab 2: Inbox (Inbox view) | Away card & two sides | `While you were away` (`May need a look` / `Went well`) · `What matters` / `The rest` · `Before that` | 2 (11) | In sight |
 | Tab 2: Inbox (Rooms view) | Rooms list & room screen | Rooms list (`All`, projects, issues with unread counts); tapping one pushes full-screen room with `Back` and bottom composer | 5 (14) | In sight |
-| Tab 3: Issues | Projects, issues & previews | Filterable issue list, issue detail (`PhoneIssue`), talk (`PhoneTalk`), quick new issue (`PhoneNew`), plus read/comment views for pages (7), canvases (8), and code when enabled per repo (11) | 2 (10), 7 (8), 8 (9), 11 (10) | In sight |
+| Tab 3: Issues | Projects, issues & previews | Filterable issue list, issue detail (`PhoneIssue`), talk (`PhoneTalk`), quick new issue (`PhoneNew`), plus read/comment views for pages (7), canvases (8), and code when enabled per repo (11) | 2 (10), 7 (21), 8 (9), 11 (8) | In sight |
 | Tab 4: Crew | Agents & main agent chat | Crew list (`PhoneCrew`) with live status/spend, per-agent screen (`PhoneCrewOne`), and `Write to [main agent]` chat (6a) | 2 (10), 6a (8), API keys (9) | In sight |
 | Top-right face (`This phone`) | Phone settings | `Notices` · `Notices at night` (`Quiet from 10:00 PM to 7:00 AM` / `Never quiet`) · `What stays on this phone` · `Disconnect this phone` | 2 (11, 12) | In sight (`What stays on this phone` limits under "More options") |
 
@@ -485,18 +498,18 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 **What was in conflict:** Thirteen plans each wanted an entry in the left sidebar (`Chats`, `Rooms`, `Files`, `Requests`, `Connections`, `People`, `Who can get in`, `Triage`, `Cycles`, `Roadmap`, `Favorites`, `Own views`, `Practice copy`, live API spend). Adding them all at the top level would turn a calm Linear-style sidebar into a long scroll list.
 
-**How it is now:** Keep a strict top-to-bottom structure of five compact bands. Team-scoped views (`Triage`, `Cycles`, `Roadmap`) sit inside their team or project. Security, sharing and connections stay inside `Preferences` (`People`, `Who can see what`) rather than adding extra sidebar items.
+**How it is now:** Keep a strict top-to-bottom structure of five compact bands. `Triage`, `Cycles` and `Roadmap` stand right under `All issues`, one line each for all teams, and only where a team has them on *(decided with the pictures of planning on 2026-12-29; before, they sat inside their team)*. Security, sharing and connections stay inside `Preferences` (`People`, `Who can see what`) rather than adding extra sidebar items.
 
 **My pick:** Keep `Files` (7), `Requests` (9d) and `Rooms` (5) as collapsible/single rows in the middle band only once those stages are used, and keep `Connections` (9e) and `Who can get in / The log` (9f) inside `Preferences > Who can see what`, so the sidebar never exceeds Linear's calm height.
 
 | Band (top to bottom) | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| 1. Top bar | Workspace / copy switcher & search | Workspace name (or `Practice copy` / shared home switcher, 1c, 9f) · `Find` (`⌘K`) · `New issue` | 1b (9), 1c (9), 9f (9), Finding things (6) | In sight |
-| 2. Personal & news | Core daily places | `Waiting on you` (count) · `Inbox` (unread dot) · `My issues` · `Chats` (unread badge, 12a) · `Rooms` (unread dot, 5) | 1b (9), 5 (3), 12a (5) | In sight |
-| 3. Favorites & views | Pinned shortcuts | `Favorites` (4) · `Views` (saved views, 4) | 4 (7, 8) | In sight once user adds any |
-| 4. Work | Teams, projects & workspace areas | Teams (with `Triage` [9a], `Cycles` [9a], `Roadmap` [9a] when turned on for that team) · `Projects` (with active goal dot, 6) · `Pages & files` (7) · `Requests` (9d) | 1b (9), 6 (14), 7 (3), 9a (2, 5, 10), 9d (2) | In sight (only active sections shown) |
-| 5. Live agents & utility footer | Running agents & bottom links | `Working now` live agents strip (with `$1.85` live spend when on a key, API keys; shift dot, 5) · `Crew and accounts` · `Usage and stats` (today's `$12.60` when keys exist) · `Trash` · `Preferences`. The trash stands right above Preferences, without a number *(the owner on 2026-12-28: "Let's actually put the trash in the sidebar"; until then it was kept out)*. It still opens from the menu of `All issues` and from `⌘K`, too | 1b (9), 5 (6), API keys (9) | In sight (money) |
-| Menu bar icon | Status & quick controls | Count of waiting items (or active issue title, 4) · `Open Nonlinear` · `Quick-Add` (4) · Active goal summary (6) · `Pause all agents` · `Stop everything` · `Quit` | 1b (18), 4 (6), 6 (14) | In sight |
+| 1. Top bar | Workspace / copy switcher & search | Workspace name (or `Practice copy` / shared home switcher, 1c, 9f) · `Find` (`⌘K`) · `New issue` | 1b (9), 1c (7), 9f (10c), Finding things (7) | In sight |
+| 2. Personal & news | Core daily places | `Waiting on you` (count) · `Inbox` (unread dot) · `My issues` · `Chats` (unread badge, 12a) · `Rooms` (unread dot, 5) | 1b (9), 5 (11), 12a (6) | In sight |
+| 3. Favorites & views | Pinned shortcuts | `Favorites` (4) · `Views` (saved views, 4) | 4 (9) | In sight once user adds any |
+| 4. Work | Teams, projects & workspace areas | `All issues`, and under it `Triage` (with the number that waits), `Cycles` and `Roadmap`, each only where it is on (9a) · Teams · `Projects` (with active goal dot, 6) · `Pages & files` (7) · `Requests` (9d) · last a group `Add-ons`, only if one of yours has a page (14) | 1b (9), 6 (22), 7 (9), 9a (7, 17), 9d (7), 14 (2) | In sight (only active sections shown) |
+| 5. Live agents & utility footer | Running agents & bottom links | `Working now` live agents strip (with `$1.85` live spend when on a key, API keys; shift dot, 5) · `Crew and accounts` · `Usage and stats` (today's `$12.60` when keys exist) · `Trash` · `Preferences`. The trash stands right above Preferences, without a number *(the owner on 2026-12-28: "Let's actually put the trash in the sidebar"; until then it was kept out)*. It still opens from the menu of `All issues` and from `⌘K`, too | 1b (9), 5 (13), API keys (9) | In sight (money) |
+| Menu bar icon | Status & quick controls | Count of waiting items (or active issue title, 4) · `Open Nonlinear` · `Quick-Add` (4) · Active goal summary (6) · `Pause all agents` · `Stop everything` · `Quit` | 1b (18), 4 (15, 16), 6 (22) | In sight |
 
 ---
 
@@ -508,13 +521,13 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Order | Group | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| 1 | Search bar | `Search or jump to...` (`Esc`) | 1b (15) | In sight |
-| 2 | Direct matches & actions | Matching commands (`New issue`, `Start a chat`, `Ask about this`, `Start a goal`, `Snooze`, `Switch look`, `How am I set up?`) | 1b (15), 4 (3, 5), 6a (5), 12a (5), 13 (12) | In sight |
-| 3 | Issues, projects, views, triage, cycles | Matching issues (with status and ID), projects, saved views, cycles | 1b (15), 4 (7), 9a (5) | In sight |
-| 4 | Pages, files, canvases, rooms, chats | Matching docs/pages (7), canvases (8), rooms (5), chats (12a), requests (9d) | 5 (3), 7 (3), 8 (3), 9d (2), 12a (7) | In sight |
-| 5 | Code & symbols | `Made in` / `Used in` (from code map, capped with `Show N more places`, Finding things / 11) | 11 (8), Finding things (9, 12) | In sight when query matches code |
+| 1 | Search bar | `Search or jump to...` (`Esc`) · With nothing typed: `Lately` (9h) | 1b (11) | In sight |
+| 2 | Direct matches & actions | Matching commands (`New issue`, `Start a chat`, `Ask about this`, `Start a goal`, `Snooze`, `Switch look`, `How am I set up?`) | 1b (11), 4 (8c, 9), 6a (5), 12a (6), 13 (12) | In sight |
+| 3 | Issues, projects, views, triage, cycles | Matching issues (with status and ID), projects, saved views, cycles | 1b (11), 4 (9), 9a (7, 17) | In sight |
+| 4 | Pages, files, canvases, rooms, chats | Matching docs/pages (7), canvases (8), rooms (5), chats (12a), requests (9d) | 5 (11), 7 (5, 9), 8 (7), 9d (7), 12a (7) | In sight |
+| 5 | Code & symbols | `Made in` / `Used in` (from code map, capped with `Show N more places`, Finding things / 11) | 11 (6), Finding things (9, 10) | In sight when query matches code |
 | 6 | Settings | Matching settings with plain path (`Preferences > Phones > Notices at night`, 13) | 13 (1) | In sight |
-| 7 | Full search footer | `Not there? Search everything for "[query]"` (opens hybrid search) · Footer hints (`↑↓ Choose`, `Enter Open`, `? All shortcuts`) | 1b (15), Finding things (6, 12) | In sight |
+| 7 | Full search footer | `Not there? Search everything for "[query]"` (opens hybrid search) · Footer hints (`↑↓ Choose`, `Enter Open`, `? All shortcuts`) | 1b (11), Finding things (7) | In sight |
 
 ---
 
@@ -523,17 +536,17 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 **What was in conflict:** Stage 1b had 3 project tabs (`Board`, `List`, `Settings`). Later stages added `Calendar`, `Table`, `Timeline`, `Map` (4), `Room` and `Shared brain` (5), `Plan` (6), `Pages` and `Folders` (7), `Canvases` (8), `Updates` and `Milestones` (9a), `Hill chart` and `Reports` (9b), and `At work` / `Code` (11). Putting twelve tabs across a project header overflows just like Preferences. Also, `Plan > Permissions` (`LeadMay`) put `"Agents that start agents of their own"` and `"Anything that costs money beyond your plans"` under `Never`, contradicting Pre-Decision 5 and `API keys`.
 
 **How it is now:**
-- **Project header tabs (my pick):** Keep the **view picker** (`Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, plus saved views) as **one `Issues` tab with a view switcher** (as Linear does), leaving at most **six** top-level project tabs: **`Issues`**, **`Plan`** (6: Goal, Lead chat, Log, Permissions, plus 9a Updates/Milestones & 9b Hill/Reports), **`Room`** (5: Project room & Shared brain), **`Pages`** (7: Docs, Folders & 8 Canvases), **`At work`** (11: live agents coding), and **`Settings`** (1b). That keeps the project header to six short tabs even when every stage is built.
+- **Project header tabs (my pick):** Keep the **view picker** (`Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, plus saved views) as **one `Issues` tab with a view switcher** (as Linear does), leaving at most **six** top-level project tabs: **`Issues`**, **`Plan`** (6: Goal, Lead chat, Log, Permissions, plus 9a: `Overview` is its first view, then Goal and Updates & 9b Hill/Reports), **`Room`** (5: Project room & Shared brain), **`Pages`** (7: Docs, Folders & 8 Canvases), **`At work`** (11: live agents coding), and **`Settings`** (1b). That keeps the project header to six short tabs even when every stage is built.
 - **`Plan > Permissions` (`LeadMay`):** Remove `"Agents that start agents of their own"` and `"Anything that costs money beyond your plans"` from `Never`; replace them with live read-only status rows that link to **`Crew and accounts > Who does what`** (Pre-Decision 5) and **`Project settings > Runs on`** / **`API keys`**, plus **`A repository's page`** for goal merging (Pre-Decision 4).
 
 | Area | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| Header | Breadcrumb, title & right actions | Project mark & name · `Shared` / `Only me` badge (9f) · Live presence faces (9g) · `Ask about this` (6a) · `New issue` | 1b (10), 6a (5), 9f (7), 9g (5) | In sight |
-| Header | Six project tabs (my pick) | `Issues` (switcher: `Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, saved views) · `Plan` (6, 9a, 9b) · `Room` (5) · `Pages` (7, 8) · `At work` (11) · `Settings` (1b) | 1b (10), 4 (7), 5 (3), 6 (10), 7 (3), 8 (3), 9a (9, 11), 9b (12, 13), 11 (7) | In sight (tabs appear as stages land) |
-| Plan > Permissions | What the lead may do on its own | `Plan pieces`, `Assign to crew`, `Ask questions`, `Start work` (follows `Project settings > Agents here`) | 6 (10, 19) | In sight (rights) |
-| Plan > Permissions | Links to single-home rules | `Merging in goals`: shows per-repo status · `Change per repository...` · `Helpers of agents`: shows status · `Change under Who does what...` · `API keys and spending`: shows project setting · `Change under Project settings...` | 6 (19), 6c (40), API keys (8) | In sight (rights and money) |
-| Plan > Permissions | Asks you, unless you chose otherwise | `Force-pushing on GitHub`, `Changing security or key limits` (each shows what holds now, with a link to where you change it: `Rules > What protects you`, `What agents may change`, `API keys`) | 6 (10), 6d (51) | In sight (rights) |
-| Plan > Permissions | Only you, always | `Emptying the trash` (nothing is ever gone for good without your own press, so there is no setting for it) | 1a, 6 (10) | In sight |
+| Header | Breadcrumb, title & right actions | Project mark & name · `Shared` / `Only me` badge (9f) · Live presence faces (9g) · `Ask about this` (6a) · `New issue` | 1b (10), 6a (5), 9f (11e), 9g (5) | In sight |
+| Header | Six project tabs (my pick) | `Issues` (switcher: `Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, saved views) · `Plan` (6, 9a, 9b) · `Room` (5) · `Pages` (7, 8) · `At work` (11) · `Settings` (1b) | 1b (10), 4 (10, 11, 12, 13), 5 (11), 6 (22), 7 (9), 8 (7), 9a (11), 9b (14, 18), 11 (7) | In sight (tabs appear as stages land) |
+| Plan > Permissions | What the lead may do on its own | `Plan pieces`, `Assign to crew`, `Ask questions`, `Start work` (follows `Project settings > Agents here`) | 6 (22) | In sight (rights) |
+| Plan > Permissions | Links to single-home rules | `Merging in goals`: shows per-repo status · `Change per repository...` · `Helpers of agents`: shows status · `Change under Who does what...` · `API keys and spending`: shows project setting · `Change under Project settings...` | 6 (19), 6c (41), API keys (8) | In sight (rights and money) |
+| Plan > Permissions | Asks you, unless you chose otherwise | `Force-pushing on GitHub`, `Changing security or key limits` (each shows what holds now, with a link to where you change it: `Rules > What protects you`, `What agents may change`, `API keys`) | 6 (22), 6d (45) | In sight (rights) |
+| Plan > Permissions | Only you, always | `Emptying the trash` (nothing is ever gone for good without your own press, so there is no setting for it) | 1a, 6 (22) | In sight |
 
 ---
 
@@ -541,14 +554,14 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 **What was in conflict:** Ten plans want badges on issue cards (`Priority`, `ID`, `Owner`, `Labels`, `Due`, `Done means`, `PR & checks`, `Overlaps`, `Also on GitHub`, `Stranger`, `Snoozed`, `Own fields`, `Way step`, `Canvas`, `Estimate`, `Cycle`, `Target`, `Release`, `Risk`, `Shared/Only me`, `Spent dollars`). Showing all of them at once makes cards unreadable.
 
-**How it is now:** Keep Stage 1b's calm card density by showing **at most four quiet marks** on a card at first (status/priority, ID, claim/owner face, and one active work mark such as PR/checks, or live spend `$1.85` when on a key). **Flags are never hidden and never count toward the four:** `Stuck`, `Waiting on you`, `Needs somebody` and a flag of your own always show, also several at once and in every view. Every other field is toggled in **Display** (saved per view, Stage 4) or filtered in **Filter**.
+**How it is now:** Keep Stage 1b's calm card density by showing **at most four quiet marks** on a card at first (status/priority, ID, claim/owner face, and one active work mark such as PR/checks, or live spend `$1.85` when on a key). **Flags are never hidden and never count toward the four:** `Stuck`, `Waiting on you`, `Needs somebody` and a flag of your own always show, also several at once and in every view. A mark of an add-on (14) is off at first, is turned on in **Display**, and counts as one of the four; what has no room stands behind `+2`. Every other field is toggled in **Display** (saved per view, Stage 4) or filtered in **Filter**.
 
 | Area | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| Top view bar | Switcher, Filter, Display, New | View switcher (`Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, 4) · `Filter` · `Display` · `Save view` (4) · `New issue` | 1b (10), 4 (7, 8) | In sight |
-| Card / row (always quiet) | Core lines | Priority + ID (`TST-14`) · Title · Claim/owner face + active alert (`Waiting`, `Stuck`, `Stranger`, `Overlap`, or `$1.85` when running on a key) · PR & check dot when linked | 1b (10), 3 (2, 3, 5), API keys (9) | In sight (money and blockers) |
-| Card / row (optional via Display) | Toggleable badges | `Labels`, `Done means` progress, `Due` / `Starts on` (4), `Own fields` (4), `Also on GitHub` (3), `Snoozed` (4), `Step / review round` (6d), `Canvas` (8), `Estimate` / `Cycle` / `Milestone` (9a), `Target` / `Release` (9b), `Risk` / `Findings` (9c), `Only me` / `Away` (9f) | 1b (10), 3 (6), 4 (5, 9), 6d (54), 8 (7), 9a (4, 5, 9), 9b (7, 15), 9c (2), 9f (7) | Under `Display` menu (per view) |
-| Filter & Grouping | Filter & group choices | Filter by status, priority, owner, claim, label, project, PR state, snoozed, own fields, way, estimate, cycle, milestone, risk, sharing, runs-on · Group by status, owner, priority, project, cycle, milestone, own field | 1b (10), 3 (2), 4 (5, 9), 6d (54), 9a (5, 9), 9c (2), 9f (7), API keys (8) | In `Filter` and `Display` menus |
+| Top view bar | Switcher, Filter, Display, New | View switcher (`Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, 4) · `Filter` · `Display` · `Save view` (4) · `New issue` | 1b (9), 4 (9, 10, 11, 12, 13) | In sight |
+| Card / row (always quiet) | Core lines | Priority + ID (`TST-14`) · Title · Claim/owner face + active alert (`Waiting`, `Stuck`, `Stranger`, `Overlap`, or `$1.85` when running on a key) · PR & check dot when linked | 1b (9), 3 (2, 8), API keys (9) | In sight (money and blockers) |
+| Card / row (optional via Display) | Toggleable badges | `Labels`, `Done means` progress, `Due` / `Starts on` (4), `Own fields` (4), `Also on GitHub` (3), `Snoozed` (4), `Step / review round` (6d), `Canvas` (8), `Estimate` / `Cycle` / `Milestone` (9a), `Target` / `Release` (9b), `Risk` / `Findings` (9c), `Only me` / `Away` (9f), how long in its status (9h) | 1b (9), 3 (8), 4 (3, 4, 9), 6d (54), 8 (7), 9a (2, 8, 15), 9b (7, 15), 9c (2), 9f (11e), 9h (8) | Under `Display` menu (per view) |
+| Filter & Grouping | Filter & group choices | Filter by status, priority, owner, claim, label, project, PR state, snoozed, own fields, way, estimate, cycle, milestone, risk, sharing, runs-on · Group by status, owner, priority, project, cycle, milestone, own field · A second grouping as rows, parts under their issue, groups that fold, "and" and "or" inside each other, days in a status, a filter from a sentence (9h) | 1b (9), 3 (2), 4 (3, 4, 9), 6d (54), 9a (2, 8, 15), 9c (2), 9f (11e), 9h (5, 6, 8, 33), API keys (8) | In `Filter` and `Display` menus |
 
 ---
 

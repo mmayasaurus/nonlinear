@@ -41,21 +41,21 @@ function row(number: number, title: string, status_kind: string, some: Partial<I
     id: `TST-${String(number)}`, team: 'TST', title, status: 1, status_kind, priority: 0, type: null, area: null,
     project: null, parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0],
     files: 0, comments: 0, due_on: null, order: number, outside: false, created_at: before(9000),
-    updated_at: before(3), finished_at: null, ...some, ...pullsOf(`TST-${String(number)}`),
+    updated_at: before(3), created_by: 'owner', finished_at: null, ...some, ...pullsOf(`TST-${String(number)}`),
   }
 }
 const claim = (crew: string, minutes: number, kind = 'work') => ({
-  crew, kind, since: before(minutes), last_heard: before(1), running_quiet: false,
+  crew, kind, since: before(minutes), last_heard: before(1), running_quiet: false, ends_at: before(1 - 30),
 })
 const work = ({ has = [], checks = [], owns = [], lately = [], waiting_on_you = 0 }: Partial<AgentWork>): AgentWork => ({
   has, checks, owns, lately, waiting_on_you, pulls: has.flatMap(({ pulls }) => pulls), pulls_in_all: has.reduce((sum, one) => sum + one.pulls_in_all, 0),
   held_by: [...has, ...checks].map(({ id }) => [id, `session-${id}`]), all: has.length + checks.length + owns.length + lately.length,
 })
 const agent = (id: number, letter: string, family: string, portrait: FaceName, strengths: string, account: string): CrewView => ({
-  id, name: `agent-${letter}`, family, portrait, strengths, account, teams: [], teams_in_trash: [],
+  id, name: `agent-${letter}`, family, portrait, strengths, account, teams: [], teams_in_trash: [], on_shift: true,
 })
 const member = (crew: CrewView, heard: number, some: Partial<AgentWork>, on_shift = true): CrewMember => ({
-  crew, on_shift, working: on_shift && (some.has ?? []).length + (some.checks ?? []).length > 0, last_heard: before(heard), work: work(some),
+  crew: { ...crew, on_shift }, working: on_shift && (some.has ?? []).length + (some.checks ?? []).length > 0, last_heard: before(heard), work: work(some),
 })
 
 export const accounts: AccountView[] = [
