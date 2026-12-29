@@ -421,7 +421,7 @@ In the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `T
 - [ ] **Step 5 (owner):** Look at them, lend an iPhone for its trial, and answer decisions 1 to 6. **Commit:** `git commit -m "docs: draw add-ons, write down their threats and what the trials showed"`
 
 ### Task 2: Slots, and names of events that stay *(can come early)*
-**Files:** Create: `web/src/addons/slots.ts`, `crates/core/src/event_version.rs`. Modify: `all.ts`, `addresses.txt`, `shell/{screen.ts,sidebar.tsx,shell.tsx,settings-side.tsx,settings-find.ts}`, `command/commands.tsx`, `issues/row.tsx`, `issue/{issue-page,menu,facts}.tsx`, `crew/work-strip.tsx`, `files/file-page.tsx` (all in `web/src/screens/`), `web/src/keys.ts`. Test: `web/src/addons/slots.test.ts`, `crates/core/tests/event_version.rs`. **Needs:** 1b.
+**Files:** Create: `web/src/addons/slots.ts`, `crates/core/src/event_version.rs`. Modify: `all.ts`, `addresses.txt`, `shell/{screen.ts,sidebar.tsx,shell.tsx,settings-side.tsx,settings-find.ts}`, `command/commands.tsx`, `issues/{row.tsx,view.ts,display.tsx}`, `issue/{issue-page,menu,facts}.tsx`, `crew/work-strip.tsx`, `files/file-page.tsx` (all in `web/src/screens/`), `web/src/keys.ts`. Test: `web/src/addons/slots.test.ts`, `crates/core/tests/event_version.rs`. **Needs:** 1b.
 
 **Interfaces. Produces:**
 ```ts
@@ -435,6 +435,8 @@ pub const API_VERSION: u32 = 1;
 pub const V1_EVENTS: &[(&str, &str)];     // ("v1/issue.create", "issue.create"): the name outside, and the kind in `events`
 ```
 It is the one list of what can happen, and its lines stand in [9e](2026-12-26-stage-9e-connections.md), Task 4. If that is built, this task only takes it. If not, it is made here, whole, as it stands there. At first the two names are the same but for `v1/`. If a kind gets another name, the left side stays.
+
+**A view keeps which marks of add-ons it shows:** `Show` in `view.ts` also takes one by the add-on's name and the badge's `id`, and the view's `v` goes up by one (9h, Task 5). If stage 4's Task 5 is there, `View` in `crates/wire` gets the same. A mark whose add-on is gone or switched off shows nothing, and stays in the view.
 
 - [ ] **Step 1: Write the failing tests:** `slots_empty_renders_nothing_extra` (each screen and `cardLook` as before, byte for byte); `sidebar_and_settings_accept_dynamic_addon_entries`; `addon_keys_never_override_mac_or_builtin_keys`; `issue_badges_are_off_until_display_turns_them_on`; `issue_badges_update_card_look_and_count_among_the_four_marks`; `work_strip_adds_tabs_only_when_slot_non_empty`; `file_page_keeps_safe_text_viewer_for_html_and_svg`; `v1_event_names_stay_frozen` (each name leads to a kind that is written somewhere, and a list in the test fails if one goes).
 - [ ] **Step 2: Run, implement, run.** `cd web && npm test -- src/addons`; `cargo test -p nonlinear-core --test event_version`. The two lines in `all.ts` have no `screen` yet. `MAKE_ADDRESSES=1` as `AGENTS.md` says, then its server tests. **Commit:** `git commit -m "core, web: give places in the window and events names that stay"`

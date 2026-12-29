@@ -75,7 +75,7 @@ A search for Unix and Mac calls finds 130 of our 484 Rust files: 36 of 232 outsi
 | Room on the disk, a clock that knows sleep, files that are only in a cloud | `core/src/{room,clock,backup_let_go}.rs` | `GetDiskFreeSpaceExW`, `QueryUnbiasedInterruptTime`, `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` | 3 |
 | Starting and ending programs | `server/src/{programs,gh,git,lib}.rs` | Jobs, by `process-wrap`; threads that read; Ctrl-C, Ctrl-Break and the closed window | 4 |
 | Watching worktrees | `server/src/watch.rs` | `notify` does it. `GetDriveTypeW` says what is a network drive. No limit on open files | 4 |
-| Keys of other services | `server/src/safe.rs`, `linear/src/key.rs` | Credential Manager, by `windows-native-keyring-store`, behind `Safe` alone | 5 |
+| Keys of other services | `server/src/safe.rs`; `linear/src/key.rs` until 1c's Task 4 | Credential Manager, by `windows-native-keyring-store`, behind `Safe` alone | 5 |
 | The mark on downloads, names of copies | `server/src/{downloaded,copies}.rs` | `Zone.Identifier`; names that Windows forbids get others | 5 |
 | `non run`, its companion, open files, `non mcp` | `non/src/{run,follow,from_where,output,once}.rs` | Stay and wait; a handle to the program; `GetFinalPathNameByHandleW`; `SetStdHandle` | 6 |
 | Hooks | `wire/src/hooks.rs`, `server/src/hooks.rs`, `non/src/hooks.rs` | Without a shell in Claude Code; `commandWindows` in Codex | 6 |
@@ -294,7 +294,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // first thi
 
 **Files:** Modify: `crates/server/Cargo.toml`, `crates/server/src/{safe,safe_tests,downloaded,copies,keyring}.rs`, and where the server makes Linear's `Keys` by then. Test: also `crates/server/tests/{copies,server}.rs`
 
-**Interfaces. Produces:** `struct Windows` beside `struct Mac` in `safe.rs`, chosen only by `safe_for`. The turn, the ten seconds and `Silent` stay as they are. `NoSafe::TooLong` is new. `mark_as_downloaded(file: &File, path: &Path)`. The key for Linear goes there too: the server gives `crates/linear` its `Keys` over `Safe`, so there is one way to the vault, with its look at the home and its ten seconds. `Keychain` stays for the Mac.
+**Interfaces. Produces:** `struct Windows` beside `struct Mac` in `safe.rs`, chosen only by `safe_for`. The turn, the ten seconds and `Silent` stay as they are. `NoSafe::TooLong` is new. `mark_as_downloaded(file: &File, path: &Path)`. The key for Linear goes there too, because 1c's Task 4 gives `crates/linear` its `Keys` over `Safe`: there is one way to the vault, with its look at the home and its ten seconds. What reads the old place in `linear/src/key.rs` stays the Mac's, and isn't built for Windows.
 
 **How:** `at_home` asks `home_of_the_account`. The words of `NoSafe` name Credential Manager on Windows. The mark is the text `[ZoneTransfer]` and `ZoneId=3` in `<file>:Zone.Identifier`, written while the file still has its unfinished name. In the database an attachment keeps the name that it was given.
 

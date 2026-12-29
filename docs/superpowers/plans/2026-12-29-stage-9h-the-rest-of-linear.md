@@ -164,7 +164,7 @@ Each but 6 and 9 has a part without a page, which waits for nothing. Its page wa
 
 The table has them since 1b: `issue_pulls.kind` is `finishes`, `part`, `related` or `not`. But only words such as "Fixes" are read, and every bare number counts as "finishes".
 
-**Files:** Modify: `crates/core/src/{pull_ids,pulls}.rs`; later `crates/non/src/pull.rs`. Test: `pull_ids_tests.rs`, `crates/core/tests/pulls.rs`. **Waits for:** nothing; `non pr --part` for stage 3's Task 5. Stage 3's Task 4 uses what is made here: its `LinkPull` takes the kind that somebody picks by hand
+**Files:** Modify: `crates/core/src/{pull_ids,pulls}.rs`, `crates/wire/src/pulls.rs` (`PullKind`, because stage 3's `LinkPull` is a call); later `crates/non/src/pull.rs`. Test: `pull_ids_tests.rs`, `crates/core/tests/pulls.rs`. **Waits for:** nothing; `non pr --part` for stage 3's Task 5. Stage 3's Task 4 uses what is made here: its `LinkPull` takes the kind that somebody picks by hand
 
 **Interfaces. Produces:** `enum PullKind { Finishes, Part, Related, Not }`; `named_in(pull, from_outside) -> Vec<(Named, PullKind)>`; `kind_of(before: &str) -> Option<PullKind>`, the one list of words, for commits too (9b, Task 4).
 

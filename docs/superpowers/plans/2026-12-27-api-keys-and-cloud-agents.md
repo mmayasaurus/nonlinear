@@ -21,7 +21,7 @@
 | What leaves the Mac | What any agent sends to its company | All the code of that repository, and the issue's brief |
 | Who stops it at a limit, if you set one | Nonlinear, before each request | The company's own budget for that session, which Nonlinear sets a little below the limit |
 | What it can do in Nonlinear | All that an agent can | Nothing. It has no way in. Its result is a branch on GitHub and its last words |
-| Which stage | After 12b. 6b uses it | The second half of stage 10. It doesn't wait for the first half |
+| Which stage | Its Tasks 1 to 5 after Tasks 2 and 3 of More AI programs, the rest after 12b. 6b uses it | The second half of stage 10. It doesn't wait for the first half |
 
 **It works when:**
 

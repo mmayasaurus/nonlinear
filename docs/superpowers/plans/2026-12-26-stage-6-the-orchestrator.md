@@ -676,7 +676,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
   - the answer gets lost: GitHub is asked whether it is merged, before anything is tried again; "in the queue" isn't "merged";
   - the main branch's checks fail after it: no more merges there, a thinking turn, a word to the owner. Nothing is taken back by itself;
   - as it is at first no call has `bypass_rules`, `squash` or `rebase`, none takes a branch away, and none is `gh pr merge`; a test reads the list. Each setting brings its own word and no other one. A merge that waits for checks at GitHub is never asked for, because Nonlinear merges the commit that it looked at;
-  - with "Goes" the branch goes only after GitHub said "merged", and stays while another piece or pull request builds on it, with the reason;
+  - with "Goes" only a branch that a worker made for that issue goes, at GitHub and not on the Mac, only after GitHub said "merged", and it stays while another piece or pull request builds on it, with the reason;
   - the issue then becomes Done by stage 3's rules, not by the driver.
 - [ ] **Step 2: Run, implement, run. Step 3: One real merge** in the throwaway repository. **Step 4: Commit.** `git commit -m "server: merge what is clean and proven, one at a time"`
 
