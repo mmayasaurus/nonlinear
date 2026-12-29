@@ -216,6 +216,7 @@ fn walk(start: [u8; 6], acts: &[Act]) {
                 // Try both directions at once too. A changed group in the trash
                 // can mean that what was there before no longer fits.
                 if turn % 2 == 0 {
+                    let joined_at = newest_event(&b);
                     match undo(&b, join.last) {
                         Ok(back) => {
                             assert_eq!(worn(&b), before);
@@ -233,12 +234,20 @@ fn walk(start: [u8; 6], acts: &[Act]) {
                             join.lines.extend(again.events);
                         }
                         // Something in the trash can have two labels whose group allows only one
-                        // by now. Then the owner is asked, also where the join itself cost nothing.
+                        // by now. Joining costs no third label, but parting can cost it the
+                        // second. Then the owner is asked, and nothing has changed yet.
                         Err(CoreError::ChangedSince { changed, .. })
                             if loses
                                 || changed.iter().all(|one| no_longer_fits(&b, &before, one)) =>
                         {
-                            assert_eq!(worn(&b), after);
+                            if !loses {
+                                assert!(!changed.is_empty());
+                                for one in changed {
+                                    assert_eq!(one.field, Some(Field::Labels));
+                                    assert_ne!(one.now, one.back);
+                                }
+                            }
+                            assert_eq!((worn(&b), newest_event(&b)), (after, joined_at));
                         }
                         Err(why) => panic!("{why:?}"),
                     }
@@ -429,6 +438,15 @@ fn a_shared_label_after_emptying() {
     walk(
         [5, 0, 0, 0, 0, 0],
         &[Join(0, 1), Join(2, 1), Empty(2), Undo(1, 0, false)],
+    );
+}
+
+#[test]
+fn a_group_changed_while_the_issue_was_in_the_trash() {
+    use Act::*;
+    walk(
+        [0, 0, 0, (1 << 4) | (1 << 7), 0, 0],
+        &[Trash(3, false), Group(4, 1), Join(7, 4)],
     );
 }
 

@@ -12,7 +12,7 @@ import { Keys } from '../../parts/keys.tsx'
 import { useVirtualLines } from '../../parts/lines.ts'
 import { MenuItem, MenuLines, MenuSection } from '../../parts/menu.tsx'
 import { hasWords } from '../../parts/plain.ts'
-import { isByWheel, MOVED } from '../../parts/press.ts'
+import { isByWheel, MOVED, WHEELED } from '../../parts/press.ts'
 import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -80,6 +80,9 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
   // here it was used only if it has moved, wherever on the page that was.
   useLayoutEffect(() => {
     setInteractionModality('keyboard')
+    /** The last scroll that seemed to be the page's, and whether a line had come or gone by then. Of
+        several in a row the first one knows: each says that the lines only scrolled. */
+    let byPage: { at: number; wasOther: boolean } | undefined
     const look = ({ type, clientX: x, clientY: y, target }: PointerEvent) => {
       const before = pointer.current
       // The first word of it since this opened: whatever lies there came up under it.
@@ -88,6 +91,7 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
       if (slid && Math.hypot(slid.x - x, slid.y - y) >= MOVED) {
         slidAt.current = undefined
         isOther.current = false
+        byPage = undefined
       }
       const hasMoved = before !== undefined && (before.x !== x || before.y !== y) && slidAt.current === undefined
       if (type === 'pointermove') pointer.current = { x, y }
@@ -108,16 +112,29 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
     const kinds = ['pointerout', 'pointerover', 'pointermove'] as const
     for (const kind of kinds) window.addEventListener(kind, look, true)
     // Whoever scrolls by hand looks at what comes. If the page does it, the lines just move.
+    const isLate = () => byPage !== undefined && performance.now() - byPage.at < WHEELED
     const onScroll = () => {
       if (!isByWheel()) {
+        byPage = { at: performance.now(), wasOther: isOther.current || (isLate() && byPage?.wasOther === true) }
         slidAt.current = pointer.current
         isOther.current = false
       } else if (!isOther.current) slidAt.current = undefined
     }
+    // WebKit scrolls beside the page. So a busy page can hear of the wheel only after the scroll.
+    // Then that was the hand as well.
+    const onWheel = () => {
+      if (isLate()) {
+        if (byPage?.wasOther) isOther.current = true
+        if (!isOther.current) slidAt.current = undefined
+      }
+      byPage = undefined
+    }
     window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('wheel', onWheel, { capture: true, passive: true })
     return () => {
       for (const kind of kinds) window.removeEventListener(kind, look, true)
       window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('wheel', onWheel, true)
     }
   }, [])
 
