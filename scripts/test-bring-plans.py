@@ -63,6 +63,9 @@ ISSUES = """
 | 2/2 | | 2/1, 1b/1 to 2b |
 
 ### 1b/2b
+- For: Nobody burns their hand.
+- Done: A person drank from it.
+- Done: The owner has said yes to it.
 - Question: Which color has the cup?
 - Pick: Blue
 - Choice: Red
@@ -125,12 +128,12 @@ class Reading(unittest.TestCase):
         self.assertEqual(bring.clean('"No" ends it, and "Yes" too'), '"No" ends it, and "Yes" too.')
 
     def test_without_tests_done_means_comes_from_the_steps_but_for_the_commit(self):
-        self.assertEqual(self.read().issues["1b/2b"].lines,
+        self.assertEqual(bring.done_means(self.read().tasks["1b/2b"]),
                          ["A person drinks from it.", "The owner: Say yes to it."])
 
     def test_a_step_with_its_tick_and_a_table_are_no_line(self):
         ticked = FIRST.replace("- [ ] **Step 1: A person", "- [x] **Step 1: A person")
-        self.assertEqual(self.read(first=ticked).issues["1b/2b"].lines, ["The owner: Say yes to it."])
+        self.assertEqual(bring.done_means(self.read(first=ticked).tasks["1b/2b"]), ["The owner: Say yes to it."])
         table = FIRST.replace("not later; not sooner).", "not later; not sooner).\n| a table; with rows | and more |\n")
         self.assertNotIn("table", " ".join(self.read(first=table).issues["1b/2"].lines))
 
@@ -142,6 +145,54 @@ class Reading(unittest.TestCase):
         more = self.read(first=many.replace(listed, listed + "; one more cup is there")).issues["1b/2"].lines
         self.assertEqual(lines, more)
 
+    def test_a_test_whose_name_says_too_little_isnt_lost(self):
+        short = FIRST.replace("nobody_can_lose_it()", "stays_forgotten()   // and `cups_stay`")
+        self.assertEqual(bring.done_means(self.read(first=short).tasks["1b/1"]),
+                         ["A cup is kept.", "It isn't there twice.", bring.ALL_TESTS])
+        short = short.replace("stays_forgotten()", "a_cup_stays()\nit_stays_forgotten()\nonly_this_cup")
+        self.assertEqual(bring.done_means(self.read(first=short).tasks["1b/1"])[-1], bring.ALL_TESTS)
+
+    def wrong(self, *lines, done=DONE):
+        said = "\n".join(f"- Done: {line}" for line in lines)
+        return self.read(issues=f"{ISSUES}\n### 1b/2\n{said}\n", done=done).problems
+
+    def test_a_line_that_nobody_can_answer_is_refused(self):
+        for line, says in (("The cup " + "really " * 50 + "holds.", "letters"),
+                           ("The cup holds water, milk …", "ends in the middle"),
+                           ("It works without decision 7's yes.", "decision 7"),
+                           ("It is as in Task 6.", "Task 6"),
+                           ("The cups of stage 3 are there.", "stage 3"),
+                           ("It goes there (11b).", "(11b)"),
+                           ("The cup (the blue one holds.", "without its other half"),
+                           ('It says "Here.', "without its other half")):
+            with self.subTest(line):
+                problems = self.wrong(line)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(says, problems[0])
+                self.assertIn("first.md, line 17", problems[0])
+        self.assertEqual(self.wrong('It says "Here" within 2 seconds (or 3).'), [])
+
+    def test_what_only_the_owner_can_do_has_a_line(self):
+        unsaid = ISSUES.replace("- Done: The owner has said yes to it.\n", "")
+        problems = self.read(issues=unsaid).problems
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("what only the owner can do", problems[0])
+        # A step that has its tick is done.
+        ticked = FIRST.replace("- [ ] **Step 2 (owner)", "- [x] **Step 2 (owner)")
+        self.assertEqual(self.read(first=ticked, issues=unsaid).problems, [])
+
+    def test_a_task_that_is_begun_says_what_is_missing(self):
+        begun = DONE + "| 1b/2 | begun | #7 | The handle. |\n"
+        problems = self.read(done=begun).problems
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("what is still missing", problems[0])
+        self.assertEqual(self.wrong("It has a handle.", done=begun), [])
+
+    def test_an_issue_begins_with_what_it_is_for(self):
+        read = self.read()
+        self.assertTrue(read.text(read.issues["1b/2b"]).startswith("Nobody burns their hand.\n"))
+        self.assertTrue(read.text(read.issues["2/1"]).startswith("A part of this: Hot tea.\n"))
+
     def test_a_question_has_its_pick_first(self):
         self.assertEqual(self.read().issues["1b/2b"].questions,
                          [{"question": "Which color has the cup?", "choices": ["Blue", "Red"], "pick": "Blue",
@@ -150,7 +201,9 @@ class Reading(unittest.TestCase):
     def test_the_text_names_the_plan_and_the_line_and_what_is_missing(self):
         read = self.read(done=DONE + "| 1b/2 | begun | #7 | The handle. |\n")
         text = read.text(read.issues["1b/2"])
-        self.assertIn("`docs/superpowers/plans/first.md`, Task 2 (\"Web: the page\"), line 17.", text)
+        self.assertIn("`docs/superpowers/plans/first.md`, Task 2 (\"Web: the page\"), line 17, "
+                      "in the project \"Cups\".", text)
+        self.assertEqual(bring.SHOWN.search(text).groups(), ('"Web: the page"', "Cups"))
         self.assertIn("It is begun (#7). Still missing: The handle.", text)
 
     def test_only_what_is_said_counts_and_not_the_line(self):
@@ -165,6 +218,11 @@ class Reading(unittest.TestCase):
         described = bring.with_mark("9e/10b", "A title", "A text.", "0123abcd")
         self.assertEqual(bring.MARKED.search(described).groups(),
                          ("9e", "10b", bring.number_of_text("A title", "A text."), "0123abcd"))
+
+    def test_what_stands_below_the_mark_is_told_from_the_text(self):
+        described = bring.with_mark("9e/10b", "A title", "A text.\n\nMore.", "0123abcd")
+        self.assertEqual(bring.halves(described), ("A text.\n\nMore.", ""))
+        self.assertEqual(bring.halves(described + "\n\nMy own note."), ("A text.\n\nMore.", "\n\nMy own note."))
 
     def waits(self, words, number="2"):
         plans = {"1b": ("", [bring.Task("1b", str(one), "", 1) for one in (1, 2, "2b", 3, 4, 5, "5a")]),

@@ -26,16 +26,22 @@ Three things are read: the plans; `done.md` beside them, which says what is fini
 `issues.md`, which has the titles, the order and the questions that a plan doesn't say in a form
 that can be read here.
 
-Running it again adds nothing twice. The last line of each issue's description has the name of its
-task and two short numbers, one for the text and one for the rest. So the script finds what it
-brought, also when the issue is finished. When a plan has changed since:
+Running it again adds nothing twice. One line in each issue's description has the name of its task
+and two short numbers, one for the text above it and one for the rest. So the script finds what it
+brought, also when the issue is finished. What stands below that line belongs to whoever wrote it,
+and stays. When a plan has changed since:
 
-    the text     is changed on the issue, if nobody else has changed it there. Else it says so
-    a new wait   is added to the issue
+    the text     above the line is changed on the issue, if nobody else has changed it there. Else
+                 it says so
+    a new wait   is added to the issue. Also one whose issue was thrown away and came again
     a wait less  is said, each time. Somebody may have put it there, so it stays
     "Done means" is said, each time. Only the owner can change it on an issue that is there
     a new task   becomes an issue
     a task less  is left alone. So is one that `done.md` calls finished by now
+    the project  if a task belongs to another one now, its issue goes there, unless somebody has
+                 moved it already
+    the number   a number is never given to another task. If the words of an issue stand under
+                 another number now, the script leaves that issue alone and says what it sees
     the trash    `non` doesn't show what is in it. So an issue that the owner threw away comes again,
                  unless `done.md` has a line for its task that says "left out"
     the line     where a task stands in its plan is no reason to change anything
@@ -200,7 +206,12 @@ PARTS = {
 }
 
 MARK = "bringplans"
+# What somebody reads who wonders about that line.
+ABOUT_THE_MARK = "For the script that brings the plans, so that it finds this issue again. Write below this line, not in it:"
 LINES = 8  # At most so many lines of "Done means".
+LONG = 300  # A longer line is one that nobody can say yes or no to.
+ALL_TESTS = "All other tests that the plan names for this task pass, too."
+ALL_STEPS = "All other steps of this task in the plan are done, too."
 STATES = ("finished", "begun", "left out")
 
 
@@ -235,6 +246,18 @@ class Task:
     @property
     def text(self):
         return "\n".join(self.body)
+
+    @property
+    def shown(self):
+        """The heading as the issue shows it."""
+        heading = plain(self.heading).replace("`", "")
+        return heading if heading.startswith('"') else f'"{heading}"'
+
+    @property
+    def needs_the_owner(self):
+        """Whether a step that isn't ticked is the owner's."""
+        text = re.sub(r"(?ms)^- \[x\] .*?(?=^- \[|\Z)", "", self.text)
+        return bool(re.search(r"\*\*\(owner|\*\*Step \w+ \(owner|^\*?\*?\(owner", text, re.M))
 
 
 def read_plan(plan, text):
@@ -310,16 +333,18 @@ def outside_brackets(words):
 
 def tests_of(text):
     """What the task's tests hold, one sentence for each: from their names, or from the list that
-    says what they look at."""
-    steps = [step for step in re.split(r"(?m)^- \[.\] |(?=\*\*Step \w+)|\*\*Commit", text)
+    says what they look at. And whether a name was left out, because it is too short to say much."""
+    steps = [step for step in re.split(r"(?m)^- \[.\] |(?=\*\*Step \w+)|\*\*Commit|\*\*Task \w+:", text)
              if re.search(r"failing[\w ]*tests?\b", step, re.I)]
-    names, listed = [], []
+    names, listed, too_short = [], [], False
     for step in steps:
         step = re.sub(r"(?m)^ *\|.*$", "", step)
         step = step[re.search(r"failing[\w ]*tests?\b", step, re.I).end():]
         for name, call in re.findall(r"(?<![\w:./-])([a-z0-9]+(?:_[a-z0-9]+){2,})(\(\))?", step):
             if name not in names and (call or name.count("_") >= 3):
                 names.append(name)
+            too_short |= name not in names
+        too_short |= bool(re.search(r"(?<![\w:./-])[a-z0-9]+_[a-z0-9]+(?:\(\)|`)", step))
         # Tests of the window have whole sentences for names.
         for block in re.findall(r"```.*?```", step, re.S):
             for line in block.split("\n"):
@@ -328,7 +353,9 @@ def tests_of(text):
         words = re.sub(r"```.*?```", " ", words, flags=re.S)
         words = re.sub(r"\b[a-z0-9]+(?:_[a-z0-9]+){3,}\b", lambda name: spelled(name[0]), words)
         listed += [clean(piece) for piece in outside_brackets(plain(words)) if len(piece.strip()) >= 12]
-    return [clean(spelled(name)) for name in names] if len(names) >= max(3, 0.6 * len(listed)) else listed
+    if names and len(names) >= (max(3, 0.6 * len(listed)) if listed else 1):
+        return [clean(spelled(name)) for name in names], too_short
+    return listed, False
 
 
 def steps_of(text):
@@ -348,20 +375,35 @@ def steps_of(text):
 def clean(words):
     words = words.strip(" .;-").replace("`", "")
     words = re.sub(r'^"([^"]*)"$', r"\1", words)
-    if len(words) > 300:
-        words = words[:300].rsplit(" ", 1)[0] + " …"
-    return words[:1].upper() + words[1:] + ("" if words.endswith(("…", "?")) else ".")
+    return words[:1].upper() + words[1:] + ("" if words.endswith("?") else ".")
 
 
 def done_means(task):
     """At most eight lines: what the tests hold, or else what the steps ask for."""
-    tests = tests_of(task.text)
-    lines = tests or steps_of(task.text)
-    if len(lines) <= LINES:
+    lines, too_short = tests_of(task.text)
+    rest = ALL_TESTS if lines else ALL_STEPS
+    lines = lines or steps_of(task.text)
+    if len(lines) <= LINES and not too_short:
         return lines
     # Without a number, or one more test would look like another meaning of "done".
-    return lines[:LINES - 1] + ["All other tests that the plan names for this task pass, too." if tests
-                                else "All other steps of this task in the plan are done, too."]
+    return lines[:LINES - 1] + [rest]
+
+
+# A number says nothing to somebody who has only the issue.
+POINTER = re.compile(r"\b(?:decisions?|questions?|steps?|tasks?|stages?) \d+\w*|\(\d+[a-h]\)", re.I)
+
+
+def wrong_with(line):
+    """Why a line of "Done means" can't stay, or nothing. An agent can't change it later."""
+    if len(line) > LONG:
+        return f"has {len(line)} letters, and more than {LONG} can't be answered with yes or no"
+    if line.rstrip(".").endswith("…"):
+        return "ends in the middle"
+    if POINTER.search(line):
+        return f"points to \"{POINTER.search(line)[0]}\", which nobody finds in the issue. Say the thing itself"
+    if line.count("(") != line.count(")") or line.count('"') % 2:
+        return "has a bracket or a quote without its other half"
+    return None
 
 
 # ---- What a task waits for ----
@@ -485,7 +527,7 @@ class Said:
     """What `issues.md` says about one task."""
 
     def __init__(self):
-        self.title, self.waits, self.lines, self.questions = "", None, [], []
+        self.title, self.waits, self.lines, self.questions, self.purpose = "", None, [], [], ""
 
 
 def read_issues(text):
@@ -504,7 +546,7 @@ def read_issues(text):
         heading = re.fullmatch(r"### ([\w-]+/\d+[a-z]?)", words.strip())
         if heading:
             about = said.setdefault(heading[1], Said())
-        entry = re.match(r"- (Done|Question|Choice|Pick|Because): (.+)", words)
+        entry = re.match(r"- (For|Done|Question|Choice|Pick|Because): (.+)", words)
         if words.startswith("#") and not heading:
             about = None
         if not entry or about is None:
@@ -512,7 +554,9 @@ def read_issues(text):
                 raise Wrong(f"issues.md, line {line}: this belongs under a heading such as ### 9e/7.")
             continue
         kind, value = entry[1], entry[2].strip()
-        if kind == "Done":
+        if kind == "For":
+            about.purpose = value
+        elif kind == "Done":
             about.lines.append(value)
         elif kind == "Question":
             about.questions.append({"question": value, "choices": [], "pick": None, "because": None})
@@ -534,27 +578,29 @@ def read_issues(text):
 class Issue:
     """A task that isn't finished, as it stands on the board."""
 
-    def __init__(self, task, project, title, lines, waits, questions, begun):
+    def __init__(self, task, project, title, lines, waits, questions, begun, purpose):
         self.task, self.project, self.title, self.lines = task, project, title, lines
-        self.waits, self.questions, self.begun = waits, questions, begun
+        self.waits, self.questions, self.begun, self.purpose = waits, questions, begun, purpose
 
     @property
     def key(self):
         return self.task.key
 
     def text(self, goal):
-        """The description, but for the last line."""
+        """The description above the line of the script."""
         file = FILES[self.task.plan][0]
-        heading = plain(self.task.heading).replace("`", "")
-        heading = heading if heading.startswith('"') else f'"{heading}"'
-        said = [f"A part of \"{self.project}\": {goal}", "",
-                f"How it is done stands in `{PLANS}/{file}`, Task {self.task.number} "
-                f"({heading}), line {self.task.line}. Its "
-                "files, names and steps are there. Read it against today's code first."]
+        said = [self.purpose or f"A part of this: {goal}", "",
+                f"How it is done stands in `{PLANS}/{file}`, Task {self.task.number} ({self.task.shown}), "
+                f"line {self.task.line}, in the project \"{self.project}\". Its files, names and steps are "
+                "there. Read it against today's code first."]
         if self.begun:
             pulls, missing = self.begun
             said += ["", f"It is begun{f' ({pulls})' if pulls else ''}. Still missing: {missing}"]
         return "\n".join(said)
+
+
+# What the text of an issue says of its task: the heading and the project of then.
+SHOWN = re.compile(r', Task \w+ \((".*)\), line \d+, in the project "([^"\n]+)"\.')
 
 
 # As in crates/core/src/duplicates.rs, which decides it when an issue is filed.
@@ -654,10 +700,22 @@ class Everything:
         state = self.done.get(task.key)
         begun = (state[1], state[2]) if state else None
         lines = said.lines or done_means(task)
+        where = f"{FILES[task.plan][0]}, line {task.line}: \"Done means\" of Task {task.number}"
+        by_hand = f"Write its lines with \"- Done: …\" under ### {task.key} in issues.md."
+        if task.needs_the_owner and not any(line.startswith("The owner") for line in lines):
+            self.problems.append(f"{where} doesn't say what only the owner can do there. {by_hand} The owner's "
+                                 "begins with \"The owner\".")
+        if begun and not said.lines:
+            self.problems.append(f"{where} doesn't say what is still missing, and the task is begun. {by_hand}")
+        for one in lines:
+            why = wrong_with(one)
+            if why:
+                self.problems.append(f"{where}: \"{one[:80]}\" {why}. {by_hand}")
         if not lines:
             self.problems.append(f"{FILES[task.plan][0]}, line {task.line}: nothing says when Task {task.number} "
                                  f"is done. Add lines with \"- Done: …\" under ### {task.key} in issues.md.")
-        return Issue(task, self.where[task.key], said.title or title_of(task), lines, found, said.questions, begun)
+        return Issue(task, self.where[task.key], said.title or title_of(task), lines, found, said.questions,
+                     begun, said.purpose)
 
     def between(self, words):
         """`9h/2 to 37` as the tasks between the two, in the order of the plan."""
@@ -713,14 +771,23 @@ def short(*words):
 
 def number_of_text(title, text):
     """The same for the same words, wherever the task stands in its plan by now."""
-    return short(title.strip(), re.sub(r", line \d+\.", ".", text).strip())
+    return short(title.strip(), re.sub(r", line \d+", "", text).strip())
 
 
 def with_mark(key, title, text, rest):
-    return f"{text}\n\n{MARK} {key.replace('/', ' ')} {number_of_text(title, text)} {rest}"
+    return f"{text}\n\n{ABOUT_THE_MARK} {MARK} {key.replace('/', ' ')} {number_of_text(title, text)} {rest}"
 
 
 MARKED = re.compile(rf"{MARK} ([\w-]+) (\d+[a-z]?) ([0-9a-f]{{8}}) ([0-9a-f]{{8}})")
+
+
+def halves(description):
+    """What stands above the script's line, and all that somebody wrote behind it."""
+    marked = MARKED.search(description)
+    if not marked:
+        return description, ""
+    begins = description.rfind("\n", 0, marked.start()) + 1
+    return description[:begins].rstrip("\n"), description[marked.end():]
 
 
 # ---- The board ----
@@ -757,7 +824,7 @@ class Board:
 
     def projects(self, names, team):
         """The number and the team of each project, by its exact name."""
-        there = {}
+        self.there = there = {}
         for one in self.ask("projects"):
             if team is None or one["team"] == team:
                 there.setdefault(one["name"], []).append(one)
@@ -785,9 +852,13 @@ class Board:
             key = f"{marked[1]}/{marked[2]}"
             if key in found:
                 raise Wrong(f"{found[key][0]} and {hit['id']} both stand for the task {key}. Put one of them in "
-                            "the trash, then run this again.")
+                            "the trash, then run this again. If the owner took one out of the trash: its line "
+                            "\"left out\" in done.md keeps a second one from coming.")
             found[key] = (hit["id"], marked[3], marked[4])
         return found
+
+
+OVER = ("done", "canceled", "duplicate")  # The kinds of status in which an issue is finished.
 
 
 class Bringing:
@@ -805,7 +876,8 @@ class Bringing:
 
     def rest(self, issue):
         """A number for "Done means" and for what it waits for, as far as that has an issue."""
-        waits = sorted(key for key in issue.waits if key in self.ids)
+        # By the issue and not by the task: one that comes again after the trash is another issue.
+        waits = sorted(self.ids[key][0] for key in issue.waits if key in self.ids)
         return short(*issue.lines, "waits for", *waits)
 
     def described(self, issue):
@@ -813,16 +885,46 @@ class Bringing:
 
     def run(self):
         before = [issue for issue in self.issues if issue.key in self.ids]
+        traded = {issue.key: self.traded(issue) for issue in before}
+        traded = {key: shown for key, shown in traded.items() if shown}
         for issue in self.issues:
-            if issue.key not in self.ids:
-                self.make(issue)
+            if issue.key in self.ids:
+                continue
+            if (issue.task.plan, issue.task.shown) in [(key.split("/")[0], shown) for key, shown in traded.items()]:
+                self.say(f"look     {issue.key} wasn't added, because an issue with its words is there already, "
+                         "under another number.")
+                continue
+            self.make(issue)
         # Only now, because what is new can be what an older one waits for.
         for issue in before:
-            self.compare(issue)
+            if issue.key not in traded:
+                self.compare(issue)
         did = self.did
         done = "" if self.really else " would be"
         self.say(f"\n{did['new']} issues{done or ' were'} added, {did['changed']}{done} changed, "
                  f"{did['asked']} questions{done} asked. {len(before)} were there before.")
+
+    def traded(self, issue):
+        """The heading that the issue was brought with, if that belongs to another task by now."""
+        identity, text_then, _ = self.ids[issue.key]
+        if number_of_text(issue.title, self.all.text(issue)) == text_then:
+            return None
+        view = self.board.ask("view", identity)
+        above, _ = halves(view["description"])
+        said = SHOWN.search(above)
+        if view["status_kind"] in OVER or not said or said[1] == issue.task.shown:
+            return None
+        others = [task for task in self.all.plans[issue.task.plan][1]
+                  if task.key != issue.key and task.shown == said[1]]
+        rewritten = not alike(said[1], issue.task.shown, 0.5) and not alike(view["title"], issue.title, 0.5)
+        if not others and not rewritten:
+            return None
+        whose = f"has these words as Task {others[0].number} now" if others else "has these words nowhere now"
+        self.say(f"look     {identity} was brought for Task {issue.task.number}, {said[1]}. The plan "
+                 f"{whose}, and Task {issue.task.number} is {issue.task.shown}. So nothing was changed there. A "
+                 "number is never given to another task: put the old numbers back in the plan. If the new ones "
+                 f"have to stay, write the right one behind \"{MARK}\" in that issue.")
+        return said[1]
 
     def make(self, issue):
         waits = [self.ids[key][0] for key in issue.waits if key in self.ids]
@@ -867,7 +969,7 @@ class Bringing:
         if same and not issue.questions:
             return
         view = self.board.ask("view", identity)
-        if view["status_kind"] in ("done", "canceled", "duplicate"):
+        if view["status_kind"] in OVER:
             return  # It is over, whatever the plan says since.
         for question in issue.questions:
             if not any(alike(question["question"], one["question"]) for one in view["asks"]):
@@ -890,16 +992,24 @@ class Bringing:
             differs = True
             self.say(f"look     {identity} has other lines under \"Done means\" than the plan. Only the owner can "
                      "change them. The plan says now:\n" + "\n".join(f"           {line}" for line in issue.lines))
-        there = view["description"].rsplit(f"\n\n{MARK} ", 1)[0]
-        untouched = number_of_text(view["title"], there) == text_then
+        above, below = halves(view["description"])
+        untouched = number_of_text(view["title"], above) == text_then
         # As long as only a person can mend it, the old number stays, so that the next run says it again.
-        described = with_mark(issue.key, issue.title, text, rest_then if differs else rest)
+        described = with_mark(issue.key, issue.title, text, rest_then if differs else rest) + below
         if not untouched:
             if number_of_text(issue.title, text) != text_then:
                 self.say(f"look     {identity} was changed by somebody, so its text stays. The plan says now: "
-                         f"{issue.title}")
+                         f"{issue.title}, in the project \"{issue.project}\"")
         elif (view["title"], view["description"]) != (issue.title, described):
             words += [f"--seen={view['seen']}", f"--title={issue.title}", f"--desc={described}"]
+        said = SHOWN.search(above)
+        goes = None
+        if untouched and said and said[2] != issue.project:
+            # Where the script had put it. If it stands elsewhere, somebody has moved it.
+            stood = [one["id"] for one in self.board.there.get(said[2], [])]
+            if view["project"] in stood:
+                goes = self.projects[issue.project]
+                words.append(f"--project={goes['id']}")
         if not words:
             return
         if self.really:
@@ -911,12 +1021,13 @@ class Bringing:
         self.did["changed"] += 1
         what = [f"waits for {one} now" for one in added]
         what += ["has the plan's text of today"] if any(word.startswith("--desc") for word in words) else []
+        what += [f"goes to the project \"{issue.project}\""] if goes else []
         self.say(f"changed  {identity}  {' and '.join(what)}  ({issue.key})")
 
 
-def alike(one, other):
+def alike(one, other, share=0.8):
     """A question that was only worded better is the same one, so that nobody is asked twice."""
-    return difflib.SequenceMatcher(None, one.lower(), other.lower()).ratio() > 0.8
+    return difflib.SequenceMatcher(None, one.lower(), other.lower()).ratio() > share
 
 
 # ---- Printing ----
