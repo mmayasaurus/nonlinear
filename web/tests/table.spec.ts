@@ -428,7 +428,9 @@ for (const { how, key, size, all } of [
   test(`going left ${how}: the cell in use is never behind those that stay`, async ({ page }) => {
     await page.setViewportSize(size)
     await open(page, all ? { all: '' } : {})
-    if (!all) await give(page, { table: { columns: ['status', 'who', 'due', 'priority', 'own 1', 'own 2'] } })
+    if (!all) await give(page, { table: { columns: ['status', 'who', 'due', 'priority', 'own 1', 'own 2'], hidden: ['own 3'] } })
+    if (!all) await expect.poll(() => headings(page)).toEqual(['Issue', 'Status', 'Who has it', 'Due', 'Priority', 'How much it helps', 'Hours saved'])
+    await expect.poll(async () => (await kept(page)).columns?.length ?? 0).toBeGreaterThan(5)
     const columns = (await kept(page)).columns ?? []
     await goTo(page, 'TST-14', columns.at(-1) ?? '')
     const covered: string[] = []
@@ -744,6 +746,9 @@ test('right after an agent changed the rows, Enter doesn’t open the cell that 
 // ---------- Several at once ----------
 
 test('a cell of twenty chosen rows changes all of them: asked first, one change, one undo', async ({ page }) => {
+  // So high that all twenty stay in sight, also with the bar. If Playwright has to scroll to a row,
+  // the table can use its element for another row meanwhile, and the press lands on that one.
+  await page.setViewportSize({ width: 1202, height: 1200 })
   await open(page, { rows: '60' })
   const twenty = (await ids(page)).slice(0, 20).map((id) => id ?? '')
   await cell(page, twenty[0] ?? '', 'title').click({ modifiers: ['Meta'] })
@@ -1023,7 +1028,15 @@ test('a column is moved by its grip, with the pointer and with the keys, and Esc
   await expect.poll(() => listed(page)).toEqual(['Status', 'Who has it', 'Due', 'Hours saved', 'How much it helps', 'Show me first'])
   await expect.poll(() => headings(page)).toEqual(['ID', 'Issue', 'Status', 'Who has it', 'Due', 'Hours saved', 'How much it helps', 'Show me first'])
 
-  await grip('Show me first').dragTo(shownList(page).getByRole('row', { name: 'Status' }), { targetPosition: { x: 60, y: 2 } })
+  const [from, to] = [await grip('Show me first').boundingBox(), await shownList(page).getByRole('row', { name: 'Status' }).boundingBox()]
+  if (!from || !to) throw new Error('There is no line.')
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + 60, to.y + 12, { steps: 6 })
+  await page.mouse.move(to.x + 60, to.y + 2, { steps: 3 })
+  // It is let go where a line shows that it would come.
+  await expect(shownList(page).locator('[data-drop-target]')).toHaveCount(1)
+  await page.mouse.up()
   await expect.poll(() => listed(page)).toEqual(['Show me first', 'Status', 'Who has it', 'Due', 'Hours saved', 'How much it helps'])
   expect((await kept(page)).columns).toEqual(['own 3', 'status', 'who', 'due', 'own 2', 'own 1'])
 })
@@ -1032,7 +1045,7 @@ test('a small window has fewer columns until somebody chooses, and "Display" say
   await page.setViewportSize({ width: 726, height: 575 })
   await open(page)
   // As it is drawn, and nothing pushes the button for another field out of sight.
-  expect(await headings(page)).toEqual(['Issue', 'Who has it', 'Due', 'How much it helps', 'Hours saved'])
+  await expect.poll(() => headings(page)).toEqual(['Issue', 'Who has it', 'Due', 'How much it helps', 'Hours saved'])
   await expect(page.getByRole('button', { name: 'Add a field' })).toBeInViewport({ ratio: 1 })
   await showDisplay(page)
   expect(await listed(page)).toEqual(['Who has it', 'Due', 'How much it helps', 'Hours saved'])
@@ -1082,6 +1095,7 @@ const widen = async (page: Page) => {
 test('a column made wider in a small window changes nothing else in a big one', async ({ page }) => {
   await page.setViewportSize({ width: 726, height: 575 })
   await open(page)
+  await expect(heading(page, 'ID')).toHaveCount(0)
   await widen(page)
   await expect.poll(async () => (await kept(page)).widths?.['due']).toBeGreaterThan(76)
   await expect(heading(page, 'ID')).toHaveCount(0)
