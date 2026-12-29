@@ -374,7 +374,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
   const kind = kindOf(template)
   const { [NAME]: newName } = writing.drafts
   const { isSending: isNaming, problem: noName } = stateOf('name')
-  const isNew = newName !== undefined && newName.text.trim() !== '' && newName.text.trim() !== newName.from
+  const isNew = newName !== undefined && newName.text.trim() !== '' && newName.text.trim() !== newName.from.trim()
   const rename = () => {
     if (!newName || (!isNew && newName.text.trim() !== '')) {
       setRenaming(false)
@@ -382,7 +382,8 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
     }
     if (!isNew || off !== undefined) return
     const { from, text } = newName
-    send('name', { no: `“${name}” wasn’t renamed.`, isSeen: isAsked }, () => onSave({ ...template, name: text.trim() }, { ...template, name: from }), () => {
+    // Written on while it was sent, it goes on from the words as they were typed. The server has them without a space at the end.
+    send('name', { no: `“${name}” wasn’t renamed.`, isSeen: isAsked }, () => onSave({ ...template, name: text.trim() }, { ...template, name: from.trim() }), () => {
       writing.putAway(NAME, text)
       setRenaming(false)
     })

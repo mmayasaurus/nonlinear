@@ -223,6 +223,32 @@ test('a no to a new name is said also after its window was closed, and the name 
   await expect(sent(page)).toHaveCount(2)
 })
 
+test('a new name with a space at its end is written on while it is being saved, without a false no', async ({ page }) => {
+  await openStill(page)
+  await button(page, 'More about “Found on the way”').press('Enter')
+  await page.getByRole('menuitem', { name: 'Rename it…' }).press('Enter')
+  await answered(page)
+  const name = page.getByRole('dialog', { name: 'What is it called?' }).getByRole('textbox', { name: 'Name' })
+  await name.fill('Mine ')
+  await meanwhile(page, 'holds')
+  await page.keyboard.press('Enter')
+  await answered(page)
+  await name.fill('Mine and more')
+  await meanwhile(page, 'answers')
+  await answered(page)
+  await meanwhile(page, 'works')
+  if (!(await name.isVisible())) {
+    await button(page, 'More about “Mine”').press('Enter')
+    await page.getByRole('menuitem', { name: 'Go on renaming it…' }).press('Enter')
+    await answered(page)
+  }
+  await expect(name).toHaveValue('Mine and more')
+  await name.press('Enter')
+  await answered(page)
+  await expect(page.getByRole('article').getByRole('heading', { name: 'Mine and more' })).toBeVisible()
+  await expect(page.getByText('Somebody changed this template meanwhile')).toHaveCount(0)
+})
+
 test('a text that is on its way is sent once, and no key in between loses it', async ({ page }) => {
   await openStill(page)
   await button(page, /^Title: /).press('Enter')
