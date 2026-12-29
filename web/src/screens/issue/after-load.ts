@@ -18,6 +18,8 @@ interface Noted {
   words: string
   /** When it was sent. */
   at: number
+  /** Of a new line of "Done means": the numbers of those that said the same already. */
+  had?: readonly number[]
 }
 
 const KEY = 'nonlinear.sent'
@@ -32,8 +34,8 @@ const notes = () => sessionStorage
 
 const isNoted = (one: unknown): one is Noted => {
   if (typeof one !== 'object' || one === null) return false
-  const { issue, place, words, at } = one as Partial<Record<keyof Noted, unknown>>
-  return typeof issue === 'string' && typeof place === 'string' && typeof words === 'string' && typeof at === 'number'
+  const { issue, place, words, at, had } = one as Partial<Record<keyof Noted, unknown>>
+  return typeof issue === 'string' && typeof place === 'string' && typeof words === 'string' && typeof at === 'number' && (had === undefined || Array.isArray(had))
 }
 
 function read(): readonly Noted[] {
@@ -61,9 +63,9 @@ function write() {
 }
 
 /** Notes words that are on their way, until what this gives back is called. */
-export function noteWords(issue: string, place: Place, words: string | null): () => void {
+export function noteWords(issue: string, place: Place, words: string | null, had?: readonly number[]): () => void {
   if (words === null || words.trim() === '') return () => undefined
-  const one = { issue, place, words, at: Date.now() }
+  const one: Noted = { issue, place, words, at: Date.now(), ...(had && had.length > 0 && { had }) }
   mine = [...mine, one]
   write()
   return () => {
@@ -74,12 +76,12 @@ export function noteWords(issue: string, place: Place, words: string | null): ()
 }
 
 /** Whether an issue has words that were sent from a place of its page. */
-export function hasWords(issue: Pick<IssueView, 'title' | 'description' | 'done_means' | 'comments' | 'asks'>, { place, words, at }: Omit<Noted, 'issue'>): boolean {
+export function hasWords(issue: Pick<IssueView, 'title' | 'description' | 'done_means' | 'comments' | 'asks'>, { place, words, at, had = [] }: Omit<Noted, 'issue'>): boolean {
   const isIt = (text: string | null | undefined) => text?.trim() === words.trim()
   if (place === 'title' || place === 'description') return isIt(issue[place])
   // Somebody may write the same words twice on purpose, so an older one doesn't count.
   if (place === 'comment' || checkOfDraft(place)) return issue.comments.some((one) => one.author === 'owner' && one.at >= at - 1_000 && isIt(one.body))
-  if (newLineOf(place) !== null) return issue.done_means.some(({ text }) => isIt(text))
+  if (newLineOf(place) !== null) return issue.done_means.some(({ id, text }) => !had.includes(id) && isIt(text))
   const ask = askOfDraft(place)
   if (ask !== null) return issue.asks.some(({ id, answer }) => id === ask && isIt(answer))
   const [, kind, number] = /^(line|tick|comment) (\d+)$/.exec(place) ?? []

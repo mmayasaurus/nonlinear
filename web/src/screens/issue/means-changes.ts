@@ -110,6 +110,11 @@ export interface MeansOf {
   /** Sends the file that shows a line, and says which one it is on the issue. */
   attach: (file: File) => Promise<ProofFile>
 }
+/** What was so when the owner made a change. It counts as well when that is tried again. */
+interface AtFirst {
+  /** Those that said the same as a new line. */
+  had?: readonly number[]
+}
 
 type Then = (events: readonly number[]) => void
 
@@ -119,11 +124,12 @@ export function changeMeans(of: MeansOf, change: MeansChange, then: Then): { ans
   const { shown } = of
   const line = change.do === 'add' ? undefined : shown.find(({ id }) => id === change.id)
   const seen = seenIn(line)
+  const had = change.do === 'add' ? shown.filter(({ text }) => text.trim() === change.text.trim()).map(({ id }) => id) : []
   // The words that the page says it saw count: the field can be older than what shows.
-  return go(of, change, change.do === 'reword' && seen ? { ...seen, text: change.from } : seen, then)
+  return go({ ...of, had }, change, change.do === 'reword' && seen ? { ...seen, text: change.from } : seen, then)
 }
 
-function go(of: MeansOf, change: MeansChange, seen: Seen | null, then: Then): { answer: Promise<void> } {
+function go(of: MeansOf & AtFirst, change: MeansChange, seen: Seen | null, then: Then): { answer: Promise<void> } {
   const { store, issue, shown, attach } = of
   /** What the owner has read about since, if this wasn't done. */
   let known = seen
@@ -136,7 +142,7 @@ function go(of: MeansOf, change: MeansChange, seen: Seen | null, then: Then): { 
       go({ ...of, shown: [] }, change, known, then)
     },
   })
-  const isSaid = noteWords(issue, placeOfMeans(change), 'text' in change ? change.text : null)
+  const isSaid = noteWords(issue, placeOfMeans(change), 'text' in change ? change.text : null, of.had)
   const linesNow = async () => (await store.call({ view: { id: issue } })).done_means
   /** `undefined`: the lines were others by then. A no goes out of the store's line at once: only
       this knows what was meant, and does it anew. */

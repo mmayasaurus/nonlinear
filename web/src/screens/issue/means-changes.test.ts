@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import type { Store, Unsaved } from '../../store/store.ts'
 import type { Change } from '../../wire/Change.ts'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
@@ -115,4 +115,19 @@ test('if an agent added a line right before, the change is made once more, and t
   expect(isThere).toBe(false)
   await answer()
   expect(isThere).toBe(true)
+})
+
+test('a new line notes which lines said the same already, also when it is tried again', async () => {
+  const kept = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: (key: string, value: string) => { kept.set(key, value) }, removeItem: (key: string) => { kept.delete(key) } })
+  try {
+    const { of, answer } = madeUp(lines)
+    changeMeans(of, { do: 'add', text: 'It is dry ', place: 'new line' }, nothing)
+    expect(JSON.parse([...kept.values()].join(''))).toMatchObject([{ place: 'new line', words: 'It is dry ', had: [2] }])
+    await new Promise((done) => setTimeout(done))
+    await answer()
+    expect(kept.size).toBe(0)
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

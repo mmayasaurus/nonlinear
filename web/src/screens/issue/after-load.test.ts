@@ -112,3 +112,20 @@ test('an issue that went to another team is found by the ID that it had', async 
   await waitFor(() => { expect(draftOf(store, 'WEB-1', 'comment')).toBeUndefined() })
   expect(kept()).toBe('')
 })
+
+test('a line with the same words that was there before is no proof that the new one is', async () => {
+  session()
+  const had = [4]
+  ;(await page()).noteWords('TST-1', 'new line 2', 'It is blue', had)
+  const lines = [line(4, 'It is blue')]
+  const { takeOutSaved, opens } = await page()
+  const { server, store } = await opens('TST-1', 'new line 2', 'It is blue', () => ({ done_means: [...lines] }))
+  const looks = () => server.names().filter((name) => name === 'view').length
+  takeOutSaved(store)
+  await waitFor(() => { expect(looks()).toBe(1) })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(draftOf(store, 'TST-1', 'new line 2')).toBe('It is blue')
+  // The last call of the page before was still on its way.
+  lines.push(line(9, 'It is blue'))
+  await waitFor(() => { expect(draftOf(store, 'TST-1', 'new line 2')).toBeUndefined() })
+})
