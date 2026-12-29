@@ -1,8 +1,9 @@
-import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
+import { use, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { isComposing } from '../../parts/composing.ts'
 import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { AllOff } from '../../parts/off.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
@@ -25,6 +26,7 @@ interface OneProps {
 }
 type Of<K extends Setting['kind']> = Omit<OneProps, 'setting'> & { setting: Extract<Setting, { kind: K }> }
 
+const UNSENT = 'Not saved yet. Press Enter in it to save it.'
 /** So many choices stand side by side in the small window. More of them open as a list. */
 const BESIDE = 3
 /** And they have to be short enough for one line, all together, in letters. */
@@ -265,8 +267,11 @@ function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<
     tell(true)
     return () => { tell(false) }
   }, [isTyping])
+  // A field takes letters while Nonlinear is away. They stay in it, and go when it is taken then.
+  const isOff = use(AllOff) !== undefined
+  const [isIn, setIn] = useState(false)
   const take = () => {
-    if (typed === null) return
+    if (typed === null || isOff) return
     if (trouble !== undefined) {
       setTold(true)
       return
@@ -302,7 +307,11 @@ function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<
             if (typed === null) setBegan(now)
             setTyped(text)
           }}
-          onBlur={take}
+          onFocus={() => { setIn(true) }}
+          onBlur={() => {
+            setIn(false)
+            take()
+          }}
           onKeyDown={(event) => {
             if (isComposing(event)) return
             if (event.key === 'Escape') {
@@ -324,6 +333,7 @@ function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<
           }}
           error={isTold ? trouble : undefined}
         />
+        {typed !== null && !isIn && !isOff && !isTold && <p className="tune-says">{UNSENT}</p>}
       </div>
     </Row>
   )
@@ -337,7 +347,9 @@ function WordsRow({ setting, tuning, onChange, lines }: Of<'words'> & Pick<RowPr
   const no = lines?.noTo(name)
   /** What stood there when the writing began, as with a number. */
   const [began, setBegan] = useState<string | null>(null)
+  const isOff = use(AllOff) !== undefined
   const take = (isPressed: boolean) => {
+    if (isOff) return
     const text = lines?.textOf(name)
     lines?.take(name, text === value && (began === null || text === began), isPressed)
     setBegan(null)
@@ -381,7 +393,7 @@ function WordsRow({ setting, tuning, onChange, lines }: Of<'words'> & Pick<RowPr
           }}
         />
         {lines && <Refused what="Not changed.">{no}</Refused>}
-        {!isIn && lines?.isUnsent(name, value) && <p className="tune-says">Not saved yet. Press Enter in it to save it.</p>}
+        {!isIn && lines?.isUnsent(name, value) && <p className="tune-says">{UNSENT}</p>}
         <span id={hint} hidden>
           <Words>{says}</Words>
         </span>
