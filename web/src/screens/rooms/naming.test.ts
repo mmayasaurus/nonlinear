@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { AgentNow } from './made-of.ts'
-import { choicesFor, givenAfter, readGiven, whoCanBeNamed, withName, writeGiven } from './naming.ts'
+import { choicesFor, firstOf, givenAfter, piecesWritten, placeOf, readGiven, whoCanBeNamed, withName, writeGiven } from './naming.ts'
 
 const agent = (id: number, name: string): AgentNow => ({ id, name, family: 'Claude', portrait: null, shift: 'free', stuck: null, waiting_on_you: false, checks: null, leads: null, finished_at: null, used_up: null })
 const [a, b, c] = [agent(1, 'agent-a'), agent(2, 'agent-b'), agent(3, 'agent-c')]
@@ -48,4 +48,43 @@ test('the list for what is typed so far', () => {
 test('a name takes the place of what was typed', () => {
   expect(withName('look @ag', 5, 8, 'agent-a')).toEqual({ text: 'look @agent-a ', caret: 14 })
   expect(withName('look @ag please', 5, 8, 'agent-a')).toEqual({ text: 'look @agent-a please', caret: 14 })
+})
+
+test('whoever is typed out whole is marked first, then an agent, and never everybody', () => {
+  const { special, here } = whoCanBeNamed({ issue: 'TST-21' }, [agent(4, 'agent-bb'), b, agent(5, 'Everybody')], [])
+  const all = [...special, ...here]
+  const first = (typed: string) => firstOf(choicesFor(`@${typed}`, typed.length + 1, all, [])?.keys ?? [], typed, all)
+  expect(first('')).toBe('crew 4')
+  expect(first('agent')).toBe('crew 4')
+  expect(first('agent-b')).toBe('crew 2')
+  expect(first('AGENT-B')).toBe('crew 2')
+  expect(first('every')).toBe('crew 5')
+  expect(first('whoever')).toBe('holder')
+  expect(firstOf([], 'agent-b', all)).toBeUndefined()
+})
+
+test('in code and in a link nobody is named, as in the message later', () => {
+  const named = (text: string) => piecesWritten(text, labels).flatMap((piece) => (piece.is === 'name' ? [piece.name] : []))
+  expect(named('run `@agent-a` for @agent-b')).toEqual(['agent-b'])
+  // Without its other end it isn't code.
+  expect(named('run `@agent-a')).toEqual(['agent-a'])
+  expect(named('``` \n@agent-a\n```\n@agent-b')).toEqual(['agent-b'])
+  expect(named('    @agent-a')).toEqual([])
+  expect(named('[@agent-a](https://b.example) and **@agent-b**')).toEqual(['agent-b'])
+  expect(named('- [ ] @agent-a < @agent-b')).toEqual(['agent-a', 'agent-b'])
+  const text = 'a `@agent-a` b @agent-b [x](y)'
+  expect(piecesWritten(text, labels).map((piece) => piece.text).join('')).toBe(text)
+})
+
+test('an @ whose list is closed is found again wherever it goes', () => {
+  const at = (before: string, now: string) => placeOf({ at: before.indexOf('@'), text: before }, now)
+  expect(at('Hi @Agent ', 'Hi @Agent x')).toBe(3)
+  expect(at('Hi @Agent ', 'Hello, @Agent ')).toBe(7)
+  expect(at('Hi @Agent ', '@Agent ')).toBe(0)
+  expect(at('Hi @Agent ', 'Hi @Agent @')).toBe(3)
+  expect(at('@', '@a')).toBe(0)
+  expect(at('Hi @Agent ', 'Hi ')).toBeNull()
+  // With nothing behind it, it is as good as a new one.
+  expect(at('Hi @Agent ', 'Hi @')).toBeNull()
+  expect(at('@Agent ', '')).toBeNull()
 })

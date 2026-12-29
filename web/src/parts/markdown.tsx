@@ -80,7 +80,7 @@ const someMark = /[\u200e\u200f\u061c]/
     order in which they were written, also in Arabic and Hebrew. The three marks stay in lines
     with such letters, which need them. In others they could only make 000 777 read as 777 000.
     And without the marks of a file at its start, because the parser leaves out one of those. */
-function clean(text: string): string {
+export function clean(text: string): string {
   const straight = text.replace(turning, '').replace(/^\ufeff+/, '')
   if (!someMark.test(straight)) return straight
   return straight.replace(/[^\r\n]+/g, (line) => (rightToLeft.test(line) ? line : line.replace(marks, '')))
@@ -91,7 +91,7 @@ interface Piece {
   type?: string
   value?: string
   children?: Piece[]
-  position?: { start: { line: number }; end: { line: number } }
+  position?: { start: { line: number; offset?: number }; end: { line: number; offset?: number } }
 }
 
 /** Such a character can also be written by its number: `&#x202E;`. The parser would make it
@@ -588,6 +588,35 @@ function findNames(names: readonly string[]) {
       for (const child of next.children ?? []) if (child.type !== 'link' && child.type !== 'linkReference' && child.type !== NAME) open.push(child)
     }
   }
+}
+
+/** In these nobody is named, whatever stands in them. */
+const nobodyIn = new Set(['code', 'inlineCode', 'link', 'linkReference', 'definition', 'image', 'imageReference', 'html'])
+/** Without one of these signs there is none of them. */
+const mayHide = /[`~<[]|^(?: {4}|\t)/m
+
+/** Where in a text nobody is named: in its code and its links, as the parser finds them. A field in
+    which somebody writes such a text says the same about it as the text itself will. */
+export function namesNobody(text: string): [from: number, to: number][] {
+  if (!mayHide.test(text) || isTooMuch(text)) return []
+  const found: [number, number][] = []
+  const note = () => (tree: Piece) => {
+    const open = [tree]
+    for (let next = open.pop(); next; next = open.pop()) {
+      const { type = '', position, children = [] } = next
+      if (!nobodyIn.has(type)) open.push(...children)
+      else if (position?.start.offset !== undefined && position.end.offset !== undefined) found.push([position.start.offset, position.end.offset])
+    }
+    // Only the places were asked for, and nothing is drawn.
+    tree.children = []
+  }
+  try {
+    ReactMarkdown({ remarkPlugins: [remarkGfm, [readInTime, watchFor(text, performance.now() + SHARE)], note], children: text })
+  } catch {
+    // The text gets no format then, and in that no name stands out. Whom it names counts anyway.
+    return []
+  }
+  return found
 }
 
 const NAME = 'nameOfSomebody'

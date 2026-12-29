@@ -1,4 +1,4 @@
-import { use, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { use, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { InputContext } from 'react-aria-components/Input'
 import { Icon } from '../../icons/icon.tsx'
@@ -12,11 +12,11 @@ import { Keys } from '../../parts/keys.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { piecesOf } from '../../parts/pieces.ts'
+import type { Piece } from '../../parts/pieces.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { isUnseen, type Came, type Change } from '../../parts/seen.ts'
 import type { Name } from './made-of.ts'
-import { choicesFor, givenAfter, readGiven, withName, writeGiven, type CanBeNamed } from './naming.ts'
+import { choicesFor, firstOf, givenAfter, piecesWritten, placeOf, readGiven, withName, writeGiven, type CanBeNamed, type Closed } from './naming.ts'
 import type { RoomHere } from './props.ts'
 import { useNow } from './use-now.ts'
 import { choiceSaid, hearingSaid } from './words.ts'
@@ -62,7 +62,8 @@ export function Write({ here, can, writing, saying, files, off, field, onSay, on
   const all = [...can.special, ...can.here, ...can.others]
   const labels = all.map(({ label }) => label)
   const given = readGiven(textOf(writing, NAMES)).filter((label) => labels.includes(label))
-  const named = piecesOf(text, given)
+  const givenNow = writeGiven(given)
+  const named = useMemo(() => piecesWritten(text, readGiven(givenNow)), [text, givenNow])
   const chosen = all.filter(({ label }) => named.some((piece) => piece.is === 'name' && piece.name === label))
 
   // What stands in the field when an answer comes, also if this room isn't looked at any more.
@@ -87,6 +88,7 @@ export function Write({ here, can, writing, saying, files, off, field, onSay, on
     else writing.write(NAMES, list)
   }
 
+  const footId = useId()
   const isEmpty = text.trim() === '' && files.length === 0
   const held = files.some(({ state }) => state === 'sending') ? 'Not before the files are here' : files.some(({ state }) => state !== 'here') ? 'Leave out the file that didn’t get here' : undefined
   const why = off ?? held
@@ -128,6 +130,7 @@ export function Write({ here, can, writing, saying, files, off, field, onSay, on
         inputRef={field}
         value={text}
         {...names.forField}
+        aria-describedby={footId}
         onChange={(now) => {
           const isTyped = !pasted.current
           pasted.current = false
@@ -147,32 +150,35 @@ export function Write({ here, can, writing, saying, files, off, field, onSay, on
       {/* Behind the field, so that Shift and Tab leave it for what stands before it. */}
       {names.list && <NamesList {...names.list} can={can} here={here} />}
       <Refused isKept>{saying.refused}</Refused>
-      <Foot here={here} chosen={chosen} />
+      <Foot id={footId} here={here} chosen={chosen} text={text} />
     </div>
   )
 }
 
-/** Who hears this, before anything is sent. */
-function Foot({ here, chosen }: { here: RoomHere; chosen: readonly CanBeNamed[] }) {
+/** Who hears this, before anything is sent. It describes the field, so VoiceOver reads it there.
+    And it is said when it changes without anybody writing: an agent that is named left, for
+    example. */
+function Foot({ id, here, chosen, text }: { id: string; here: RoomHere; chosen: readonly CanBeNamed[]; text: string }) {
   const now = useNow()
-  const hasHolder = chosen.some(({ name }) => name === 'holder')
+  const says = hearingSaid(
+    {
+      room: here.room,
+      named: chosen.flatMap(({ agent }) => agent ?? []),
+      everybody: chosen.some(({ name }) => name === 'everybody'),
+      asHolder: chosen.some(({ name }) => name === 'holder'),
+      holder: here.holder,
+      both: here.agents,
+      circle: here.hasCircle,
+    },
+    now,
+  )
+  const [was, setWas] = useState({ text, says, isTold: false })
+  if (was.text !== text || was.says !== says) setWas({ text, says, isTold: text !== '' && was.text === text })
   return (
-    <p className="room-foot">
-      <Words>
-        {hearingSaid(
-          {
-            room: here.room,
-            named: chosen.flatMap(({ agent }) => agent ?? []),
-            everybody: chosen.some(({ name }) => name === 'everybody'),
-            asHolder: hasHolder,
-            holder: here.holder,
-            both: here.agents,
-            circle: here.hasCircle,
-          },
-          now,
-        )}
-      </Words>
-    </p>
+    <>
+      <p id={id} className="room-foot"><Words>{says}</Words></p>
+      <p className="unseen" role="status">{was.isTold && <Words>{was.says}</Words>}</p>
+    </>
   )
 }
 
@@ -180,7 +186,7 @@ function Foot({ here, chosen }: { here: RoomHere; chosen: readonly CanBeNamed[] 
 
 /** The ground behind each name that counts. A field can only show plain letters, so this lies
     behind it with the same text in the same place, and nobody hears it. */
-function Marked({ pieces, field, text }: { pieces: ReturnType<typeof piecesOf>; field: RefObject<HTMLTextAreaElement | null>; text: string }) {
+function Marked({ pieces, field, text }: { pieces: readonly Piece[]; field: RefObject<HTMLTextAreaElement | null>; text: string }) {
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const [at, under] = [field.current, box.current]
@@ -237,15 +243,17 @@ const LIST = ['names']
 function useNames({ text, all, given, field, onTake }: UseNames) {
   const id = useId()
   const [caret, setCaret] = useState<number | null>(null)
-  /** Esc closed the list of this @. */
-  const [closed, setClosed] = useState<number | null>(null)
+  /** The list of this @ is closed: with Esc, or because a name was taken from it. */
+  const [closed, setClosed] = useState<Closed | null>(null)
   const [mark, setMark] = useState<{ typed: string; key: string } | null>(null)
   const found = caret === null ? null : choicesFor(text, Math.min(caret, text.length), all, given)
-  if (closed !== null && found?.at !== closed && caret !== null) setClosed(null)
-  const open = found && found.at !== closed ? found : null
+  // It stays closed as long as that @ is there, wherever it goes and whatever stands behind it.
+  const at = closed && placeOf(closed, text)
+  if (closed && at === null) setClosed(null)
+  else if (closed && at !== null && closed.text !== text) setClosed({ at, text })
+  const open = found && found.at !== at ? found : null
 
-  // An agent is marked first, and never everybody: that uses the plan of all of them.
-  const first = open?.keys.find((key) => key.startsWith('crew ')) ?? open?.keys[0]
+  const first = open ? firstOf(open.keys, open.typed, all) : undefined
   const marked = open && mark && mark.typed === open.typed && open.keys.includes(mark.key) ? mark.key : first
 
   // Enter waits on a line that came to be marked in the moment in which somebody else changed
@@ -283,6 +291,7 @@ function useNames({ text, all, given, field, onTake }: UseNames) {
     if (!one || !open || caret === null) return
     const now = onTake(one, open.at, caret)
     goTo.current = now
+    setClosed({ at: open.at, text: now.text })
     setCaret(now.caret)
     field.current?.focus()
   }
@@ -299,7 +308,7 @@ function useNames({ text, all, given, field, onTake }: UseNames) {
     else if (event.key === 'ArrowUp') move(-1)
     else if (event.key === 'Enter' || event.key === 'Tab') {
       if (!isUnseen(performance.now(), came.current, changes.current, LIST)) take(marked)
-    } else if (event.key === 'Escape') setClosed(open.at)
+    } else if (event.key === 'Escape') setClosed({ at: open.at, text })
     else return false
     event.preventDefault()
     // Nothing around the field may take it as well: Esc closes only the list.
@@ -354,9 +363,6 @@ function NamesList({ id, keys, marked, onTake, onMark, can, here }: ListProps & 
         data-key={one.key}
         className="room-name"
         onPointerMove={() => { if (one.key !== marked) onMark(one.key) }}
-        // The field keeps the keyboard.
-        onPointerDown={(event) => { event.preventDefault() }}
-        onMouseDown={(event) => { event.preventDefault() }}
         onClick={() => { onTake(one.key) }}
       >
         <span className="room-name-face">{lead(one)}</span>
@@ -373,7 +379,8 @@ function NamesList({ id, keys, marked, onTake, onMark, can, here }: ListProps & 
     )
   }
   return (
-    <div className="room-names">
+    // The field keeps the keyboard, wherever in here somebody presses.
+    <div className="room-names" onPointerDown={(event) => { event.preventDefault() }} onMouseDown={(event) => { event.preventDefault() }}>
       {/* It scrolls, and the arrows go through it from the field. Tab in the field takes a name. */}
       <div ref={list} id={id} role="listbox" tabIndex={0} aria-label="Whom do you want to reach?" className="room-names-list">
         {group(null, can.special)}
