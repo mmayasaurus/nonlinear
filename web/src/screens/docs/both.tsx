@@ -26,7 +26,7 @@ const titles = { paragraph: 'paragraph', row: 'row', point: 'point', title: 'tit
 
 /** The owner and somebody else changed the same piece. The owner's words are in the page, and the
     other ones stand beside them until one of three answers is given. */
-export function Both({ beside: { was, now, text, author, at }, face, ownerName, onSettle, returnTo, off }: BothProps) {
+export function Both({ beside: { id, was, now, text, author, at }, face, ownerName, onSettle, returnTo, off }: BothProps) {
   const [gives, setGives] = useState<Settle>('take')
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('settle')
@@ -49,7 +49,7 @@ export function Both({ beside: { was, now, text, author, at }, face, ownerName, 
   return (
     <Panel ref={box} label={title}>
       <h3 className="docs-both-title"><Words>{title}</Words></h3>
-      <div className="docs-both">
+      <div className="docs-both" data-beside={id}>
         <Side name="You" about="This is on the page" text={now} was={was} face={<Portrait name={ownerName} owner size={26} silent />} />
         <Side name={author} about={<>Wrote this meanwhile, <Ago at={at} short /></>} text={text} was={was} face={<Portrait name={author} face={face} size={26} silent />} />
       </div>

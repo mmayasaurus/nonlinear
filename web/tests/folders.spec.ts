@@ -369,6 +369,16 @@ test.describe('a note', () => {
     })
   }
 
+  test('while Nonlinear doesn’t answer nothing says that a note is saved by itself', async ({ page }) => {
+    await open(page, { open: IDEAS })
+    const foot = page.getByText('This is the file')
+    await expect(foot).toContainText('It is saved 2 seconds after you stop.')
+    await meanwhile(page, 'away')
+    await expect(foot).not.toContainText('It is saved')
+    await meanwhile(page, 'back')
+    await expect(foot).toContainText('It is saved 2 seconds after you stop.')
+  })
+
   test('another program takes out lines while somebody writes: no letter goes, and it is said', async ({ page }) => {
     await open(page, { open: IDEAS, slow: '4000' })
     await asText(page)

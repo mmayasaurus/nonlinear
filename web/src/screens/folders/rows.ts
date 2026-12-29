@@ -142,3 +142,7 @@ export function linesOf(rows: Rows, before?: Lines): Lines {
   })
   return { rows, ids, next }
 }
+
+/** By what they say, and not as objects: a store may read its draft anew for each picture. */
+export const isSame = (one: CellChange, other: CellChange | undefined) =>
+  one.id === other?.id && one.column === other.column && one.to === other.to && one.onlyCopy === other.onlyCopy && one.row.nth === other.row.nth && one.row.of === other.row.of && one.row.cells.length === other.row.cells.length && one.row.cells.every((cell, i) => cell === other.row.cells[i])

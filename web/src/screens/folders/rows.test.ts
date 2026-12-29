@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { CellChange } from './made-of.ts'
-import { afterSaving, bringBackChanges, linesOf, placed, placeOf, rowAt, unsaved, type Rows } from './rows.ts'
+import { afterSaving, bringBackChanges, isSame, linesOf, placed, placeOf, rowAt, unsaved, type Rows } from './rows.ts'
 
 const rows: Rows = [['a', '1'], ['b', '2'], ['a', '1'], ['c', '3']]
 const change = (id: number, row: number, column: number, to: string, of = rows): CellChange => ({ id, row: rowAt(of, row), column, to })
@@ -97,4 +97,9 @@ test('a line of the screen stays with its row, also with one that was changed wh
   const second = linesOf([['new', '0'], ['a', '1'], ['b', '!'], ['a', '1'], ['c', '3']], first)
   expect(second.ids).toEqual([4, 0, 1, 2, 3])
   expect(linesOf([['a', '1'], ['b', '!'], ['c', '3']], second).ids).toEqual([0, 1, 3])
+})
+
+test('a change of a row that has one more cell now is another change', () => {
+  const [short, long] = [change(1, 0, 1, '9', [['a', '1']]), change(1, 0, 1, '9', [['a', '1', 'new']])]
+  expect([isSame(short, { ...short }), isSame(short, long), isSame(long, short), isSame(short, undefined)]).toEqual([true, false, false, false])
 })

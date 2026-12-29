@@ -80,7 +80,26 @@ export function propertiesOf(text: string, today: string): { above: number; prop
   return { above, properties }
 }
 
+/** What stands between the commas of a list. A comma between quotes is one of the words. */
+function pointsOf(list: string): string[] {
+  const points = ['']
+  let quote = ''
+  for (const letter of list) {
+    const point = points.at(-1) ?? ''
+    if (letter === ',' && quote === '') {
+      points.push('')
+      continue
+    }
+    if (quote !== '') quote = letter === quote ? '' : quote
+    else if (point.trim() === '' && (letter === '"' || letter === "'")) quote = letter
+    points[points.length - 1] = point + letter
+  }
+  return points
+}
+
 function plainValue(value: string, today: string): string {
-  const plain = value.trim().replace(/^\[(.*)\]$/, '$1').replace(/^(["'])(.*)\1$/, '$2')
+  const list = /^\[(.*)\]$/.exec(value.trim())?.[1]
+  if (list !== undefined) return pointsOf(list).map((point) => plainValue(point, today)).join(', ')
+  const plain = value.trim().replace(/^(["'])(.*)\1$/, '$2')
   return isDay(plain) ? dayInWords(plain, today, 'plain') : plain
 }

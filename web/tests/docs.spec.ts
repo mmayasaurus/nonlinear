@@ -730,6 +730,21 @@ test.describe('both changed the same paragraph', () => {
     await expect(panel(page)).toBeFocused()
   })
 
+  test('after the one in the middle the next one below has the focus, and not the first', async ({ page }) => {
+    await open(page, { page: 'both' })
+    await meanwhile(page, 'both-again')
+    await meanwhile(page, 'both-below')
+    await expect(panel(page)).toHaveCount(3)
+    await panel(page).nth(1).getByRole('button', { name: 'Leave it' }).press('Enter')
+    await expect(panel(page)).toHaveCount(2)
+    await expect(panel(page).nth(1)).toBeFocused()
+    await expect(panel(page).nth(1)).toContainText('Nobody asks twice.')
+    // Nothing stands below it any more, so it is the one above.
+    await panel(page).nth(1).getByRole('button', { name: 'Leave it' }).press('Enter')
+    await expect(panel(page)).toHaveCount(1)
+    await expect(panel(page)).toBeFocused()
+  })
+
   test('signs that turn letters around are left out of a row, which is shown without its format', async ({ page }) => {
     await open(page, { page: '1' })
     await meanwhile(page, 'both-row')

@@ -77,7 +77,7 @@ export function Note({ folder, file, open, page, textOff, off, ...rest }: NotePr
           isOutside ? 'It can happen when a note is open in two programs.' : folder.write && !folder.away ? 'Obsidian and other programs see each change, and Nonlinear sees theirs.' : undefined
         }
       >
-        This is the file <strong><Words>{file}</Words></strong>.{folder.write && !folder.away && !isOutside && ' It is saved 2 seconds after you stop.'}
+        This is the file <strong><Words>{file}</Words></strong>.{folder.write && !folder.away && !isOutside && !isOffline && ' It is saved 2 seconds after you stop.'}
       </SaveBar>
     </div>
   )

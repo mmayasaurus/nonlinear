@@ -14,6 +14,16 @@ test('what stands above the text of a note is read as other programs write it', 
   expect(propertiesOf(note.join('\r\n'), today)).toEqual(propertiesOf(note.join('\n'), today))
 })
 
+test('a list in one line is read point by point, and a comma between quotes is one of the words', () => {
+  const read = (value: string) => propertiesOf(`---\ntags: ${value}\n---\n`, today).properties[0]?.value
+  expect(read('["a", "b"]')).toBe('a, b')
+  expect(read(`['one, two', three, "don't"]`)).toBe("one, two, three, don't")
+  expect(read("[don't, can't]")).toBe("don't, can't")
+  expect(read('[2026-11-30, "2026-12-01"]')).toBe('November 30, December 1')
+  expect(read('"[[Phone app]]"')).toBe('[[Phone app]]')
+  expect(read('[]')).toBe('')
+})
+
 test('a line of dashes that ends nowhere, or stands further down, is a part of the text', () => {
   for (const text of ['---\nNo end', 'Words\n---\ntags: a\n---', '', '--- \na: b\n---']) expect(propertiesOf(text, today)).toEqual({ above: 0, properties: [] })
   // Nothing is left out without a word: what isn't understood is shown as it was written.

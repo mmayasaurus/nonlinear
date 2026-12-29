@@ -26,7 +26,7 @@ import { Both } from './both.tsx'
 import { ChangeStrip } from './change-strip.tsx'
 import { Check } from './check.tsx'
 import { LeftOutStrip, leftOutSlots } from './left-out.tsx'
-import type { OpenPage, PageChanges, PageView } from './made-of.ts'
+import type { OpenPage, PageBeside, PageChanges, PageView } from './made-of.ts'
 import { NameInPlace } from './name-in-place.tsx'
 import { OnlyMe } from './only-me.tsx'
 import { onlyMe, piecesInWords, placesInWords, stateOf, whoIs, whosePage, type State } from './words.ts'
@@ -110,6 +110,12 @@ export function Article(props: ArticleProps) {
   // of the owner's that the server doesn't have yet, nobody could say that.
   const canMark = !isAsText && text.value === page.text
   const isMarked = changed !== null && canMark && !isHidden
+  /** The next question of this kind below one, and only if there is none the last one above it. */
+  const nextTo = ({ id, line }: PageBeside) => {
+    const others = beside.filter((one) => one.id !== id).sort((one, other) => one.line - other.line)
+    const next = others.find((one) => one.line >= line) ?? others.at(-1)
+    return next && box.current?.querySelector(`[data-beside="${String(next.id)}"]`)?.closest<HTMLElement>('.docs-panel')
+  }
   const questions = beside.map((one): Slot => ({
     key: `beside-${String(one.id)}`,
     line: one.line,
@@ -121,8 +127,7 @@ export function Article(props: ArticleProps) {
         face={faceOf(one.author)}
         ownerName={ownerName}
         onSettle={(how) => props.onSettle(id, one.id, how)}
-        // The next question of this kind, and no other that stands above it.
-        returnTo={() => box.current?.querySelector('.docs-both')?.closest<HTMLElement>('.docs-panel') ?? toName()}
+        returnTo={() => nextTo(one) ?? toName()}
         off={textOff}
       />
     ),

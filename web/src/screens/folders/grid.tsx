@@ -7,7 +7,7 @@ import { useLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { CellChange } from './made-of.ts'
-import { linesOf, placed, placeOf, rowAt, unsaved, type Rows } from './rows.ts'
+import { isSame, linesOf, placed, placeOf, rowAt, unsaved, type Rows } from './rows.ts'
 
 const HIGH = 34
 /** The first column names a row, and React Aria calls its cells by another role. */
@@ -15,10 +15,6 @@ const CELL = '[role=gridcell], [role=rowheader]'
 /** How wide a column has to be for a text of so many letters, about. A longer one ends with "…",
     and all of it is read by whoever points at it or writes in it. */
 const wideFor = (letters: number) => Math.min(340, Math.max(110, 26 + letters * 9))
-
-/** By what they say, and not as objects: a store may read its draft anew for each picture. */
-const isSame = (one: CellChange, other: CellChange | undefined) =>
-  one.id === other?.id && one.column === other.column && one.to === other.to && one.onlyCopy === other.onlyCopy && one.row.nth === other.row.nth && one.row.of === other.row.of && one.row.cells.every((cell, i) => cell === other.row.cells[i])
 
 /** So many rows down, and so many columns to the right. */
 type Goes = readonly [number, number]
