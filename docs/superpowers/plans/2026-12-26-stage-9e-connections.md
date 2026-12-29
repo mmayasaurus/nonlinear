@@ -446,6 +446,9 @@ Store::take_back(&self, ctx: &Ctx, import: i64) -> Result<TakenBack, CoreError>;
 - [ ] **Step 2: Run, implement, run.** Linear's GitHub importer leaves out when an issue was created. Ours keeps it. **Commit:** `git commit -m "import: bring in tables and GitHub issues, and take them back"`
 
 ### Task 10: Export
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 23, Step 5, puts all pages into the folder that is kept up to date, with a test that reads an export back.*
+
 **Files:** Create: `crates/core/src/exports.rs`, `web/src/screens/export/`. Test: `crates/core/tests/exports.rs`, `web/tests/export.spec.ts`. **Interfaces, produces:** `Store::export(&self, ctx: &Ctx, what: &Export, to: &mut dyn Folder) -> Result<Exported, CoreError>`; `enum Export { List(Rows), Projects(Vec<i64>), Initiatives(Vec<i64>), Requests(TiedTo), People, Everything { files: bool }, KeptUpToDate { folder: FolderId, private: BTreeSet<i64> } }` (initiatives with 9a, requests with 9d, people with 9f); the files `READ ME.txt`, `issues.csv`, `comments.csv`, `projects.csv`, `history.csv`, `everything.jsonl`, `files/`.
 
 **The columns of `issues.csv`,** a new one only ever at the end: number, team, title, text, status, its kind, type, priority, estimate, project, step, cycle, labels, owners, who has it, who made it, the one above, links, names of files; the days made, first begun, last finished (empty while it is open again), canceled, archived, due; how often it was opened again. `READ ME.txt` says what each means.

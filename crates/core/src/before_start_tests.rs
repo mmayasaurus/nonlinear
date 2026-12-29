@@ -21,18 +21,12 @@ use crate::home::{INDEX, LOG};
 #[cfg(target_os = "macos")]
 use crate::made_here::MADE_HERE;
 use crate::made_here::{is_only_ours, note_what_it_holds};
-use crate::store::newest_version;
+use crate::store::MIGRATIONS;
 use crate::testing::{Bench, TestClock, owner_ctx};
 use crate::to_tell::note;
 use crate::{Home, Kept, LastLog, Store, ToTell};
 
 const DATABASE: &str = "nonlinear.db";
-
-/// The newest version that a database can have here, however many table files there are by
-/// now.
-fn newest() -> usize {
-    usize::try_from(newest_version()).unwrap()
-}
 
 /// Copies with another program. If this one opened a file of the database and closed
 /// it again, it would let go of the locks that its own connections have there.
@@ -141,7 +135,7 @@ fn another_program_that_closes_in_between_loses_nothing() {
             .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
             .unwrap();
         let other = RefCell::new(Some(other));
-        let found = look_and(&home, newest(), 0, &|step| {
+        let found = look_and(&home, MIGRATIONS, 0, &|step| {
             if step == when {
                 drop(other.take());
                 assert!(!dir.path().join(LOG).exists(), "{when:?}");
@@ -171,7 +165,7 @@ fn a_copy_is_made_anew_if_another_program_saves_in_between() {
         let (dir, home) = cut_off();
         let other = Connection::open(dir.path().join(DATABASE)).unwrap();
         let tries = Cell::new(0);
-        let found = look_and(&home, newest(), 0, &|step| {
+        let found = look_and(&home, MIGRATIONS, 0, &|step| {
             if step == Step::LogCopied {
                 tries.set(tries.get() + 1);
                 if tries.get() <= saves {
@@ -240,7 +234,7 @@ fn a_start_goes_on_if_the_log_couldnt_be_counted() {
     let (dir, home) = cut_off();
     let log = dir.path().join(LOG);
     let may = |mode| fs::set_permissions(&log, Permissions::from_mode(mode)).unwrap();
-    let found = look_and(&home, newest(), 0, &|step| match step {
+    let found = look_and(&home, MIGRATIONS, 0, &|step| match step {
         Step::Opened => may(0o000),
         Step::Counted => may(0o600),
         _ => {}
@@ -279,12 +273,12 @@ fn a_second_loss_is_written_down_before_the_copy_is_made() {
         };
         note(&home, &[older]).unwrap();
         let stopped = catch_unwind(AssertUnwindSafe(|| {
-            look_and(&home, newest(), 10, &|step| {
+            look_and(&home, MIGRATIONS, 10, &|step| {
                 assert!(step != stops_at, "stopped");
             })
         }));
         assert!(stopped.is_err(), "{stops_at:?}");
-        let found = look_and(&home, newest(), 20, &|_| ()).unwrap();
+        let found = look_and(&home, MIGRATIONS, 20, &|_| ()).unwrap();
         assert_eq!(found.log, LastLog::Whole, "{stops_at:?}");
         let newer = ToTell {
             log: LastLog::NotWhole,
@@ -328,14 +322,14 @@ fn a_hard_stop_while_an_old_copy_goes_leaves_no_half_of_it() {
         let new = "INSERT INTO settings(key, value) VALUES(?1, '')";
         conn.execute(new, [text]).unwrap();
     };
-    look_and(&home, newest(), 0, &|_| ()).unwrap();
+    look_and(&home, MIGRATIONS, 0, &|_| ()).unwrap();
     assert!((1..=21).all(whole), "{:?}", left());
 
     fs::set_permissions(&first, Permissions::from_mode(0o700)).unwrap();
     fs::remove_dir_all(&first).unwrap();
     change("one");
     let stopped = catch_unwind(AssertUnwindSafe(|| {
-        look_and(&home, newest(), 0, &|step| {
+        look_and(&home, MIGRATIONS, 0, &|step| {
             assert!(step != Step::OldOneHasNoNumber, "stopped");
         })
     }));
@@ -345,7 +339,7 @@ fn a_hard_stop_while_an_old_copy_goes_leaves_no_half_of_it() {
     assert_eq!(left().len(), 20 + 1 + 1, "and the text: {:?}", left());
 
     change("two");
-    look_and(&home, newest(), 0, &|_| ()).unwrap();
+    look_and(&home, MIGRATIONS, 0, &|_| ()).unwrap();
     assert!((4..=23).all(whole), "{:?}", left());
     assert_eq!(left().len(), 20 + 1, "and the text: {:?}", left());
 }
@@ -391,7 +385,7 @@ fn a_copy_that_only_goes_in_part_keeps_no_number() {
         }
         (numbers, without)
     };
-    look_and(&home, newest(), 0, &|_| ()).unwrap();
+    look_and(&home, MIGRATIONS, 0, &|_| ()).unwrap();
     let left = numbers();
     flags(&["-R", "nouchg"], &copies);
     let stay = [1].into_iter().chain(4..=23).collect();
@@ -402,7 +396,7 @@ fn a_copy_that_only_goes_in_part_keeps_no_number() {
     let new = "INSERT INTO settings(key, value) VALUES('one', '')";
     conn.execute(new, []).unwrap();
     drop(conn);
-    look_and(&home, newest(), 0, &|_| ()).unwrap();
+    look_and(&home, MIGRATIONS, 0, &|_| ()).unwrap();
     assert_eq!(numbers(), ((5..=24).collect(), 0));
 }
 
@@ -444,7 +438,7 @@ fn the_text_never_takes_the_place_of_a_file() {
     let (dir, home) = cut_off();
     let copies = dir.path().join("before-start");
     let text = copies.join("READ ME.txt");
-    let found = look_and(&home, newest(), 0, &|step| {
+    let found = look_and(&home, MIGRATIONS, 0, &|step| {
         if step == Step::TextIsMissing {
             fs::write(&text, "mine").unwrap();
         }
@@ -460,7 +454,7 @@ fn a_copy_that_fails_halfway_leaves_nothing() {
     let (dir, home) = cut_off();
     let database = dir.path().join(DATABASE);
     let may = |mode| fs::set_permissions(&database, Permissions::from_mode(mode)).unwrap();
-    let found = look_and(&home, newest(), 0, &|step| {
+    let found = look_and(&home, MIGRATIONS, 0, &|step| {
         if step == Step::LogCopied {
             let half = fs::read_dir(dir.path().join("before-start")).unwrap();
             let half = half.map(|one| one.unwrap().path()).collect::<Vec<_>>();
