@@ -1925,11 +1925,7 @@ fn the_world_of_the_tests_follows_an_issue_from_team_to_team() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
-        ..ProptestConfig::with_cases(32)
-    })]
+    #![proptest_config(common::proptest_cases(32))]
 
     #[test]
     fn whoever_follows_the_changes_holds_what_is_there(
