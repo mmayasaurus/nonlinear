@@ -4555,3 +4555,46 @@ fn a_read_of_the_second_disk_can_hold_up_the_store_too() {
     assert!(tried.get());
     assert_eq!(p.store.snapshots().unwrap().len(), 1);
 }
+
+/// The backup has the agent's claim. The agent let it go and took it again since: that is one
+/// loss, and it hears of it once.
+#[test]
+fn a_claim_taken_again_since_the_backup_is_lost_only_once() {
+    for new_shift in [false, true] {
+        let mut p = place();
+        let id = issue(&p.store, "one");
+        let a = agent(&p.store, p.top.path(), "agent-a");
+        p.store.claim(&again(&a), &id, false, &[]).unwrap();
+        let snapshot = p.store.back_up().unwrap();
+        p.store.unclaim(&again(&a), &id, None).unwrap();
+        let mut now = again(&a);
+        if new_shift {
+            p.store.sign_off(&again(&a)).unwrap();
+            let on = SignOn {
+                program: "test".into(),
+                folder: p.top.path().join("work-1"),
+                worktree: None,
+                external_id: None,
+                hooked: true,
+                wrapped: false,
+                take_over: false,
+            };
+            now.session = None;
+            now.session = Some(p.store.sign_on(&again(&now), on).unwrap());
+        }
+        p.store.claim(&again(&now), &id, false, &[]).unwrap();
+        goes_back(&mut p, &snapshot);
+        let a = by_name(&p.store, "agent-a");
+        let said = notice_at(&p, &a).unwrap();
+        assert_eq!(said.news.len(), 1, "{new_shift}: {}", said.line);
+        let count = |sql| one::<i64>(&p.store, sql);
+        assert_eq!(
+            [
+                count("SELECT count(*) FROM claims WHERE end_reason = 'went back'"),
+                count("SELECT count(*) FROM handoffs"),
+            ],
+            [1, 1],
+            "{new_shift}"
+        );
+    }
+}

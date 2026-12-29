@@ -1929,6 +1929,36 @@ pub(crate) fn end_one_from_after_the_backup(
                 Ending::WentBack.reason(),
                 tx.now
             ],
+    // Since the backup its agent let the issue go and took it again. That is a claim of its own,
+    // and the agent lost the issue only once.
+    let same_loss = || {
+        let sql = "SELECT id FROM claims WHERE issue_id = ?1 AND crew_id = ?2 AND kind = ?3
+                     AND end_reason = ?4 AND ended_at = ?5
+                     AND (session_id = ?6
+                          OR quiet_run IS ?7 AND quiet_program IS ?8
+                             AND quiet_folder IS iif(?7 IS NULL AND ?10 IS NULL, ?9, NULL)
+                             AND quiet_worktree IS iif(?7 IS NULL, ?10, NULL))
+                   ORDER BY id DESC LIMIT 1";
+        let of_this_agent = params![
+            issue,
+            crew,
+            kind_name(held.check),
+            Ending::WentBack.reason(),
+            tx.now,
+            held.session,
+            held.run,
+            held.program_run,
+            held.folder,
+            held.worktree
+        ];
+        tx.conn
+            .query_row(sql, of_this_agent, |r| r.get(0))
+            .optional()
+    };
+    let told = match told {
+        Some(claim) => Some(claim),
+        None => same_loss()?,
+    };
             |r| r.get(0),
         )
         .optional()?;
