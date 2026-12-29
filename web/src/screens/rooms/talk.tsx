@@ -70,7 +70,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
   const newest = page?.lines.findLast((line) => 'said' in line)
   const sent = page?.lines.findLast((line) => 'said' in line && line.said.by === 'owner')
   const keyOf = (line: Line | undefined) => (line && 'said' in line ? saidKey(line.said.id) : undefined)
-  const box = useAtEnd({
+  const { box, hold } = useAtEnd({
     first: entries[0]?.key,
     last: keyOf(newest),
     sent: keyOf(sent),
@@ -94,7 +94,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
           <ol ref={list} className="room-lines">
             {page !== null && entries.length === 0 && circle === null && <NothingYet name={here.name} isEveryone={here.room === 'everyone'} />}
             {withDays(shown).map(({ day, at, entry }, i) => (
-              <DayAndEntry key={entry.key} day={day} at={at} isFrom={i === 0 && page?.more === false && typeof here.room === 'object' && 'issue' in here.room} entry={entry} {...props} />
+              <DayAndEntry key={entry.key} day={day} at={at} isFrom={i === 0 && page?.more === false && typeof here.room === 'object' && 'issue' in here.room} entry={entry} {...props} onToggle={hold} />
             ))}
             {circle && <Circle circle={circle} toField={toField} off={off} onLeave={props.onLeaveCircle} />}
           </ol>
@@ -143,7 +143,10 @@ function NothingYet({ name, isEveryone }: { name: string; isEveryone: boolean })
 
 // ---------- One line ----------
 
-type OneProps = Omit<TalkProps, 'page' | 'circle' | 'saying' | 'files'>
+type OneProps = Omit<TalkProps, 'page' | 'circle' | 'saying' | 'files'> & {
+  /** Right before a talk opens or folds. */
+  onToggle: () => void
+}
 
 function DayAndEntry({ day, at, isFrom, entry, ...props }: OneProps & { day: string | null; at: number; isFrom: boolean; entry: Entry }) {
   return (
@@ -217,7 +220,7 @@ interface TalkOfProps extends OneProps {
 
 /** A message with the answers below it. A settled one is one line, until somebody opens it. */
 function Talk({ said, answers, ...props }: TalkOfProps) {
-  const { settling, onSettle, off } = props
+  const { settling, onSettle, onToggle, off } = props
   const [isOpen, setOpen] = useState(false)
   const line = useRef<HTMLLIElement>(null)
   const id = useId()
@@ -241,7 +244,7 @@ function Talk({ said, answers, ...props }: TalkOfProps) {
   return (
     <li ref={line} data-key={key} className="room-settled" tabIndex={-1}>
       <div className="room-settled-head">
-        <MayBeOff className="room-settled-line" aria-expanded={isOpen} {...(isOpen && { 'aria-controls': id })} again onPress={() => { setOpen(!isOpen) }}>
+        <MayBeOff className="room-settled-line" aria-expanded={isOpen} {...(isOpen && { 'aria-controls': id })} again onPress={() => { onToggle(); setOpen(!isOpen) }}>
           <Icon name="chevron" size={13} color="mut" />
           <Icon name="check" size={17} color="done" />
           <span className="room-settled-who"><strong><Words>{who}</Words></strong>, {many}</span>

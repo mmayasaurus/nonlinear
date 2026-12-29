@@ -14,6 +14,7 @@ export function useAtEnd({ first, last, sent, onEnd }: { first: string | undefin
   const box = useRef<HTMLDivElement>(null)
   const isAtEnd = useRef(true)
   const height = useRef(0)
+  const holds = useRef(false)
   const seen = useEffectEvent(() => {
     if (isAtEnd.current && document.visibilityState === 'visible') onEnd()
   })
@@ -31,7 +32,9 @@ export function useAtEnd({ first, last, sent, onEnd }: { first: string | undefin
       if (isNear) seen()
     }
     const grown = new ResizeObserver(() => {
-      if (isAtEnd.current) at.scrollTop = at.scrollHeight
+      if (holds.current) isAtEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight <= NEAR
+      else if (isAtEnd.current) at.scrollTop = at.scrollHeight
+      holds.current = false
       height.current = at.scrollHeight
     })
     grown.observe(at)
@@ -61,5 +64,10 @@ export function useAtEnd({ first, last, sent, onEnd }: { first: string | undefin
   useEffect(() => {
     if (last !== undefined) seen()
   }, [last])
-  return box
+  return {
+    box,
+    /** To call right before something opens or closes by a press: what was pressed stays where it
+        is, also if somebody is at the end. */
+    hold: () => { holds.current = true },
+  }
 }

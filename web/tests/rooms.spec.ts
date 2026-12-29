@@ -472,6 +472,28 @@ test('settled talks are one line, and opened and folded with the keyboard', asyn
   await expect(page.locator('.room-talk > [role=status]').first()).toHaveText('You settled a talk')
 })
 
+test('a talk that somebody opens at the end of the room stays under the pointer', async ({ page }) => {
+  await open(page, 'room-project-1')
+  await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+  const toggle = page.locator('.room-settled-line').last()
+  await expect(toggle).toBeInViewport({ ratio: 1 })
+  const top = async () => Math.round((await toggle.boundingBox())?.y ?? -1)
+  const before = await top()
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  // The list measures itself in the next picture.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50))))
+  expect(await top()).toBe(before)
+  await expect.poll(() => fromEnd(page)).toBeGreaterThan(20)
+  // Folded again it is at the end, and goes along with what comes.
+  await page.clock.runFor(600)
+  await toggle.click()
+  await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+  await meanwhile(page, 'agent-writes-much')
+  await expect(lines(page).last()).toContainText('number 12')
+  await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+})
+
 test('somebody else settles a talk or opens it, and a no is said where it was pressed', async ({ page }) => {
   await open(page, 'room-project-1')
   const talk = line(page, 'm26')
