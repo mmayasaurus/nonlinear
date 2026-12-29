@@ -34,7 +34,7 @@ const group = (chat: number, others: readonly number[] = []) => ({
 
 /** The page as Dockview reads it. Those in the tabs lie behind the first chat that shows. */
 function asDockview(view: View, room: Room, hidden: readonly number[]) {
-  const { page, rects } = view
+  const { page, rects, above } = view
   const shown = page.fills ?? page.places
   const [first] = leaves(shown)
   const extent = (place: Place, along: 'width' | 'height') => {
@@ -53,7 +53,8 @@ function asDockview(view: View, room: Room, hidden: readonly number[]) {
   const isDown = shown !== null && typeof shown !== 'number' && shown.along === 'down'
   const across = isDown ? room.width : room.height
   const data = shown === null ? [] : typeof shown === 'number' ? [node(shown, room.width)] : (node(shown, across).data as Node[])
-  const floats = page.floats.map(({ chat, ...position }) => ({ data: group(chat), position }))
+  // The last one lies on top: see `bringUp`.
+  const floats = above.flatMap((chat) => { const position = rects.get(chat); return position ? [{ data: group(chat), position }] : [] })
   const all = [...rects.keys(), ...hidden]
   return {
     grid: { root: { type: 'branch' as const, size: across, data }, ...room, orientation: (isDown ? 'VERTICAL' : 'HORIZONTAL') as never },
@@ -94,6 +95,8 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
   const hidden = inTabs(view).filter((chat) => wasThere.has(chat))
   const shape = shapeOf(view, hidden)
   const shown = useRef('')
+  /** Those that float, as they lie over each other just now. */
+  const above = useRef('')
   const { leadTo } = useLeadsTo()
   /** Waits until Dockview has given each floating chat its size. */
   const waiting = useRef<ResizeObserver>(null)
@@ -108,6 +111,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
       setSizes(api, view)
     } else {
       shown.current = shape
+      above.current = ''
       api.fromJSON(page, { reuseExistingPanels: true })
       api.layout(room.width, room.height, true)
       setSizes(api, view)
@@ -127,6 +131,10 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
         requestAnimationFrame(() => { setLeast(api, 'floating') })
       })
       for (const one of box.current.querySelectorAll('.dv-resize-container > .dv-grid-view')) waiting.current.observe(one)
+    }
+    if (above.current !== view.above.join()) {
+      above.current = view.above.join()
+      bringUp(api, view.above)
     }
     drawLines(box.current, view, nameOf)
     // Another window moved something while the keyboard was on a line: it stays on that one, or
@@ -220,6 +228,13 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
       </Shows>
     </div>
   )
+}
+
+/** Lays these over each other, the last one on top. For Dockview the one that is active lies there,
+    and that is only its `z-index`: nothing gets another place or size, or stands elsewhere in the
+    document. */
+function bringUp(api: DockviewApi, above: readonly number[]) {
+  for (const chat of above) api.getPanel(String(chat))?.group.api.setActive()
 }
 
 /** Its sizes, without building anything anew. */

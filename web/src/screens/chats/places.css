@@ -117,6 +117,8 @@
       opacity: 0.55;
     }
     &[data-floats] {
+      /* As much as the line of the one that is used takes, or its words would break elsewhere. */
+      padding: 0.5px;
       border: 1px solid var(--line);
       border-radius: 12px;
       background: var(--panel);
@@ -128,6 +130,7 @@
       }
     }
     &[data-floats][data-now] {
+      padding: 0;
       border: 1.5px solid var(--acc);
     }
     &[data-floats][data-carried] {

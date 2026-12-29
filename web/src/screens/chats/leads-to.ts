@@ -6,6 +6,16 @@ type Takes = 'always' | 'from the top' | 'from nowhere'
 
 const lineOf = (chat: number) => document.querySelector<HTMLElement>(`[data-stand="${String(chat)}"] .chat-write textarea`)
 
+/** Whether nothing has the keyboard but the page itself, or something that nobody sees any more. */
+export function isNowhere(): boolean {
+  const has = document.activeElement
+  return !has || has === document.body || has.matches('main') || getComputedStyle(has).visibility === 'hidden'
+}
+/** Whether the keyboard is in this chat, and it can be seen. */
+export function hasKeyboard(chat: number): boolean {
+  const has = document.activeElement
+  return has?.closest(`[data-stand="${String(chat)}"]`) != null && !isNowhere()
+}
 const newChat = () => document.querySelector<HTMLElement>('.chats-head .button-primary')
 
 /** Gives the keyboard to the line of a chat, once it is on the page. That can take a few
@@ -15,7 +25,11 @@ export function useLeadsTo() {
   const next = useRef(0)
   /** Whether the next key or press ends it. Whoever is nowhere goes on typing there. */
   const canEnd = useRef(true)
-  const stop = useCallback(() => { cancelAnimationFrame(next.current) }, [])
+  const isLeading = useRef(false)
+  const stop = useCallback(() => {
+    cancelAnimationFrame(next.current)
+    isLeading.current = false
+  }, [])
   useEffect(() => {
     // Whoever goes on somewhere else in the meantime stays there.
     const listening = new AbortController()
@@ -28,6 +42,7 @@ export function useLeadsTo() {
   const lead = useCallback((find: () => HTMLElement | null, takes: Takes) => {
     stop()
     canEnd.current = takes !== 'from nowhere'
+    isLeading.current = true
     let left = 300
     /** The button of the menu in which this was chosen. A menu that has closed gives the focus back
         to it, and on a busy Mac that can take many pictures. */
@@ -36,19 +51,21 @@ export function useLeadsTo() {
     const go = () => {
       left -= 1
       const to = find()
-      if (document.querySelector('[role=menu], [role=dialog]')) rests = 3
+      // Dockview calls the box of each floating chat a dialog, and that one is always there.
+      if (document.querySelector('[role=menu], [role=dialog]:not(.dv-resize-container)')) rests = 3
       else if (rests > 0) rests -= 1
       else if (to && getComputedStyle(to).visibility === 'visible') {
+        isLeading.current = false
         // As long as that button is there, nobody is lost.
         if (takes === 'from nowhere' && opener?.isConnected && getComputedStyle(opener).visibility === 'visible') return
         const has = document.activeElement
-        const isNowhere = !has || has === document.body || has.matches('main') || getComputedStyle(has).visibility === 'hidden'
         // Whoever goes along the tabs stays there.
         const isAtTop = has !== null && has.closest('.chats-head') !== null && !has.matches('[role=tab]')
-        if (takes === 'always' || isNowhere || (takes === 'from the top' && isAtTop)) to.focus()
+        if (takes === 'always' || isNowhere() || (takes === 'from the top' && isAtTop)) to.focus()
         return
       }
       if (left > 0) next.current = requestAnimationFrame(go)
+      else isLeading.current = false
     }
     next.current = requestAnimationFrame(go)
   }, [stop])
@@ -57,14 +74,10 @@ export function useLeadsTo() {
     leadFromTop: useCallback((chat: number) => { lead(() => lineOf(chat), 'from the top') }, [lead]),
     /** After one was put away or closed. Without another one on the page to "New chat". */
     leadIfLost: useCallback((chat: number | null) => { lead(chat === null ? newChat : () => lineOf(chat), 'from nowhere') }, [lead]),
-    /** After `gone` went to the trash, here or in another window. Somebody may be in the middle of a
-        word, so this leads to the tab of the other one, and not to its line: there Enter would
-        send what was meant for the one that is gone. */
-    leadToTab: useCallback((chat: number | null, gone: number) => {
-      lead(() => {
-        if (document.querySelector(`[data-stand="${String(gone)}"]`)) return null
-        return chat === null ? newChat() : document.querySelector<HTMLElement>(`[data-tab="${String(chat)}"]`)
-      }, 'from nowhere')
-    }, [lead]),
+    /** After `gone` went away by itself, to the trash or in another window: to the page, and not to
+        another chat or its tab. Whoever is in the middle of a sentence would go on in there. */
+    leadToPage: useCallback((gone: number, page: HTMLElement | null) => { lead(() => (hasKeyboard(gone) ? null : page), 'from nowhere') }, [lead]),
+    /** Whether the keyboard is on its way somewhere. */
+    isLeading: useCallback(() => isLeading.current, []),
   }
 }

@@ -84,14 +84,14 @@ const NOT_NOW = 'Not while Nonlinear doesn’t answer'
     today), `&tabs=1` (as where chats have tabs), and `&wait=1`. While an answer is written, `gallery-words`
     brings more of it and `gallery-end` ends it. `gallery-comes` brings an answer that is whole
     already, and `gallery-off` is the moment in which Nonlinear stops answering. With
-    `gallery-chat-goes` and `gallery-model-goes` another window takes one away, by its number. What
-    was asked is in `window.did`.
+    `gallery-chat-goes` and `gallery-model-goes` another window takes one away, by its number, and
+    `gallery-chat-comes` puts a chat back. What was asked is in `window.did`.
 
     Many of them: `#many/runs,second+wool/letter` two beside each other, one below the second, and
     one more in the tabs. `#two/…` shows that page in two windows at once, one above the other, and
     `#window/second` one chat in a window of its own. The page that is kept is in `window.kept`, and
     `&kept=` gives another one to begin with. With `&slow=1` the made-up server takes a page
-    only when it is told to: `gallery-take`. ⌘K shows what the command menu can do. */
+    only when it is told to: `gallery-take`. `gallery-kept` is a page that another window kept. ⌘K shows what the command menu can do. */
 export function ChatScreens() {
   const [place, setPlace] = useState(() => window.location.hash.slice(1))
   useLook(look())
@@ -162,6 +162,7 @@ function All({ place }: { place: string }) {
       setChats((now) => Object.fromEntries(Object.entries(now).map(([id, it]) => [id, { ...it, page: { ...it.page, said: [...it.page.said, came] } }])))
     }, listening)
     window.addEventListener('gallery-chat-goes', (event) => { setTrash((all) => [...all, Number((event as CustomEvent<string>).detail)]) }, listening)
+    window.addEventListener('gallery-chat-comes', (event) => { setTrash((all) => all.filter((id) => id !== Number((event as CustomEvent<string>).detail))) }, listening)
     window.addEventListener('gallery-model-goes', (event) => { setGoneModels((all) => [...all, Number((event as CustomEvent<string>).detail)]) }, listening)
     window.addEventListener('gallery-off', () => { setOff(true) }, listening)
     return () => { listening.abort() }
@@ -498,8 +499,13 @@ function useKept(first: JsonValue): (window: number) => KeptPage {
   }, [kept.is])
   useEffect(() => {
     const take = () => { setKept(({ is, waits: [next, ...waits] }) => ({ is: next ? next.page : is, waits })) }
+    const other = (event: Event) => { setKept({ is: JSON.parse((event as CustomEvent<string>).detail) as JsonValue, waits: [] }) }
     window.addEventListener('gallery-take', take)
-    return () => { window.removeEventListener('gallery-take', take) }
+    window.addEventListener('gallery-kept', other)
+    return () => {
+      window.removeEventListener('gallery-take', take)
+      window.removeEventListener('gallery-kept', other)
+    }
   }, [])
   return (from) => ({
     page: kept.waits.findLast((one) => one.from === from)?.page ?? kept.is,

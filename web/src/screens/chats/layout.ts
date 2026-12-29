@@ -37,7 +37,7 @@ export interface Page {
   tabs: readonly number[]
   /** Those that stand beside each other. */
   places: Place | null
-  /** Those that float over them, the uppermost last. In pixels of the page. */
+  /** Those that float over them, in the order in which they began to. In pixels of the page. */
   floats: readonly Float[]
   /** Those that have a window of their own, and stand nowhere on the page. */
   windows: readonly number[]
@@ -77,6 +77,8 @@ export interface View {
   page: Page
   /** Whether the one that fills the page floated before, and does so again after that. */
   floatsAgain: boolean
+  /** Those that float, the uppermost last. */
+  above: readonly number[]
   /** Where each chat stands that shows, as one reads: first those beside each other. */
   rects: ReadonlyMap<number, Box>
   lines: readonly Line[]
@@ -325,7 +327,8 @@ export const closeTab = (chat: number): Change => (page) =>
 export const floatAt = (chat: number, box: Box): Change => (page) => {
   const rest = lifted(page, chat)
   if (rest.places === null && rest.floats.length === 0) return page
-  return tidy({ ...rest, fills: null, now: chat, tabs: page.tabs.includes(chat) ? page.tabs : [...page.tabs, chat], floats: [...rest.floats, { ...box, chat }] })
+  const isFloat = page.floats.some((one) => one.chat === chat)
+  return tidy({ ...rest, fills: null, now: chat, tabs: page.tabs.includes(chat) ? page.tabs : [...page.tabs, chat], floats: isFloat ? page.floats.map((one) => (one.chat === chat ? { ...box, chat } : one)) : [...rest.floats, { ...box, chat }] })
 }
 
 /** Where one that floats is after it went on by so many pixels, or got so much bigger. */
@@ -443,8 +446,10 @@ export function mended(saved: JsonValue | undefined, chats: ReadonlySet<number> 
 
 /** Those that are to stay in a window, after something was done in it: first the ones that it was
     about, then all the others that show, and at the end the one that can go. */
-export const staying = ({ rects }: View, first: readonly number[], last?: number | null): number[] =>
-  [...first, ...[...rects.keys()].filter((chat) => chat !== last && !first.includes(chat)), ...(last === undefined || last === null || first.includes(last) ? [] : [last])]
+export const staying = ({ rects, above }: View, first: readonly number[], last?: number | null): number[] => {
+  const others = [...[...rects.keys()].filter((chat) => !above.includes(chat)), ...[...above].reverse()]
+  return [...first, ...others.filter((chat) => chat !== last && !first.includes(chat)), ...(last === undefined || last === null || first.includes(last) ? [] : [last])]
+}
 
 export function viewOf(kept: Page, chats: ReadonlySet<number> | undefined, room: Room, used: readonly number[]): View {
   const isGone = (chat: number) => chats !== undefined && !chats.has(chat)
@@ -458,9 +463,11 @@ export function viewOf(kept: Page, chats: ReadonlySet<number> | undefined, room:
   const standing = new Set([...leaves(page.places), ...page.floats.map(({ chat }) => chat)])
   const wanted = [...used, page.now].find((chat) => chat !== null && standing.has(chat)) ?? null
   const places = page.fills === null ? thatFits(page.places, room, wanted === null ? used : [wanted, ...used]) : page.places
-  // The one that is used is above the others.
-  const floats = page.floats.filter(({ chat }) => chat !== page.fills)
-    .map((one) => ({ chat: one.chat, ...inside(one, room) })).sort((a, b) => Number(a.chat === wanted) - Number(b.chat === wanted))
+  const floats = page.floats.filter(({ chat }) => chat !== page.fills).map((one) => ({ chat: one.chat, ...inside(one, room) }))
+  // The one that is used lies above the others, then the one before it. Their order stays: Tab goes
+  // by it, and would never come out of them if it changed with each step.
+  const rank = (chat: number) => (chat === wanted ? -1 : used.includes(chat) ? used.indexOf(chat) : used.length)
+  const above = floats.map(({ chat }) => chat).sort((a, b) => rank(b) - rank(a))
   const rects = new Map<number, Box>()
   const lines: Line[] = []
   const lay = (place: Place, box: Box) => {
@@ -486,7 +493,7 @@ export function viewOf(kept: Page, chats: ReadonlySet<number> | undefined, room:
   if (shown !== null) lay(shown, { left: 0, top: 0, ...room })
   for (const { chat, ...box } of floats) rects.set(chat, box)
   const now = wanted !== null && rects.has(wanted) ? wanted : [...rects.keys()][0] ?? null
-  return { page: { ...page, places, floats, now }, floatsAgain: page.floats.some(({ chat }) => chat === page.fills), rects, lines, now }
+  return { page: { ...page, places, floats, now }, floatsAgain: page.floats.some(({ chat }) => chat === page.fills), above, rects, lines, now }
 }
 
 /** Those that have a tab and stand nowhere: a press brings them up. */

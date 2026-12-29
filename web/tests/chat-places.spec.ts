@@ -475,6 +475,133 @@ test('after a move Tab and a screen reader go through the chats as they stand, a
   expect(said).toEqual([])
 })
 
+/** One chat on the page, and three that float over it, each a little over the one before. */
+const FLOATING = [SECOND, YARN, LETTER] as const
+async function openFloating(page: Page) {
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/runs,second,yarn,letter')
+  const { tabs } = (await kept(page)) as { tabs: number[] }
+  return { said, more: await openFloats(page, tabs) }
+}
+async function openFloats(page: Page, [under, ...over]: readonly number[]) {
+  return open(page, 'many', { kept: JSON.stringify({
+    v: 1, tabs: [under, ...over], places: under, floats: over.map((one, i) => ({ chat: one, left: 60 + i * 220, top: 60 + i * 90, width: 480, height: 460 })),
+    windows: [], fills: null, now: under, last: [],
+  }) })
+}
+
+test('Tab comes through all chats that float and out again, both ways, and the one it is in lies on top', async ({ page }) => {
+  const { said, more } = await openFloating(page)
+  await expect(page.getByRole('region', { name: /^Chat: / })).toHaveCount(4)
+  for (const [key, order] of [['Tab', [RUNS, ...FLOATING]], ['Shift+Tab', [...FLOATING].reverse().concat(RUNS as never)]] as const) {
+    await page.getByRole('button', { name: 'New chat', exact: true }).focus()
+    const passed: string[] = []
+    // It ends at the button where it began.
+    for (let i = 0; i < 120; i++) {
+      await page.keyboard.press(key)
+      const at = await page.evaluate(() => {
+        const has = document.activeElement
+        return { name: has?.closest('[aria-label^="Chat: "]')?.getAttribute('aria-label')?.replace('Chat: ', '') ?? '', isBack: has?.textContent === 'New chat' }
+      })
+      if (at.isBack) break
+      if (at.name !== '' && at.name !== passed.at(-1)) {
+        passed.push(at.name)
+        if (at.name === RUNS) continue
+        await expect.poll(() => page.evaluate((name) => {
+          const it = document.querySelector(`[aria-label="Chat: ${name}"]`)
+          const box = it?.getBoundingClientRect()
+          // The corner where the next one lies over it.
+          return it && box ? it.contains(document.elementFromPoint(box.right - 60, box.bottom - 40)) : false
+        }, at.name), { message: `${at.name} lies on top` }).toBe(true)
+      }
+    }
+    expect(passed, key).toEqual(order)
+  }
+  expect([...said, ...more]).toEqual([])
+})
+
+test('a floating chat that comes to the front changes nothing in any of them, nor their order', async ({ page }) => {
+  await openFloating(page)
+  await tell(page, 'gallery-comes', Array.from({ length: 60 }, (_, i) => `Line ${String(i)}.`).join('\n\n'))
+  const all = [RUNS, ...FLOATING]
+  const box = (name: string) => chat(page, name).getByRole('group', { name: 'What was said' })
+  for (const [i, name] of all.entries()) {
+    await expect(box(name)).toContainText('Line 59.')
+    await expect.poll(() => box(name).evaluate((one) => one.scrollHeight - one.scrollTop - one.clientHeight)).toBeLessThan(2)
+    await box(name).evaluate((one, top) => { one.scrollTop = top }, 300 + i * 50)
+    await line(page, name).fill('')
+    await line(page, name).focus()
+    await page.keyboard.type(`For ${name}`)
+    await line(page, name).evaluate((one: HTMLTextAreaElement) => { one.setSelectionRange(1, 5) })
+    await mark(page, name)
+  }
+  const isAll = async (what: string) => {
+    for (const [i, name] of all.entries()) {
+      expect(await isTheSame(page, name), what).toBe(true)
+      expect(await line(page, name).evaluate((one: HTMLTextAreaElement) => [one.value, one.selectionStart, one.selectionEnd]), what).toEqual([`For ${name}`, 1, 5])
+      await expect.poll(() => box(name).evaluate((one) => Math.round(one.scrollTop)), what).toBe(300 + i * 50)
+    }
+    expect(await inOrder(page), what).toEqual(all)
+  }
+  for (const name of [LETTER, SECOND, YARN, RUNS, SECOND]) {
+    await line(page, name).focus()
+    await expect(tab(page, name)).toHaveAttribute('aria-current', 'true')
+    await isAll(`${name} is used`)
+  }
+  // One that is moved is still at its place in the order.
+  await arrange(page, 'Move this chat to the right')
+  await expect(nowSaid(page)).toContainText('It floats')
+  await isAll('one was moved')
+})
+
+test('on a sharp screen a floating chat is as wide while it is used as it is otherwise', async ({ browser }) => {
+  // Only there half a pixel of a line can be drawn.
+  const page = await browser.newPage({ deviceScaleFactor: 2 })
+  await openFloating(page)
+  const width = () => chat(page, SECOND).evaluate((one) => one.getBoundingClientRect().width)
+  const ring = () => chat(page, SECOND).evaluate((one) => getComputedStyle(one.closest('[data-floats]') ?? one).borderTopWidth)
+  await line(page, SECOND).focus()
+  await expect.poll(ring).toBe('1.5px')
+  const used = await width()
+  await line(page, LETTER).focus()
+  await expect.poll(ring).toBe('1px')
+  expect(await width()).toBe(used)
+  await page.close()
+})
+
+test('with a chat that floats the keyboard is still led to where one goes', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const begin = async () => {
+    await open(page, 'many/runs,second,yarn/letter')
+    await line(page, YARN).focus()
+    await arrange(page, 'Float over the others')
+    await stands(page, [YARN], ({ height }) => height > 0 && height < 500, 'it floats')
+  }
+  await begin()
+  await arrange(page, 'Next chat')
+  await expect(line(page, RUNS)).toBeFocused()
+  await tab(page, YARN).focus()
+  await page.keyboard.press('Enter')
+  await expect(line(page, YARN)).toBeFocused()
+  // One that was only a tab.
+  await tab(page, LETTER).focus()
+  await page.keyboard.press('Enter')
+  await expect(line(page, LETTER)).toBeFocused()
+
+  await begin()
+  await page.getByRole('button', { name: 'New chat', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('searchbox', { name: 'Which model?' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(line(page, 'New chat')).toBeFocused()
+
+  await begin()
+  await line(page, SECOND).focus()
+  await chat(page, SECOND).getByRole('button', { name: 'Put away, it stays in the tabs' }).press('Enter')
+  await expect(chat(page, SECOND)).toBeHidden()
+  await expect.poll(() => page.evaluate(() => document.activeElement?.matches('.chat-write textarea'))).toBe(true)
+})
+
 test('whoever moves the chat in which they were writing can still take back their words', async ({ page }) => {
   await page.setViewportSize(BIG)
   for (const way of ['the pointer', '“Arrange”'] as const) {
@@ -755,7 +882,7 @@ test('what only goes into the tabs takes the place of nothing, also not of the o
   await expect(line(page, SECOND)).toBeFocused()
 })
 
-test('a chat that goes to the trash leaves the page, and the focus goes to one that is there', async ({ page }) => {
+test('a chat that goes to the trash leaves the page, and Tab leads to the way back and to the tabs', async ({ page }) => {
   await page.setViewportSize(BIG)
   await open(page, 'many/runs,second')
   await chat(page, RUNS).getByRole('button', { name: /^More about/ }).focus()
@@ -765,23 +892,73 @@ test('a chat that goes to the trash leaves the page, and the focus goes to one t
   await expect(chat(page, RUNS)).toHaveCount(0)
   await expect(tab(page, RUNS)).toHaveCount(0)
   await stands(page, [SECOND], ({ width }) => width > 1_000, 'it has all of the page')
-  await expect(tab(page, SECOND)).toBeFocused()
+  await expect(page.getByRole('main')).toBeFocused()
+  const back = page.getByRole('button', { name: 'Put it back' })
+  const passed = new Set<string>()
+  for (let i = 0; i < 40 && passed.size < 2; i++) {
+    await page.keyboard.press('Tab')
+    if (await tab(page, SECOND).evaluate((one) => one === document.activeElement)) passed.add('tab')
+    if (await back.evaluate((one) => one === document.activeElement)) passed.add('way back')
+  }
+  expect([...passed].sort()).toEqual(['tab', 'way back'])
   // Put back, it stands where it was.
-  await page.getByRole('button', { name: 'Put it back' }).click()
+  await back.focus()
+  await page.keyboard.press('Enter')
   await stands(page, [RUNS, SECOND], isLeftOf, 'where it was')
 })
 
-test('whoever is writing when another window takes the chat away writes nothing into the next one', async ({ page }) => {
-  await page.setViewportSize(BIG)
-  await open(page, 'many/runs,second')
-  await line(page, SECOND).focus()
-  await page.keyboard.type('Half a sent')
-  await tell(page, 'gallery-chat-goes', '1')
-  await page.keyboard.type('ence')
-  await expect(chat(page, SECOND)).toHaveCount(0)
-  await expect(tab(page, RUNS)).toBeFocused()
-  await expect(line(page, RUNS)).toHaveValue('')
-})
+/** Counts the keys that get as far as the window's own shortcuts would. */
+const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard: string[] }).heard)
+
+for (const [what, takesAway] of [
+  ['the chat goes to the trash in another window', (page: Page) => tell(page, 'gallery-chat-goes', '1')],
+  ['another window puts the chat away', async (page: Page) => { await tell(page, 'gallery-kept', JSON.stringify({ ...(await kept(page)) as object, places: 5, now: 5, last: ['anew'] })) }],
+] as const) {
+  test(`nothing that somebody types does anything after ${what}`, async ({ page }) => {
+    const isKept = what.startsWith('another')
+    await page.setViewportSize(BIG)
+    await open(page, 'many/runs,second/letter')
+    const main = page.getByRole('main')
+    await line(main, RUNS).focus()
+    await page.keyboard.type('Of this one')
+    await line(main, SECOND).focus()
+    await page.keyboard.type('Half a sent')
+    await takesAway(page)
+    await expect(chat(main, SECOND)).toBeHidden()
+    await expect(main).toBeFocused()
+    await page.evaluate(() => {
+      const all: string[] = []
+      Object.assign(window, { heard: all })
+      window.addEventListener('keydown', ({ key }) => { if (key !== 'Shift' && key !== 'Meta' && key !== 'Control') all.push(key) })
+    })
+    const before = await kept(page)
+    const keys = async () => {
+      await page.keyboard.type('ence and the rest of it.')
+      await page.keyboard.press('Enter')
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace')
+      for (const key of [undo, 'Shift+Enter', 'Meta+Enter', 'Delete', 'ArrowDown']) await page.keyboard.press(key)
+    }
+    await keys()
+    // Also after a pause to think.
+    await page.waitForTimeout(700)
+    await keys()
+    await expect(main).toBeFocused()
+    expect(await heard(page)).toEqual([])
+    expect(await line(main, RUNS).inputValue()).toBe('Of this one')
+    await expect(main.getByRole('tab')).toHaveCount(isKept ? 3 : 2)
+    expect(await kept(page)).toEqual(before)
+    expect((await did(page)).flat()).not.toContain('say')
+    // Tab goes on as usual, and from then on every key counts.
+    await page.keyboard.press('Tab')
+    await expect(main).not.toBeFocused()
+    await page.keyboard.press('x')
+    expect(await heard(page)).toEqual(['Tab', 'x'])
+    // What was begun is still with that chat.
+    if (isKept) await tab(main, SECOND).click()
+    else await tell(page, 'gallery-chat-comes', '1')
+    await expect(line(main, SECOND)).toHaveValue('Half a sent')
+  })
+}
 
 test('an answer that ended in a window of its own is nothing new', async ({ page }) => {
   await page.setViewportSize(BIG)

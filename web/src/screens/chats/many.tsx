@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -21,7 +21,8 @@ import { Places, useRoom } from './places.tsx'
 import type { ChatProps } from './props.ts'
 import { Tabs, type TabHere, type TabSays } from './tabs.tsx'
 import { backSays, canFill, fillOrBack, onChat, thingsFor, type Around } from './things.ts'
-import { useLeadsTo } from './leads-to.ts'
+import { hasKeyboard, useLeadsTo } from './leads-to.ts'
+import { holdTyping } from './typing-on.ts'
 import { chatName, placeIcon } from './words.ts'
 
 /** What the page gives a chat that stands on it. Hand it on to `Chat` as it is. */
@@ -60,7 +61,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   const [used, setUsed] = useState<readonly number[]>([])
   /** The one that was moved last, to say where it stands now. */
   const [moved, setMoved] = useState<{ chat: number; isClosed: boolean } | null>(null)
-  const { leadTo, leadFromTop, leadIfLost, leadToTab } = useLeadsTo()
+  const { leadTo, leadFromTop, leadIfLost, leadToPage, isLeading } = useLeadsTo()
 
   const rows = useMemo(() => new Map(list.chats.map((chat) => [chat.id, chat])), [list.chats])
   const known = useMemo(() => new Set(rows.keys()), [rows])
@@ -118,15 +119,21 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   const around: Around = { view, room: least, nameOf, act, away: goesAway, goTo: (chat) => { setUsed(staying(still, [chat])); leadTo(chat) }, onOwnWindow: ownWindow, off }
   useImperativeHandle(ref, () => ({ commands: () => (now === null ? undefined : onChat(now, around)) }))
 
-  /** The chat that has the focus. If it goes from the list with it, here or in another window, the
-      keyboard goes on at one that is there. */
-  const inside = useRef<number | null>(null)
-  useEffect(() => {
-    const gone = inside.current
-    if (gone === null || known.has(gone)) return
+  /** The chat that has the focus, and whether somebody writes there. If it goes away with it, to
+      the trash or in another window, what is typed on goes nowhere. What is done here with a chat's
+      place leads the keyboard somewhere by itself. */
+  const inside = useRef<{ chat: number; writes: boolean } | null>(null)
+  const held = useRef<() => void>(undefined)
+  useLayoutEffect(() => {
+    const has = inside.current
+    if (!room || !has || view.rects.has(has.chat)) return
     inside.current = null
-    leadToTab(now, gone)
-  }, [known, now, leadToTab])
+    if (isLeading()) return
+    held.current?.()
+    if (has.writes) held.current = holdTyping(() => hasKeyboard(has.chat))
+    leadToPage(has.chat, places.box?.closest('main') ?? null)
+  }, [room, view, places.box, leadToPage, isLeading])
+  useEffect(() => () => { held.current?.() }, [])
 
   const tabHere = (chat: number): TabHere[] => {
     const row = rows.get(chat)
@@ -159,8 +166,8 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
         data-floats={isFloat || undefined}
         data-now={(chat === now && view.rects.size > 1) || undefined}
         data-carried={chat === carried?.chat || undefined}
-        onFocusCapture={() => {
-          inside.current = chat
+        onFocusCapture={(event) => {
+          inside.current = { chat, writes: (event.target as Element).matches('textarea, input') }
           if (used[0] !== chat) setUsed(staying(still, [chat]))
         }}
         onBlurCapture={() => { inside.current = null }}

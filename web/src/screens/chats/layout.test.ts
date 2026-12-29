@@ -298,6 +298,21 @@ test('one that floats fills the page, and floats again at the same place after t
   expect(inTabs(see(bringUp(3, 2)(filled)))).toEqual([1])
 })
 
+test('those that float keep their order whoever is used, and the ones used last lie on top', () => {
+  const box = { left: 10, top: 10, width: 400, height: 400 }
+  const page = after(() => three, floatAt(4, box), floatAt(5, box), floatAt(6, box))
+  let view = see(page)
+  const uses = (...chats: number[]) => { for (const chat of chats) view = viewOf(page, undefined, BIG, staying(view, [chat])) }
+  for (const [chats, above] of [[[4], [5, 6, 4]], [[5], [6, 4, 5]], [[1], [6, 4, 5]], [[6, 2], [4, 5, 6]]] as const) {
+    uses(...chats)
+    expect(view.above).toEqual(above)
+    expect([...view.rects.keys()]).toEqual([1, 2, 3, 4, 5, 6])
+  }
+  // One that goes somewhere else on the page doesn't change it either.
+  expect([...see(moveFloat(4, { left: 50 }, BIG)(page)).rects.keys()]).toEqual([1, 2, 3, 4, 5, 6])
+  expect(see(moveFloat(4, { left: 50 }, BIG)(page)).above.at(-1)).toBe(4)
+})
+
 test('one that is alone fills nothing: there is no other to go back to', () => {
   const alone = after(bringUp(1, null), asTab(2))
   expect(fillPage(1)(alone).fills).toBeNull()
