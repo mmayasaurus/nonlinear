@@ -92,7 +92,9 @@ impl Settings {
                 nonlinear_wire::carry::MESSAGE_SECONDS,
             )),
             slow: Some(std::time::Duration::from_secs(10)),
-            answer: Some(std::time::Duration::from_secs(30)),
+            // The system reports progress only in steps of hundreds of kilobytes. In between, a
+            // slow reader looks the same as one that has stopped.
+            answer: Some(std::time::Duration::from_secs(600)),
             quiet: Some(std::time::Duration::from_secs(90)),
             strangers: Some(128),
             stranger_bytes: Some(4 * 1024 * 1024),

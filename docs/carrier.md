@@ -28,7 +28,7 @@ hand it out too. These settings also work in the Rust program.
 | `CARRIER_PATIENCE` | 10 | Seconds to show the keys, finish an HTTP request head, or resume a message partway through |
 | `CARRIER_STRANGERS` | 128 | Connections waiting to show a key across this carrier. With no room left, the one that has done the least for the longest goes |
 | `CARRIER_STRANGER_BYTES` | 4194304 | Bytes held together by connections that haven't shown a key yet. At least 16384 |
-| `CARRIER_ANSWER` | 30 | Seconds in which somebody without a key may take no byte of an answer, such as a file of the app |
+| `CARRIER_ANSWER` | 600 | Seconds in which somebody without a key may take no byte of an answer, such as a file of the app |
 | `CARRIER_MESSAGE` | 3600 | Seconds to finish one message, even if bytes keep coming |
 | `CARRIER_SLOW` | 10 | Seconds a write may be blocked since the last byte went out |
 | `CARRIER_QUIET` | 90 | Seconds without a byte from the device |
@@ -479,7 +479,9 @@ counts in `strangers`. Unfinished HTTP request heads also time out after
 out, and 404 responses close the connection. Blank lines before a request belong
 to its head, and more than four are refused. A slow phone may take as long as it
 needs for a file, but if it takes nothing for `CARRIER_ANSWER` seconds, the
-connection ends.
+connection ends. That is ten minutes at first, because the system reports headway
+only in steps of several hundred kilobytes: a phone that takes 1 KB a second is
+silent for minutes in between. Until then its place can still go to somebody else.
 
 **Behind a proxy.** The carrier itself bounds how many strangers wait and how
 much they hold, but behind a proxy on the same computer all of them come from

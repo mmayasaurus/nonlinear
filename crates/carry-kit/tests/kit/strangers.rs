@@ -785,3 +785,14 @@ fn whoever_has_begun_a_head_stays_before_those_who_say_nothing() {
     begun.write_all(b"Host: x\r\n\r\n").unwrap();
     assert_eq!(answer(&mut begun).0, "http/1.1 200 ok");
 }
+
+/// The system takes hundreds of kilobytes at a time. A phone with 1 KB a second is silent for
+/// minutes in between, although it never stops reading.
+#[test]
+fn a_slow_reader_has_ten_minutes_for_each_step_and_the_page_says_so() {
+    let answer = Settings::new(vec![]).answer;
+    assert_eq!(answer, Some(Duration::from_secs(600)));
+    let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/carrier.md");
+    let page = std::fs::read_to_string(page).unwrap();
+    assert!(page.contains("\n| `CARRIER_ANSWER` | 600 |"));
+}
