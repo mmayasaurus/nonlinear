@@ -9,7 +9,7 @@
 
 use serde_json::{Map, Value, json};
 
-/// A line longer than this is no piece of an answer.
+/// What is longer than this is no piece of an answer, with line breaks in it or without.
 const LONGEST: usize = 5 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,6 +158,8 @@ impl Form {
             form: self,
             line: Vec::new(),
             data: Vec::new(),
+            unread: 0,
+            has_ended: false,
             is_over: false,
         }
     }
@@ -199,6 +201,10 @@ pub struct Reader {
     form: Form,
     line: Vec<u8>,
     data: Vec<u8>,
+    /// How many bytes came since the last piece that could be read.
+    unread: usize,
+    /// It said how it ended. Rubbish behind that doesn't change it.
+    has_ended: bool,
     is_over: bool,
 }
 
@@ -210,12 +216,16 @@ impl Reader {
             if self.is_over {
                 break;
             }
-            if byte != b'\n' {
-                self.line.push(byte);
-                if self.line.len() + self.data.len() > LONGEST {
-                    self.is_over = true;
+            self.unread += 1;
+            if self.unread > LONGEST {
+                self.is_over = true;
+                if !self.has_ended {
                     pieces.push(Piece::End(End::Broken(None)));
                 }
+                break;
+            }
+            if byte != b'\n' {
+                self.line.push(byte);
                 continue;
             }
             let line = std::mem::take(&mut self.line);
@@ -248,8 +258,10 @@ impl Reader {
             pieces.push(Piece::End(End::Broken(None)));
             return;
         };
+        self.unread = 0;
         for piece in self.form.pieces(&event) {
             // An end comes before the tokens in one form, so those may still follow it.
+            self.has_ended |= matches!(piece, Piece::End(_));
             self.is_over |= matches!(piece, Piece::Tool(_) | Piece::End(End::Broken(_)));
             pieces.push(piece);
             if self.is_over {

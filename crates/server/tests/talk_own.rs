@@ -9,6 +9,7 @@ mod engine;
 
 use std::fs;
 use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,12 +18,14 @@ use common::open::{Open, until};
 use engine::{Played, as_splash, events};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{MacEngine, MacModel, ModelAt, NewMacModel};
-use nonlinear_server::Places;
+use nonlinear_server::talk::Splash;
 use nonlinear_server::talk::engine::{
-    Door, Engine, EngineCan, EngineError, EngineLook, EngineModel, Reach, Started, where_line,
+    Doing, Door, Engine, EngineCan, EngineError, EngineLook, EngineModel, Opens, Reach, Script,
+    StartLine, Started, where_line,
 };
 use nonlinear_server::talk::forms::Form;
-use nonlinear_wire::{ChatSetting, EngineKind, RunsWhere, SaidBy, SaidState, Tuning};
+use nonlinear_server::{Answers, Places};
+use nonlinear_wire::{ChatSetting, EngineKind, MacPick, RunsWhere, SaidBy, SaidState, Tuning};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -699,6 +702,9 @@ fn an_answer_that_is_over_ends_also_if_nobody_closes_it() {
         ),
         // Rubbish without a line break and without an end.
         (some(3), b"xxxxxxxx", words("Some ", SaidState::Stopped)),
+        // The same with line breaks: none of it is a piece of an answer.
+        (some(3), b"xxxxxxx\n", words("Some ", SaidState::Stopped)),
+        (some(3), b"\n", words("Some ", SaidState::Stopped)),
         // It says that it is done and goes on with something.
         (
             some(5),
@@ -856,4 +862,144 @@ fn what_is_picked_belongs_to_the_program_that_it_was_picked_for() {
         b.s.asks(&json!({ "chats": pick })).refused(400);
     }
     assert_eq!(b.s.desk.asked().len(), before);
+}
+
+/// Another program that Nonlinear starts itself, with a line of its own.
+#[derive(Debug)]
+struct Second(PathBuf);
+
+impl Engine for Second {
+    fn kind(&self) -> EngineKind {
+        EngineKind::LlamaCpp
+    }
+    fn look(&self, _: &MacEngine, _: &AtomicBool) -> EngineLook {
+        EngineLook::default()
+    }
+    fn models(&self, _: &MacEngine) -> Result<Vec<EngineModel>, EngineError> {
+        Ok(Vec::new())
+    }
+    fn reach(&self, _: &MacModel) -> Result<Reach, EngineError> {
+        Err(EngineError::NotRunning)
+    }
+    fn runs(&self, _: &MacModel) -> RunsWhere {
+        RunsWhere::ThisMac
+    }
+    fn can(&self, _: &MacModel) -> EngineCan {
+        KNOWS
+    }
+    fn settings(&self, _: &MacModel) -> Vec<ChatSetting> {
+        Vec::new()
+    }
+    fn field(&self, _: &str, _: &Value) -> Option<(String, Value)> {
+        None
+    }
+    fn size(&self, _: &MacModel) -> Option<u64> {
+        None
+    }
+    fn ours(&self) -> Option<&dyn Started> {
+        Some(self)
+    }
+}
+
+impl Started for Second {
+    fn program(&self, _: &MacEngine) -> Option<PathBuf> {
+        Some(self.0.clone())
+    }
+    fn picks(&self) -> &'static [MacPick] {
+        &[MacPick::File, MacPick::Engine]
+    }
+    fn can_start(&self) -> Vec<ChatSetting> {
+        Vec::new()
+    }
+    fn opens(&self, _: &Tuning) -> Result<Vec<Opens>, String> {
+        Ok(Vec::new())
+    }
+    fn line(&self, model: &MacModel, socket: &Path, number: u16) -> Result<StartLine, String> {
+        let ModelAt::File(file) = &model.model else {
+            return Err("It takes a file.".into());
+        };
+        let host = format!("unix:{}", socket.display());
+        let args = [
+            "--second",
+            file.to_str().unwrap(),
+            "--host",
+            &host,
+            "--port",
+        ];
+        let number = number.to_string();
+        Ok(StartLine {
+            program: self.0.clone(),
+            args: args.into_iter().chain([&*number]).map(Into::into).collect(),
+            key_name: "SPLASH_API_KEY",
+            door: Door::Socket(socket.into()),
+            ends_in: Duration::from_secs(1),
+        })
+    }
+    fn ready(&self) -> &'static str {
+        "/ready"
+    }
+    fn status(&self) -> &'static str {
+        "/status"
+    }
+    fn doing(&self, _: &Value) -> Doing {
+        Doing::default()
+    }
+    fn why(&self, _: &[String]) -> String {
+        "It ended.".into()
+    }
+    fn read_script(&self, _: &str) -> Result<Script, String> {
+        Err("It reads none.".into())
+    }
+}
+
+#[test]
+fn a_second_program_that_is_started_gets_what_was_picked_for_it() {
+    let home = TempDir::new().unwrap();
+    let played = as_splash(home.path());
+    let file = home.path().join("model.gguf");
+    fs::write(&file, "x").unwrap();
+    let program = home.path().join(".local/bin/splash");
+    let (places, second) = (Places::under(home.path()), Second(program.clone()));
+    let s = Open::with(|settings| {
+        // Splash is there beside it.
+        settings.places = Some(places.clone());
+        settings.engines = vec![Arc::new(Splash::new(places)), Arc::new(second)];
+        settings.memory = || Some(1 << 40);
+    });
+    s.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            let sql = "INSERT INTO mac_engines(kind, name, added_at) VALUES('llama_cpp', 'Two', 1)";
+            tx.conn.execute(sql, [])?;
+            let after = json!({ "engine": "Two" });
+            tx.event("mac_engine.change", None, Value::Null, after)
+        })
+        .unwrap();
+    let ask = |op: Value| s.asks(&json!({ "chats": op })).ok();
+    let pick = |what: &str, file: &Path| {
+        s.desk.prepare(Answers {
+            file: Some(file.into()),
+            ..Answers::default()
+        });
+        let picked = ask(json!({ "mac_pick": { "engine": 2, "what": what } }));
+        ask(json!({ "mac_add": { "picked": picked["picked"] } }))
+    };
+    let model = pick("file", &file);
+    let view = ask(json!("mac_models"))["models"][0].clone();
+    assert_eq!((&view["id"], &view["engine"]), (&model, &json!(2)));
+    // Where the program is counts for that one, too, and not for Splash.
+    pick("engine", &program);
+    let at = |nth: usize| s.store.mac_engines().unwrap()[nth].address.clone();
+    assert_eq!((at(0), at(1)), (None, program.to_str().map(str::to_owned)));
+    // It starts with its own line, and answers.
+    let all = ask(json!("models"));
+    let place = json!({ "mac": { "model": model } });
+    let mut all = all.as_array().unwrap().iter();
+    let choice = &all.find(|one| one["place"] == place).unwrap()["id"];
+    let chat = ask(json!({ "new": { "model": choice } })).as_i64().unwrap();
+    ask(json!({ "say": { "chat": chat, "words": "Hello?", "files": [] } }));
+    until("the answer", || {
+        let said = s.store.chat(chat, None).unwrap().said;
+        said.last().unwrap().state == SaidState::Whole
+    });
+    assert_eq!(played.args()[..2], ["--second", file.to_str().unwrap()]);
 }
