@@ -436,10 +436,12 @@ async fn a_program_that_ends_in_the_middle_leaves_stopped_and_go_on_goes_on() {
         s.store.chat(chat, None).unwrap().said[1].state,
         SaidState::Stopped
     );
-    s.call(&page, chats(json!({"go_on":{"chat":chat}})))
-        .await
-        .ok();
+    let id = Uuid::new_v4();
+    let press = chats(json!({"go_on":{"chat":chat}}));
+    let answer = s.repeat(&page, id, press.clone()).await.ok();
     ended(&s, chat).await;
+    assert_eq!(s.repeat(&page, id, press).await.ok(), answer);
+    assert_eq!(fake.sent().len(), 2);
     assert_eq!(fake.sent()[1].their_id.as_deref(), Some("123"));
     assert_eq!(fake.sent()[1].words, "Go on.");
 }
@@ -1397,30 +1399,69 @@ fn again(s: Server, fake: &Arc<impl TalkWith + 'static>) -> (Server, Agent) {
     (s, page)
 }
 
-#[tokio::test]
-async fn a_press_after_sign_in_takes_the_oldest_waiting_message_once() {
-    for which in ["go_on", "ask_again"] {
-        let (s, page, fake) = talking();
-        let chat = begin(&s, &page).await;
-        s.call(&page, chats(json!({"stop":{"chat":chat}})))
-            .await
-            .ok();
-        fake.signed_in(SignedIn::Unknown("Wait.".into()));
-        for text in ["one", "two"] {
-            s.call(&page, say(chat, text)).await.ok();
-        }
-        fake.signed_in(SignedIn::Plan);
-        let before = page_of(&s, &page, chat).await;
-        assert!(fake.sent().is_empty());
-        let id = Uuid::new_v4();
-        let press = chats(json!({(which):{"chat":chat}}));
-        let first = s.repeat(&page, id, press.clone()).await.ok();
-        assert_eq!(first, before["said"][0]["id"]);
-        ended(&s, chat).await;
-        assert_eq!(s.repeat(&page, id, press).await.ok(), first);
-        assert_eq!(fake.sent().len(), 1);
-        assert_eq!(fake.sent()[0].words, "one");
+async fn two_wait_after_sign_in(s: &Server, page: &Agent, fake: &Prepared) -> i64 {
+    fake.signed_in(SignedIn::Unknown("Wait.".into()));
+    let chat = begin(s, page).await;
+    for text in ["one", "two"] {
+        s.call(page, say(chat, text)).await.ok();
     }
+    let before = page_of(s, page, chat).await;
+    assert_eq!(before["chat"]["state"], json!({"waits":"sign_in"}));
+    assert_eq!(before["said"][0]["state"], "waits");
+    assert_eq!(before["said"][1]["state"], "waits");
+    fake.signed_in(SignedIn::Plan);
+    assert!(fake.sent().is_empty());
+    chat
+}
+
+async fn send_both_after_sign_in(which: &str) {
+    let (s, page, fake) = talking();
+    let chat = two_wait_after_sign_in(&s, &page, &fake).await;
+    let before = page_of(&s, &page, chat).await;
+    let id = Uuid::new_v4();
+    let press = chats(json!({(which):{"chat":chat}}));
+    let first = s.repeat(&page, id, press.clone()).await.ok();
+    assert_eq!(first, before["said"][0]["id"]);
+    until(|| fake.sent().len() >= 2).await;
+    ended(&s, chat).await;
+    assert_eq!(s.repeat(&page, id, press).await.ok(), first);
+    let sent = fake.sent();
+    assert_eq!(
+        sent.iter().map(|s| s.words.as_str()).collect::<Vec<_>>(),
+        ["one", "two"]
+    );
+}
+
+#[tokio::test]
+async fn go_on_after_sign_in_sends_both_waiting_messages_once_in_order() {
+    send_both_after_sign_in("go_on").await;
+}
+
+#[tokio::test]
+async fn ask_again_after_sign_in_sends_both_waiting_messages_once_in_order() {
+    send_both_after_sign_in("ask_again").await;
+}
+
+#[tokio::test]
+async fn stop_between_waiting_messages_survives_a_repeated_go_on() {
+    let (s, page, fake) = talking();
+    let chat = two_wait_after_sign_in(&s, &page, &fake).await;
+    fake.prepare(vec![]);
+    let id = Uuid::new_v4();
+    let press = chats(json!({"go_on":{"chat":chat}}));
+    let first = s.repeat(&page, id, press.clone()).await.ok();
+    assert_eq!(fake.sent()[0].words, "one");
+    s.call(&page, chats(json!({"stop":{"chat":chat}})))
+        .await
+        .ok();
+    assert_eq!(s.repeat(&page, id, press.clone()).await.ok(), first);
+    assert_eq!(fake.sent().len(), 1);
+    let next = page_of(&s, &page, chat).await;
+    assert_eq!(next["said"][1]["state"], "waits");
+    assert_eq!(s.call(&page, press).await.ok(), next["said"][1]["id"]);
+    ended(&s, chat).await;
+    assert_eq!(fake.sent().len(), 2);
+    assert_eq!(fake.sent()[1].words, "two");
 }
 
 #[tokio::test]

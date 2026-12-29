@@ -360,21 +360,26 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             json!(sent)
         }
         ChatOp::GoOn { chat } | ChatOp::AskAgain { chat } => {
-            let chosen = store.chat_resume(ctx, chat)?;
-            if let Some((id, message)) = chosen
+            let (chosen, waiting) = store.chat_resume(ctx, chat)?;
+            if let Some(answer) = chosen
                 && !repeat
             {
-                let request = if message {
-                    Request::Message(id)
+                let mut book = talks.book();
+                if waiting.is_empty() {
+                    book.enqueue(
+                        chat,
+                        Request::Again {
+                            answer,
+                            go_on: matches!(op, ChatOp::GoOn { .. }),
+                        },
+                    );
                 } else {
-                    Request::Again {
-                        answer: id,
-                        go_on: matches!(op, ChatOp::GoOn { .. }),
+                    for id in waiting {
+                        book.enqueue(chat, Request::Message(id));
                     }
-                };
-                talks.book().enqueue(chat, request);
+                }
             }
-            json!(chosen.map(|(id, _)| id))
+            json!(chosen)
         }
         ChatOp::Stop { chat } => {
             stop(app, chat, Stop::Turn)?;
