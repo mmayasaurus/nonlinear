@@ -111,6 +111,7 @@ The strongest hiding place would be the shared brain, because every agent reads 
 | **Out of plan. Back Tuesday** | The same, but for longer, as with a weekly allowance | It keeps them too, and beside each stands "Give it to…" (decision 6) |
 | **Nearly used up** | 90 percent of an allowance covering the agent's model is used (10 percent left) | It hears only you. `non next` says so: "Take something small." The page names which allowance is low and proposes who could take over (including another model on the same account whose allowance still has room) |
 | **Paused** | You pressed it: for all, a team, a project, an account or one agent, until a time or until you go on | No new claims. What somebody has stays theirs, and they work on it and hear messages as before |
+| **Asked to stop** (added on 2026-12-29) | You pressed "Stop everything" (stage 6), and you opened this agent yourself, so Nonlinear can't end it | It gets one line from Nonlinear at its next step, as in section 1. That is no message: the numbers for talk don't hold it back, and it never adds a turn. The page says "Heard it at 3:12 PM" or "Hasn't heard it yet" |
 
 All of this goes by the account that you gave the agent on the crew page. If its session is signed in with another one, the numbers are those of the wrong account.
 
