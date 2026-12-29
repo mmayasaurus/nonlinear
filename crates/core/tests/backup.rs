@@ -2628,15 +2628,20 @@ fn no_backup_goes_into_a_folder_named_as_the_real_one() {
     let b = Bench::new();
     let made = b.store.back_up().unwrap();
     let top = TempDir::new().unwrap();
-    let support = top.path().join("somebody/Library/Application Support");
-    let real = support.join("Nonlinear");
+    let [first, second, last] = nonlinear_wire::EVERYDAY_FOLDER;
+    let support = top.path().join("somebody").join(first).join(second);
+    let real = support.join(last);
     let message = invalid(restore_into(&made.dir, &real));
     assert!(message.contains("is the real data folder"), "{message}");
     assert!(message.contains("Choose a different folder"), "{message}");
     assert_eq!(names(top.path()), [""; 0]);
 
     fs::create_dir_all(real.join("inside")).unwrap();
-    for folder in [real.clone(), real.join("inside"), support.join("NONLINEAR")] {
+    for folder in [
+        real.clone(),
+        real.join("inside"),
+        support.join(last.to_uppercase()),
+    ] {
         let set = b
             .store
             .set_second_backup_folder(&owner_ctx(), Some(&folder));
@@ -2658,6 +2663,7 @@ fn the_real_data_folder_cant_be_the_second_one() {
             .args(["--exact", "the_real_data_folder_cant_be_the_second_one"])
             .env(AGAIN, "yes")
             .env("HOME", home.path())
+            .env_remove("XDG_DATA_HOME")
             .status()
             .unwrap();
         assert!(status.success());
@@ -2665,15 +2671,17 @@ fn the_real_data_folder_cant_be_the_second_one() {
     }
     let home = std::env::home_dir().unwrap();
     assert!(home.starts_with(std::env::temp_dir()), "not a stand-in");
-    let real = home.join("Library/Application Support/Nonlinear");
+    let everyday = PathBuf::from_iter(nonlinear_wire::EVERYDAY_FOLDER);
+    let real = home.join(&everyday);
     fs::create_dir_all(real.join("inside")).unwrap();
     symlink(&real, home.join("link")).unwrap();
     let b = quick();
+    let lower = PathBuf::from_iter(nonlinear_wire::EVERYDAY_FOLDER.map(str::to_lowercase));
     for folder in [
         real.clone(),
         real.join("inside"),
         home.join("link"),
-        home.join("library/application support/nonlinear"),
+        home.join(lower),
     ] {
         let set = b
             .store
@@ -2699,7 +2707,7 @@ fn the_second_folder_never_stands_in_a_sentence_of_ours() {
     };
     refused(&b.dir.path().join(WORDS));
     refused(&top.join("missing"));
-    refused(&top.join("Library/Application Support/Nonlinear"));
+    refused(&top.join(PathBuf::from_iter(nonlinear_wire::EVERYDAY_FOLDER)));
     // Nothing can be made in it, and then it can't be waited for.
     for mode in [0o500, 0o300] {
         set_mode(&top, mode);
@@ -3810,7 +3818,7 @@ fn no_path_stands_in_a_sentence_of_ours_when_restoring() {
     refused(&made.dir, &odd, &odd);
     fs::write(odd.join("nonlinear.db"), "").unwrap();
     refused(&made.dir, &odd.join("inside"), &odd);
-    let real = odd.join("Library/Application Support/Nonlinear");
+    let real = odd.join(PathBuf::from_iter(nonlinear_wire::EVERYDAY_FOLDER));
     refused(&made.dir, &real, &real);
     let among = fs::canonicalize(made.dir.parent().unwrap())
         .unwrap()
