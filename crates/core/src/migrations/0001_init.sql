@@ -176,6 +176,7 @@ CREATE INDEX answers_by_issue ON events(issue_id) WHERE kind IN ('ask.answer', '
 CREATE INDEX moves_by_issue ON events(issue_id) WHERE kind = 'issue.team';  -- what every reply looks up for an agent's issues
 CREATE INDEX taken_back ON events(undoes) WHERE undoes IS NOT NULL;  -- whether a step was taken back
 CREATE INDEX clock_gaps ON events(kind) WHERE kind = 'clock.gap';  -- what time spent leaves out
+CREATE INDEX second_folder_events ON events(kind) WHERE kind = 'backup.second_folder';
 CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'comment.trash', 'issue.trash',
   'label.trash', 'project.trash', 'team.trash');              -- who put each thing in the trash
 CREATE INDEX trashed_issues ON issues(trashed_at) WHERE trashed_at IS NOT NULL;            -- these three: what is in it,

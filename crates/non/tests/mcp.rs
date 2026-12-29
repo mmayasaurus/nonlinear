@@ -532,7 +532,15 @@ fn without_a_name_it_reads_and_says_how_to_get_one() {
     let id = team.issue("One");
     let nobody = team.nobody();
     let mut mcp = Mcp::start(&nobody);
-    assert!(mcp.does("view", json!({ "id": id })).contains("One"));
+    for read in ["view", "brief"] {
+        let said = mcp.does(read, json!({ "id": id }));
+        assert!(
+            said.contains("One") && said.contains("which agent"),
+            "{said}"
+        );
+        let typed = nobody.does(&[read, &id]);
+        assert!(typed.contains("which agent"), "{typed}");
+    }
     let given = json!({ "id": id, "text": "Hello", "folder": here(&nobody) });
     let said = mcp.fails("comment", given);
     assert!(

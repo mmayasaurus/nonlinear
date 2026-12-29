@@ -1,5 +1,6 @@
 //! Opening and upgrading the database, and the one way to write to it.
 
+use std::cell::RefCell;
 use std::fs::{self, File};
 use std::io;
 use std::path::Path;
@@ -136,16 +137,25 @@ pub struct Tx<'a> {
     pub limits: Limits,
     /// None for the housekeeping, which nobody asked for.
     pub(crate) call: Option<Call<'a>>,
+    /// A session only gets or gives up its readings when the change is saved.
+    pub(crate) shifts: &'a RefCell<Vec<crate::brief::Shift>>,
 }
 
 impl<'a> Tx<'a> {
-    fn new(conn: &'a Connection, ctx: &'a Ctx, now: Ms, limits: Limits) -> Self {
+    fn new(
+        conn: &'a Connection,
+        ctx: &'a Ctx,
+        now: Ms,
+        limits: Limits,
+        shifts: &'a RefCell<Vec<crate::brief::Shift>>,
+    ) -> Self {
         Tx {
             conn,
             ctx,
             now,
             limits,
             call: None,
+            shifts,
         }
     }
 }
@@ -650,10 +660,11 @@ impl Store {
         let run = || {
             let mut conn = self.to_save()?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits);
+            let shifts = RefCell::default();
+            let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits, &shifts);
             housekeeping(&tx)?;
             let value = f(&tx)?;
-            let news = self.commit(transaction)?;
+            let news = self.commit(transaction, shifts.into_inner())?;
             Ok((value, news))
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
@@ -661,13 +672,20 @@ impl Store {
 
     /// The only way anything is saved. Gives back the number of the newest event, if
     /// there are new ones, for `News::tell` once the writer is free.
-    fn commit(&self, transaction: Transaction) -> rusqlite::Result<Option<i64>> {
+    fn commit(
+        &self,
+        transaction: Transaction,
+        shifts: Vec<crate::brief::Shift>,
+    ) -> rusqlite::Result<Option<i64>> {
         // Before it is saved, because nothing may fail after that.
         let newest = newest_event(&transaction)?;
-        self.may_commit.store(true, Ordering::SeqCst);
-        let committed = transaction.commit();
-        self.may_commit.store(false, Ordering::SeqCst);
-        committed.map(|()| self.news.saved(newest))
+        self.read.save(shifts, || {
+            self.may_commit.store(true, Ordering::SeqCst);
+            let committed = transaction.commit();
+            self.may_commit.store(false, Ordering::SeqCst);
+            committed
+        })?;
+        Ok(self.news.saved(newest))
     }
 
     /// Until the request number has been looked up, even a failure to begin
@@ -713,15 +731,17 @@ impl Store {
             self.takes_changes()?;
         }
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.
-        housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits))?;
+        let shifts = RefCell::default();
+        housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits, &shifts))?;
         // Asking is a sign of life, whatever the answer turns out to be.
-        claims::asked(&Tx::new(&outer, ctx, now, self.limits))?;
+        claims::asked(&Tx::new(&outer, ctx, now, self.limits, &shifts))?;
 
+        let kept = shifts.borrow().len();
         let mut inner = outer.savepoint()?;
-        match change(&Tx::new(&inner, ctx, now, self.limits), asked, f) {
+        match change(&Tx::new(&inner, ctx, now, self.limits, &shifts), asked, f) {
             Ok(value) => {
                 inner.commit()?;
-                *news = self.commit(outer)?;
+                *news = self.commit(outer, shifts.into_inner())?;
                 Ok(value)
             }
             Err(error) => {
@@ -730,7 +750,8 @@ impl Store {
                 // drops both too, and the request's own error is the one to report.
                 if !inner.is_autocommit() && inner.rollback().and_then(|()| inner.commit()).is_ok()
                 {
-                    *news = self.commit(outer).unwrap_or_default();
+                    shifts.borrow_mut().truncate(kept);
+                    *news = self.commit(outer, shifts.into_inner()).unwrap_or_default();
                 }
                 Err(error)
             }

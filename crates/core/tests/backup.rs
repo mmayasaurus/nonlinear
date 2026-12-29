@@ -2,6 +2,8 @@
 //! is told, and restoring.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
@@ -3940,7 +3942,15 @@ fn a_folder_chosen_by_a_fast_clock_doesnt_hide_the_next_choice() {
     fs::rename(&disk, chosen.path().join("away")).unwrap();
     b.store.back_up().unwrap();
     assert!(open_notices(&b, UNREACHABLE).is_empty());
+    let heard = common::listen_to_writing(&b);
     b.clock.advance(DAY + 1);
     b.store.back_up().unwrap();
     assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
+    let queries = heard.lock().unwrap().clone();
+    let choice = queries
+        .iter()
+        .find(|sql| sql.contains("kind = 'backup.second_folder'"))
+        .unwrap();
+    let steps = common::plan(&b, choice, None).join(" ");
+    assert!(steps.contains("second_folder_events"), "{steps}");
 }

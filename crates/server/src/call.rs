@@ -695,7 +695,7 @@ impl Asked<'_> {
                 *newest = at;
                 value(Ok(view))
             }
-            Op::View { id } => value(store.view_issue(&id)),
+            Op::View { id } => value(store.view_issue_for(ctx, &id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),
@@ -842,9 +842,9 @@ impl Asked<'_> {
             }
             OwnerOp::Trash(these) => value(keys.trash(store, ctx, &these)),
             OwnerOp::PutBack(these) => value(keys.put_back(store, ctx, &these)),
-            OwnerOp::EmptyTrash(these) => {
+            OwnerOp::EmptyTrash(asked) => {
                 let copies = Copies::of_what_is_attached(store)?;
-                let mut emptied = store.empty_trash(ctx, &these)?;
+                let mut emptied = store.empty_trash_as_shown(ctx, &asked)?;
                 // It is done, whatever comes of these. What stays goes when the server stops.
                 match self.app.copies.take_away_removed(store, &copies) {
                     Ok(changed) => emptied.changed_copies = changed,

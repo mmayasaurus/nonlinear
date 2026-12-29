@@ -343,7 +343,17 @@ impl Ready {
         words: impl FnOnce(&Show, T) -> String,
     ) -> Result<Done, Failed> {
         let Reply { ok, notice, .. } = self.call(command, op)?;
-        let text = words(&self.show, found(&ok)?);
+        let mut text = words(&self.show, found(&ok)?);
+        if self.name.is_none() && matches!(command, Command::View { .. } | Command::Brief { .. }) {
+            let how = if self.show.by_a_tool {
+                "Give the whole path of your folder in `folder`, with your name in .fleet-agent there or above it."
+            } else {
+                "Give your name with --agent NAME."
+            };
+            text.push_str(&format!(
+                "\n\n{WHO} This reading won't count toward a check or proof. {how}"
+            ));
+        }
         Ok(Done {
             ok,
             text,

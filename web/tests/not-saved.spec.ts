@@ -1242,6 +1242,8 @@ test('a proof after the question makes Use mine ask again', async ({ nonlinear, 
   await expect(question).toContainText('It holds')
   const agent = await nonlinear.asAgent('agent-a')
   await agent.call({ claim: { id: free, anyway: true, with: [] } })
+  const seen = await agent.call({ view: { id: free } })
+  expect(seen.done_means[0]?.text).toBe('It holds')
   // The proof arrives after the press but before the edit reaches the server.
   let proved = false
   await page.route('**/v1/call', async (route) => {

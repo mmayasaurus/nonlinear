@@ -296,7 +296,7 @@ impl Store {
                 if let Some(claim) = &mine {
                     let read = self.read.at(claim.crew, tx.ctx, issue.id);
                     let changed: bool = tx.conn.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id = ?1 AND
+                        "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id = ?1 AND id > min(?2, ?3) AND
                          ((id > ?2 AND kind IN ('issue.description', 'issue.title'))
                            OR (id > ?3 AND kind = 'issue.done_means')))",
                         [issue.id, read.issue, read.lines],

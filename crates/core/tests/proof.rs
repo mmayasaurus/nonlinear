@@ -1,6 +1,8 @@
 //! Handoffs, proof, checks, done and stuck: when work really counts as done.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, Change, CoreError, Ctx, Edit, Field, Handoff, IssueView, NewAsk, NewCrew, NewHandoff,
@@ -140,10 +142,18 @@ fn a_check_waits_for_the_checker_to_read_what_changed() {
     // Another reader, and a look at another part, say nothing about these lines.
     b.store.brief(&a.ctx(), &id, None).unwrap();
     b.store.brief(&z.ctx(), &id, Some("how")).unwrap();
+    let heard = common::listen_to_writing(&b);
     let verdict = b.store.check(&z.ctx(), &id, true, "It opens.");
     assert_eq!(view(&b, &id).done_means[1].met_at, None);
     assert_eq!(status(&b, &id), "needs_check");
     assert!(invalid(verdict).contains("brief"));
+    let queries = heard.lock().unwrap().clone();
+    let check = queries
+        .iter()
+        .find(|sql| sql.contains("'issue.description'") && sql.contains("'issue.done_means'"))
+        .unwrap();
+    let steps = common::plan(&b, check, Some(1)).join(" ");
+    assert!(steps.contains("issue_id=? AND rowid>?"), "{steps}");
     b.store.brief(&z.ctx(), &id, None).unwrap();
     change_requirements(&b, &id, Field::Description, json!(""), json!("Both ways."));
     invalid(b.store.check(&z.ctx(), &id, true, "It closes."));

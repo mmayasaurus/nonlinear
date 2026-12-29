@@ -275,6 +275,66 @@ fn of_the_owner(s: &Open, op: &str, these: &[(&str, String)]) -> Value {
 }
 
 #[test]
+fn removing_unsent_words_needs_a_yes_to_the_same_drafts() {
+    let s = open();
+    let id = s.issue("One");
+    of_the_owner(&s, "trash", &[("issue", id.clone())]);
+    let these = shown(
+        &s.store,
+        &[TrashId {
+            kind: TrashKind::Issue,
+            id: id.clone(),
+        }],
+    );
+    let key = format!("draft.{id}.comment");
+    let write = |key: &str, there, text| {
+        s.store
+            .set_draft(
+                &owner_ctx(),
+                key,
+                there,
+                json!({"from":"", "text":text}),
+                None,
+            )
+            .unwrap()
+    };
+    write(&key, None, "One");
+    let ask = |op: Value| {
+        let answer = s.window(&json!({"owner":{"empty_trash":op}}));
+        let message = answer.refused(409);
+        assert!(!message.contains("draft."), "{message}");
+        (
+            message,
+            answer.json()["detail"]["shown"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        )
+    };
+    let (message, mark) = ask(json!(these));
+    assert!(
+        message.contains(&format!("You had begun to write a comment on {id}.")),
+        "{message}"
+    );
+    let confirm = |mark: &str| json!({"these":these,"anyway":mark});
+    write(&key, Some("One"), "Two");
+    let (_, second) = ask(confirm(&mark));
+    assert_ne!(mark, second);
+    for n in 1..=12 {
+        write(&format!("draft.{id}.line {n}"), None, "A line");
+    }
+    let (message, last) = ask(confirm(&second));
+    assert_eq!(message.matches("You had begun").count(), 10, "{message}");
+    assert!(message.contains("and 3 more"), "{message}");
+    assert_ne!(second, last);
+    let ok = s
+        .window(&json!({"owner":{"empty_trash":confirm(&last)}}))
+        .ok();
+    assert_eq!(ok, json!({"removed":1,"finished":true,"changed_copies":0}));
+    assert!(s.store.drafts().unwrap().is_empty());
+}
+
+#[test]
 fn the_copies_of_a_file_go_when_it_is_removed_for_good() {
     let s = open();
     let words = format!("{WORD}\n");

@@ -383,6 +383,112 @@ fn left_of(b: &Bench, word: &str) -> Vec<String> {
 const WORD: &str = "zyrkonflux";
 
 #[test]
+fn removing_a_comment_takes_its_edits_but_leaves_the_new_comment() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let comment = b.store.comment(&owner_ctx(), &id, WORD).unwrap();
+    let keys = [
+        format!("draft.{id}.comment {comment}"),
+        format!("draft.{id}.comment {comment}-2"),
+    ];
+    let draft = json!({"from": WORD, "text": ""});
+    for key in &keys {
+        common::keep(&b, key, draft.clone()).unwrap();
+    }
+    let new = format!("draft.{id}.comment");
+    common::keep(&b, &new, json!({"from": "", "text": "Keep this."})).unwrap();
+    common::keep(&b, &keys[0], json!({"from":WORD, "text":"A change."})).unwrap();
+    trash(&b, TrashKind::Comment, comment);
+    let these = shown(&b.store, &these(&[(TrashKind::Comment, &comment)]));
+    let CoreError::Unsent { message, shown } =
+        b.store.empty_trash(&owner_ctx(), &these).unwrap_err()
+    else {
+        panic!("nobody was asked about the edit");
+    };
+    assert!(
+        message.contains("You had begun to change a comment on TST-1."),
+        "{message}"
+    );
+    b.store
+        .empty_trash_as_shown(
+            &owner_ctx(),
+            &nonlinear_wire::EmptyTrash::Confirmed {
+                these,
+                anyway: shown,
+            },
+        )
+        .unwrap();
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+    assert!(!has_the_word(&b));
+    assert_eq!(b.store.drafts().unwrap().len(), 1);
+    assert_eq!(b.store.drafts().unwrap()[0].key, new);
+    for key in &keys {
+        assert!(common::keep(&b, key, draft.clone()).is_err());
+    }
+}
+
+#[test]
+fn the_phone_keeps_a_comment_with_the_agent_but_it_goes_with_the_issue() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let key = format!("draft.crew-1.comment on {id}");
+    let draft = json!({"from": WORD, "text": ""});
+    common::keep(&b, &key, draft.clone()).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+    assert!(common::keep(&b, &key, draft).is_err());
+}
+
+#[test]
+fn a_copy_under_an_unknown_name_never_goes_unnoticed() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    common::keep(
+        &b,
+        "draft.unknown-4.other",
+        json!({"from": WORD, "text": ""}),
+    )
+    .unwrap();
+    common::keep(
+        &b,
+        "draft.unfamiliar.place",
+        json!({"from": "", "text": WORD}),
+    )
+    .unwrap();
+    common::keep(&b, "draft.new.7", json!({"from": "", "text": "Keep this."})).unwrap();
+    common::keep(
+        &b,
+        "draft.d1",
+        json!({"from": "", "text": "Another new issue."}),
+    )
+    .unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let seen = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let CoreError::Unsent { message, shown } =
+        b.store.empty_trash(&owner_ctx(), &seen).unwrap_err()
+    else {
+        panic!("nobody was asked about the unknown drafts");
+    };
+    assert_eq!(message.matches("couldn't identify").count(), 2, "{message}");
+    assert!(!message.contains("draft."), "{message}");
+    b.store
+        .empty_trash_as_shown(
+            &owner_ctx(),
+            &nonlinear_wire::EmptyTrash::Confirmed {
+                these: seen,
+                anyway: shown,
+            },
+        )
+        .unwrap();
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+    let kept = b.store.drafts().unwrap();
+    assert_eq!(kept.len(), 2);
+    assert!(kept.iter().any(|draft| draft.key == "draft.new.7"));
+    assert!(kept.iter().any(|draft| draft.key == "draft.d1"));
+}
+
+#[test]
 fn drafts_go_only_with_their_own_issue() {
     let b = Bench::quick();
     let id = b.issue("One");
@@ -404,6 +510,23 @@ fn drafts_go_only_with_their_own_issue() {
     let later = b.store.back_up().unwrap();
     let bytes = fs::read(later.dir.join("nonlinear.db")).unwrap();
     assert!(!bytes.windows(WORD.len()).any(|s| s == WORD.as_bytes()));
+}
+
+#[test]
+fn a_project_color_and_spaces_are_no_words_to_lose() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    for (field, text) in [("new project name", " \n "), ("new project mark", "rev")] {
+        common::keep(
+            &b,
+            &format!("draft.team-OTH.{field}"),
+            json!({"from":"","text":text}),
+        )
+        .unwrap();
+    }
+    trash(&b, TrashKind::Team, "OTH");
+    empty(&b, &[(TrashKind::Team, &"OTH")]);
+    assert!(b.store.drafts().unwrap().is_empty());
 }
 
 #[test]

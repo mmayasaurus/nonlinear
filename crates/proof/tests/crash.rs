@@ -643,7 +643,13 @@ impl Worker<'_> {
             Came::Yes(claim) => {
                 // It would be, if the same request had been done twice.
                 assert_eq!(claim["already_yours"], false, "{issue}: {claim}");
-                self.takes(&issue, claim["kind"] == "check");
+                if claim["kind"] == "check" {
+                    // A checker reads what was asked for, including an edit by the owner.
+                    // This also checks that the claim is still ours after a restart.
+                    self.looks(&issue);
+                } else {
+                    self.takes(&issue, false);
+                }
             }
             Came::No => {}
             Came::Unsure => self.looks(&issue),

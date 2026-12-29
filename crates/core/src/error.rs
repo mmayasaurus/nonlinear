@@ -99,6 +99,9 @@ pub enum CoreError {
         /// A short mark of all that, for a yes to it: see `Store::undo`.
         shown: String,
     },
+    /// Removing these things for good would also remove unsent writing.
+    #[error("{message}")]
+    Unsent { message: String, shown: String },
     /// Somebody works on something that is to go into the trash, or in it.
     #[error("{message}")]
     Held {

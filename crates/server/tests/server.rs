@@ -400,11 +400,11 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::Trash(vec![issue().into(), learned().into()]),
         OwnerOp::PutBack(vec![issue()]),
-        OwnerOp::EmptyTrash(vec![ShownInTrash {
+        OwnerOp::EmptyTrash(nonlinear_wire::EmptyTrash::These(vec![ShownInTrash {
             kind: TrashKind::Fact,
             id: "1".into(),
             at: 1,
-        }]),
+        }])),
         OwnerOp::CallOwner {
             name: Some("Skipper".into()),
         },
@@ -940,7 +940,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
     }
     for mut op in owner_ops() {
-        if let OwnerOp::EmptyTrash(these) = &mut op {
+        if let OwnerOp::EmptyTrash(nonlinear_wire::EmptyTrash::These(these)) = &mut op {
             // Since when it is there, the list says.
             let items = s.store.trashed().unwrap().items;
             these[0].at = items

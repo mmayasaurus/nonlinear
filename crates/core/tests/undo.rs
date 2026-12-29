@@ -968,15 +968,24 @@ fn a_proof_that_would_go_is_part_of_the_question() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     let mut new = new_issue("An issue");
-    new.done_means = vec!["It works.".into(), "It is fast.".into()];
+    new.done_means = vec![
+        "It works.".into(),
+        "It is fast.".into(),
+        "It opens.".into(),
+        "It closes.".into(),
+    ];
     let id = create(&b, new);
     let there = b.store.view_issue(&id).unwrap().done_means;
     let (first, second) = (there[0].id, there[1].id);
     let changed = event_of(&b, || {
-        let from = json!([{ "id": first }, { "id": second }]);
+        let from =
+            json!([{ "id": first }, { "id": second }, {"id": there[2].id}, {"id": there[3].id}]);
         let to = json!([
             { "id": first, "text": "It works here." },
-            { "id": second, "text": "It is quick." }
+            { "id": second, "text": "It is quick." },
+            { "id": there[2].id },
+            { "text": "Another line." },
+            { "id": there[3].id }
         ]);
         set(&b, &id, Field::DoneMeans, from, to).unwrap()
     });
@@ -1023,6 +1032,22 @@ fn a_proof_that_would_go_is_part_of_the_question() {
     );
     let lines = b.store.view_issue(&id).unwrap().done_means;
     assert_eq!(lines[1].proof.as_deref(), Some("It took 2 ms."));
+    let Err(CoreError::ChangedSince {
+        shown: final_mark, ..
+    }) = answer
+    else {
+        panic!("no question about the second proof");
+    };
+    prove(3, "I opened it.");
+    prove(5, "I closed it.");
+    b.store
+        .undo(&owner_ctx(), changed, Some(&final_mark))
+        .unwrap();
+    let lines = b.store.view_issue(&id).unwrap().done_means;
+    assert_eq!(lines[0].text, "It works.");
+    assert_eq!(lines[1].text, "It is fast.");
+    assert_eq!(lines[2].proof.as_deref(), Some("I opened it."));
+    assert_eq!(lines[3].proof.as_deref(), Some("I closed it."));
     assert!(
         asked[0]
             .also

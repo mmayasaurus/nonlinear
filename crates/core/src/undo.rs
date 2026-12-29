@@ -276,12 +276,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let mut over = said.moving_over(tx.conn, at)?;
     over.extend(went_too);
     for one in since.into_inner() {
-        // The question only shows the beginning of a long proof. Two proofs
-        // can have that in common, even at the same time on the clock.
-        if one.field == Field::DoneMeans {
-            extra_marks.push(json!([one.thing.id, one.now]).to_string());
-        }
-        over.push(changed_since(tx.conn, one, at)?);
+        over.push(changed_since(tx.conn, one, at, &mut extra_marks)?);
     }
     without_places(&mut over);
     let called = |issue| said.called(tx.conn, issue);
@@ -460,7 +455,12 @@ const ONLY_THE_LAST: &str = "By now some of these labels are in a group that all
 
 /// What was there and what is there again, once all has gone back. `at` is the newest event
 /// from before that.
-fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSince, CoreError> {
+fn changed_since(
+    conn: &Connection,
+    since: Since,
+    at: i64,
+    extra: &mut Vec<String>,
+) -> Result<ChangedSince, CoreError> {
     let Since {
         event,
         thing,
@@ -477,7 +477,31 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
     let also = match field {
         // Nobody has put another one on or taken one off, so it is about their groups.
         Field::Labels if by.is_none() => Some(format!("{ONLY_THE_LAST} would be on.")),
-        Field::DoneMeans => proofs_that_go(&was, &back),
+        Field::DoneMeans => {
+            // The words shown can be cut short. Only what actually changes needs
+            // a yes, even if another agent proves an untouched line meanwhile.
+            let different = |a: &Value, b: &Value| {
+                let others = b.as_array().map_or(&[][..], Vec::as_slice);
+                a.as_array()
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                    .filter(|(i, line)| b.get(*i) != Some(*line))
+                    // As in set_lines, a line that only moves keeps its proof.
+                    .map(|(i, line)| {
+                        if others.contains(line) {
+                            json!([i, line["id"]])
+                        } else {
+                            json!([i, line])
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            };
+            extra.push(
+                json!([thing.id, different(&was, &back), different(&back, &was)]).to_string(),
+            );
+            proofs_that_go(&was, &back)
+        }
         _ => losing_words(&was),
     };
     Ok(ChangedSince {
@@ -553,7 +577,13 @@ fn mark_of(over: &[ChangedSince], step: Option<i64>, extra: Vec<String>) -> Stri
         let now = now.as_ref().filter(|_| *field != Some(Field::Order));
         json!([what, field, called, now, back, by, also, at]).to_string()
     };
-    let mut all: Vec<String> = over.iter().map(one).collect();
+    // Done means has its own mark above. The last person to touch the list
+    // may have proved a line that stays exactly as it is.
+    let mut all: Vec<String> = over
+        .iter()
+        .filter(|change| change.field != Some(Field::DoneMeans))
+        .map(one)
+        .collect();
     all.extend(extra);
     all.sort_unstable();
     hex(&Sha256::digest(json!([step, all]).to_string())[..8])

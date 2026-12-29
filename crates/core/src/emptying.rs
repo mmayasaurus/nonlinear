@@ -130,6 +130,20 @@ impl Store {
     /// it could never come back: the refusal names it. And each has to be there since it was
     /// shown. Otherwise somebody has had it back meanwhile, and there can be more on it now.
     pub fn empty_trash(&self, ctx: &Ctx, these: &[ShownInTrash]) -> Result<Emptied, CoreError> {
+        self.empty_trash_as_shown(ctx, &nonlinear_wire::EmptyTrash::These(these.to_vec()))
+    }
+
+    /// A yes to the unsent drafts named by a previous refusal, if they are still the same.
+    pub fn empty_trash_as_shown(
+        &self,
+        ctx: &Ctx,
+        asked: &nonlinear_wire::EmptyTrash,
+    ) -> Result<Emptied, CoreError> {
+        use nonlinear_wire::EmptyTrash;
+        let (these, anyway) = match asked {
+            EmptyTrash::These(these) => (these, None),
+            EmptyTrash::Confirmed { these, anyway } => (these, Some(anyway.as_str())),
+        };
         may_use_it(ctx)?;
         changed_at_once(these.len())?;
         // Before the first row is touched. It costs time with every change, so it goes off
@@ -138,7 +152,8 @@ impl Store {
         if !paused {
             self.overwrite_what_goes(true)?;
         }
-        let removed = self.write(ctx, "empty_trash", &these, |tx| {
+        // Keep the request hash of a plain list for retries from older windows.
+        let removed = self.write(ctx, "empty_trash", asked, |tx| {
             // If the pause ended meanwhile, we still didn't turn on overwriting.
             if paused {
                 return Err(CoreError::GoingBack);
@@ -168,7 +183,7 @@ impl Store {
                     came_again.join(", ")
                 )));
             }
-            empty(tx, self.dir(), &chosen)?;
+            empty(tx, self.dir(), &chosen, these, anyway)?;
             Ok(u32::try_from(chosen.len()).unwrap_or(u32::MAX))
         });
         if !paused && removed.is_err() {
@@ -527,10 +542,16 @@ impl Going {
 }
 
 /// Takes everything out of the database that says something about these.
-fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
+fn empty(
+    tx: &Tx,
+    dir: &Path,
+    chosen: &[Binned],
+    these: &[ShownInTrash],
+    anyway: Option<&str>,
+) -> Result<(), CoreError> {
     let going = Going::from(tx.conn, chosen)?;
     going.all_chosen(tx.conn, chosen)?;
-    crate::prefs::remove_drafts(tx.conn, |kind, id| {
+    crate::prefs::remove_drafts(tx.conn, these, anyway, |kind, id| {
         going.0.get(&kind).is_some_and(|ids| ids.contains(&id))
     })?;
     let mut todo = Unfinished::of(tx.conn)?.unwrap_or_default();

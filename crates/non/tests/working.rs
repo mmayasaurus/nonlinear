@@ -145,6 +145,47 @@ fn a_blocked_issue_can_be_claimed_anyway() {
 }
 
 #[test]
+fn a_proof_needs_the_line_that_view_showed() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    team.owner(json!({"edit":[{"what":{"issue":id},"changes":[
+        {"field":"done_means","from":[],"to":[{"text":"It holds"}]}
+    ]}]}));
+    a.does(&["claim", &id]);
+    let prove = ["prove", &id, "Checked", "--line", "1"];
+    assert!(a.fails(1, &prove).contains("Line 1"));
+    assert_eq!(a.ok(&["view", &id])["done_means"][0]["text"], "It holds");
+    a.does(&prove);
+    assert_eq!(a.ok(&["view", &id])["done_means"][0]["proof"], "Checked");
+}
+
+#[test]
+fn view_and_a_brief_before_claiming_both_count_as_reading() {
+    for (read, before) in [("brief", true), ("view", false), ("view", true)] {
+        let team = Team::new();
+        let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+        let id = team.issue("Check it");
+        team.owner(json!({"edit":[{"what":{"issue":id},"changes":[
+            {"field":"description","from":"","to":"Both ways."}
+        ]}]}));
+        a.does(&["claim", &id]);
+        a.does(&["done", &id, "Look at it"]);
+        if before {
+            assert!(b.does(&[read, &id]).contains("Both ways."));
+        }
+        b.does(&["claim", &id]);
+        if !before {
+            assert!(b.does(&[read, &id]).contains("Both ways."));
+        }
+        assert!(
+            b.does(&["check", &id, "--pass", "Both ways."])
+                .contains("passed")
+        );
+    }
+}
+
+#[test]
 fn done_says_whether_somebody_has_to_check_it() {
     let team = Team::new();
     let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
