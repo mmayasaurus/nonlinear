@@ -3,8 +3,8 @@
 
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64};
-use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
@@ -134,20 +134,17 @@ impl Default for Settings {
 
 /// How much memory this Mac has, in bytes. It never changes while Nonlinear runs.
 fn this_macs_memory() -> Option<u64> {
-    static MEMORY: OnceLock<Option<u64>> = OnceLock::new();
-    *MEMORY.get_or_init(|| {
-        if !cfg!(target_os = "macos") {
-            return None;
-        }
-        // The Mac's own tool, by its whole path. It only says the one number.
-        let said = std::process::Command::new("/usr/sbin/sysctl")
-            .args(["-n", "hw.memsize"])
-            .env_clear()
-            .stdin(std::process::Stdio::null())
-            .output()
-            .ok()?;
-        String::from_utf8(said.stdout).ok()?.trim().parse().ok()
-    })
+    #[cfg(target_os = "macos")]
+    {
+        use std::sync::OnceLock;
+
+        use objc2_foundation::NSProcessInfo;
+
+        static MEMORY: OnceLock<u64> = OnceLock::new();
+        Some(*MEMORY.get_or_init(|| NSProcessInfo::processInfo().physicalMemory()))
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
 }
 
 /// Everything a request needs.

@@ -57,8 +57,8 @@ Read these before you change anything. The project owner is "the owner".
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day, also those of the owner's own models), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
-  going back, which files were sent, how long one of the owner's own models
-  took to start, how far the emptying of the trash has
+  going back, which files were sent, how long each of the owner's own models
+  took to start last time, how far the emptying of the trash has
   come, that the name of a folder goes with that once its agent has left,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull

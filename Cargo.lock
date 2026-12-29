@@ -2897,6 +2897,7 @@ dependencies = [
  "nonlinear-core",
  "nonlinear-wire",
  "notify",
+ "objc2-foundation",
  "p256",
  "proptest",
  "rand 0.10.5",

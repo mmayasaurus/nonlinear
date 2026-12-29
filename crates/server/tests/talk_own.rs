@@ -545,6 +545,16 @@ fn a_text_and_a_picture_go_along_and_anything_else_is_said() {
 }
 
 #[test]
+fn only_the_mac_gives_its_memory_in_bytes() {
+    let memory = (nonlinear_server::Settings::default().memory)();
+    if cfg!(target_os = "macos") {
+        assert!(matches!(memory, Some(1..)));
+    } else {
+        assert_eq!(memory, None);
+    }
+}
+
+#[test]
 fn where_it_runs_changes_what_is_said_and_never_what_it_may_do() {
     let b = bench();
     let all = [

@@ -164,6 +164,51 @@ fn the_history_says_what_was_done_and_opened_and_no_name_or_path() {
 }
 
 #[test]
+fn the_history_says_why_a_model_change_cant_be_taken_back() {
+    let b = Bench::quick();
+    let at = common::newest_event(&b);
+    let mut new = new_model(ModelAt::Folder("/models/a".into()));
+    let id = b.store.mac_model_add(&owner_ctx(), &new).unwrap();
+    change(&b.store, id, &MacModelChange::Away(true));
+    change(&b.store, id, &MacModelChange::Away(false));
+    change(&b.store, id, &MacModelChange::Name("local-b".into()));
+    new.start = tuning(json!({ "internet": true }));
+    new.opens.push("may use the internet".into());
+    b.store.mac_model_add(&owner_ctx(), &new).unwrap();
+    change(
+        &b.store,
+        id,
+        &MacModelChange::Start {
+            start: new.start,
+            opens: new.opens,
+        },
+    );
+    b.store
+        .mac_engine_at(&owner_ctx(), 1, Some(Path::new("/bin/splash")))
+        .unwrap();
+    let expected = [
+        ("mac_model.add", "new model"),
+        ("mac_model.away", "put away"),
+        ("mac_model.back", "brought back"),
+        ("mac_model.change", "change to a model"),
+        ("mac_model.add", "new model"),
+        ("mac_model.open", "open"),
+        ("mac_model.change", "model"),
+        ("mac_model.open", "open"),
+        ("mac_engine.change", "program"),
+    ];
+    let lines = common::asked::lines_after(&b, at);
+    assert_eq!(lines.len(), expected.len());
+    for (line, (kind, words)) in lines.iter().zip(expected) {
+        assert_eq!(line.what, kind);
+        let why = common::edits::invalid(common::asked::undo(&b, line.event));
+        assert!(!line.can_undo);
+        assert_eq!(line.why_not.as_ref(), Some(&why));
+        assert!(why.contains(words), "{kind}: {why}");
+    }
+}
+
+#[test]
 fn only_the_owner_sets_any_of_it() {
     let b = Bench::quick();
     let agent = b.agent("agent-a", "one").ctx();

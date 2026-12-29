@@ -555,11 +555,16 @@ fn a_new_database_beside_somebody_who_has_the_old_one_open_is_refused() {
         fs::rename(&new, &db).unwrap();
         fs::rename(data.join(LOG), top.join("log")).unwrap();
 
+        let before = content(&top);
         for _ in 0..3 {
             let (code, said) = Running::begin(&top).ends();
             assert_eq!(code, Some(1), "{a_backup}: {said}");
-            assert!(said.contains("Another program still has the"), "{said}");
+            assert!(
+                said.contains("Another program still has the"),
+                "{a_backup}: {said}"
+            );
             assert!(said.contains("Close that program, then start"), "{said}");
+            assert!(content(&top) == before, "{a_backup}: something was changed");
         }
         drop(other);
         let server = Running::start(&top);

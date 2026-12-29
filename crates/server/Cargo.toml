@@ -43,6 +43,7 @@ uuid = { workspace = true, features = ["v4"] }
 zeroize = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { workspace = true, features = ["NSProcessInfo"] }
 security-framework = { workspace = true }
 
 [dev-dependencies]
