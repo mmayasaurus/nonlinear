@@ -400,7 +400,7 @@ impl Store {
             writer.busy_timeout(BUSY_TIMEOUT)?;
             let folded = folded?;
             if !folded.0 {
-                self.home.log_was_emptied();
+                self.home.note_log();
             }
             Ok(folded)
         };
