@@ -209,7 +209,7 @@ const usual: View = { ...usualView, finished: 'all' }
 const movedOn = new Map([['TST-15', 3], ['TST-12', 1]])
 
 /** What the list of every cycle is given. */
-function useList(rows: CycleProps['issues']['rows'], empty: ReactNode): CycleProps['issues'] {
+function useList(rows: CycleProps['issues']['rows'], empty: ReactNode): OverProps['issues'] {
   const [view, setView] = useState<View>({ ...usual, layout: from.get('layout') === 'board' ? 'board' : 'list' })
   return {
     label: 'Issues of this cycle', kept: 'Kept for this team', rows, known, view, onView: setView, usual, empty,
@@ -224,8 +224,8 @@ const cycleHrefs = { nowHref: '#now', nextHref: '#next', finishedHref: '#finishe
 function OneCycle(first: Partial<CycleGiven> & { alone?: boolean }) {
   const { alone, ...some } = first
   const [{ rows, ...given }] = useOthers<CycleGiven>({ today, cycle: running, flow: cycleFlow, came, next: { cycle: after, planned: 16 }, usual: [9, 14], rows: inCycle, ...some })
-  const list = useList(rows, <Empty title="Nothing is in this cycle yet" icon="cycle" />)
-  return <CycleNow {...given} {...(alone ? { nowHref: '#now' } : cycleHrefs)} {...{ onShow, onShowIssues, off }} issues={{ ...list, movedOn }} />
+  const list = useList(rows, null)
+  return <CycleNow {...given} {...(alone ? { nowHref: '#now' } : cycleHrefs)} {...{ onShow, onShowIssues, off }} onChoose={() => { called('onChoose') }} issues={{ ...list, movedOn }} />
 }
 
 type NextGiven = Pick<Parameters<typeof CycleNext>[0], 'today' | 'cycle' | 'running' | 'usual'> & { rows: CycleProps['issues']['rows'] }

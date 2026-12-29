@@ -107,7 +107,9 @@ test('while Nonlinear doesn’t answer a goal still folds, and nothing else happ
 
 test('without an initiative it says what one is, and the way to look at it has no choice', async ({ page }) => {
   await open(page, 'RoadmapNone')
-  await expect(page.getByRole('heading', { name: 'No initiative yet' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No initiatives yet' })).toBeVisible()
+  await enter(page, 'New initiative')
+  expect(await called(page)).toEqual(['onNew'])
   await expect(page.getByRole('radio')).toHaveCount(0)
   await open(page, 'RoadmapDeep')
   await expect(page.getByRole('radio')).toHaveCount(0)

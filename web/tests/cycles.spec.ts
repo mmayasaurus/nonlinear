@@ -69,6 +69,10 @@ test('a cycle that somebody empties says that nothing is in it any more', async 
   await expect(now(page)).toContainText('Nothing is in it any more.')
   await open(page, 'CycleNowEmpty')
   await expect(now(page)).toContainText('Nothing is in it yet.')
+  await expect(page.getByRole('heading', { name: 'Nothing is in this cycle yet' })).toBeVisible()
+  await expect(page.locator('main')).toContainText('Choose what you want to see done by December 20.')
+  await enter(page, 'Choose issues…')
+  expect(await called(page)).toEqual(['onChoose'])
 })
 
 test('today is the day of the workspace, and not that of the Mac', async ({ page }) => {

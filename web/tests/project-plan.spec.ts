@@ -315,7 +315,9 @@ test('an update keeps apart what somebody said, the words, and what was counted'
   expect(await called(page)).toEqual(['onShowIssues Added, December 7 to 13: TST-41, TST-42', 'onWriteUpdate'])
   await open(page, 'ProjectPlanNew')
   await expect(update).toContainText('No update yet.')
-  await expect(steps(page)).toContainText('No steps yet.')
+  await expect(steps(page).getByRole('heading', { name: 'No steps yet' })).toBeVisible()
+  await enter(page, 'Add a step')
+  expect(await called(page)).toEqual(['onAddStep'])
 })
 
 const pick = async (page: Page, what: string, choice: string) => {

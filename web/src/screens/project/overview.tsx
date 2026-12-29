@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
+import { Empty } from '../../parts/empty.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
@@ -95,10 +96,14 @@ function Inside(props: OverviewProps) {
             <div className="course-head">
               <h2>Steps</h2>
               {steps.length > 0 && <span className="plan-quiet">{number(steps.filter(isFinished).length)} of {number(steps.length)} finished</span>}
-              <Button look="quiet" size="small" icon="plus" off={off} onPress={onAddStep}>Add a step</Button>
+              {steps.length > 0 && <Button look="quiet" size="small" icon="plus" off={off} onPress={onAddStep}>Add a step</Button>}
             </div>
             {steps.length === 0
-              ? <p className="plan-quiet">No steps yet. A step is a part of the project that can be finished by itself.</p>
+              ? (
+                <Empty title="No steps yet" icon="list" actions={<Button off={off} onPress={onAddStep}>Add a step</Button>}>
+                  Steps are the parts of a project that are finished one after the other. Your agents do the present one first.
+                </Empty>
+              )
               : <ol className="steps" ref={lines}>{steps.map((step) => <Step key={step.id} step={step} today={today} isHere={step.id === here} onShow={onShow} off={off} />)}</ol>}
             {isPlanned && waits.length > 0 && (
               <p className="overview-agents plan-quiet">

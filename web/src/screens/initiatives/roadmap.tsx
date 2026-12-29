@@ -13,7 +13,7 @@ import { Screen } from '../panes/panes.tsx'
 import type { DueBy, HealthSaid, Initiative, PlannedProject, Scope } from '../planning/made-of.ts'
 import { HealthWord, Progress, SaidBy, SMALL, Ways, type OnShow, type Way } from '../planning/pieces.tsx'
 import { dueWords, isFinished, withHealth } from '../planning/words.ts'
-import { Explained } from '../usage/explained.tsx'
+import { About } from '../said/about.tsx'
 import { useNarrow } from '../usage/narrow.ts'
 import { roadmap, summed, type RoadLine } from './arrange.ts'
 import './roadmap.css'
@@ -54,10 +54,12 @@ export function Roadmap({ initiatives, projects, today, folded, onFold, ways, on
   const count = projects.filter(({ project }) => inOne.has(project.id)).length
   const make = <Button icon="plus" off={off} onPress={onNew}>New initiative</Button>
   return (
-    <Screen title="Roadmap" sub={initiatives.length > 0 && `${many(initiatives.length, 'initiative')}, ${many(count, 'project')}`} right={make}>
+    <Screen title="Roadmap" sub={initiatives.length > 0 && `${many(initiatives.length, 'initiative')}, ${many(count, 'project')}`} {...(initiatives.length > 0 && { right: make })}>
       {initiatives.length === 0 ? (
         <div className="roadmap-empty">
-          <Empty title="No initiative yet" icon="goal">An initiative is a goal that is bigger than one project. It holds the projects that lead there.</Empty>
+          <Empty title="No initiatives yet" icon="goal" actions={<Button off={off} onPress={onNew}>New initiative</Button>}>
+            An initiative is a goal that is bigger than one project. It pays once you have more projects than fit on one screen.
+          </Empty>
         </div>
       ) : (
         <>
@@ -66,9 +68,9 @@ export function Roadmap({ initiatives, projects, today, folded, onFold, ways, on
             <div className="road-heads road-columns">
               <span>
                 Initiative{' '}
-                <Explained what="What an initiative is">
-                  <p><strong>An initiative</strong> is a goal that is bigger than one project. It holds projects, and smaller goals below it. A project can be part of two.</p>
-                </Explained>
+                <About what="What an initiative is">
+                  An initiative is a goal that is bigger than one project. It holds projects, and smaller goals below it. A project can be part of two.
+                </About>
               </span>
               <span>How it is going</span>
               <span>Done</span>

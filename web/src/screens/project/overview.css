@@ -42,6 +42,11 @@
     padding-right: 2px;
   }
 
+  /* It stands within a page that is about more. */
+  .overview .empty h2 {
+    margin-top: 10px;
+    font-size: 17px;
+  }
   .steps {
     margin-top: 4px;
     border-bottom: 1px solid var(--line);

@@ -2,6 +2,7 @@ import { useState, type ComponentProps, type ReactNode } from 'react'
 import { dayInWords } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { daysTo } from '../../parts/days.ts'
+import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
@@ -12,9 +13,8 @@ import { useGoesToItsLine } from '../../parts/to-its-line.ts'
 import { Issues } from '../issues/issues.tsx'
 import { Course, TableButton } from '../planning/course.tsx'
 import type { Came, Cycle, Flow } from '../planning/made-of.ts'
-import { Counting, Progress, SMALL, type OnShow, type OnShowIssues } from '../planning/pieces.tsx'
+import { AboutCycles, Counting, Progress, SMALL, type OnShow, type OnShowIssues } from '../planning/pieces.tsx'
 import { between, daysLeft, howUsual, range } from '../planning/words.ts'
-import { Explained } from '../usage/explained.tsx'
 import { useNarrow } from '../usage/narrow.ts'
 import '../panes/panes.css'
 import './cycles.css'
@@ -39,7 +39,9 @@ export interface CycleNowProps extends CycleHrefs {
   /** The least and the most that were done in one of the last three. `null`: not known yet. */
   usual: readonly [number, number] | null
   /** The list, as it stands everywhere else, with the issues of this cycle. */
-  issues: Omit<ComponentProps<typeof Issues>, 'beside' | 'above' | 'off' | 'today'>
+  issues: Omit<ComponentProps<typeof Issues>, 'beside' | 'above' | 'off' | 'today' | 'empty'>
+  /** Opens the issues that could be put into it. */
+  onChoose: () => void
   /** Like "2026-12-26": the day that it is for the whole workspace, and not that of the Mac. */
   today: string
   onShow: OnShow
@@ -77,9 +79,7 @@ export function CycleFrame({ tabs, page, children }: { tabs: readonly PageTab[];
           title={
             <>
               Cycles{' '}
-              <Explained what="What a cycle is">
-                <p><strong>A cycle</strong> is a short time with a beginning and an end. You choose what you want to see done by then. What isn’t done moves on to the next one.</p>
-              </Explained>
+              <AboutCycles />
             </>
           }
         />
@@ -97,13 +97,18 @@ export function OneCycle({ children }: { children: ReactNode }) {
 }
 
 function Inside(props: CycleNowProps) {
-  const { next, issues, today, off } = props
+  const { cycle, next, issues, today, onChoose, off } = props
   const [isNarrow, watch] = useNarrow(SMALL)
   return (
     <OneCycle>
       <div ref={watch} className="cycle-room" data-above={isNarrow || undefined}>
         <Issues
           {...issues}
+          empty={
+            <Empty title="Nothing is in this cycle yet" icon="cycle" actions={<Button off={off} onPress={onChoose}>Choose issues…</Button>}>
+              Choose what you want to see done by {dayInWords(cycle.ends_on, today, 'plain')}.
+            </Empty>
+          }
           today={today}
           {...(off !== undefined && { off })}
           beside={
