@@ -497,7 +497,7 @@ test('a project that is over is neither waited for nor waits', async ({ page }) 
   await expect(facts.nth(4)).toHaveText(/Pull requests$/)
   await page.getByRole('button', { name: /Waits for$/ }).focus()
   await page.keyboard.press('Enter')
-  await page.getByRole('option', { name: 'Pull requests' }).click()
+  await page.getByRole('option', { name: 'Pull requests' }).press('Enter')
   await expect.poll(() => called(page)).toEqual(['onWaitsFor 4 on', 'onWaitsFor 4 off'])
 })
 
