@@ -219,18 +219,17 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
   const isAll = chosen.length === items.length
   const isSure = typed.trim().toLowerCase() === WORD
   const cantRemove = !isSure || chosen.length === 0
-  // Unlike the list of drafts, the buttons stay in place when they lose focus.
-  const previous = useRef({ cantRemove, isRemoving })
+  // The button stays when it goes off, but loses the focus: in WebKit at once or a moment later.
+  // While it removes, it is on and has it.
+  const couldRemove = useRef(false)
   useLayoutEffect(() => {
-    const was = previous.current
-    previous.current = { cantRemove, isRemoving }
-    const turnedOff = (cantRemove && !was.cantRemove) || (isRemoving && !was.isRemoving)
-    if (!turnedOff) return
+    const could = couldRemove.current
+    couldRemove.current = !cantRemove
     const has = document.activeElement
-    if (has && has !== document.body) return
-    if (cantRemove) restKeys()
+    if (!could || !cantRemove || (has && has !== document.body && !has.matches(':disabled'))) return
+    restKeys()
     dialog.current?.focus()
-  }, [cantRemove, isRemoving])
+  }, [cantRemove])
   const untilDay = useClock((now) => (until === null ? '' : when(until, now, 'plain')))
   // While it removes, what is ticked is what goes. Nothing can be added to it.
   const busy = off ?? (isRemoving ? 'Not while these are being removed' : undefined)

@@ -1143,11 +1143,13 @@ test.describe('the trash', () => {
     await expect(ask(page)).toHaveCount(0)
   })
 
-  test('a pointer press that turns off Keep everything leaves the keys in the dialog', async ({ nonlinear, openWindow }) => {
+  test('a yes by pointer keeps the keys in the dialog while it removes', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     await throwAway(nonlinear, id)
     await draft(nonlinear, id, 'comment')
     const page = await openWindow({ path: '/trash', mayComplain: true })
+    // Once the pointer has moved, a press on new words doesn't rest.
+    await page.mouse.move(5, 5)
     await askAboutOne(page)
     const box = aboutDrafts(page)
     const answer = await holdFirst(page, 'empty_trash', { reaches: false })
@@ -1157,7 +1159,7 @@ test.describe('the trash', () => {
     await expect(keep).toBeFocused()
     await box.getByRole('button', { name: 'Remove them too' }).click()
     await expect(keep).toBeDisabled()
-    await expect(box).toBeFocused()
+    await expect(box.locator('.button-danger')).toBeFocused()
     await box.getByRole('button', { name: 'Tick none' }).hover()
     await expect(page.getByRole('tooltip')).toContainText('Not while these are being removed')
     await page.keyboard.press('Escape')
