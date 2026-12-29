@@ -1,7 +1,8 @@
 //! What somebody without a key can hold at our carrier, and that nobody with one ever notices.
-use super::Ours;
-use super::sockets::{connect, door, upgraded};
+use super::sockets::{connect, door, ended, opened, upgraded};
+use super::{Ours, over_http};
 use nonlinear_carrier::{AppFiles, Settings};
+use nonlinear_server::carry::Carrier;
 use nonlinear_wire::carry::{AtDoor, News, bundle};
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
@@ -527,6 +528,35 @@ fn every_device_that_heard_open_stays_while_strangers_come_and_go() {
         line.send(Message::text("here")).unwrap();
         assert_eq!(line.read().unwrap(), Message::text("here"));
     }
+}
+
+#[test]
+fn too_few_bytes_for_one_request_are_refused_at_the_start() {
+    let folder = TempDir::new().unwrap();
+    let home = nonlinear_wire::carry::DoorKey::random().unwrap();
+    std::fs::write(folder.path().join("homes"), String::from(home.hash())).unwrap();
+    for few in ["1", "16383"] {
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_kit-carrier"))
+            .env_clear()
+            .env("CARRIER_HOMES", folder.path().join("homes"))
+            .env("CARRIER_STRANGER_BYTES", few)
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = String::new();
+        let mut lines = std::io::BufReader::new(child.stderr.take().unwrap());
+        std::io::BufRead::read_line(&mut lines, &mut said).unwrap();
+        // If it did start, it would never end by itself.
+        let _ = child.kill();
+        assert!(!child.wait().unwrap().success());
+        assert!(said.contains("at least 16384"), "{few}: {said}");
+    }
+    // The smallest value that is let through is enough for somebody with a key.
+    let ours = Ours::with_limits(None, |s| s.stranger_bytes = Some(16 * 1024));
+    over_http(&ours.address).about(&ours.home).unwrap();
+    let (mut line, _) = opened(&ours);
+    line.close(None).unwrap();
+    ended(&mut line);
 }
 
 #[test]

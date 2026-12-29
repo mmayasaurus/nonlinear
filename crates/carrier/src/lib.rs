@@ -46,7 +46,32 @@ pub struct Settings {
     pub app: Option<AppFiles>,
 }
 
+/// The least that `stranger_bytes` can be: the head of one request.
+pub const STRANGER_BYTES_LEAST: u64 = progress::HEAD_MOST;
+
 impl Settings {
+    /// Why a carrier can't start with these.
+    pub fn check(&self) -> Result<(), String> {
+        if self.limits.allowance.len() + usize::from(self.requests_a_day.is_some())
+            > nonlinear_wire::carry::ALLOWANCES_MOST
+        {
+            return Err("Give at most 100 allowances, including the daily request limit.".into());
+        }
+        if self.queue == 0 || self.queue > tokio::sync::Semaphore::MAX_PERMITS {
+            return Err("Choose a queue size that fits in memory.".into());
+        }
+        if self
+            .stranger_bytes
+            .is_some_and(|n| n < STRANGER_BYTES_LEAST)
+        {
+            return Err(format!(
+                "Set CARRIER_STRANGER_BYTES to at least {STRANGER_BYTES_LEAST}. \
+                 A single request may need that much."
+            ));
+        }
+        Ok(())
+    }
+
     pub fn new(homes: Vec<KeyHash>) -> Settings {
         Settings {
             homes,
@@ -83,20 +108,9 @@ pub async fn serve(
     settings: Settings,
     stop: impl Future<Output = ()>,
 ) -> io::Result<()> {
-    if settings.limits.allowance.len() + usize::from(settings.requests_a_day.is_some())
-        > nonlinear_wire::carry::ALLOWANCES_MOST
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Give at most 100 allowances, including the daily request limit.",
-        ));
-    }
-    if settings.queue == 0 || settings.queue > tokio::sync::Semaphore::MAX_PERMITS {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Choose a queue size that fits in memory.",
-        ));
-    }
+    settings
+        .check()
+        .map_err(|why| io::Error::new(io::ErrorKind::InvalidInput, why))?;
     let app = Arc::new(door::App::new(settings));
     let router = Router::new().fallback(door::door).with_state(app.clone());
     let listening = progress::Listening::new(

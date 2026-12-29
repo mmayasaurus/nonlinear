@@ -70,6 +70,7 @@ fn run() -> Result<(), String> {
     settings.queue = limit("CARRIER_QUEUE", Some(settings.queue as u64))?
         .and_then(|n| usize::try_from(n).ok())
         .ok_or("Give CARRIER_QUEUE a size. A slow reader needs a bounded queue.")?;
+    settings.check()?;
     if let Some(folder) = env::var_os("CARRIER_APP") {
         let files = AppFiles::read(Path::new(&folder)).map_err(|error| {
             format!("The phone's app in CARRIER_APP can't be read. Details: {error}")

@@ -27,7 +27,7 @@ hand it out too. These settings also work in the Rust program.
 | `CARRIER_QUEUE` | 32 | Room messages waiting for one reader. The separate queue for replies has the same size |
 | `CARRIER_PATIENCE` | 10 | Seconds to show the keys, finish an HTTP request head, or resume a message partway through |
 | `CARRIER_STRANGERS` | 128 | Connections waiting to show a key across this carrier. With no room left, the one that has done the least for the longest goes |
-| `CARRIER_STRANGER_BYTES` | 4194304 | Bytes held together by connections that haven't shown a key yet |
+| `CARRIER_STRANGER_BYTES` | 4194304 | Bytes held together by connections that haven't shown a key yet. At least 16384 |
 | `CARRIER_ANSWER` | 30 | Seconds in which somebody without a key may take no byte of an answer, such as a file of the app |
 | `CARRIER_MESSAGE` | 3600 | Seconds to finish one message, even if bytes keep coming |
 | `CARRIER_SLOW` | 10 | Seconds a write may be blocked since the last byte went out |
