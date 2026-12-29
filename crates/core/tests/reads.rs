@@ -1766,3 +1766,33 @@ fn the_settings_of_a_team_know_how_many_issues_a_status_and_a_label_have() {
         Err(CoreError::NotFound(_))
     ));
 }
+
+/// Only its row is left then, and that is still marked as being in the trash.
+#[test]
+fn what_was_removed_for_good_is_in_no_number_and_its_project_shows_no_line() {
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Mine"))
+        .unwrap();
+    owner_learns(&b, "rule", "Be kind.", Some(project));
+    let everywhere = owner_learns(&b, "rule", "Be quick.", None);
+    let gone = b.issue("Card the fleece");
+    b.issue("Dye the wool");
+    let project = project.to_string();
+    for (kind, id) in [(TrashKind::Issue, &gone), (TrashKind::Project, &project)] {
+        b.store.trash(&owner_ctx(), kind, id).unwrap();
+        let one = TrashId {
+            kind,
+            id: id.clone(),
+        };
+        let shown = nonlinear_core::testing::shown(&b.store, slice::from_ref(&one));
+        assert!(b.store.empty_trash(&owner_ctx(), &shown).unwrap().finished);
+    }
+    let settings = b.store.in_settings("TST").unwrap();
+    let all: u32 = settings.statuses.iter().map(|one| one.issues).sum();
+    assert_eq!(all, 1);
+    let lines = b.store.brain(None, None, 10).unwrap().lines;
+    let lines: Vec<i64> = lines.iter().map(|line| line.id).collect();
+    assert_eq!(lines, [everywhere]);
+}

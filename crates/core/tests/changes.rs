@@ -19,14 +19,14 @@ use common::edited::{
 use common::edits::basics;
 use common::kinds::all_kinds;
 use common::{
-    DAY, Step, World, create, led_by, link, new_issue, newest_event, parts, question, row_id,
-    see_a_pull, seed, step,
+    DAY, MINUTE, Step, World, create, led_by, link, new_issue, newest_event, parts, question,
+    row_id, see_a_pull, seed, step,
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     AccountMove, Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow,
-    NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows, Sign, SignOn,
-    Spot, Start, Store, TrashKind, Trouble, WhichAccount,
+    NewAccount, NewCrew, NewHandoff, Newest, Part, ProofFile, PullState, QUIET, Report, Rows, Sign,
+    SignOn, Spot, Start, Store, TrashKind, Trouble, WhichAccount,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -104,6 +104,39 @@ fn the_newest_event_is_named_as_its_line_of_the_history_names_it() {
     // And when it is asked up to that number, as a window does after a start.
     let again = &b.store.history(None, Some(newest.event + 1), 1).unwrap()[0];
     assert_eq!((again.at, &again.what), (newest.at, &newest.what));
+}
+
+/// The same number can be another event in other data, such as a backup that was put back and
+/// has gone on since. A window that takes it for its own would send its changes there.
+#[test]
+fn an_event_is_there_only_with_its_own_time_and_kind() {
+    let b = Bench::quick();
+    b.issue("An issue");
+    let seen = b.store.newest().unwrap();
+    b.pass(MINUTE);
+    b.issue("Another");
+    assert!(b.store.has_event(&seen).unwrap());
+    let others = [
+        Newest {
+            at: seen.at + 1,
+            ..seen.clone()
+        },
+        Newest {
+            what: "issue.title".into(),
+            ..seen.clone()
+        },
+        Newest {
+            event: seen.event + 1,
+            ..seen.clone()
+        },
+        Newest {
+            event: newest_event(&b) + 1,
+            ..seen
+        },
+    ];
+    for other in others {
+        assert!(!b.store.has_event(&other).unwrap(), "{other:?}");
+    }
 }
 
 #[test]
