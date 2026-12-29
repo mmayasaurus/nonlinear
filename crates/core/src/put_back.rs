@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::backup_files::Lacking;
+use crate::backup_files::{Lacking, ReadParts};
 use crate::backup_notices::{About, raise};
 use crate::claims::{self, end_all_after_going_back};
 use crate::cut_off::from_when;
@@ -194,6 +194,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     )?;
     // A pending second copy from the backup's day is not under way after this restore.
     Lacking::set_pending(&step_tx, None)?;
+    ReadParts::forget(&step_tx)?;
     settled.left_folders = crate::accounts::leave_folders_alone(step_tx.conn)?;
     match &way {
         Way::GoBack { safe_word, .. } => {

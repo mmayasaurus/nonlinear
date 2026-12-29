@@ -201,6 +201,13 @@ impl ReadParts {
         all.keep(tx)
     }
 
+    /// They say when the files of that day were read, and others can be there now.
+    pub(crate) fn forget(tx: &Tx) -> Result<(), CoreError> {
+        tx.conn
+            .execute("DELETE FROM settings WHERE key = ?1", [READ_PARTS_SETTING])?;
+        Ok(())
+    }
+
     pub(crate) fn clear_second(tx: &Tx) -> Result<(), CoreError> {
         let mut all = Self::of(tx.conn);
         if all.second.iter().any(Option::is_some) {

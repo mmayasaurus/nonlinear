@@ -806,6 +806,11 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
         })
         .unwrap();
 
+    // 6. When the attached files of that day were read, which the backup before noted.
+    p.store.back_up().unwrap();
+    let read_times = "SELECT count(*) FROM settings WHERE key = 'backup.read_parts'";
+    assert_eq!(count(&p.store, read_times), 1);
+
     // Make the backup holding all of the above.
     let snapshot = p.store.back_up().unwrap();
     let gh_between = gh_base + 30_000;
@@ -941,6 +946,8 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
             second_notices.is_empty(),
             "{label}: false pending notice: {second_notices:?}"
         );
+        // Other files can be there now, so nobody knows when they were read.
+        assert_eq!(count(store, read_times), 0, "{label}: read times");
         // `put_back` setting cleared.
         assert_eq!(
             count(
