@@ -33,9 +33,9 @@ export interface CrewProps extends Pick<FromStore, 'useAllDrafts' | 'write'> {
 }
 
 /** What somebody does now, in a word or two, and in which color. */
-export function doingSaid({ crew, work, on_shift, last_heard }: CrewMember, projects: CrewProps['projects']): { says: ReactNode; color: Color; needsYou: boolean } {
-  const now = doingNow(work, on_shift)
-  if (!on_shift) return { says: last_heard === null ? 'Hasn’t signed on yet' : <>Since <When at={last_heard} /></>, color: 'mut', needsYou: false }
+export function doingSaid({ crew, work, last_heard }: CrewMember, projects: CrewProps['projects']): { says: ReactNode; color: Color; needsYou: boolean } {
+  const now = doingNow(work, crew.on_shift)
+  if (!crew.on_shift) return { says: last_heard === null ? 'Hasn’t signed on yet' : <>Since <When at={last_heard} /></>, color: 'mut', needsYou: false }
   if (now.word === 'Waiting on you') return { says: 'Asks you something', color: 'ask', needsYou: true }
   if (now.word === 'Quiet' && last_heard !== null) return { says: <>Quiet for <Lasting since={quietSince(work.has) ?? last_heard} /></>, color: 'prog', needsYou: false }
   const [leads] = projects.filter(({ lead, state }) => lead === crew.name && state === 'started')
@@ -54,11 +54,11 @@ export function Crew({ around, members, saidOf, projects, useAllDrafts, write }:
     const [agent, issue] = [agentOf(about), issueOfComment(name)]
     return agent === null || issue === null || members.some(({ crew }) => crew.id === agent) ? null : `to an agent that isn’t in the crew any more, about ${issue}`
   }
-  const here = members.filter(({ on_shift }) => on_shift)
+  const here = members.filter(({ crew }) => crew.on_shift)
   const groups = [
     { id: 'needs_you', name: 'Needs you', all: here.filter((one) => doingSaid(one, projects).needsYou) },
     { id: 'at_work', name: 'At work', all: here.filter((one) => !doingSaid(one, projects).needsYou) },
-    { id: 'off_shift', name: 'Not on shift', all: members.filter(({ on_shift }) => !on_shift) },
+    { id: 'off_shift', name: 'Not on shift', all: members.filter(({ crew }) => !crew.on_shift) },
   ].filter(({ all }) => all.length > 0)
   return (
     <Place name="Crew" tab="crew" around={around}>
@@ -83,7 +83,7 @@ function Heard({ at }: { at: number }) {
 }
 
 function Member({ one, href, saidOf, projects }: { one: CrewMember; href: string } & Pick<CrewProps, 'saidOf' | 'projects'>) {
-  const { crew, on_shift, last_heard } = one
+  const { crew, last_heard } = one
   const { says, color } = doingSaid(one, projects)
   const row = mainOf(one)
   const [pull] = row?.pulls ?? []
@@ -94,7 +94,7 @@ function Member({ one, href, saidOf, projects }: { one: CrewMember; href: string
         <span className="member-first">
           <strong><Words>{crew.name}</Words></strong>
           <span className="member-does" data-loud={color !== 'mut' || undefined} style={{ color: `var(--${color})` }}>{says}</span>
-          {on_shift && last_heard !== null && <span className="row-when"><Heard at={last_heard} /></span>}
+          {crew.on_shift && last_heard !== null && <span className="row-when"><Heard at={last_heard} /></span>}
         </span>
         {row && (
           <span className="member-line">
