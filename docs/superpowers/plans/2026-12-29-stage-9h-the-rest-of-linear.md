@@ -117,7 +117,7 @@ agents           22 (3, 12a) and 23 (3), both before 6b's first real goal · 19 
 last             27 and 28 (9a) · 29 and 30 (9b) · 31 (3, 9c; our 4) · 32 (9c, 11d) · 33 (6a; our 5) · 34 (9d) · 35 (7a, 9e) · 36 (9e, 6a) · 37 (9e, 9f) ▸ 38
 ```
 
-2, 8, 10 and 11 change the tables or the rows, so they go one after another. **5 goes in before stage 4's Task 5,** which copies the form of `view.ts` as it finds it, **and 4 before 9b's Task 4,** which reads commits with the same words. Never more than four builders at once, with all stages.
+2, 8, 10 and 11 change the tables or the rows, so they go one after another. **5 goes in before stage 4's Task 5,** which copies the form of `view.ts` as it finds it, **and 4 before stage 3's Task 4,** whose links take its kinds, and before 9b's Task 4, which reads commits with the same words. Never more than four builders at once, with all stages.
 
 ### Task 1: Correct this plan, and draw
 

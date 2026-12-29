@@ -13,7 +13,7 @@
 **In plain words, for the owner:** you get the Appearance page you were shown. You can change any color, and Nonlinear tells you if something gets hard to read and can fix it for you. Each part of the app can have its own font, also one you add yourself. You can see your issues on a calendar, in a table, on a timeline, and on a map that shows what waits for what. You can keep views you like, add fields of your own, and put an issue away until a date. From any app on your Mac, one key combination opens a small window where you write down a new issue or find an old one.
 
 ## Held against the code on 2026-12-26
-Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on the branch of 1b's Task 8a, the pages of Preferences, the list and board, the core with undo and trash, and the app. None of that was merged when this was written, so look again before starting. For Tasks 7a and 7b that was done on 2026-12-28, and the two rows about a theme and about contrast, and the tasks themselves, say how it is now.
+Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on the branch of 1b's Task 8, the pages of Preferences, the list and board, the core with undo and trash, and the app. None of that was merged when this was written, so look again before starting. For Tasks 7a and 7b that was done on 2026-12-28, and the two rows about a theme and about contrast, and the tasks themselves, say how it is now.
 
 | What | How it is now | What this stage has to open up |
 |---|---|---|
@@ -24,7 +24,7 @@ Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on 
 | **The look** | `Look { theme, mode, font }`, `worn` and `useLook` in `theme/look.ts`. It comes from the preferences and is given back whole by `PreferencesLook`, where the row height is beside it | It grows by icons, fonts and own colors. `look.ts` is changed, not created |
 | **Keeping it** | `WindowOp::SetPref`, free JSON up to 200 KB; the history says only which one. The core refuses to take back a setting | A look is checked by the core before it is kept (Task 6). "Undo" on the page gives the look from before again |
 | **`Filter` and `View`** | In TypeScript only, `screens/issues/view.ts`, kept as the preference `view.<place>`. `arrange(rows, view, today, known)` | They aren't in `crates/wire`. Task 5 writes them there, in exactly this form |
-| **Files that must stay** | Two functions: `files_in_use` in `files.rs` for the backups, `needed` in `sent.rs` for the clearing | Fonts have to be in both (Task 6) |
+| **Files that must stay** | `FileTable` in `files.rs` names every table with a stored file, for the backups; `backup_needs.rs` reads them by their index; `IS_NAMED` in `sent.rs` is for the clearing | Fonts have to be in all three (Task 6) |
 | **From the app to the page** | `go` in `crates/app/src/app.rs` sends the event `nonlinear:go` with an address, by `eval`. It works, and the app's tries go over it | One row less for the trial (Task 2). "Use the built-in look" goes the same way |
 
 **The licenses, looked at on 2026-12-26, at the makers' own places.** All can stay, and what we do with them is allowed.
@@ -162,14 +162,14 @@ docs/notes/stage-4-trial.md, docs/notes/stage-4-results.md
 |---|---|---|
 | 1, drawings | `docs/mockups/` | nothing |
 | 2, the trial | the scratch folder, one note | a quiet Mac; for the parts in the app, 1b's Task 7 on main |
-| 7a, rules and themes | `web/src/theme/` | 1b's Task 8a on main; for the two new themes, the owner's yes |
+| 7a, rules and themes | `web/src/theme/` | 1b's Task 8 on main; for the two new themes, the owner's yes |
 | 7b, own colors that can be read | new files in `web/src/theme/`, one package | 7a |
-| 8a, icon sets | `web/src/icons/`. `<Icon name="…">` stays as it is, so no screen changes | 1b's Task 8a on main |
+| 8a, icon sets | `web/src/icons/`. `<Icon name="…">` stays as it is, so no screen changes | 1b's Task 8 on main |
 | 6, only the reading of a font file | one new file, `crates/core/src/fonts.rs`, one package | nothing |
 | 11, 12, 13, only their pure functions | new files | 1b's Task 9 on main (`arrange` and its `Group`) |
 | 15, only `lines` | one new file in `crates/app` | 1b's Tasks 7 and 12 on main |
 
-The core tasks wait for 1b's Task 20, because from then on tables change by numbered files. 8b and 8c wait for 1b's Tasks 8b, 8c and 17: they change what those build.
+The core tasks wait for 1b's Task 20, because from then on tables change by numbered files. 8b and 8c wait for 1b's Tasks 8 and 17: they change what those build.
 
 **Beside stages 2 and 3 and the canvas.** Checked against the first versions of their three plans on 2026-12-26; check again before starting.
 
@@ -274,7 +274,7 @@ rows_with_five_fields_each_come_in_under_150_ms()
 - [ ] **Step 2: Implement, run, commit.** Expected: 10 passed. Only the owner reacts in this stage; agents see it. Views, favorites and their folders get `whose` in their tables from the start, and a reaction says who as an author is written, so 9f (Tasks 7b and 8) adds people without a new table. `git commit -m "core, non: add saved views, favorites and reactions"`
 
 ### Task 6: Core and server: looks and font files
-**Files:** Create: `crates/core/src/{looks,fonts}.rs`, `crates/wire/src/looks.rs`, `NNNN_looks.sql`. Modify: `crates/core/src/{files,sent,trash,trash_list,prefs,undo_rules}.rs`, `crates/server/src/pages.rs`, and for Step 4 `crates/wire/src/phone.rs`, `crates/core/src/{phone_copy,phone_mail}.rs`, `web/src/phone/`. Test: `crates/core/tests/look.rs` (there is a `looks.rs` already, about something else), `crates/server/tests/pages.rs`
+**Files:** Create: `crates/core/src/{looks,fonts}.rs`, `crates/wire/src/looks.rs`, `NNNN_looks.sql`. Modify: `crates/core/src/{files,backup_needs,sent,trash,trash_list,emptying,prefs,undo_rules}.rs`, `crates/server/src/pages.rs`, and for Step 4 `crates/wire/src/phone.rs`, `crates/core/src/{phone_copy,phone_mail}.rs`, `web/src/phone/`. Test: `crates/core/tests/look.rs` (there is a `looks.rs` already, about something else), `crates/server/tests/pages.rs`
 
 **Interfaces — Produces:**
 ```rust
@@ -286,14 +286,15 @@ pub struct SavedLook { pub id: i64, pub name: String, pub look: Look }
 pub enum Job { App, Head, Side, List, Docs, Button, Code }                // the seven of 1b; one that is missing follows App, Code its own
 pub enum FontRef { Built(String), Own(i64) }                              // "mac" is one of the built-in names
 pub struct OwnFont { pub id: i64, pub name: String, pub files: Vec<FontFile> }
-pub struct FontFile { pub sha: String, pub weight: (u16, u16), pub italic: bool }   // a variable font has a range
+pub struct FontFile { pub sha: String, pub size: u64, pub weight: (u16, u16), pub italic: bool }   // a variable font has a range
+// font_files(id, font_id, sha, size, weight_from, weight_to, italic), with the index fonts_by_sha;   FileTable::Fonts
 OwnerOp::{SetLook(Look), SaveLook { id: Option<i64>, name, look }, AddFont { sha, file_name }, RenameFont { id, name }}
 TrashKind::{Look, Font};  Part::Looks;  Basics gets looks and fonts
 ```
 The look that is on stays a preference: `SetLook` checks it and keeps it under the one name `look`, so every window hears of it as of any other (`Part::Prefs`). From then on `SetPref` refuses that name. What was saved under a name are rows, because a preference that is written over is gone. *If the owner wants themes of their own beside looks:* one more kind, `OwnTheme { id, name, base, sides }`, with `SaveTheme` and `TrashKind::Theme`, and `Look::theme` can name it.
 - [ ] **Step 1: The reading of a font file, by itself** (it waits for nothing): `read_font(bytes: &[u8]) -> Result<ReadFont { family, weight, italic }, CoreError>` with skrifa, pure. Tests: the three TTF files in `web/fonts/` (Lexend, Nunito, JetBrains Mono) give their names and ranges; the five WOFF2 files there, a collection (`.ttc`), a text file and an empty one are refused in plain words; one cut off in the middle and 1,000 with random bytes changed are refused or read, and nothing panics.
-- [ ] **Step 2: Write the failing tests:** 1b's single preferences (theme, light or dark, the app's font, row height) become a `Look` with nothing lost; a color that isn't `#rrggbb`, an unknown color or job is refused, a theme or icon set that is unknown (from a newer version) is kept and shown as the usual one; files of one family become one font; a font of 21 MB is asked about before it is kept, and kept after the press; **a font's file is in every backup and survives the clearing** (`files_in_use` and `sent::needed` both name it, also while the font is in the trash); a font that a look uses can go in the trash, and the look says so and shows the usual one; when the trash is emptied, the file goes only if no attachment has the same; an agent can neither add a font nor change a look; a backup put back brings the look, the saved ones and the fonts along; the page comes with the right colors at once.
-- [ ] **Step 3: Implement, run.** A font is sent as every file is (`PUT /v1/blobs`, then `AddFont` with its hash) and fetched with `GET /v1/blobs/{sha}` and the key, so the door gets no new address. The server writes `data-theme`, `data-font` and `data-icons` into the page (1b's Task 8b does the first two) and hands out `/assets/look.css`, made from the look: a block for own colors, so that no wrong ones flash up. It is a file, because the page's policy refuses styles inside of the page. In it stand only names from our own list and values that are `#` and six hexadecimal digits. The history has one event for each pause of half a second, not for each step of a slider, and it says what changed.
+- [ ] **Step 2: Write the failing tests:** 1b's single preferences (theme, light or dark, the app's font, row height) become a `Look` with nothing lost; a color that isn't `#rrggbb`, an unknown color or job is refused, a theme or icon set that is unknown (from a newer version) is kept and shown as the usual one; files of one family become one font; a font of 21 MB is asked about before it is kept, and kept after the press; **a font's file is in every backup and survives the clearing** (`FileTable::Fonts` and `sent::IS_NAMED` name it, also while the font is in the trash), and a backup from before this table can still be read; a font that a look uses can go in the trash, and the look says so and shows the usual one; when the trash is emptied, the file goes only if no attachment has the same; an agent can neither add a font nor change a look; a backup put back brings the look, the saved ones and the fonts along; the page comes with the right colors at once.
+- [ ] **Step 3: Implement, run.** A font is sent as every file is (`PUT /v1/blobs`, then `AddFont` with its hash) and fetched with `GET /v1/blobs/{sha}` and the key, so the door gets no new address. The server writes `data-theme`, `data-font` and `data-icons` into the page (1b's Task 8 does the first two) and hands out `/assets/look.css`, made from the look: a block for own colors, so that no wrong ones flash up. It is a file, because the page's policy refuses styles inside of the page. In it stand only names from our own list and values that are `#` and six hexadecimal digits. The history has one event for each pause of half a second, not for each step of a slider, and it says what changed.
 - [ ] **Step 4: The phone's part of this stage,** once stage 2 is in (its plan leaves it to this one): the look is in `Whole` and `Step`; a font file up to 6 MB is fetched with `Want`, as a picture is, and kept there; for a bigger one the phone takes a built-in font and says so; `PhoneOp::Snooze`, and what is snoozed is out of sight there too. Tests: `the_look_comes_along_and_a_font_over_6_mb_doesnt`, `an_issue_is_snoozed_from_the_phone`, `a_snooze_whose_time_is_over_when_the_mac_gets_it_changes_nothing`.
 - [ ] **Step 5: Commit.** `git commit -m "core, server: keep looks and the owner's fonts"`
 
