@@ -76,9 +76,10 @@ function useDraftsHere(first: Record<string, Draft> = {}): DraftsOver {
 }
 
 /** What a test says that somebody else did, as `gallery-others` with some of the props. */
-function useOthers<T extends object>(first: T): [T, (more: Partial<T>) => void] {
+function useOthers<T extends object>(first: T): [T, (more: Partial<T> | ((now: T) => Partial<T>)) => void] {
   const [given, setGiven] = useState(first)
-  const change = (more: Partial<T>) => { setGiven((now) => ({ ...now, ...more })) }
+  // A function for an answer that comes later: something else may have changed since the press.
+  const change = (more: Partial<T> | ((now: T) => Partial<T>)) => { setGiven((now) => ({ ...now, ...(typeof more === 'function' ? more(now) : more) })) }
   const take = useEffectEvent((event: Event) => { change((event as CustomEvent<Partial<T>>).detail) })
   useEffect(() => {
     const onEvent = (event: Event) => { take(event) }
@@ -125,7 +126,7 @@ function OneProject(first: Partial<ProjectGiven>) {
   })
   const { planned } = given
   useEffect(() => { window.planning = planned }, [planned])
-  const set = (more: Partial<typeof planned.project>) => { change({ planned: { ...planned, project: { ...planned.project, ...more } } }) }
+  const set = (more: Partial<typeof planned.project>) => { change(({ planned: now }) => ({ planned: { ...now, project: { ...now.project, ...more } } })) }
   const soon = (what: string) => () => { called(what) }
   return (
     <Around of={planned}>
@@ -147,7 +148,7 @@ function OneProject(first: Partial<ProjectGiven>) {
         }}
         onWaitsFor={(id, on) => {
           called('onWaitsFor', id, on ? 'on' : 'off')
-          return answer(() => { change({ planned: { ...planned, waits_for: on ? [...planned.waits_for, id] : planned.waits_for.filter((one) => one !== id) } }) })
+          return answer(() => { change(({ planned: now }) => ({ planned: { ...now, waits_for: on ? [...now.waits_for, id] : now.waits_for.filter((one) => one !== id) } })) })
         }}
       />
     </Around>
@@ -240,7 +241,7 @@ function OneNext(first: Partial<NextGiven>) {
       {...cycleHrefs}
       {...{ onShow, off }}
       issues={list}
-      onDays={(to, was) => { called('onDays', both(to), 'from', both(was)); return answer(() => { change({ cycle: { ...given.cycle, ...to } }) }) }}
+      onDays={(to, was) => { called('onDays', both(to), 'from', both(was)); return answer(() => { change(({ cycle }) => ({ cycle: { ...cycle, ...to } })) }) }}
       onBegin={() => { called('onBegin') }}
     />
   )
@@ -262,7 +263,7 @@ function OneOver(first: Partial<OverGiven>) {
       issues={useList(overRows, <Empty title="Nothing was done in it" icon="cycle" />)}
       cycleHref={(id) => `#cycle-${String(id)}`}
       issueHref={(id) => `#${id}`}
-      onTakeOut={(id) => { called('onTakeOut', id); return answer(() => { change({ moved: { ...given.moved, rows: given.moved.rows.filter((one) => one.id !== id) } }) }) }}
+      onTakeOut={(id) => { called('onTakeOut', id); return answer(() => { change(({ moved }) => ({ moved: { ...moved, rows: moved.rows.filter((one) => one.id !== id) } })) }) }}
     />
   )
 }
@@ -380,7 +381,7 @@ function OneTeam(first: Partial<TeamGiven>) {
 
 function OneRepeats(first: Partial<Pick<RepeatsProps, 'repeats' | 'templates'>>) {
   const [given, change] = useOthers<Pick<RepeatsProps, 'repeats' | 'templates'>>({ repeats, templates, ...first })
-  const with_ = (id: number, more: Partial<Repeating>) => { change({ repeats: given.repeats.map((one) => (one.id === id ? { ...one, ...more } : one)) }) }
+  const with_ = (id: number, more: Partial<Repeating>) => { change((now) => ({ repeats: now.repeats.map((one) => (one.id === id ? { ...one, ...more } : one)) })) }
   return (
     <Repeats
       {...given}
@@ -397,11 +398,11 @@ function OneRepeats(first: Partial<Pick<RepeatsProps, 'repeats' | 'templates'>>)
         called('onSave', JSON.stringify(draft), 'seen', seen?.id ?? 'none')
         const { template } = draft
         const as = { ...draft, name: given.templates.find(({ id }) => id === template)?.name ?? '', next_on: draft.first_on, is_template_in_trash: false, on: true }
-        return answer(() => { change({ repeats: seen ? given.repeats.map((one) => (one.id === seen.id ? { ...one, ...as } : one)) : [...given.repeats, { id: 99, open: null, ...as }] }) })
+        return answer(() => { change((now) => ({ repeats: seen ? now.repeats.map((one) => (one.id === seen.id ? { ...one, ...as } : one)) : [...now.repeats, { id: 99, open: null, ...as }] })) })
       }}
       onTurn={(id, on) => { called('onTurn', id, String(on)); return answer(() => { with_(id, { on }) }) }}
       onMakeNow={(id) => { called('onMakeNow', id); return answer(() => { with_(id, { open: { id: 'TST-90', since: today } }) }) }}
-      onTrash={(id) => { called('onTrash', id); return answer(() => { change({ repeats: given.repeats.filter((one) => one.id !== id) }) }) }}
+      onTrash={(id) => { called('onTrash', id); return answer(() => { change((now) => ({ repeats: now.repeats.filter((one) => one.id !== id) })) }) }}
     />
   )
 }
