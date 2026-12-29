@@ -23,6 +23,8 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
   const isAtEnd = useRef(true)
   /** How high everything was, and how much of it showed, when somebody last looked. */
   const size = useRef('')
+  /** How far down it was then. */
+  const top = useRef(0)
   const nearEnd = (at: HTMLElement) => hasNewest && at.scrollHeight - at.scrollTop - at.clientHeight <= NEAR
   const isNear = useEffectEvent(nearEnd)
   const seen = useEffectEvent(() => {
@@ -35,6 +37,11 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
     onMoved(now)
   }
   const be = useEffectEvent(goes)
+  /** Whoever scrolls up leaves the end, also if the browser hasn't said so yet. What grows never
+      leads up, and what shrinks leads to the end. */
+  const lookUp = useEffectEvent((at: HTMLElement) => {
+    if (at.scrollTop < top.current && !nearEnd(at)) goes(false)
+  })
 
   useLayoutEffect(() => {
     const at = box.current
@@ -44,13 +51,18 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
       if (isNear(at)) {
         be(true)
         seen()
-        // What has just grown is below, too, and nobody went anywhere: `grown` goes along with it.
+        // If something has just grown, the end is further down and nobody went anywhere: `grown` goes
+        // along with it.
       } else if (sizeOf(at) === size.current) be(false)
+      else lookUp(at)
+      top.current = at.scrollTop
     }
     const grown = new ResizeObserver(() => {
       if (sizeOf(at) === size.current) return
+      lookUp(at)
       if (isAtEnd.current) at.scrollTop = at.scrollHeight
       size.current = sizeOf(at)
+      top.current = at.scrollTop
       seen()
     })
     grown.observe(at)
@@ -68,10 +80,12 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
   useLayoutEffect(() => {
     const at = box.current
     if (!at) return
+    lookUp(at)
     if (wrote !== had.current) be(true)
     had.current = wrote
     if (isAtEnd.current) at.scrollTop = at.scrollHeight
     size.current = sizeOf(at)
+    top.current = at.scrollTop
   }, [wrote, last])
 
   useEffect(() => {
@@ -87,6 +101,7 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
       if (!at) return
       goes(nearEnd(at))
       size.current = sizeOf(at)
+      top.current = at.scrollTop
     },
   }
 }

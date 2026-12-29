@@ -384,7 +384,7 @@ function NamesList({ id, keys, marked, onTake, onMark, can, here }: ListProps & 
   }
   return (
     // The field keeps the keyboard, wherever in here somebody presses.
-    <div className="room-names" onPointerDown={(event) => { event.preventDefault() }} onMouseDown={(event) => { event.preventDefault() }}>
+    <div className="room-names" onMouseDown={(event) => { event.preventDefault() }}>
       {/* It scrolls, and the arrows go through it from the field. Tab in the field takes a name. */}
       <div ref={list} id={id} role="listbox" tabIndex={0} aria-label="Whom do you want to reach?" className="room-names-list">
         {group(null, can.special)}

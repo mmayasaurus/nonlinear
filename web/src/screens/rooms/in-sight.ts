@@ -41,9 +41,7 @@ export function useInSight(all: readonly Line[] = none) {
   const [from, setFrom] = useState<string | null>(null)
   const [now, setNow] = useState({ all, wrote: 0 })
   if (now.all !== all) {
-    const hasWritten = wroteSince(now.all, all)
-    setNow({ all, wrote: now.wrote + (hasWritten ? 1 : 0) })
-    if (hasWritten) setFrom(null)
+    setNow({ all, wrote: now.wrote + (wroteSince(now.all, all) ? 1 : 0) })
   }
   const { at, hasLater } = partOf(all, from)
   const lines = useMemo(() => all.slice(at, at + MOST), [all, at])

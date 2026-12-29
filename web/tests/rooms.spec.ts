@@ -786,6 +786,29 @@ for (const [name, anchor] of holding) {
   })
 }
 
+test('whoever scrolls up while the texts still grow isn’t taken back to the end', async ({ page }) => {
+  await open(page, 'room-everyone', { many: '200' })
+  await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+  // Something below grows in the same moment, before anybody could measure it.
+  await scrolls(page).evaluate((box) => {
+    box.scrollTop -= 400
+    const last = box.querySelector<HTMLElement>('.room-lines > li:last-child')
+    if (last) last.style.paddingBottom = '60px'
+  })
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  expect(await fromEnd(page)).toBeGreaterThan(400)
+  // The same if a message comes before the browser has said that somebody scrolled.
+  await scrolls(page).evaluate((box) => { box.scrollTop = box.scrollHeight })
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)))
+  await scrolls(page).evaluate((box) => {
+    window.dispatchEvent(new CustomEvent('gallery-do', { detail: 'agent-writes' }))
+    box.scrollTop -= 400
+  })
+  await expect(lines(page).last()).toContainText('Something new from agent-b.')
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  expect(await fromEnd(page)).toBeGreaterThan(400)
+})
+
 const seen = (page: Page) => page.evaluate(() => (window as unknown as { seen?: string[] }).seen ?? [])
 
 test('only what was on the screen is reported as seen', async ({ page }) => {
@@ -799,6 +822,16 @@ test('only what was on the screen is reported as seen', async ({ page }) => {
   expect((await seen(page)).at(-1)).toBe('room-everyone m100199')
   await scrolls(page).evaluate((box) => { box.scrollTop = box.scrollHeight })
   await expect.poll(async () => (await seen(page)).at(-1)).toBe('room-everyone m5001')
+  // Something else is looked at, and the room is only hidden: another tab of a project, for example.
+  const show = (how: string) => page.locator('main').evaluate((one: HTMLElement, now) => { one.style.display = now }, how)
+  await show('none')
+  await meanwhile(page, 'agent-writes')
+  await expect(page.locator('.room-lines [data-key="m5002"]')).toBeAttached()
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  expect((await seen(page)).at(-1)).toBe('room-everyone m5001')
+  await show('')
+  await expect.poll(async () => (await seen(page)).at(-1)).toBe('room-everyone m5002')
+  expect(await fromEnd(page)).toBeLessThan(2)
 })
 
 test('in a small window nothing of the first room is seen before somebody opens it', async ({ page }) => {
