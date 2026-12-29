@@ -155,6 +155,11 @@ test('findSettings finds pages and settings by name, way, and extra words, with 
     ['mac font', 'font'],
     ['font size', 'font'],
     ['text size', 'font'],
+    ['bigger text', 'font'],
+    ['larger text', 'font'],
+    ['smaller text', 'font'],
+    ['row spacing', 'row-height'],
+    ['backup location', 'where-backups-are'],
     ['dark theme', 'light-or-dark'],
     ['Light/dark', 'light-or-dark'],
     ['colour', 'theme'],
@@ -564,6 +569,15 @@ test('bringSetting waits while a page is loading, focuses when content arrives, 
     flushRaf()
     expect(active).toBe(frame3)
     expect(missing3).toEqual([])
+
+    // The page already has focus and the setting cannot take it.
+    const { frame, settingEl } = makeFrame({ loading: false, hasSetting: true })
+    active = frame
+    settingEl.focus = () => undefined
+    const missing: string[] = []
+    bringSetting(frame, { id: 'retired', name: 'Retired' }, (msg) => missing.push(msg))
+    flushRaf()
+    expect(missing).toEqual(['Retired isn’t on this page right now.'])
   } finally {
     vi.unstubAllGlobals()
   }

@@ -4,6 +4,7 @@ import { Icon } from '../../icons/icon.tsx'
 import { Logo, ProjectMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
+import { restKeys } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -316,7 +317,7 @@ export function nextAgentAfter(
 
 /** Agents currently on shift, shown at the foot of a sidebar. All agents share one stop for Tab,
     with Up/Down/Home/End moving between them. If the focused agent goes off shift, focus moves
-    to the agent now standing in its spot, or else to `returnTo` ("Waiting on you"). */
+    to the agent now standing in its spot, or else to `returnTo`. */
 export function AgentsOnShift({
   agents,
   returnTo,
@@ -340,6 +341,8 @@ export function AgentsOnShift({
       wasInside.current = false
       return
     }
+    // Enter may still be meant for the agent who just left.
+    restKeys()
     const nextId = nextAgentAfter(prev, agents, focusedId)
     if (nextId !== undefined) {
       const el = listRef.current?.querySelector<HTMLElement>(`a[data-agent-id="${String(nextId)}"]`)

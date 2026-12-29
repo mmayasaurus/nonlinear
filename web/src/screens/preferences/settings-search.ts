@@ -46,9 +46,9 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
       {
         id: 'font',
         name: 'Font',
-        words: ['typeface', 'text', 'font size', 'text size', 'reading', ...fonts.map(({ name }) => name)],
+        words: ['typeface', 'text', 'font size', 'text size', 'bigger', 'larger', 'smaller', 'reading', ...fonts.map(({ name }) => name)],
       },
-      { id: 'row-height', name: 'Height of a row', words: ['row height', 'roomy', 'compact', 'tight', 'density'] },
+      { id: 'row-height', name: 'Height of a row', words: ['row height', 'roomy', 'compact', 'tight', 'density', 'spacing'] },
     ],
   },
   backups: {
@@ -58,7 +58,7 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
       {
         id: 'where-backups-are',
         name: 'Where your backups are',
-        words: ['folder', 'finder', 'icloud', 'second folder', 'external disk', 'disk', 'drive', 'cloud'],
+        words: ['folder', 'location', 'finder', 'icloud', 'second folder', 'external disk', 'disk', 'drive', 'cloud'],
       },
       {
         id: 'earlier-time',

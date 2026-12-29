@@ -485,7 +485,7 @@ test('every search entry beside Preferences and Crew finds a real control on its
       for (const setting of settings) {
         await search.click()
         await search.fill(setting.name)
-        await expect(results.getByRole('link', { name: new RegExp(setting.name) }).first()).toBeVisible()
+        await expect(results.getByRole('link', { name: setting.name }).first()).toBeVisible()
         await search.press('Enter')
         await expect(heading(page, pageName)).toBeVisible()
         const landed = await page.evaluate(() => {
@@ -581,8 +581,10 @@ test('in the real Shell: Back to app forgets an overwritten forward step and ope
 })
 
 test('when a focused agent at the foot goes off shift, focus moves to the agent standing there now, else Waiting on you', async ({ page }) => {
+  await page.clock.install()
   await page.setViewportSize({ width: 1440, height: 900 })
   await openGallery(page)
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000))
   const side = nav(page, 'Settings')
 
   const allAgents = [
@@ -601,6 +603,8 @@ test('when a focused agent at the foot goes off shift, focus moves to the agent 
   await side.getByRole('link', { name: /agent-c/ }).focus()
   await setAgents([1, 3, 4])
   await expect(side.getByRole('link', { name: /agent-d/ })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(heading(page, 'General')).toBeVisible()
   await page.keyboard.press('ArrowDown')
   await expect(side.getByRole('link', { name: /agent-b/ })).toBeFocused()
 
@@ -615,6 +619,21 @@ test('when a focused agent at the foot goes off shift, focus moves to the agent 
   // Focused first agent goes off shift -> remaining agent gets focus; then last agent goes -> Waiting on you gets focus.
   await setAgents([1])
   await expect(side.getByRole('link', { name: /agent-a/ })).toBeFocused()
+  await page.clock.runFor(450)
   await setAgents([])
   await expect(side.getByRole('link', { name: 'Waiting on you 4', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(heading(page, 'General')).toBeVisible()
+  await page.clock.runFor(450)
+  await page.keyboard.press('Enter')
+  await expect(heading(page, 'General')).toBeHidden()
+})
+
+test('without Waiting on you, the last agent hands focus back to the open settings page', async ({ page }) => {
+  await openGallery(page, { view: 'prefs', nowaiting: '1' })
+  const side = nav(page, 'Preferences')
+  await expect(side.getByRole('link', { name: 'Waiting on you 4', exact: true })).toHaveCount(0)
+  await side.getByRole('link', { name: /agent-a/ }).focus()
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('gallery-agents', { detail: [] })))
+  await expect(side.getByRole('link', { name: 'General', exact: true })).toBeFocused()
 })

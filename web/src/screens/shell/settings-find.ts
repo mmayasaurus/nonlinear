@@ -369,7 +369,7 @@ export function bringSetting(
   return stop
 }
 
-/** Moves keyboard focus to a matched setting inside `<main>`, returning true if found. */
+/** Returns true only when the matched control or its row took focus. */
 export function focusSetting(
   container: HTMLElement,
   target: { id?: string | undefined; name: string; focusLabel?: string | undefined },
@@ -378,7 +378,7 @@ export function focusSetting(
     const dest = el.matches(FOCUSABLE) ? el : controlInside(el)
     dest.focus()
     dest.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    return container.contains(document.activeElement)
+    return document.activeElement === dest
   }
 
   if (target.id !== undefined) {

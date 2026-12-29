@@ -349,7 +349,7 @@ export function SettingsSideGallery() {
                 toast({ text: 'Back to app.' })
               }}
               onChoose={choose}
-              waiting={showFoot ? { href: '/waiting', count: 4 } : undefined}
+              waiting={showFoot && !asked.has('nowaiting') ? { href: '/waiting', count: 4 } : undefined}
               agents={showFoot ? agents : []}
               width={chosenWidth ?? usual}
               isUsual={chosenWidth === undefined}

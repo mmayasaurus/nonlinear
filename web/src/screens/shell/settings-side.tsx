@@ -372,25 +372,32 @@ export function SettingsSide({
           </div>
         </div>
 
-        {hasFoot && (
-          <div className="set-side-foot" role="group" aria-label="Waiting on you and agents on shift">
-            {waiting && (
-              <Link ref={waitingRef} href={waiting.href} className="set-side-waiting">
-                <Icon name="waiting" size={16} />
-                <span className="set-side-waiting-name">Waiting on you</span>
-                {waiting.useCount ? (
-                  <Broke as="piece" name="The number beside “Waiting on you”">
-                    <Count useCount={waiting.useCount} loud />
-                  </Broke>
-                ) : (
-                  waiting.count !== undefined &&
-                  waiting.count > 0 && <span className="side-count side-count-loud">{waiting.count}</span>
-                )}
-              </Link>
-            )}
-            <AgentsOnShift agents={agents} returnTo={() => waitingRef.current} />
-          </div>
-        )}
+        {/* Keep AgentsOnShift mounted so it can hand focus back when the last agent leaves. */}
+        <div
+          className={hasFoot ? 'set-side-foot' : undefined}
+          hidden={!hasFoot}
+          role="group"
+          aria-label={waiting ? 'Waiting on you and agents on shift' : 'Agents on shift'}
+        >
+          {waiting && (
+            <Link ref={waitingRef} href={waiting.href} className="set-side-waiting">
+              <Icon name="waiting" size={16} />
+              <span className="set-side-waiting-name">Waiting on you</span>
+              {waiting.useCount ? (
+                <Broke as="piece" name="The number beside “Waiting on you”">
+                  <Count useCount={waiting.useCount} loud />
+                </Broke>
+              ) : (
+                waiting.count !== undefined &&
+                waiting.count > 0 && <span className="side-count side-count-loud">{waiting.count}</span>
+              )}
+            </Link>
+          )}
+          <AgentsOnShift
+            agents={agents}
+            returnTo={() => waitingRef.current ?? groupsRef.current?.querySelector<HTMLElement>('a[data-setting-nav][tabindex="0"]')}
+          />
+        </div>
       </div>
       {width !== undefined && isUsual !== undefined && onWidth !== undefined && (
         <Edge width={width} isUsual={isUsual} onWidth={onWidth} />
