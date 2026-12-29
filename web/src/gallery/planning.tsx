@@ -13,7 +13,9 @@ import { EstimatePick, TooBig } from '../screens/estimates/size.tsx'
 import { PlanFacts } from '../screens/issue/plan-facts.tsx'
 import { Issues } from '../screens/issues/issues.tsx'
 import { Screen } from '../screens/panes/panes.tsx'
-import type { Estimates, RunningVote, VoteResult } from '../screens/planning/made-of.ts'
+import type { Estimates, Repeating, RunningVote, VoteResult } from '../screens/planning/made-of.ts'
+import { ComeBack } from '../screens/repeats/come-back.tsx'
+import { Repeats, type RepeatsProps } from '../screens/repeats/repeats.tsx'
 import { VoteOver } from '../screens/votes/over.tsx'
 import { VoteRuns } from '../screens/votes/running.tsx'
 import { Overview } from '../screens/project/overview.tsx'
@@ -26,7 +28,7 @@ import { called } from './called.ts'
 import { known, madeUp, today } from './made-up.ts'
 import { OneIssue } from './issue.tsx'
 import { NamesPage } from './part.tsx'
-import { after, came, claims, code, crew, cycleFlow, dayFrom, draft, firstDay, growing, inCycle, initiatives, issues as some, late, looks, more, movedRows, out, over, overFlow, overRows, partlyKnown, past, phone, plannedRows, projectFlow, projectPace, running, since, update, waiting, young } from './planning-samples.ts'
+import { after, came, claims, code, crew, cycleFlow, dayFrom, draft, firstDay, growing, inCycle, initiatives, issues as some, late, looks, more, movedRows, out, over, overFlow, overRows, partlyKnown, past, phone, plannedRows, projectFlow, projectPace, repeats, running, since, templates, update, waiting, young } from './planning-samples.ts'
 import './usage.css'
 
 // A project's overview, a cycle and the roadmap, with made-up planning.
@@ -344,6 +346,54 @@ function SizedList() {
 
 const bare = { ...claims, project: { ...claims.project, goal: '', lead: null, starts_on: null, due_on: null }, steps: [], all: 0, begun: 0, done: 0 }
 
+const teamTabs = ['General', 'Statuses', 'Labels', 'Proof', 'GitHub'].map((name) => ({ id: name.toLowerCase(), name, href: `#${name.toLowerCase()}` }))
+
+function OneRepeats(first: Partial<Pick<RepeatsProps, 'repeats' | 'templates'>>) {
+  const [given, change] = useOthers<Pick<RepeatsProps, 'repeats' | 'templates'>>({ repeats, templates, ...first })
+  const with_ = (id: number, more: Partial<Repeating>) => { change({ repeats: given.repeats.map((one) => (one.id === id ? { ...one, ...more } : one)) }) }
+  return (
+    <Repeats
+      {...given}
+      {...{ crew, today, off }}
+      team={{ name: 'Test' }}
+      tabs={teamTabs}
+      onLook={(repeat, day) => {
+        called('onLook', JSON.stringify(repeat.every), repeat.each, day)
+        // Made up. Only the core knows the calendar.
+        const step = repeat.every === 'day' ? 1 : typeof repeat.every !== 'string' && 'week' in repeat.every ? 7 : 28
+        return from.has('blind') ? Promise.reject(new Error('Not now')) : Promise.resolve([0, 1, 2].map((i) => later(day, { days: i * step * repeat.each })))
+      }}
+      onSave={(draft, seen) => {
+        called('onSave', JSON.stringify(draft), 'seen', seen?.id ?? 'none')
+        const { template } = draft
+        const as = { ...draft, name: given.templates.find(({ id }) => id === template)?.name ?? '', next_on: draft.first_on, is_template_in_trash: false, on: true }
+        return answer(() => { change({ repeats: seen ? given.repeats.map((one) => (one.id === seen.id ? { ...one, ...as } : one)) : [...given.repeats, { id: 99, open: null, ...as }] }) })
+      }}
+      onTurn={(id, on) => { called('onTurn', id, String(on)); return answer(() => { with_(id, { on }) }) }}
+      onMakeNow={(id) => { called('onMakeNow', id); return answer(() => { with_(id, { open: { id: 'TST-90', since: today } }) }) }}
+      onTrash={(id) => { called('onTrash', id); return answer(() => { change({ repeats: given.repeats.filter((one) => one.id !== id) }) }) }}
+    />
+  )
+}
+
+/** An issue that is there already is to come back. */
+function OneComeBack() {
+  const [isOpen, setOpen] = useState(true)
+  return (
+    <>
+      <OneRepeats />
+      <ComeBack
+        what={{ issue: 'Bring the libraries up to date' }}
+        first={{ template: null, repeat: { every: { week: [1] }, each: 2, at: '08:00' }, first_on: '2026-12-28', due_after_days: 5, turns: ['agent-c', 'agent-a'] }}
+        {...{ crew, today, isOpen, off }}
+        onLook={(repeat, day) => Promise.resolve([0, 1, 2].map((i) => later(day, { days: i * 7 * repeat.each })))}
+        onSave={(draft) => { called('onSave', JSON.stringify(draft)); return answer(() => undefined) }}
+        onClose={() => { setOpen(false) }}
+      />
+    </>
+  )
+}
+
 /** By the names of the drawings. Those with others have no drawing of their own. */
 const states: Record<string, () => ReactNode> = {
   ProjectPlan: () => <OneProject />,
@@ -375,6 +425,9 @@ const states: Record<string, () => ReactNode> = {
   VoteSame: () => <Sized result={five} />,
   VoteApart: () => <Sized result={apart} />,
   VoteFew: () => <Sized result={{ too_few: { said: [{ who: 'agent-a', size: 3, why: '' }], of: 3 } }} />,
+  Recurring: () => <OneRepeats />,
+  RecurringNone: () => <OneRepeats repeats={[]} />,
+  RecurringNew: () => <OneComeBack />,
   Roadmap: () => <OneRoadmap />,
   RoadmapNone: () => <OneRoadmap initiatives={[]} ways={['list']} />,
   RoadmapDeep: () => (

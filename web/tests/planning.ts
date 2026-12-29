@@ -68,7 +68,8 @@ export async function expectGood(page: Page, { size, ...look }: (typeof looks)[n
     const said = await open(page, show, look)
     await expectNoBarriers(page)
     await expectNothingCutOff(page, show, inside)
-    await expectBigEnough(page, 'main')
+    // With a dialog open, nothing behind it can be pressed.
+    await expectBigEnough(page, (await page.getByRole('dialog').count()) > 0 ? '[role=dialog]' : 'main')
     expect(said, show).toEqual([])
   }
 }

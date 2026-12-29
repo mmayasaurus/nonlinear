@@ -9,8 +9,9 @@ import './boxes.css'
 type BoxesProps<K extends string> = CanBeOff & {
   /** The question, for VoiceOver: "How big is it?". */
   label: string
-  /** `show` stands in the box instead of the name. */
-  choices: readonly { id: K; name: string; show?: ReactElement }[]
+  /** `show` stands in the box instead of the name, and has its words in it. `short` are its first
+      letters, where there is no room for more: VoiceOver says the name all the same. */
+  choices: readonly { id: K; name: string; show?: ReactElement; short?: string }[]
   /** `number` for a few letters, `wide` for words. */
   look?: 'number' | 'wide'
 } & (
@@ -43,7 +44,7 @@ export function Boxes<K extends string>(props: BoxesProps<K>) {
           else if (now[0] !== undefined) props.onChange(now[0])
         }}
       >
-        {choices.map(({ id, name, show }) => (
+        {choices.map(({ id, name, show, short }) => (
           <ToggleButton
             key={id}
             id={id}
@@ -51,7 +52,7 @@ export function Boxes<K extends string>(props: BoxesProps<K>) {
             {...(show && { 'aria-label': name })}
             {...(isOff && { 'aria-disabled': true, 'aria-describedby': describedBy, onFocus, onBlur })}
           >
-            {show ?? <AnyWords inRow>{name}</AnyWords>}
+            {show ?? (short === undefined ? <AnyWords inRow>{name}</AnyWords> : <><span aria-hidden="true"><AnyWords inRow>{short}</AnyWords></span><span className="unseen"><AnyWords>{name}</AnyWords></span></>)}
           </ToggleButton>
         ))}
       </ToggleButtonGroup>

@@ -1,5 +1,5 @@
 import { dayAt, later } from '../parts/days.ts'
-import type { Came, Cycle, Facts, Flow, HealthSaid, Initiative, Milestone, Pace, PlannedProject, ProjectUpdate, UpdateDraft } from '../screens/planning/made-of.ts'
+import type { Came, Cycle, Facts, Flow, HealthSaid, Initiative, Milestone, Pace, PlannedProject, ProjectUpdate, Repeating, UpdateDraft } from '../screens/planning/made-of.ts'
 import { madeUp } from './made-up.ts'
 import type { CrewView } from '../wire/CrewView.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
@@ -165,3 +165,12 @@ export const initiatives: Initiative[] = [
   goal(4, 'Pleasant to look at all day', 'In light and in dark, for tired eyes too', [`${String(year)}-06-30`, 'half'], [3], { said: said('on_track') }),
   goal(5, 'More than one of us', 'Two people and their agents, side by side', [`${String(year)}-12-31`, 'year'], [5]),
 ]
+
+const nobodyWaits = { on: true, open: null, is_template_in_trash: false, due_after_days: null, first_on: '2026-12-01' }
+export const repeats: Repeating[] = [
+  { ...nobodyWaits, id: 1, template: 1, name: 'Look through the open questions', repeat: { every: 'weekday', each: 1, at: '09:00' }, next_on: '2026-12-17', turns: ['agent-a', 'agent-b', 'agent-d'] },
+  { ...nobodyWaits, id: 2, template: 2, name: 'Try a backup out', repeat: { every: { month_weekday: { nth: 1, weekday: 1 } }, each: 1, at: '00:00' }, next_on: '2027-01-04', turns: ['agent-e'], open: { id: 'TST-38', since: '2026-12-07' } },
+  { ...nobodyWaits, id: 3, template: 9, name: 'Tidy up old worktrees', repeat: { every: { month_day: 31 }, each: 1, at: '00:00' }, next_on: null, turns: [], on: false, is_template_in_trash: true },
+  { ...nobodyWaits, id: 4, template: 3, name: 'Bring the libraries up to date', repeat: { every: { week: [1] }, each: 2, at: '08:00' }, next_on: '2026-12-28', turns: ['agent-c', 'agent-a'], due_after_days: 5 },
+]
+export const templates = [{ id: 1, name: 'Look through the open questions' }, { id: 2, name: 'Try a backup out' }, { id: 3, name: 'Bring the libraries up to date' }, { id: 4, name: 'Read the notes of last month' }]

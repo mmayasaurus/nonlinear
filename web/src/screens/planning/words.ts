@@ -113,10 +113,9 @@ export function everyWords({ weeks, weekday }: UpdateEvery): string {
 }
 
 const nth = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
-export function ordinal(n: number): string {
-  const end = n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')
-  return nth[n] ?? `${String(n)}${end}`
-}
+/** "2nd", for a place with little room. */
+export const shortOrdinal = (n: number) => `${String(n)}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
+export const ordinal = (n: number) => nth[n] ?? shortOrdinal(n)
 
 /** `strong` is what the owner planned, and `more` how much that is beyond what usually gets done. */
 export function howUsual(planned: number, usual: readonly [number, number] | null): { before: string; strong: string; more: string } {

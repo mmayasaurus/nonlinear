@@ -1,0 +1,374 @@
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { dayInWords } from '../../parts/ago.tsx'
+import { Boxes } from '../../parts/boxes.tsx'
+import { Button } from '../../parts/button.tsx'
+import { DayPick } from '../../parts/day-pick.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { Field } from '../../parts/field.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
+import { Picker, type PickerChoice } from '../../parts/picker.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { Segments } from '../../parts/segments.tsx'
+import type { CrewView } from '../../wire/CrewView.ts'
+import { OWNER, whoName } from '../issues/words.tsx'
+import { useSending } from '../panes/sending.tsx'
+import type { Every, Repeat, RepeatDraft } from '../planning/made-of.ts'
+import { ordinal, shortOrdinal, weekdayName } from '../planning/words.ts'
+import { beginOn, dueAfter, everyFrom, timeWords, turnWords, typedTimes, unitOf, usualRepeat, type Unit } from './words.ts'
+import './repeats.css'
+
+export interface ComeBackProps {
+  /** What comes back: an issue that is there already, by its title, or one of the team's templates. */
+  what: { issue: string } | { templates: readonly { id: number; name: string }[] }
+  /** How it is now. Without it, it is a new one. */
+  first?: RepeatDraft | undefined
+  crew: readonly Pick<CrewView, 'name' | 'portrait'>[]
+  /** Like "2026-12-26": the day that it is for the whole workspace, and not that of the Mac. */
+  today: string
+  /** The days of the next three. The page has no calendar of its own that could say something else. */
+  onLook: (repeat: Repeat, first_on: string) => Promise<readonly string[]>
+  /** It is kept once the server has it, and breaks with the server's sentence if that says no. */
+  onSave: (draft: RepeatDraft) => Promise<unknown>
+  onClose: () => void
+  isOpen: boolean
+  off?: string | undefined
+}
+
+/** Lets an issue come back on certain days. */
+export function ComeBack({ what, first, crew, today, onLook, onSave, onClose, isOpen, off }: ComeBackProps) {
+  const [draft, setDraft] = useState(() => first ?? usualRepeat(today))
+  /** Fields for a number, with something in them that is none. */
+  const [odd, setOdd] = useState<readonly string[]>([])
+  const [who, setWho] = useState<Who>(draft.turns.length === 0 ? 'free' : draft.turns.length === 1 ? 'same' : 'turns')
+  const { send, stateOf } = useSending()
+  const { isSending, problem } = stateOf('save')
+  const change = (more: Partial<RepeatDraft>) => { setDraft((now) => ({ ...now, ...more })) }
+  const setRepeat = (more: Partial<Repeat>) => { setDraft((now) => ({ ...now, repeat: { ...now.repeat, ...more } })) }
+  const isOdd = (name: string) => (is: boolean) => { setOdd((all) => (is ? [...all.filter((one) => one !== name), name] : all.filter((one) => one !== name))) }
+  const turns = who === 'free' ? [] : who === 'same' ? draft.turns.slice(0, 1) : draft.turns
+  const { every } = draft.repeat
+  const missing =
+    'templates' in what && !what.templates.some(({ id }) => id === draft.template) ? 'Choose what comes back.'
+    : odd.length > 0 ? 'One of the numbers isn’t one yet.'
+    : typeof every !== 'string' && 'week' in every && every.week.length === 0 ? 'Choose at least one day of the week.'
+    : who !== 'free' && turns.length === 0 ? 'Choose who gets it.'
+    : null
+  const save = () => {
+    if (missing !== null || off !== undefined) return
+    send('save', async () => { await onSave({ ...draft, turns }) }, onClose)
+  }
+  return (
+    <Dialog
+      title="Make it come back"
+      sub={'issue' in what ? what.issue : undefined}
+      width={620}
+      isOpen={isOpen}
+      onClose={onClose}
+      note="As long as the last one is open, no new one is made."
+      actions={
+        <>
+          <Button onPress={onClose}>Cancel</Button>
+          <Button look="primary" off={off} isDisabled={missing !== null} isPending={isSending} onPress={save}>{first && 'templates' in what ? 'Save' : 'Let it come back'}</Button>
+        </>
+      }
+    >
+      <div className="repeat-form">
+        {'templates' in what && (
+          <Line name="Template">
+            <Picker label="Template" none="Choose one" caret off={off} width={300} choices={what.templates} value={draft.template} onChange={(template) => { change({ template }) }} />
+          </Line>
+        )}
+        <Line name="Every">
+          <EveryPick {...{ draft, off }} onRepeat={setRepeat} onOdd={isOdd('each')} />
+        </Line>
+        <Line name="At"><TimePick value={draft.repeat.at} off={off} onChange={(at) => { setRepeat({ at }) }} /></Line>
+        <Line name="From">
+          <DayPick
+            label="From"
+            side="bottom start"
+            today={today}
+            value={draft.first_on}
+            // It always begins on some day.
+            onChange={(day) => { if (day !== null) setDraft((now) => beginOn(now, day)) }}
+            button={<Button size="snug" icon="calendar" off={off}><span className="unseen">From: </span>{dayInWords(draft.first_on, today, 'plain')}<Opens /></Button>}
+          />
+        </Line>
+        <Line name="Due"><DuePick value={draft.due_after_days} off={off} onChange={(due_after_days) => { change({ due_after_days }) }} onOdd={isOdd('due')} /></Line>
+        <Line name="Who gets it">
+          <WhoPick {...{ who, crew, off }} turns={draft.turns} onWho={setWho} onTurns={(now) => { change({ turns: now }) }} />
+        </Line>
+        <div className="repeat-next" role="status">
+          <Icon name="calendar" size={17} />
+          {missing === null
+            ? <NextThree key={JSON.stringify([draft.repeat, draft.first_on])} repeat={draft.repeat} first_on={draft.first_on} {...{ today, turns, onLook }} />
+            : <p>{missing}</p>}
+        </div>
+        <Refused what="Not saved.">{problem}</Refused>
+      </div>
+    </Dialog>
+  )
+}
+
+function Line({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="repeat-line" role="group" aria-label={name}>
+      <span aria-hidden="true">{name}</span>
+      <div>{children}</div>
+    </div>
+  )
+}
+
+/** "The next three come on December 28, January 11 and January 25." */
+function NextThree({ repeat, first_on, today, turns, onLook }: Pick<ComeBackProps, 'today' | 'onLook'> & { repeat: Repeat; first_on: string; turns: readonly string[] }) {
+  const [days, setDays] = useState<readonly string[] | 'unknown' | null>(null)
+  const look = useEffectEvent(() => onLook(repeat, first_on))
+  useEffect(() => {
+    let isGone = false
+    look().then(
+      (found) => { if (!isGone) setDays(found) },
+      () => { if (!isGone) setDays('unknown') },
+    )
+    return () => { isGone = true }
+  }, [])
+  const gets = <Words>{turnWords(turns)}</Words>
+  if (days === null) return <p>Looking for the next three days…</p>
+  if (days === 'unknown') return <p>The next three days aren’t known now. {gets}</p>
+  const said = days.map((day) => dayInWords(day, today, 'plain'))
+  const [next, ...others] = said
+  if (next === undefined) return <p>No day fits this.</p>
+  return (
+    <p>
+      {others.length === 0 ? 'It comes next on ' : `The next ${others.length === 2 ? 'three' : others.length === 1 ? 'two' : String(said.length)} come on `}
+      <strong>{next}</strong>
+      {others.map((day, i) => (i === others.length - 1 ? ` and ${day}` : `, ${day}`))}. {gets}
+    </p>
+  )
+}
+
+const boxes = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ id: String(day), name: weekdayName(day), short: weekdayName(day).slice(0, 2) }))
+const units: readonly Unit[] = ['day', 'week', 'month', 'year']
+/** Those that hardly anybody goes beyond. Every other number is below "Other…". */
+const usualOnes: readonly [Unit, number][] = [['day', 1], ['weekday', 1], ['week', 1], ['week', 2], ['week', 3], ['week', 4], ['month', 1], ['month', 2], ['month', 3], ['month', 6], ['year', 1]]
+const OTHER = 'other'
+const inside = (unit: Unit, each: number) => `${unit} ${String(each)}`
+
+function EveryPick({ draft, off, onRepeat, onOdd }: { draft: RepeatDraft; off: string | undefined; onRepeat: (more: Partial<Repeat>) => void; onOdd: (is: boolean) => void }) {
+  const { repeat: { every, each }, first_on } = draft
+  const unit = unitOf(every)
+  const [isOther, setOther] = useState(false)
+  const isUsual = usualOnes.some(([one, n]) => one === unit && n === each)
+  const choices = [...usualOnes, ...(isUsual || isOther ? [] : [[unit, each] as const])].map(([one, n]) => ({ id: inside(one, n), name: n === 1 ? one : `${shortOrdinal(n)} ${one}` }))
+  const go = (to: Unit, n: number) => { onRepeat({ each: n, ...(to !== unit && { every: everyFrom(to, first_on) }) }) }
+  return (
+    <>
+      <Picker
+        label="Every"
+        none=""
+        caret
+        off={off}
+        choices={[...choices, { id: OTHER, name: 'Other…' }]}
+        value={isOther ? OTHER : inside(unit, each)}
+        onChange={(id) => {
+          setOther(id === OTHER)
+          if (id === OTHER) {
+            if (unit === 'weekday') go('day', 2)
+            return
+          }
+          onOdd(false)
+          const [to = 'week', n = '1'] = id.split(' ')
+          go(to as Unit, Number(n))
+        }}
+      />
+      {isOther && (
+        <>
+          <Count label="How many" value={each} least={1} most={255} off={off} onChange={(n) => { onRepeat({ each: n }) }} onOdd={onOdd} />
+          <Picker label="Of what" none="" caret off={off} choices={units.map((id) => ({ id, name: `${id}s` }))} value={unit} onChange={(to) => { if (to !== unit) go(to, each) }} />
+        </>
+      )}
+      {typeof every !== 'string' && 'week' in every && (
+        <div className="repeat-days">
+          <Boxes several label="On which days" off={off} choices={boxes} value={every.week.map(String)} onChange={(days) => { onRepeat({ every: { week: days.map(Number) } }) }} />
+        </div>
+      )}
+      {unit === 'month' && <InMonth every={every} first_on={first_on} off={off} onEvery={(to) => { onRepeat({ every: to }) }} />}
+    </>
+  )
+}
+
+/** On a date of each month, or on one of its weekdays: "the first Monday". */
+function InMonth({ every, first_on, off, onEvery }: { every: Every; first_on: string; off: string | undefined; onEvery: (every: Every) => void }) {
+  if (typeof every === 'string') return null
+  const on = 'month_weekday' in every ? every.month_weekday : null
+  const day = 'month_day' in every ? every.month_day : 1
+  return (
+    <>
+      <Picker
+        label="Which one"
+        none=""
+        caret
+        off={off}
+        choices={[{ id: 0, name: 'on the' }, ...[1, 2, 3, 4].map((n) => ({ id: n, name: `on the ${ordinal(n)}` })), { id: -1, name: 'on the last' }]}
+        value={on ? on.nth : 0}
+        onChange={(nth) => {
+          if (nth === 0) onEvery(on ? everyFrom('month', first_on) : every)
+          else onEvery({ month_weekday: { nth, weekday: on ? on.weekday : new Date(`${first_on}T12:00Z`).getUTCDay() } })
+        }}
+      />
+      {on
+        ? <Picker label="Weekday" none="" caret off={off} choices={[0, 1, 2, 3, 4, 5, 6].map((id) => ({ id, name: weekdayName(id) }))} value={on.weekday} onChange={(weekday) => { onEvery({ month_weekday: { ...on, weekday } }) }} />
+        : <Picker label="Date" none="" caret off={off} choices={dates} value={day} onChange={(month_day) => { onEvery({ month_day }) }} />}
+    </>
+  )
+}
+const dates: PickerChoice<number>[] = Array.from({ length: 31 }, (_, i) => ({ id: i + 1, name: i === 30 ? 'last day' : shortOrdinal(i + 1), ...(i > 27 && i < 30 && { note: 'In a shorter month its last day' }) }))
+
+const half = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 === 0 ? '00' : '30'}`)
+
+/** The half hours, and every other time as soon as it is typed. */
+function TimePick({ value, off, onChange }: { value: string; off: string | undefined; onChange: (at: string) => void }) {
+  const [typed, setTyped] = useState('')
+  const times = typed.trim() !== '' ? typedTimes(typed) : half.includes(value) ? half : [...half, value].sort()
+  return (
+    <Menu
+      label="At"
+      side="bottom start"
+      width={190}
+      search="Such as 8:10"
+      filter={false}
+      onSearch={setTyped}
+      nothing="That isn’t a time."
+      button={<Button size="snug" off={off}><span className="unseen">At: </span>{timeWords(value)}<Opens /></Button>}
+    >
+      <MenuSection label="At" value={value} onChange={onChange}>
+        {times.map((at) => <MenuItem key={at} id={at}>{timeWords(at)}</MenuItem>)}
+      </MenuSection>
+    </Menu>
+  )
+}
+
+const Opens = () => <span className="picker-caret"><Icon name="chevron" size={12} color="mut" /></span>
+
+const usualDue = [null, 0, 1, 2, 3, 5, 7, 14]
+function DuePick({ value, off, onChange, onOdd }: { value: number | null; off: string | undefined; onChange: (days: number | null) => void; onOdd: (is: boolean) => void }) {
+  const [isOther, setOther] = useState(false)
+  const all = usualDue.includes(value) || isOther ? usualDue : [...usualDue, value]
+  return (
+    <>
+      <Picker
+        label="Due"
+        none=""
+        caret
+        off={off}
+        choices={[...all.map((days) => ({ id: String(days), name: dueAfter(days) })), { id: OTHER, name: 'Other…' }]}
+        value={isOther ? OTHER : String(value)}
+        onChange={(id) => {
+          setOther(id === OTHER)
+          if (id === OTHER) {
+            if (value === null) onChange(1)
+            return
+          }
+          onOdd(false)
+          onChange(id === 'null' ? null : Number(id))
+        }}
+      />
+      {isOther && <><Count label="How many days later" value={value ?? 1} least={0} most={9999} off={off} onChange={onChange} onOdd={onOdd} /><span>days later</span></>}
+    </>
+  )
+}
+
+/** A whole number to type. What is none yet stays in the field, and is said. */
+function Count({ label, value, least, most, off, onChange, onOdd }: { label: string; value: number; least: number; most: number; off: string | undefined; onChange: (n: number) => void; onOdd: (is: boolean) => void }) {
+  const [typed, setTyped] = useState(String(value))
+  const read = (text: string) => (/^\s*\d{1,4}\s*$/.test(text) && Number(text) >= least && Number(text) <= most ? Number(text) : null)
+  const isOdd = read(typed) === null
+  return (
+    <Field
+      label={label}
+      hideLabel
+      look="medium"
+      width={78}
+      inputMode="numeric"
+      autoFocus
+      off={off}
+      value={typed}
+      onChange={(text) => {
+        setTyped(text)
+        const n = read(text)
+        onOdd(n === null)
+        if (n !== null) onChange(n)
+      }}
+      error={isOdd && typed.trim() !== '' ? `${String(least)} to ${String(most)}` : undefined}
+    />
+  )
+}
+
+type Who = 'free' | 'same' | 'turns'
+interface WhoPickProps extends Pick<ComeBackProps, 'crew' | 'off'> {
+  who: Who
+  turns: readonly string[]
+  onWho: (who: Who) => void
+  onTurns: (turns: string[]) => void
+}
+
+/** Whoever is free, always the same one, or some of them one after the other. */
+function WhoPick({ who, turns, crew, off, onWho, onTurns }: WhoPickProps) {
+  const face = (name: string, size = 20) => <Portrait name={whoName(name)} face={crew.find((one) => one.name === name)?.portrait} owner={name === OWNER} size={size} silent />
+  const everybody = [...crew.map(({ name }) => name), OWNER]
+  const rest = everybody.filter((name) => !turns.includes(name))
+  const [same] = turns
+  const swap = (i: number, by: -1 | 1) => {
+    const next = [...turns]
+    const [one, other] = [next[i], next[i + by]]
+    if (one === undefined || other === undefined) return
+    next[i] = other
+    next[i + by] = one
+    onTurns(next)
+  }
+  return (
+    <>
+      <Segments<Who> label="Who gets it" off={off} choices={[{ id: 'free', name: 'Whoever is free' }, { id: 'same', name: 'Always the same' }, { id: 'turns', name: 'One after the other' }]} value={who} onChange={onWho} />
+      {who === 'same' && (
+        <Picker
+          label="Always the same"
+          none="Choose one"
+          caret
+          off={off}
+          choices={everybody.map((name) => ({ id: name, name: whoName(name), icon: face(name) }))}
+          value={same ?? null}
+          // Those behind it stay for "One after the other".
+          onChange={(name) => { onTurns([name, ...turns.slice(1).filter((one) => one !== name)]) }}
+        />
+      )}
+      {who === 'turns' && (
+        <ol className="repeat-turns" aria-label="One after the other">
+          {turns.map((name, i) => (
+            <li key={name}>
+              <Menu
+                label={whoName(name)}
+                width={190}
+                side="bottom start"
+                returnTo={() => document.querySelector<HTMLElement>('[data-add-turn]')}
+                button={<Button off={off} size="small" label={`${whoName(name)}, ${ordinal(i + 1)} of ${String(turns.length)}`}>{face(name)}<Words>{whoName(name)}</Words></Button>}
+              >
+                <MenuItem off={i === 0 ? 'This is the first one' : undefined} onAction={() => { swap(i, -1) }}>Earlier</MenuItem>
+                <MenuItem off={i === turns.length - 1 ? 'This is the last one' : undefined} onAction={() => { swap(i, 1) }}>Later</MenuItem>
+                <MenuRule />
+                <MenuItem icon="close" onAction={() => { onTurns(turns.filter((one) => one !== name)) }}>Take out</MenuItem>
+              </Menu>
+            </li>
+          ))}
+          {rest.length > 0 && (
+            <li>
+              <Menu label="Add" width={210} side="bottom start" button={<Button look="quiet" size="small" icon="plus" off={off} data-add-turn>Add</Button>}>
+                {rest.map((name) => <MenuItem key={name} text={whoName(name)} icon={face(name)} onAction={() => { onTurns([...turns, name]) }}><Words>{whoName(name)}</Words></MenuItem>)}
+              </Menu>
+            </li>
+          )}
+        </ol>
+      )}
+    </>
+  )
+}

@@ -225,3 +225,45 @@ export type VoteResult =
   | { all_say: { size: number; said: VoteSaid[] } }
   | { apart: { low: VoteSaid; high: VoteSaid; others: VoteSaid[] } }
   | { too_few: { said: VoteSaid[]; of: number } }
+
+/** On which days something comes back. Weekdays from 0, Sunday, to 6. In a month without that day, `month_day`
+    is its last one, so 31 always is. `nth`: 1 to 4, and -1 is the last. */
+export type Every =
+  | 'day'
+  | 'weekday'
+  | { week: number[] }
+  | { month_day: number }
+  | { month_weekday: { nth: number; weekday: number } }
+  | { year: { month: number; day: number } }
+
+/** `each`: 2 is every second week. `at`: "08:00", in the time zone of the workspace. */
+export interface Repeat {
+  every: Every
+  each: number
+  at: string
+}
+
+/** What somebody makes of it. `template: null`: the text of the issue becomes one. */
+export interface RepeatDraft {
+  template: number | null
+  repeat: Repeat
+  /** It doesn't come before this day. */
+  first_on: string
+  due_after_days: number | null
+  /** Names of the crew, or `owner`: who gets it, one after the other. The first one gets the next. Nobody:
+      whoever is free takes it. */
+  turns: string[]
+}
+
+/** An issue that comes back. */
+export interface Repeating extends RepeatDraft {
+  id: number
+  /** That of its template. */
+  name: string
+  on: boolean
+  /** The day on which it comes next. */
+  next_on: string | null
+  /** The last one, if it is still open. As long as it is, no new one is made. */
+  open: { id: string; since: string } | null
+  is_template_in_trash: boolean
+}
