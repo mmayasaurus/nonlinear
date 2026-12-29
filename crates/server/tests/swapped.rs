@@ -556,7 +556,11 @@ fn a_new_database_beside_somebody_who_has_the_old_one_open_is_refused() {
         fs::rename(data.join(LOG), top.join("log")).unwrap();
 
         let look = |when: &str| {
-            let read = |name: &str| fs::read(data.join(name)).unwrap_or_default();
+            // Never opened in here: closing a file drops every lock that this program has on it.
+            let copy = top.join("copy");
+            let _ = fs::remove_dir_all(&copy);
+            assert!(std::process::Command::new("cp").arg("-r").args([&data, &copy]).status().unwrap().success());
+            let read = |name: &str| fs::read(copy.join(name)).unwrap_or_default();
             let (d, i, l) = (read("nonlinear.db"), read(INDEX), read(LOG));
             let big = |at: usize| d.get(at..at + 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()));
             let own = |at: usize| i.get(at..at + 4).map(|b| u32::from_ne_bytes(b.try_into().unwrap()));
