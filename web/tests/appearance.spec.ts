@@ -49,16 +49,18 @@ test('with the keys: each step is worn, and it is sent once the hand rests', asy
 
 test('with the pointer in the area: many steps, and one that is sent', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
+  await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
   const box = await picker(page).locator('.looks-area').boundingBox()
   if (!box) throw new Error('There is no area.')
   await page.mouse.move(box.x + 40, box.y + 30)
   await page.mouse.down()
   await page.mouse.move(box.x + 160, box.y + 60, { steps: 10 })
-  const worn = await wears(page, 'acc')
   await page.mouse.up()
-  await expect.poll(async () => (await lastOwn(page))?.light.acc).toBe(worn)
-  // One, and one more if the hand paused on the way: never one for each step.
-  expect((await looks(page)).length).toBeLessThan(4)
+  await expect.poll(() => wears(page, 'acc')).not.toBe('#2e4a86')
+  expect(await looks(page)).toEqual([])
+  await page.clock.runFor(1_000)
+  await expect.poll(async () => (await lastOwn(page))?.light.acc).toBe(await wears(page, 'acc'))
+  expect(await looks(page)).toHaveLength(1)
 })
 
 test('whoever leaves the page before the color was sent keeps it', async ({ page }) => {
