@@ -3608,3 +3608,48 @@ fn sparse_changes_near_the_end_of_a_long_list_keep_both_additions() {
         }
     }
 }
+
+#[test]
+fn a_question_about_code_does_not_hide_one_about_a_box_with_the_same_text() {
+    let base = "- p\n  - c\n    - [ ] fix x bug\n\n# Example\n\n    - [ ] fix x bug\n\n# Notes\n";
+    let a = "- p\n  - c\n    - [ ] other work\n\n# Example\n\n    example one\n\n# Notes\n- read x notes\n";
+    let b = "- p\n  - c\n    - [ ] fix bug\n\n# Example\n\n    example two\n\n# Notes\n- write x docs\n";
+    for joined in [join(base, a, b), join(base, b, a)] {
+        assert_eq!(joined.places.len(), 2, "{joined:?}");
+        assert!(
+            joined
+                .places
+                .iter()
+                .all(|p| p.was.as_deref() == Some("    - [ ] fix x bug"))
+        );
+        assert!(
+            joined.text.contains("read x notes") && joined.text.contains("write x docs"),
+            "{joined:?}"
+        );
+    }
+}
+
+#[test]
+fn a_moved_tick_cannot_be_answered_under_another_heading_of_the_same_name() {
+    for later in ["# Tasks", "## Tasks"] {
+        let base =
+            format!("# Tasks\n+ [x] deploy the app\n\n# Here\n- [x] deploy the app\n\n{later}\n");
+        let a =
+            format!("# Tasks\n\n# Here\n- [ ] deploy the app\n\n{later}\n+ [ ] deploy the web\n");
+        let b =
+            format!("# Tasks\n* [x] deploy the app\n\n# Here\n\n{later}\n- [x] deploy the app\n");
+        for (first, second, writer) in [(&a, &b, 1), (&b, &a, 0)] {
+            let joined = join(&base, first, second);
+            let shown = joined.places.iter().any(|p| {
+                [&p.first, &p.second][writer]
+                    .as_ref()
+                    .is_some_and(|s| s.lines().any(|l| l == "- [x] deploy the app"))
+            });
+            let kept = joined
+                .text
+                .rsplit_once(&format!("\n{later}\n"))
+                .is_some_and(|(_, items)| items.lines().any(|l| l == "- [x] deploy the app"));
+            assert!(shown || kept, "{joined:?}");
+        }
+    }
+}

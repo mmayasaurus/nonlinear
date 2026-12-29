@@ -788,13 +788,20 @@ fn every_box_keeps_its_own_tick_and_words() {
             ];
         }
         let twin = dice.one_in(2) || !aside;
+        // The two headings can have the same words, even at the same level.
+        let earlier = dice.pick(&["# Earlier", "# Later", "## Later"]);
+        let edit = dice.below(3);
         if twin {
-            pages[0] += &format!("# Earlier\n{one} [x] {words}\n\n");
-            pages[1] += "# Earlier\n\n";
-            pages[2] += &format!("# Earlier\n{other} [x] {words}\n\n");
-            pages[1] += &format!("# Here\n{unticked}\n\n# Later\n{one} [ ] check the notes\n");
-        } else {
-            pages[1] += &format!("# Here\n{unticked}\n\n# Later\n");
+            pages[0] += &format!("{earlier}\n{one} [x] {words}\n\n");
+            pages[1] += &format!("{earlier}\n\n");
+            pages[2] += &format!("{earlier}\n{other} [x] {words}\n\n");
+            if edit == 0 {
+                pages[1] += &format!("{one} [ ] check the notes\n");
+            }
+        }
+        pages[1] += &format!("# Here\n{unticked}\n\n# Later\n");
+        if twin && edit == 1 {
+            pages[1] += &format!("{one} [ ] check the notes\n");
         }
         pages[0] += &format!("# Here\n{tick}\n\n# Later\n");
         pages[2] += &format!("# Here\n\n# Later\n{tick}\n");
@@ -808,11 +815,12 @@ fn every_box_keeps_its_own_tick_and_words() {
             let joined = join(&old, a, b);
             let kept = joined
                 .text
-                .lines()
-                .skip_while(|l| *l != "# Later")
-                .skip(1)
-                .take_while(|l| !l.starts_with('#'))
-                .any(|l| l == tick);
+                .rsplit_once("\n# Later\n")
+                .is_some_and(|(_, list)| {
+                    list.lines()
+                        .take_while(|l| !l.starts_with('#'))
+                        .any(|l| l == tick)
+                });
             let asked = joined.places.iter().any(|p| {
                 [&p.first, &p.second][writer]
                     .as_ref()

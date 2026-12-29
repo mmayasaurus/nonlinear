@@ -11,7 +11,7 @@ use super::pieces::PieceKind;
 use super::words::words_of;
 
 // None stands for the text before the first heading.
-type Heading<'t> = Option<&'t str>;
+type Heading<'t> = Option<(&'t str, u8, usize)>;
 
 pub(super) fn words(part: &super::compare::Part) -> String {
     label(&says(part))
@@ -177,11 +177,27 @@ pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<Stri
         } else {
             &titles[text]
         };
+        // A heading can change level. Only repeated titles need the level
+        // and their order within that level to tell their lists apart.
+        let mut counts = HashMap::new();
+        for &name in names {
+            *counts.entry(name).or_insert(0) += 1;
+        }
+        let mut seen = HashMap::new();
         let mut names = names.iter().copied();
         let mut heading = None;
         for part in &page.parts {
             match part.kind {
-                PieceKind::Heading(_) => heading = names.next(),
+                PieceKind::Heading(level) => {
+                    heading = names.next().map(|name| {
+                        if counts[name] == 1 {
+                            return (name, 0, 0);
+                        }
+                        let n = seen.entry((name, level)).or_insert(0);
+                        *n += 1;
+                        (name, level, *n)
+                    });
+                }
                 PieceKind::Item { tick, .. } => {
                     lines[text].push(Point {
                         heading,
@@ -543,6 +559,17 @@ mod tests {
         let ticked = "# A\n- [x] same\n# B\n- [ ] same\n";
         rejects([base, base, ticked], base);
         rejects([base, base, ticked], "# A\n- [ ] same\n# B\n- [x] same\n");
+    }
+
+    #[test]
+    fn a_tick_follows_its_heading_level_when_equal_titles_swap() {
+        let base = "# Tasks\n- [ ] same\n## Tasks\n- [ ] same\n";
+        let moved = "## Tasks\n- [ ] same\n# Tasks\n- [ ] same\n";
+        let ticked = base.replacen("[ ]", "[x]", 1);
+        rejects([base, moved, &ticked], &moved.replacen("[ ]", "[x]", 1));
+        let right = "## Tasks\n- [ ] same\n# Tasks\n- [x] same\n";
+        let pages = [base, moved, &ticked, right].map(Side::of);
+        assert!(check(pages.each_ref()).is_empty());
     }
 
     #[test]

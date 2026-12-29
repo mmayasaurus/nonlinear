@@ -210,12 +210,15 @@ impl<'s, 't> Four<'s, 't> {
         if !boxes && named.removed.is_empty() {
             return Vec::new();
         }
-        let settled: HashMap<_, _> = joined
-            .places
-            .iter()
-            .filter(|p| p.first.is_some() && p.second.is_some())
-            .filter_map(|p| Some((p.was.as_deref()?, &p.parts)))
-            .collect();
+        let mut settled = HashMap::<_, Vec<_>>::new();
+        for place in &joined.places {
+            if let Some(was) = place.was.as_deref()
+                && place.first.is_some()
+                && place.second.is_some()
+            {
+                settled.entry(was).or_default().push(&place.parts);
+            }
+        }
         let mut doubts = HashMap::<_, Vec<_>>::new();
         for (word, positions) in self.points() {
             if let [Some(was), Some(first), Some(second), Some(usize::MAX)] = positions
@@ -246,7 +249,7 @@ impl<'s, 't> Four<'s, 't> {
         }
         for was in parts {
             let old = &self.sides[BASE].parts[was];
-            if let Some(sources) = settled.get(old.words) {
+            for sources in settled.get(old.words).into_iter().flatten() {
                 for (parts, side) in sources.iter().zip([FIRST, SECOND]) {
                     if let [at] = parts.as_slice()
                         && let part = &self.sides[side].parts[*at]
