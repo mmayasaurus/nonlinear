@@ -337,6 +337,10 @@ const windowKinds = {
   go_back: 'once',
 } as const satisfies Record<Name<WindowOp>, Kind>
 
+type Changing<Table> = { [K in keyof Table]: Table[K] extends 'changes' ? K : never }[keyof Table]
+/** Every call that changes something, by its name. */
+export type ChangeName = Changing<typeof kinds> | Changing<typeof ownerKinds> | Changing<typeof windowKinds>
+
 type Looks<O, Table> = O extends unknown ? Table[Name<O> & keyof Table] extends 'looks' ? O : never : never
 export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>, typeof kinds>
   | { window: Looks<WindowOp, typeof windowKinds> }

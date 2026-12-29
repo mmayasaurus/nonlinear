@@ -85,6 +85,9 @@ export function nextWaiting(order: readonly WaitingThing[], after: string): stri
   return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0)).reverse()].find((one) => one.key !== after && waits(one))?.key
 }
 
+/** The owner's answer to a notice, which only closes it. */
+export const CLOSED = 'You closed it.'
+
 /** A notice in two parts: what happened, which is its first sentence, and what to do. */
 export function noticeOf(text: string): { what: string; advice: string } {
   const end = /[.!?](?=\s)/.exec(text)

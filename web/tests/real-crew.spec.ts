@@ -394,6 +394,42 @@ test.describe('the crew', () => {
     expect((await nonlinear.call({ view: { id } })).title).toBe('Dye the wool blue blue')
   })
 
+  for (const [what, words] of [
+    ['agent', 'A new crew member was added last. What is new can’t be taken back. Retire them instead.'],
+    ['account', 'A new account was added last. What is new can’t be taken back.'],
+  ] as const) {
+    test(`⌘Z says once that a new ${what} can’t be taken back, and leaves an older change alone`, async ({ nonlinear, openWindow }) => {
+      programs(nonlinear)
+      const id = await file(nonlinear.call, 'Dye the wool')
+      const titleNow = async () => (await nonlinear.call({ view: { id } })).title
+      const page = await openWindow({ path: what === 'agent' ? '/crew' : '/crew/accounts', mayComplain: true })
+      await button(page, `Add an ${what}`).first().click()
+      if (what === 'agent') {
+        await nameField(page).fill('agent-n')
+        await dialog(page).getByRole('button', { name: /^Add/ }).last().click()
+        await expect.poll(() => agentNamed(nonlinear, 'agent-n')).toBeDefined()
+      } else {
+        await dialog(page).getByRole('textbox', { name: 'What do you want to call it?' }).fill('Side plan')
+        await button(page, 'Add and sign in…').click()
+        await expect.poll(async () => (await nonlinear.call({ window: 'accounts' })).accounts.map(({ label }) => label)).toContain('Side plan')
+      }
+      await rested(page)
+      await escape(page)
+      // This window changed nothing else. What another one changed stays.
+      await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from: 'Dye the wool', to: 'Dye the wool blue' }] }] })
+      await button(page, 'Back to app').click()
+      await page.getByRole('link', { name: 'All issues' }).click()
+      await expect(page.locator(`[data-issue="${id}"]`)).toContainText('Dye the wool blue')
+      await rested(page)
+      await page.locator('main').focus()
+      await page.keyboard.press('Meta+z')
+      const said = page.locator('.toast').filter({ hasText: 'It wasn’t taken back.' })
+      await expect(said).toContainText(words)
+      await expect(said).not.toContainText('trash')
+      expect(await titleNow()).toBe('Dye the wool blue')
+    })
+  }
+
   test('what was written about an agent stands among the drafts, and leads back to the crew', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
     const page = await openWindow({ path: '/crew', mayComplain: true })

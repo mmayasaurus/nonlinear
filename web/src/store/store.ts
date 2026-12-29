@@ -85,6 +85,11 @@ export interface Draft {
       newer one stays. Two texts go below each other, so that no words are lost. */
   chosen?: number
 }
+/** What somebody who hears of a change wants to know of it. Nothing: this one is of no interest.
+    `sent`: as soon as it is on its way, with the first answer. `saved`: once the server has it,
+    also if that takes a "Save it again" long after. */
+export type Hears = (op: Op) => { sent: (answer: Promise<unknown>) => void; saved: () => void } | undefined
+
 /** A change that a screen keeps by itself until it can be sent, or since it was refused. */
 export type Beside = Pick<Unsaved, 'op' | 'state' | 'says' | 'needsYou' | 'canDrop' | 'mayBeDone' | 'again' | 'drop'>
 /** A text of the owner's that the window put away, because they chose to keep what somebody
@@ -308,6 +313,7 @@ export class Store {
   #linesBefore: readonly DraftLine[] = []
 
   readonly #showers = new Set<{ which: (one: Unsaved) => boolean }>()
+  readonly #ears = new Set<Hears>()
   #unshown: readonly Unsaved[] = []
 
   #closed = false
@@ -1022,7 +1028,13 @@ export class Store {
       `isRepeat`: it went out before under this number, from a page that was loaded anew since. */
   readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined) => void, as?: { request: string; isRepeat: boolean }): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
     const after = then as ((said: JsonValue | undefined) => void) | undefined
-    if (kindOf(op) === 'changes') return (this.#previous ?? this.#line).add(op, after ? [(value) => { after(value) }] : [], as && (as.isRepeat ? { repeat: as.request } : { id: as.request })) as { key: number; answer: Promise<AnswerTo<O>> }
+    if (kindOf(op) === 'changes') {
+      const heard = [...this.#ears].flatMap((hears) => hears(op) ?? [])
+      const saved = heard.map(({ saved: tell }) => () => { tell() })
+      const its = (this.#previous ?? this.#line).add(op, after ? [...saved, (value) => { after(value) }] : saved, as && (as.isRepeat ? { repeat: as.request } : { id: as.request })) as { key: number; answer: Promise<AnswerTo<O>> }
+      for (const { sent } of heard) sent(its.answer)
+      return its
+    }
     // Nothing keeps this one: it is answered once, or not at all.
     const answer = this.#askOnce(op)
     if (after) answer.then(after, () => undefined)
@@ -1714,6 +1726,16 @@ export class Store {
           return this.#line.restore(this.#before, entry)
         }
       },
+    }
+  }
+
+  /** Hears of every change that this window sends, wherever that is, until what comes back is
+      called. */
+  readonly hears = (hears: Hears): (() => void) => {
+    const mine: Hears = (op) => hears(op)
+    this.#ears.add(mine)
+    return () => {
+      this.#ears.delete(mine)
     }
   }
 
