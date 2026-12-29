@@ -692,7 +692,7 @@ test.describe('the crew', () => {
     await nonlinear.startAgain()
     await nonlinear.call({ edit: [{ what: { crew: id }, changes: [{ field: 'strengths', from: strengths, to: 'Theirs' }] }] })
     await expect(row(other, 'agent-a')).toContainText('Theirs')
-    await menu(other, 'agent-a', 'Go on writing')
+    await menu(other, 'agent-a', 'Change it')
     await nameField(other).fill('agent-z')
     await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBeGreaterThan(0)
     await deaf.endAll()
