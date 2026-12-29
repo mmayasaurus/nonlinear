@@ -26,6 +26,8 @@ test('one of something, and a chain in days with issues that have no dates', () 
   expect(chainHead({ ids: ['TST-1', 'TST-2'], length: 1, undated: 0 }, 'days')).toBe('Longest chain, 1 day')
   const two = [row('TST-1'), row('TST-2', ['TST-1'])]
   const inDays = outline(two, two, { measure: 'days', opened: [], isAll: false })
+  // Only what can follow goes in the smallest window, never that some have no dates.
+  expect(chainNote(inDays, two[0])).toMatchObject({ rest: 'Once it is finished, 1 other issue can follow.', undated: '2 of its issues have no start or no due date, so each counts as 1 day.' })
   expect(whole(inDays, two[0])).toBe('It begins with TST-1. Once it is finished, 1 other issue can follow. 2 of its issues have no start or no due date, so each counts as 1 day.')
 })
 
@@ -58,6 +60,9 @@ test('a chain that waits for a circle doesn’t say that it begins', () => {
   const chain = [...ring, row('TST-3', ['TST-1']), row('TST-4', ['TST-3'])]
   expect(said(chain)).toBe('It can’t begin: TST-3 waits for TST-1, and that one waits in a circle. Nothing else here can begin either.')
   expect(said([...chain.filter(({ id }) => id !== 'TST-3'), row('TST-3', ['TST-1', 'TST-2'])])).toBe('It can’t begin: TST-3 waits for TST-1 and TST-2, and those wait in a circle. Nothing else here can begin either.')
+  // Of a piece that isn't drawn whole nobody knows it.
+  const its = outline(chain, chain, { measure: 'steps', opened: [], isAll: false })
+  expect(chainNote({ ...its, cut: [600] }, undefined).short).toBe('It can’t begin: TST-3 waits for TST-1, and that one waits in a circle.')
   const other = [...chain, row('TST-7'), row('TST-9', ['TST-7'])]
   // Both chains are as long, and the one with the lower number counts.
   expect(said(other)).toBe('It can’t begin: TST-3 waits for TST-1, and that one waits in a circle. What can begin is TST-7. Once it is finished, 1 other issue can follow.')
