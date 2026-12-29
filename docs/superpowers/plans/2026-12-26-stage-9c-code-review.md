@@ -18,7 +18,7 @@
 
 | Part of a code review | Where it is |
 |---|---|
-| Files and changes of a worktree, live; folded generated files; password files never shown | 11a, Tasks 3, 4, 6 |
+| Files and changes of a worktree, live; folded generated files; password files hidden at first | 11a, Tasks 3, 4, 6 |
 | Notes on lines that stay on their lines, answered by the agent through `non` | 11a, Tasks 3, 5 |
 | Changes and notes on the phone | 11a, Task 8 |
 | GitHub's review threads at their lines; reply, resolve and send a review, collected, after one question by the Mac | 11d, Task 20 |

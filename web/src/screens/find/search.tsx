@@ -168,7 +168,7 @@ function Line({ hit, words, crew }: { hit: SearchHit; words: string; crew: reado
           </>
         )}
       </span>
-      <span className="search-when">{at !== undefined && <When at={at} />}</span>
+      <span className="search-when"><When at={at} /></span>
     </>
   )
 }

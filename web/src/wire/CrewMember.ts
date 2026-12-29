@@ -5,11 +5,12 @@ import type { CrewView } from "./CrewView.ts";
 /**
  * One of the crew, and what it is doing.
  */
-export type CrewMember = { crew: CrewView, 
+export type CrewMember = { 
 /**
- * One of its sessions is open and was heard from not long ago.
+ * Whether it is on shift is in here, as everywhere that somebody of the crew is shown:
+ * `crew.on_shift`.
  */
-on_shift: boolean, 
+crew: CrewView, 
 /**
  * It is on shift and has an issue there, to work on it or to check it. The app counts
  * by the same.

@@ -34,12 +34,25 @@ before: string | null,
 /**
  * What is there since.
  */
-after: string | null, can_undo: boolean, 
+after: string | null, 
+/**
+ * How many other issues the same step changed, even on another page.
+ */
+together: number, can_undo: boolean, 
 /**
  * It was taken back, and that still holds.
  */
 undone: boolean, 
 /**
+ * Who took it back, as in `by`. None if the change stands again.
+ */
+undone_by: string | null, 
+/**
  * Some of what is in `before` or `after` may be from somebody outside.
  */
-outside: boolean, };
+outside: boolean, 
+/**
+ * Why the history offers no Undo, or `null` if it does. Just after filing,
+ * the owner can still undo from the filing confirmation.
+ */
+why_not: string | null, };
