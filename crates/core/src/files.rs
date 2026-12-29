@@ -618,7 +618,7 @@ impl Store {
                 Ok(old) => old,
                 Err(error) => return Ok(Err(PutBackWhy::from_core_error(&error))),
             };
-            let mut renamed_aside = None;
+            let mut set_aside = None;
             if let Some(found) = &old {
                 if found.is_symlink() {
                     return Ok(Err(PutBackWhy::Link));
@@ -638,14 +638,13 @@ impl Store {
                 match set_aside_with(dir, &path, &aside, &dest, |from, to| {
                     fs::hard_link(from, to)
                 }) {
-                    Ok(true) => renamed_aside = Some((aside, dest)),
-                    Ok(false) => {}
+                    Ok(_) => set_aside = Some((aside, dest)),
                     Err(why) => return Ok(Err(why)),
                 }
             }
             if let Err(error) = finish(dir, copy, sha) {
-                if let Some((aside, dest)) = renamed_aside {
-                    let _ = fs::rename(&dest, &path);
+                if let Some((aside, dest)) = set_aside {
+                    back_from_aside(&path, &dest);
                     let _ = sync_folder(&folder);
                     let _ = sync_folder(&aside);
                 }
@@ -661,6 +660,23 @@ impl Store {
             Ok(result) => result,
             Err(error) => Err(PutBackWhy::from_core_error(&error)),
         }
+    }
+}
+
+/// Takes back that a damaged file was set aside, because the good one didn't get its name.
+/// Otherwise each backup would leave one more copy. If the good one has the name after all, and
+/// only what came after that went wrong, the old copy is the last one and stays.
+fn back_from_aside(path: &Path, dest: &Path) {
+    let found = |path: &Path| fs::symlink_metadata(path).map(|found| (found.dev(), found.ino()));
+    match (found(path), found(dest)) {
+        // Two names of one file.
+        (Ok(here), Ok(there)) if here == there => {
+            let _ = fs::remove_file(dest);
+        }
+        (Err(error), Ok(_)) if error.kind() == ErrorKind::NotFound => {
+            let _ = fs::rename(dest, path);
+        }
+        _ => {}
     }
 }
 
@@ -698,41 +714,45 @@ fn set_aside_with(
     Ok(renamed)
 }
 
-fn is_damaged_name(name: &std::ffi::OsStr, sha: &str) -> bool {
-    let Some(name) = name.to_str() else {
-        return false;
-    };
-    let Some(rest) = name
-        .strip_prefix(sha)
-        .and_then(|rest| rest.strip_prefix('-'))
-    else {
-        return false;
-    };
-    rest.len() == 8 && rest.bytes().all(|b| b.is_ascii_hexdigit())
+/// The hash in the name of an old copy in `files/damaged`, if it is one.
+fn damaged_name(name: &std::ffi::OsStr) -> Option<&str> {
+    let (sha, ending) = name.to_str()?.split_once('-')?;
+    let is_hex = |text: &str| text.bytes().all(|b| b.is_ascii_hexdigit());
+    (sha.len() == 64 && is_hex(sha) && ending.len() == 8 && is_hex(ending)).then_some(sha)
 }
 
-/// Whether `files/damaged` holds a set-aside copy of `sha`. Fails if the folder is a link or
-/// cannot be read, so emptying never reports finished while a copy may remain.
-pub(crate) fn has_damaged_copy(dir: &Path, sha: &str) -> Result<bool, CoreError> {
+/// The hashes of all that `files/damaged` holds old copies of. Fails if the folder is a link or
+/// can't be read, so emptying never reports finished while a copy may remain.
+pub(crate) fn damaged_copies(dir: &Path) -> Result<BTreeSet<String>, CoreError> {
     let files = dir.join("files");
     let aside = files.join(DAMAGED_FOLDER);
     for folder in [&files, &aside] {
         let Some(found) = look(dir, folder)? else {
-            return Ok(false);
+            return Ok(BTreeSet::new());
         };
         real_folder(dir, folder, &found)?;
     }
-    let sha = sha.to_ascii_lowercase();
-    let entries = fs::read_dir(&aside).map_err(|_| cant_look(dir))?;
-    for entry in entries {
+    let mut all = BTreeSet::new();
+    for entry in fs::read_dir(&aside).map_err(|_| cant_look(dir))? {
         let entry = entry.map_err(|_| cant_look(dir))?;
         if entry.file_type().map_err(|_| cant_look(dir))?.is_file()
-            && is_damaged_name(&entry.file_name(), &sha)
+            && let Some(sha) = damaged_name(&entry.file_name())
         {
-            return Ok(true);
+            all.insert(sha.to_owned());
         }
     }
-    Ok(false)
+    Ok(all)
+}
+
+/// Whether the folder of the attached files can be looked into. One that isn't there at all is
+/// made again, so nothing is wrong with that.
+pub(crate) fn can_be_looked_into(dir: &Path) -> bool {
+    let files = dir.join("files");
+    match look(dir, &files) {
+        Ok(None) => true,
+        Ok(Some(found)) => real_folder(dir, &files, &found).is_ok() && fs::read_dir(&files).is_ok(),
+        Err(_) => false,
+    }
 }
 
 /// Takes away the set-aside copies in `files/damaged` for these hashes, and only those.
@@ -770,7 +790,7 @@ pub(crate) fn take_away_damaged<'a>(
             break;
         }
         let name = entry.file_name();
-        let matches = shas.iter().any(|sha| is_damaged_name(&name, sha));
+        let matches = damaged_name(&name).is_some_and(|sha| shas.contains(sha));
         if matches && entry.file_type().is_ok_and(|kind| kind.is_file()) {
             match fs::remove_file(entry.path()) {
                 Ok(()) => removed = true,

@@ -1,5 +1,7 @@
 //! What only the inside of `emptying.rs` can reach.
 
+use std::fs;
+
 use rusqlite::Connection;
 
 use super::Unfinished;
@@ -46,4 +48,45 @@ fn an_attempt_to_finish_never_clears_the_note_of_a_later_emptying() {
     assert!(b.store.note(&own, says_done).unwrap());
     begins_to_empty(&b, "Third");
     assert!(!b.store.note(&own, says_done).unwrap());
+}
+
+/// Whatever the step that takes them away says of itself: what counts is what is there.
+#[test]
+fn an_old_damaged_copy_that_is_still_there_keeps_the_emptying_open() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"secret"[..]).unwrap();
+    b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    b.store.back_up().unwrap();
+    let live = b.store.blob_path(&sha).unwrap();
+    fs::write(&live, "bad").unwrap();
+    b.store.back_up().unwrap();
+    let aside = b.dir.path().join("files/damaged");
+    assert_eq!(fs::read_dir(&aside).unwrap().count(), 1);
+
+    b.store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+    let reader = Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let count = "SELECT count(*) FROM issues";
+    reader.query_row(count, [], |_| Ok(())).unwrap();
+    let kind = TrashKind::Issue;
+    let these = shown(&b.store, &[TrashId { kind, id }]);
+    // The live one goes, and the old copy is put back as if it had stayed.
+    let old = fs::read_dir(&aside)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert!(!b.store.empty_trash(&owner_ctx(), &these).unwrap().finished);
+    drop(reader);
+    assert!(!live.exists() && !old.exists());
+    fs::write(&old, "bad").unwrap();
+    assert!(
+        !b.store.finish_with(|_| Ok(())).unwrap(),
+        "said that all is gone"
+    );
+    assert!(noted(&b).is_some());
+    assert!(b.store.finish_emptying().unwrap());
+    assert!(!old.exists());
 }

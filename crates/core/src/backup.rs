@@ -13,8 +13,7 @@ use std::time::Instant;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::backup_files::{
-    Lacking, Mended, READ_BUDGET, ReadParts, add_doubted, forget_doubted, load_doubted,
-    tell_of_files,
+    Lacking, Mended, READ_BUDGET, ReadParts, load_doubted, note_doubted, tell_of_files,
 };
 use crate::backup_keep::{
     BACKUPS, no_longer_needed, snapshots_in, take_away_emptied, take_away_old, time_and_number,
@@ -25,12 +24,13 @@ use crate::backup_let_go::{BackupFolder, LetGo, Meddle, take_back};
 use crate::backup_make::{DATABASE, Made, Order, copy_file, is_sound, make};
 use crate::backup_needs::Known;
 use crate::backup_notices::{
-    self as notices, DAMAGED, DAY, FAILED, JUMPED, NO_SECOND, NOT_COPIED, UNREACHABLE,
-    no_longer_applies, raise, told_otherwise, works_again,
+    self as notices, DAMAGED, DAY, FAILED, JUMPED, LookedThere, NO_SECOND, NOT_COPIED, SILENT,
+    UNREACHABLE, no_longer_applies, raise, told_otherwise, works_again,
 };
-use crate::backup_second::{Choice, explain, kept_choice};
+use crate::backup_second::{Choice, explain, is_there, kept_choice};
+use crate::disk_look::{ask_disk, ask_patiently};
 use crate::error::{ToGoBackTo, about_path, damaged, is_damaged};
-use crate::files::{copy_kept, make_folder};
+use crate::files::{can_be_looked_into, copy_kept, make_folder};
 use crate::store::{SYSTEM, copy_database};
 use crate::{CoreError, Moved, Ms, Snapshot, Store, Tx};
 
@@ -75,9 +75,10 @@ pub(crate) struct Running {
     /// Backups needed for going back or still being copied to the second folder.
     /// Neither folder lets them go meanwhile.
     held: Mutex<Vec<Ms>>,
-    /// Damaged files noticed when somebody tried to read or attach them, so the next backup
-    /// reads them whole even if the database couldn't be written right then.
+    /// Damaged files noticed when somebody tried to read or attach them, until that is saved.
     doubted: Mutex<BTreeSet<String>>,
+    /// Files that a backup is putting back just now.
+    mending: Mutex<BTreeSet<String>>,
     /// Files already put back on disk whose notice has not been saved yet.
     mended: Mutex<Mended>,
     /// Held while saving the notice for `mended`, always taken before the store's writer.
@@ -106,6 +107,18 @@ impl Drop for Held<'_> {
                 held.swap_remove(place);
             }
         }
+    }
+}
+
+/// As long as this is there, a backup is putting these files back.
+pub(crate) struct Mending<'a> {
+    running: &'a Running,
+    these: BTreeSet<String>,
+}
+
+impl Drop for Mending<'_> {
+    fn drop(&mut self) {
+        lock(&self.running.mending).retain(|sha| !self.these.contains(sha));
     }
 }
 
@@ -184,6 +197,8 @@ enum Second {
     /// The folder isn't there: its disk is away. That is told only once the newest copy is
     /// more than a day old, because a disk that goes along every day comes back every day.
     Away,
+    /// Its disk doesn't answer.
+    Silent,
     Copied(Made),
     Failed(CoreError),
 }
@@ -377,6 +392,7 @@ impl Store {
             missing: BTreeSet::new(),
             mend: BTreeSet::new(),
             mend_why: None,
+            is_usable: true,
             read_parts: Vec::new(),
             checked_doubted: BTreeSet::new(),
         };
@@ -481,12 +497,55 @@ impl Store {
     /// Notes a damaged file so the next backup reads it whole regardless of its turn.
     pub(crate) fn note_doubted(&self, sha: &str) {
         lock(&self.running.doubted).insert(sha.to_owned());
-        if !self.is_going_back()
-            && !self.is_stopping()
-            && !crate::backup_opened::is_opened(self.dir())
-        {
-            let _ = self.try_without_history(|tx| add_doubted(tx, sha));
+        // Never waits, because somebody waits for the file. What isn't saved now is later.
+        self.save_doubted_with(|these| {
+            let note = |tx: &Tx| note_doubted(tx, &BTreeSet::new(), these);
+            matches!(self.try_without_history(note), Ok(Some(())))
+        });
+    }
+
+    /// Saves which files were found damaged, if that couldn't be done at once.
+    pub(crate) fn save_doubted(&self) {
+        self.save_doubted_with(|these| {
+            let note = |tx: &Tx| note_doubted(tx, &BTreeSet::new(), these);
+            self.without_history(note).is_ok()
+        });
+    }
+
+    fn save_doubted_with(&self, save: impl FnOnce(&BTreeSet<String>) -> bool) {
+        let these = lock(&self.running.doubted).clone();
+        let may_save = || {
+            let stays = crate::backup_opened::is_opened(self.dir());
+            !stays && !self.is_going_back() && !self.is_stopping()
+        };
+        if !these.is_empty() && may_save() && save(&these) {
+            lock(&self.running.doubted).retain(|sha| !these.contains(sha));
         }
+    }
+
+    /// Which parts of the files were read, and what came of it, in one change. Otherwise a
+    /// backup that is cut off would leave a damaged file that nobody reads again for days.
+    fn note_what_was_read(&self, made: &Made, now: Ms) {
+        // If the folder of all of them can't be used, that says nothing about any one of them.
+        let live = made.mend.iter().filter(|_| made.is_usable);
+        let bad: BTreeSet<String> = live.chain(&made.missing).cloned().collect();
+        let _ = self.without_history(|tx| {
+            ReadParts::record(tx, false, &made.read_parts, now)?;
+            note_doubted(tx, &made.checked_doubted, &bad)
+        });
+    }
+
+    /// These files are being put back, until what this gives back is dropped.
+    pub(crate) fn now_mending(&self, these: &BTreeSet<String>) -> Mending<'_> {
+        lock(&self.running.mending).extend(these.iter().cloned());
+        Mending {
+            running: &self.running,
+            these: these.clone(),
+        }
+    }
+
+    pub(crate) fn is_mending(&self, sha: &str) -> bool {
+        lock(&self.running.mending).contains(sha)
     }
 
     pub(crate) fn remember_mended(&self, gone: BTreeSet<String>, damaged: BTreeSet<String>) {
@@ -503,19 +562,6 @@ impl Store {
 
     pub(crate) fn lock_telling_mended(&self) -> MutexGuard<'_, ()> {
         lock(&self.running.telling_mended)
-    }
-
-    fn clear_checked_doubted(&self, checked: &BTreeSet<String>) {
-        if checked.is_empty() {
-            return;
-        }
-        {
-            let mut doubted = lock(&self.running.doubted);
-            for sha in checked {
-                doubted.remove(sha);
-            }
-        }
-        let _ = self.without_history(|tx| forget_doubted(tx, checked));
     }
 
     /// Makes the first copy and tells what came of it. Gives it back with its
@@ -536,14 +582,13 @@ impl Store {
             }
         };
         if self.may_go_on() {
-            let _ = self.without_history(|tx| ReadParts::record(tx, false, &made.read_parts, now));
+            self.note_what_was_read(&made, now);
         }
         if !made.mend.is_empty() && !self.is_going_back() {
             self.mend_files(&mut made, &self.backups(), false);
         }
         if self.may_go_on() {
             let _ = self.tell_mended();
-            self.clear_checked_doubted(&made.checked_doubted);
         }
         let number = self.running.made.fetch_add(1, Ordering::SeqCst) + 1;
         // If this can't be saved, the next one tries again.
@@ -603,7 +648,12 @@ impl Store {
         let second = if place.is_some() {
             self.second_copy(top, first, now, written)
         } else {
-            Second::Busy(top.clone())
+            // It may only be slow. If its disk says nothing any more, the owner can do something.
+            let folder = top.clone();
+            match ask_disk(top, move || is_there(&folder)) {
+                None => Second::Silent,
+                Some(_) => Second::Busy(top.clone()),
+            }
         };
         // The same here: it was no fault of the second folder.
         if matches!(second, Second::Failed(_)) && !self.may_go_on() {
@@ -749,6 +799,7 @@ impl Store {
         let order = Order {
             top: &top,
             live: Some(self.dir()),
+            is_usable: can_be_looked_into(self.dir()),
             now,
             // What was set aside there comes back first. A new copy beside it would keep the
             // content twice, for as long as anybody needs it.
@@ -778,14 +829,23 @@ impl Store {
         // Only a missing parent can mean the disk is away. If our own
         // folder alone disappeared, waiting a day won't bring it back.
         let missing = |path: &Path| matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == ErrorKind::NotFound);
-        match std::fs::symlink_metadata(top) {
-            Ok(found) if found.is_dir() => {}
-            Err(error)
-                if error.kind() == ErrorKind::NotFound && top.parent().is_some_and(missing) =>
-            {
-                return Second::Away;
+        let folder = top.to_owned();
+        // In a thread that has nothing but the path. If this one waited for a disk that hangs,
+        // it would keep the store open.
+        let looked = ask_patiently(top, move || match std::fs::symlink_metadata(&folder) {
+            Ok(found) => (found.is_dir(), false),
+            Err(error) => {
+                let is_gone = error.kind() == ErrorKind::NotFound;
+                (false, is_gone && folder.parent().is_some_and(missing))
             }
-            _ => return Second::Failed(CoreError::Invalid(UNREACHABLE.text())),
+        });
+        match looked {
+            Some((true, _)) => {}
+            Some((false, true)) => return Second::Away,
+            Some((false, false)) => {
+                return Second::Failed(CoreError::Invalid(UNREACHABLE.text()));
+            }
+            None => return Second::Silent,
         }
         // If this could be the only copy, check it even outside its turn.
         let (mut doubted, read_parts) = self
@@ -801,6 +861,7 @@ impl Store {
         let order = Order {
             top,
             live: None,
+            is_usable: true,
             now,
             version: first.version,
             // The first copy just looked in vain for the ones it lacks.
@@ -884,13 +945,20 @@ impl Store {
             let none = BTreeSet::new();
             let missing_there = match &second {
                 Second::Copied(made) if concerns => Some(&made.missing),
-                Second::Busy(_) | Second::Away | Second::Failed(_) if concerns => None,
+                Second::Busy(_) | Second::Away | Second::Silent | Second::Failed(_) if concerns => {
+                    None
+                }
                 _ => Some(&none),
+            };
+            let there = match &second {
+                _ if chosen.is_none() => LookedThere::NoFolder,
+                Second::Copied(_) if concerns => LookedThere::Yes,
+                _ => LookedThere::No,
             };
             // Only the newest backup of this data can speak for its files.
             // A copy from before going back has no number in this run.
             if number == Some(self.running.made.load(Ordering::SeqCst)) {
-                keep_silently = tell_of_files(tx, first, missing_there)?;
+                keep_silently = tell_of_files(tx, first, missing_there, there)?;
             }
             if number.is_none() {
                 let backup = time_and_number(&first.snapshot);
@@ -902,7 +970,7 @@ impl Store {
                             "Another copy was still running.",
                         );
                     }
-                    Second::Away => {
+                    Second::Away | Second::Silent => {
                         return notices::missed_second(
                             tx,
                             backup,
@@ -953,6 +1021,7 @@ impl Store {
         // Nobody would hear of the trouble, so it is given back instead.
         match second {
             Second::Failed(error) => Err(error),
+            Second::Silent => Err(CoreError::Invalid(SILENT.text())),
             // If that can't be read either, it is said rather than kept.
             Second::Away
                 if self
@@ -990,6 +1059,7 @@ impl Store {
             // Not yet. If it is told already, for this or for something else, that stays.
             Second::Away if !is_away_for_long(tx.conn, now)? => Ok(()),
             Second::Away => raise(tx, &notices::AWAY, &notices::AWAY.text()),
+            Second::Silent => raise(tx, &SILENT, &SILENT.text()),
             Second::Busy(_) | Second::Failed(_) => raise(tx, &UNREACHABLE, &UNREACHABLE.text()),
         }
     }

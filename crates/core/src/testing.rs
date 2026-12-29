@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::backup_make::DATABASE;
 pub use crate::disk::nothing_waits_for_the_disk;
+pub use crate::disk_look::stand_in::{Hangs, a_disk_that_hangs};
 use crate::edit::{Purpose, edit_in};
 use crate::{
     Actor, Clock, CoreError, Ctx, Edit, Had, Home, Ms, NewCrew, NewIssue, Rows, ShownInTrash,

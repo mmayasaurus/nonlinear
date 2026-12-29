@@ -102,6 +102,7 @@ fn start(for_tests: bool) -> Result<(), CoreError> {
         ))
     })?;
     let store = Arc::new(store);
+    let mine = Arc::clone(&store);
     let served = if for_tests {
         runtime.block_on(serve_a_browser(store, port))
     } else {
@@ -110,6 +111,11 @@ fn start(for_tests: bool) -> Result<(), CoreError> {
     // Without waiting for a backup that a disk holds up. What isn't saved by
     // now is as if it had never been asked for.
     runtime.shutdown_background();
+    // A thread that a disk holds up still has it, and this program may not get away from that
+    // disk. The next one gets the folder all the same.
+    if Arc::strong_count(&mine) > 1 {
+        mine.end_without_waiting();
+    }
     served
 }
 

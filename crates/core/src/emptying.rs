@@ -25,7 +25,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::backup_files::without_name;
 use crate::claims::without_quotes;
 use crate::emptying_ties::Gone;
-use crate::files::{has_damaged_copy, take_away, take_away_damaged, written_at};
+use crate::files::{damaged_copies, take_away, take_away_damaged, written_at};
 use crate::issues::issue_name;
 use crate::moved_issues::old_ids;
 use crate::room::NoRoom;
@@ -223,6 +223,14 @@ impl Store {
     /// Says whether nothing is left of it, but for the name of a folder that an agent is still
     /// at work in.
     pub fn finish_emptying(&self) -> Result<bool, CoreError> {
+        self.finish_with(|todo| self.take_files_away(todo))
+    }
+
+    /// `finish_emptying`, with the step that takes the files away.
+    fn finish_with(
+        &self,
+        take_files_away: impl FnOnce(&Unfinished) -> Result<(), CoreError>,
+    ) -> Result<bool, CoreError> {
         // Even a saved reply can bring us here again.
         self.takes_changes()?;
         let Some(todo) = self.read(Unfinished::of)? else {
@@ -240,7 +248,7 @@ impl Store {
             return Ok(true);
         }
         // Whatever comes of the files: one that is locked holds up nothing else.
-        let files = self.take_files_away(&todo);
+        let files = take_files_away(&todo);
         if matches!(files, Err(CoreError::GoingBack)) {
             return Err(CoreError::GoingBack);
         }
@@ -261,12 +269,11 @@ impl Store {
                 return Ok(false);
             }
             let needed = needed(conn, self.now())?;
-            for sha in &todo.damaged {
-                if !needed.contains(sha) && has_damaged_copy(self.dir(), sha).unwrap_or(true) {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
+            let Ok(there) = damaged_copies(self.dir()) else {
+                return Ok(true);
+            };
+            let mut stay = todo.damaged.iter().filter(|sha| !needed.contains(*sha));
+            Ok(stay.any(|sha| there.contains(sha)))
         })?;
         if files.is_err() || stay != FilesThatStay::default() || damaged_stay {
             if !todo.only_files {
@@ -276,8 +283,9 @@ impl Store {
                     let all = now.files.len();
                     now.files
                         .retain(|sha, _| written_at(self.dir(), sha).is_some());
-                    now.damaged
-                        .retain(|sha| has_damaged_copy(self.dir(), sha).unwrap_or(true));
+                    if let Ok(there) = damaged_copies(self.dir()) {
+                        now.damaged.retain(|sha| there.contains(sha));
+                    }
                     now.gone += all - now.files.len();
                 })?;
             }
@@ -1180,11 +1188,13 @@ fn its_files(
         .collect::<Result<Vec<String>, _>>()?;
     let mut live = BTreeMap::new();
     let mut damaged = BTreeSet::new();
+    // Once for all of them. If it can't be read, each may have one.
+    let there = damaged_copies(dir).ok();
     for sha in hashes {
         if let Some(written) = written_at(dir, &sha) {
             live.insert(sha.clone(), written);
         }
-        if has_damaged_copy(dir, &sha).unwrap_or(true) {
+        if there.as_ref().is_none_or(|there| there.contains(&sha)) {
             damaged.insert(sha);
         }
     }

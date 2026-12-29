@@ -35,6 +35,13 @@ Read these before you change anything. The project owner is "the owner".
   and `crates/core/src/backup_needs.rs` says what is needed. Whoever keeps a
   copy of the database in a new place, or lets a database name a file in a new
   way, changes that file too.
+- **Nobody waits for the disk with the second backup folder.** It may never answer, and a thread
+  that waits for it can't be stopped. So whatever asks it something goes through `ask_disk` in
+  `crates/core/src/disk_look.rs`, which gives up after 3 seconds, and at once while an earlier
+  question is still out. Only the copying itself waits, in a thread of its own. A test uses
+  `a_disk_that_hangs`, never a real disk image: one that hung inside macOS once slowed down the
+  whole Mac until it was restarted. What still has the store at the end of the program is left
+  behind with `Store::end_without_waiting`.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **The table files** in `crates/core/src/migrations/` are still changed in place, and a start
@@ -80,7 +87,8 @@ Read these before you change anything. The project owner is "the owner".
   and tokens by day), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
   going back, when each of the 256 parts of the attached files was read last for
-  backups, which damaged files have been noticed for the next backup, which
+  backups, which files were found damaged or missing until they are right again, which are being
+  put back until the owner has heard of it, which
   attached files couldn't be put back without changing the backup counts, which files were sent, that its database was put back from a
   backup until the owner is told, and that no key from before opens anything
   then, that the numbers in the copy of a backup go on above those given out

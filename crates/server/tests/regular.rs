@@ -12,10 +12,11 @@ use std::thread;
 use std::time::Duration;
 
 use common::{Lines, PORT};
-use nonlinear_core::testing::{TestClock, owner_ctx};
-use nonlinear_core::{Clock, Ctx, Home, Limits, Ms, Store};
+use nonlinear_core::testing::{TestClock, a_disk_that_hangs, owner_ctx, shown};
+use nonlinear_core::{Clock, Ctx, Home, Limits, Ms, Store, TrashId, TrashKind};
 use nonlinear_server::{App, Folder, Jobs, Settings};
-use serde_json::Value;
+use rusqlite::Connection;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const MINUTE: Ms = 60_000;
@@ -310,6 +311,45 @@ fn the_rounds_go_on_while_their_own_backup_hangs() {
     let _ = first.recv().unwrap();
     b.pass(2 * HOUR);
     assert_eq!(b.notices(), [] as [&str; 0]);
+}
+
+/// Something was removed for good, and each round tries to finish that before it looks at the
+/// backups. It asks which backups there are, also on the second disk.
+#[test]
+fn a_second_disk_that_never_answers_stops_no_round() {
+    let mut b = Bench::new();
+    assert!(b.round());
+    let new = json!({ "team": "TST", "title": "One" });
+    let new = serde_json::from_value(new).unwrap();
+    let id = b.store.create_issue(&owner_ctx(), new, true).unwrap();
+    b.store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+    let kind = TrashKind::Issue;
+    let these = shown(&b.store, &[TrashId { kind, id }]);
+    let reader = Connection::open(b.store.dir().join("nonlinear.db")).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let count = "SELECT count(*) FROM issues";
+    reader.query_row(count, [], |_| Ok(())).unwrap();
+    let emptied = b.store.empty_trash(&owner_ctx(), &these).unwrap();
+    assert!(!emptied.finished);
+    drop(reader);
+
+    let second = fs::canonicalize(b.dir.path().join("second")).unwrap();
+    let hangs = a_disk_that_hangs(&second);
+    let (done, is_done) = mpsc::channel();
+    let rounds = thread::spawn(move || {
+        let made = b.pass(3 * HOUR);
+        done.send((made, b.notices(), b.store.trashed().unwrap().unfinished))
+            .unwrap();
+    });
+    let went = is_done.recv_timeout(Duration::from_secs(90));
+    // Whoever waits for it goes on, or this test would never end.
+    drop(hangs);
+    let (made, told, unfinished) = went.expect("the rounds stood still");
+    rounds.join().unwrap();
+    assert_eq!(made, 3);
+    assert!(!unfinished);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("doesn't answer"), "{told:?}");
 }
 
 #[test]

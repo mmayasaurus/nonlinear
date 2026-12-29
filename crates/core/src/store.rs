@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -288,6 +288,7 @@ impl Store {
     /// Even if the last words of a chat couldn't be saved, still fold in the log.
     pub fn stop_saving(&self) -> Result<(), CoreError> {
         self.stop_chat_input();
+        self.save_doubted();
         let saved = self.chat_save();
         self.stopping.store(true, Ordering::SeqCst);
         drop(lock(&self.writer));
@@ -464,6 +465,35 @@ impl Store {
         }
     }
 
+    /// Closes the database and gives the folder back, although somebody still has this store.
+    /// Only for the very end of a program: a thread that waits for a disk that never answers
+    /// can't be ended, and neither can its program then. It would keep the folder until the Mac
+    /// is restarted, and the next start would say that Nonlinear is already open.
+    ///
+    /// Nothing can be saved or read here after that. Says no, and keeps the folder, if somebody
+    /// is still saving.
+    pub fn end_without_waiting(&self) -> bool {
+        self.stopping.store(true, Ordering::SeqCst);
+        let Some(mut writer) = lock_now(&self.writer) else {
+            return false;
+        };
+        // As in `fold_in_the_log`: the log stays with the database that was opened.
+        if self.is_in_place() {
+            let close = |conn: &mut Connection| {
+                if let Ok(nothing) = Connection::open_in_memory() {
+                    *conn = nothing;
+                }
+            };
+            let looking = self.readers.all.iter().chain([&self.key_reader]);
+            for mut conn in looking.filter_map(lock_now) {
+                close(&mut conn);
+            }
+            close(&mut writer);
+        }
+        self.home.let_go();
+        true
+    }
+
     pub fn limits(&self) -> Limits {
         self.limits
     }
@@ -624,6 +654,7 @@ impl Store {
 
     /// The regular housekeeping, called every 30 seconds.
     pub fn tick(&self) -> Result<(), CoreError> {
+        self.save_doubted();
         // With the words of answers in chats that still wait, if there are any.
         self.save_words(true).map(drop)
     }
@@ -839,6 +870,15 @@ fn at_one_moment<T>(
     // Never committed: dropping it just lets go of that moment.
     let moment = reader.transaction_with_behavior(TransactionBehavior::Deferred)?;
     f(&moment)
+}
+
+/// The connection, if nobody is using it at this moment.
+fn lock_now(conn: &Mutex<Connection>) -> Option<MutexGuard<'_, Connection>> {
+    match conn.try_lock() {
+        Ok(conn) => Some(conn),
+        Err(TryLockError::Poisoned(conn)) => Some(conn.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
 }
 
 fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {

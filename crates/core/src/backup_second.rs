@@ -14,6 +14,7 @@ use crate::backup_make::random_ending;
 use crate::backup_notices::{NO_SECOND, UNREACHABLE, no_longer_applies};
 use crate::before_start::{TEXT, TEXT_NAME, take_away_unfinished, unfinished};
 use crate::crew::not_text;
+use crate::disk_look::ask_disk_to;
 use crate::error::about_path;
 use crate::home::{is_inside, is_same, outside, real_data_folder};
 use crate::sizes::SECOND_FOLDER;
@@ -64,7 +65,7 @@ impl Store {
         // All of it before the change, which makes everyone else wait: the disk
         // may take long to answer.
         let made = folder
-            .map(|folder| make_own(&Self::can_serve(self.dir(), folder)?, self.now()))
+            .map(|folder| make_in_time(self.dir(), folder, self.now()))
             .transpose();
         let own = made.as_ref().ok().cloned().flatten();
         let asked = folder.map(Path::to_string_lossy);
@@ -201,6 +202,25 @@ pub(crate) fn explain(folder: &Path) -> io::Result<()> {
         .persist(&text)
         .map_err(|error| error.error)?;
     sync_folder(folder)
+}
+
+/// Makes the folder for the copies in the chosen one, unless its disk doesn't answer.
+fn make_in_time(data: &Path, folder: &Path, now: Ms) -> Result<PathBuf, CoreError> {
+    let (data, chosen) = (data.to_owned(), folder.to_owned());
+    let make = move || make_own(&Store::can_serve(&data, &chosen)?, now);
+    // Nobody will ever use one that is made later. This only takes one that is empty.
+    let too_late = |made: Result<PathBuf, CoreError>| {
+        if let Ok(own) = made {
+            let _ = fs::remove_dir(own);
+        }
+    };
+    ask_disk_to(folder, make, too_late).unwrap_or_else(|| {
+        Err(CoreError::Invalid(about_path(
+            "The disk with the folder below doesn't answer, so it wasn't chosen. A disk that was \
+             asleep needs a moment. Try again, or choose a folder on another disk.",
+            folder,
+        )))
+    })
 }
 
 /// Makes a folder that nothing else uses in the chosen one. The time in its name, written as in

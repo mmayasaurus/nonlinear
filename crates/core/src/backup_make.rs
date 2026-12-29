@@ -28,6 +28,9 @@ pub(crate) struct Order<'a> {
     pub top: &'a Path,
     /// Only the first copy looks at the live files.
     pub live: Option<&'a Path>,
+    /// Whether the folder with the live files can be looked into. If not, all of them seem to
+    /// be missing, and that says nothing about any one of them.
+    pub is_usable: bool,
     pub now: Ms,
     /// The version its database has to have.
     pub version: i64,
@@ -54,6 +57,8 @@ pub(crate) struct Made {
     pub mend: BTreeSet<String>,
     /// Why live files couldn't be put back, if any failed.
     pub mend_why: Option<PutBackWhy>,
+    /// Whether the folder with the live files could be looked into.
+    pub is_usable: bool,
     /// Which of the 256 hash-prefix parts were read whole in this backup.
     pub read_parts: Vec<u8>,
     /// Which doubted hashes this backup checked.
@@ -100,6 +105,7 @@ pub(crate) fn make(
         missing,
         mend,
         mend_why: None,
+        is_usable: order.is_usable,
         read_parts,
         checked_doubted: order.doubted.clone(),
     })

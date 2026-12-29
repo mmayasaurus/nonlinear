@@ -243,6 +243,11 @@ impl Home {
         (!log).then_some(Moved::Log)
     }
 
+    /// Lets another program have the folder, although this is still there. For the very end.
+    pub(crate) fn let_go(&self) {
+        let _ = self.lock.unlock();
+    }
+
     /// Whether the folder at a path is this one: the lock that is held is the file there.
     /// Unlike `moved`, this says nothing about a database, so it also holds once that is
     /// closed.

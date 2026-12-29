@@ -73,6 +73,7 @@ fn made(missing: &[&str]) -> Made {
         version: 1,
         mend: Default::default(),
         mend_why: None,
+        is_usable: true,
         read_parts: Vec::new(),
         checked_doubted: Default::default(),
         missing: missing.iter().map(|sha| (*sha).to_owned()).collect(),

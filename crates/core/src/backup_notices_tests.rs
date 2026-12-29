@@ -1,6 +1,6 @@
 //! What only the inside of `backup_notices.rs` can reach.
 
-use super::damaged;
+use super::{LookedThere, damaged};
 use crate::error::ToGoBackTo;
 
 /// Nobody can restore a backup but by hand yet. And a notice never points to what isn't there.
@@ -60,21 +60,22 @@ fn a_damaged_database_is_told_with_what_people_can_do() {
 #[test]
 fn the_other_advice_about_a_backup_names_the_files_too() {
     assert!(crate::error::WRONG_WORD.contains("beside the backups"));
-    assert!(super::NOT_COPIED.advice.contains("second backups"));
 }
 
+/// Each says only what is so.
 #[test]
-fn missing_file_advice_tells_you_to_connect_the_second_disk() {
-    assert!(
-        super::NOT_COPIED.advice.contains(
-            "Connect the disk with your second backups. The next backup looks there by itself."
-        ),
-        "{}",
-        super::NOT_COPIED.advice
+fn the_advice_about_a_lost_file_goes_by_who_looked_for_it() {
+    let connect =
+        "Connect the disk with your second backups. The next backup looks there by itself.";
+    let says = [LookedThere::NoFolder, LookedThere::Yes, LookedThere::No].map(LookedThere::advice);
+    assert_eq!(says[0], super::NOT_COPIED.advice);
+    assert!(says[1].contains("in either backup folder"), "{}", says[1]);
+    assert_eq!(
+        says.each_ref().map(|says| says.contains(connect)),
+        [false, false, true]
     );
-    assert!(
-        !super::NOT_COPIED.advice.contains("Look in the folder"),
-        "{}",
-        super::NOT_COPIED.advice
-    );
+    for says in &says {
+        assert_eq!(says.matches("No good copy was found").count(), 1, "{says}");
+        assert!(says.ends_with("attach them again."), "{says}");
+    }
 }

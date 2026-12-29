@@ -61,6 +61,15 @@ pub(crate) const AWAY: About = About {
     ..UNREACHABLE
 };
 
+/// One notice for as long as the disk doesn't answer, whatever the owner does with it.
+pub(crate) const SILENT: About = About {
+    advice: "The disk it's on doesn't answer. Take it off the Mac and connect it again. If that \
+             doesn't help, restart the Mac, or choose another folder. The backups on this Mac \
+             still work.",
+    quiet: None,
+    ..UNREACHABLE
+};
+
 /// A later copy can fix the folder, but it won't copy this backup again.
 pub(crate) fn second_about(number: u32) -> String {
     let which = if number == 1 {
@@ -112,19 +121,45 @@ pub(crate) const NOT_PUT_BACK: About = About {
     what: "Nonlinear couldn't put back these files from a backup.",
     advice: "Keep the backup. Check that there's room on the disk and that Nonlinear can write \
              in the folder \"files\", then back up again.",
-    quiet: Some(DAY),
+    // They have heard which files these are.
+    quiet: None,
 };
 
 pub(crate) const NOT_COPIED: About = About {
     what: "Some attached files couldn't be copied into the last backup.",
     advice: "If it's all of them, check that the folder \"files\" in Nonlinear's data folder is \
              there, that it's a real folder and not a link, and that you're allowed to open it. \
-             No good copy was found for these files. Connect the disk with your second backups. \
-             The next backup looks there by itself. If you still have the originals, attach them \
-             again.",
+             No good copy was found for these files. If you still have the originals, attach \
+             them again.",
     // What is lost stays lost, and the owner has seen which files they are.
     quiet: None,
 };
+
+/// Whether the second backup folder was looked into for a good copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LookedThere {
+    /// None is chosen.
+    NoFolder,
+    Yes,
+    /// Its disk is away, or doesn't answer, or another copy is still being made there.
+    No,
+}
+
+impl LookedThere {
+    /// The advice of `NOT_COPIED`, with what is true about the copies.
+    pub(crate) fn advice(self) -> String {
+        let found = "No good copy was found for these files.";
+        let so = match self {
+            LookedThere::NoFolder => return NOT_COPIED.advice.into(),
+            LookedThere::Yes => "No good copy was found in either backup folder.",
+            LookedThere::No => {
+                "No good copy was found on this Mac. Connect the disk with your second backups. \
+                 The next backup looks there by itself."
+            }
+        };
+        NOT_COPIED.advice.replace(found, so)
+    }
+}
 
 /// For while the newest backups are so far from those before that the clock can be wrong.
 pub(crate) const JUMPED: About = About {
@@ -151,12 +186,7 @@ impl About {
         }
     }
 
-    /// With the files it is about, each on a line of its own.
-    pub(crate) fn listing(&self, files: &str) -> String {
-        self.listing_with(files, self.advice)
-    }
-
-    /// With the files it is about and advice specific to why it failed.
+    /// With the files it is about, each on a line of its own, and what to do about them.
     pub(crate) fn listing_with(&self, files: &str, advice: &str) -> String {
         format!("{} Missing or damaged:\n{files}\n{advice}", self.what)
     }
@@ -207,6 +237,23 @@ pub(crate) fn raise(tx: &Tx, about: &About, text: &str) -> Result<(), CoreError>
         return Ok(());
     }
     add_notice(tx, text)
+}
+
+/// The same for something that the owner hears of once, however often they look: again only if
+/// something about it `is_new`. One that is still open is always kept true.
+pub(crate) fn raise_once(
+    tx: &Tx,
+    about: &About,
+    text: &str,
+    is_new: bool,
+) -> Result<(), CoreError> {
+    if is_new {
+        // What the owner has heard of were others.
+        over(tx, about)?;
+    } else if notices(tx, about, OPEN)?.is_empty() {
+        return Ok(());
+    }
+    raise(tx, about, text)
 }
 
 /// Closes what is open about this, because it is told in another way now.

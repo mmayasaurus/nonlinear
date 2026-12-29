@@ -9,13 +9,14 @@ use std::path::Path;
 /// What looks like a kind of event in the core's sources and isn't one: the names of
 /// three requests, the names of settings that are readings/notes, a column, and a file's name in
 /// a test.
-const NO_KINDS: [&str; 9] = [
+const NO_KINDS: [&str; 10] = [
     "backup.failed",
     "backup.made",
     "backup.told",
     "backup.second_copied",
     "backup.read_parts",
     "backup.doubted",
+    "backup.mending",
     "a.b",
     "s.kind",
     "cs.kind",

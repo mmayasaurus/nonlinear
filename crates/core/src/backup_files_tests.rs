@@ -7,8 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tempfile::TempDir;
 
-use super::{HOUR, copy_files, due_parts, text, without_name};
+use super::{HOUR, copy_files, due_parts, lines, without_name};
 use crate::backup_make::Order;
+use crate::backup_notices::NOT_COPIED;
 use crate::files::{Of, StoredFile};
 
 /// How many days it takes until every file has been read again (starting from a steady state
@@ -94,6 +95,7 @@ fn periodic_reading_stops_when_the_budget_runs_out_and_continues_next_time() {
     let order = Order {
         top: top.path(),
         live: Some(live.path()),
+        is_usable: true,
         now: 1000,
         version: 1,
         fetch: &|_| Ok(false),
@@ -113,6 +115,7 @@ fn periodic_reading_stops_when_the_budget_runs_out_and_continues_next_time() {
 /// A name can be a part of another name, or of what Nonlinear says.
 #[test]
 fn only_whole_names_are_taken_out_of_a_notice() {
+    let text = |names: &[(String, bool)]| NOT_COPIED.listing_with(&lines(names), NOT_COPIED.advice);
     let names = ["a", "a (b).txt", "two\nlines", "a", "hidden\u{200b}.md"];
     let named = |name: &str, issue: u32| (format!("{name} (TST-{issue})"), issue == 2);
     let all: Vec<(String, bool)> = (1..).zip(names).map(|(n, name)| named(name, n)).collect();

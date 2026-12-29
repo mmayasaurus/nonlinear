@@ -11,11 +11,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::asks::add_notice;
+use crate::backup::Mending;
 use crate::backup_make::{Made, Order};
-use crate::backup_notices::{NOT_COPIED, NOT_PUT_BACK, close_covered, over, raise, works_again};
+use crate::backup_notices::{
+    LookedThere, NOT_COPIED, NOT_PUT_BACK, close_covered, raise_once, works_again,
+};
 use crate::brief::shown_safely;
 use crate::files::{
-    PutBack, PutBackWhy, StoredFile, checked_copy, copy_kept, file_of_chat, is_kept, is_whole,
+    PutBack, PutBackWhy, StoredFile, checked_copy, copy_kept, damaged_copies, file_of_chat,
+    is_kept, is_whole,
 };
 use crate::issues::{quoted, quoted_from};
 use crate::views::file_is_outside;
@@ -26,7 +30,11 @@ const DAY: Ms = 24 * HOUR;
 const SIX_DAYS: Ms = 6 * DAY;
 const SETTING: &str = "backup.not_copied";
 const READ_PARTS_SETTING: &str = "backup.read_parts";
+/// The files that were found damaged or missing and that nobody has seen right since. The next
+/// backup reads them whole, whatever became of the one that found them.
 const DOUBTED_SETTING: &str = "backup.doubted";
+/// The files that are being put back, until the owner has heard of it.
+const MENDING_SETTING: &str = "backup.mending";
 const PUT_BACK: &str = "Nonlinear put back these files from a backup.";
 /// How long one backup spends reading periodic file parts before leaving the rest for the next.
 pub(crate) const READ_BUDGET: Duration = Duration::from_secs(60);
@@ -61,8 +69,13 @@ pub(crate) fn copy_files(
         let has = |top: &Path, read| {
             is_kept(top, &file.sha, file.size) && (!read || is_whole(top, &file.sha))
         };
-        let bad = order.live.is_some_and(|dir| !has(dir, read));
-        if !has(order.top, read || bad) && !(order.fetch)(&file.sha)? {
+        let bad = order
+            .live
+            .is_some_and(|dir| !order.is_usable || !has(dir, read));
+        // The copy may be needed now. Not if only the folder of all of them is wrong: they
+        // would all be read, and each hour again.
+        let whole = read || (bad && order.is_usable);
+        if !has(order.top, whole) && !(order.fetch)(&file.sha)? {
             missing.insert(file.sha.clone());
         } else if bad {
             mend.insert(file.sha.clone());
@@ -227,13 +240,11 @@ impl ReadParts {
     }
 }
 
-/// Hashes of damaged files noticed when somebody tried to read or attach them, waiting for
-/// the next backup to read them whole regardless of their turn.
-pub(crate) fn load_doubted(conn: &Connection) -> BTreeSet<String> {
+fn hashes(conn: &Connection, setting: &str) -> BTreeSet<String> {
     let value: Option<String> = conn
         .query_row(
             "SELECT value FROM settings WHERE key = ?1",
-            [DOUBTED_SETTING],
+            [setting],
             |r| r.get(0),
         )
         .optional()
@@ -244,39 +255,44 @@ pub(crate) fn load_doubted(conn: &Connection) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
-pub(crate) fn add_doubted(tx: &Tx, sha: &str) -> Result<(), CoreError> {
-    let mut doubted = load_doubted(tx.conn);
-    if doubted.insert(sha.to_owned()) {
+/// Takes some hashes out of a setting and puts others in.
+fn change_hashes(
+    tx: &Tx,
+    setting: &str,
+    out: &BTreeSet<String>,
+    into: &BTreeSet<String>,
+) -> Result<(), CoreError> {
+    let before = hashes(tx.conn, setting);
+    let now: BTreeSet<String> = before.difference(out).chain(into).cloned().collect();
+    if now == before {
+        return Ok(());
+    }
+    if now.is_empty() {
+        tx.conn
+            .execute("DELETE FROM settings WHERE key = ?1", [setting])?;
+    } else {
         tx.conn.execute(
             "INSERT INTO settings(key, value) VALUES(?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![DOUBTED_SETTING, serde_json::to_string(&doubted)?],
+            params![setting, serde_json::to_string(&now)?],
         )?;
     }
     Ok(())
 }
 
-pub(crate) fn forget_doubted(tx: &Tx, checked: &BTreeSet<String>) -> Result<(), CoreError> {
-    if checked.is_empty() {
-        return Ok(());
-    }
-    let mut doubted = load_doubted(tx.conn);
-    let before = doubted.len();
-    doubted.retain(|sha| !checked.contains(sha));
-    if doubted.len() == before {
-        return Ok(());
-    }
-    if doubted.is_empty() {
-        tx.conn
-            .execute("DELETE FROM settings WHERE key = ?1", [DOUBTED_SETTING])?;
-    } else {
-        tx.conn.execute(
-            "INSERT INTO settings(key, value) VALUES(?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![DOUBTED_SETTING, serde_json::to_string(&doubted)?],
-        )?;
-    }
-    Ok(())
+/// The files that the next backup reads whole, whether it is their turn or not.
+pub(crate) fn load_doubted(conn: &Connection) -> BTreeSet<String> {
+    hashes(conn, DOUBTED_SETTING)
+}
+
+/// Those of `looked_at` that are right by now are no longer in doubt, and those that are `bad`
+/// are from here on.
+pub(crate) fn note_doubted(
+    tx: &Tx,
+    looked_at: &BTreeSet<String>,
+    bad: &BTreeSet<String>,
+) -> Result<(), CoreError> {
+    change_hashes(tx, DOUBTED_SETTING, looked_at, bad)
 }
 
 /// Files that a backup already put back on disk, kept until a notice about them is saved.
@@ -315,6 +331,10 @@ pub(crate) struct Lacking {
     /// A good backup exists, but the live file could not be put back.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     live: BTreeSet<String>,
+    /// These are all that there are, because the folder of the live files can't be used. So
+    /// nothing is wrong with any one of them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unusable: bool,
     /// In the second folder, when it could last be reached.
     second: BTreeSet<String>,
     /// Those of them that the owner was last told of.
@@ -341,9 +361,10 @@ impl Lacking {
 
     /// All that are known, to be looked into next time.
     pub(crate) fn all(&self) -> BTreeSet<String> {
+        let live = self.live.iter().filter(|_| !self.unusable);
         self.first
             .union(&self.second)
-            .chain(&self.live)
+            .chain(live)
             .cloned()
             .collect()
     }
@@ -401,6 +422,7 @@ impl Lacking {
         let mut current = Self::of(tx.conn)?;
         current.first = self.first.clone();
         current.live = self.live.clone();
+        current.unusable = self.unusable;
         current.second = self.second.clone();
         current.told = self.told.clone();
         current.keep(tx)
@@ -431,7 +453,8 @@ impl Lacking {
     }
 }
 
-/// Tells the owner which attachments the last copies lack, or closes the notice.
+/// Tells the owner which attachments the last copies lack, or closes the notice. They hear of a
+/// file once, and again only if there is another one.
 ///
 /// `first` and `second` are the hashes that each copy lacks. No `second` means
 /// that nobody knows. Then only the first copy counts: it looked into every file
@@ -444,11 +467,13 @@ pub(crate) fn tell_of_files(
     tx: &Tx,
     made: &Made,
     second: Option<&BTreeSet<String>>,
+    there: LookedThere,
 ) -> Result<Option<Lacking>, CoreError> {
     let before = Lacking::of(tx.conn)?;
     let first = &made.missing;
     let now = Lacking {
         live: made.mend.clone(),
+        unusable: !made.is_usable,
         pending: before.pending,
         first: first.clone(),
         second: second.unwrap_or(&before.second).clone(),
@@ -466,38 +491,31 @@ pub(crate) fn tell_of_files(
             keep_silently = Some(now.clone());
         }
     }
-    if now.live.is_empty() {
+    let names = Lacking::names(&now.live, tx.conn)?;
+    if names.is_empty() {
         works_again(tx, &NOT_PUT_BACK)?;
     } else {
-        let names = Lacking::names(&now.live, tx.conn)?;
-        if names.is_empty() {
-            works_again(tx, &NOT_PUT_BACK)?;
-        } else {
-            let advice = made
-                .mend_why
-                .map_or(NOT_PUT_BACK.advice, PutBackWhy::advice);
-            raise(
-                tx,
-                &NOT_PUT_BACK,
-                &NOT_PUT_BACK.listing_with(&lines(&names), advice),
-            )?;
-        }
-    }
-    if now.told != before.told {
-        // What the owner has heard of were others.
-        over(tx, &NOT_COPIED)?;
+        let advice = made
+            .mend_why
+            .map_or(NOT_PUT_BACK.advice, PutBackWhy::advice);
+        let text = NOT_PUT_BACK.listing_with(&lines(&names), advice);
+        let is_new = !now.live.is_subset(&before.live);
+        raise_once(tx, &NOT_PUT_BACK, &text, is_new)?;
     }
     let names = Lacking::names(&now.told, tx.conn)?;
     if names.is_empty() {
         works_again(tx, &NOT_COPIED)?;
     } else {
-        raise(tx, &NOT_COPIED, &text(&names))?;
+        // Its disk can be away now, and it is still known that there is none there.
+        let there = match there {
+            LookedThere::No if now.told.is_subset(&now.second) => LookedThere::Yes,
+            there => there,
+        };
+        let text = NOT_COPIED.listing_with(&lines(&names), &there.advice());
+        let is_new = !now.told.is_subset(&before.told);
+        raise_once(tx, &NOT_COPIED, &text, is_new)?;
     }
     Ok(keep_silently)
-}
-
-fn text(names: &[(String, bool)]) -> String {
-    NOT_COPIED.listing(&lines(names))
 }
 
 fn lines(names: &[(String, bool)]) -> String {
@@ -548,12 +566,27 @@ impl Store {
     /// Trouble saving the notice never fails the backup: what was mended is remembered
     /// until a notice about it is saved.
     pub(crate) fn mend_files(&self, first: &mut Made, from: &Path, second: bool) {
+        let these = first
+            .mend
+            .iter()
+            .filter(|sha| first.missing.contains(*sha) == second);
+        let these: BTreeSet<String> = these.cloned().collect();
+        if these.is_empty() || !self.is_in_place() || self.is_going_back() {
+            return;
+        }
+        // Before the first one. If Nonlinear ends in the middle, the next start tells of those
+        // that are back.
+        let _busy = self.begin_mending(&these);
         let mut gone = BTreeSet::new();
         let mut damaged = BTreeSet::new();
         let mut why = None;
+        let is_usable = first.is_usable;
         first.mend.retain(|sha| {
-            if first.missing.contains(sha) != second || !self.is_in_place() || self.is_going_back()
-            {
+            if !these.contains(sha) || !self.is_in_place() || self.is_going_back() {
+                return true;
+            }
+            // Then it is the same for all of them.
+            if !is_usable && why.is_some() {
                 return true;
             }
             let copy = match checked_copy(from, self.dir(), sha) {
@@ -613,31 +646,62 @@ impl Store {
         if let Some(reason) = why {
             first.mend_why.get_or_insert(reason);
         }
+        let right: BTreeSet<String> = these
+            .iter()
+            .filter(|sha| !first.mend.contains(*sha) && !first.missing.contains(*sha))
+            .cloned()
+            .collect();
+        // Those that weren't put back: it didn't work, or somebody else did it meanwhile.
+        let not_by_us: BTreeSet<String> = these
+            .into_iter()
+            .filter(|sha| !gone.contains(sha) && !damaged.contains(sha))
+            .collect();
+        if self.is_in_place() {
+            let _ = self.without_history(|tx| {
+                change_hashes(tx, MENDING_SETTING, &not_by_us, &BTreeSet::new())?;
+                note_doubted(tx, &right, &BTreeSet::new())
+            });
+        }
         if !gone.is_empty() || !damaged.is_empty() {
             self.remember_mended(gone, damaged);
-            let _ = self.tell_mended();
         }
     }
 
     /// Saves a notice about files that were put back from a backup, closing any older open
-    /// notice about the same files. Leaves them queued if the database cannot be written now.
+    /// notice about the same files. Leaves them noted if the database cannot be written now.
+    ///
+    /// Also about those that an earlier run put back and never told of, because it ended.
     pub(crate) fn tell_mended(&self) -> Result<(), CoreError> {
         let _telling = self.lock_telling_mended();
-        let pending = self.pending_mended();
-        if pending.is_empty() {
+        let mut pending = self.pending_mended();
+        // With the writer, which this needs anyway: whoever makes the first copy never waits
+        // for those who look.
+        let mut noted = self.while_nobody_writes(|conn| Ok(hashes(conn, MENDING_SETTING)))?;
+        // Another backup is at work on those.
+        noted.retain(|sha| !self.is_mending(sha));
+        if pending.is_empty() && noted.is_empty() {
             return Ok(());
         }
+        let aside = damaged_copies(self.dir()).unwrap_or_default();
+        for sha in &noted {
+            let is_known = pending.gone.contains(sha) || pending.damaged.contains(sha);
+            // One that isn't back is still in doubt, and the next backup sees to it.
+            if !is_known && is_whole(self.dir(), sha) {
+                let which = match aside.contains(sha) {
+                    true => &mut pending.damaged,
+                    false => &mut pending.gone,
+                };
+                which.insert(sha.clone());
+            }
+        }
+        let forget = |tx: &Tx| change_hashes(tx, MENDING_SETTING, &noted, &BTreeSet::new());
+        if pending.is_empty() {
+            return self.without_history(forget);
+        }
         self.write(&crate::store::SYSTEM, "backup.told", &(), |tx| {
-            let gone_names = if pending.gone.is_empty() {
-                Vec::new()
-            } else {
-                Lacking::names(&pending.gone, tx.conn)?
-            };
-            let damaged_names = if pending.damaged.is_empty() {
-                Vec::new()
-            } else {
-                Lacking::names(&pending.damaged, tx.conn)?
-            };
+            forget(tx)?;
+            let gone_names = Lacking::names(&pending.gone, tx.conn)?;
+            let damaged_names = Lacking::names(&pending.damaged, tx.conn)?;
             if gone_names.is_empty() && damaged_names.is_empty() {
                 return Ok(());
             }
@@ -647,6 +711,9 @@ impl Store {
             }
             if !damaged_names.is_empty() {
                 text.push_str(&format!("\nThese were damaged:\n{}", lines(&damaged_names)));
+            }
+            // One that is missing now can have been damaged before that.
+            if !damaged_names.is_empty() || !pending.gone.is_disjoint(&aside) {
                 text.push_str(
                     "\nThe old files are in “damaged” inside “files” in the data folder. Once the \
                      new ones open, you can move the old ones to the Trash.",
@@ -657,6 +724,15 @@ impl Store {
         })?;
         self.clear_mended(&pending);
         Ok(())
+    }
+
+    /// Notes which files are about to be put back, until what this gives back is dropped and
+    /// the owner was told.
+    fn begin_mending(&self, these: &BTreeSet<String>) -> Mending<'_> {
+        let mending = self.now_mending(these);
+        let note = |tx: &Tx| change_hashes(tx, MENDING_SETTING, &BTreeSet::new(), these);
+        let _ = self.without_history(note);
+        mending
     }
 
     /// Brings one file to the second backup folder, from the first one, or from
