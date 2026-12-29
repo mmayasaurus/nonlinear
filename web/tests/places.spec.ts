@@ -20,31 +20,45 @@ const show = (page: Page, place: string, texts: string[]) =>
       const event = (detail: object | null) => window.dispatchEvent(new CustomEvent('gallery-place', { detail }))
       const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
       const over = () => document.querySelector('.pop, .veil, .toast') !== null
+      // The page draws a change when it gets to it, and on a slow computer two of them at once. Then
+      // a part would stay from the last time, and one that takes the focus as it comes wouldn't.
+      const holds = (many: number) => (document.querySelector('main')?.childElementCount ?? many) === many
       event(null)
       // What was open fades out.
       do await picture()
-      while (over())
+      while (over() || !holds(0))
       const began = performance.now()
       event({ place, texts })
-      await picture()
+      do await picture()
+      while (!holds(texts.length))
       const took = Math.round(performance.now() - began)
-      // What shows a little later: a tooltip, for one.
-      await picture()
-      const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-      const range = document.createRange()
-      const shown: string[] = []
-      while (all.nextNode()) {
-        range.selectNodeContents(all.currentNode)
-        if (range.getClientRects().length > 0) shown.push(all.currentNode.textContent ?? '')
+      const read = () => {
+        const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+        const range = document.createRange()
+        const shown: string[] = []
+        while (all.nextNode()) {
+          range.selectNodeContents(all.currentNode)
+          if (range.getClientRects().length > 0) shown.push(all.currentNode.textContent ?? '')
+        }
+        // A style can show a text too.
+        for (const one of document.body.querySelectorAll('*')) {
+          for (const pseudo of ['::before', '::after']) shown.push(getComputedStyle(one, pseudo).content)
+        }
+        return shown
       }
-      // A style can show a text too.
-      for (const one of document.body.querySelectorAll('*')) {
-        for (const pseudo of ['::before', '::after']) shown.push(getComputedStyle(one, pseudo).content)
+      const areThere = (shown: string[]) => texts.every((text) => shown.join('').includes(text))
+      // What shows a little later: a tooltip, for one. On a slow computer that can be a while.
+      const until = performance.now() + 3000
+      await picture()
+      let shown = read()
+      while (!areThere(shown) && performance.now() < until) {
+        await picture()
+        shown = read()
       }
       return {
         took,
         isOver: over(),
-        isThere: texts.every((text) => shown.join('').includes(text)),
+        isThere: areThere(shown),
         // WebKit keeps the pieces of a word together there too, but Firefox takes them apart.
         apart: [...document.querySelectorAll('wbr')].filter((one) =>
           /flex|grid/.test(getComputedStyle(one.parentElement ?? one).display),

@@ -971,6 +971,26 @@ fn a_nul_in_an_answer_is_left_out_and_its_limit_holds() {
 }
 
 #[test]
+fn a_quote_from_a_chat_is_only_found_in_the_comment_that_shared_it() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("Colors");
+    let chat = new_chat(&b);
+    let quote = "Try indigo";
+    asked(&b, chat, "Which shade of violet?", quote);
+    assert!(b.store.search("indigo", 0).unwrap().is_empty());
+    b.store.comment_from(&a.ctx(), &id, quote, true).unwrap();
+    let hits = b.store.search("indigo", 0).unwrap();
+    assert_eq!(hits.len(), 1);
+    let hit = &hits[0];
+    assert_eq!((&hit.id, hit.kind.as_str()), (&id, "comment"));
+    assert_eq!(hit.authors, ["agent-a"]);
+    assert!(hit.outside);
+    assert!(b.store.search("violet", 0).unwrap().is_empty());
+    assert!(!b.store.view_issue(&id).unwrap().outside);
+}
+
+#[test]
 fn a_chat_is_found_by_its_words_and_an_agent_never_finds_one() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");

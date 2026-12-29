@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
-    CHALLENGE_HEADER, Call, ErrorBody, NoServer, Notice, Op, PLACE_HEADER, Place, Reply,
+    CHALLENGE_HEADER, Call, ErrorBody, FolderId, NoServer, Notice, Op, PLACE_HEADER, Place, Reply,
     ServerFile, name_key, quoted,
 };
 use serde::de::DeserializeOwned;
@@ -56,6 +56,8 @@ pub(crate) enum SignedIn {
 pub(crate) enum ClientError {
     /// There is no server, and nothing was sent.
     NotRunning,
+    /// The same port can now belong to a restored backup.
+    FolderChanged,
     /// It was sent, and the connection broke before there was an answer, so it may
     /// or may not have been done.
     Lost {
@@ -67,7 +69,7 @@ pub(crate) enum ClientError {
     /// What else can go wrong before anything is sent, in words.
     Words(String),
     /// It was sent, and what came back doesn't say what was done. In words too.
-    Unclear(String),
+    Unclear { why: String, status: Option<u16> },
     /// It was sent, that answer got lost, and this came of a later try.
     Later(Box<ClientError>),
     /// The server said no.
@@ -90,7 +92,7 @@ impl ClientError {
             self,
             ClientError::Lost { .. }
                 | ClientError::Late(_)
-                | ClientError::Unclear(_)
+                | ClientError::Unclear { .. }
                 | ClientError::Later(_)
         )
     }
@@ -130,18 +132,31 @@ fn address(port: u16, path: &str) -> String {
     format!("http://127.0.0.1:{port}{path}")
 }
 
+/// The folder, crew number and original name travel together. The same number
+/// can mean somebody else in a second data folder.
+pub(crate) type RunCrew = (FolderId, i64, String);
+
+pub(crate) const LOST_NUMBER: &str = "The crew member that this run began as isn't there any more. It may have been retired. Ask the owner, and carry on with your work until then.";
+
 pub(crate) struct Client {
     home: PathBuf,
     agent: Agent,
-    patience: Duration,
+    pub(crate) patience: Duration,
     /// How long the last look for a server may take, or the only one.
     last_look: Duration,
     /// When all of it has to be over, if somebody waits no longer than that.
     until: Option<Instant>,
     /// The name in the form that names are compared in.
     name: Option<String>,
+    current: Option<String>,
+    /// Only the original name and data folder may use the number of this run.
+    pub(crate) crew: Option<RunCrew>,
+    /// A run can still check its own retirement if its key is refused mid-command.
+    inherited: bool,
     /// For the lifetime of a run, even if somebody else gets the name.
-    run_key: Option<String>,
+    pub(crate) run_key: Option<String>,
+    /// Never repeat a request in the database that replaced this one.
+    pub(crate) folder: Option<FolderId>,
     open: Option<Open>,
 }
 
@@ -202,7 +217,11 @@ impl Client {
             last_look: PAUSE,
             until: None,
             name: None,
+            current: None,
+            crew: None,
+            inherited: false,
             run_key: None,
+            folder: None,
             open: None,
         }
     }
@@ -236,6 +255,30 @@ impl Client {
         self.until.map_or(until, |all| all.min(until))
     }
 
+    /// Only the name passed down by the wrapper goes with its number. A name
+    /// given again can belong to somebody else now.
+    pub(crate) fn inherit_number(
+        &mut self,
+        named: &crate::identity::Named,
+    ) -> Result<(), &'static str> {
+        if named.source == crate::identity::Source::Variable("NONLINEAR_AGENT")
+            && let Some(value) = env::var_os(crate::place::RUN_CREW)
+        {
+            let crew: RunCrew = serde_json::from_slice(value.as_encoded_bytes()).map_err(|_| {
+                "Nonlinear can't read this run's crew number. Ask the owner to start a new run."
+            })?;
+            if crew.2 == name_key(&named.name) {
+                self.bind(crew);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn bind(&mut self, crew: RunCrew) {
+        self.inherited = true;
+        self.crew = Some(crew);
+    }
+
     /// Finds the server and the key of whoever this is. `wait` is how long to wait
     /// for a server that isn't there.
     pub(crate) fn sign_in(
@@ -248,28 +291,32 @@ impl Client {
         self.again(wait, |_, open, _| Ok(Some(open.signed_in)))
     }
 
-    /// Even while the server is away the agent can still have a key here.
-    pub(crate) fn local_crew_key(&mut self, name: &str) -> Option<String> {
-        self.name = Some(name_key(name));
-        let (key, who) = self.key().ok()?;
-        (who == SignedIn::Crew).then_some(key)
+    /// Nonlinear's data folder.
+    pub(crate) fn home(&self) -> &Path {
+        &self.home
     }
 
-    /// The launcher looks up the key once. Keep it even after a new connection.
-    pub(crate) fn for_run(
-        &mut self,
-        name: &str,
-        key: &mut Option<String>,
-        wait: Duration,
-    ) -> Result<bool, ClientError> {
-        if key.is_none() {
-            if self.sign_in(Some(name), wait)? != SignedIn::Crew {
-                return Ok(false);
-            }
-            *key = self.open.as_ref().map(|open| open.key.clone());
-        }
-        self.run_key.clone_from(key);
-        Ok(true)
+    /// The name under which this run found its key after a rename.
+    pub(crate) fn current_name(&self, given: String) -> String {
+        self.current
+            .as_ref()
+            .filter(|name| **name != name_key(&given))
+            .cloned()
+            .unwrap_or(given)
+    }
+
+    /// Even while the server is away the agent can still have a key here.
+    pub(crate) fn local_crew_key(&mut self, name: &str) -> Result<Option<String>, ClientError> {
+        self.name = Some(name_key(name));
+        self.crew_key()
+    }
+
+    /// The companion keeps the very key that signed this run on.
+    pub(crate) fn signed_key(&self) -> Option<String> {
+        self.open
+            .as_ref()
+            .filter(|open| open.signed_in == SignedIn::Crew)
+            .map(|open| open.key.clone())
     }
 
     /// Asks for something. If the connection breaks before there is an answer, it is
@@ -280,18 +327,91 @@ impl Client {
         op: Op,
         wait: Duration,
     ) -> Result<Reply, ClientError> {
+        let starting = matches!(op, Op::RunsOn | Op::SignOn { wrapped: true, .. });
+        let mut can_retry = starting;
+        let mut lost = false;
         let call = written(place, op)?;
-        self.again(wait, |agent, open, patience| {
-            let answer = agent
-                .post(open.at("/v1/call"))
-                .config()
-                .timeout_global(Some(patience))
-                .build()
-                .header("Authorization", open.bearer())
-                .header("Content-Type", "application/json")
-                .send(&call[..]);
-            reply(answer, patience)
-        })
+        loop {
+            let mut rejected = false;
+            let mut result = self.again(wait, |agent, open, patience| {
+                let answer = agent
+                    .post(open.at("/v1/call"))
+                    .config()
+                    .timeout_global(Some(patience))
+                    .build()
+                    .header("Authorization", open.bearer())
+                    .header("Content-Type", "application/json")
+                    .send(&call[..]);
+                let unauthorized = answer
+                    .as_ref()
+                    .is_ok_and(|response| response.status() == 401);
+                let result = reply(answer, patience);
+                rejected = unauthorized && matches!(result, Err(ClientError::Refused(_)));
+                result
+            });
+            // Reopening with a new key can't settle a request sent with the old one.
+            if lost {
+                result = result.map_err(ClientError::after_a_loss);
+            }
+            lost = result.as_ref().is_err_and(ClientError::is_unsure);
+            let after = |error: ClientError| if lost { error.after_a_loss() } else { error };
+            if !rejected || (!can_retry && self.crew.is_none()) {
+                // Even a reply from the old server can arrive after a restore.
+                if starting || rejected {
+                    self.checked_folder().map_err(after)?;
+                }
+                return result;
+            }
+            // The owner could have retired this member between our look at
+            // the file and the call. Even a command we never repeat should say so.
+            let (key, who) = self.key().map_err(after)?;
+            let same_key = self.open.as_ref().is_some_and(|open| open.key == key);
+            if who != SignedIn::Crew || (self.crew.is_some() && same_key) {
+                // Keep Later: the first request may have gone through.
+                let error = match &mut result {
+                    Err(ClientError::Later(error)) => error.as_mut(),
+                    Err(error) => error,
+                    Ok(_) => return result,
+                };
+                if let ClientError::Refused(body) = error {
+                    // Check with the read key. Never repeat the rejected change.
+                    if self.inherited
+                        && self
+                            .open
+                            .as_ref()
+                            .is_some_and(|open| open.signed_in == SignedIn::Crew)
+                        && let Some((_, _, name)) = &self.crew
+                    {
+                        let mut reader = Client::hurried(self.home.clone(), self.patience);
+                        reader.until = self.until;
+                        reader.folder = self.folder;
+                        reader.crew.clone_from(&self.crew);
+                        let retired = reader.retired(place, name);
+                        self.checked_folder().map_err(after)?;
+                        if let Some(retired) = retired {
+                            body.message = nonlinear_wire::retired(&retired);
+                            body.stand_down = Some(nonlinear_wire::RETIRED.into());
+                            return result;
+                        }
+                    }
+                    // The refusal can arrive before the new key file.
+                    body.message = if who == SignedIn::Crew {
+                        "Nonlinear didn't accept this run's key. The crew member may have been \
+                         retired. Ask the owner, and carry on with your work until then."
+                    } else {
+                        LOST_NUMBER
+                    }
+                    .into();
+                    body.detail = serde_json::json!({"crew_gone":true});
+                }
+                return result;
+            }
+            if !can_retry || same_key {
+                return result;
+            }
+            can_retry = false;
+            self.open = None;
+        }
     }
 
     /// What somebody has to hear whose name the crew doesn't have, if that is because
@@ -303,10 +423,13 @@ impl Client {
         reply.ok.as_str().map(str::to_owned)
     }
 
-    /// The name of whoever the owner has retired under this name, as it is kept. Nothing if
-    /// nobody was, or if that can't be found out now.
+    /// The retired member's current name. A run can still know the number
+    /// after the owner has given its old name to somebody else.
     pub(crate) fn retired(&mut self, place: &Place, name: &str) -> Option<String> {
-        let op = Op::Retired { name: name.into() };
+        let op = Op::Retired {
+            name: name.into(),
+            crew: self.crew.as_ref().map(|(_, id, _)| *id),
+        };
         let reply = self.call(place, op, Duration::ZERO).ok()?;
         shaped::<Option<String>>(&reply.ok)?
     }
@@ -399,7 +522,7 @@ impl Client {
                 // It says why in the same way as to a call.
                 other => match reply(other, patience)? {
                     None => Ok(None),
-                    Some(_) => Err(unreadable()),
+                    Some(_) => Err(unreadable(Some(200))),
                 },
             }
         })
@@ -460,68 +583,156 @@ impl Client {
     /// The server, if one can be found right now. One that has shown who it is stays
     /// known until a connection to it breaks.
     fn open(&mut self, until: Instant) -> Result<Option<&Open>, ClientError> {
-        if self.open.is_none() {
-            let ask = |port, challenge: &str| {
-                let left = until.saturating_duration_since(Instant::now());
-                self.agent
-                    .get(address(port, "/v1/health"))
-                    .config()
-                    // The last try comes when the time is up.
-                    .timeout_global(Some(left.max(self.last_look)))
-                    .build()
-                    .header(CHALLENGE_HEADER, challenge)
-                    .call()
-                    .ok()?
-                    .body_mut()
-                    .read_to_string()
-                    .ok()
-            };
-            let there = match ServerFile::find(&self.home, ask) {
-                Ok(there) => there,
-                Err(NoServer::NotRunning) => return Ok(None),
-                Err(NoServer::Unclear(why)) => return Err(ClientError::Words(why)),
-            };
-            // Only now, and each time: another server may have made new ones.
-            let (key, signed_in) = self.key()?;
-            self.open = Some(Open {
-                port: there.port,
-                key,
-                signed_in,
-            });
+        if self.open.is_some() {
+            self.checked_folder()?;
+            return Ok(self.open.as_ref());
         }
+        let agent = self.agent.clone();
+        let last = self.last_look;
+        self.open_with(|port, challenge| {
+            let left = until.saturating_duration_since(Instant::now());
+            agent
+                .get(address(port, "/v1/health"))
+                .config()
+                .timeout_global(Some(left.max(last)))
+                .build()
+                .header(CHALLENGE_HEADER, challenge)
+                .call()
+        })
+    }
+
+    fn open_with(
+        &mut self,
+        health: impl FnOnce(u16, &str) -> Result<Response<Body>, Error>,
+    ) -> Result<Option<&Open>, ClientError> {
+        let mut why = None;
+        let ask = |port, challenge: &str| match health(port, challenge)
+            .and_then(|mut answer| answer.body_mut().read_to_string())
+        {
+            Ok(text) => Some(text),
+            Err(error) => {
+                why = match error {
+                    Error::Timeout(_) => Some(crate::words::NO_ANSWER),
+                    _ if denied(&error) => Some(SANDBOX),
+                    _ => None,
+                };
+                None
+            }
+        };
+        let there = match ServerFile::find(&self.home, ask) {
+            Ok(there) => there,
+            Err(NoServer::NotRunning) => {
+                // A stop leaves the lock in place. A new folder may have no server yet.
+                if self.folder.is_some() {
+                    self.checked_folder()?;
+                }
+                return match why {
+                    Some(why) => Err(ClientError::Words(why.into())),
+                    None => Ok(None),
+                };
+            }
+            Err(NoServer::Unclear(why)) => return Err(ClientError::Words(why)),
+        };
+        if self.folder.is_some_and(|folder| folder != there.folder) {
+            return Err(ClientError::FolderChanged);
+        }
+        self.folder = Some(there.folder);
+        // Only now, and each time: another server may have made new ones.
+        let (key, signed_in) = self.key()?;
+        self.open = Some(Open {
+            port: there.port,
+            key,
+            signed_in,
+        });
         Ok(self.open.as_ref())
     }
 
+    fn checked_folder(&self) -> Result<Option<FolderId>, ClientError> {
+        let folder = FolderId::of(&self.home).ok();
+        if self.folder.is_some_and(|was| Some(was) != folder) {
+            return Err(ClientError::FolderChanged);
+        }
+        Ok(folder)
+    }
+
     /// The key to use, and whose it is.
-    fn key(&self) -> Result<(String, SignedIn), ClientError> {
-        if let Some(key) = &self.run_key {
-            return Ok((key.clone(), SignedIn::Crew));
+    fn key(&mut self) -> Result<(String, SignedIn), ClientError> {
+        if let Some(key) = self.crew_key()? {
+            return Ok((key, SignedIn::Crew));
         }
-        let read = |file: &str| {
-            let path = self.home.join(file);
-            // A link could lead to somebody else's.
-            let there = path.symlink_metadata().is_ok_and(|found| found.is_file());
-            there.then(|| fs::read_to_string(path).ok()).flatten()
+        let signed_in = if self.name.is_some() {
+            SignedIn::Unknown
+        } else {
+            SignedIn::Nobody
         };
-        let unreadable = |file: &str| {
-            ClientError::Words(format!(
-                "The file {file} in Nonlinear's data folder can't be read, so there is no key to \
-                 use. Ask the owner to stop Nonlinear and start it again: it makes a new one."
-            ))
-        };
-        let mut signed_in = SignedIn::Nobody;
-        if let Some(name) = &self.name {
-            let keys: Option<BTreeMap<String, String>> =
-                read(CREW).and_then(|text| serde_json::from_str(&text).ok());
-            let mut keys = keys.ok_or_else(|| unreadable(CREW))?;
-            if let Some(key) = keys.remove(name) {
-                return Ok((key, SignedIn::Crew));
-            }
-            signed_in = SignedIn::Unknown;
-        }
-        let key = read(READ).ok_or_else(|| unreadable(READ))?;
+        let key = self.read_key_file(READ).ok_or_else(|| no_key(READ))?;
         Ok((key.trim_end().into(), signed_in))
     }
+
+    fn read_key_file(&self, file: &str) -> Option<String> {
+        let path = self.home.join(file);
+        // A link could lead to somebody else's.
+        let there = path.symlink_metadata().is_ok_and(|found| found.is_file());
+        there.then(|| fs::read_to_string(path).ok()).flatten()
+    }
+
+    // Only a readable list can tell us that a crew number is gone.
+    fn crew_key(&mut self) -> Result<Option<String>, ClientError> {
+        self.folder = self.checked_folder()?;
+        if let Some(key) = &self.run_key {
+            return Ok(Some(key.clone()));
+        }
+        self.current = None;
+        if let Some(name) = &self.name {
+            let folder = self.folder;
+            if self.crew.is_some() && folder.is_none() {
+                return Err(ClientError::NotRunning);
+            }
+            if let Some((original, _, started)) = &self.crew
+                && (Some(*original) != folder || started != name)
+            {
+                self.crew = None;
+                self.inherited = false;
+            }
+            let mut keys: BTreeMap<String, String> = self
+                .read_key_file(CREW)
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .ok_or_else(|| no_key(CREW))?;
+            let prefix = nonlinear_wire::CREW_NUMBER;
+            // A server from before runs had numbers wrote names alone.
+            if !self.inherited && !keys.keys().any(|key| key.starts_with(prefix)) {
+                if let Some(key) = keys.remove(name) {
+                    return Ok(Some(key));
+                }
+            } else if let Some((_, crew, _)) = &self.crew {
+                // Never fall back to the old name. It may be somebody else's now.
+                if let Some(current) = keys.remove(&format!("{prefix}{crew}")) {
+                    self.current = Some(current.clone());
+                    return keys
+                        .remove(&name_key(&current))
+                        .map(Some)
+                        .ok_or_else(|| no_key(CREW));
+                }
+            } else if let Some(key) = keys.remove(name) {
+                self.crew = keys.iter().find_map(|(number, current)| {
+                    let id = number.strip_prefix(prefix)?;
+                    if name_key(current) != *name {
+                        return None;
+                    }
+                    Some((folder?, id.parse().ok()?, name.clone()))
+                });
+                return Ok(Some(key));
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn no_key(file: &str) -> ClientError {
+    ClientError::Words(format!(
+        "The file {file} in Nonlinear's data folder can't be read, so there is no key to \
+         use. Ask the owner to stop Nonlinear and start it again: it makes a new one."
+    ))
 }
 
 /// How long an answer may take if all has to be over by then. It is never so short that a
@@ -553,48 +764,62 @@ fn header(place: &Place) -> Result<String, ClientError> {
     })
 }
 
+const SANDBOX: &str = "Nonlinear seems to be running, but this sandbox lets nothing through to it. \
+    Carry on with your work. The tools of `non mcp` may get through, or the owner can allow the network.";
+
+fn denied(error: &Error) -> bool {
+    matches!(error, Error::Io(why) if why.kind() == io::ErrorKind::PermissionDenied)
+}
+
 /// Reads an answer to its end. Nothing if the connection broke before that.
 fn reply(
     answer: Result<Response<Body>, Error>,
     patience: Duration,
 ) -> Result<Option<Reply>, ClientError> {
-    let read = answer.and_then(|mut answer| {
-        let text = answer.body_mut().with_config().limit(LONGEST).read_to_vec();
-        Ok((answer.status(), text?))
-    });
-    let (status, text) = match read {
-        Ok(read) => read,
+    if let Err(error) = &answer
+        && denied(error)
+    {
+        return Err(ClientError::Words(SANDBOX.into()));
+    }
+    let status = answer.as_ref().ok().map(|a| a.status().as_u16());
+    let read =
+        answer.and_then(|mut answer| answer.body_mut().with_config().limit(LONGEST).read_to_vec());
+    let text = match read {
+        Ok(text) => text,
         Err(Error::Timeout(_)) => return Err(ClientError::Late(patience)),
         Err(Error::BodyExceedsLimit(_)) => {
-            return Err(ClientError::Unclear(
-                "The answer is longer than 1 GB, and that is more than `non` reads. Ask for \
+            return Err(ClientError::Unclear {
+                status,
+                why: "The answer is longer than 1 GB, and that is more than `non` reads. Ask for \
                  less, for example with a smaller --limit."
                     .into(),
-            ));
+            });
         }
         Err(Error::Io(_) | Error::ConnectionFailed | Error::Protocol(_)) => return Ok(None),
         Err(error) => {
-            return Err(ClientError::Unclear(format!(
-                "`non` can't talk to Nonlinear. Details: {error}"
-            )));
+            return Err(ClientError::Unclear {
+                status,
+                why: format!("`non` can't talk to Nonlinear. Details: {error}"),
+            });
         }
     };
-    if status == 200 {
-        return parsed(&text).map(Some);
+    if status == Some(200) {
+        return serde_json::from_slice(&text)
+            .map(Some)
+            .map_err(|_| unreadable(status));
     }
-    Err(ClientError::Refused(Box::new(parsed(&text)?)))
+    let body = serde_json::from_slice(&text).map_err(|_| unreadable(status))?;
+    Err(ClientError::Refused(body))
 }
 
-fn parsed<T: DeserializeOwned>(text: &[u8]) -> Result<T, ClientError> {
-    serde_json::from_slice(text).map_err(|_| unreadable())
-}
-
-fn unreadable() -> ClientError {
-    ClientError::Unclear(
-        "Nonlinear gave an answer that `non` can't read. The two may be of different versions. \
+fn unreadable(status: Option<u16>) -> ClientError {
+    ClientError::Unclear {
+        status,
+        why:
+            "Nonlinear gave an answer that `non` can't read. The two may be of different versions. \
          Ask the owner to look at that."
-            .into(),
-    )
+                .into(),
+    }
 }
 
 /// Words about a file of the agent's. Its path goes below them.

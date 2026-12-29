@@ -863,10 +863,12 @@ fn running_out_of_system_watches_ends_the_watch_and_logs_without_crashing() {
     assert_eq!(b.limit(), QUIET);
 
     // When inotify runs out of watches at runtime on Linux, the watch stops cleanly, frees
-    // its watches, logs once with the sysctl name, and gives the agent the longer limit.
+    // its watches, gives the agent the longer limit, and logs once with the sysctl name. That
+    // line comes a moment after it has stopped.
     b.shared().note_error_for(&limit, true);
     b.rounds_until("the watch to stop on limit", |b| !b.is_watched());
     assert_eq!(b.limit(), QUIET_UNSEEN);
+    b.rounds_until("a line about it", |b| !b.lines.lock().unwrap().is_empty());
     let lines = b.lines.lock().unwrap().clone();
     let said = lines
         .iter()
@@ -881,6 +883,7 @@ fn running_out_of_system_watches_ends_the_watch_and_logs_without_crashing() {
     b.shared().note_error_for(&emfile, true);
     b.rounds_until("the watch to stop on instance limit", |b| !b.is_watched());
     assert_eq!(b.limit(), QUIET_UNSEEN);
+    b.rounds_until("a line about it", |b| !b.lines.lock().unwrap().is_empty());
     let lines = b.lines.lock().unwrap().clone();
     let said = lines
         .iter()
@@ -1019,16 +1022,21 @@ fn a_new_folder_younger_than_the_gathering_pause_waits_for_the_next_batch() {
     };
     let now = Instant::now();
     shared.note_event(Path::new(ROOT), &created("first"), true);
-    thread::sleep(Duration::from_millis(120));
-    let second_at = Instant::now();
+    thread::sleep(GATHERING);
     shared.note_event(Path::new(ROOT), &created("second"), true);
+    // As if it had come a second later: a slow Mac can take longer than the pause to get from
+    // here to the first look.
+    let second_at = Instant::now() + Duration::from_secs(1);
+    let mut state = shared.state();
+    *state.folders.get_mut(Path::new("second")).unwrap() = second_at;
+    drop(state);
 
     let first_batch = shared.wait(&how, now).unwrap();
     assert_eq!(first_batch.folders, [PathBuf::from("first")].into());
 
     let second_batch = shared.wait(&how, now).unwrap();
     assert_eq!(second_batch.folders, [PathBuf::from("second")].into());
-    assert!(second_at.elapsed() >= GATHERING);
+    assert!(Instant::now() >= second_at + GATHERING);
 }
 
 #[test]

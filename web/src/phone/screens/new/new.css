@@ -1,0 +1,37 @@
+@layer screens {
+  .new-head {
+    flex: none;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    font-size: min(1rem, 26px);
+
+    .say {
+      justify-self: start;
+      font-size: inherit;
+    }
+    h1 {
+      font-size: inherit;
+    }
+  }
+
+  .new-words {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 8px;
+
+    textarea {
+      min-height: 44px;
+      max-height: none;
+    }
+  }
+  .new-title textarea {
+    font-size: min(1.41rem, 54px);
+    font-weight: 700;
+    line-height: 1.28;
+  }
+  .new-text textarea {
+    line-height: 1.5;
+  }
+}

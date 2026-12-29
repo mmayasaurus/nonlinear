@@ -16,8 +16,9 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, Home, NewCrew, NewIssue, NotInIt, SignOn, Snapshot, Step, Store,
-    SystemClock, TrashKind, go_back, go_back_with, take_away_leftover, take_away_leftover_with,
+    Actor, Clock, CoreError, Ctx, Home, NameCounts, NewCrew, NewIssue, NotInIt, SignOn, Snapshot,
+    Step, Store, SystemClock, TrashKind, go_back, go_back_with, take_away_leftover,
+    take_away_leftover_with,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -1084,6 +1085,12 @@ fn a_change_that_is_under_way_is_in_the_backup_of_now() {
         });
         let soon = Duration::from_millis(300);
         assert!(is_said.recv_timeout(soon).is_err(), "it didn't wait");
+        // On a busy Mac it can take longer than that until going back has asked at all.
+        let since = Instant::now();
+        while !store.is_going_back() {
+            assert!(since.elapsed() < Duration::from_secs(120), "it never asked");
+            thread::sleep(Duration::from_millis(2));
+        }
         // It waits for its turn, and going back has asked first.
         let waits = s.spawn(|| store.add_team(&owner_ctx(), "LATE", "Late"));
         thread::sleep(soon);
@@ -1099,6 +1106,65 @@ fn a_change_that_is_under_way_is_in_the_backup_of_now() {
         .unwrap();
     assert_eq!(notes, "under way");
     ready.give_up();
+}
+
+/// Whether a name in the file of a folder counts, for somebody whom nobody knows.
+fn name_counts(p: &Place, folder: &str) -> NameCounts {
+    let from = nonlinear_wire::Place {
+        program: "test".into(),
+        folder: p.top.path().into(),
+        worktree: None,
+        session: None,
+        program_run: None,
+        settings: None,
+    };
+    p.store
+        .name_in_folder("agent-a", Path::new(folder), None, false, &from)
+        .unwrap()
+}
+
+/// The question would be gone after it, so it isn't asked. And that is no fault of whoever
+/// starts in the folder.
+#[test]
+fn nobody_is_asked_about_a_folder_while_nonlinear_goes_back() {
+    let p = place();
+    p.store.ask_about_folders(&owner_ctx(), true).unwrap();
+    let snapshot = worked(&p.store, p.top.path());
+    p.clock.advance(61_000);
+    let before: i64 = one(&p.store, "SELECT count(*) FROM asks");
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    assert_eq!(name_counts(&p, "/work"), NameCounts::NotNow);
+    assert_eq!(one::<i64>(&p.store, "SELECT count(*) FROM asks"), before);
+    ready.give_up();
+    assert_eq!(name_counts(&p, "/work"), NameCounts::Asked);
+    p.store.stop_saving().unwrap();
+    assert_eq!(name_counts(&p, "/work"), NameCounts::Asked);
+    assert_eq!(name_counts(&p, "/new"), NameCounts::NotNow);
+}
+
+#[test]
+fn what_the_owner_said_about_folders_is_that_of_the_backup() {
+    let mut p = place();
+    p.store.ask_about_folders(&owner_ctx(), true).unwrap();
+    worked(&p.store, p.top.path());
+    let answer = |p: &Place, counts| {
+        let id = p.store.name_folders().unwrap().folders[0].id;
+        p.store
+            .answer_name_folder(&owner_ctx(), id, counts)
+            .unwrap();
+        p.clock.advance(61_000);
+    };
+    assert_eq!(name_counts(&p, "/before"), NameCounts::Asked);
+    answer(&p, true);
+    let snapshot = p.store.back_up().unwrap();
+    p.clock.advance(61_000);
+    answer(&p, false);
+    assert_eq!(name_counts(&p, "/after"), NameCounts::Asked);
+    answer(&p, true);
+    assert_eq!(name_counts(&p, "/before"), NameCounts::No);
+    goes_back(&mut p, &snapshot);
+    assert_eq!(name_counts(&p, "/before"), NameCounts::Yes);
+    assert_eq!(name_counts(&p, "/after"), NameCounts::Asked);
 }
 
 /// Goes back to a backup as the app does, and starts again.

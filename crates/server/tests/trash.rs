@@ -693,3 +693,19 @@ async fn five_thousand_folders_can_be_counted_and_taken_away_also_at_a_start() {
     let _again = s.again();
     assert!(!folder.exists());
 }
+
+#[tokio::test]
+async fn a_pause_before_taking_away_copies_is_quiet() {
+    let s = Server::new();
+    let id = Uuid::new_v4();
+    let empty = json!({"owner":{"empty_trash":[]}});
+    s.repeat(&s.owner(), id, empty.clone()).await.ok();
+    // A repeated request can reach the copies even during a pause.
+    s.app.stop_chats().unwrap();
+    s.repeat(&s.owner(), id, empty).await.ok();
+    let lines = s.lines.all();
+    assert!(
+        !lines.iter().any(|line| line.contains("taking away copies")),
+        "{lines:?}"
+    );
+}

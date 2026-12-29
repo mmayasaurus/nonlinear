@@ -136,6 +136,11 @@ fn what_nonlinear_tells_the_owner_comes_after_the_questions() {
     assert_eq!(first, "No question waits for the owner.");
     assert!(rest.contains("> The disk is full.\n"), "{rest}");
     a.does(&["ask", &id, "Which?"]);
+    let other = team.agent("agent-b").does(&["ask", "list"]);
+    assert!(
+        other.contains(&nonlinear_wire::by_an_agent("agent-a")),
+        "{other}"
+    );
     store.system_notice("Still full.").unwrap();
     let (first, rest) = list();
     let end = ":\n> Which?\n\nIf the owner answered one in chat, pass that on: non ask answered \
@@ -208,6 +213,97 @@ fn the_answer_that_a_notice_speaks_of_is_there() {
         .filter(|line| line.starts_with("> Answer"))
         .collect();
     assert_eq!(order, ["> Answer 1", "> Answer 5", "> Answer 4"], "{view}");
+}
+
+#[test]
+fn next_names_who_asked_the_answered_question() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("Choose");
+    let ask = a.ok(&["ask", &id, "Which one?"]);
+    team.owner(json!({"owner":{"answer":{"ask":ask,"answer":"One"}}}));
+    b.does(&["sign-on"]);
+    assert_eq!(b.ok(&["next"])[0]["asked_by"], "agent-a");
+    assert!(b.does(&["next"]).contains("\"agent-a\" asked"));
+    assert!(a.does(&["next"]).contains("you asked"));
+}
+
+#[test]
+fn a_question_in_search_isnt_the_owners_answer() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("Which one?");
+    let question = format!("{}quokka?", "flecked ".repeat(300));
+    let ask = a.ok(&["ask", &id, &question]);
+    team.owner(json!({"owner":{"answer":{"ask":ask,"answer":"Wombat."}}}));
+    let hits = b.ok(&["search", "quokka"]);
+    assert_eq!(hits[0]["authors"], json!(["agent-a"]), "{hits}");
+    assert_eq!(hits[0]["title"], "Wombat.");
+    let said = b.does(&["search", "quokka"]);
+    assert!(
+        said.contains(&nonlinear_wire::by_an_agent("agent-a")),
+        "{said}"
+    );
+    assert!(
+        !a.does(&["search", "quokka"])
+            .contains(&nonlinear_wire::by_an_agent("agent-a"))
+    );
+    assert_eq!(b.ok(&["search", "wombat"])[0]["authors"], json!(["owner"]));
+    let fact: i64 = hits[0]["id"].as_str().unwrap().parse().unwrap();
+    let old = format!("Wombat.\n\nThe question was:\n> {question}");
+    let corrected = old.replacen("Wombat.", "A woodchuck.", 1);
+    let change = |from: &str, to: &str| {
+        team.owner(json!({"edit":[{"what":{"fact":fact},"changes":[{"field":"text","from":from,"to":to}]}]}))
+    };
+    change(&old, &corrected);
+    assert_eq!(
+        b.ok(&["search", "quokka"])[0]["authors"],
+        json!(["agent-a"])
+    );
+    assert_eq!(
+        b.ok(&["search", "woodchuck"])[0]["authors"],
+        json!(["owner"])
+    );
+    let repeated = format!("{corrected}\n\nThe question was:\n> {question}");
+    change(&corrected, &repeated);
+    assert_eq!(
+        b.ok(&["search", "quokka"])[0]["authors"],
+        json!(["agent-a"])
+    );
+    let quote = format!("The question was:\n> {question}");
+    let mut previous = repeated;
+    for prefix in ["A woodchuck.\n\n", "A woodchuck.\n", ""] {
+        let copied = format!("{prefix}{quote}\n\nKeep the burrow.\n\n{quote}");
+        change(&previous, &copied);
+        assert_eq!(
+            b.ok(&["search", "quokka"])[0]["authors"],
+            json!(["agent-a"])
+        );
+        assert_eq!(b.ok(&["search", "burrow"])[0]["authors"], json!(["owner"]));
+        if !prefix.is_empty() {
+            assert_eq!(
+                b.ok(&["search", "woodchuck"])[0]["authors"],
+                json!(["owner"])
+            );
+        }
+        previous = copied;
+    }
+    let edited = corrected.replace("quokka?", "quokka!");
+    change(&previous, &edited);
+    assert_eq!(
+        b.ok(&["search", "quokka"])[0]["authors"],
+        json!(["owner", "agent-a"])
+    );
+    assert!(
+        b.does(&["search", "quokka"])
+            .contains(&nonlinear_wire::by_an_agent("agent-a"))
+    );
+    // Once the quotation is gone, search still names both to be safe.
+    change(&edited, "A quokka.");
+    assert_eq!(
+        b.ok(&["search", "quokka"])[0]["authors"],
+        json!(["owner", "agent-a"])
+    );
 }
 
 #[test]

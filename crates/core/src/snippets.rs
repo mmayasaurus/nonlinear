@@ -19,8 +19,12 @@ const LOOKED_AT: usize = 100_000;
 /// The words around the best match in one row of `search`, on one line. `typed`
 /// is what was looked for, each piece quoted for the search engine.
 pub(crate) fn snippet(conn: &Connection, row: i64, typed: &[String]) -> Result<String, CoreError> {
+    // What "done" means for an issue stands behind its description, as one text.
     let (title, body): (String, String) = conn
-        .prepare_cached("SELECT title, body FROM search WHERE rowid = ?1")?
+        .prepare_cached(
+            "SELECT title, iif(ifnull(lines, '') = '', body, body || char(10) || lines) FROM search
+             WHERE rowid = ?1",
+        )?
         .query_row([row], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let short = title.len() + body.len() <= PIECE
         || title.chars().count() + body.chars().take(PIECE + 1).count() <= PIECE;
@@ -34,6 +38,20 @@ pub(crate) fn snippet(conn: &Connection, row: i64, typed: &[String]) -> Result<S
         of_pieces(&title, &body, typed)?
     };
     Ok(one_line(&snippet))
+}
+
+/// Keep the two writers in separate rows, also for decisions saved before this
+/// version. A match near the end of a question can lose every quotation mark.
+pub(crate) fn decision(
+    answer: &str,
+    question: &str,
+    typed: &[String],
+) -> Result<(String, bool), CoreError> {
+    let index = index(&[answer, question])?;
+    let counts = words_in_each(&index, 2, typed)?;
+    let asked = counts[1] > counts[0];
+    let text = if asked { question } else { answer };
+    Ok((one_line(&of_pieces("", text, typed)?), asked))
 }
 
 /// The same for a long text. The best piece has the most of the words, and is the

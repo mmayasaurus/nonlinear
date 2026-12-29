@@ -57,6 +57,9 @@ fn what_cant_be_a_frame_has_no_head() {
     assert_eq!(wrong(|head| head.piece = (3, 2)), None);
     // The third piece can't have the number 2: the first would have none.
     assert_eq!(wrong(|head| (head.n, head.piece) = (2, (3, 3))), None);
+    let list = format!(r#"[1,"{}","to_mac",0,7,[1,1],false]"#, "ab".repeat(32));
+    let frame = Frame([&[0, u8::try_from(list.len()).unwrap()], list.as_bytes()].concat());
+    assert!(frame.head().is_none());
     for bytes in [&b""[..], &[0], &[0, 5, b'{'], &[0, 2, b'{', b'}']] {
         assert_eq!(Frame(bytes.to_vec()).head(), None);
     }
@@ -123,5 +126,53 @@ fn mail_to_send_again_is_not_taken() {
     assert_eq!(
         serde_json::to_value(up).unwrap()["send_again"],
         words["send_again"]
+    );
+}
+
+#[test]
+fn a_new_field_does_not_change_the_pace() {
+    use nonlinear_wire::carry::News;
+    for field in ["sending", "room", "at", "count"] {
+        let bytes = serde_json::json!({"pace":{"ms":200,"accepted":true,field:5}});
+        assert_eq!(
+            serde_json::from_value::<News>(bytes).ok(),
+            Some(News::Pace {
+                ms: 200,
+                accepted: true
+            })
+        );
+    }
+}
+
+#[test]
+fn only_the_seven_fields_are_counted_once() {
+    let json = serde_json::to_string(&head(7)).unwrap();
+    let read =
+        |bytes: &[u8]| Frame([&(bytes.len() as u16).to_be_bytes()[..], bytes].concat()).head();
+    let extra = json.replacen('{', r#"{"x":1.0,"x":{"n":7},"#, 1);
+    assert_eq!(read(extra.as_bytes()), Some(head(7)));
+    for bad in [
+        json.replace(r#""to_mac""#, r#"{"to_mac":null}"#),
+        json.replacen('{', r#"{"\ud800":1,"#, 1),
+        json.replacen('{', r#"{"\u006e":7,"#, 1),
+        json.replace(":7", ":7.0"),
+        json.replace(":7", ":7e0"),
+        json.replace(":0", ":-0"),
+        json.replace(":0", ":1e-400"),
+        json.replace(":7", ":9007199254740990.9"),
+    ] {
+        assert!(read(bad.as_bytes()).is_none(), "{bad}");
+    }
+}
+
+#[test]
+fn even_extra_text_in_a_head_is_utf8() {
+    let json = serde_json::to_string(&head(7)).unwrap();
+    let mut bytes = json.replacen('{', r#"{"x":"!","#, 1).into_bytes();
+    bytes[6] = 0xff;
+    assert!(
+        Frame([&(bytes.len() as u16).to_be_bytes()[..], &bytes].concat())
+            .head()
+            .is_none()
     );
 }

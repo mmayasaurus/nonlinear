@@ -256,9 +256,8 @@ pub(crate) fn from(headers: &HeaderMap, port: u16) -> Source {
     }
     // This Mac has two names, and to a browser they are two addresses. Our page is at one.
     let here = format!("127.0.0.1:{port}");
-    let ours = origin.is_none_or(|origin| {
-        origin.and_then(|origin| origin.strip_prefix("http://")) == Some(here.as_str())
-    });
+    let expected = format!("http://{here}");
+    let ours = origin.is_none_or(|origin| origin == Some(expected.as_str()));
     if !ours || only(headers, HOST) != Some(here.as_str()) {
         return Source::Elsewhere;
     }

@@ -4,14 +4,20 @@ Read these before you change anything. The project owner is "the owner".
 
 - **Costs nothing.** Use no paid service, and no service that needs a card.
   Before starting an agent program, remove paid API keys from its environment.
+- **No service of the makers.** Nothing may count on a service that only the
+  makers have. Every new web address or host name in a program needs its line
+  and reason in `docs/addresses.txt`.
 - **No built-in names.** Put no agent, project, account or person's name in
   code, default data, tests or help text. Tests use `agent-a`, `agent-b` and
   the team prefix `TST`. `scripts/check-names.sh` checks for the sample names
   used in the mockups.
 - **Never block an agent.** Hooks finish within 2 seconds and always exit 0.
-  When the server can't be reached, `non` retries for 5 seconds, then exits 1
-  with exactly this message:
+  If the sandbox denies a connection to the server in `server.json`, `non` says so and
+  suggests the tools of `non mcp`. If nobody listens, `non` retries for 5 seconds,
+  then exits 1 with this message:
   `Nonlinear isn't running. Carry on with your work and try again later.`
+  If somebody listens but doesn't answer the first check in time, `non` exits 1 with
+  `Nonlinear doesn't answer. Carry on with your work and try again later.`
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
   owner empties the trash. By itself the program takes away only copies that it
   made (old backups, copies of attached files that nobody changed, and those in
@@ -94,7 +100,13 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 scripts/check-names.sh
 scripts/check-private.sh
+scripts/check-addresses.sh PROGRAM…
 ```
+
+`check-addresses.sh` checks built programs, `web/dist`, `crates/app/pages`, and (with
+`--source`) our source folders against `docs/addresses.txt`. Pass `--all` when giving it
+everything at once to print lines in `docs/addresses.txt` that no file uses any more. A host
+name without `http` in front may not be found in a compiled program, so write its line anyway.
 
 A script that a test or the server starts, such as one in the place of git, is written with
 `stand_in`, and the path of a program that was just built comes from `built`. Both are in
@@ -102,6 +114,13 @@ A script that a test or the server starts, such as one in the place of git, is w
 
 `check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
+
+To try the kit against 26 ways a carrier can go wrong, run this in a build folder of your own.
+It builds a temporary copy and tries one fault at a time.
+
+```sh
+cargo test -p nonlinear-carry-kit -j 4 --locked --test kit the_kit_notices_each_break_on_a_line -- --ignored
+```
 
 On GitHub, pull requests run the guards, licenses, holes, web checks, the seven Linux Rust
 parts (`scripts/rust-part.sh`), and all browser tests in eight Linux shards. On Macs, pull
@@ -112,6 +131,23 @@ build (`app`), the page tries (`page`), and `look.spec` and `texts.spec` (`look`
 or starting `.github/workflows/try.yml` runs the Linux Rust and browser parts before a pull
 request. `scripts/rust-part.sh --check` runs in `guards` to verify every non-app crate and test
 file lands in the seven parts once.
+
+On pull requests and on `main`, `guards` checks addresses in the source and `crates/app/pages`,
+and `web` checks `web/dist`. Three Linux Rust parts check the programs their tests build:
+`server-1` checks `nonlinear-server`, `non` checks `non`, and `rest` checks `kit-carrier`. The
+same parts do this in `try.yml`. The Mac job `app` checks the finished app, including its
+release copy of `non`, and the page files before compression.
+
+Both `calls_nobody` test files need the Mac's `sandbox-exec`. They still have a place in
+the seven parts, but compile to no tests on Linux. On a Mac, `mac` runs them on pull
+requests and `checks` runs them with the whole workspace on `main`.
+
+Every night at 08:23 UTC on `main`, `.github/workflows/night.yml` runs long random walks,
+hard stops, store courses and slow tests on Linux. To choose a count, start `Night` in Actions.
+Each failed part keeps its log for 14 days. The first line from the script gives the command to
+repeat that part with the same seed on a Mac. The exact moments of hard stops can differ.
+For a short run, try `scripts/night.sh walks 20`. The other parts are `more-walks`, `chats`,
+`stops-server`, `stops-core`, `long` and `store`.
 
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:
@@ -264,6 +300,13 @@ CARGO_TARGET_DIR=target/tries cargo test -p nonlinear-app --features trial,pages
 The tries have a build folder of their own. A build without `trial` takes no orders, so its
 window would stand on the screen until somebody closes it. Each try looks at what is there before
 it starts it, and refuses anything else.
+
+How long a start takes with 5,000 issues is only measured if you ask for it. Do that after a
+change to the start. Add this at the end of the line above:
+
+```sh
+--ignored --nocapture how_long_a_start_takes_with_5000_issues
+```
 
 A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
 didn't let the app have the keys. CI runs only the tries about what a page can reach, by
@@ -443,7 +486,7 @@ stay the same, so they can go into a list of dependencies.
   a sentence. After a temporary fault the last answer stays beside it while the store tries again.
   ```tsx
   const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })
-  const { answer: lines } = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
+  const { answer: lines } = useAnswer({ window: { history: { by: 'everyone', issue: id, before: null, limit: 50 } } }, { issues: [id] })
   ```
 - `useBasics`: teams with their statuses, projects, labels, crew, and which copy this is.
   ```tsx
@@ -683,6 +726,11 @@ What the window does for a screen, and what the screen does itself:
   What isn't there never reaches it: the window says so. One that is `over` another gets `close`.
 - It begins with an `<h1>`: `PageHead` from `web/src/parts/`, or its own. `<main>`, the window's
   title, the focus after a change and the frame around an error are the window's.
+- **Settings screens** have `settings: true` in `web/src/screens/all.ts`: their pages stand in the
+  left list instead of top tabs, and each page shows its own name in `PageHead`. Keep the page
+  names and searchable words beside the pages (`settings-search.ts`), put `data-setting` on
+  any control whose label can change, and mark a page that loads late with `aria-busy="true"`
+  (or `isLoading` on `CrewScreen`) until its content or an error is shown.
 - Addresses come from `addressOf('/issue/:issue', { issue: id })`.
 - **A choice that belongs to the address:** `useChoice('view', 'board', ['board', 'list'])` from
   `./shell/router.tsx`. Only that file knows the router: `check` refuses it anywhere else.
@@ -696,6 +744,20 @@ What the window does for a screen, and what the screen does itself:
   changes a `Picker` that is closed. On a screen that stands alone no key leads away. **The number
   beside an entry** is its `useCount`.
 - Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
+
+## A guided way
+
+Whatever gets connected has one part that leads there: `web/src/walk/`, `<Walk>` for the way itself,
+`<ConnectHere>` where something is missing, and `<TakeAway>`. Its words are data, in
+`crates/wire/src/walk.rs`, which says how they are written. `gallery.html?only=walk` shows all of it.
+A walk opens on the Mac only, for now: on a phone there is no room for its steps yet.
+
+- **A secret is never in the page.** Where a step asks for one, the app draws its own box, and the page
+  gets one of four words about it. Give it nothing else, not even how long it is.
+- **Green is only what was really looked at.** What the person says is gray. Whoever keeps the answers
+  takes back what was checked with an older one: the two rules are at `Answers` in `props.ts`.
+- **What a company sends** goes into `theirs`, whole, or comes through `named_there` if it is a name in
+  a sentence of ours. Never put it into a text of ours in another way.
 
 ## The look of the window
 
@@ -717,6 +779,14 @@ What the window does for a screen, and what the screen does itself:
 - Put a new part into the gallery, `web/src/gallery/`. The tests in
   `web/tests/look.spec.ts` go over all that is there: contrast in every theme, the
   Tab key, and the size of what can be pressed.
+- **An icon** is drawn once, in `web/src/icons/icons.ts`, and `ink.tsx` inks it in three sets:
+  Pencil, Stamp and Yarn. So write a new one in its layers: closed shapes in `body`, marks
+  inside of them in `det`, open lines in `line`. A shape that lies over another goes into
+  `over`, and what Stamp's thick line would close gets an `inStamp`. Then look at it in
+  `gallery.html?only=icons`:
+  every icon in every set, at three sizes and on every ground. `icons=stamp` in the address
+  puts a set on any page of the gallery. What must look the same in every set, as a status
+  does, stands in `<IconsProvider set="pencil">`.
 - A font file stays as its maker released it. `web/fonts/README.md` says where each
   one is from.
 
@@ -885,7 +955,8 @@ When you build a screen:
   was, with `useSentIt` as the second argument of `useGoesAway`, as `Question` does. A
   button that turns into another one loses the focus too: keep one button and change its
   words.
-- **The head of a screen** is `PageHead`, with its pages as `tabs`. A page of settings is
+- **The head of a screen** is `PageHead`, with its pages as `tabs` (except settings screens, whose
+  pages stand in the left list). A page of settings is
   `Settings` with a `SettingsLine` for each thing. Whatever leads to the page that is open
   says so with `current` on `Leads`. A title in a row, a line or a card goes into `Title`,
   which ends it after two lines, or as many as it is told. `flagWords` says "Blocked by
@@ -974,6 +1045,7 @@ When you build a screen:
 - **Marks beside words** get `silent`, or VoiceOver says it twice. The part `Flag` is in
   `web/src/icons/marks.tsx`. `web/src/wire/Flag.ts` is only its type.
 - **Styles of a screen** go into `@layer screens`. What has a ground of its own sets
-  `--ko` to the same color, or the signs in the marks on it are wrong.
+  `--ko` to the same color, or the signs in the marks on it are wrong, and with Stamp those in
+  most icons. On the ground of the window itself, `--side`, that has to be said too.
 - A field with several lines grows with its text from Safari 26.2 on. In an older web
   view it scrolls. Both have to look right.

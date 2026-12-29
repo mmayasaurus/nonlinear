@@ -25,15 +25,16 @@ const SEEN = 1500
 /** A finger gives no click count on the way down. Count nearby taps this many ms apart. */
 const DOUBLE = 500
 /** In milliseconds. For so long after the wheel, what scrolls by was moved by the hand. */
-const WHEELED = 300
+export const WHEELED = 300
 
 /** Whatever does something when it is pressed. A line of a list does: it opens. */
 const TAKES =
   'button, a[href], summary, label, [role=button], [role=link], [role^=menuitem], [role=option], [role=radio], [role=checkbox], [role=switch], [role=tab], [role=row], [data-takes-press]'
 /** Where a line can be one of many, and its words change by themselves: a time, for example. */
 const LINES = '[role=row], [role=option]'
-/** The ground around a dialog. A press on it closes the dialog, so it takes a press too. */
-const VEIL = '.veil'
+/** The ground around a dialog, and around a sheet of the phone. A press on it closes the dialog,
+    so it takes a press too. */
+const VEIL = '.veil, .veil-of-phone'
 /** A press here only puts the caret somewhere, and a double one marks a word. */
 const WRITTEN = 'input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file]), textarea, select, [contenteditable]'
 
@@ -74,6 +75,8 @@ let under = NOTHING
     place it counts everywhere. */
 let came: { at: number; place: Place | undefined } | undefined
 let wheeled = -Infinity
+/** The wheel was turned, and the page hasn't been drawn twice since. */
+let isTurning = false
 /** The press that is held back now, until its click. */
 let isHeld = false
 /** What the press that is on now began on, if it wasn't held back. */
@@ -120,7 +123,27 @@ function apart(a: Place, b: Place): number {
 
 /** Whether what scrolls now is moved by the hand, and not by the page. */
 export function isByWheel(): boolean {
-  return performance.now() - wheeled < WHEELED
+  return isTurning || performance.now() - wheeled < WHEELED
+}
+
+/** A page hears that it was scrolled right before its next picture, and on a slow Mac that can come
+    later than `WHEELED`. WebKit scrolls beside the page, so it can also be the picture after that. */
+function onWheel() {
+  wheeled = performance.now()
+  if (isTurning) return
+  isTurning = true
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      isTurning = false
+      // Only now can the page hear of it. What it did in between isn't time that went by.
+      wheeled = performance.now()
+    })
+  })
+}
+
+/** One turn of the wheel can roll on over many pictures. As long as it does, it is the hand. */
+function onRolled() {
+  if (isByWheel()) wheeled = performance.now()
 }
 
 /** From now on this is what lies under the pointer. If it becomes something else while it
@@ -328,7 +351,9 @@ function watch() {
   const always = { capture: true, signal: listening.signal }
   window.addEventListener('pointerover', onPointer, { ...always, passive: true })
   window.addEventListener('pointermove', onPointer, { ...always, passive: true })
-  window.addEventListener('wheel', () => (wheeled = performance.now()), { ...always, passive: true })
+  window.addEventListener('wheel', onWheel, { ...always, passive: true })
+  // Before anybody asks `isByWheel`: this listens from the start.
+  window.addEventListener('scroll', onRolled, { ...always, passive: true })
   window.addEventListener('pointerdown', onDown, always)
   // Before the line below, which lets the end of a press through that isn't held back.
   window.addEventListener('pointerup', onUp, always)

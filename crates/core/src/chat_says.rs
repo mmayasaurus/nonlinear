@@ -139,6 +139,14 @@ impl Drop for Taken<'_> {
     }
 }
 
+fn waiting_messages(conn: &Connection, chat: i64) -> Result<Vec<i64>, CoreError> {
+    let mut rows = conn
+        .prepare("SELECT id FROM chat_said WHERE chat_id = ?1 AND state = 'waits' ORDER BY id")?;
+    Ok(rows
+        .query_map([chat], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
 impl Store {
     /// Saves a message of the owner's, with the files that go along. It waits until the
     /// server takes it. Gives back its number. Owner only.
@@ -169,6 +177,7 @@ impl Store {
         self.write(ctx, "chat_say", &(chat, words, files), |tx| {
             let names = checked?;
             there(tx.conn, chat)?;
+            let waiting = waiting_messages(tx.conn, chat)?;
             tx.conn.execute(
                 "INSERT INTO chat_said(chat_id, said_by, state, at, words)
                  VALUES(?1, 'owner', 'waits', ?2, ?3)",
@@ -195,12 +204,6 @@ impl Store {
             used(tx, chat)?;
             let about = json!({ "chat": chat, "said": said });
             tx.event("chat.say", None, Value::Null, about)?;
-            let mut older = tx.conn.prepare(
-                "SELECT id FROM chat_said WHERE chat_id=?1 AND state='waits' AND id<?2 ORDER BY id",
-            )?;
-            let waiting = older
-                .query_map(params![chat, said], |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
             Ok(nonlinear_wire::ChatSent { said, waiting })
         })
     }
@@ -254,18 +257,26 @@ impl Store {
     /// began here comes, `chat_take` still takes the next message of the same chat, and then
     /// two answers come at once. If only one may, whoever takes messages has to wait.
     pub fn chat_again(&self, ctx: &Ctx, chat: i64) -> Result<Option<i64>, CoreError> {
-        Ok(self.again(ctx, chat, false)?.map(|(id, _)| id))
+        Ok(self.again(ctx, chat, false)?.0)
     }
 
-    /// A press can send the oldest waiting message (true) or begin another
-    /// answer (false). Only chat_take gives permission to send a waiting one.
-    pub fn chat_resume(&self, ctx: &Ctx, chat: i64) -> Result<Option<(i64, bool)>, CoreError> {
+    /// Gives the window the oldest waiting message's number or a new answer's.
+    /// Only a fresh press also gives the server the messages to queue, in order.
+    /// Each still needs chat_take before it can go out.
+    pub fn chat_resume(&self, ctx: &Ctx, chat: i64) -> Result<(Option<i64>, Vec<i64>), CoreError> {
         self.again(ctx, chat, true)
     }
 
-    fn again(&self, ctx: &Ctx, chat: i64, resume: bool) -> Result<Option<(i64, bool)>, CoreError> {
+    fn again(
+        &self,
+        ctx: &Ctx,
+        chat: i64,
+        resume: bool,
+    ) -> Result<(Option<i64>, Vec<i64>), CoreError> {
         owner_only(ctx)?;
-        self.write(ctx, "chat_again", &(chat, resume), |tx| {
+        // Keep the same receipt. Replaying it must never fill the queue again.
+        let mut waiting = Vec::new();
+        let chosen = self.write(ctx, "chat_again", &(chat, resume), |tx| {
             let sql = "SELECT model FROM chats
                        WHERE id = ?1 AND trashed_at IS NULL AND emptied_at IS NULL";
             let model: Option<String> = tx.conn.query_row(sql, [chat], |r| r.get(0)).optional()?;
@@ -273,11 +284,8 @@ impl Store {
                 return Ok(None);
             };
             if resume {
-                let sql = "SELECT min(id) FROM chat_said WHERE chat_id=?1 AND state='waits'";
-                if let Some(id) = tx
-                    .conn
-                    .query_row(sql, [chat], |r| r.get::<_, Option<i64>>(0))?
-                {
+                waiting = waiting_messages(tx.conn, chat)?;
+                if let Some(&id) = waiting.first() {
                     return Ok(Some((id, true)));
                 }
             }
@@ -299,7 +307,8 @@ impl Store {
             let about = json!({ "chat": chat, "said": answer });
             tx.event("chat.again", None, Value::Null, about)?;
             Ok(Some((answer, false)))
-        })
+        })?;
+        Ok((chosen.map(|(id, _)| id), waiting))
     }
 
     /// More words of answers that are coming, each by the number of its answer, for all
