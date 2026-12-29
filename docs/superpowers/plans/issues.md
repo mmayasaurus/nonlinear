@@ -1,0 +1,1493 @@
+# What a script can't read in the plans
+
+`scripts/bring-plans.py` makes an issue in Nonlinear for each task that isn't finished. Most of what it needs stands in the plans. This page has the rest:
+
+- **A title,** where the plan has none that somebody understands who doesn't know the plan. Without one here, the title is the line under which the task is saved in git (`git commit -m "core: …"`, without what stands before the colon).
+- **What a task waits for,** where the plan has no line "Waits for", or one that says it for only a part of the task. `nothing` means that it can begin now. A whole part of a plan stands as the task that ends it.
+- **What "done" means,** where the task has no tests by name.
+- **What only the owner can decide,** at the task that needs it first, with the plan's own recommendation as the pick.
+
+A task is written `9e/10b`: the plan, then the number. The names of the plans stand at the head of the script. Whoever adds a task to a plan, or gives one another number, looks here too. `scripts/bring-plans.py --check` says what doesn't fit.
+
+A question that was asked already keeps its words here. A new wording would be a new question to the owner.
+
+## Titles, and what waits for what
+
+| Task | Title | Waits for |
+|---|---|---|
+| 1b/7 | The Mac app: what is left to try by hand | nothing |
+| 1b/9 | The list and the board, with your real issues | nothing |
+| 1b/10 | The page of one issue, with everything on it | nothing |
+| 1b/11 | New issue, search and the command menu | nothing |
+| 1b/12 | Waiting on you, the inbox, flags, and notices on the Mac | nothing |
+| 1b/13 | Teams, projects, the shared brain and My issues | nothing |
+| 1b/14 | Look at the files of an issue, and add new ones | nothing |
+| 1b/15 | History, undo and the trash in the window | nothing |
+| 1b/16 | Crew, AI accounts and hooks in the window | nothing |
+| 1b/17 | The first start, backups, looking inside one, and preferences | nothing |
+| 1b/18 | Choose which GitHub repositories a team follows | nothing |
+| 1b/18b | Usage and stats: what is left of each AI plan, and what was done | 1b/16 |
+| 1b/19 | Prove that the window is safe enough for real work | 1b/7, 1b/9 to 18b, 13/1 |
+| 1b/20 | First real use: close the first tables, and Nonlinear follows its own work | 1b/19 |
+| 1c/1 | Try Linear's real interface with a key that can only read | nothing |
+| 1c/3 | | 1b/5 |
+| 1c/4 | | 1c/2, 1c/3 |
+| 1c/5 | | 1c/4, 1b/17 |
+| 1c/6 | | 1c/2, 1c/4 |
+| 1c/7 | The practice copy in the window, and the first real run | 1c/1, 1c/5, 1c/6, 1b/8 |
+| 2/1 | | nothing |
+| 2/2 | | nothing |
+| 2/3 | Try on this Mac and a real iPhone what no page documents | 2/2 |
+| 2/4 | | 1b/12 |
+| 2/5 | | nothing |
+| 2/6 | | 2/5 |
+| 2/7 | | 2/4, 2/5, 1b/5, 1b/12 |
+| 2/8 | | 2/5, 2/6, 2/7 |
+| 2/9 | | 1b/8, 2/1, 2/7, 2/8 |
+| 2/10 | The phone's screens show your real board | 2/9 |
+| 2/10b | | 13/1 |
+| 2/11 | Phones, following and "While you were away" on the Mac | 2/4, 2/8, 2/10b |
+| 2/12 | | 2/8 |
+| 2/13 | Prove the phone with stand-ins, without the internet | 2/10, 2/11, 2/12 |
+| 2/14 | Attack the way to the phone, and mend what is found | 2/13 |
+| 2/15 | The owner's yes to the phone, and going live | 2/14 |
+| 3/1 | Try how GitHub and git behave, and draw what is missing | nothing |
+| 3/2 | | 3/1, 1b/18 |
+| 3/3 | | 3/2 |
+| 3/4 | | 3/2, 9h/4 |
+| 3/5 | | 3/2, 1a/15 |
+| 3/6 | | 3/2 |
+| 3/7 | | 3/6 |
+| 3/8 | | 3/3 |
+| 3/9 | | 3/3, 3/4, 3/5, 3/7, 3/8 |
+| 3/10 | Pause a team, and lead the old command to the right board | 3/1 |
+| 3/11 | | 3/10, 1c/7 |
+| 3/12 | Prove that what is said about GitHub is true | 3/9, 3/10 |
+| 3/13 | Move the first real team over from Linear | 3/11, 3/12 |
+| 4/1 | Draw the views and the Appearance page: what is missing | nothing |
+| 4/2 | Try what no page documents: tabs, the menu bar, fonts and big tables | 1b/7 |
+| 4/3 | | 1b/20, 4/1 |
+| 4/4 | | 4/6 |
+| 4/5 | | 4/4, 9h/5 |
+| 4/6 | | 4/3 |
+| 4/8b | | 4/6, 4/7b, 4/8a, 1b/17 |
+| 4/8c | | 4/8b |
+| 4/9 | | 4/1, 4/3, 4/4, 4/5 |
+| 4/10 | See your issues as a table, and change them in it | 4/4, 1b/9 |
+| 4/11 | See your issues in a calendar | 4/3, 1b/9 |
+| 4/12 | See issues and projects on a timeline | 4/3, 1b/9 |
+| 4/13 | See on a map what waits for what | 4/3, 1b/9 |
+| 4/14 | Several tabs in one window | 4/1, 4/2 |
+| 4/15 | | 4/14 |
+| 4/16 | | 4/15 |
+| 4/17 | Prove that own looks and the new views hold | 4/8c, 4/9 to 13, 4/16 |
+| 5/1 | Try how a message reaches an agent that has finished | |
+| 5/16 | Attack the rooms, prove them, and use them | 5/7 to 14 |
+| 6/1 | Try what the orchestrator's program can do | |
+| 6/7 | Prove the orchestrator's chat, and use it for the first time | 6/6 |
+| 6/8 | Talk with a project's orchestrator from the phone | |
+| 6/9 | | 6/7, 12/16, 3/2 to 5 |
+| 6/13 | | 6/11, 12/12, 3/5 |
+| 6/23 | Attack goals, prove them, and ask the owner | 6/21, 6/22, 9h/22, 9h/23 |
+| 6c/25 | Try how well a model can be picked for a question | |
+| 6c/42 | Attack the picking, prove it, and ask the owner | 6c/41 |
+| 6d/55 | Attack ways of working, prove them, and ask the owner | 6d/54b |
+| 7/1 | A person reads what the trial for pages left open | nothing |
+| 7/2 | | nothing |
+| 7/4 | | 7/3, 1b/20 |
+| 7/5 | | 7/4 |
+| 7/6 | | 7/5 |
+| 7/7 | | 7/1, 7/2, 1b/20 |
+| 7/8 | | 7/4, 7/7 |
+| 7/9 | | 7/5, 7/7 |
+| 7/10 | | 7/5 |
+| 7/11 | | 7/7 |
+| 7/12 | | 7/9, 7/11 |
+| 7/13 | Attack pages, and prove that nothing written is lost | 7/6, 7/8, 7/9, 7/10, 7/12 |
+| 7/14 | | 11/3, 11/9 |
+| 7/15 | | 7/14 |
+| 7/16 | | 7/2, 7/15 |
+| 7/17 | | 7/16 |
+| 7/18 | | 7/17 |
+| 7/19 | | 3/5, 3/6, 11/9 |
+| 7/20 | | 7/19 |
+| 7/21 | | 7/8, 2/15 |
+| 7/22 | | 7/9, 8/3, 11/3 |
+| 7/23 | Attack folders and repository files, and prove them | 7/18, 7/20 |
+| 8/1 | Draw the rest of the canvas, and try what nobody documents | nothing |
+| 8/2 | | 8/1, 1b/5, 1b/6, 1b/20 |
+| 8/3 | | 8/2 |
+| 8/4 | | 8/3 |
+| 8/5 | | 8/2 |
+| 8/6 | | 8/5 |
+| 8/7 | Draw on a canvas in the window | 8/5 |
+| 8/8 | | 8/3, 8/7 |
+| 8/9 | Mark a spot on the canvas, and write a note there | 8/3, 8/7 |
+| 8/10 | | 8/8, 8/9 |
+| 8/11 | Prove that the canvas loses nothing | 8/4, 8/6, 8/10 |
+| 8/12 | | 8/11, 5/2 to 6 |
+| 8/13 | | 8/12, 6/7 |
+| 9a/1 | Draw the rest of planning: the small and the dark pages | nothing |
+| 9a/19 | Prove planning | 9a/7, 9a/11, 9a/14, 9a/17, 9a/18 |
+| 9a/20 | Take turns in Triage, and initiatives that a team owns | 9a/19, 9f/13 |
+| 9b/1 | Draw automation and reports, and try what no page documents | nothing |
+| 9b/19 | | 9b/6, 6/23, 12/16 |
+| 9b/20 | Prove automation and reports | 9b/6, 9b/8, 9b/11, 9b/14, 9b/17, 9b/18 |
+| 9b/21 | Targets, releases and dashboards for more than one person | 9b/20, 9f/13 |
+| 9c/1 | Draw code review, and try what a reviewing agent can do | nothing |
+| 9c/2 | | 9c/1, 11/4 |
+| 9c/3 | | 9c/2, 8/3, 11/3 |
+| 9c/4 | | 9c/3 |
+| 9c/5 | | 9c/3, 12/9 |
+| 9c/6 | | 9c/3, 11/6 |
+| 9c/6b | See findings beside the code, and a queue sorted by risk | 9c/6, 11/20 |
+| 9c/7 | | 9c/1, 3/12 |
+| 9c/7b | | 9c/7, 11/20 |
+| 9c/8 | | 9c/4, 9c/5 |
+| 9c/9 | Attack code review, and try it on twenty real pull requests | 9c/4, 9c/6b, 9c/7b, 9c/8 |
+| 9c/10 | | 9c/9, 2/15 |
+| 9c/11 | Reviews for teams: who is asked, labels, and approving | 9c/10, 9f/13 |
+| 9d/1 | Draw requests, and try how mail, pictures and forms come in | nothing |
+| 9d/2 | | 9d/1, 1b/20 |
+| 9d/3 | | 9d/1, 4/16 |
+| 9d/4 | | 9d/2 |
+| 9d/5 | | 9d/2 |
+| 9d/6 | | 9d/2, 9a/3, 3/8 |
+| 9d/7 | See requests, who asked, and what became of them | 9d/4, 9d/6 |
+| 9d/8 | | 9d/2 |
+| 9d/8b | | 9d/8 |
+| 9d/9 | | 9d/7 |
+| 9d/10 | Use requests for two weeks, attack them, and count what came in | 9d/3, 9d/5, 9d/8b, 9d/9 |
+| 9d/11 | | 9d/10, 2/15 |
+| 9d/12 | Try what the letterbox needs from Cloudflare | 9d/11 |
+| 9d/13 | | 9d/12 |
+| 9d/14 | | 9d/13 |
+| 9d/15 | | 9d/14 |
+| 9d/15b | | 9d/15 |
+| 9d/17 | Attack the letterbox, ask the owner, and open it | 9d/15b, 9d/16 |
+| 9d/20 | Votes, guests, and requests from Slack: what one person doesn't need | 9d/17, 9f/13 |
+| 9e/1 | Draw the connections, and try what they stand on | nothing |
+| 9e/2 | | 9e/1, 1b/20 |
+| 9e/3 | | 9e/2 |
+| 9e/4 | | 9e/3 |
+| 9e/5 | | 9e/3 |
+| 9e/6 | | 9e/3 |
+| 9e/8 | | 9e/7 |
+| 9e/9 | | 9e/1, 1c/4 |
+| 9e/10 | | 9e/1, 1b/20 |
+| 9e/10b | | 1b/20 |
+| 9e/11 | | 9e/1, 4/16 |
+| 9e/12 | | 9e/4 |
+| 9e/13 | Bring in work from Jira, Asana and Shortcut | 9e/9 |
+| 9e/15 | Connect named services such as Slack, one by one | 9e/6, 9e/8 |
+| 9e/15b | | 9e/4, 2/15 |
+| 9e/16 | Attack the connections, and prove them | 9e/5, 9e/8, 9e/10c, 9e/11, 9e/12, 9e/13, 9e/15 |
+| 9f/1 | | nothing |
+| 9f/2 | | 9f/1, 9e/2, 9e/3 |
+| 9f/3 | | 9f/1, 9e/3 |
+| 9f/4 | | 9f/2 |
+| 9f/5 | | 9f/4, 2/15 |
+| 9f/6 | | 9f/5 |
+| 9f/6b | | 9f/6, runs/1b |
+| 9f/7 | | 9f/13 |
+| 9f/7b | | 9f/6b |
+| 9f/7c | | 9f/7b, 9e/10b |
+| 9f/7d | | 9f/7b |
+| 9f/7e | | 9f/7b, 5/2 to 7 |
+| 9f/7g | | 9f/7d, 9f/7e |
+| 9f/7h | | 9f/7d, 9f/7e |
+| 9f/7i | | 9f/7h |
+| 9f/7j | | 9f/7i |
+| 9f/8 | Give the inbox, drafts and favorites to a person | 9f/13 |
+| 9f/9 | | 9f/7b |
+| 9f/10 | | 9f/7, 9f/8 |
+| 9f/10b | | 9f/7b |
+| 9f/10c | | 9f/10b |
+| 9f/10d | | 9f/10c, 1b/12 |
+| 9f/10e | | 9f/10d |
+| 9f/10f | | 9f/10d, 9f/13 |
+| 9f/11 | | 9f/7, 9f/8 |
+| 9f/11b | | 9f/7c |
+| 9f/11c | | 9f/7d, 9f/7e |
+| 9f/11d | | 9f/7j |
+| 9f/11e | | 9f/11d |
+| 9f/11f | | 9f/11 |
+| 9f/12 | Attack sharing, and prove it | 9f/7f, 9f/7g, 9f/10e, 9f/11c, 9f/11e, 9f/11g |
+| 9f/13 | The owner's yes to sharing, and the first weeks with somebody else | 9f/12 |
+| 9f/13b | | 9f/13, 10/13 |
+| 9f/13c | | 9f/13, 12/9 |
+| 9f/13d | | 9f/13, runs/21 |
+| 9f/13e | | 9f/13c, keys/6 |
+| 9f/13f | | 9f/13c, tools/9 |
+| 9f/14 | | 9f/11, 9f/13 |
+| 9f/15 | | 9f/14 |
+| 9f/16 | Accounts that a company's system makes and ends, only if a group needs it | 9f/15 |
+| 9f/17 | Attack the company sign-in, and ask the owner | 9f/15 |
+| 9g/1 | Try how several can write in one page at the same moment | 7/8 |
+| 9g/2 | | 9g/1, runs/1b |
+| 9g/3 | | 9g/2, 7/3, 7/4, 7/7, 7/8, 8/8 |
+| 9g/4 | | 9g/2, 8/11 |
+| 9g/5 | | 9g/3, 9g/4 |
+| 9g/6 | Attack working at the same time, prove it, and ask the owner | 9g/5 |
+| 9h/1 | | nothing |
+| 9h/8 | Say how long an issue has been in its status | |
+| 9h/38 | Prove that nothing of Linear is missing | 9h/2 to 37 |
+| 10/1 | Try what a computer in the cloud lets an agent do | 2/15, 3/12 |
+| 10/2 | | 10/1 |
+| 10/3 | | 10/2, 9e/2 |
+| 10/4 | | 10/2 |
+| 10/5 | | 10/2 |
+| 10/6 | | 10/2 |
+| 10/7 | | 10/3, 10/4 |
+| 10/8 | | 10/3, 10/5 |
+| 10/9 | | 10/7 |
+| 10/10 | | 10/6, 10/7 |
+| 10/11 | Prove cloud agents with stand-ins, without the internet | 10/8, 10/9, 10/10 |
+| 10/12 | Attack the way in from the cloud, and mend what is found | 10/11 |
+| 10/13 | The owner's yes to cloud agents, and going live | 10/12 |
+| 11/1 | Draw the rest of the workbench, and try what nobody documents | nothing |
+| 11/2 | | nothing |
+| 11/3 | | 11/1, 11/2, 3/12, 1b/20 |
+| 11/4 | Show what changes in a worktree while it happens | 11/3 |
+| 11/5 | | 11/3 |
+| 11/6 | | 11/4, 11/5 |
+| 11/7 | Prove that the owner can follow agents at work | 11/6 |
+| 11/8 | | 11/7, 2/15 |
+| 11/9 | | 11/2, 11/3 |
+| 11/10 | | 11/9 |
+| 11/11 | | 11/2 |
+| 11/12 | | 11/11 |
+| 11/13 | | 11/4 |
+| 11/14 | Attack the editor and the terminal, prove them, and ask the owner | 11/10, 11/12 |
+| 11/15 | | 11/4, 12/16 |
+| 11/19 | | 11/9, 11/11 |
+| 11/20 | | 11/6, 11/9 |
+| 12/1 | Try with real accounts whether each program can just talk | nothing |
+| 12/3b | | 12/1, 12/3 |
+| 12/4 | | 12/1, 12/3 |
+| 12/5 | | 12/3 |
+| 12/5e | | 12/5d, 12/9b, 2/10b |
+| 12/6 | | 12/3, 1b/20 |
+| 12/7 | Put many chats beside each other, and bring them up by tabs | 12/6 |
+| 12/8 | | 12/5, 12/6 |
+| 12/9 | Prove that chats lose nothing, and use them for the first time | 12/3b, 12/5, 12/7, 12/8 |
+| 12/9c | | 12/2, 12/6, 12/9, 12/9b, programs/2 |
+| 12/9d | | 12/6, programs/8b |
+| 12/10 | | 12/9 |
+| 12/11 | | 12/10 |
+| 12/12 | | 12/11 |
+| 12/13 | Let Codex, Antigravity and other programs work in a project | 12/12 |
+| 12/13b | Let an agent program work that Nonlinear doesn't know | 12/13, openrouter/6 |
+| 12/14 | | 12/13 |
+| 12/15 | | 12/14 |
+| 12/16 | Let one of your own models work, then attack chats that work | 12/15 |
+| 13/2 | Get the certificate, and try the signed app | 1b/20 |
+| 13/3 | | 1b/20 |
+| 13/5 | | 13/4 |
+| 13/6 | | 1b/20 |
+| 13/7 | | 13/6 |
+| 13/8 | Try the download on a Mac that has never seen Nonlinear | 13/3, 13/5, 13/7 |
+| 13/8b | | 13/8 |
+| 13/9 | | 13/8 |
+| 13/10 | | 13/9 |
+| 13/11 | | 13/9 |
+| 13/12 | The pages of the setup | 13/8b, 13/9, 2/10b |
+| 13/12b | | 13/12 |
+| 13/13 | | 13/12 |
+| 13/14 | | 13/10, 13/11, 13/12b, 13/12c, 13/13 |
+| 13/15 | Watch people who have never seen it, and mend where they stop | 13/14 |
+| 13/16 | Attack the setup, and ask the owner | 13/15 |
+| 14/1 | Draw add-ons, and write down who could misuse them | 14/3 |
+| 14/5 | | 14/2, 14/4 |
+| 14/6 | | 14/1, 14/4, 9e/7, 11/11, tools/13, openrouter/6 |
+| 14/11 | Attack add-ons, and ask the owner | 14/10 |
+| 15/1 | Try what Windows does in another way | 1b/20 |
+| 15/2 | One place for folders, files and who may read them | 15/1 |
+| 15/3 | Move and swap files safely on Windows | 15/2 |
+| 15/4 | | 15/3 |
+| 15/5 | | 15/4 |
+| 15/6 | The command, the hooks and the long proofs on Windows | 15/5 |
+| 15/7 | | 15/1 |
+| 15/8 | | 15/6 |
+| 15/9 | The window as an app on Windows | 15/6, 15/7 |
+| 15/10 | Attack the Windows version, prove it, and use it on a real PC | 15/8, 15/9 |
+| tools/1 | Look at which tools the owner's accounts have already | 1b/16 |
+| tools/2 | | tools/1 |
+| tools/3 | | tools/2 |
+| tools/4 | | tools/3 |
+| tools/5 | | tools/1 |
+| tools/6 | | tools/5 |
+| tools/7 | | tools/6 |
+| tools/8 | | tools/7 |
+| tools/9 | | tools/6 |
+| tools/10 | | tools/6, 12/11 |
+| tools/11 | | tools/6, 12/12 |
+| tools/12 | | tools/8, tools/9, tools/10, tools/11 |
+| tools/13 | Attack outside tools, prove them, and ask the owner | tools/12 |
+| tools/13b | | tools/6, tools/7, tools/9, tools/10, programs/3b |
+| tools/14 | | 6c/26, 6c/29 |
+| tools/15 | | tools/14 |
+| tools/16 | | tools/15 |
+| tools/17 | | tools/16 |
+| tools/18 | | tools/4, tools/13, tools/17 |
+| tools/19 | Attack skills and suggestions, and prove them | tools/18 |
+| keys/1 | | nothing |
+| keys/2 | Try whether the AI programs work with a meter in between | nothing |
+| keys/3 | | keys/2 |
+| keys/4 | | keys/3, programs/2, programs/3, 1b/18b |
+| keys/5 | | keys/4 |
+| keys/6 | | keys/4, 12/16 |
+| keys/6b | | keys/6 |
+| keys/7 | | keys/6 |
+| keys/8 | | keys/4 |
+| keys/9 | | keys/1, keys/5, keys/7, keys/8 |
+| keys/10 | Attack the keys, prove them, and spend the first dollar | keys/6b, keys/9 |
+| keys/11 | Try one session in a company's cloud | keys/10, 3/12 |
+| keys/12 | | keys/11 |
+| keys/13 | | keys/12 |
+| keys/14 | | keys/12 |
+| keys/15 | | keys/13, keys/14 |
+| keys/16 | | keys/15 |
+| keys/17 | Attack runs in a company's cloud, and ask the owner | keys/16 |
+| openrouter/1 | Draw the last page for OpenRouter: more hosts | nothing |
+| openrouter/3 | | openrouter/2 |
+| openrouter/4 | | openrouter/3, 12/3, 12/6 |
+| openrouter/5 | | openrouter/4, keys/4, keys/6, keys/7, 12/16 |
+| openrouter/6 | | openrouter/3, 12/5d, 12/13 |
+| openrouter/7 | Attack OpenRouter, and use it with a free model | openrouter/5 |
+| programs/2 | | 1b/16 |
+| programs/3 | | programs/2 |
+| programs/4 | | programs/3 |
+| programs/5 | | programs/3 |
+| programs/6 | | programs/3 |
+| programs/7 | GLM: work in Codex too, and tell its two kinds of key apart | programs/3 |
+| programs/8 | DeepSeek: work on a key, in one of three programs | programs/3, keys/10 |
+| programs/9 | Attack the new AI programs, and try each with a real account | programs/4 to 8 |
+| runs/1b | | runs/1 |
+| runs/2 | A page that says what hangs on the makers of Nonlinear | nothing |
+| runs/3 | Try how the ways to the phone behave: Supabase, Tailscale and a second place | runs/1 |
+| runs/4 | | 2/6, runs/3 |
+| runs/4b | | runs/1, runs/3 |
+| runs/5 | | runs/1b |
+| runs/6 | | runs/5 |
+| runs/7 | | runs/4d, runs/6 |
+| runs/8 | | runs/7 |
+| runs/9 | Attack each way to the phone, prove it, and ask the owner | runs/8 |
+| runs/13 | Nonlinear's core, server and command work on Linux | nothing |
+| runs/14 | Design a home on a server, with the attacks first | runs/13, 9f/13, 10/13 |
+| runs/15 | Who the owner is where there is no window | runs/14 |
+| runs/16 | The Mac's app as the window of a home on a server | runs/15 |
+| runs/17 | Agents work for a home on a server from their own computers | runs/16 |
+| runs/18 | Tell people who can read a board that lives on a server | runs/17 |
+| runs/19 | Hand a home over to another computer, so that there are never two | runs/18 |
+| runs/20 | Attack the home on a server, and ask the owner | runs/19 |
+| runs/21 | | 9f/10e |
+| runs/22 | | 12/16, runs/1b, 9f/13 |
+| saved/10a | Try how other disks, clouds and storages take our files | 1b/20 |
+| saved/10 | | saved/10a |
+| saved/11 | | 1b/17, 2/5, saved/10a |
+| saved/11b | | saved/11 |
+| saved/11c | | saved/11b |
+| saved/11d | Save work to iCloud, Google Drive and others, one by one | saved/11c |
+| saved/11e | | saved/11d |
+| saved/12b | | saved/12 |
+| saved/12c | Attack the places where work is saved, and ask the owner | saved/11e |
+| finding/3 | | nothing |
+| finding/4 | | finding/3, 12/2, 12/5, 12/5b, 12/5c |
+| finding/5 | | finding/4, 1b/20, 9e/2 |
+| finding/6 | | finding/5 |
+| finding/7 | | finding/5 |
+| finding/8 | Attack finding by meaning, and prove what it brings | finding/6, finding/7 |
+| finding/9 | | finding/4, 11/7 |
+| finding/10 | | finding/9 |
+| finding/11 | | finding/10 |
+| finding/12 | Prove what the map of the code brings | finding/11 |
+
+
+## What "done" means, and questions
+
+Each task has a heading of its own. The first answer is the pick.
+
+### 1b/7
+
+- Done: Opened, closed and opened again from the Dock, the menu bar and Spotlight, it comes up each time.
+- Done: ⌘Q, signing out and in, and ten minutes of sleep lose nothing.
+- Done: A disk with the data folder is pulled out, and the window says so and goes on after "Try again".
+- Done: Two starts at once give one app.
+- Done: An agent signs on from a folder in Documents, on the Desktop and in iCloud Drive.
+- Done: What happened at each try is written down.
+
+### 1b/20
+
+- Done: Cut off at any moment, an upgrade leaves the old version or the new one, and one copy from before it.
+- Done: The first file of the tables never changes again, and a test holds its checksum.
+- Done: An older app refuses a newer database in plain words.
+- Done: The release app is open on the owner's Mac, with a second backup folder off the Mac.
+- Done: Every open task of the plans is an issue in it, brought by `scripts/bring-plans.py`. It ran in a test copy first, and the owner has seen the board there.
+- Done: A backup from the same day was put back into another folder, and is the same.
+- Done: `AGENTS.md` says how an agent finds its work with `non`.
+
+### 2/1
+
+- Done: The plan is read against the code of the finished window, and corrected.
+- Done: What the threat model asks for is drawn: canceling a phone, mail that waits, and pairing again.
+- Done: The owner has said yes to each group of drawings.
+
+### 2/3
+
+- Question: May an empty test page go on the internet in the first week of the phone? It has no data and no way in.
+- Pick: Yes, put it up
+- Choice: No, find out on the day it goes live
+- Because: An iPhone allows the camera, notices and keeping a key only on a secure address, and whether it keeps the key for weeks can only be seen after weeks.
+- Question: Which Cloudflare account does the phone use?
+- Pick: One on the free plan, with nothing else in it and no card
+- Choice: An account that I have already
+- Because: Everything in one account shares the same limits, and without a card nothing can be billed by mistake. Only you can make it.
+
+### 2/7
+
+- Question: How much text goes along to the phone at first? You can change it any day.
+- Pick: All open work
+- Choice: Questions and titles only
+- Because: Without the text you can't judge a question on the phone. Titles alone leave less on a lost phone.
+
+### 2/9
+
+- Question: You answer on the phone and leave the app within the five seconds in which it can be taken back. What happens to the answer?
+- Pick: It is sent then
+- Choice: It waits until I open the app again
+- Because: Else an agent may wait for hours.
+
+### 2/14
+
+- Done: A fresh agent that built nothing here has attacked it on a test copy.
+- Done: An agent of another model family has done the same, without the first one's findings.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: What isn't repaired is written down, with the reason.
+- Done: The packages are checked for known holes, and so is what is really in the built files.
+
+### 3/3
+
+- Question: Which repositories can be chosen for a team?
+- Pick: All that I may open, also those of an organization
+- Choice: Only my own
+- Because: Nonlinear only sees what your own GitHub sign-in sees anyway.
+
+### 3/6
+
+- Question: What may vanish together with a finished worktree without asking you?
+- Pick: Only what tools can make again
+- Choice: Nothing, always ask
+- Choice: I will name more folders
+- Because: That is `node_modules`, `.DS_Store` and folders with the usual mark for throwaway files. Anything else keeps the worktree.
+
+### 3/8
+
+- Question: Which repositories keep their issues in step with GitHub at first?
+- Pick: None. I turn it on where strangers report things
+- Choice: All of them, from GitHub to here
+- Because: It makes sense for a public project. Both ways needs a yes of its own for each repository.
+- Question: GitHub has one name for you and all your agents. What stands at a comment there?
+- Pick: "From your account"
+- Choice: A line with the agent's name below each comment
+- Because: The second way makes the names of your agents public.
+
+### 3/13
+
+- Done: The way in and back was rehearsed with the real choices, and each step was timed.
+- Done: The team's other ways into Linear are closed.
+- Done: The owner has said yes on that day, and the team has moved.
+- Done: In the first hour each live claim was heard from, and one issue was claimed, finished and merged.
+- Done: A week later the owner has said whether the team stays or goes back.
+- Question: Which team moves over from Linear first, and when?
+- Pick: The smallest, once Nonlinear has carried its own work for two weeks
+- Choice: Another team, which I will name
+- Choice: None for now
+- Because: What goes wrong then goes wrong with little work, and there is a way back.
+
+### 4/2
+
+- Done: Each question of the plan's table has an answer that was seen, not read: shortcuts from any app, a small window over full screen, fonts, a big table, dragging, the map, the menu bar and tabs.
+- Done: Where something doesn't work, the plan has the other way in its place.
+- Done: The notes are in `docs/notes/stage-4-trial.md`.
+
+### 4/3
+
+- Question: Should an issue that you put away come back early when something happens on it?
+- Pick: Yes, with a line in the inbox that says why
+- Choice: No, only on its day
+- Because: Else an answer could lie there until the day comes.
+
+### 4/4
+
+- Question: May agents fill in the fields that you made yourself?
+- Pick: Yes, with a switch at each field, and never over a value of mine
+- Choice: No
+- Because: Agents often know the value. What you set stays.
+
+### 4/8b
+
+- Question: Is there one thing to save for how it looks, or two?
+- Pick: Only looks: colors, fonts, icons and row height together
+- Choice: Looks, and themes with only the colors
+- Because: One thing to understand in place of two.
+
+### 4/8c
+
+- Question: You color one side, light or dark. Is the other side made by itself?
+- Pick: Yes, in the same colors, and I can change it
+- Choice: No, I color both
+- Because: Else half of the day looks unfinished.
+- Question: May a color stay hard to read if you want it so?
+- Pick: Yes, with a warning that can always be read
+- Choice: No
+- Because: Nonlinear offers to mend it and never forbids it.
+
+### 4/15
+
+- Question: Do the titles of issues show in the list of the menu bar?
+- Pick: Yes, with a switch to show only the number
+- Choice: No, only how many
+- Because: Somebody who looks over your shoulder can read them once the menu is open.
+
+### 4/16
+
+- Question: Which keys open the small window for a new issue from any app?
+- Pick: Shift, Option, Command and N
+- Choice: Others, which I will name
+- Choice: None
+- Because: It isn't on Apple's list of shortcuts. Without an answer it stays off.
+
+### 5/8
+
+- Question: A plan is nearly used up. Does Nonlinear only warn, or stop new work by itself?
+- Pick: Only warn
+- Choice: Stop new work by itself
+- Because: A small job may still fit, and the pause is one press.
+- Question: An agent rests for days because its week is used up, and it has an issue. Does it keep it?
+- Pick: Yes, but from 6 hours on I am asked once, with "Give it to…"
+- Choice: It lets go of it by itself
+- Choice: It keeps it, and I am not asked
+- Because: Nobody loses work, and nothing lies there unseen.
+
+### 5/13
+
+- Question: Claude Code's own sessions can send each other messages, which Nonlinear doesn't see. How is that at first?
+- Pick: Off for sessions that Nonlinear starts, with a switch at each account
+- Choice: On everywhere
+- Because: They are on by themselves and start turns. None of your own settings are changed.
+
+### 5/15
+
+- Question: May a message of yours wake an agent that has finished?
+- Pick: Yes, by a button "Wake it" beside the message
+- Choice: Yes, by itself
+- Choice: No
+- Because: It costs a turn of your plan each time and needs one more hook in Claude's settings.
+
+### 6/13
+
+- Question: How free is an agent that works for a goal?
+- Pick: In its own copy of the code it works without asking, and the internet is open only for addresses that I allowed
+- Choice: Every command asks me
+- Because: With the second one a goal needs you beside it the whole time.
+
+### 6/14
+
+- Question: May Nonlinear keep the Mac awake while a goal runs?
+- Pick: Yes, only while it is plugged in
+- Choice: Yes, also on battery
+- Choice: No
+- Because: The screen may still go dark. Closing the lid should still put it to sleep, which isn't tried.
+
+### 6/19
+
+- Question: May the orchestrator merge what is clean and proven by itself?
+- Pick: Yes, but for the first three goals I press each merge
+- Choice: Yes, from the start
+- Choice: No, I always press
+- Because: Three goals show whether "clean" holds.
+- Question: To be clean, review comments need an answer, and it is written in your name. Which may the agents answer?
+- Pick: Those by programs, marked "Written by an agent". Those by people wait for me
+- Choice: All of them
+- Choice: None
+- Because: In a public repository everybody can read them.
+
+### 6c/25
+
+- Done: The plan is read against the code as it is by then.
+- Done: It is known how long each program takes to answer with one word, warm and cold.
+- Done: It is known how often the answer is a word from the list.
+- Done: The owner has compared 20 real first messages with what was picked.
+- Done: What the numbers change in the plan is corrected there.
+
+### 7/2
+
+- Done: The plan is read against the code, and its names are right.
+- Done: Every page, folder and file view that the plan names is drawn, light and dark, large and small.
+- Done: The owner has said yes or no to each group.
+
+### 7/4
+
+- Question: May agents change a page of yours at once, or does each change wait for your yes?
+- Pick: At once, with "Take back" and a switch "Only I write here" at each page
+- Choice: Each change waits for my yes
+- Because: Waiting makes two steps of every change.
+
+### 7/14
+
+- Question: May agents see the folders that you add?
+- Pick: No, until I turn it on for that folder, first to read and then to write
+- Choice: Yes, from the start
+- Because: Your notes can be private.
+- Question: May Nonlinear write in a folder that you add?
+- Pick: Yes, for my notes
+- Choice: No, only look at it
+- Because: It then keeps the files as they were, also in your backups. That is what makes the way back.
+
+### 7/19
+
+- Question: May there be a button that makes a pull request in your name from a changed file?
+- Pick: Yes, and the Mac asks each time and names the repository and the file
+- Choice: No, the button makes an issue and an agent does the rest
+- Because: It is the shortest way from a wrong word to a mended one.
+
+### 8/2
+
+- Question: Agents change what you drew on a canvas. Does it show at once?
+- Pick: At once, each with "Take back"
+- Choice: It waits for my yes
+- Because: Waiting makes two steps of every change.
+
+### 8/7
+
+- Question: Every page works with the keyboard and VoiceOver. May the drawing area be the one exception, with a list of all its things beside it?
+- Pick: Yes
+- Choice: No, then no drawing area
+- Because: Excalidraw can't do it. Each new version of it is looked at again.
+- Question: The drawing area needs two more licenses on the list of what may ship: CC0-1.0 and 0BSD. Both ask for less than MIT.
+- Pick: Yes, add both
+- Choice: No
+- Because: Without them Excalidraw can't be used.
+
+### 8/13
+
+- Question: What does "talking" beside the canvas mean?
+- Pick: I type, or speak with the Mac's own Dictation
+- Choice: A voice of Nonlinear's own
+- Because: Dictation works anywhere you can type, and costs nothing.
+
+### 9a/2
+
+- Question: Does a paused project stop its agents?
+- Pick: No new work begins there, and who is at it finishes
+- Choice: Everything stops at once
+- Choice: Nothing changes for agents, as today
+- Because: Half-done work is worse than work that is finished an hour later.
+
+### 9a/5
+
+- Question: Does what agents file on their own wait for your yes?
+- Pick: Yes, in each team that has more than one agent
+- Choice: No, as today
+- Choice: Yes, in every team
+- Because: Parts of an issue that an agent has don't wait.
+- Question: May one agent sort Triage for you? It never decides on what it filed itself or on what came from outside.
+- Pick: Yes, once I have looked at its suggestions for two weeks
+- Choice: Yes, from the start
+- Choice: No
+- Because: You see each decision, and one press takes it back.
+
+### 9a/10
+
+- Question: May an agent publish the update of a project?
+- Pick: Not at first. It drafts, and I press "Publish"
+- Choice: Yes
+- Because: You can give that right away later.
+
+### 9a/15
+
+- Question: In a cycle, does `non next` offer only what is in the cycle?
+- Pick: No, that comes first and then the rest
+- Choice: Yes, only that
+- Because: Otherwise agents stand still on Thursday.
+
+### 9a/20
+
+- Done: It has a page of its own with files and tests before it is begun.
+- Done: Several people sort Triage in turn, with days on which somebody is away.
+- Done: A team can own an initiative, and a private one is named only to those who may see it.
+- Done: An initiative can show under two others.
+
+### 9b/2
+
+- Question: Which of the ready automations are switched on at the start?
+- Pick: "Tell me when a check was sent back twice" and "A fact to check again makes an issue"
+- Choice: None
+- Choice: All of them
+- Because: These two only tell you something and change no work.
+
+### 9b/7
+
+- Question: How long may something wait before you hear of it?
+- Pick: Urgent: taken within 1 hour and done within 24. High: done within a week. The rest: no target
+- Choice: No targets
+- Choice: Others, which I will name
+- Because: It is a first guess, and you can change it any day.
+
+### 9b/9
+
+- Question: May the numbers about the work compare agents?
+- Pick: Yes, without a ranking
+- Choice: No
+- Because: It shows which model is good at what.
+
+### 9b/13
+
+- Question: Which reports come by themselves, and when?
+- Pick: One for everything, each Monday at 8:00
+- Choice: None
+- Choice: One each day
+- Because: "While you were away" does it for a day.
+
+### 9b/15
+
+- Question: Does "Done" wait until something is out in a release?
+- Pick: No. The card says "Not out yet" or "Out in 1.4"
+- Choice: Yes
+- Because: "Done" goes on meaning that somebody checked it.
+
+### 9b/21
+
+- Done: It has a page of its own with files and tests before it is begun.
+- Done: Targets count working days, with each person's days off.
+- Done: The stages of a release each have somebody who looks after them.
+- Done: Dashboards of one's own stand beside shared ones.
+- Done: It can be said who may make automations.
+
+### 9c/3
+
+- Question: A review says that something must be mended. Is the pull request still "Clean"?
+- Pick: No, until it is mended or an agent without a part in it says why it isn't true
+- Choice: Yes, it is only a hint
+- Because: Agents merge what is clean. To accept a true finding is yours.
+
+### 9c/5
+
+- Question: Who writes the guide to a change, if two families of models have room?
+- Pick: The family that didn't write the code
+- Choice: The one with more room
+- Because: Whoever wrote it often misses the same thing twice.
+- Question: May code of a private repository go to a model for a quick read?
+- Pick: Yes, only to accounts that already work on that repository
+- Choice: No
+- Because: Your agents send it there already, by the same accounts.
+
+### 9c/8
+
+- Question: May a review start by itself?
+- Pick: Only where I switch it on, once for each pull request that is ready, at most 10 a day
+- Choice: No, I press or an agent takes one
+- Choice: Yes, everywhere
+- Because: Each review uses some of a plan.
+
+### 9c/9
+
+- Done: A fresh agent has attacked it with pull requests that try to talk a reviewer into praise or hide a change.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: Twenty pull requests that were merged long ago are reviewed again, and it is written down what was found, missed and wrong.
+- Done: The owner has read five guides without help and could say what will be different.
+
+### 9c/10
+
+- Question: May Nonlinear merge after your press?
+- Pick: Yes, only when it is clean, and after the attack on this part
+- Choice: No, the button asks the agent to merge
+- Because: Linear has such a button too, also on the phone.
+
+### 9c/11
+
+- Done: Each row of the plan's table is a pull request of its own, with the test that it names.
+- Done: A review can be asked of a person or a team, and counts in the badge only if that is switched on.
+- Done: A pull request that belongs to no issue is offered and never linked by itself.
+- Done: Another tool's mark can raise how risky a change looks, and never lower it.
+- Done: Approving by itself is off as long as author and reviewer use the same account.
+
+### 9d/1
+
+- Done: The plan is read against the code and the plans that it touches.
+- Done: Every page that the plan names is drawn, and the owner has said yes.
+- Done: It is written down what the Mac allows for pictures and films of the screen.
+- Done: It is known what is in a mail that is dragged in from Mail and from a browser.
+- Done: It is known how the answers of a GitHub form stand in the issue.
+
+### 9d/2
+
+- Question: What do we keep about people who ask for something?
+- Pick: Name and address only if they give them, and "Forget this person" really removes them
+- Choice: Nothing about them, only the words
+- Because: Before a form is open to everybody, somebody who knows the law where your visitors live should read its sentence.
+
+### 9d/5
+
+- Question: Do agents see who asked?
+- Pick: Their words, yes. Names and addresses not at first
+- Choice: Everything
+- Choice: Nothing
+- Because: An agent needs the wish and not the person.
+
+### 9d/8
+
+- Question: May the word on the page of a request change by itself, such as "Planned" or "Done"?
+- Pick: Yes, those five words only
+- Choice: No, each waits for my press
+- Because: Every sentence stays yours.
+
+### 9d/10
+
+- Done: A fresh agent has attacked it with requests by mail, by GitHub and pasted, on a test copy only.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: The owner has used it for two weeks, and it is counted how many requests became work.
+- Done: If fewer than five came in, it is said plainly that the letterbox isn't worth its door yet.
+
+### 9d/11
+
+- Question: Is there a letterbox on the internet at all?
+- Pick: Not yet. Once people without a GitHub account use one of my projects
+- Choice: Yes, now
+- Choice: No, never
+- Because: Requests by hand, by mail and by GitHub do most of it.
+
+### 9d/12
+
+- Question: In which account does the letterbox stand?
+- Pick: A second one on Cloudflare's free plan, only for this
+- Choice: The same as the phone
+- Because: Then strangers can never stop your phone. Whether one person may have two free accounts is looked up first.
+
+### 9d/17
+
+- Done: A fresh agent that built nothing here has attacked it on a test copy.
+- Done: An agent of another model family has done the same, without the first one's findings.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: What isn't repaired is written down, with the reason.
+- Done: It was tried with a test copy and made-up letters first, then with people whom the owner knows.
+- Done: Cloudflare's numbers are compared with ours.
+- Done: The owner has read one page about it, and has said yes to that page.
+
+### 9d/18
+
+- Question: How does mail about a project come in by itself?
+- Pick: By a rule in the Mac's Mail program
+- Choice: By a domain that I have already
+- Choice: Not at all, I drop it in
+- Because: It costs nothing and needs no way in from the internet.
+
+### 9d/20
+
+- Done: Each row of the plan's table is a pull request of its own, with the test that it names.
+- Done: A vote changes no order and is shown as "about".
+- Done: A guest sees no customer and no count.
+- Done: A file in a request is kept only after a tick.
+- Done: Answers by mail stay off as long as there is no free way to send them, and the page says so.
+- Question: Can visitors vote on the public page?
+- Pick: No
+- Choice: Yes
+- Because: Votes say little with few visitors, and are easy to fake.
+
+### 9e/5
+
+- Question: May AI apps that run only on the web read your board?
+- Pick: No, at first. It is a setting
+- Choice: Yes
+- Because: It needs a door from the internet, which gets an attack of its own.
+
+### 9e/7
+
+- Question: May services on the internet send something to Nonlinear?
+- Pick: No, at first. Nonlinear asks them
+- Choice: Yes
+- Because: News comes some minutes later that way, and nobody gets a way in.
+- Question: May a message to another service carry words?
+- Pick: Numbers and kinds only. Words for each service by itself, after I have seen an example
+- Choice: Yes, everything
+- Choice: Never words
+- Because: Titles can say things that shouldn't leave this Mac.
+
+### 9e/10c
+
+- Question: May the package `age` lock the copies that you send? What we have can't do it with words that one says on the phone.
+- Pick: Yes, once it was tried against another program of the same format
+- Choice: No, only open copies
+- Because: Its makers call it a beta for testing as long as it is below 1.0, and as far as we found nobody from outside has examined it. The format itself has been in use for years.
+
+### 9e/11
+
+- Question: How do you get the browser button?
+- Pick: A bookmark, and an extension that I load by hand
+- Choice: From the Chrome Web Store
+- Because: Both cost nothing. The store asks a fee once.
+
+### 9e/12
+
+- Question: Do the extensions go into a public store under the name Nonlinear?
+- Pick: Not before somebody has checked the name
+- Choice: Yes
+- Because: Two companies already sell AI software under that name.
+
+### 9e/15
+
+- Question: Which services are connected by name, and which one first?
+- Pick: Slack or Discord, if I use one of them
+- Choice: None for now
+- Choice: Others, which I will name
+- Because: Only one with an account can be tried. GitHub is there already by then.
+
+### 9e/16
+
+- Done: A fresh agent that built nothing here has attacked it on a test copy.
+- Done: An agent of another model family has done the same, without the first one's findings.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: What isn't repaired is written down, with the reason.
+- Done: The seven points of "It works when" are shown, with numbers.
+- Done: `docs/linear-parity.md` says for each row whether it was tried.
+
+### 9f/1
+
+- Done: The plan is read against the code, and its names are right.
+- Done: "Who can get in" and the log are drawn, light and dark, with one of each kind of way in.
+- Done: The owner has said yes to the drawings.
+
+### 9f/5
+
+- Done: Each attack has a line: what somebody wants, what stops them, what stays possible, and the test that shows it.
+- Done: An agent of another model family has read it and named what is missing.
+- Done: Each point that it named is answered in the file.
+- Question: Is sharing with other people built now?
+- Pick: First for people who each have a Nonlinear, once the phone, pages and chats are in use
+- Choice: Also for people without one
+- Choice: Not yet
+- Because: Built without anybody who needs it, nobody would try it.
+
+### 9f/6
+
+- Question: Outside of rooms, do your agents do what other people ask?
+- Pick: No, at first. For agents it is information
+- Choice: Yes
+- Because: You can switch it on for one person, one share or everywhere.
+
+### 9f/7c
+
+- Question: You read something once and shared it. Do later changes go out by themselves?
+- Pick: Yes, if the look-through finds nothing. What it finds waits for me
+- Choice: No, each waits for my yes
+- Because: Else you would press for every word.
+
+### 9f/9
+
+- Question: An admin invites somebody. Does that need your yes, too?
+- Pick: Yes
+- Choice: No
+- Because: Each person who gets in can read what you wrote.
+
+### 9f/10b
+
+- Question: May your agents read what others share with you?
+- Pick: No, until I turn it on for one thing
+- Choice: Yes
+- Because: What they read goes to their company, as everything that they read.
+
+### 9f/12
+
+- Done: A fresh agent that built nothing here has attacked it on a test copy.
+- Done: An agent of another model family has done the same, without the first one's findings.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: What isn't repaired is written down, with the reason.
+- Done: Two real servers, with agents of both, shared one project through 200 changes and hard stops, and nothing was lost.
+
+### 9f/13
+
+- Done: One page says what changes when something is shared, what the attack found, and how to end it.
+- Done: There is the same page for whoever is on the other side.
+- Done: The owner has said yes to that page. Without it sharing stays switched off.
+- Done: It was tried with a test copy and one real person first, then for a week with the real board.
+
+### 9f/13b
+
+- Question: May the agents of somebody else take issues of a project that you share?
+- Pick: Later, if both of us want it
+- Choice: Yes
+- Choice: Never
+- Because: It lets another person's programs take part in your work.
+
+### 9f/16
+
+- Done: The owner knows a group that can't do without it. Else this is closed.
+- Done: Its first step is a design of its own, with the attacks first.
+- Done: The owner has said yes to that design before any code.
+- Question: Are accounts that a company's system makes by itself (SCIM) built?
+- Pick: No, unless a group can't do without it
+- Choice: Yes
+- Because: It needs a way in with readable text.
+
+### 9f/17
+
+- Done: A fresh agent that built nothing here has attacked it on a test copy.
+- Done: An agent of another model family has done the same, without the first one's findings.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: What isn't repaired is written down, with the reason.
+- Done: One of the attacks comes from the company's own service, and one from an account that was taken over.
+- Done: The owner has said yes to one page about it, and one real group has used it for a week.
+
+### 9g/1
+
+- Done: Every question of the plan's table has an answer that was seen.
+- Done: It is known whether a page comes back byte for byte after several wrote in it.
+- Done: It is known how long writing down and sealing take on the slowest Mac and an iPhone.
+- Done: Where something doesn't work, the plan has the other way in its place.
+
+### 9g/6
+
+- Done: A fresh agent that built nothing here has attacked it on a test copy.
+- Done: An agent of another model family has done the same, without the first one's findings.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: What isn't repaired is written down, with the reason.
+- Done: Two real servers changed one page through hard stops, and every word is there once.
+- Done: The owner has said yes, and has spent an hour with real people in one page and one canvas.
+
+### 9h/1
+
+- Done: Each task is read against the code and the newest plan of its stage right before it is built.
+- Done: The pages of its seven groups are drawn, each when its first task is near.
+- Done: The owner has said yes or no to each group.
+
+### 10/1
+
+- Question: Are agents in the cloud built at all?
+- Pick: Only if one of my projects uses them
+- Choice: Yes
+- Choice: No
+- Because: If all your agents run on the Mac, it gives you nothing but one more thing to look after.
+
+### 10/2
+
+- Done: Each attack has a line: what somebody wants, what stops them, what stays possible, and the test that shows it.
+- Done: An agent of another model family has read it and named what is missing.
+- Done: Each point that it named is answered in the file.
+- Done: What is left over stands there in plain sentences for the owner.
+
+### 10/3
+
+- Question: May an agent in the cloud write facts into the shared brain, or check others' work?
+- Pick: Facts wait for my yes, and it checks nothing at first
+- Choice: Both
+- Choice: Neither
+- Because: Its text comes from a computer that isn't yours.
+
+### 10/9
+
+- Question: Which team may agents in the cloud see?
+- Pick: A public project, which I will name
+- Choice: Another team, which I will name
+- Because: Choose one whose words wouldn't hurt if a stranger read them.
+
+### 10/12
+
+- Done: A fresh agent that built nothing here has attacked it on a test copy.
+- Done: An agent of another model family has done the same, without the first one's findings.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: What isn't repaired is written down, with the reason.
+- Done: Nothing was tried against Cloudflare, Anthropic or OpenAI, only against copies on this Mac.
+
+### 11/1
+
+- Done: The plan is read against the code and the plans that it touches.
+- Done: Every question of the plan's table has an answer that was seen, or the other way is taken.
+- Done: It is known whether the terminal can be kept apart from our own page and from the running app.
+- Done: The owner has said yes to each drawing before it is built.
+- Question: Codex can use one of your usage resets by a button in Nonlinear. May there be one?
+- Pick: Yes, with a question each time
+- Choice: No, only show how many there are
+- Because: It saves the way to another app, and a reset is gone once it is used.
+
+### 11/3
+
+- Question: Drafts, notes on lines and versions of code that you saved go into the backups, also into the second folder. Is that fine?
+- Pick: Yes
+- Choice: No, keep code out of the backups
+- Because: It is what makes "nothing lost" true.
+
+### 11/8
+
+- Question: May code go to the phone?
+- Pick: Yes, sealed, only what I open there, and off for each repository until I turn it on
+- Choice: No, only names of files and my notes
+- Because: Nobody on the way can read it, but it is on the phone then.
+
+### 11/20
+
+- Question: May Nonlinear answer review comments on GitHub in your name?
+- Pick: Yes, collected and after one question
+- Choice: No, only show them with a link
+- Because: Everybody can read them in a public repository.
+
+### 12/1
+
+- Question: May a model on this Mac be started for a few minutes to try it, when nothing else is running?
+- Pick: Yes, I will say when
+- Choice: No, build it with a stand-in
+- Because: It takes much of the memory. Without it the page says "Not tried yet".
+
+### 12/3b
+
+- Question: Claude Code and Codex keep a copy of each chat of their own. What does Nonlinear say when you empty the trash?
+- Pick: That they are there and where, so that I can remove them
+- Choice: Nothing
+- Because: Nonlinear removes only what it made itself.
+
+### 12/5e
+
+- Done: The ways to a model on this Mac, to another computer and to old conversations are walks, one thing on each page.
+- Done: Each step is looked at by Nonlinear, not only ticked by hand.
+- Done: Each likely failure was made to happen once, and the page says what to try first.
+- Done: Taking one away says what stays on this Mac.
+- Done: The tests that hold for every walk pass for these three.
+
+### 12/9d
+
+- Done: A chat can use a ChatGPT plan without the Codex program, and sends no tool along.
+- Done: Each message sends the chat so far, and a long chat that is shortened says so.
+- Done: The page says "Using ChatGPT plan", and never that OpenAI keeps nothing.
+- Done: When the plan is used up, the chat keeps what was typed and offers a key or Codex. Neither happens by itself.
+- Done: One real sign-in and one real answer were tried.
+
+### 12/11
+
+- Done: The app draws a pane that no page of ours can reach.
+- Done: An agent is started only from there.
+- Done: The tests of the workbench's pane pass here, but for those about a terminal.
+- Done: It stays switched off until the attack on chats that work.
+
+### 12/13b
+
+- Done: It is the same work as in "OpenRouter and other services", Task 6, and closes with it.
+- Done: The page on which a program is added is drawn, and the owner has said yes to it.
+- Done: A program that nobody tried says so, and can be used.
+
+### 13/2
+
+- Done: A guide leads the owner through it, one small step after the other, with no name in it.
+- Done: The owner has the certificate, and a copy of it in a safe place.
+- Done: It is written down what the signed app may do: start other programs, show notices, use the Keychain.
+- Done: It is known whether a second signed version keeps what the Mac allowed the first.
+- Question: Whose name may stand in the signature of the app? Everybody who downloads it can read it.
+- Pick: I will look up whether the membership is mine or an organization's
+- Choice: My own name is fine
+- Choice: An organization's
+- Because: It has to be decided before the first download, because a later change makes Macs take it for another app.
+- Question: When does the signature come?
+- Pick: Soon after I begin to use Nonlinear, and before the phone
+- Choice: With the first download
+- Because: Your Mac ties what you allowed to the signature, and asks again when that changes.
+
+### 13/3
+
+- Done: Opened from the disk image, from Downloads or from a folder where nobody can write, the app says what is so there.
+- Done: Without `git`, `gh` or an AI program it opens, and says what works without them.
+- Done: The owner has made a second user on this Mac for the tries.
+
+### 13/4
+
+- Question: Does the name "Nonlinear" stay?
+- Pick: Yes, while only people I know use it. Then somebody who knows the law looks
+- Choice: Yes, for good
+- Choice: No
+- Because: Two companies already sell AI software under it, and it is close to "Linear".
+
+### 13/5
+
+- Question: Does Nonlinear look for new versions by itself at first?
+- Pick: No, and the setup asks once
+- Choice: Yes
+- Because: GitHub then sees the internet address of your Mac, as with every page that you open there.
+
+### 13/7
+
+- Done: The details for a report have versions, numbers and kinds only, and nothing that a person or an agent wrote.
+- Done: What more goes along is ticked by the owner, one by one.
+- Done: The forms on GitHub say at the top that everybody can read them.
+- Done: `SECURITY.md` says how to report a hole, and the private way is switched on.
+
+### 13/8
+
+- Done: It was installed in a second user account from the downloaded file.
+- Done: A fresh agent has tried to get a changed app past the update, and to find the signer's name outside of the app.
+- Done: The owner has said yes to one page about it. Without that there is no download.
+- Done: Somebody else has installed it on their own Mac without help, and each stop is mended.
+
+### 13/8b
+
+- Done: The plan is read against what is built by then. What isn't built has no page.
+- Done: Every page of the setup is drawn, light and dark, large and small.
+- Done: The owner has said yes to them.
+
+### 13/15
+
+- Done: Three agents that had never seen it went through the setup with the page alone.
+- Done: What stopped them is mended, and three new ones went through it.
+- Done: The owner went through it alone, from the downloaded file on.
+- Done: One real person who had never seen it did the same, and each stop is mended.
+
+### 13/16
+
+- Done: A fresh agent that built nothing here has attacked it on a test copy.
+- Done: An agent of another model family has done the same, without the first one's findings.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: What isn't repaired is written down, with the reason.
+- Done: The owner has read one page about it. Only their yes puts the setup in place of the first start.
+
+### 14/3
+
+- Question: Where does "Add-ons" stand in the settings?
+- Pick: Under "This Mac", between "Finding" and "New versions"
+- Choice: Somewhere else, which I will name
+- Because: There are quiet links to it from the pages where one would look for them.
+
+### 14/6
+
+- Question: May the license "Apache-2.0 WITH LLVM-exception" go on the list of what may ship?
+- Pick: Yes
+- Choice: No
+- Because: It asks for less than Apache-2.0, which is on the list. Without it add-ons run in the Mac's older fence.
+- Question: An add-on that watches what agents do has 2 seconds to answer. Can that be changed?
+- Pick: No
+- Choice: Yes
+- Because: An add-on that hangs would hold up every agent, also at night.
+
+### 14/9
+
+- Question: When does the public list of add-ons open to everybody?
+- Pick: Not at first, only my own add-ons
+- Choice: As soon as it is there
+- Because: It stands in your name, and something bad has to come out of it quickly.
+
+### 14/10
+
+- Question: Do new versions of an add-on with full access go in by themselves?
+- Pick: No, I look at each
+- Choice: Yes
+- Because: Such an add-on can do what you can do.
+
+### 14/11
+
+- Done: A fresh agent that built nothing here has attacked it on a test copy.
+- Done: An agent of another model family has done the same, without the first one's findings.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: What isn't repaired is written down, with the reason.
+- Done: The 11 attacks of the plan's table are tests, with add-ons made to do harm.
+- Done: The five points of "It works when" are shown, with numbers.
+- Done: The owner has said whether add-ons with code by others may be put in, and whether the list opens.
+
+### 15/1
+
+- Done: The questions that need no PC are tried on GitHub's Windows computers.
+- Done: The rest is tried on the owner's PC, about two hours in all.
+- Done: Each answer says whether it was seen, read or isn't known.
+- Done: What failed is corrected in the task that stands on it.
+- Question: Which Windows does it have to run on?
+- Pick: Windows 11, and the last version of Windows 10, on an ordinary PC
+- Choice: Windows 11 only
+- Because: Microsoft keeps what our window needs up to date on both until at least October 2028.
+- Question: "Smart App Control" on your PC may block every program without a signature. May it be off while you try?
+- Pick: I will look first whether it is on, and turn it on again afterwards
+- Choice: No, leave it on
+- Because: While it is on, nothing can be tried on that PC. The virus scanner stays on.
+
+### 15/8
+
+- Done: Every Rust test runs on Windows with each pull request, or is named as one that can't.
+- Done: A program with an address that isn't on the list fails the check there, too.
+- Done: A pull request waits no longer than today for its last check.
+
+### 15/9
+
+- Question: May the first version for Windows be without a signature?
+- Pick: Yes, for me and people who know the warning
+- Choice: No, wait for a signature
+- Because: Windows warns at the first start. SignPath Foundation signs open projects for nothing, which can come before strangers get it.
+- Question: Do you try Nonlinear in the browser on Windows before the app is built?
+- Pick: Yes, about an hour
+- Choice: No
+- Because: What goes wrong with disks, keys and AI programs shows there first.
+
+### 15/10
+
+- Done: The long proofs with hard stops pass on Windows, and once more on the PC with its virus scanner on.
+- Done: A fresh agent has attacked it as a second person on the same PC.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: The owner has gone through the plan's list on the PC: first start, tray, keys, files, going back, AI programs, sleep, notices, shutdown.
+- Done: Taking the app away leaves the owner's data where it was.
+
+### tools/13
+
+- Done: A fresh agent has attacked it as a tool, as a sign-in page and as an agent without the right.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: Of 1,000 calls with 50 hard stops, each that changes something was done once or says that it isn't known.
+- Done: One real service that only reads was used on two accounts for a day.
+- Done: The owner has read one page about it, and only their yes turns it on.
+
+### keys/1
+
+- Done: The pages for runs in the cloud are drawn: before the first one, while one runs, asleep, done, and what is left there.
+- Done: A key at an address that nobody knows is drawn, too.
+- Done: The owner has said yes to them.
+
+### keys/10
+
+- Done: A made-up month with six agents on three keys, 5,000 requests and 200 hard stops ends with the right number on every page.
+- Done: A fresh agent has tried to read a key and to spend beyond a limit, on a made-up key.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: The owner has read one page about it, and then put in the first key.
+- Done: The first real run used a free model, and the second had a limit of $2.
+
+### keys/16
+
+- Done: The clouds of OpenAI and Google were each tried once by the owner.
+- Done: Each one that passed can be chosen, with a budget that holds.
+- Done: One that didn't pass isn't offered, and the page says why.
+
+### keys/17
+
+- Done: A fresh agent has played the agent in the cloud and tried to change another repository, get at the key and make the Mac run something.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: The owner has read one page about it, and has said yes or no.
+
+### openrouter/1
+
+- Done: The page "More hosts" is drawn, or it is said which drawing stands for it.
+- Done: Whatever changed in the plan since the drawings is drawn, too.
+- Done: The owner has said yes to it.
+
+### openrouter/5
+
+- Question: May agents pick up free models by themselves?
+- Pick: Yes, for small chores and questions, and the issue says so
+- Choice: For everything
+- Choice: No
+- Because: They cost nothing, and are weaker and slower.
+
+### openrouter/7
+
+- Done: A fresh agent has tried to get the key during the sign-in and to send a private project to a host against the choice.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: The owner has signed in once, talked with a free model, made an agent of it and let it do one small issue.
+- Done: It is written down what it cost, which should be nothing.
+
+### programs/4
+
+- Question: Which AI program is tried first with a real account? Buy nothing for it.
+- Pick: OpenRouter with a free model, then whichever I have already
+- Choice: Kimi
+- Choice: Grok
+- Choice: Muse
+- Because: It costs nothing and needs only a sign-in.
+
+### programs/9
+
+- Done: A fresh agent has tried to make a run on a plan use a key, and to get a sign-in or an address into a page or a log.
+- Done: With three programs that hang, the page of the accounts still answers within 4 seconds.
+- Done: The owner has read one page that says which programs were tried with a real account, and when.
+- Done: What wasn't tried says "Not tried yet" and can be used.
+
+### runs/2
+
+- Done: Preferences has a page "What hangs on the makers", made from the same list as `docs/hosting.md`.
+- Done: Each line says who asks, when, what goes along and how to change it.
+- Done: A test fails if an address is on the page and not in the list, or the other way round.
+
+### runs/3
+
+- Done: Each question of the plan's table has an answer that was seen, for Supabase, Tailscale, an own server and a second place for the phone's app.
+- Done: What needs an iPhone or an account was tried by the owner, with made-up words.
+- Done: Where something doesn't work, the plan has the other way in its place.
+
+### runs/9
+
+- Done: Each way was attacked by a fresh agent and by one of another model family.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: The points of "It works when" are shown 20 times each, with 2, 5 and 25 people.
+- Done: The owner has said yes to one page for each way. Until then that way says "Not yet".
+
+### runs/13
+
+- Done: The core, the server, `non` and the proofs are built on Linux, and their tests pass there.
+- Done: A network drive is known as one on Linux, too.
+- Done: 200 programs that want one issue at once get one claim there, too.
+- Done: A download has its mark, or a sentence where Linux knows none.
+
+### runs/14
+
+- Done: The design says who could attack a home on a server, before it says how it works.
+- Done: It settles who the owner is, how windows get in, where agents run and how a home is handed over.
+- Done: The owner has said yes to it. Nothing is built before.
+
+### runs/15
+
+- Done: At the first start the server shows a picture, and whoever scans it and compares six digits is the owner.
+- Done: A second device needs a yes from the first.
+- Done: If all devices are lost, a command on the server itself makes a new owner.
+- Done: A key is never in the database or a backup.
+- Done: Two who scan at once don't both become the owner, and an old backup brings no owner back.
+
+### runs/16
+
+- Done: The Mac's app shows a home on a server, and says which home it shows.
+- Done: Every call of the window gives the same there as here.
+- Done: What only a Mac can do happens on the Mac of whoever pressed.
+- Done: If the line breaks, nothing is lost.
+
+### runs/17
+
+- Done: An agent works for the home with a ticket, from the computer of whoever owns it.
+- Done: Ten agents of three people on three computers work on one board.
+- Done: 1,000 times one issue is wanted by several, and each time one has it.
+- Done: A helper on the Mac starts programs and watches folders for the home, as a piece of its own.
+
+### runs/18
+
+- Done: Before somebody joins they read: "This board is on a server that somebody looks after. They can read all of it." The name stands in it.
+- Done: Whoever joined before the board moved to a server reads it, too, before they go on.
+- Done: Everything else is as with people on a board that lives on a Mac.
+
+### runs/19
+
+- Done: Two handings over that begin at the same moment end with one new home.
+- Done: Cut off at any step, there is one home or none, and never two. If there is none, one press mends it.
+- Done: An old backup that is started somewhere gets no message.
+- Done: Agents, phones and people go on without pairing again, and a live claim stays live.
+- Done: Keys travel only sealed from one home to the other.
+
+### runs/20
+
+- Done: A fresh agent that built nothing here has attacked it on a test copy.
+- Done: An agent of another model family has done the same, without the first one's findings.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: What isn't repaired is written down, with the reason.
+- Done: The owner has said yes, and has used it with a test copy for a week first.
+
+### saved/10a
+
+- Done: It is known what our database does on a network drive and on a disk that is pulled out.
+- Done: It is known what the Mac asks when Nonlinear first writes to a cloud's folder.
+- Done: It is known whether a cloud says that a file has gone up.
+- Done: The owner has tried one cloud and an empty project at Supabase, with made-up words.
+- Done: Where something doesn't work, the plan has the other way in its place.
+
+### saved/12c
+
+- Done: A fresh agent that built nothing here has attacked it on a test copy.
+- Done: An agent of another model family has done the same, without the first one's findings.
+- Done: Each finding has a test that failed first, its repair, and the same attack once more.
+- Done: What isn't repaired is written down, with the reason.
+- Done: The points of "It works when" are shown 20 times each.
+- Done: The owner has said yes to one page: what leaves this Mac now, who can read it, and how to stop it.
