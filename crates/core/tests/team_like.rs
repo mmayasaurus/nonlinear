@@ -202,6 +202,47 @@ fn only_a_matching_shared_label_outside_the_trash_stays_behind() {
     assert_eq!(made.took, ["Statuses", "Labels", "Proof rules"]);
 }
 
+/// That a group allows one label at most can stand on a single one of them. If every team has
+/// that label too, it is no reason for the new team to have looser rules.
+#[test]
+fn a_group_allows_as_many_labels_as_in_the_first_team() {
+    for has_more in [false, true] {
+        let b = Bench::quick();
+        label(&b, Some("TST"), "Size", "Big");
+        b.store
+            .add_team_like(&owner_ctx(), "OTH", "Other", "TST")
+            .unwrap();
+        let labels = basics(&b).labels;
+        let other = labels.iter().find(|l| l.team.as_deref() == Some("OTH"));
+        let other = What::Label(other.unwrap().id);
+        change_it(&b, other, Field::PickOne, json!(true), json!(false)).unwrap();
+        // Two teams have different rules, so those for every team have none.
+        label(&b, None, "Size", "Big");
+        label(&b, None, "Size", "Small");
+        if has_more {
+            label(&b, Some("TST"), "Size", "Tiny");
+        }
+        copy(&b);
+        let puts_both = |team: &str| {
+            let mut new = new_issue("An issue");
+            new.team = Some(team.into());
+            let id = create(&b, new);
+            for name in ["Size › Big", "Size › Small"] {
+                b.store.add_label(&owner_ctx(), &id, name).unwrap();
+            }
+            b.store.view_issue(&id).unwrap().labels
+        };
+        assert_eq!(puts_both("TST"), ["Size › Small"]);
+        assert_eq!(puts_both("TSU"), ["Size › Small"], "{has_more}");
+        assert_eq!(puts_both("OTH"), ["Size › Big", "Size › Small"]);
+        let own = basics(&b).labels;
+        let own = own.iter().filter(|l| l.team.as_deref() == Some("TSU"));
+        let own: Vec<_> = own.map(|l| l.name.as_str()).collect();
+        // One that every team has comes only if nothing else could say it.
+        assert_eq!(own, [if has_more { "Tiny" } else { "Big" }]);
+    }
+}
+
 #[test]
 fn the_first_team_doesnt_change() {
     let b = Bench::quick();
