@@ -868,7 +868,10 @@ impl Pull<'_> {
             if let Some(mut kind) = tie.now {
                 // A late link and a merge while the team had no repository must
                 // never finish the issue, even after the team links it again.
-                if kind == PullKind::Finishes && self.only_related(conn, repo, tie)? {
+                if kind == PullKind::Finishes
+                    && now.state == PullState::Merged
+                    && (!moves_issues_of(conn, repo, issue)? || self.is_late(conn, tie)?)
+                {
                     kind = PullKind::Related;
                 }
                 if tie.before != Some(kind) {
@@ -915,16 +918,28 @@ impl Pull<'_> {
         for tie in &self.ties {
             let issue = tie.issue;
             let finishes = Some(PullKind::Finishes);
-            let late = tie.now == finishes && self.only_related(tx.conn, repo, tie)?;
-            let (event, what) = match (tie.before, tie.now) {
+            let late = tie.now == finishes && self.is_late(tx.conn, tie)?;
+            let kind = if late {
+                Some(PullKind::Related)
+            } else {
+                tie.now
+            };
+            let (event, what) = match (tie.before, kind) {
                 (None, Some(PullKind::Not)) | (Some(PullKind::Not), None) => continue,
                 // A checker must know when the pull first appeared on the issue.
                 (None, _) | (Some(PullKind::Not), _) if tie.shown() => {
                     ("pull.new", if late { LATE } else { self.how_it_is() })
                 }
                 (_, None) => ("pull.change", "untied"),
+                // One line tells how it ended, even if the words changed at the same time.
+                _ if tie.shown() && self.state_changed() => ("pull.change", self.what_changed()),
                 (before, Some(kind)) if before != Some(kind) => {
-                    ("pull.change", if late { LATE } else { kind.word() })
+                    let what = if kind == PullKind::Finishes && is == PullState::Closed {
+                        self.how_it_is()
+                    } else {
+                        kind.word()
+                    };
+                    ("pull.change", what)
                 }
                 _ if tie.shown() && self.is_another() => ("pull.change", self.what_changed()),
                 _ => continue,
@@ -942,9 +957,12 @@ impl Pull<'_> {
                 if tie.before == finishes && tie.now.is_none() {
                     changes.push((issue, Some(old.now.counts(tx.conn, issue)?), None));
                 } else if tie.now == finishes && self.state_changed() {
-                    let was = old.now.counts(tx.conn, issue)?;
+                    // A pull that first counts at close never put the issue in review.
+                    let was = (tie.before == finishes)
+                        .then(|| old.now.counts(tx.conn, issue))
+                        .transpose()?;
                     let is = self.now.counts(tx.conn, issue)?;
-                    changes.push((issue, Some(was), Some(is)));
+                    changes.push((issue, was, Some(is)));
                 }
             }
         }
@@ -990,15 +1008,12 @@ impl Pull<'_> {
     /// Whoever opened it can write into it for ever, also after it was merged. Whoever merged
     /// it hasn't said yes to that. If it is from a copy or a program's, that holds as well for
     /// what was never seen before the merge. Only the branch of a program can't have come later.
-    fn only_related(&self, conn: &Connection, repo: i64, tie: &Tie) -> Result<bool, CoreError> {
+    fn is_late(&self, conn: &Connection, tie: &Tie) -> Result<bool, CoreError> {
         let is_merged = |state: PullState| state == PullState::Merged;
-        if !is_merged(self.now.state) {
+        if !is_merged(self.now.state) || tie.before == Some(PullKind::Finishes) {
             return Ok(false);
         }
         let issue = tie.issue;
-        if tie.before == Some(PullKind::Finishes) {
-            return Ok(!moves_issues_of(conn, repo, issue)?);
-        }
         let was = self.was.as_ref();
         if self.now.from_outside || was.is_some_and(|was| is_merged(was.now.state)) {
             return Ok(true);

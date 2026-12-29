@@ -689,7 +689,7 @@ const BLANK: &[(TrashKind, &str)] = &[
          WHERE id IN (SELECT pull_id FROM issue_pulls
                  WHERE issue_id IN (SELECT value FROM json_each(:these)))
              AND id NOT IN (SELECT pull_id FROM issue_pulls
-                 WHERE issue_id NOT IN (SELECT value FROM json_each(:these)))",
+                 WHERE kind <> 'not' AND issue_id NOT IN (SELECT value FROM json_each(:these)))",
     ),
     (
         TrashKind::Issue,
@@ -1147,7 +1147,7 @@ fn repositories_of_nobody(conn: &Connection) -> Result<(), CoreError> {
          WHERE NOT EXISTS(SELECT 1 FROM repo_teams
                  WHERE repo_id = repos.id AND linked_at IS NOT NULL)
              AND NOT EXISTS(SELECT 1 FROM pull_requests JOIN issue_pulls ON pull_id = pull_requests.id
-                 WHERE repo_id = repos.id)",
+                 WHERE repo_id = repos.id AND issue_pulls.kind <> 'not')",
     )?;
     let repos = statement
         .query_map([], |r| r.get(0))?
@@ -1160,6 +1160,12 @@ fn repositories_of_nobody(conn: &Connection) -> Result<(), CoreError> {
     )?;
     conn.execute(
         "DELETE FROM pull_commits WHERE pull_id IN (SELECT id FROM pull_requests
+             WHERE repo_id IN (SELECT value FROM json_each(?1)))",
+        [&repos],
+    )?;
+    // Only ignored links can be left. They show nothing on the surviving issues.
+    conn.execute(
+        "DELETE FROM issue_pulls WHERE pull_id IN (SELECT id FROM pull_requests
              WHERE repo_id IN (SELECT value FROM json_each(?1)))",
         [&repos],
     )?;

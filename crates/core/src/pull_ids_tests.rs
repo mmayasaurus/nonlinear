@@ -183,6 +183,71 @@ fn a_branch_can_say_it_without_spaces() {
 }
 
 #[test]
+fn only_a_word_on_its_own_counts() {
+    for token in [
+        "test_skip",
+        "head_ref",
+        "--ignore",
+        "--skip",
+        "git-ref",
+        "pre-fix",
+        "config.skip",
+        "src/fix.rs",
+        "src/fix",
+        "src/core/skip",
+        "non-related to",
+        "test_part of",
+        "https://a.b/ignore",
+        "a.b/Fixes",
+        "Fixes/other/skip",
+        "src/Closes/Fixes",
+    ] {
+        let before = format!("Update {token}: ");
+        assert_eq!(kind_of(&before), None, "{token}");
+        let text = format!("{before}TST-1");
+        assert!(kinds("", "", &text).is_empty(), "{token}");
+        assert_eq!(kinds("tst-1", &text, "Fixes TST-1"), [Finishes], "{token}");
+    }
+    assert!(kinds("", "", "Update `test_skip` TST-1").is_empty());
+    for text in [
+        "(fixes TST-1)",
+        "*Fixes* TST-1",
+        "\"Closes TST-1\"",
+        "Closes/Fixes TST-1",
+    ] {
+        assert_eq!(kinds("", "", text), [Finishes], "{text}");
+    }
+}
+
+#[test]
+fn a_branch_word_comes_first_or_just_before_the_id() {
+    for branch in [
+        "skip-the-change-tst-1",
+        "feature/skip_tst-1",
+        "topic-skip/tst-1",
+    ] {
+        assert_eq!(kinds(branch, "", ""), [Not], "{branch}");
+    }
+    assert_eq!(kinds("part-of-the-change-tst-1", "", ""), [Part]);
+    assert_eq!(kinds("feature-skip-the-change-tst-1", "", ""), [Finishes]);
+    assert_eq!(kinds("feature-nonskip-tst-1", "", ""), [Finishes]);
+    assert_eq!(kinds("", "Skip the change TST-1", ""), [Finishes]);
+}
+
+#[test]
+fn a_branch_word_reaches_each_id_in_its_list() {
+    for (branch, kind) in [
+        ("part-of-tst-1-and-tst-2", Part),
+        ("skip/tst-1-and-tst-2", Not),
+        ("feature/related_to_tst-1/and/tst-2", Related),
+        ("topic/refs-tst-1_and_tst-2", Part),
+    ] {
+        assert_eq!(kinds(branch, "", ""), [kind, kind], "{branch}");
+    }
+    assert_eq!(kinds("skip/tst-1-then-tst-2", "", ""), [Not, Finishes]);
+}
+
+#[test]
 fn the_weakest_word_wins() {
     let words = [
         ("Fixes", Finishes),

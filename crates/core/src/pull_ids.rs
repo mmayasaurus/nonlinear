@@ -46,18 +46,27 @@ pub(crate) fn named_in(pull: &SeenPull, from_outside: bool) -> Vec<(Named, PullK
     };
     // A branch has no spaces. Read its words as in "part-of/tst-1", keeping
     // the dashes of the IDs themselves in the original name.
-    let words = branch.replace(['-', '/', '_'], " ");
-    for (text, before, bare) in [
-        (&branch, &words, true),
-        (&title, &title, true),
-        (&body, &body, false),
+    let words = branch.replace(['-', '/', '_'], " ").to_ascii_lowercase();
+    let mut start = words.split_whitespace();
+    let first = start
+        .next()
+        .and_then(|word| one_word(word).or_else(|| two_words(word, start.next()?)));
+    for (text, before, bare, leading) in [
+        (&branch, &words, true, first),
+        (&title, &title, true, None),
+        (&body, &body, false, None),
     ] {
         let mut end = 0;
         let mut said = None;
         for (at, named) in ids(text) {
-            let between = &text[end..at];
+            let between = &before[end..at];
+            let here = kind_of(&before[..at]);
+            said = if end == 0 && at > 0 {
+                here.max(leading)
+            } else {
+                here.or_else(|| said.filter(|_| continues(between)))
+            };
             end = at + named.prefix.len() + 1 + named.number.len();
-            said = kind_of(&before[..at]).or_else(|| said.filter(|_| continues(between)));
             let Some(kind) = said.or(bare.then_some(PullKind::Finishes)) else {
                 continue;
             };
@@ -126,46 +135,46 @@ pub(crate) fn kind_of(before: &str) -> Option<PullKind> {
     if !before[word.len()..].contains([' ', '\t', ':']) {
         return None;
     }
+    // Keep identifiers, flags, paths and addresses whole. A slash joins two
+    // words only when both count, as in "Closes/Fixes".
     let last = |text: &str| {
-        let token = text.rsplit(char::is_whitespace).next()?;
-        if is_address(token) {
-            return None;
-        }
-        Some(
-            token
-                .rsplit(|c: char| !c.is_alphanumeric())
-                .next()?
-                .to_ascii_lowercase(),
-        )
+        text.rsplit(char::is_whitespace)
+            .next()
+            .unwrap_or_default()
+            .trim_start_matches(['(', '[', '*', '_', '"', '\''])
+            .to_ascii_lowercase()
     };
-    let end = last(word)?;
-    match end.as_str() {
+    let end = last(word);
+    if let Some((left, right)) = end.split_once('/') {
+        return Some(one_word(left)?.max(one_word(right)?));
+    }
+    if matches!(end.as_str(), "of" | "to") {
+        let first = &word[..word.len() - end.len()];
+        let rest = first.trim_end_matches([' ', '\t']);
+        if rest != first {
+            return two_words(&last(rest), &end);
+        }
+    }
+    one_word(&end)
+}
+
+fn one_word(word: &str) -> Option<PullKind> {
+    match word {
         "fix" | "fixes" | "fixed" | "close" | "closes" | "closed" | "resolve" | "resolves"
         | "resolved" | "complete" | "completes" | "completed" | "implement" | "implements"
         | "implemented" => Some(PullKind::Finishes),
         "ref" | "refs" | "references" | "toward" => Some(PullKind::Part),
         "skip" | "ignore" => Some(PullKind::Not),
-        "of" | "to" => {
-            let first = &word[..word.len() - end.len()];
-            let rest = first.trim_end_matches([' ', '\t']);
-            if rest == first {
-                return None;
-            }
-            match (last(rest)?.as_str(), end.as_str()) {
-                ("part", "of") | ("contributes", "to") => Some(PullKind::Part),
-                ("relates" | "related", "to") => Some(PullKind::Related),
-                _ => None,
-            }
-        }
         _ => None,
     }
 }
 
-/// Whether words without a space between them are where something is, on the internet or in a
-/// folder. A word in there says nothing.
-fn is_address(words: &str) -> bool {
-    let (before, _) = words.split_once('/').unwrap_or_default();
-    words.contains("://") || before.contains('.')
+fn two_words(first: &str, second: &str) -> Option<PullKind> {
+    match (first, second) {
+        ("part", "of") | ("contributes", "to") => Some(PullKind::Part),
+        ("relates" | "related", "to") => Some(PullKind::Related),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
