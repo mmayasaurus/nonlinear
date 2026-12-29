@@ -10,12 +10,12 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, parts 2.1 and 2.13 ("15. A Windows version"). Builds on [Where it runs](2026-12-27-where-it-runs.md), Task 13 (the core on Linux, which is built) and on [Stage 13](2026-12-27-stage-13-for-everybody.md) (the table of settings, downloads).
 
-**In plain words, for the owner:** Nonlinear on your Windows PC, as on your Mac. First the engine and the command `non` work there, with the keys and words of Windows, and you try the board in Microsoft Edge with made-up work. Then comes the app itself. It costs nothing.
+**In plain words, for the owner:** Nonlinear on your Windows PC. First the engine and the command `non` work there, with the keys and words of Windows, and you try the board in Edge with made-up work. Then comes the app. It costs nothing.
 
 ## What the owner gets
 
 - **After Tasks 6 and 7, a first try in Edge,** on a folder for tests. Agents claim issues, worktrees are watched, and going back works. It isn't for everyday work yet: only the finished app opens the everyday folder, looks at your AI programs, and keeps keys of other services in Windows' own vault.
-- **After Task 9, the app:** an icon beside the clock, Windows' notices, File Explorer, the Recycle Bin, a start at sign-in, and an installer that needs no administrator.
+- **After Task 9, the app:** an icon beside the clock, notices, the Recycle Bin, a start at sign-in, and an installer that needs no administrator.
 
 **It works when:**
 
@@ -29,24 +29,24 @@
 
 ## What only the owner can decide
 
-All four cost nothing. None is urgent: this stage comes after the Mac version is in real use.
+All four cost nothing, and none is urgent.
 
 | Question | My pick | If you say nothing |
 |---|---|---|
-| **1. May the first version be without a signature?** A signature is a proof of who made a program. Without one, Windows shows "Windows protected your PC" at the first start, and you press "More info" and "Run anyway" | **Yes,** for you and people who know that warning. Before strangers get it, ask SignPath Foundation, which signs open projects for nothing. Then Windows names that foundation as the publisher, and not you | It stays without one |
+| **1. May the first version be without a signature?** A signature proves who made a program. Without one, Windows shows "Windows protected your PC" at the first start, and you press "More info" and "Run anyway" | **Yes,** for you and people who know that warning. Before strangers get it, ask SignPath Foundation, which signs open projects for nothing. Windows then names it as the publisher, not you | It stays without one |
 | **2. Which Windows?** | **Windows 11, and Windows 10 in its last version (22H2), on an ordinary PC (x64).** Microsoft ended its support for Windows 10 in October 2025, but keeps Edge and what our window needs up to date there until at least October 2028. PCs with an ARM chip come later | The same |
 | **3. Do you try it in the browser before the app is built?** That takes about an hour of yours | **Yes.** What goes wrong with disks, keys and AI programs shows there first | Building waits before Task 9 |
 | **4. If "Smart App Control" is on on your PC, may it be off while you try?** It blocks every program without a signature, also one that was built on that PC, and has no exception for one program | **Look first:** Windows Security, App & browser control. If it is on, turn it off for the trials and on again afterwards. Newer Windows 11 lets you, without setting the PC up anew. Meanwhile unknown programs aren't blocked; the virus scanner stays on | While it is on, nothing is tried on that PC |
 
 ## What costs money, and what doesn't
 
-Building, testing and the download cost nothing: GitHub's ordinary Windows computers are free for a public project. A signature, later:
+Building, testing and the download cost nothing: GitHub's Windows computers are free for a public project. A signature, later:
 
 | Way | Cost | What it brings, and what it asks |
 |---|---|---|
 | **None** *(first)* | $0 | The warning at each new version. Smart App Control blocks it |
-| **SignPath Foundation** *(my pick for later)* | $0 | A valid signature, which Smart App Control accepts. The warning can still come until enough people have the app. Asks: an open license, a version that is out already, sign-in in two steps for everybody, a press for each version, a page about signing |
-| Microsoft Store | $0, since the fee for new accounts is gone | No warning at all. Only for a package (MSIX) that Tauri doesn't make, so it is work of its own, and your name stands there |
+| **SignPath Foundation** *(my pick for later)* | $0 | Smart App Control accepts it. The warning can still come until enough people have the app. Asks: an open license, a version that is out already, sign-in in two steps, a press for each version, a page about signing |
+| Microsoft Store | $0, since the fee for new accounts is gone | No warning. Only for a package (MSIX) that Tauri doesn't make, so it is work of its own, and your name stands there |
 | Microsoft's Artifact Signing (was "Trusted Signing") | about $9.99 a month | Single persons only in the USA and Canada. Your legal name is in the signature. The warning stays at first |
 | A certificate from a company | about $150 to $400 a year and more | The same warning at first, also with the dear kind |
 
@@ -63,7 +63,7 @@ Building, testing and the download cost nothing: GitHub's ordinary Windows compu
 
 ### What only a Mac or Unix has today
 
-About 160 of our 484 Rust files have something in them that Windows doesn't know: one in five outside the app, more than a third in the app, and nearly half of the tests. On the page, 21 files look at `metaKey`:
+A search for Unix and Mac calls finds 130 of our 484 Rust files: 36 of 232 outside the app, 7 of 30 in it (others go by `mac.rs`), 87 of 222 tests. On the page, 21 files look at `metaKey`:
 
 | What | Where | On Windows | Task |
 |---|---|---|---|
@@ -75,7 +75,7 @@ About 160 of our 484 Rust files have something in them that Windows doesn't know
 | Room on the disk, a clock that knows sleep, files that are only in a cloud | `core/src/{room,clock,backup_let_go}.rs` | `GetDiskFreeSpaceExW`, `QueryUnbiasedInterruptTime`, `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` | 3 |
 | Starting and ending programs | `server/src/{programs,gh,git,lib}.rs` | Jobs, by `process-wrap`; threads that read; Ctrl-C, Ctrl-Break and the closed window | 4 |
 | Watching worktrees | `server/src/watch.rs` | `notify` does it. `GetDriveTypeW` says what is a network drive. No limit on open files | 4 |
-| Keys of other services | `server/src/safe.rs`, `linear/src/key.rs` | Credential Manager, by `windows-native-keyring-store` | 5 |
+| Keys of other services | `server/src/safe.rs`, `linear/src/key.rs` | Credential Manager, by `windows-native-keyring-store`, behind `Safe` alone | 5 |
 | The mark on downloads, names of copies | `server/src/{downloaded,copies}.rs` | `Zone.Identifier`; names that Windows forbids get others | 5 |
 | `non run`, its companion, open files, `non mcp` | `non/src/{run,follow,from_where,output,once}.rs` | Stay and wait; a handle to the program; `GetFinalPathNameByHandleW`; `SetStdHandle` | 6 |
 | Hooks | `wire/src/hooks.rs`, `server/src/hooks.rs`, `non/src/hooks.rs` | Without a shell in Claude Code; `commandWindows` in Codex | 6 |
@@ -92,23 +92,23 @@ About 160 of our 484 Rust files have something in them that Windows doesn't know
 - **`server/src/safe.rs`, `downloaded.rs`:** stay, with a part for Windows.
 - **`app/src/platform/`** (new): `mac.rs` moves there unchanged, `win.rs` is new.
 
-Outside of these nobody imports `std::os::unix`, `std::os::windows`, `nix`, `rustix`, `objc2` or `windows-sys`.
+Nothing else imports `std::os::unix`, `std::os::windows`, `nix`, `rustix`, `objc2` or `windows-sys`.
 
 ### Where a mistake loses work or opens a door
 
-1. **A file that is saved.** As today: a new file beside it, written and synced, then put in its place. NTFS keeps its names in a log, so after a power cut the old or the new name is there. Whether a power cut can undo the *newest* save is said nowhere. So `sync_folder` opens the folder with write access and `FILE_FLAG_BACKUP_SEMANTICS` and syncs it, if Task 1 shows that Windows takes that, and does nothing otherwise.
-2. **Two folders that change places** (going back). Windows has no call that does it at once, its old way with transactions may go, and a folder can't be moved while anything in it is open. So:
+1. **A file that is saved.** As today: a new file beside it, written and synced, then put in its place. After a power cut the old or the new name is there, by NTFS' log. Whether the *newest* save can be undone is said nowhere. So `sync_folder` opens the folder with write access and `FILE_FLAG_BACKUP_SEMANTICS` and syncs it, if Task 1 shows that Windows takes that, and does nothing otherwise.
+2. **Two folders that change places** (going back). Windows has no call for it, its old way with transactions may go, and a folder can't be moved while anything in it is open. So:
    - A lock file beside both folders is taken, and a note `.going-back-<name>.json` is written there and synced: the data folder, the copy, the name to wait under, and which folder is the original.
    - Store and data folder are closed. The data folder gets the waiting name, then the copy gets its place, both with `MOVEFILE_WRITE_THROUGH`. Then the note goes, and `go_back.rs` goes on as on the Mac.
-   - If a move is refused, say because of a virus scanner, it is tried again every 100 milliseconds for ten seconds. If the second one still fails, the first one is taken back, and everything is as it was.
+   - If a move is refused, say because of a virus scanner, it is tried again for ten seconds, or as long as is set. If the second one still fails, the first one is taken back, and everything is as it was.
    - Each start looks for that note before it opens or makes anything. With no data folder there, it puts the copy in its place if the note and the original fit, and otherwise the original.
-3. **One owner of the data folder.** `nonlinear.lock` is opened with `read(true).append(true)`. The lock is on the bytes, and whoever only asks which file it is reads none. After a hard stop Windows lets go of it "depending on resources", so the second that `lock_soon` waits stays. Windows can't lock a folder. For the folder of an account it is a file `<name>.lock` beside it; on the Mac and Linux it stays the folder.
-4. **Who may read.** The data folder gets an access list of its own: this person and `SYSTEM`, nobody else, nothing inherited from above. Keys of other services go to Credential Manager, only for the finished app and only in the account's own home. Written with `persistence = local`: by itself the package lets a company's network carry them to other PCs. It takes 2,560 bytes for one key. A longer one is refused with a sentence.
-5. **Ending a program.** A check of an AI program and `git` start inside a job that ends with us. **`gh` is never ended on Windows:** only a hard end is possible there, and its sign-in can be lost by that. As today, no second one starts until it is gone. `non run` stays there as the parent. Its program is tied to it by a job of its own, but what the program starts isn't: that lives on, as on the Mac.
+3. **One owner of the data folder.** `nonlinear.lock` is opened with `read(true).append(true)`. The lock is on the bytes, and whoever only asks which file it is reads none. After a hard stop Windows lets go of it a little later, so the second that `lock_soon` waits stays. Windows can't lock a folder. For the folder of an account it is a file `<name>.lock` beside it; on the Mac and Linux it stays the folder.
+4. **Who may read.** The data folder gets an access list of its own: this person and `SYSTEM`, nobody else, nothing inherited from above. Keys of other services go to Credential Manager, only for the finished app and only in the account's own home. Written with `persistence = local`, or a company's network may carry them to other PCs. A key longer than 2,560 bytes is refused with a sentence.
+5. **Ending a program.** A check of an AI program and `git` start inside a job that ends with us. **`gh` is never ended on Windows:** only a hard end is possible there, and its sign-in can be lost by that. As today, no second one starts until it is gone. `non run` stays there as the parent. Its program is tied to it by a job, but what that program starts lives on, as on the Mac.
 
 ### Hooks without a shell
 
-Claude Code starts a hook directly if its entry has `args`. Then nothing is quoted, and it doesn't matter whether Git Bash is there. So on Windows the entry is `"command": "C:\\…\\non.exe", "args": ["hook", "--program", "claude"]`, with `"--home", "<folder>"` where the data folder isn't the usual one. A hook that can't be started doesn't hold up the agent, unless it has `"onFailure": "block"`, which ours never has. The one before a command listens to `Bash|PowerShell`: Claude Code has both tools on Windows. Codex has the field `commandWindows` and calls all of them `Bash`. Which shell runs that field: Task 1. So there is no setting for a shell.
+Claude Code starts a hook directly if its entry has `args`. Then nothing is quoted, and Git Bash isn't needed. So on Windows the entry is `"command": "C:\\…\\non.exe", "args": ["hook", "--program", "claude"]`, with `"--home", "<folder>"` where the data folder isn't the usual one. A hook that can't be started doesn't hold up the agent, unless it has `"onFailure": "block"`, which ours never has. The one before a command listens to `Bash|PowerShell`: Claude Code has both tools on Windows. Codex has the field `commandWindows` and calls all of them `Bash`. Which shell runs that field: Task 1. There is no setting for a shell.
 
 ### Keys
 
@@ -122,7 +122,7 @@ Claude Code starts a hook directly if its entry has `args`. Then nothing is quot
 | Back, forward | ⌘[ and ⌘] | `Alt+←` and `Alt+→` | Edge's own. Off in the app |
 | Another window, choose a row | ⌘ and a press | `Ctrl` and a press | On a Mac `Ctrl` and a press is the other button. `popup.tsx` and `in-place.tsx` go by that, and mustn't on Windows |
 
-In the app the browser's own keys are off (`browser_accelerator_keys(false)`): search, print, reload, zoom, back and forward. In Edge `/` opens the search if `Ctrl+K` can't be had. `takenOnWindows` lists what stays Windows' and Edge's: `Alt+F4`, `Alt+Tab`, `Ctrl+W/Q/N/T/R/P/S/O/L/H/J/U`, `Ctrl+Shift+T/I/Z`, `F5`, `F12`, `Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+C/X/V/Y`. A letter that needs AltGr comes with Ctrl and Alt, and is never a key of ours.
+In the app the browser's own keys are off (`browser_accelerator_keys(false)`): search, print, reload, zoom, back and forward. In Edge `/` opens the search if `Ctrl+K` can't be had. `takenOnWindows` lists what stays Windows' and Edge's: `Alt+F4`, `Alt+Tab`, `Ctrl+W/Q/N/T/R/P/S/O/L/H/J/U`, `Ctrl+Shift+T/I/Z`, `F5`, `F12`, `Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+C/X/V/Y`. A letter with AltGr comes as Ctrl and Alt, and is never a key of ours.
 
 ### Tests on GitHub's Windows computers
 
@@ -132,17 +132,18 @@ A free account runs 20 jobs at once, and a pull request has 23 already, so new o
 |---|---|---|---|
 | `windows` | Task 2 | clippy without the app, and what goes by the system: `wire`, `win`, `linear`, `core` (`--lib`, `before_start`, `files`, `go_back`, `home`, `store`), `server` (`--lib`, `copies`, `removed`, `safe`, `watch`, `window`), `non` (`--lib`, `attaching`, `hook`, `mcp`, `run`), `claims_race`. It grows with each task. 35 minutes | pull requests, `main` |
 | `look-windows` | Task 7 | `look.spec`, `texts.spec`, `windows-keys.spec` in Edge (`channel: 'msedge'`, which is there). 30 minutes | pull requests, `main` |
+| `windows-pack` | Task 6 | Builds the pages, `nonlinear-server.exe` and `non.exe`, and keeps them as one file for the owner's try | by hand, in `try.yml` |
 | `windows-all` | Task 8 | The seven parts of `scripts/rust-part.sh` | `main`, `try/` |
 | `win-app`, `win-page` | Task 9 | The installer; the tries about what a page can reach. If no window opens there it warns, as `page` does | pull requests that touch the app, `main` |
 
 ### Six rules for new code from today on
 
-1. Paths by `Path` and `env::split_paths`. Never by looking for `/`, as `is_there` in `non/src/run.rs` and `is_hook_command` do.
+1. Paths by `Path` and `env::split_paths`, never by looking for `/`, as `is_there` in `non/src/run.rs` does.
 2. Never `File::open` on a folder, and no lock on one. Use `sync_folder`.
 3. A name that somebody gave reaches the disk only through one function. Today that is `server/src/copies.rs` alone.
 4. A new call of the system goes into one of the places above.
 5. No `metaKey` and no `⌘` in a screen. `keys.ts` has both.
-6. In a new test a small Rust program or `std::fs` instead of `/bin/sh`, `/bin/kill` or `stand_in`, unless the test is about a shell.
+6. In a new test a small Rust program instead of `/bin/sh`, `/bin/kill` or `stand_in`, unless it is about a shell.
 
 ## What can be set
 
@@ -150,12 +151,12 @@ Rows for stage 13's table. The first choice is in bold.
 
 | Setting | Choices | What can go wrong |
 |---|---|---|
-| Start when I sign in to Windows | **Off** / on | After the program was moved Windows starts nothing. The page says so |
-| Let agents find `non` | **Asked once, nothing before a yes** / on / off. It adds the program's folder to your own `PATH` | Another `non` that comes first is started instead. Windows that are open already don't see it |
+| Start when I sign in to Windows | **Off** / on | A program that was moved isn't started. The page says so |
+| Let agents find `non` | **Asked once, nothing before a yes** / on / off. It adds the program's folder to your own `PATH` | Another `non` that comes first is started instead |
 | Windows' notices | **Off** until you turn them on / on | With "Do not disturb" they wait in the notification center |
-| How long to wait for the vault, and for an AI program | **10 seconds, 3 seconds** / a number / **never give up** (`None`) | With "never", one that hangs holds up the next |
+| How long to wait for the vault, for an AI program, and for a file that another program holds (going back) | **10, 3 and 10 seconds** / a number / **never give up** (`None`) | With "never", one that hangs holds up the next, or the start |
 | How long "Nonlinear before …" stays | **For good** (`None`) / a number of days. As on the Mac | What went is gone |
-| Where the data lies | **`Nonlinear Data`** / another folder, by [Where work is saved](2026-12-27-where-work-is-saved.md), Task 10. For a network drive or a folder of OneDrive the page says SQLite's fact and offers backups there. "Use it anyway" stays | "It can break the database" |
+| Where the data lies | **`Nonlinear Data`** / another folder, by [Where work is saved](2026-12-27-where-work-is-saved.md), Task 10. For a network drive or OneDrive the page warns and offers backups there. "Use it anyway" stays | "It can break the database" |
 
 ## Try these first
 
@@ -166,7 +167,7 @@ Task 1. **G** is GitHub's computer, **PC** the owner's.
 | 1 | **G:** Do `core`, `server` and `non` build, and do 200 programs claim one issue within 20 minutes? Is there a `python3` in its Bash? | More parts; `python` instead |
 | 2 | **G:** Can a folder that was opened with write access and `FILE_FLAG_BACKUP_SEMANTICS` be synced? | `sync_folder` does nothing on Windows, and the note about power cuts says so |
 | 3 | **PC,** scanner on: do the two moves of going back hold over 300 hard stops? How often are they refused, and for how long? | A longer wait before giving up |
-| 4 | **PC:** Does Windows ask before it opens a file with our mark? What do the mark and the file's number do on a stick with exFAT? | Without a mark a program isn't handed out there, and the page says why. The older number (`GetFileInformationByHandle`) |
+| 4 | **PC:** Does Windows ask before it opens a file with our mark? What do the mark and the file's number do on a stick with exFAT? | Without a mark no program is handed out there, and the page says why. The older number (`GetFileInformationByHandle`) |
 | 5 | **PC:** Which shell runs Codex's `commandWindows`? Does Claude Code start `non.exe` by `args`, and how long does one hook take? What does `non.exe` need of the environment (`SystemRoot`)? | The words for that shell, and by hand from `non hooks show` until then. The companion gets that one variable |
 | 6 | **G, PC:** Do ten InPrivate windows each keep a line open to the server? Does a hidden window go on? | A folder of its own for each window (`data_directory`). Microsoft's flag `disable-background-timer-throttling`, else a lock that the page holds (what Tauri names) |
 | 7 | **G:** Can a page make Windows look up a name? By `preconnect`, `dns-prefetch`, a link that a script presses, WebRTC. First without a wall, then with a proxy that leads nowhere (`proxy-server`, `proxy-bypass-list`), then with a rule for names | The strongest that held. If none does, it stands in `docs/security/windows.md`, and the owner decides |
@@ -187,7 +188,6 @@ Task 1. **G** is GitHub's computer, **PC** the owner's.
 - **`unsafe`** only in `crates/win`, and in the app in `platform/{mac,win}.rs`, `notice_center.rs` and `trial.rs`. `rules.rs` checks the app.
 - **`deny.toml` gets `x86_64-pc-windows-msvc` first.** Until then no license and no hole of a Windows package is looked at. A license that isn't on the list is the owner's to allow.
 - **Every program for Windows passes `check-addresses.sh`.** The installer asks Microsoft for WebView2 if it is missing: a line in `docs/addresses.txt`.
-- **Words:** "this PC", "File Explorer", "the Recycle Bin", "Windows Settings". On the Mac nothing changes.
 
 ## Review Focus
 
@@ -216,11 +216,11 @@ docs/notes/{windows-trial,windows-results}.md, docs/security/windows.md   (1, 10
 ## Order
 
 ```
-1 ▸ 2 ▸ 3 ▸ 4 ▸ 5 ▸ 6 ▸ 8 ▸ (owner: try it in Edge) ▸ 9 ▸ 10
-└─▸ 7, beside 2 to 6, and before the owner's try
+1 ▸ 2 ▸ 3 ▸ 4 ▸ 5 ▸ 6 ▸ (owner: try it in Edge) ▸ 9 ▸ 10
+└─▸ 7, beside 2 to 6      └─▸ 8, beside the try
 ```
 
-The browser first: what could lose work or show a key lies in `wire`, `core`, `server` and `non`, and needs no window. Work can stop after 7 or 9 and leaves something whole.
+The browser first: what could lose work or show a key lies in `wire`, `core`, `server` and `non`, and needs no window.
 
 ---
 
@@ -250,7 +250,7 @@ pub fn home_of_the_account() -> PathBuf;                            // GetUserPr
 
 in `wire::places`, for every system: `everyday_folder()`, `accounts_folder()`, `file_identity(path) -> io::Result<FileIdentity>`, `is_same_path(a, b) -> bool`, `real_path(path)` (by `dunce`, so without `\\?\`), `make_private_dir(path)`, `private_file_options() -> OpenOptions`, `sync_folder(dir)`, `sqlite_address(db) -> String`, `max_database_path() -> usize`, `safe_copy_name(name, room) -> String`, `find_program(folders, name) -> Option<PathBuf>`. `core::disk` keeps its switch for tests and calls `sync_folder`. `FolderId.inode` becomes a `u128`, as text in `server.json`.
 
-**How:** The folder goes by `USERPROFILE`, as it goes by `HOME` on the Mac, so that one variable is enough for a test. A path for SQLite is `file:///C:/…`; one on a network drive without a letter SQLite refuses itself. The path of a database can have 251 characters: Windows takes 260 with the end, and SQLite adds `-journal`. `find_program` takes `.exe` before `.cmd`. Rust's own documentation says that its way to start a `.cmd` may go. So where only that is there, the page names the maker's own installer.
+**How:** The folder goes by `USERPROFILE`, as it goes by `HOME` on the Mac, so that one variable is enough for a test. A path for SQLite is `file:///C:/…`; one on a network drive without a letter SQLite refuses itself. The path of a database can have 251 characters: 260 with the end, less SQLite's `-journal`. `find_program` takes `.exe` before `.cmd`. Rust's own documentation says that its way to start a `.cmd` may go. So where only that is there, the page names the maker's own installer.
 
 - [ ] **Step 1: Write the failing tests:** `the_everyday_folder_of_each_system_is_where_it_was` (Mac and Linux as before; on Windows `Nonlinear Data`, and never where the installer puts the program); `a_second_name_of_the_lock_is_refused`; `only_this_person_may_read_the_data_folder` (by `who_may`, of the folder and of a key, a database and a backup made in it later); `the_real_folder_is_refused_however_it_is_written` (other case, `/`, `..`, a junction, a short name such as `NONLIN~1`); `a_database_opens_at_any_path` (a space, `#`, `%`, `é`, a drive letter); `a_copy_gets_a_name_that_windows_takes` (`< > : " | ? *`, characters below 32, a dot or a space at the end, `CON`, `NUL.txt`, `COM1` to `COM9`, `COM¹`, `LPT…`, in any case; a name so long that the whole path would have more than 259 characters; all others stay); `a_program_is_found_with_and_without_its_ending`; `a_saved_file_is_the_old_or_the_new_one` (200 saves with a reader, and with hard stops).
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "wire, core: one place for folders, files and who may read them"`
@@ -281,25 +281,25 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // before an
 
 **Interfaces. Consumes:** `wire::places`, `core::swap::exchange_files`. **Produces:** `win::is_local(path) -> io::Result<bool>`; in `server::proc_group`: `Tree::start(Command) -> io::Result<Tree>`, `Tree::has_ended(&mut self) -> bool`, `Tree::end(&mut self) -> Option<i32>`, and `Drop` ends it; `hear(out, err, most, patience, stop) -> Heard` (two threads on Windows); `home_by_account()`; `asked_to_stop()`; `lock_of_an_account(folder) -> io::Result<File>`; `read_exact_at(file, buf, offset)`.
 
-**How:** `Tree` is `process-wrap`'s `JobObject` with `KillOnDrop`, and `CREATE_NO_WINDOW`, or a black window flashes at each check. A server in a console hears Ctrl-C, Ctrl-Break and the closed window, and has five seconds then. Shutting down is told only to services, so for the server it is a hard stop, which it stands. `Rescan` from `notify` (changes were lost) counts as a change. A network drive is refused, also as `\\server\share`. `Seen::replace` stays as it is over the new `exchange_files`, so the hooks page works on Windows. Paths go to `git` as UTF-8 with `/`.
+**How:** `Tree` is `process-wrap`'s `JobObject` with `KillOnDrop`, and `CREATE_NO_WINDOW`, or a black window flashes at each check. A server in a console hears Ctrl-C, Ctrl-Break and the closed window, and has five seconds then. Shutting down is a hard stop for it, which it stands. `Rescan` from `notify` (changes were lost) counts as a change. A network drive is refused, also as `\\server\share`. `Seen::replace` stays as it is over the new `exchange_files`, so the hooks page works on Windows. Paths go to `git` as UTF-8 with `/`.
 
 - [ ] **Step 1: Write the failing tests:** `ending_a_program_ends_what_it_started` (a grandchild that holds the output open; by `end`, by dropping, and when the server is killed); `gh_is_left_alone` (it is never ended on Windows, and no second one starts while it runs); `an_account_isnt_removed_while_somebody_signs_in`; `settings_that_their_program_changed_meanwhile_are_kept` (all of `settings_file_tests.rs` on Windows, and a cut between the steps of `ReplaceFileW`); `a_worktree_on_a_network_drive_isnt_watched`; `lost_changes_count_as_a_change`; `a_file_that_grows_is_read_from_where_it_ended` (`seek_read` moves the place in the file, `read_at` doesn't); no window opens.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: start, watch and end programs on Windows"`
 
 ### Task 5: Keys, the mark on downloads, names of copies
 
-**Files:** Modify: `crates/{server,linear}/Cargo.toml`, `crates/server/src/{safe,safe_tests,downloaded,copies,keyring}.rs`, `crates/linear/src/key.rs`. Test: also `crates/server/tests/{copies,server}.rs`
+**Files:** Modify: `crates/server/Cargo.toml`, `crates/server/src/{safe,safe_tests,downloaded,copies,keyring}.rs`, and where the server makes Linear's `Keys` by then. Test: also `crates/server/tests/{copies,server}.rs`
 
-**Interfaces. Produces:** `struct Windows` beside `struct Mac` in `safe.rs`, chosen only by `safe_for`. The turn, the ten seconds and `Silent` stay as they are. `NoSafe::TooLong` is new. `mark_as_downloaded(file: &File, path: &Path)`. `Keychain::new` in `crates/linear` gets its Windows half from the same package.
+**Interfaces. Produces:** `struct Windows` beside `struct Mac` in `safe.rs`, chosen only by `safe_for`. The turn, the ten seconds and `Silent` stay as they are. `NoSafe::TooLong` is new. `mark_as_downloaded(file: &File, path: &Path)`. The key for Linear goes there too: the server gives `crates/linear` its `Keys` over `Safe`, so there is one way to the vault, with its look at the home and its ten seconds. `Keychain` stays for the Mac.
 
-**How:** `at_home` asks `home_of_the_account`. The words of `NoSafe` name Credential Manager on Windows. The mark is the text `[ZoneTransfer]` and `ZoneId=3` in `<file>:Zone.Identifier`, as Microsoft's paper on file systems gives it, written while the file still has its unfinished name. In the database an attachment keeps the name that it was given.
+**How:** `at_home` asks `home_of_the_account`. The words of `NoSafe` name Credential Manager on Windows. The mark is the text `[ZoneTransfer]` and `ZoneId=3` in `<file>:Zone.Identifier`, written while the file still has its unfinished name. In the database an attachment keeps the name that it was given.
 
-- [ ] **Step 1: Write the failing tests:** `another_home_keeps_keys_in_memory`; `what_windows_says_becomes_a_sentence` (none there, no session, too long, any other number; and no byte of the key in it); `a_key_stays_on_this_pc` (`persistence` is `local`); `the_real_vault` (ignored, only the owner runs it); `a_copy_has_the_mark` (and keeps it after it got its name); `a_name_that_windows_forbids_opens_all_the_same` (`report:final.txt`, `CON.txt`, `a?b.png`, `notes.`); `a_copy_that_nobody_changed_is_taken_away` (it can only be read, which Windows minds more than a Mac).
-- [ ] **Step 2: Run, implement, run,** with all of `server` and `linear`. **Commit.** `git commit -m "server, linear: keep keys in Windows' vault, and mark what comes from elsewhere"`
+- [ ] **Step 1: Write the failing tests:** `another_home_keeps_keys_in_memory`; `what_windows_says_becomes_a_sentence` (none there, no session, too long, any other number; and no byte of the key in it); `a_key_stays_on_this_pc` (`persistence` is `local`); `the_real_vault` (ignored, only the owner runs it); `a_copy_has_the_mark` (and keeps it after it got its name); `a_name_that_windows_forbids_opens_all_the_same` (`report:final.txt`, `CON.txt`, `a?b.png`, `notes.`); `a_copy_that_nobody_changed_is_taken_away` (it can only be read).
+- [ ] **Step 2: Run, implement, run,** with all of `server` and `linear`. **Commit.** `git commit -m "server: keep keys in Windows' vault, and mark what comes from elsewhere"`
 
 ### Task 6: `non`, hooks and the proofs. The first try
 
-**Files:** Create: `crates/non/src/os.rs`, `crates/non/tests/windows.rs`. Modify: `crates/{non,proof}/Cargo.toml`, `crates/non/src/{run,follow,from_where,once,output,save,hooks,args}.rs`, `crates/wire/src/hooks.rs`, `crates/server/src/hooks.rs`. Test: also `crates/non/tests/{run,hook,mcp,attaching}.rs`, `crates/proof/tests/{claims_race,crash,restore}.rs`
+**Files:** Create: `crates/non/src/os.rs`, `crates/non/tests/windows.rs`. Modify: `crates/{non,proof}/Cargo.toml`, `crates/non/src/{run,follow,from_where,once,output,save,hooks,args}.rs`, `crates/wire/src/hooks.rs`, `crates/server/src/hooks.rs`, `try.yml`. Test: also `crates/non/tests/{run,hook,mcp,attaching}.rs`, `crates/proof/tests/{claims_race,crash,restore}.rs`
 
 **Interfaces. Produces:** in `crates/win`: `Watched::find(pid) -> Option<Watched>`, `Watched::has_ended_within(Duration) -> bool`, `tie(child: &Child) -> io::Result<Tie>` (ends the child with us, and lets its own children go), `path_of(file) -> io::Result<PathBuf>`, `stdout_to_stderr() -> io::Result<File>`, `leave_ctrl_c_to_the_program()`. In `non::os`: `run(Command, …) -> u8`, `start_apart(…)`, `path_of_open_file`, `for_a_protocol`. In `wire::hooks`: `hook_entry(program, non, home) -> Value` beside `hook_command`, and `is_ours(program, entry: &Value) -> bool`. `non hook` takes `--home`.
 
@@ -307,13 +307,13 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // before an
 
 - [ ] **Step 1: Write the failing tests:** `non_run_gives_back_the_programs_own_code` (paid keys taken out; Ctrl-C reaches the program and not `non`); `the_companion_hears_the_end` (within 2 seconds, also after a hard one, and after `non.exe` itself was ended); `what_the_program_started_lives_on`; `nothing_from_the_data_folder_goes_out` (by a junction, by `\\?\`, by a short name; `\\.\pipe\…` and `CON` are refused and never waited for); `only_the_protocol_is_on_the_output`; `a_hook_starts_without_a_shell` (a path with a space and one with `'`; exit code 0 with the server gone); `only_our_own_entries_are_taken_out` (both forms); `of_many_who_claim_an_issue_at_once_one_gets_it` with 200 real programs.
 - [ ] **Step 2: Run, implement, run** `cargo test --workspace --exclude nonlinear-app --locked` on three systems. **Commit.** `git commit -m "non, proof: work and prove it on Windows"`
-- [ ] **Step 3 (owner), after Task 7:** GitHub packs `nonlinear-server.exe` and `non.exe` into one file. With a folder for tests, the board in Edge for about an hour: claim, answer, back up, go back. An agent on that PC claims an issue with `non.exe`.
+- [ ] **Step 3 (owner), after Task 7:** the file from `windows-pack`, a folder for tests, and the board in Edge for about an hour: claim, answer, back up, go back. An agent on that PC claims an issue with `non.exe`.
 
 ### Task 7: Keys and words
 
 **Files:** Create: `web/src/platform.ts`, `web/tests/windows-keys.spec.ts`, `crates/wire/src/system_words.rs`. Modify: `web/src/{given,keys}.ts`, the 21 files with `metaKey` (`git grep -l metaKey web/src`) and those with Mac words, `web/src/theme/fonts.ts`, `web/playwright.config.ts`, and the sentences in `crates/{core,server,linear}/src/` (about 85 lines). Test: also `web/src/keys.test.ts`, `web/tests/{look,texts,ways}.spec.ts`
 
-**Interfaces. Produces:** `type Platform = 'mac' | 'windows' | 'linux'`; `currentPlatform()`; `isMod(event)`, `isOtherButton(event)`, `isBackOrForward(event)` and `takenOnWindows` in `keys.ts`; `readKey`, `isKeyFor`, `capsFor` and `capsOfLine` take a platform, by itself the current one. `wire::system_words`: `COMPUTER` ("this Mac", "this PC", "this computer"), `FILES`, `TRASH`, `VAULT`, `TERMINAL`, `SETTINGS`, one set for each system.
+**Interfaces. Produces:** `type Platform = 'mac' | 'windows' | 'linux'`; `currentPlatform()`; `isMod(event)`, `isOtherButton(event)`, `isBackOrForward(event)` and `takenOnWindows` in `keys.ts`; `readKey`, `isKeyFor`, `capsFor` and `capsOfLine` take a platform, by itself the current one. `wire::system_words`: `COMPUTER` ("this Mac", "this PC", "this computer"), `FILES` ("File Explorer"), `TRASH` ("the Recycle Bin"), `VAULT`, `TERMINAL`, `SETTINGS`, one set for each system.
 
 **How:** The value `mac` for the font in `look.rs` stays in the database; what is shown is "Your PC's own font".
 
@@ -338,19 +338,19 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // before an
 | Part | On Windows |
 |---|---|
 | Where our own pages are | `http://tauri.localhost/` instead of `tauri://localhost/`: `OWN` in `windows.rs` |
-| The walls | Our pages load only from `127.0.0.1`: `WebResourceRequested` on everything, with the filter that also hears frames, answers all else with a no. Names: what Task 1 showed. The bridge: `IsWebMessageEnabled` and `AreHostObjectsAllowed` off, before our page loads. WebRTC goes by our own script, as on the Mac. Microsoft says that flags aren't for finished apps and may go at any time. So a try holds each one, and the log says if one is missing |
+| The walls | Our pages load only from `127.0.0.1`: `WebResourceRequested` on everything, with the filter that also hears frames, answers all else with a no. Names: what Task 1 showed. The bridge: `IsWebMessageEnabled` and `AreHostObjectsAllowed` off, before our page loads. WebRTC goes by our own script, as on the Mac. Flags may go at any time, so a try holds each one, and the log says if one is missing |
 | A hidden window | `background_throttling` does nothing there. What Task 1 showed. Own flags have to repeat the three that Tauri sets |
 | Leaving | The X asks the page, as on the Mac, and the app stays in the tray. At shutdown Windows asks with `WM_QUERYENDSESSION`, which Tauri doesn't pass on. So the app listens itself, and says no while something isn't saved, and why. After five seconds Windows shows that to the owner, who can shut down anyway |
 | Notices | WinRT by the `windows` crate, with our identifier. The installer makes the entry in the Start menu that they need. They are taken away again by their name |
-| Waiting on you | A small picture with the number on the taskbar (`set_overlay_icon`), and words at the tray's icon, which can't have a text beside it |
+| Waiting on you | A small picture with the number on the taskbar (`set_overlay_icon`), and words at the tray's icon |
 | Recycle Bin | `IFileOperation` with `FOFX_RECYCLEONDELETE`, and as Task 1 showed |
-| Region, clock, last key | `GetUserDefaultGeoName` (two letters or three digits, just what the page takes), `GetTimeFormatEx`, `GetLastInputInfo` |
+| Region, clock, last key | `GetUserDefaultGeoName`, `GetTimeFormatEx`, `GetLastInputInfo` (its count begins anew after 49.7 days) |
 | Questions | `rfd` with `common-controls-v6`, or its buttons can't have our words |
 | Start at sign-in | Tauri's plugin. It goes by the name alone, so `login.rs` also looks whether the entry leads to this program |
 | Two starts | Tauri's plugin holds them apart by the identifier. `turn.rs` uses `env::temp_dir()`, and opens its file for reading, too |
 | Sign-in of an AI program | A PowerShell window, started with `-NoProfile -ExecutionPolicy Bypass -File`, because Windows runs no script by itself. The account's folder is in its environment, so no path stands in the script. It holds `<name>.lock` until it ends |
 | `non` | Lies beside the program. With a yes that folder is added to the owner's own `PATH`, and open programs are told. No `.cmd`: Claude Code can't start one |
-| Installer | NSIS, for this person alone, in `%LOCALAPPDATA%\Nonlinear`. No `.msi`. It is called `…-setup.exe` |
+| Installer | NSIS, for this person alone, in `%LOCALAPPDATA%\Nonlinear`. No `.msi` |
 
 `icon.ico` comes from `cargo tauri icon`, which `make-icons.py` calls. `whole.rs` asks for `non-x86_64-pc-windows-msvc.exe`. The build looks for `C:\Users\` in what it made.
 
@@ -363,19 +363,19 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // before an
 
 - [ ] **Step 1: The long proofs on Windows:** `HARD_STOPS=500 CHANCE=2` for `cut_off every_start`, `GO_BACK_STOPS=300` for `go_back`, the ignored ones of `nonlinear-proof`, and once more on the PC with its scanner on.
 - [ ] **Step 2: The attack,** by a fresh agent on a test copy: as a second person on the same PC, read the key or the database; get the window's key out by `fetch`, a socket, `preconnect`, a name, WebRTC or the bridge; write outside a folder by `CON`, `C:foo`, `name:stream` or a junction; leave something running after a check; forge the note of a swap, so that the next start puts a wrong folder in place. Each finding: a failing test, the mend, the same attack again.
-- [ ] **Step 3 (owner): On the PC, about two hours.** Each box is ticked once it was seen.
+- [ ] **Step 3 (owner): On the PC, about two hours.** Ticked once seen.
   - [ ] **First start:** download it. "Windows protected your PC", "More info", "Run anyway". Then one window.
-  - [ ] **Window and tray:** make an issue, press X, start it again from the Start menu. The same window comes back, and there is no second one. Quit in the tray, start it, the issue is there.
+  - [ ] **Window and tray:** make an issue, press X, start it again from the Start menu: the same window, and no second one. Quit in the tray, start it, the issue is there.
   - [ ] **Keys:** `Ctrl+K`, `Ctrl+Z`, `Ctrl+Enter`, `Ctrl+F`, `Alt+←`, `Ctrl` and a press on a row and on a link.
-  - [ ] **Files:** attach a PDF and a `.bat`. Open, show in File Explorer, save as. Nonlinear's own folder is refused. Windows asks before it runs the `.bat`.
+  - [ ] **Files:** attach a PDF and a `.bat`. Open, show in File Explorer, save as (not into Nonlinear's own folder). Windows asks before it runs the `.bat`.
   - [ ] **Going back:** back up, change something, go back. "Nonlinear before …" lies beside the data folder.
-  - [ ] **AI programs:** let agents find `non`, add the hooks, start one with `non run`, change a file. Sign in to a second account and remove it again: its folder is in the Recycle Bin.
-  - [ ] **The vault:** save a key for tests, restart the PC, it still works. It stands in Credential Manager, and goes when you take it away.
-  - [ ] **Sleep:** three minutes with an open claim. It is still there.
-  - [ ] **Notices:** one comes while Nonlinear is behind something else, and a press leads there. "Do not disturb" keeps it quiet.
-  - [ ] **Sign-in and shutdown:** "Start when I sign in" on, sign out and in: it is in the tray, and no window came. Shut down with something half written: Windows waits and says why.
+  - [ ] **AI programs:** let agents find `non`, add the hooks, start one with `non run`. Sign in to a second account and remove it: its folder is in the Recycle Bin.
+  - [ ] **The vault:** a key for tests still works after a restart, stands in Credential Manager, and goes when you take it away.
+  - [ ] **Sleep:** three minutes with an open claim, which is still there.
+  - [ ] **Notices:** one comes while Nonlinear is behind something else, and a press leads there.
+  - [ ] **Sign-in and shutdown:** sign out and in: it is in the tray, without a window. Shut down with something half written: Windows waits and says why.
   - [ ] **Without a mouse, and with Narrator:** list, issue, settings.
-  - [ ] **Remove it** in Windows Settings: your data is still there.
+  - [ ] **Remove it:** your data is still there.
 - [ ] **Step 4: Commit:** `git commit -m "docs: record what the Windows PC showed"`
 
 ---
@@ -383,7 +383,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // before an
 ## What this plan leaves for later
 
 - **PCs with ARM.** Until somebody has one it says "Not tried yet".
-- **Agents inside WSL,** the Linux in Windows. They see another home folder and another `non`.
+- **Agents inside WSL,** the Linux in Windows.
 - **The Microsoft Store,** and a signature. Decision 1.
 - **A server as a service of Windows.**
 
@@ -395,7 +395,8 @@ Official pages, or the published source of the version in our `Cargo.lock`. `L/`
 |---|---|---|
 | Smart App Control can be turned on again without a reset. No exception for one app | **No** | `support.microsoft.com`, "Smart App Control Frequently Asked Questions" |
 | It checks every program, also one built on the PC. Without a signature: "Run anyway" | **No**; yes | `L/windows/apps/package-and-deploy/smartscreen-reputation`, `v2.tauri.app/distribute/sign/windows` |
-| Signed programs are warned of at first, too, with any certificate. The prices | **No** | `L/windows/apps/package-and-deploy/code-signing-options` |
+| Signed programs are warned of at first, too, with any certificate | **No** | `L/windows/apps/package-and-deploy/code-signing-options` |
+| The prices. Artifact Signing: single persons only in the USA and Canada | Yes | the same, `L/azure/artifact-signing/faq` |
 | The Store has no fee for a new account, and signs only MSIX | **No** | `L/windows/apps/publish/partner-center/open-a-developer-account` |
 | Tauri makes only `.exe` and `.msi` | **No** | `v2.tauri.app/distribute/microsoft-store` |
 | SignPath Foundation: its conditions; it is the publisher | Yes | `signpath.org/terms` |
@@ -406,14 +407,14 @@ Official pages, or the published source of the version in our `Cargo.lock`. `L/`
 | A file open only for `append` can't be locked | **No** | `doc.rust-lang.org`, `File::try_lock` |
 | A lock shuts the bytes to others, and goes some time after a hard end | Yes | `W/api/fileapi/nf-fileapi-lockfileex` |
 | `forbid` can't be taken back by `allow` | **No** | `doc.rust-lang.org/rustc/lints/levels` |
-| `file_index` and its like aren't in stable Rust | Yes | the source of Rust 1.101.0 |
+| `file_index` isn't in stable Rust; its way to start a `.cmd` may go | Yes; new | the source of Rust 1.101.0 (`process.rs`) |
 | 64-bit file numbers may repeat on ReFS | Yes | `W/api/fileapi/ns-fileapi-by_handle_file_information` |
 | `canonicalize` gives `\\?\…`; `seek_read` moves the place in the file | New; yes | `doc.rust-lang.org`, `fs::canonicalize`, `FileExt` |
 | A folder with an open file in it can't be moved | Yes | `L/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information` |
 | Nothing there exchanges two; transactions may go | Yes | the same; `W/fileio/deprecation-of-txf` |
 | `MOVEFILE_WRITE_THROUGH` comes back once it is on the disk | New | `W/api/winbase/nf-winbase-movefileexw` |
 | `ReplaceFileW` keeps what was there under a name, so hooks can be written | **No** | `W/api/winbase/nf-winbase-replacefilew` |
-| NTFS mends its names by a log. Nothing about syncing a folder | Yes; not said | `L/windows-server/storage/file-server/ntfs-overview`, `W/api/fileapi/nf-fileapi-flushfilebuffers` |
+| NTFS mends its names by a log. Syncing a folder | Yes; not said | `L/windows-server/storage/file-server/ntfs-overview`, `W/api/fileapi/nf-fileapi-flushfilebuffers` |
 | An access list can be shut against what is above, and be inherited below | Yes | `W/secauthz/security-information`, `W/secauthz/ace-inheritance-rules` |
 | Names that Windows forbids, `COM¹` too; 260 characters for a path | Yes | `W/fileio/naming-a-file`, `/maximum-file-path-limitation` |
 | SQLite: `/C:/`; no network share in an address; the temporary folder; no WAL over a network | Yes | `sqlite.org/uri.html`, `/tempfiles.html`, `/wal.html` |
@@ -425,19 +426,23 @@ Official pages, or the published source of the version in our `Cargo.lock`. `L/`
 | Jobs in jobs, ending with the last handle, children that may leave | Yes | `W/procthread/nested-jobs`, `W/api/winnt/ns-winnt-jobobject_basic_limit_information` |
 | `CREATE_NO_WINDOW` counts for nothing beside `DETACHED_PROCESS` | **No** | `W/procthread/process-creation-flags` |
 | A gentle signal reaches only the same console; shutting down is told only to services | **No** | `L/windows/console/generateconsolectrlevent`, `/handlerroutine` |
+| `GetDiskFreeSpaceExW`, `GetDriveTypeW`, `GetFinalPathNameByHandleW`, `GetUserProfileDirectoryW`, `GetUserDefaultGeoName`, `GetTimeFormatEx`, `GetLastInputInfo` do what the tasks say | Yes | their pages under `W/api/` |
 | Lost changes are told | Yes | `W/api/winbase/nf-winbase-readdirectorychangesw`, the source of `notify` 9.0.1 |
 | Claude Code: `args` starts without a shell; `Bash` and `PowerShell`; `%USERPROFILE%\.claude` | **No** | `code.claude.com/docs/en/hooks`, `/settings` |
 | Codex: `%USERPROFILE%\.codex\hooks.json`, `commandWindows`, `Bash`. The shell: not said | Yes; not said | `learn.chatgpt.com/docs/hooks` |
 | `background_throttling` isn't there on Windows | **No** | `docs.rs/tauri/2.13.1` |
 | `browser_accelerator_keys`, `set_overlay_icon`; no title at the tray; `http://tauri.localhost` | Yes | the same |
-| `Ctrl+K` and `Alt+←` are Edge's. Whether a page may take them | Yes; not said | `support.microsoft.com`, "Keyboard shortcuts in Microsoft Edge" |
+| `Ctrl+K` and `Alt+←` are Edge's. May a page take them | Yes; not said | `support.microsoft.com`, "Keyboard shortcuts in Microsoft Edge" |
 | `IsWebMessageEnabled` counts from the next page on; which keys of the browser go off | Yes | `L/microsoft-edge/webview2/reference/win32/icorewebview2settings`, `…settings3` |
 | Flags aren't for finished apps. Those for a proxy are on the list, one for names isn't | New | `L/microsoft-edge/webview2/concepts/webview-features-flags` |
 | Tauri doesn't pass on `WM_QUERYENDSESSION`; Windows waits five seconds | **No** | the source of `tao` 0.38.0; `W/shutdown/wm-queryendsession` |
 | Tauri's installer puts the program into `%LOCALAPPDATA%\Nonlinear`, and can clear `%LOCALAPPDATA%\<identifier>` | **No** | the source of `tauri-bundler` 2.11.1 (`installer.nsi`) |
 | It makes the entry that notices need; the Recycle Bin has a flag | Yes | the same; `W/shell/enable-desktop-toast-with-appusermodelid`, `W/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags` |
 | PowerShell runs no script on a Windows PC by itself | New | `L/powershell/module/microsoft.powershell.core/about/about_execution_policies` |
-| `field-sizing` in Edge since 123 | Yes | `developer.chrome.com/docs/css-ui/css-field-sizing` |
+| Autostart goes by the app's name, a single start by the identifier; `rfd` needs its feature; Tauri's own flags | Yes; new | the sources of `auto-launch` 0.6.1, `tauri-plugin-single-instance` 2.5.5, `rfd` 0.18.0, `wry` 0.58.2 |
+| `WM_SETTINGCHANGE` tells open programs of a new `PATH` | Yes | `W/procthread/environment-variables` |
+| `userAgentData.platform` and `field-sizing` in Edge | Yes | `L/microsoft-edge/web-platform/how-to-detect-win11`, `developer.chrome.com/docs/css-ui/css-field-sizing` |
+| "Do not disturb" sends notices to the center | Yes | `support.microsoft.com`, "Notifications and Do Not Disturb in Windows" |
 | Licenses and versions of the packages. `trash` has nobody who looks after it, so it isn't used | Yes | `crates.io` |
 
 **Found nowhere,** so in Task 1: what a virus scanner does to a move, exFAT, the lines of ten InPrivate windows, half asleep.

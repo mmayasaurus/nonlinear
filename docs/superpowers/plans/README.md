@@ -66,7 +66,7 @@ lane N     finding things: trial done ▸ issues, decisions and comments after 1
 later      5;  12a + crew ▸ 6a (does not wait for 5, see 2026-12-28-one-page-several-plans.md);  the canvas, second part;  7;  9a to 9f beside each other;  10
            12a ▸ "Automatic" (6c);  12b ▸ instructions (6c);  6b ▸ 6c ▸ 6d, with 11a's 3 and 4 and 9c's 2 to 4 before 6d
            9e's 9 and 10, and 12a ▸ 9e's 10b and 10c;  2, 7 and 12a ▸ 9f's 6b ▸ the first half of its part two ▸ 9g;  10 ▸ 9f's 13b
-last       14, add-ons  ·  15, a Windows version (1 trials ▸ 2 to 6 core, server and non in Edge ▸ 7 and 8 pages and CI ▸ 9 and 10 Windows app on a real PC)
+last       14, add-ons  ·  15, a Windows version (1 trials ▸ 2 to 6 core, server and non, with 7 pages and keys beside them ▸ the owner tries both in Edge, with 8 CI beside it ▸ 9 and 10 Windows app on a real PC)
 ```
 
 ## Rules for working side by side
