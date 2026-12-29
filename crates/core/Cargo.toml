@@ -25,6 +25,7 @@ rand = { workspace = true }
 sha2 = { workspace = true }
 similar = { workspace = true }
 unicode-normalization = { workspace = true }
+unicode-segmentation = { workspace = true }
 rusqlite = { workspace = true, features = ["hooks"] }
 rusqlite_migration = { workspace = true }
 rustix = { workspace = true, features = ["time"] }
