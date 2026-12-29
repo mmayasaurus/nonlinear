@@ -292,7 +292,8 @@ SPELLED = {
 
 def spelled(name):
     """The name of a test as words."""
-    return " ".join(SPELLED.get(word, word) for word in name.split("_") if word)
+    words = " ".join(SPELLED.get(word, word) for word in name.split("_") if word)
+    return re.sub(r"\b(\d+[a-h]?|else)s\b", r"\1's", words)
 
 
 def outside_brackets(words):
@@ -343,6 +344,7 @@ def steps_of(text):
 
 def clean(words):
     words = words.strip(" .;-").replace("`", "")
+    words = re.sub(r'^"([^"]*)"$', r"\1", words)
     if len(words) > 300:
         words = words[:300].rsplit(" ", 1)[0] + " …"
     return words[:1].upper() + words[1:] + ("" if words.endswith(("…", "?")) else ".")
@@ -540,9 +542,11 @@ class Issue:
     def text(self, goal):
         """The description, but for the last line."""
         file = FILES[self.task.plan][0]
+        heading = plain(self.task.heading).replace("`", "")
+        heading = heading if heading.startswith('"') else f'"{heading}"'
         said = [f"A part of \"{self.project}\": {goal}", "",
                 f"How it is done stands in `{PLANS}/{file}`, Task {self.task.number} "
-                f"(\"{plain(self.task.heading).replace('`', '')}\"), line {self.task.line}. Its "
+                f"({heading}), line {self.task.line}. Its "
                 "files, names and steps are there. Read it against today's code first."]
         if self.begun:
             pulls, missing = self.begun

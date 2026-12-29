@@ -116,6 +116,14 @@ class Reading(unittest.TestCase):
                          ["A cup shows within a second (not later; not sooner).", "It can be washed.",
                           "It goes away with Esc."])
 
+    def test_names_of_tests_read_like_sentences(self):
+        for name, words in (("stage_3s_pause_isnt_ended", "stage 3's pause isn't ended"),
+                            ("somebody_elses_cup_stays", "somebody else's cup stays"),
+                            ("ten_cups_on_a_mac", "ten cups on a Mac")):
+            self.assertEqual(bring.spelled(name), words)
+        self.assertEqual(bring.clean('"in Safari it only explains"'), "In Safari it only explains.")
+        self.assertEqual(bring.clean('"No" ends it, and "Yes" too'), '"No" ends it, and "Yes" too.')
+
     def test_without_tests_done_means_comes_from_the_steps_but_for_the_commit(self):
         self.assertEqual(self.read().issues["1b/2b"].lines,
                          ["A person drinks from it.", "The owner: Say yes to it."])
