@@ -863,10 +863,12 @@ fn running_out_of_system_watches_ends_the_watch_and_logs_without_crashing() {
     assert_eq!(b.limit(), QUIET);
 
     // When inotify runs out of watches at runtime on Linux, the watch stops cleanly, frees
-    // its watches, logs once with the sysctl name, and gives the agent the longer limit.
+    // its watches, gives the agent the longer limit, and logs once with the sysctl name. That
+    // line comes a moment after it has stopped.
     b.shared().note_error_for(&limit, true);
     b.rounds_until("the watch to stop on limit", |b| !b.is_watched());
     assert_eq!(b.limit(), QUIET_UNSEEN);
+    b.rounds_until("a line about it", |b| !b.lines.lock().unwrap().is_empty());
     let lines = b.lines.lock().unwrap().clone();
     let said = lines
         .iter()
@@ -881,6 +883,7 @@ fn running_out_of_system_watches_ends_the_watch_and_logs_without_crashing() {
     b.shared().note_error_for(&emfile, true);
     b.rounds_until("the watch to stop on instance limit", |b| !b.is_watched());
     assert_eq!(b.limit(), QUIET_UNSEEN);
+    b.rounds_until("a line about it", |b| !b.lines.lock().unwrap().is_empty());
     let lines = b.lines.lock().unwrap().clone();
     let said = lines
         .iter()

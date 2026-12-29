@@ -395,6 +395,22 @@ pub fn run(mut command: Command, input: Option<&[u8]>) -> Said {
 }
 
 impl Agent<'_> {
+    /// The name and number a run inherited before the owner gave that name to someone else.
+    pub fn after_rename(&self) -> Self {
+        let id = self.ok(&["whoami"])["crew"].clone();
+        let folder = nonlinear_wire::FolderId::of(&self.team.server.home).unwrap();
+        let run = self.with(
+            "NONLINEAR_CREW",
+            &json!([folder, id, "AGENT-A"]).to_string(),
+        );
+        self.team
+            .owner(json!({"owner":{"rename_crew":{"id":id,"name":"agent-b"}}}));
+        self.team.owner(
+            json!({"owner":{"add_crew":{"name":"agent-a","family":"agent-a","teams":["TST"]}}}),
+        );
+        run
+    }
+
     pub fn with(&self, name: &str, value: &str) -> Self {
         let mut agent = self.clone();
         agent.vars.push((name.into(), self.team.real(value)));

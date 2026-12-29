@@ -97,7 +97,7 @@ pub(crate) enum Command {
     /// The open issues: urgent first, then by priority, then the oldest
     #[command(after_help = "Example:\n  non list --area \"voice input\" --limit 10")]
     List {
-        /// Only this team's, by the letters that its IDs begin with
+        /// Team prefix, such as ABC
         #[arg(long, value_name = "TEAM")]
         team: Option<String>,
         /// Only those in this area
@@ -113,11 +113,11 @@ pub(crate) enum Command {
     /// The areas that open issues are in, and how many each has
     #[command(after_help = "Example:\n  non areas")]
     Areas {
-        /// Only this team's, by the letters that its IDs begin with
+        /// Team prefix, such as ABC
         #[arg(long, value_name = "TEAM")]
         team: Option<String>,
     },
-    /// The projects of your teams, each with its number and how many issues are open
+    /// Your teams' projects, numbers and open issue counts
     #[command(after_help = "Example:\n  non projects")]
     Projects,
     /// What you have claimed or own, in any team
@@ -167,7 +167,7 @@ pub(crate) enum Command {
         #[arg(long)]
         anyway: bool,
     },
-    /// Let go of an issue. What you wrote on it stays for whoever takes it next
+    /// Let go of an issue. Your notes stay
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non unclaim ABC-12 \"It needs a Mac with two screens\"")]
     Unclaim {
@@ -182,6 +182,9 @@ pub(crate) enum Command {
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non comment ABC-12 \"The crash only happens after a restart\"")]
     Comment {
+        /// The text is by somebody outside the crew
+        #[arg(long)]
+        outside: bool,
         /// The issue
         #[arg(value_name = "ID")]
         id: String,
@@ -211,7 +214,7 @@ pub(crate) enum Command {
         #[arg(value_name = "TEXT")]
         text: Vec<String>,
     },
-    /// Say that an issue is stuck and why, or that it isn't any more
+    /// Say why it is stuck or clear it
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non stuck ABC-12 \"Three tries, and signing the app still fails\"")]
     Stuck {
@@ -300,7 +303,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "NUMBER", requires = "file")]
         version: Option<u32>,
     },
-    /// Pass somebody else's finished work or send it back, once you claimed the check
+    /// Give pass or fail with your reason after claiming the check
     #[command(after_help = "Example:\n  non check ABC-12 --fail \"It still crashes on wake\"")]
     Check {
         /// The issue
@@ -348,6 +351,9 @@ pub(crate) enum Command {
                             --type bug --priority 2"
     )]
     Create {
+        /// The text is by somebody outside the crew
+        #[arg(long)]
+        outside: bool,
         /// What it is about, in one line
         #[arg(value_name = "TITLE", required = true)]
         title: Vec<String>,
@@ -426,6 +432,9 @@ pub(crate) enum Command {
 /// What an issue is to be from now on. Whatever isn't said stays.
 #[derive(Debug, Args)]
 pub(crate) struct Edits {
+    /// The text is by somebody outside the crew. Marks the whole issue
+    #[arg(long)]
+    pub outside: bool,
     /// What it is about, in one line. Needs --seen
     #[arg(long, value_name = "TEXT")]
     pub title: Option<String>,
@@ -468,6 +477,18 @@ pub(crate) struct Edits {
     /// An issue it no longer waits for. Repeat it for each
     #[arg(long = "no-blocked-by", value_name = "ID")]
     pub no_blocked_by: Vec<String>,
+    /// Related issue. Repeat it for each
+    #[arg(long, value_name = "ID")]
+    pub related: Vec<String>,
+    /// Remove this link. Repeat it for each
+    #[arg(long, value_name = "ID")]
+    pub no_related: Vec<String>,
+    /// This issue duplicates that one. Repeat it for each
+    #[arg(long, value_name = "ID")]
+    pub duplicate: Vec<String>,
+    /// No longer a duplicate of it. Repeat it for each
+    #[arg(long, value_name = "ID")]
+    pub no_duplicate: Vec<String>,
     /// A file or folder it will change. Repeat it for each
     #[arg(long = "touches", value_name = "PATH")]
     pub touches: Vec<String>,
@@ -922,7 +943,10 @@ fn after_id<'a>(path: &[&str], rest: &'a [&'a str]) -> Result<Text<'a>, String> 
             Some(_) => "--agent",
             None => word,
         };
-        if NEVER_GUESSED.contains(&name) || (stuck && name == "--clear") {
+        if NEVER_GUESSED.contains(&name)
+            || (stuck && name == "--clear")
+            || (path == ["comment"] && name == "--outside")
+        {
             return Err(format!(
                 "`{name}` comes after the ID, where everything is text. Nothing was done, \
                  because it could be meant as an option too. As an option it goes before the \
