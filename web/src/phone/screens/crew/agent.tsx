@@ -45,7 +45,7 @@ export function Agent(props: AgentProps) {
 }
 
 function One({ around, member, saidOf, projects, pullHref, useDrafts, sending, onComment }: AgentProps) {
-  const { crew, on_shift, last_heard, work } = member
+  const { crew, last_heard, work } = member
   const { says, color } = doingSaid(member, projects)
   const [has] = work.has
   // Whoever writes means the issue that stands there now. If the agent takes another one
@@ -80,7 +80,7 @@ function One({ around, member, saidOf, projects, pullHref, useDrafts, sending, o
           <Portrait name={crew.name} face={crew.portrait} size={58} silent />
           <div>
             <h1><Words>{crew.name}</Words></h1>
-            <p style={{ color: `var(--${color})` }} data-loud={color !== 'mut' || undefined}>{says}{on_shift && last_heard !== null && <span className="agent-heard">, heard from <HeardAt at={last_heard} /></span>}</p>
+            <p style={{ color: `var(--${color})` }} data-loud={color !== 'mut' || undefined}>{says}{crew.on_shift && last_heard !== null && <span className="agent-heard">, heard from <HeardAt at={last_heard} /></span>}</p>
           </div>
         </div>
         {work.waiting_on_you > 0 && (
@@ -96,7 +96,7 @@ function One({ around, member, saidOf, projects, pullHref, useDrafts, sending, o
           </div>
         )}
         {work.has.length > 0 && <Part name="Has now"><Rows>{work.has.map((row) => <Now key={row.id} row={row} href={to.issue(row.id)} saidOf={saidOf} pullHref={pullHref} />)}</Rows></Part>}
-        {work.has.length + work.checks.length === 0 && <Part name="Has now"><Small>{on_shift ? 'Nothing. It can take an issue by itself.' : 'Nothing.'}</Small></Part>}
+        {work.has.length + work.checks.length === 0 && <Part name="Has now"><Small>{crew.on_shift ? 'Nothing. It can take an issue by itself.' : 'Nothing.'}</Small></Part>}
         {work.checks.length > 0 && <Part name="Is checking"><Rows>{work.checks.map((row) => <Brief key={row.id} row={row} href={to.issue(row.id)} more={row.claim && <>for <Lasting since={row.claim.since} /></>} />)}</Rows></Part>}
         {work.owns.length > 0 && <Part name="Also owns"><Rows>{work.owns.map((row) => <Brief key={row.id} row={row} href={to.issue(row.id)} more={whyOf(row)} />)}</Rows></Part>}
         {work.lately.length > 0 && (
