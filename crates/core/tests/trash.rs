@@ -2618,6 +2618,9 @@ fn copied_at_each_step(b: &Bench) -> (TempDir, Arc<Mutex<Vec<PathBuf>>>) {
             let next = to.join(list.len().to_string());
             copied(&from, &next);
             list.push(next);
+            // Linux notes in steps of up to 10 ms when a file was written. The next change has to
+            // fall into another step, or it would look like this one.
+            thread::sleep(Duration::from_millis(20));
         }
     };
     b.store
