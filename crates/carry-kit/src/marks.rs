@@ -390,11 +390,9 @@ pub(crate) fn half_a_frame_is_never_kept(kit: &Kit) -> Seen {
     let mail = of_size(&head, size)?;
     let cut = (size + frame(&head, 0)?.len()) / 2;
     let failed = |error: std::io::Error| Stop::Wrong(format!("half a put failed: {error}"));
-    let at = if web.host.contains(':') {
-        web.host.to_owned()
-    } else {
-        format!("{}:80", web.host)
-    };
+    let at = web
+        .target()
+        .ok_or_else(|| Stop::Wrong("half a put failed: bad address".into()))?;
     let mut stream = TcpStream::connect(at).map_err(failed)?;
     let request = format!(
         "POST /v1/place/{} HTTP/1.1\r\nhost: {}\r\nauthorization: Bearer {}\r\ncontent-type: application/octet-stream\r\ncontent-length: {}\r\n\r\n",
