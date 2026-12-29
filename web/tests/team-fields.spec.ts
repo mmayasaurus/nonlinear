@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
-import { expectFocusKept, expectSent, openYours, others, ZONE } from './yours.ts'
+import { expectSent, openYours, others, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE })
 
@@ -49,14 +49,17 @@ test('a field moves by its grip: with the pointer, and with the keys', async ({ 
   await expectSent(page, ['move', 5, 1])
   await expect.poll(() => keys(page)).toEqual([5, 1, 2, 3, 4])
 
-  await grip.focus()
+  await line(page, 5).focus()
+  await page.keyboard.press('Tab')
+  await expect(grip).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.locator('.field-between[data-drop-target]')).toHaveCount(1)
   await page.keyboard.press('End')
   await page.keyboard.press('Enter')
   await expect.poll(() => keys(page)).toEqual([1, 2, 3, 4, 5])
   await expectSent(page, ['move', 5, 1], ['move', 5, null])
-  await expectFocusKept(page)
+  // The line that moved has it, or its grip.
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-key]')?.getAttribute('data-key'))).toBe('5')
   await expect(page.getByText('Who asked for it is number 5 of 5 now')).toHaveCount(1)
 })
 
@@ -99,7 +102,10 @@ test('leaving the name with a press saves it, and an empty one is said', async (
 
 test('a field goes to the trash, the next one has the focus, and Undo brings it back', async ({ page }) => {
   await openYours(page, 'fields')
-  await page.getByRole('button', { name: 'More about Hours saved' }).focus()
+  const more = page.getByRole('button', { name: 'More about Hours saved' })
+  await line(page, 2).focus()
+  for (let i = 0; i < 6 && !(await more.evaluate((one) => one === document.activeElement)); i++) await page.keyboard.press('Tab')
+  await expect(more).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('menuitem').first()).toBeFocused()
   await page.keyboard.press('End')

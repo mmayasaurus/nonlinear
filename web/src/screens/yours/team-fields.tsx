@@ -12,6 +12,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { PageHead, type PageTab } from '../../parts/page-head.tsx'
 import { Switch } from '../../parts/tick.tsx'
+import { focusAfterMove } from './after-move.ts'
 import { kindNames, moved } from './field-values.ts'
 import type { FieldKind, OwnField } from './made-of.ts'
 import { Rename } from './rename.tsx'
@@ -101,6 +102,7 @@ function Lines({ fields: given, used, issuesOf, onName, onAgents, onMove, onTras
       if (now === fields) return
       const next = now[now.findIndex((one) => one.id === id) + 1]
       onMove(id, next?.id ?? null)
+      focusAfterMove(() => lineOf(id))
       setSays(`${fields.find((one) => one.id === id)?.name ?? ''} is number ${String(now.findIndex((one) => one.id === id) + 1)} of ${String(now.length)} now`)
     },
     renderDropIndicator: (target) => <DropIndicator target={target} className="field-between" />,

@@ -16,7 +16,8 @@ import { Title } from '../../parts/title.tsx'
 import { useOff } from '../../parts/off.tsx'
 import type { OnShiftAgent } from '../shell/settings-find.ts'
 import { AgentsOnShift } from '../shell/sidebar.tsx'
-import { linesOf, placeOf, type FavoriteLine } from './favorites.ts'
+import { focusAfterMove } from './after-move.ts'
+import { keyOf, linesOf, placeOf, type FavoriteLine } from './favorites.ts'
 import type { Favorite, FavoriteFolder, FavoriteMove } from './made-of.ts'
 import { useOwnKey } from './own-key.ts'
 import './favorites-list.css'
@@ -48,6 +49,8 @@ export interface FavoritesProps {
 export function Favorites({ favorites, folders, closed, onFold, here, onOpen, onMove, onNewFolder, portraitOf, off }: FavoritesProps) {
   const lines = linesOf(favorites, folders, closed)
   const [says, setSays] = useState('')
+  const list = useRef<HTMLDivElement>(null)
+  const lineOf = (key: string) => list.current?.querySelector<HTMLElement>(`[data-key="${key}"]`)
   const nameOf = (key: string) => {
     const line = lines.find((one) => one.key === key)
     return line?.is === 'folder' ? line.folder.name : (line?.favorite.name ?? '')
@@ -70,6 +73,8 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
       const move = key === undefined ? null : placeOf(lines, favorites, folders, key, { key: String(target.key), dropPosition: target.dropPosition })
       if (!move || key === undefined) return
       onMove(move)
+      // In a folder that is folded it can't be seen.
+      focusAfterMove(() => lineOf(key) ?? (move.into === null ? null : lineOf(keyOf({ folder: move.into }))))
       const into = folders.find(({ id }) => id === move.into)
       setSays(into ? `${nameOf(key)} is in “${into.name}” now` : `${nameOf(key)} was moved`)
     },
@@ -83,6 +88,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
         <NewFolder taken={folders.map(({ name }) => name)} onNewFolder={onNewFolder} off={off} />
       </div>
       <GridList
+        ref={list}
         aria-labelledby="side-favorites"
         className="favorites-list"
         items={lines}

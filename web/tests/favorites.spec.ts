@@ -46,6 +46,19 @@ test('the same with the keys alone', async ({ page }) => {
   await expectFocusKept(page)
 })
 
+test('one that was moved with the keys has the focus', async ({ page }) => {
+  await openYours(page, 'favorites')
+  await line(page, 'favorite 3').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('button', { name: 'Move How claims work' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.favorite-between[data-drop-target]')).toHaveCount(1)
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await keys(page)).indexOf('favorite 3')).toBe(0)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-key]')?.getAttribute('data-key'))).toBe('favorite 3')
+})
+
 test('a folder never goes into another one, and Esc lets go of what was taken', async ({ page }) => {
   await openYours(page, 'favorites')
   await drag(page, line(page, 'folder 2'), line(page, 'folder 1'), 0.5, false)
