@@ -6,7 +6,8 @@ from kit import *
 from board import ISS, issue_link
 from chats import SMALL, UL
 from accounts import QUIET
-from daily import CARET, GREY, page, switch
+from accounts_more import thumb
+from daily import CARET, DOWN, GREY, page, switch
 from more import tree
 from rest import nothing
 from routing import fold, radios, told
@@ -39,18 +40,21 @@ def places(p, on, own=""):
     return html
 def shell(title, p, on, art, small=False, mode="Light", side="", own=""):
     """In the smallest window the list of pages is put away, as on the page with several people in it."""
-    cols = art if small else places(p, on, own) + art + side
+    cols = art + side if small else places(p, on, own) + art + side
     return page(title, p, sidebar(p, "docs", small) + main(head(p, small) + f'<div style="flex: 1; min-height: 0; display: flex">{cols}</div>'), small, mode=mode)
 def state(p, t, c="--done", ic="seal"):
     return f'<span style="--ko: var(--panel); display: inline-flex; align-items: center; gap: 6px; {"font-weight: 600; " if c != "--mut" else ""}color: var({c})">{p.ic(ic, 18) if ic else ""}{t}</span>'
-def article(p, title, how, inner, top_="", small=False, whose="Fred", here="", opened=False):
+def article(p, title, how, inner, top_="", small=False, whose="Fred", here="", opened=False, lone=False):
     """A page: its name, whose it is, how far it can be trusted, and then only the text. `how`: that state. `here`: who else is in it now.
-    `opened`: what there is to know about it stands at the right."""
+    `opened`: what there is to know about it stands at the right.
+    In the smallest window the list of pages is behind the button beside the name. `lone`: without that button."""
     about = f'<button aria-expanded="false" style="height: 30px; padding: 0 9px; border: 0; border-radius: 7px; background: none; font-weight: 500; white-space: nowrap; {MUT}">About this page</button>'
     if here: about = about.replace(">About", f">{p.av(here, 20)}About").replace('style="', 'style="display: inline-flex; align-items: center; gap: 7px; ', 1)
     if opened: about = about.replace('"false"', '"true"').replace("background: none; font-weight: 500", "background: var(--sel); --ko: var(--sel); font-weight: 600").replace(MUT, "color: var(--ink)")
+    if small and opened: about = ""  # no room beside the open column, which has its own way to close
     line = f'<div style="margin: 9px 0 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 7px 18px; min-height: 30px; font-size: 14px"><span style="display: inline-flex; align-items: center; gap: 7px">{p.av(whose, 22)}{"Your" if whose == "Fred" else whose + "’s"} page</span>{how}<span style="margin-left: auto; margin-right: -7px; display: flex; align-items: center; gap: 2px">{about}{more(p)}</span></div>'
-    return f'<article style="flex: 999 1 480px; min-width: 0; box-sizing: border-box; padding: {"18px 52px 0" if small else "34px 40px 0" if opened else "34px 64px 0"}"><div style="max-width: 624px; margin: 0 auto; font-size: 16px; line-height: 1.6; text-wrap: pretty"><h2 style="margin: 0; font-size: {27 if small else 32}px; line-height: 1.15; font-weight: 700">{title}</h2>{line}{top_}{inner}</div></article>'
+    pages = f'<button aria-label="Show the list of pages" style="position: absolute; right: calc(100% + 8px); top: 1px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("list", 19)}</button>' if small and not lone else ""
+    return f'<article style="flex: 999 1 480px; min-width: 0; box-sizing: border-box; padding: {"18px 20px 0 46px" if small and opened else "18px 52px 0" if small else "34px 40px 0" if opened else "34px 64px 0"}"><div style="max-width: 624px; margin: 0 auto; font-size: 16px; line-height: 1.6; text-wrap: pretty{"; position: relative" if pages else ""}">{pages}<h2 style="margin: 0; font-size: {27 if small else 32}px; line-height: 1.15; font-weight: 700">{title}</h2>{line}{top_}{inner}</div></article>'
 
 # ------------------------------------------------ What stands on a page
 P_ = lambda t, extra="": f'<p style="margin: 0 0 16px; {extra}">{t}</p>'
@@ -102,10 +106,14 @@ def slash(p, small=False):
     rest = f'<div style="margin: 5px -6px 0; border-top: 1px solid var(--line)">{fold(p, "More", "7", "Quote, code, numbered list…", pad=19).replace("min-height: 43px", "min-height: 38px").replace("gap: 10px", "gap: 13px", 1)}</div>'
     key = lambda k, t: f'<span style="display: inline-flex; align-items: center; gap: 6px">{kbd(*k)}{t}</span>'
     keys = f'<div style="margin: 0 -6px -6px; padding: 8px 15px 9px; border-top: 1px solid var(--line); display: flex; gap: 18px; {SMALL}; {MUT}">{key("↑↓", "Choose")}{key(["Enter"], "Put it in")}{key(["Esc"], "Close")}</div>'
-    return f'<div role="menu" aria-label="Put something in" style="{POP}; width: 348px; font-size: 14px; line-height: 1.4">{rows}{rest}{keys}</div>'
+    if small:  # the two groups side by side, so that all of it fits below the line
+        half = lambda t, xs, wide=1: f'<section style="flex: {wide}; min-width: 0">{name(t)}{"".join(xs)}</section>'
+        rows = f'<div style="display: flex; gap: 6px">{half("Write", [line(*r, on=i == 0) for i, r in enumerate(write)])}<span aria-hidden="true" style="width: 1px; margin: 3px 0; background: var(--line)"></span>{half("Put in", [line(*r) for r in put], 1.2)}</div>'
+    return f'<div role="menu" aria-label="Put something in" style="{POP}; width: {624 if small else 348}px; font-size: 14px; line-height: 1.4">{rows}{rest}{keys}</div>'
 def PageSlash(small=False, mode="Light"):
     p = Page()
     text = P_("An agent is quiet when nothing of it reaches Nonlinear: no note, no command, no changed file. After 30 minutes its claim ends.") + P_("These don’t count as quiet:", "margin-bottom: 8px")
+    if small: text = P_("An agent is quiet when nothing of it reaches Nonlinear. After 30 minutes its claim ends.", "margin-bottom: 10px")
     return shell("The menu behind /", p, INSIDE, article(p, INSIDE, state(p, "Not checked yet", "--mut", ""), text + empty(p, "Type a word, such as table", "/") + slash(p, small), small=small), small, mode)
 
 # ------------------------------------------------ 3. The bar over chosen words
@@ -167,7 +175,7 @@ def PageTable(small=False, mode="Light"):
 # ------------------------------------------------ 7. About this page, while an agent reads it
 def part_(name, inner, first=False, gap=9):
     return f'<section style="display: flex; flex-direction: column; gap: {gap}px{"" if first else "; padding-top: 18px; border-top: 1px solid var(--line)"}">{H2(name)}{inner}</section>'
-def about(p):
+def about(p, small=False):
     """What there is to know about a page. It opens with a press and stays open until the next one."""
     note = lambda t: f'<span style="{SMALL}; {MUT}">{t}</span>'
     here = f'<span style="display: flex; align-items: center; gap: 9px">{p.av("Merino", 26)}<span style="line-height: 1.3"><strong>Merino</strong><br>{note("Reading for NON-14")}</span></span>'
@@ -178,12 +186,13 @@ def about(p):
     back = lambda ic, t, href="Docs.dc.html": f'<a href="{href}" style="display: flex; gap: 9px; line-height: 1.4">{ic}<span>{t}</span></a>'
     links = back(p.ic("file"), "Writing a good brief") + back(p.st("progress"), f"NON-14, {ISS[14][2]}", "IssuePage.dc.html") + back(p.ic("rooms"), "Everyone, on Monday", "Rooms.dc.html")
     versions = "".join(f'<li style="line-height: 1.4">{t}<br>{note(when)}</li>' for t, when in [("You checked it", "Today, 11:20 AM"), ("Merino added the 30 minutes", "Yesterday")])
+    away = f'<button aria-label="Close this column" style="position: absolute; right: 14px; top: 18px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close", 17)}</button>' if small else ""
     versions = f'<ul style="{UL}; display: flex; flex-direction: column; gap: 9px">{versions}</ul><button style="{SEC}; align-self: flex-start">{p.ic("undo", 16)}See all</button>'
-    return f'<aside aria-label="About this page" style="--ko: var(--panel); flex: 0 0 256px; box-sizing: border-box; padding: 24px 18px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px">{part_("Here now", here, True)}{part_("This page", facts + only, gap=6)}{part_("Pages that link here", links)}{part_("Versions", versions)}</aside>'
+    return f'<aside aria-label="About this page" style="--ko: var(--panel); {"position: relative; overflow: hidden; " if small else ""}flex: 0 0 256px; box-sizing: border-box; padding: 24px 18px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px">{part_("Here now", here, True).replace("</h2>", "</h2>" + away, 1)}{part_("This page", facts + only, gap=6)}{part_("Pages that link here", links)}{part_("Versions", versions)}{thumb(6, 420).replace("right: 12px", "right: 4px") if small else ""}</aside>'
 def PageAbout(small=False, mode="Light"):
     p = Page()
     last = P_(f"What is still missing: {issue(p, 17)}", "margin-bottom: 12px")
-    return shell("About this page, while an agent reads it", p, TITLE, article(p, TITLE, state(p, CHECKED), whole(p, last), small=small, here="Merino", opened=True), small, mode, about(p))
+    return shell("About this page, while an agent reads it", p, TITLE, article(p, TITLE, state(p, CHECKED), whole(p, last).replace("height: 38px; padding: 0 14px", "height: 38px; padding: 7px 14px" if small else "height: 38px; padding: 0 14px"), small=small, here="Merino", opened=True), small, mode, about(p, small))
 
 # ------------------------------------------------ 8. Two texts for one paragraph
 def panel(inner, label): return f'<section aria-label="{label}" style="--ko: var(--card); margin: 0 0 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); overflow: hidden; font-size: 14px; line-height: 1.45">{inner}</section>'
@@ -226,19 +235,19 @@ def PageVersions(small=False, mode="Light"):
     para = lambda t: f'<p style="margin: 0">{t}</p>'
     pair = [(para(f"{FIRST}{gone('has to wait')}."), para(f"{FIRST}{agents('is told who has it')}."), 19),
             (callout(p).replace("margin: 0 0 6px", "margin: 0"),) * 2 + (False,), (h("When it ends"),) * 2 + (False,),
-            (tight(grid(ENDS)), tight(grid(ENDS[:3] + [STAYS] + ENDS[3:], new=(3,))), 124), (h("Still to decide"),) * 2 + (False,),
+            (tight(grid(ENDS)), tight(grid(ENDS[:3] + [STAYS] + ENDS[3:], new=(3,))), 162 if small else 124), (h("Still to decide"),) * 2 + (False,),
             (boxes(box(p, LONG, True), box(p, NOTES, True)).replace("margin: 0 0 16px", "margin: 0"), boxes(box(p, LONG, True), box(p, NOTES, True), box(p, agents(SLEEP))).replace("margin: 0 0 16px", "margin: 0"), 78)]
-    left_, right_ = "padding: 0 22px 0 26px", "padding: 0 22px 0 38px; border-left: 1px solid var(--line)"
-    def lead(name, sub, go): return f'<div style="display: flex; align-items: center; gap: 12px; min-height: 62px"><span style="flex: 1; min-width: 0; line-height: 1.35"><strong style="font-size: 15px">{name}</strong><br><span style="{SMALL}; {MUT}">{sub}</span></span>{go}</div>'
+    left_, right_ = ("padding: 0 14px 0 18px", "padding: 0 14px 0 34px; border-left: 1px solid var(--line)") if small else ("padding: 0 22px 0 26px", "padding: 0 22px 0 38px; border-left: 1px solid var(--line)")
+    def lead(name, sub, go): return f'<div style="display: flex; align-items: center; gap: 12px; min-height: 62px"><span style="flex: 1; min-width: 0; line-height: 1.35"><strong style="font-size: 15px{"; display: inline-flex; align-items: center; gap: 6px" if small else ""}">{name}{DOWN(p, 12) if small and go else ""}</strong><br><span style="{SMALL}; {MUT}">{sub}</span></span>{go}</div>'
     cells = f'<div style="{left_}">{lead("Today, 11:20 AM", "You checked it", f"<button style=\"{PRIM}\">{p.ic("undo", 16)}Put this one back</button>")}</div><div style="{right_}">{lead("Now", "With what Shetland changed", "")}</div>'
-    cells = cells.replace("padding: 0 22px", "border-bottom: 1px solid var(--line); padding: 0 22px")
+    cells = cells.replace("padding: 0 14px" if small else "padding: 0 22px", "border-bottom: 1px solid var(--line); padding: 0 14px" if small else "border-bottom: 1px solid var(--line); padding: 0 22px")
     for i, (a, b, new) in enumerate(pair):
-        f = f'<span title="Shetland wrote this" style="position: absolute; left: 10px; top: {new}px; display: flex">{p.av("Shetland", 20)}</span>' if new else ""
+        f = f'<span title="Shetland wrote this" style="position: absolute; left: {8 if small else 10}px; top: {new}px; display: flex">{p.av("Shetland", 20)}</span>' if new else ""
         up = "18px" if i == 0 else "8px"
         cells += f'<div style="{left_}; padding-top: {up}; padding-bottom: 8px">{a}</div><div style="position: relative; {right_}; padding-top: {up}; padding-bottom: 8px">{f}{b}</div>'
     foot = f'<p style="margin: 0; padding: 12px 26px 14px; border-top: 1px solid var(--line); {SMALL}; {MUT}">{agents("Marked")} is new. {gone("Crossed out")} is gone. Putting one back makes a new version, so what is there now stays in the list.</p>'
-    body = f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column"><div style="flex: 1; min-height: 0; display: grid; grid-template-columns: calc(50% - 6.5px) calc(50% + 6.5px); grid-template-rows: repeat({len(pair)}, auto) 1fr; font-size: 15px; line-height: 1.55; text-wrap: pretty">{cells}</div>{foot}</div>'
-    return page("Two versions side by side", p, sidebar(p, "docs", small) + main(head(p, small, quiet=True) + f'<div style="flex: 1; min-height: 0; display: flex">{versionlist(p, 1)}{body}</div>'), small, mode=mode)
+    body = f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column"><div style="flex: 1; min-height: 0; {"overflow: hidden; " if small else ""}display: grid; grid-template-columns: calc(50% - 6.5px) calc(50% + 6.5px); grid-template-rows: repeat({len(pair)}, auto) 1fr; font-size: 15px; line-height: 1.55; text-wrap: pretty">{cells}</div>{foot}</div>'
+    return page("Two versions side by side", p, sidebar(p, "docs", small) + main(head(p, small, quiet=True) + f'<div style="flex: 1; min-height: 0; display: flex">{"" if small else versionlist(p, 1)}{body}</div>'), small, mode=mode)
 
 # ------------------------------------------------ 11. A page that needs a fresh look
 BRIEF = "Writing a good brief"
@@ -262,7 +271,7 @@ def PageWrong(mode="Light"):
     p = Page()
     line = f'<div role="textbox" aria-label="What is wrong with it?" style="margin: 9px 0 11px; padding: 8px 12px 10px; min-height: 48px; border: 1.5px solid var(--acc); border-radius: 8px; background: var(--panel); font-size: 15px; line-height: 1.5">The pages that fit are missing. A brief names them now, too.{CARET}</div>'
     ask = f'<div style="padding: 15px 18px 17px"><h3 style="margin: 0; font-size: 15px; font-weight: 700">What is wrong with it?</h3>{line}<p style="margin: 0 0 14px; {MUT}">The page keeps “Needs a fresh look”, and your words stand beside it.</p>{answers("Make an issue of it…", "Only keep my words", "Back")}</div>'
-    return wrap("A page that needs work", article(p, BRIEF, FRESH(p), "", panel(ask, "What is wrong with it?"), True, whose="Distaff"), p, *WRONG, "box-sizing: border-box; height: 100vh; overflow: hidden; display: flex; background: var(--panel)", mode=mode)
+    return wrap("A page that needs work", article(p, BRIEF, FRESH(p), "", panel(ask, "What is wrong with it?"), True, whose="Distaff", lone=True), p, *WRONG, "box-sizing: border-box; height: 100vh; overflow: hidden; display: flex; background: var(--panel)", mode=mode)
 
 # ------------------------------------------------ 12. A page that only you see
 UNSURE = "What I’m not sure about"
@@ -282,4 +291,8 @@ DP = [
  [("PageTable", "The menu of a table", PageTable, False), ("PageAbout", "About this page, while an agent reads it", PageAbout, False), ("PageBoth", "You both changed this paragraph", PageBoth, False), ("PageLeftOut", "An agent took out what you wrote", PageLeftOut, False)],
  [("PageVersions", "Two versions side by side", PageVersions, False), ("PageCheck", "A page that needs a fresh look", PageCheck, False), ("PageWrong", "A page that needs work", PageWrong, WRONG), ("PagePrivate", "A page that only you see", PagePrivate, False)],
 ]
+def small_(draw): return lambda: draw(True)
+def dark_(draw): return lambda: draw(mode="Dark")
+DP += [[(name + "Small", title_ + ", small window", small_(draw), True) for name, title_, draw in [("PageWrite", "A page that you write", PageWrite), ("PageSlash", "The menu behind /", PageSlash), ("PageAbout", "About this page", PageAbout), ("PageBoth", "You both changed this paragraph", PageBoth), ("PageVersions", "Two versions side by side", PageVersions)]],
+       [(name + "Dark", title_ + ", dark", dark_(draw), False) for name, title_, draw in [("PageWrite", "A page that you write", PageWrite), ("PageSlash", "The menu behind /", PageSlash), ("PageChanged", "What an agent has just changed", PageChanged), ("PageBoth", "You both changed this paragraph", PageBoth), ("PageVersions", "Two versions side by side", PageVersions)]]]
 DP = [[(name, title_, told(draw), small) for name, title_, draw, small in row] for row in DP]
