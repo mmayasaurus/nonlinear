@@ -5,6 +5,7 @@ import { AnyParts } from './any-parts.tsx'
 import { AnyTexts } from './any-texts.tsx'
 import { asked } from './asked.ts'
 import { CrewScreens } from './crew.tsx'
+import { DocsScreens } from './docs.tsx'
 import { Gallery } from './gallery.tsx'
 import { IconSets } from './icon-sets.tsx'
 import { IssueGallery } from './issue.tsx'
@@ -25,6 +26,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   issues: { about: 'All issues: the list and the board', show: () => <Issues /> },
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
+  docs: { about: 'The pages of a project, one page with what an agent changed, and Docs', show: () => <DocsScreens /> },
   settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
