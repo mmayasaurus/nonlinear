@@ -4,16 +4,20 @@ reactions, a folder of favorites, fields of one's own; and the small window from
 The parts are those of `yours.py`. In these drawings today is Wednesday, December 16, 2026."""
 import datetime
 from kit import *
-from accounts import QUIET
-from accounts_more import LINK
-from board import ISS, issue_link
+from accounts import settings
+from board import issue_link
 from chats import SMALL
-from daily import CARET, DOWN, page, seg
+from daily import CARET, DOWN, page, seg, switch
+from day import choices
+from issue import act, activity, facts, happened, issue14, issue17, means, merino, prop, pull, small_, subs, ties, top_, value, whole, crumb, files
+from needs_you import desktop
+from rest import saved
 from routing import B
 from screens import MUT
-from teams import GRIP, dot
-from yours import (HAS_, HELPS, KIND, NAME, POP, TITLES, allhead, calendarbar, dateless, loose, mapbody, mapnote, monthgrid, screen,
-                   seen, tablebody, timebar, timegrid, views)
+from settings_list import general_body, settings_frame
+from teams import GRIP, adding, dot, more, row
+from yours import (HAS_, HELPS, KIND, NAME, TITLES, CSS, allhead, calendarbar, dateless, found, mapbody, mapnote, monthgrid, presses, quickprops,
+                   quickwindow, screen, seen, tablebody, tabrow, these, timebar, timegrid, viewpage, views, withfavorites)
 
 TODAY = datetime.date(2026, 12, 16)
 assert TODAY.strftime("%A") == "Wednesday"
@@ -173,6 +177,162 @@ def ViewsEmpty():
     return wrap("The four views while they are empty", f'<main style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 20px">{head}<div style="flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 22px">{"".join(map(one, say_))}</div></main>', p, 1440, 900,
                 "box-sizing: border-box; height: 100vh; overflow: hidden; padding: 28px 32px; display: flex; flex-direction: column")
 
+# ------------------------------------------------ Snooze: an issue is out of sight until a day, or until something happens on it
+BACK = "Monday, December 21"
+def Snooze(mode="Light"):
+    """Until when. It opens from the menu of the issue, or with H."""
+    p = Page()
+    rows = [("Later today", "5:00 PM"), ("Tomorrow", "Thu, 8:00 AM"), ("Monday", "Dec 21, 8:00 AM"), ("Pick a day…", "")]
+    pop = f'''<div role="dialog" aria-label="Snooze NON-17" style="{POP}; position: absolute; z-index: 4; right: 0; top: 36px; width: 322px; padding: 7px; font-size: 14px; line-height: 1.4"><div style="display: flex; align-items: center; justify-content: space-between; padding: 5px 7px 8px 9px"><h3 style="margin: 0; font-size: 15px; font-weight: 700">Snooze NON-17 until</h3>{kbd("H")}</div>{choices(p, rows, on=2)}{line_}{choices(p, [("No date", "Until you wake it")])}
+<p style="margin: 7px 3px 0; padding: 10px 6px 5px; border-top: 1px solid var(--line); {SMALL}; line-height: 1.5; {MUT}">If something happens on it, it comes back early, and your Inbox says why.</p></div>'''
+    return page("Snoozing an issue", p, issue17(p, over=pop), mode=mode)
+def SnoozeSmall():
+    """An agent has the issue, so it asks first."""
+    p = Page()
+    ask = f'<div role="alertdialog" aria-label="Snooze NON-14 until Monday?" style="{POP}; position: absolute; z-index: 4; right: 0; top: 36px; width: 344px; padding: 15px 17px 17px; font-size: 14px"><h3 style="margin: 0; font-size: 16px; line-height: 1.3; font-weight: 700">Snooze NON-14 until Monday?</h3><p style="margin: 9px 0 0; display: flex; gap: 10px; line-height: 1.5">{p.av("Merino", 22)}<span><strong>Merino has it.</strong> Its claim ends, and what it found out stays with the issue. Merino is told at its next step.</span></p><div style="margin-top: 14px; display: flex; gap: 8px"><button style="{PRIM}">End the claim and snooze</button><button style="{SEC}">Leave it</button></div></div>'
+    return page("Snoozing an issue that an agent has", p, issue14(p, True, menu=ask, when="December 18"), True)
+def moonbar(p):
+    return f'<div role="status" style="margin: 4px 0 6px; max-width: 720px; box-sizing: border-box; display: flex; align-items: center; gap: 13px; padding: 11px 11px 11px 15px; border-radius: 10px; background: var(--well); --ko: var(--well)"><span style="display: flex; color: var(--acc)">{p.ic("moon", 21)}</span><p style="margin: 0; flex: 1; min-width: 0; line-height: 1.45"><strong style="font-size: 15px">Snoozed until {BACK}</strong><br><span style="{MUT}">It comes back at 8:00 AM, or as soon as something happens on it.</span></p><button style="{SEC}">Change…</button><button style="{PRIM}">Wake it</button></div>'
+def Snoozed():
+    """How it looks while it is put away. Its status is what it was."""
+    p = Page()
+    until = prop("Snoozed", value(p.ic("moon", 16) + "Until December 21"))
+    body = issue17(p, bar=moonbar(p), talk=[small_(p, "Fred", f"You snoozed it until {BACK}", "2:20 PM")], more=[until], says=("No agent is offered it now", "From Monday on, agents find it again when they ask what they could do."))
+    return page("An issue that is snoozed", p, body)
+ASLEEP = [("todo", [(17, "Until Monday, December 21"), (36, "Until Wednesday, December 23"), (13, "Until you wake it"), (16, "Until you wake it")]), ("backlog", [(25, "Until Monday, January 4")])]
+def SnoozedList():
+    """A filter shows them, also only them."""
+    p = Page()
+    def one(n, until, here):
+        wake = f'<button style="{SEC}; height: 28px; padding: 0 11px; {SMALL}">Wake it</button>'
+        return f'<a {issue_link(n)} style="display: flex; align-items: center; gap: 12px; min-height: 44px; box-sizing: border-box; padding: 4px 18px; border-bottom: 1px solid var(--line){"; background: var(--well); --ko: var(--well)" if here else ""}">{p.pri(TITLES[n][1])}<span style="width: 58px; {SMALL}; {MUT}">NON-{n}</span>{p.st(KIND(n))}<span style="flex: 1; min-width: 0; font-weight: 500">{NAME(n)}</span><span style="display: flex; align-items: center; gap: 7px; width: 232px; {SMALL}; {MUT}">{p.ic("moon", 15)}{until}</span>{wake}</a>'
+    group_ = lambda st, rows, first: f'<section><h2 style="--ko: var(--well); margin: 0; display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 18px; background: var(--well); font-size: 14px; font-weight: 600">{p.st(st)}{STAT[st][0]}<span style="font-weight: 400; {MUT}">{len(rows)}</span></h2>{"".join(one(n, u, first and i == 1) for i, (n, u) in enumerate(rows))}</section>'
+    chip_ = f'<span style="--ko: var(--card); display: inline-flex; align-items: center; height: 30px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 7px; background: var(--card); {SMALL}"><span style="display: inline-flex; align-items: center; gap: 6px; padding: 0 3px 0 9px; white-space: nowrap">{p.ic("moon", 15)}<span><span style="{MUT}">Show</span> <span style="font-weight: 600">only what is snoozed</span></span></span><button aria-label="Take this filter off" style="width: 26px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; background: none; {MUT}">{p.ic("close", 13)}</button></span>'
+    bar = f'<div style="display: flex; align-items: center; gap: 8px; padding: 0 18px 11px">{chip_}<button style="height: 30px; padding: 0 6px; border: 0; background: none; {SMALL}; font-weight: 600; color: var(--acc)">Show all</button><span style="margin-left: auto; {SMALL}; {MUT}">5 of 23 issues</span></div>'
+    body = "".join(group_(st, rows, i == 0) for i, (st, rows) in enumerate(ASLEEP))
+    return screen("Issues that are snoozed", p, seen(p, "list", bar + f'<div style="flex: 1; min-height: 0; overflow: hidden">{body}</div>'))
+
+# ------------------------------------------------ Reactions
+I.update({"smile": dict(body=["M12.300 3.900c4.700-.1 8.100 3.600 8 8.200-.1 4.700-3.700 8.200-8.300 8.100-4.600-.1-8.100-3.500-8-8.200.1-4.600 3.600-8 8.300-8.100z"], det=["M8.900 9.700l.1.300", "M15.200 9.600l.1.300", "M8.200 13.900c1.900 2.600 5.700 2.700 7.700.1"])})
+NEAR = ["👍", "❤️", "🎉", "😄", "👀", "🙏"]  # one press away
+NAMED_ = ["Thumbs up", "Red heart", "Party popper", "Smiling face", "Eyes", "Folded hands"]
+def reacted(p, *marks, opened=""):
+    """What you put under a comment. A press on one takes it back. Only the owner reacts, so there is no number."""
+    pill = lambda e: f'<button aria-pressed="true" aria-label="{NAMED_[NEAR.index(e)] if e in NEAR else e}, take it back" style="display: grid; place-items: center; width: 40px; height: 28px; padding: 0; border: 1px solid var(--acc); border-radius: 14px; background: var(--soft); font-size: 15px; line-height: 1">{e}</button>'
+    look = "background: var(--sel); --ko: var(--sel)" if opened else "background: none"
+    plus = f'<span style="position: relative"><button aria-label="Add a reaction" {"aria-expanded=" + chr(34) + "true" + chr(34) if opened else ""} style="display: grid; place-items: center; width: 40px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 14px; {look}; {MUT}">{p.ic("smile", 17)}</button>{opened}</span>'
+    return f'<div style="display: flex; gap: 6px; margin-top: 9px">{"".join(map(pill, marks))}{plus}</div>'
+def Reactions():
+    """Six are one press away. All others are found by their name."""
+    p = Page()
+    quick = "".join(f'<button aria-label="{t}" style="display: grid; place-items: center; height: 42px; padding: 0; border: 0; border-radius: 9px; background: none; font-size: 24px; line-height: 1">{e}</button>' for e, t in zip(NEAR, NAMED_))
+    one = lambda e, t, on=False: menuline(f'<span style="width: 26px; font-size: 21px; line-height: 1; text-align: center">{e}</span>', t, kbd("Enter") if on else "", on=on, extra="min-height: 36px")
+    pop = f'<div role="dialog" aria-label="Add a reaction" style="{POP}; position: absolute; z-index: 3; left: 0; bottom: calc(100% + 7px); width: 316px; padding: 8px; font-size: 14px; color: var(--ink)"><div style="display: grid; grid-template-columns: repeat(6, 1fr)">{quick}</div><div style="display: flex; align-items: center; gap: 9px; height: 36px; margin: 7px 0 6px; padding: 0 10px; border: 1px solid var(--acc); border-radius: 8px">{p.ic("search", 16, MUT)}<span role="textbox" aria-label="Find another one by its name">sheep{CARET}</span></div>{one("🐑", "Ewe", True)}{one("🐏", "Ram")}<p style="margin: 7px 3px 0; padding: 9px 6px 3px; border-top: 1px solid var(--line); {SMALL}; line-height: 1.45; {MUT}">A reaction is only a sign. It answers no question and accepts no work.</p></div>'
+    items = happened(p)
+    def under(who_, words, what):
+        at = [i for i, x in enumerate(items) if words in x]
+        assert len(at) == 1 and items[at[0]].endswith("</div></div></li>"), f"Look for the comment of {who_} in happened() of issue.py."
+        items[at[0]] = items[at[0]][:-len("</div></li>")] + what + "</div></li>"
+    under("Distaff", "Distaff let it go, and left a handoff", reacted(p, "🙏"))
+    under("Merino", "The app can close halfway now", reacted(p, "🎉", opened=pop))
+    left = [top_(p, False, 14), means(p, False), subs(p), ties(p), files(p), activity(p, items)]
+    right = [merino(p, False), facts(p, False, when="December 18"), f'<section>{pull(p, 33, "Draft", [])}</section>']
+    return page("Reactions", p, sidebar(p, "board") + main(whole(p, crumb(p, 14, NAME(14)), left, right, False, True)))
+
+# ------------------------------------------------ A favorite goes into a folder
+def FavoriteFolder():
+    """A page is dragged from one folder of favorites into another one. The page beside it is a saved view as it was saved."""
+    p = Page()
+    side = withfavorites(p, on="view")
+    a = side.index("How claims work"); a = side.rindex("<a ", 0, a); gone = side[a:side.index("</a>", a)]
+    side = side.replace(gone, gone.replace('style="', 'style="opacity: .4; ', 1), 1)
+    b = side.index("Ideas for later"); b = side.rindex("<a ", 0, b); into = side[b:side.index("</a>", b)]
+    side = side.replace(into, into.replace('style="', 'style="background: var(--soft); --ko: var(--soft); box-shadow: inset 0 0 0 2px var(--acc); ', 1), 1)
+    held = f'<div style="position: absolute; z-index: 3; left: 88px; top: 462px; display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 13px 0 10px; border: 1px solid var(--acc); border-radius: 8px; background: var(--card); --ko: var(--card); box-shadow: 0 12px 28px rgba(10, 14, 20, .26); font-weight: 500; transform: rotate(-2deg)">{p.ic("docs", 17, "color: var(--rev)")}How claims work</div>'
+    note = f'<div role="status" style="position: absolute; z-index: 3; left: 88px; top: 506px; padding: 6px 11px; border-radius: 7px; background: var(--ink); color: var(--card); {SMALL}; font-weight: 600">Into “Ideas for later”</div>'
+    return screen("Favorites, one goes into another folder", p, side + main(viewpage(p, False)) + held + note)
+
+# ------------------------------------------------ Fields of one's own
+# icon, name, kind, what it can be, on how many issues, agents may fill it in
+FIELDS = [("tag", "How much it helps", "One choice", "A lot, Some, A little", 14, True), ("number", "Hours saved", "Number", "", 15, True), ("todo", "Show me first", "Yes or no", "", 7, False),
+          ("link", "Where to read more", "Link", "", 4, True), ("text", "Who asked for it", "Text", "", 3, False)]
+def TeamFields():
+    p = Page()
+    tabs = [("general", "General", "TeamGeneral.dc.html"), ("statuses", "Statuses", "TeamStatuses.dc.html"), ("labels", "Labels", "TeamLabels.dc.html"), ("proof", "Proof", "TeamProof.dc.html"), ("github", "GitHub", "TeamGitHub.dc.html"), ("fields", "Own fields", "TeamFields.dc.html")]
+    def one(i, ic, t, kind, of, n, may):
+        flip_ = switch(may, "").replace('role="switch"', f'role="switch" aria-label="Agents may fill in {t}"', 1)
+        what = kind + (f": {of}" if of else "")
+        return row(f'{GRIP}{p.ic(ic, 18, "color: var(--acc)")}<span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-weight: 600">{t}</span><br><span style="{SMALL}; {MUT}">{what}</span></span><a href="FlagsList.dc.html" style="width: 76px; {SMALL}; text-align: right; {MUT}">{n} issues</a><span style="width: 128px; display: flex; justify-content: center">{flip_}</span>{more(p)}', 58, i == 0)
+    head = f'<div style="display: flex; justify-content: flex-end; padding: 0 57px 6px 0; {SMALL}; {MUT}"><span style="width: 128px; text-align: center">Agents may fill it in</span></div>'
+    body = settings("Fields that you add yourself. Every issue of Nonlinear gets them, and they show in filters and in the table.", [one(i, *x) for i, x in enumerate(FIELDS)] + [adding(p, "Add a field")], "An agent never writes over something that you filled in. A field keeps its kind: if you want another kind, add a new field.", False)
+    body = body.replace('<ul style="list-style: none; margin: 0; padding: 0; border: 1px', head + '<ul style="list-style: none; margin: 0; padding: 0; border: 1px', 1)
+    return page("A team’s own fields", p, sidebar(p, "team") + main(pagehead("Settings of Nonlinear", "fields", tabs) + body))
+def IssueFields(mode="Light"):
+    """On the issue they stand by themselves, below what every issue has."""
+    p = Page()
+    opts = "".join(menuline(dot(c), t, kbd(str(i + 1)), on=i == 0) for i, (t, c) in enumerate(HELPS.items()))
+    pop = f'<div role="listbox" aria-label="How much it helps" style="{POP}; position: absolute; z-index: 3; right: calc(100% + 12px); top: 0; width: 230px"><p style="margin: 0; padding: 4px 9px 7px; font-weight: 700">How much it helps</p>{opts}{line_}{menuline(p.ic("close", 14, MUT), "Leave it empty")}</div>'
+    by = f'<span style="display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; {SMALL}; font-weight: 400; {MUT}">{p.av("Shetland", 18)}by Shetland</span>'
+    q = lambda t, v, over="": prop(t, v, over, 126)
+    empty = lambda t: value(t, empty=True)
+    rows = [q("How much it helps", value("Pick one", True, True), pop), q("Hours saved", value("4" + by)), q("Show me first", f'<span style="display: flex; align-items: center; min-height: 28px">{tick(p, True)}</span>'), q("Where to read more", value('<span style="text-decoration: underline">How claims work</span>')), q("Who asked for it", empty("Empty"))]
+    own = f'<section style="padding-top: 16px; border-top: 1px solid var(--line)"><h2 style="margin: 0 0 5px; font-size: 14px; font-weight: 700">Own fields</h2><dl style="margin: 0">{"".join(rows)}</dl></section>'
+    starts = prop("Starts on", value(p.ic("calendar", 16) + "December 21"))
+    return page("An issue with fields of your own", p, issue17(p, more=[starts], below=own), mode=mode)
+
+# ------------------------------------------------ Tabs in the smallest window
+def TabsSmall():
+    from daily import boardbody
+    p = Page()
+    mark = f'<span style="display: flex; color: var(--rev)">{p.ic("docs", 17)}</span>'
+    tabs_ = tabrow(p, [(wave("--prog", 18), "Claims and status", True), (mark, "How claims work")])
+    panel = main(projhead(p, "issues", True) + views(p, "board", True) + boardbody(p, True)).replace("margin: 8px 8px 8px 0", "margin: 0 8px 8px 0", 1)
+    return screen("Tabs, smallest window", p, sidebar(p, "board", True) + f'<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">{tabs_}{panel}</div>', True)
+
+# ------------------------------------------------ From any app: the small window, and its keys
+QUICK = ("⇧", "⌥", "⌘", "N")
+def sheet(p, title_, cards, cols, rows, mode="Light", ground="var(--side)"):
+    head = f'<h1 style="margin: 0; font-size: 22px; line-height: 1.2; font-weight: 700">{title_}</h1>'
+    grid = f'<div style="flex: 1; min-height: 0; display: grid; grid-template-columns: repeat({cols}, minmax(0, 1fr)); {rows}; gap: 30px 32px">{"".join(cards)}</div>'
+    return wrap(title_, f'<main style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 26px">{head}{grid}</main>', p, 1440, 900, f"box-sizing: border-box; height: 100vh; overflow: hidden; padding: 34px 44px; display: flex; flex-direction: column; background: {ground}", mode=mode, extra_css=CSS)
+def QuickStates(mode="Light"):
+    p = Page()
+    face = desktop(p)[3]
+    win = lambda words_, *parts: quickwindow(face, words_, *parts, place="width: 640px")
+    empty = win(f'{CARET}<span style="margin-left: 3px; {MUT}; font-weight: 500">What is it about?</span>', quickprops(p), presses((["Esc"], "Close it"), last=(QUICK, "Opens and closes it")))
+    look = win(f"linear labels{CARET}", quickprops(p), these(found(p, 34, True) + found(p, 21)), presses((["Enter"], "Open NON-34"), (["↑"], "Back to your words"), last=(["Esc"], "Keep it for later")))
+    done = win('NON-44 is added', f'<p style="margin: -6px 0 0; padding: 0 20px 20px 67px; font-size: 15px; line-height: 1.5; {MUT}">A card jumps when I drag it fast. Nobody has it yet.</p>').replace(face(34), f'<span style="flex: none; width: 34px; display: grid; place-items: center">{p.st("done", 30)}</span>', 1)
+    kept = f'<div role="alert" style="margin: 0 14px 14px; padding: 12px 12px 13px 15px; border-radius: 10px; background: var(--soft); --ko: var(--soft); display: flex; align-items: center; gap: 12px"><span style="display: flex; align-self: flex-start; padding-top: 1px; color: var(--stuck)">{p.st("stuck", 20)}</span><p style="margin: 0; flex: 1; line-height: 1.45"><strong>This isn’t saved yet.</strong><br>The disk of this Mac is full. Your words stay here.</p><button style="{SEC}">Copy it</button><button style="{PRIM}">Try again</button></div>'
+    failed = win("A card jumps when I drag it fast", quickprops(p), kept)
+    card = lambda t, note, w: f'<section style="min-width: 0; display: flex; flex-direction: column; gap: 13px"><p style="margin: 0; line-height: 1.45"><strong style="font-size: 16px">{t}</strong><br><span style="{MUT}">{note}</span></p>{w}</section>'
+    return sheet(p, "The small window, from any app", [card("Just opened", "It is over whatever you are doing, and you can type at once.", empty), card("Finding an old one", "Type a few words. An arrow key goes to what was found.", look),
+        card("Added", "You see this for a moment. Then it closes, and you are back where you were.", done), card("It couldn’t be saved", "Nothing that you typed is lost.", failed)], 2, "grid-template-rows: 1fr 1fr", mode, "var(--sel)")
+
+def bigkeys(*keys): return '<span style="display: inline-flex; gap: 8px">' + "".join(f'<kbd style="box-sizing: border-box; min-width: 46px; height: 46px; padding: 0 12px; display: grid; place-items: center; border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 10px; background: var(--card); font: inherit; font-size: 21px; font-weight: 600">{k}</kbd>' for k in keys) + "</span>"
+def KeysChoose():
+    """After the keys were picked, they have to arrive once."""
+    p = Page()
+    inner = f'''<div style="padding: 24px 26px 22px"><h2 style="margin: 0; font-size: 20px; font-weight: 700">Quick-Add shortcut</h2><p style="margin: 5px 0 0; font-size: 15px; line-height: 1.5; {MUT}">It opens a small window over any app, for a new issue.</p>
+<div style="margin: 20px 0 0; padding: 26px 20px 24px; border-radius: 12px; background: var(--well); --ko: var(--well); text-align: center">{bigkeys(*QUICK)}<p role="status" style="margin: 17px 0 0; font-size: 17px; font-weight: 700">Now press it once</p><p style="margin: 3px 0 0; {MUT}">So you know that it arrives. Another app could be using it.</p></div></div>
+<div style="display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line)"><button style="{SEC}">Choose other keys…</button><span style="flex: 1"></span><button style="{SEC}">Cancel</button><button style="{SEC}">Leave it off</button></div>'''
+    body = settings_frame(p, "prefs", "general", "General", general_body(p), right=saved(p))
+    return page("Choosing the keys for a new issue", p, body + veil(dialog("Quick-Add shortcut", 520, inner), 190))
+def KeysAnswers():
+    """What it can say to the keys that somebody presses."""
+    p = Page()
+    def card(keys_, mark, head, t, *acts):
+        return f'<li style="flex: 1; display: flex; align-items: center; gap: 22px; padding: 0 28px{"; border-top: 1px solid var(--line)" if head != "It works" else ""}"><span style="flex: none; width: 240px">{bigkeys(*keys_)}</span><div style="flex: 1; min-width: 0"><h2 style="margin: 0; display: flex; align-items: center; gap: 9px; font-size: 17px; font-weight: 700">{mark}{head}</h2><p style="margin: 3px 0 0 29px; max-width: 62ch; font-size: 15px; line-height: 1.5; text-wrap: pretty">{t}</p></div><div style="flex: none; display: flex; gap: 8px">{"".join(acts)}</div></li>'
+    b = lambda t, first=False: f'<button style="{PRIM if first else SEC}">{t}</button>'
+    no, hm = p.ic("blocked", 20, MUT), p.ic("away", 20, "color: var(--prog)")
+    cards = [card(QUICK, p.st("done", 20), "It works", "From now on it opens the small window, whichever app is in front.", b("Done", True)),
+             card(QUICK, hm, "It didn’t arrive", "15 seconds are over. Another app may be using these keys.", b("Try again"), b("Choose other keys…")),
+             card(("⌘", "Space"), no, "These keys are taken", "The Mac or another app has them already.", b("Choose other keys…")),
+             card(("⌃", "⌥", "N"), hm, "VoiceOver uses these keys", "VoiceOver is the part of the Mac that reads the screen out loud. If you never use it, you can take these keys.", b("Choose other keys…"), b("Use them anyway")),
+             card(("⇧", "N"), no, "One key is missing", "Add ⌘ or ⌃. Without one of them you could no longer type this letter.", b("Choose other keys…")),
+             card(("⏯",), no, "Not with a key for sound", "To listen for it, Nonlinear would need a strong permission of the Mac. It never asks for that.", b("Choose other keys…"))]
+    rows = f'<ul style="list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); --ko: var(--card); display: flex; flex-direction: column">{"".join(cards)}</ul>'
+    return sheet(p, "What Nonlinear says to the keys you press", [rows], 1, "grid-template-rows: 1fr")
+
 # name: (title on the canvas, how it is drawn, small)
 VW = [
  [("TableColumns", "Table: choosing its columns", TableColumns, False), ("TableCell", "Table: one cell for several issues", TableCell, False)],
@@ -180,4 +340,8 @@ VW = [
  [("TimelineWeek", "Timeline: weeks", TimelineWeek, False), ("TimelineQuarter", "Timeline: a quarter and more", TimelineQuarter, False), ("TimelineWeekDark", "Timeline: weeks, dark", lambda: TimelineWeek("Dark"), False), ("TimelineSmall", "Timeline, smallest window", TimelineSmall, True)],
  [("MapBig", "Map: a piece that is too big, and an issue of another team", MapBig, False), ("MapBigDark", "Map: a piece that is too big, dark", lambda: MapBig("Dark"), False), ("MapSmall", "Map, smallest window", MapSmall, True)],
  [("ViewsEmpty", "Table, calendar, timeline and map while they are empty", ViewsEmpty, False)],
+ [("Snooze", "Snoozing an issue: until when", Snooze, False), ("Snoozed", "An issue that is snoozed", Snoozed, False), ("SnoozedList", "All that is snoozed", SnoozedList, False), ("SnoozeDark", "Snoozing an issue, dark", lambda: Snooze("Dark"), False), ("SnoozeSmall", "Snoozing an issue that an agent has, smallest window", SnoozeSmall, True)],
+ [("Reactions", "Reactions: six at once, all others by name", Reactions, False), ("FavoriteFolder", "Favorites: one goes into another folder", FavoriteFolder, False), ("TabsSmall", "Tabs, two of them pinned, smallest window", TabsSmall, True)],
+ [("TeamFields", "A team’s own fields", TeamFields, False), ("IssueFields", "Own fields on an issue", IssueFields, False), ("IssueFieldsDark", "Own fields on an issue, dark", lambda: IssueFields("Dark"), False)],
+ [("QuickStates", "The small window from any app: empty, finding, added, not saved", QuickStates, False), ("KeysChoose", "Choosing the keys for the small window", KeysChoose, False), ("KeysAnswers", "What it says to the keys", KeysAnswers, False), ("QuickStatesDark", "The small window from any app, dark", lambda: QuickStates("Dark"), False)],
 ]

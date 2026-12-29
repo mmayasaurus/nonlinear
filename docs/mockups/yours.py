@@ -40,11 +40,11 @@ I.update({
 })
 
 FAMS = ["Inter", "Lexend", "Nunito", "Literata", "Shantell Sans", "JetBrains Mono"]
-def screen(name, p, body, small=False, look="", mode="Light", icons="Pencil", fonts=False, extra=""):
+def screen(name, p, body, small=False, look="", mode="Light", icons="Pencil", fonts=(), extra=""):
     """One drawing. `look`: a palette of this file, for the whole window."""
     h = wrap(name, body, p, *((960, 640) if small else (1440, 900)), WINDOW, mode=mode, icons=icons, extra_css=CSS + extra)
     if look: h = h.replace('class="nl {{t}}"', f'class="nl t-{look}"')
-    if fonts: h = h.replace("css2?family=Atkinson", "css2?" + "".join(f"family={f.replace(' ', '+')}:wght@400;500;600;700&amp;" for f in FAMS) + "family=Atkinson", 1)
+    if fonts: h = h.replace("css2?family=Atkinson", "css2?" + "".join(f"family={f.replace(' ', '+')}:wght@400;500;600;700&amp;" for f in (FAMS if fonts is True else fonts)) + "family=Atkinson", 1)
     return h
 
 # ------------------------------------------------ Appearance
@@ -79,20 +79,24 @@ def preview(p, note=""):
 <div style="padding: 11px 14px; border-radius: 9px; background: var(--soft); line-height: 1.45"><strong>Jacob asks:</strong> keep closed issues for a day, or for a week?</div>
 <div style="display: flex; align-items: center; gap: 8px"><button style="{PRIM}">{p.ic("send", 16)}Answer</button><button style="{SEC}">Later</button><span style="margin-left: auto; font-weight: 600; color: var(--acc)">Open the issue</span></div></div></section>'''
 
+def well(k, t, color, warn=False):
+    """One color to press."""
+    on = k == "acc"
+    warn = '<svg width="16" height="16" viewBox="0 0 24 24" role="img" aria-label="Hard to read" style="flex: none; color: #B3372F; --ko: #FFFFFF"><use href="#st-stuck"></use></svg>' if warn else ""
+    return f'<button aria-pressed="{"true" if on else "false"}" style="display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 10px 0 6px; border: {"2px solid var(--ink)" if on else "1px solid var(--line)"}; box-sizing: border-box; border-radius: 9px; background: var(--card); text-align: left; font-weight: 500; white-space: nowrap"><span style="flex: none; width: 26px; height: 26px; border-radius: 6px; background: {color}; box-shadow: inset 0 0 0 1px rgba(10, 14, 20, .16)"></span><span style="flex: 1">{t}</span>{warn}</button>'
+TILES = [("Fleece", "fleece"), ("Black Sheep", "sheep"), ("Indigo", "indigo"), ("Madder", "madder"), ("Marigold", "gold"), ("Sea Glass", "sea"), ("Rainy Sunday", "own")]
+def tiles_(p, saved_=()):
+    """`saved_`: more looks of one's own, each with its star."""
+    return f'<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px">{"".join(tile(p, n, k, k == "own", k == "own") for n, k in TILES)}{"".join(tile(p, n, k, False, True) for n, k in saved_)}</div>'
 def LookColors(state="good"):
     """`state`: "good", "faint" (three colors can't be read), "fixed" (after the button)."""
     p = Page(); p.st("done"); p.st("stuck")
     pal = dict(zip(KEYS, (FAINT if state == "faint" else MORE["own-l"]).split()))
     was = dict(zip(KEYS, FAINT.split()))
     least = min(contrast(pal["acc"], pal[g]) for g in ("side", "panel", "card", "well"))  # 4.5 is needed
-    tiles = [("Fleece", "fleece"), ("Black Sheep", "sheep"), ("Indigo", "indigo"), ("Madder", "madder"), ("Marigold", "gold"), ("Sea Glass", "sea"), ("Rainy Sunday", "own")]
-    themes = f'<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px">{"".join(tile(p, n, k, k == "own", k == "own") for n, k in tiles)}</div>'
+    themes = tiles_(p)
     bad = ("acc", "prog", "done") if state == "faint" else ()
-    def well(k, t):
-        on = k == "acc"
-        warn = '<svg width="16" height="16" viewBox="0 0 24 24" role="img" aria-label="Hard to read" style="flex: none; color: #B3372F; --ko: #FFFFFF"><use href="#st-stuck"></use></svg>' if k in bad else ""
-        return f'<button aria-pressed="{"true" if on else "false"}" style="display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 10px 0 6px; border: {"2px solid var(--ink)" if on else "1px solid var(--line)"}; box-sizing: border-box; border-radius: 9px; background: var(--card); text-align: left; font-weight: 500; white-space: nowrap"><span style="flex: none; width: 26px; height: 26px; border-radius: 6px; background: {pal[k]}; box-shadow: inset 0 0 0 1px rgba(10, 14, 20, .16)"></span><span style="flex: 1">{t}</span>{warn}</button>'
-    wells = f'<div style="flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 8px">{"".join(well(*w) for w in WELLS)}<button style="{QUIET}; height: 40px">{p.ic("undo", 16, "margin-right: 7px")}Back to the theme</button></div>'
+    wells = f'<div style="flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 8px">{"".join(well(k, t, pal[k], k in bad) for k, t in WELLS)}<button style="{QUIET}; height: 40px">{p.ic("undo", 16, "margin-right: 7px")}Back to the theme</button></div>'
     pick_ = picker(pal["acc"], "#6A00FF", *((37, 7, 72.5, f"Too pale for words: {least:.1f} to 1", False) if state == "faint" else (60, 27, 72.5, f"Easy to read: {least:.1f} to 1", True)))
     if state == "faint":
         # Always in the colors of Fleece, so that it can be read whatever somebody picked.
@@ -109,24 +113,32 @@ def LookColors(state="good"):
 
 # ------------------------------------------------ Fonts
 FF_ = {"Atkinson": "'Atkinson Hyperlegible Next', sans-serif", "Inter": "Inter, sans-serif", "Lexend": "Lexend, sans-serif", "Nunito": "Nunito, sans-serif", "Literata": "Literata, Georgia, serif", "Shantell Sans": "'Shantell Sans', cursive", "JetBrains Mono": "'JetBrains Mono', monospace"}
-def LookFonts():
-    p = Page()
-    parts = [("Headings", "Shantell Sans", "Claims and status", 21, 700), ("Sidebar and menus", "Nunito", "Waiting on you", 16, 600), ("Issue lists and cards", "Same", "Two agents can’t claim the same issue", 16, 500), ("Docs and messages", "Literata", "A quiet agent gives its issue back.", 17, 400), ("Buttons", "Lexend", "Start with a brief", 15, 600), ("Code and files", "JetBrains Mono", "claim NON-14", 15, 500)]
+PARTS = [("Headings", "Shantell Sans", "Claims and status", 21, 700), ("Sidebar and menus", "Nunito", "Waiting on you", 16, 600), ("Issue lists and cards", "Same", "Two agents can’t claim the same issue", 16, 500), ("Docs and messages", "Literata", "A quiet agent gives its issue back.", 17, 400), ("Buttons", "Lexend", "Start with a brief", 15, 600), ("Code and files", "JetBrains Mono", "claim NON-14", 15, 500)]
+def fontlines(p, open_, small=False, over=""):
+    """`open_`: the part whose font is being chosen. `over`: the list, where it hangs at its button."""
     def one(i, t, f, words, size, weight):
         fam = FF_["Atkinson" if f == "Same" else f]
-        on = t == "Docs and messages"
+        on = t == open_
         name = f'<span style="{MUT}; font-weight: 500">Same as the whole app</span>' if f == "Same" else f'<span style="font-family: {fam}; font-weight: 600">{f}</span>'
-        return f'<li style="display: grid; grid-template-columns: 166px 1fr 212px; align-items: center; gap: 14px; min-height: 58px; padding: 0 10px 0 16px{"; border-top: 1px solid var(--line)" if i else ""}"><span style="font-weight: 600">{t}</span><span style="min-width: 0; font-family: {fam}; font-size: {size}px; font-weight: {weight}; line-height: 1.25">{words}</span><button aria-haspopup="listbox" aria-expanded="{"true" if on else "false"}" style="display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 9px 0 11px; border: 1px solid var(--{"acc" if on else "line"}); border-radius: 7px; background: {"var(--sel)" if on else "none"}; white-space: nowrap">{name}{DOWN(p, 14)}</button></li>'
-    whole = f'<div style="display: flex; align-items: center; gap: 12px; margin-bottom: 18px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); --ko: var(--card)"><span style="flex: none; font-size: 34px; font-weight: 700; line-height: 1">Aa</span><span style="flex: 1; line-height: 1.4"><strong style="font-size: 16px">Whole app</strong><br><span style="{MUT}">Made to be easy to read: 0 and O, 1 and l look different.</span></span><button style="{SEC}">Atkinson Hyperlegible Next{DOWN(p, 14)}</button></div>'
-    lines = f'<h2 style="margin: 0; font-size: 16px; font-weight: 700">Different in some parts</h2><p style="margin: 1px 0 10px; {MUT}">Leave a part alone, and it goes with the whole app.</p><ul style="list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 11px; background: var(--card); --ko: var(--card)">{"".join(one(i, *x) for i, x in enumerate(parts))}</ul><button style="{QUIET}; margin: 8px 0 0 -9px">{p.ic("undo", 16, "margin-right: 7px")}One font everywhere</button>'
-    fonts = [("Literata", "Literata"), ("Atkinson Hyperlegible Next", "Atkinson"), ("Inter", "Inter"), ("Lexend", "Lexend"), ("Nunito", "Nunito"), ("Shantell Sans", "Shantell Sans")]
+        return f'<li style="display: grid; grid-template-columns: 166px 1fr 212px; align-items: center; gap: 14px; min-height: {50 if small else 58}px{"; position: relative" if on and over else ""}; padding: 0 10px 0 16px{"; border-top: 1px solid var(--line)" if i else ""}"><span style="font-weight: 600">{t}</span><span style="min-width: 0; font-family: {fam}; font-size: {size}px; font-weight: {weight}; line-height: 1.25">{words}</span><button aria-haspopup="listbox" aria-expanded="{"true" if on else "false"}" style="display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 9px 0 11px; border: 1px solid var(--{"acc" if on else "line"}); border-radius: 7px; background: {"var(--sel)" if on else "none"}; white-space: nowrap">{name}{DOWN(p, 14)}</button>{over if on else ""}</li>'
+    look = "border: 1px solid var(--acc); background: var(--sel); --ko: var(--sel)"
+    whole = f'<div style="display: flex; align-items: center; gap: 12px; margin-bottom: {12 if small else 18}px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); --ko: var(--card)"><span style="flex: none; font-size: 34px; font-weight: 700; line-height: 1">Aa</span><span style="flex: 1; line-height: 1.4"><strong style="font-size: 16px">Whole app</strong><br><span style="{MUT}">Made to be easy to read: 0 and O, 1 and l look different.</span></span><button style="{SEC.replace("border: 1px solid var(--line); background: var(--card); --ko: var(--card)", look) if open_ == "Whole app" else SEC}">Atkinson Hyperlegible Next{DOWN(p, 14)}</button></div>'
+    lines = f'<h2 style="margin: 0; font-size: 16px; font-weight: 700">Different in some parts</h2><p style="margin: 1px 0 10px; {MUT}">Leave a part alone, and it goes with the whole app.</p><ul style="list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 11px; background: var(--card); --ko: var(--card)">{"".join(one(i, *x) for i, x in enumerate(PARTS))}</ul><button style="{QUIET}; margin: 8px 0 0 -9px">{p.ic("undo", 16, "margin-right: 7px")}One font everywhere</button>'
+    return whole + lines
+BUILT = [("Literata", "Literata"), ("Atkinson Hyperlegible Next", "Atkinson"), ("Inter", "Inter"), ("Lexend", "Lexend"), ("Nunito", "Nunito"), ("Shantell Sans", "Shantell Sans")]
+def fontlist(p, what, fonts=BUILT, last="", place="width: 100%"):
+    """The fonts to choose from, the one that is on first. `last`: what stands before one's own."""
     opts = "".join(menuline(f'<span style="display: flex; width: 16px">{p.ic("check", 16, "color: var(--acc)") if i == 0 else ""}</span>', f'<span style="font-family: {FF_[k]}; font-size: 16px">{n}</span>', on=i == 0, extra="min-height: 33px") for i, (n, k) in enumerate(fonts))
     mine = menuline('<span style="width: 16px"></span>', '<span style="font-family: \'Snell Roundhand\', cursive; font-size: 20px; line-height: 1">Grandma’s Hand</span>', f'<span style="font-size: 13px; {MUT}">yours</span>', extra="min-height: 33px")
-    menu = f'<div role="listbox" aria-label="Font for docs and messages" style="{POP}; width: 100%"><p style="margin: 2px 9px 7px; font-weight: 700">Font for docs and messages</p>{opts}<div style="margin: 6px 4px; border-top: 1px solid var(--line)"></div>{mine}</div>'
-    drop = f'<div style="margin-top: 16px; padding: 16px 18px; border: 2px dashed var(--line); border-radius: 12px; background: var(--well); --ko: var(--well); text-align: center; line-height: 1.45"><span style="display: inline-flex; {MUT}">{p.ic("file", 26)}</span><p style="margin: 6px 0 12px"><strong style="font-size: 15px">Drop a font file here</strong><br><span style="{MUT}">TTF or OTF, up to 20 MB. Kept with your other files.</span></p><button style="{SEC}">{p.ic("plus", 16)}Add a font file…</button><p style="margin: 11px 0 0; font-size: 13px; {MUT}">Only add fonts you may use.</p></div>'
+    return f'<div role="listbox" aria-label="Font for {what}" style="{POP}; {place}"><p style="margin: 2px 9px 7px; font-weight: 700">Font for {what}</p>{opts}<div style="margin: 6px 4px; border-top: 1px solid var(--line)"></div>{last}{mine}</div>'
+def dropzone(p):
+    return f'<div style="margin-top: 16px; padding: 16px 18px; border: 2px dashed var(--line); border-radius: 12px; background: var(--well); --ko: var(--well); text-align: center; line-height: 1.45"><span style="display: inline-flex; {MUT}">{p.ic("file", 26)}</span><p style="margin: 6px 0 12px"><strong style="font-size: 15px">Drop a font file here</strong><br><span style="{MUT}">TTF or OTF, up to 20 MB. Kept with your other files.</span></p><button style="{SEC}">{p.ic("plus", 16)}Add a font file…</button><p style="margin: 11px 0 0; font-size: 13px; {MUT}">Only add fonts you may use.</p></div>'
+def LookFonts():
+    p = Page()
+    left, menu, drop = fontlines(p, "Docs and messages"), fontlist(p, "docs and messages"), dropzone(p)
     doc = f'<div style="margin-top: 16px; padding: 16px 18px 17px; border: 1px solid var(--line); border-radius: 12px; background: var(--card)"><p style="margin: 0 0 3px; font-size: 13px; {MUT}">Together it looks like this</p><h3 style="margin: 0; font-family: {FF_["Shantell Sans"]}; font-size: 22px; font-weight: 700; line-height: 1.3">How claims work</h3><p style="margin: 5px 0 11px; font-family: {FF_["Literata"]}; font-size: 15px; line-height: 1.55">An agent that goes quiet for 30 minutes gives its issue back, so nothing stays stuck with someone who has left.</p><button style="{PRIM}; font-family: {FF_["Lexend"]}">Start with a brief</button></div>'
     body = sidebar(p, "prefs").replace('<nav aria-label="Main" style="', f'<nav aria-label="Main" style="font-family: {FF_["Nunito"]}; ', 1)
-    body += main(lookhead(p, "fonts", "Fleece, changed") + f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; gap: 26px; padding: 18px 26px 0"><div style="flex: 1; min-width: 0">{whole}{lines}</div><div style="flex: none; width: 372px">{menu}{drop}{doc}</div></div>')
+    body += main(lookhead(p, "fonts", "Fleece, changed") + f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; gap: 26px; padding: 18px 26px 0"><div style="flex: 1; min-width: 0">{left}</div><div style="flex: none; width: 372px">{menu}{drop}{doc}</div></div>')
     return screen("Appearance: a font for each part", p, body, fonts=True)
 
 # ------------------------------------------------ Three icon sets on the real sidebar
@@ -207,7 +219,7 @@ def monthgrid(p, dues=DUES, bands=BANDS, now=26, late_on=24, aim=33, opened=0, o
             num = f'<span style="display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 4px; box-sizing: border-box; border-radius: 11px; {look}; font-size: 13px">{"Jan " if d == 32 else ""}{real}</span>'
             late = '<span style="font-size: 13px; font-weight: 600; color: var(--prog)">2 late</span>' if d == late_on else ""
             room = '<span style="flex: none; height: 20px"></span>' if w in bands else ""
-            rest = f'<button {"aria-expanded=" + chr(34) + "true" + chr(34) + " " if d == opened else ""}style="align-self: flex-start; height: 20px; margin-left: 1px; padding: 0 5px; border: 0; border-radius: 5px; background: {"var(--sel)" if d == opened else "none"}; font-size: 13px; font-weight: 600; color: var(--acc)">{more} more</button>' if more else ""
+            rest = f'<button {"aria-expanded=" + chr(34) + "true" + chr(34) + " " if d == opened else ""}style="align-self: flex-start; height: 20px; margin-left: 1px; padding: 0 5px; border: 0; border-radius: 5px; background: {"var(--sel)" if d == opened else "none"}; font-size: 13px; font-weight: 600; color: var(--{"ink" if d == opened else "acc"})">{more} more</button>' if more else ""
             drop = '<span style="margin: 2px 3px 0; padding: 4px 7px; border-radius: 6px; font-size: 13px; font-weight: 600; background: var(--soft)">Due January 2</span>' if here else ""
             ground = f"background: var(--{'well' if far else 'panel'})"
             cells.append(f'<div role="gridcell" aria-label="{"January" if d > 31 else "November" if d < 1 else "December"} {real}" style="min-width: 0; box-sizing: border-box; padding: 4px 4px 0; display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--line){"; border-left: 1px solid var(--line)" if i else ""}; {ground}"><span style="flex: none; display: flex; align-items: center; justify-content: space-between; padding-right: 3px; height: 22px">{num}{late}</span>{room}{"".join(one(n, len(ns) < 3) for n in show)}{rest}{drop}</div>')
@@ -433,18 +445,22 @@ def ViewNew():
     rules = f'<div style="display: flex; align-items: center; gap: 8px; padding: 0 18px 12px">{rule_(p, p.ic("flag", 15), "Flag", "is", "one of 5")}<button style="{QUIET}; height: 30px; gap: 6px; color: var(--acc); font-weight: 600">{p.ic("star", 16)}Save as a view</button></div>'
     return screen("Saving a view", p, sidebar(p, "list") + main(head + views(p, "list") + rules + listbody(p, only=MORNING, every=True)) + veil(dialog("Save this view", 560, d), 150))
 
-def Tabs():
-    p = Page()
+def tabrow(p, tabs_, menu=""):
+    """The row of open pages, two of them pinned. `tabs_`: (mark, name, where one is, being asked about)."""
     way = lambda l, w, off=False: f'<button aria-label="{l}" style="width: 28px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: none; {MUT}{"; opacity: .4" if off else ""}"><span style="display: flex; transform: rotate({w}deg)">{p.ic("chevron", 17)}</span></button>'
     pinned = lambda ic, l, n="": f'<a role="tab" aria-label="{l}, pinned" style="flex: none; position: relative; display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px; border-radius: 8px">{p.ic(ic, 18)}{f"<span style=\"min-width: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 9px; background: var(--acc); color: var(--onacc); font-size: 13px; font-weight: 700; line-height: 18px; text-align: center\">{n}</span>" if n else ""}</a>'
     def tab(lead, t, on=False, asked=False):
         look = "background: var(--panel); --ko: var(--panel); box-shadow: 0 0 0 1px var(--line); font-weight: 600" if on else "background: var(--sel); --ko: var(--sel)" if asked else ""
         return f'<a role="tab" aria-selected="{"true" if on else "false"}" style="flex: 0 1 226px; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; box-sizing: border-box; padding: 0 6px 0 11px; border-radius: 8px; {look}">{lead}<span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{t}</span><span aria-label="Close" style="display: grid; place-items: center; width: 22px; height: 22px; {MUT}{"" if on or asked else "; opacity: 0"}">{p.ic("close", 13)}</span></a>'
+    return f'<div role="tablist" aria-label="Open pages" style="--ko: var(--side); position: relative; flex: none; display: flex; align-items: center; gap: 4px; height: 46px; padding: 4px 8px 0 0">{way("Back", 180)}{way("Forward", 0, True)}<span style="width: 4px"></span>{pinned("waiting", "Waiting on you", "4")}{pinned("calendar", "Calendar")}<span style="flex: none; width: 1px; height: 20px; margin: 0 5px; background: var(--line)"></span>{"".join(tab(*t) for t in tabs_)}<button aria-label="New tab" style="flex: none; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: none; {MUT}">{p.ic("plus", 18)}</button>{menu}</div>'
+def Tabs():
+    p = Page()
     m = lambda ic, t, keys=(), on=False: menuline(p.ic(ic, 17), t, kbd(*keys) if keys else "", on=on)
     line_ = '<div style="margin: 5px 4px; border-top: 1px solid var(--line)"></div>'
     menu = f'<div role="menu" aria-label="NON-21" style="{POP}; position: absolute; z-index: 3; left: 424px; top: 46px; width: 316px">{m("pin", "Pin it at the left", on=True)}{m("link", "Copy its link")}{m("mac", "Open it in a window of its own")}{line_}{m("close", "Close it", ("⌘", "W"))}{m("several", "Close the others")}{line_}{m("undo", "Bring back the last one", ("⇧", "⌘", "T"))}</div>'
+    for ic in ("chevron", "waiting", "calendar"): p.ic(ic)  # an icon is listed where it first comes up, and these come before the tabs
     mark = lambda ic, c: f'<span style="display: flex; color: var({c})">{p.ic(ic, 17)}</span>'
-    row_ = f'<div role="tablist" aria-label="Open pages" style="--ko: var(--side); position: relative; flex: none; display: flex; align-items: center; gap: 4px; height: 46px; padding: 4px 8px 0 0">{way("Back", 180)}{way("Forward", 0, True)}<span style="width: 4px"></span>{pinned("waiting", "Waiting on you", "4")}{pinned("calendar", "Calendar")}<span style="flex: none; width: 1px; height: 20px; margin: 0 5px; background: var(--line)"></span>{tab(wave("--prog", 18), "Claims and status", True)}{tab(p.st("stuck", 17), "NON-21 " + NAME(21), asked=True)}{tab(mark("docs", "--rev"), "How claims work")}{tab(mark("sun", "--prog"), "Needs me today")}<button aria-label="New tab" style="flex: none; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: none; {MUT}">{p.ic("plus", 18)}</button>{menu}</div>'
+    row_ = tabrow(p, [(wave("--prog", 18), "Claims and status", True), (p.st("stuck", 17), "NON-21 " + NAME(21), False, True), (mark("docs", "--rev"), "How claims work"), (mark("sun", "--prog"), "Needs me today")], menu)
     panel = main(projhead(p, "issues") + views(p, "board") + boardbody(p)).replace("margin: 8px 8px 8px 0", "margin: 0 8px 8px 0", 1)
     return screen("Tabs, two of them pinned", p, withfavorites(p, "board") + f'<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">{row_}{panel}</div>')
 
@@ -459,14 +475,25 @@ def MenuBarWaiting():
     menu = f'<span role="menu" aria-label="Nonlinear" style="--ko: var(--card); position: absolute; z-index: 3; top: 30px; right: -40px; width: 412px; box-sizing: border-box; padding: 6px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); box-shadow: 0 14px 40px rgba(10, 14, 20, .28); font-weight: 400">{label("7 agents are working")}{line_}{label("Waiting on you")}{item("NON-21: Keep trying, or hand it over?", "waiting", on=True)}{item("NON-15: Keep closed issues for a day, or a week?", "waiting")}{item("NON-9: Which of these three pencils is right?", "waiting")}{item("NON-6: Look at it, and say whether it is done", "seal")}{line_}{label("New in your inbox")}{item("NON-34: Niddy has been quiet for 2 hours", "quiet")}{item("NON-20: Finished, and it needs a check", "inbox")}{item("NON-12: Pull request 31 is open", "pr")}{item("NON-14: Merino wrote a comment", "comment")}{item("NON-3: Bobbin is checking it", "seal")}{item("And 7 more…", "more")}{line_}{item("New issue", "write", "⇧⌥⌘N")}{item("Open Nonlinear", "home")}{line_}{item("Quit Nonlinear", right="⌘Q")}</span>'
     menubar, app, dock, _ = desktop(p, menu)
     return wrap("The menu bar’s list", app + dock + menubar, p, 960, 640, WINDOW + "; background: var(--sel)", extra_css=CSS)
+def found(p, n, on=False):
+    """An issue in the small window. `on`: the one that the arrow keys are at."""
+    has = HAS_.get(n)
+    look = "; background: var(--sel); --ko: var(--sel)" if on else ""
+    return f'<a style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 7px{look}">{p.st(KIND(n), 17)}<span style="font-size: 13px; {MUT}">NON-{n}</span><span style="flex: 1; min-width: 0; font-weight: 500">{NAME(n)}</span>{p.av(has, 20) if has else ""}</a>'
+def presses(*some, last=()):
+    """What the keys do, in one line. `last`: the one at the right edge."""
+    key = lambda k, t: f'<span style="display: inline-flex; align-items: center; gap: 7px">{kbd(*k)}{t}</span>'
+    end = f'<span style="margin-left: auto">{key(*last)}</span>' if last else ""
+    return f'<p style="margin: 0; display: flex; align-items: center; gap: 20px; padding: 11px 20px 12px; border-top: 1px solid var(--line); font-size: 13px; {MUT}">{"".join(key(*x) for x in some)}{end}</p>'
+def quickprops(p):
+    return f'<div style="display: flex; gap: 7px; padding: 0 20px 16px 67px">{pick(wave("--prog", 16), "Claims and status")}{pick(p.pri("medium", 15), "Medium")}{pick(p.ic("nobody", 15), "Nobody yet", False)}{pick(p.ic("tag", 15), "Label", False)}</div>'
+def these(rows): return f'<div style="padding: 11px 10px 10px; border-top: 1px solid var(--line)"><p style="margin: 0 0 4px; padding: 0 10px; font-size: 13px; font-weight: 600; {MUT}">Is it one of these?</p>{rows}</div>'
+def quickwindow(face, words, *parts, place="position: absolute; z-index: 2; left: 50%; top: 112px; transform: translateX(-50%); width: 640px"):
+    return f'<section role="dialog" aria-label="New issue" style="--ko: var(--card); {place}; box-sizing: border-box; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: 0 24px 64px rgba(10, 14, 20, .3)"><div style="display: flex; align-items: center; gap: 13px; padding: 18px 18px 12px 20px">{face(34)}<span role="textbox" aria-label="What is it about?" style="flex: 1; font-size: 20px; font-weight: 600; line-height: 1.3">{words}</span></div>{"".join(parts)}</section>'
 def QuickAdd():
     p = Page()
     menubar, app, dock, face = desktop(p)
-    def found(n, on=False):
-        has = HAS_.get(n)
-        return f'<a style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 7px">{p.st(KIND(n), 17)}<span style="font-size: 13px; {MUT}">NON-{n}</span><span style="flex: 1; min-width: 0; font-weight: 500">{NAME(n)}</span>{p.av(has, 20) if has else ""}</a>'
-    key = lambda k, t: f'<span style="display: inline-flex; align-items: center; gap: 7px">{kbd(*k)}{t}</span>'
-    win = f'<section role="dialog" aria-label="New issue" style="--ko: var(--card); position: absolute; z-index: 2; left: 50%; top: 112px; transform: translateX(-50%); width: 640px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: 0 24px 64px rgba(10, 14, 20, .3)"><div style="display: flex; align-items: center; gap: 13px; padding: 18px 18px 12px 20px">{face(34)}<span role="textbox" aria-label="What is it about?" style="flex: 1; font-size: 20px; font-weight: 600; line-height: 1.3">A card jumps when I drag it fast{CARET}</span></div><div style="display: flex; gap: 7px; padding: 0 20px 16px 67px">{pick(wave("--prog", 16), "Claims and status")}{pick(p.pri("medium", 15), "Medium")}{pick(p.ic("nobody", 15), "Nobody yet", False)}{pick(p.ic("tag", 15), "Label", False)}</div><div style="padding: 11px 10px 10px; border-top: 1px solid var(--line)"><p style="margin: 0 0 4px; padding: 0 10px; font-size: 13px; font-weight: 600; {MUT}">Is it one of these?</p>{found(12)}{found(37)}</div><p style="margin: 0; display: flex; align-items: center; gap: 20px; padding: 11px 20px 12px; border-top: 1px solid var(--line); font-size: 13px; {MUT}">{key(["Enter"], "Add it")}{key(["⌘", "Enter"], "Add and open it")}{key(["↓"], "Open one of these")}<span style="margin-left: auto">{key(["Esc"], "Keep it for later")}</span></p></section>'
+    win = quickwindow(face, f"A card jumps when I drag it fast{CARET}", quickprops(p), these(found(p, 12) + found(p, 37)), presses((["Enter"], "Add it"), (["⌘", "Enter"], "Add and open it"), (["↓"], "Open one of these"), last=(["Esc"], "Keep it for later")))
     return wrap("A new issue, from any app", app + dock + menubar + win, p, 960, 640, WINDOW + "; background: var(--sel)", extra_css=CSS)
 
 
@@ -481,4 +508,116 @@ Y = [
  [("PlanMap", "Map: what waits for what, with the longest chain", PlanMap, False), ("PlanMapDark", "Map, dark", dark("PlanMap", "Map, dark"), False)],
  [("SavedView", "A saved view that was changed, and favorites in folders", SavedView, False), ("ViewNew", "Saving a view, with a picture and a color", ViewNew, False), ("Tabs", "Tabs, two of them pinned", Tabs, False)],
  [("MenuBarWaiting", "The menu bar’s list of what is waiting", MenuBarWaiting, True), ("QuickAdd", "A new issue, from any app on the Mac", QuickAdd, True)],
+]
+
+# ------------------------------------------------ The rest of Appearance (set views). Not approved yet
+# Settings have their list at the left now, so these stand in that frame. The three pages, their names and their parts are the approved ones.
+def lookframe(p, on, look, inner, small=False, menu="", over=""):
+    """`menu`: the list of looks, open under its button. `over`: what else lies over the page."""
+    import settings_list as sl  # it reads this file first, so it can't be read at the top
+    tab = lambda k, ic, t, to: f'<a href="{to}.dc.html" {"aria-current=" + chr(34) + "page" + chr(34) if k == on else ""} style="display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 {10 if small else 13}px; border-radius: 7px; white-space: nowrap; {"background: var(--card); --ko: var(--card); box-shadow: 0 0 0 1px var(--line); font-weight: 600" if k == on else MUT}">{p.ic(ic, 17)}{t}</a>'
+    look_ = f'<span style="position: relative"><button aria-haspopup="dialog" aria-expanded="{"true" if menu else "false"}" style="{SEC}{"; background: var(--sel); --ko: var(--sel)" if menu else ""}">{look}{DOWN(p, 14)}</button>{menu}</span>'
+    right = look_ if small else f'<span style="{MUT}">Your look</span>{look_}<button style="{SEC}">{p.ic("plus", 16)}Save this look…</button>'
+    pad = "12px 18px 0" if small else "14px 26px 0"
+    bar = f'<div style="display: flex; align-items: center; gap: 12px; padding: {pad}"><div style="--ko: var(--well); display: flex; gap: 2px; margin-right: auto; padding: 2px; border-radius: 9px; background: var(--well)">{tab("colors", "brush", "Theme and colors", "LookColors")}{tab("fonts", "text", "Fonts", "LookFonts")}{tab("icons", "star", "Icons and rows", "LookIcons")}</div>{right}</div>'
+    return sl.settings_frame(p, "prefs", "appearance", "Appearance", bar + inner, right=saved(p), small=small, show_thumb=(4, 240) if small else None) + over
+def section_(t, note, right="", inner=""):
+    return f'<section><div style="display: flex; align-items: center; justify-content: space-between; min-height: 30px"><h2 style="margin: 0; font-size: 16px; font-weight: 700">{t}</h2>{right}</div><p style="margin: 1px 0 10px; {MUT}">{note}</p>{inner}</section>'
+def owncolors(p, k, small=False, side="light"):
+    """The nine colors of one side of Rainy Sunday."""
+    pal = dict(zip(KEYS, MORE[k].split()))
+    back = f'<button style="{QUIET}; height: 40px">{p.ic("undo", 16, "margin-right: 7px")}Back to the theme</button>'
+    grid = f'<div style="flex: 1; min-width: 0; display: grid; grid-template-columns: repeat({4 if small else 2}, 1fr); align-content: start; gap: 8px">{"".join(well(x, t, pal[x]) for x, t in WELLS)}{back}</div>'
+    least = min(contrast(pal["acc"], pal[g]) for g in ("side", "panel", "card", "well"))
+    return grid, pal, least
+FINE = lambda p: f'<p role="status" style="margin: 14px 0 0; display: flex; align-items: center; gap: 9px; font-weight: 600; color: var(--done)">{p.st("done", 18)}Everything is easy to read, on every ground.</p>'
+STARS = "Every theme has a light and a dark side. A star means that you made it."
+def LookDarkSide():
+    """The window is light, and somebody changes the dark side. The small piece of the app at the right shows it."""
+    p = Page(); p.st("done"); p.st("stuck")
+    grid, pal, least = owncolors(p, "own-d")
+    pick_ = picker(pal["acc"], "#4300FF", 37, 6, 71, f"Easy to read: {least:.1f} to 1", True)
+    mine = section_("Your own colors", "You change the dark side of Rainy Sunday. Your window stays light.", seg(p, "Dark side", "Light side", "Dark side"), f'<div style="display: flex; gap: 12px">{grid}{pick_}</div>{FINE(p)}')
+    theme_ = section_("Theme", STARS, seg(p, "Light", "Light", "Dark", "Match this Mac"), tiles_(p))
+    show = preview(p).replace('aria-label="How it looks" style="', 'aria-label="How the dark side looks" class="t-own-d" style="color: var(--ink); ', 1)
+    right = f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 9px"><p style="margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 600">{p.ic("moon", 17)}This is the dark side</p><div style="display: flex">{show}</div></div>'
+    inner = f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; gap: 30px; padding: 18px 26px 0"><div style="flex: none; width: 640px; display: flex; flex-direction: column; gap: 22px">{theme_}{mine}</div>{right}</div>'
+    return screen("Appearance: the dark side, while the window is light", p, lookframe(p, "colors", "Rainy Sunday", inner), look="own-l")
+
+# name, its two sides, when it was saved
+LOOKS = [("Rainy Sunday", "own", "Your own colors"), ("Paper and ink", "sheep", "Literata for docs, tight rows"), ("Night shift", "indigo", "Yarn icons")]
+def lookslist(p, open_="", rename="", without=()):
+    """Your saved looks. `open_`: whose menu is open. `rename`: which one gets another name."""
+    def one(n, k, note):
+        on = n == "Rainy Sunday"
+        pic = f'<span aria-hidden="true" style="flex: none; display: flex; width: 74px; height: 42px; border-radius: 7px; overflow: hidden; box-shadow: 0 0 0 1px var(--line)"><span class="t-{k}-l" style="flex: 1; display: grid; place-items: center; background: var(--panel); border-left: 9px solid var(--side); box-sizing: border-box"><span style="width: 12px; height: 12px; border-radius: 6px; background: var(--acc)"></span></span><span class="t-{k}-d" style="flex: 1; display: grid; place-items: center; background: var(--panel); border-left: 9px solid var(--side); box-sizing: border-box"><span style="width: 12px; height: 12px; border-radius: 6px; background: var(--acc)"></span></span></span>'
+        if n == rename:
+            field_ = f'<span role="textbox" aria-label="Another name for {n}" style="flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 11px; border: 1px solid var(--acc); border-radius: 8px; background: var(--card); line-height: 34px; font-weight: 600">Ink on paper{CARET}</span>'
+            return f'<li style="display: flex; align-items: center; gap: 13px; min-height: 60px; padding: 0 9px; border-radius: 9px; background: var(--sel); --ko: var(--sel)">{pic}{field_}{kbd("Enter")}</li>'
+        opened = n == open_
+        act_ = f'<span role="menu" aria-label="{n}" style="{POP}; position: absolute; z-index: 5; right: 0; top: 36px; width: 214px; font-size: 14px">{menuline(p.ic("write", 17), "Change its name")}{menuline(p.ic("trash", 17), "Put it in the trash", on=True)}</span>' if opened else ""
+        dots = f'<span style="position: relative; flex: none"><button aria-label="More about {n}" aria-expanded="{"true" if opened else "false"}" style="width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 7px; background: {"var(--sel); --ko: var(--sel)" if opened else "none"}; {MUT}">{p.ic("more", 18)}</button>{act_}</span>'
+        tick_ = p.ic("check", 18, "color: var(--acc)") if on else ""
+        return f'<li style="display: flex; align-items: center; gap: 13px; min-height: 60px; padding: 0 9px; border-radius: 9px">{pic}<button style="flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; line-height: 1.35"><span style="font-weight: 600">{n}</span><br><span style="font-size: 13px; {MUT}">{note}</span></button><span style="flex: none; display: flex; width: 18px">{tick_}</span>{dots}</li>'
+    rows = "".join(one(*x) for x in LOOKS if x[0] not in without)
+    return f'<div role="dialog" aria-label="Your saved looks" style="{POP}; position: absolute; z-index: 4; top: 40px; right: 0; width: 392px; padding: 8px; font-size: 14px; font-weight: 400; line-height: 1.4; color: var(--ink)"><h3 style="margin: 0; padding: 4px 9px 6px; font-size: 14px; font-weight: 700">Your saved looks</h3><ul style="list-style: none; margin: 0; padding: 0">{rows}</ul><p style="margin: 6px 3px 0; padding: 10px 6px 4px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.45; {MUT}">A look keeps your colors, fonts, icons and the height of a row together.</p></div>'
+def lookscolors(p, menu, over="", small=False, name="Appearance: your saved looks", dark_=False, more_=()):
+    """The page with the colors, as it is while a list lies over it."""
+    p.st("done"); p.st("stuck")
+    grid, pal, least = owncolors(p, "own-d" if dark_ else "own-l", small)
+    here, other = ("Dark", "light") if dark_ else ("Light", "dark")
+    pick_ = "" if small else picker(pal["acc"], *(("#4300FF", 37, 6, 71) if dark_ else ("#6A00FF", 60, 27, 72.5)), f"Easy to read: {least:.1f} to 1", True)
+    mine = section_("Your own colors", "Press a color to change it." if small else f"For the {here.lower()} side of Rainy Sunday. Its {other} side has its own.", seg(p, f"{here} side", "Light side", "Dark side"), f'<div style="display: flex; gap: 12px">{grid}{pick_}</div>{FINE(p)}')
+    theme_ = section_("Theme", STARS, seg(p, here, "Light", "Dark", "Match this Mac"), tiles_(p, more_))
+    if small: inner = f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 14px; padding: 12px 18px 0">{theme_}{mine}</div>'
+    else: inner = f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; gap: 30px; padding: 18px 26px 0"><div style="flex: none; width: 640px; display: flex; flex-direction: column; gap: 22px">{theme_}{mine}</div>{preview(p)}</div>'
+    return screen(name, p, lookframe(p, "colors", "Rainy Sunday", inner, small, menu, over), small, look="own-d" if dark_ else "own-l")
+def LookSaved(dark_=False):
+    p = Page()
+    return lookscolors(p, lookslist(p, "Night shift"), dark_=dark_, more_=[x[:2] for x in LOOKS[1:]])
+def LookRename():
+    """One went to the trash just now, and another one gets a new name."""
+    p = Page()
+    gone = f'<div role="status" style="position: absolute; z-index: 6; left: 50%; bottom: 30px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 8px 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); --ko: var(--card); box-shadow: 0 12px 34px rgba(10, 14, 20, .24); white-space: nowrap">{p.ic("trash", 18, MUT)}<span><strong>Night shift</strong> is in the trash.</span><button style="{SEC}; margin-left: 10px">{p.ic("undo", 16)}Undo</button></div>'
+    return lookscolors(p, lookslist(p, rename="Paper and ink", without=("Night shift",)), gone, name="Appearance: a look gets another name", more_=[LOOKS[1][:2]])
+
+FF_["Atkinson Mono"] = "'Atkinson Hyperlegible Mono', monospace"
+FF_["Mac"] = "system-ui, sans-serif"
+def fontpage(p, title_, left, right, look="Fleece, changed", small=False):
+    gap, pad = (0, "14px 18px 0") if small else (26, "18px 26px 0")
+    side = f'<div style="flex: none; width: 372px">{right}</div>' if right else ""
+    inner = f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; gap: {gap}px; padding: {pad}"><div style="flex: 1; min-width: 0">{left}</div>{side}</div>'
+    return screen(title_, p, lookframe(p, "fonts", look, inner, small), small, fonts=(*FAMS, "Atkinson Hyperlegible Mono"))
+def LookFontsCode():
+    """Two fonts for code. In both, every letter is equally wide."""
+    p = Page()
+    menu = fontlist(p, "code and files", [("JetBrains Mono", "JetBrains Mono"), ("Atkinson Hyperlegible Mono", "Atkinson Mono")])
+    why = f'<p style="margin: 14px 4px 0; line-height: 1.5; {MUT}">In these two every letter is equally wide, so lines of code stand straight below each other.</p>'
+    lines = [("fn claim(issue, agent) {", ""), ("  if issue.free {", ""), ("    issue.owner = agent", ""), ("  }", ""), ("}", ""), ("// 0 O and 1 l I look different", MUT)]
+    code = f'<div style="margin-top: 16px; padding: 14px 18px 17px; border: 1px solid var(--line); border-radius: 12px; background: var(--card)"><p style="margin: 0 0 8px; font-size: 13px; {MUT}">Code looks like this</p><pre style="margin: 0; font-family: {FF_["JetBrains Mono"]}; font-size: 14px; line-height: 1.65">{chr(10).join(f"<span style={chr(34)}{c}{chr(34)}>{t}</span>" if c else t for t, c in lines)}</pre></div>'
+    return fontpage(p, "Appearance: a font for code", fontlines(p, "Code and files"), menu + why + code)
+def LookFontsMac():
+    """The font of the whole app, with the Mac's own one among them, and a file that is no font for this."""
+    p = Page()
+    mac = menuline('<span style="width: 16px"></span>', f'<span style="font-family: {FF_["Mac"]}; font-size: 16px">Your Mac’s own font</span>', extra="min-height: 33px")
+    order = [BUILT[1], *BUILT[2:5], BUILT[0], BUILT[5]]
+    menu = fontlist(p, "the whole app", order, mac)
+    bad = f'<div role="alert" style="margin-top: 16px; padding: 15px 17px 17px; border: 1.5px solid var(--stuck); border-radius: 12px; background: var(--card); --ko: var(--card); line-height: 1.5"><p style="margin: 0; display: flex; gap: 11px"><span style="display: flex; padding-top: 1px">{p.st("stuck", 20)}</span><span style="min-width: 0"><strong style="font-size: 15px">Handwriting.woff2 can’t be used</strong><br>It is a font for websites. Nonlinear takes fonts that end in .ttf or .otf. The place you got it from often has one of those, too.</span></p><div style="margin: 13px 0 0 31px; display: flex; gap: 8px"><button style="{SEC}">Choose another file…</button></div></div>'
+    note = f'<p style="margin: 13px 4px 0; font-size: 13px; line-height: 1.5; {MUT}">Only add fonts you may use. Nothing has changed.</p>'
+    return fontpage(p, "Appearance: the font of the whole app, and a file that can’t be used", fontlines(p, "Whole app"), menu + bad + note)
+def LookColorsSmall():
+    p = Page()
+    return lookscolors(p, "", small=True, name="Appearance: colors, smallest window")
+def LookFontsSmall():
+    """The list hangs at its button, and there is one button for a font file."""
+    p = Page()
+    menu = fontlist(p, "docs and messages", place="position: absolute; z-index: 3; right: 10px; bottom: calc(100% - 4px); width: 300px")
+    left = fontlines(p, "Docs and messages", True, menu)
+    one = 'One font everywhere</button>'
+    left = left.replace(one, one + f'<button style="{QUIET}; margin: 8px 0 0 12px">{p.ic("plus", 16, "margin-right: 7px")}Add a font file…</button>', 1)
+    return fontpage(p, "Appearance: fonts, smallest window", left, "", small=True)
+Y2 = [
+ [("LookSaved", "Appearance: your saved looks, and the menu of one", LookSaved, False), ("LookRename", "Appearance: one look gets another name, one is in the trash", LookRename, False), ("LookSavedDark", "Appearance: your saved looks, dark", lambda: LookSaved(True), False)],
+ [("LookDarkSide", "Appearance: the dark side, while the window is light", LookDarkSide, False), ("LookColorsSmall", "Appearance: colors, smallest window", LookColorsSmall, True)],
+ [("LookFontsCode", "Appearance: the two fonts for code", LookFontsCode, False), ("LookFontsMac", "Appearance: your Mac’s own font, and a file that can’t be used", LookFontsMac, False), ("LookFontsSmall", "Appearance: fonts, smallest window", LookFontsSmall, True)],
 ]
