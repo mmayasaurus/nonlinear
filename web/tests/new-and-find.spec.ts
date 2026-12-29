@@ -1141,6 +1141,27 @@ test('the wheel counts as the hand also if the next picture comes late', async (
   await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
 })
 
+test('the wheel counts as the hand also if the page was drawn once before it hears of the scroll', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await openGallery(page)
+  await enter(page, 'Find or do something')
+  const { x, y } = await rest(page, line(page, 'Change the priority'))
+  // WebKit scrolls beside the page, and a slow computer can be late with that too. Here it always is:
+  // the wheel is heard, half a second goes by, one picture is drawn, and only then the lines move.
+  await menu(page).getByRole('menu').evaluate((list) => {
+    list.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+    const turned = performance.now()
+    while (performance.now() - turned < 500);
+    return new Promise<void>((done) => {
+      list.addEventListener('scroll', () => { done() }, { once: true })
+      requestAnimationFrame(() => { list.scrollTop += 102 })
+    })
+  })
+  await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
+  await page.mouse.move(x + 1, y)
+  await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
+})
+
 test('the wheel counts as the hand also if the page hears of it only after the scroll', async ({ page }) => {
   await page.setViewportSize(SMALL)
   // WebKit scrolls beside the page. So a busy page can hear of the two the wrong way around, once

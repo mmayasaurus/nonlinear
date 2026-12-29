@@ -74,7 +74,7 @@ let under = NOTHING
     place it counts everywhere. */
 let came: { at: number; place: Place | undefined } | undefined
 let wheeled = -Infinity
-/** The wheel was turned, and the page hasn't been drawn since. */
+/** The wheel was turned, and the page hasn't been drawn twice since. */
 let isTurning = false
 /** The press that is held back now, until its click. */
 let isHeld = false
@@ -126,13 +126,15 @@ export function isByWheel(): boolean {
 }
 
 /** A page hears that it was scrolled right before its next picture, and on a slow Mac that can come
-    later than `WHEELED`. */
+    later than `WHEELED`. WebKit scrolls beside the page, so it can also be the picture after that. */
 function onWheel() {
   wheeled = performance.now()
   if (isTurning) return
   isTurning = true
   requestAnimationFrame(() => {
-    isTurning = false
+    requestAnimationFrame(() => {
+      isTurning = false
+    })
   })
 }
 
