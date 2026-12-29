@@ -595,11 +595,19 @@ const nobodyIn = new Set(['code', 'inlineCode', 'link', 'linkReference', 'defini
 /** Without one of these signs there is none of them. */
 const mayHide = /[`~<[]|^(?: {4}|\t)/m
 
+/** Whether a text is too large or tangled to read in time without calling the parser. */
+export function isTooLongForNames(text: string): boolean {
+  return isTooMuch(text) || isTooMuch(clean(text))
+}
+
 /** Where in a text nobody is named: in its code and its links, as the parser finds them. A field in
-    which somebody writes such a text says the same about it as the text itself will. */
-export function namesNobody(text: string): [from: number, to: number][] {
-  if (!mayHide.test(text) || isTooMuch(text)) return []
+    which somebody writes such a text says the same about it as the text itself will. `null` when
+    the text is too long to read in time: then nobody is told by a name in it. */
+export function namesNobody(text: string): [from: number, to: number][] | null {
+  if (isTooLongForNames(text)) return null
+  if (!mayHide.test(text)) return []
   const found: [number, number][] = []
+  const watch = watchFor(text, performance.now() + SHARE)
   const note = () => (tree: Piece) => {
     const open = [tree]
     for (let next = open.pop(); next; next = open.pop()) {
@@ -611,10 +619,9 @@ export function namesNobody(text: string): [from: number, to: number][] {
     tree.children = []
   }
   try {
-    ReactMarkdown({ remarkPlugins: [remarkGfm, [readInTime, watchFor(text, performance.now() + SHARE)], note], children: text })
+    ReactMarkdown({ remarkPlugins: [remarkGfm, [readInTime, watch], [stopBeforeItGrows, watch], note], children: text })
   } catch {
-    // The text gets no format then, and in that no name stands out. Whom it names counts anyway.
-    return []
+    return null
   }
   return found
 }

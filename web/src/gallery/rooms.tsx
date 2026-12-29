@@ -18,7 +18,7 @@ import type { AskView } from '../wire/AskView.ts'
 import { asked as askedLook, howMany } from './asked.ts'
 import { known, madeUp as issues } from './made-up.ts'
 import { madeUp, type MadeUp } from './made-up-store.ts'
-import { alike, circle as theCircle, crew, everybody as wholeCrew, manyLines, pages, rooms as allRooms, strangers, titles } from './rooms-samples.ts'
+import { alike, circle as theCircle, crew, everybody as wholeCrew, manyLines, manyQuestions, pages, rooms as allRooms, strangers, titles, twins } from './rooms-samples.ts'
 import { members } from './there-samples.ts'
 import './rooms.css'
 import './screens-waiting.css'
@@ -35,7 +35,7 @@ const issueOf: TalkProps['issue'] = (id) => {
   return one && { title: one.title, href: `#issue-${id}`, status: one.flags.includes('stuck') ? 'stuck' : one.status_kind }
 }
 
-const everybody = asked.has('alike') ? alike : wholeCrew
+const everybody = asked.has('alike') ? alike : asked.has('twin') ? twins : wholeCrew
 const inRoom: Record<string, readonly AgentNow[]> = {
   'room-everyone': everybody,
   'room-project-1': [{ ...crew.i, leads: 'Claims and status' }, crew.a, crew.b, crew.d, { ...crew.e, finished_at: null, checks: 'TST-28' }, { ...crew.f, shift: { working: ['TST-33'] } }],
@@ -109,6 +109,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
   const [all, setAll] = useState<Readonly<Record<string, readonly Line[]>>>(() => ({
     ...pages,
     ...(howMany(asked.get('many')) > 0 && { 'room-everyone': manyLines(howMany(asked.get('many')), asked.has('chain')) }),
+    ...(howMany(asked.get('questions')) > 0 && { 'room-everyone': manyQuestions(howMany(asked.get('questions'))) }),
     ...(asked.has('strangers') && { 'TST-14': strangers }),
   }))
   const [rooms, setRooms] = useState(() => (asked.has('long') ? allRooms.map((one) => ({ ...one, name: `${one.name}, ${'and everything that belongs to it '.repeat(4)}told` })) : allRooms))
@@ -159,6 +160,13 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
   // What others do meanwhile.
   useOthers({
     'agent-writes': () => { add(key, 'agent-b', 'Something new from agent-b.') },
+    'agent-answers-first': () => {
+      const firstSaid = page.lines.find((line) => 'said' in line)
+      if (firstSaid && 'said' in firstSaid) add(key, 'agent-b', 'An answer to the first message.', { answers: firstSaid.said.id })
+    },
+    'drop-301': () => {
+      setAll((now) => ({ ...now, [key]: (now[key] ?? []).filter((line) => !('said' in line && 'message' in line.said.id && line.said.id.message === 100_300)) }))
+    },
     'stranger-writes': () => { add(key, 'owner', 'Something new from outside.', { outside: true }) },
     'agent-writes-much': () => { for (let i = 0; i < 12; i++) add(key, 'agent-b', `Something new, number ${String(i + 1)}.`) },
     'agent-settles': () => { settle({ message: 26 }, 'agent-a', true, Date.now()) },

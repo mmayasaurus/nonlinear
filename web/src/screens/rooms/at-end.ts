@@ -8,27 +8,31 @@ interface AtEnd {
   hasNewest: boolean
   /** The newest line. */
   last: string | undefined
+  /** Changes whenever what is rendered changes, such as showing settled talks again. */
+  watch?: unknown
   /** How often the owner has written something: they are at the end again then. */
   wrote: number
-  /** The end is on the screen. */
-  onEnd: () => void
+  /** Checks what is actually displayed in `box` and reports what was seen. */
+  onVisible: (box: HTMLElement) => void
   /** Somebody came to the end, or left it. */
   onMoved: (isAtEnd: boolean) => void
 }
 
 /** For the messages of a room: it goes along with what comes in at the end as long as somebody is
     at the end, and stays where it is once they have scrolled up. `KeepsPlace` belongs to it. */
-export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
+export function useAtEnd({ hasNewest, last, watch, wrote, onVisible, onMoved }: AtEnd) {
   const box = useRef<HTMLDivElement>(null)
   const isAtEnd = useRef(true)
   /** How high everything was, and how much of it showed, when somebody last looked. */
   const size = useRef('')
   const nearEnd = (at: HTMLElement) => hasNewest && at.scrollHeight - at.scrollTop - at.clientHeight <= NEAR
   const isNear = useEffectEvent(nearEnd)
-  const seen = useEffectEvent(() => {
+  const checkSeen = () => {
+    const at = box.current
     // In a place that isn't drawn everything is 0 pixels high, and nobody sees it.
-    if (isAtEnd.current && hasNewest && document.visibilityState === 'visible' && (box.current?.clientHeight ?? 0) > 0) onEnd()
-  })
+    if (hasNewest && document.visibilityState === 'visible' && at && at.clientHeight > 0) onVisible(at)
+  }
+  const seen = useEffectEvent(checkSeen)
   const goes = (now: boolean) => {
     if (isAtEnd.current === now) return
     isAtEnd.current = now
@@ -48,10 +52,9 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
     const inside = at?.firstElementChild
     if (!at || !inside) return
     const onScroll = () => {
-      if (isNear(at)) {
-        be(true)
-        seen()
-      } else hasGoneUp()
+      if (isNear(at)) be(true)
+      else hasGoneUp()
+      seen()
     }
     const grown = new ResizeObserver(() => {
       if (sizeOf(at) === size.current) return
@@ -81,8 +84,8 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
   }, [wrote, last])
 
   useEffect(() => {
-    if (last !== undefined) seen()
-  }, [last])
+    if (last !== undefined && hasNewest) seen()
+  }, [last, hasNewest, watch])
   return {
     box,
     isAtEnd,
@@ -104,6 +107,7 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
       if (!at) return
       goes(nearEnd(at))
       size.current = sizeOf(at)
+      checkSeen()
     },
   }
 }

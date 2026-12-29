@@ -548,6 +548,55 @@ test('a name counts if it was typed or taken, and not if it was pasted', async (
   await expect(foot(page)).toContainText('To reach one at its next step, write @ and the name.')
 })
 
+test('typing a name after pasting the same name counts only the typed one', async ({ page }) => {
+  await open(page, 'room-everyone')
+  await field(page).focus()
+  await field(page).evaluate((one: HTMLTextAreaElement) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', 'log: @agent-b said ')
+    one.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }))
+  })
+  await page.keyboard.insertText('log: @agent-b said ')
+  await expect(counts(page)).toHaveCount(0)
+  await page.keyboard.type('@agent-b')
+  await expect(counts(page)).toHaveText(['@agent-b'])
+  await expect(foot(page)).toContainText('agent-b hears this at its next step.')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(sent(page)).toHaveText([say('everyone', 'log: @agent-b said @agent-b', [{ crew: 2 }])])
+})
+
+test('an agent named “Everybody here” is kept apart from special everybody', async ({ page }) => {
+  await open(page, 'room-everyone', { twin: '1' })
+  await field(page).pressSequentially('@Everybody here')
+  await expect(names(page).getByRole('option')).toHaveCount(2)
+  // Typing it out marks the agent first, never broadcasting to everybody by itself.
+  await expect(marked(page)).toContainText('Hears it at its next step')
+  await page.keyboard.press('Enter')
+  await expect(foot(page)).toHaveText('Everybody here hears this at its next step. Everybody else reads it the next time they look.')
+  await page.keyboard.press('Enter')
+  await expect(sent(page)).toHaveText([say('everyone', '@Everybody here', [{ crew: 25 }])])
+
+  // Picking special "Everybody here" notifies everybody, not the agent with that label.
+  await field(page).pressSequentially('@')
+  await names(page).getByRole('option', { name: /Uses a bit of everybody’s plan/ }).click()
+  await expect(foot(page)).toHaveText('Everybody who is on shift hears this at their next step.')
+  await page.keyboard.press('Enter')
+  await expect(sent(page).last()).toHaveText(say('everyone', '@Everybody here', ['everybody']))
+})
+
+test('a text that is too long to read in time names nobody and says so below the field', async ({ page }) => {
+  await open(page, 'room-everyone')
+  await field(page).pressSequentially('@agent-a ')
+  await expect(counts(page)).toHaveText(['@agent-a'])
+  await expect(foot(page)).toContainText('agent-a hears this at its next step.')
+  await field(page).fill(`@agent-a ${'a'.repeat(50_000)}`)
+  await expect(counts(page)).toHaveCount(0)
+  await expect(foot(page)).toHaveText('This text is too long to read in time, so nobody is told by a name. Everybody reads it the next time they look.')
+  await page.keyboard.press('Enter')
+  await expect(sent(page)).toHaveText([say('everyone', `@agent-a ${'a'.repeat(50_000)}`, [])])
+})
+
 test('whoever has it, everybody, and a name with the pointer', async ({ page }) => {
   await open(page, 'TST-34')
   await field(page).pressSequentially('@')
@@ -982,6 +1031,38 @@ test('only what was on the screen is reported as seen', async ({ page }) => {
   await show('')
   await expect.poll(async () => (await seen(page)).at(-1)).toBe('room-everyone m5002')
   expect(await fromEnd(page)).toBeLessThan(2)
+})
+
+test('an answer moved above the viewport is not marked seen until scrolled into sight', async ({ page }) => {
+  await open(page, 'room-everyone', { many: '200', first: '250' })
+  // The first one has to stay on the page when one more comes.
+  await expect.poll(() => seen(page)).toContain('room-everyone m100199')
+  await settled(page)
+  await meanwhile(page, 'agent-answers-first')
+  await expect(news(page).last()).toHaveText('agent-b wrote something')
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  expect((await seen(page)).at(-1)).toBe('room-everyone m100199')
+  await scrolls(page).evaluate((box) => { box.scrollTop = 0 })
+  await expect.poll(async () => (await seen(page)).at(-1)).toBe('room-everyone m5001')
+})
+
+test('questions hold the place when paging, and removing the anchor keeps the reader nearby', async ({ page }) => {
+  await open(page, 'room-everyone', { questions: '400', first: '401' })
+  await expect(lines(page)).toHaveCount(201)
+  await enter(page, 'Show earlier messages')
+  await expect(lines(page)).toHaveCount(300)
+  await expect(button(page, 'Show later messages')).toHaveCount(1)
+  await enter(page, 'Show earlier messages')
+  await expect(lines(page).first()).toContainText('Message 1.')
+  await expect(button(page, 'Show earlier messages')).toHaveCount(0)
+
+  // Dropping the message that holds the pinned place stays at the next surviving line instead of jumping to 0.
+  await open(page, 'room-everyone', { many: '700', first: '700' })
+  await enter(page, 'Show earlier messages')
+  await expect(lines(page).first()).toContainText('Message 301.')
+  await meanwhile(page, 'drop-301')
+  await expect(lines(page).first()).toContainText('Message 302.')
+  await expect(button(page, 'Show earlier messages')).toHaveCount(1)
 })
 
 test('in a small window nothing of the first room is seen before somebody opens it', async ({ page }) => {

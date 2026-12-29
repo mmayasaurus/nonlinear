@@ -162,12 +162,13 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
   )
 
   if (place === 'talk') {
-    const change = (to: TalkChange) => {
+    const change = (to: TalkChange, then?: () => void) => {
       send('talk', JSON.stringify(to), () => {
         setTalk((now) => ('numbers' in to ? { ...now, numbers: { ...now.numbers, ...to.numbers } } : 'talk' in to ? { ...now, talk: to.talk, numbers: { ...now.numbers, ...steps[to.talk] } } : { ...now, everybody: to.everybody }))
+        then?.()
       })
     }
-    return <AgentTalk view={asked.has('quiet') ? { ...talk, heard: [] } : talk} crew={crew} backHref="#who" saving={sendings['talk'] ?? none} off={off} onChange={change} />
+    return <AgentTalk view={asked.has('quiet') ? { ...talk, heard: [] } : talk} crew={crew} backHref="#who" writing={writing} saving={sendings['talk'] ?? none} off={off} onChange={change} />
   }
   if (place === 'board') {
     const pause = pauses.find(({ what }) => typeof what === 'object' && 'project' in what) ?? null

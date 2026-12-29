@@ -17,6 +17,12 @@ test('a name is one of those that were handed over, with an @ before it', () => 
 test('the longer of two names counts, and signs in a name are only signs', () => {
   expect(shown('@agent a is there, @agent b isn’t')).toBe('«agent a» is there, «Agent» b isn’t')
   expect(shown('@Zoë (2) and @a.b*c')).toBe('«Zoë (2)» and «a.b*c»')
+  expect(shown('@Zoe\u0308 (2) and @ZOE\u0308 (2)')).toBe('«Zoë (2)» and «Zoë (2)»')
+  expect(shown('@Zoë (2)', ['Zoe\u0308 (2)'])).toBe('«Zoe\u0308 (2)»')
+  expect(shown('@e\u0302\u0323 and @ệ', ['e\u0323\u0302'])).toBe('«e\u0323\u0302» and «e\u0323\u0302»')
+  expect(shown('@Zoe\u0308', ['Zoe'])).toBe('@Zoe\u0308')
+  expect(shown('@Zoë\u0301', ['Zoë'])).toBe('@Zoë\u0301')
+  expect(piecesOf('@Zoe\u0308 (2) hi', crew).map((one) => one.text).join('')).toBe('@Zoe\u0308 (2) hi')
   expect(shown('@aXbbc')).toBe('@aXbbc')
   expect(shown('@AGENT-A')).toBe('«agent-a»')
 })
@@ -72,7 +78,8 @@ test('what is typed behind an @ asks for a name', () => {
   expect(at('look, @ag|')).toEqual({ at: 6, typed: 'ag' })
   expect(at('@agent a| and more')).toEqual({ at: 0, typed: 'agent a' })
   expect(at('(@ag|)')).toEqual({ at: 1, typed: 'ag' })
-  for (const text of ['me@ho|', '@ag|ent', '@one\ntwo|', 'nothing|', '|@agent', `@${'x'.repeat(101)}|`]) expect(at(text), text).toBeNull()
+  for (const text of ['me@ho|', '@ag|ent', '@one\ntwo|', 'nothing|', '|@agent', `@${'x'.repeat(101)}|`, `@${'🎉'.repeat(101)}|`]) expect(at(text), text).toBeNull()
+  expect(at(`@${'🎉'.repeat(100)}|`)).toEqual({ at: 0, typed: '🎉'.repeat(100) })
 })
 
 test('a name fits by its beginning, or by that of one of its words', () => {
