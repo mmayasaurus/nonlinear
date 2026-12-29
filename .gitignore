@@ -21,6 +21,12 @@ docs/mockups/static/
 /web/.vitest/
 /web/*.tsbuildinfo
 
+# The online copy's packages and local state
+/online/node_modules/
+/online/.wrangler/
+/online/.dev.vars
+/online/*.tsbuildinfo
+
 # What building the app makes
 /crates/app/gen/
 /crates/app/binaries/
