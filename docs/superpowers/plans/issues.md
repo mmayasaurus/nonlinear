@@ -5,7 +5,7 @@
 - **A title,** where the plan has none that somebody understands who doesn't know the plan. Without one here, the title is the line under which the task is saved in git (`git commit -m "core: …"`, without what stands before the colon).
 - **What a task waits for,** where the plan has no line "Waits for", or one that says it for only a part of the task. `nothing` means that it can begin now. A whole part of a plan stands as the task that ends it.
 - **What an issue is for,** in one sentence with which it begins (`For`).
-- **What "done" means** (`Done`), at most eight lines. Each is a whole sentence that somebody can answer with yes or no who has only the issue. So none names a step or a decision by its number. What only the owner can do has a line of its own that begins with "The owner", and a task that is begun says what is still missing. An agent can't change these lines later. Without any here, the script makes them out of the plan's tests, which rarely says enough.
+- **What "done" means** (`Done`), at most eight lines. Each is a whole sentence that somebody can answer with yes or no who has only the issue. So none names a step or a decision by its number. What only the owner can do has a line of its own that begins with "The owner has", and a task that is begun says what is still missing. An agent can't change these lines later. Without any here, the script makes them out of the plan's tests, which rarely says enough.
 - **What only the owner can decide,** at the task that needs it first, with the plan's own recommendation as the pick.
 
 A task is written `9e/10b`: the plan, then the number. The names of the plans stand at the head of the script. Whoever adds a task to a plan adds it here too. A number is never given to another task: a new one between two others gets a letter. `scripts/bring-plans.py --check` says what doesn't fit.
@@ -1049,8 +1049,8 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Links to a preview open in the browser only.
 - Done: A link between an issue and a pull request can be made and taken away by hand.
 - Done: A pull request from outside is marked as such.
-- Done: Pull requests without an issue stand under their repository, with "Make an issue".
-- Done: The page shows how much of GitHub's allowance is left.
+- Done: The owner has said yes to the drawing of each part before it was built.
+- Done: All other tests that the plan names for this task pass, too.
 
 ### 3/10
 
@@ -1071,8 +1071,8 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: What changed in Linear meanwhile arrives, too.
 - Done: A second start after a stop doubles nothing.
 - Done: One missing comment stops the move.
-- Done: Other teams go on working.
 - Done: An issue that somebody had comes along and waits for that agent.
+- Done: The owner has said yes to one page with the report, who has what and the open questions, and has typed the team's prefix.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 3/12
@@ -3281,9 +3281,9 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "Ask … to merge it" writes a comment to the agent that has the issue.
 - Done: With that yes a pull request is merged only if it is clean at that very moment.
 - Done: If there is a newer commit than the one on the screen, merging is refused and says what is new.
-- Done: Pressing twice merges once.
 - Done: A press in the evening that the Mac gets in the morning counts only if nothing has changed.
 - Done: The last button needs a second press that says what goes where.
+- Done: The owner has said yes, in their own words, to merging from the phone, after this part was attacked once more.
 - Done: All other tests that the plan names for this task pass, too.
 - Question: May Nonlinear merge after your press?
 - Pick: Yes, only when it is clean, and after the attack on this part
@@ -4738,6 +4738,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "When did this come in" names the pull request and the issue.
 - Done: Code by strangers is marked as text from outside.
 - Done: Private code goes only to accounts that the owner allowed for it.
+- Done: Nothing can be changed by a question.
 
 ### 9h/26
 
@@ -5300,21 +5301,21 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: It is started with exactly the options that the plan names, for the file that the owner picked.
 - Done: Its own tools, a port for others and fetching from the internet are off. Each has its own switch that says what it opens, and turning one on needs the owner's yes in the Mac's own window.
 - Done: No setting in the owner's own environment can turn one of these on.
-- Done: The page says "starting" until the model is ready, and an unknown answer counts as neither.
 - Done: It can read the model's files and nothing else of the owner's, unless they chose otherwise.
 - Done: If it doesn't start, the three usual reasons are explained in plain words.
+- Done: The owner has said when a model could be tried on their quiet Mac, and one that was there already has answered.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 12/5c
 
 - For: Models that the owner already has in Ollama or LM Studio are there to talk with.
 - Done: An address on this Mac is accepted, and any other is refused with a sentence.
-- Done: If another address is named in the answer, Nonlinear doesn't follow it.
 - Done: If something else than the chosen program answers at the address, no word is sent, and the page asks.
 - Done: If the program lets others in, too, the page says so and where to change it, and it can still be used.
 - Done: Ollama's own list of models is shown, and Nonlinear never makes it fetch or remove one.
 - Done: If a model keeps too little in mind, the page says where in Ollama that is set.
 - Done: Models that run in Ollama's cloud are left out at first and counted.
+- Done: The owner has said yes to one try with Ollama and one with LM Studio, and what wasn't tried says "Not tried yet".
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 12/5d
@@ -5493,9 +5494,9 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: An agent can't choose the model or the computer.
 - Done: The model gets the task and the files, and nothing else.
 - Done: It has no tools, and a task that asks for one ends there.
-- Done: How much text goes in and out is the owner's number.
 - Done: Twenty small tasks were done by the owner's own model, and it is written down how many were right.
 - Done: A hidden file or one outside of the folder isn't sent.
+- Done: The owner has said yes to trying how long each company's program waits for an answer, and that is written down.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 12/16
@@ -5516,10 +5517,10 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Every setting has a place in one table that says whether it shows at first.
 - Done: Every setting can be changed, read again and put back to how it was at first.
 - Done: A value outside of its limits is refused in words.
-- Done: For each setting it is written down why it begins as it does.
 - Done: The owner can take every choice, also one that isn't advised.
 - Done: No highest number is set by Nonlinear itself.
 - Done: Every length of time has "Never" or "For good".
+- Done: The owner has said yes to the drawings.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 13/2
@@ -6419,10 +6420,10 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The whole way works with a program that stands in for OpenRouter.
 - Done: No answer, a late one, a wrong one and one from another page each end in a plain sentence.
 - Done: "No" pressed at OpenRouter ends it without an account.
-- Done: The code can be typed by hand, too.
 - Done: The key is in no address, log, answer or error.
 - Done: The way back into Nonlinear is open only while it waits.
-- Done: A limit is kept as picked, also "No limit".
+- Done: If the sign-in breaks off after a key was made at OpenRouter, the page says that one may be left there, under which name, and leads there.
+- Done: All other tests that the plan names for this task pass, too.
 
 ### openrouter/3
 
@@ -6569,6 +6570,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The key of a new account is in the Keychain only.
 - Done: What Z.ai says about older keys and about its paid credits stands where the key is spoken of.
 - Done: "API key" leads to the page for keys, because that is another kind of key.
+- Done: The owner has sent one message with GLM in Codex and one in Claude Code, and the page says what is left of the plan, or "Not known".
 
 ### programs/8
 
@@ -6579,8 +6581,8 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Codex and Claude Code get their pass only when they ask for it.
 - Done: DeepSeek's own program works in a folder of its own and asks before it runs a command.
 - Done: It sends no numbers about its use to its maker.
-- Done: A file in the project that names another key isn't followed.
-- Done: The list of models is DeepSeek's own.
+- Done: The owner has made the trial with a real key and the least that DeepSeek lets one pay in, and what it showed is written down.
+- Done: All other tests that the plan names for this task pass, too.
 
 ### programs/8b
 

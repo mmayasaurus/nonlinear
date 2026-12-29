@@ -255,10 +255,11 @@ class Task:
 
     @property
     def needs_the_owner(self):
-        """Whether a step that isn't ticked is the owner's."""
+        """Whether a step that isn't ticked is the owner's. It is marked with "(owner", wherever that
+        stands, or says in words that the owner's yes or word is needed."""
         text = re.sub(r"(?ms)^- \[x\] .*?(?=^- \[|\Z)", "", self.text)
-        return bool(re.search(r"\*\*\(owner|\*\*Step \w+ \(owner|^\*?\*?\(owner|"
-                              r"(?:get|by|then|wait for) the owner's yes", text, re.M | re.I))
+        return bool(re.search(r"\(owner\b|\*The owner's yes,?\*|"
+                              r"\b(?:get|by|then|wait for|begins with|on) the owner's (?:yes|word)\b", text, re.I))
 
 
 def read_plan(plan, text):
@@ -703,9 +704,10 @@ class Everything:
         lines = said.lines or done_means(task)
         where = f"{FILES[task.plan][0]}, line {task.line}: \"Done means\" of Task {task.number}"
         by_hand = f"Write its lines with \"- Done: …\" under ### {task.key} in issues.md."
-        if task.needs_the_owner and not any(line.startswith("The owner") for line in lines):
+        # "The owner can …" says what the window does, and not what the owner did.
+        if task.needs_the_owner and not any(re.match(r"The owner (?:has|went)\b", line) for line in lines):
             self.problems.append(f"{where} doesn't say what only the owner can do there. {by_hand} The owner's "
-                                 "begins with \"The owner\".")
+                                 "begins with \"The owner has\".")
         if begun and not said.lines:
             self.problems.append(f"{where} doesn't say what is still missing, and the task is begun. {by_hand}")
         for one in lines:

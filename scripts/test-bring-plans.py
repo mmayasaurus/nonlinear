@@ -179,9 +179,16 @@ class Reading(unittest.TestCase):
         problems = self.read(issues=unsaid).problems
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("what only the owner can do", problems[0])
-        asked = FIRST.replace("- [ ] **Step 2 (owner):** Say yes to it.", 
-                              "- [ ] **Step 2: Draw first,** and get the owner's yes.")
-        self.assertEqual(self.read(first=asked, issues=unsaid).problems, problems)
+        for step in ("**Step 2: Draw first,** and get the owner's yes.", "**Step 2: Try once, on the owner's word.**",
+                     "**Step 2: Run, implement, run. Step 2b (owner):** say yes.",
+                     "**Step 2: Run it. Step 2b (owner's word, quiet Mac):** one try.",
+                     "*The owner's yes,* on a page.", "Each part begins with the owner's yes to its drawing."):
+            with self.subTest(step):
+                asked = FIRST.replace("**Step 2 (owner):** Say yes to it.", step)
+                self.assertEqual(self.read(first=asked, issues=unsaid).problems, problems)
+        # What the owner can do in the window isn't what they did.
+        can = ISSUES.replace("The owner has said yes to it.", "The owner can say yes to it.")
+        self.assertEqual(self.read(issues=can).problems, problems)
         # A step that has its tick is done.
         ticked = FIRST.replace("- [ ] **Step 2 (owner)", "- [x] **Step 2 (owner)")
         self.assertEqual(self.read(first=ticked, issues=unsaid).problems, [])
