@@ -354,6 +354,7 @@ impl Hooks<'_> {
     /// What there is to say if its program wrote at the same moment: where the copies are,
     /// what has none, and what is in the settings now. Also whether all of ours are in there, or none.
     fn both_wrote(&self, place: &Place, kept: &Kept) -> (Refusal, Option<bool>) {
+        let reason;
         let (now, are_in) = match self.look(place) {
             Ok(there) if there.missing == 0 && there.outdated == 0 => (
                 "The settings have Nonlinear's hooks in them now.",
@@ -367,7 +368,10 @@ impl Hooks<'_> {
                 "The settings have only some of Nonlinear's hooks in them now, or old ones.",
                 None,
             ),
-            Err(_) => ("The settings can't be read right now.", None),
+            Err(Odd(why)) => {
+                reason = format!("Nonlinear can't use the settings as they are now. {why}");
+                (reason.as_str(), None)
+            }
         };
         let copies = kept.copies.iter().map(|it| as_read(self.places, it));
         let copies = match copies.collect::<Vec<_>>().as_slice() {
