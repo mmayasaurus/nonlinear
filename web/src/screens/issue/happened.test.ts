@@ -10,7 +10,7 @@ const noon = new Date(2026, 11, 26, 12).getTime()
 const MINUTE = 60_000
 let event = 0
 const line = (what: string, more: Partial<HistoryLine> = {}): HistoryLine => ({
-  event: ++event, at: noon, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, can_undo: false, outside: false, step: null, undone: false, ...more,
+  event: ++event, at: noon, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, can_undo: false, outside: false, step: null, together: 0, undone: false, undone_by: null, why_not: null, ...more,
 })
 const comment = (more: Partial<CommentView> = {}): CommentView => ({
   id: 1, author: 'agent-a', kind: 'comment', body: 'Halfway there', outside: false, at: noon, attachment: null, gone_file: null, ...more,

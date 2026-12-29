@@ -9,4 +9,13 @@ teams: Array<string>,
 /**
  * Those of its teams that are in the trash. If it has no others, it can work nowhere.
  */
-teams_in_trash: Array<string>, };
+teams_in_trash: Array<string>, 
+/**
+ * It could take an issue right now: a session of its own is open and was heard from
+ * lately. Only then can the owner give it one. When a session starts or ends, or one
+ * that started by itself gets or loses its last issue, that is told as a change to the
+ * part `crew`. A session that isn't heard from any more runs out by the clock alone, as
+ * `ClaimView::last_heard` goes on without an event. So ask again before somebody is
+ * offered an issue.
+ */
+on_shift: boolean, };

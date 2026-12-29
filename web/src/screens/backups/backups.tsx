@@ -71,7 +71,7 @@ export function Backups({
   return (
     <div className="prefs">
       <PreferencesHead on="backups" />
-      <PreferencesColumn label="Preferences, Backups">
+      <PreferencesColumn label="Preferences, Backups" place="preferences-backups">
         <div className="backups-now" data-state={state}>
           {/* Not the mark of "all is well" beside a "but". */}
           <StatusMark kind={{ trouble: 'stuck', none: 'todo', warned: 'progress', fine: 'done' }[state]} size={22} silent />

@@ -7,16 +7,22 @@ pub mod carry;
 mod chats;
 mod crew;
 mod edit;
+mod folders;
 mod hooks;
 mod paid;
 mod path;
 pub mod phone;
 mod pulls;
 mod quote;
+mod reads;
 mod rows;
+mod seen;
 mod server_file;
 mod shell;
+mod show;
+mod shown;
 mod text;
+mod time;
 mod trash;
 #[cfg(all(test, feature = "types"))]
 mod types_tests;
@@ -44,6 +50,7 @@ pub use crew::{
     UsualSignIn, WhichAccount,
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
+pub use folders::{NameCounts, NameFolder, NameFolders};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use paid::{PAID, before_the_folder, paid};
 pub use path::plain;
@@ -51,16 +58,21 @@ pub use pulls::{GhState, GitHubNow, PullMark, PullState, PullView, RepoChoice, R
 pub use quote::{
     OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_from,
 };
+pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView, Part,
     ProjectView, Rows, RowsPage, StatusView, TeamView,
 };
+pub use seen::number_of;
 pub use server_file::{
     ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_NUMBER, EVERYDAY_FOLDER, FolderId, Health,
     NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, everyday_folder, hex,
 };
 pub use shell::for_a_shell;
+pub use show::{Show, counted, size};
+pub use shown::{hides_in, is_plain, line_shown, text_shown};
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
+pub use time::Times;
 pub use trash::{
     BeforeTrash, CameBack, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds, RetiredView,
     ShownInTrash, ToTrash, Trash, TrashId, TrashItem, TrashKind,

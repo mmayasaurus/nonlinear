@@ -288,6 +288,10 @@ fn putting_back_restores_every_link() {
         }
         all["basics"] = json!(b.store.basics(nonlinear_core::CopyKind::Test).unwrap());
         all["basics"]["at"].take();
+        // Whoever comes back out of retirement has to sign on again.
+        for one in all["basics"]["crew"].as_array_mut().unwrap() {
+            one["on_shift"].take();
+        }
         all
     };
     let before = there(&b);
@@ -1866,7 +1870,8 @@ fn every_column_with_a_text_is_thought_of() {
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
         // The words of a fact are gone. Who looked at them isn't.
-        ("brain", "author checked_by kind"),
+        // Nor who had them in a brief last.
+        ("brain", "author checked_by kind last_used_by"),
         // The reasons are Nonlinear's own words. The agent's are in the handoff.
         ("claims", "end_reason ended_by kind session_id"),
         ("comments", "author kind"),
@@ -1899,6 +1904,7 @@ fn every_column_with_a_text_is_thought_of() {
             "account cleared_in crew_id external_id folder id program program_run run_before
              worktree",
         ),
+        ("name_folders", "folder name name_key repo"),
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
         ("settings", "key value"),
