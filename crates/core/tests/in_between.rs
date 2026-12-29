@@ -1073,6 +1073,7 @@ fn whoever_comes_back_owns_nothing_beside_one_who_was_given_it() {
     assert_eq!(row(&b, &id).owners, ["agent-b"]);
 
     // Each of them had it alone, one after the other. The first one is back first and has it.
+    // That is how it is today. What counts is that they don't own it together at the end.
     let b = Bench::quick();
     b.issue("One");
     let [came, other_came] = two_who_came_back(&b);
