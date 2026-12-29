@@ -493,6 +493,7 @@ test('a name for the owner that is another one by now is asked about, and a yes 
   server.byHand.add('call_owner')
   const saved = outcome(store.call(called('A', null)))
   for (const now of ['B', 'C']) {
+    server.changePart('crew', { owner_name: now })
     held(server).refuse(409, 'The owner has another name by now.', { what: 'the owner', field: 'name', now, changed: null })
     await until('the question', () => store.unsaved()[0]?.state === 'changed')
     const [asked] = store.unsaved()
@@ -502,6 +503,25 @@ test('a name for the owner that is another one by now is asked about, and a yes 
   }
   held(server).answer([1])
   await until('saved', () => !store.hasUnsaved())
+  await saved
+})
+
+test('the question about the owner’s name shows the one that is there now, also after a third one', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('call_owner')
+  const saved = outcome(store.call(called('A', null)))
+  server.changePart('crew', { owner_name: 'B' })
+  held(server).refuse(409, 'The owner has another name by now.', { what: 'the owner', field: 'name', now: 'B', changed: null })
+  await until('the question', () => store.unsaved()[0]?.both?.now === 'B')
+  server.changePart('crew', { owner_name: 'C' })
+  await until('the third name', () => store.unsaved()[0]?.both?.now === 'C')
+  // Somebody took the name away again.
+  server.changePart('crew', { owner_name: null })
+  await until('no name', () => store.unsaved()[0]?.both?.now === null)
+  store.unsaved()[0]?.answer('mine', null)
+  expect(held(server).call.op).toEqual(called('A', null))
+  held(server).answer([1])
   await saved
 })
 
