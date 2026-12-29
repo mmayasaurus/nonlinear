@@ -285,11 +285,20 @@ async fn whoever_has_asked_is_not_cut_off_because_the_server_is_slow() {
 /// hung up by then never heard of it.
 #[tokio::test]
 async fn what_came_while_the_server_stood_still_is_read() {
-    // Silent for a moment, and for so long that it isn't young any more.
-    for still in [2 * SILENT, YOUNG + SILENT] {
+    let short = Patience {
+        silence: SILENT,
+        ..PATIENCE
+    };
+    // Silent for a moment, for so long that it isn't young any more, and for longer than anybody
+    // may be silent at all.
+    for (still, patience) in [
+        (2 * SILENT, PATIENCE),
+        (YOUNG + SILENT, PATIENCE),
+        (3 * SILENT, short),
+    ] {
         let listener = listen(0).await.unwrap();
         let address = listener.local_addr().unwrap();
-        let mut few = Few::new(listener, PATIENCE);
+        let mut few = Few::new(listener, patience);
         let mut other_end = TcpStream::connect(address).unwrap();
         let (mut here, _) = few.accept().await;
         assert!(timeout(SILENT / 10, read(&mut here)).await.is_err());
