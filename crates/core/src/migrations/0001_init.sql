@@ -51,6 +51,8 @@ CREATE TABLE done_means(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER N
   author TEXT,                                                -- who proved it
   CHECK((attachment_id IS NULL) = (attachment_version IS NULL)),
   FOREIGN KEY(attachment_id, attachment_version) REFERENCES attachment_versions(attachment_id, version)) STRICT;
+-- The oldest spelling comes first. SQLite already breaks ties by the row ID.
+CREATE INDEX inside_areas ON issues(team_id, created_at) WHERE area IS NOT NULL AND NOT outside AND trashed_at IS NULL;
 -- An issue's children, looked up for every issue that is read.
 CREATE INDEX issues_by_parent ON issues(parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX issues_by_column ON issues(status_id, board_order);  -- where the top of a column is
@@ -176,6 +178,8 @@ CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FR
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
 CREATE INDEX events_by_request ON events(request_id) WHERE request_id IS NOT NULL;  -- after a reply was forgotten
 CREATE INDEX events_by_issue ON events(issue_id) WHERE issue_id IS NOT NULL;  -- the history of one issue
+-- History checks the warning on the same step, even after an undo has cleared it.
+CREATE INDEX outside_by_issue ON events(issue_id, step) WHERE kind = 'issue.outside';
 -- When a question on an issue was last answered, which `next` looks up.
 CREATE INDEX answers_by_issue ON events(issue_id) WHERE kind IN ('ask.answer', 'ask.report');
 CREATE INDEX moves_by_issue ON events(issue_id) WHERE kind = 'issue.team';  -- what every reply looks up for an agent's issues

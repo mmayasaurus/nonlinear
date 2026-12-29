@@ -24,7 +24,7 @@ fn ask(b: &Bench, agent: &Agent, issue: &str, question: &str) -> i64 {
 
 /// A bench with one issue, TST-1, and two agents on shift.
 fn two() -> (Bench, Agent, Agent) {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.issue("one");
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
     (b, a, z)
@@ -228,7 +228,7 @@ fn claiming_something_else_lets_the_waiting_one_go() {
 
 #[test]
 fn issues_claimed_together_keep_their_questions() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let ids: Vec<String> = ["one", "two", "three"].map(|t| b.issue(t)).into();
     let a = b.agent("agent-a", "one");
     for id in &ids[..2] {

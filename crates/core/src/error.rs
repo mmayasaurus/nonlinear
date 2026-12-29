@@ -60,6 +60,8 @@ pub enum CoreError {
     NotFound(String),
     #[error("{0}")]
     Invalid(String),
+    #[error("{0}")]
+    AccountFolderGone(String),
     /// The request was carried out, but its answer is gone.
     #[error("{0}")]
     AlreadyDone(String),
