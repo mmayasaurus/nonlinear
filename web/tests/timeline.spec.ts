@@ -269,23 +269,28 @@ test('5,000 issues open within a second, and scrolling holds up no picture for m
       opens.push(Math.round(performance.now() - began))
     }
     const list = document.querySelector('.timeline-list')
-    const frames: number[] = []
-    for (let i = 0; i < 60 && list; i++) {
-      await new Promise(requestAnimationFrame)
-      const began = performance.now()
-      list.scrollTop += 200
-      // All that the page has to do for it, until the next picture is made.
-      await picture()
-      frames.push(Math.round(performance.now() - began))
+    /** How long it takes until the next picture is made, with all that the page has to do for it. */
+    const pictures = async (by: number) => {
+      const frames: number[] = []
+      for (let i = 0; i < 60 && list; i++) {
+        await new Promise(requestAnimationFrame)
+        const began = performance.now()
+        list.scrollTop += by
+        await picture()
+        frames.push(Math.round(performance.now() - began))
+      }
+      return frames.sort((a, b) => a - b)
     }
-    return { opens, frames: frames.sort((a, b) => a - b) }
+    return { opens, still: await pictures(0), frames: await pictures(200) }
   })
   const half = took.frames[30] ?? Infinity
+  // Some computers make only 30 pictures a second, whatever the page does.
+  const still = took.still[30] ?? Infinity
   test.info().annotations.push({ type: 'milliseconds', description: JSON.stringify(took) })
-  console.log(`    opens ${JSON.stringify(took.opens)}, a picture ${String(half)}, the slowest ${String(took.frames.at(-1))} ms`)
+  console.log(`    opens ${JSON.stringify(took.opens)}, a picture ${String(half)} and ${String(still)} standing still, the slowest ${String(took.frames.at(-1))} ms`)
   // Something else on a busy computer can come in between, but not each time.
   expect(Math.min(...took.opens)).toBeLessThan(1000)
-  expect(half).toBeLessThan(32)
+  expect(half).toBeLessThan(Math.max(32, still + 16))
   expect(await drawn.count()).toBeLessThan(60)
 })
 
