@@ -847,6 +847,10 @@ fn a_number_from_before_a_backup_came_back_is_known_by_its_life() {
     let backup = s.store.back_up().unwrap();
     // After this the page has seen an event that the backup doesn't have.
     let second = s.issue("two");
+    // And some more: Nonlinear itself notes a few things after a backup came back.
+    for _ in 0..10 {
+        s.issue("two");
+    }
     let seen = s.follow(0).next().unwrap();
     let at = seen["ok"]["at"].as_i64().unwrap();
     let dir = s.leave();
@@ -856,6 +860,7 @@ fn a_number_from_before_a_backup_came_back_is_known_by_its_life() {
     let desk = Arc::new(StandIn::default());
     let s = Open::at(dir, "back", CopyKind::Test, desk.clone(), desk, |_| ());
     // Other things happen now, under the same numbers.
+    s.issue("another one");
     while common::one::<i64>(&s.store, "SELECT max(id) FROM events") < at + 1 {
         s.issue("another one");
     }

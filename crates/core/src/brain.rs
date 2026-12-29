@@ -1,7 +1,7 @@
 //! The shared brain: decisions, things learned and rules.
 
 use nonlinear_wire::name_key;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 use serde_json::{Value, json};
 
 use crate::claims::{may_work_in, wrong_team_for_a_fact};
@@ -9,7 +9,8 @@ use crate::issues::optional;
 use crate::search;
 use crate::sizes::{LINE, NAME, SHORTER, at_most, at_most_if_any};
 use crate::texts::fits_fact;
-use crate::{Actor, CoreError, Ctx, Store, Tx};
+use crate::things::Thing;
+use crate::{Actor, CoreError, Ctx, Store, Tx, What};
 
 const KINDS: [&str; 3] = ["learned", "decision", "rule"];
 
@@ -123,15 +124,11 @@ fn only_team(tx: &Tx) -> Result<Option<i64>, CoreError> {
 
 /// The team of a project that isn't in the trash.
 fn team_of(tx: &Tx, project: i64) -> Result<i64, CoreError> {
-    tx.conn
-        .query_row(
-            "SELECT projects.team_id FROM projects JOIN teams ON teams.id = projects.team_id
-             WHERE projects.id = ?1 AND projects.trashed_at IS NULL AND teams.trashed_at IS NULL",
-            [project],
-            |r| r.get(0),
-        )
-        .optional()?
-        .ok_or_else(|| CoreError::NotFound(format!("There is no project {project}.")))
+    // As everybody else looks for one, so that a refusal has the same words.
+    let found = Thing::find(tx.conn, &What::Project(project))?;
+    found
+        .team
+        .ok_or_else(|| CoreError::Internal(format!("The project {project} is in no team.")))
 }
 
 /// The row of this kind, in this place, that says the same. The place is a

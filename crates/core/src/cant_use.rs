@@ -29,6 +29,9 @@ pub enum CantUse {
     Damaged,
     /// A newer version of Nonlinear saved it.
     Newer,
+    /// Its tables aren't the ones that this version makes, though their number is: a version from
+    /// before the first release made it, or another program changed it.
+    OtherShape,
     /// Its disk can't keep a database safe.
     UnsafeDisk,
     /// The folder or the database in it was moved or replaced while it was open.

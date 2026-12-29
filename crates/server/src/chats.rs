@@ -1596,7 +1596,7 @@ impl Talks {
         !busy(&book)
     }
 
-    pub(crate) fn clear_folders(&self, app: &App, these: &[nonlinear_wire::ShownInTrash]) -> bool {
+    pub(crate) fn clear_folders(&self, app: &App) -> bool {
         let until = Instant::now() + WAIT_FOR_PROGRAM;
         let check = app.store.before_pause();
         let free = |chat| {
@@ -1607,17 +1607,7 @@ impl Talks {
                         || book.stopping.contains_key(&chat))
             }) && check().is_ok()
         };
-        // A start may not even have made its folder yet. The sweep can
-        // also meet folders left by an earlier emptying.
-        let mut finished = true;
-        for one in these {
-            if one.kind == nonlinear_wire::TrashKind::Chat
-                && let Ok(chat) = one.id.parse()
-            {
-                finished &= free(chat);
-            }
-        }
-        finished & crate::chat_folders::clear_folders(&app.store, &app.settings.log, free)
+        crate::chat_folders::clear_folders(&app.store, app.here.folder, &app.settings.log, free)
     }
 
     /// Keep a new start from slipping between the check and the change.
@@ -2091,11 +2081,13 @@ mod between_calls {
                 let kind = nonlinear_wire::TrashKind::Chat;
                 let id = chat.to_string();
                 store.trash(&owner_ctx(), kind, &id).unwrap();
-                let row = nonlinear_wire::ShownInTrash {
-                    kind,
-                    id,
-                    at: store.now(),
-                };
+                // The connection that reads is in the middle of its question.
+                let event = store
+                    .with_writer(|c| {
+                        Ok(c.query_row("SELECT max(id) FROM events", [], |r| r.get(0))?)
+                    })
+                    .unwrap();
+                let row = nonlinear_wire::ShownInTrash { kind, id, event };
                 store.empty_trash(&owner_ctx(), &[row]).unwrap();
             }
             Authorization::Allow
@@ -2121,7 +2113,7 @@ mod between_calls {
 mod going_back {
     use super::*;
     use crate::talk::Prepared;
-    use nonlinear_core::testing::{Bench, owner_ctx};
+    use nonlinear_core::testing::{Bench, owner_ctx, shown};
     use std::sync::mpsc;
 
     const WAIT: Duration = Duration::from_secs(10);
@@ -2269,11 +2261,7 @@ mod going_back {
         let kind = nonlinear_wire::TrashKind::Chat;
         let id = chat.to_string();
         app.store.trash(&owner_ctx(), kind, &id).unwrap();
-        let rows = [nonlinear_wire::ShownInTrash {
-            kind,
-            id,
-            at: app.store.now(),
-        }];
+        let rows = shown(&app.store, &[nonlinear_core::TrashId { kind, id }]);
         at_event(&app, |app| app.stop_programs());
         let reply = app.store.empty_trash(&owner_ctx(), &rows);
         assert_eq!(app.store.trashed().unwrap().items.len(), 1);
@@ -2321,31 +2309,27 @@ mod going_back {
         assert!(app.store.chat_to_run(chat).unwrap().instructions.is_empty());
     }
 
-    fn emptied_chat(store: Store) -> (Arc<App>, i64, PathBuf, [nonlinear_wire::ShownInTrash; 1]) {
+    fn emptied_chat(store: Store) -> (Arc<App>, i64, PathBuf) {
         let (app, _, chat) = chat_without_a_program(store);
         let path = folder(&app.store, chat).unwrap();
         let kind = nonlinear_wire::TrashKind::Chat;
         let id = chat.to_string();
         app.store.trash(&owner_ctx(), kind, &id).unwrap();
-        let rows = [nonlinear_wire::ShownInTrash {
-            kind,
-            id,
-            at: app.store.now(),
-        }];
+        let rows = shown(&app.store, &[nonlinear_core::TrashId { kind, id }]);
         app.store.empty_trash(&owner_ctx(), &rows).unwrap();
-        (app, chat, path, rows)
+        (app, chat, path)
     }
 
     #[test]
     fn emptying_waits_for_the_program_before_taking_the_folder() {
         let b = Bench::new();
-        let (app, chat, path, rows) = emptied_chat(b.store);
+        let (app, chat, path) = emptied_chat(b.store);
         let (tell, waiting) = mpsc::channel();
         app.talks.book().waiting_for_end = Some(tell);
         app.talks.book().stopping.insert(chat, None);
         let place = Place::Stopping(&app.talks, chat);
         thread::scope(|scope| {
-            let done = scope.spawn(|| app.talks.clear_folders(&app, &rows));
+            let done = scope.spawn(|| app.talks.clear_folders(&app));
             // Let the program finish only once the emptying has met it.
             waiting.recv_timeout(WAIT).unwrap();
             assert!(path.exists());
@@ -2356,11 +2340,82 @@ mod going_back {
     }
 
     #[test]
+    fn a_replacement_data_folder_is_safe_while_emptying_waits() {
+        let b = Bench::new();
+        let (app, chat, path) = emptied_chat(b.store);
+        let aside = tempfile::TempDir::new().unwrap();
+        let (tell, waiting) = mpsc::channel();
+        app.talks.book().waiting_for_end = Some(tell);
+        app.talks.book().stopping.insert(chat, None);
+        let place = Place::Stopping(&app.talks, chat);
+        thread::scope(|scope| {
+            let done = scope.spawn(|| app.talks.clear_folders(&app));
+            waiting.recv_timeout(WAIT).unwrap();
+            std::fs::rename(app.store.dir(), aside.path().join("old")).unwrap();
+            std::fs::create_dir_all(&path).unwrap();
+            let file = path.join("report.md");
+            std::fs::write(&file, "kept").unwrap();
+            drop(place);
+            let cleared = done.join().unwrap();
+            assert_eq!(std::fs::read_to_string(file).unwrap(), "kept");
+            assert!(!cleared);
+        });
+    }
+
+    #[test]
+    fn two_emptyings_take_a_chat_folder_away_only_once() {
+        let b = Bench::new();
+        let (app, _, _) = emptied_chat(b.store);
+        let (entered, inside) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let store = &app.store;
+        thread::scope(|scope| {
+            let first = scope.spawn(move || {
+                store.clear_chat_folders(|_| {
+                    entered.send(()).unwrap();
+                    wait.recv_timeout(WAIT).unwrap();
+                    true
+                })
+            });
+            inside.recv_timeout(WAIT).unwrap();
+            let (again, second) = mpsc::channel();
+            let next = scope.spawn(move || {
+                store.clear_chat_folders(|_| {
+                    again.send(()).unwrap();
+                    true
+                })
+            });
+            let twice = second.recv_timeout(Duration::from_millis(100)).is_ok();
+            release.send(()).unwrap();
+            assert!(first.join().unwrap().unwrap());
+            assert!(next.join().unwrap().unwrap());
+            assert!(!twice);
+        });
+    }
+
+    #[test]
+    fn a_pause_while_waiting_for_a_chat_folder_is_quiet() {
+        let b = Bench::new();
+        let (app, _, path) = emptied_chat(b.store);
+        let log = crate::Log::new(|line| panic!("{line}"));
+        assert!(!crate::chat_folders::clear_folders(
+            &app.store,
+            app.here.folder,
+            &log,
+            |_| {
+                app.store.pause_removals(false);
+                false
+            }
+        ));
+        assert!(path.exists());
+    }
+
+    #[test]
     fn a_pause_leaves_an_emptied_chat_folder_for_the_next_start() {
         let b = Bench::new();
-        let (app, _, path, rows) = emptied_chat(b.store);
+        let (app, _, path) = emptied_chat(b.store);
         app.stop_chats().unwrap();
-        assert!(!app.talks.clear_folders(&app, &rows));
+        assert!(!app.talks.clear_folders(&app));
         assert!(path.exists());
     }
 
