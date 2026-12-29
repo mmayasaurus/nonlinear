@@ -61,7 +61,12 @@ pub(crate) fn field_words(
         }),
         Field::Estimate => value.as_f64().map(|estimate| estimate.to_string()),
         Field::Project => match value.as_i64() {
-            Some(id) => one(conn, "SELECT name FROM projects WHERE id = ?1", id)?,
+            Some(id) => one(
+                conn,
+                "SELECT iif(emptied_at IS NULL, name, 'a project that was removed for good')
+                 FROM projects WHERE id = ?1",
+                id,
+            )?,
             None => None,
         },
         Field::Touches | Field::Repos => list(value),
