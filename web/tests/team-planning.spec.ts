@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { button, called, enter, expectGood, looks, open } from './planning.ts'
+import { button, called, enter, expectGood, expectGoodInside, looks, open, smallLooks } from './planning.ts'
 
 // What planning adds to the settings of a team.
 
@@ -23,6 +23,25 @@ const saved = async (page: Page) =>
     const [, what = '', to = '{}'] = /^(\w+) (\{.*?\}) from/.exec(one) ?? []
     return [what, JSON.parse(to) as Record<string, unknown>] as const
   })
+
+for (const { size, ...look } of smallLooks) {
+  test(`${look.theme}, ${look.mode}: what is folded, and what opens, can be read, and fits`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await open(page, 'TeamPlanning', look)
+    await page.getByRole('radio', { name: 'One agent, too…' }).focus()
+    await page.keyboard.press('Space')
+    await enter(page, /^More options/)
+    await expect(page.locator('.team-more-line')).toHaveCount(5)
+    await expectGoodInside(page, 'main')
+    await enter(page, 'What an estimate is')
+    await expectGoodInside(page)
+    await page.keyboard.press('Escape')
+    await page.getByRole('radio', { name: 'Any number' }).focus()
+    await page.keyboard.press('Space')
+    await enter(page, 'Split it above: 8')
+    await expectGoodInside(page)
+  })
+}
 
 test('all that planning brings stands there, and what hardly anybody needs is folded', async ({ page }) => {
   await open(page, 'TeamPlanning')

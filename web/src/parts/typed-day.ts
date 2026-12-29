@@ -154,6 +154,7 @@ function firstSince(since: string, inYear: (year: number) => string | undefined)
   return undefined
 }
 
-function weekdayOf(day: string): number {
+/** From 0, Sunday, to 6. */
+export function weekdayOf(day: string): number {
   return parseDate(day).toDate('UTC').getUTCDay()
 }

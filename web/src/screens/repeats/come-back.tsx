@@ -12,6 +12,7 @@ import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { Picker, type PickerChoice } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import { weekdayOf } from '../../parts/typed-day.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { OWNER, whoName } from '../issues/words.tsx'
 import { useSending } from '../panes/sending.tsx'
@@ -67,6 +68,8 @@ export function ComeBack({ what, first, crew, today, onLook, onSave, onClose, is
       width={620}
       isOpen={isOpen}
       onClose={onClose}
+      // All that was chosen would be gone.
+      stays
       note="As long as the last one is open, no new one is made."
       actions={
         <>
@@ -214,7 +217,7 @@ function InMonth({ every, first_on, off, onEvery }: { every: Every; first_on: st
         value={on ? on.nth : 0}
         onChange={(nth) => {
           if (nth === 0) onEvery(on ? everyFrom('month', first_on) : every)
-          else onEvery({ month_weekday: { nth, weekday: on ? on.weekday : new Date(`${first_on}T12:00Z`).getUTCDay() } })
+          else onEvery({ month_weekday: { nth, weekday: on ? on.weekday : weekdayOf(first_on) } })
         }}
       />
       {on

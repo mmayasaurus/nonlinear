@@ -66,6 +66,9 @@ test('after a no, or without an answer, nothing that was written is gone', async
     await words(page).fill('It is all here.')
     await enter(page, 'Publish')
     await expect.poll(() => called(page)).toHaveLength(1)
+    // The no has come once the button is free again.
+    if (answers === 'no') await expect(button(page, 'Publish')).not.toHaveAttribute('data-pending')
+    expect((await drafts(page))['update']?.text).toBe('It is all here.')
     // Whoever writes on meanwhile isn't held up.
     await words(page).pressSequentially(' And more.')
     await expect(words(page)).toHaveValue('It is all here. And more.')

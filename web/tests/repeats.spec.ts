@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { button, called, enter, expectGood, looks, open, others } from './planning.ts'
+import { button, called, enter, expectGood, expectGoodInside, looks, open, others, smallLooks } from './planning.ts'
 
 // The issues of a team that come back by themselves.
 
@@ -28,6 +28,40 @@ const pick = async (page: Page, choice: string) => {
   await page.getByRole('option', { name: choice, exact: true }).click()
   await expect(page.getByRole('listbox')).toHaveCount(0)
 }
+
+for (const { size: window, ...look } of smallLooks) {
+  test(`${look.theme}, ${look.mode}: all that can be chosen can be read, and fits`, async ({ page }) => {
+    await page.setViewportSize(window)
+    await open(page, 'Recurring', look)
+    await enter(page, 'More about Bring the libraries up to date')
+    await page.getByRole('menuitem', { name: 'Change it…' }).click()
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expectGoodInside(page)
+    await part(page, 'Every').getByRole('button', { name: /Every$/ }).focus()
+    await page.keyboard.press('Enter')
+    await pick(page, 'month')
+    await expectGoodInside(page)
+    await part(page, 'Every').getByRole('button', { name: /Every$/ }).focus()
+    await page.keyboard.press('Enter')
+    await pick(page, 'Other…')
+    await page.getByRole('textbox', { name: 'How many' }).fill('300')
+    await dialog(page).getByRole('radio', { name: 'Always the same' }).focus()
+    await page.keyboard.press('Space')
+    await expectGoodInside(page)
+  })
+}
+
+test('a press beside the dialog leaves it open, with all that was chosen', async ({ page }) => {
+  await open(page, 'Recurring')
+  await enter(page, 'Add one')
+  await expect(dialog(page)).toBeVisible()
+  await page.mouse.click(5, 5)
+  // Long enough for it to fade away.
+  await page.waitForTimeout(500)
+  await expect(dialog(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog(page)).toHaveCount(0)
+})
 
 test('each line says when it comes next, or why it doesn’t', async ({ page }) => {
   await open(page, 'Recurring')

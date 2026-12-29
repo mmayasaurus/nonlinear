@@ -1,5 +1,6 @@
 import { later } from '../../parts/days.ts'
 import { listed } from '../../parts/listed.ts'
+import { weekdayOf } from '../../parts/typed-day.ts'
 import { whoName } from '../issues/words.tsx'
 import type { Every, Repeat, RepeatDraft } from '../planning/made-of.ts'
 import { ordinal, shortOrdinal, weekdayName } from '../planning/words.ts'
@@ -58,7 +59,6 @@ export function unitOf(every: Every): Unit {
   return 'year' in every ? 'year' : 'month'
 }
 
-export const weekdayOf = (day: string) => new Date(`${day}T12:00Z`).getUTCDay()
 const monthAndDay = (day: string) => ({ month: Number(day.slice(5, 7)), day: Number(day.slice(8, 10)) })
 
 /** What another unit begins with: the day from which it counts. */

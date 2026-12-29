@@ -17,6 +17,8 @@
       border: 0;
       border-radius: 0;
       background: none;
+      /* The ring around what has the focus reaches out of it. */
+      overflow: visible;
       --ko: var(--panel);
     }
     .settings-line {

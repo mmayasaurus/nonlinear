@@ -77,3 +77,14 @@ export async function expectGood(page: Page, { size, ...look }: (typeof looks)[n
     expect(said, show).toEqual([])
   }
 }
+
+/** The looks for what a page opens: there is the least room for it in the smallest window. */
+export const smallLooks = looks.filter(({ size }) => size.width === small.width)
+
+/** What is open on the page can be read, and fits. */
+export async function expectGoodInside(page: Page, inside = '[role=dialog]') {
+  await expect(page.locator(inside).first()).toBeVisible()
+  await expectNoBarriers(page, inside)
+  await expectNothingCutOff(page, inside, inside)
+  await expectBigEnough(page, inside)
+}

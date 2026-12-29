@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { button, called, enter, expectGood, looks, open, others } from './planning.ts'
+import { button, called, enter, expectGood, expectGoodInside, looks, open, others, smallLooks } from './planning.ts'
 
 // How big an issue is, and the vote on it.
 
@@ -26,6 +26,22 @@ const size = (page: Page, name: string) => page.getByRole('radio', { name, exact
 const estimate = (page: Page) => page.locator('[data-fact=estimate] button')
 const running = { id: 3, until: null, asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: false }], mine: null }
 const five = { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Two screens.' }, { who: 'agent-b', size: 5, why: '' }] } }
+
+for (const { size: window, ...look } of smallLooks) {
+  test(`${look.theme}, ${look.mode}: the sizes and the question to the agents can be read, and fit`, async ({ page }) => {
+    await page.setViewportSize(window)
+    for (const show of ['IssueOdd', 'IssueSize']) {
+      await open(page, show, look)
+      await estimate(page).focus()
+      await page.keyboard.press('Enter')
+      await expectGoodInside(page)
+    }
+    await enter(page, 'Let agents vote on it…')
+    await enter(page, /^More options/)
+    await expect(page.getByRole('dialog', { name: 'Let agents vote on it' })).toContainText('At once')
+    await expectGoodInside(page)
+  })
+}
 
 test('one press gives an issue its size, and says what stood there', async ({ page }) => {
   await open(page, 'IssueSize')
@@ -87,7 +103,7 @@ test('an issue that is too big says so, and can be left as it is', async ({ page
   await page.keyboard.press('Enter')
   await enter(page, 'Leave it as it is')
   await expect(page.getByRole('heading', { name: /^This is estimated at/ })).toHaveCount(0)
-  await expect(page.locator('body')).not.toBeFocused()
+  await expect(estimate(page)).toBeFocused()
   expect(await called(page)).toEqual(['onAddSubIssue', 'onLeave'])
 })
 
@@ -259,6 +275,7 @@ test('while Nonlinear doesn’t answer, nothing is set and nobody is asked', asy
   await enter(page, 'Take 5')
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
   await estimate(page).focus()
+  await expect(estimate(page)).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await open(page, 'VoteRuns', { off: '1' })

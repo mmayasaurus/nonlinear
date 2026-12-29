@@ -126,10 +126,20 @@
       flex: 1;
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
+      /* What is wrong with a number stands below it, and moves nothing beside it. */
+      align-items: flex-start;
       gap: 8px;
       min-width: 0;
       min-height: 34px;
+      line-height: 34px;
+    }
+    .picker-button,
+    > div > .button {
+      height: 34px;
+    }
+    .segments {
+      margin-top: 2px;
+      line-height: normal;
     }
   }
   .repeat-days .box {

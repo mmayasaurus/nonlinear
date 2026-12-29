@@ -196,6 +196,7 @@ const graph = (more: { name?: string; column?: string; what?: string; asTable?: 
 
 export const places: Record<string, Words> = {
   'Boxes, a choice': (text) => <Boxes label="Boxes" choices={[{ id: 'a', name: text }]} value={null} onChange={nothing} />,
+  'Boxes, the first letters': (text) => <Boxes label="Boxes" choices={[{ id: 'a', name: 'One', short: text }]} value={null} onChange={nothing} />,
   'Button': (text) => <Button>{text}</Button>,
   'Button, in pieces': (text) => <Button>Show {text} again</Button>,
   'Button, that leads somewhere': (text) => <Button href="/issue/TST-1">{text}</Button>,
