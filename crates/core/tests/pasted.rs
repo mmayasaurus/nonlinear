@@ -902,3 +902,169 @@ fn removing_a_control_or_cutting_a_title_does_not_leave_a_hidden_word() {
             .unwrap();
     }
 }
+
+#[test]
+fn a_busy_history_causes_just_one_recheck_inside_the_writer() {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use std::sync::Arc;
+
+    let b = Arc::new(Bench::quick());
+    let writes = common::listen_to_writing(&b);
+    let other = Arc::downgrade(&b);
+    let mut edits = 0;
+    let meanwhile = move |event: TraceEvent<'_>| {
+        // Stop after three changes so even an unbounded retry finishes the test.
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql().contains("search MATCH")
+            && edits < 3
+        {
+            edits += 1;
+            other
+                .upgrade()
+                .unwrap()
+                .store
+                .set_pref(&owner_ctx(), "times", serde_json::json!(edits))
+                .unwrap();
+        }
+    };
+    b.store
+        .with_reader(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(meanwhile))?))
+        .unwrap();
+    let ids = b
+        .store
+        .create_many(
+            &owner_ctx(),
+            vec![new_issue("First"), new_issue("Part")],
+            vec![None, Some(0)],
+            false,
+        )
+        .unwrap();
+    assert_eq!(ids, ["TST-1", "TST-2"]);
+    assert_eq!(
+        b.store
+            .basics(nonlinear_core::CopyKind::Test)
+            .unwrap()
+            .prefs["times"],
+        1
+    );
+    assert_eq!(
+        writes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.contains("search MATCH"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn boxes_with_a_presentation_selector_work_alone_and_after_a_bullet() {
+    for selector in ['\u{fe0e}', '\u{fe0f}'] {
+        for bullet in ["", "- "] {
+            let text = format!(
+                "## Work\n{bullet}☑{selector} Done\n{bullet}☐{selector} Open\n{bullet}☑{selector}\n{bullet}☐{selector}"
+            );
+            let lines = read(&text);
+            assert_eq!(lines.len(), 2, "{lines:?}");
+            assert!(lines[0].ticked && !lines[1].ticked);
+            assert_eq!(lines[0].title, "Done");
+            assert_eq!(lines[1].title, "Open");
+            assert_eq!(lines[1].text, "## Work");
+        }
+        let word = format!("☑{selector}word");
+        assert_eq!(read(&word)[0].title, word);
+    }
+}
+
+#[test]
+fn a_heading_without_any_readable_items_stays_an_issue() {
+    for title in ["## Work", "Work:", "Work"] {
+        let list = read(&format!("{title}\n- [ ]\n-\n1.\n[x]"));
+        assert_eq!(list.len(), 1, "{title}");
+        assert_eq!(list[0].title, title);
+    }
+    let lines = read("## Work\n- [ ]\nPlain text");
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].title, "## Work");
+    assert_eq!(lines[1].title, "Plain text");
+}
+
+#[test]
+fn history_explains_a_changed_one_issue_list_in_the_singular() {
+    let b = Bench::quick();
+    let before = newest_event(&b);
+    let ids = b
+        .store
+        .create_many(&owner_ctx(), vec![new_issue("Only")], vec![None], false)
+        .unwrap();
+    b.store.comment(&owner_ctx(), &ids[0], "Later").unwrap();
+    let history = lines_after(&b, before);
+    assert!(!history[0].can_undo);
+    assert_eq!(
+        history[0].why_not.as_deref(),
+        Some("To remove this issue, put it in the trash.")
+    );
+}
+
+#[test]
+fn parentheses_inside_a_link_stay_in_its_address() {
+    for url in [
+        "https://example.org/one_(two)",
+        "https://example.org/(a(b)c)/end",
+        r"https://example.org/a\)b",
+    ] {
+        let lines = read(&format!(
+            "- See [notes]({url}) and [more](https://example.org/b)."
+        ));
+        assert_eq!(lines[0].title, "See notes and more.");
+        assert_eq!(lines[0].text, format!("{url}\nhttps://example.org/b"));
+    }
+    let unfinished = "[notes](https://example.org/a(b)";
+    assert_eq!(read(unfinished)[0].title, unfinished);
+}
+
+#[test]
+fn a_bullet_with_a_pipe_can_follow_a_table_without_a_blank_line() {
+    for table in [
+        "  | a | b |\n  | - | - |\n  | - abc | def |",
+        "| a | b |\n| - | - |",
+        "  a | b\n  - | -\n  c | d",
+    ] {
+        let lines = read(&format!("- Compare\n{table}\n- Support HTTP/2 | HTTP/3"));
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0].text, table);
+        assert_eq!(lines[1].title, "Support HTTP/2 | HTTP/3");
+        assert_eq!(lines[1].under, None);
+    }
+}
+
+#[test]
+fn the_recheck_also_replaces_a_stale_duplicate_warning() {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use std::sync::Arc;
+
+    let b = Arc::new(Bench::quick());
+    let filed = b
+        .store
+        .file(&owner_ctx(), new_issue("First"), false, &[])
+        .unwrap();
+    let other = Arc::downgrade(&b);
+    let mut remove = Some(filed.events[0]);
+    let meanwhile = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql().contains("search MATCH")
+            && let Some(id) = remove.take()
+        {
+            undo(&other.upgrade().unwrap(), id).unwrap();
+        }
+    };
+    b.store
+        .with_reader(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(meanwhile))?))
+        .unwrap();
+    let made = b
+        .store
+        .create_many(&owner_ctx(), vec![new_issue("First")], vec![None], false);
+    assert!(b.store.view_issue(&filed.id).is_err());
+    assert_eq!(made.unwrap(), ["TST-2"]);
+}

@@ -60,8 +60,16 @@ pub fn read(text: &str) -> Vec<Listed> {
         if fence.is_some() || table {
             let mut block = raw.to_owned();
             while let Some(next) = lines.peek() {
-                if table && !next.contains('|') {
-                    break;
+                if table {
+                    let row = trimmed(next);
+                    let bullet = item(row).0 != row;
+                    if !row.contains('|')
+                        || (bullet
+                            && (indentation(next) < indent
+                                || (line.starts_with('|') && !row.starts_with('|'))))
+                    {
+                        break;
+                    }
                 }
                 block.push('\n');
                 block.push_str(next);
@@ -91,7 +99,9 @@ pub fn read(text: &str) -> Vec<Listed> {
             continue;
         }
         if list.is_empty() && heading.is_none() && !marked {
-            let mut following = lines.clone().filter(|s| !trimmed(s).is_empty());
+            let mut following = lines
+                .clone()
+                .filter(|s| !trimmed(item(trimmed(s)).0).is_empty());
             let bullet = |s: &str| item(trimmed(s)).0 != trimmed(s);
             // An unmarked line above indented bullets can itself be their parent.
             if let Some(first) = following.next()
@@ -121,8 +131,11 @@ pub fn read(text: &str) -> Vec<Listed> {
         parents.push((indent, list.len()));
         list.push(next);
     }
-    if let (Some(title), Some(first)) = (heading, list.first_mut()) {
-        first.append(title);
+    if let Some(title) = heading {
+        match list.first_mut() {
+            Some(first) => first.append(title),
+            None => list.push(Listed::new(title, None, false)),
+        }
     }
     list
 }
@@ -154,9 +167,15 @@ fn item(line: &str) -> (&str, bool) {
         line
     };
     for mark in ["[ ]", "[x]", "[X]", "☐", "☑"] {
-        if let Some(after) = words.strip_prefix(mark)
-            && (after.is_empty() || after.starts_with(char::is_whitespace))
-        {
+        let Some(mut after) = words.strip_prefix(mark) else {
+            continue;
+        };
+        if matches!(mark, "☐" | "☑") {
+            after = after
+                .strip_prefix(['\u{fe0e}', '\u{fe0f}'])
+                .unwrap_or(after);
+        }
+        if after.is_empty() || after.starts_with(char::is_whitespace) {
             return (after.trim_start(), !matches!(mark, "[ ]" | "☐"));
         }
     }
@@ -181,9 +200,10 @@ impl Listed {
         // Keep the visible words of a Markdown link. Nothing here opens an address.
         let mut rest = words;
         while let Some((before, after)) = rest.split_once("](") {
-            let Some((url, tail)) = after.split_once(')') else {
+            let Some(end) = end_of_address(after, false) else {
                 break;
             };
+            let (url, tail) = (&after[..end], &after[end + 1..]);
             if let Some((start, label)) = before.rsplit_once('[')
                 && is_link(url)
             {
@@ -237,6 +257,26 @@ impl Listed {
         }
         line
     }
+}
+
+/// Where the closing parenthesis of a Markdown link is. A reader that handles
+/// the optional title separately stops at the space before it.
+pub fn end_of_address(text: &str, stop_at_space: bool) -> Option<usize> {
+    let (mut depth, mut is_escaped) = (0, false);
+    for (at, c) in text.char_indices() {
+        let is_sign = !is_escaped;
+        is_escaped = is_sign && c == '\\';
+        match c {
+            _ if stop_at_space && (c == ' ' || c.is_ascii_control()) => {
+                return (depth == 0).then_some(at);
+            }
+            '(' if is_sign => depth += 1,
+            ')' if is_sign && depth == 0 => return Some(at),
+            ')' if is_sign => depth -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 fn is_link(word: &str) -> bool {

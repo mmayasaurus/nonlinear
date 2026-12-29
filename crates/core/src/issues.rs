@@ -113,52 +113,45 @@ impl Store {
                     "Give each issue a parent or leave its place empty.".into(),
                 ));
             }
-            let given = issues
+            issues
                 .iter()
                 .map(|new| Ok(Given::read(new)?.with(self.brought(ctx, &new.files))))
-                .collect::<Result<Vec<_>, CoreError>>()?;
-            self.read(|conn| {
-                let at = newest_event(conn)?;
-                let places = destinations(conn, ctx, &issues, &under)?;
-                if !anyway {
-                    let titles: Vec<_> = places
-                        .iter()
-                        .zip(&given)
-                        .map(|(place, line)| (place.team, line.title, place.parent))
-                        .collect();
-                    crate::duplicates::check_list(conn, self.now(), &titles, &under)?;
-                }
-                Ok((at, given, places))
-            })
+                .collect::<Result<Vec<_>, CoreError>>()
         };
-        loop {
-            // Compare even a list full of similar titles without holding the writer.
-            // If somebody filed or moved an issue meanwhile, look again before saving.
-            let checked = prepare();
-            let mut changed = false;
-            let result = self.write(ctx, "create_many", &(&issues, &under, anyway), |tx| {
-                let (at, given, places) = checked?;
-                if newest_event(tx.conn)? != at {
-                    changed = true;
-                    return Err(CoreError::Invalid(
-                        "The list has changed. Try again.".into(),
-                    ));
-                }
-                let mut made: Vec<Found> = Vec::new();
-                for (i, (line, mut place)) in given.into_iter().zip(places).enumerate() {
-                    if let Some(above) = under[i] {
-                        place.parent = Some(made[above].id);
-                    }
-                    let (issue, _) = insert_issue(tx, &issues[i], line, place, true)?;
-                    made.push(issue);
-                }
-                let ids = made.into_iter().map(|issue| issue.name).collect();
-                Ok(ids)
-            });
-            if !changed {
-                return result;
+        let check = |conn: &Connection, given: &[Given<'_>]| -> Result<_, CoreError> {
+            let places = destinations(conn, ctx, &issues, &under)?;
+            if !anyway {
+                let titles: Vec<_> = places
+                    .iter()
+                    .zip(given)
+                    .map(|(place, line)| (place.team, line.title, place.parent))
+                    .collect();
+                crate::duplicates::check_list(conn, self.now(), &titles, &under)?;
             }
-        }
+            Ok(places)
+        };
+        // A busy history could outrun every look. Check once outside the writer,
+        // then replace even a refusal inside it if the snapshot is out of date.
+        let checked = prepare().and_then(|given| {
+            self.read(|conn| Ok((newest_event(conn)?, check(conn, &given), given)))
+        });
+        self.write(ctx, "create_many", &(&issues, &under, anyway), |tx| {
+            let (at, places, given) = checked?;
+            let places = if newest_event(tx.conn)? == at {
+                places?
+            } else {
+                check(tx.conn, &given)?
+            };
+            let mut made: Vec<Found> = Vec::new();
+            for (i, (line, mut place)) in given.into_iter().zip(places).enumerate() {
+                if let Some(above) = under[i] {
+                    place.parent = Some(made[above].id);
+                }
+                let (issue, _) = insert_issue(tx, &issues[i], line, place, true)?;
+                made.push(issue);
+            }
+            Ok(made.into_iter().map(|issue| issue.name).collect())
+        })
     }
 
     /// Adds a comment, kept exactly as written, and gives back its id.
