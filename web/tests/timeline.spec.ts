@@ -593,6 +593,20 @@ test('an issue that is late and due before it starts says both', async ({ page }
   await expect(line(page, 'TST-15')).toHaveAttribute('aria-label', /, due December 23, before it starts on January 10, 3 days late$/)
 })
 
+test('Enter on the line of those without dates opens them too, and Esc comes back to it', async ({ page }) => {
+  await open(page)
+  const line = page.getByRole('row', { name: '9 issues without dates' })
+  await line.focus()
+  await page.keyboard.press('Enter')
+  const menu = page.getByRole('menu', { name: /^9 without dates/ })
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem')).toHaveCount(9)
+  await expect(menu).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect.poll(() => line.evaluate((one) => one.contains(document.activeElement))).toBe(true)
+})
+
 test('“9 without dates” goes while its list is open: the next line has the focus', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: '9 without dates' }).click()

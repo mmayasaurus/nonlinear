@@ -306,6 +306,8 @@ export function Timeline(props: TimelineProps) {
                         const bar = lines.find(({ id }) => id === key)
                         if (bar?.kind === 'issue') onOpen(bar.id)
                         else if (bar?.kind === 'project') fold(bar.project?.id ?? NO_PROJECT)
+                        // The line does what its button does, so that Enter does something on each line.
+                        else if (bar?.kind === 'loose') document.activeElement?.closest('.timeline-line')?.querySelector('button')?.click()
                       }}
                     >
                       {(bar) => (
