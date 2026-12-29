@@ -192,7 +192,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | GitHub, including company versions | 3; company versions 9e, Task 15c |
 | GitLab, Origin | GitLab 9e. Origin later in 9e, because it is still a beta that may change |
 | Slack, Discord, Microsoft Teams | 9e |
-| A Slack channel for each project, an agent that takes requests in Slack | Notices for each project, then issues from a message: 9e, Tasks 7, 8 and 15. A channel made for each project, and an agent that answers and takes requests there: 9h, Task 36, off at first. **Left out:** starting an agent on code from there, because what comes from outside starts nothing |
+| A Slack channel for each project, an agent that takes requests in Slack | Notices for each project, then requests from a message, which become an issue by a press: 9e, Tasks 7, 8 and 15. A channel made for each project, and an agent that answers and takes requests there: 9h, Task 36, off at first. **Left out:** starting an agent on code from there, because what comes from outside starts nothing |
 | Figma, Notion, Google Sheets, Airbyte, Zapier | 9e |
 | Sentry, Jira | 9e |
 | Zendesk, Intercom, Front, Salesforce, Gong | 9e |
