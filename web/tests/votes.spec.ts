@@ -256,6 +256,29 @@ test('asking: some are proposed, somebody else can be added, and it says how muc
   await expect(vote(page)).toContainText('0 of 3 agents have voted. It ends when you end it.')
 })
 
+test('a vote that begins takes the focus along, whoever has asked for it', async ({ page }) => {
+  const asks = { id: 9, until: null, asked: [{ crew: 'agent-a', has_voted: false }], mine: null }
+  await open(page, 'IssueSize')
+  await estimate(page).focus()
+  await others(page, { vote: asks })
+  await expect(vote(page)).toBeFocused()
+
+  // The small window hangs on it.
+  await open(page, 'IssueSize')
+  await enter(page, /^Estimate:/)
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await others(page, { vote: asks })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(vote(page)).toBeFocused()
+
+  await open(page, 'IssueSize')
+  await enter(page, /^Estimate:/)
+  await enter(page, 'Let agents vote on it…')
+  await enter(page, 'Ask them')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(vote(page)).toBeFocused()
+})
+
 test('nobody to ask, nobody asked', async ({ page }) => {
   await open(page, 'IssueSize')
   await estimate(page).focus()

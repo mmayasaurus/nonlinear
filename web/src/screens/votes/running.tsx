@@ -55,7 +55,7 @@ function Inside({ vote: { id, until, asked, mine }, estimates, crew, writing, on
     }, over)
   }
   return (
-    <section ref={box} aria-label="Vote on the estimate" className="vote">
+    <section ref={box} tabIndex={-1} data-vote-runs aria-label="Vote on the estimate" className="vote">
       <h2>Vote on the estimate</h2>
       <p className="plan-quiet">{number(voted)} of {number(asked.length)} {asked.length === 1 ? 'agent has' : 'agents have'} voted. {ends}</p>
       <ul>

@@ -63,11 +63,18 @@ export interface EstimatePickProps extends Pick<AskVoteProps, 'crew' | 'suggeste
 }
 
 /** How big an issue is: its number, and the choices that one press opens. */
-export function EstimatePick({ value, estimates, isVotedOn, onEstimate, off, ...voting }: EstimatePickProps) {
+export function EstimatePick({ isVotedOn, ...props }: EstimatePickProps) {
+  return isVotedOn ? <span className="size-none">Being voted on</span> : <Pick {...props} />
+}
+
+/** The vote that runs on this issue. Whatever stood here for it gives the focus to it. */
+const runningVote = () => document.querySelector<HTMLElement>('[data-vote-runs]')
+
+function Pick({ value, estimates, onEstimate, off, ...voting }: Omit<EstimatePickProps, 'isVotedOn'>) {
+  const button = useGoesAway<HTMLButtonElement>(runningVote)
   const { now, sent } = useGoesOn(value)
   /** What stands in the small window, and what stood there when it opened. */
   const [open, setOpen] = useState<{ step: 'size' | 'ask'; from: number | null } | null>(null)
-  if (isVotedOn) return <span className="size-none">Being voted on</span>
   const pick = (to: number | null) => {
     const from = open ? open.from : now
     setOpen(null)
@@ -80,11 +87,12 @@ export function EstimatePick({ value, estimates, isVotedOn, onEstimate, off, ...
     <Popup
       label={open?.step === 'ask' ? 'Let agents vote on it' : 'How big is it?'}
       side="left top"
+      returnTo={() => button.current ?? runningVote()}
       width={open?.step === 'ask' ? 340 : 300}
       isOpen={open !== null}
       onOpenChange={(isOpen) => { setOpen(isOpen ? { step: 'size', from: now } : null) }}
       button={
-        <Button look="plain" size="small" off={off}>
+        <Button ref={button} look="plain" size="small" off={off}>
           <span className="unseen">Estimate: </span>{now === null ? <span className="size-none">None</span> : sizeName(now, estimates)}
         </Button>
       }
