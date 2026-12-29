@@ -477,12 +477,15 @@ export class Store {
     const now = Date.now()
     if (now - this.#lastHeard > this.#patience.silence) this.#stream?.abort()
     if (Math.abs(now - this.#refreshed) < REFRESH || this.#standing.is !== 'here') return
+    // Nobody sees this window. It is told once it is seen again, and then this comes at once.
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
     this.#refreshed = now
     for (const row of this.#rows.values()) {
       if (row.claim) this.#isOld({ issues: [row.id] })
       if (!isCurrent(row, now)) this.#rows.delete(row.id)
     }
-    if (this.#basics?.crew.some(({ on_shift }) => on_shift)) {
+    // Also when nobody is on shift: whoever is heard from again is back without an event.
+    if ((this.#basics?.crew.length ?? 0) > 0) {
       this.#old.basics = true
       for (const asked of this.#asked.values()) {
         asked.isOld ||= asked.watchers.size === 0 || (!isView(asked.op) && [...asked.watchers].some((by) => by.parts?.includes('crew') === true))

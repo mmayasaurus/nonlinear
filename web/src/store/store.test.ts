@@ -1064,7 +1064,7 @@ test('when an agent was last heard comes without an event, once a minute', async
   expect(JSON.stringify(named.map(({ op }) => op))).not.toContain('TST-2')
 })
 
-test('an agent whose session ran out leaves shift without an event, once a minute, and nothing is asked when nobody is on shift', async () => {
+test('an agent whose session ran out leaves shift without an event, once a minute, and is back the same way', async () => {
   const pass = onAClock()
   const member = (on_shift: boolean) => ({
     id: 1, name: 'agent-a', family: 'one', portrait: null, strengths: '', account: null,
@@ -1101,19 +1101,20 @@ test('an agent whose session ran out leaves shift without an event, once a minut
     return list?.[0]?.crew.on_shift === false
   })
 
-  // Now nobody is on shift: another minute passes without asking again.
-  const askedAfter = server.sent.length
+  // It is heard from again, and that is no event either. Whoever was alone on shift is back too.
+  onShift = true
+  server.basics = { ...server.basics, crew: [member(true)] }
   for (let i = 0; i < 5; i++) {
     server.beat()
     pass(15_000)
   }
-  await settled()
-  expect(server.sent.length).toBe(askedAfter)
+  await until('back on shift', () => store.basics()?.crew[0]?.on_shift === true)
+  await until('crew answer to say so', () => {
+    const list = store.answered(crewOp).answer as { crew: { on_shift: boolean } }[] | undefined
+    return list?.[0]?.crew.on_shift === true
+  })
 
   // Returning to a crew read that was unwatched while the shift ended doesn't keep the stale answer.
-  onShift = true
-  server.changePart('crew', { crew: [member(true)] })
-  await until('back on shift', () => store.basics()?.crew[0]?.on_shift === true)
   const stopAccounts = store.watch({ window: 'accounts' }, { parts: ['crew'] })
   await until('accounts loaded', () => store.answered({ window: 'accounts' }).answer !== undefined)
   stopAccounts()
@@ -1129,6 +1130,52 @@ test('an agent whose session ran out leaves shift without an event, once a minut
   expect(server.names().filter((name) => name === 'accounts').length).toBe(sentBefore)
   store.watch({ window: 'accounts' }, { parts: ['crew'] })
   await until('accounts refreshed on return', () => server.names().filter((name) => name === 'accounts').length === sentBefore + 1)
+})
+
+test('without a crew nothing is asked each minute', async () => {
+  const pass = onAClock()
+  const server = new Listed([row('TST-1')])
+  const store = await open(server)
+  expect(store.basics()?.crew).toEqual([])
+  const asked = server.sent.length
+  for (let i = 0; i < 9; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.sent.length).toBe(asked)
+})
+
+test('a window that nobody sees asks for nobody each minute, and at once when it is seen again', async () => {
+  const pass = onAClock()
+  const page = Object.assign(new EventTarget(), { documentElement: new EventTarget(), visibilityState: 'visible' })
+  vi.stubGlobal('document', page)
+  vi.stubGlobal('window', new EventTarget())
+  const member = (on_shift: boolean) => ({
+    id: 1, name: 'agent-a', family: 'one', portrait: null, strengths: '', account: null,
+    teams: [], teams_in_trash: [], on_shift,
+  })
+  const claim = { crew: 'agent-a', kind: 'work', since: 0, last_heard: 1, ends_at: 100, running_quiet: false }
+  const server = new Listed([row('TST-1', { claim })], { crew: [member(true)] })
+  const store = await open(server)
+  const see = (visibilityState: string) => {
+    page.visibilityState = visibilityState
+    page.dispatchEvent(new Event('visibilitychange'))
+  }
+  see('hidden')
+  await settled()
+  server.basics = { ...server.basics, crew: [member(false)] }
+  const asked = server.sent.length
+  for (let i = 0; i < 9; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.sent.length).toBe(asked)
+  expect(store.basics()?.crew[0]?.on_shift).toBe(true)
+  // Not a minute later: whoever looks at it now sees how it is now.
+  see('visible')
+  await until('the shift to end', () => store.basics()?.crew[0]?.on_shift === false)
 })
 
 test('both texts can go into one, one below the other', async () => {
