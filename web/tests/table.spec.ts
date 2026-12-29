@@ -6,6 +6,7 @@ import type { Edit } from '../src/wire/Edit.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
 import { expectNoBarriers, isCI, openGallery, openStill, palettes, until } from './gallery.ts'
 import { selectAll } from './keys.ts'
+import { expectBigEnough } from './well-made.ts'
 
 /** What the gallery page of the table keeps for the tests, see `src/gallery/table.tsx`. */
 interface ForTests {
@@ -97,6 +98,17 @@ for (const { theme, mode } of palettes) {
     expect(said).toEqual([])
   })
 }
+
+test('in the smallest window, with the widest font, all can be read and pressed', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  const said = await open(page, { font: 'lexend' })
+  await expect(row(page, 'TST-21')).toBeVisible()
+  await expectNoBarriers(page)
+  await expectBigEnough(page, '.issues')
+  // What has no room ends with "…". The whole name of a heading is in its small label.
+  await expect(heading(page, 'How much it helps').locator('.table-name')).toHaveAttribute('title', 'How much it helps')
+  expect(said).toEqual([])
+})
 
 test('it says itself to VoiceOver: headings, groups with their sums, and each value', async ({ page }) => {
   await open(page)
