@@ -82,7 +82,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | 14. Add-ons | *An extra, after everything else, and nothing waits for it.* You build your own pieces for Nonlinear, or an agent builds them from your words, and people can share them |
 | 15. A Windows version | *After the Mac version is finished and in real use, and nothing waits for it.* The same Nonlinear on a Windows PC |
 
-Some plans stand beside the stages, because they belong to several of them: [tools and skills](../plans/2026-12-27-tools-and-skills.md) for your agents, [more AI programs](../plans/2026-12-27-more-ai-programs.md), [API keys](../plans/2026-12-27-api-keys-and-cloud-agents.md), [OpenRouter](../plans/2026-12-27-openrouter-and-other-services.md), [where it runs](../plans/2026-12-27-where-it-runs.md), [where work is saved](../plans/2026-12-27-where-work-is-saved.md) and [finding things](../plans/2026-12-27-finding-things.md) by words, by meaning and by a map. [The list of plans](../plans/README.md) says when each comes.
+Some plans stand beside the stages, because they belong to several of them: [tools and skills](../plans/2026-12-27-tools-and-skills.md) for your agents, [more AI programs](../plans/2026-12-27-more-ai-programs.md), [API keys](../plans/2026-12-27-api-keys-and-cloud-agents.md), [OpenRouter](../plans/2026-12-27-openrouter-and-other-services.md), [where it runs](../plans/2026-12-27-where-it-runs.md), [where work is saved](../plans/2026-12-27-where-work-is-saved.md), [finding things](../plans/2026-12-27-finding-things.md) by words, by meaning and by a map, and [the guide](../plans/2026-12-29-the-guide.md), which has an article for every screen. [The list of plans](../plans/README.md) says when each comes.
 
 ## 1.6 Limits you should know about
 
@@ -189,6 +189,7 @@ Some plans stand beside the stages, because they belong to several of them: [too
 | Those chats working in a project, with the hooks; one of your own models, here or on another computer of yours, as one of the crew (at first under an agent's supervision, a setting) or as a helper that an agent asks | Stage 12, second part |
 | Notices and flags in the app | Stage 1. On the phone: stage 2 |
 | Public GitHub repo, pull requests as we build, a license | Before stage 1 starts |
+| A how-to guide that explains every screen and what to do there, always at hand and searchable, behind a small "?" and as the first book in Docs *(2026-12-29)* | `2026-12-29-the-guide.md`: the "?" in every screen's top bar, the guide beside the screen and its articles at the end of `⌘K` with the first real use of 1b, the book with stage 7, on the search screen and for agents with finding things and stage 12. From then on every screen brings its article |
 | Looks like Linear, just better | Throughout |
 
 ## 1.9 What it has that Linear doesn't
@@ -311,7 +312,7 @@ One SQLite database plus a folder of attachments named by their contents, in `~/
 
 **Rules**
 
-- Every change happens in one transaction that updates the records **and** adds a row to `events`: who, which session, what, before, after, when. Only when the owner empties the trash can the program change an event. It replaces `before` and `after` with `{"removed":true}` and keeps the rest. Three things are saved without events because they would bury the history. They are "last heard from" times, readings of usage, and the program's own notes on files sent, progress emptying the trash and which settings folder went with a retired agent. These still use a transaction. History, undo, "While you were away", time spent, live updates and phone sync all read from it. Later also: if the owner chooses, lines about ways in, rights and settings can be emptied by age. The copy of what others share will be saved without an event.
+- Every change happens in one transaction that updates the records **and** adds a row to `events`: who, which session, what, before, after, when. `events` is never edited. What stood in a line can be emptied, or the one proof in it that goes: with the trash, and by age in lines on ways in, rights and settings, if the owner chose that. The line itself stays, with `{"removed":true}` where the words were. A few things are saved without an event, because they would bury the real history; `AGENTS.md` has the list. Among them are "last heard from" times, readings of usage (how much of an AI plan is used, and tokens by day), the program's own notes on files sent, on emptying the trash and on which settings folder went with a retired agent, and later the copy of what others share. Nobody decides them, so there is nothing to undo. They still use a transaction. History, undo, "While you were away", time spent, live updates and phone sync all read from it.
 - Changes that must not collide start with `BEGIN IMMEDIATE`. SQLite allows only one writer at a time, so the second waits, then sees the first one's result.
 - Every request that changes something carries its own unique ID. Repeating a request returns the first answer and does nothing new.
 - Nothing is deleted. `trashed_at` hides it. Only the owner can empty the trash, from a list that names each item. *(2026-12-27:)* or the owner lets it empty itself after a time. That is a setting, "Never" at first; turning it on asks once, says that what is in it then goes for good without a press for each, and how much that is now, and each thing in it shows its day.
@@ -450,11 +451,11 @@ Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check r
 
 ## 2.10 Backups
 
-- An hourly snapshot using SQLite's own live-copy feature, plus new attachments. Keep 24 hourly, 30 daily and 12 monthly, at first. How often and how many are settings, also "All of them". One more is made before each update of the app (13).
+- An hourly snapshot using SQLite's own live-copy feature, plus new attachments. Keep 24 hourly, 30 daily and 12 monthly, at first. How often and how many are settings, also "All of them". One more is made before each update of the app (13). What is younger than two days stays, all of it. After a gap of more than a day the clock can be the one that is wrong, so the two days before the gap stay too, until there are two days without one. After a gap of more than a month no old one goes until then.
 - A second copy goes to a folder the owner picks at setup, meant to be off the Mac, such as iCloud Drive. A third way is a backup that is locked first and lies at a place in the owner's cloud ([Where work is saved](../plans/2026-12-27-where-work-is-saved.md), Task 11).
 - What other people share (from 9f on) is in no backup. It comes again from its home. Until one is picked, the app shows a reminder. Never put the live database in a synced folder.
 - Each snapshot is opened and checked before it counts. Then it gets its name, and counts from then on, whatever happens to the files in the data folder after that. A failed or late backup shows up in Waiting on you.
-- "Look inside a backup" opens a snapshot as a read-only test copy. Restoring first saves the current state.
+- "Look inside a backup" opens a snapshot as a read-only test copy. Restoring first saves the current state. A database that comes fresh from a backup, also by hand, begins without open claims, sessions and old keys, and one notice says from when it is and what that means. When Nonlinear itself goes back, new numbers go on above those given out until then. If those can't be read any more, the notice says that an ID can come again.
 
 ## 2.11 Look and feel
 
@@ -607,6 +608,12 @@ Every chat can also have instructions of its own. What is set counts for that ch
 - **What costs money.** Nothing at first. Without a signature Windows warns before the first start, and with "Smart App Control" on it doesn't start such an app at all. A bought signature ends the second, but Windows can still warn at first. SignPath Foundation signs open projects for free. So the first version is for people who know that warning, until the owner decides otherwise.
 - **What nobody can replace:** somebody who uses it for a while on a real Windows PC. You have one, and will try it there.
 - **Until then:** new code takes the way that works on every system, where that costs nothing more. Nothing is built for Windows ahead of time.
+
+**The guide.** *(Asked for on 2026-12-29: "a "how-to" guide or like mini wiki that explains all of the screens and features", "always accessible", "searchable". The drawings were approved the same day.)* [The plan](../plans/2026-12-29-the-guide.md) stands beside the stages. One set of short articles has three doors. *A quiet "?"* at the right end of every screen's top bar opens the guide beside the screen: what this screen is for, what you can do here, the keys that count, and a search through all articles. It is there only after a press and gone after the next, and it works while Nonlinear doesn't answer, because the articles are built into the page. *A book in Docs,* "How Nonlinear works", comes with stage 7. It can't be changed there, is in no backup, and can be hidden. *The search over everything,* which stays the magnifier and `⌘K`, shows the articles last. `non guide` and "Ask the guide" come with finding things and stage 12, so an agent answers from the guide and not from a guess.
+
+- **What keeps it true.** The articles are Markdown files beside the code. Keys, settings, buttons, flags, screens and the commands of `non` are named by their IDs or looked for in the app itself, so a name that is gone stops the change, and so does a screen or a page without an article.
+- **What no test sees.** A step that is no longer right turns nothing red. So whoever writes an article does every step by hand in the running app and notes the day and the version, a helper tries the articles again at the end of each stage, and a list says which to read again. An article can be wrong for a while.
+- **What it leaves out at first:** pictures and the book, which come with Docs, "Ask", which comes with chats, and the same articles as a website, which is the owner's to decide.
 
 ## 2.14 Try these before relying on them
 

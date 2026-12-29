@@ -12,6 +12,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 - Rights and money are always in sight, whether on or off.
 - **What moves leaves a line at its old place,** for 90 days or until it is pressed: "Your name is now under Your profile". "Find a setting" finds the old name, "What is new" begins with what moved, and nothing that somebody used goes without a switch. A test goes through the list of moves ([9i](2026-12-29-stage-9i-what-other-apps-do-well.md), Task 28).
 - A company's rule appears only where an account can be closed, limited or suspended for that choice, and only when the risky choice is picked: one sentence and a link, then quiet behind the little "i".
+- **Every screen has a quiet "?" at the right end of its top bar and an article in [the guide](2026-12-29-the-guide.md), and explains nothing in the open** *(added on 2026-12-29)*. The guide is there only after a press, and whoever builds a screen brings its article (rule 9 of the [plans' README](README.md)).
 
 ## Decisions that hold across all plans
 
@@ -528,6 +529,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | 4 | Pages, files, canvases, rooms, chats | Matching docs/pages (7), canvases (8), rooms (5), chats (12a), requests (9d) | 5 (11), 7 (5, 9), 8 (7), 9d (7), 12a (7) | In sight |
 | 5 | Code & symbols | `Made in` / `Used in` (from code map, capped with `Show N more places`, Finding things / 11) | 11 (6), Finding things (9, 10) | In sight when query matches code |
 | 6 | Settings | Matching settings with plain path (`Preferences > Phones > Notices at night`, 13) | 13 (1) | In sight |
+| 6b | From the guide *(added on 2026-12-29, drawn in `GuidePalette`)* | The articles of the guide that fit, each with one line, marked `Opens in guide` · among the commands `Open the guide for this screen` · in the footer `⌘?` `Guide` | The guide (5) | In sight when the words fit |
 | 7 | Full search footer | `Not there? Search everything for "[query]"` (opens hybrid search) · Footer hints (`↑↓ Choose`, `Enter Open`, `? All shortcuts`) | 1b (11), Finding things (7) | In sight |
 
 ---

@@ -77,7 +77,7 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
   const [whose, setWhose] = useChoice<Whose>('by', 'everyone', kinds)
   // Whoever comes back finds as many as there were, and so the same line.
   const [count, setCount] = useKept('lines', STEP)
-  const { lines, hasMore, isLoading, at, problem } = useLines(issue, byOf[whose], count, data)
+  const { parts, lines, hasMore, isLoading, at, problem } = useLines(issue, byOf[whose], count, data)
   const takenBack = useUntilShown<number>(at, data)
   const [isMore, setIsMore] = useState(false)
   if (isMore && !isLoading) setIsMore(false)
@@ -121,9 +121,11 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
         setIsMore(true)
         // What couldn't be read is asked for once more. More of it could ask for the very same part
         // first, and the store asks for that only when something has happened.
-        const about = problem === undefined ? undefined : (issue ?? lines.find((line) => line.issue !== null)?.issue)
-        if (about) store.lookAgain([about])
-        else setCount(count + STEP)
+        const failed = parts.filter((part) => store.answered(part).problem !== undefined)
+        for (const part of failed) store.askAgain(part).catch(() => {
+          // The part says itself what went wrong.
+        })
+        if (failed.length === 0) setCount(count + STEP)
       }}
       // What comes anew by itself is no loading: the button would wait each time an agent works.
       isLoading={isLoading && (isMore || lines.length === 0)}
