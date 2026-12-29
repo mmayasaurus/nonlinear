@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { PriorityMark, StatusMark } from '../../icons/marks.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
@@ -89,7 +89,25 @@ const FIRST = 3
 
 /** What wasn't done went on by itself. Each can be taken out again. */
 function Moved({ moved: { to, rows }, issues: { known }, issueHref, onTakeOut, off }: CycleOverProps) {
-  const list = useNextLine()
+  const going = useRef(new Set<string>())
+  const taken = useRef(new Set<string>())
+  const list = useNextLine((key) => going.current.has(key) || taken.current.has(key))
+  useEffect(() => {
+    const shown = new Set(rows.map(({ id }) => id))
+    for (const id of taken.current) if (!shown.has(id)) taken.current.delete(id)
+  }, [rows])
+  const takeOut = (id: string) => {
+    taken.current.delete(id)
+    going.current.add(id)
+    return Promise.resolve()
+      .then(() => onTakeOut(id))
+      .then(() => {
+        going.current.delete(id)
+        taken.current.add(id)
+      }, () => {
+        going.current.delete(id)
+      })
+  }
   return (
     <section aria-label={`Moved on to cycle ${String(to.number)}`} className="cycle-moved">
       <h2><Icon name="cycle" size={18} color="mut" />Moved on to cycle {to.number} <span>{number(rows.length)}</span></h2>
@@ -100,7 +118,7 @@ function Moved({ moved: { to, rows }, issues: { known }, issueHref, onTakeOut, o
             <span className="issue-number">{row.id}</span>
             <StatusMark kind={row.status_kind} name={statusOf(row, known)} />
             <Leads href={issueHref(row.id)} className="cycle-moved-title"><Title>{row.title}</Title></Leads>
-            <TakeOut id={row.id} onTakeOut={onTakeOut} off={off} />
+            <TakeOut id={row.id} onTakeOut={takeOut} off={off} />
           </li>
         ))}
       </ul>

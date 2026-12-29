@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
@@ -37,7 +37,27 @@ export function Repeats(props: RepeatsProps) {
   /** What the dialog is about. It stays while that fades away. `no`: how often it has opened. */
   const [asked, setAsked] = useState<{ seen: Repeating | null; no: number }>({ seen: null, no: 0 })
   const [isOpen, setOpen] = useState(false)
-  const list = useNextLine()
+  const going = useRef(new Set<string>())
+  const taken = useRef(new Set<string>())
+  const list = useNextLine((key) => going.current.has(key) || taken.current.has(key))
+  useEffect(() => {
+    const shown = new Set(repeats.map(({ id }) => String(id)))
+    for (const key of taken.current) if (!shown.has(key)) taken.current.delete(key)
+  }, [repeats])
+  const trash = (id: number) => {
+    const key = String(id)
+    taken.current.delete(key)
+    going.current.add(key)
+    return Promise.resolve()
+      .then(() => props.onTrash(id))
+      .then(() => {
+        going.current.delete(key)
+        taken.current.add(key)
+      }, (wrong: unknown) => {
+        going.current.delete(key)
+        throw wrong
+      })
+  }
   const begin = (seen: Repeating | null) => {
     setAsked(({ no }) => ({ seen, no: no + 1 }))
     setOpen(true)
@@ -55,7 +75,7 @@ export function Repeats(props: RepeatsProps) {
           <p className="repeats-head" aria-hidden="true">Comes next</p>
           <div className="repeats-box">
             <ul ref={list} aria-label="Recurring issues">
-              {repeats.map((one) => <li key={one.id} data-key={one.id} className="repeat"><One {...props} one={one} onChange={() => { begin(one) }} /></li>)}
+              {repeats.map((one) => <li key={one.id} data-key={one.id} className="repeat"><One {...props} onTrash={trash} one={one} onChange={() => { begin(one) }} /></li>)}
             </ul>
             <MayBeOff className="repeats-add" off={off} onPress={() => { begin(null) }}><Icon name="plus" size={16} />Add one</MayBeOff>
           </div>

@@ -5,6 +5,7 @@ import { daysTo } from './days.ts'
 import { apart, bandAt, datesBelow, placeOf, steps } from './graph-room.ts'
 import { number } from './number.ts'
 import { Numbers, Opens } from './numbers.tsx'
+import { isSecondOne } from './press.ts'
 import { Scroller } from './scroller.tsx'
 import { useGoesToItsLine } from './to-its-line.ts'
 import './graph.css'
@@ -203,14 +204,16 @@ export function Graph<K extends string>({ label, today, days, lines, table, asTa
             onPointerLeave={() => { setPointed(null) }}
             onPointerCancel={() => { setPointed(null) }}
             onClick={({ currentTarget, clientX, clientY, detail }) => {
-              // The second half of a double press. `data-again` lets it through.
-              if (detail > 1 || off !== undefined) return
+              if (off !== undefined) return
               // VoiceOver presses without a pointer, and says no place: it means the day that it just said.
+              // It has no double press.
               const said = days[looked < 0 ? last : looked]
               if (detail === 0) {
                 if (said !== undefined && lines[0]) onPick(said, lines[0].id)
                 return
               }
+              // The second half of a double press. `data-again` lets it through.
+              if (detail > 1 || isSecondOne()) return
               const box = currentTarget.getBoundingClientRect()
               const i = nearest(clientX, box)
               const which = lines.find(({ id }) => id === bandAt(lines, i, (1 - (clientY - box.top) / box.height) * top))

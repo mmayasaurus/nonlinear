@@ -4,7 +4,7 @@ import { ProjectMark } from '../../icons/marks.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { daysTo, later } from '../../parts/days.ts'
-import { useGoesAway } from '../../parts/hanging.ts'
+import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
@@ -27,13 +27,20 @@ interface WaitsNoteProps {
 
 /** It would begin before the one that it waits for ends. Both ways out stand beside it. */
 export function WaitsNote({ planned: { project }, overlap: { other, starts, ends, days }, today, onShift, onWaitsFor, returnTo, off }: WaitsNoteProps) {
-  const box = useGoesAway<HTMLElement>(returnTo)
   const [going, setGoing] = useState<'move' | 'free' | null>(null)
+  const sentIt = useSentIt(going !== null)
+  const box = useGoesAway<HTMLElement>(returnTo, sentIt.isOwn)
   const send = (how: 'move' | 'free', by: () => Promise<unknown>) => () => {
     if (going !== null) return
     setGoing(how)
+    sentIt.sent()
     const over = () => { setGoing(null) }
-    by().then(over, over)
+    Promise.resolve()
+      .then(by)
+      .then(() => {
+        sentIt.taken()
+        over()
+      }, over)
   }
   const long = `${number(days)} ${days === 1 ? 'day' : 'days'}`
   return (

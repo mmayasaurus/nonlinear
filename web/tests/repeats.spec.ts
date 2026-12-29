@@ -117,6 +117,45 @@ test('one is made now, and one goes to the trash: the next line has the focus', 
   expect(await called(page)).toEqual(['onMakeNow 1', 'onTrash 2'])
 })
 
+/** A recurring line goes away, and in the very moment in which it goes a key comes. Whether the page hears it. */
+const hearsAKeyAfterRepeatGoes = (page: Page, key: string, trigger: 'others' | 'next') => page.evaluate(async ([id, how]) => {
+  let hears = false
+  const listen = () => { hears = true }
+  document.addEventListener('keydown', listen)
+  window.dispatchEvent(how === 'next' ? new CustomEvent('gallery-next') : new CustomEvent('gallery-others', { detail: { repeats: [] } }))
+  while (document.querySelector(`.repeat[data-key="${id}"]`)) await new Promise((go) => { setTimeout(go) })
+  await Promise.resolve()
+  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }))
+  document.removeEventListener('keydown', listen)
+  return hears
+}, [key, trigger] as const)
+
+test('only the owner’s own trash lets keys go on at once; a switch press or refused trash rests them when it goes elsewhere', async ({ page }) => {
+  await open(page, 'Recurring')
+  const turn = page.getByRole('switch', { name: 'Bring the libraries up to date comes back' })
+  await turn.focus()
+  await page.keyboard.press('Space')
+  await expect(turn).not.toBeChecked()
+  expect(await hearsAKeyAfterRepeatGoes(page, '4', 'others')).toBe(false)
+
+  await open(page, 'Recurring', { answers: 'wait' })
+  await enter(page, 'More about Try a backup out')
+  await take(page, 'Put it in the trash', 'menuitem')
+  await expect.poll(() => called(page)).toEqual(['onTrash 2'])
+  await page.evaluate(() => { window.dispatchEvent(new CustomEvent('gallery-next', { detail: 'no' })) })
+  await expect(line(page, 'Try a backup out')).toContainText('It is still here. The server said no.')
+  await expect(button(page, 'More about Try a backup out')).toBeFocused()
+  expect(await hearsAKeyAfterRepeatGoes(page, '2', 'others')).toBe(false)
+
+  await open(page, 'Recurring', { answers: 'wait' })
+  await enter(page, 'More about Try a backup out')
+  await take(page, 'Put it in the trash', 'menuitem')
+  await expect.poll(() => called(page)).toEqual(['onTrash 2'])
+  await expect(button(page, 'More about Try a backup out')).toBeFocused()
+  expect(await hearsAKeyAfterRepeatGoes(page, '2', 'next')).toBe(true)
+  await expect(line(page, 'Tidy up old worktrees')).toBeFocused()
+})
+
 test('the sentence below the choices says the next three days, and who gets them', async ({ page }) => {
   await open(page, 'RecurringNew')
   await expect(next(page)).toHaveText('The next three come on December 28, January 11 and January 25. agent-c gets the first one, agent-a the second.')

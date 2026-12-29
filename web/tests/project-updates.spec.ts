@@ -465,3 +465,47 @@ test('after a no the note stays, and can be pressed again', async ({ page }) => 
   }).toBeGreaterThan(1)
   await expect(page.getByRole('heading', { name: /^It begins 11 days/ })).toBeVisible()
 })
+
+/** The overlap note goes away, and in the very moment in which it goes a key comes. Whether the page hears it. */
+const hearsAKeyAfterWaits = (page: Page, detail: object | null) => page.evaluate(async (with_) => {
+  let hears = false
+  const listen = () => { hears = true }
+  document.addEventListener('keydown', listen)
+  window.dispatchEvent(with_ === null ? new CustomEvent('gallery-next') : new CustomEvent('gallery-others', { detail: with_ }))
+  while (document.querySelector('.waits-note')) await new Promise((go) => { setTimeout(go) })
+  await Promise.resolve()
+  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }))
+  document.removeEventListener('keydown', listen)
+  return hears
+}, detail)
+
+test('after a refused press on the overlap note, a removal elsewhere rests the keys for a moment', async ({ page }) => {
+  for (const name of ['Move it by 11 days', 'It doesn’t have to wait'] as const) {
+    await open(page, 'ProjectWaits', { answers: 'wait' })
+    await enter(page, name)
+    await expect(button(page, name)).toHaveAttribute('data-pending')
+    await expect.poll(() => called(page)).toHaveLength(1)
+    await answerNext(page, 'no')
+    await expect(button(page, name)).not.toHaveAttribute('data-pending')
+    await expect(button(page, name)).toBeFocused()
+    const planned = await shown(page)
+    expect(await hearsAKeyAfterWaits(page, { planned: { ...planned, waits_for: [] } }), name).toBe(false)
+    await expect(page.getByRole('region', { name: 'Steps' })).toBeFocused()
+  }
+})
+
+test('a change that the owner sent on the overlap note lets the keys go on at once', async ({ page }) => {
+  await open(page, 'ProjectWaits', { answers: 'never' })
+  await enter(page, 'Move it by 11 days')
+  await expect(button(page, 'Move it by 11 days')).toHaveAttribute('data-pending')
+  const planned = await shown(page)
+  expect(await hearsAKeyAfterWaits(page, { planned: { ...planned, waits_for: [] } })).toBe(true)
+  await expect(page.getByRole('region', { name: 'Steps' })).toBeFocused()
+
+  await open(page, 'ProjectWaits', { answers: 'wait' })
+  await enter(page, 'It doesn’t have to wait')
+  await expect(button(page, 'It doesn’t have to wait')).toHaveAttribute('data-pending')
+  await expect.poll(() => called(page)).toHaveLength(1)
+  expect(await hearsAKeyAfterWaits(page, null)).toBe(true)
+  await expect(page.getByRole('region', { name: 'Steps' })).toBeFocused()
+})

@@ -559,3 +559,43 @@ test('in the smallest window the latest update is one line, and leads to all of 
   await expect(whole).toBeFocused()
   await expect(whole.getByText('Written by agent-e, published by you')).toBeInViewport()
 })
+
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true })
+
+  test('two quick taps on the graph open its issues once, while VoiceOver, Enter and a later tap still open them', async ({ page }) => {
+    await open(page, 'ProjectPlan')
+    const plot = graph(page)
+    // In the page itself: from here two taps can come too far apart on a Mac that is busy.
+    const taps = (gap: number, places: readonly number[] = [0.5, 0.5]) => plot.evaluate(async (it, { gap, places }) => {
+      const { x, y, width, height } = it.getBoundingClientRect()
+      for (const [i, share] of places.entries()) {
+        const at = { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 1, isPrimary: true, button: 0, clientX: x + width * share, clientY: y + height / 2 }
+        it.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1 }))
+        it.dispatchEvent(new PointerEvent('pointerup', at))
+        it.dispatchEvent(new PointerEvent('click', { ...at, detail: 1 }))
+        if (i < places.length - 1) await new Promise((go) => { setTimeout(go, gap) })
+      }
+    }, { gap, places })
+
+    await taps(100)
+    expect(await called(page)).toHaveLength(1)
+
+    // Right after a double tap, VoiceOver (detail === 0) and Enter are never a second half.
+    await plot.evaluate((it) => { (it as HTMLElement).click() })
+    await plot.evaluate((it) => {
+      const { left, top, width, height } = it.getBoundingClientRect()
+      it.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: left + width / 2, clientY: top + height / 2 }))
+    })
+    await plot.focus()
+    await page.keyboard.press('Enter')
+    expect(await called(page)).toHaveLength(4)
+
+    await page.waitForTimeout(700)
+    await taps(700)
+    expect(await called(page)).toHaveLength(6)
+    await page.waitForTimeout(700)
+    await taps(100, [0.1, 0.9])
+    expect(await called(page)).toHaveLength(8)
+  })
+})

@@ -115,6 +115,48 @@ test('when the last one is taken out by somebody else, the page keeps the focus'
   await expect(page.locator('main')).toBeFocused()
 })
 
+const emptyMoved = { moved: { to: { id: 7, team: 'TST', number: 7, name: null, note: '', starts_on: '2026-12-07', ends_on: '2026-12-20', state: 'running' }, issues: ['TST-15'], rows: [] } }
+
+/** A moved-on row goes away, and in the very moment in which it goes a key comes. Whether the page hears it. */
+const hearsAKeyAfterTakeOut = (page: Page, trigger: 'others' | 'next') => page.evaluate(async ([how, detail]) => {
+  let hears = false
+  const listen = () => { hears = true }
+  document.addEventListener('keydown', listen)
+  window.dispatchEvent(how === 'next' ? new CustomEvent('gallery-next') : new CustomEvent('gallery-others', { detail }))
+  while (document.querySelector('.cycle-moved [data-key="TST-15"]')) await new Promise((go) => { setTimeout(go) })
+  await Promise.resolve()
+  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }))
+  document.removeEventListener('keydown', listen)
+  return hears
+}, [trigger, emptyMoved] as const)
+
+test('after a refused Take it out again, a removal elsewhere rests the keys for a moment', async ({ page }) => {
+  await open(page, 'CycleOver', { answers: 'wait' })
+  await enter(page, 'Take it out again: TST-15')
+  await expect(button(page, 'Take it out again: TST-15')).toHaveAttribute('data-pending')
+  await expect.poll(() => called(page)).toEqual(['onTakeOut TST-15'])
+  await page.evaluate(() => { window.dispatchEvent(new CustomEvent('gallery-next', { detail: 'no' })) })
+  await expect(button(page, 'Take it out again: TST-15')).not.toHaveAttribute('data-pending')
+  await expect(button(page, 'Take it out again: TST-15')).toBeFocused()
+  expect(await hearsAKeyAfterTakeOut(page, 'others')).toBe(false)
+  await expect(page.locator('main')).toBeFocused()
+})
+
+test('a Take it out again that the owner sent lets the keys go on at once', async ({ page }) => {
+  await open(page, 'CycleOver', { answers: 'never' })
+  await enter(page, 'Take it out again: TST-15')
+  await expect(button(page, 'Take it out again: TST-15')).toHaveAttribute('data-pending')
+  expect(await hearsAKeyAfterTakeOut(page, 'others')).toBe(true)
+  await expect(page.locator('main')).toBeFocused()
+
+  await open(page, 'CycleOver', { answers: 'wait' })
+  await enter(page, 'Take it out again: TST-15')
+  await expect(button(page, 'Take it out again: TST-15')).toHaveAttribute('data-pending')
+  await expect.poll(() => called(page)).toEqual(['onTakeOut TST-15'])
+  expect(await hearsAKeyAfterTakeOut(page, 'next')).toBe(true)
+  await expect(moved(page).getByRole('listitem').filter({ hasText: 'TST-12' })).toBeFocused()
+})
+
 test('the finished ones stand below each other, three at first, and lead to theirs', async ({ page }) => {
   await open(page, 'CycleOver')
   await expect(past(page).getByRole('link')).toHaveCount(3)

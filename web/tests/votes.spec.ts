@@ -353,6 +353,47 @@ test('while one answer is on its way, the other one can’t be given as well', a
   expect(await called(page)).toEqual(['onTake 5'])
 })
 
+/** The vote result goes away, and in the very moment in which it goes a key comes. Whether the page hears it. */
+const hearsAKeyAfterResult = (page: Page, trigger: 'others' | 'next' = 'others') => page.evaluate(async (how) => {
+  let hears = false
+  const listen = () => { hears = true }
+  document.addEventListener('keydown', listen)
+  window.dispatchEvent(how === 'next' ? new CustomEvent('gallery-next') : new CustomEvent('gallery-others', { detail: { result: null } }))
+  while (document.querySelector('[data-vote-over]')) await new Promise((go) => { setTimeout(go) })
+  await Promise.resolve()
+  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }))
+  document.removeEventListener('keydown', listen)
+  return hears
+}, trigger)
+
+test('a refused Take or Leave it open isn’t the owner’s doing when the result goes elsewhere: a key does nothing for a moment', async ({ page }) => {
+  for (const [name, said] of [['Take 5', 'Not set. The server said no.'], ['Leave it open', 'That didn’t work. The server said no.']] as const) {
+    await open(page, 'VoteSame', { answers: 'no' })
+    await enter(page, name)
+    await expect(over(page).locator('.refused')).toHaveText(said)
+    await expect(button(page, name)).toBeFocused()
+    expect(await hearsAKeyAfterResult(page), name).toBe(false)
+    await expect(estimate(page)).toBeFocused()
+  }
+})
+
+test('a Take or Leave it open that the owner sent is, and the keys go on at once', async ({ page }) => {
+  for (const name of ['Take 5', 'Leave it open'] as const) {
+    await open(page, 'VoteSame', { answers: 'never' })
+    await enter(page, name)
+    await expect(button(page, name)).toHaveAttribute('data-pending')
+    expect(await hearsAKeyAfterResult(page), name).toBe(true)
+    await expect(estimate(page)).toBeFocused()
+  }
+
+  await open(page, 'VoteSame', { answers: 'wait' })
+  await enter(page, 'Take 5')
+  await expect(button(page, 'Take 5')).toHaveAttribute('data-pending')
+  await expect.poll(() => called(page)).toEqual(['onTake 5'])
+  expect(await hearsAKeyAfterResult(page, 'next')).toBe(true)
+  await expect(estimate(page)).toBeFocused()
+})
+
 test('when they don’t agree, both reasons stand beside each other, and no average', async ({ page }) => {
   await open(page, 'VoteApart')
   await expect(over(page).getByRole('heading')).toHaveText('They don’t agree')

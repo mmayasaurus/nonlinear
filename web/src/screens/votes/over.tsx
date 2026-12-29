@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
-import { useGoesAway } from '../../parts/hanging.ts'
+import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
 import { Refused } from '../../parts/refused.tsx'
@@ -29,17 +29,22 @@ const words = ['', 'One', 'Both', 'All three', 'All four', 'All five', 'All six'
 
 /** How a vote on an estimate ended. It never says an average, and sets nothing by itself. */
 export function VoteOver({ result, estimates, crew, onTake, onLeave, onAskAgain, off }: VoteOverProps) {
-  const box = useGoesAway<HTMLElement>(estimateButton)
   const [going, setGoing] = useState<number | 'leave' | null>(null)
+  const sentIt = useSentIt(going !== null)
+  const box = useGoesAway<HTMLElement>(estimateButton, sentIt.isOwn)
   const [refused, setRefused] = useState<{ how: 'take' | 'leave'; why: string } | null>(null)
   const send = (how: number | 'leave', by: () => Promise<unknown>) => () => {
     if (going !== null) return
     setRefused(null)
     setGoing(how)
+    sentIt.sent()
     const over = () => { setGoing(null) }
     Promise.resolve()
       .then(by)
-      .then(over, (wrong: unknown) => {
+      .then(() => {
+        sentIt.taken()
+        over()
+      }, (wrong: unknown) => {
         setRefused({
           how: how === 'leave' ? 'leave' : 'take',
           why: wrong instanceof Error && wrong.message ? wrong.message : 'This couldn’t be sent.',
