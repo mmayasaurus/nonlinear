@@ -364,3 +364,28 @@ fn put_file_back_refuses_a_swapped_or_paused_folder() {
     fs::rename(b.dir.path(), aside.path().join("other")).unwrap();
     fs::rename(aside.path().join("own"), b.dir.path()).unwrap();
 }
+
+/// What becomes of the old damaged copy if giving the good one its name fails: before that, or
+/// only after it.
+#[test]
+fn a_damaged_copy_goes_back_only_if_the_good_one_has_no_name() {
+    let dir = TempDir::new().unwrap();
+    let (path, dest) = (dir.path().join("live"), dir.path().join("old"));
+    let read = |path: &Path| fs::read_to_string(path).ok();
+    // The good one has the name. What was set aside is the last of the old one.
+    fs::write(&path, "good").unwrap();
+    fs::write(&dest, "bad").unwrap();
+    super::back_from_aside(&path, &dest);
+    assert_eq!(read(&path).as_deref(), Some("good"));
+    assert_eq!(read(&dest).as_deref(), Some("bad"));
+    // Nothing has it, as on a disk where the old one was renamed.
+    fs::remove_file(&path).unwrap();
+    super::back_from_aside(&path, &dest);
+    assert_eq!(read(&path).as_deref(), Some("bad"));
+    assert_eq!(read(&dest), None);
+    // The old one has it, with a second name beside it.
+    fs::hard_link(&path, &dest).unwrap();
+    super::back_from_aside(&path, &dest);
+    assert_eq!(read(&path).as_deref(), Some("bad"));
+    assert_eq!(read(&dest), None);
+}
