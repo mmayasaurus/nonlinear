@@ -1,0 +1,150 @@
+@layer screens {
+  .brain-around {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .brain {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    outline-offset: -2px;
+  }
+
+  .brain-columns {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-content: start;
+    gap: 38px;
+    padding: 26px 30px;
+
+    @container screen (max-width: 860px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px 30px;
+      padding: 16px 22px;
+    }
+  }
+
+  .brain-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 28px;
+
+    h2 {
+      font-size: 17px;
+    }
+    h3 {
+      font-size: 15px;
+    }
+    .button {
+      margin-right: -6px;
+      padding: 0 7px;
+    }
+  }
+
+  .brain-sub {
+    margin: 2px 0 8px;
+    color: var(--mut);
+  }
+
+  .agreement {
+    padding: 13px 16px 14px;
+    border-radius: 10px;
+    background: var(--well);
+    --ko: var(--well);
+  }
+
+  .brain-hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 7px;
+    margin: 5px 0 10px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .brain-lines > li {
+    display: flex;
+    gap: 11px;
+    padding: 11px 0;
+    border-top: 1px solid var(--line);
+    line-height: 1.42;
+  }
+
+  .brain-nothing {
+    padding: 11px 0;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+  }
+
+  .brain-line {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .brain-text .markdown {
+    font-family: var(--font-app);
+    font-size: 14px;
+    line-height: 1.42;
+  }
+  .brain-text-ours .markdown {
+    font-weight: 600;
+  }
+
+  .brain-by {
+    color: var(--mut);
+    font-size: 13px;
+
+    time {
+      white-space: nowrap;
+    }
+  }
+
+  .brain-state {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 3px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .brain-state-due {
+    color: var(--prog);
+    font-weight: 600;
+  }
+
+  .brain-more {
+    flex: none;
+    align-self: flex-start;
+  }
+
+  .brain-writing {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+
+    li > & {
+      margin-bottom: 0;
+    }
+  }
+  .brain-writing-acts {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+
+    > p {
+      flex: 1;
+      color: var(--mut);
+      font-size: 13px;
+      line-height: 1.35;
+    }
+  }
+}

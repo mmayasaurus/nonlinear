@@ -1,0 +1,143 @@
+@layer screens {
+  .day-chart[data-lined] {
+    padding-left: 46px;
+  }
+
+  .day-chart-area {
+    position: relative;
+  }
+
+  .day-chart svg {
+    display: block;
+    width: 100%;
+  }
+
+  .day-chart-lines,
+  .day-chart-names {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .day-chart-lines line {
+    stroke: var(--line);
+    shape-rendering: crispEdges;
+  }
+
+  .day-chart-lines text {
+    fill: var(--mut);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-anchor: end;
+  }
+
+  .day-chart-plot {
+    position: absolute;
+    inset: 0;
+    border-radius: 4px;
+
+    > svg:first-child {
+      position: absolute;
+      inset: 0;
+      height: 100%;
+    }
+  }
+
+  .day-chart-at {
+    fill: var(--sel);
+  }
+
+  .day-chart-up,
+  .day-chart-down {
+    overflow: hidden;
+  }
+
+  /* One blue for every bar. It is blue in every theme, so a red one always means trouble. */
+  .day-chart-bar {
+    x: calc(50% - min(32%, 10px));
+    width: min(64%, 20px);
+    fill: var(--rev);
+  }
+
+  /* What goes down says by its place already that it is something else. */
+  .day-chart-down .day-chart-bar {
+    fill: color-mix(in srgb, var(--mut) 70%, var(--panel));
+  }
+
+  /* Not known isn't nothing: a day with 0 has no mark at all. */
+  .day-chart-unknown {
+    stroke: var(--mut);
+    stroke-width: 2;
+    stroke-dasharray: 2 5;
+  }
+
+  .day-chart-key {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+    color: var(--mut);
+    font-size: 13px;
+
+    svg {
+      flex: none;
+      width: 8px;
+      height: 15px;
+    }
+  }
+
+  .day-chart-middle {
+    stroke: var(--mut);
+    shape-rendering: crispEdges;
+  }
+
+  /* With a ground of its own a number can be read over the lines and beside the bars. */
+  .day-chart-names span {
+    position: absolute;
+    padding: 1px 1px 0;
+    background: var(--panel);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+
+  .day-chart-says {
+    position: absolute;
+    z-index: 2;
+    top: 4px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: var(--shadow-menu);
+    line-height: 1.4;
+    white-space: nowrap;
+    pointer-events: none;
+
+    strong {
+      font-size: 15px;
+    }
+
+    small {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .day-chart-dates {
+    position: relative;
+    height: 18px;
+    margin-top: 6px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 18px;
+
+    span {
+      position: absolute;
+      white-space: nowrap;
+    }
+  }
+}
