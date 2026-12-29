@@ -371,14 +371,21 @@ test('⇧⌘Enter: one that floats floats again after it filled the page, and on
   await open(page, 'many/runs,second/letter')
   await line(page, RUNS).focus()
   await arrange(page, 'Float over the others')
-  await stands(page, [RUNS], ({ height }) => height > 0 && height < 500, 'it floats')
-  const before = await boxOf(page, RUNS)
+  /** Whether it is where the page says that it floats. The line around it takes 1.5 pixels at each side. */
+  const floats = async (what: string) => {
+    const all = await page.locator('.chats-places').boundingBox()
+    const [one] = ((await kept(page)) as { floats: { left: number; top: number; width: number; height: number }[] }).floats
+    expect([all, one]).not.toContain(undefined)
+    await stands(page, [RUNS], ({ x, y, width, height }) => [x - (all?.x ?? 0) - (one?.left ?? 0), y - (all?.y ?? 0) - (one?.top ?? 0), width - (one?.width ?? 0), height - (one?.height ?? 0)].every((by) => Math.abs(by) < 4), what)
+    return one
+  }
+  const before = await floats('it floats')
   await line(page, RUNS).focus()
   await page.keyboard.press('Shift+Meta+Enter')
   await stands(page, [RUNS], ({ width }) => width > 1_000, 'it fills the page')
   await expect(chat(page, RUNS).getByRole('button', { name: 'Let it float again' })).toBeVisible()
   await page.keyboard.press('Shift+Meta+Enter')
-  await stands(page, [RUNS], ({ x, y, width, height }) => [x - before.x, y - before.y, width - before.width, height - before.height].every((by) => Math.abs(by) < 1.5), 'it floats where it was')
+  expect(await floats('it floats where it was')).toEqual(before)
   // Below it the other one has all of the page already.
   await expect(chat(page, SECOND).getByRole('button', { name: 'Fill the page' })).toHaveCount(0)
   // While one fills the page, nothing can stand beside it, and that is what the line says.
@@ -409,6 +416,8 @@ test('after a move Tab and a screen reader go through the chats as they stand, a
   const box = chat(page, WRITES).getByRole('group', { name: 'What was said' })
   await tell(page, 'gallery-words', `${Array.from({ length: 90 }, (_, i) => `Line ${String(i)}.`).join('\n\n')}\n\n`)
   await expect(box).toContainText('Line 89.')
+  // First it goes along with the words. Whoever scrolls before that is taken along.
+  await expect.poll(() => box.evaluate((one) => one.scrollHeight - one.scrollTop - one.clientHeight)).toBeLessThan(2)
   await box.evaluate((one) => { one.scrollTop = 400 })
   await expect.poll(() => box.evaluate((one) => Math.round(one.scrollTop))).toBe(400)
   for (const name of [WRITES, LETTER, SECOND]) {
