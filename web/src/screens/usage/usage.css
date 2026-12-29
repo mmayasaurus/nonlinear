@@ -228,55 +228,6 @@
     font-size: 13px;
   }
 
-  /* Tables of numbers. */
-  .numbers {
-    width: 100%;
-    border-collapse: collapse;
-    table-layout: fixed;
-
-    th,
-    td {
-      height: 26px;
-      padding: 0 0 0 10px;
-      overflow: hidden;
-      font-weight: 400;
-      text-align: left;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    &[data-look='high'] tbody :is(th, td) {
-      height: 31px;
-    }
-
-    :is(th, td):first-child {
-      padding-left: 0;
-    }
-
-    thead th {
-      height: 24px;
-      border-bottom: 1px solid var(--line);
-      color: var(--mut);
-      font-size: 13px;
-      font-weight: 500;
-    }
-
-    [data-number] {
-      font-variant-numeric: tabular-nums;
-      text-align: right;
-    }
-
-    strong {
-      font-weight: 600;
-    }
-    /* A long name ends with three dots inside its cell. */
-    th > strong {
-      display: block;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-  }
-
   .person {
     display: flex;
     align-items: center;

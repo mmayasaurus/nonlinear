@@ -1,0 +1,147 @@
+import type { ProjectView } from '../../wire/ProjectView.ts'
+
+// What a project's overview, a cycle and the roadmap are made of. The server has none of it yet,
+// so these are the forms that the plan names for the core, written as the other types of the
+// window are. Whoever connects the pages changes this file and no page.
+
+/** What is counted: `Scope` of the core. */
+export type Scope = { project: number } | { milestone: number } | { cycle: number } | { initiative: number }
+
+/** Which of the issues on a day. `not_begun`: what is in it, and neither begun nor done. */
+export type Which = 'all' | 'begun' | 'done' | 'not_begun'
+
+export interface Sum {
+  issues: number
+  points: number
+  /** So many of the issues have no estimate, and are in no point. */
+  without: number
+}
+
+/** How it stood at the end of a day. */
+export interface FlowPoint {
+  day: string
+  all: Sum
+  /** Begun, and not done. `null`: not known on that day. */
+  begun: Sum | null
+  done: Sum
+}
+
+export interface Flow {
+  /** The oldest first. The last one is how it stands now, or how it stood on the last day. */
+  points: FlowPoint[]
+  begun_known_from: string | null
+  /** So many issues were emptied from the trash, and are in no point. */
+  emptied: number
+}
+
+/** When it is finished if it goes on like the last weeks. */
+export interface Pace {
+  /** So many whole weeks it is worked out from. */
+  weeks: number
+  early: string
+  /** `null`: at its slowest it doesn't end. */
+  late: string | null
+}
+
+/** Why no day can be said. The two numbers are issues in a week. */
+export type NoPace = 'nothing_left' | { too_short: { weeks: number } } | { more_comes_than_goes: { in_: number; out: number } }
+
+/** How sure a day is. `due_on` is always the last day of the time that is meant. */
+export type DueBy = 'day' | 'month' | 'quarter' | 'half' | 'year'
+
+export type Health = 'on_track' | 'at_risk' | 'off_track'
+
+/** A step of a project. */
+export interface Milestone {
+  id: number
+  project: number
+  name: string
+  note: string
+  due_on: string | null
+  /** Not in the plan of the core, which has this only for projects. */
+  due_by: DueBy
+  position: number
+  all: number
+  begun: number
+  done: number
+  /** The day of its last finished issue, once all are done. Not in the plan of the core. */
+  finished_on: string | null
+}
+
+/** What was counted between two updates, each with its issues. As much of it as is shown. */
+export interface Facts {
+  /** From and to, in UTC milliseconds. */
+  from: number
+  to: number
+  done: string[]
+  added: string[]
+  canceled: string[]
+  sent_back: string[]
+  stuck: string[]
+  waits_for_owner: string[]
+}
+
+/** An update that is out. */
+export interface ProjectUpdate {
+  id: number
+  health: Health
+  text: string
+  facts: Facts
+  /** Names of the crew, or `owner`. */
+  drafted_by: string
+  published_by: string
+  at: number
+}
+
+/** How it is going, and who said so. */
+export interface HealthSaid {
+  health: Health
+  by: string
+  at: number
+}
+
+/** A project with what planning adds to it. */
+export interface PlannedProject {
+  project: ProjectView
+  due_by: DueBy
+  steps: Milestone[]
+  all: number
+  begun: number
+  done: number
+  /** That of its last update. */
+  said: HealthSaid | null
+  /** The projects that this one waits for, by their numbers. */
+  waits_for: number[]
+}
+
+export type CycleState = 'next' | 'running' | 'over'
+
+export interface Cycle {
+  id: number
+  team: string
+  number: number
+  name: string | null
+  note: string
+  starts_on: string
+  ends_on: string
+  state: CycleState
+}
+
+export type InitiativeState = 'idea' | 'planned' | 'running' | 'done' | 'canceled'
+
+export interface Initiative {
+  id: number
+  name: string
+  goal: string
+  color: string | null
+  state: InitiativeState
+  priority: number
+  labels: number[]
+  due_on: string | null
+  due_by: DueBy
+  parent: number | null
+  position: number
+  said: HealthSaid | null
+  /** Its own, by their numbers. Those of the smaller ones below it aren't among them. */
+  projects: number[]
+}

@@ -8,11 +8,13 @@ import { Empty } from '../parts/empty.tsx'
 import { FieldAsk } from '../parts/field-ask.tsx'
 import { Field } from '../parts/field.tsx'
 import { Found } from '../parts/found.tsx'
+import { Graph } from '../parts/graph.tsx'
 import { Keys } from '../parts/keys.tsx'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { Menu, MenuItem, MenuLines, MenuSection, SubMenu } from '../parts/menu.tsx'
 import { NotSavedList, type NotSavedLine } from '../parts/not-saved.tsx'
 import { PageHead } from '../parts/page-head.tsx'
+import { Numbers, Opens } from '../parts/numbers.tsx'
 import { Picker, type PickerChoice } from '../parts/picker.tsx'
 import { Ask, Popup } from '../parts/popup.tsx'
 import { Question, type QuestionProps } from '../parts/question.tsx'
@@ -177,6 +179,19 @@ const settings = (line: ReactNode, more: { intro?: string; foot?: string } = {})
 /** Every place in a part where a text can stand that somebody may have written, each one by
     itself. A test puts words in there for which the browser takes long. The long texts of
     `BothValues` and `NotSavedList` come in parts, and have tests of their own. */
+const graph = (more: { name?: string; column?: string; what?: string; asTable?: boolean }) => (
+  <Graph
+    label="A graph"
+    days={['2026-12-01', '2026-12-02']}
+    lines={[{ id: 'all', name: more.name ?? 'in all', high: [3, 4], says: 4 }]}
+    table={[{ id: 'all', name: more.column ?? 'in all', at: [3, 4] }]}
+    asTable={more.asTable ?? false}
+    height={100}
+    unknown={more.what === undefined ? undefined : { before: '2026-12-02', what: more.what }}
+    onPick={nothing}
+  />
+)
+
 export const places: Record<string, Words> = {
   'Button': (text) => <Button>{text}</Button>,
   'Button, in pieces': (text) => <Button>Show {text} again</Button>,
@@ -224,6 +239,9 @@ export const places: Record<string, Words> = {
   'Field, at its end': (text) => <Field label="Name" end={text} />,
   'Flag': (text) => <Flag kind="stuck">{text}</Flag>,
   'Found': (text) => <Found words="a">{text}</Found>,
+  'Graph, the name of a line': (text) => graph({ name: text }),
+  'Graph, what isn’t known': (text) => graph({ what: text }),
+  'Graph as a table, a column': (text) => graph({ column: text, asTable: true }),
   'Keys': (text) => <Keys press={[text]} />,
   'MenuItem': (text) => menu(() => <MenuItem>{text}</MenuItem>),
   'MenuItem, note': (text) => menu(() => <MenuItem note={text}>One</MenuItem>),
@@ -237,6 +255,8 @@ export const places: Record<string, Words> = {
   'Menu, beside the search': (text) => menu(() => <MenuItem>One</MenuItem>, { search: 'Find one', searchNote: text }),
   'Menu, no line': (text) => menu(() => [], { nothing: text }),
   'MenuLines': (text) => <MenuLines label="All" onClose={nothing}><MenuItem>{text}</MenuItem></MenuLines>,
+  'Numbers, a column': (text) => <Numbers label="Numbers" heads={[{ name: text }]}><tr><td>1</td></tr></Numbers>,
+  'Opens': (text) => <Opens label="Show the issues" onPress={nothing}>{text}</Opens>,
   'Picker, label': (text) => picker({}, { look: 'field', showLabel: true, label: text }),
   'Picker, what is picked': (text) => (
     <Picker label="Pick" none="None" choices={[{ id: 'one', name: text }]} value="one" onChange={nothing} />
