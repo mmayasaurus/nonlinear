@@ -30,7 +30,7 @@ const rowOf = (target: EventTarget) =>
 
 /** What a list and a board do alike: choosing several, opening one, and the keys. `around` is
     for what stands around the lists, `list` for each `GridList`. */
-export function useRows({ groups, chosen, onChoose, onOpen, onChange, snoozing }: RowsProps, isBoard = false) {
+export function useRows({ groups, chosen, onChoose, onOpen, onChange, snoozing, off }: RowsProps, isBoard = false) {
   /** What Shift and the arrow keys have chosen so far, from where to where. It goes on only
       from there. */
   const span = useRef<{ from: string; to: string } | null>(null)
@@ -133,8 +133,9 @@ export function useRows({ groups, chosen, onChoose, onOpen, onChange, snoozing }
         const row = groups.flatMap(({ rows }) => rows).find((one) => one.id === id)
         const isSnooze = letterOf(event) === 'H' && snoozing && chosen.size === 0
         const what = isSnooze ? 'snooze' : keys[key.toLowerCase()]
-        // A finished one can't be put away. A menu that opens and closes at once would take the next key with it.
-        if (!what || !row || !onChange || (isSnooze && row.finished_at !== null)) return
+        // A finished one can't be put away, nor one that is on its way, and nothing while the server is away.
+        // A menu that opens and closes at once would take the next key with it.
+        if (!what || !row || !onChange || (isSnooze && (off !== undefined || row.finished_at !== null || snoozing.going.has(id)))) return
         // Or the letter would be written into the line to search with.
         event.preventDefault()
         // It can have the focus and be out of sight, after somebody scrolled.

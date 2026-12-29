@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
-import { expectFocusKept, expectSent, openYours, others, server, ZONE } from './yours.ts'
+import { expectFocusKept, expectSent, openYours, others, server, serverIsAway, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE })
 
@@ -314,4 +314,95 @@ test('H on a card of the board', async ({ page }) => {
   await line(page, /^Tomorrow/).click()
   await expectSent(page, ['snooze', 'TST-23', { until: at('17'), end_claim: null }])
   await expect(page.locator('[data-issue=TST-23]')).toHaveCount(0)
+})
+
+test('H does nothing in the list while the server is away, also not once it is back', async ({ page }) => {
+  await openYours(page, 'snoozed')
+  await button(page, 'Show all').click()
+  await page.locator('[data-issue=TST-23]').focus()
+  await others(page, 'away', true)
+  await page.keyboard.press('h')
+  await others(page, 'away', false)
+  await expect(button(page, 'Filter')).toBeEnabled()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  // It is as if it wasn't pressed: the next key counts.
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'Status of TST-23' })).toBeVisible()
+})
+
+test('nor to one that is on its way, also not once that is over', async ({ page }) => {
+  await openYours(page, 'snoozed')
+  await page.locator('[data-issue=TST-17]').focus()
+  await others(page, 'going', 'TST-17')
+  await page.keyboard.press('h')
+  await others(page, 'going')
+  await expect(page.locator('[data-issue=TST-17]').getByRole('button', { name: 'Wake it, TST-17' })).toBeEnabled()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+})
+
+for (const where of ['the page of an issue', 'a line of the list']) {
+  test(`what hangs there goes when the server does, and doesn’t come back by itself: ${where}`, async ({ page }) => {
+    const inList = where !== 'the page of an issue'
+    await openYours(page, inList ? 'snoozed' : 'issue', inList ? {} : { of: 'free' })
+    const away = (is: boolean) => (inList ? others(page, 'away', is) : serverIsAway(page, is))
+    if (inList) {
+      await button(page, 'Show all').click()
+      await page.locator('[data-issue=TST-23]').focus()
+    }
+    await page.keyboard.press('h')
+    await expect(page.getByRole('menu')).toBeVisible()
+    await away(true)
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expectFocusKept(page)
+    await away(false)
+    await page.evaluate(() => new Promise((then) => { requestAnimationFrame(() => { requestAnimationFrame(then) }) }))
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expectSent(page)
+  })
+}
+
+test('if all of them are snoozed, the page doesn’t say that they are finished', async ({ page }) => {
+  await openYours(page, 'snoozed')
+  await button(page, 'Show all').click()
+  await others(page, 'sleep', 'all')
+  await expect(page.getByText('Everything here is snoozed')).toBeVisible()
+  await expect(page.getByText('Everything here is finished')).toHaveCount(0)
+  await expectNoBarriers(page)
+  await button(page, 'Show what is snoozed').click()
+  await expect(page.locator('[data-issue=TST-14]')).toBeVisible()
+})
+
+test('nor if some are finished and the others are snoozed', async ({ page }) => {
+  await openYours(page, 'snoozed')
+  await button(page, 'Show all').click()
+  await button(page, 'Display').click()
+  await page.getByRole('button', { name: /Finished issues/ }).click()
+  await page.getByRole('option', { name: 'None' }).click()
+  await page.keyboard.press('Escape')
+  await others(page, 'sleep', 'open')
+  await expect(page.getByText('Everything here is finished or snoozed')).toBeVisible()
+  await button(page, 'Show what is snoozed').click()
+  await expect(page.locator('[data-issue=TST-14]')).toBeVisible()
+})
+
+test('with a filter, what is snoozed and out of sight isn’t counted', async ({ page }) => {
+  await openYours(page, 'snoozed')
+  await button(page, 'Show all').click()
+  await button(page, 'Filter').click()
+  await page.getByRole('menuitem', { name: 'Priority' }).click()
+  await page.getByRole('menuitemcheckbox').first().click()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  const bar = page.locator('.issue-filters')
+  await expect(bar).toContainText(/of \d+/)
+  const words = async () => Number(/of (\d+)/.exec(await bar.innerText())?.[1])
+  const before = await words()
+  await others(page, 'snooze', 'TST-23', null)
+  await expect.poll(words).toBe(before - 1)
+})
+
+test('VoiceOver hears of a line that it is snoozed, and until when', async ({ page }) => {
+  await openYours(page, 'snoozed')
+  await expect(page.locator('[data-issue=TST-17]')).toHaveAccessibleName(/snoozed until Monday, December 21/i)
+  await expect(page.locator('[data-issue=TST-13]')).toHaveAccessibleName(/snoozed until you wake it/i)
 })

@@ -105,7 +105,9 @@ export function Issues(props: IssuesProps) {
   const [inView, inPlace] = useMemo(() => {
     // A match still counts when its team hides the column.
     const so = { ...view, layout: 'list', groupBy: 'nothing' } as const
-    return [count(arrange(rows, so, today, known)), count(arrange(all, { ...so, filter: [] }, today, known))]
+    // What is snoozed only counts if the view asks for it. Then that is a filter like the others.
+    const place = view.snoozed === 'only' ? all : rows
+    return [count(arrange(rows, so, today, known)), count(arrange(place, { ...so, filter: [] }, today, known))]
   }, [rows, all, view, today, known])
   /** What a team keeps off its boards, and nobody has asked for. */
   const hidden = useMemo(() => {
@@ -247,6 +249,15 @@ export function Issues(props: IssuesProps) {
       onView({ ...view, filter: [] })
     }
     instead = <Empty title="No issue fits these filters" icon="filter" actions={<Button onPress={showAll}>Show all</Button>} />
+  } else if (found === 0 && !(isBoard && view.groupBy === 'status') && (rows.length === 0 || all.some(({ id, finished_at: at }) => at === null && snoozing?.of.has(id)))) {
+    // Something still waits here, so it isn't finished.
+    instead = (
+      <Empty
+        title={rows.length === 0 ? 'Everything here is snoozed' : 'Everything here is finished or snoozed'}
+        icon="moon"
+        actions={<Button onPress={() => { onView({ ...view, snoozed: 'only' }) }}>Show what is snoozed</Button>}
+      />
+    )
   } else if (found === 0 && !(isBoard && view.groupBy === 'status')) {
     const showFinished = () => {
       onView({ ...view, finished: 'all' })

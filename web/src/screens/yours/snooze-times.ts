@@ -1,5 +1,6 @@
 import { CalendarDate, CalendarDateTime, fromAbsolute, getDayOfWeek, parseDate, toCalendarDate, toZoned } from '@internationalized/date'
 import { when } from '../../parts/ago.tsx'
+import { dayAt, daysTo } from '../../parts/days.ts'
 import type { Ms } from './made-of.ts'
 
 // Until when an issue can be put away. The core only gets a time. Which one "tomorrow" is, is
@@ -69,11 +70,20 @@ export function untilWords(until: Ms | null, now: Ms): { long: string; short: st
 
 /** What is asked before a claim ends for it. */
 export function asked(id: string, until: Ms | null, now: Ms): string {
-  if (until === null) return `Snooze ${id} until you wake it?`
-  const day = when(until, now, 'day')
-  if (day === 'Today') return `Snooze ${id} until ${when(until, now, 'time')}?`
-  if (day === 'Tomorrow') return `Snooze ${id} until tomorrow?`
-  // Within the next week the weekday is enough.
-  const days = Math.round((until - now) / 86_400_000)
-  return `Snooze ${id} until ${days < 7 ? (when(until, now, 'date').split(',')[0] ?? day) : when(until, now, 'plain')}?`
+  return `Snooze ${id} until ${until === null ? 'you wake it' : byName(until, now)}?`
+}
+
+/** When agents find it again, for the page of the issue. */
+export function againFrom(until: Ms | null, now: Ms): string {
+  return `${until === null ? 'Once you wake it' : `From ${byName(until, now)} on`}, agents find it again when they ask what they could do.`
+}
+
+/** "5:00 PM", "tomorrow", "Monday" or "January 4": the shortest that means one day only. Days are
+    counted in the calendar, and not in hours: late in the evening, the same weekday of the next week
+    is less than seven times 24 hours away. */
+function byName(until: Ms, now: Ms): string {
+  const days = daysTo(dayAt(until), dayAt(now))
+  if (days === 0) return when(until, now, 'time')
+  if (days === 1) return 'tomorrow'
+  return days > 1 && days < 7 ? new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(until) : when(until, now, 'plain')
 }

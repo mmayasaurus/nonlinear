@@ -19,7 +19,7 @@ interface ListProps extends RowsProps {
     thousands. The heads of the groups are lines of the same list: an issue that goes to
     another group stays the same element then, and keeps the focus. */
 export function IssueList({ label, ...props }: ListProps) {
-  const { groups, chosen, known, today } = props
+  const { groups, chosen, known, today, snoozing } = props
   const { around, list } = useRows(props)
   const lines = useMemo(
     () => groups.flatMap((group): (Group | IssueRow)[] => (groups.length === 1 && group.of.by === 'nothing' ? group.rows : [group, ...group.rows])),
@@ -31,14 +31,14 @@ export function IssueList({ label, ...props }: ListProps) {
         <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 40 }} shouldObserveItemSize>
           {/* Dragging comes here, as `dragAndDropHooks` from React Aria's `useDragAndDrop`. */}
           <GridList aria-label={label} className="issue-list"
-            data-choosing={chosen.size > 0 || undefined} items={lines} dependencies={[known, today, props.snoozing]} {...list}>
+            data-choosing={chosen.size > 0 || undefined} items={lines} dependencies={[known, today, snoozing]} {...list}>
             {(line) =>
               'of' in line ? (
                 <GridListItem id={line.id} isDisabled textValue={headSaid(line, known)} className="issue-group">
                   <GroupHead group={line} known={known} />
                 </GridListItem>
               ) : (
-                <GridListItem id={line.id} textValue={rowSaid(line, known, today)} className="issue-row" data-issue={line.id}>
+                <GridListItem id={line.id} textValue={rowSaid(line, known, today, snoozing?.of.get(line.id))} className="issue-row" data-issue={line.id}>
                   {({ isSelected }) => <RowInside row={line} isChosen={isSelected} />}
                 </GridListItem>
               )
