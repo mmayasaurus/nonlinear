@@ -116,6 +116,20 @@ fn plant(top: &Path, name: &str) -> PathBuf {
     dir
 }
 
+/// One for each of the last days before the bench's clock. Without them there is a gap before
+/// the next backup, and what is just before a gap can be younger than it seems, so it stays.
+const LAST_DAYS: [&str; 3] = [
+    "2023-11-12T12-00-00Z",
+    "2023-11-13T12-00-00Z",
+    "2023-11-14T12-00-00Z",
+];
+
+fn plant_the_last_days(top: &Path) {
+    for name in LAST_DAYS {
+        plant(top, name);
+    }
+}
+
 type Dump = Vec<(String, Vec<Vec<Cell>>)>;
 
 /// Every row of every table, the version and the tables' own definitions.
@@ -738,10 +752,11 @@ fn a_failed_backup_takes_nothing_away() {
     plant(&top, old[0]);
     plant(&top, old[1]);
     fs::create_dir(top.join(old[2])).unwrap();
+    plant_the_last_days(&top);
     b.store.back_up_with(damage).unwrap_err();
-    assert_eq!(folders(&top), old);
+    assert_eq!(folders(&top), [&old[..], &LAST_DAYS].concat());
     b.store.back_up().unwrap();
-    assert_eq!(folders(&top), [old[1], START]);
+    assert_eq!(folders(&top), [&old[1..2], &LAST_DAYS, &[START]].concat());
 }
 
 /// Neither table has an index with a row for each of its rows, so a copy of what
@@ -764,6 +779,7 @@ fn a_live_database_that_lost_rows_is_not_backed_up() {
         plant(&top, "2023-10-20T20-10-00Z");
         plant(&top, "2023-10-20T20-20-00Z");
         plant(&top, "2023-10-20T20-30-00Z.partial");
+        plant_the_last_days(&top);
         let (here, there) = (folders(&top), folders(&own));
         b.clock.advance(3 * DAY);
         let error = b.store.back_up().unwrap_err().to_string();
@@ -1659,8 +1675,11 @@ fn a_mac_that_was_off_for_a_year_loses_nothing() {
 fn many_in_one_hour_leave_the_newest() {
     let now = ms("2026-12-28T10:59:59Z");
     let newest = ms("2026-12-25T10:59:59Z");
-    let all: Vec<Ms> = (0..50).map(|n| newest - n * 60_000).collect();
-    assert_eq!(left(&all, now), BTreeSet::from([newest]));
+    let mut all: Vec<Ms> = (0..50).map(|n| newest - n * 60_000).collect();
+    let later = [1, 2, 3].map(|days| newest + days * DAY);
+    all.extend(later);
+    let kept = BTreeSet::from([newest, later[0], later[1], later[2]]);
+    assert_eq!(left(&all, now), kept);
     // Hours are those of the clock, not sixty minutes back from now.
     let (before, after) = (ms("2026-12-25T09:59:59Z"), ms("2026-12-25T10:00:00Z"));
     assert_eq!(left(&[before, after], now).len(), 2);
@@ -1670,9 +1689,10 @@ fn many_in_one_hour_leave_the_newest() {
 fn the_oldest_kept_hour_counts_as_a_whole() {
     // Two in the 24th hour back: the earlier one isn't the newest of a day.
     let newest = ms("2026-12-25T23:30:00Z");
-    let mut all: Vec<Ms> = (0..24).map(|n| newest - n * HOUR).collect();
-    let second = ms("2026-12-25T00:10:00Z");
+    let mut all: Vec<Ms> = (0..21).map(|n| newest - n * HOUR).collect();
+    let second = ms("2026-12-25T03:10:00Z");
     all.push(second);
+    all.extend([1, 2, 3].map(|days| newest + days * DAY));
     assert_eq!(no_longer_needed(&all, newest + 3 * DAY), [second]);
 }
 
@@ -1740,7 +1760,23 @@ fn by_the_rule(all: &[Ms], now: Ms) -> BTreeSet<Ms> {
             rest.retain(|at| shown(*at)[..length] != shown(newest)[..length]);
         }
     }
-    // And whatever is younger than two days.
+    // And whatever is younger than two days, also seen from before a gap of more than a day.
+    // Only as far back as there are two days without a gap, and behind eight gaps at most.
+    let counted: BTreeSet<Ms> = all.iter().copied().filter(|at| *at <= now).collect();
+    let mut stretches: Vec<Vec<Ms>> = Vec::new();
+    for at in counted {
+        match stretches.last_mut() {
+            Some(one) if at - one.last().unwrap() <= DAY => one.push(at),
+            _ => stretches.push(vec![at]),
+        }
+    }
+    for one in stretches.iter().rev().take(9) {
+        let end = *one.last().unwrap();
+        kept.extend(one.iter().filter(|at| end - **at < 2 * DAY));
+        if end - one[0] >= 2 * DAY {
+            break;
+        }
+    }
     kept.extend(all.iter().copied().filter(|at| now - at < 2 * DAY));
     kept
 }
@@ -1780,8 +1816,11 @@ proptest! {
         prop_assert!(kept.contains(&now), "the newest is always kept");
         prop_assert_eq!(&kept, &by_the_rule(&all, now));
         let old = kept.iter().filter(|at| now - **at >= 2 * DAY).count();
-        let there = all.iter().copied().filter(|at| *at <= now).collect();
-        prop_assert!(old <= 66 || waits(&there));
+        // Behind each gap there can be two days more.
+        let there: BTreeSet<Ms> = all.iter().copied().filter(|at| *at <= now).collect();
+        let gaps = there.iter().zip(there.iter().skip(1));
+        let gaps = gaps.filter(|(before, after)| *after - *before > DAY).count();
+        prop_assert!(old <= 66 || gaps > 0);
         // Clearing what is left takes nothing more.
         let again: Vec<Ms> = kept.into_iter().collect();
         prop_assert_eq!(no_longer_needed(&again, now), Vec::<Ms>::new());
@@ -1864,6 +1903,7 @@ fn an_old_snapshot_with_anything_unexpected_stays() {
     fs::write(top.join("before-upgrade-1.db"), "kept").unwrap();
     fs::write(b.dir.path().join("before-upgrade-1.db"), "kept").unwrap();
     // And one that does go, or this would prove nothing.
+    plant_the_last_days(&top);
     let goes = old(8);
     plant(&top, goes.file_name().unwrap().to_str().unwrap());
 
@@ -1905,6 +1945,7 @@ fn what_the_mac_puts_there_keeps_nothing() {
         }
         dir
     };
+    plant_the_last_days(&top);
     let old = plant_with("2023-10-20T01-10-00Z", &OF_THE_MAC);
     let kept = plant_with("2023-10-20T01-30-00Z", &OF_THE_MAC);
     let partial = plant_with("2023-10-20T02-30-00Z.partial", &OF_THE_MAC);
@@ -1997,6 +2038,7 @@ fn an_attachment_that_no_snapshot_needs_stays() {
 fn one_folder_that_cant_be_read_hides_no_other() {
     let b = quick();
     let top = backups(&b);
+    plant_the_last_days(&top);
     let closed = plant(&top, "2023-10-20T01-10-00Z");
     let also = plant(&top, "2023-10-20T01-30-00Z");
     let goes = plant(&top, "2023-10-20T02-10-00Z");
@@ -2009,10 +2051,10 @@ fn one_folder_that_cant_be_read_hides_no_other() {
     set_mode(&also, 0o700);
     let listed: Vec<PathBuf> = listed.unwrap().into_iter().map(|s| s.dir).collect();
     let top = made.dir.parent().unwrap();
-    assert_eq!(
-        listed,
-        [made.dir.clone(), top.join(stays.file_name().unwrap())]
-    );
+    let mut wanted = vec![made.dir.clone()];
+    wanted.extend(LAST_DAYS.iter().rev().map(|day| top.join(day)));
+    wanted.push(top.join(stays.file_name().unwrap()));
+    assert_eq!(listed, wanted);
     assert!(!goes.exists(), "the others are still cleared");
     assert_eq!(names(&closed), ["nonlinear.db"]);
     assert_eq!(names(&also), ["nonlinear.db"]);
@@ -2028,6 +2070,7 @@ fn one_folder_that_cant_be_read_hides_no_other() {
 fn an_old_snapshot_that_cant_be_removed_doesnt_fail_the_backup() {
     let b = quick();
     let top = backups(&b);
+    plant_the_last_days(&top);
     let stuck = plant(&top, "2023-10-20T01-10-00Z");
     plant(&top, "2023-10-20T01-30-00Z");
     let goes = plant(&top, "2023-10-20T00-10-00Z");
@@ -2527,6 +2570,7 @@ fn a_problem_with_the_second_copy_leaves_the_first() {
     let own = second(&b, chosen.path());
     let old = plant(&own, "2023-10-20T01-10-00Z");
     plant(&own, "2023-10-20T01-30-00Z");
+    plant_the_last_days(&own);
     let there = fs::canonicalize(&own).unwrap();
     let made = b
         .store
@@ -2537,7 +2581,7 @@ fn a_problem_with_the_second_copy_leaves_the_first() {
         })
         .unwrap();
     assert!(made.dir.exists());
-    assert_eq!(folders(&own).len(), 2, "the damaged copy is gone");
+    assert_eq!(folders(&own).len(), 5, "the damaged copy is gone");
     assert!(old.exists(), "nothing goes before a new one counts");
     assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
     assert_eq!(open_notices(&b, FAILED), []);

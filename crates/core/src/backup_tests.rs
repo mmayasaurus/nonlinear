@@ -80,6 +80,16 @@ fn told(b: &Bench) -> Vec<String> {
     open.into_iter().map(|ask| ask.question).collect()
 }
 
+/// One backup for each of the last days before the bench's clock. Without them there is a gap
+/// before the next one, and what is just before a gap stays.
+fn the_last_days(top: &Path) {
+    for day in 12..=14 {
+        let one = top.join(format!("2023-11-{day}T12-00-00Z"));
+        fs::create_dir_all(&one).unwrap();
+        fs::write(one.join(DATABASE), "").unwrap();
+    }
+}
+
 /// It has its name then, and all that was saved until then is in it. Clearing old ones
 /// waits for the next backup, because nothing more is done in a folder like that.
 #[test]
@@ -92,6 +102,7 @@ fn a_backup_with_its_name_counts_even_if_a_file_goes_then() {
         fs::write(top.join(name).join(DATABASE), "").unwrap();
         top.join(name)
     });
+    the_last_days(&top);
     let aside = TempDir::new().unwrap();
     let (now, new) = (b.store.now(), top.join("2023-11-14T22-13-20Z"));
     for name in ["nonlinear.db-wal", "nonlinear.db", "nonlinear.lock"] {
@@ -325,6 +336,7 @@ fn old_backups_in_a_folder_that_was_swapped_are_left_alone() {
         }
     };
     plant(b.dir.path());
+    the_last_days(&b.store.backups());
     let clear = || b.store.clear_own(b.store.now(), &made.dir);
     let swapped = Swapped::new(&b, plant);
     clear();

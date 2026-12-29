@@ -743,6 +743,55 @@ fn a_clock_that_was_wrong_takes_no_young_backup_away() {
     }
 }
 
+/// The same if the clock is ahead by a few days only, also if that happens twice. Whatever is
+/// younger than two days by the right clock is there when it is right again.
+#[test]
+fn a_clock_that_was_wrong_by_some_days_takes_no_young_backup_away() {
+    for days in [1, 2, 3, 5, 10, 20, 31, 33] {
+        for (wrong, times) in [(1, 1), (24, 1), (3, 2)] {
+            let mut now: Ms = 1_700_000_000_000;
+            let (mut there, mut real) = (Vec::new(), Vec::new());
+            let back_up = |there: &mut Vec<Ms>, now: Ms| {
+                there.push(now);
+                let gone = no_longer_needed(there, now);
+                there.retain(|at| !gone.contains(at));
+            };
+            for _ in 0..49 {
+                now += HOUR;
+                real.push(now);
+                back_up(&mut there, now);
+            }
+            for time in 1..=times {
+                for _ in 0..wrong {
+                    now += HOUR;
+                    back_up(&mut there, now + time * days * DAY);
+                }
+            }
+            now += HOUR;
+            back_up(&mut there, now);
+            let young = real.iter().filter(|at| now - **at < 2 * DAY);
+            let lost = young.filter(|at| !there.contains(at)).count();
+            assert_eq!(lost, 0, "{days} days ahead, {times} times {wrong} hours");
+        }
+    }
+}
+
+/// Somebody who works one day a week never has two days of backups without a gap. Old ones go
+/// all the same.
+#[test]
+fn backups_dont_pile_up_if_the_mac_is_on_for_a_day_a_week() {
+    let mut there: Vec<Ms> = Vec::new();
+    for week in 0..80 {
+        for hour in 0..8 {
+            let now = 1_700_000_000_000 + week * 7 * DAY + hour * HOUR;
+            there.push(now);
+            let gone = no_longer_needed(&there, now);
+            there.retain(|at| !gone.contains(at));
+        }
+    }
+    assert!(there.len() < 150, "{}", there.len());
+}
+
 /// The owner hears why no backup goes, but only if one would have gone. Once there are two days
 /// of new ones, the old ones go and the notice is closed.
 #[test]

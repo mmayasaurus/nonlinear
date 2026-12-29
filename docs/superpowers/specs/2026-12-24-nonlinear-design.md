@@ -450,7 +450,7 @@ Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check r
 
 ## 2.10 Backups
 
-- An hourly snapshot using SQLite's own live-copy feature, plus new attachments. Keep 24 hourly, 30 daily and 12 monthly, at first. How often and how many are settings, also "All of them". One more is made before each update of the app (13). No old one goes while the newest are more than a month after those before and don't cover two days yet, because then the clock can be the one that is wrong.
+- An hourly snapshot using SQLite's own live-copy feature, plus new attachments. Keep 24 hourly, 30 daily and 12 monthly, at first. How often and how many are settings, also "All of them". One more is made before each update of the app (13). What is younger than two days stays, all of it. After a gap of more than a day the clock can be the one that is wrong, so the two days before the gap stay too, until there are two days without one. After a gap of more than a month no old one goes until then.
 - A second copy goes to a folder the owner picks at setup, meant to be off the Mac, such as iCloud Drive. A third way is a backup that is locked first and lies at a place in the owner's cloud ([Where work is saved](../plans/2026-12-27-where-work-is-saved.md), Task 11).
 - What other people share (from 9f on) is in no backup. It comes again from its home. Until one is picked, the app shows a reminder. Never put the live database in a synced folder.
 - Each snapshot is opened and checked before it counts. Then it gets its name, and counts from then on, whatever happens to the files in the data folder after that. A failed or late backup shows up in Waiting on you.

@@ -52,6 +52,17 @@ const DAY: Ms = 24 * HOUR;
 /// the snapshot from just before it, not the newest one of that hour.
 const YOUNG: Ms = 2 * DAY;
 
+/// Two backups that are further apart than this have a gap between them. Nonlinear makes one
+/// each hour, and at every start. So the Mac was off for more than a day, or the clock was
+/// changed, and nobody can tell which. Then what is before the gap can be younger than it seems.
+/// A clock that is ahead by less than a day isn't noticed. Then a part of the day before
+/// yesterday can go some hours too early.
+const GAP: Ms = DAY;
+
+/// So many gaps are looked behind. A clock that is wrong and set right makes one or two. There
+/// has to be an end, or old backups would pile up for somebody who works one day a week.
+const GAPS: usize = 8;
+
 /// So far apart are two backups only if none was made for longer than any month has days, or
 /// if the clock was wrong.
 const JUMP: Ms = 32 * DAY;
@@ -113,7 +124,8 @@ pub(crate) fn time_and_number(snapshot: &Snapshot) -> (Ms, u32) {
 /// was made costs nothing. That is 66 at most.
 ///
 /// Everything younger than two days stays as well, however much there is of it.
-/// It is counted like the rest.
+/// It is counted like the rest. If the newest backups are from less than two days and there is
+/// a gap before them, the two days before the gap stay too: see `young`.
 ///
 /// A time later than `now` comes from a clock that was wrong. It isn't counted,
 /// and it stays.
@@ -130,7 +142,8 @@ pub fn no_longer_needed(all: &[Ms], now: Ms) -> Vec<Ms> {
 
 /// Whether old backups would go at this moment if the newest ones weren't so far from them.
 pub(crate) fn waits_for_the_clock(all: &[Ms], now: Ms) -> bool {
-    has_just_jumped(all, now) && !too_many(all, now).is_empty()
+    let old = now.saturating_sub(YOUNG);
+    has_just_jumped(all, now) && by_the_stages(all, now).iter().any(|at| *at <= old)
 }
 
 fn has_just_jumped(all: &[Ms], now: Ms) -> bool {
@@ -149,8 +162,42 @@ fn counted(all: &[Ms], now: Ms) -> Vec<Ms> {
     left
 }
 
-/// What is more than each of the stages keeps.
+/// What can be younger than two days, by a clock that was right all the time: the last two days
+/// before the newest backup, and before each gap, back to where there are two days without one.
+fn young(all: &[Ms], now: Ms) -> Vec<Ms> {
+    let mut young = Vec::new();
+    let mut gaps = 0;
+    // The end of the time without a gap that is looked at, and the last one seen in it.
+    let mut end = None;
+    let mut last = now;
+    for at in counted(all, now) {
+        let until = end.unwrap_or(at);
+        if end.is_some() && last - at > GAP {
+            gaps += 1;
+            if until - last >= YOUNG || gaps > GAPS {
+                break;
+            }
+            end = Some(at);
+        } else {
+            end = Some(until);
+        }
+        if end.is_some_and(|end| end - at < YOUNG) {
+            young.push(at);
+        }
+        last = at;
+    }
+    young
+}
+
+/// What is more than each of the stages keeps, but for what can be young.
 fn too_many(all: &[Ms], now: Ms) -> Vec<Ms> {
+    let young = young(all, now);
+    let mut gone = by_the_stages(all, now);
+    gone.retain(|at| *at <= now.saturating_sub(YOUNG) && !young.contains(at));
+    gone
+}
+
+fn by_the_stages(all: &[Ms], now: Ms) -> Vec<Ms> {
     let mut left = counted(all, now);
     let mut gone = Vec::new();
     for (many, part) in STAGES {
@@ -171,7 +218,6 @@ fn too_many(all: &[Ms], now: Ms) -> Vec<Ms> {
         left = older;
     }
     gone.extend(left);
-    gone.retain(|at| *at <= now.saturating_sub(YOUNG));
     gone
 }
 
