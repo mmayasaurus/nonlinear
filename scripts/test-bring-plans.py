@@ -193,10 +193,15 @@ class Reading(unittest.TestCase):
         self.assertIn("Task 3 is in no project", read.problems[1])
         self.assertIn("done.md names 2/7", read.problems[2])
 
-    def test_the_same_title_twice_is_named(self):
-        read = self.read(issues=ISSUES.replace("| 2/1 | |", "| 2/1 | black tea: Brew it |"))
-        self.assertEqual(len(read.problems), 1)
-        self.assertIn("have the same title", read.problems[0])
+    def test_titles_that_nonlinear_would_refuse_are_named(self):
+        for title, close in (("black tea: Brew it", True), ("Brew the black tea", True), ("Brew coffee", False)):
+            with self.subTest(title):
+                read = self.read(issues=ISSUES.replace("| 2/1 | |", f"| 2/1 | {title} |"))
+                self.assertEqual(["take" in one for one in read.problems], [True] * close)
+
+    def test_two_titles_with_numbers_of_their_own_are_two_things(self):
+        self.assertFalse(bring.same_work(bring.telling("Try cup 9"), bring.telling("Try cup 10")))
+        self.assertTrue(bring.same_work(bring.telling("Try cup 9"), bring.telling("Try the cup 9")))
 
     def test_a_broken_row_says_its_line(self):
         for given, says in (({"done": "| 1b/1 | ready | #3 | |\n"}, "done.md, line 1"),

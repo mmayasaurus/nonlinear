@@ -206,6 +206,14 @@ class Wrong(Exception):
     """Something that has to be mended before anything is added. The words say how."""
 
 
+class No(Wrong):
+    """`non` refused one thing. That needn't stop the others."""
+
+    def __init__(self, words, code):
+        super().__init__(words)
+        self.code = code
+
+
 # ---- Reading a plan ----
 
 
@@ -276,7 +284,7 @@ SPELLED = {
     "doesnt": "doesn't", "dont": "don't", "hasnt": "hasn't", "havent": "haven't", "isnt": "isn't",
     "wasnt": "wasn't", "werent": "weren't", "wont": "won't", "wouldnt": "wouldn't",
     "i": "I", "mac": "Mac", "macs": "Mac's", "github": "GitHub", "githubs": "GitHub's",
-    "linear": "Linear", "linears": "Linear's", "windows": "Windows",
+    "linear": "Linear", "linears": "Linear's",
 }
 
 
@@ -540,6 +548,27 @@ class Issue:
         return "\n".join(said)
 
 
+# As in crates/core/src/duplicates.rs, which decides it when an issue is filed.
+COMMON = set("a an the and or but of to in on at by for from with as into onto over is are was were be been being "
+             "it its this that these those so than then there".split())
+
+
+def telling(title):
+    """The words of a title that say something."""
+    words = set(re.findall(r"\w+", title.lower()))
+    return words - COMMON or words
+
+
+def same_work(mine, theirs):
+    """Whether two titles share so many words that they are taken for the same work."""
+    def has_a_number(words):
+        return any(re.search(r"\d", word) for word in words)
+    if has_a_number(mine - theirs) and has_a_number(theirs - mine):
+        return False
+    shared = len(mine & theirs)
+    return shared / len(mine | theirs) >= (0.6 if shared in (len(mine), len(theirs)) else 0.75)
+
+
 class Everything:
     def __init__(self, folder):
         folder = Path(folder)
@@ -653,14 +682,16 @@ class Everything:
         self.issues = order
 
     def different_titles(self):
-        titles = {}
-        for key, issue in self.issues.items():
-            other = titles.setdefault(issue.title.lower(), key)
-            if other != key:
-                self.problems.append(f"{other} and {key} have the same title, \"{issue.title}\". Give one of them "
-                                     "another in issues.md.")
+        """Nonlinear refuses an issue whose title is close to that of another."""
+        titles = [(key, telling(issue.title)) for key, issue in self.issues.items()]
+        for place, (key, words) in enumerate(titles):
+            for other, theirs in titles[:place]:
+                if same_work(words, theirs):
+                    self.problems.append(f"{other} and {key} have titles that Nonlinear takes for the same work: "
+                                         f"\"{self.issues[other].title}\" and \"{self.issues[key].title}\". Give one "
+                                         "of them another in issues.md.")
 
-    def text(self, issue, line=None):
+    def text(self, issue):
         return issue.text(self.goals[issue.project])
 
 
@@ -703,10 +734,13 @@ class Board:
         except ValueError:
             raise Wrong(f"`non {words[0]}` gave an answer that can't be read: "
                         f"{(answer.stderr or answer.stdout).strip()[:500]}") from None
+        # What the agent hasn't heard yet, such as an answer to its question. It counts as heard now,
+        # so it must not get lost here.
+        if document.get("notice"):
+            print(f"for {os.environ.get('NONLINEAR_AGENT')}: {document['notice']['line']}", flush=True)
         if answer.returncode != 0:
-            error = document.get("error")
-            error = error.get("message", error) if isinstance(error, dict) else error
-            raise Wrong(f"`non {words[0]}` said no: {error or answer.stdout.strip()[:800]}")
+            error = document["error"]
+            raise No(f"`non {words[0]}` said no: {error['message']}", answer.returncode)
         return document["ok"]
 
     def projects(self, names, team):
@@ -790,7 +824,15 @@ class Bringing:
                      f"--desc={self.described(issue)}"]
             words += [f"--blocked-by={one}" for one in waits]
             words += [f"--done-means={line}" for line in issue.lines]
-            identity = self.board.ask(*words, "--", issue.title)
+            try:
+                identity = self.board.ask(*words, "--", issue.title)
+            except No as no:
+                # 2 is "stand down": somebody has filed the same by hand. Anything else goes for all.
+                if no.code != 2:
+                    raise
+                self.did["new"] -= 1
+                self.say(f"look     {issue.key} wasn't added. {no}")
+                return
             self.ids[issue.key] = (identity, "", "")
             self.say(f"new      {identity}  {issue.title}  ({issue.key})")
         for question in issue.questions:
@@ -813,6 +855,8 @@ class Bringing:
         if same and not issue.questions:
             return
         view = self.board.ask("view", identity)
+        if view["status_kind"] in ("done", "canceled", "duplicate"):
+            return  # It is over, whatever the plan says since.
         for question in issue.questions:
             if not any(alike(question["question"], one["question"]) for one in view["asks"]):
                 self.question(issue, question)
@@ -842,12 +886,16 @@ class Bringing:
             words += [f"--seen={view['seen']}", f"--title={issue.title}", f"--desc={described}"]
         if not words:
             return
+        if self.really:
+            try:
+                self.board.ask("edit", *words, identity)
+            except No as no:
+                self.say(f"look     {identity} stays as it is for now. {no}")
+                return
         self.did["changed"] += 1
         what = [f"waits for {one} now" for one in added]
         what += ["has the plan's text of today"] if any(word.startswith("--desc") for word in words) else []
         self.say(f"changed  {identity}  {' and '.join(what)}  ({issue.key})")
-        if self.really:
-            self.board.ask("edit", *words, identity)
 
 
 def alike(one, other):
