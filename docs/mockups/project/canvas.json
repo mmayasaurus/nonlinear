@@ -8845,9 +8845,275 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "TableHeading.dc.html": {
+   "x": 0,
+   "y": 147360,
+   "w": 1440,
+   "h": 900,
+   "title": "Table: column heading menu and renaming a title",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TableStates.dc.html": {
+   "x": 1520,
+   "y": 147360,
+   "w": 1440,
+   "h": 760,
+   "title": "Table: moving columns, dragging an edge, cell typing and edge cases",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TimelineEdges.dc.html": {
+   "x": 0,
+   "y": 148490,
+   "w": 1440,
+   "h": 900,
+   "title": "Timeline: past both edges, open-ended bar and sideways scrolling",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CalTimeStates.dc.html": {
+   "x": 1520,
+   "y": 148490,
+   "w": 1440,
+   "h": 720,
+   "title": "Calendar and timeline: Display menus, due before start and undated issues",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CalendarMonthSmall.dc.html": {
+   "x": 3040,
+   "y": 148490,
+   "w": 960,
+   "h": 640,
+   "title": "Calendar: month at 960 \u00d7 640",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CalendarDrawerSmall.dc.html": {
+   "x": 4080,
+   "y": 148490,
+   "w": 960,
+   "h": 640,
+   "title": "Calendar: late and undated drawer at 960 \u00d7 640",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TimelineWeekSmall.dc.html": {
+   "x": 5120,
+   "y": 148490,
+   "w": 960,
+   "h": 640,
+   "title": "Timeline: week zoom at 960 \u00d7 640",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TimelineQuarterSmall.dc.html": {
+   "x": 6160,
+   "y": 148490,
+   "w": 960,
+   "h": 640,
+   "title": "Timeline: quarter zoom at 960 \u00d7 640",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MapCircle.dc.html": {
+   "x": 0,
+   "y": 149620,
+   "w": 1440,
+   "h": 900,
+   "title": "Map: a circle, what waits for it, and drawing a line",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MapStates.dc.html": {
+   "x": 1520,
+   "y": 149620,
+   "w": 1440,
+   "h": 810,
+   "title": "Map: planned days, box menu, chosen line, tying two issues and quiet states",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SnoozedBoard.dc.html": {
+   "x": 0,
+   "y": 150750,
+   "w": 1440,
+   "h": 900,
+   "title": "Board: snoozed cards and the Snoozed filter",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "KeysRecord.dc.html": {
+   "x": 1520,
+   "y": 150750,
+   "w": 1440,
+   "h": 900,
+   "title": "Quick-Add shortcut: press the keys you want",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "YoursStates.dc.html": {
+   "x": 3040,
+   "y": 150750,
+   "w": 1440,
+   "h": 900,
+   "title": "Snooze, own fields, favorites, Quick-Add and shortcut dialog buttons",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LookStates.dc.html": {
+   "x": 4560,
+   "y": 150750,
+   "w": 1440,
+   "h": 690,
+   "title": "Appearance: saving a look, small window, kept colors and font files",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SnoozedBoardSmall.dc.html": {
+   "x": 6080,
+   "y": 150750,
+   "w": 960,
+   "h": 640,
+   "title": "Board: snoozed cards at 960 \u00d7 640",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ProjectStepAdd.dc.html": {
+   "x": 0,
+   "y": 151880,
+   "w": 1440,
+   "h": 900,
+   "title": "Project Overview: adding a step, draft update with Publish, due mark and paused weeks",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GoalNew.dc.html": {
+   "x": 1520,
+   "y": 151880,
+   "w": 1440,
+   "h": 900,
+   "title": "Roadmap: making a new initiative",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GoalPage.dc.html": {
+   "x": 3040,
+   "y": 151880,
+   "w": 1440,
+   "h": 900,
+   "title": "An initiative\u2019s own page: projects, Paused, Canceled, old health and multi-project graph",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CycleDays.dc.html": {
+   "x": 4560,
+   "y": 151880,
+   "w": 1440,
+   "h": 900,
+   "title": "Cycles: moving the days of the next cycle",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PlanStates.dc.html": {
+   "x": 6080,
+   "y": 151880,
+   "w": 1440,
+   "h": 870,
+   "title": "Projects, updates, cycles, votes and team settings: more states",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CycleNextSmall.dc.html": {
+   "x": 7600,
+   "y": 151880,
+   "w": 960,
+   "h": 640,
+   "title": "The next cycle at 960 \u00d7 640",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TriageTeams.dc.html": {
+   "x": 0,
+   "y": 153010,
+   "w": 1440,
+   "h": 900,
+   "title": "Triage: several teams, Put away unfolded, and an outside issue open",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TriageStates.dc.html": {
+   "x": 1520,
+   "y": 153010,
+   "w": 1440,
+   "h": 880,
+   "title": "Triage, rules and templates: more states",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SnoozedBoardDark.dc.html": {
+   "x": 0,
+   "y": 154140,
+   "w": 1440,
+   "h": 900,
+   "title": "Board: snoozed cards and the Snoozed filter, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "TimelineEdgesDark.dc.html": {
+   "x": 1520,
+   "y": 154140,
+   "w": 1440,
+   "h": 900,
+   "title": "Timeline: past both edges and open-ended bars, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ProjectStepAddDark.dc.html": {
+   "x": 3040,
+   "y": 154140,
+   "w": 1440,
+   "h": 900,
+   "title": "Project Overview: adding a step and draft update, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "TriageTeamsDark.dc.html": {
+   "x": 4560,
+   "y": 154140,
+   "w": 1440,
+   "h": 900,
+   "title": "Triage: several teams and an outside issue, dark",
+   "page": "later",
+   "expand": "fill"
+  },
   "CanvasAll.dc.html": {
    "x": 0,
-   "y": 147590,
+   "y": 155500,
    "w": 1440,
    "h": 900,
    "title": "All canvases of a project",
@@ -8857,7 +9123,7 @@
   },
   "CanvasEmpty.dc.html": {
    "x": 1520,
-   "y": 147590,
+   "y": 155500,
    "w": 1440,
    "h": 900,
    "title": "An empty canvas, and how one begins",
@@ -8867,7 +9133,7 @@
   },
   "CanvasSketch.dc.html": {
    "x": 3040,
-   "y": 147590,
+   "y": 155500,
    "w": 1440,
    "h": 900,
    "title": "A sketch by hand, and the screen made from it",
@@ -8877,7 +9143,7 @@
   },
   "CanvasMark.dc.html": {
    "x": 0,
-   "y": 148720,
+   "y": 156630,
    "w": 1440,
    "h": 900,
    "title": "Marking a spot, an area and a part, and writing the note",
@@ -8887,7 +9153,7 @@
   },
   "CanvasThread.dc.html": {
    "x": 1520,
-   "y": 148720,
+   "y": 156630,
    "w": 1440,
    "h": 900,
    "title": "The answer to a note, while the screen changes",
@@ -8897,7 +9163,7 @@
   },
   "CanvasMarkDark.dc.html": {
    "x": 3040,
-   "y": 148720,
+   "y": 156630,
    "w": 1440,
    "h": 900,
    "title": "Marking, dark",
@@ -8906,7 +9172,7 @@
   },
   "CanvasWait.dc.html": {
    "x": 4560,
-   "y": 148720,
+   "y": 156630,
    "w": 960,
    "h": 640,
    "title": "An agent waits for the next note, smallest window",
@@ -8916,7 +9182,7 @@
   },
   "CanvasTalk.dc.html": {
    "x": 0,
-   "y": 149850,
+   "y": 157760,
    "w": 1440,
    "h": 900,
    "title": "Talking beside the canvas, with the agent\u2019s work",
@@ -8926,7 +9192,7 @@
   },
   "CanvasTwo.dc.html": {
    "x": 1520,
-   "y": 149850,
+   "y": 157760,
    "w": 1440,
    "h": 900,
    "title": "Two agents at once",
@@ -8936,7 +9202,7 @@
   },
   "CanvasTalkSmall.dc.html": {
    "x": 3040,
-   "y": 149850,
+   "y": 157760,
    "w": 960,
    "h": 640,
    "title": "Talking beside the canvas, smallest window",
@@ -8946,7 +9212,7 @@
   },
   "CanvasVersions.dc.html": {
    "x": 0,
-   "y": 150980,
+   "y": 158890,
    "w": 1440,
    "h": 900,
    "title": "Several versions, and picking one",
@@ -8956,7 +9222,7 @@
   },
   "CanvasChanged.dc.html": {
    "x": 1520,
-   "y": 150980,
+   "y": 158890,
    "w": 1440,
    "h": 900,
    "title": "What changed between two versions",
@@ -8966,7 +9232,7 @@
   },
   "CanvasIssues.dc.html": {
    "x": 3040,
-   "y": 150980,
+   "y": 158890,
    "w": 1440,
    "h": 900,
    "title": "Turn into issues",
@@ -8976,7 +9242,7 @@
   },
   "CanvasTry.dc.html": {
    "x": 4560,
-   "y": 150980,
+   "y": 158890,
    "w": 1440,
    "h": 900,
    "title": "Try it, in a window of its own",
@@ -8986,7 +9252,7 @@
   },
   "CanvasVersionsDark.dc.html": {
    "x": 6080,
-   "y": 150980,
+   "y": 158890,
    "w": 1440,
    "h": 900,
    "title": "Several versions, dark",
@@ -8995,7 +9261,7 @@
   },
   "CanvasGuess.dc.html": {
    "x": 0,
-   "y": 152110,
+   "y": 160020,
    "w": 1440,
    "h": 900,
    "title": "A note that isn\u2019t sure of its place",
@@ -9005,7 +9271,7 @@
   },
   "CanvasLost.dc.html": {
    "x": 1520,
-   "y": 152110,
+   "y": 160020,
    "w": 1440,
    "h": 900,
    "title": "A note that lost its place",
@@ -9015,7 +9281,7 @@
   },
   "CanvasPlace.dc.html": {
    "x": 3040,
-   "y": 152110,
+   "y": 160020,
    "w": 960,
    "h": 640,
    "title": "Putting a note elsewhere, smallest window",
@@ -9025,7 +9291,7 @@
   },
   "CanvasList.dc.html": {
    "x": 0,
-   "y": 153240,
+   "y": 161150,
    "w": 1440,
    "h": 900,
    "title": "The list of all things, for the keyboard and VoiceOver",
@@ -9035,7 +9301,7 @@
   },
   "CanvasIssue.dc.html": {
    "x": 1520,
-   "y": 153240,
+   "y": 161150,
    "w": 1440,
    "h": 900,
    "title": "A canvas on the page of an issue",
@@ -9045,7 +9311,7 @@
   },
   "CanvasListSmall.dc.html": {
    "x": 3040,
-   "y": 153240,
+   "y": 161150,
    "w": 960,
    "h": 640,
    "title": "The list of all things, smallest window",
@@ -9055,7 +9321,7 @@
   },
   "CanvasNoAnswer.dc.html": {
    "x": 0,
-   "y": 154370,
+   "y": 162280,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer",
@@ -9065,7 +9331,7 @@
   },
   "CanvasNoAnswerDark.dc.html": {
    "x": 1520,
-   "y": 154370,
+   "y": 162280,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer, dark",
@@ -9074,7 +9340,7 @@
   },
   "CanvasNoAnswerClose.dc.html": {
    "x": 3040,
-   "y": 154370,
+   "y": 162280,
    "w": 960,
    "h": 640,
    "title": "Closing the window before it is saved, smallest window",
@@ -9084,7 +9350,7 @@
   },
   "Code.dc.html": {
    "x": 0,
-   "y": 155730,
+   "y": 163640,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, live while an agent works",
@@ -9094,7 +9360,7 @@
   },
   "CodeBeside.dc.html": {
    "x": 1520,
-   "y": 155730,
+   "y": 163640,
    "w": 1440,
    "h": 900,
    "title": "One changed file: old and new beside each other",
@@ -9104,7 +9370,7 @@
   },
   "CodeBelow.dc.html": {
    "x": 3040,
-   "y": 155730,
+   "y": 163640,
    "w": 1440,
    "h": 900,
    "title": "One changed file: one below the other",
@@ -9114,7 +9380,7 @@
   },
   "CodeDark.dc.html": {
    "x": 4560,
-   "y": 155730,
+   "y": 163640,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, dark",
@@ -9123,7 +9389,7 @@
   },
   "CodeSmall.dc.html": {
    "x": 6080,
-   "y": 155730,
+   "y": 163640,
    "w": 960,
    "h": 640,
    "title": "The code of an issue, smallest window",
@@ -9133,7 +9399,7 @@
   },
   "CodeNote.dc.html": {
    "x": 0,
-   "y": 156860,
+   "y": 164770,
    "w": 1440,
    "h": 900,
    "title": "Marking lines and writing a note",
@@ -9143,7 +9409,7 @@
   },
   "CodeNotes.dc.html": {
    "x": 1520,
-   "y": 156860,
+   "y": 164770,
    "w": 1440,
    "h": 900,
    "title": "The agent\u2019s answer, right at the lines",
@@ -9153,7 +9419,7 @@
   },
   "CodeAgents.dc.html": {
    "x": 3040,
-   "y": 156860,
+   "y": 164770,
    "w": 1440,
    "h": 900,
    "title": "Several agents at work, beside each other",
@@ -9163,7 +9429,7 @@
   },
   "CodeChat.dc.html": {
    "x": 4560,
-   "y": 156860,
+   "y": 164770,
    "w": 1440,
    "h": 900,
    "title": "A chat beside the code, with the agent\u2019s issues and pull requests",
@@ -9173,7 +9439,7 @@
   },
   "CodeEdit.dc.html": {
    "x": 0,
-   "y": 157990,
+   "y": 165900,
    "w": 1440,
    "h": 900,
    "title": "Writing by hand, while an agent writes in the same file",
@@ -9183,7 +9449,7 @@
   },
   "CodeBoth.dc.html": {
    "x": 1520,
-   "y": 157990,
+   "y": 165900,
    "w": 1440,
    "h": 900,
    "title": "You both changed the same lines",
@@ -9193,7 +9459,7 @@
   },
   "CodeGone.dc.html": {
    "x": 3040,
-   "y": 157990,
+   "y": 165900,
    "w": 1440,
    "h": 900,
    "title": "An agent\u2019s write took your lines out",
@@ -9203,7 +9469,7 @@
   },
   "CodeFind.dc.html": {
    "x": 0,
-   "y": 159120,
+   "y": 167030,
    "w": 1440,
    "h": 900,
    "title": "Finding a file or a word",
@@ -9213,7 +9479,7 @@
   },
   "CodeError.dc.html": {
    "x": 1520,
-   "y": 159120,
+   "y": 167030,
    "w": 1440,
    "h": 900,
    "title": "An error, with its explanation",
@@ -9223,7 +9489,7 @@
   },
   "CodeTerminal.dc.html": {
    "x": 0,
-   "y": 160250,
+   "y": 168160,
    "w": 1440,
    "h": 900,
    "title": "The terminal below",
@@ -9233,7 +9499,7 @@
   },
   "CodeApp.dc.html": {
    "x": 1520,
-   "y": 160250,
+   "y": 168160,
    "w": 1440,
    "h": 900,
    "title": "The running app beside the code",
@@ -9243,7 +9509,7 @@
   },
   "CodeTests.dc.html": {
    "x": 3040,
-   "y": 160250,
+   "y": 168160,
    "w": 1440,
    "h": 900,
    "title": "Tests that ran, in plain words",
@@ -9253,7 +9519,7 @@
   },
   "ShowMe.dc.html": {
    "x": 0,
-   "y": 161380,
+   "y": 169290,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed: in words and pictures",
@@ -9263,7 +9529,7 @@
   },
   "ShowMeDark.dc.html": {
    "x": 1520,
-   "y": 161380,
+   "y": 169290,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed, dark",
@@ -9272,7 +9538,7 @@
   },
   "ShowMeSmall.dc.html": {
    "x": 3040,
-   "y": 161380,
+   "y": 169290,
    "w": 960,
    "h": 640,
    "title": "Show me what changed, smallest window",
@@ -9282,7 +9548,7 @@
   },
   "AskLook.dc.html": {
    "x": 0,
-   "y": 162510,
+   "y": 170420,
    "w": 1440,
    "h": 900,
    "title": "Before a command that only reads",
@@ -9292,7 +9558,7 @@
   },
   "AskSend.dc.html": {
    "x": 1520,
-   "y": 162510,
+   "y": 170420,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out",
@@ -9302,7 +9568,7 @@
   },
   "AskUnknown.dc.html": {
    "x": 3040,
-   "y": 162510,
+   "y": 170420,
    "w": 1440,
    "h": 900,
    "title": "Before a command that Nonlinear can\u2019t explain",
@@ -9312,7 +9578,7 @@
   },
   "AskChanged.dc.html": {
    "x": 4560,
-   "y": 162510,
+   "y": 170420,
    "w": 1440,
    "h": 900,
    "title": "A command that isn\u2019t what it was",
@@ -9322,7 +9588,7 @@
   },
   "AskSendDark.dc.html": {
    "x": 6080,
-   "y": 162510,
+   "y": 170420,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out, dark",
@@ -9331,7 +9597,7 @@
   },
   "AskSendSmall.dc.html": {
    "x": 7600,
-   "y": 162510,
+   "y": 170420,
    "w": 960,
    "h": 640,
    "title": "The part that sends is ticked, smallest window",
@@ -9341,7 +9607,7 @@
   },
   "CodeMain.dc.html": {
    "x": 0,
-   "y": 163640,
+   "y": 171550,
    "w": 1440,
    "h": 900,
    "title": "The main copy, which can only be read",
@@ -9351,7 +9617,7 @@
   },
   "CodeReview.dc.html": {
    "x": 1520,
-   "y": 163640,
+   "y": 171550,
    "w": 1440,
    "h": 900,
    "title": "Reviewing a pull request, with the talks from GitHub",
@@ -9361,7 +9627,7 @@
   },
   "CodeReviewSend.dc.html": {
    "x": 3040,
-   "y": 163640,
+   "y": 171550,
    "w": 1440,
    "h": 900,
    "title": "Before a review is sent",
@@ -10802,6 +11068,33 @@
   "UpdateWriteSmall.dc.html",
   "VoteRunsSmall.dc.html",
   "TeamPlanningSmall.dc.html",
+  "TableHeading.dc.html",
+  "TableStates.dc.html",
+  "TimelineEdges.dc.html",
+  "CalTimeStates.dc.html",
+  "CalendarMonthSmall.dc.html",
+  "CalendarDrawerSmall.dc.html",
+  "TimelineWeekSmall.dc.html",
+  "TimelineQuarterSmall.dc.html",
+  "MapCircle.dc.html",
+  "MapStates.dc.html",
+  "SnoozedBoard.dc.html",
+  "KeysRecord.dc.html",
+  "YoursStates.dc.html",
+  "LookStates.dc.html",
+  "SnoozedBoardSmall.dc.html",
+  "ProjectStepAdd.dc.html",
+  "GoalNew.dc.html",
+  "GoalPage.dc.html",
+  "CycleDays.dc.html",
+  "PlanStates.dc.html",
+  "CycleNextSmall.dc.html",
+  "TriageTeams.dc.html",
+  "TriageStates.dc.html",
+  "SnoozedBoardDark.dc.html",
+  "TimelineEdgesDark.dc.html",
+  "ProjectStepAddDark.dc.html",
+  "TriageTeamsDark.dc.html",
   "CanvasAll.dc.html",
   "CanvasEmpty.dc.html",
   "CanvasSketch.dc.html",
