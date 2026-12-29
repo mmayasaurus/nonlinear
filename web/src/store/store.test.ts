@@ -5844,6 +5844,33 @@ test('leaving the description saves what was typed after Undo while the answer w
   expect(store.saveField(what, 'description', 'typed')).toBeUndefined()
 })
 
+test.each(['Fresh idea', 'My long text'])('after Escape the late answer to Undo cannot let a fresh draft overwrite somebody else’s words: %s', async (text) => {
+  const { server, store } = await undoDescription()
+  const now = { ...row('TST-1'), description: 'Changed again' }
+  server.rows.set(now.id, now)
+  store.write(now.id, 'description', null)
+  store.write(now.id, 'description', text, 'Theirs')
+  held(server).answer({ id: now.id, description: now.description })
+  await settled()
+  server.byHand.delete('edit')
+  await store.saveField({ issue: now.id }, 'description', 'typed')?.catch(() => undefined)
+  expect(server.rows.get(now.id)).toMatchObject({ description: now.description })
+  expect(store.unsaved()).toMatchObject([{ state: 'changed', both: { now: now.description, mine: text } }])
+})
+
+test('the late answer to Undo leaves a draft from another window alone', async () => {
+  const { server, store } = await undoDescription()
+  const key = 'draft.TST-1.description'
+  await until('the restored draft', () => store.drafts('TST-1').states['description']?.state === 'saved')
+  const other = { from: 'Theirs', text: 'Other draft' }
+  server.drafts.set(key, { key, value: other, at: 9 })
+  server.changePart('drafts', {})
+  await until('the other draft', () => store.drafts('TST-1').drafts['description']?.text === other.text)
+  held(server).answer({ id: 'TST-1', description: 'Changed again' })
+  await settled()
+  expect(store.drafts('TST-1').drafts['description']).toEqual(other)
+})
+
 test('Undo after a backup puts the words into the list at once, and asks nothing', async () => {
   const server = new Listed([row('TST-1', { title: 'As it was' })])
   const store = await open(server)
@@ -5983,6 +6010,23 @@ test('whoever asks something slow once hears after the usual time, and not after
   server.byHand.add('github')
   expect(await outcome(store.call({ window: 'github' }))).toEqual(new Lost(words.away))
   expect(server.names().filter((name) => name === 'github')).toHaveLength(2)
+})
+
+test('a one-time slow call can run out of time waiting for a turn, also on its second try', async () => {
+  const server = one()
+  const store = await open(server, { answer: 100 })
+  server.byHand.add('github')
+  vi.useFakeTimers()
+  const called = Array.from({ length: 3 }, () => outcome(store.call({ window: 'github' })))
+  // Let all three clocks run out before the first two hear that their calls ended.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(server.held).toHaveLength(2)
+    vi.advanceTimersByTime(100)
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  expect(server.held).toHaveLength(0)
+  expect(server.names().filter((name) => name === 'github')).toHaveLength(4)
+  expect(await Promise.all(called)).toEqual([new Lost(words.away), new Lost(words.away), new Lost(words.away)])
 })
 
 test.each([

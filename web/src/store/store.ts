@@ -1223,12 +1223,24 @@ export class Store {
       // At once, like any other draft: the window can close before the answer below.
       this.#keepDraft(about, name, mine)
       if (there && there.text.trim() !== '') return
+      // Follow further typing, but stop at Escape or another window's draft. Even the
+      // very same words can be typed anew before the answer comes.
+      let text: string | null = asked
+      const stop = this.subscribe(() => {
+        const key = keyNow()
+        const next = textOf(this.pref(key))
+        if (next === text) return
+        text = this.#typedHere.has(key) ? next : null
+        if (text === null) stop()
+      })
       this.#thereNow(what, field, shown).then(
         (now) => {
-          const [key, draft] = [keyNow(), this.#draftNow(keyNow())]
-          if (line === this.#line && draft?.from === shown && now !== shown) this.#changeFrom(key, { from: now, text: draft.text })
+          stop()
+          const key = keyNow()
+          const draft = this.#draftNow(key)
+          if (line === this.#line && draft?.from === shown && draft.text === text && now !== shown) this.#changeFrom(key, { from: now, text })
         },
-        () => undefined,
+        stop,
       )
     }
     this.#tellPutAway({ what, field, text: asked, undo })
