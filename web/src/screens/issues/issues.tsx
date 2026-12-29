@@ -60,7 +60,7 @@ const OWN = 1_000
 /** The issues of a project, of a team or of everything: the bar with the ways to look at
     them, what is filtered, the list or the board, and the bar for several at once. */
 export function Issues(props: IssuesProps) {
-  const { label, rows, view, usual, kept, known, today, showsProject, off, beside, empty } = props
+  const { label, rows, view, usual, kept, known, today, showsProject, movedOn, off, beside, empty } = props
   const { onMove, onCopy } = props
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
@@ -122,9 +122,9 @@ export function Issues(props: IssuesProps) {
   const lines = useMemo(
     () =>
       isBoard
-        ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id), looks: group.rows.map((row) => cardLook(row, { show: view.show, known, showsProject })) }))
+        ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id), looks: group.rows.map((row) => cardLook(row, { show: view.show, known, showsProject, movedOn })) }))
         : [{ id: 'list', keys: shown.map(({ id }) => id) }],
-    [isBoard, seen, shown, view.show, known, showsProject],
+    [isBoard, seen, shown, view.show, known, showsProject, movedOn],
   )
   /** Whether all that changed since the last picture was changed here: the view, the columns
       or what is searched for, and nothing else. An agent's change always brings new rows. */

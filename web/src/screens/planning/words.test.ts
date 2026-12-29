@@ -56,8 +56,8 @@ test('how often it moved on is a word as long as there is a short one', () => {
 
 test('what is planned is held against what was really finished', () => {
   const said = (planned: number, usual: [number, number] | null) => {
-    const { before, strong } = howUsual(planned, usual)
-    return `${before} ${strong}`
+    const { before, strong, more } = howUsual(planned, usual)
+    return `${before} ${strong}${more && `, ${more}`}.`
   }
   expect(said(16, [9, 14])).toBe('You usually finish 9 to 14. 16 are planned, 2 more than that.')
   expect(said(12, [9, 14])).toBe('You usually finish 9 to 14. 12 are planned.')

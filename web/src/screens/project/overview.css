@@ -195,6 +195,9 @@
       }
     }
   }
+  .project-facts .picker-button[data-none] {
+    color: var(--ink);
+  }
   .project-facts-none {
     display: block;
     padding: 4px 0;

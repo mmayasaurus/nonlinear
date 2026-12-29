@@ -127,8 +127,8 @@ function Step({ step, isHere, onShow, off }: { step: Milestone; isHere: boolean;
       <div className="step-count">
         {all === 0 ? <span className="plan-quiet">No issues yet</span> : (
           <>
-            <Opens label={`${String(done)} of ${String(all)} done in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'all', null) }}><strong>{done} of {all}</strong> done</Opens>
-            {begun > 0 && <>, <Opens label={`${String(begun)} begun in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'begun', null) }}>{begun} begun</Opens></>}
+            <span className="plan-whole"><Opens label={`${String(done)} of ${String(all)} done in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'all', null) }}><strong>{done} of {all}</strong> done</Opens>{begun > 0 && ','}</span>
+            {begun > 0 && <> <Opens label={`${String(begun)} begun in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'begun', null) }}>{begun} begun</Opens></>}
           </>
         )}
       </div>

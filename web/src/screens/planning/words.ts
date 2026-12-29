@@ -69,12 +69,12 @@ export function ordinal(n: number): string {
   return nth[n] ?? `${String(n)}${end}`
 }
 
-/** `strong` is what the owner planned. `before` says what usually comes of it. */
-export function howUsual(planned: number, usual: readonly [number, number] | null): { before: string; strong: string } {
+/** `strong` is what the owner planned, and `more` how much that is beyond what usually gets done. */
+export function howUsual(planned: number, usual: readonly [number, number] | null): { before: string; strong: string; more: string } {
   const before = usual === null ? 'How many you usually finish isn’t known yet.' : `You usually finish ${between(usual)}.`
-  if (planned === 0) return { before, strong: 'Nothing is planned yet.' }
+  if (planned === 0) return { before, strong: 'Nothing is planned yet', more: '' }
   const more = usual === null ? 0 : planned - usual[1]
-  return { before, strong: `${String(planned)} ${planned === 1 ? 'is' : 'are'} planned${more > 0 ? `, ${String(more)} more than that` : ''}.` }
+  return { before, strong: `${String(planned)} ${planned === 1 ? 'is' : 'are'} planned`, more: more > 0 ? `${String(more)} more than that` : '' }
 }
 
 /** "9 to 14" */

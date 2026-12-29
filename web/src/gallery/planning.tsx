@@ -1,13 +1,18 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { Toasts } from '../parts/toast.tsx'
+import { CycleNow } from '../screens/cycles/cycle.tsx'
+import { Roadmap } from '../screens/initiatives/roadmap.tsx'
+import { usualView, type View } from '../screens/issues/view.ts'
 import type { PlannedProject, Scope } from '../screens/planning/made-of.ts'
 import { Overview } from '../screens/project/overview.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import { called } from './called.ts'
+import { known, today } from './made-up.ts'
 import { NamesPage } from './part.tsx'
-import { claims, code, crew, looks, partlyKnown, phone, projectFlow, projectPace, update } from './planning-samples.ts'
+import { after, cameLater, claims, code, crew, cycleFlow, inCycle, initiatives, looks, more, partlyKnown, phone, projectFlow, projectPace, running, update } from './planning-samples.ts'
 import './usage.css'
 
 // A project's overview, a cycle and the roadmap, with made-up planning.
@@ -16,6 +21,8 @@ declare global {
   interface Window {
     /** The project that the overview shows now, so that a test can change something of it. */
     planning?: PlannedProject
+    /** The same for the goals of the roadmap. */
+    roadmap?: RoadProps['initiatives']
   }
 }
 
@@ -85,6 +92,55 @@ function OneProject(first: Partial<Pick<Props, 'planned' | 'course' | 'update' |
   )
 }
 
+type RoadProps = Parameters<typeof Roadmap>[0]
+
+function OneRoadmap(first: Partial<Pick<RoadProps, 'initiatives' | 'projects' | 'ways'>>) {
+  const [given] = useOthers<Pick<RoadProps, 'initiatives' | 'projects' | 'ways'>>({ initiatives, projects: [claims, phone, looks, code, more], ways: ['list', 'timeline'], ...first })
+  useEffect(() => { window.roadmap = given.initiatives }, [given.initiatives])
+  const [folded, setFolded] = useState<ReadonlySet<number>>(new Set([5]))
+  return (
+    <Roadmap
+      {...given}
+      folded={folded}
+      onFold={(id, isFolded) => {
+        called('onFold', id, isFolded ? 'folded' : 'open')
+        setFolded((now) => new Set(isFolded ? [...now, id] : [...now].filter((one) => one !== id)))
+      }}
+      onWay={(way) => { called('onWay', way) }}
+      projectHref={(id) => `#project-${String(id)}`}
+      onNew={() => { called('onNew') }}
+      {...{ onShow, off }}
+    />
+  )
+}
+
+type CycleProps = Parameters<typeof CycleNow>[0]
+type CycleGiven = Pick<CycleProps, 'cycle' | 'flow' | 'added' | 'next' | 'usual'> & { rows: CycleProps['issues']['rows'] }
+const usual: View = { ...usualView, finished: 'all' }
+const movedOn = new Map([['TST-15', 3], ['TST-12', 1]])
+
+function OneCycle(first: Partial<CycleGiven> & { alone?: boolean }) {
+  const { alone, ...some } = first
+  const [{ rows, ...given }] = useOthers<CycleGiven>({ cycle: running, flow: cycleFlow, added: cameLater, next: { cycle: after, planned: 16 }, usual: [9, 14], rows: inCycle, ...some })
+  const [view, setView] = useState<View>({ ...usual, layout: from.get('layout') === 'board' ? 'board' : 'list' })
+  return (
+    <CycleNow
+      {...given}
+      nowHref="#now"
+      {...(!alone && { nextHref: '#next', finishedHref: '#finished' })}
+      {...{ onShow, onShowIssues, off }}
+      issues={{
+        label: 'Issues of this cycle', kept: 'Kept for this team', rows, known, today, view, onView: setView, usual, movedOn,
+        empty: <Empty title="Nothing is in this cycle yet" icon="cycle" />,
+        onOpen: (id) => { called('onOpen', id) },
+        onEdit: (edits) => { called('onEdit', JSON.stringify(edits)) },
+        onTrash: (ids) => { called('onTrash', ids.join(', ')) },
+        onSearchEverything: (typed) => { called('onSearchEverything', typed) },
+      }}
+    />
+  )
+}
+
 const bare = { ...claims, project: { ...claims.project, goal: '', lead: null, starts_on: null, due_on: null }, steps: [], all: 0, begun: 0, done: 0 }
 
 /** By the names of the drawings. Those with others have no drawing of their own. */
@@ -93,6 +149,18 @@ const states: Record<string, () => ReactNode> = {
   ProjectPlanPartly: () => <OneProject course={{ flow: partlyKnown, pace: { more_comes_than_goes: { in_: 5.2, out: 3 } } }} ways={['overview']} />,
   ProjectPlanNew: () => <OneProject planned={bare} course={{ flow: { points: [], begun_known_from: null, emptied: 0 }, pace: 'nothing_left' }} update={null} />,
   ProjectPlanComes: () => <OneProject course={null} />,
+  CycleNow: () => <OneCycle />,
+  // On its last day, without a name, and nobody knows yet what is usual.
+  CycleNowLast: () => <OneCycle alone cycle={{ ...running, name: null, ends_on: today }} usual={null} next={{ cycle: after, planned: 0 }} added={[]} />,
+  CycleNowEmpty: () => <OneCycle rows={[]} next={null} flow={{ points: [], begun_known_from: null, emptied: 0 }} />,
+  CycleNowComes: () => <OneCycle flow={null} />,
+  Roadmap: () => <OneRoadmap />,
+  RoadmapNone: () => <OneRoadmap initiatives={[]} ways={['list']} />,
+  RoadmapDeep: () => (
+    <OneRoadmap ways={['list']} initiatives={Array.from({ length: 9 }, (_, i) => ({
+      ...(initiatives[i % 4] ?? { ...initiatives[0] }), id: i + 1, position: i, parent: i === 0 ? null : i, projects: [(i % 4) + 1],
+    }) as RoadProps['initiatives'][number])} />
+  ),
 }
 
 /** `gallery.html?only=planning&show=ProjectPlan`: one page as big as the window. */

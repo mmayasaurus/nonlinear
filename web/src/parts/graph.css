@@ -1,7 +1,9 @@
 @layer parts {
   .graph {
-    /* How wide the lines are. Their names stand beside them. */
+    /* How wide the lines are. Their names stand beside them. It is worked out from the width of a
+       letter, so everything that uses it has this size. */
     --graph-wide: 100%;
+    font-size: 13px;
   }
 
   .graph-area {

@@ -1,6 +1,8 @@
 import { dayAt, later } from '../parts/days.ts'
-import type { Facts, Flow, HealthSaid, Milestone, Pace, PlannedProject, ProjectUpdate } from '../screens/planning/made-of.ts'
+import type { Cycle, Facts, Flow, HealthSaid, Initiative, Milestone, Pace, PlannedProject, ProjectUpdate } from '../screens/planning/made-of.ts'
+import { madeUp } from './made-up.ts'
 import type { CrewView } from '../wire/CrewView.ts'
+import type { IssueRow } from '../wire/IssueRow.ts'
 import type { ProjectView } from '../wire/ProjectView.ts'
 
 // Made-up planning, for the gallery only. The numbers are those of the drawings, and their days
@@ -65,7 +67,7 @@ export const looks = planned(project(3, 'Look and feel', 'check', { due_on: dayF
   said: said('on_track'), steps: someSteps(['Every icon', 'Dark, as good as light', 'Large words'], 1),
 })
 export const code = planned(project(4, 'Pull requests', 'done', { state: 'completed', due_on: dayFrom(-5) }), 21, 0, 21, { steps: someSteps(['Read', 'Link', 'Check'], 3) })
-export const rooms = planned(project(5, 'Rooms', 'stuck'), 9, 0, 0)
+export const more = planned(project(5, 'Two of us', 'stuck'), 9, 0, 0)
 
 const issues = (...numbers: number[]) => numbers.map((n) => `TST-${String(n)}`)
 const facts: Facts = {
@@ -79,3 +81,29 @@ export const update: ProjectUpdate = {
 export const crew: CrewView[] = ([['agent-a', 'sheep-white'], ['agent-b', 'sheep-gray'], ['agent-c', 'skein-yellow'], ['agent-d', 'sheep-brown'], ['agent-e', 'spindle-blue']] as const).map(
   ([name, portrait], i) => ({ id: i + 1, name, family: 'model', portrait, strengths: '', account: null, teams: [], teams_in_trash: [] }),
 )
+
+const DAILY = [[17, 3, 1], [17, 4, 2], [17, 4, 4], [18, 4, 5], [18, 5, 6], [18, 5, 6], [18, 5, 6], [19, 6, 8], [20, 6, 10], [20, 5, 12]] as const
+export const cycleFlow: Flow = { points: DAILY.map((one, i) => point(i - 9, one)), begun_known_from: null, emptied: 0 }
+export const running: Cycle = { id: 7, team: 'TST', number: 7, name: 'The old issues are here', note: '', starts_on: dayFrom(-9), ends_on: dayFrom(4), state: 'running' }
+export const after: Cycle = { id: 8, team: 'TST', number: 8, name: null, note: '', starts_on: dayFrom(5), ends_on: dayFrom(18), state: 'next' }
+export const cameLater = issues(17, 35, 36)
+
+const IN_IT = [21, 14, 15, 12, 6, 17, 35, 36]
+const done = madeUp.filter(({ status_kind }) => status_kind === 'done')
+/** Eight that are open, and twelve that are done. */
+export const inCycle: IssueRow[] = [
+  ...IN_IT.flatMap((n) => madeUp.find(({ id }) => id === `TST-${String(n)}`) ?? []),
+  ...Array.from({ length: 12 }, (_, i) => done[i % done.length]).flatMap((one, i) => (one ? [{ ...one, id: `TST-${String(60 + i)}`, title: i < done.length ? one.title : `${one.title}, once more` }] : [])),
+]
+
+const goal = (id: number, name: string, about: string, due: [string, Initiative['due_by']], projects: number[], more: Partial<Initiative> = {}): Initiative => ({
+  id, name, goal: about, color: 'acc', state: 'running', priority: 0, labels: [], due_on: due[0], due_by: due[1], parent: null, position: id, said: null, projects, ...more,
+})
+const year = Number(today.slice(0, 4)) + 1
+export const initiatives: Initiative[] = [
+  goal(1, 'The other tracker isn’t needed any more', 'All our work lives here, on our own Mac', [`${String(year)}-03-31`, 'quarter'], [], { said: said('at_risk') }),
+  goal(2, 'Nothing is left behind', 'Every issue and every pull request has come along', [dayFrom(46), 'day'], [1, 4], { parent: 1, said: said('at_risk') }),
+  goal(3, 'It works on the go', 'Answer an agent from anywhere', [dayFrom(105), 'month'], [2], { parent: 1 }),
+  goal(4, 'Pleasant to look at all day', 'In light and in dark, for tired eyes too', [`${String(year)}-06-30`, 'half'], [3], { said: said('on_track') }),
+  goal(5, 'More than one of us', 'Two people and their agents, side by side', [`${String(year)}-12-31`, 'year'], [5]),
+]

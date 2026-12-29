@@ -5,6 +5,11 @@
     font-size: 13px;
   }
 
+  /* A number with the comma behind it. */
+  .plan-whole {
+    white-space: nowrap;
+  }
+
   .graph + .plan-quiet {
     margin-top: 4px;
   }

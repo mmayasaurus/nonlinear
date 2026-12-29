@@ -40,6 +40,14 @@ test('each line says at its end in words what it is, and stands as high as its n
     const one = ((zero ?? 0) - (forty ?? 0)) / 40
     return ['all', 'begun', 'done'].map((id) => ((zero ?? 0) - line(id)) / one)
   })
+  // The names begin right behind the end of the lines, and "Today" stands under it.
+  const beside = await page.locator('.graph').evaluate((graph) => {
+    const box = (selector: string) => [...graph.querySelectorAll(selector)].at(-1)?.getBoundingClientRect()
+    const [plot, name, day] = [box('.graph-plot'), box('.graph-name'), box('.graph-dates span')]
+    return [(name?.left ?? 0) - (plot?.right ?? 0), ((day?.left ?? 0) + (day?.right ?? 0)) / 2 - (plot?.right ?? 0)]
+  })
+  expect(beside[0]).toBeCloseTo(5, 0)
+  expect(beside[1]).toBeCloseTo(0, 0)
   // What has begun stands on what is done. A line is up to 2.5 pixels thick.
   for (const [i, n] of [44, 33, 27].entries()) expect(Math.abs((at[i] ?? 0) - n)).toBeLessThan(0.5)
 })
