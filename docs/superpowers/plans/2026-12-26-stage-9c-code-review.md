@@ -112,7 +112,7 @@ Those of 3, 11 and 12a, and:
 - **The core checks each guide and each finding against the commit.** Lines that don't exist are refused with their number. Nothing is shown "roughly".
 - **The commit is always named.** Whatever belongs to an older one says so.
 - **No file that 11a's fence hides goes to a model,** whole or in part, but the one that the owner named, once.
-- **To GitHub goes only what 11d sends,** and the merge of Task 10 once it has its yes. Stage 3 holds every request against a list; that list gets its two lines for it then, and not before. `non merge` (Task 7) runs in the agent's own shell, as `non pr` does.
+- **To GitHub goes only what 11d sends,** the merge of Task 10 once it has its yes, and with the same yes the closing and opening again of 9h's Task 31. Stage 3 holds every request against a list; that list gets its lines for them then, and not before. `non merge` (Task 7) runs in the agent's own shell, as `non pr` does.
 - **No text of a review in the logs.** 1a's rule, and code is more than a message.
 
 ## Review Focus

@@ -129,7 +129,7 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 | Save what they can see as a file | Yes | Yes | No |
 | See who else is there | Yes | Yes | Only who is in their teams |
 | Talk to agents in a room that they are in | Yes | Yes | Yes |
-| Invite people, change roles up to member, pause, suspend | Yes, with the owner's yes for each new person | No | No |
+| Invite people, change roles up to member, pause and let go on, suspend | Yes, with the owner's yes for each new person | No | No |
 | Answer an agent's question, pass a check, also one that needs "the owner" | Only what the owner passed to them (Task 7f), and in a room what an agent asked there | The same | The same |
 | Keys, connections, backups, folders, crew, the log, the trash | No | No | No |
 
@@ -544,7 +544,7 @@ pub struct Standing { pub role: Role, pub out: bool /* paused or suspended */, p
                       pub passed_to_them: bool }                         // the question that is answered here was passed to this person
 pub fn may_person(standing: &Standing, ticks: &RoleTicks, op: &PhoneOp) -> Result<(), NotAllowed>;         // pure; `out` is looked at first, then one line for every `PhoneOp`
 Store::reach_of_person(&self, person: i64) -> Result<Reach, CoreError>;
-// `PhoneOp` (stage 2) gets what only people need: TeamSettings, SetTeamPeople, MakeTeam, SetPrivate, SetAbove, Retire, SaveAsFile, Share, Unshare, Invite, SetRole, Pause, Suspend.
+// `PhoneOp` (stage 2) gets what only people need: TeamSettings, SetTeamPeople, MakeTeam, SetPrivate, SetAbove, Retire, SaveAsFile, Share, Unshare, Invite, SetRole, Pause, Unpause, Suspend. (`GoOn` is taken: 12b's, for a goal.)
 // From the owner's own phone they stay refused, as stage 2 decided.
 ```
 - [ ] **Step 1: Write the failing tests:** the whole table of roles and rights as a test, each action by each standing (a new `PhoneOp` doesn't compile until it has its line); as the table is at first, nobody but the owner accepts what needs "the owner", unless the owner passed this one check to them, and then it says who looked; a question that was passed to somebody is answered as "person-a, for the owner", and the agent reads who it was; a person can't take an agent's name or the other way round; renaming changes no history; the last admin can go, because the owner is always there; a tick that the owner changed counts at once for every line of the table, and the four things without a tick can't be ticked by any call; paused or suspended means nothing at all, for every role and every action, also for what was passed to them or shared with them before, and all they wrote stays under their name; a question that wasn't passed to them can't be answered by a member or an admin, but in a room where the agent asked it (Task 7e); what a person writes is outside text for agents, unless `may_ask` says more for that person there; in a room it says `answer` for everybody from the start; a database from before has exactly one owner and no people; one issue has the owner, two agents and two people at once, each once, and any of them can be taken off without touching the others.
@@ -820,7 +820,7 @@ the_sharing_ends_the_copy_goes_and_my_words_stay()      // only by the sealed me
 leaving_by_myself_tells_them_and_clears_my_side()
 agents_read_nothing_of_it_until_i_say_so_and_then_marked()                  // `non shared`, for one thing, only looking, with the name of the person
 one_silent_home_doesnt_hold_up_another_or_my_own_phone()
-paused_is_said_and_is_no_silence()                      // "Person A has paused this", since when; what is here can be read, what I write waits, leaving works as always, and the 30 days of Task 10e don't run, also after 90
+paused_is_said_and_is_no_silence()                      // "Person A has paused this", since when; what is here can be read, or with `clear` is gone but for the keys and my own words, and comes again after "Go on"; what I write waits, leaving works as always, and the 30 days of Task 10e don't run, also after 90
 looking_is_said_only_while_something_shared_is_in_front()                    // also with six windows, a locked screen, and the app in the background
 without_a_home_nothing_is_asked_anywhere()              // no call, no timer
 ```
@@ -934,7 +934,7 @@ without_a_home_nothing_is_asked_anywhere()              // no call, no timer
 - [ ] **Step 3 (owner): First with a test copy** and one real person: invite, share, work, stop, suspend. Pause and go on, too. Then a week with the real board and one team. Compare Cloudflare's numbers with the table. **Commit:** `git commit -m "docs: record the first weeks with a second person"`
 
 ### Task 13c: Writing in a shared chat *(after the first half has its yes)*
-**Files:** Modify: `shares.rs` (`Right::Write`, for a chat only), `crates/wire/src/{phone,chats}.rs` (`PhoneOp::SayInChat`, `SaidBy::Person(i64)`), `crates/core/src/{chats,chat_says}.rs`, `crates/server/src/chats.rs`, `web/src/screens/{share,shared-with-me,chats}/`. Test: `crates/core/tests/shared_chats.rs`, `crates/server/tests/shared_chats.rs`
+**Files:** Modify: `shares.rs` (`Right::Write`, for a chat only), `crates/wire/src/{phone,chats}.rs` (`PhoneOp::SayInChat`, the same as in 9h's Task 21: whichever comes first makes it; `SaidBy::Person(i64)`), `crates/core/src/{chats,chat_says}.rs`, `crates/server/src/chats.rs`, `web/src/screens/{share,shared-with-me,chats}/`. Test: `crates/core/tests/shared_chats.rs`, `crates/server/tests/shared_chats.rs`
 
 What somebody else writes there goes to the owner's agent as a turn, on the owner's account. What each company says about letting somebody else use an account is looked up first. Only if it can suspend or close the account for that, or if that is unclear, one sentence says so, when the choice is picked: "<Company> can suspend an account for this", with "Read it at <Company>". The same holds for agents in rooms (Task 7e).
 
@@ -1055,7 +1055,7 @@ Each in light and dark, at 1440 × 900 and 960 × 640. The second half has its o
 | | 2.13, 9e | "importers and exports" gets "one project, page or chat as a sealed file" |
 | | 2.14 | A new row, stage 9e: a package for sealing with words, see Task 10c there |
 | README of the plans | The table, row 9 | "9f: part one with 9e; part two in two halves, the first for somebody with a Nonlinear" |
-| | Lanes, "later" | 9e's Tasks 10b and 10c can come right after 9e's Tasks 9 and 10 and 12a. 9f's Task 6b before everything else of part two. The first half after 2, 7 and 12a, rooms also after 5. 9g for one person with two devices right after 2 and 7, else after 9f's first half. Task 13b after 10 |
+| | Lanes, "later" | 9e's Task 10b can come right after 1b, and its Task 10c after its Tasks 9, 10 and 10b and 12a. 9f's Task 6b before everything else of part two. The first half after 2, 7 and 12a, rooms also after 5. 9g for one person with two devices right after 2 and 7, else after 9f's first half. Task 13b after 10 |
 | Stage 2 | "The keys", pairing (Task 8) | A second key pair for each phone and for the Mac, only for signing. If it is made there from the first day, nobody has to pair again |
 | Stage 2 | Tasks 5 to 8 | The carrier with boxes, logs, lines and rooms comes from the plan "Where it runs". What this plan needs of it stands under "Choices". A phone can hang on a line, too, instead of asking |
 | Stage 1b | Task 17, Step 2, "Preferences has three pages: General (the owner's name, …)" | Stage 1b keeps its three pages, with the name on General. This stage adds `Your profile` as the first page: picture (a photo, a drawn face or the first letters), name, username, "More options". The name leaves General then. *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): settings have their list at the left from the first day (the owner). Once the shared list has split, **You** holds `Your profile`, `Appearance`, `Notices`, and **Phones and people** holds `Phones`, `How it gets there`, `People`, `Who can see what`, with `Who can get in` and `The log` inside `Who can see what`.)* |
