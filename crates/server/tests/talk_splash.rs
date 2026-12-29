@@ -695,6 +695,17 @@ fn what_the_yes_is_about_is_never_cut_and_never_only_counted() {
     let words = b.question();
     let whole = "\"--lora=/a\\u{e0041}\\u{200d}/b\\u{2800}\\u{a0}c\\\\\"\n";
     assert!(words.contains(whole), "{words}");
+    assert!(
+        !words.contains(['\u{e0041}', '\u{200d}', '\u{2800}']),
+        "{words}"
+    );
+    // What it says about too much counts the signs as they would stand there.
+    let hidden = format!("--lora /a{}", "\u{e0041}".repeat(200));
+    let refused = b.set_start(model, json!({ "more": hidden })).refused(400);
+    assert!(
+        refused.contains("1809 signs: --lora=/a\\u{e0041}"),
+        "{refused}"
+    );
     // What can't be shown whole isn't asked, and isn't saved.
     let asked = b.s.desk.asked().len();
     let many: String = (0..40).map(|nth| format!("--new-{nth}\n")).collect();

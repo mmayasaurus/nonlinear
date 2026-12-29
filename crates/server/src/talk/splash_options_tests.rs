@@ -143,6 +143,11 @@ fn nothing_in_the_line_can_hide_what_comes_after_it() {
     }
     let hosts = json!({ PORT: "8010", ALLOWED_HOST: "a\u{7}b" });
     assert!(look(&start(hosts)).is_err());
+    // The third letter is a Cyrillic one, and looks like ours.
+    for page in ["https://ex\u{430}mple.com", "https://example.com other"] {
+        let pages = json!({ PORT: "8010", ALLOWED_ORIGIN: page });
+        assert!(look(&start(pages)).is_err(), "{page}");
+    }
 }
 
 #[test]

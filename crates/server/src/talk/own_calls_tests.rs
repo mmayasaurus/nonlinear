@@ -55,3 +55,47 @@ fn a_yes_counts_only_for_exactly_what_was_shown() {
     assert!(set(&app, &owner_ctx(), long("b"), Some(&one)).is_err());
     set(&app, &owner_ctx(), long("b"), Some(&two)).unwrap();
 }
+
+#[test]
+fn the_question_shows_letters_and_plain_signs_and_writes_out_all_else() {
+    for (text, shown) in [
+        ("/a b/c-1_(2).gguf", "\"/a b/c-1_(2).gguf\""),
+        // An accent behind its letter is one with it. Other alphabets stay as they are.
+        ("/Cafe\u{301}", "\"\u{2066}/Café\u{2069}\""),
+        ("/模型/модель", "\"\u{2066}/模型/модель\u{2069}\""),
+        // What reads from the right can't move the quotes, because it has a place of its own.
+        ("/א\"ב", "\"\u{2066}/א\\\"ב\u{2069}\""),
+        ("/a\\", "\"/a\\\\\""),
+    ] {
+        assert_eq!(whole(text), shown, "{text}");
+    }
+    // Signs without a shape, places for no letter, private ones, and accents on nothing.
+    for c in [
+        '\u{70f}',
+        '\u{200d}',
+        '\u{2028}',
+        '\u{202e}',
+        '\u{2066}',
+        '\u{2069}',
+        '\u{2800}',
+        '\u{303f}',
+        '\u{3164}',
+        '\u{e000}',
+        '\u{fdd0}',
+        '\u{fe0f}',
+        '\u{fff9}',
+        '\u{fffc}',
+        '\u{ffff}',
+        '\u{13430}',
+        '\u{1d159}',
+        '\u{e0041}',
+        '\u{336}',
+        '\u{a0}',
+        '\t',
+        '\n',
+    ] {
+        let shown = whole(&format!("/a{c}/b"));
+        assert_eq!(shown, format!("\"/a{}/b\"", c.escape_unicode()));
+        assert!(!seen(&format!("a{c}b"), 10).contains(c), "{shown}");
+    }
+}

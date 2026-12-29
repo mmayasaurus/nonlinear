@@ -403,7 +403,15 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
         let Some(all) = text(setting) else { continue };
         needs_a_port("Letting others in")?;
         for one in all.lines().map(str::trim).filter(|one| !one.is_empty()) {
-            can_be_seen(one)?;
+            // They are compared with what a browser sends, which has no other signs. So a letter
+            // of another alphabet can't pass for one of these.
+            if !one.chars().all(|c| c.is_ascii_graphic()) {
+                return Err(
+                    "Write names and addresses without spaces, and only with plain letters, \
+                            such as example.com. A name with other letters begins with xn-- there."
+                        .into(),
+                );
+            }
             looked.open(words, Some(one));
             looked.args.push(format!("{option}={one}"));
         }
@@ -449,11 +457,11 @@ fn can_be_seen(value: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether somebody who reads a question can't tell that this sign is there, or which one it is:
-/// what shows as nothing, every space but the plain one, and the braille sign without a dot.
-pub(super) fn is_unseen(c: char) -> bool {
-    let is_blank = (c.is_whitespace() && c != ' ') || c == '\u{2800}';
-    c.is_control() || is_invisible(c) || is_blank
+/// What a question can show as it is: the plain signs of a keyboard, and the letters and digits
+/// of every language, and the mark for what was cut. Everything else is written out. A list of
+/// what can't be seen would never be whole, because each year brings new signs.
+pub(super) fn shows_itself(c: char) -> bool {
+    matches!(c, ' ' | '…') || c.is_ascii_graphic() || (c.is_alphanumeric() && !is_invisible(c))
 }
 
 /// The longest name of an option. Those of Splash have less than half of that.

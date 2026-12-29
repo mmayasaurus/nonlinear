@@ -9,15 +9,16 @@ use std::time::Duration;
 use nonlinear_core::{Ctx, MacEngine, MacModel, MacModelChange, ModelAt, NewMacModel};
 use nonlinear_wire::{
     ChatOp, EngineView, MacChange, MacModelView, MacModels, MacPick, MacPicked, MacState, Part,
-    Tuning, is_hidden,
+    Tuning,
 };
 use serde_json::{Value, json};
+use unicode_normalization::UnicodeNormalization;
 
 use super::engine::{Doing, Door, Engine, Opens};
 use super::own::{at_once, in_words, line_of, opened};
 use super::reach;
 use super::run::{Is, Run};
-use super::splash_options::is_unseen;
+use super::splash_options::shows_itself;
 use crate::App;
 use crate::refusal::Refusal;
 
@@ -272,10 +273,11 @@ pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Quest
     top.extend(uses.iter().map(|one| whole(one)));
     let signs: usize = top.iter().map(|line| line.chars().count()).sum();
     if signs > SIGNS || top.len() > LINES {
+        // As they would stand there, because that is what has to fit.
         let all = named.iter().map(|one| one.as_str()).chain(uses);
-        let all: Vec<&str> = all.collect();
+        let all: Vec<String> = all.map(written_out).collect();
         let longest = all.iter().max_by_key(|one| one.chars().count());
-        let longest = longest.copied().unwrap_or_default();
+        let longest = longest.map(String::as_str).unwrap_or_default();
         return Err(Refusal::invalid(format!(
             "This is too much for one question. The Mac has to show you all of it before you say \
              yes, and it names {} things. Shorten the longest one, or take some out. The longest \
@@ -331,28 +333,35 @@ fn names_a_place(word: &str) -> bool {
     value.starts_with(['/', '~', '.']) || value.contains(":/")
 }
 
-/// In quotes and never cut. What can't be seen, and what would end the quotes or make their end
-/// unclear, is written out.
+/// In quotes and never cut. With letters of other alphabets in it, it stands in a place of its own:
+/// what reads from the right, such as Hebrew, can't move the quotes or what is around them then.
 fn whole(text: &str) -> String {
-    let mut all = String::from('"');
-    for c in text.chars() {
+    let all = written_out(text);
+    if all.is_ascii() {
+        format!("\"{all}\"")
+    } else {
+        format!("\"\u{2066}{all}\u{2069}\"")
+    }
+}
+
+/// What doesn't show itself, and what would end the quotes or make their end unclear, is written
+/// out. An accent that stands behind its letter becomes one with it first.
+fn written_out(text: &str) -> String {
+    let mut all = String::new();
+    for c in text.nfc() {
         match c {
             '"' | '\\' => all.extend(['\\', c]),
-            c if is_unseen(c) => all.extend(c.escape_unicode()),
-            c => all.push(c),
+            c if shows_itself(c) => all.push(c),
+            c => all.extend(c.escape_unicode()),
         }
     }
-    all.push('"');
     all
 }
 
 /// On one line, without anything that can't be seen, and not longer than this.
 fn seen(text: &str, most: usize) -> String {
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let all: Vec<char> = words
-        .chars()
-        .filter(|c| !c.is_control() && !is_hidden(*c))
-        .collect();
+    let all: Vec<char> = words.chars().filter(|c| shows_itself(*c)).collect();
     let mut seen: String = all.iter().take(most).collect();
     if all.len() > most {
         seen.push_str(&format!("… ({} more)", all.len() - most));
