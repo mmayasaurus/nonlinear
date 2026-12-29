@@ -1,71 +1,61 @@
-//! Rules from `AGENTS.md` that hold across the core, server and app, checked directly against
-//! the Rust sources (like `crates/app/tests/rules.rs` does for the Mac app).
+//! Rules from `AGENTS.md` for the core, the server and the app, held against the Rust sources, as
+//! `crates/app/tests/rules.rs` does it for the Mac app.
 //!
-//! Comments, string literals (where only identifiers matter), test files with stand-ins, and
-//! inline `#[cfg(test)]` blocks are skipped where appropriate, so adding comments, tests, or a
-//! new file in the right place does not cause false failures.
+//! Comments and tests don't count, and neither do words in quotes unless they are what is looked
+//! for. It reads words and doesn't follow what they lead to: a path that one file makes and hands to
+//! another one, which writes there, isn't seen.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-fn workspace_root() -> PathBuf {
+fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Every `.rs` file under `crates/`, keyed by forward-slash path relative to the workspace root.
-fn all_rust_files() -> BTreeMap<String, String> {
-    let root = workspace_root();
-    let crates = root.join("crates");
+/// Every Rust file of ours, by its path from the root.
+fn sources() -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
-    let mut stack = vec![crates];
-    while let Some(dir) = stack.pop() {
-        for entry in fs::read_dir(&dir).unwrap() {
+    let mut folders = vec![root().join("crates")];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                if path.file_name().is_some_and(|name| name == "target") {
-                    continue;
+                if !path.ends_with("target") {
+                    folders.push(path);
                 }
-                stack.push(path);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
-                let rel = path
-                    .strip_prefix(&root)
-                    .unwrap()
-                    .to_str()
-                    .unwrap()
-                    .replace('\\', "/");
-                let text = fs::read_to_string(&path).unwrap();
-                found.insert(rel, text);
+            } else if path.extension().is_some_and(|end| end == "rs") {
+                let name = path.strip_prefix(root()).unwrap().to_str().unwrap();
+                found.insert(name.to_owned(), fs::read_to_string(&path).unwrap());
             }
         }
     }
-    assert!(
-        found.len() > 50,
-        "expected workspace sources, found {}",
-        found.len()
-    );
+    assert!(found.len() > 50, "only {} files", found.len());
     found
 }
 
-/// Test suites, stand-in harnesses, and test-only drivers that may spawn stand-in scripts or
-/// write fake settings files inside temporary folders.
-fn is_test_file(rel: &str) -> bool {
-    rel.contains("/tests/")
-        || rel.ends_with("_tests.rs")
-        || rel.ends_with("/tests.rs")
-        || rel == "crates/core/src/testing.rs"
-        || rel.starts_with("crates/proof/")
-        || rel.starts_with("crates/carry-kit/")
-        || rel == "crates/app/src/trial.rs"
+/// Tests, and what only tests start. They have programs, and settings, that they made up.
+fn is_for_tests(name: &str) -> bool {
+    name.contains("/tests/")
+        || name.ends_with("_tests.rs")
+        || name.ends_with("/tests.rs")
+        || name == "crates/core/src/testing.rs"
+        || name == "crates/app/src/trial.rs"
+        || name.starts_with("crates/proof/")
+        || name.starts_with("crates/carry-kit/")
+}
+
+/// What is left of each file that isn't for tests: no comments, no words in quotes, no tests.
+fn code() -> BTreeMap<String, String> {
+    let all = sources().into_iter();
+    all.filter(|(name, _)| !is_for_tests(name))
+        .map(|(name, text)| (name, without_tests(&strip_comments(&text, false))))
+        .collect()
 }
 
 fn is_ident(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
-}
-
-fn is_ident_char(ch: Option<char>) -> bool {
-    ch.is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
 }
 
 /// Strips `//` line comments and nested `/* ... */` block comments while preserving line numbers.
@@ -232,683 +222,389 @@ fn emit_literal(slice: &str, keep_strings: bool, out: &mut String) {
     out.push('"');
 }
 
-/// Removes inline `#[cfg(test)]` items (such as `#[cfg(test)] mod tests { ... }`) from
-/// comment-stripped Rust code, preserving line numbers.
-fn strip_cfg_test(code: &str) -> String {
-    let bytes = code.as_bytes();
+/// Takes out what is only there for tests, such as `#[cfg(test)] mod tests { ... }`, and keeps the
+/// numbers of the lines. Takes code without comments and without words in quotes. Where such a
+/// mark stands before something else than an item, everything stays: better too much than too
+/// little.
+fn without_tests(code: &str) -> String {
+    const ITEMS: [&str; 14] = [
+        "async", "const", "enum", "extern", "fn", "impl", "let", "mod", "pub", "static", "struct",
+        "type", "unsafe", "use",
+    ];
     let mut out = String::with_capacity(code.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if let Some((prefix_len, hashes)) = raw_string_start(bytes, i) {
-            let start = i;
-            i += prefix_len + hashes + 1;
-            while i < bytes.len() {
-                if bytes[i] == b'"'
-                    && bytes[i + 1..].len() >= hashes
-                    && bytes[i + 1..i + 1 + hashes].iter().all(|b| *b == b'#')
-                {
-                    i += 1 + hashes;
-                    break;
-                }
-                i += 1;
-            }
-            out.push_str(&code[start..i]);
-            continue;
+    let mut rest = code;
+    while let Some(at) = rest.find("#[") {
+        let (before, mark) = rest.split_at(at);
+        out.push_str(before);
+        let end = end_of(mark, b']');
+        let mut item = mark[end..].trim_start();
+        while item.starts_with("#[") {
+            item = item[end_of(item, b']')..].trim_start();
         }
-        if let Some(prefix_len) = quoted_string_start(bytes, i) {
-            let start = i;
-            i += prefix_len + 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' {
-                    i = (i + 2).min(bytes.len());
-                } else if bytes[i] == b'"' {
-                    i += 1;
-                    break;
-                } else {
-                    i += 1;
-                }
-            }
-            out.push_str(&code[start..i]);
-            continue;
+        let first = item.split(|c: char| !c.is_alphanumeric()).next();
+        let is_item = first.is_some_and(|word| ITEMS.contains(&word));
+        let taken = if is_test_mark(&mark[..end]) && is_item {
+            mark.len() - item.len() + end_of(item, b'}')
+        } else {
+            end
+        };
+        if taken == end {
+            out.push_str(&mark[..end]);
+        } else {
+            out.extend(mark[..taken].chars().filter(|one| *one == '\n'));
         }
-        if bytes[i] == b'#'
-            && bytes.get(i + 1) == Some(&b'[')
-            && let Some(attr_end) = matching_bracket(bytes, i + 1)
-            && is_cfg_test_attr(&code[i + 2..attr_end])
-        {
-            let skip_to = skip_attached_item(code, attr_end + 1);
-            for ch in code[i..skip_to].chars() {
-                if ch == '\n' {
-                    out.push('\n');
-                }
-            }
-            i = skip_to;
-            continue;
-        }
-        let ch = code[i..].chars().next().unwrap();
-        out.push(ch);
-        i += ch.len_utf8();
+        rest = &mark[taken..];
     }
+    out.push_str(rest);
     out
 }
 
-fn matching_bracket(bytes: &[u8], open: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut i = open;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'[' => depth += 1,
-            b']' => {
+/// Where this ends: behind the bracket `last` that closes the first one of its kind, or behind a
+/// `;` that stands in no bracket.
+fn end_of(code: &str, last: u8) -> usize {
+    let mut depth = 0;
+    for (at, byte) in code.bytes().enumerate() {
+        match byte {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => {
                 depth -= 1;
-                if depth == 0 {
-                    return Some(i);
+                if depth == 0 && byte == last {
+                    return at + 1;
                 }
             }
+            b';' if depth == 0 => return at + 1,
             _ => {}
         }
-        i += 1;
     }
-    None
+    code.len()
 }
 
-fn is_cfg_test_attr(inside: &str) -> bool {
-    let compact: String = inside.chars().filter(|ch| !ch.is_whitespace()).collect();
-    let Some(args) = compact
-        .strip_prefix("cfg(")
-        .and_then(|rest| rest.strip_suffix(')'))
-    else {
-        return false;
+fn is_test_mark(mark: &str) -> bool {
+    let mark: String = mark.split_whitespace().collect();
+    mark == "#[cfg(test)]" || mark.starts_with("#[cfg(all(test,")
+}
+
+/// Where this stands as whole words, but not where a function of that name is made.
+fn places<'a>(code: &'a str, what: &'a str) -> impl Iterator<Item = usize> + 'a {
+    let glued = |at: usize| {
+        let bytes = code.as_bytes();
+        at > 0 && at < bytes.len() && is_ident(bytes[at - 1]) && is_ident(bytes[at])
     };
-    args == "test"
-        || args
-            .strip_prefix("all(")
-            .and_then(|rest| rest.strip_suffix(')'))
-            .is_some_and(|parts| parts.split(',').any(|part| part == "test"))
+    code.match_indices(what)
+        .map(|(at, _)| at)
+        .filter(move |at| !glued(*at) && !glued(at + what.len()))
+        .filter(|at| !code[..*at].trim_end().ends_with("fn"))
 }
 
-fn skip_attached_item(code: &str, mut i: usize) -> usize {
-    let bytes = code.as_bytes();
-    let mut brace_depth = 0usize;
-    while i < bytes.len() {
-        if let Some((prefix_len, hashes)) = raw_string_start(bytes, i) {
-            i += prefix_len + hashes + 1;
-            while i < bytes.len() {
-                if bytes[i] == b'"'
-                    && bytes[i + 1..].len() >= hashes
-                    && bytes[i + 1..i + 1 + hashes].iter().all(|b| *b == b'#')
-                {
-                    i += 1 + hashes;
-                    break;
-                }
-                i += 1;
+fn line_of(code: &str, at: usize) -> usize {
+    code[..at].matches('\n').count() + 1
+}
+
+/// The number of the line, and the outermost function around it.
+fn uses(code: &str, what: &str) -> Vec<(usize, String)> {
+    let found = places(code, what);
+    found
+        .map(|at| (line_of(code, at), function_at(code, at)))
+        .collect()
+}
+
+fn function_at(code: &str, at: usize) -> String {
+    let mut from = 0;
+    while let Some(next) = code[from..at].find("fn ") {
+        let start = from + next;
+        let name: String = code[start + 3..]
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        let end = start + end_of(&code[start..], b'}');
+        if (start == 0 || !is_ident(code.as_bytes()[start - 1])) && !name.is_empty() {
+            if at < end {
+                return name;
             }
-            continue;
-        }
-        if let Some(prefix_len) = quoted_string_start(bytes, i) {
-            i += prefix_len + 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' {
-                    i = (i + 2).min(bytes.len());
-                } else if bytes[i] == b'"' {
-                    i += 1;
-                    break;
-                } else {
-                    i += 1;
-                }
-            }
-            continue;
-        }
-        match bytes[i] {
-            b'{' => {
-                brace_depth += 1;
-                i += 1;
-            }
-            b'}' => {
-                if brace_depth > 0 {
-                    brace_depth -= 1;
-                    i += 1;
-                    if brace_depth == 0 {
-                        return i;
-                    }
-                } else {
-                    return i;
-                }
-            }
-            b';' if brace_depth == 0 => return i + 1,
-            _ => i += 1,
+            from = end;
+        } else {
+            from = start + 3;
         }
     }
-    bytes.len()
+    "no function".into()
 }
 
-/// 1-indexed line numbers where `word` appears as a whole identifier.
-fn word_lines(code: &str, word: &str) -> Vec<usize> {
-    let mut lines = Vec::new();
-    for (idx, line) in code.lines().enumerate() {
-        for (at, _) in line.match_indices(word) {
-            let before = line[..at].chars().next_back();
-            let after = line[at + word.len()..].chars().next();
-            if !is_ident_char(before) && !is_ident_char(after) {
-                lines.push(idx + 1);
-            }
+fn has(code: &str, what: &str) -> bool {
+    places(code, what).next().is_some()
+}
+
+/// The lines where a function of this name is called, but not one that belongs to a thing:
+/// `fs::write(` and `write(`, and not `store.write(`.
+fn calls(code: &str, name: &str) -> Vec<usize> {
+    let call = format!("{name}(");
+    let of_a_thing = |at: usize| code[..at].ends_with('.');
+    let found = places(code, &call).filter(|at| !of_a_thing(*at));
+    found.map(|at| line_of(code, at)).collect()
+}
+
+/// A file with such a name is taken for tests, so it has to be one.
+#[test]
+fn what_is_called_a_test_is_one() {
+    for (name, code) in code() {
+        for (line, words) in code.lines().enumerate() {
+            let module = words.trim().strip_suffix(';').unwrap_or_default();
+            let module = module.rsplit_once("mod ").map_or("", |(_, module)| module);
+            assert!(
+                module != "tests" && !module.ends_with("_tests"),
+                "{name}:{}: `{module}` is no test, because no `#[cfg(test)]` stands before it. Give \
+                 it another name, or the rules in crates/server/tests/rules.rs don't look at it.",
+                line + 1
+            );
         }
     }
-    lines
-}
-
-/// 1-indexed line numbers where `needle` appears (literal substring, e.g. `Command::new`).
-fn match_lines(code: &str, needle: &str) -> Vec<usize> {
-    let mut lines = Vec::new();
-    for (idx, line) in code.lines().enumerate() {
-        if line.contains(needle) {
-            lines.push(idx + 1);
-        }
-    }
-    lines
-}
-
-/// Finds every occurrence of any whole identifier in `targets` inside comment- and string-stripped
-/// Rust code, paired with its 1-indexed line number and outermost enclosing `fn` name.
-fn calls_with_enclosing_fn(code: &str, targets: &[&str]) -> Vec<(usize, String, String)> {
-    let bytes = code.as_bytes();
-    let mut results = Vec::new();
-    let mut fns: Vec<(String, usize)> = Vec::new();
-    let mut pending_fn: Option<String> = None;
-    let mut depth = 0usize;
-    let mut line = 1usize;
-    let mut i = 0usize;
-
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\n' => {
-                line += 1;
-                i += 1;
-            }
-            b'{' => {
-                depth += 1;
-                if let Some(name) = pending_fn.take() {
-                    fns.push((name, depth));
-                }
-                i += 1;
-            }
-            b'}' => {
-                while fns.last().is_some_and(|(_, d)| *d == depth) {
-                    fns.pop();
-                }
-                depth = depth.saturating_sub(1);
-                i += 1;
-            }
-            b';' => {
-                // Trait or extern `fn foo(...);` without a body.
-                pending_fn = None;
-                i += 1;
-            }
-            b if is_ident(b) => {
-                let start = i;
-                while i < bytes.len() && is_ident(bytes[i]) {
-                    i += 1;
-                }
-                let word = &code[start..i];
-                if word == "fn" {
-                    // Look ahead for the function's name (skipping whitespace).
-                    let mut j = i;
-                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                        j += 1;
-                    }
-                    let name_start = j;
-                    while j < bytes.len() && is_ident(bytes[j]) {
-                        j += 1;
-                    }
-                    if j > name_start {
-                        pending_fn = Some(code[name_start..j].to_owned());
-                    }
-                } else if targets.contains(&word) {
-                    // Skip the `fn <target>` definition identifier itself.
-                    let is_def = pending_fn.as_deref() == Some(word) && fns.is_empty();
-                    if !is_def {
-                        let enclosing = fns
-                            .first()
-                            .map(|(name, _)| name.clone())
-                            .or_else(|| pending_fn.clone())
-                            .unwrap_or_else(|| "<top-level>".to_owned());
-                        results.push((line, enclosing, word.to_owned()));
-                    }
-                }
-            }
-            _ => i += 1,
-        }
-    }
-    results
-}
-
-/// Finds every literal pattern in `needles` paired with its enclosing `fn` name.
-fn patterns_with_enclosing_fn(code: &str, needles: &[&str]) -> Vec<(usize, String, String)> {
-    let bytes = code.as_bytes();
-    let mut results = Vec::new();
-    let mut fns: Vec<(String, usize)> = Vec::new();
-    let mut pending_fn: Option<String> = None;
-    let mut depth = 0usize;
-    let mut line = 1usize;
-    let mut i = 0usize;
-
-    while i < bytes.len() {
-        for &needle in needles {
-            if code[i..].starts_with(needle) {
-                let enclosing = fns
-                    .first()
-                    .map(|(name, _)| name.clone())
-                    .or_else(|| pending_fn.clone())
-                    .unwrap_or_else(|| "<top-level>".to_owned());
-                results.push((line, enclosing, needle.to_owned()));
-            }
-        }
-        match bytes[i] {
-            b'\n' => {
-                line += 1;
-                i += 1;
-            }
-            b'{' => {
-                depth += 1;
-                if let Some(name) = pending_fn.take() {
-                    fns.push((name, depth));
-                }
-                i += 1;
-            }
-            b'}' => {
-                while fns.last().is_some_and(|(_, d)| *d == depth) {
-                    fns.pop();
-                }
-                depth = depth.saturating_sub(1);
-                i += 1;
-            }
-            b';' => {
-                pending_fn = None;
-                i += 1;
-            }
-            b if is_ident(b) => {
-                let start = i;
-                while i < bytes.len() && is_ident(bytes[i]) {
-                    i += 1;
-                }
-                if &code[start..i] == "fn" {
-                    let mut j = i;
-                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                        j += 1;
-                    }
-                    let name_start = j;
-                    while j < bytes.len() && is_ident(bytes[j]) {
-                        j += 1;
-                    }
-                    if j > name_start {
-                        pending_fn = Some(code[name_start..j].to_owned());
-                    }
-                }
-            }
-            _ => i += 1,
-        }
-    }
-    results
-}
-
-fn is_under(rel: &str, file: &str, dir: &str) -> bool {
-    rel == file || rel.starts_with(dir)
 }
 
 #[test]
-fn places_of_this_mac_is_only_called_by_the_finished_app() {
-    let mut found: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    let files = all_rust_files();
-    for (rel, text) in &files {
-        if rel == "crates/server/tests/rules.rs" {
-            continue;
-        }
-        // Scan tests too: AGENTS.md forbids calling `Places::of_this_mac` in any test.
-        let code = strip_comments(text, false);
-        let lines = word_lines(&code, "of_this_mac");
-        if !lines.is_empty() {
-            found.insert(rel.clone(), lines);
-        }
+fn only_the_finished_app_finds_the_owners_ai_programs() {
+    const THERE: &str = "crates/app/src/given.rs";
+    let mut found = Vec::new();
+    // Tests too: none may ever call it.
+    for (name, text) in sources() {
+        let code = strip_comments(&text, false);
+        found.extend(
+            uses(&code, "of_this_mac")
+                .iter()
+                .map(|(line, _)| (name.clone(), *line)),
+        );
     }
-    let unexpected: Vec<String> = found
-        .iter()
-        .filter(|(rel, lines)| {
-            !(rel.as_str() == "crates/server/src/programs.rs" && lines.len() == 1
-                || rel.as_str() == "crates/app/src/given.rs" && lines.len() == 1)
-        })
-        .map(|(rel, lines)| format!("{rel}:{lines:?}"))
-        .collect();
+    let [(name, line)] = &found[..] else {
+        panic!(
+            "`Places::of_this_mac` finds the owner's real AI programs. Only {THERE} may call it, \
+             once, and never a test. See \"The owner's AI programs\" in AGENTS.md. Found: \
+             {found:?}"
+        );
+    };
+    assert_eq!(name, THERE);
+    let text = strip_comments(&sources()[THERE], true);
+    let before = text.lines().nth(line - 2).unwrap();
     assert!(
-        unexpected.is_empty(),
-        "Rule broken: `Places::of_this_mac` finds the owner's real AI programs, so only \
-         `crates/app/src/given.rs` may call it (once), and no test may ever call it.\n\
-         Where the rule stands: AGENTS.md, under \"The owner's AI programs\".\n\
-         Unexpected uses: {unexpected:?}"
-    );
-    assert!(
-        found.contains_key("crates/server/src/programs.rs")
-            && found.contains_key("crates/app/src/given.rs"),
-        "expected `of_this_mac` in programs.rs and given.rs, found: {found:?}"
-    );
-    // And in `given.rs` it must stay behind `feature = "everyday"`.
-    let given = strip_comments(&files["crates/app/src/given.rs"], true);
-    let given_lines: Vec<&str> = given.lines().collect();
-    let call_line = found["crates/app/src/given.rs"][0];
-    let before = given_lines[call_line.saturating_sub(2)];
-    assert!(
-        before.contains("feature = \"everyday\""),
-        "Rule broken: `Places::of_this_mac` in `crates/app/src/given.rs` must only run in the \
-         finished app (`#[cfg(feature = \"everyday\")]`).\n\
-         Where the rule stands: AGENTS.md, under \"The owner's AI programs\".\n\
-         Line {call_line} was preceded by: {before}"
+        before.contains("#[cfg(feature = \"everyday\")]"),
+        "{THERE}:{line}: only the finished app may call `Places::of_this_mac`, so \
+         `#[cfg(feature = \"everyday\")]` stands in the line before it. Found: {before}"
     );
 }
 
+/// Whoever knows where the settings of these programs are writes nothing by itself.
 #[test]
-fn only_settings_file_writes_to_ai_program_settings() {
-    const SETTINGS_STRINGS: [&str; 4] = [
+fn only_settings_file_writes_settings_of_ai_programs() {
+    const WRITER: &str = "crates/server/src/settings_file.rs";
+    const PLACES: [&str; 4] = [
         "\"settings.json\"",
         "\"hooks.json\"",
         "\".claude\"",
         "\".codex\"",
     ];
-    const SETTINGS_IDENTS: [&str; 1] = ["usual_folder"];
-    const SETTINGS_FIELDS: [&str; 5] = [
+    const FIELDS: [&str; 6] = [
+        "usual_folder",
         "settings_file::",
         "places.claude",
         "places.codex",
         "self.claude",
         "self.codex",
     ];
-    const DIRECT_WRITES: [&str; 11] = [
-        "fs::write",
+    const CALLS: [&str; 10] = [
+        "write",
+        "rename",
+        "copy",
+        "hard_link",
+        "symlink",
+        "remove_file",
+        "remove_dir",
+        "remove_dir_all",
+        "renameat_with",
+        "set_permissions",
+    ];
+    const WAYS: [&str; 8] = [
         "File::create",
         "File::create_new",
+        "File::options",
         "OpenOptions",
         "NamedTempFile",
         "write_all",
-        ".persist(",
-        ".persist_noclobber(",
-        "fs::rename",
-        "renameat_with",
-        "fs::remove_file",
+        "persist",
+        "persist_noclobber",
     ];
-
-    let mut direct_write_violations = Vec::new();
-    let mut settings_file_callers = Vec::new();
-
-    for (rel, text) in all_rust_files() {
-        if is_test_file(&rel) {
+    let texts = sources();
+    let mut wrong = Vec::new();
+    for (name, code) in code() {
+        if name == WRITER {
             continue;
         }
-        let with_strings = strip_cfg_test(&strip_comments(&text, true));
-        let no_strings = strip_cfg_test(&strip_comments(&text, false));
-
-        let in_settings_file = is_under(
-            &rel,
-            "crates/server/src/settings_file.rs",
-            "crates/server/src/settings_file/",
-        );
-        let in_hooks = is_under(
-            &rel,
-            "crates/server/src/hooks.rs",
-            "crates/server/src/hooks/",
-        );
-
-        if !in_settings_file
-            && !in_hooks
-            && rel != "crates/server/src/lib.rs"
-            && !word_lines(&no_strings, "settings_file").is_empty()
+        if has(&code, "settings_file")
+            && !["crates/server/src/lib.rs", "crates/server/src/hooks.rs"].contains(&&*name)
         {
-            settings_file_callers.push(rel.clone());
+            wrong.push(format!(
+                "{name} uses settings_file.rs, and only hooks.rs may"
+            ));
         }
-
-        if in_settings_file {
+        let words = strip_comments(&texts[&name], true);
+        if !PLACES.iter().any(|place| words.contains(place))
+            && !FIELDS.iter().any(|field| has(&code, field))
+        {
             continue;
         }
-        let touches_ai_settings = SETTINGS_STRINGS
-            .iter()
-            .any(|needle| with_strings.contains(needle))
-            || SETTINGS_IDENTS
-                .iter()
-                .any(|word| !word_lines(&no_strings, word).is_empty())
-            || SETTINGS_FIELDS
-                .iter()
-                .any(|field| no_strings.contains(field));
-        if !touches_ai_settings {
-            continue;
+        for call in CALLS {
+            let lines = calls(&code, call);
+            wrong.extend(lines.iter().map(|line| format!("{name}:{line} `{call}`")));
         }
-        for write_op in DIRECT_WRITES {
-            let lines = match_lines(&no_strings, write_op);
-            if !lines.is_empty() {
-                direct_write_violations.push(format!("{rel}:{lines:?} uses `{write_op}`"));
-            }
+        for way in WAYS {
+            let lines = uses(&code, way);
+            wrong.extend(
+                lines
+                    .iter()
+                    .map(|(line, _)| format!("{name}:{line} `{way}`")),
+            );
         }
     }
-
     assert!(
-        direct_write_violations.is_empty(),
-        "Rule broken: Only `crates/server/src/settings_file.rs` may write to AI-program settings \
-         files, so concurrent writes from the AI program are never lost.\n\
-         Where the rule stands: AGENTS.md, under \"The owner's AI programs\".\n\
-         Found direct write(s) in files that touch AI-program settings: \
-         {direct_write_violations:?}"
-    );
-    assert!(
-        settings_file_callers.is_empty(),
-        "Rule broken: Only `crates/server/src/hooks.rs` may write AI-program settings through \
-         `settings_file.rs`, after the owner has seen the lines and said yes.\n\
-         Where the rule stands: AGENTS.md, under \"The owner's AI programs\".\n\
-         Found unexpected `settings_file` user(s): {settings_file_callers:?}"
+        wrong.is_empty(),
+        "Only {WRITER} writes into the settings of AI programs, and only hooks.rs asks it to, or \
+         something that such a program writes at that moment could be lost. See \"The owner's AI \
+         programs\" in AGENTS.md. Found: {wrong:#?}"
     );
 }
 
 #[test]
-fn ai_programs_are_only_started_through_ask_in_programs() {
-    let files = all_rust_files();
-    let mut unexpected_commands = Vec::new();
-    for (rel, text) in &files {
-        if !rel.starts_with("crates/server/src/") || is_test_file(rel) {
-            continue;
-        }
-        let allowed = is_under(
-            rel,
-            "crates/server/src/programs.rs",
-            "crates/server/src/programs/",
-        ) || rel == "crates/server/src/git.rs"
-            || rel == "crates/server/src/gh.rs";
-        if allowed {
-            continue;
-        }
-        let code = strip_cfg_test(&strip_comments(text, false));
-        for needle in ["Command::new", "tokio::process"] {
-            let lines = match_lines(&code, needle);
-            if !lines.is_empty() {
-                unexpected_commands.push(format!("{rel}:{lines:?} uses `{needle}`"));
-            }
-        }
-    }
-    assert!(
-        unexpected_commands.is_empty(),
-        "Rule broken: In the server, AI programs may only be started through `starts` and `ask` \
-         in `crates/server/src/programs.rs` (only `git.rs` and `gh.rs` run external non-AI tools \
-         elsewhere in the server).\n\
-         Where the rule stands: AGENTS.md, under \"The owner's AI programs\" (and \"Costs nothing\").\n\
-         Found unexpected command(s): {unexpected_commands:?}"
-    );
-
-    let programs = strip_cfg_test(&strip_comments(
-        &files["crates/server/src/programs.rs"],
-        false,
-    ));
-    let new_calls = patterns_with_enclosing_fn(&programs, &["Command::new"]);
-    let bad_new: Vec<_> = new_calls
+fn only_these_files_start_programs() {
+    const PROGRAMS: &str = "crates/server/src/programs.rs";
+    let all = code();
+    // Whatever `Command` is called there, these two words lead to it.
+    let starters: Vec<&str> = all
         .iter()
-        .filter(|(_, func, _)| func != "starts")
+        .filter(|(_, code)| has(code, "process") && has(code, "Command"))
+        .map(|(name, _)| &**name)
+        .collect();
+    assert_eq!(
+        starters,
+        [
+            // `non` itself once more, which waits for the server.
+            "crates/non/src/follow.rs",
+            // The program that somebody asks `non run` to start.
+            "crates/non/src/run.rs",
+            "crates/server/src/gh.rs",
+            "crates/server/src/git.rs",
+            PROGRAMS,
+        ],
+        "The server starts AI programs only in {PROGRAMS}. See \"The owner's AI programs\" in \
+         AGENTS.md. If this is another program, add its file here and say which one it is."
+    );
+    let code = &all[PROGRAMS];
+    let made = uses(code, "Command::new");
+    assert!(
+        matches!(&made[..], [(_, function)] if function == "starts")
+            && !code.contains("Command as"),
+        "Only `starts` in {PROGRAMS} makes the command for an AI program, because it takes out the \
+         keys that cost money. See \"The owner's AI programs\" in AGENTS.md. Found: {made:?}"
+    );
+    // `a_few_at_a_time` starts threads.
+    let started: Vec<_> = [".spawn(", ".output(", ".status(", ".exec("]
+        .iter()
+        .flat_map(|how| uses(code, how))
+        .filter(|(_, function)| function != "a_few_at_a_time")
         .collect();
     assert!(
-        !new_calls.is_empty() && bad_new.is_empty(),
-        "Rule broken: Every AI-program `Command::new` in `crates/server/src/programs.rs` must \
-         live inside `starts`, which removes paid API keys and account-folder overrides from the \
-         environment.\n\
-         Where the rule stands: AGENTS.md, under \"The owner's AI programs\" (and \"Costs nothing\").\n\
-         Found: {new_calls:?}"
+        matches!(&started[..], [(_, function)] if function == "ask")
+            && code.contains(".process_group(0)"),
+        "Only `ask` in {PROGRAMS} starts an AI program, in a process group of its own, or \
+         it could outlive the server. See \"The owner's AI programs\" in AGENTS.md. Found: \
+         {started:?}"
     );
-    assert!(
-        programs.contains("paid()") && programs.contains("before_the_folder("),
-        "Rule broken: `crates/server/src/programs.rs` must strip `paid()` and \
-         `before_the_folder(...)` from every AI program's environment.\n\
-         Where the rule stands: AGENTS.md, under \"The owner's AI programs\" (and \"Costs nothing\")."
-    );
+}
 
-    let spawns = patterns_with_enclosing_fn(&programs, &[".spawn(", ".output(", ".status("]);
-    let bad_spawns: Vec<_> = spawns
+/// Each of them once for each time that it does so. A new one needs its reason in `AGENTS.md`,
+/// under "Every change".
+#[test]
+fn only_what_nobody_decides_is_saved_without_history() {
+    const MAY: [(&str, &str); 17] = [
+        // When somebody was last heard from.
+        ("claims.rs", "asked_from heard looked_at note_change_in"),
+        ("crew.rs", "asked_elsewhere session_for"),
+        ("hooks.rs", "note_hook_sign"),
+        (
+            "runs.rs",
+            "is_there program_is_closed report report_after_retirement",
+        ),
+        // How much of a plan is used, and tokens by day.
+        ("limits.rs", "save_limits_in"),
+        (
+            "tokens.rs",
+            "save_tokens tokens_are_away tokens_are_only_in tokens_are_read",
+        ),
+        // When the newest second copy of a backup was made.
+        ("backup.rs", "note_second_copy"),
+        // What the program notes for itself.
+        ("accounts.rs", "note_what_became"),
+        ("chat_says.rs", "chat_take chat_their_id"),
+        ("emptying.rs", "finish_emptying forget_folders note"),
+        ("files.rs", "attach_from"),
+        ("go_back.rs", "end_claims_in"),
+        ("pulls.rs", "saw_pulls"),
+        ("sent.rs", "forget_unattached note_sent"),
+        ("store.rs", "word_for_names"),
+        // The words of an answer in a chat as they come, and lines of Nonlinear's own there.
+        ("chat_says.rs", "chat_note save_words"),
+        // One of the two calls the other.
+        ("store.rs", "without_history"),
+    ];
+    let mut may: Vec<String> = MAY
         .iter()
-        .filter(|(_, func, kind)| {
-            !(kind == ".spawn(" && (func == "ask" || func == "a_few_at_a_time"))
+        .flat_map(|(file, functions)| {
+            let functions = functions.split_whitespace();
+            functions.map(move |function| format!("crates/core/src/{file} {function}"))
         })
         .collect();
-    assert!(
-        spawns
-            .iter()
-            .any(|(_, func, kind)| func == "ask" && kind == ".spawn(")
-            && bad_spawns.is_empty(),
-        "Rule broken: AI programs in `crates/server/src/programs.rs` may only be spawned through \
-         `ask` (so they run in their own process group and cannot outlive the server).\n\
-         Where the rule stands: AGENTS.md, under \"The owner's AI programs\".\n\
-         Found unexpected process execution: {bad_spawns:?}"
-    );
-    assert!(
-        programs.contains(".process_group(0)"),
-        "Rule broken: `ask` in `crates/server/src/programs.rs` must place spawned AI programs \
-         in their own process group (`.process_group(0)`).\n\
-         Where the rule stands: AGENTS.md, under \"The owner's AI programs\"."
-    );
-}
-
-#[test]
-fn without_history_is_only_used_for_the_five_documented_exceptions() {
-    // The five documented non-history exceptions in AGENTS.md ("Every change"):
-    // 1. "last heard from" times & signs of life
-    // 2. readings of usage (plan limits & tokens by day)
-    // 3. when the newest second copy of a backup was made
-    // 4. what the program notes for itself (second copy after going back, sent files, trash
-    //    emptying progress, left folders, removed accounts, GitHub repo metadata & move floor,
-    //    Keychain word for names, chat send pickup & AI program's own chat id)
-    // 5. streaming words of a chat answer and lines of Nonlinear's own in a chat
-    let allowed: BTreeSet<(&str, &str)> = BTreeSet::from([
-        // Definitions in store.rs (and `without_history` delegating to `without_history_untold`)
-        ("crates/core/src/store.rs", "without_history"),
-        ("crates/core/src/store.rs", "without_history_untold"),
-        // 1. "last heard from" times & signs of life
-        ("crates/core/src/claims.rs", "heard"),
-        ("crates/core/src/claims.rs", "asked_from"),
-        ("crates/core/src/claims.rs", "looked_at"),
-        ("crates/core/src/claims.rs", "note_change_in"),
-        ("crates/core/src/crew.rs", "session_for"),
-        ("crates/core/src/crew.rs", "asked_elsewhere"),
-        ("crates/core/src/hooks.rs", "note_hook_sign"),
-        ("crates/core/src/runs.rs", "report"),
-        ("crates/core/src/runs.rs", "report_after_retirement"),
-        ("crates/core/src/runs.rs", "is_there"),
-        ("crates/core/src/runs.rs", "program_is_closed"),
-        // 2. readings of usage (plan limits & tokens by day)
-        ("crates/core/src/limits.rs", "save_limits_in"),
-        ("crates/core/src/tokens.rs", "save_tokens"),
-        ("crates/core/src/tokens.rs", "tokens_are_read"),
-        ("crates/core/src/tokens.rs", "tokens_are_away"),
-        ("crates/core/src/tokens.rs", "tokens_are_only_in"),
-        // 3. when the newest second copy of a backup was made
-        ("crates/core/src/backup.rs", "note_second_copy"),
-        // 4. what the program notes for itself
-        ("crates/core/src/accounts.rs", "note_what_became"),
-        ("crates/core/src/chat_says.rs", "chat_take"),
-        ("crates/core/src/chat_says.rs", "chat_their_id"),
-        ("crates/core/src/emptying.rs", "finish_emptying"),
-        ("crates/core/src/emptying.rs", "forget_folders"),
-        ("crates/core/src/emptying.rs", "note"),
-        ("crates/core/src/files.rs", "attach_from"),
-        ("crates/core/src/go_back.rs", "end_claims_in"),
-        ("crates/core/src/pulls.rs", "saw_pulls"),
-        ("crates/core/src/sent.rs", "note_sent"),
-        ("crates/core/src/sent.rs", "forget_unattached"),
-        ("crates/core/src/store.rs", "word_for_names"),
-        // 5. streaming chat answer words and Nonlinear's own lines in a chat
-        ("crates/core/src/chat_says.rs", "save_words"),
-        ("crates/core/src/chat_says.rs", "chat_note"),
-    ]);
-
-    let mut unexpected = Vec::new();
-    let mut seen_count = 0usize;
-    for (rel, text) in all_rust_files() {
-        if is_test_file(&rel) {
-            continue;
-        }
-        let code = strip_cfg_test(&strip_comments(&text, false));
-        for (line, func, which) in
-            calls_with_enclosing_fn(&code, &["without_history", "without_history_untold"])
-        {
-            seen_count += 1;
-            if !allowed.contains(&(rel.as_str(), func.as_str())) {
-                unexpected.push(format!("{rel}:{line} in `fn {func}` calls `{which}`"));
-            }
+    may.sort();
+    let mut found = Vec::new();
+    for (name, code) in code() {
+        for what in ["without_history", "without_history_untold"] {
+            let functions = uses(&code, what).into_iter();
+            found.extend(functions.map(|(_, function)| format!("{name} {function}")));
         }
     }
-    assert!(seen_count > 10, "scanner found too few sites: {seen_count}");
-    assert!(
-        unexpected.is_empty(),
-        "Rule broken: Every change must happen in one `BEGIN IMMEDIATE` transaction that also \
-         adds an `events` row; `without_history` and `without_history_untold` may only be called \
-         for the five documented exceptions.\n\
-         Where the rule stands: AGENTS.md, top-level bullet \"Every change\".\n\
-         Found unexpected call(s): {unexpected:?}\n\
-         If this is a new non-history exception, document it in AGENTS.md and add it to the list \
-         in `crates/server/tests/rules.rs`."
+    found.sort();
+    let new: Vec<_> = found.iter().filter(|one| !may.contains(one)).collect();
+    assert_eq!(
+        found, may,
+        "Every change adds a row to the history, but for the five exceptions under \"Every \
+         change\" in AGENTS.md. Not in the list here: {new:?}. If this is one of the five, add it \
+         to the list. If not, use `write`."
     );
 }
 
 #[test]
-fn source_scanner_ignores_comments_strings_and_inline_tests() {
-    let sample = r###"
-// Places::of_this_mac() in a line comment
-/* nested /* block comment with without_history */ of_this_mac */
+fn comments_words_in_quotes_and_tests_are_left_out() {
+    let sample = r##"
+// Command::new in a comment
+/* one /* in */ another: without_history */
 fn harmless<'a>(s: &'a str) -> &'a str {
-    let _a = "/* not a comment */ of_this_mac without_history";
-    let _b = r#"// not a comment " without_history"#;
-    let _c = '\''; // trailing comment: Command::new("claude")
-    let _d = '"';
+    let _ = "/* no comment */ without_history";
+    let _ = r#"// no comment " without_history"#;
+    let _ = ('\'', '"', '{');
     s
 }
-
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
-    fn stand_in() {
-        let _ = std::fs::File::create("settings.json");
-        let _ = std::process::Command::new("sh");
-        let _ = self.without_history(|tx| Ok(()));
-    }
+    const TWO: [u8; 2] = [1, 2];
+    fn made_up() { std::fs::write("settings.json", "{").unwrap(); }
 }
-
+#[cfg(test)]
+use std::fs::{copy, write};
 impl Store {
-    fn real_violation(&self) {
-        self.without_history(|tx| Ok(()));
-    }
+    fn one(&self, #[cfg(test)] _quick: bool) { self.without_history(|tx| Ok(())); }
+    fn without_history(&self) { self.write(1); write(2); }
 }
-"###;
-
-    let no_strings = strip_cfg_test(&strip_comments(sample, false));
-    assert!(word_lines(&no_strings, "of_this_mac").is_empty());
-    assert!(match_lines(&no_strings, "Command::new").is_empty());
-    assert!(match_lines(&no_strings, "File::create").is_empty());
-    let calls = calls_with_enclosing_fn(&no_strings, &["without_history"]);
-    assert_eq!(calls.len(), 1, "{calls:?}");
-    assert_eq!(calls[0].1, "real_violation");
-    assert_eq!(calls[0].2, "without_history");
-
-    // Ensure Path helper stays clean across test and non-test paths.
-    assert!(is_test_file("crates/server/tests/programs.rs"));
-    assert!(is_test_file("crates/server/src/hooks_tests.rs"));
-    assert!(is_test_file("crates/server/src/phone/tests.rs"));
-    assert!(!is_test_file("crates/server/src/hooks.rs"));
-    assert!(!is_test_file("crates/server/src/brand_new_file.rs"));
-    assert!(Path::new(&workspace_root().join("AGENTS.md")).is_file());
+"##;
+    let code = without_tests(&strip_comments(sample, false));
+    assert_eq!(uses(&code, "without_history"), [(19, "one".to_owned())]);
+    assert!(!has(&code, "Command") && !has(&code, "copy"), "{code}");
+    assert_eq!(calls(&code, "write"), [20]);
+    assert_eq!(code.lines().count(), sample.lines().count());
+    assert!(!is_for_tests("crates/server/src/hooks.rs"));
+    assert!(is_for_tests("crates/server/src/hooks_tests.rs"));
 }
