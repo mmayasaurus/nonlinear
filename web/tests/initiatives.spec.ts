@@ -7,7 +7,7 @@ import { button, called, enter, expectGood, looks, open, others } from './planni
 for (const look of looks) {
   test(`${look.theme}, ${look.mode}, ${String(look.size.width)} wide: every state can be read, and fits`, async ({ page }) => {
     test.slow()
-    await expectGood(page, look, ['Roadmap', 'RoadmapNone', 'RoadmapDeep'])
+    await expectGood(page, look, ['Roadmap', 'RoadmapRests', 'RoadmapNone', 'RoadmapDeep'])
   })
 }
 
@@ -123,6 +123,38 @@ test('a project that is finished holds nobody back any more', async ({ page }) =
   const projects = await page.evaluate(() => (window as unknown as { roadProjects: PlannedProject[] }).roadProjects)
   await others(page, { projects: projects.map((one) => (one.project.id === 1 ? { ...one, project: { ...one.project, state: 'completed' } } : one)) })
   await expect(line(page, 'Claims and status')).toContainText('Finished')
+  await expect(line(page, 'Phone app')).not.toContainText('Waits for')
+})
+
+/** The same projects, one of them in another state. */
+const turn = async (page: Page, id: number, state: string) => {
+  const projects = await page.evaluate(() => (window as unknown as { roadProjects: PlannedProject[] }).roadProjects)
+  await others(page, { projects: projects.map((one) => (one.project.id === id ? { ...one, project: { ...one.project, state } } : one)) })
+}
+
+test('a canceled project holds nobody back, is counted nowhere, and says that it is canceled', async ({ page }) => {
+  await open(page, 'Roadmap')
+  await turn(page, 1, 'canceled')
+  await expect(line(page, 'Claims and status').locator('.road-over')).toHaveText('Canceled')
+  await expect(line(page, 'Claims and status')).not.toContainText('At risk')
+  await expect(line(page, 'Phone app')).not.toContainText('Waits for')
+  const top = line(page, 'The other tracker isn’t needed any more')
+  await expect(top.locator('.road-counted')).toHaveText('1 finished, 1 without an update')
+  // Neither are its issues: 27 of 44 less than before.
+  await expect(top).toContainText('23 of 37')
+  await expect(page.locator('.page-head')).toContainText('5 initiatives, 4 projects')
+})
+
+test('a paused project says so instead of its last health, and is still waited for', async ({ page }) => {
+  await open(page, 'Roadmap')
+  await turn(page, 1, 'paused')
+  await expect(line(page, 'Claims and status').locator('.road-over')).toHaveText('Paused')
+  await expect(line(page, 'Claims and status')).not.toContainText('At risk')
+  await expect(line(page, 'Phone app')).toContainText('Waits for Claims and status')
+  await expect(line(page, 'The other tracker isn’t needed any more').locator('.road-counted')).toHaveText('1 paused, 1 finished, 1 without an update')
+  // One that is over waits for nobody itself.
+  await turn(page, 2, 'canceled')
+  await expect(line(page, 'Phone app').locator('.road-over')).toHaveText('Canceled')
   await expect(line(page, 'Phone app')).not.toContainText('Waits for')
 })
 

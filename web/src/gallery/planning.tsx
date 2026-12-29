@@ -439,6 +439,9 @@ const states: Record<string, () => ReactNode> = {
   CycleNow: () => <OneCycle />,
   // On its last day, without a name, and nobody knows yet what is usual.
   CycleNowLast: () => <OneCycle alone cycle={{ ...running, name: null, ends_on: today }} usual={null} next={{ cycle: after, planned: 0 }} came={{ ...came, later: [] }} />,
+  // Both end at about the same time. Nothing is done yet: a bar that is full up to the middle of a name
+  // can't be measured, and theme/rules.ts holds both of its colors.
+  ProjectWaitsLong: () => <OneProject planned={{ ...waiting, done: 0, steps: waiting.steps.map((step) => ({ ...step, done: 0 })), project: { ...waiting.project, starts_on: '2026-12-20', due_on: '2027-01-30' } }} others={[claims, looks, code]} update={null} course={null} />,
   // It began today, and all that is in it was put in today.
   CycleNowFirst: () => <OneCycle cycle={{ ...running, starts_on: today }} flow={firstDay} came={{ at_start: [], later: some(10, 1), in_the_break: [] }} />,
   CycleNowEmpty: () => <OneCycle rows={[]} next={null} flow={{ points: [], begun_known_from: null, emptied: 0 }} />,
@@ -467,6 +470,7 @@ const states: Record<string, () => ReactNode> = {
     <OneRoadmap ways={['list']} initiatives={Array.from({ length: 9 }, (_, i) => ({
       ...(initiatives[i % 4] ?? { ...initiatives[0] }), id: i + 1, position: i, parent: i === 0 ? null : i, projects: [(i % 4) + 1],
     }) as RoadProps['initiatives'][number])} />
+  RoadmapRests: () => <OneRoadmap projects={[{ ...claims, project: { ...claims.project, state: 'paused' } }, phone, { ...looks, project: { ...looks.project, state: 'canceled' } }, code, more]} />,
   ),
 }
 

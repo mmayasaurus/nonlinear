@@ -1,8 +1,6 @@
 import { daysTo } from '../../parts/days.ts'
 import type { PlannedProject } from '../planning/made-of.ts'
-
-/** One that is over holds nobody back any more. */
-const isOver = ({ project: { state } }: PlannedProject) => state === 'completed' || state === 'canceled'
+import { isOver } from '../planning/words.ts'
 
 /** The projects that this one still waits for. */
 export function waitsFor({ waits_for }: PlannedProject, others: readonly PlannedProject[]): PlannedProject[] {
@@ -14,18 +12,22 @@ export interface Overlap {
   other: PlannedProject
   starts: string
   ends: string
+  /** So far it has to move: until the other one ends. */
   days: number
+  /** On so many days both would run. It can end before the other one does. */
+  together: number
 }
 
 /** The one that this project would overlap by the most days. Without days nobody can tell. If this
-    project goes on by those, none of the others is in its way either. */
+    project goes on by those, none of the others is in its way either. One that has begun can't begin
+    any later, so nothing is said about it. */
 export function overlap(planned: PlannedProject, others: readonly PlannedProject[]): Overlap | null {
-  const starts = planned.project.starts_on
-  if (starts === null || isOver(planned)) return null
+  const { state, starts_on: starts, due_on } = planned.project
+  if (starts === null || state !== 'planned') return null
   const all = waitsFor(planned, others).flatMap((other): Overlap[] => {
     const ends = other.project.due_on
     const days = ends === null ? 0 : daysTo(ends, starts)
-    return ends !== null && days > 0 ? [{ other, starts, ends, days }] : []
+    return ends !== null && days > 0 ? [{ other, starts, ends, days, together: due_on !== null && due_on > starts && due_on < ends ? daysTo(due_on, starts) : days }] : []
   })
   return all.sort((one, two) => two.days - one.days)[0] ?? null
 }

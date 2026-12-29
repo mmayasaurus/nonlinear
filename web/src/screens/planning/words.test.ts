@@ -74,6 +74,8 @@ test('what was said about projects is counted, and those of which nobody said an
   const of = (state: string, one: HealthSaid | null) => ({ project: { state }, said: one })
   expect(withHealth([of('started', null), of('started', said('at_risk')), of('completed', said('on_track'))])).toBe('1 at risk, 1 finished, 1 without an update')
   expect(withHealth([of('started', said('off_track')), of('started', said('on_track')), of('started', said('on_track'))])).toBe('1 off track, 2 on track')
+  // One that is paused is said as that, and one that is canceled isn't named.
+  expect(withHealth([of('paused', said('at_risk')), of('canceled', said('off_track')), of('paused', null)])).toBe('2 paused')
   expect(withHealth([])).toBe('')
 })
 

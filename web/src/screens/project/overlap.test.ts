@@ -28,6 +28,18 @@ test('a project that is over holds nobody back', () => {
   expect(waitsFor(mine('2027-01-18', 2), [project(2, null, '2027-01-29', 'paused')])).toHaveLength(1)
 })
 
+test('only one that hasn’t begun is told that it begins too early', () => {
+  for (const state of ['started', 'paused', 'completed', 'canceled']) expect(overlap(project(1, '2026-12-01', null, state, [2]), [project(2, null, '2027-01-29')])).toBeNull()
+})
+
+test('both run together until the first of the two ends', () => {
+  const other = project(2, null, '2027-01-29')
+  expect(overlap(project(1, '2027-01-05', '2027-01-20', 'planned', [2]), [other])).toMatchObject({ days: 24, together: 15 })
+  expect(overlap(project(1, '2027-01-05', '2027-02-20', 'planned', [2]), [other])).toMatchObject({ days: 24, together: 24 })
+  // Without an end nobody knows that it ends before.
+  expect(overlap(mine('2027-01-05', 2), [other])).toMatchObject({ days: 24, together: 24 })
+})
+
 test('of several it is the one that ends last', () => {
   const all = [project(2, null, '2027-01-20'), project(3, null, '2027-02-10'), project(4, null, '2027-01-29')]
   expect(overlap(mine('2027-01-18', 2, 3, 4), all)).toMatchObject({ days: 23, other: { project: { id: 3 } } })

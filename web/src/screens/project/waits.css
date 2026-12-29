@@ -103,16 +103,13 @@
       --bar: var(--acc);
     }
   }
-  .waits-name,
-  .waits-long {
+  .waits-name {
     position: absolute;
     top: 11px;
     font-size: 13px;
     font-weight: 600;
     line-height: 20px;
     white-space: nowrap;
-  }
-  .waits-name {
     display: flex;
     align-items: center;
     gap: 7px;
@@ -124,6 +121,10 @@
     }
   }
   .waits-long {
+    margin-top: 5px;
     color: var(--prog);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
   }
 }

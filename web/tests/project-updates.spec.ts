@@ -6,7 +6,7 @@ import { button, called, enter, expectGood, looks, open, others, shown } from '.
 for (const look of looks) {
   test(`${look.theme}, ${look.mode}, ${String(look.size.width)} wide: every state can be read, and fits`, async ({ page }) => {
     test.slow()
-    await expectGood(page, look, ['UpdateWrite', 'UpdateNew', 'ProjectYoung', 'ProjectGrows', 'ProjectWaits'])
+    await expectGood(page, look, ['UpdateWrite', 'UpdateNew', 'ProjectYoung', 'ProjectGrows', 'ProjectWaits', 'ProjectWaitsLong'])
   })
 }
 
@@ -290,3 +290,32 @@ test('after a no the note stays, and can be pressed again', async ({ page }) => 
   }).toBeGreaterThan(1)
   await expect(page.getByRole('heading', { name: /^It begins 11 days/ })).toBeVisible()
 })
+test('a project that runs already isn’t told that it begins too early', async ({ page }) => {
+  await open(page, 'ProjectWaits')
+  const planned = await shown(page)
+  await others(page, { planned: { ...planned, project: { ...planned.project, state: 'started', starts_on: '2026-12-01' } } })
+  await expect(page.getByRole('region', { name: 'Issues, week by week' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^It begins/ })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'On the timeline' })).toHaveCount(0)
+})
+
+test('the words on the timeline stand below both bars, and count only the days on which both run', async ({ page }) => {
+  await open(page, 'ProjectWaits')
+  const planned = await shown(page)
+  for (const [starts_on, due_on, days] of [['2026-12-20', '2027-01-30', 40], ['2027-01-05', '2027-01-20', 15], ['2027-01-18', '2027-03-31', 11]] as const) {
+    await others(page, { planned: { ...planned, project: { ...planned.project, starts_on, due_on } } })
+    const words = page.locator('.waits-long')
+    await expect(words).toHaveText(`${String(days)} days at the same time`)
+    const under = await words.evaluate((one) => {
+      const { top, left, right } = one.getBoundingClientRect()
+      const time = one.closest('.waits-time')?.getBoundingClientRect()
+      const lowest = Math.max(...[...document.querySelectorAll('.waits-bar, .waits-both')].map((bar) => bar.getBoundingClientRect().bottom))
+      return { isBelow: top >= lowest, isInside: left >= (time?.left ?? 0) - 1 && right <= (time?.right ?? 0) + 1 }
+    })
+    expect(under, starts_on).toEqual({ isBelow: true, isInside: true })
+  }
+  // How far it has to move is something else: until the other one ends.
+  await others(page, { planned: { ...planned, project: { ...planned.project, starts_on: '2027-01-05', due_on: '2027-01-20' } } })
+  await expect(button(page, 'Move it by 24 days')).toBeVisible()
+})
+

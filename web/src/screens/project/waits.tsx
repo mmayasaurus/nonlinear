@@ -63,14 +63,16 @@ interface OnTheTimelineProps {
 const percent = (part: number) => `${String(Math.round(part * 1e4) / 100)}%`
 
 /** The two projects as bars below each other, and the days on which both would run. */
-export function OnTheTimeline({ planned, overlap: { other, starts, ends, days }, today, timelineHref }: OnTheTimelineProps) {
+export function OnTheTimeline({ planned, overlap: { other, starts, ends, together }, today, timelineHref }: OnTheTimelineProps) {
   const { project } = planned
   const first = starts < today ? starts : today
   const end = project.due_on !== null && project.due_on > starts ? project.due_on : later(starts, { days: 60 })
   const last = later(end > ends ? end : ends, { days: 10 })
   const x = (day: string) => Math.max(0, Math.min(1, daysTo(day, first) / daysTo(last, first)))
   const begun = other.project.starts_on !== null && other.project.starts_on > first ? other.project.starts_on : first
-  const long = `${number(days)} ${days === 1 ? 'day' : 'days'} at the same time`
+  const long = `${number(together)} ${together === 1 ? 'day' : 'days'} at the same time`
+  /** The band is only as long as both run. */
+  const until = later(starts, { days: together })
   /** Before its bar, if there is room for a name. */
   const isBefore = x(starts) > 0.24
   const months = monthsIn(first, last)
@@ -86,17 +88,19 @@ export function OnTheTimeline({ planned, overlap: { other, starts, ends, days },
           {months.filter((day, i) => i === 0 ? x(months[1] ?? last) > 0.09 : x(day) < 0.94).map((day) => <span key={day} style={{ left: percent(x(day)) }}>{monthOf(day)}</span>)}
         </div>
         <div className="waits-bars">
-          <span className="waits-both" style={{ left: percent(x(starts)), width: percent(x(ends) - x(starts)) }} />
+          <span className="waits-both" style={{ left: percent(x(starts)), width: percent(x(until) - x(starts)) }} />
           <div className="waits-line">
             <Bar color={other.project.color} from={x(begun)} to={x(ends)} done={other.all > 0 ? other.done / other.all : 0} />
             <span className="waits-name" style={{ left: `calc(${percent(x(begun))} + 12px)`, maxWidth: `calc(${percent(x(ends) - x(begun))} - 20px)` }}><ProjectMark color={other.project.color} /><Words>{other.project.name}</Words></span>
-            <span className="waits-long" style={x(ends) < 0.78 ? { left: `calc(${percent(x(ends))} + 10px)` } : { right: 0, top: 'auto', bottom: -20 }}>{long}</span>
           </div>
           <div className="waits-line">
             <Bar color={project.color} from={x(starts)} to={x(end)} done={planned.all > 0 ? planned.done / planned.all : 0} />
             <span className="waits-name" style={isBefore ? { right: `calc(${percent(1 - x(starts))} + 12px)`, maxWidth: `calc(${percent(x(starts))} - 12px)` } : { left: `calc(${percent(x(starts))} + 12px)`, maxWidth: `calc(${percent(x(end) - x(starts))} - 20px)` }}><ProjectMark color={project.color} /><Words>{project.name}</Words></span>
           </div>
         </div>
+        {/* A line of its own: beside a bar it would lie under the other one as soon as both end at about the same
+            time. It begins where the band does, or ends where that ends if there is more room on that side. */}
+        <p className="waits-long" style={x(starts) < 0.5 ? { paddingLeft: percent(x(starts)) } : { paddingRight: percent(1 - x(until)), textAlign: 'right' }}>{long}</p>
       </div>
     </section>
   )

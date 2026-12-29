@@ -402,10 +402,11 @@ test('a project can’t wait for one that waits for it', async ({ page }) => {
   await expect(page.getByRole('option', { name: /Phone app/ })).toHaveAttribute('aria-disabled', 'true')
   await expect(page.getByRole('option', { name: /Phone app/ })).toContainText('It waits for this one')
   await page.getByRole('option', { name: 'Look and feel' }).click()
-  await page.getByRole('option', { name: 'Pull requests' }).click()
+  // One that is finished holds nobody back.
+  await expect(page.getByRole('option', { name: 'Pull requests' })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await expect(page.locator('.project-facts dd').nth(4)).toHaveText(/Look and feel and 1 more/)
-  expect(await called(page)).toEqual(['onWaitsFor 3 on', 'onWaitsFor 4 on'])
+  await expect(page.locator('.project-facts dd').nth(4)).toHaveText(/Look and feel$/)
+  expect(await called(page)).toEqual(['onWaitsFor 3 on'])
 })
 
 test('while Nonlinear doesn’t answer nothing changes, and each thing says why', async ({ page }) => {

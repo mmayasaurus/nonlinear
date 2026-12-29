@@ -1,7 +1,7 @@
 import { dayInWords } from '../../parts/ago.tsx'
 import { away, daysTo } from '../../parts/days.ts'
 import { number } from '../../parts/number.ts'
-import type { DueBy, Facts, Health, HealthSaid, Milestone, UpdateEvery } from './made-of.ts'
+import type { DueBy, Facts, Health, HealthSaid, Milestone, PlannedProject, UpdateEvery } from './made-of.ts'
 
 // What the pages of planning say about days and numbers.
 
@@ -32,8 +32,14 @@ export function dueWords(on: string, by: DueBy, today: string): string {
   return capital(by === 'day' || by === 'quarter' || by === 'half' ? one.words : `${one.little} ${one.words}`)
 }
 
-/** All that is in it is done. One without issues isn't finished: nothing was done in it. */
-export const isFinished = ({ all, done }: Pick<Milestone, 'all' | 'done'>) => all > 0 && done >= all
+/** All that is in it is done. One without issues is finished only if it was before they went: nothing was
+    done in it otherwise. */
+export const isFinished = ({ all, done, finished_on }: Pick<Milestone, 'all' | 'done' | 'finished_on'>) => (all === 0 ? finished_on !== null : done >= all)
+
+/** A project that is over holds nobody back any more, and waits for nobody. */
+export const isOver = ({ project: { state } }: { project: Pick<PlannedProject['project'], 'state'> }) => state === 'completed' || state === 'canceled'
+/** One that was canceled is counted nowhere. */
+export const isCanceled = ({ project: { state } }: { project: Pick<PlannedProject['project'], 'state'> }) => state === 'canceled'
 
 /** What stands below the name of a step. */
 export function stepWords(step: Milestone, today: string): string {
@@ -143,10 +149,12 @@ const healths: Record<Health, string> = { off_track: 'Off track', at_risk: 'At r
 export const healthName = (health: Health) => healths[health]
 
 /** What was said about each project, counted. It stands beside what somebody said about the whole,
-    and never takes its place. */
+    and never takes its place. One that is finished or paused is said as that, and not by what somebody
+    said about it before. One that was canceled isn't named. */
 export function withHealth(all: readonly { project: { state: string }; said: HealthSaid | null }[]): string {
-  const said = all.map((one) => (one.project.state === 'completed' ? 'finished' : one.said ? healthName(one.said.health).toLowerCase() : 'without an update'))
-  return [...Object.values(healths).map((name) => name.toLowerCase()), 'finished', 'without an update']
+  const as: Record<string, string> = { completed: 'finished', paused: 'paused' }
+  const said = all.filter((one) => !isCanceled(one)).map((one) => as[one.project.state] ?? (one.said ? healthName(one.said.health).toLowerCase() : 'without an update'))
+  return [...Object.values(healths).map((name) => name.toLowerCase()), 'paused', 'finished', 'without an update']
     .map((name) => [said.filter((one) => one === name).length, name] as const)
     .flatMap(([count, name]) => (count > 0 ? [`${number(count)} ${name}`] : []))
     .join(', ')

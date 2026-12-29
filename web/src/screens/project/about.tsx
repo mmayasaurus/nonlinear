@@ -8,7 +8,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { Title } from '../../parts/title.tsx'
 import { useGoesOn } from '../panes/goes-on.ts'
-import { dueWords } from '../planning/words.ts'
+import { dueWords, isOver } from '../planning/words.ts'
 import type { OverviewProps } from './overview.tsx'
 import { states } from './settings.tsx'
 
@@ -47,7 +47,10 @@ export function About({ planned: { project, due_by, waits_for }, others, crew, t
   const days = useChoice<Range>({ starts_on: project.starts_on, due_on: project.due_on }, sameDays)
   const waits = useChoice<readonly number[]>(waits_for, sameList)
   const list = useNextLine()
-  const waiting = others.filter((one) => one.waits_for.includes(project.id))
+  const waiting = others.filter((one) => one.waits_for.includes(project.id) && !isOver(one))
+  /** One that is over holds nobody back. What is set for it stays as it is, and isn't shown. */
+  const over = new Set(others.filter(isOver).map((one) => one.project.id))
+  const waitsNow = waits.now.filter((id) => !over.has(id))
   /** Its choices open beside the column, so that its lines stay in sight. */
   const side = 'left top'
   const day = (label: string, which: 'from' | 'to', words: string) => (
@@ -89,15 +92,15 @@ export function About({ planned: { project, due_by, waits_for }, others, crew, t
       <Fact name="To">{day('To', 'to', days.now.due_on === null || days.now.due_on !== project.due_on ? plain(days.now.due_on) : dueWords(days.now.due_on, due_by, today))}</Fact>
       <Fact name="Waits for">
         <Picker several label="Waits for" look="plain" none="No other project" side={side} off={off} search={others.length > 8 ? 'Find a project' : undefined}
-          choices={others.map((one) => {
+          choices={others.filter((one) => !isOver(one)).map((one) => {
             const isCircle = one.waits_for.includes(project.id)
             return { id: one.project.id, name: one.project.name, icon: <ProjectMark color={one.project.color} />, ...(isCircle && { isDisabled: true, note: 'It waits for this one' }) }
           })}
-          value={waits.now}
+          value={waitsNow}
           onOpenChange={waits.onOpenChange}
           onChange={(to) => {
-            const changed = [...to.filter((id) => !waits.now.includes(id)), ...waits.now.filter((id) => !to.includes(id))]
-            waits.choose(to, () => Promise.all(changed.map((id) => onWaitsFor(id, to.includes(id)))))
+            const changed = [...to.filter((id) => !waitsNow.includes(id)), ...waitsNow.filter((id) => !to.includes(id))]
+            waits.choose([...waits.now.filter((id) => over.has(id)), ...to], () => Promise.all(changed.map((id) => onWaitsFor(id, to.includes(id)))))
           }} />
       </Fact>
       <Fact name="Waits for this">

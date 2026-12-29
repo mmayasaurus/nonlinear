@@ -12,7 +12,7 @@ import { useGoesToItsLine } from '../../parts/to-its-line.ts'
 import { Screen } from '../panes/panes.tsx'
 import type { DueBy, HealthSaid, Initiative, PlannedProject, Scope } from '../planning/made-of.ts'
 import { HealthWord, Progress, SaidBy, SMALL, Ways, type OnShow, type Way } from '../planning/pieces.tsx'
-import { dueWords, isFinished, withHealth } from '../planning/words.ts'
+import { dueWords, isCanceled, isFinished, isOver, withHealth } from '../planning/words.ts'
 import { About } from '../said/about.tsx'
 import { useNarrow } from '../usage/narrow.ts'
 import { roadmap, summed, type RoadLine } from './arrange.ts'
@@ -51,7 +51,7 @@ export function Roadmap({ initiatives, projects, today, folded, onFold, ways, on
   const [isNarrow, watch] = useNarrow(SMALL)
   const lines = roadmap(initiatives, projects, folded)
   const inOne = new Set(initiatives.flatMap((one) => one.projects))
-  const count = projects.filter(({ project }) => inOne.has(project.id)).length
+  const count = projects.filter((one) => inOne.has(one.project.id) && !isCanceled(one)).length
   const make = <Button icon="plus" off={off} onPress={onNew}>New initiative</Button>
   return (
     <Screen title="Roadmap" sub={initiatives.length > 0 && `${many(initiatives.length, 'initiative')}, ${many(count, 'project')}`} {...(initiatives.length > 0 && { right: make })}>
@@ -131,12 +131,17 @@ function Line({ line: { key, deep }, kind, lead, name, named, sub, going, much: 
 
 const finished = <span className="road-finished"><StatusMark kind="done" size={16} silent />Finished</span>
 
+/** Nobody goes on with it now, so what somebody said about it before says nothing any more. */
+const resting: Record<string, string> = { paused: 'Paused', canceled: 'Canceled' }
+
 function Going({ said, isNarrow }: { said: HealthSaid | null; isNarrow: boolean }) {
   return said ? <span className="road-said"><HealthWord health={said.health} />{!isNarrow && <SaidBy said={said} />}</span> : <span className="road-none">No update yet</span>
 }
 
 function GoalLine({ line, isNarrow, onFold, ...rest }: Pick<RoadmapProps, 'onFold'> & EachLine) {
-  const { goal, projects, isOpen, hasMore, deep } = line
+  const { goal, isOpen, hasMore, deep } = line
+  // One that was canceled still has its line, and counts nowhere.
+  const projects = line.projects.filter((one) => !isCanceled(one))
   const { id, name, said, state, due_on, due_by } = goal
   // What was said about its projects stands beside what somebody said about it, and never takes its place.
   const counted = projects.length > 1 && !isNarrow ? withHealth(projects) : ''
@@ -171,8 +176,9 @@ function Fold({ name, isOpen, onFold }: { name: string; isOpen: boolean; onFold:
 }
 
 /** Whom it waits for, or else at which step it is. */
-function whereItIs({ steps, waits_for }: PlannedProject, projects: readonly PlannedProject[], isNarrow: boolean): string {
-  const waits = projects.filter(({ project }) => waits_for.includes(project.id) && project.state !== 'completed').map(({ project }) => project.name)
+function whereItIs(planned: PlannedProject, projects: readonly PlannedProject[], isNarrow: boolean): string {
+  const { steps, waits_for } = planned
+  const waits = isOver(planned) ? [] : projects.filter((one) => waits_for.includes(one.project.id) && !isOver(one)).map(({ project }) => project.name)
   const [first] = waits
   if (first !== undefined) return `Waits for ${first}${waits.length > 1 ? ` and ${String(waits.length - 1)} more` : ''}`
   if (steps.length === 0) return ''
@@ -190,7 +196,7 @@ function ProjectLine({ line, project: planned, projects, projectHref, isNarrow, 
       named={<Leads href={projectHref(id)} className="road-project"><Title>{name}</Title></Leads>}
       lead={<ProjectMark color={color} size={18} />}
       sub={whereItIs(planned, projects, isNarrow)}
-      going={state === 'completed' ? finished : <Going said={said} isNarrow={isNarrow} />}
+      going={state === 'completed' ? finished : resting[state] === undefined ? <Going said={said} isNarrow={isNarrow} /> : <span className="road-over plan-quiet">{resting[state]}</span>}
       much={{ all, done }}
       due={{ on: due_on, by: due_by }}
       of={{ project: id }}
