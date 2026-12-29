@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { SavedLook, WholeLook } from '../yours/made-of.ts'
-import { chooseSaved, colorsOf, nameOfLook, noteOfLook, usualWhole, wearing, withBothSides } from './wear.ts'
+import { chooseSaved, colorsOf, losesColors, nameOfLook, noteOfLook, themeAlone, usualWhole, wearing, withBothSides } from './wear.ts'
 
 const look = (more: Partial<WholeLook> = {}): WholeLook => ({ ...usualWhole, ...more })
 const violet = '#744bbb'
@@ -86,4 +86,24 @@ test('whoever colors one side and saves it gets the other one, and it can be rea
   // Two sides that are both there stay as they are.
   expect(withBothSides(both)).toEqual(both)
   expect(withBothSides(look())).toEqual(look())
+})
+
+test('colors are lost only if they are for the same theme, and saved nowhere', () => {
+  const its = look({ own: { fleece: { light: { acc: '#0a7a3c' }, dark: {} } } })
+  const saved = (one: WholeLook): SavedLook[] => [{ id: 1, name: 'Green', look: one }]
+  expect(losesColors(mine, its, [])).toBe(true)
+  // The theme that is on doesn't count, but the one that is put on.
+  expect(losesColors({ ...mine, theme: 'indigo' }, its, [])).toBe(true)
+  expect(losesColors(mine, look({ theme: 'indigo' }), [])).toBe(false)
+  expect(losesColors(mine, its, saved(mine))).toBe(false)
+  // Saved by a look on another theme, they come back with none.
+  expect(losesColors(mine, its, saved({ ...mine, theme: 'indigo' }))).toBe(true)
+  expect(losesColors(look({ own: { fleece: { light: {}, dark: {} } } }), its, [])).toBe(false)
+  expect(losesColors(mine, mine, [])).toBe(false)
+})
+
+test('a theme by itself has nothing of the look that was on it, and leaves the others alone', () => {
+  const indigo = { light: { acc: violet }, dark: {} }
+  const its = look({ mode: 'dark', rows: 'compact', fonts: { docs: { built: 'literata' } }, own: { ...mine.own, indigo } })
+  expect(themeAlone(its)).toEqual(look({ mode: 'dark', own: { indigo } }))
 })

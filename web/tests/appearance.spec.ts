@@ -14,6 +14,7 @@ const picker = (page: Page) => page.getByRole('group', { name: /^Pick a color fo
 const wears = (page: Page, color: string) => page.evaluate((color) => getComputedStyle(document.documentElement).getPropertyValue(`--${color}`).trim().toLowerCase(), color)
 const looks = async (page: Page) => (await sent(page)).filter(([what]) => what === 'look').map(([, look]) => look as WholeLook)
 const lastOwn = async (page: Page) => Object.values((await looks(page)).at(-1)?.own ?? {})[0]
+const saves = async (page: Page) => (await sent(page)).filter(([what]) => what === 'save').length
 const readable = (page: Page) => page.locator('.looks-readable')
 
 test('a color is typed as a number, and the window wears it at once', async ({ page }) => {
@@ -180,9 +181,13 @@ test('while a look is on its way, its name stays in the field', async ({ page })
   await button(page, 'Save this look…').click()
   await page.keyboard.type('Violet')
   await page.keyboard.press('Enter')
+  await expect.poll(() => saves(page)).toBe(1)
   await page.keyboard.press('Enter')
   await expect(page.getByRole('textbox', { name: 'Name of the look' })).toHaveValue('Violet')
-  expect((await sent(page)).filter(([what]) => what === 'save').length).toBeLessThan(2)
+  // Whatever Enter sent would be there before this is.
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await saves(page)).toBe(1)
 })
 
 test('the saved looks: put on, another name, the trash, and back', async ({ page }) => {
@@ -604,4 +609,192 @@ test.describe('in the smallest window', () => {
       expect(await page.locator('.looks-scroll').evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0)
     })
   }
+})
+
+const pick = (page: Page, name: string) => page.getByText(name, { exact: true }).click()
+const typeColor = async (page: Page, number: string) => {
+  await picker(page).getByRole('textbox').fill(number)
+  await page.keyboard.press('Enter')
+}
+const lost = (page: Page) => page.getByText('Your colors for Fleece weren’t saved as a look.')
+
+test('nor are they if another saved look was on in between', async ({ page }) => {
+  await openYours(page, 'look', { theme: 'fleece' })
+  await typeColor(page, '#0a7a3c')
+  await pick(page, 'Night shift')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'indigo-light')
+  await expect(lost(page)).toHaveCount(0)
+  await pick(page, 'Rainy Sunday')
+  await expect.poll(() => wears(page, 'acc')).toBe('#744bbb')
+  await expect(lost(page)).toBeVisible()
+  await button(page, 'Undo').click()
+  await pick(page, 'Fleece')
+  await expect.poll(() => wears(page, 'acc')).toBe('#0a7a3c')
+})
+
+test('nobody hears that colors are lost if they are saved', async ({ page }) => {
+  await openYours(page, 'look', { look: 'rainy' })
+  await page.getByRole('radio', { name: 'Icons and rows' }).click()
+  await page.getByRole('radio', { name: 'Tight' }).click()
+  await page.getByRole('radio', { name: 'Theme and colors' }).click()
+  await expect(button(page, 'Rainy Sunday, changed, your look')).toBeVisible()
+  await pick(page, 'Rainy Sunday')
+  await expect(button(page, 'Rainy Sunday, your look')).toBeVisible()
+  await expect(page.locator('.toast')).toHaveCount(0)
+})
+
+for (const [look, theme, id] of [['Rainy Sunday', 'Fleece', 'fleece'], ['Paper and ink', 'Black Sheep', 'black-sheep']] as const) {
+  test(`the tile of a theme takes off the saved look on it: ${look}`, async ({ page }) => {
+    await openYours(page, 'look', { theme: 'indigo' })
+    await pick(page, look)
+    await expect(button(page, `${look}, your look`)).toBeVisible()
+    await page.mouse.move(5, 5)
+    await pick(page, theme)
+    await expect(button(page, `${theme}, your look`)).toBeVisible()
+    await expect(page.getByRole('radio', { name: theme, exact: true })).toBeChecked()
+    expect(await lastLook(page)).toMatchObject({ theme: id, rows: 'roomy', fonts: {} })
+    expect((await sent(page)).at(-1)?.[2]).toBeNull()
+    await expect(page.locator('.toast')).toHaveCount(0)
+  })
+}
+
+test('an Undo keeps the saved look that was chosen since', async ({ page }) => {
+  await openYours(page, 'look', { look: 'rainy' })
+  await button(page, 'Back to the theme').click()
+  await pick(page, 'Night shift')
+  await button(page, 'Undo').click()
+  await expect.poll(async () => (await sent(page)).length).toBe(3)
+  expect((await sent(page)).map(([, , on]) => on)).toEqual([1, 3, 3])
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'indigo-light')
+})
+
+test('a change right after a saved look belongs to that look, before the server has it', async ({ page }) => {
+  await openYours(page, 'look', { look: 'rainy', save: 'saving' })
+  await pick(page, 'Night shift')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'indigo-light')
+  await page.getByRole('radio', { name: 'Icons and rows' }).click()
+  await page.getByRole('radio', { name: 'Tight' }).click()
+  await expect.poll(async () => (await sent(page)).map(([, , on]) => on)).toEqual([3, 3])
+  await expect(button(page, 'Night shift, changed, your look')).toBeVisible()
+})
+
+test('the Undo goes with the page: from somewhere else nobody sees what it would write over', async ({ page }) => {
+  await openYours(page, 'look', { look: 'rainy' })
+  // Or it would go by itself after a while.
+  await page.clock.pauseAt(STILL)
+  await button(page, 'Back to the theme').click()
+  await expect(button(page, 'Undo')).toBeVisible()
+  await others(page, 'leave')
+  await expect(page.getByText('Another page')).toBeVisible()
+  await expect(button(page, 'Undo')).toHaveCount(0)
+})
+
+test('an Undo while the server is away changes nothing, and stays for later', async ({ page }) => {
+  await openYours(page, 'look', { look: 'rainy' })
+  await button(page, 'Back to the theme').click()
+  await expect.poll(() => wears(page, 'acc')).toBe('#2e4a86')
+  await others(page, 'away', true)
+  await button(page, 'Undo').click()
+  await expect(page.locator('.toast')).toContainText('Not while Nonlinear doesn’t answer')
+  expect(await looks(page)).toHaveLength(1)
+  await others(page, 'away', false)
+  await page.mouse.move(5, 5)
+  await button(page, 'Undo').click()
+  await expect.poll(() => wears(page, 'acc')).toBe('#744bbb')
+})
+
+test('nothing is sent from what is open when the server goes away: the name of a look, and another one', async ({ page }) => {
+  await openYours(page, 'look', { look: 'rainy' })
+  await button(page, 'Save this look…').click()
+  const name = page.getByRole('textbox', { name: 'Name of the look' })
+  await name.fill('Violet')
+  await others(page, 'away', true)
+  await name.press('Enter')
+  await expect(name).toHaveValue('Violet')
+  await expectSent(page)
+  await others(page, 'away', false)
+  await page.keyboard.press('Escape')
+  await page.mouse.move(5, 5)
+  await button(page, 'Rainy Sunday, your look').click()
+  await button(page, 'More about Paper and ink').click()
+  await page.getByRole('menuitem', { name: 'Change its name' }).click()
+  const other = page.getByRole('textbox', { name: 'Another name for Paper and ink' })
+  await other.fill('Ink on paper')
+  await others(page, 'away', true)
+  await other.press('Enter')
+  await expect(other).toHaveValue('Ink on paper')
+  await expectSent(page)
+})
+
+test('a saved look says why it can’t be put on while the server is away', async ({ page }) => {
+  await openYours(page, 'look', { look: 'rainy', off: '1' })
+  await button(page, 'Rainy Sunday, your look').click()
+  const one = page.getByRole('dialog', { name: 'Your saved looks' }).getByRole('button', { name: /^Paper and ink/ })
+  await one.focus()
+  await expect(one).toBeFocused()
+  await expect(page.locator('.off-why')).toContainText('Not while Nonlinear doesn’t answer')
+  await page.keyboard.press('Enter')
+  await expectSent(page)
+})
+
+test('no second font is dropped while one is on its way', async ({ page }) => {
+  await openYours(page, 'look', { part: 'fonts' })
+  await others(page, 'adding', true)
+  await expect(page.locator('.looks-drop')).toHaveAttribute('data-disabled', 'true')
+})
+
+test('if the core can use none of the files, nothing has changed, and that is said', async ({ page }) => {
+  await openYours(page, 'look', { part: 'fonts' })
+  const choose = page.waitForEvent('filechooser')
+  await button(page, 'Add a font file…').click()
+  // It begins as a font does, and there is none in it.
+  await (await choose).setFiles({ name: 'Broken.ttf', mimeType: 'font/ttf', buffer: Buffer.from([0, 1, 0, 0, 0, 0, 0, 0]) })
+  await expect(page.getByRole('alert')).toContainText('Broken.ttf can’t be used')
+  await expect(page.getByText('Only add fonts you may use. Nothing has changed.')).toBeVisible()
+})
+
+test('a color that is moved when the server goes away goes out once it is back', async ({ page }) => {
+  await openYours(page, 'look', { theme: 'fleece' })
+  await page.clock.pauseAt(STILL)
+  await color(page).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => wears(page, 'acc')).not.toBe('#2e4a86')
+  const mine = await wears(page, 'acc')
+  await others(page, 'away', true)
+  await page.clock.runFor(2_000)
+  expect(await looks(page)).toEqual([])
+  expect(await wears(page, 'acc')).toBe(mine)
+  await others(page, 'away', false)
+  await page.clock.runFor(1_000)
+  await expect.poll(async () => (await lastOwn(page))?.light.acc).toBe(mine)
+})
+
+test('a file that takes longer to be read doesn’t push out what is said of the next one', async ({ page }) => {
+  await page.addInitScript(() => {
+    const slice = Blob.prototype.slice
+    const held: (() => void)[] = []
+    Object.assign(window, { letGo: () => { for (const one of held) one() } })
+    Blob.prototype.slice = function (this: Blob, ...of: [number, number]) {
+      const part = slice.apply(this, of)
+      if (this instanceof File && this.name === 'Slow.txt') {
+        const read = part.arrayBuffer.bind(part)
+        part.arrayBuffer = () => new Promise<void>((then) => { held.push(then) }).then(read)
+      }
+      return part
+    }
+  })
+  await openYours(page, 'look', { part: 'fonts' })
+  const add = async (name: string, by: string) => {
+    const choose = page.waitForEvent('filechooser')
+    await button(page, by).click()
+    await (await choose).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from('Hello there') })
+  }
+  await add('Slow.txt', 'Add a font file…')
+  await page.mouse.move(5, 5)
+  await add('Next.txt', 'Add a font file…')
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('Next.txt can’t be used')
+  await page.evaluate(() => { (window as unknown as { letGo: () => void }).letGo() })
+  await expect(alert).toContainText('Slow.txt can’t be used')
+  await expect(alert).toContainText('Next.txt can’t be used')
 })
