@@ -5,8 +5,10 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
+use axum::body::Bytes;
+
 #[derive(Default)]
-pub struct AppFiles(HashMap<String, (&'static str, Vec<u8>)>);
+pub struct AppFiles(HashMap<String, (&'static str, Bytes)>);
 
 impl AppFiles {
     /// Everything in this folder. `index.html` has to be there.
@@ -28,7 +30,7 @@ impl AppFiles {
                 if kind.is_dir() {
                     folders.push((entry.path(), at));
                 } else if kind.is_file() {
-                    files.insert(at, (kind_of(&name), fs::read(entry.path())?));
+                    files.insert(at, (kind_of(&name), fs::read(entry.path())?.into()));
                 }
             }
         }
@@ -40,9 +42,10 @@ impl AppFiles {
         Ok(AppFiles(files))
     }
 
-    pub(crate) fn get(&self, path: &str) -> Option<(&'static str, &[u8])> {
+    pub(crate) fn get(&self, path: &str) -> Option<(&'static str, Bytes)> {
         let (kind, bytes) = self.0.get(path)?;
-        Some((kind, bytes))
+        // Everybody gets the same bytes, not a copy.
+        Some((kind, bytes.clone()))
     }
 }
 

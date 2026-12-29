@@ -701,14 +701,72 @@ def is_module_specifier_pos(text, quote_pos):
 
 
 def extract_js_quoted_strings(text, skip_imports=False):
-    """Extract string and template literal contents from JS/TS/CSS/HTML text."""
+    """Extract string and template literal contents from JS/TS/CSS/HTML text.
+
+    What stands in `${...}` is code again, and can have template literals of its own.
+    """
     out = []
     n = len(text)
     i = 0
     prev_sig = ""
     regex_prev = frozenset("=(,;:!&|?[{\n")
-    while i < n:
+    # The template literals around this place: where each begins, how much was found before it,
+    # its text, and where its `${` began with how many braces are open since.
+    around = []
+    nested = True
+
+    def keep(val, start):
+        if not (
+            skip_imports
+            and is_module_specifier_pos(text, start)
+            and "://" not in val
+            and not val.startswith("//")
+        ):
+            out.append(val)
+
+    while i < n or around:
+        if i >= n:
+            # One never ends, so something here isn't what it looks like. From the first of them
+            # on, each ends at the next backtick. If there is none, it is no template literal.
+            start = around[0]["start"]
+            del out[around[0]["found"] :]
+            around = []
+            i = start if nested else start + 1
+            nested = False
+            continue
         ch = text[i]
+        if around and around[-1]["code"] is None:
+            literal = around[-1]
+            if ch == "\\":
+                literal["buf"].append(text[i + 1 : i + 2])
+                i += 2
+            elif ch == "`":
+                around.pop()
+                keep("".join(literal["buf"]), literal["start"])
+                prev_sig = "`"
+                i += 1
+            elif nested and text.startswith("${", i):
+                literal["code"], literal["braces"] = i, 0
+                prev_sig = "{"
+                i += 2
+            else:
+                literal["buf"].append(ch)
+                i += 1
+            continue
+        if ch == "`":
+            around.append({"start": i, "found": len(out), "buf": [], "code": None, "braces": 0})
+            i += 1
+            continue
+        if around and ch in "{}":
+            literal = around[-1]
+            if ch == "}" and literal["braces"] == 0:
+                code = text[literal["code"] : i + 1]
+                # Its own template literals were found by themselves.
+                literal["buf"].append("${}" if "`" in code else code)
+                literal["code"] = None
+                i += 1
+                continue
+            literal["braces"] += 1 if ch == "{" else -1
         if ch == "/" and i + 1 < n and text[i + 1] == "/":
             nl = text.find("\n", i + 2)
             i = n if nl == -1 else nl + 1
@@ -734,8 +792,8 @@ def extract_js_quoted_strings(text, skip_imports=False):
             if closed:
                 prev_sig, i = "/", j
                 continue
-        if ch in ('"', "'", "`"):
-            quote, multiline = ch, ch == "`"
+        if ch in ('"', "'"):
+            quote = ch
             j, buf, closed = i + 1, [], False
             while j < n:
                 c = text[j]
@@ -745,7 +803,7 @@ def extract_js_quoted_strings(text, skip_imports=False):
                         j += 2
                         continue
                     break
-                if not multiline and c == "\n":
+                if c == "\n":
                     break
                 if c == quote:
                     closed, j = True, j + 1
@@ -753,14 +811,7 @@ def extract_js_quoted_strings(text, skip_imports=False):
                 buf.append(c)
                 j += 1
             if closed:
-                val = "".join(buf)
-                if not (
-                    skip_imports
-                    and is_module_specifier_pos(text, i)
-                    and "://" not in val
-                    and not val.startswith("//")
-                ):
-                    out.append(val)
+                keep("".join(buf), i)
                 prev_sig, i = quote, j
             else:
                 i += 1

@@ -5,12 +5,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use axum::body::{Body, Bytes};
+use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{Request, State};
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
     ACCESS_CONTROL_EXPOSE_HEADERS, ACCESS_CONTROL_REQUEST_METHOD, AUTHORIZATION, CACHE_CONTROL,
-    CONTENT_TYPE, HOST, ORIGIN,
+    CONNECTION, CONTENT_TYPE, HOST, ORIGIN,
 };
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
@@ -27,6 +27,8 @@ use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::Settings;
 use crate::boxes::{Boxes, No};
+use crate::progress::Progress;
+use crate::strangers::Strangers;
 
 /// A connection can go away while the request is asleep.
 struct Looking(Arc<std::sync::atomic::AtomicI64>);
@@ -34,6 +36,14 @@ impl Drop for Looking {
     fn drop(&mut self) {
         self.0.store(now(), Ordering::Relaxed);
     }
+}
+
+/// The body of a request. It has to be read to its end before the answer, also if nobody needs
+/// it, or its rest would be taken for the next request on that connection.
+enum Coming {
+    More(Body),
+    AllHere,
+    GivenUp,
 }
 
 /// The longest JSON that says how a place is.
@@ -48,6 +58,7 @@ pub(crate) struct App {
     boxes: Mutex<Boxes>,
     pub(crate) stopped: tokio::sync::watch::Sender<bool>,
     pub(crate) settings: Settings,
+    pub(crate) waiting: Arc<Strangers>,
     strangers: AtomicU64,
     /// How many requests this day has had, and when it ends.
     day: Mutex<(u64, Ms)>,
@@ -56,10 +67,12 @@ pub(crate) struct App {
 impl App {
     pub(crate) fn new(settings: Settings) -> App {
         let boxes = Boxes::new(settings.homes.clone(), settings.limits.clone());
+        let waiting = Arc::new(Strangers::new(settings.strangers, settings.stranger_bytes));
         App {
             boxes: Mutex::new(boxes),
             stopped: tokio::sync::watch::Sender::new(false),
             settings,
+            waiting,
             strangers: AtomicU64::new(0),
             day: Mutex::new((0, 0)),
         }
@@ -228,13 +241,57 @@ impl Wants {
 }
 
 pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
-    let (mut parts, mut body) = request.into_parts();
+    let progress = request
+        .extensions()
+        .get::<axum::extract::ConnectInfo<Progress>>()
+        .map(|info| info.0.clone());
+    let (parts, body) = request.into_parts();
+    let mut body = if body.is_end_stream() {
+        Coming::AllHere
+    } else {
+        Coming::More(body)
+    };
+    if let Some(progress) = &progress {
+        progress.asked(!matches!(body, Coming::AllHere));
+    }
+    let mut answer = at_the_door(&app, parts, &mut body, progress.as_ref()).await;
+    if let Some(progress) = &progress {
+        progress.has_shown_no_key();
+    }
+    // Don't close on a sender that is still writing. A reset would hide the
+    // refusal, including when the day starts again.
+    let not_found = answer.status() == StatusCode::NOT_FOUND;
+    let is_stranger = progress.as_ref().is_some_and(|it| it.guest.is_stranger());
+    let wait = if not_found || is_stranger {
+        app.settings.patience.unwrap_or(PATIENCE)
+    } else {
+        PATIENCE
+    };
+    let _ = read_with(&mut body, 0, &app, wait).await;
+    if not_found || matches!(body, Coming::GivenUp) {
+        let close = HeaderValue::from_static("close");
+        answer.headers_mut().insert(CONNECTION, close);
+    }
+    if let Some(progress) = &progress {
+        progress.answered(answer.status() == StatusCode::SWITCHING_PROTOCOLS);
+    }
+    answer
+}
+
+async fn at_the_door(
+    app: &Arc<App>,
+    mut parts: Parts,
+    body: &mut Coming,
+    progress: Option<&Progress>,
+) -> Response {
     if parts.method == Method::GET
         && parts
             .uri
             .path_and_query()
             .is_some_and(|path| path.as_str() == "/v1/line")
-        && let Some(mut reply) = crate::boxes::lines::upgrade(&app, &mut parts).await
+        // What comes with it would be taken for the line's first bytes.
+        && matches!(body, Coming::AllHere)
+        && let Some(mut reply) = crate::boxes::lines::upgrade(app, &mut parts, progress).await
     {
         let headers = reply.headers_mut();
         headers.insert(CARRY_HEADER, HeaderValue::from(CARRY));
@@ -263,25 +320,24 @@ pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Respo
     let path = parts.uri.path();
     if !path.starts_with("/v1/")
         && matches!(parts.method, Method::GET | Method::HEAD)
-        && let Some(file) = file(&app, path)
+        && let Some(file) = file(app, path)
     {
         return file;
     }
     let mut page = None;
     let answer = match Wants::read(&parts) {
-        Some(wants) => answer(&app, &parts.headers, wants, &mut body, &mut page).await,
+        Some(wants) => answer(app, &parts.headers, wants, body, &mut page, progress).await,
         None => Err(No::Nobody),
     };
     let mut answer = answer.unwrap_or_else(refusal);
     if answer.status() == StatusCode::NOT_FOUND {
         app.refused();
+        if let Some(progress) = progress {
+            progress.guest.is_a_stranger_again();
+            progress.guest.is_refused();
+        }
         // Whatever was found out about a page until then isn't said.
         page = None;
-    }
-    // Don't close on a sender that is still writing. A reset would hide the
-    // refusal, including when the day starts again.
-    if !answer.status().is_success() {
-        let _ = read(&mut body, 0, &app).await;
     }
     let headers = answer.headers_mut();
     headers.insert(CARRY_HEADER, HeaderValue::from(CARRY));
@@ -299,8 +355,9 @@ async fn answer(
     app: &App,
     headers: &HeaderMap,
     wants: Wants,
-    body: &mut Body,
+    body: &mut Coming,
     page: &mut Option<HeaderValue>,
+    progress: Option<&Progress>,
 ) -> Result<Response, No> {
     let origin = headers.get(ORIGIN);
     if let Wants::Before(place) = &wants {
@@ -315,6 +372,9 @@ async fn answer(
         } else if !is_own(origin, headers) {
             return Err(No::Nobody);
         }
+    }
+    if let Some(progress) = progress {
+        progress.guest.is_known();
     }
     app.count(&key, &wants)?;
     let limits = &app.settings.limits;
@@ -439,10 +499,21 @@ fn before(app: &App, place: &PlaceId, headers: &HeaderMap) -> Result<Response, N
 
 /// The whole body, if it has at most so many bytes. What is too much is read and thrown away,
 /// up to four pieces and a little, or the connection would break before the answer arrives.
-async fn read(body: &mut Body, most: u64, app: &App) -> Result<Bytes, No> {
+async fn read(body: &mut Coming, most: u64, app: &App) -> Result<Bytes, No> {
+    read_with(body, most, app, PATIENCE).await
+}
+
+async fn read_with(coming: &mut Coming, most: u64, app: &App, wait: Duration) -> Result<Bytes, No> {
     let together = app.settings.limits.together().unwrap_or(0);
-    // Take it once. On a refusal the caller drains only a body we haven't read.
-    let mut body = std::mem::take(body);
+    // Take it once. What wasn't read to its end by then never will be.
+    let mut body = match std::mem::replace(coming, Coming::GivenUp) {
+        Coming::More(body) => body,
+        Coming::AllHere => {
+            *coming = Coming::AllHere;
+            return Ok(Bytes::new());
+        }
+        Coming::GivenUp => return Err(No::Nobody),
+    };
     let patience = together.saturating_add(BESIDE).max(most);
     let all = async {
         let (mut kept, mut count) = (Vec::new(), 0);
@@ -459,13 +530,16 @@ async fn read(body: &mut Body, most: u64, app: &App) -> Result<Bytes, No> {
                 kept = Vec::new();
             }
         }
+        if count <= patience {
+            *coming = Coming::AllHere;
+        }
         if count > most {
             return Err(No::TooBig(most));
         }
         Ok(kept.into())
     };
     let late = No::Misfit("It took too long to arrive. Send it again.");
-    timeout(PATIENCE, all).await.unwrap_or(Err(late))
+    timeout(wait, all).await.unwrap_or(Err(late))
 }
 
 fn refusal(no: No) -> Response {
@@ -519,8 +593,8 @@ fn nothing() -> Response {
     answer
 }
 
-fn with(bytes: Vec<u8>, kind: &'static str) -> Response {
-    let mut answer = Response::new(Body::from(bytes));
+fn with(bytes: impl Into<Body>, kind: &'static str) -> Response {
+    let mut answer = Response::new(bytes.into());
     let headers = answer.headers_mut();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static(kind));
     answer
@@ -540,7 +614,7 @@ fn bundled(first: &impl Serialize, frames: &[Frame]) -> Result<Response, No> {
 
 fn file(app: &App, path: &str) -> Option<Response> {
     let (kind, bytes) = app.settings.app.as_ref()?.get(path)?;
-    let mut answer = with(bytes.to_vec(), kind);
+    let mut answer = with(bytes, kind);
     for (name, value) in APP_HEADERS {
         let name = HeaderName::from_static(name);
         let value = HeaderValue::from_static(value);
@@ -639,6 +713,24 @@ mod tests {
         };
         assert_eq!(looking(now()), [name]);
         assert!(looking(now() + LOOKED_AT).is_empty());
+    }
+
+    #[tokio::test]
+    async fn everybody_gets_the_same_bytes_of_a_file() {
+        let folder = std::env::temp_dir().join(PlaceId::random().unwrap().as_str());
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("index.html"), "x").unwrap();
+        let mut settings = Settings::new(vec![]);
+        settings.app = Some(crate::AppFiles::read(&folder).unwrap());
+        std::fs::remove_dir_all(&folder).unwrap();
+        let app = App::new(settings);
+        // Both are held at once, or a second copy could get the address of the first.
+        let mut held = Vec::new();
+        for _ in 0..2 {
+            let mut body = file(&app, "/").unwrap().into_body();
+            held.push(body.frame().await.unwrap().unwrap().into_data().unwrap());
+        }
+        assert_eq!(held[0].as_ptr(), held[1].as_ptr());
     }
 
     #[tokio::test]
