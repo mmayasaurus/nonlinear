@@ -50,7 +50,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1b/12 | begun | #47, #86 | "Waiting on you" gets real data with pull request 116, which is open. The inbox, and the notices on the Mac tied to it, aren't in a pull request yet. |
 | 1b/13 | begun | #75, #86 | The screens are built. Real data comes with pull request 116, which is open. |
 | 1b/14 | begun | #58, #86 | The page of a file is built. Real data comes with pull requests 116 and 117, which are open. |
-| 1b/15 | begun | #69, #111 | History and trash work with real data. Not sure that all is there: pull request 154, which is open, still mends them, and ⌘Z on every screen comes with 116 and 117. |
+| 1b/15 | begun | #69, #111, #154 | History and trash work with real data. ⌘Z on every screen comes with pull requests 116 and 117, which are open. |
 | 1b/16 | begun | #50, #74, #86, #107 | The core, the server and the screens are there. The screens still show made-up data. Step 5, the hooks for one real program, is the owner's. |
 | 1b/17 | begun | #89, #107, #111 | The first start and Preferences work with real data. The page of the backups isn't in the window yet. |
 | 1b/18 | begun | #66, #86 | The core and the server follow pull requests. The page where a team's repositories are chosen comes with pull request 116, which is open. |
