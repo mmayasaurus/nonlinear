@@ -82,6 +82,10 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
     'rule-gone': () => {
       setNow((all) => all.filter(({ id }) => id !== 2))
     },
+    'rule-moved': () => {
+      const its = latest.current.find(({ id }) => id === 3)
+      if (its) put(its, 2)
+    },
     'last-rule-gone': () => {
       setNow((all) => all.filter(({ id }) => id !== 4))
     },
@@ -147,6 +151,8 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
       }}
       onTurn={(id, on) =>
         store.ask(JSON.stringify({ turn: { id, on } }), () => {
+          const its = latest.current.find((one) => one.id === id)
+          if (!its) return 'This rule isn’t there any more.'
           setNow((all) => all.map((one) => (one.id === id ? { ...one, on, switched_off: null } : one)))
           return undefined
         })

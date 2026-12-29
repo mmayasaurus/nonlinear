@@ -9,8 +9,8 @@ interface Turn<T> {
     a page: whoever leaves and comes back still waits for what they sent before. */
 const underWay = new Map<string, Turn<unknown>>()
 
-/** Runs `does` after whatever is on its way under `key`, giving it what the last one saved (or
-    nothing if that failed or there was none). `moveTo` gives the line a new key once a new thing
+/** Runs `does` after whatever is on its way under `key`, giving it what the last successful one
+    saved (or nothing if none has succeeded yet). `moveTo` gives the line a new key once a new thing
     has its number, without disturbing anything already waiting behind it. */
 export async function inTurn<T>(
   key: string,
@@ -32,8 +32,8 @@ export async function inTurn<T>(
   }
   // `run` waits at once, so `quiet` is on `turn.tail` before it goes on.
   const mine = run()
-  // A no to this one says nothing about the next one. That goes out as it was written.
-  const quiet: Promise<T | undefined> = mine.catch(() => undefined)
+  // A no to this one keeps what the last successful one saved, so later saves still go on from it.
+  const quiet: Promise<T | undefined> = mine.catch(() => before)
   turn.tail = quiet
   try {
     return await mine

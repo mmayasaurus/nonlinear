@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { LabelDot, labelName, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
@@ -8,6 +8,7 @@ import { Empty } from '../../parts/empty.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
+import { useLines } from '../../parts/lines.ts'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
@@ -106,7 +107,19 @@ export function Templates(props: TemplatesProps) {
   const { team, tabs, templates, open, onOpen, onTrash, off } = props
   const list = useRef<HTMLElement>(null)
   const { send, stateOf } = useSendingTold()
-  const [first] = sorted(templates)
+  const ordered = sorted(templates)
+  const [first] = ordered
+  const named = ordered.map(({ id }) => String(id)).join('\n')
+  const shownLines = useMemo(() => [{ id: 'templates', keys: named === '' ? [] : named.split('\n') }], [named])
+  /** Templates put in the trash in this window, until they leave the list. */
+  const ownTrash = useRef(new Set<string>())
+  useLines({ around: list, shown: shownLines, isOwn: (its) => ownTrash.current.has(its) })
+  useLayoutEffect(() => {
+    const current = new Set(named === '' ? [] : named.split('\n'))
+    for (const its of ownTrash.current) {
+      if (!current.has(its)) ownTrash.current.delete(its)
+    }
+  }, [named])
   // One that somebody else takes away leaves its place empty. Somebody may be writing in it.
   const isOpen = useStaysOpen(open === null ? null : String(open), first && String(first.id))
   const shown = templates.find(({ id }) => String(id) === isOpen)
@@ -148,7 +161,7 @@ export function Templates(props: TemplatesProps) {
               <section key={kind} aria-labelledby={`templates-${kind}`}>
                 <h3 id={`templates-${kind}`}>{head}</h3>
                 {its.map((one) => (
-                  <MayBeOff key={one.id} className="templates-line" aria-current={one.id === shown?.id || undefined} onPress={() => { onOpen(one.id) }}>
+                  <MayBeOff key={one.id} data-key={String(one.id)} className="templates-line" aria-current={one.id === shown?.id || undefined} onPress={() => { onOpen(one.id) }}>
                     <Icon name={icon} size={17} />
                     <span><Words>{one.name}</Words></span>
                     <small>{besideName(one)}</small>
@@ -181,6 +194,7 @@ export function Templates(props: TemplatesProps) {
               if (off !== undefined) return
               const { id, name } = shown
               setThrown(id)
+              ownTrash.current.add(String(id))
               send(`trash ${String(id)}`, {
                 no: `“${name}” isn’t in the trash.`,
                 isSeen: () => shownNow.current === id,
@@ -188,6 +202,7 @@ export function Templates(props: TemplatesProps) {
                 try {
                   await onTrash(id)
                 } catch (why) {
+                  ownTrash.current.delete(String(id))
                   setThrown((now) => (now === id ? null : now))
                   throw why
                 }
@@ -263,11 +278,12 @@ function NewTemplate(props: TemplatesProps) {
   const called = name.trim()
   const [isOpen, setOpen] = useState(false)
   const isAsked = useIsNow(isOpen)
+  const isSeen = useIsNow(isOpen && called !== '')
   const { send, stateOf } = useSendingTold()
   const { isSending, problem } = stateOf('new')
   const make = () => {
     if (called === '' || off !== undefined) return
-    send('new', { no: `“${called}” wasn’t added.`, isSeen: isAsked }, async () => {
+    send('new', { no: `“${called}” wasn’t added.`, isSeen }, async () => {
       const id = await onNew(called)
       // Whoever closed the window looks at something else by now.
       if (isAsked()) onOpen(id)
@@ -375,14 +391,18 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
   const template = changes.reduce((one, change) => change(one), given)
   /** Its new name is asked for. */
   const [isRenaming, setRenaming] = useState(false)
-  const isAsked = useIsNow(isRenaming)
   const more = useRef<HTMLButtonElement>(null)
   const box = useGoesAway<HTMLElement>(returnTo)
+  const draftsNow = useRef(writing.drafts)
+  useLayoutEffect(() => {
+    draftsNow.current = writing.drafts
+  })
+  const editingNow = useRef(new Set<string>())
   /** `seen` puts back what stood in its place when the writing began, if that was before now. */
-  const save = (place: string, change: Change, then?: () => void, seen: Change = (one) => one) => {
+  const save = (place: string, change: Change, then?: () => void, seen: Change = (one) => one, isSeen?: () => boolean) => {
     if (off !== undefined) return
     setChanges((all) => [...all, change])
-    send(place, { no: `“${given.name}” wasn’t changed.` }, async () => {
+    send(place, { no: `“${given.name}” wasn’t changed.`, ...(isSeen && { isSeen }) }, async () => {
       try {
         await saveTemplateInTurn(about, given, change, seen, onSave)
       } finally {
@@ -393,6 +413,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
   const { body, name, used, default_for: who } = template
   const kind = kindOf(template)
   const { [NAME]: newName } = writing.drafts
+  const isRenameSeen = useIsNow(isRenaming && newName !== undefined && newName.text.trim() !== '')
   const { isSending: isNaming, problem: noName } = stateOf('name')
   const isNew = newName !== undefined && newName.text.trim() !== '' && newName.text.trim() !== newName.from.trim()
   const rename = () => {
@@ -405,7 +426,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
     const change: Change = (one) => ({ ...one, name: text.trim() })
     const seen: Change = (one) => ({ ...one, name: from.trim() })
     // Written on while it was sent, it goes on from the words as they were typed. The server has them without a space at the end.
-    send('name', { no: `“${name}” wasn’t renamed.`, isSeen: isAsked }, () => saveTemplateInTurn(about, given, change, seen, onSave), () => {
+    send('name', { no: `“${name}” wasn’t renamed.`, isSeen: isRenameSeen }, () => saveTemplateInTurn(about, given, change, seen, onSave), () => {
       writing.putAway(NAME, text)
       setRenaming(false)
     })
@@ -472,10 +493,22 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
           <Refused what="Not changed.">{stateOf('who').problem}</Refused>
         </div>
       )}
-      {'issue' in body && <Shape {...props} shape={body.issue} {...{ writing, stateOf, onDrop, onGone }} onChange={(place, change, then, seen) => {
-        const inIssue = (does: (shape: IssueShape) => IssueShape): Change => (one) => ('issue' in one.body ? { ...one, body: { issue: does(one.body.issue) } } : one)
-        save(place, inIssue(change), then, seen && inIssue(seen))
-      }} />}
+      {'issue' in body && (
+        <Shape
+          {...props}
+          shape={body.issue}
+          {...{ writing, stateOf, onDrop, onGone }}
+          onWriting={(field, isWriting) => {
+            if (isWriting) editingNow.current.add(field)
+            else editingNow.current.delete(field)
+          }}
+          onChange={(place, change, then, seen, isDraftField) => {
+            const inIssue = (does: (shape: IssueShape) => IssueShape): Change => (one) => ('issue' in one.body ? { ...one, body: { issue: does(one.body.issue) } } : one)
+            const isSeen = isDraftField ? () => draftsNow.current[place] !== undefined && !editingNow.current.has(place) : undefined
+            save(place, inIssue(change), then, seen && inIssue(seen), isSeen)
+          }}
+        />
+      )}
       {'form' in body && <Questions asks={body.form.asks} />}
       {'project' in body && <Steps shape={body.project} />}
       <p className="template-foot">
@@ -498,15 +531,24 @@ interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | '
   shape: IssueShape
   writing: StepWriting
   stateOf: ReturnType<typeof useSendingTold>['stateOf']
-  onChange: (place: string, change: InShape, then?: () => void, seen?: InShape) => void
+  onWriting: (place: string, isWriting: boolean) => void
+  onChange: (place: string, change: InShape, then?: () => void, seen?: InShape, isDraftField?: boolean) => void
 }
 
 const HOLES = 'What stands in [square brackets] is filled in each time.'
 
 /** What an issue begins with, as it will look. */
-function Shape({ shape, writing, stateOf, onChange, onDrop, onGone, ...given }: ShapeProps) {
+function Shape({ shape, writing, stateOf, onWriting, onChange, onDrop, onGone, ...given }: ShapeProps) {
   const { off } = given
-  const place = (label: string) => ({ label, writing, off, onDrop: () => { onDrop(label) }, isSending: stateOf(label).isSending, problem: stateOf(label).problem })
+  const place = (label: string) => ({
+    label,
+    writing,
+    off,
+    onDrop: () => { onDrop(label) },
+    onWriting: (isWriting: boolean) => { onWriting(label, isWriting) },
+    isSending: stateOf(label).isSending,
+    problem: stateOf(label).problem,
+  })
   const list = (text: string, lead: ReactNode) => (
     <span className="template-lines">
       {linesOf(text).map((line, i) => <span key={i}>{lead}<span><WithHoles>{line}</WithHoles></span></span>)}
@@ -516,18 +558,18 @@ function Shape({ shape, writing, stateOf, onChange, onDrop, onGone, ...given }: 
   return (
     <div className="template-shape">
       <div className="template-title">
-        <InPlace {...place('Title')} text={shape.title} isLine none="A title to begin with" hint={HOLES} onSave={(from, title, then) => { onChange('Title', (one) => ({ ...one, title }), then, (one) => ({ ...one, title: from })) }}>
+        <InPlace {...place('Title')} text={shape.title} isLine none="A title to begin with" hint={HOLES} onSave={(from, title, then) => { onChange('Title', (one) => ({ ...one, title }), then, (one) => ({ ...one, title: from }), true) }}>
           {(text) => <WithHoles>{text}</WithHoles>}
         </InPlace>
       </div>
       <div className="template-description">
-        <InPlace {...place('Text')} text={shape.description} none="A text to begin with" hint={HOLES} onSave={(from, description, then) => { onChange('Text', (one) => ({ ...one, description }), then, (one) => ({ ...one, description: from })) }}>
+        <InPlace {...place('Text')} text={shape.description} none="A text to begin with" hint={HOLES} onSave={(from, description, then) => { onChange('Text', (one) => ({ ...one, description }), then, (one) => ({ ...one, description: from }), true) }}>
           {(text) => <WithHoles>{text}</WithHoles>}
         </InPlace>
       </div>
       <section>
         <h4>Done means</h4>
-        <InPlace {...place('Done means')} text={shape.done_means.join('\n')} none="Add what has to be so for it to be done" hint="One below the other." onSave={(from, to, then) => { onChange('Done means', (one) => ({ ...one, done_means: linesOf(to) }), then, (one) => ({ ...one, done_means: linesOf(from) })) }}>
+        <InPlace {...place('Done means')} text={shape.done_means.join('\n')} none="Add what has to be so for it to be done" hint="One below the other." onSave={(from, to, then) => { onChange('Done means', (one) => ({ ...one, done_means: linesOf(to) }), then, (one) => ({ ...one, done_means: linesOf(from) }), true) }}>
           {(text) => list(text, todo)}
         </InPlace>
       </section>
@@ -538,7 +580,7 @@ function Shape({ shape, writing, stateOf, onChange, onDrop, onGone, ...given }: 
           onChange('Sub-issues', (one) => ({ ...one, parts: partsOf(linesOf(to), one.parts).parts }), () => {
             then()
             if (gone.length > 0) onGone(gone)
-          }, (one) => ({ ...one, parts: partsOf(linesOf(from), one.parts).parts }))
+          }, (one) => ({ ...one, parts: partsOf(linesOf(from), one.parts).parts }), true)
         }}>
           {(text) => list(text, todo)}
         </InPlace>

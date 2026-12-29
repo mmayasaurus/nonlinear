@@ -217,6 +217,7 @@ function splitDrafts(initial: Record<string, Draft>, rule: RuleView) {
       ? Object.fromEntries(Object.entries(drafts).filter(([key]) => key !== name))
       : { ...drafts, [name]: { from: drafts[name]?.from ?? shown, text } }
   }
+  const win = new EventTarget()
   for (let turn = 0; turn < 6; turn++) {
     effects.length = 0
     const before = writes
@@ -245,7 +246,18 @@ function splitDrafts(initial: Record<string, Draft>, rule: RuleView) {
         write={write}
       />,
     )
-    for (const start of effects.splice(0)) start()
+    vi.stubGlobal('window', win)
+    vi.stubGlobal('cancelAnimationFrame', () => undefined)
+    const cleanups: (() => void)[] = []
+    try {
+      for (const start of effects.splice(0)) {
+        const stop = start()
+        if (typeof stop === 'function') cleanups.push(stop)
+      }
+    } finally {
+      for (const stop of cleanups) stop()
+      vi.unstubAllGlobals()
+    }
     if (writes === before) return { drafts, turns: turn, settled: true }
   }
   return { drafts, turns: 6, settled: false }

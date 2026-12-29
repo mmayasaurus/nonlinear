@@ -13,6 +13,7 @@ vi.mock('react', async (original) => ({
   ...await original<typeof import('react')>(),
   useEffect: (start: EffectCallback) => { effects.push(start) },
   useLayoutEffect: (start: EffectCallback) => { layoutEffects.push(start) },
+  useEffectEvent: (act: unknown) => act,
 }))
 
 let latestOptions: DragAndDropOptions | undefined
@@ -78,8 +79,11 @@ function runVanish(initial: readonly RuleView[], dragId: number, after: readonly
       this.cancelable = init.cancelable ?? false
     }
   }
+  vi.stubGlobal('window', new EventTarget())
+  vi.stubGlobal('cancelAnimationFrame', () => undefined)
   vi.stubGlobal('KeyboardEvent', FakeKeyboardEvent)
   vi.stubGlobal('document', {
+    activeElement: null,
     dispatchEvent: (event: FakeKeyboardEvent) => {
       if (event.type === 'keydown' && event.key === 'Escape') {
         escapes.push({ key: event.key, bubbles: event.bubbles, cancelable: event.cancelable })
@@ -93,7 +97,8 @@ function runVanish(initial: readonly RuleView[], dragId: number, after: readonly
     },
   })
 
-  const fakeBox = {
+  const fakeBox = Object.assign(new EventTarget(), {
+    contains: () => false,
     querySelector: (selector: string) => {
       if (selector === '.rules-add') return { focus: () => { focused.push('.rules-add') } }
       const match = /^\[data-rule="(\d+)"\]$/.exec(selector)
@@ -104,7 +109,7 @@ function runVanish(initial: readonly RuleView[], dragId: number, after: readonly
         closest: (parent: string) => (parent === '[role="row"]' ? { focus: () => { focused.push(`row-${String(id)}`) } } : null),
       }
     },
-  }
+  })
 
   let stage = 0
   function Harness() {
@@ -180,8 +185,10 @@ test('canceling a keyboard move while the rule is still there neither dispatches
   const focused: string[] = []
   let said = ''
 
-  vi.stubGlobal('document', { dispatchEvent: (event: unknown) => { escapes.push(event); return true } })
-  const fakeBox = { querySelector: () => ({ focus: () => { focused.push('stolen') } }) }
+  vi.stubGlobal('window', new EventTarget())
+  vi.stubGlobal('cancelAnimationFrame', () => undefined)
+  vi.stubGlobal('document', { activeElement: null, dispatchEvent: (event: unknown) => { escapes.push(event); return true } })
+  const fakeBox = Object.assign(new EventTarget(), { contains: () => false, querySelector: () => ({ focus: () => { focused.push('stolen') } }) })
 
   let stage = 0
   function Harness() {
