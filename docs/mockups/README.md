@@ -50,6 +50,8 @@ The approved look, and the scripts that draw it.
 - `github_fixes.py`: stage 3 fixes against the plan and the screens still missing (set `github2`): `TeamProofChecks` with GitHub automatic checks counted, `PullOutside` marked as outside text without moving the issue to In review, `PullThreadsAccount` with "from your account", bots and outside logins, `PullIssueFixed` removing `sync.rs` from the conflict line and adding manual link and unlink, `MergeWhoFixed` with "Was that you?" in Inbox and GitHub Pro / branch protection limits, `GitHubLimitFixed` attributing the non-Nonlinear share to agents and other programs on GraphQL's 5,000 points, `RepoSyncFull` with owner-only "Also on GitHub", People you trust, whose pull requests count, public repository titles and folded branch/allowance/late-check options, `WorktreesAuto` with automatic clearing, quiet time and "Take it away anyway" moving the folder to the Mac's Trash, and `MoveStoppedAnyway` with "Move anyway" beside "Wait"
 - `tools_more.py`: tools and skills, second set (set `tools2`): `ToolsUpdated` (+ Small) with the two-group rule in sight, "Not for me" and "Show more" on suggestions, folded company plug-ins and "Search the Registry, too", "Are these the same?", and "Sign-ins of other apps" with recent uses; `ToolOpenTwoGroups` (+ Dark, + Small) with two groups only ("Only reads" and "Can change things"), all "always allowed" rows in sight with use count and "Ask me again", "All projects" with one press to narrow, "Also for agents that I open myself", and per-section "More options"; `ToolAddChecked` with two groups, "Says that it only reads (Nobody here has checked)", "Nobody here has looked at this one", "Keep its own" vs "Use the new one", and pinned version vs "Always the newest"; `ToolChanged` with old vs new side by side and "Always" ended; `MayToolPane` (+ Dark) for a changing tool action with exact payload, red sends-to-others warning and finished-agent note; `MaySignInPane` (+ Dark) and `MaySignInMore` for another app's sign-in; `SignInTrouble` with the two end states; and `AddSkillOdd` listing odd skills first with the three choices for a key in text
 - `settings_list.py`: Preferences and Crew and accounts with a grouped left list taking the place of the sidebar while keeping "Waiting on you" and the four live agents in a quiet strip at the bottom (set `settings`): `SettingsGeneral` (+ Dark, + Small) with all 12 Preferences pages in three groups (**You**, **This Mac**, **Phones and people**) and the cross-link to Crew and accounts; `SettingsNotices` with the "Notices on this Mac are turned off" bar; `SettingsAppearance` moving the approved look into the new frame; `SettingsSeeWhat` (+ Small) with all four honest parts of what leaves this Mac or lets somebody in; `CrewList` (+ Small) with all 9 Crew and accounts pages in three groups (**Crew**, **Accounts**, **Tools**) and "Who is there"; `CrewAccounts` (+ Dark) with the small Hooks summary card ("3 of 6 programs send signs · Manage hooks…"); `CrewRules` with the top `Rules | Instructions` switch and "What protects you" in sight; `SettingsFind` searching "night" with three hits and the list grayed below; `SettingsBeside` comparing the list beside the sidebar; and `SettingsToday` showing the six Stage 1 rows from the first day
+- `docs_pages.py`: stage 7, the pages of a project: writing one, the menu behind `/`, the bar over chosen words, no page yet, what an agent has just changed, a table's menu, what there is to know about a page, two texts for one paragraph, what an agent took out, versions, checking, a page that only you see
+- `docs_folders.py`: stage 7, folders of your Mac in Docs: adding one, looking through it, a note, a file as text, what Nonlinear changed there and the way back, a file that may hold passwords, a table, a change from outside, a disk that is away
 - `folders.py`: a name that stands in a file of a folder, asked about once for each new folder and name (set `folders1`): `FolderAsk` (+ Dark, + Small) under "Waiting on you" with the name, the whole path, which worktrees share the answer, what the agent can and can't do until then, and two answers; `FolderAskTwo` with two of them among other questions, one in a folder without git; `FolderAnswered` after a yes and after a no; `FolderSettings` (+ Small) with the switch "Ask once for each new folder" and all folders with their answer; `FolderSettingsEmpty` with the little i open; `FolderWay` with the way there from "Who is there"; and `FolderNotice` on the Mac
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
@@ -555,6 +557,38 @@ The owner hasn't said yes to these yet. The sizes, the places and the free part 
 - **"Save to" is one more line in the side of an issue,** an optional part of `facts`. Its first choice is what the project does.
 - **The five states** in `FileWhere` are five files of one issue: "On this Mac", "Going up to Google Drive", "Handed to Google Drive", "In Google Drive", "Couldn't go up: Google Drive is full". Every state but the first names the place. Each has "Show in Finder", and "Open there" once the file is there or handed over.
 - **Conversations are kept "For good" at first.** Every choice of a time has such an end. No choice says just "the company". For all accounts the last choice is "As each program does". At one account it names the program, "As Claude Code does", and says right there what that program does. Each account has one line, and begins with "As for all accounts".
+
+### Stage 7: pages
+
+The owner said yes on 2026-12-28 to the first five: `PageWrite`, `PageSlash`, `PageChosen`, `PagesEmpty`, `PageChanged`. The owner hasn't said yes to the others yet.
+
+| What | Drawings |
+|---|---|
+| A page that you write; the menu behind `/`; the bar over chosen words | `PageWrite`, `PageSlash`, `PageChosen`, `PageWriteDark`, `PageWriteSmall`, `PageSlashDark`, `PageSlashSmall` |
+| No page yet | `PagesEmpty` |
+| An agent has just changed 3 places, with the old words and the new ones | `PageChanged`, `PageChangedDark` |
+| A table's menu | `PageTable` |
+| What there is to know about a page, open beside it, while an agent reads it | `PageAbout`, `PageAboutSmall` |
+| You and an agent changed the same paragraph; an agent took out what you wrote | `PageBoth`, `PageLeftOut`, `PageBothDark`, `PageBothSmall` |
+| Two versions side by side; a page that needs a fresh look; a page that only you see | `PageVersions`, `PageCheck`, `PagePrivate`, `PageVersionsDark`, `PageVersionsSmall` |
+| "No, it needs work…", opened: a small sheet of its own | `PageWrong` |
+| **Folders of your Mac** | |
+| Adding one, with its two questions; looking through it | `DocsFolderAdd`, `DocsFolder`, `DocsFolderAddDark`, `DocsFolderAddSmall`, `DocsFolderSmall` |
+| A note; a file as text; what Nonlinear changed there, and the way back | `DocsFolderNote`, `DocsFolderText`, `DocsFolderBack`, `DocsFolderTextDark` |
+| "Show it anyway" at a file that may hold passwords: a small sheet of its own | `DocsFolderKeys` |
+| A table; another program took out what was written here; the disk is away | `DocsFolderGrid`, `DocsFolderOutside`, `DocsFolderAway` |
+
+- The page stands alone and wide. "About this page" is closed at first (the owner, 2026-12-28). `PageAbout` has it open. The older `Docs` has it open, too.
+- The tabs of a project are those of [One page, several plans](../superpowers/plans/2026-12-28-one-page-several-plans.md): Issues, Plan, Room, Pages, Settings. "Pages" is the tab of one project, "Docs" the list of all projects together (the owner, 2026-12-28). The shared brain is in Room, and "At work" comes with stage 11.
+- The menu has nine things in sight and seven behind "More". What is typed after the `/` finds all of them.
+- What a page asks stands in the page, under its name or at its place, and never over the text. Only the menus lie over it.
+- No answer to a question is a filled button, so nobody presses one without reading (the owner, 2026-12-28).
+- A check counts for 1 month at first. Pages that only the owner sees have a group of their own in the list, "Only me".
+- A folder stands in Docs, for all projects, and has the name, the path and the settings of `FolderFound`. Both questions have "no" chosen when it is added.
+- A file that may hold passwords is the owner's own. At first only its name is shown, and "Show it anyway" opens it. The older drawings of the workbench still say "It is never shown".
+- In the smallest window the list of pages is behind the button beside the page's name, and the menu behind `/` has its two groups side by side.
+- Whoever is in a page now shows as a face at "About this page", also while that is closed.
+- A canvas and "Ask an agent to write" aren't in the menu yet. They come with their own stages.
 
 ### Stage 8: the canvas
 

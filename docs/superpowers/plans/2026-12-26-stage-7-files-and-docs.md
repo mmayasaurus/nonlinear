@@ -147,6 +147,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 | Films | **A card** / Play them here | The same, and "Its code runs in a window beside your work." | The same place, folded. Playing waits for stage 11b's view for the running app, which is shut off from everything else |
 | "Only I write here" | **Off** / On, for each page | | On the page. Task 5 |
 | May agents see a folder that I add? | **No** / Read / Read and write | "What agents read goes to their company." | At the folder, in sight. Task 14 |
+| May they see files in it that may hold passwords? (added on 2026-12-29) | **No** / Yes | "What is in there goes to their company, too." | At the folder, in sight as soon as agents see the folder. Task 14 |
 
 **"Add it anyway"** stands at a folder that Nonlinear advises against, and is saved nowhere: "Nonlinear then sees all that is in there, and it can be slow." A page, a table or a folder that is bigger than the numbers below opens whole after one press, "This can get slow".
 
@@ -167,6 +168,7 @@ Those of 1b, 8 and 11, and:
 - **"Only me" is the word for whatever nobody else sees,** a page too. It then also says "and no agent". 9f uses the same word for everything that can be shared.
 - **No function writes, moves or removes a file outside our own folder except `outside::put`, `outside::rename` and `outside::to_trash`.** A test reads the source of `crates/` for every other call of its kind and knows each by name.
 - **A path outside goes through stage 11's fence.** `Fenced` is the only thing that `outside` takes. Files that usually hold passwords, and files that start programs by themselves, are treated as there.
+- **A file that may hold passwords is the owner's own file (changed on 2026-12-29).** Nonlinear hides it only at first: its name stands there, and "Show it anyway" opens it until it is closed. Nothing of it goes into the search, into the history or to an agent. For agents it isn't there unless the owner lets them, in the settings of that folder. Before, it was a name and nothing else.
 - **Folders that are asked about once more** ("Add it anyway"): the whole disk, the home folder itself, `~/Library`, the folder of another program's settings, one inside a repository (7c is the better way for it). **Folders that can't be added,** because a file would then have two truths: our own data folder, and one inside another added one. A link inside a folder is shown and never followed.
 - **The text is the truth.** No block has a number, a color or a state that isn't in the Markdown.
 - **Text on a page is somebody's words.** Agents get it quoted, with who wrote it. What came from outside is marked.
@@ -507,7 +509,7 @@ a_note_in_another_encoding_is_only_shown()
 
 ### Task 16: Web: looking through folders, and files as text
 **Files:** Create: `web/src/screens/folders/{Folder,File}.tsx`. Modify: `web/src/parts/text/`, `screens/docs/Tree.tsx`, `keys.ts`. Test: `web/tests/folders.spec.ts`
-- [ ] **Step 1: Write the failing tests:** adding a folder asks two things, may Nonlinear write there and may agents see it, with "no" chosen; the tree opens folder by folder, by keyboard too, and finds by name; a note opens in the page editor, a code file in CodeMirror with its colors, a picture, PDF, film and sound as in 1b; a file is made, renamed and put in the Mac's trash; `⌘S` saves a text file, a draft survives a hard stop; both texts are shown if both changed the same lines; "Versions" and "What Nonlinear changed here" put back one file, or those that are ticked; "Show in Finder" and "Open in…"; a password file is a name and nothing else, with "Show it once" as in stage 11; a folder that is away, only looked at or closed to agents says so in one line; 50,000 files.
+- [ ] **Step 1: Write the failing tests:** adding a folder asks two things, may Nonlinear write there and may agents see it, with "no" chosen; the tree opens folder by folder, by keyboard too, and finds by name; a note opens in the page editor, a code file in CodeMirror with its colors, a picture, PDF, film and sound as in 1b; a file is made, renamed and put in the Mac's trash; `⌘S` saves a text file, a draft survives a hard stop; both texts are shown if both changed the same lines; "Versions" and "What Nonlinear changed here" put back one file, or those that are ticked; "Show in Finder" and "Open in…"; a file that may hold passwords is only a name at first, with "Show it anyway", and nothing of it goes into the search, into the history or to an agent (changed on 2026-12-29, before: "a name and nothing else, with 'Show it once'"); a folder that is away, only looked at or closed to agents says so in one line; 50,000 files.
 - [ ] **Step 2: Implement** as drawn. A file in a worktree of an issue opens stage 11b's screen. **Commit.** `git commit -m "web: look through folders and edit files"`
 
 **The walks `folder` and `notes`,** in the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `Projects`. If that part isn't there yet, the page shows the same steps as one plain list. `Connection` gets `Folder`; `notes` is the same connection with one step more. For a folder of notes Task 15 comes first.
@@ -550,7 +552,7 @@ without_the_macs_yes_nothing_leaves()              // the question names reposit
 one_that_exists_gets_another_commit()              // while its pull request is open; a branch that moved on is said, never forced
 a_refused_push_keeps_the_draft()                   // no rights, a rule for signed commits, no internet: GitHub's words
 rights_of_a_script_stay()   a_link_and_a_file_kept_elsewhere_are_refused()   // symbolic links, submodules, Git LFS
-a_password_file_and_one_that_starts_programs_are_refused()   // `.github/workflows` asks with its own words
+a_password_file_and_one_that_starts_programs_are_refused()   // `.github/workflows` asks with its own words. Open since 2026-12-29: a password file is the owner's own, so should it ask instead?
 two_files_are_one_pull_request()   nothing_changed_makes_nothing()   the_title_and_text_arrive_exactly()
 a_hard_stop_between_push_and_pull_request_is_finished_or_named()
 ```
