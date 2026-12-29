@@ -114,6 +114,8 @@ test('if an agent changes its draft while the owner writes, neither text is lost
   await enter(page, 'Keep this one')
   await expect(words(page)).toHaveValue('A third one.')
   await expect(said).toHaveCount(0)
+  // Whoever has just compared both needs no word about it.
+  await expect(page.getByText(/anew/)).toHaveCount(0)
   // Who isn't writing just sees the new one.
   await others(page, { draft: { ...theirs, text: 'A fourth one.' } })
   await expect(words(page)).toHaveValue('A fourth one.')

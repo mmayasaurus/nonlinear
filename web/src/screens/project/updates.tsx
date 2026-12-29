@@ -153,7 +153,7 @@ function Inside(props: UpdatesProps) {
               }}
             />
             <p role="status" className="update-anew">{anew !== null && <Words>{anew}</Words>}</p>
-            {draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} returnTo={() => field.current} />}
+            {draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} onSeen={onSeen} returnTo={() => field.current} />}
           </section>
           {isNarrow && counts}
           <div className="update-ways">
@@ -201,13 +201,14 @@ function WrittenBy({ draft: { drafted_by, at, done_since }, crew, onShowIssues }
 
 /** Whoever wrote the draft has changed it while the owner was writing here. The owner's words stay
     in the field, and both can be looked at. */
-function Changed({ draft, crew, writing, shown, returnTo }: { draft: UpdateDraft; crew: readonly CrewView[]; writing: DraftsOver; shown: string; returnTo: () => HTMLElement | null }) {
+function Changed({ draft, crew, writing, shown, onSeen, returnTo }: { draft: UpdateDraft; crew: readonly CrewView[]; writing: DraftsOver; shown: string; onSeen: () => void; returnTo: () => HTMLElement | null }) {
   const [isOpen, setOpen] = useState(false)
   const mine = writing.drafts[WORDS]
   const isOther = mine !== undefined && mine.from !== shown && mine.text !== shown
   if (!isOther) return null
   const pick = (by: () => void) => () => {
     by()
+    onSeen()
     setOpen(false)
   }
   const who = capital(whoName(draft.drafted_by))
