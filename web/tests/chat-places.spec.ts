@@ -1846,6 +1846,15 @@ for (const { theme, mode } of palettes) {
   })
 }
 
+test('nothing is cut off or too small to be pressed on the page without a chat, with one behind it', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await open(page, 'many/writes')
+  await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).click()
+  await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
+  await expectNothingCutOff(page)
+  await expectBigEnough(page)
+})
+
 for (const [name, size, look] of [['the smallest window', SMALL, {}], ['the widest letters', SMALL, { font: 'lexend' }], ['a big window', BIG, { mode: 'dark' }]] as const) {
   test(`nothing is cut off or too small to be pressed: ${name}`, async ({ page }) => {
     await page.setViewportSize(size)
