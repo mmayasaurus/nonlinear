@@ -35,7 +35,7 @@ test('the agent works in the copy and the history does not name the finished fol
   const { session } = await agent.call('whoami')
   expect(session?.folder).toBe(join(nonlinear.folder, 'crew-1'))
   expect(statSync(join(nonlinear.folder, 'crew-1')).isDirectory()).toBe(true)
-  const history = JSON.stringify(await nonlinear.call({ window: { history: { issue: null, before: null, limit: 200 } } }))
+  const history = JSON.stringify(await nonlinear.call({ window: { history: { by: 'everyone', issue: null, before: null, limit: 200 } } }))
   expect(history).not.toContain(nonlinear.finished)
 })
 

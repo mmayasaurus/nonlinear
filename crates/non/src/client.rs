@@ -264,12 +264,19 @@ impl Client {
         if named.source == crate::identity::Source::Variable("NONLINEAR_AGENT")
             && let Some(value) = env::var_os(crate::place::RUN_CREW)
         {
-            self.inherited = true;
-            self.crew = Some(serde_json::from_slice(value.as_encoded_bytes()).map_err(|_| {
+            let crew: RunCrew = serde_json::from_slice(value.as_encoded_bytes()).map_err(|_| {
                 "Nonlinear can't read this run's crew number. Ask the owner to start a new run."
-            })?);
+            })?;
+            if crew.2 == name_key(&named.name) {
+                self.bind(crew);
+            }
         }
         Ok(())
+    }
+
+    pub(crate) fn bind(&mut self, crew: RunCrew) {
+        self.inherited = true;
+        self.crew = Some(crew);
     }
 
     /// Finds the server and the key of whoever this is. `wait` is how long to wait
@@ -299,10 +306,9 @@ impl Client {
     }
 
     /// Even while the server is away the agent can still have a key here.
-    pub(crate) fn local_crew_key(&mut self, name: &str) -> Option<String> {
+    pub(crate) fn local_crew_key(&mut self, name: &str) -> Result<Option<String>, ClientError> {
         self.name = Some(name_key(name));
-        let (key, who) = self.key().ok()?;
-        (who == SignedIn::Crew).then_some(key)
+        self.crew_key()
     }
 
     /// The companion keeps the very key that signed this run on.
@@ -616,6 +622,10 @@ impl Client {
         let there = match ServerFile::find(&self.home, ask) {
             Ok(there) => there,
             Err(NoServer::NotRunning) => {
+                // A stop leaves the lock in place. A new folder may have no server yet.
+                if self.folder.is_some() {
+                    self.checked_folder()?;
+                }
                 return match why {
                     Some(why) => Err(ClientError::Words(why.into())),
                     None => Ok(None),
@@ -647,40 +657,52 @@ impl Client {
 
     /// The key to use, and whose it is.
     fn key(&mut self) -> Result<(String, SignedIn), ClientError> {
+        if let Some(key) = self.crew_key()? {
+            return Ok((key, SignedIn::Crew));
+        }
+        let signed_in = if self.name.is_some() {
+            SignedIn::Unknown
+        } else {
+            SignedIn::Nobody
+        };
+        let key = self.read_key_file(READ).ok_or_else(|| no_key(READ))?;
+        Ok((key.trim_end().into(), signed_in))
+    }
+
+    fn read_key_file(&self, file: &str) -> Option<String> {
+        let path = self.home.join(file);
+        // A link could lead to somebody else's.
+        let there = path.symlink_metadata().is_ok_and(|found| found.is_file());
+        there.then(|| fs::read_to_string(path).ok()).flatten()
+    }
+
+    // Only a readable list can tell us that a crew number is gone.
+    fn crew_key(&mut self) -> Result<Option<String>, ClientError> {
         self.folder = self.checked_folder()?;
         if let Some(key) = &self.run_key {
-            return Ok((key.clone(), SignedIn::Crew));
+            return Ok(Some(key.clone()));
         }
-        let read = |file: &str| {
-            let path = self.home.join(file);
-            // A link could lead to somebody else's.
-            let there = path.symlink_metadata().is_ok_and(|found| found.is_file());
-            there.then(|| fs::read_to_string(path).ok()).flatten()
-        };
-        let unreadable = |file: &str| {
-            ClientError::Words(format!(
-                "The file {file} in Nonlinear's data folder can't be read, so there is no key to \
-                 use. Ask the owner to stop Nonlinear and start it again: it makes a new one."
-            ))
-        };
-        let mut signed_in = SignedIn::Nobody;
         self.current = None;
         if let Some(name) = &self.name {
             let folder = self.folder;
+            if self.crew.is_some() && folder.is_none() {
+                return Err(ClientError::NotRunning);
+            }
             if let Some((original, _, started)) = &self.crew
                 && (Some(*original) != folder || started != name)
             {
                 self.crew = None;
                 self.inherited = false;
             }
-            let keys: Option<BTreeMap<String, String>> =
-                read(CREW).and_then(|text| serde_json::from_str(&text).ok());
-            let mut keys = keys.ok_or_else(|| unreadable(CREW))?;
+            let mut keys: BTreeMap<String, String> = self
+                .read_key_file(CREW)
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .ok_or_else(|| no_key(CREW))?;
             let prefix = nonlinear_wire::CREW_NUMBER;
             // A server from before runs had numbers wrote names alone.
-            if !keys.keys().any(|key| key.starts_with(prefix)) {
+            if !self.inherited && !keys.keys().any(|key| key.starts_with(prefix)) {
                 if let Some(key) = keys.remove(name) {
-                    return Ok((key, SignedIn::Crew));
+                    return Ok(Some(key));
                 }
             } else if let Some((_, crew, _)) = &self.crew {
                 // Never fall back to the old name. It may be somebody else's now.
@@ -688,8 +710,8 @@ impl Client {
                     self.current = Some(current.clone());
                     return keys
                         .remove(&name_key(&current))
-                        .map(|key| (key, SignedIn::Crew))
-                        .ok_or_else(|| unreadable(CREW));
+                        .map(Some)
+                        .ok_or_else(|| no_key(CREW));
                 }
             } else if let Some(key) = keys.remove(name) {
                 self.crew = keys.iter().find_map(|(number, current)| {
@@ -699,13 +721,18 @@ impl Client {
                     }
                     Some((folder?, id.parse().ok()?, name.clone()))
                 });
-                return Ok((key, SignedIn::Crew));
+                return Ok(Some(key));
             }
-            signed_in = SignedIn::Unknown;
         }
-        let key = read(READ).ok_or_else(|| unreadable(READ))?;
-        Ok((key.trim_end().into(), signed_in))
+        Ok(None)
     }
+}
+
+fn no_key(file: &str) -> ClientError {
+    ClientError::Words(format!(
+        "The file {file} in Nonlinear's data folder can't be read, so there is no key to \
+         use. Ask the owner to stop Nonlinear and start it again: it makes a new one."
+    ))
 }
 
 /// How long an answer may take if all has to be over by then. It is never so short that a

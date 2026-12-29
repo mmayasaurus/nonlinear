@@ -15,11 +15,11 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use common::events::{Session, claude, codex};
-use common::fake::{Answer, Fake};
+use common::fake::{Answer, Fake, Seen};
 use common::mcp::Mcp;
 use common::{Agent, Said, Server, Team, non, program, run};
 use nonlinear_core::testing::owner_ctx;
-use nonlinear_wire::{AskView, NameFolder};
+use nonlinear_wire::{AskView, NameFolder, ServerFile};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -705,29 +705,50 @@ fn the_companion_uses_no_key_of_the_agent_before_the_yes() {
         Answer::ok(json!(if before < 3 { "asked" } else { "yes" }))
     });
     let (home, work) = (dir.path().join("home"), dir.path().join("work"));
-    let program = Running(Command::new("/bin/sleep").arg("600").spawn().unwrap());
-    let _companion = companion_of(&program.0, &home, &work, "agent-a", "run-1");
+    let mut program = Running(Command::new("/bin/sleep").arg("600").spawn().unwrap());
+    let mut companion = companion_of(&program.0, &home, &work, "agent-a", "run-1");
     until("it signs on", || fake.asked().len() > 4);
-    let seen: Vec<_> = fake
-        .asked()
-        .iter()
-        .take(5)
-        .map(|seen| {
-            let op = seen.json()["op"]
-                .as_object()
-                .unwrap()
-                .keys()
-                .next()
-                .cloned();
-            (
-                op.unwrap(),
-                seen.header("authorization").unwrap().to_owned(),
-            )
-        })
-        .collect();
+    let seen = calls(&fake);
     let question = ("name_in_folder".to_owned(), "Bearer read".to_owned());
     assert_eq!(seen[..4], vec![question; 4]);
     assert_eq!(seen[4], ("sign_on".into(), "Bearer key".into()));
+    // Once it is on shift there is nothing left to ask, also not at the end.
+    program.0.kill().unwrap();
+    program.0.wait().unwrap();
+    assert!(companion.0.wait().unwrap().success());
+    let calls = calls(&fake);
+    assert_eq!(calls.last().unwrap().0, "run", "{calls:?}");
+    let questions = calls.iter().filter(|(op, _)| op == "name_in_folder");
+    assert_eq!(questions.count(), 4, "{calls:?}");
+}
+
+#[test]
+fn a_companion_doesnt_say_ended_after_a_failed_sign_on_and_a_no() {
+    let (dir, _) = with_a_stand_in(|| Answer::HangUp);
+    let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+    let mut first = true;
+    let fake = Fake::on(&home, move |seen| {
+        if seen.json()["op"].get("name_in_folder").is_some() {
+            return Answer::ok(json!(if first { "yes" } else { "no" }));
+        }
+        first = false;
+        Answer::Json(503, json!({"message":"Try later.","detail":null}))
+    });
+    let mut program = Running(Command::new("/bin/sleep").arg("600").spawn().unwrap());
+    let mut companion = companion_of(&program.0, &home, &work, "agent-a", "run-1");
+    until("it tries to sign on", || fake.asked().len() >= 2);
+    program.0.kill().unwrap();
+    program.0.wait().unwrap();
+    assert!(companion.0.wait().unwrap().success());
+    let calls = calls(&fake);
+    assert_eq!(calls[1], ("sign_on".into(), "Bearer key".into()));
+    assert!(calls.len() >= 3);
+    assert!(
+        calls[2..]
+            .iter()
+            .all(|(op, key)| op == "name_in_folder" && key == "Bearer read"),
+        "{calls:?}"
+    );
 }
 
 /// A folder with a file and a server that stands in. It knows `agent-a`, and gives this answer
@@ -746,6 +767,305 @@ fn with_a_stand_in(says: impl Fn() -> Answer + Send + Sync + 'static) -> (TempDi
         _ => Answer::ok(json!([])),
     });
     (dir, fake)
+}
+
+/// What was asked for, and with which key.
+fn calls(fake: &Fake) -> Vec<(String, String)> {
+    let call = |seen: &Seen| {
+        let op = seen.json()["op"].clone();
+        let name = op.as_object().and_then(|op| op.keys().next().cloned());
+        let key = seen.header("authorization").unwrap().to_owned();
+        (name.unwrap_or_else(|| op.as_str().unwrap().into()), key)
+    };
+    fake.asked().iter().map(call).collect()
+}
+
+/// The look whether a server is there, and which one. It comes before everything else.
+const HEALTH: &str = "health";
+
+fn health_here(here: &Path, seen: &Seen) -> Answer {
+    // A companion can still be asking after its test has finished.
+    ServerFile::read(here).map_or(Answer::HangUp, |file| common::fake::health(&file, seen))
+}
+
+#[test]
+fn a_late_health_check_after_the_test_folder_is_gone_gets_no_answer() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().to_owned();
+    let seen = Seen {
+        line: "GET /v1/health".into(),
+        headers: vec![],
+        body: vec![],
+    };
+    drop(dir);
+    assert!(matches!(health_here(&home, &seen), Answer::HangUp));
+}
+
+/// A folder with a file and a server that stands in. The first answer about its name is from
+/// before Nonlinear goes back to a backup, which it does in the middle of this call. In the backup
+/// the owner has said the second one.
+fn that_goes_back(during: &'static str, says: [&'static str; 2]) -> (TempDir, Fake) {
+    let (dir, _) = with_a_stand_in(|| Answer::HangUp);
+    let home = dir.path().join("home");
+    let here = home.clone();
+    let mut went_back = false;
+    let fake = Fake::without_proof(&home, move |seen| {
+        let op = seen.json()["op"].clone();
+        let is = |name: &str| match name {
+            HEALTH => seen.is_health(),
+            name => op == name || op.get(name).is_some(),
+        };
+        let answer = match () {
+            () if is(HEALTH) => health_here(&here, seen),
+            () if is("name_in_folder") => Answer::ok(json!(says[usize::from(went_back)])),
+            () if is("runs_on") => Answer::ok(json!({
+                "label": null, "known": true, "program": null, "folder": null, "all": "/work",
+            })),
+            () if is("whose_run") => Answer::ok(Value::Null),
+            () => Answer::ok(json!("session-1")),
+        };
+        if !went_back && is(during) {
+            went_back = true;
+            common::fake::go_back(&here);
+        }
+        answer
+    });
+    (dir, fake)
+}
+
+/// Nonlinear can go back to a backup while a program is being started. The answer is that of the
+/// data folder that the run signs on to, so another one is asked again.
+#[test]
+fn what_the_owner_said_before_nonlinear_went_back_starts_nobody() {
+    for during in [HEALTH, "name_in_folder", "runs_on", "sign_on"] {
+        for says in ["no", "asked", "yes"] {
+            let what = format!("{during}, {says}");
+            let (dir, fake) = that_goes_back(during, ["yes", says]);
+            let mut command = non(&dir.path().join("home"), &dir.path().join("work"));
+            command
+                .env("PATH", "/usr/bin:/bin")
+                .env("NON_TEST_LONGEST", "60")
+                .args(["run", "--", "/bin/sh", "-c", SHOW]);
+            let said = run(command, None);
+            let calls = calls(&fake);
+            let questions = calls.iter().filter(|(op, _)| op == "name_in_folder");
+            let questions: Vec<_> = questions.map(|(_, key)| &**key).collect();
+            // If it noticed that before it asked, it asked only in the new one.
+            let before = usize::from(during != HEALTH);
+            assert!(
+                questions[..before].iter().all(|key| *key == "Bearer read"),
+                "{what}: {calls:?}"
+            );
+            let again = questions.get(before);
+            assert!(
+                again.is_some_and(|key| key.starts_with("Bearer read-")),
+                "{what}: {calls:?}, {said:?}"
+            );
+            let is_them = calls.iter().any(|(_, key)| key.starts_with("Bearer key-"));
+            assert_eq!(is_them, says == "yes", "{what}: {calls:?}");
+            match says {
+                "no" => {
+                    assert_eq!((said.code, &*said.out), (Some(1), ""), "{what}: {said:?}");
+                    assert!(said.err.ends_with("Nothing was started.\n"), "{said:?}");
+                }
+                "asked" => assert_eq!(
+                    (said.code, &*said.out),
+                    (Some(0), "none|none|a run\n"),
+                    "{what}: {said:?}"
+                ),
+                _ => assert!(
+                    said.code == Some(0) && said.out.starts_with("agent-a|["),
+                    "{what}: {said:?}"
+                ),
+            }
+        }
+    }
+}
+
+/// The companion has its yes, and Nonlinear goes back before it is on shift. Then it asks again,
+/// too, until it is there.
+#[test]
+fn a_companion_asks_again_if_nonlinear_goes_back_during_its_sign_on() {
+    for says in ["yes", "no"] {
+        let (dir, fake) = that_goes_back("sign_on", ["yes", says]);
+        let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+        let program = Running(Command::new("/bin/sleep").arg("600").spawn().unwrap());
+        let _companion = companion_of(&program.0, &home, &work, "agent-a", "run-1");
+        let in_the_new_one = |what: &str, key: &str| {
+            let calls = calls(&fake).into_iter();
+            calls
+                .filter(|(op, its)| op == what && its.starts_with(key))
+                .count()
+        };
+        // Often enough that it would have signed on after a no.
+        until("it asks again", || {
+            in_the_new_one("name_in_folder", "Bearer read-") > usize::from(says == "no") * 2
+        });
+        match says {
+            "yes" => until("it signs on", || {
+                in_the_new_one("sign_on", "Bearer key-") > 0
+            }),
+            _ => assert_eq!(in_the_new_one("sign_on", "Bearer key-"), 0),
+        }
+    }
+}
+
+/// Nor does a no from before keep anybody from starting who has a yes by now.
+#[test]
+fn a_no_from_before_nonlinear_went_back_keeps_nobody_from_starting() {
+    let (dir, fake) = that_goes_back("name_in_folder", ["no", "yes"]);
+    let mut command = non(&dir.path().join("home"), &dir.path().join("work"));
+    command
+        .env("PATH", "/usr/bin:/bin")
+        .env("NON_TEST_LONGEST", "60")
+        .args(["run", "--", "/bin/sh", "-c", SHOW]);
+    let said = run(command, None);
+    assert!(
+        said.code == Some(0) && said.out.starts_with("agent-a|["),
+        "{said:?}, {:?}",
+        calls(&fake)
+    );
+}
+
+/// After the yes it is a run like any other: it knows the number and the key of its agent, and
+/// keeps both if the key file goes away or the server says nothing more. So its companion can
+/// still speak for it.
+#[test]
+fn after_a_yes_a_run_keeps_who_it_is_without_a_key_file_and_without_an_answer() {
+    for what in [
+        "no key file",
+        "no answer to the sign-in",
+        "no answer after it",
+    ] {
+        let (dir, _) = with_a_stand_in(|| Answer::HangUp);
+        let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+        let keys = json!({ "crew:1": "AGENT-A", "AGENT-A": "key" });
+        fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+        let (here, mut looks, mut asked) = (home.clone(), 0, 0);
+        let fake = Fake::without_proof(&home, move |seen| {
+            let op = seen.json()["op"].clone();
+            if seen.is_health() {
+                looks += 1;
+                // The first one is for the question. The key was looked up after it.
+                if looks == 2 && what == "no key file" {
+                    fs::rename(here.join("keys.json"), here.join("away")).unwrap();
+                }
+                if looks == 2 && what == "no answer to the sign-in" {
+                    return Answer::Silence;
+                }
+                return health_here(&here, seen);
+            }
+            if op.get("name_in_folder").is_some() {
+                return Answer::ok(json!("yes"));
+            }
+            asked += 1;
+            match what == "no answer after it" && asked == 1 {
+                true => Answer::Silence,
+                false => Answer::ok(Value::Null),
+            }
+        });
+        let mut command = non(&home, &work);
+        let script = format!("{SHOW} > here; read -r done");
+        command
+            .env("PATH", "/usr/bin:/bin")
+            .env("NON_TEST_LONGEST", "5")
+            .args(["run", "--stdin", "--", "/bin/sh", "-c", &script])
+            .stderr(Stdio::null());
+        let mut program = Running(command.stdin(Stdio::piped()).spawn().unwrap());
+        let there = work.join("here");
+        until("the program is there", || {
+            fs::read_to_string(&there).is_ok_and(|text| text.ends_with('\n'))
+        });
+        let number = json!([fake.file.folder, 1, "AGENT-A"]);
+        assert_eq!(
+            fs::read_to_string(&there).unwrap(),
+            format!("agent-a|{number}|a run\n"),
+            "{what}"
+        );
+        writeln!(program.0.stdin.take().unwrap(), "done").unwrap();
+        assert!(program.0.wait().unwrap().success());
+        until("the companion says that it is over", || {
+            calls(&fake).iter().any(|(op, _)| op == "run")
+        });
+        let calls = calls(&fake);
+        let (questions, others): (Vec<_>, Vec<_>) =
+            calls.iter().partition(|(op, _)| op == "name_in_folder");
+        assert_eq!(questions.len(), 1, "{what}: {calls:?}");
+        assert!(
+            others.iter().all(|(_, key)| key == "Bearer key"),
+            "{what}: {calls:?}"
+        );
+    }
+}
+
+/// A command and a hook go on in the data folder that gave the answer, or not at all.
+#[test]
+fn a_yes_from_before_nonlinear_went_back_does_nothing_in_another_data_folder() {
+    let start = claude("run-1");
+    let commands: [&[&str]; 2] = [&["claim", "TST-1"], &["hook", "--program", "claude"]];
+    for words in commands {
+        let (dir, fake) = that_goes_back("name_in_folder", ["yes", "no"]);
+        let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+        let mut command = non(&home, &work);
+        command
+            .env("TMPDIR", dir.path())
+            .env("NON_TEST_LONGEST", "60")
+            .args(words);
+        let said = run(
+            command,
+            Some(start.starts(&work, "startup").to_string().as_bytes()),
+        );
+        let calls = calls(&fake);
+        assert!(
+            calls.iter().any(|(op, _)| op == "name_in_folder"),
+            "{calls:?}"
+        );
+        assert!(
+            calls.iter().all(|(_, key)| !key.contains("key")),
+            "{calls:?}"
+        );
+        assert_eq!(
+            said.code,
+            Some(u8::from(words[0] == "claim").into()),
+            "{said:?}"
+        );
+    }
+}
+
+/// Its companion has no key yet. So it is bound to no data folder, and a yes in the one that is
+/// there now is as good.
+#[test]
+fn a_program_that_waits_can_get_its_yes_after_nonlinear_went_back() {
+    let asked = AtomicU32::new(0);
+    let (dir, fake) = with_a_stand_in(move || {
+        let before = asked.fetch_add(1, Ordering::SeqCst);
+        Answer::ok(json!(if before == 0 { "asked" } else { "yes" }))
+    });
+    let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+    let mut command = non(&home, &work);
+    command
+        .env("PATH", "/usr/bin:/bin")
+        .env("NON_TEST_LONGEST", "60")
+        .args([
+            "run",
+            "--stdin",
+            "--",
+            "/bin/sh",
+            "-c",
+            "echo > here; read -r done",
+        ]);
+    let mut program = Running(command.stdin(Stdio::piped()).spawn().unwrap());
+    until("the program is there", || work.join("here").exists());
+    common::fake::go_back(&home);
+    // The companion looks once more when the program ends.
+    writeln!(program.0.stdin.take().unwrap(), "done").unwrap();
+    assert!(program.0.wait().unwrap().success());
+    until("the companion says that it is over", || {
+        let calls = calls(&fake);
+        calls
+            .iter()
+            .any(|(op, key)| op == "run" && key.starts_with("Bearer key-"))
+    });
 }
 
 /// A yes is only what is surely one. Whatever else comes back, or nothing, nobody is anybody,

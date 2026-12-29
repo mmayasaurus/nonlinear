@@ -5,7 +5,8 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, WhichAccount, WindowOp,
+    AiProgram, HistoryBy, HookDoes, NewAccount, Newest, Rows, SignInTo, TrashId, TrashKind,
+    WhichAccount, WindowOp,
 };
 use serde_json::json;
 
@@ -26,6 +27,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             issue: None,
             before: None,
             limit: 10,
+            by: HistoryBy::Agents,
         },
         WindowOp::ChangesSince { at: 0 },
         WindowOp::SetPref {
@@ -104,6 +106,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             value: json!({ "from": word, "text": word }),
         },
         WindowOp::BeforeJoin { from: 1, into: 2 },
+        // ---- The backups ----
         WindowOp::LookInside {
             backup: format!("/{word}").into(),
         },
@@ -133,6 +136,29 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             crew: vec![1],
             account: WhichAccount { id: None, ..SECOND },
         },
+        // Last, when nobody needs it any more.
+        WindowOp::RemoveAccount {
+            account: SECOND,
+            moves: Vec::new(),
+        },
+        // ---- What the screens read beside the rows ----
+        WindowOp::Alike {
+            team: "TST".into(),
+            title: word.into(),
+            parent: Some("TST-1".into()),
+        },
+        WindowOp::TimeSpent { id: "TST-1".into() },
+        WindowOp::AsText { id: "TST-1".into() },
+        WindowOp::Brain {
+            project: None,
+            before: None,
+            limit: 10,
+        },
+        WindowOp::HasEvent(Newest {
+            event: 1,
+            at: 2,
+            what: word.into(),
+        }),
         WindowOp::NameFolders,
         // Nobody was asked about a folder yet.
         WindowOp::AnswerNameFolder {
@@ -140,11 +166,6 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             counts: true,
         },
         WindowOp::AskAboutFolders { on: false },
-        // Last, when nobody needs it any more.
-        WindowOp::RemoveAccount {
-            account: SECOND,
-            moves: Vec::new(),
-        },
     ]
 }
 
@@ -202,10 +223,15 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::GoBack { .. } => 43,
         WindowOp::RenameAccount { .. } => 44,
         WindowOp::MoveCrew { .. } => 45,
-        WindowOp::NameFolders => 46,
-        WindowOp::AnswerNameFolder { .. } => 47,
-        WindowOp::AskAboutFolders { .. } => 48,
-        WindowOp::RemoveAccount { .. } => 49,
+        WindowOp::RemoveAccount { .. } => 46,
+        WindowOp::Alike { .. } => 47,
+        WindowOp::TimeSpent { .. } => 48,
+        WindowOp::AsText { .. } => 49,
+        WindowOp::Brain { .. } => 50,
+        WindowOp::HasEvent(_) => 51,
+        WindowOp::NameFolders => 52,
+        WindowOp::AnswerNameFolder { .. } => 53,
+        WindowOp::AskAboutFolders { .. } => 54,
     }
 }
 

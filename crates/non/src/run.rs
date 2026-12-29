@@ -223,58 +223,61 @@ impl Run<'_> {
             ..here
         };
         let most = longest(LONGEST, "NON_TEST_LONGEST");
+        let file = InFile::of(&named);
         let mut retried = false;
-        // Whether the name that a file gives counts comes before everything that needs it: the
-        // key, the environment of the program, and what its companion says.
-        let mut nameless = None;
-        if let Some(file) = &InFile::of(&named) {
-            let mut follow = Follow::new(&place);
-            let why = match counts_here(&home, file, &mut follow, most) {
-                Ok(NameCounts::Yes) => None,
-                Ok(NameCounts::No) => {
-                    let why = not_there(NameCounts::No, file);
-                    return Err(format!("{why}\nNothing was started.").into());
-                }
-                Ok(says) => Some(format!("{}\n", not_there(says, file))),
-                // One line, as everywhere where nobody can be asked.
-                Err(why) => Some(format!("{} ", why.lines().next().unwrap_or_default())),
-            };
-            if let Some(why) = why {
-                self.say(&format!("{why}{STARTS_ANYWAY}"));
-                follow.waits_for = Some(file.clone());
-                nameless = Some(follow);
-            }
-        }
-        let is_nameless = nameless.is_some();
-        let (follow, crew, runs_on) = loop {
-            if let Some(follow) = nameless {
-                break (follow, None, None);
-            }
+        let mut is_nameless = false;
+        let (follow, runs_on) = loop {
             let mut client = Client::hurried(home.clone(), most);
+            let mut follow = Follow::new(&place);
+            // Whether the name that a file gives counts comes before everything that needs it: the
+            // key, the environment of the program, and what its companion says.
+            if let Some(file) = &file {
+                let why = match counts_here(client, file, &place, most) {
+                    Ok((NameCounts::Yes, same)) => Ok(same),
+                    Ok((NameCounts::No, there)) if is_another(&home, there.folder) => {
+                        start_over(&mut retried)?;
+                        continue;
+                    }
+                    Ok((NameCounts::No, _)) => {
+                        let why = not_there(NameCounts::No, file);
+                        return Err(format!("{why}\nNothing was started.").into());
+                    }
+                    Ok((says, _)) => Err(format!("{}\n", not_there(says, file))),
+                    Err(Trouble::Changed) => {
+                        start_over(&mut retried)?;
+                        continue;
+                    }
+                    // One line, as everywhere where nobody can be asked.
+                    Err(Trouble::Later(why)) => {
+                        Err(format!("{} ", why.lines().next().unwrap_or_default()))
+                    }
+                    Err(Trouble::Stop(_)) => Err(format!("{NO_ANSWER} ")),
+                };
+                match why {
+                    Ok(same) => client = same,
+                    Err(why) => {
+                        self.say(&format!("{why}{STARTS_ANYWAY}"));
+                        follow.waits_for = Some(file.clone());
+                        is_nameless = true;
+                        break (follow, None);
+                    }
+                }
+            }
             if let Err(why) = client.inherit_number(&named) {
                 return Err(format!("{why}\nNothing was started.").into());
             }
-            let mut crew = None;
             let mut runs_on = None;
-            let mut follow = Follow::new(&place);
-            let mut signed = sign_on(client, &named, &mut follow, most, &mut crew, &mut runs_on);
-            if follow.folder.is_some() && matches!(signed, Err(Trouble::Later(_))) {
-                // Our wait can end before the client gets to check the folder again.
-                let home = home.clone();
-                let was = follow.folder;
-                if within(PAUSE, move || FolderId::of(&home).ok() != was) == Some(true) {
-                    signed = Err(Trouble::Changed);
-                }
+            let mut signed = sign_on(client, &named, &mut follow, most, &mut runs_on);
+            if matches!(signed, Err(Trouble::Later(_) | Trouble::Stop(_)))
+                && is_another(&home, follow.folder)
+            {
+                signed = Err(Trouble::Changed);
             }
             follow.signed_on = match signed {
                 Ok(()) => true,
-                Err(Trouble::Changed) if !retried => {
-                    // Start over with the new folder's key, crew number and account.
-                    retried = true;
-                    continue;
-                }
                 Err(Trouble::Changed) => {
-                    return Err(format!("{FOLDER_CHANGED}\nNothing was started.").into());
+                    start_over(&mut retried)?;
+                    continue;
                 }
                 Err(Trouble::Stop(stopped)) => return Err(stopped),
                 Err(Trouble::Later(why)) => {
@@ -290,7 +293,7 @@ impl Run<'_> {
                     false
                 }
             };
-            break (follow, crew, runs_on);
+            break (follow, runs_on);
         };
         if !follow.start(process::id(), &home) {
             // Then nothing will be heard of this run by itself, and it mustn't look as if.
@@ -303,7 +306,7 @@ impl Run<'_> {
 
         let mut command = Command::new(program);
         command.env_remove(place::RUN_CREW);
-        if let Some(crew) = crew {
+        if let Some(crew) = follow.crew {
             command.env(
                 place::RUN_CREW,
                 serde_json::to_string(&crew)
@@ -390,29 +393,44 @@ fn keys_left(command: &Command) -> Vec<String> {
     names
 }
 
-/// Whether the name that the file of a folder gives counts there. If that can't be found out, it
-/// is said why. `follow` gets to know the data folder.
+/// Whether the name that the file of a folder gives counts there. The answer goes for the data
+/// folder that it came from. So whoever goes on under the name does it with this client, which
+/// notices if there is another one.
 fn counts_here(
-    home: &Path,
+    mut client: Client,
     file: &InFile,
-    follow: &mut Follow,
+    place: &Place,
     most: Duration,
-) -> Result<NameCounts, String> {
-    let mut client = Client::hurried(home.into(), most);
-    let (file, place) = (file.clone(), follow.place.clone());
+) -> Result<(NameCounts, Client), Trouble> {
+    let (file, place) = (file.clone(), place.clone());
     let asked = within(most, move || {
-        let says = client
-            .sign_in(None, Duration::ZERO)
-            .and_then(|_| file.counts(&mut client, &place));
-        (says, client.folder)
+        client.sign_in(None, Duration::ZERO)?;
+        Ok((file.counts(&mut client, &place)?, client))
     });
-    let (says, folder) = asked.ok_or(NO_ANSWER)?;
-    follow.folder = folder;
-    says.map_err(|error| match trouble(error) {
-        Trouble::Later(why) => why,
-        Trouble::Changed => FOLDER_CHANGED.into(),
-        Trouble::Stop(_) => NO_ANSWER.into(),
-    })
+    let asked = asked.ok_or_else(|| Trouble::Later(NO_ANSWER.into()))?;
+    asked.map_err(trouble)
+}
+
+/// Whether there is another data folder by now. A refusal or a lost answer can belong to the one
+/// from before. One that can't be looked at is no other one.
+fn is_another(home: &Path, was: Option<FolderId>) -> bool {
+    let Some(was) = was else {
+        return false;
+    };
+    let home = home.to_owned();
+    let differs = move || FolderId::of(&home).is_ok_and(|here| here != was);
+    within(PAUSE, differs) == Some(true)
+}
+
+/// The data folder has changed, so everything begins once more: the new one has its own keys,
+/// crew numbers and accounts, and what the owner has said about folders is its own too. After a
+/// second change nothing is started.
+fn start_over(retried: &mut bool) -> Result<(), Stopped> {
+    if *retried {
+        return Err(format!("{FOLDER_CHANGED}\nNothing was started.").into());
+    }
+    *retried = true;
+    Ok(())
 }
 
 /// Why nobody is signed on.
@@ -432,34 +450,47 @@ fn sign_on(
     named: &Named,
     follow: &mut Follow,
     most: Duration,
-    crew: &mut Option<crate::client::RunCrew>,
     runs_on: &mut Option<RunsOn>,
 ) -> Result<(), Trouble> {
     let until = Instant::now() + longest(BEFORE, "NON_TEST_BEFORE");
     let name = named.name.clone();
     let started = Instant::now();
     let late = || Trouble::Later(NO_ANSWER.into());
+    // Even the first look at the disk can outlast our wait.
+    follow.crew = client.crew.clone();
+    follow.folder = client.folder;
     let (mut client, local) = within(most, move || {
         let key = client.local_crew_key(&name);
         (client, key)
     })
     .ok_or_else(late)?;
-    follow.key = local;
+    if matches!(local, Err(ClientError::FolderChanged)) {
+        return Err(Trouble::Changed);
+    }
+    let missing = matches!(local, Ok(None)) && client.crew.is_some();
+    follow.key = local.ok().flatten();
     follow.folder = client.folder;
     let place = &mut follow.place;
-    *crew = client.crew.clone();
+    follow.crew = client.crew.clone();
     let name = named.name.clone();
     let left = || most.saturating_sub(started.elapsed());
-    let (mut client, who) = within(left(), move || {
-        let who = client.sign_in(Some(&name), Duration::ZERO);
-        (client, who)
-    })
-    .ok_or_else(late)?;
-    *crew = client.crew.clone();
-    if who.map_err(trouble)? != SignedIn::Crew {
+    // A missing number already rules out a start. Only retirement is still in question.
+    let who = if missing {
+        SignedIn::Unknown
+    } else {
+        let (back, who) = within(left(), move || {
+            let who = client.sign_in(Some(&name), Duration::ZERO);
+            (client, who)
+        })
+        .ok_or_else(late)?;
+        client = back;
+        follow.crew = client.crew.clone();
+        who.map_err(trouble)?
+    };
+    if who != SignedIn::Crew {
         let here = place.clone();
         let name = named.name.clone();
-        let by_name = crew.is_none();
+        let by_name = follow.crew.is_none();
         let (retired_name, left_out) = within(left(), move || {
             let retired = client.retired(&here, &name);
             let left_out = if retired.is_none() && by_name {
@@ -475,7 +506,7 @@ fn sign_on(
             failed.message.push_str("\nNothing was started.");
             return Err(Trouble::Stop(failed.into()));
         }
-        if crew.is_some() {
+        if follow.crew.is_some() {
             return Err(Trouble::Stop(
                 format!("{}\nNothing was started.", crate::client::LOST_NUMBER).into(),
             ));

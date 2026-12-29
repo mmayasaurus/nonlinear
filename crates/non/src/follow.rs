@@ -26,7 +26,7 @@ use nix::unistd::{close, setsid};
 use nonlinear_wire::{FolderId, NameCounts, Op, Place, Report, SettingsOf};
 use serde::{Deserialize, Serialize};
 
-use crate::client::{Client, ClientError, WAIT, named_home};
+use crate::client::{Client, ClientError, RunCrew, WAIT, named_home};
 use crate::hook::within;
 use crate::new_folder::InFile;
 use crate::output::{To, What, print};
@@ -60,12 +60,16 @@ pub(crate) struct Follow {
     pub(crate) folder: Option<FolderId>,
     /// Passed only on the pipe with the place. Never look up a new owner of the old name.
     pub(crate) key: Option<String>,
+    /// A run can know its number before its key file is there.
+    pub(crate) crew: Option<RunCrew>,
     /// Where the run is, and what it is called.
     pub(crate) place: Place,
     /// Whether `non run` could sign on. If not, this does once it can.
     pub(crate) signed_on: bool,
-    /// The name is from the file of a folder, and the owner hasn't said yet that it counts there.
-    /// Until they have, there is no key, and nobody is signed on.
+    /// The name is from the file of a folder, and the owner hadn't said yet that it counts there.
+    /// Until they have, there is no key and no data folder for it, and nobody is signed on. It
+    /// stays here until this has signed on, so that each try asks again: Nonlinear can go back to
+    /// a backup before that, and what the owner has said is that of the backup then.
     #[serde(default)]
     pub(crate) waits_for: Option<InFile>,
     /// How often it says that the program runs, in milliseconds.
@@ -77,6 +81,7 @@ impl Follow {
         Follow {
             folder: None,
             key: None,
+            crew: None,
             place: place.clone(),
             signed_on: false,
             waits_for: None,
@@ -121,6 +126,14 @@ impl Follow {
 
     fn say_to(&mut self, mut client: Client, op: Op, wait: Duration) -> Result<(), ClientError> {
         // Only the launcher can look up a key by name. By now that name may be taken.
+        if self.key.is_none()
+            && let Some(crew) = &self.crew
+        {
+            client.folder = Some(crew.0);
+            client.bind(crew.clone());
+            self.key = client.local_crew_key(&crew.2)?;
+            self.folder = client.folder;
+        }
         client.run_key = Some(self.key.clone().ok_or(ClientError::NotRunning)?);
         client.folder = self.folder;
         let mut place = self.place.clone();
@@ -156,10 +169,14 @@ impl Follow {
                 Err(ClientError::Refused(no)) => no.stand_down.is_some(),
                 Err(_) => false,
             };
+            if self.signed_on {
+                self.waits_for = None;
+            }
         }
         // The yes can have come since the last look, and the program's own hooks have signed on.
-        self.may_sign_on();
-        let _ = self.say(Op::Run(Report::Ended), WAIT);
+        if self.may_sign_on() {
+            let _ = self.say(Op::Run(Report::Ended), WAIT);
+        }
     }
 
     /// Whether anything keeps it from signing on. If the owner had to say yes to the name first,
@@ -170,17 +187,18 @@ impl Follow {
             return true;
         };
         let Some((key, folder)) = self.key_after_a_yes(file) else {
+            self.key = None;
+            self.folder = None;
             return false;
         };
         self.key = Some(key);
         self.folder = folder;
-        self.waits_for = None;
         true
     }
 
     fn key_after_a_yes(&self, file: &InFile) -> Option<(String, Option<FolderId>)> {
+        // Whichever data folder is there by now: its own yes counts, and its own key.
         let mut client = Client::hurried(named_home()?, PATIENCE);
-        client.folder = self.folder;
         client.sign_in(None, Duration::ZERO).ok()?;
         if file.counts(&mut client, &self.place).ok()? != NameCounts::Yes {
             return None;

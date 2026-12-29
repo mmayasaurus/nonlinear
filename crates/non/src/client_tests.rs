@@ -7,11 +7,8 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::{Client, ClientError, SignedIn};
+use crate::fake::{self, Answer, Fake, Seen};
 use crate::from_where::{Attachable, look};
-use fake::{Answer, Fake, Seen};
-
-#[path = "../tests/common/fake.rs"]
-mod fake;
 
 const SHORT: Duration = Duration::from_millis(600);
 const LONG: Duration = Duration::from_secs(5);
@@ -251,6 +248,49 @@ fn numbered_home(dir: &TempDir) -> PathBuf {
     fs::write(home.join("keys.json"), keys.to_string()).unwrap();
     fs::write(home.join("read.key"), "key-to-read").unwrap();
     home
+}
+
+#[test]
+fn a_stop_after_the_key_was_found_is_a_change_only_if_the_lock_goes_too() {
+    let dir = home();
+    let home = dir.path();
+    let _server = Fake::on(home, |_| Answer::ok(Value::Null));
+    let mut client = Client::new(home.into());
+    client.sign_in(None, LONG).unwrap();
+    assert!(client.local_crew_key("agent-a").unwrap().is_some());
+
+    // A normal stop takes only the server's file away.
+    fs::rename(home.join("server.json"), home.join("before")).unwrap();
+    let sign_in = |client: &mut Client| client.sign_in(Some("agent-a"), Duration::ZERO);
+    assert!(matches!(sign_in(&mut client), Err(ClientError::NotRunning)));
+    fs::rename(home.join("nonlinear.lock"), home.join("old")).unwrap();
+    let answer = sign_in(&mut client);
+    assert!(
+        matches!(answer, Err(ClientError::FolderChanged)),
+        "{answer:?}"
+    );
+}
+
+#[test]
+fn a_run_keeps_its_number_while_the_folder_cant_be_read() {
+    let dir = TempDir::new().unwrap();
+    let home = numbered_home(&dir);
+    let fake = Fake::on(&home, |_| Answer::ok(Value::Null));
+    let mut client = Client::new(home.clone());
+    client.bind((fake.file.folder, 1, "AGENT-A".into()));
+    let lock = home.join("nonlinear.lock");
+    let away = home.join("away");
+    fs::rename(&lock, &away).unwrap();
+    let local = client.local_crew_key("agent-a");
+    fs::rename(&away, &lock).unwrap();
+    let keys = json!({
+        "crew:1":"AGENT-B", "AGENT-B":"key-of-a",
+        "crew:2":"AGENT-A", "AGENT-A":"other"
+    });
+    fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+    client.sign_in(Some("agent-a"), LONG).unwrap();
+    assert_eq!(client.signed_key().as_deref(), Some("key-of-a"));
+    assert!(local.is_err());
 }
 
 fn rejected() -> Answer {

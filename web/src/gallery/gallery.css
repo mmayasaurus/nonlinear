@@ -183,6 +183,59 @@
     height: 360px;
   }
 
+  /* Every icon in every set. As wide as they all are: it is made to be one picture. */
+  .icon-sheets {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    width: max-content;
+    padding: 18px;
+  }
+
+  .icon-sheet {
+    padding: 18px;
+    border-radius: 12px;
+    background: var(--panel);
+    color: var(--ink);
+  }
+
+  .icon-sheet-row {
+    display: grid;
+    grid-template-columns: 158px;
+    grid-auto-columns: 30px;
+    grid-auto-flow: column;
+    align-items: center;
+    justify-items: center;
+    height: 32px;
+
+    > small,
+    > :first-child {
+      justify-self: start;
+      font-size: 13px;
+    }
+  }
+
+  /* From below to above, over the column of each. */
+  .icon-sheet-names {
+    align-items: end;
+    height: 74px;
+    margin: 0 12px 6px;
+    color: var(--mut);
+    font-size: 13px;
+
+    > span {
+      rotate: 180deg;
+      writing-mode: vertical-rl;
+    }
+  }
+
+  .icon-sheet-ground {
+    margin-bottom: 8px;
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+
   /* As high as one line, whatever it says: nothing below may move. */
   .gallery-heard {
     overflow: hidden;

@@ -52,7 +52,7 @@ const crew: CrewView[] = (
   [
     ['agent-a', 'sheep-white'], ['agent-b', 'sheep-four-horns'], ['agent-c', 'skein-yellow'], ['agent-d', 'spindle-blue'], ['agent-e', 'sheep-cream'],
   ] as const
-).map(([name, portrait], id) => ({ id, name, portrait, family: 'claude', strengths: '', account: null, teams: [], teams_in_trash: [] }))
+).map(([name, portrait], id) => ({ id, name, portrait, family: 'claude', strengths: '', account: null, teams: [], teams_in_trash: [], on_shift: true }))
 
 const statuses = [
   ['todo', 'To do'], ['progress', 'In progress'], ['review', 'In review'], ['merged', 'Needs a check'], ['done', 'Done'],
@@ -400,9 +400,9 @@ const projects = [claims, project(2, 'Phone app', 'rev'), project(3, 'Look and f
 const row = (n: number, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id: `TST-${String(n)}`, team: 'TST', title, status: 1, status_kind: 'todo', priority: 3, type: null, area: null, project: 1,
   parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0,
-  due_on: null, order: n, outside: false, created_at: now - 9 * DAY, updated_at: now - HOUR, finished_at: null, ...more,
+  due_on: null, order: n, outside: false, created_at: now - 9 * DAY, updated_at: now - HOUR, created_by: OWNER, finished_at: null, ...more,
 })
-const has = (name: string) => ({ crew: name, kind: 'work', since: now - HOUR, last_heard: now - 2 * MIN, running_quiet: false })
+const has = (name: string) => ({ crew: name, kind: 'work', since: now - HOUR, last_heard: now - 2 * MIN, running_quiet: false, ends_at: now + 28 * MIN })
 const late = dayOf(now - 2 * DAY)
 const finishedAt = (at: number) => ({ status_kind: 'done', finished_at: at })
 const rows: IssueRow[] = [

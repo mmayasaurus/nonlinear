@@ -1085,6 +1085,12 @@ fn a_change_that_is_under_way_is_in_the_backup_of_now() {
         });
         let soon = Duration::from_millis(300);
         assert!(is_said.recv_timeout(soon).is_err(), "it didn't wait");
+        // On a busy Mac it can take longer than that until going back has asked at all.
+        let since = Instant::now();
+        while !store.is_going_back() {
+            assert!(since.elapsed() < Duration::from_secs(120), "it never asked");
+            thread::sleep(Duration::from_millis(2));
+        }
         // It waits for its turn, and going back has asked first.
         let waits = s.spawn(|| store.add_team(&owner_ctx(), "LATE", "Late"));
         thread::sleep(soon);
@@ -1113,7 +1119,7 @@ fn name_counts(p: &Place, folder: &str) -> NameCounts {
         settings: None,
     };
     p.store
-        .name_in_folder("agent-a", Path::new(folder), None, &from)
+        .name_in_folder("agent-a", Path::new(folder), None, false, &from)
         .unwrap()
 }
 

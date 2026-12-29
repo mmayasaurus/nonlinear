@@ -407,6 +407,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         }]),
         OwnerOp::CallOwner {
             name: Some("Skipper".into()),
+            from: Some(None),
         },
         OwnerOp::JoinLabels {
             from: 1,
@@ -736,6 +737,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 name: "agent-b".into(),
                 folder: "/work/new".into(),
                 repo: Some("/work/repo/.git".into()),
+                repo_unknown: false,
             },
             true,
         ),
@@ -3158,7 +3160,12 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::LookAtFolder { .. }
         | WindowOp::ShowBackups
         | WindowOp::ShowFromBefore { .. }
-        | WindowOp::BeforeGoingBack { .. } => false,
+        | WindowOp::BeforeGoingBack { .. }
+        | WindowOp::Alike { .. }
+        | WindowOp::TimeSpent { .. }
+        | WindowOp::AsText { .. }
+        | WindowOp::Brain { .. }
+        | WindowOp::HasEvent(_) => false,
     }
 }
 

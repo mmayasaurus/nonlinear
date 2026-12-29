@@ -69,6 +69,7 @@ mod next;
 mod notices;
 mod overlaps;
 mod owner_name;
+mod pages;
 mod people;
 mod prefs;
 mod project_lines;
@@ -78,6 +79,7 @@ mod pull_ids;
 mod pull_moves;
 mod pull_text;
 mod pulls;
+mod reads;
 mod relations;
 mod remains;
 mod replies;
@@ -167,6 +169,8 @@ pub use nonlinear_wire::{
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
+// What the screens read beside the rows.
+pub use nonlinear_wire::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
 pub use nonlinear_wire::{Filed, Had, Joining, NewFile};

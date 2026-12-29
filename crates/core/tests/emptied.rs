@@ -394,7 +394,7 @@ fn a_folder_that_was_asked_about_goes_with_the_issue_that_it_is_called_like() {
         let repo = repo.map(|repo| PathBuf::from(repo.replace('*', &branch)));
         let from = said(&b, "elsewhere");
         b.store
-            .name_in_folder("agent-a", &folder, repo.as_deref(), &from)
+            .name_in_folder("agent-a", &folder, repo.as_deref(), false, &from)
             .unwrap()
     };
     let folders = || b.store.name_folders().unwrap().folders;
@@ -474,6 +474,7 @@ fn a_question_about_a_folder_keeps_its_name_when_a_file_is_removed_that_was_call
         "agent-a",
         Path::new("/work/there"),
         None,
+        false,
         &said(&b, "elsewhere"),
     );
     assert_eq!(asked.unwrap(), NameCounts::Asked);

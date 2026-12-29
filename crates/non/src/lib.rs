@@ -6,6 +6,9 @@ mod client;
 mod commands;
 mod edit;
 mod ending;
+#[cfg(test)]
+#[path = "../tests/common/fake.rs"]
+mod fake;
 mod follow;
 mod from_where;
 mod hook;
@@ -22,8 +25,6 @@ mod output;
 mod place;
 mod run;
 mod save;
-mod show;
-mod time;
 mod tools;
 mod word;
 mod words;

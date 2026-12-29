@@ -20,13 +20,17 @@ const show = (page: Page, place: string, texts: string[]) =>
       const event = (detail: object | null) => window.dispatchEvent(new CustomEvent('gallery-place', { detail }))
       const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
       const over = () => document.querySelector('.pop, .veil, .toast') !== null
+      // The page draws a change when it gets to it, and on a slow computer two of them at once. Then
+      // a part would stay from the last time, and one that takes the focus as it comes wouldn't.
+      const holds = (many: number) => (document.querySelector('main')?.childElementCount ?? many) === many
       event(null)
       // What was open fades out.
       do await picture()
-      while (over())
+      while (over() || !holds(0))
       const began = performance.now()
       event({ place, texts })
-      await picture()
+      do await picture()
+      while (!holds(texts.length))
       const took = Math.round(performance.now() - began)
       const read = () => {
         const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)

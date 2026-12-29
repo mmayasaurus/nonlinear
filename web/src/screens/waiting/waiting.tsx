@@ -4,7 +4,6 @@ import { Icon } from '../../icons/icon.tsx'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
 import { Lasting, useClock, When, when } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
-import type { Draft } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
@@ -12,10 +11,9 @@ import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { answerOnItsWay, checkOnItsWay } from '../../parts/on-its-way.ts'
-import { askKey, askOfDraft, Question, questionOf } from '../../parts/question.tsx'
+import { askKey, Question, questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { checkKey, checkOfDraft, OnlyYou, Verdict } from '../../parts/verdict.tsx'
-import { YouWereWriting } from '../../parts/you-were-writing.tsx'
+import { checkKey, OnlyYou, Verdict } from '../../parts/verdict.tsx'
 import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -28,6 +26,7 @@ import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneG
 import type { FromStore } from '../panes/store.ts'
 import { asOneLine, lastOf } from '../said/folders.ts'
 import { ASKED, FolderAsk, isAboutFolder, WhichFolder } from './folder.tsx'
+import { Lost } from './lost.tsx'
 import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
 import './waiting.css'
 
@@ -95,7 +94,7 @@ export function Waiting(props: WaitingProps) {
     if (answer !== null && answer !== shown.ask.answer) setAgain(askKey(shown.ask))
   }
   const isAgain = shown?.kind === 'over' && askKey(shown.ask) === again
-  const lost = <Lost {...props} again={isAgain ? shown.ask.id : null} />
+  const lost = <div className="pane-lost"><Lost {...props} again={isAgain ? shown.ask.id : null} /></div>
   const list = useRef<PaneListRef>(null)
   /** Where the focus goes when what is open goes away with the focus in it: to the next one
       that waits. It isn't opened by that. The last way out is the page. */
@@ -178,53 +177,6 @@ function Gone() {
     <Quiet>
       <Empty title="This doesn’t wait for you any more.">Choose something else at the left.</Empty>
     </Quiet>
-  )
-}
-
-/** The one key for a draft of any issue: what it is about, and its name there. */
-const lostKey = (about: string, name: string) => JSON.stringify([about, name])
-
-/** Every answer and every word about a check whose place isn't on the page any more: the
-    question was answered by somebody else or is gone, the check is over. A draft is only ever
-    shown by its own field, so without this nobody could read such words again. */
-function Lost({ asks, checks, knowsAll, again, useAllDrafts, useUnsaved, write }: WaitingProps & { again: number | null }) {
-  const all = useAllDrafts()
-  const unsaved = useUnsaved()
-  const drafts: Record<string, Draft> = Object.fromEntries(all.map(({ about, name, from, text }) => [lostKey(about, name), { from, text }]))
-  const gone = (key: string, { text }: Draft) => {
-    if (!knowsAll) return null
-    const [about = '', name = ''] = JSON.parse(key) as string[]
-    const id = askOfDraft(name)
-    if (id !== null) {
-      const ask = asks.find((one) => one.id === id)
-      // An open one has its field. So has one that an agent answered without saying how, and
-      // one that is being answered again.
-      if (ask && (id === again || ask.answered_at === null || saidNothing(ask))) return null
-      // The very words that are on their way aren't over: they may be the answer in a moment.
-      if (answerOnItsWay(unsaved, id)?.answer === text.trim()) return null
-      return ask ? `as an answer to “${questionOf(ask.question).asked}”, which is over` : `as an answer to a question about ${about} that isn’t here any more`
-    }
-    const check = checkOfDraft(name)
-    if (check === null) return null
-    const issue = checks.find((one) => one.id === about)
-    if (issue && finished(issue).finishedAt === check.finishedAt) return null
-    return `${check.kind === 'check' ? 'what you saw' : 'what is missing'}, at a check of ${about} that is over`
-  }
-  const to = (key: string, text: string | null) => {
-    const [about = '', name = ''] = JSON.parse(key) as string[]
-    write(about, name, text)
-  }
-  return (
-    <div className="pane-lost">
-      <YouWereWriting
-        drafts={drafts}
-        gone={gone}
-        write={to}
-        throwAway={(key) => {
-          to(key, null)
-        }}
-      />
-    </div>
   )
 }
 

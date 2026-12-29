@@ -1,10 +1,15 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, mpsc};
+use std::time::Duration;
 
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::{InFile, repository_at};
+use super::{InFile, begin, look_for, repository_at};
+use crate::client::Client;
+use crate::fake::{Answer, Fake};
 use crate::identity::{Named, Source};
 use crate::place::place_tests::{folder, git, repository};
 
@@ -102,6 +107,82 @@ fn what_is_no_repository_of_its_own_says_nothing() {
     let whole = top.to_str().unwrap();
     git(&around, &["submodule", "--quiet", "add", whole, "part"]).unwrap();
     assert_eq!(repository_at(&around.join("part")), None);
+}
+
+#[test]
+fn a_command_gives_git_longer_than_a_hook_and_tests_can_allow_more() {
+    let allowed = crate::hook::longest(Duration::ZERO, "NON_TEST_LONGEST");
+    assert_eq!(look_for(false), Duration::from_millis(1500).max(allowed));
+    assert_eq!(look_for(true), Duration::from_millis(250).max(allowed));
+}
+
+/// A pipe wouldn't wait here: looking at it doesn't open it, and line_in skips it.
+#[test]
+fn a_slow_repository_leaves_the_question_for_the_folder_alone() {
+    let path = Path::new("/work/.fleet-agent");
+    let named = Named {
+        name: "agent-a".into(),
+        source: Source::File(path.into()),
+    };
+    let (release, wait) = mpsc::channel::<()>();
+    let file = InFile::from_file(&named, Duration::from_millis(50), move |folder| {
+        let _ = wait.recv();
+        Some(folder.join(".git"))
+    })
+    .unwrap();
+    assert_eq!(file.repo, None);
+    assert_eq!(file.path(), path);
+    assert_eq!(file.name, "agent-a");
+    // Another tool in the same folder mustn't leave a second thread behind.
+    let again = InFile::from_file(&named, Duration::from_secs(60), |folder| {
+        Some(folder.join(".git"))
+    })
+    .unwrap();
+    assert_eq!(again.repo, None);
+    // Both calls must tell the server that git could still say which repository it is.
+    let home = TempDir::new().unwrap();
+    fs::write(home.path().join("read.key"), "read").unwrap();
+    let fake = Fake::on(home.path(), |_| Answer::ok(json!("no")));
+    let mut client = Client::new(home.path().into());
+    client.sign_in(None, Duration::from_secs(60)).unwrap();
+    let place = crate::place::of_a_hook(home.path(), "test", "run-1").unwrap();
+    let plain = InFile::of(&Named {
+        name: "agent-a".into(),
+        source: Source::File(home.path().join(".fleet-agent")),
+    })
+    .unwrap();
+    for found in [file, again, plain] {
+        found.counts(&mut client, &place).unwrap();
+    }
+    let sent: Vec<_> = fake
+        .asked()
+        .iter()
+        .map(|seen| {
+            let op = &seen.json()["op"]["name_in_folder"];
+            assert!(op["repo"].is_null());
+            op["repo_unknown"].clone()
+        })
+        .collect();
+    assert_eq!(sent, [json!(true), json!(true), Value::Null]);
+    drop(release);
+}
+
+#[test]
+fn four_stuck_folders_are_as_many_as_one_process_will_wait_for() {
+    // Keep these apart from the looks of other tests.
+    let looking = Mutex::default();
+    let mut held = Vec::new();
+    for n in 0..4 {
+        let folder = PathBuf::from(format!("/folder-{n}"));
+        held.push(begin(&folder, &looking).unwrap());
+    }
+    let next = Path::new("/another");
+    assert!(begin(next, &looking).is_none());
+    held.pop();
+    let last = begin(next, &looking).unwrap();
+    assert!(begin(next, &looking).is_none());
+    drop(last);
+    assert!(begin(next, &looking).is_some());
 }
 
 #[test]

@@ -24,6 +24,14 @@ enum Step {
     Undo(usize),
 }
 
+fn text(issue: &IssueView, field: Field) -> &String {
+    match field {
+        Title => &issue.title,
+        Description => &issue.description,
+        _ => unreachable!(),
+    }
+}
+
 fn walk(b: &Bench, steps: &[Step]) -> IssueView {
     let mut new = common::new_issue("Own title");
     new.description = "Own description".into();
@@ -35,14 +43,13 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
     }
     let mut events = Vec::new();
     let mut stands = vec![false; steps.len()];
+    let mut marks = Vec::new();
+    let mut marked_words = vec![None; steps.len()];
+    let mut had_outside_words = false;
     let mut issue = b.store.view_issue(&id).unwrap();
     for (n, step) in steps.iter().enumerate() {
         let edit = |field, outside, to: String| {
-            let from = if field == Title {
-                &issue.title
-            } else {
-                &issue.description
-            };
+            let from = text(&issue, field);
             let edit = change(field, json!(from), json!(to));
             b.store
                 .edit_issue(&owner_ctx(), &id, &[edit], Default::default(), outside)
@@ -96,22 +103,56 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
                 .events
             }
         };
+        let before = issue;
+        issue = b.store.view_issue(&id).unwrap();
+        // A repeat is a new confirmation once the field has changed.
+        marks.retain(|&(field, _)| text(&before, field) == text(&issue, field));
+        let marked = match *step {
+            Mark | Priority { outside: true } => Some(Title),
+            MarkAndLabel => Some(Description),
+            Outside(field) => Some(field),
+            _ => None,
+        };
+        if let Some(field) = marked
+            && (!made.is_empty() || !marks.iter().any(|&(f, at)| f == field && stands[at]))
+        {
+            // Confirming another field alone gives no event number to take back.
+            marks.push((field, n));
+            marked_words[n] = Some((field, text(&issue, field).clone(), false));
+            stands[n] = true;
+        }
         if let Some(&event) = made.first() {
             // Each undo reverses its parent. The latest step on any branch
             // decides whether the original edit stands.
             events.push((event, decision));
-            stands[decision.0] = decision.1;
+            let (root, held) = decision;
+            stands[root] = held;
+            if let Some((field, words, returns)) = &mut marked_words[root] {
+                // Only a mark taken back while other words were there follows its words back.
+                *returns = !held && text(&issue, *field) != words;
+            }
         }
-        let outside = steps.iter().zip(&stands).any(|(step, &held)| {
+        // Check this undo even if it wrongly reported that nothing changed.
+        let outside = steps.iter().enumerate().any(|(at, step)| {
+            let held = if at == decision.0 {
+                decision.1
+            } else {
+                stands[at]
+            };
             held && matches!(
                 step,
                 Outside(_) | Mark | MarkAndLabel | Priority { outside: true }
             )
         });
-        issue = b.store.view_issue(&id).unwrap();
-        let words = issue.title.starts_with("OUT ") || issue.description.starts_with("OUT ");
-        // With only marks and no outside words, the warning must also go away.
-        if outside || words || !steps[..=n].iter().any(|s| matches!(s, Outside(_))) {
+        let words = issue.title.starts_with("OUT ")
+            || issue.description.starts_with("OUT ")
+            || marked_words
+                .iter()
+                .flatten()
+                .any(|(field, words, returns)| *returns && text(&issue, *field) == words);
+        had_outside_words |= words;
+        // Until outside words have appeared, undoing all the marks must clear the warning.
+        if outside || words || !had_outside_words {
             assert_eq!(issue.outside, outside || words, "{:?}", &steps[..=n]);
         }
     }
@@ -194,6 +235,63 @@ fn redoing_the_label_alone_restores_its_warning() {
     );
     assert_eq!(issue.labels, ["bug"]);
     assert!(issue.outside);
+}
+
+#[test]
+fn a_mark_taken_back_before_the_words_change_stays_off() {
+    let b = Bench::quick();
+    for (mark, field) in [(Mark, Title), (MarkAndLabel, Description)] {
+        let issue = walk(&b, &[mark, Undo(0), Own(field), Undo(2)]);
+        assert!(!issue.outside);
+    }
+}
+
+#[test]
+fn taking_back_a_mark_depends_on_which_words_are_there() {
+    let b = Bench::quick();
+    for (mark, field) in [(Mark, Title), (MarkAndLabel, Description)] {
+        let issue = walk(&b, &[mark, Own(field), Undo(1), Undo(0)]);
+        assert!(!issue.outside);
+        let issue = walk(&b, &[mark, Own(field), Undo(0), Undo(1)]);
+        assert!(issue.outside);
+    }
+}
+
+#[test]
+fn the_last_time_a_mark_was_taken_back_decides() {
+    let b = Bench::quick();
+    for (mark, field) in [(Mark, Title), (MarkAndLabel, Description)] {
+        let issue = walk(&b, &[mark, Own(field), Undo(0), Undo(2), Undo(1), Undo(0)]);
+        assert!(!issue.outside);
+        let issue = walk(&b, &[mark, Undo(0), Undo(1), Own(field), Undo(0), Undo(3)]);
+        assert!(issue.outside);
+    }
+}
+
+#[test]
+fn undoing_another_mark_keeps_the_warning_on_returned_words() {
+    let issue = walk(
+        &Bench::quick(),
+        &[
+            Mark,
+            Own(Title),
+            Undo(0),
+            Undo(1),
+            Outside(Description),
+            Undo(4),
+        ],
+    );
+    assert_eq!(issue.title, "Own title");
+    assert!(issue.outside);
+}
+
+#[test]
+fn undo_only_brings_back_a_mark_on_the_text_that_returns() {
+    let b = Bench::quick();
+    for field in [Title, Description] {
+        let issue = walk(&b, &[MarkAndLabel, Own(field), Undo(0), Undo(1)]);
+        assert_eq!(issue.outside, field == Description);
+    }
 }
 
 #[test]

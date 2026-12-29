@@ -216,8 +216,8 @@ interface MemberProps {
   menu: ReactNode
 }
 
-function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, isPaid, menu }: MemberProps) {
-  const { words, color } = doingNow(work, on_shift)
+function Member({ member: { crew, last_heard, work }, href, isChosen, isPaid, menu }: MemberProps) {
+  const { words, color } = doingNow(work, crew.on_shift)
   const isLoud = color !== 'ink' && color !== 'mut'
   // On the ground of the one that is chosen some colors would be hard to read.
   const now = { color: `var(--${isChosen && color !== 'mut' ? 'ink' : color})` }
@@ -245,7 +245,7 @@ function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, 
           )}
         </span>
         <span className="crew-heard">
-          {last_heard === null ? 'Not yet' : on_shift ? <HeardAt at={last_heard} begins /> : <When at={last_heard} />}
+          {last_heard === null ? 'Not yet' : crew.on_shift ? <HeardAt at={last_heard} begins /> : <When at={last_heard} />}
         </span>
       </Leads>
       <span className="crew-more">{menu}</span>
