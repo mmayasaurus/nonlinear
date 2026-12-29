@@ -528,6 +528,9 @@ test.describe('Waiting on you', () => {
     const page = await openWindow({ path: '/waiting' })
     await expect(number(page)).toHaveText('1')
     await expect(opened(page)).toContainText('There\'s no second backup folder yet')
+    await expect(opened(page).getByRole('button', { name: 'Choose a folder…' })).toBeVisible()
+    // The preferences are there, and their page about the backups isn't yet. So no way leads to it.
+    await expect(opened(page).getByRole('link', { name: 'Look at the backups' })).toHaveCount(0)
     await expect(opened(page).getByRole('textbox')).toHaveCount(0)
     await expect(button(page, 'Choose a folder…')).toBeVisible()
     await button(page, 'Close it for now').click()

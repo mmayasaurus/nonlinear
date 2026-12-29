@@ -19,8 +19,9 @@ export interface AroundAScreen {
   instead: boolean
   /** Takes the keys for a screen, and gives back what lets go of them. */
   takeKeys: (keys: ScreenKeys) => () => void
-  /** Whether a line of the list of screens has its screen: by its address, such as `/new`. */
-  isBuilt: (address: string) => boolean
+  /** Whether a line of the list of screens has its screen: by its address, such as `/new`. `page`:
+      and this page of it. */
+  isBuilt: (address: string, page?: string) => boolean
   /** The prefix of the team that the sidebar shows. Nothing if there is none. */
   team: string | undefined
 }
@@ -35,13 +36,13 @@ function useAround(): AroundAScreen {
 
 /** Says whether another screen is there yet, by its address in ../all.ts. A link to one that isn't
     built would lead nowhere, so a screen shows no such link. It shows by itself once that line has
-    its screen.
+    its screen. A screen can be there before all of its pages are: name the page too.
 
     ```tsx
     const isBuilt = useIsBuilt()
     const history = isBuilt('/issue/:issue/history') ? addressOf('/issue/:issue/history', { issue }) : null
     ``` */
-export function useIsBuilt(): (address: string) => boolean {
+export function useIsBuilt(): AroundAScreen['isBuilt'] {
   return useAround().isBuilt
 }
 

@@ -753,7 +753,8 @@ props. The built component asks for nothing by itself, so the gallery can still 
 made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a real server.
 
 - **A way to a screen that isn't built yet** shows nowhere: `useIsBuilt()('/new')` says whether it
-  is, and the prop for it is optional. It comes by itself once that line has its screen.
+  is, and the prop for it is optional. It comes by itself once that line has its screen. If the link
+  leads to one page of a screen, name that too: `isBuilt('/preferences/:page?', 'backups')`.
 - **After a change:** `useUndoing()` from `./shell/undoing.tsx`. `changed(text, events, issues, note)`
   says it with an "Undo", for whatever doesn't show where it was pressed. `undo(event, together)` is for a
   line of the history, and asks first if it takes back more than that line says.

@@ -314,7 +314,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       if (keys.current === mine) keys.current = undefined
     }
   }, [])
-  const isThere = useCallback((of: string) => built.some((line) => line.address === of), [built])
+  const isThere = useCallback((of: string, page?: string) => built.some((line) => line.address === of && (page === undefined || page in (line.pages ?? {}))), [built])
   const instead = address.came === 'instead'
   const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, instead, takeKeys, isBuilt: isThere, team }), [below.entry, instead, takeKeys, isThere, team])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
