@@ -36,7 +36,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Many issues from one pasted list | 9h, Task 3. Out of pasted notes: 6a |
 | An issue with sub-issues becomes a project | 9h, Task 27 |
 | Quiet issues close by themselves; a parent closes with its last sub-issue, or the other way round | Two recipes in 9b, off at first: once a month a list of quiet ones (Task 5), and a parent whose last part has ended goes to "Needs a check" (Task 2). Closing by itself, and what becomes of open parts: 9h, Task 29, off at first too |
-| A link that opens a new issue with fields filled in | 9e |
+| A link that opens a new issue with fields filled in | 9e, Task 11. It proposes team, project, labels, priority and estimate, never an owner or a status |
 
 ## Views and getting around
 
@@ -115,7 +115,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Connecting outside tools to agents (MCP connectors) | [Tools and skills](superpowers/plans/2026-12-27-tools-and-skills.md), part B |
 | A built-in agent to talk to | 6a, as the orchestrator's chat |
 | Skills: a chat that went well is saved as a way of working, for you or for a team | Skills: the same plan, part C. Making one from a chat: 9h, Task 26 |
-| Instructions for agents: for everything, for a team, for one person | For a project 1b, as "How to work here". For everything, a team and one agent: 6c. For a second person: with 9f |
+| Instructions for agents: for everything, for a team, for one person | For a project 1b, as "How to work here". For everything, a team and one agent: 6c. For a second person: 9f, Task 7e |
 | A summary of a long discussion, with its sources | 9h, Task 17 |
 | Workbench: running several coding agents side by side | 12b |
 | Opening an issue in your own coding tool, with the prompt filled in and your own words around it; copying it as a prompt; a link or a script of your own | 9h, Task 19. `non start` (3) makes the branch and the folder |
@@ -174,25 +174,25 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Feature | Stage |
 |---|---|
 | Workspace and teams | 1a |
-| Team pages, sub-teams (five levels in Linear, as many as you like here), private teams, sharing one issue from a private team, retired teams | 9f. Beyond Linear: sharing everything, one project, or one page, file, canvas, room or chat with people who have a Nonlinear of their own |
+| Team pages, sub-teams (in Linear one level on Business and five on Enterprise, as many as you like here), private teams, sharing one issue from a private team, retired teams | 9f. Beyond Linear: sharing everything, one project, or one page, file, canvas, room or chat with people who have a Nonlinear of their own |
 | Copying a team's settings, announcements | 9h, Tasks 11 and 16. As a file: 13, Task 10 |
 | Members, roles, team owners, invitations, guests | 9f. Agents as crew 1a. The owner is whoever has the Mac, so there is no role for that |
 | Audit log | Recorded from 1a, its own page 9f |
 | Sign-in methods, single sign-on (SAML), automatic accounts (SCIM), domain claiming, address limits | 9f: a company's account by OpenID Connect (Task 14), and people who come and go with it (Task 15). SAML goes through a free program in between, and SCIM only if a group can't do without it. **Left out:** claiming a domain, because it only keeps companies apart that share one service, and here everybody has a copy of their own; and limits by internet address, because each device has a key that can't be copied out, and a wrong list would lock out your own phone |
-| Approving outside apps | 9e |
+| Approving outside apps | 9e, Tasks 3 and 6: only you connect one, and an agent can ask you to |
 | Signing in to the MCP server through a company's own service | Not needed on your own Mac: `non mcp` has a key for each agent, and nobody signs in. For a company with a home on a server: 9h, Task 37 |
 | API keys, public API, webhooks | 9e |
 | Export: everything, a list as a table file (CSV), an issue as PDF | 9e. Backups 1a. Beyond Linear: one project, page or chat as a locked file for another Nonlinear, 9e |
-| Importers: Linear, GitHub Issues, Jira, Asana, Shortcut, command line | Linear 1c, the rest 9e |
+| Importers: Linear, GitHub Issues, Jira, Asana, Shortcut, command line | Linear 1c, the rest 9e, as a page in the window. No command is planned for it |
 
 ## Connections to other services
 
 | Service | Stage |
 |---|---|
-| GitHub, including company versions | 3; company versions 9e |
-| GitLab, Origin | 9e |
+| GitHub, including company versions | 3; company versions 9e, Task 15c |
+| GitLab, Origin | GitLab 9e. Origin later in 9e, because it is still a beta that may change |
 | Slack, Discord, Microsoft Teams | 9e |
-| A Slack channel for each project, an agent that takes requests in Slack | Notices for each project, then issues from a message: 9e, Task 15. A channel made for each project, and asking there: 9h, Task 36, off at first |
+| A Slack channel for each project, an agent that takes requests in Slack | Notices for each project, then issues from a message: 9e, Tasks 7 and 15. A channel made for each project, and asking there: 9h, Task 36, off at first |
 | Figma, Notion, Google Sheets, Airbyte, Zapier | 9e |
 | Sentry, Jira | 9e |
 | Zendesk, Intercom, Front, Salesforce, Gong | 9e |
@@ -209,7 +209,7 @@ What people have built on top of Linear. The Raycast extension's store page show
 | Add or find an issue from anywhere on the Mac (Raycast) | A shortcut that works in any app | 4 |
 | Unread items in the menu bar (Raycast, Neat) | Menu bar list of what's waiting | 4 |
 | Start an issue, get a branch, open the pull request (several command-line tools) | `non start` and `non pr` | 3 |
-| Turn GitHub issues and pull requests into issues from the browser (GitHub to Linear) | Browser button. Such extensions have few users (one showed 13 on 2026-12-29, another 9 a day), so it can come last | 9e |
+| Turn GitHub issues and pull requests into issues from the browser (GitHub to Linear) | Browser button. Such extensions have few users, so it can come last | 9e |
 | Open the issue for the current branch from the editor (VS Code, Neovim) | Editor extension | 9e |
 | Two-way sync with notes (Obsidian plugins) | Sync with a folder of Markdown files | 7 |
 | Time tracking (Everhour, Harvest, TMetric, Timely, DoneThat and more) | Measured from claims, with corrections and reports | 1a, reports 9b |
