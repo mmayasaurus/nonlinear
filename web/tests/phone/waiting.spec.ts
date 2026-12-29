@@ -43,6 +43,8 @@ for (const { name, ...look } of looks) {
 }
 
 test('the list says what waits, for how long, and from whom', async ({ page }) => {
+  // In the first hour after midnight, what was asked an hour ago was asked yesterday.
+  await page.clock.setFixedTime(new Date().setHours(12, 0, 0, 0))
   await open(page, 'PhoneWaits')
   await expect(page.locator('.phone')).toMatchAriaSnapshot(`
     - main:
