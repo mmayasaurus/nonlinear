@@ -20,12 +20,9 @@ beforeEach(() => {
   vi.mocked(toast).mockClear()
   forget()
 })
-vi.mock('react', async (original) => ({
-  ...await original<typeof import('react')>(),
-  useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
-}))
 vi.mock('../../store/hooks.tsx', () => ({
-  useStore: () => ({ data: () => data }),
+  useStore: () => ({ whichData: () => data }),
+  useWhichData: () => data,
   useNotNow: () => undefined,
   useAnswer: () => ({ answer: { items: [] } }),
   useUnsaved: () => [],

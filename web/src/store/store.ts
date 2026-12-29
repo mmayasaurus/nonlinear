@@ -229,6 +229,8 @@ export class Store {
   /** The ID that an issue has now, by each one that it had before, as far as this window was
       told. What somebody writes for an issue is kept under the ID that it has now. */
   #renamed = new Map<string, string>()
+  /** How often the server came back with other data than this window knew. */
+  #otherData = 0
   /** Files that are on their way to the server. */
   #files = 0
   /** IDs that an issue had, of which the window has to hear anew what the issue is called
@@ -688,6 +690,16 @@ export class Store {
       this.#previous ??= this.#line
       this.#line = this.#newLine()
       this.#noesBefore = undefined
+      this.#otherData++
+      // A fault may keep the last answer only from the same data. Forget late answers too.
+      for (const asked of this.#asked.values()) {
+        asked.asked = 0
+        asked.said = nothingYet
+        // What went wrong with the old data is no reason to wait long for the new.
+        clearTimeout(asked.retry)
+        delete asked.retry
+        asked.tries = 0
+      }
       this.#draw()
       this.#newest = undefined
       // The same ID can be another issue there.
@@ -1274,6 +1286,11 @@ export class Store {
     }
   }
 
+  /** Which data the window works with: another number once the owner has gone back to a backup.
+      The number of an event is only good for the data that it came from, as another event can have
+      the same one elsewhere. */
+  readonly whichData = (): number => this.#otherData
+
   /** The ID that something has now. What is no issue, or was never moved, is called as it is. */
   #calledNow(about: string): string {
     let now = about
@@ -1615,8 +1632,6 @@ export class Store {
   }
   readonly row = (id: string): IssueRow | undefined => this.#seen.rows.get(id)
   readonly basics = (): SharedBasics | undefined => this.#seen.basics
-  /** Changes when we go back to other data, even if the same things are in its trash. */
-  readonly data = (): number => this.#line.data
 
   /** Also what the server has just saved, until the screen has loaded it. */
   readonly unsaved = (): readonly Unsaved[] => this.#seen.unsaved
