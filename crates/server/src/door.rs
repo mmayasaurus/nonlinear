@@ -206,7 +206,7 @@ impl App {
                     Ok(conn.query_row(sql, [], |row| row.get(0))?)
                 })?;
             }
-            crate::chat_folders::clear_folders(&store, &settings.log);
+            crate::chat_folders::clear_folders(&store, &settings.log, |_| true);
         }
         live.hear(&store);
         Ok(App {

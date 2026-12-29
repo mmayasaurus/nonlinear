@@ -1458,6 +1458,45 @@ async fn after_a_start_a_message_needs_no_open_picker() {
 }
 
 #[tokio::test]
+async fn a_repeated_tune_still_has_its_reply_in_the_trash() {
+    let (s, page, _) = talking();
+    let chat = kept(&s);
+    let id = Uuid::new_v4();
+    let tune = |text: &str| chats(json!({"tune":{"chat":chat,"tuning":{},"instructions":text}}));
+    drop(s.repeat(&page, id, tune("one")).await);
+    assert_eq!(s.store.chat_to_run(chat).unwrap().instructions, "one");
+    s.call(&page, json!({"owner":{"trash":[{"kind":"chat","id":"1"}]}}))
+        .await
+        .ok();
+    assert_eq!(s.repeat(&page, id, tune("one")).await.ok(), Value::Null);
+    let why = s.repeat(&page, id, tune("two")).await.refused(400);
+    assert!(why.contains("different request"), "{why}");
+}
+
+#[tokio::test]
+async fn a_repeated_tune_needs_neither_the_old_model_nor_its_settings() {
+    let (s, page, fake) = talking();
+    let chat = kept(&s);
+    let id = Uuid::new_v4();
+    let op = chats(json!({"tune":{"chat":chat,"tuning":{"effort":"high"},"instructions":"one"}}));
+    drop(s.repeat(&page, id, op.clone()).await);
+    let place = s.store.chat_to_run(chat).unwrap().place;
+    s.store
+        .chat_set_model(&owner_ctx(), chat, &place, "other")
+        .unwrap();
+    let (s, page) = again(s, &fake);
+    assert_eq!(s.repeat(&page, id, op).await.ok(), Value::Null);
+    assert_eq!(fake.looks(), 1);
+    let run = s.store.chat_to_run(chat).unwrap();
+    assert_eq!(run.model, "other");
+    assert!(run.tuning.0.is_empty());
+    assert_eq!(
+        s.one::<i64>("SELECT count(*) FROM events WHERE kind='chat.tune'"),
+        1
+    );
+}
+
+#[tokio::test]
 async fn after_a_start_tuning_needs_no_open_picker() {
     let (s, page, fake) = talking();
     let chat = begin(&s, &page).await;
@@ -1825,6 +1864,7 @@ struct Slow {
     models_only: AtomicBool,
     hold_start: AtomicBool,
     hold_end: Arc<AtomicBool>,
+    ending: Arc<AtomicBool>,
     overlap: AtomicBool,
 }
 
@@ -1891,6 +1931,7 @@ impl TalkWith for Slow {
             talk,
             crash: self.crash.clone(),
             hold_end: self.hold_end.clone(),
+            ending: self.ending.clone(),
             silent: self.ignores_stop.then(|| self.stopping.clone()),
         }))
     }
@@ -2538,6 +2579,7 @@ struct TestTalk {
     talk: Box<dyn Talk>,
     crash: Arc<Crash>,
     hold_end: Arc<AtomicBool>,
+    ending: Arc<AtomicBool>,
     silent: Option<Arc<AtomicBool>>,
 }
 
@@ -2559,6 +2601,7 @@ impl Talk for TestTalk {
         self.talk.has_ended()
     }
     fn end(self: Box<Self>) {
+        self.ending.store(true, Ordering::SeqCst);
         common::open::until("letting the program end", || {
             !self.hold_end.load(Ordering::SeqCst)
         });
@@ -2719,6 +2762,67 @@ async fn a_crash_in_one_round_of_the_clock_leaves_it_ticking() {
     until(|| slow.crash.0.lock().unwrap().is_none()).await;
     s.clock.advance(600_000);
     until(|| slow.inner.ended() == [chat]).await;
+}
+
+#[test]
+fn a_quiet_program_keeps_its_account_until_it_has_ended() {
+    let (s, slow, id, folder) = checking_sign_in();
+    fs::write(s.dir.path().join("home/go"), "").unwrap();
+    let chat = start_one(&s);
+    slow.hold_end.store(true, Ordering::SeqCst);
+    s.clock.advance(600_000);
+    common::open::until("the idle program to start ending", || {
+        slow.ending.load(Ordering::SeqCst)
+    });
+    let remove = take_off_account(id);
+    let since = Instant::now();
+    let result = s.asks(&remove);
+    let took = since.elapsed();
+    let still_there =
+        folder.exists() && s.store.accounts().unwrap().iter().any(|a| a.id == Some(id));
+    slow.hold_end.store(false, Ordering::SeqCst);
+    common::open::until("the program to end", || slow.inner.ended() == [chat]);
+    assert!(
+        still_there,
+        "the account went while the program could still write"
+    );
+    assert!(
+        (Duration::from_secs(1)..Duration::from_secs(10)).contains(&took),
+        "{took:?}"
+    );
+    assert!(result.refused(400).contains("try again"));
+    assert_eq!(s.asks(&remove).ok()["left"], Value::Null);
+    assert!(last_in_trash(&s, &folder));
+}
+
+#[test]
+fn the_clock_saves_another_answer_while_an_idle_program_is_ending() {
+    let slow = Arc::new(Slow::default());
+    let s = Open::with(|given| given.talk_with = Some(slow.clone()));
+    let quiet = start_one(&s);
+    slow.inner.prepare(vec![]);
+    let other = run(&s);
+    slow.hold_end.store(true, Ordering::SeqCst);
+    s.clock.advance(600_000);
+    common::open::until("the idle program to start ending", || {
+        slow.ending.load(Ordering::SeqCst)
+    });
+    slow.inner.reply(other, Heard::Words("one ".into()));
+    slow.inner.reply(other, Heard::Words("two".into()));
+    let saved = || {
+        common::one::<bool>(
+            &s.store,
+            "SELECT EXISTS(SELECT 1 FROM chat_said WHERE words='one two')",
+        )
+    };
+    let since = Instant::now();
+    common::open::until("the clock to save", || {
+        saved() || since.elapsed() >= Duration::from_secs(2)
+    });
+    let while_ending = saved();
+    slow.hold_end.store(false, Ordering::SeqCst);
+    common::open::until("the idle program to end", || slow.inner.ended() == [quiet]);
+    assert!(while_ending, "the last words waited for the idle program");
 }
 
 #[test]
@@ -3090,6 +3194,98 @@ fn a_running_chat_can_send_and_stop_while_another_account_goes() {
         s.store.chat(chat, None).unwrap().said[1].state,
         SaidState::Stopped
     );
+}
+
+#[test]
+fn taking_an_account_off_cannot_wait_forever_for_a_cancelled_start_to_end() {
+    let (s, slow, pending, _) = trash_during_start();
+    slow.hold_end.store(true, Ordering::SeqCst);
+    slow.hold_start.store(false, Ordering::SeqCst);
+    common::open::until("the cancelled program to start ending", || {
+        slow.ending.load(Ordering::SeqCst)
+    });
+    let remove =
+        json!({"remove_account":{"account":{"program":AiProgram::Claude,"id":null},"moves":[]}});
+    let (tell, answer) = std::sync::mpsc::channel();
+    let result = std::thread::scope(|scope| {
+        scope.spawn(|| tell.send(s.asks(&remove)).unwrap());
+        let result = answer.recv_timeout(Duration::from_secs(8));
+        slow.hold_end.store(false, Ordering::SeqCst);
+        result
+    });
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    assert!(result.unwrap().refused(400).contains("try again"));
+    s.asks(&remove).ok();
+}
+
+#[test]
+fn emptying_waits_for_a_cancelled_start_and_its_end() {
+    let (s, slow, pending, empty) = trash_during_start();
+    let path = s.store.dir().join("chats/1");
+    slow.hold_end.store(true, Ordering::SeqCst);
+    let emptying = send_without_waiting(&s, &empty);
+    common::open::until("the record to go", || {
+        common::one::<bool>(
+            &s.store,
+            "SELECT emptied_at IS NOT NULL FROM chats WHERE id=1",
+        )
+    });
+    slow.hold_start.store(false, Ordering::SeqCst);
+    common::open::until("the cancelled program to start ending", || {
+        slow.ending.load(Ordering::SeqCst)
+    });
+    let since = Instant::now();
+    common::open::until("the folder to stay during end", || {
+        !path.exists() || since.elapsed() >= Duration::from_secs(1)
+    });
+    // The program can still write, even if it has to make its folder again.
+    fs::create_dir_all(&path).unwrap();
+    fs::write(path.join("last"), "").unwrap();
+    slow.hold_end.store(false, Ordering::SeqCst);
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    let result = common::open::got(&mut std::io::BufReader::new(emptying))
+        .0
+        .ok();
+    assert_eq!(result["finished"], true);
+    assert!(!path.exists(), "the program wrote after the folder went");
+    assert!(slow.inner.sent().is_empty());
+}
+
+#[test]
+fn emptying_leaves_a_stalled_start_its_folder_until_the_next_start() {
+    let (s, slow, pending, empty) = trash_during_start();
+    let path = s.store.dir().join("chats/1");
+    let since = Instant::now();
+    let result = s.window(&empty);
+    let took = since.elapsed();
+    slow.hold_start.store(false, Ordering::SeqCst);
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    assert!(took < Duration::from_secs(10), "{took:?}");
+    assert_eq!(result.ok()["finished"], false);
+    assert!(path.is_dir());
+    let _s = Open::on(s.leave(), CopyKind::Test, |_| ());
+    assert!(!path.exists());
+}
+
+fn trash_during_start() -> (Open, Arc<Slow>, std::net::TcpStream, Value) {
+    let slow = Arc::new(Slow::default());
+    let s = Open::with(|given| given.talk_with = Some(slow.clone()));
+    let chat = start_one(&s);
+    s.asks(&json!({"chats":{"stop":{"chat":chat}}})).ok();
+    slow.ending.store(false, Ordering::SeqCst);
+    slow.hold_start.store(true, Ordering::SeqCst);
+    let pending = send_without_waiting(&s, &say(chat, "one"));
+    common::open::until("a start", || slow.inner.begun().len() == 2);
+    s.window(&json!({"owner":{"trash":[{"kind":"chat","id":"1"}]}}))
+        .ok();
+    let empty = json!({"owner":{"empty_trash":[{"kind":"chat","id":"1","at":s.store.now()}]}});
+    (s, slow, pending, empty)
 }
 
 #[test]

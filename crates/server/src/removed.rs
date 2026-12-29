@@ -31,7 +31,7 @@ const PAUSE: Duration = Duration::from_millis(50);
 
 /// Takes an account out of the list. Nothing outside of the store has happened yet.
 pub(crate) fn from_the_list(
-    app: &App,
+    app: &Arc<App>,
     ctx: &Ctx,
     which: WhichAccount,
     moves: &[AccountMove],
