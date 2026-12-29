@@ -2508,6 +2508,17 @@ for (const [what, about, name, was] of [
   })
 }
 
+test('what was written on is saved at once after a yes, and leaving its field still sends it', async () => {
+  const server = new Listed([row('TST-1', { title: 'Mine' })])
+  // A pause that never comes: a yes doesn't wait for it.
+  const store = await open(server, { typing: 60_000 })
+  store.write('TST-1', 'title', 'Mine, and more', 'As it was')
+  store.putAway('TST-1', 'title', 'Mine')
+  await until('the draft to be saved', () => same(server.drafts.get('draft.TST-1.title')?.value, { from: 'Mine', text: 'Mine, and more' }))
+  store.saveField({ issue: 'TST-1' }, 'title', 'typed')?.catch(() => undefined)
+  await until('the rest to be saved', () => server.rows.get('TST-1')?.title === 'Mine, and more')
+})
+
 test('a page that puts its text away after both were kept leaves the draft on top of both', async () => {
   const server = new Listed([row('TST-1', { title: 'As it was' })])
   const store = await open(server)
