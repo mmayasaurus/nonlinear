@@ -451,16 +451,17 @@ test('after a move Tab and a screen reader go through the chats as they stand, a
     if (at !== '') passed.push(at)
   }
   expect(passed).toEqual([`Chat: ${WRITES}`, `Chat: ${SECOND}`])
-  // Words that are marked in an answer stay marked, also while the keyboard is among the tabs.
+  // Words that are marked stay marked, also in a chat that another one goes past.
   await tab(page, LETTER).focus()
-  await box.evaluate((one) => {
-    const there = Array.from(one.querySelectorAll('p')).find((p) => p.textContent === 'Line 20.')
-    if (there) document.getSelection()?.selectAllChildren(there)
+  const words = await chat(page, LETTER).getByRole('group', { name: 'What was said' }).evaluate((one) => {
+    document.getSelection()?.selectAllChildren(one.querySelector('p') ?? one)
+    return document.getSelection()?.toString() ?? ''
   })
+  expect(words.length).toBeGreaterThan(10)
   await carry(page, head(page, WRITES), chat(page, LETTER), { x: 0.1, y: 0.5 })
   await page.mouse.up()
   await expect.poll(() => inOrder(page)).toEqual([WRITES, LETTER, SECOND])
-  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe('Line 20.')
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(words)
   expect(said).toEqual([])
 })
 
