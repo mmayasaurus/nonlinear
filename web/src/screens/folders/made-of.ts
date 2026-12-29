@@ -143,7 +143,8 @@ export interface CellAt {
 
 /** A table, as it is in the file. It holds texts, and never works anything out. */
 export interface OpenTable {
-  /** `rows` can be of different length, and stay so. */
+  /** `rows` can be of different length, and stay so. It is the same array for as long as the file is the
+      same: another one means that the table was changed. */
   table: { heading: readonly string[]; rows: readonly (readonly string[])[] } | null | undefined
   /** What somebody changed and the file doesn't have yet, in the order in which they did. It is a
       draft like any other, and comes with each letter. One whose row isn't in `table` any more is in

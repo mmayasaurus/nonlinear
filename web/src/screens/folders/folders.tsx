@@ -333,12 +333,6 @@ function OpenedNote({ entry, useNote, usePageVersions, onGone, seen, hrefOf, ...
   const open = useNote(path, props.isAboutOpen)
   const { page: its, text, name, writing } = open
   const page = useMemo(() => (its ? plainEntry(its) : its), [its])
-  const wasAtVersions = useRef(false)
-  useLayoutEffect(() => {
-    // Whoever comes back from the versions finds the name, as at a page.
-    if (wasAtVersions.current && !isAtVersions && isNowhere()) document.querySelector<HTMLElement>('.folder-open .docs-name-words')?.focus()
-    wasAtVersions.current = isAtVersions
-  }, [isAtVersions])
   // As in other programs that keep notes: by the name alone, wherever the note lies. The nearest one
   // of what was seen counts, and whoever looks further than that is the server.
   const linked = (to: string) => {
@@ -380,7 +374,8 @@ function OpenedNote({ entry, useNote, usePageVersions, onGone, seen, hrefOf, ...
           setAtVersions(false)
         }}
         pages={linked}
-        returnTo={toOpen}
+        // Whoever comes back finds the name of the note, and what is open if that went meanwhile.
+        returnTo={() => document.querySelector<HTMLElement>('.folder-open .docs-name-words') ?? toOpen()}
         ownerName={props.ownerName}
         faceOf={props.faceOf}
         off={props.textOff}

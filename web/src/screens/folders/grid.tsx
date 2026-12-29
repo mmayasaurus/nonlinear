@@ -15,6 +15,10 @@ const CELL = '[role=gridcell], [role=rowheader]'
     and all of it is read by whoever points at it or writes in it. */
 const wideFor = (letters: number) => Math.min(340, Math.max(110, 26 + letters * 9))
 
+/** By what they say, and not as objects: a store may read its draft anew for each picture. */
+const isSame = (one: CellChange, other: CellChange | undefined) =>
+  one.id === other?.id && one.column === other.column && one.to === other.to && one.row.nth === other.row.nth && one.row.of === other.row.of && one.row.cells.every((cell, i) => cell === other.row.cells[i])
+
 /** So many rows down, and so many columns to the right. */
 type Goes = readonly [number, number]
 
@@ -54,7 +58,7 @@ export function Grid({ name, heading, rows, changes: all, onChanges, off }: Grid
   // their cell has other words, and a long table would take its time.
   const others = at === null ? all : all.filter(({ id }) => id !== at.id)
   const [changes, setChanges] = useState(others)
-  if (changes.length !== others.length || changes.some((one, i) => one !== others[i])) setChanges(others)
+  if (changes.length !== others.length || changes.some((one, i) => !isSame(one, others[i]))) setChanges(others)
   const mine = at === null ? undefined : all.find(({ id }) => id === at.id)
   const row = at === null ? -1 : lines.ids.indexOf(at.line)
   /** Somebody else took the row away that is being written in, or changed it. What was typed is one of

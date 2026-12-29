@@ -101,6 +101,9 @@ export function DocsScreens() {
     'both-again': () => {
       setAll((now) => now.map((one) => (one.id === 1 ? { ...one, beside: [...one.beside, { id: 8, line: 0, was: null, now: one.text.split('\n')[0] ?? '', text: 'A claim is a promise.', author: 'agent-c', at: Date.now() }] } : one)))
     },
+    'both-row': () => {
+      setAll((now) => now.map((one) => (one.id === 1 ? { ...one, beside: [{ id: 9, line: 6, was: null, now: '| One | Two |', text: '| safe\u202Egnp.exe | Three |', author: 'agent-c', at: Date.now() }] } : one)))
+    },
     'takes-out': () => {
       setAll((now) => now.map((one) => (one.id === 3 ? outView(one) : one)))
     },

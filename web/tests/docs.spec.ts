@@ -727,6 +727,13 @@ test.describe('both changed the same paragraph', () => {
     await expect(panel(page)).toBeFocused()
   })
 
+  test('signs that turn letters around are left out of a row, which is shown without its format', async ({ page }) => {
+    await open(page, { page: '1' })
+    await meanwhile(page, 'both-row')
+    const row = page.getByRole('region', { name: 'You both changed this row' })
+    await expect(row).toContainText('safegnp.exe Three')
+  })
+
   test('as text the question stands above it', async ({ page }) => {
     await open(page, { page: 'both' })
     await more(page, 'Show as text')

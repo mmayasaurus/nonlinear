@@ -82,8 +82,6 @@ export function Pages(props: PagesProps) {
   const own = useRef(new Set<number>())
   /** The one that was put away last. */
   const [goneHere, setGoneHere] = useState<number | null>(null)
-  /** Somebody comes back from the versions, and the name of the page has the focus then. */
-  const cameBack = useRef(false)
   /** The line of the list that has the focus once the list is there. */
   const wantsLine = useRef<number | null>(null)
   useLayoutEffect(() => {
@@ -91,9 +89,6 @@ export function Pages(props: PagesProps) {
       list.current?.focusOn(wantsLine.current)
       wantsLine.current = null
     }
-    if (!cameBack.current || props.isVersionsOpen) return
-    cameBack.current = false
-    document.querySelector<HTMLElement>('.docs-open .docs-name-words')?.focus()
   })
   const now = useRef({ open, listed })
   useLayoutEffect(() => {
@@ -155,7 +150,6 @@ export function Pages(props: PagesProps) {
         onPutBack={props.onPutBack}
         onClose={() => {
           props.onVersions(false)
-          cameBack.current = true
         }}
         pages={linked}
         ownerName={props.ownerName}

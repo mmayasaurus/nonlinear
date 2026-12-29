@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { enter, expectNoBarriers, MOST, openGallery, openStill, palettes, until } from './gallery.ts'
 import { toEndOfLine } from './keys.ts'
@@ -346,20 +348,26 @@ test.describe('a note', () => {
     await expect(page.getByRole('textbox', { name: 'Colors, as text' })).toHaveValue('---\ntags: [blue]\n---\nBlue')
   })
 
-  test('is not saved while its disk is away, and is once that is back', async ({ page }) => {
-    await still(page, { open: IDEAS })
-    await page.getByRole('button', { name: 'More about this note' }).click()
-    await page.getByRole('menuitem', { name: 'Show as text' }).click()
-    await until(page, () => expect(field(page)).toBeFocused({ timeout: 1 }))
-    await page.keyboard.type('Mine ')
-    await meanwhile(page, 'disk-goes')
-    await page.clock.runFor(5_000)
-    await expect(page.locator('.docs-page-facts')).toContainText('As it was seen last')
-    await expect(sent(page)).toHaveCount(0)
-    await meanwhile(page, 'disk-back')
-    await page.clock.runFor(2_500)
-    await expect(sent(page)).toHaveCount(1)
-  })
+  for (const [when, goes, says, comes] of [
+    ['while its disk is away', 'disk-goes', 'As it was seen last', 'disk-back'],
+    ['where Nonlinear may only look since', 'only-look', 'Only to look at', 'may-write'],
+  ] as const) {
+    test(`is not saved ${when}, and what was written is still there`, async ({ page }) => {
+      await still(page, { open: IDEAS })
+      await page.getByRole('button', { name: 'More about this note' }).click()
+      await page.getByRole('menuitem', { name: 'Show as text' }).click()
+      await until(page, () => expect(field(page)).toBeFocused({ timeout: 1 }))
+      await page.keyboard.type('Mine ')
+      await meanwhile(page, goes)
+      await page.clock.runFor(5_000)
+      await expect(page.locator('.docs-page-facts')).toContainText(says)
+      await expect(sent(page)).toHaveCount(0)
+      await expect(field(page)).toHaveValue(/Mine What I want/)
+      await meanwhile(page, comes)
+      await page.clock.runFor(2_500)
+      await expect(sent(page)).toHaveCount(1)
+    })
+  }
 
   test('another program takes out lines while somebody writes: no letter goes, and it is said', async ({ page }) => {
     await open(page, { open: IDEAS, slow: '4000' })
@@ -523,12 +531,9 @@ test.describe('a file that may hold passwords', () => {
     await button(page, press).click()
     await page.getByRole('textbox', { name: 'keys.env, as text' }).fill(words)
   }
-  const closing = (page: Page) =>
-    page.evaluate(() => {
-      const detail: { how: string; state?: string } = { how: 'begin' }
-      window.dispatchEvent(new CustomEvent('nonlinear:leaving', { detail }))
-      return detail.state
-    })
+  /** As the app asks, with its own script. */
+  const asks = readFileSync(join(import.meta.dirname, '../../crates/app/src/leaving.js'), 'utf8').trim()
+  const closing = (page: Page) => page.evaluate<string>(`(${asks})("begin")`)
 
   test('what was typed in it is there again after something else was open, and is saved as it was going to be', async ({ page }) => {
     await open(page, { open: KEYS })
@@ -562,15 +567,21 @@ test.describe('a file that may hold passwords', () => {
     await button(page, 'Throw it away').press('Enter')
     await expect(page.getByText('You were writing here.')).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'keys.env' })).toBeFocused()
-    expect(await closing(page)).toBeUndefined()
+    expect(await closing(page)).toBe('none')
     await button(page, 'Undo that').click()
     await button(page, 'Go on writing').click()
     await expect(page.getByRole('textbox', { name: 'keys.env, as text' })).toHaveValue('PASSWORD=mine')
   })
 
   test('the window asks before it closes as long as something typed in one is only here, and never says what', async ({ page }) => {
+    // The store has listened since the window opened, and says for its part that all is saved.
+    await page.addInitScript(() => {
+      window.addEventListener('nonlinear:leaving', (event) => {
+        ;(event as CustomEvent<{ state?: string }>).detail.state = 'done'
+      })
+    })
     await open(page, { open: KEYS })
-    expect(await closing(page)).toBeUndefined()
+    expect(await closing(page)).toBe('done')
     await change(page, 'PASSWORD=mine')
     await line(page, 'Colors').click()
     expect(await closing(page)).toBe('needs_you')
@@ -581,7 +592,7 @@ test.describe('a file that may hold passwords', () => {
     await button(page, 'Go on writing').click()
     await page.getByRole('textbox', { name: 'keys.env, as text' }).press(save)
     await expect(page.locator('.file-frame-state')).toHaveText('')
-    expect(await closing(page)).toBeUndefined()
+    expect(await closing(page)).toBe('done')
   })
 
   test('if it goes meanwhile, what was typed in it can still be had', async ({ page }) => {
@@ -1018,6 +1029,28 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await press(page, 'Change it…')
       await press(page, 'Leave it as it is')
     }, (page) => page.getByRole('region', { name: 'keys.env' })],
+    ['“Save” of a file with passwords', { open: KEYS }, async (page) => {
+      await press(page, 'Show it anyway')
+      await press(page, 'Change it…')
+      await press(page, 'Keep none, and change it')
+      await page.getByRole('textbox', { name: 'keys.env, as text' }).fill('Mine')
+      await press(page, 'Save')
+      await expect(page.locator('.file-frame-state')).toHaveText('')
+    }, (page) => page.getByRole('textbox', { name: 'keys.env, as text' })],
+    ['“Look again” at a folder that wasn’t looked into', { open: 'Recipes', fails: '' }, async (page) => {
+      await expect(button(page, 'Look again')).toBeVisible()
+      await meanwhile(page, 'works')
+      await press(page, 'Look again')
+      await expect(page.getByRole('main').getByRole('table')).toBeVisible()
+    }, pane],
+    ['“Throw mine away” at the last cell whose row went', { open: COSTS }, async (page) => {
+      await page.locator('[data-cell="1:1"]').click()
+      await page.keyboard.type('28')
+      await page.keyboard.press('Enter')
+      await meanwhile(page, 'phone-goes')
+      await press(page, 'Throw mine away')
+      await expect(page.getByRole('region', { name: 'You were writing' })).toHaveCount(0)
+    }, (page) => page.getByRole('main')],
     ['“Show in Finder”, because the disk goes', { open: 'Work' }, async (page) => {
       await button(page, 'Show in Finder').focus()
       await meanwhile(page, 'disk-goes')

@@ -106,6 +106,12 @@ export function FolderScreens() {
     'phone-goes': () => {
       setTable({ ...table, rows: table.rows.filter(([what]) => what !== 'Phone') })
     },
+    'only-look': () => {
+      setFolder({ ...folder, write: false })
+    },
+    'may-write': () => {
+      setFolder({ ...folder, write: true })
+    },
     'disk-goes': () => {
       setFolder({ ...folder, away: { disk: 'Blue disk', seen_at: Date.now() } })
     },
