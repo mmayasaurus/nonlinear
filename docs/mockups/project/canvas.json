@@ -9789,9 +9789,218 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "PhonePage.dc.html": {
+  "PhonesNow.dc.html": {
    "x": 0,
    "y": 11474,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: Preferences, Phones (updated)",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhoneLevelPane.dc.html": {
+   "x": 1520,
+   "y": 11474,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: choosing what a phone may do, in the Mac window",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesCancelNow.dc.html": {
+   "x": 3040,
+   "y": 11474,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: canceling a phone, with what came from it",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesReplace.dc.html": {
+   "x": 4560,
+   "y": 11474,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: is this in the place of an older phone?",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesNoKey.dc.html": {
+   "x": 0,
+   "y": 12604,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: another Mac, or no key in Keychain",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesFilesWrong.dc.html": {
+   "x": 1520,
+   "y": 12604,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: the phone app\u2019s files online don\u2019t match",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MailWaits.dc.html": {
+   "x": 3040,
+   "y": 12604,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: phone mail waiting in Inbox",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ProjectBell.dc.html": {
+   "x": 4560,
+   "y": 12604,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: the bell of a project",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhoneListNow.dc.html": {
+   "x": 0,
+   "y": 13734,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: Issues (updated)",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneSettingsNow.dc.html": {
+   "x": 470,
+   "y": 13734,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: settings (updated)",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhonePairTrouble.dc.html": {
+   "x": 940,
+   "y": 13734,
+   "w": 1440,
+   "h": 900,
+   "title": "Phone: camera refused, unknown box, Mac put back",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhoneCopyLimits.dc.html": {
+   "x": 2460,
+   "y": 13734,
+   "w": 1440,
+   "h": 900,
+   "title": "Phone: cut text and Mac files, Do it again, late accept",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhoneChat.dc.html": {
+   "x": 0,
+   "y": 14864,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: a chat on the phone",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneChatWays.dc.html": {
+   "x": 470,
+   "y": 14864,
+   "w": 1440,
+   "h": 900,
+   "title": "Phone: chats, Give and start, read-only, off",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesNowSmall.dc.html": {
+   "x": 0,
+   "y": 15994,
+   "w": 960,
+   "h": 640,
+   "title": "On the Mac: Preferences, Phones, smallest window",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhoneWaitsSmall.dc.html": {
+   "x": 1040,
+   "y": 15994,
+   "w": 320,
+   "h": 568,
+   "title": "Phone: Waiting on you, smallest phone",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneInboxSmall.dc.html": {
+   "x": 1440,
+   "y": 15994,
+   "w": 320,
+   "h": 568,
+   "title": "Phone: Inbox, smallest phone",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneListSmall.dc.html": {
+   "x": 1840,
+   "y": 15994,
+   "w": 320,
+   "h": 568,
+   "title": "Phone: Issues, smallest phone",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneIssueSmall.dc.html": {
+   "x": 2240,
+   "y": 15994,
+   "w": 320,
+   "h": 568,
+   "title": "Phone: one issue, smallest phone",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhonesNowDark.dc.html": {
+   "x": 0,
+   "y": 17124,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: Preferences, Phones, dark",
+   "page": "phone",
+   "expand": "fill"
+  },
+  "PhonesFilesWrongDark.dc.html": {
+   "x": 1520,
+   "y": 17124,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: phone files online don\u2019t match, dark",
+   "page": "phone",
+   "expand": "fill"
+  },
+  "PhoneChatDark.dc.html": {
+   "x": 3040,
+   "y": 17124,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: a chat on the phone, dark",
+   "page": "phone"
+  },
+  "PhonePage.dc.html": {
+   "x": 0,
+   "y": 18484,
    "w": 390,
    "h": 844,
    "title": "A page with several people in it",
@@ -9800,7 +10009,7 @@
   },
   "ProfilePhone.dc.html": {
    "x": 0,
-   "y": 12604,
+   "y": 19614,
    "w": 390,
    "h": 844,
    "title": "The page of a person",
@@ -9809,7 +10018,7 @@
   },
   "PhoneInboxRooms.dc.html": {
    "x": 0,
-   "y": 13734,
+   "y": 20744,
    "w": 390,
    "h": 844,
    "title": "Inbox, with the switch to the rooms",
@@ -9818,7 +10027,7 @@
   },
   "PhoneRooms.dc.html": {
    "x": 470,
-   "y": 13734,
+   "y": 20744,
    "w": 390,
    "h": 844,
    "title": "The rooms, inside the tab Inbox",
@@ -9827,7 +10036,7 @@
   },
   "PhoneRoomOne.dc.html": {
    "x": 940,
-   "y": 13734,
+   "y": 20744,
    "w": 390,
    "h": 844,
    "title": "One room",
@@ -9836,7 +10045,7 @@
   },
   "PhoneRoomAt.dc.html": {
    "x": 1410,
-   "y": 13734,
+   "y": 20744,
    "w": 390,
    "h": 844,
    "title": "Writing in a room, with a name",
@@ -9845,7 +10054,7 @@
   },
   "PhoneRoomsDark.dc.html": {
    "x": 1880,
-   "y": 13734,
+   "y": 20744,
    "w": 390,
    "h": 844,
    "title": "The rooms, dark",
@@ -9853,7 +10062,7 @@
   },
   "PhoneRoomOneDark.dc.html": {
    "x": 2350,
-   "y": 13734,
+   "y": 20744,
    "w": 390,
    "h": 844,
    "title": "One room, dark",
@@ -9861,7 +10070,7 @@
   },
   "PhoneCode.dc.html": {
    "x": 0,
-   "y": 14864,
+   "y": 21874,
    "w": 390,
    "h": 844,
    "title": "Phone: what changed, in words",
@@ -9870,7 +10079,7 @@
   },
   "PhoneFile.dc.html": {
    "x": 470,
-   "y": 14864,
+   "y": 21874,
    "w": 390,
    "h": 844,
    "title": "Phone: one changed file, with a note",
@@ -9879,7 +10088,7 @@
   },
   "PhoneNote.dc.html": {
    "x": 940,
-   "y": 14864,
+   "y": 21874,
    "w": 390,
    "h": 844,
    "title": "Phone: writing a note on lines",
@@ -9888,7 +10097,7 @@
   },
   "PhoneCodeOff.dc.html": {
    "x": 1410,
-   "y": 14864,
+   "y": 21874,
    "w": 390,
    "h": 844,
    "title": "Phone: the code stays on the Mac",
@@ -9897,7 +10106,7 @@
   },
   "PhoneCodeDark.dc.html": {
    "x": 1880,
-   "y": 14864,
+   "y": 21874,
    "w": 390,
    "h": 844,
    "title": "Phone: what changed, dark",
@@ -10901,6 +11110,28 @@
   "IssueBell.dc.html",
   "PhonesQuiet.dc.html",
   "PhonesUsedUp.dc.html",
+  "PhonesNow.dc.html",
+  "PhoneLevelPane.dc.html",
+  "PhonesCancelNow.dc.html",
+  "PhonesReplace.dc.html",
+  "PhonesNoKey.dc.html",
+  "PhonesFilesWrong.dc.html",
+  "MailWaits.dc.html",
+  "ProjectBell.dc.html",
+  "PhoneListNow.dc.html",
+  "PhoneSettingsNow.dc.html",
+  "PhonePairTrouble.dc.html",
+  "PhoneCopyLimits.dc.html",
+  "PhoneChat.dc.html",
+  "PhoneChatWays.dc.html",
+  "PhonesNowSmall.dc.html",
+  "PhoneWaitsSmall.dc.html",
+  "PhoneInboxSmall.dc.html",
+  "PhoneListSmall.dc.html",
+  "PhoneIssueSmall.dc.html",
+  "PhonesNowDark.dc.html",
+  "PhonesFilesWrongDark.dc.html",
+  "PhoneChatDark.dc.html",
   "PhonePage.dc.html",
   "ProfilePhone.dc.html",
   "PhoneInboxRooms.dc.html",
