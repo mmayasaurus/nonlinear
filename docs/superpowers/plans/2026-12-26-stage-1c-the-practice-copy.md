@@ -32,7 +32,7 @@ Those of 1b, and:
 - **Limits,** as Linear's pages have them on 2026-12-26: 2,500 requests and 3,000,000 points an hour for one person, 10,000 points for one query, pages of 50, at most 250. The Business plan has twice that by the hour, Enterprise five times. **All keys of one person share it,** so a copy also takes from what the owner's other programs ask Linear for, and they take from the copy.
 - **What a query costs:** 0.1 for each property, 1 for each object, and a list counts its `first` times, or 50 times if it has none. So every list in a query says its `first`.
 - **TLS comes from the Mac:** ureq's feature `native-tls-no-default`, with `TlsProvider::NativeTls` and `RootCerts::PlatformVerifier` set on the agent, and ureq pinned to `=3.6.0`, because ureq calls that feature unstable. Its usual `rustls` brings `webpki-roots` under CDLA-Permissive-2.0, which `deny.toml` doesn't allow. The plan of stage 2 chose the same. Cargo gives a feature to everything that is built together, so the server and the app get it too. Only an agent that is told to use TLS does, and those that talk to this Mac aren't. `non` stays without: a test looks at `cargo tree -p nonlinear-non -e features`.
-- **The Keychain** is reached through `Safe` in `crates/server/src/safe.rs`, as for every other key. Today `crates/linear/src/key.rs` still goes there by itself, with `keyring-core` `1.1` and `apple-native-keyring-store` `1.0`. Task 4 moves that. Afterwards these two packages only read a key that was saved the old way, and take it out.
+- **The Keychain** is reached through `Safe` in `crates/server/src/safe.rs`, as for every other key. `crates/linear/src/key.rs` still has a way of its own, `Keychain`, with `keyring-core` `1.1` and `apple-native-keyring-store` `1.0`. No program ever used it, so no key was saved by it and none has to be moved. Task 4 takes it out, with both packages.
 - For tests only: `graphql-parser` `0.4` (MIT or Apache-2.0), so that the made-up Linear reads a query and doesn't guess.
 
 ## Review Focus
@@ -66,7 +66,7 @@ Those of 1b, and:
 
 ```
 crates/linear/src/             everything that knows Linear; nothing else does
-  key.rs                        `Keys`, what the server hands in; the old place in the Keychain, only to read it once and empty it; one in memory for tests
+  key.rs                        `Secret` and `Keys`, which the server hands in; one in memory for tests
   ask.rs                        one request: limits, waiting, trying again
   queries/*.graphql             one file for each kind of record
   fetch.rs                      all pages of everything, into linear_raw
@@ -217,7 +217,7 @@ CREATE UNIQUE INDEX one_link ON links(issue_id, url) WHERE emptied_at IS NULL;
 
 ### Task 4: Translating
 
-**Files:** Create: `crates/linear/src/{translate,people,text}.rs`, `crates/server/src/linear_key.rs`. Modify: `crates/linear/src/key.rs`, `crates/linear/Cargo.toml` (`zeroize`), `crates/server/Cargo.toml` (`nonlinear-linear`). Test: `crates/linear/tests/translate.rs` with invented records in `crates/linear/tests/records/`, `crates/server/tests/linear_key.rs`
+**Files:** Create: `crates/linear/src/{translate,people,text}.rs`, `crates/server/src/linear_key.rs`. Modify: `crates/linear/src/{key,lib}.rs`, `Cargo.toml` and `crates/linear/Cargo.toml` (`keyring-core` and `apple-native-keyring-store` go, `zeroize` comes), `crates/server/Cargo.toml` (`nonlinear-linear`), `crates/core/src/store.rs` (the word). Test: `crates/linear/tests/translate.rs` with invented records in `crates/linear/tests/records/`, `crates/server/tests/linear_key.rs`
 
 **Interfaces — Produces:**
 
@@ -263,7 +263,7 @@ no_text_is_changed_but_links_and_mentions()          // proptest: everything els
 
 - [ ] **Step 2: Implement.** In the order teams, statuses, labels, people, projects, issues, parents, relations, comments, links, history, files. In batches of 200.
 - [ ] **Step 3: Commit.** `git commit -m "linear: turn what was fetched into issues of our own"`
-- [ ] **Step 4: The key for Linear moves to the place for keys,** in a pull request of its own. It waits for nothing of this task, and Task 5 needs it. The server gives `crates/linear` its `Keys` over `Safe`, under a random word that a row keeps. `Secret` in `key.rs` overwrites what it holds. `Keychain` there saves nothing any more. **A key that was saved the old way** is looked for once, when Linear's key is needed and `Safe` has none: read, saved in `Safe`, read again from there, and only then taken out of the old place. **Tests first,** with both places in memory: `a_key_from_the_old_place_moves_once`; `it_leaves_the_old_place_only_when_it_is_in_the_new_one` (stopped hard after each step: the next start goes on, and at no moment is it in neither); `the_new_one_counts_if_both_have_one`, and the old one goes; `a_no_of_the_mac_leaves_it_where_it_is_and_is_said`; `a_folder_for_tests_never_asks_the_old_place`; `forgetting_the_key_empties_both`; `nothing_saves_a_key_there_any_more`. **Commit.** `git commit -m "server, linear: keep the key for Linear where all keys are"`
+- [ ] **Step 4: The key for Linear goes to the place for keys,** in a pull request of its own. It waits for nothing of this task, and Task 5 needs it. `Keychain` in `key.rs` goes, with its two packages. The server gives `crates/linear` its `Keys` over the one `Safe` that it made with `safe_for`. `Secret` in `key.rs` overwrites what it holds. **The name of the item** is made as `safe.rs` says: a random word, `key.` and 16 hex letters, which `settings` keeps under `linear.key`, beside `safe.word`, the word of the database that `Safe` puts in front by itself. It is saved without a line in the history, as that one is. Both are those of the everyday database, never of the practice copy: a new run replaces the copy, and a `Safe` for the copy would only be in memory. **Tests first,** with `InMemory`: `the_key_is_saved_read_and_forgotten_through_safe`; `its_name_says_nothing_and_stays_after_a_start`; `a_new_run_of_the_copy_keeps_the_key`; `crates_linear_knows_no_keychain` (its source and `cargo tree -p nonlinear-linear`). **Commit.** `git commit -m "server, linear: keep the key for Linear where all keys are"`
 
 ---
 

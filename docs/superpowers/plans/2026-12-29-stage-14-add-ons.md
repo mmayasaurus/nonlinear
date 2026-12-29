@@ -421,7 +421,7 @@ In the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `T
 - [ ] **Step 5 (owner):** Look at them, lend an iPhone for its trial, and answer decisions 1 to 6. **Commit:** `git commit -m "docs: draw add-ons, write down their threats and what the trials showed"`
 
 ### Task 2: Slots, and names of events that stay *(can come early)*
-**Files:** Create: `web/src/addons/slots.ts`, `crates/core/src/event_version.rs`. Modify: `all.ts`, `addresses.txt`, `shell/{screen.ts,sidebar.tsx,shell.tsx,settings-side.tsx,settings-find.ts}`, `command/commands.tsx`, `issues/{row.tsx,view.ts,display.tsx}`, `issue/{issue-page,menu,facts}.tsx`, `crew/work-strip.tsx`, `files/file-page.tsx` (all in `web/src/screens/`), `web/src/keys.ts`. Test: `web/src/addons/slots.test.ts`, `crates/core/tests/event_version.rs`. **Needs:** 1b.
+**Files:** Create: `web/src/addons/slots.ts`, `crates/core/src/event_version.rs`. Modify: `all.ts`, `addresses.txt`, `shell/{screen.ts,sidebar.tsx,shell.tsx,settings-side.tsx,settings-find.ts}`, `command/commands.tsx`, `issues/{row.tsx,view.ts,display.tsx}`, `issue/{issue-page,menu,facts}.tsx`, `crew/work-strip.tsx`, `files/file-page.tsx` (all in `web/src/screens/`), `web/src/keys.ts`. Test: `web/src/addons/slots.test.ts`, `crates/core/tests/event_version.rs`. **Needs:** 1b, and 9h's Task 5, which gives a view its `v`.
 
 **Interfaces. Produces:**
 ```ts
