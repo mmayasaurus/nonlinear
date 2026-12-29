@@ -171,9 +171,21 @@ test('only another health is a change too, also beside the one that the owner ch
   await enter(page, 'Publish')
   expect(await called(page)).toEqual([])
   await goOn(page, 401)
+  // Whoever writes or chooses something has seen it.
+  await words(page).fill('Another one.')
+  await expect(said).toHaveCount(0)
+  await others(page, { draft: { ...anew, text, health: 'on_track' } })
+  const other = page.getByText('agent-e wrote this draft anew while you were here, and says “On track”.')
+  await expect(other).toBeVisible()
+  await health(page, 'Off track').focus()
+  await page.keyboard.press('Space')
+  await expect(other).toHaveCount(0)
+  await others(page, { draft: { ...anew, text } })
+  await expect(said).toBeVisible()
+  await goOn(page, 401)
   await enter(page, 'Publish')
   await expect(said).toHaveCount(0)
-  expect(await called(page)).toHaveLength(1)
+  expect(await called(page)).toEqual(['onPublish 2 off_track: Another one.'])
 })
 
 test('what the owner keeps as a draft isn’t said to be written anew', async ({ page }) => {
