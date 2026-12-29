@@ -426,8 +426,11 @@ test.describe('the page of a file', () => {
     await page.keyboard.press('Enter')
     await expect(page.getByText('This is version 1. Version 3 is newer.')).toBeVisible()
     expect(new URL(page.url()).search).toBe('?version=1')
+    // Each time its text has to be here, or the browser cuts the file off on its way.
+    await expect(text(page)).toHaveText(/two/)
     await page.reload()
     await expect(page.getByText('This is version 1. Version 3 is newer.')).toBeVisible()
+    await expect(text(page)).toHaveText(/two/)
     await page.goBack()
     await expect(text(page)).toHaveText(/four/)
   })
