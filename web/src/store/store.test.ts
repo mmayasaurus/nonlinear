@@ -1064,6 +1064,73 @@ test('when an agent was last heard comes without an event, once a minute', async
   expect(JSON.stringify(named.map(({ op }) => op))).not.toContain('TST-2')
 })
 
+test('an agent whose session ran out leaves shift without an event, once a minute, and nothing is asked when nobody is on shift', async () => {
+  const pass = onAClock()
+  const member = (on_shift: boolean) => ({
+    id: 1, name: 'agent-a', family: 'one', portrait: null, strengths: '', account: null,
+    teams: [], teams_in_trash: [], on_shift,
+  })
+  const server = new Listed([row('TST-1')], { crew: [member(true)] })
+  let onShift = true
+  server.answers['crew'] = () => [{ crew: member(onShift), working: false, last_heard: 1, work: { has: [], checks: [], asks: [], stuck: [] } }]
+  const store = await open(server)
+  const crewOp = { window: 'crew' as const }
+  store.watch(crewOp, { parts: ['crew'] })
+  await until('the crew', () => store.answered(crewOp).answer !== undefined)
+  expect(store.basics()?.crew[0]?.on_shift).toBe(true)
+
+  // The session expires by time alone, with no event.
+  onShift = false
+  server.basics = { ...server.basics, crew: [member(false)] }
+  const basicsBefore = server.names().filter((name) => name === 'basics').length
+  // Less than a minute: not asked yet.
+  for (let i = 0; i < 3; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.names().filter((name) => name === 'basics').length).toBe(basicsBefore)
+  // After a minute: both basics and the watched crew answer refresh.
+  for (let i = 0; i < 2; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await until('shift to end', () => store.basics()?.crew[0]?.on_shift === false)
+  await until('crew answer to update', () => {
+    const list = store.answered(crewOp).answer as { crew: { on_shift: boolean } }[] | undefined
+    return list?.[0]?.crew.on_shift === false
+  })
+
+  // Now nobody is on shift: another minute passes without asking again.
+  const askedAfter = server.sent.length
+  for (let i = 0; i < 5; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.sent.length).toBe(askedAfter)
+
+  // Returning to a crew read that was unwatched while the shift ended doesn't keep the stale answer.
+  onShift = true
+  server.changePart('crew', { crew: [member(true)] })
+  await until('back on shift', () => store.basics()?.crew[0]?.on_shift === true)
+  const stopAccounts = store.watch({ window: 'accounts' }, { parts: ['crew'] })
+  await until('accounts loaded', () => store.answered({ window: 'accounts' }).answer !== undefined)
+  stopAccounts()
+  onShift = false
+  server.basics = { ...server.basics, crew: [member(false)] }
+  const sentBefore = server.names().filter((name) => name === 'accounts').length
+  for (let i = 0; i < 5; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await until('second shift end', () => store.basics()?.crew[0]?.on_shift === false)
+  // Unwatched: forgotten rather than refetched while away, then fetched fresh on return.
+  expect(server.names().filter((name) => name === 'accounts').length).toBe(sentBefore)
+  store.watch({ window: 'accounts' }, { parts: ['crew'] })
+  await until('accounts refreshed on return', () => server.names().filter((name) => name === 'accounts').length === sentBefore + 1)
+})
+
 test('both texts can go into one, one below the other', async () => {
   const server = one()
   const store = await open(server)

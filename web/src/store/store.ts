@@ -482,6 +482,12 @@ export class Store {
       if (row.claim) this.#isOld({ issues: [row.id] })
       if (!isCurrent(row, now)) this.#rows.delete(row.id)
     }
+    if (this.#basics?.crew.some(({ on_shift }) => on_shift)) {
+      this.#old.basics = true
+      for (const asked of this.#asked.values()) {
+        asked.isOld ||= asked.watchers.size === 0 || (!isView(asked.op) && [...asked.watchers].some((by) => by.parts?.includes('crew') === true))
+      }
+    }
     this.#reloadSoon()
     this.#draw()
   }

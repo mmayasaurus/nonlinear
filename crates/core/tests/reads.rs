@@ -6,11 +6,11 @@ mod common;
 
 use std::cell::RefCell;
 use std::slice;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
 
 use common::asked::{lines_after, undo, undo_anyway};
 use common::edits::{agent_in, change_it, new_project};
-use common::{DAY, MINUTE, create, new_issue, newest_event};
+use common::{DAY, MINUTE, create, new_issue, newest_event, plan};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Change, ClaimView, CopyKind, CoreError, CrewView, Ctx, Edit, FactAsk, FactView, Field,
@@ -18,7 +18,105 @@ use nonlinear_core::{
     TrashKind, What,
 };
 use nonlinear_wire::{OUTSIDE, Show};
+use rusqlite::StatementStatus;
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::json;
+
+/// What SQLite did while reading: our own statements (without transaction wrappers, pragmas or
+/// FTS5 shadow-table lookups), the rows they yielded, and the full-table scan steps, sorts and
+/// automatic indexes SQLite needed. Counting the work never flakes on a busy computer.
+#[derive(Debug, Default)]
+struct Work {
+    queries: Vec<(String, usize)>,
+    rows: usize,
+    fullscan_steps: i64,
+    sorts: i64,
+    auto_indexes: i64,
+}
+
+fn is_ours(sql: &str) -> bool {
+    !matches!(sql, "BEGIN DEFERRED" | "ROLLBACK" | "COMMIT")
+        && !sql.starts_with("PRAGMA ")
+        && !sql.contains("'search_")
+}
+
+fn measure_reads<T>(b: &Bench, read: impl FnOnce() -> T) -> (T, Work) {
+    let work = Arc::new(Mutex::new(Work::default()));
+    let tracked = Arc::clone(&work);
+    let codes = TraceEventCodes::SQLITE_TRACE_STMT
+        | TraceEventCodes::SQLITE_TRACE_ROW
+        | TraceEventCodes::SQLITE_TRACE_PROFILE;
+    b.store
+        .with_reader(|c| {
+            c.trace_v2(
+                codes,
+                Some(move |event: TraceEvent<'_>| {
+                    let mut work = tracked.lock().unwrap();
+                    match event {
+                        TraceEvent::Stmt(stmt, _) => {
+                            let sql = stmt.sql();
+                            if is_ours(&sql) {
+                                work.queries.push((sql.into_owned(), 0));
+                            }
+                        }
+                        TraceEvent::Row(stmt) => {
+                            let sql = stmt.sql();
+                            if let Some((_, count)) = work
+                                .queries
+                                .iter_mut()
+                                .rev()
+                                .find(|(query, _)| *query == sql)
+                            {
+                                *count += 1;
+                                work.rows += 1;
+                            }
+                        }
+                        TraceEvent::Profile(stmt, _) => {
+                            work.fullscan_steps +=
+                                i64::from(stmt.get_status(StatementStatus::FullscanStep));
+                            work.sorts += i64::from(stmt.get_status(StatementStatus::Sort));
+                            work.auto_indexes +=
+                                i64::from(stmt.get_status(StatementStatus::AutoIndex));
+                        }
+                        _ => {}
+                    }
+                }),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let out = read();
+    b.store
+        .with_reader(|c| {
+            c.trace_v2(TraceEventCodes::empty(), None::<fn(TraceEvent<'_>)>)?;
+            Ok(())
+        })
+        .unwrap();
+    let work = Arc::try_unwrap(work).unwrap().into_inner().unwrap();
+    (out, work)
+}
+
+/// Long tables that none of these reads may scan from end to end.
+const LONG_TABLES: [&str; 8] = [
+    "SCAN issues",
+    "SCAN comments",
+    "SCAN events",
+    "SCAN claims USING INDEX claims_by_issue",
+    "SCAN attachments",
+    "SCAN handoffs",
+    "SCAN asks",
+    "SCAN brain",
+];
+
+fn assert_no_long_scans(b: &Bench, queries: &[(String, usize)]) {
+    for (sql, _) in queries {
+        for step in plan(b, sql, Some(1)) {
+            assert!(!step.contains("AUTOMATIC"), "{step}\n{sql}");
+            let bad = LONG_TABLES.iter().any(|table| step.starts_with(table));
+            assert!(!bad, "{step}\n{sql}");
+        }
+    }
+}
 
 fn claim_of(b: &Bench, id: &str) -> ClaimView {
     let page = b.store.rows(Rows::These(vec![id.into()])).unwrap();
@@ -486,19 +584,18 @@ fn what_is_alike_is_small_and_quick_among_a_thousand_issues() {
         b.issue(&title);
     }
     b.issue("Fix the login page");
-    let limit = Duration::from_millis(if cfg!(debug_assertions) { 500 } else { 50 });
-    // The best of a few, because whatever else this computer does takes time too.
-    let took = (0..5).map(|_| {
-        let since = Instant::now();
-        let rows = b.store.alike("TST", "Fix the login page", None).unwrap();
-        let took = since.elapsed();
-        assert_eq!(rows.len(), 10, "ten at most");
-        let size = serde_json::to_string(&rows).unwrap().len();
-        assert!(size < 10_000, "{size} bytes");
-        took
+    let (rows, work) = measure_reads(&b, || {
+        b.store.alike("TST", "Fix the login page", None).unwrap()
     });
-    let took: Vec<Duration> = took.collect();
-    assert!(took.iter().min().unwrap() < &limit, "{took:?}");
+    assert_eq!(rows.len(), 10, "ten at most");
+    let size = serde_json::to_string(&rows).unwrap().len();
+    assert!(size < 10_000, "{size} bytes");
+    // Only the 501 issues sharing a word and the 10 winners' details are read, never the 500
+    // unrelated issues.
+    assert_eq!(work.auto_indexes, 0, "{work:?}");
+    assert!(work.queries.len() <= 20, "{} queries", work.queries.len());
+    assert!(work.rows < 700, "{work:?}");
+    assert_no_long_scans(&b, &work.queries);
 }
 
 // ---- Time spent ----
@@ -575,6 +672,37 @@ fn after_a_sleep_whoever_counts_the_time_is_told_that_it_stood_still() {
     let after = b.store.spent(&id).unwrap();
     assert!(after.counting && after.ms < 15 * MINUTE, "{after:?}");
     assert!(ends() > ended + 5 * 60 * MINUTE, "{}", ends());
+}
+
+/// After a sleep a claim to check gets more time too, so the window has to hear of it as well.
+#[test]
+fn after_a_sleep_a_claim_to_check_is_named_too() {
+    let b = Bench::quick();
+    let (a, c) = (b.agent("agent-a", "one"), b.agent("agent-c", "two"));
+    let mut new = new_issue("Needs a check");
+    new.kind = Some("feature".into());
+    let checked = create(&b, new);
+    let worked = b.issue("Being worked on");
+    let idle = b.issue("Nobody's");
+    b.store.claim(&a.ctx(), &checked, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &checked, "It works.").unwrap();
+    b.store.claim(&c.ctx(), &checked, false, &[]).unwrap();
+    b.store.claim(&a.ctx(), &worked, false, &[]).unwrap();
+    assert_eq!(claim_of(&b, &checked).kind, "check");
+    assert_eq!(claim_of(&b, &worked).kind, "work");
+    let ended = claim_of(&b, &checked).ends_at;
+
+    let at = newest_event(&b);
+    b.sleep(5 * 60 * MINUTE);
+    b.pass(MINUTE);
+    let told = b.store.changes_since(at).unwrap();
+    assert_eq!(
+        told.issues,
+        vec![checked.clone(), worked.clone()],
+        "both work and check claims, and not {idle}"
+    );
+    assert!(!told.too_many);
+    assert!(claim_of(&b, &checked).ends_at > ended + 5 * 60 * MINUTE);
 }
 
 #[test]
@@ -737,16 +865,13 @@ fn an_issue_as_text_marks_outside_text_and_leaves_out_the_trash() {
 fn an_issue_as_text_is_quick_for_an_everyday_issue() {
     let b = Bench::quick();
     b.fill(1000);
-    let limit = Duration::from_millis(if cfg!(debug_assertions) { 500 } else { 50 });
-    let took = (0..5).map(|_| {
-        let since = Instant::now();
-        let text = b.store.as_text("TST-7").unwrap();
-        let took = since.elapsed();
-        assert!(text.len() < 20_000, "{} bytes", text.len());
-        took
-    });
-    let took: Vec<Duration> = took.collect();
-    assert!(took.iter().min().unwrap() < &limit, "{took:?}");
+    let (text, work) = measure_reads(&b, || b.store.as_text("TST-7").unwrap());
+    assert!(text.len() < 20_000, "{} bytes", text.len());
+    // Reading one issue among a thousand touches only its own rows, with no long-table scans.
+    assert_eq!(work.auto_indexes, 0, "{work:?}");
+    assert!(work.queries.len() <= 30, "{} queries", work.queries.len());
+    assert!(work.rows < 100, "{work:?}");
+    assert_no_long_scans(&b, &work.queries);
 }
 
 /// Whatever came of it.
@@ -1174,19 +1299,17 @@ fn the_shared_brain_is_small_and_quick_with_five_thousand_lines() {
             1700000000000, 'crew:2'
         FROM n";
     common::seed(&b, "seed", lines);
-    let limit = Duration::from_millis(if cfg!(debug_assertions) { 500 } else { 50 });
-    let took = (0..5).map(|_| {
-        let since = Instant::now();
-        let page = b.store.brain(Some(1), None, 1000).unwrap();
-        let took = since.elapsed();
-        // A thousand of these are a little more than a page holds.
-        let size = serde_json::to_string(&page.lines).unwrap().len();
-        assert!(size <= PAGE + 1000, "{size} bytes");
-        assert!(page.lines.len() > 900 && page.more, "{}", page.lines.len());
-        took
-    });
-    let took: Vec<Duration> = took.collect();
-    assert!(took.iter().min().unwrap() < &limit, "{took:?}");
+    let (page, work) = measure_reads(&b, || b.store.brain(Some(1), None, 1000).unwrap());
+    // A thousand of these are a little more than a page holds.
+    let size = serde_json::to_string(&page.lines).unwrap().len();
+    assert!(size <= PAGE + 1000, "{size} bytes");
+    assert!(page.lines.len() > 900 && page.more, "{}", page.lines.len());
+    // One query for the project's team and one for the page; stops as soon as the page fills,
+    // without sorting or reading the remaining four thousand lines.
+    assert_eq!(work.queries.len(), 2, "{work:?}");
+    assert_eq!((work.sorts, work.auto_indexes), (0, 0), "{work:?}");
+    assert_eq!(work.rows, 1 + page.lines.len() + 1, "{work:?}");
+    assert_no_long_scans(&b, &work.queries);
     // And all of them come, page by page.
     let (mut before, mut all) = (None, 0);
     loop {
@@ -1231,15 +1354,13 @@ fn a_page_of_the_shared_brain_ends_at_a_size_and_says_that_there_is_more() {
     // Three fit, the long one stands alone, and the last page says that it is the last.
     assert_eq!(pages, [3, 3, 1, 3, 2]);
     assert_eq!(seen, [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
-    // What is left out for its size isn't read: it is as quick as the page is small.
-    let limit = Duration::from_millis(if cfg!(debug_assertions) { 500 } else { 50 });
-    let took = (0..5).map(|_| {
-        let since = Instant::now();
-        b.store.brain(None, None, 1000).unwrap();
-        since.elapsed()
-    });
-    let took: Vec<Duration> = took.collect();
-    assert!(took.iter().min().unwrap() < &limit, "{took:?}");
+    // What is left out for its size isn't read: only the three lines that fit and the one that
+    // tips the page over are stepped from SQLite.
+    let (page, work) = measure_reads(&b, || b.store.brain(None, None, 1000).unwrap());
+    assert_eq!((page.lines.len(), page.more), (3, true));
+    assert_eq!(work.queries.len(), 1, "{work:?}");
+    assert_eq!(work.rows, 4, "{work:?}");
+    assert_eq!((work.sorts, work.auto_indexes), (0, 0), "{work:?}");
 }
 
 // ---- The search ----
@@ -1564,19 +1685,14 @@ fn a_search_is_small_and_quick_among_a_thousand_issues_and_five_thousand_comment
         let name = format!("marker-{n}.csv");
         attach(&b, &owner_ctx(), id, &name, &n.to_string());
     }
-    let limit = Duration::from_millis(if cfg!(debug_assertions) { 1500 } else { 50 });
-    // The best of a few, because whatever else this computer does takes time too.
-    let took = (0..5).map(|_| {
-        let since = Instant::now();
-        let hits = b.store.search("marker", 50).unwrap();
-        let took = since.elapsed();
-        assert_eq!(hits.len(), 50);
-        let size = serde_json::to_string(&hits).unwrap().len();
-        assert!(size < 30_000, "{size} bytes");
-        took
-    });
-    let took: Vec<Duration> = took.collect();
-    assert!(took.iter().min().unwrap() < &limit, "{took:?}");
+    let (hits, work) = measure_reads(&b, || b.store.search("marker", 50).unwrap());
+    assert_eq!(hits.len(), 50);
+    let size = serde_json::to_string(&hits).unwrap().len();
+    assert!(size < 30_000, "{size} bytes");
+    // Only the 50 returned hits get snippets and authors looked up, never all 6,050 matches.
+    assert_eq!(work.auto_indexes, 0, "{work:?}");
+    assert!(work.rows < 500, "{work:?}");
+    assert_no_long_scans(&b, &work.queries);
 }
 
 // ---- A notice of Nonlinear's own ----
@@ -1734,4 +1850,67 @@ fn checking_a_line_again_moves_the_day() {
     let asked = undo(&b, first[0]).unwrap_err();
     assert!(matches!(asked, CoreError::ChangedSince { .. }), "{asked:?}");
     assert_eq!(fact(&b, id).checked_by.as_deref(), Some("owner"));
+}
+
+/// Undoing an older check must never replace a newer check unasked, even when the same person
+/// checked it again since, and the confirmation mark must include the day of the check it showed.
+#[test]
+fn undoing_an_older_check_asks_before_replacing_a_newer_one_and_marks_its_day() {
+    let b = Bench::quick();
+    let _a = b.agent("agent-a", "one");
+    let check = |id: i64, from: Option<&str>, to: Option<&str>| {
+        change_it(&b, What::Fact(id), Field::CheckedBy, json!(from), json!(to)).unwrap()[0]
+    };
+
+    // Owner checks at T1, agent-a checks at T2 (or it is cleared), owner checks again at T3.
+    // Undoing T2 must ask before setting the day back from T3 to T1.
+    for middle_to in [Some("agent-a"), None] {
+        let id = owner_learns(&b, "rule", "Be kind.", None);
+        let t1 = b.store.now();
+        check(id, None, Some("owner"));
+        b.pass(DAY);
+        let middle = check(id, Some("owner"), middle_to);
+        b.pass(DAY);
+        let t3 = b.store.now();
+        check(id, middle_to, Some("owner"));
+        assert_eq!(fact(&b, id).checked_at, Some(t3));
+
+        let asked = undo(&b, middle).unwrap_err();
+        let CoreError::ChangedSince { shown, .. } = asked else {
+            panic!("expected ChangedSince for middle={middle_to:?}, got {asked:?}");
+        };
+        assert_eq!(fact(&b, id).checked_at, Some(t3));
+
+        // A fourth check at T4 invalidates the mark from T3.
+        b.pass(DAY);
+        let t4 = b.store.now();
+        check(id, Some("owner"), Some("owner"));
+        let stale = b
+            .store
+            .undo(&owner_ctx(), middle, Some(&shown))
+            .unwrap_err();
+        let CoreError::ChangedSince { shown: fresh, .. } = stale else {
+            panic!("expected stale mark to ask again for middle={middle_to:?}, got {stale:?}");
+        };
+        assert_ne!(fresh, shown);
+        assert_eq!(fact(&b, id).checked_at, Some(t4));
+
+        // Confirming with the fresh mark restores T1.
+        b.store.undo(&owner_ctx(), middle, Some(&fresh)).unwrap();
+        assert_eq!(fact(&b, id).checked_at, Some(t1));
+    }
+
+    // Even if T3 happened at the exact same millisecond as T2, undoing T2 must still ask.
+    let id = owner_learns(&b, "rule", "Be quick.", None);
+    let t1 = b.store.now();
+    check(id, None, Some("owner"));
+    b.pass(DAY);
+    let t2 = b.store.now();
+    let middle = check(id, Some("owner"), Some("agent-a"));
+    check(id, Some("agent-a"), Some("owner"));
+    let asked = undo(&b, middle).unwrap_err();
+    assert!(matches!(asked, CoreError::ChangedSince { .. }), "{asked:?}");
+    assert_eq!(fact(&b, id).checked_at, Some(t2));
+    undo_anyway(&b, middle).unwrap();
+    assert_eq!(fact(&b, id).checked_at, Some(t1));
 }

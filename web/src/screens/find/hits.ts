@@ -1,9 +1,10 @@
 import { hasWords } from '../../parts/plain.ts'
 import type { Hit } from '../../wire/Hit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { counted } from '../said/said.ts'
 
-/** What was found, and what the window knows about it besides. `file` is a kind too, with the
-    file's name as its `title`. */
+/** What was found, and what the window knows about it besides. For `file`, `snippet` is the
+    file's name, and `id` and `title` are its issue's. */
 export interface SearchHit extends Hit {
   /** Where in the issue it was found: "Description", "Done means". */
   where?: string | undefined
@@ -49,7 +50,16 @@ export const nameOf = (by: string) => (by === 'owner' ? 'You' : by)
 
 export function titleOf(hit: Hit): string {
   if (hit.kind === 'issue') return `${hit.id}, ${hit.title}`
+  if (hit.kind === 'file') return hit.snippet
   return hit.kind === 'comment' ? `${nameOf(hit.by)} on ${hit.id}` : hit.title
+}
+
+/** The second line of a file hit: which issue it is on, and how many versions it has when
+    there is more than one. */
+export function aboutFile({ id, title, versions }: Hit): string {
+  const issue = title === '' ? id : `${id}, ${title}`
+  const count = versions !== null && versions > 1 ? `, ${counted(versions, 'version')}` : ''
+  return `On ${issue}${count}`
 }
 
 /** Before the words of a fact: who it is from. */

@@ -491,10 +491,11 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
 /// steps can lead to the same list.
 ///
 /// The order of the list says nothing, and neither does the time of a change, because the same
-/// question can be asked twice. Two times do count. When a claim began: the same agent can have
-/// the issue again by now, and that is another claim than the one that was shown. And when a
-/// long text was changed: only its beginning is shown, and whoever changed the rest once more
-/// did that at another time.
+/// question can be asked twice. Three times do count. When a claim began: the same agent can have
+/// the issue again by now, and that is another claim than the one that was shown. When a long
+/// text was changed: only its beginning is shown, and whoever changed the rest once more did that
+/// at another time. And when a fact was checked: the same person can have checked it again since,
+/// which moves only its day.
 ///
 /// Where an issue stands by now is shown and isn't part of the mark. Where it would go is.
 fn mark_of(over: &[ChangedSince], step: Option<i64>, join: Option<String>) -> String {
@@ -510,7 +511,7 @@ fn mark_of(over: &[ChangedSince], step: Option<i64>, join: Option<String>) -> St
             also,
         } = one;
         let is_cut = now.as_deref().is_some_and(|now| now.ends_with('…'));
-        let at = at.filter(|_| is_cut || is_a_claim(one));
+        let at = at.filter(|_| is_cut || is_a_claim(one) || *field == Some(Field::CheckedBy));
         // Where an issue stands is said by its neighbour, which can go elsewhere at any time.
         // Nothing of that is lost when it goes back.
         let now = now.as_ref().filter(|_| *field != Some(Field::Order));
