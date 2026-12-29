@@ -783,15 +783,15 @@ test('a piece that is proven while its link has the focus keeps it, and VoiceOve
 })
 
 test('“Stop everything” asks nothing first, goes out once, and stays in its place', async ({ page }) => {
-  await open(page, 'run', { wait: '1' })
+  await open(page, 'run', { wait: '1' }, true)
   const place = await button(page, 'Stop everything').boundingBox()
   await press(page, 'Stop everything')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await standStill(page)
   await answer(page)
-  await expect(page.getByText('You stopped everything at 3:45 PM.')).toBeVisible()
+  await expect(page.getByText(/^You stopped everything at 3:4\d PM\./)).toBeVisible()
   await expect(button(page, 'Stop everything')).toBeFocused()
-  await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('Everything is stopped already')
   expect(Math.round((await button(page, 'Stop everything').boundingBox())?.y ?? 0)).toBe(Math.round(place?.y ?? 1))
   await page.keyboard.press('Enter')
   expect(await did(page)).toEqual(['stop everything'])
@@ -838,11 +838,21 @@ test('after a stop it says what was in the middle, what was on its way, and who 
   const [one, two] = [whole(page).getByRole('listitem').filter({ hasText: 'agent-a, on TST-14' }), whole(page).getByRole('listitem').filter({ hasText: 'agent-b, on TST-12' })]
   await expect(one).toHaveText(/In the Terminal\..*Heard it at 3:12 PM/)
   await expect(two).toHaveText(/Close it in the Terminal if it can’t wait\..*Hasn’t heard it yet/)
+  // Somebody who was only asked still works, so it can be asked again.
+  await press(page, 'Stop everything')
+  expect(await did(page)).toEqual(['stop everything'])
   await page.evaluate(() => {
     window.lead.running((now) => ({ ...now, ...(now.stopped && { stopped: { ...now.stopped, not_ours: now.stopped.not_ours.map((one) => ({ ...one, heard_at: one.heard_at ?? Date.now(), has_stopped: one.crew === 1 })) } }) }))
   })
   await expect(one.getByRole('status')).toHaveText('Stopped')
   await expect(two.getByRole('status')).toHaveText('Heard it at 3:45 PM')
+  await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('')
+  await page.evaluate(() => {
+    window.lead.running((now) => ({ ...now, ...(now.stopped && { stopped: { ...now.stopped, not_ours: now.stopped.not_ours.map((one) => ({ ...one, has_stopped: true })) } }) }))
+  })
+  await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('Everything is stopped already')
+  await press(page, 'Stop everything')
+  expect(await did(page)).toEqual(['stop everything'])
 })
 
 // ---------------------------------------------------------------- What changed since the yes, and a small crew

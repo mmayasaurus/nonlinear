@@ -21,6 +21,7 @@ export const STOP = 'stop everything'
 
 interface RunButtonsProps {
   state: GoalView['state']
+  stopped: GoalView['stopped']
   saving: LeadSaving
   off: string | undefined
   /** What runs may finish its piece, and nothing new starts. */
@@ -34,7 +35,7 @@ interface RunButtonsProps {
 
 /** "Pause" and "Stop everything". They stand in the same place, whatever else shows. While
     nothing starts, "Pause" is "Go on…". */
-export function RunButtons({ state, saving, off, onPause, onGoOn, onStop }: RunButtonsProps) {
+export function RunButtons({ state, stopped, saving, off, onPause, onGoOn, onStop }: RunButtonsProps) {
   const isHeld = state === 'paused' || state === 'stopped'
   const was = useRef(isHeld)
   useLayoutEffect(() => {
@@ -44,6 +45,8 @@ export function RunButtons({ state, saving, off, onPause, onGoOn, onStop }: RunB
     restPresses()
     restKeys()
   })
+  // Whoever was only asked may still work, and can be asked again.
+  const hasStopped = state === 'stopped' && (stopped?.not_ours.every((one) => one.has_stopped) ?? true)
   const isOver = state === 'finished' ? 'Nobody works on it any more' : undefined
   return (
     <>
@@ -56,12 +59,12 @@ export function RunButtons({ state, saving, off, onPause, onGoOn, onStop }: RunB
       >
         {isHeld ? 'Go on…' : 'Pause'}
       </Button>
-      <Button icon={<Stop />} isPending={saving[STOP]?.isSaving ?? false} off={off ?? isOver ?? (state === 'stopped' ? 'Everything is stopped already' : undefined)} onPress={onStop}>Stop everything</Button>
+      <Button icon={<Stop />} isPending={saving[STOP]?.isSaving ?? false} off={off ?? isOver ?? (hasStopped ? 'Everything is stopped already' : undefined)} onPress={onStop}>Stop everything</Button>
     </>
   )
 }
 
-interface PlanRunsProps extends Omit<RunButtonsProps, 'state'>, Everybody {
+interface PlanRunsProps extends Omit<RunButtonsProps, 'state' | 'stopped'>, Everybody {
   goal: GoalView
   pieces: readonly RunningPiece[]
   /** When it was started. */
@@ -89,7 +92,7 @@ function One({ goal, pieces, since, lead, face, crew, ownerName, saving, off, on
       <SheetHead {...{ lead, face, onTalk }} over={<Words>{leadsInWords(lead, state)}</Words>} title={goal.text}>
         <span className="lead-top-acts">
           <Button icon="write" onPress={() => { onWrite('Change the plan: ') }}>Change it</Button>
-          <RunButtons {...{ state, saving, off, onPause, onGoOn, onStop }} />
+          <RunButtons {...{ state, stopped, saving, off, onPause, onGoOn, onStop }} />
         </span>
       </SheetHead>
       <div className="lead-far">
