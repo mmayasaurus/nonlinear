@@ -63,8 +63,8 @@ Read these before you change anything. The project owner is "the owner".
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
   an issue after going back, the word for names in the Keychain if a database
-  has none, that it took a message of a chat to send it, and what an AI
-  program calls its own copy of a chat), and
+  has none, that it took a message of a chat to send it, what an AI
+  program calls its own copy of a chat, and which model answers there), and
   the words of an answer in a chat as they come, at most twice a second for all
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
@@ -198,6 +198,22 @@ for three minutes and then fails.
 For the types alone use `npm run types`. `npx tsc` looks at nothing here, and
 says nothing about that.
 
+If you changed something under `online/`, also run these there. `npm ci` comes first.
+`online/.node-version` says which Node.
+
+```sh
+npm run style
+npm run types
+npm test
+npm run licenses
+```
+
+`npm test` starts `workerd` on `127.0.0.1`, so run it outside a command sandbox. It sets
+`CLOUDFLARE_CF_FETCH_ENABLED=false` so nothing contacts Cloudflare. `npm run licenses`
+uses `web/scripts/licenses.ts` and expects `web/node_modules` installed. To run
+`carry-kit` against local `wrangler dev` on this Mac, run `online/test/kit.sh` from the
+repository root (outside a command sandbox too). Nothing asks for a Cloudflare account.
+
 The server hands out the page from `web/dist` only if it was built with it:
 `npm run build` in `web/` first, then `cargo build -p nonlinear-server --features pages`.
 Without that feature the page's address says so. To see the page in a browser, start
@@ -246,16 +262,21 @@ nowhere else: in no file, database, log, answer or message.
 - What such a program prints can have an e-mail address or a part of a key in it. So nothing
   of it leaves `crates/server/src/programs.rs` but one of a few answers and a version. What
   nobody can tell is `Unknown`, never `Plan`.
-- Whoever starts one takes the names in `crates/wire/src/paid.rs` out of its environment: those
-  in `PAID` always, and those of `before_the_folder` if the account has a folder of its own. It is
-  asked through `ask` in `programs.rs`, or it could outlive the server.
+- `non run` and the server use `take_out_paid` in `crates/wire/src/paid.rs`. They take out what
+  is in `PAID`, and point every program at an empty folder for Anthropic profiles. Any of
+  them can start Claude Code. It could use a profile before the plan or when the sign-in
+  ends, and each request could cost money. Signing in to Claude Code in Terminal uses
+  the same empty folder.
+  Only `non run --keep-env` keeps what it names. For an account with a folder of its own, take
+  out the names of `before_the_folder` too. The server asks through `ask` in `programs.rs`, or
+  the program could outlive it.
 - The crew points to an account by its name. So whatever renames one or takes one out changes the
   crew in the same step, those who are retired too, and the history of somebody's account has the
   account's number as well: taking something back leads to the account, whatever it is called by
   now. Compare names with `name_key`, never in SQL. A number never comes a second time.
-- A program stays on the account that it was started on, whatever its agent is given meanwhile. So a
-  session notes the account when its run begins (`sessions.account`), and an account can't be
-  removed while a run is on it.
+- Giving an agent another account doesn't change the folder of a program that is running.
+  A session notes the account it started on (`sessions.account`), and that account can't be
+  removed while the run is on it. That doesn't tell us which sign-in the program uses.
 - The folder of an account has its sign-in and its old conversations. It is never deleted.
   `crates/server/src/removed.rs` is the only code that takes one away: first the list changes, then
   the program itself signs out in that folder, then the Mac puts it into its Trash. The store
@@ -417,10 +438,10 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
   in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
   `?inline`. `licenses` refuses both, because it can't see what comes in that way.
 - A known hole in a package fails the job `holes` in `.github/workflows/ci.yml`. For the window
-  that is `npm run holes`, which asks npm's registry. Take a version without the hole. If there is
-  none yet and it can't hurt us, let it through by its number, with the reason and a day after
-  which it counts again: in `web/known-holes.json` as
-  `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
+  and for `online/` that is `npm run holes`, which asks npm's registry. Take a version without the
+  hole. If there is none yet and it can't hurt us, let it through by its number, with the reason
+  and a day after which it counts again: in `web/known-holes.json` or `online/known-holes.json`
+  as `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
 - `licenses` can't see what was copied into `web/` by hand. Look at its license
   yourself. If you copied something into a file of ours, such as numbers from a list, put
   the license into a folder of its own, as in `web/unicode/LICENSE.txt`, and name it like
@@ -795,7 +816,7 @@ When you build a screen:
 - **Off:** what would change something while the server is away gets
   `off="Not while Nonlinear doesn’t answer"`. It can still be reached, says why, and
   does nothing. If it is open, it closes. A `Popup` with a `Field` in it stays instead,
-  and everything in it is off by itself. In a menu without a button, on a card, each
+  and everything in it is off by itself. A day to pick closes. In a menu without a button, on a card, each
   line needs `off` of its own. `isDisabled` is only for a button that waits for a field
   here. If it turns itself off, as "Send" does when the field is empty again, it loses
   the focus: give that to the field.
@@ -806,7 +827,10 @@ When you build a screen:
   says who has the focus then. If it only goes out of sight, below the edge of its list for
   example, that is the same: nobody may change what isn't seen. A small window in which
   somebody has written something is the exception. It stays, and its card comes back into
-  sight. For that take the `line` of `useLines` as its `anchor`. Without `returnTo` the
+  sight. For that take the `line` of `useLines` as its `anchor`. A day to pick stays in the
+  same way. Where a card can also go behind something like "3 more", the `anchor` is one of
+  your own that knows where it is then, as `datingOn` in
+  `web/src/screens/calendar/calendar.tsx`. Without `returnTo` the
   page has the focus: its `<main>` needs `tabIndex={-1}`. A question names its issue. Its
   `onClose` says that it is closed, not that nobody answered. Menus and questions stand beside
   the list, one for all its rows, and not in each row: one that goes away with its row
@@ -841,9 +865,11 @@ When you build a screen:
     a fold or a search from here took out of sight or brought.
   - Once a key was held back, what follows is held back too, until there is a pause of 0.4
     seconds.
-  - **These always go through:** the arrows, Home, End and the page keys inside a list,
-    with Shift too; Tab and Esc; keys with ⌘ or Control; Shift, Alt and Caps Lock by
-    themselves; a key that an input method takes; and what is typed into a field. Enter in a field of one line is the
+  - **These always go through:** the arrows, Home, End and the page keys inside a list, and on a
+    button with `data-more` that is a line itself, such as "3 more" on a day of the calendar;
+    with Shift too, but not with ⌥, which moves a bar of the timeline; Tab and Esc; keys with ⌘ or
+    Control; Shift, Alt and Caps Lock by themselves; a key that an input method takes; and what is
+    typed into a field. Enter in a field of one line is the
     exception: it chooses a line of a menu, or leads to a card, so it waits. `keepBack`
     in `web/src/parts/hanging.ts` is the one place that says which keys these are.
   - A screen that leads to a line by something of its own, as the first hit of a search
@@ -897,6 +923,16 @@ When you build a screen:
     `page.mouse.move`, or let `page.clock.runFor(1500)` go by. Every press that was held
     back is printed, so look for "A press was held back". `pointAt`, `press` and `twice` in
     `web/tests/gallery.ts` press as a hand does.
+- **Dragging:** `useDragging` and `useTaking` in `web/src/screens/calendar/day.tsx` show how. Three
+  things are easy to miss. The first press after a drag comes without its `pointerdown` in WebKit, so
+  whatever can be dragged imports `web/src/parts/after-drag.ts`. A list of React Aria that takes
+  something chooses it, and there is no way to say no to that, so the place that takes it is a
+  `useDrop`. And while something is picked up by the keyboard, nobody else hears where the focus is, so
+  the screen gives it to the issue afterwards. What was dragged is compared with how it is when it is
+  let go: if an agent finished it meanwhile, it is named, and nothing moves. Something of another window
+  can come down too, so the ID that comes down has to be that of what was taken.
+  If the line that the keyboard holds goes, React Aria tells of an end, but keeps every key and locks
+  the page until Esc. `useDragging` ends that, and the screen says why nothing moved.
 - **Keys that an input method takes,** such as the Enter that takes a Japanese word,
   never reach a part or a screen. There is nothing to do. Only what listens at the window
   before everything else asks `isComposing(event)` from `web/src/parts/composing.ts`.

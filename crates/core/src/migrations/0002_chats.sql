@@ -50,3 +50,9 @@ CREATE VIRTUAL TABLE search_chats USING fts5(chat UNINDEXED, words, tokenize = '
 DROP INDEX trashings;
 CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash',
   'comment.trash', 'issue.trash', 'label.trash', 'project.trash', 'team.trash');
+
+-- An upload is proof for its sender even if somebody attaches the same bytes
+-- to a chat while the sender is still writing the issue.
+CREATE TABLE file_senders(sha TEXT NOT NULL, sender TEXT NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY(sha, sender)) STRICT;
+CREATE INDEX sent_at ON file_senders(at);

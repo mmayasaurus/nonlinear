@@ -47,7 +47,8 @@ type PopupProps = Hung & {
 
 /** A small window that hangs on what it belongs to: more than a menu, less than a
     `Dialog`. Esc and a press beside it close it. If its button goes off meanwhile, it closes
-    too. But with a `Field` in it, it stays, and everything in it is off for the same reason. */
+    too. But with a `Field` in it, it stays, and everything in it is off for the same reason.
+    With a `Field` or a day to pick in it, it also stays when agents move what it hangs on. */
 export function Popup({
   label,
   children,
@@ -62,24 +63,26 @@ export function Popup({
   const dialog = useRef<HTMLElement>(null)
   const button = 'button' in of ? of.button : undefined
   const anchor = 'anchor' in of ? of.anchor : undefined
+  // It can hang in another small window, and then what is off there is off here too.
+  const around = use(AllOff)
+  const off = reasonOf(button) ?? around
   const { open, pop } = useHanging({
     on: () => (anchor ? anchor.current : beforeButton.current?.nextElementSibling),
     isOpen,
     onOpenChange,
     isOff: reasonOf(button) !== undefined,
     returnTo,
-    // What somebody has written in a `Field` would be lost.
-    stays: () => dialog.current?.querySelector('.field-box') !== null,
+    // What somebody has written in it would be lost. A `Field` is off by itself. A day to pick
+    // isn't, so that one only stays while nothing is off.
+    stays: () => dialog.current?.querySelector(off === undefined ? '.field-box, .day-pick' : '.field-box') !== null,
     bring: anchor?.bring,
   })
   const closeHere = () => {
     open.onOpenChange(false)
   }
   const { height, hold } = useHeld()
-  // It can hang in another small window, and then what is off there is off here too.
-  const around = use(AllOff)
   const inside = (
-    <AllOff value={reasonOf(button) ?? around}>
+    <AllOff value={off}>
       <Dialog ref={dialog} className="popup" aria-label={label}>
         {({ close }) => (
           // Without a button, React Aria gives a `close` that does nothing.

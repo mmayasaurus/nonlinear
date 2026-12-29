@@ -212,6 +212,7 @@ fn keys_that_cost_money_stay_behind_unless_one_is_kept() {
         "ANTHROPIC_FEDERATION_RULE_ID",
         "ANTHROPIC_FOUNDRY_API_KEY",
         "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+        "ANTHROPIC_ORGANIZATION_ID",
         "ANTHROPIC_PROFILE",
         "AWS_BEARER_TOKEN_BEDROCK",
         "CLAUDE_CODE_USE_ANTHROPIC_AWS",
@@ -269,6 +270,80 @@ fn keys_that_cost_money_stay_behind_unless_one_is_kept() {
     assert!(why.contains("\n> OPENAI_API_KY\n"), "{why}");
     assert!(why.contains("non run --help"), "{why}");
     assert!(!why.contains("worth-money"), "{why}");
+}
+
+const PROFILES: &str = "Claude Code won't see saved Anthropic profiles. To use one, add --keep-env \
+                        ANTHROPIC_CONFIG_DIR before --. Each request can cost money.\n";
+
+#[test]
+fn claude_cant_fall_back_on_a_saved_profile_unless_asked_to() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a")
+        .with("ANTHROPIC_PROFILE", "named")
+        .with("ANTHROPIC_FEDERATION_RULE_ID", "rule")
+        .with("ANTHROPIC_ORGANIZATION_ID", "org");
+    runs_on(&a, "Claude");
+    // The tests share a server. Another one puts its own `claude` into the folder it uses.
+    let folder = team.server.folder("programs that say what they got");
+    let keep = ["--keep-env", "ANTHROPIC_CONFIG_DIR"];
+    let start = |a: &Agent, name: &str, options: &[&str]| {
+        let path = folder.join(name);
+        nonlinear_core::testing::stand_in(
+            &path,
+            r#"echo "[$ANTHROPIC_CONFIG_DIR][$ANTHROPIC_PROFILE][$ANTHROPIC_FEDERATION_RULE_ID][$ANTHROPIC_ORGANIZATION_ID]""#,
+        );
+        let words = [&["run"], options, &["--", path.to_str().unwrap()]].concat();
+        let said = a.non(&words);
+        all_over(a);
+        assert_eq!(said.code, Some(0), "{said:?}");
+        (said.out, said.err)
+    };
+    for (a, kept) in [
+        (&a, "[][][][]\n"),
+        (
+            &a.with("ANTHROPIC_CONFIG_DIR", "/other"),
+            "[/other][][][]\n",
+        ),
+    ] {
+        let (out, err) = start(a, "claude", &[]);
+        assert_eq!(out, "[/var/empty][][][]\n");
+        assert_eq!(err, PROFILES);
+        assert_eq!(start(a, "claude", &keep), (kept.into(), String::new()));
+    }
+    let rule = ["--keep-env", "ANTHROPIC_FEDERATION_RULE_ID"];
+    assert_eq!(
+        start(&a, "other", &rule),
+        ("[/var/empty][][rule][]\n".into(), String::new())
+    );
+}
+
+#[test]
+fn a_shell_that_might_start_another_program_also_hides_profiles() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("ANTHROPIC_CONFIG_DIR", "/other");
+    let show = r#"echo "$ANTHROPIC_CONFIG_DIR""#;
+    let said = says(&a, &[], show);
+    assert_eq!((said.out.as_str(), said.err.as_str()), ("/var/empty\n", ""));
+    let kept = says(&a, &["--keep-env", "ANTHROPIC_CONFIG_DIR"], show);
+    assert_eq!((kept.out.as_str(), kept.err.as_str()), ("/other\n", ""));
+}
+
+#[test]
+fn the_note_about_profiles_only_comes_when_it_can_help() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let path = team.server.folder("note about profiles").join("claude");
+    nonlinear_core::testing::stand_in(&path, r#"echo "$ANTHROPIC_CONFIG_DIR""#);
+    let start = |a: &Agent| {
+        let said = a.non(&["run", "--", path.to_str().unwrap()]);
+        all_over(a);
+        assert_eq!(said.out, "/var/empty\n");
+        said.err
+    };
+    runs_on(&a, "Claude");
+    let inner = start(&a.with("ANTHROPIC_CONFIG_DIR", "/var/empty"));
+    on_account(&a, "Own folder for the profile note", AiProgram::Claude);
+    assert_eq!((inner, start(&a)), (String::new(), String::new()));
 }
 
 /// Some agents get these and some don't, so neither "taken out" nor "not taken out" is true.
@@ -1600,14 +1675,14 @@ fn another_program_than_that_of_the_account_is_said() {
         ("agy", "Antigravity"),
     ] {
         let said = starts(name);
-        assert_eq!(said.lines().count(), 1);
+        assert_eq!(said.lines().count(), if name == "claude" { 2 } else { 1 });
         assert!(
             said.contains(&format!("usual sign-in of {display}")),
             "{said}"
         );
     }
     on_account(&a, "Codex for claude", AiProgram::Codex);
-    assert_eq!(starts("claude"), expected);
+    assert_eq!(starts("claude"), format!("{expected}{PROFILES}"));
     assert_eq!(starts("codex"), "");
     // What a script of the owner's starts isn't known.
     assert_eq!(starts("my-agent"), "");
@@ -2397,7 +2472,11 @@ fn a_look_by_hand_keeps_nobody_from_starting_where_a_run_has_ended() {
     assert_eq!(sessions(&a, as_it_is), before);
     let (script, mark) = called_claude(&a);
     let said = a.non(&["run", "--", &script, "-p", "Take the next issue"]);
-    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    assert_eq!(
+        (said.code, said.err.as_str()),
+        (Some(0), PROFILES),
+        "{said:?}"
+    );
     assert!(mark.exists());
     all_over(&a);
     // It is the same session all along, and it still has the issue for whoever is next.
@@ -2431,7 +2510,11 @@ fn a_look_that_prints_something_unread_keeps_nobody_from_starting_either() {
     assert_eq!(sessions(&a, as_it_is), before);
     let (script, mark) = called_claude(&a);
     let said = a.non(&["run", "--", &script, "-p", "Take the next issue"]);
-    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    assert_eq!(
+        (said.code, said.err.as_str()),
+        (Some(0), PROFILES),
+        "{said:?}"
+    );
     assert!(mark.exists());
     all_over(&a);
     assert_eq!(sessions(&a, "run_ended_at IS NULL").len(), 1);

@@ -3,6 +3,7 @@ import { crewPages, crewSearch } from '../src/screens/crew/settings-search.ts'
 import { preferencesPages, preferencesSearch } from '../src/screens/preferences/settings-search.ts'
 import { palettes } from './gallery.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, test } from './nonlinear.ts'
+import { isOnlySlow } from './said.ts'
 
 // The settings left list: visual/split/scroll gallery checks (`gallery.html?only=settings`) and
 // real-frame checks against `shell.tsx` (`openWindow({ shows: 'shell' })`) with the real pages.
@@ -11,7 +12,7 @@ const shell = { shows: 'shell' } as const
 
 async function openGallery(page: Page, params: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'settings', mode: 'light', ...params })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)

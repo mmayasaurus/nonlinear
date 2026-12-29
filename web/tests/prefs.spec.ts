@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { usualLook } from '../src/theme/look.ts'
 import { expectNoBarriers, heldIn, palettes, pointAt, press, sayHeld, twice, openGallery } from './gallery.ts'
+import { isOnlySlow } from './said.ts'
 
 /** Opens one of the screens in `src/gallery/prefs.tsx`, and gives back what the page
     complains about. A press that was held back is printed, so that nobody looks for long why
@@ -13,6 +14,7 @@ async function open(page: Page, show: string, more: Record<string, string> = {})
     listening.set(page, heard)
     await sayHeld(page)
     page.on('console', (message) => {
+      if (isOnlySlow(message)) return
       const line = `${message.type()}: ${message.text()}`
       if (heldIn([line]).length === 0) heard.push(line)
       else if (!quiet.has(page)) console.log(`    ${message.text()}`)
