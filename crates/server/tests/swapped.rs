@@ -555,8 +555,24 @@ fn a_new_database_beside_somebody_who_has_the_old_one_open_is_refused() {
         fs::rename(&new, &db).unwrap();
         fs::rename(data.join(LOG), top.join("log")).unwrap();
 
-        for _ in 0..3 {
+        let look = |when: &str| {
+            let read = |name: &str| fs::read(data.join(name)).unwrap_or_default();
+            let (d, i, l) = (read("nonlinear.db"), read(INDEX), read(LOG));
+            let big = |at: usize| d.get(at..at + 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()));
+            let own = |at: usize| i.get(at..at + 4).map(|b| u32::from_ne_bytes(b.try_into().unwrap()));
+            let mut names: Vec<_> = fs::read_dir(&data).unwrap().chain(fs::read_dir(data.join("backups")).unwrap())
+                .map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+            names.sort();
+            eprintln!(
+                "LOOK {a_backup} {when}: db {} pages, head {:?} {:?} {:?} versions {:?}; index {} frames {:?} pages {:?} done {:?} marks {:?}; log {}; {names:?}",
+                d.len() as f64 / 4096.0, big(28), big(24), big(92), d.get(18..20),
+                i.len(), own(16), own(20), own(96), [own(100), own(104), own(108), own(112), own(116)], l.len(),
+            );
+        };
+        look("before");
+        for n in 0..3 {
             let (code, said) = Running::begin(&top).ends();
+            look(&format!("{n} {}", said.chars().take(60).collect::<String>().replace('\n', " ")));
             assert_eq!(code, Some(1), "{a_backup}: {said}");
             assert!(said.contains("Another program still has the"), "{said}");
             assert!(said.contains("Close that program, then start"), "{said}");
