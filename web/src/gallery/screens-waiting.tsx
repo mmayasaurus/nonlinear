@@ -28,6 +28,7 @@ import type { TeamView } from '../wire/TeamView.ts'
 import { asked as askedLook } from './asked.ts'
 import { changed, madeUp, type MadeUp, type Takes } from './made-up-store.ts'
 import { NamesPage, Part, Row } from './part.tsx'
+import { circle } from './rooms-samples.ts'
 import './screens-waiting.css'
 
 // "Waiting on you" and what belongs to it, as whole screens with made-up things:
@@ -371,6 +372,8 @@ function InboxNow({ from }: { from: InboxLine[] }) {
         toast({ text: `This would ask who gets ${issue}` })
       }}
       waitingHref="#waiting"
+      roomHref={(one) => `#room-${one.room_name}`}
+      onLeaveCircle={(one) => { setLines((all) => all.filter(({ circle }) => circle !== one)) }}
     />
   )
 }
@@ -594,6 +597,7 @@ export const screens: Record<string, () => ReactNode> = {
   WaitingNotice: () => <WaitingNow from={[notice, ...asks]} checks={[check]} open="ask-40" />,
   WaitingEmpty: () => <WaitingNow from={[]} open={null} />,
   Inbox: () => <InboxNow from={asked.has('many') ? [...happened, ...many(Number(asked.get('many')))] : happened} />,
+  InboxCircle: () => <InboxNow from={[{ ...news(14, 'went_in_circles', 34, 0), at: circle.at, circle }, { ...news(15, 'went_in_circles', 34, 0), issue: '', at: circle.at - MIN, circle: { ...circle, room: 'everyone', room_name: 'Everyone' } }, ...happened]} />,
   InboxEmpty: () => <InboxNow from={[]} />,
   MyIssues: () => <MineNow />,
   BrainPage: () => <BrainNow />,

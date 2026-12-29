@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, palettes, pointAt, press, until } from './gallery.ts'
 
-const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingLines', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
+const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingLines', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxCircle', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
 /** The screens with the most colors on them: these are looked at in every palette. */
 const colorful = ['WaitingCheck', 'Inbox', 'BrainPage']
 
@@ -1281,4 +1281,26 @@ test('that nothing was refused takes no room and has no edge', async ({ page }) 
   const quiet = page.locator('.refused').first()
   await expect(quiet).toBeAttached()
   expect(await quiet.evaluate((one) => [one.getBoundingClientRect().height, getComputedStyle(one).borderTopWidth])).toEqual([0, '0px'])
+})
+
+test('two agents that went back and forth: what they said last, a way to their room, and “Leave it”', async ({ page }) => {
+  await open(page, 'InboxCircle')
+  await option(page, /Went back and forth 3 times .* agent-g and agent-f, in the room of TST-34 New/).click()
+  await title(page, 'agent-g and agent-f went back and forth 3 times')
+  const said = page.getByRole('list', { name: 'The last messages' }).getByRole('listitem')
+  await expect(said).toHaveCount(6)
+  await expect(said.last()).toContainText('Both can’t be right. Which one counts?')
+  await expect(page.locator('.opened')).toContainText('Nothing has changed on TST-34 in between.')
+  await expect(page.getByRole('link', { name: 'Say something' })).toHaveAttribute('href', '#room-TST-34')
+  await button(page, 'Leave it').focus()
+  await page.keyboard.press('Enter')
+  await expect(option(page, /in the room of TST-34/)).toHaveCount(0)
+  // The next line has the focus. That one is in a room that is no issue's.
+  await expect(option(page, /in the room of Everyone/)).toBeFocused()
+  // Right after a line has gone, presses rest for a moment.
+  await expect(async () => {
+    await option(page, /in the room of Everyone/).click()
+    await expect(page.locator('.opened')).toContainText('Nothing else happened there in between.', { timeout: 500 })
+  }).toPass()
+  await expect(page.getByRole('link', { name: 'Everyone', exact: true })).toBeVisible()
 })

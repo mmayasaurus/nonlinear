@@ -14,13 +14,14 @@ import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
 import type { Handoff } from '../../wire/Handoff.ts'
 import { NoFile } from '../files/no-file.tsx'
+import { PairHere } from '../rooms/pair-here.tsx'
 import { called, type Happened, type OneDay } from './happened.ts'
 import { TextInPlace } from './in-place.tsx'
 import { Attach, Face, Part, useOwnDoing, type People } from './pieces.tsx'
 import { isOnItsWay, placeOf, sentFrom, type IssuePageProps, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
 
-interface ActivityProps extends Pick<IssuePageProps, 'onComment' | 'onEditComment' | 'onTrashComment' | 'onAttach'> {
+interface ActivityProps extends Pick<IssuePageProps, 'talkHref' | 'underComment' | 'onComment' | 'onEditComment' | 'onTrashComment' | 'onAttach'> {
   days: readonly OneDay[]
   commentIsGoing: boolean
   isMore: boolean
@@ -74,8 +75,15 @@ export function Activity({ days, isMore, people, to, writing, ...does }: Activit
 
 type OneProps = Omit<ActivityProps, 'days' | 'isMore'> & { one: Happened }
 
-function One({ one, people, to, writing, onEditComment, onTrashComment }: OneProps) {
+function One({ one, people, to, writing, talkHref, underComment, onEditComment, onTrashComment }: OneProps) {
   const { at, by } = one
+  if (one.is === 'talk') {
+    return (
+      <li data-key={one.key}>
+        <PairHere talk={one.talk} faces={(name) => people.crew.find((agent) => agent.name === name)?.portrait} href={talkHref?.(one.talk) ?? ''} />
+      </li>
+    )
+  }
   if (one.is === 'change') {
     return (
       <li data-key={one.key} className="issue-change">
@@ -112,7 +120,10 @@ function One({ one, people, to, writing, onEditComment, onTrashComment }: OnePro
   const { comment, title } = one
   return said(
     title ?? called(by),
-    <Comment comment={comment} to={to} writing={writing} onEditComment={onEditComment} onTrashComment={onTrashComment} />,
+    <>
+      <Comment comment={comment} to={to} writing={writing} onEditComment={onEditComment} onTrashComment={onTrashComment} />
+      {underComment?.(comment)}
+    </>,
     comment.outside,
   )
 }

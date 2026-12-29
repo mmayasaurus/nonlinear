@@ -852,3 +852,85 @@
     line-height: 1.5;
   }
 }
+
+/* The talk of two agents, on the page of the issue that it is about. */
+@layer screens {
+  .pair-here {
+    padding: 3px 15px 3px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+
+    &:has(.pair-here-all) {
+      padding-bottom: 14px;
+    }
+    small {
+      color: var(--mut);
+      font-size: 13px;
+    }
+    .link:not(.link-text) {
+      flex: none;
+      padding-block: 4px;
+      font-size: 13px;
+    }
+  }
+  .pair-here-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0 10px;
+  }
+  .pair-here-line {
+    flex: 1 1 260px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    min-height: 40px;
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+    text-align: left;
+
+    &[aria-expanded='true'] > .mark {
+      transform: rotate(90deg);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 1px;
+    }
+    > .mark {
+      flex: none;
+    }
+  }
+  .pair-here-all {
+    margin: 3px 0 0 23px;
+
+    ol {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    li {
+      display: flex;
+      gap: 10px;
+    }
+    li > div {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    strong {
+      font-weight: 600;
+    }
+    .markdown {
+      font-size: 14px;
+      line-height: 1.45;
+    }
+  }
+  .pair-here-foot {
+    margin-top: 12px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+}

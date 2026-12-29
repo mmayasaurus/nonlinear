@@ -346,7 +346,7 @@ function Message({ said, isAnswer = false, ...props }: OneProps & { said: SaidVi
         <p className="room-own-when">You, <When at={at} form="time" /></p>
         <div className="room-own-line">{more}<div className="room-own-ground">{words}</div></div>
         {below}
-        <HowFar said={said} {...props} />
+        <HowFar names={said.names} crew={all} issue={issueOf({ here })} onCopyLine={props.onCopyLine} />
       </div>
     )
   }
@@ -398,11 +398,22 @@ function Made({ made, by, issue, href }: { made: MadeOf; by: string; issue: Talk
   return <Note icon="seal">{by === 'owner' ? 'You made this a decision.' : 'This is a decision now.'} <TextLink look="words" href={href}>Open</TextLink></Note>
 }
 
-/** How far a message of the owner's got, for each name in it. */
-function HowFar({ said, here, others, onCopyLine }: OneProps & { said: SaidView }) {
+interface HowFarProps {
+  names: readonly NamedView[]
+  crew: readonly Pick<AgentNow, 'id' | 'name' | 'portrait'>[]
+  /** The issue that it is about, for "whoever has TST-21". */
+  issue: string | undefined
+  onCopyLine: (crew: number) => void
+}
+
+/** How far a message of the owner's got, for each name in it. The page of an issue has it below a
+    comment, too. */
+export function HowFar({ names, crew, issue, onCopyLine }: HowFarProps) {
   const now = useNow()
-  const all = [...here.agents, ...others]
-  const rows = said.names.map((one) => ({ reach: reachOf(one, all.find(({ id }) => id === one.to)?.name, issueOf({ here }), now), agent: all.find(({ id }) => id === one.to) }))
+  const rows = names.map((one) => {
+    const agent = crew.find(({ id }) => id === one.to)
+    return { reach: reachOf(one, agent?.name, issue, now), agent }
+  })
   const [only] = rows
   if (!only) return null
   if (rows.length === 1) return <OneReach reach={only.reach} onCopyLine={onCopyLine} />

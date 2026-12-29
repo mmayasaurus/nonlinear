@@ -2180,3 +2180,38 @@ test('a file that showed something and isn’t there any more says so at its lin
   await expect(page.locator('.issue-said', { hasText: 'I filmed it' })).toContainText(/It came with\s+a file that was removed for good/)
   await expect(page.locator('.issue-said', { hasText: 'Show me the 200' })).not.toContainText('It came with')
 })
+
+test('the talk of two agents about the issue is there to read, folds away by keyboard, and leads to their room', async ({ page }) => {
+  const complaints = await open(page, 'page', { talk: '1' })
+  const fold = button(page, /agent-a and agent-e talk about this/)
+  const talk = page.locator('.pair-here')
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  await expect(talk.getByRole('listitem').first()).toBeVisible()
+  await expect(talk).toContainText('You see this here. Other agents don’t.')
+  await expect(talk.getByRole('link', { name: 'Open their talk' })).toHaveAttribute('href', '#talk')
+  // It is to read: nobody writes to the two from here.
+  await expect(talk.getByRole('textbox')).toHaveCount(0)
+  await fold.focus()
+  await page.keyboard.press('Enter')
+  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await expect(talk.getByRole('listitem')).toHaveCount(0)
+  await expect(fold).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(talk.getByRole('listitem').first()).toBeVisible()
+  expect(complaints).toEqual([])
+})
+
+test('below the owner’s comment stands how far it got', async ({ page }) => {
+  await open(page, 'page', { talk: '1' })
+  await expect(page.locator('.issue-said', { hasText: 'Show me the 200' })).toContainText(/agent-a read it at /)
+})
+
+for (const mode of ['light', 'dark'] as const) {
+  test(`the talk on the issue can be read, in a small window too, ${mode}`, async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 640 })
+    await open(page, 'page', { talk: '1', mode })
+    await page.locator('.pair-here').scrollIntoViewIfNeeded()
+    await expectNoBarriers(page)
+    expect(await page.locator('.pair-here').evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0)
+  })
+}

@@ -113,3 +113,19 @@ it('a file that came with a comment isn’t said twice, also when it is gone', (
   expect(said(comment({ gone_file: { id: 1, removed: false } }))).toEqual(['comment'])
   expect(said(comment())).toEqual(['change', 'comment'])
 })
+
+describe('a talk of two agents about the issue', () => {
+  const said = (id: number, at: number) => ({ id: { message: id }, by: 'agent-a', at, text: 'Is it done?', outside: false })
+  const talk = (...all: ReturnType<typeof said>[]) => ({ room: { pair: [1, 5] as [number, number] }, between: ['agent-a', 'agent-e'] as [string, string], said: all })
+
+  it('stands once, where its last word was said', () => {
+    const early = comment({ id: 1, at: noon })
+    const late = comment({ id: 2, at: noon + 10 * MINUTE })
+    const all = flat({ ...nothing, comments: [early, late] }, [], [talk(said(1, noon - MINUTE), said(2, noon + 5 * MINUTE))])
+    expect(all.map((one) => one.is)).toEqual(['comment', 'talk', 'comment'])
+  })
+
+  it('isn’t there as long as nothing was said', () => {
+    expect(flat(nothing, [], [talk()])).toEqual([])
+  })
+})

@@ -5,25 +5,35 @@ import { answerDraft } from '../parts/question.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { checkedSince, IssuePage } from '../screens/issue/issue-page.tsx'
 import { checkPlace, placeOf, type IssuePageProps, type MeansChange, type Place, type Saving, type TwoTexts } from '../screens/issue/props.ts'
+import { HowFar } from '../screens/rooms/talk.tsx'
 import { usualLook, useLook, type Look } from '../theme/look.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Flag } from '../wire/Flag.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Op } from '../wire/Op.ts'
+import type { CommentView } from '../wire/CommentView.ts'
 import { choices, crew, found, samples } from './issue-samples.ts'
+import { everybody, pairTalk } from './rooms-samples.ts'
 import './issue.css'
 
 // The page of an issue with made-up issues: `gallery.html?only=issue&show=stuck`. What it is
 // told to do it does here, and notes it for the tests. `save` says how far a change comes:
 // `saving`, `only_here` or `refused`. `off=1`: the server is away. `two=1`: two people
-// changed the description. `crew=0`: there is no crew yet.
+// changed the description. `crew=0`: there is no crew yet. `talk=1`: two agents talk about it.
 //
 // What happens meanwhile, an agent that changes the issue or a server that goes away, comes
 // through `window.madeUp`, which is there for the tests.
 
 const from = new URLSearchParams(window.location.search)
 const began = Date.now()
+
+/** With `talk=1`: two agents talk about the issue, and whoever has it has read the comment. */
+const talked: Partial<IssuePageProps> = {
+  talks: [pairTalk],
+  talkHref: () => '#talk',
+  underComment: ({ author }: CommentView) => author === 'owner' && <HowFar names={[{ who: 'holder', to: 1, state: { read: began - 10 * 60_000 } }]} crew={everybody} issue="TST-14" onCopyLine={() => undefined} />,
+}
 const refusal = 'agent-a changed the priority just before you. Look at it again.'
 const AWAY = 'Not while Nonlinear doesn’t answer'
 const refused = (sent: string | null): Saving => ({ state: 'refused', sent, says: refusal })
@@ -192,6 +202,7 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
   }
   const flags = flagsOf[show ?? ''] ?? []
   const props: IssuePageProps = {
+    ...(from.has('talk') && talked),
     issue,
     flags,
     history: [...heard, ...sample.history],
