@@ -87,14 +87,15 @@ async fn whoever_waits_is_told_each_time_and_then_goes() {
         third.turn(|before| tell.send(before).unwrap()).await;
         third
     });
-    assert_eq!(told.recv().await, Some(1));
+    // Whoever is never told would wait for ever here.
+    let long = Duration::from_secs(10);
+    let next = tokio::time::timeout(long, told.recv()).await;
+    assert_eq!(next, Ok(Some(1)));
     drop(second);
-    assert_eq!(told.recv().await, Some(0));
+    let next = tokio::time::timeout(long, told.recv()).await;
+    assert_eq!(next, Ok(Some(0)));
     assert!(!waits.is_finished());
     drop(first);
-    let third = tokio::time::timeout(Duration::from_secs(10), waits)
-        .await
-        .unwrap()
-        .unwrap();
+    let third = tokio::time::timeout(long, waits).await.unwrap().unwrap();
     assert_eq!(third.before(), None);
 }
