@@ -52,7 +52,7 @@ pub use crew::{
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use folders::{NameCounts, NameFolder, NameFolders};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
-pub use paid::{PAID, before_the_folder, paid};
+pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
 pub use path::plain;
 pub use pulls::{GhState, GitHubNow, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{
