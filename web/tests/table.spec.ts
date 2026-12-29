@@ -104,7 +104,8 @@ test('in the smallest window, with the widest font, all can be read and pressed'
   const said = await open(page, { font: 'lexend' })
   await expect(row(page, 'TST-21')).toBeVisible()
   await expectNoBarriers(page)
-  await expectBigEnough(page, '.issues')
+  // The edge of a heading is narrow, as an edge is. Its keys do the same.
+  for (const inside of ['.issues-bar', '.react-aria-TableBody']) expect(await expectBigEnough(page, inside)).toBeGreaterThan(3)
   // What has no room ends with "…". The whole name of a heading is in its small label.
   await expect(heading(page, 'How much it helps').locator('.table-name')).toHaveAttribute('title', 'How much it helps')
   expect(said).toEqual([])

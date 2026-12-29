@@ -481,8 +481,8 @@ function useWidths({ columns, onWidth }: { columns: readonly ShownColumn[]; onWi
       },
       onResizeEnd: (sizes: Map<string | number, ColumnSize>) => {
         const now = all(sizes)
-        const changed = columns.filter(({ id }) => typeof now.get(id) === 'number' && now.get(id) !== began.current.get(id))
-        const one = changed.find(({ id }) => id !== TITLE) ?? changed[0]
+        // At the start React Aria says how wide each one is by then, also the title.
+        const one = columns.find(({ id }) => typeof now.get(id) === 'number' && now.get(id) !== began.current.get(id))
         if (one) onWidth(one.id, Math.round(Number(now.get(one.id))))
         setWidths(null)
       },
