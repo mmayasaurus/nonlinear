@@ -4598,3 +4598,66 @@ fn a_claim_taken_again_since_the_backup_is_lost_only_once() {
         );
     }
 }
+
+/// A shift asks a question again right after Nonlinear began to go back. A repeated request
+/// stands for that: it gives the number of the question, as asking a moment earlier would.
+#[test]
+fn a_question_asked_again_as_going_back_begins_is_answered_to_that_shift_too() {
+    for goes in [false, true] {
+        let mut p = place();
+        let id = issue(&p.store, "one");
+        let first = again(&agent(&p.store, p.top.path(), "agent-a"));
+        let question = nonlinear_core::NewAsk {
+            issue: id.clone(),
+            question: "Use JSON or TOML?".into(),
+            choices: Vec::new(),
+            pick: None,
+            reason: None,
+            meanwhile: None,
+        };
+        let ask = p.store.ask(&first, question.clone()).unwrap();
+        let elsewhere = p.top.path().join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        let there = nonlinear_core::Spot::look_up(&nonlinear_wire::Place {
+            program: "test".into(),
+            folder: elsewhere.clone(),
+            worktree: None,
+            session: None,
+            program_run: None,
+            settings: None,
+        })
+        .unwrap();
+        let on = SignOn {
+            program: "test".into(),
+            folder: elsewhere,
+            worktree: None,
+            external_id: None,
+            hooked: true,
+            wrapped: false,
+            take_over: true,
+        };
+        let mut second = again(&first);
+        second.session = None;
+        second.session = Some(p.store.sign_on(&again(&second), on).unwrap());
+        second.request_id = first.request_id;
+        let snapshot = p.store.back_up().unwrap();
+        let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+        assert_eq!(p.store.ask(&second, question).unwrap(), ask);
+        if goes {
+            // What was noted meanwhile is in nobody's way.
+            p.close();
+            go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+            p.again();
+            assert_eq!(p.store.open_asks().unwrap().len(), 1);
+            continue;
+        }
+        ready.give_up();
+        p.store.answer(&owner_ctx(), ask, "JSON").unwrap();
+        let Actor::Crew(crew) = second.actor else {
+            panic!("not on the crew")
+        };
+        let said = p.store.notice_after(crew, Some(&there), None).unwrap();
+        let said = said.expect("the shift that asked again hears the answer");
+        assert!(said.line.contains(&format!("Answered: {id}")), "{said:?}");
+    }
+}
