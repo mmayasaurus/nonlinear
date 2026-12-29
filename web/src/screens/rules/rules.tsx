@@ -21,6 +21,7 @@ import type { FromStore } from '../panes/store.ts'
 import { useKept, useSaid } from '../team/kept.ts'
 import { MoreOptions, TeamStep, type TeamStepProps } from '../team/step.tsx'
 import { NotYet, useWritten, type StepWriting } from '../team/written.tsx'
+import { saveInTurn } from './in-turn.ts'
 import { cleaned, draftOf, isSame, NEW, read, textOf, textOfDraft, wordsOf } from './draft.ts'
 import type { RuleKnown } from './kinds.tsx'
 import type { RuleDraft, RuleView, Tried } from './made-of.ts'
@@ -39,8 +40,8 @@ export interface RulesProps extends RuleKnown, Pick<TeamStepProps, 'tabs'>, Pick
   /** Each of these gives a promise. It is kept once the server has it, and breaks with the
       server's sentence if that says no. The draft says in its `from` what stood there when the
       change began, so that nothing is written over that came meanwhile. A rule that is saved is
-      on. */
-  onSave: (draft: RuleDraft) => Promise<unknown>
+      on. It gives the number of the rule. */
+  onSave: (draft: RuleDraft) => Promise<number>
   onTurn: (rule: number, on: boolean) => Promise<unknown>
   /** Puts a rule right above another one, or with `null` at the end. */
   onMove: (rule: number, before: number | null) => Promise<unknown>
@@ -91,6 +92,7 @@ function useBegun({ team, rules, useDrafts, write }: RulesProps) {
     if (words) writeOver(joined, textOf(words), its.from)
   })
   return {
+    about,
     writing,
     /** The number of the rule that the new one became. */
     madeId,
@@ -110,7 +112,7 @@ function useBegun({ team, rules, useDrafts, write }: RulesProps) {
 export function Rules(props: RulesProps) {
   const { team, tabs, rules: given, onSave, onTurn, onMove, tried, onTry, off, known, types, areas } = props
   const { send, stateOf } = useSendingTold()
-  const { writing, madeId, begunOf } = useBegun(props)
+  const { about, writing, madeId, begunOf } = useBegun(props)
   const [isOpen, setOpen] = useState(false)
   /** The rule whose dialog is open, and how it was then. The dialog still shows it while it
       fades away. */
@@ -188,15 +190,20 @@ export function Rules(props: RulesProps) {
   const save = (its: string, what: RuleDraft, name = its, text = textOfDraft(what)) => {
     if (off !== undefined) return
     const now = cleaned(what)
+    let saved: number | undefined
     // Until the server has it, also if nothing in it was changed.
     writing.writeOver(name, text, what.from ? textOf(what.from) : '')
     send(`save ${its}`, {
       no: ruleOf(its)?.on ? `Your change of “${now.name}” wasn’t saved.` : `“${now.name}” wasn’t turned on.`,
       // In a dialog that is closed nobody reads it.
       isSeen: () => openNow.current === its,
-    }, () => onSave(now), () => {
+    }, async () => {
+      saved = await saveInTurn(about, name, now, onSave)
+    }, () => {
       setSaid(`The rule “${now.name}” is on.`)
       writing.putAway(name, text)
+      // A new rule that was written on is a change of that rule by now.
+      if (name === NEW && saved !== undefined) writing.putAway(String(saved), text)
     })
   }
   /** What there is to say of a draft in the list: nothing while it is on its way. */

@@ -100,18 +100,21 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
       areas={['core', 'web']}
       rules={now}
       timesHref={({ id }) => `#rule-${String(id)}`}
-      onSave={({ from, ...draft }) =>
-        store.ask(JSON.stringify({ save_rule: draft, from }), () => {
+      onSave={async ({ from, ...draft }) => {
+        let saved = draft.id ?? 0
+        await store.ask(JSON.stringify({ save_rule: draft, from }), () => {
           const { before, id, ...rest } = draft
           const its = latest.current.find((one) => one.id === id)
           if (id !== null && !its) return 'This rule isn’t there any more.'
           if (its && (!from || textOf(wordsOf(its)) !== textOf({ ...from, before: null }))) return 'Somebody changed this rule meanwhile. Nothing was written over.'
-          const next: RuleView = { times: 0, ...its, ...rest, id: id ?? Math.max(0, ...now.map((one) => one.id)) + 1, on: true, switched_off: null }
+          saved = id ?? Math.max(0, ...latest.current.map((one) => one.id)) + 1
+          const next: RuleView = { times: 0, ...its, ...rest, id: saved, on: true, switched_off: null }
           if (its && before === null) setNow((all) => all.map((one) => (one.id === id ? next : one)))
           else put(next, before)
           return undefined
         })
-      }
+        return saved
+      }}
       onTurn={(id, on) =>
         store.ask(JSON.stringify({ turn: { id, on } }), () => {
           setNow((all) => all.map((one) => (one.id === id ? { ...one, on, switched_off: null } : one)))
