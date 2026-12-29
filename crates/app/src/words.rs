@@ -76,6 +76,7 @@ fn happened(one: &MacNotice) -> String {
         NoticeKind::NeedsYourCheck => "Something needs your check".into(),
         NoticeKind::NeedsSomebody => "An issue needs somebody".into(),
         NoticeKind::FromNonlinear => "Nonlinear itself has trouble".into(),
+        NoticeKind::NewFolder => "Nonlinear asks you something".into(),
         NoticeKind::SentBack => format!("{who} sent work back"),
         NoticeKind::Finished => format!("{who} finished an issue"),
         NoticeKind::PullMerged => "A pull request is merged".into(),
@@ -83,6 +84,10 @@ fn happened(one: &MacNotice) -> String {
 }
 
 fn about(one: &MacNotice) -> String {
+    // Anybody can have named that folder, and the file in it says a name. So neither is here.
+    if one.kind == NoticeKind::NewFolder {
+        return "An agent has started in a new folder.".into();
+    }
     let title = one.title.as_deref().map(|title| clean(title, TITLE));
     let title = title.filter(|title| !title.is_empty());
     match (id(one), title) {
@@ -100,7 +105,8 @@ fn needs_the_owner(kind: NoticeKind) -> bool {
         | NoticeKind::Stuck
         | NoticeKind::NeedsYourCheck
         | NoticeKind::NeedsSomebody
-        | NoticeKind::FromNonlinear => true,
+        | NoticeKind::FromNonlinear
+        | NoticeKind::NewFolder => true,
         NoticeKind::Reported
         | NoticeKind::SentBack
         | NoticeKind::Finished
@@ -116,6 +122,7 @@ fn waits(kind: NoticeKind) -> bool {
             | NoticeKind::Reported
             | NoticeKind::NeedsYourCheck
             | NoticeKind::FromNonlinear
+            | NoticeKind::NewFolder
     )
 }
 
@@ -143,7 +150,7 @@ fn the_others(all: &[MacNotice]) -> String {
     }
 }
 
-/// The ID of the issue, if it is one that can stand in an address.
+/// The ID of the issue, if it is one that can stand in an address. A new folder is about none.
 fn id(one: &MacNotice) -> Option<&str> {
     let plain = |id: &&str| {
         !id.is_empty()
@@ -151,7 +158,8 @@ fn id(one: &MacNotice) -> Option<&str> {
                 .chars()
                 .all(|letter| letter.is_ascii_alphanumeric() || letter == '-')
     };
-    one.issue.as_deref().filter(plain)
+    let issue = one.issue.as_deref().filter(plain);
+    issue.filter(|_| one.kind != NoticeKind::NewFolder)
 }
 
 /// The page where all of them are.

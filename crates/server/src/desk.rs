@@ -172,6 +172,9 @@ pub enum NoticeKind {
     NeedsSomebody,
     /// Nonlinear itself has trouble.
     FromNonlinear,
+    /// Nonlinear asks the owner whether the name in the file of a new folder counts. Neither that
+    /// name nor the folder is ever in the notice, whatever comes along with it.
+    NewFolder,
     /// An agent checked the work and found that it isn't done.
     SentBack,
     /// An agent finished an issue.

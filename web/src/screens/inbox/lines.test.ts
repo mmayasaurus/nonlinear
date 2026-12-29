@@ -15,7 +15,7 @@ test('what may need a look comes first, and what was there before stands below',
 })
 
 test('what waits for the owner is never here as well', () => {
-  const waits = (['asked', 'reported', 'needs_your_check', 'from_nonlinear'] as const).map((kind, id) => line(id, kind))
+  const waits = (['asked', 'reported', 'needs_your_check', 'from_nonlinear', 'new_folder'] as const).map((kind, id) => line(id, kind))
   expect(sortInbox(waits, 0)).toEqual({ look: [], well: [], before: [] })
   expect(countUnread([...waits, line(8, 'stuck'), line(9, 'finished', { read_at: 10 })])).toBe(1)
 })

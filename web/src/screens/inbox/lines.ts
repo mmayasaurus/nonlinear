@@ -3,7 +3,7 @@
 // The core has no type for a line of the Inbox yet. This is what the screen needs of one, with
 // the kinds that the plan names.
 export type InboxKind =
-  | 'asked' | 'reported' | 'needs_your_check' | 'from_nonlinear'
+  | 'asked' | 'reported' | 'needs_your_check' | 'from_nonlinear' | 'new_folder'
   | 'stuck' | 'needs_somebody' | 'sent_back'
   | 'finished' | 'checked' | 'pull_merged'
 
@@ -62,6 +62,7 @@ export function sayInbox({ kind, by, pull, count }: InboxLine): string {
     case 'reported': return `${who} passed on an answer`
     case 'needs_your_check': return `${who} finished it, and it needs your check`
     case 'from_nonlinear': return 'Nonlinear has trouble'
+    case 'new_folder': return 'Nonlinear asks about a new folder'
   }
 }
 
