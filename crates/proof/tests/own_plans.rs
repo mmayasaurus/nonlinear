@@ -1,0 +1,342 @@
+//! `scripts/bring-plans.py` brings the plans of Nonlinear into a real server, by the real `non`.
+//! The projects are made as the owner makes them, and the script works as an agent on its shift.
+//!
+//! Two small projects are enough for each pull request. All of them, which is hundreds of issues:
+//!
+//! ```sh
+//! cargo test -p nonlinear-proof --locked --test own_plans -- --ignored --nocapture
+//! ```
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use serde_json::{Value, json};
+
+use common::running::{Place, Running};
+use common::{Agent, Said, non_program};
+
+const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+/// It has questions for the owner, and nothing of it waits for the other one.
+const WINDOWS: &str = "Nonlinear on Windows";
+/// A task of it waits for one of the window.
+const COPY: &str = "A practice copy from Linear";
+const WINDOW: &str = "The window";
+const WINDOWS_PLAN: &str = "2026-12-29-stage-15-windows.md";
+
+/// A server, an agent on its shift, and a copy of the plans that can be changed.
+struct Board {
+    server: Running,
+    agent: Agent,
+    plans: PathBuf,
+    place: Place,
+}
+
+impl Board {
+    fn new() -> Board {
+        let place = Place::new();
+        let server = Running::start(&place.top);
+        assert_eq!(server.add_team("TST").0, 200);
+        let agent = Agent::new(&server, &place, "agent-a");
+        agent.ok(&["sign-on"]);
+        let plans = place.top.join("plans");
+        fs::create_dir(&plans).unwrap();
+        let theirs = Path::new(REPOSITORY).join("docs/superpowers/plans");
+        for file in fs::read_dir(theirs).unwrap() {
+            let file = file.unwrap();
+            if file.path().extension().is_some_and(|kind| kind == "md") {
+                fs::copy(file.path(), plans.join(file.file_name())).unwrap();
+            }
+        }
+        Board {
+            server,
+            agent,
+            plans,
+            place,
+        }
+    }
+
+    fn owner(&self, op: Value) -> Value {
+        let (status, answer) = self.server.ask(op.clone());
+        assert_eq!(status, 200, "{op}: {answer}");
+        answer["ok"].clone()
+    }
+
+    fn adds_project(&self, name: &str) {
+        let project = json!({ "team": "TST", "name": name, "goal": "" });
+        self.owner(json!({ "owner": { "add_project": project } }));
+    }
+
+    fn runs(&self, words: &[&str]) -> Said {
+        let mut command = self.agent.command_of("python3", &[]);
+        let output = command
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .arg(Path::new(REPOSITORY).join("scripts/bring-plans.py"))
+            .arg("--plans")
+            .arg(&self.plans)
+            .args(["--non", non_program()])
+            .args(words)
+            .output()
+            .unwrap();
+        Said {
+            code: output.status.code(),
+            out: String::from_utf8(output.stdout).unwrap(),
+            err: String::from_utf8(output.stderr).unwrap(),
+        }
+    }
+
+    /// Runs it for these projects, and gives back what it said. It has to work.
+    fn brings(&self, projects: &[&str]) -> String {
+        let only = projects.iter().flat_map(|name| ["--only", *name]);
+        let words: Vec<&str> = ["--do"].into_iter().chain(only).collect();
+        let said = self.runs(&words);
+        assert_eq!(said.code, Some(0), "{said:?}");
+        said.out
+    }
+
+    /// Puts another line in the place of the first one that begins so, in the copy of the plans.
+    /// By its beginning, because the plans themselves change all the time.
+    fn changes(&self, file: &str, begins: &str, to: &str) {
+        self.changes_after(file, "", begins, to);
+    }
+
+    /// The same for the first one behind a heading.
+    fn changes_after(&self, file: &str, heading: &str, begins: &str, to: &str) {
+        let path = self.plans.join(file);
+        let text = fs::read_to_string(&path).unwrap();
+        let mut lines: Vec<&str> = text.split('\n').collect();
+        let from = lines.iter().position(|line| line.starts_with(heading));
+        let from = from.unwrap_or_else(|| panic!("{file} has no line {heading}"));
+        let place = lines[from..]
+            .iter()
+            .position(|line| line.starts_with(begins));
+        let place = place.unwrap_or_else(|| panic!("{file} has no line that begins: {begins}"));
+        lines[from + place] = to;
+        fs::write(path, lines.join("\n")).unwrap();
+    }
+
+    /// Everything that the script brought, by the task, such as `15 1`.
+    fn issues(&self) -> BTreeMap<String, Value> {
+        let hits = self.agent.ok(&["search", "--limit", "0", "bringplans"]);
+        let hits = hits.as_array().unwrap().iter();
+        hits.map(|hit| {
+            let view = self.agent.ok(&["view", hit["id"].as_str().unwrap()]);
+            let text = view["description"].as_str().unwrap();
+            let mark = text.rsplit("bringplans ").next().unwrap();
+            let task: Vec<&str> = mark.split(' ').take(2).collect();
+            (task.join(" "), view)
+        })
+        .collect()
+    }
+}
+
+fn ends_with(out: &str, says: &str) {
+    assert!(out.trim_end().ends_with(says), "{out}");
+}
+
+#[test]
+fn the_plans_come_in_once_and_what_changes_in_them_later_is_told_apart() {
+    let board = Board::new();
+    // Whatever is finished of these by now, here nothing is.
+    let done = fs::read_to_string(board.plans.join("done.md")).unwrap();
+    let ours = |line: &&str| {
+        !["| 15/", "| 1c/", "| 1b/17 "]
+            .iter()
+            .any(|one| line.starts_with(one))
+    };
+    let mut finished = done.lines().filter(ours).collect::<Vec<_>>().join("\n");
+    fs::write(board.plans.join("done.md"), &finished).unwrap();
+    let keys = "| 15/7 | The keys and words of Windows |";
+    board.changes("issues.md", "| 15/7 |", &format!("{keys} 15/1 |"));
+    board.changes(
+        "issues.md",
+        "| 1c/5 |",
+        "| 1c/5 | A place of its own | 1c/4, 1b/17 |",
+    );
+
+    // Without a project nothing is added.
+    let said = board.runs(&["--do", "--only", WINDOWS]);
+    assert_eq!(said.code, Some(1), "{said:?}");
+    assert!(said.err.contains(WINDOWS), "{said:?}");
+    assert!(board.issues().is_empty());
+
+    for name in [WINDOWS, COPY, WINDOW] {
+        board.adds_project(name);
+    }
+    let looked = board.runs(&["--look", "--only", WINDOWS]);
+    assert_eq!(looked.code, Some(0), "{looked:?}");
+    assert!(board.issues().is_empty(), "a look changes nothing");
+
+    // Questions can wait for a later run. So one that was cut off before its questions asks them, too.
+    let said = board.runs(&["--do", "--no-questions", "--only", WINDOWS, "--only", COPY]);
+    assert_eq!(said.code, Some(0), "{said:?}");
+    let issues = board.issues();
+    let of_plan = |plan: &str| issues.keys().filter(|task| task.starts_with(plan)).count();
+    assert!(of_plan("15 ") >= 8 && of_plan("1c ") >= 5, "{said:?}");
+    let ids: BTreeMap<String, Value> = issues
+        .iter()
+        .map(|(task, issue)| (task.clone(), issue["id"].clone()))
+        .collect();
+    let id = |task: &str| ids[task].clone();
+    let trials = &issues["15 1"];
+    assert_eq!(trials["created_by"], "agent-a");
+    assert_eq!(trials["asks"], json!([]));
+    assert!((3..=8).contains(&trials["done_means"].as_array().unwrap().len()));
+    assert_eq!(issues["15 2"]["blocked_by"], json!([id("15 1")]));
+
+    let asked = board.brings(&[WINDOWS, COPY]);
+    assert!(
+        asked.contains("0 issues were added, 0 changed, "),
+        "{asked}"
+    );
+    assert!(!asked.contains(" 0 questions asked."), "{asked}");
+    let issues = board.issues();
+    let trials = &issues["15 1"];
+    assert_eq!(trials["asks"][0]["pick"], trials["asks"][0]["choices"][0]);
+
+    // Once more adds nothing, also after a question was answered and an issue was finished.
+    let nothing = "0 issues were added, 0 changed, 0 questions asked.";
+    let again = board.brings(&[WINDOWS, COPY]);
+    assert!(again.trim().starts_with(nothing), "{again}");
+    let answer = json!({ "ask": trials["asks"][0]["id"], "answer": "Yes" });
+    board.owner(json!({ "owner": { "answer": answer } }));
+    let tried = json!({ "id": id("15 1"), "text": "Tried on a real PC" });
+    board.owner(json!({ "owner": { "mark_done": tried } }));
+    let again = board.brings(&[WINDOWS, COPY]);
+    assert!(again.contains(nothing), "{again}");
+    // The agent hears of the answer only once, and that was here.
+    assert!(again.contains("for agent-a: "), "{again}");
+
+    // A question that is only worded better isn't asked again.
+    let was = trials["asks"][0]["question"].as_str().unwrap();
+    let better = format!("- Question: Tell me: {was}");
+    board.changes("issues.md", &format!("- Question: {was}"), &better);
+    assert!(board.brings(&[WINDOWS]).contains(nothing));
+
+    // One line more at the top of the plan moves every task in it, and changes no issue.
+    board.changes(WINDOWS_PLAN, "", "# A plan\n\nOne more line.\n");
+    let again = board.brings(&[WINDOWS, COPY]);
+    assert!(again.trim().starts_with(nothing), "{again}");
+
+    // Another heading of one task changes the text of that issue, and of no other.
+    let heading = "### Task 4:";
+    board.changes(WINDOWS_PLAN, heading, "### Task 4: Programs and worktrees");
+    let changed = board.brings(&[WINDOWS, COPY]);
+    ends_with(&changed, "were there before.");
+    assert!(
+        changed.contains("0 issues were added, 1 changed, 0 questions asked."),
+        "{changed}"
+    );
+    let now = board.issues();
+    let text = |issues: &BTreeMap<String, Value>, task: &str| issues[task]["description"].clone();
+    assert!(
+        text(&now, "15 4")
+            .as_str()
+            .unwrap()
+            .contains("(\"Programs and worktrees\")")
+    );
+    for task in now.keys().filter(|task| *task != "15 4") {
+        assert_eq!(text(&now, task), text(&issues, task), "{task}");
+    }
+
+    // A text that somebody else wrote stays, and it is said each time.
+    let theirs = json!([{ "what": { "issue": id("15 4") }, "changes": [
+        { "field": "title", "from": now["15 4"]["title"], "to": "The owner's own title" },
+    ] }]);
+    board.owner(json!({ "edit": theirs }));
+    board.changes(WINDOWS_PLAN, heading, "### Task 4: Programs");
+    for _ in 0..2 {
+        let left = board.brings(&[WINDOWS, COPY]);
+        assert!(left.contains("was changed by somebody"), "{left}");
+        assert!(left.contains(nothing), "{left}");
+    }
+    let now = board.issues();
+    assert_eq!(now["15 4"]["title"], "The owner's own title");
+    assert!(
+        text(&now, "15 4")
+            .as_str()
+            .unwrap()
+            .contains("(\"Programs and worktrees\")")
+    );
+
+    // One more wait is added. One less is only said, because somebody may have put it there.
+    board.changes("issues.md", keys, &format!("{keys} 15/1, 15/2 |"));
+    let more = board.brings(&[WINDOWS]);
+    assert!(
+        more.contains("0 issues were added, 1 changed, 0 questions asked."),
+        "{more}"
+    );
+    let waits = board.issues()["15 7"]["blocked_by"].clone();
+    assert_eq!(waits, json!([id("15 2")]), "the other one is finished");
+    board.changes("issues.md", keys, &format!("{keys} 15/1 |"));
+    let less = board.brings(&[WINDOWS]);
+    assert!(less.contains("the plan doesn't say so any more"), "{less}");
+    assert_eq!(board.issues()["15 7"]["blocked_by"], waits);
+
+    // Only the owner can change what "done" means, so that is said.
+    let line = "- Done: A pull request waits an hour at most.";
+    board.changes_after("issues.md", "### 15/8", "- Done:", line);
+    let said = board.brings(&[WINDOWS]);
+    assert!(said.contains("Only the owner can change them"), "{said}");
+    assert!(
+        said.contains("A pull request waits an hour at most."),
+        "{said}"
+    );
+
+    // What an older issue waits for can come later. One that is finished stays as it is.
+    assert_eq!(now["1c 5"]["blocked_by"], json!([id("1c 4")]));
+    board.brings(&[WINDOWS, COPY, WINDOW]);
+    let now = board.issues();
+    let waits = now["1c 5"]["blocked_by"].as_array().unwrap();
+    assert!(
+        waits.contains(&now["1b 17"]["id"]) && waits.len() == 2,
+        "{waits:?}"
+    );
+
+    // A task that is finished meanwhile, or gone from the plan, leaves its issue alone.
+    finished.push_str("\n| 1c/3 | finished | #1 | |\n");
+    fs::write(board.plans.join("done.md"), &finished).unwrap();
+    let before = board.issues();
+    let left = board.brings(&[WINDOWS, COPY, WINDOW]);
+    assert!(left.contains(nothing), "{left}");
+    assert_eq!(board.issues().len(), before.len());
+}
+
+/// What the owner sees before the real run. Prints ten issues, and how long it took.
+#[test]
+#[ignore = "hundreds of issues. Run it by hand"]
+fn all_of_the_plans() {
+    let board = Board::new();
+    let listed = board.runs(&["--projects"]);
+    assert_eq!(listed.code, Some(0), "{listed:?}");
+    let names: Vec<&str> = listed
+        .out
+        .split("\n\n")
+        .filter_map(|one| one.lines().next())
+        .collect();
+    for name in &names {
+        board.adds_project(name);
+    }
+    for round in ["the first run", "the second run"] {
+        let since = Instant::now();
+        let out = board.brings(&[]);
+        let last = out.trim_end().lines().last().unwrap();
+        println!(
+            "{round}: {last} It took {} seconds.",
+            since.elapsed().as_secs()
+        );
+        if round == "the second run" {
+            let nothing = "0 issues were added, 0 changed, 0 questions asked.";
+            assert!(last.starts_with(nothing), "{out}");
+        }
+    }
+    println!("{} projects in {}", names.len(), board.place.top.display());
+    if let Some(folder) = std::env::var_os("BOARD") {
+        let folder = PathBuf::from(folder);
+        fs::write(folder.join("board.json"), json!(board.issues()).to_string()).unwrap();
+    }
+}
