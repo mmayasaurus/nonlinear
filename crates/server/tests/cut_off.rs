@@ -1282,7 +1282,9 @@ fn number(name: &str, usual: u64) -> u64 {
 /// another CHANCE for other moments.
 #[test]
 fn every_start_after_a_hard_stop_goes_on() {
-    let mut chance = Chance(number("CHANCE", 1));
+    let seed = number("CHANCE", 1);
+    println!("CHANCE={seed}");
+    let mut chance = Chance(seed);
     let place = Place::new();
     let (server, id, mut all) = at_work(&place.top);
     drop(server);

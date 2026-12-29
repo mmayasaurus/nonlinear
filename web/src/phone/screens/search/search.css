@@ -1,0 +1,66 @@
+@layer screens {
+  .search-head {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 12px;
+
+    h1 {
+      font-size: min(1.12rem, 50px);
+    }
+  }
+  .find-line {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .search-box {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 52px;
+    padding: 0 4px 0 18px;
+    border: 1px solid var(--line);
+    border-radius: 26px;
+    background: var(--card);
+    --ko: var(--card);
+
+    &:has(input[data-focused]) {
+      border-color: var(--acc);
+      box-shadow: 0 0 0 1px var(--acc);
+    }
+    input {
+      flex: 1;
+      width: 100%;
+      min-width: 0;
+      min-height: 44px;
+      outline: none;
+      /* WebKit has a cross and a lens of its own. */
+      appearance: none;
+
+      &::-webkit-search-cancel-button,
+      &::-webkit-search-decoration {
+        appearance: none;
+      }
+    }
+  }
+  .phone-screen:has(.find-line) .rows > li {
+    border-top: 1px solid var(--line);
+
+    .row {
+      min-height: 60px;
+      padding: 8px 0 9px;
+    }
+    .small {
+      display: block;
+    }
+  }
+  .far {
+    margin-top: 14px;
+    padding: 13px 16px;
+  }
+}

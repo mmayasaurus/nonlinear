@@ -15,6 +15,12 @@ export const usualLook: Look = { theme: themes[0].id, mode: 'mac', font: fonts[0
 /** Under these names it is kept. The server reads them too: crates/server/src/look.rs. */
 export const lookPrefs = { theme: 'look.theme', mode: 'look.mode', font: 'look.font' } as const
 
+/** How high the rows of the lists are. `usualRows` has no name in `<html>`. */
+export const rowsPref = 'look.rows'
+export type RowHeight = 'roomy' | 'compact'
+export const usualRows: RowHeight = 'roomy'
+export const isRowHeight = (one: unknown): one is RowHeight => one === 'roomy' || one === 'compact'
+
 export const isMode = (one: unknown): one is Look['mode'] => one === 'light' || one === 'dark' || one === 'mac'
 
 /** What the server has written into `<html>`: what the owner chose, before the page has asked. */

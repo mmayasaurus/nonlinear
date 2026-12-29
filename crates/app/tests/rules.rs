@@ -668,7 +668,12 @@ fn ci_installs_the_tools_that_the_script_asks_for() {
         // Else the cache would go on giving out the old one.
         let (_, tool) = install.split_once("install ").unwrap();
         let tool = tool.split(' ').next().unwrap().replace('@', "-");
-        let mut keys = ci.lines().filter(|line| line.trim().starts_with("key: "));
+        // Other jobs keep other things, so only the lines of this one count.
+        let (_, job) = ci.split_once("\n  app:\n").unwrap();
+        let job = job
+            .lines()
+            .take_while(|line| line.is_empty() || line.starts_with("   "));
+        let mut keys = job.filter(|line| line.trim().starts_with("key: "));
         let key = keys.next().unwrap();
         assert!(key.contains(&tool), "{key}");
         // It is kept under the same one.

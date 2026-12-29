@@ -24,14 +24,14 @@ test('each edit says what was there, and what is so already is left out', () => 
 })
 
 test('the status says who had the issue when it was picked', () => {
-  const claim = { crew: 'agent-a', since: 7, kind: 'work', last_heard: 8, running_quiet: false }
+  const claim = { crew: 'agent-a', since: 7, kind: 'work', last_heard: 8, ends_at: 100, running_quiet: false }
   const [edit] = toStatus([{ ...busy, claim }], [7], known)
   expect(edit?.changes).toEqual([{ field: 'status', from: { status: busy.status, had: { crew: 'agent-a', since: 7 } }, to: 7 }])
 })
 
 test('a question asked again sends the claim the owner said yes to', () => {
   const edits = toStatus([busy, free], [7], known)
-  const claim = { crew: 'agent-a', since: 9, kind: 'work', last_heard: 10, running_quiet: false }
+  const claim = { crew: 'agent-a', since: 9, kind: 'work', last_heard: 10, ends_at: 100, running_quiet: false }
   const now = [{ ...busy, claim }, free]
   expect(confirmed(edits, endings(now, edits, known))).toEqual(toStatus(now, [7], known))
 })
@@ -121,7 +121,7 @@ test('a change is one’s own only if it came as it was sent, and nothing else w
     expect(isOnlyAsSent(free, { ...free, priority: 4, ...more }, low), JSON.stringify(more)).toBe(false)
   }
   // Or took it, which only a move from here could end.
-  const claim = { crew: 'agent-b', kind: 'work', since: 1, last_heard: 1, running_quiet: false }
+  const claim = { crew: 'agent-b', kind: 'work', since: 1, last_heard: 1, ends_at: 100, running_quiet: false }
   expect(isOnlyAsSent(free, { ...free, priority: 4, claim }, low)).toBe(false)
   expect(isOnlyAsSent(free, { ...free, labels: [3], claim: null }, toLabel([free], 3, true, known))).toBe(true)
 })
@@ -194,7 +194,7 @@ test('each field of a row says whether its change can come with a priority', () 
     claim: [busy.claim, false], flags: [[], false], done_means: [[1, 2], false], children: [[1, 3], false],
     files: [1, false], pulls: [[{ repo: 'a/b', number: 1, state: 'open', from_outside: false }], false], pulls_in_all: [1, false],
     comments: [1, false], due_on: ['2026-12-31', false], order: [3, false],
-    outside: [true, false], created_at: [1, false], updated_at: [2, true], finished_at: [1, false],
+    outside: [true, false], created_by: ['agent-a', false], created_at: [1, false], updated_at: [2, true], finished_at: [1, false],
   }
   expect(Object.keys(changes).sort()).toEqual(Object.keys(free).sort())
   const sent = toPriority([free], 4)

@@ -2,6 +2,7 @@
 
 /**
  * One version of an attachment, for whoever only knows the attachment's number.
+ * `outside` says whether the name came from outside.
  */
 export type AttachedFile = { 
 /**
@@ -15,4 +16,4 @@ newest: number, size: number,
 /**
  * What `GET /v1/blobs/{sha}` takes.
  */
-sha: string, };
+sha: string, outside: boolean, };
