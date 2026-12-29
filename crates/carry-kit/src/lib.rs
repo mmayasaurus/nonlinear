@@ -25,8 +25,8 @@ use rand::RngExt;
 
 pub use liar::{Liar, Lie, Lying, stand_before};
 
-/// Nothing here takes that long on any computer.
-const LONG: Duration = Duration::from_secs(30);
+/// How long an ordinary call may take. A reader gets its requested wait as well.
+pub const LONG: Duration = Duration::from_secs(30);
 
 /// The carrier that is tried, and what is known about it.
 pub struct Kit<'a> {
