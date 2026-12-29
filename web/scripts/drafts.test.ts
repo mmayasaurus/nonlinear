@@ -25,6 +25,7 @@ test('both a field setter and a direct draft write name their field', () => {
 /** Where the drafts are kept under a name that is put together there. */
 const byItsPlace: Partial<Record<string, { abouts: string[]; fields: string[] }>> = {
   'screens/templates/templates.tsx': { abouts: ['template-1-new'], fields: ['Title', 'Text', 'Done means', 'Sub-issues', 'Name'] },
+  'gallery/rooms.tsx': { abouts: ['room-everyone', 'room-one-4', 'room-project-2'], fields: ['comment', 'comment names', 'become m41'] },
   'screens/rules/rules.tsx': { abouts: ['rules-1'], fields: ['new', 'hand on'] },
 }
 
