@@ -262,6 +262,8 @@ function useRead(of: string): readonly [boolean, RefCallback<HTMLElement>] {
   const [read, setRead] = useState<string | null>(null)
   const box = useCallback((one: HTMLElement | null) => {
     if (!one) return
+    // It comes here anew for each plan. Whoever stood at the end of the last one hasn't read this one.
+    one.scrollTop = 0
     // Not before it is drawn, so that what is measured is what somebody sees.
     const look = () => { if (one.clientHeight > 0 && one.scrollTop + one.clientHeight >= one.scrollHeight - 2) setRead(of) }
     const sizes = new ResizeObserver(look)

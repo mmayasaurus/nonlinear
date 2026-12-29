@@ -42,6 +42,8 @@ const answer = (page: Page, no?: string) =>
   page.evaluate((words) => window.dispatchEvent(new CustomEvent('gallery-answer', { detail: words })), no)
 /** What tells a filled button from a plain one. */
 const lookOf = (one: Locator) => one.evaluate((it) => { const { backgroundColor, color, borderColor } = getComputedStyle(it); return [backgroundColor, color, borderColor].join() })
+/** From now on the page's time only goes with `runFor`. Only with a clock that goes. */
+const standStill = async (page: Page) => page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000))
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Talk with agent-e' })
 const field = (page: Page) => panel(page).getByRole('textbox', { name: 'Write to agent-e' })
 
@@ -796,27 +798,27 @@ test('“Stop everything” asks nothing first, goes out once, and stays in its 
 })
 
 test('“Pause” can be refused. After a yes it is “Go on…”, which a double press doesn’t reach, and which only opens the window for it', async ({ page }) => {
-  await open(page, 'run', { wait: '1' })
+  await open(page, 'run', { wait: '1' }, true)
   await press(page, 'Pause')
   await answer(page, 'The database is busy. Try again in a moment.')
   await expect(page.getByText('Not paused. The database is busy. Try again in a moment.')).toBeVisible()
   await expect(whole(page).getByRole('heading').nth(1)).toHaveText('Next starts by itself')
   await page.keyboard.press('Enter')
   // The yes, and the second half of a double press right after it.
-  await page.evaluate(() => {
-    window.dispatchEvent(new CustomEvent('gallery-answer'))
-  })
+  await standStill(page)
+  await answer(page)
   await expect(button(page, 'Go on…')).toBeFocused()
   await page.keyboard.press('Enter')
   expect(await did(page)).toEqual(['pause', 'pause'])
-  await expect(page.getByText('You paused this at 3:45 PM.')).toBeVisible()
+  await expect(page.getByText(/^You paused this at 3:4\d PM\.$/)).toBeVisible()
   await expect(whole(page).getByRole('heading').nth(1)).toHaveText('Next waits until you go on')
-  await page.waitForTimeout(450)
+  await page.clock.runFor(450)
+  await page.clock.resume()
   await page.keyboard.press('Enter')
   expect((await did(page)).at(-1)).toBe('go on')
   await answer(page, 'The window of the Mac is open already.')
   await expect(page.getByText('It didn’t open. The window of the Mac is open already.')).toBeVisible()
-  await expect(page.getByText('You paused this at 3:45 PM.')).toBeVisible()
+  await expect(page.getByText(/^You paused this at 3:4\d PM\.$/)).toBeVisible()
 })
 
 test('while it is paused it says who finishes, who rests and what waits', async ({ page }) => {
@@ -989,7 +991,7 @@ test('the log says when, what, who decided and why, and only the orchestrator’
 
 const frame = (page: Page) => page.getByRole('alertdialog', { name: 'Nonlinear asks you' })
 /** A plan has to stand there for a moment before anybody can say yes to it. Only with a clock that goes. */
-const look = (page: Page) => page.waitForTimeout(700)
+const look = (page: Page) => page.clock.runFor(700)
 /** With room for all of the plan, so that there is nothing to scroll. */
 const openYes = async (page: Page, more: Record<string, string> = {}) => {
   await page.setViewportSize(BIG)
@@ -1069,23 +1071,32 @@ test('a plan that is longer than the frame has to be seen to its end, and anothe
   await frame(page).getByRole('group', { name: 'What your yes covers' }).focus()
   await page.keyboard.press('End')
   await expect(frame(page).locator('.lead-yes-first')).toHaveText('')
-  // It becomes another plan. That one nobody has read.
-  await page.evaluate(() => { window.lead.shown((now) => ({ ...now, seal: 'seal-2', plan: { ...now.plan, pieces: now.plan.pieces.map((one) => ({ ...one, title: `${one.title}\u202e, now` })) } })) })
-  await steps.evaluate((one) => { one.scrollTop = 0 })
-  await expect(frame(page)).toContainText('Save a full copy of the old tracker[U+202E], now')
+  // One word changes, far above what is in sight, and nothing gets longer. Nobody has read that plan.
+  await page.evaluate(() => { window.lead.shown((now) => ({ ...now, seal: 'seal-2', plan: { ...now.plan, pieces: now.plan.pieces.map((one, i) => (i === 0 ? { ...one, title: one.title.replace('Save', 'Send') } : one)) } })) })
+  await expect(frame(page)).toContainText('Send a full copy of the old tracker')
+  await expect.poll(() => steps.evaluate((one) => one.scrollTop)).toBe(0)
   await expect(frame(page).locator('.lead-yes-first')).toHaveText('Scroll to the end first.')
+  await look(page)
   await yes.focus()
   await page.keyboard.press('Space')
   expect(await did(page)).toEqual([])
+})
+
+test('a letter that nobody can see is written out in the frame', async ({ page }) => {
+  await open(page, 'yes')
+  await page.evaluate(() => { window.lead.shown((now) => ({ ...now, ready: 'npm ci\u202e' })) })
+  await expect(frame(page)).toContainText('npm ci[U+202E]')
 })
 
 test('right after the plan has changed a press says no yes', async ({ page }) => {
   await openYes(page)
   await look(page)
   await button(page, 'Yes, start').focus()
-  await page.evaluate(() => { window.lead.shown((now) => ({ ...now, seal: 'seal-2' })) })
-  await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => { requestAnimationFrame(done) }) }))
-  await page.evaluate(() => { (document.activeElement as HTMLElement).click() })
+  // From here on no time goes by for the page, however long this takes.
+  await standStill(page)
+  await page.evaluate(() => { window.lead.shown((now) => ({ ...now, seal: 'seal-2', ready: 'npm ci --all' })) })
+  await expect(frame(page)).toContainText('npm ci --all')
+  await page.keyboard.press('Space')
   expect(await did(page)).toEqual([])
   await look(page)
   await page.keyboard.press('Space')
