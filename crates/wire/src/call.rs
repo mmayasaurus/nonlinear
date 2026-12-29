@@ -129,11 +129,12 @@ pub enum Op {
     /// runs. Answers the name of the crew member on shift in exactly this run, a list
     /// of their names if several share it, or `null`. The folder says nothing here.
     WhoseRun,
-    /// Whether the owner has retired somebody of this name. Answers their name as it is
-    /// kept, or `null`. An agent that was retired has no key to ask with, and its name is
-    /// in no file any more, so `non` asks this before it calls a name unknown.
+    /// The retired member's name or `null`. A run's number takes precedence
+    /// because the name it started with may now belong to somebody else.
     Retired {
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crew: Option<i64>,
     },
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {
@@ -190,6 +191,8 @@ pub enum Op {
     /// Answers the comment's number.
     Comment {
         id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        outside: bool,
         body: String,
     },
     Handoff {
@@ -257,6 +260,8 @@ pub enum Op {
     /// the events in the issue's own history, none if all of it was so already.
     EditIssue {
         id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        outside: bool,
         changes: Vec<Change>,
         /// The IDs of issues that block it from now on.
         #[serde(default)]
@@ -264,6 +269,14 @@ pub enum Op {
         /// The IDs of issues that don't block it any more.
         #[serde(default)]
         not_blocked_by: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        related: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        not_related: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        duplicate: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        not_duplicate: Vec<String>,
     },
     /// `from` blocks `to`, is `related` to it or is a `duplicate` of it. An agent may say
     /// so if it may change one of the two. What is blocked, or is the duplicate, has to be
@@ -368,6 +381,9 @@ pub enum OwnerOp {
         id: i64,
         name: String,
     },
+    /// The owner's own answer to a question. It also closes one of Nonlinear's own notices,
+    /// in any words that aren't empty, and no other call does. Such a closing decides
+    /// nothing, so it adds nothing to the shared brain.
     Answer {
         ask: i64,
         answer: String,
@@ -445,10 +461,19 @@ pub enum OwnerOp {
         blocked_by: Vec<String>,
     },
     /// Says what the agents call the owner, by the rules for a crew member's name. With
-    /// `null` they have no name for them. Answers what `Op::Edit` does.
+    /// `null` they have no name for them. Answers what `Op::Edit` does, and refuses it as
+    /// that does if the name isn't `from` any more: the one that was shown, `null` for none.
+    /// Without `from` nobody looks.
     CallOwner {
         #[serde(deserialize_with = "Option::deserialize")]
         name: Option<String>,
+        #[serde(
+            default,
+            deserialize_with = "also_null",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[cfg_attr(feature = "types", ts(optional, type = "string | null"))]
+        from: Option<Option<String>>,
     },
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
@@ -495,14 +520,13 @@ pub struct Reply {
     pub life: Option<String>,
     /// Only for the window: the newest event that the data had when this was answered. A
     /// window keeps the newest one that it was ever told. When the server was started
-    /// anew, it asks for the history up to that number: if the event there is another
-    /// one, or none, this is other data than the window has shown.
+    /// anew, it checks with `HasEvent` that the same event is still there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest: Option<Newest>,
 }
 
-/// The newest event of the data, with what its line of the history says too: an event of
-/// the same number in other data was at another time, or is of another kind.
+/// The newest event, including draft saves. In other data the same number can have
+/// another time or another kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Newest {
@@ -543,4 +567,9 @@ fn a_mark<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error
         Some(Value::Bool(_)) | None => Ok(None),
         Some(_) => Err(D::Error::custom("a yes is the mark of what was shown")),
     }
+}
+
+/// That a field is `null` is something else than that it isn't there.
+fn also_null<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }

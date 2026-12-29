@@ -25,6 +25,16 @@ use serde_json::json;
 pub const MINUTE: i64 = 60_000;
 pub const DAY: i64 = 24 * 60 * MINUTE;
 
+/// A few cases here, or as many as the night asks for. Failures stay in the log.
+pub fn proptest_cases(usual: u32) -> ProptestConfig {
+    let mut config = ProptestConfig::default();
+    if std::env::var_os("PROPTEST_CASES").is_none() {
+        config.cases = usual;
+    }
+    config.failure_persistence = None;
+    config
+}
+
 const AGENTS: usize = 3;
 
 /// Changes the database the way a later call will, and says so in the history as
@@ -141,20 +151,25 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Teams => format!("{:?}", basics.teams),
             Part::Projects => format!("{:?}", basics.projects),
             Part::Labels => format!("{:?}", basics.labels),
-            Part::Crew => format!(
-                "{:?} {:?} {:?}",
-                basics.crew, basics.retired, basics.owner_name
-            ),
+            Part::Crew => {
+                // A session runs out by the clock, and no event tells that.
+                let mut crew = basics.crew.clone();
+                crew.iter_mut().for_each(|one| one.on_shift = false);
+                format!("{crew:?} {:?} {:?}", basics.retired, basics.owner_name)
+            }
             Part::Prefs => format!("{:?}", basics.prefs),
             Part::Drafts => format!("{:?}", b.store.drafts().unwrap()),
             Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
             // With the names that stand for its numbers.
-            Part::Brain => rows(
-                "SELECT brain.*, writer.name, checker.name FROM brain
+            Part::Brain => {
+                whole_brain(b)
+                    + &rows(
+                        "SELECT brain.*, writer.name, checker.name FROM brain
                  LEFT JOIN crew writer ON author = 'crew:' || writer.id
                  LEFT JOIN crew checker ON checked_by = 'crew:' || checker.id
                  WHERE brain.trashed_at IS NULL ORDER BY brain.id",
-            ),
+                    )
+            }
             // A backup that is made is a file, and no event tells of it.
             Part::Backups => {
                 rows("SELECT value FROM settings WHERE key LIKE 'backup.%' ORDER BY key")
@@ -179,6 +194,17 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
         }
     };
     Part::ALL.map(|part| (part, shown(part))).into()
+}
+
+/// What the window is given of the shared brain: all of it. What counts in one project is
+/// chosen from these lines by the project and the team that each of them names. Without who
+/// used a line last, which no event tells.
+fn whole_brain(b: &Bench) -> String {
+    let mut lines = b.store.brain(None, None, 1000).unwrap().lines;
+    for line in &mut lines {
+        (line.last_used_at, line.last_used_by) = (None, None);
+    }
+    format!("{lines:?}")
 }
 
 /// A project that a crew member leads, by hand and by its role. No call makes one yet.

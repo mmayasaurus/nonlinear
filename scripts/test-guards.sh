@@ -1692,12 +1692,44 @@ for wf in "$root/.github/workflows/ci.yml" "$root/.github/workflows/try.yml"; do
     status=1; out="$wf"
     fail "$wf must call scripts/rust-part.sh"
   fi
+done
+
+night="$root/.github/workflows/night.yml"
+for wf in "$root/.github/workflows/ci.yml" "$root/.github/workflows/try.yml" "$night"; do
   bad_uses="$(grep -E '^[[:space:]]*-?[[:space:]]*uses:' "$wf" | grep -vE '@[0-9a-f]{40}([[:space:]]|#|$)' || true)"
   if [ -n "$bad_uses" ]; then
     status=1; out="$bad_uses"
     fail "$wf must pin every action to a 40-hex commit SHA"
   fi
 done
+
+if ! grep -qx 'permissions:' "$night" || ! grep -qx '  contents: read' "$night" ||
+   grep -Eq ':[^[:alnum:]]*write|^[[:space:]]+permissions:' "$night"; then
+  status=1; out="$night"
+  fail "Give Night only read access to the repository"
+fi
+
+# Read continued lines together so both names in a pair are checked.
+# shellcheck disable=SC2162
+while read command _ crate target names; do
+  [ "$command" = run ] || continue
+  file="$root/crates/$crate/tests/$target"
+  status=1; out="$file.rs"
+  grep -qF '#[test]' "$file.rs" || fail "Check the test program $target in scripts/night.sh"
+  for name in $names; do
+    [ "$name" != --ignored ] || continue
+    source="$file.rs"
+    if [[ "$name" == *::* ]]; then source="$file/${name%%::*}.rs"; fi
+    grep -qF "fn ${name##*::}(" "$source" || fail "Check the test $name in scripts/night.sh"
+  done
+done < "$scripts/night.sh"
+
+# Cargo exits successfully when a filter matches nothing.
+printf '%s\n' '#!/bin/sh' 'echo "test result: ok. 0 passed; 0 failed"' >"$tmp/cargo"
+chmod +x "$tmp/cargo"
+status=0
+out="$(PATH="$tmp:$PATH" "$scripts/night.sh" chats 1 2>&1)" || status=$?
+[ "$status" -eq 1 ] || fail "Night must fail when no test ran"
 
 ci="$root/.github/workflows/ci.yml"
 if ! grep -qF "always() && (needs.guards.result != 'success' || needs.guards.outputs.papers != 'true')" "$ci" ||
@@ -1724,6 +1756,30 @@ for wf in "$root/.github/workflows/ci.yml" "$root/.github/workflows/try.yml"; do
   if grep -qF 'npx playwright install' "$wf"; then
     status=1; out="$wf"
     fail "$wf must not duplicate npx playwright install"
+  fi
+
+  # The Mac jobs share the browser steps in ci.yml. Only Linux uses these packages.
+  out="$(sed -n '/^  browser:/,/^  [a-z_]*:/p' "$wf")"
+  pin="$(sed -n 's/.*actions\/cache\/restore@\([a-f0-9]*\).*/\1/p' "$ci" | tail -1)"
+  before="${out%%../scripts/install-webkit.sh*}"
+  after="${out#*../scripts/install-webkit.sh}"
+  if ! grep -qF "actions/cache/restore@$pin" <<<"$before" ||
+     ! grep -qF "if: runner.os == 'Linux'" <<<"$before" ||
+     ! grep -qF "\$ImageVersion" <<<"$before" ||
+     ! grep -qF 'playwright/package.json' <<<"$before" ||
+     ! grep -qF 'restore-keys: webkit-debs-' <<<"$before" ||
+     ! grep -qF "path: \${{ runner.temp }}/webkit-debs" <<<"$before"; then
+    fail "$wf must look for this image and Playwright's packages, then older ones"
+  fi
+  if [ "$wf" = "$ci" ]; then
+    if ! grep -qF "actions/cache/save@$pin" <<<"$after" ||
+       ! grep -qF "runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && env.SHARD == '1' && steps.packages.outputs.cache-hit != 'true'" <<<"$after" ||
+       ! grep -qF "key: \${{ steps.packages.outputs.cache-primary-key }}" <<<"$after" ||
+       ! grep -qF "path: \${{ runner.temp }}/webkit-debs" <<<"$after"; then
+      fail "Only one Linux part on main should save missing packages after the install"
+    fi
+  elif grep -qF 'actions/cache/save@' <<<"$out"; then
+    fail "A try must never save packages"
   fi
 done
 
@@ -1783,7 +1839,7 @@ EOF
   # What the first try had started ends with it, or its `sleep` would keep the output open.
   [ $((SECONDS - began)) -lt 20 ] || fail "install-webkit.sh must end everything that a try started"
 
-  # After 3 failing tries it fails with a plain sentence blaming the download.
+  # Installation can fail before the download starts.
   cat >"$webkit_dir/fail.sh" <<'EOF'
 #!/usr/bin/env bash
 n=0
@@ -1800,8 +1856,148 @@ EOF
     /bin/bash "$scripts/install-webkit.sh" 2>&1)" || status=$?
   [ "$status" -eq 1 ] || fail "install-webkit.sh must exit 1 after 3 failed tries"
   [ "$(cat "$webkit_dir/count-fail")" = "3" ] || fail "install-webkit.sh must try 3 times"
-  grep -qF "download failed" <<<"$out" ||
-    fail "install-webkit.sh must say in plain words that the download failed"
+  grep -qxF "Could not install WebKit after 3 tries (30 seconds each). The browser tests have not run." <<<"$out" ||
+    fail "Explain that WebKit could not be installed before the browser tests"
+
+  # A runner of our own. Give the installer only our paths, even on a real Linux runner.
+  runner="$webkit_dir/runner"
+  bin="$runner/bin"
+  mkdir -p "$bin" "$runner/web" "$runner/archives/partial"
+  sed -e "s|/var/cache/apt/archives|$runner/archives|g" \
+      -e "s|/etc/apt/apt-mirrors.txt|$runner/mirrors|g" \
+      -e "s|sudo |$bin/sudo |g" -e "s|npx playwright|$bin/npx playwright|g" \
+      "$scripts/install-webkit.sh" >"$bin/install-webkit.sh"
+  cat >"$bin/sudo" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+echo "$*" >>"$RUNNER_TEMP/calls"
+case "$1" in
+  systemd-run)
+    if [ "${CANNOT_START:-}" = 1 ]; then exit 1; fi
+    unset PLAYWRIGHT_BROWSERS_PATH XDG_CACHE_HOME
+    shift
+    while [ "$1" != -- ]; do
+      case "$1" in
+        --setenv=PLAYWRIGHT_BROWSERS_PATH=*|--setenv=XDG_CACHE_HOME=*) export "${1#--setenv=}" ;;
+        --property=RuntimeMaxSec=*) seconds=${1##*=} ;;
+        --property=TimeoutStopSec=*) grace=${1##*=} ;;
+      esac
+      shift
+    done
+    shift
+    # sudo does not have the PATH that setup-node gave the runner.
+    [ "$1" = /bin/bash ] || exit 1
+    # The Mac has no systemd. Where available, use a real timer for the hang.
+    if command -v timeout >/dev/null; then
+      export HANG=1
+      exec timeout -k "$grace" "$seconds" "$@"
+    fi
+    exec "$@" ;;
+  # Fail on the first repair and succeed on the next.
+  dpkg) test -f "$RUNNER_TEMP/archives/second.deb" ;;
+  apt-get) shift; exec "$RUNNER_TEMP/bin/apt-get" "$@" ;;
+  mkdir) [ "$3" = "$RUNNER_TEMP/archives/partial" ]; exec mkdir -p "$3" ;;
+  install)
+    [ "$2" = -p ]
+    while [ "$1" != -t ]; do shift; done
+    dest=$2; shift 2
+    [ "$dest" = "$RUNNER_TEMP/archives/partial" ]
+    exec cp -p "$@" "$dest/" ;;
+  sed)
+    [ "${!#}" = "$RUNNER_TEMP/mirrors" ]
+    shift 2
+    sed "$@" >"$RUNNER_TEMP/new"
+    mv "$RUNNER_TEMP/new" "$RUNNER_TEMP/mirrors" ;;
+  *) exit 1 ;;
+esac
+EOF
+  cat >"$bin/npx" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"$RUNNER_TEMP/calls"
+[ "$RUNNER_ENVIRONMENT" = github-hosted ] && [ "$RUNNER_OS" = Linux ] || exit 0
+[ "$*" = 'playwright install --with-deps webkit' ] || exit 1
+echo "paths ${PLAYWRIGHT_BROWSERS_PATH:-} ${XDG_CACHE_HOME:-}" >>"$RUNNER_TEMP/calls"
+exec "$RUNNER_TEMP/bin/apt-get" install
+EOF
+  cat >"$bin/apt-get" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+[ -z "${NONLINEAR_FIRST_START:-}" ] || exit 0
+cd "$RUNNER_TEMP"
+if [ "$*" = 'install --fix-broken --no-remove -y' ]; then exit 0; fi
+grep 'priority:1$' mirrors >>calls
+if [ ! -f archives/first.deb ]; then
+  # Only a partial file will have its hash checked. APT can trust a finished one by size.
+  if [ -f archives/partial/good.deb ] && [ ! -e archives/good.deb ]; then
+    mv archives/partial/good.deb archives/good.deb
+    echo checked >>calls
+  fi
+  touch -r date archives/first.deb
+  touch archives/partial/unfinished.deb archives/lock
+  if [ "${HANG:-}" = 1 ]; then exec sleep 15; fi
+  exit 124
+fi
+test -f archives/partial/unfinished.deb
+if [ ! -f archives/second.deb ]; then
+  touch archives/second.deb
+  exit 1
+fi
+touch archives/last.deb
+EOF
+  chmod +x "$bin"/{sudo,npx,apt-get}
+  printf 'http://one/\tpriority:1\nhttp://two/\tpriority:2\n' >"$runner/mirrors"
+  run_webkit() {
+    : >"$runner/calls"
+    status=0
+    out="$(RUNNER_TEMP="$runner" RUNNER_OS="$1" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT="$2" \
+      PATH="$bin:$PATH" INSTALL_WEBKIT_SECONDS=2 INSTALL_WEBKIT_GRACE=1 INSTALL_WEBKIT_WAIT=0 \
+      /bin/bash "$bin/install-webkit.sh" 2>&1)" || status=$?
+    out="$out
+$(cat "$runner/calls")"
+  }
+  run_webkit Linux self-hosted
+  [ "$status" = 0 ] && [ "$(cat "$runner/calls")" = 'playwright install --with-deps webkit' ] ||
+    fail "A computer of our own must never use sudo or change APT"
+  run_webkit macOS github-hosted
+  [ "$status" = 0 ] && [ "$(cat "$runner/calls")" = 'playwright install webkit' ] ||
+    fail "A Mac on GitHub must leave APT alone"
+  unset PLAYWRIGHT_BROWSERS_PATH XDG_CACHE_HOME
+  CANNOT_START=1 run_webkit Linux github-hosted
+  expect "systemd could not start the installer" 1 \
+    "Could not install WebKit after 3 tries (2 seconds each). The browser tests have not run."
+  if grep -qF 'WebKit download attempt' <<<"$out"; then
+    fail "Do not blame a download when systemd could not start the installer"
+  fi
+  if grep -Eq -- '--setenv=(PLAYWRIGHT_BROWSERS_PATH|XDG_CACHE_HOME)=' "$runner/calls"; then
+    fail "Leave unset cache paths alone"
+  fi
+  mkdir -p "$runner/webkit-debs"
+  touch -t 200101010101 "$runner/date" "$runner/webkit-debs"/{good,stale}.deb
+  ln -s "$runner/mirrors" "$runner/webkit-debs/link.deb"
+  # The Mac has already checked sudo and npx in the earlier tries.
+  NONLINEAR_FIRST_START=1 "$bin/apt-get"
+  began=$SECONDS
+  PLAYWRIGHT_BROWSERS_PATH="$runner/browser files" XDG_CACHE_HOME="$runner/cache files" run_webkit Linux github-hosted
+  [ "$status" = 0 ] && [ $((SECONDS - began)) -lt 12 ] ||
+    fail "The Linux retry must finish with the first download still on disk"
+  grep -qx checked "$runner/calls" && [ ! -e "$runner/archives/partial/link.deb" ] ||
+    fail "Only regular packages may go to APT, and only as partial downloads"
+  grep -qxF 'Restored 2 packages for APT to check.' <<<"$out" ||
+    fail "Count only the packages put back for APT to check"
+  for file in "$runner/archives/partial/stale.deb" "$runner/webkit-debs"/{good,first}.deb; do
+    [ -f "$file" ] && [ ! "$file" -nt "$runner/date" ] && [ ! "$file" -ot "$runner/date" ] ||
+      fail "Keep the server's date on $file"
+  done
+  [ "$(ls "$runner/webkit-debs")" = $'first.deb\ngood.deb\nlast.deb\nsecond.deb' ] ||
+    fail "Save only finished packages, including what the first try fetched"
+  [ "$(grep -cxF "paths $runner/browser files $runner/cache files" "$runner/calls")" = 3 ] ||
+    fail "Install WebKit where the browser tests will look for it on every try"
+  [ "$(grep -c 'systemd-run .*--wait .*--uid=.*RuntimeMaxSec=2 .*TimeoutStopSec=1 ' "$runner/calls")" = 3 ] ||
+    fail "Every try needs the same limit and grace for the whole group, with Playwright as the runner"
+  repair=$'dpkg --configure -a\napt-get install --fix-broken --no-remove -y'
+  expected="$(printf 'http://one/\tpriority:1\n%s\nhttp://two/\tpriority:1\n%s\nhttp://one/\tpriority:1' "$repair" "$repair")"
+  [ "$(grep -E '^(http|dpkg|apt-get)' "$runner/calls")" = "$expected" ] ||
+    fail "Repair packages even when dpkg succeeds and switch mirrors on each retry"
 fi
 
 if [ "$failures" -ne 0 ]; then

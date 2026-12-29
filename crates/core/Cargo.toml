@@ -18,9 +18,12 @@ testing = []
 [dependencies]
 nonlinear-wire = { path = "../wire" }
 base64 = { workspace = true }
+comrak = { workspace = true }
+heck = { workspace = true }
 jiff = { workspace = true }
 rand = { workspace = true }
 sha2 = { workspace = true }
+similar = { workspace = true }
 unicode-normalization = { workspace = true }
 rusqlite = { workspace = true, features = ["hooks"] }
 rusqlite_migration = { workspace = true }

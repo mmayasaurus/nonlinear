@@ -16,7 +16,7 @@
 
 use std::ops::Range;
 
-use nonlinear_wire::{AiProgram, is_hook_command};
+use nonlinear_wire::{AiProgram, hook_groups, is_hook_command};
 use serde_json::{Value, json};
 
 /// Where something is in the text, and what is in it.
@@ -84,7 +84,7 @@ pub(crate) fn look(text: &str, program: AiProgram, groups: &Groups) -> Result<Th
                 ours += 1;
                 continue;
             }
-            let old = commands(text, group, program).len();
+            let old = commands(text, group, &event.name, program)?.len();
             if old > 0 {
                 outdated += 1;
                 ours += 1;
@@ -137,8 +137,14 @@ pub(crate) fn add(text: Option<&str>, program: AiProgram, groups: &Groups) -> Re
             {
                 continue;
             }
-            let is_old = |one: &&Node| !commands(text, one, program).is_empty();
-            goes_in.push(match (list.iter().find(is_old), list.last()) {
+            let mut old = None;
+            for one in list {
+                if !commands(text, one, event, program)?.is_empty() {
+                    old = Some(one);
+                    break;
+                }
+            }
+            goes_in.push(match (old, list.last()) {
                 (Some(old), _) => (old.start..old.end, group.to_string()),
                 (None, Some(last)) => (last.end..last.end, format!(",\n      {group}")),
                 (None, None) => at(there.value.start + 1, group.to_string()),
@@ -221,7 +227,7 @@ fn others(text: &str, program: AiProgram) -> Result<Vec<Other>, Odd> {
     let mut others = Vec::new();
     for event in events(&root)? {
         for (nth, group) in list(event)?.iter().enumerate() {
-            let ours = commands(text, group, program);
+            let ours = commands(text, group, &event.name, program)?;
             let mut around: Value = part(text, group);
             let hooks = match around.get_mut("hooks").map(Value::take) {
                 Some(Value::Array(hooks)) if !hooks.is_empty() => hooks,
@@ -290,7 +296,7 @@ fn next_to_cut(text: &str, program: AiProgram) -> Result<Option<Range<usize>>, O
     for (nth, event) in events.iter().enumerate().rev() {
         let groups = list(event)?;
         for (at, group) in groups.iter().enumerate().rev() {
-            let ours = commands(text, group, program);
+            let ours = commands(text, group, &event.name, program)?;
             let Some(first) = ours.first() else {
                 continue;
             };
@@ -319,15 +325,57 @@ fn handlers(group: &Node) -> Result<&[Node], Odd> {
 }
 
 /// Which handlers of a group run a hook of a Nonlinear.
-fn commands(text: &str, group: &Node, program: AiProgram) -> Vec<usize> {
-    let value: Value = part(text, group);
-    let handlers = value["hooks"].as_array().into_iter().flatten().enumerate();
+fn commands(text: &str, group: &Node, event: &str, program: AiProgram) -> Result<Vec<usize>, Odd> {
+    let mut one: Value = part(text, group);
+    let Some(Value::Array(list)) = one.get_mut("hooks").map(Value::take) else {
+        return Ok(Vec::new());
+    };
     let is_ours = |handler: &Value| {
         let command = handler["command"].as_str();
         command.is_some_and(|command| is_hook_command(program, command))
     };
-    let ours = handlers.filter(|(_, handler)| is_ours(handler));
-    ours.map(|(nth, _)| nth).collect()
+    let mut ours = Vec::new();
+    for (nth, handler) in list
+        .iter()
+        .enumerate()
+        .filter(|(_, handler)| is_ours(handler))
+    {
+        // Only a name we supplied may leave the settings file.
+        let shapes = hook_groups(program, "non", None);
+        let known_event = shapes.iter().any(|(at, _)| *at == event);
+        let changed = || {
+            let which = if known_event {
+                event
+            } else {
+                "an unknown event"
+            };
+            Odd(format!(
+                "The Nonlinear hook for {which} has changed. Put it back as `non hooks show` prints it, or take it out."
+            ))
+        };
+        // Compare one at a time. Another command in the list can stay, but there
+        // is nowhere to leave a field beside ours when the command goes.
+        // A second field with the same name disappears when read as a Value.
+        if members(group)?.len() != one.as_object().map_or(0, |fields| fields.len())
+            || members(&handlers(group)?[nth])?.len()
+                != handler.as_object().map_or(0, |fields| fields.len())
+        {
+            return Err(changed());
+        }
+        one["hooks"] = json!([handler]);
+        let command = &handler["command"];
+        let old = json!({"hooks":[{"command": command}]});
+        // An event that has gone away can still have an old hook.
+        let known = shapes.into_iter().any(|(at, mut shape)| {
+            shape["hooks"][0]["command"] = command.clone();
+            (!known_event || at == event) && shape == one
+        });
+        if !known && one != old {
+            return Err(changed());
+        }
+        ours.push(nth);
+    }
+    Ok(ours)
 }
 
 /// Which one of those that belong in the list of this event a group is.

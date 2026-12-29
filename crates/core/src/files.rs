@@ -22,7 +22,7 @@ use crate::issues::{find_issue, issue_name, one_line, touch};
 use crate::sent::is_attached;
 use crate::sizes::{PATH, at_most_if_any};
 use crate::store::sync_folder;
-use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, NewFile, Store, Tx};
+use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, NewFile, Store, Tx, search};
 
 /// In bytes, which is what disks count in.
 const NAME_LIMIT: usize = 255;
@@ -186,6 +186,7 @@ impl Store {
                     ))
                 })?;
             Ok(AttachedFile {
+                outside: name_from_outside(conn, id)?,
                 issue,
                 name,
                 version,
@@ -846,7 +847,12 @@ fn add_version(
                 && *sha == saved.sha
             {
                 let (version, name) = (*version, first);
-                return Ok(Attached { id, version, name });
+                return Ok(Attached {
+                    id,
+                    version,
+                    name,
+                    outside: name_from_outside(tx.conn, id)?,
+                });
             }
             (id, first, newest.map_or(1, |(version, _)| version + 1))
         }
@@ -855,7 +861,10 @@ fn add_version(
                 "INSERT INTO attachments(issue_id, name) VALUES(?1, ?2)",
                 params![issue, name],
             )?;
-            (tx.conn.last_insert_rowid(), name.to_owned(), 1)
+            let id = tx.conn.last_insert_rowid();
+            // A file is found by its name, which stays as it was first spelled.
+            search::add_file(tx.conn, id, name)?;
+            (id, name.to_owned(), 1)
         }
     };
     let size = size_column(saved.size);
@@ -871,7 +880,21 @@ fn add_version(
     }
     tx.event("attachment.add", Some(issue), Value::Null, after)?;
     is_attached(tx, &saved.sha)?;
-    Ok(Attached { id, version, name })
+    Ok(Attached {
+        id,
+        version,
+        name,
+        outside: name_from_outside(tx.conn, id)?,
+    })
+}
+
+// Even a new version keeps the name that came with the first one.
+fn name_from_outside(conn: &Connection, id: i64) -> Result<bool, CoreError> {
+    let sql = format!(
+        "SELECT {} FROM attachments WHERE id = ?1",
+        crate::views::file_is_outside("attachments")
+    );
+    Ok(conn.prepare_cached(&sql)?.query_row([id], |r| r.get(0))?)
 }
 
 /// A size as a person says it, to one decimal at most.

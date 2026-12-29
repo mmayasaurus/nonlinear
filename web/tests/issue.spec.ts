@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, palettes, paste, pointAt } from './gallery.ts'
 import { selectAll } from './keys.ts'
+import { isOnlySlow } from './said.ts'
 
 // The page of an issue, with made-up issues and without a server. What it asks for stands in
 // a list that nobody sees: `calls`.
@@ -18,7 +19,7 @@ async function open(page: Page, show: Show = 'page', more: Record<string, string
   })
   page.on('console', (message) => {
     if (message.text().startsWith('A press was held back')) console.log(`    ${message.text()}`)
-    else said.push(`${message.type()}: ${message.text()}`)
+    else if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`)
   })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'issue', show, mode: 'light', ...more })

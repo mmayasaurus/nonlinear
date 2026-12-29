@@ -13,6 +13,7 @@ workspace = true
 types = ["dep:ts-rs"]
 
 [dependencies]
+jiff = { workspace = true }
 rand = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

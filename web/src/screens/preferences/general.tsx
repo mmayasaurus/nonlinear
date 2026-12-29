@@ -34,21 +34,25 @@ export interface Writing {
 }
 
 export interface PreferencesProps {
-  /** Whether the switches of this page have arrived. The name says for itself whether it has. */
-  saving: Saving
+  /** Whether the switches of this page have arrived. The name says for itself whether it has.
+      Nothing if something else in the window waits: then nobody may say that all is saved. */
+  saving: Saving | undefined
   /** What the agents call the owner: `useField` of the store for it. An empty name is never
       sent from here. */
   name: Writing
   /** The name that the server didn't take, and why, in its words. It is said only as long as
       that name stands in the field, with or without spaces at its ends. */
   nameRefused?: { name: string; why: string } | null
+  /** The name is on its way. Then the head says that, and not that it isn't saved. */
+  isNameSaving?: boolean
   /** `null`: the Mac hasn't said yet. */
   atLogin: boolean | null
   onAtLogin: (on: boolean) => void
-  /** Where the command `non` is. `null`: nowhere yet that agents look. */
-  non: { path: string; works: boolean } | null
+  /** Where the command `non` is. `null`: nowhere yet that agents look. Leave it out while
+      nobody can say: then the page has no line about it. */
+  non?: { path: string; works: boolean } | null
   /** Opens the Mac's window to choose a folder. */
-  onMoveNon: () => void
+  onMoveNon?: () => void
   /** What the Mac tells the owner. */
   tells: readonly Telling[]
   onTell: (what: Telling, on: boolean) => void
@@ -60,7 +64,7 @@ export interface PreferencesProps {
 
 /** Preferences, the first page. */
 export function Preferences({
-  saving, name, nameRefused = null, atLogin, onAtLogin, non, onMoveNon, tells, onTell, mac, onMac, off,
+  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, non, onMoveNon, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
   const switches = useRef<HTMLDivElement>(null)
   const refused = name.isWritten && nameRefused?.name.trim() === name.value.trim() ? nameRefused.why : null
@@ -69,9 +73,9 @@ export function Preferences({
       <PreferencesHead
         on="general"
         saving={saving}
-        written={name.isWritten ? { what: 'Your name', wasRefused: refused !== null } : undefined}
+        written={name.isWritten && !isNameSaving ? { what: 'Your name', wasRefused: refused !== null } : undefined}
       />
-      <PreferencesColumn label="Preferences, General">
+      <PreferencesColumn label="Preferences, General" place="preferences-general">
         <Setting name="Your name" hint="Your agents call you this.">
           <Name name={name} refused={refused} off={off} />
         </Setting>
@@ -85,25 +89,27 @@ export function Preferences({
             />
           </div>
         </Setting>
-        <Setting
-          name="The command non"
-          about={<About what="What the command non is">Your agents talk to Nonlinear with it.</About>}
-        >
-          <div className="prefs-non">
-            {non && <code>{non.path}</code>}
-            <span className={non?.works ? 'prefs-works' : 'prefs-works prefs-works-not'}>
-              <StatusMark kind={non?.works ? 'done' : non ? 'stuck' : 'todo'} size={16} silent />
-              {non === null
-                ? 'It isn’t where your agents look for it yet'
-                : non.works
-                  ? 'It works'
-                  : 'It isn’t there any more'}
-            </span>
-            <Button onPress={onMoveNon} off={off}>
-              {non ? 'Put it somewhere else…' : 'Choose a place…'}
-            </Button>
-          </div>
-        </Setting>
+        {non !== undefined && (
+          <Setting
+            name="The command non"
+            about={<About what="What the command non is">Your agents talk to Nonlinear with it.</About>}
+          >
+            <div className="prefs-non">
+              {non && <code>{non.path}</code>}
+              <span className={non?.works ? 'prefs-works' : 'prefs-works prefs-works-not'}>
+                <StatusMark kind={non?.works ? 'done' : non ? 'stuck' : 'todo'} size={16} silent />
+                {non === null
+                  ? 'It isn’t where your agents look for it yet'
+                  : non.works
+                    ? 'It works'
+                    : 'It isn’t there any more'}
+              </span>
+              <Button onPress={onMoveNon} off={off}>
+                {non ? 'Put it somewhere else…' : 'Choose a place…'}
+              </Button>
+            </div>
+          </Setting>
+        )}
         <Setting name="Tell me on the Mac" hint="Inbox and Waiting on you show all of it in any case.">
           {mac !== 'allowed' && (
             <MacShowsNone mac={mac} onMac={onMac} returnTo={() => switches.current} off={off} />

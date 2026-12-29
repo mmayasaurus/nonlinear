@@ -33,6 +33,7 @@ claude.ai | only text, never called (crates/server/src/programs.rs: matches the 
 cli.github.com | only text, never called (crates/core/src/troubles.rs and crates/server/src/github.rs: help text telling the owner where to install gh)
 https://app.example | only text, never called (crates/carrier/src/boxes.rs: example address in an error message for app_at)
 https://docs.z.ai/devpack/tool/claude* | only text, never called (crates/server/src/programs.rs: link to the GLM setup guide for own-key GLM accounts, opened in the browser only when clicked; * covers adjacent binary bytes)
+https://example.org | only text, never called (crates/core/src/pages/samples.rs: a link in a made-up page that only the tests read)
 https://github.com/ | only text, never called (crates/core/src/pulls.rs: prefix for pull-request links shown in the window and opened in the browser only when clicked)
 https://github.com/{repo}/pull/{number} | only text, never called (crates/core/src/pulls.rs source format template for pull-request links shown in the window and opened in the browser only when clicked)
 
@@ -65,10 +66,12 @@ https://react.dev/errors/ | only text, never called (React in web/dist: error-de
 # Libraries: React Router (only text, never called)
 
 http://localhost | only text, never called (React Router in web/dist: a stand-in base so that `new URL` can take a path apart)
+https://github.com/ungap/url-search-params | only text, never called (React Router in web/dist: advice in a warning for browsers without URLSearchParams)
 https://reactrouter.com/en/main/routers/picking-a-router | only text, never called (React Router in web/dist: help link in an error message for programmers)
 
 # Libraries: Tauri (only text, never called)
 
+https://github.com/mmayasaurus/nonlinear | only text, never called (nonlinear-server: the name that it gives itself, `User-Agent`, when it calls the carrier that the owner has set up; so whoever runs one can see what calls)
 https://github.com/tauri-apps/muda | only text, never called (muda crate inside nonlinear-app: repository URL in accelerator documentation string)
 https://github.com/tauri-apps/tauri/issues/2549#issuecomment-1250036908 | only text, never called (tauri crate inside nonlinear-app: issue comment link in drag script)
 https://github.com/tauri-apps/tauri/issues/8306 | only text, never called (tauri crate inside nonlinear-app: issue link in drag script)

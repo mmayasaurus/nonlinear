@@ -7,4 +7,4 @@ export type NextItem = { why: NextKind, issue: IssueView,
 /**
  * As a claim would report them. None for a check, which changes no files.
  */
-overlaps: Array<Overlap>, };
+overlaps: Array<Overlap>, asked_by?: string | null, };

@@ -177,8 +177,26 @@ jobs:
         run: |
           npm run build
           cargo test --package nonlinear-server --features pages --locked --test pages
+      - if: runner.os == 'Linux'
+        id: versions
+        run: |
+          playwright=$(node -p "require('playwright/package.json').version")
+          echo "packages=$ImageOS-$ImageVersion-$playwright" >> "$GITHUB_OUTPUT"
+      - if: runner.os == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: packages
+        with:
+          path: ${{ runner.temp }}/webkit-debs
+          key: webkit-debs-${{ runner.arch }}-${{ steps.versions.outputs.packages }}
+          restore-keys: webkit-debs-${{ runner.arch }}-
       - id: webkit
         run: ../scripts/install-webkit.sh
+      # A pull request can read main's cache. Its own would only help reruns of that request.
+      - if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && env.SHARD == '1' && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/webkit-debs
+          key: ${{ steps.packages.outputs.cache-primary-key }}
       # Playwright cuts its list of tests once, in the middle. The tests of the look stand one after
       # the other there and take longest, so they are cut by themselves.
       - run: npm run e2e -- look.spec --shard="$SHARD/$SHARDS"

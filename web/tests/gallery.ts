@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { themes } from '../src/theme/palettes.ts'
+import { isOnlySlow } from './said.ts'
 
 /** The Macs of GitHub have three cores, and share them with others. */
 export const isCI = process.env['CI'] !== undefined
@@ -52,7 +53,7 @@ export async function openGallery(page: Page, look: Record<string, string> = {})
   const said: string[] = []
   await sayHeld(page)
   page.on('console', (message) => {
-    said.push(`${message.type()}: ${message.text()}`)
+    if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`)
     // Where held presses are what is tried, nobody has to read each one.
     if (message.text().startsWith(HELD) && look['only'] !== 'press') console.log(`    ${message.text()}`)
   })
@@ -124,6 +125,10 @@ const COLOR_RULES = ['color-contrast', 'link-in-text-block']
 /** No barriers, and no words of which axe can't tell whether they can be read. With `onlyColors`
     it asks only what goes by the colors: for a page that was looked at whole in another theme. */
 export async function expectNoBarriers(page: Page, inside?: string, { onlyColors = false } = {}) {
+  // A page that doesn't wear the theme it is asked for would be the same one in each of them.
+  const asked = new URL(page.url()).searchParams
+  const [theme, mode] = [asked.get('theme'), asked.get('mode')]
+  if (theme !== null && (mode === 'light' || mode === 'dark')) await expect(page.locator('html')).toHaveAttribute('data-theme', `${theme}-${mode}`)
   // What fades in is hard to read for a moment.
   await page.evaluate(() =>
     Promise.all(

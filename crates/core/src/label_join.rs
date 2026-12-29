@@ -546,7 +546,7 @@ pub(crate) fn current_join(
     let first = original_step(conn, event.id)?
         .ok_or_else(|| CoreError::Invalid("This join can't be found.".into()))?;
     let Some((latest, holds)) =
-        last_about(conn, first, at)?.filter(|(_, holds)| *holds == (event.kind == JOIN))
+        last_about(conn, first, at, None)?.filter(|(_, holds)| *holds == (event.kind == JOIN))
     else {
         return Err(CoreError::Invalid(
             "This was taken back already, so nothing changed.".into(),
@@ -580,7 +580,7 @@ pub(crate) fn current_join(
         let Some(original) = original_step(conn, step)? else {
             continue;
         };
-        if last_about(conn, original, at)? != Some((step, true)) {
+        if last_about(conn, original, at, None)? != Some((step, true)) {
             continue;
         }
         let taken = row.get(1)?;
