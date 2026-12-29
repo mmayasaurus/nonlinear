@@ -119,6 +119,69 @@ test('if an agent changes its draft while the owner writes, neither text is lost
 
 test('it copies as Markdown', async ({ page }) => {
   await open(page, 'UpdateWrite')
+/** The page's own clock stands still until the test moves it on. Otherwise a busy Mac would decide. */
+const stopClock = (page: Page) => page.evaluate(() => {
+  const from = performance.now()
+  const moved = { by: 0 }
+  performance.now = () => from + moved.by
+  Object.assign(window, { goOn: (by: number) => { moved.by += by } })
+})
+const goOn = (page: Page, by: number) => page.evaluate((ms) => { (window as unknown as { goOn: (by: number) => void }).goOn(ms) }, by)
+const anew = { id: 2, health: 'off_track', drafted_by: 'agent-e', at: Date.UTC(2026, 11, 16, 12), done_since: [], text: 'Nobody has read this.' }
+
+test('if an agent writes its draft anew, nothing is published in that moment, and it says so', async ({ page }) => {
+  await open(page, 'UpdateWrite')
+  await stopClock(page)
+  await button(page, 'Publish').focus()
+  await others(page, { draft: { ...anew, health: 'on_track' } })
+  await expect(words(page)).toHaveValue('Nobody has read this.')
+  await expect(page.getByRole('status').filter({ hasText: 'agent-e wrote this draft anew while you were here.' })).toBeVisible()
+  // By key, and as VoiceOver presses.
+  await page.keyboard.press('Enter')
+  await button(page, 'Publish').evaluate((one) => { (one as HTMLElement).click() })
+  await goOn(page, 399)
+  await enter(page, 'Keep it as a draft')
+  await enter(page, 'Publish')
+  expect(await called(page)).toEqual([])
+  await goOn(page, 2)
+  await enter(page, 'Publish')
+  expect(await called(page)).toEqual(['onPublish 2 on_track: Nobody has read this.'])
+})
+
+test('only another health is a change too, also beside the one that the owner chose', async ({ page }) => {
+  await open(page, 'UpdateWrite')
+  const text = await words(page).inputValue()
+  await health(page, 'At risk').focus()
+  await page.keyboard.press('Space')
+  await stopClock(page)
+  await others(page, { draft: { ...anew, text } })
+  await expect(health(page, 'At risk')).toBeChecked()
+  const said = page.getByText('agent-e wrote this draft anew while you were here, and says “Off track”.')
+  await expect(said).toBeVisible()
+  await enter(page, 'Publish')
+  expect(await called(page)).toEqual([])
+  await goOn(page, 401)
+  await enter(page, 'Publish')
+  await expect(said).toHaveCount(0)
+  expect(await called(page)).toHaveLength(1)
+})
+
+test('what the owner keeps as a draft isn’t said to be written anew', async ({ page }) => {
+  await open(page, 'UpdateWrite')
+  await words(page).fill('My own words.')
+  await enter(page, 'Keep it as a draft')
+  await expect(page.locator('.update-who')).toContainText('You wrote this draft')
+  await expect(page.getByText(/anew/)).toHaveCount(0)
+  await enter(page, 'Publish')
+  await expect.poll(() => called(page)).toHaveLength(2)
+})
+
+test('before the first update a number says since when it was counted', async ({ page }) => {
+  await open(page, 'UpdateNew')
+  await enter(page, /^\d+ done, since the project began: show the issues$/)
+  expect((await called(page))[0]).toMatch(/^onShowIssues Done, since the project began: /)
+})
+
   await enter(page, 'Copy as Markdown')
   const [markdown = ''] = await called(page)
   expect(markdown).toContain('## Claims and status: update of December 16')

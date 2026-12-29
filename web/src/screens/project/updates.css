@@ -35,6 +35,11 @@
       margin-top: 2px;
     }
   }
+  .update-anew:not(:empty) {
+    margin-top: 9px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
   .update-changed {
     display: flex;
     flex-wrap: wrap;

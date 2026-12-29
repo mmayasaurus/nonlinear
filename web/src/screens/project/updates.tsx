@@ -18,6 +18,7 @@ import type { Facts, Health, PlannedProject, ProjectUpdate, UpdateDraft, UpdateE
 import { HealthWord, MoreLine, SMALL, type DraftsOver, type OnShowIssues } from '../planning/pieces.tsx'
 import { capital, counted, everyWords, healthName, hours, lateSteps, lateWords } from '../planning/words.ts'
 import { useNarrow } from '../usage/narrow.ts'
+import { anewWords, useAnew } from './anew.ts'
 import { asMarkdown } from './as-markdown.ts'
 import { PlanWays, type PlanWay } from './ways.tsx'
 import './overview.css'
@@ -77,16 +78,20 @@ function Inside(props: UpdatesProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   const publish = useRef<HTMLButtonElement>(null)
   const [going, setGoing] = useState<'publish' | 'keep' | null>(null)
+  const { before, isJustNow, onSeen, onSent } = useAnew(draft)
   const shown = draft?.text ?? ''
   const text = textOf(writing, WORDS, shown)
   const written = writing.drafts[HEALTH]?.text
   /** Chosen here, or by whoever wrote the draft. Never by Nonlinear. */
   const health = healths.find((one) => one === written) ?? draft?.health ?? null
   const isReady = health !== null && text.trim() !== ''
+  // Whoever has words of their own in the field is told about the others below it, and can look at both.
+  const anew = draft && before && (writing.drafts[WORDS] === undefined || draft.health !== before.health) ? anewWords(draft, before) : null
 
   const send = (how: 'publish' | 'keep') => {
-    if (health === null || going !== null || !isReady) return
+    if (health === null || going !== null || !isReady || isJustNow()) return
     setGoing(how)
+    onSent({ health, text })
     const over = () => { setGoing(null) }
     props[how === 'publish' ? 'onPublish' : 'onKeep']({ draft: draft?.id ?? null, health, text }).then(() => {
       // Its fields are empty then, and the button turns itself off.
@@ -118,7 +123,10 @@ function Inside(props: UpdatesProps) {
               off={off}
               choices={healths.map((id) => ({ id, name: healthName(id), show: <HealthWord health={id} size={15} /> }))}
               value={health}
-              onChange={(to) => { writing.writeOver(HEALTH, to, draft?.health ?? '') }}
+              onChange={(to) => {
+                onSeen()
+                writing.writeOver(HEALTH, to, draft?.health ?? '')
+              }}
             />
             {/* Both stand there. Neither what somebody says nor what was counted changes the other. */}
             <div role="status">
@@ -139,8 +147,12 @@ function Inside(props: UpdatesProps) {
               value={text}
               off={off}
               inputRef={field}
-              onChange={(now) => { writing.writeOver(WORDS, now, shown) }}
+              onChange={(to) => {
+                onSeen()
+                writing.writeOver(WORDS, to, shown)
+              }}
             />
+            <p role="status" className="update-anew">{anew !== null && <Words>{anew}</Words>}</p>
             {draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} returnTo={() => field.current} />}
           </section>
           {isNarrow && counts}
@@ -238,7 +250,7 @@ function Counted({ facts, lastDay, today, isShort, onShowIssues }: CountedProps)
         {counted(facts).map(({ issues, what }) => (
           <li key={what}>
             {issues.length === 0 ? <span className="update-none"><strong>0</strong> {what}</span> : (
-              <Opens label={`${number(issues.length)} ${what}, ${since.charAt(0).toLowerCase()}${since.slice(1)}: show the issues`} onPress={() => { onShowIssues(issues, `${capital(what)}, since the last update`) }}>
+              <Opens label={`${number(issues.length)} ${what}, ${since.charAt(0).toLowerCase()}${since.slice(1)}: show the issues`} onPress={() => { onShowIssues(issues, `${capital(what)}, since ${lastDay === null ? 'the project began' : 'the last update'}`) }}>
                 <strong>{number(issues.length)}</strong> <span>{what}</span>
               </Opens>
             )}
