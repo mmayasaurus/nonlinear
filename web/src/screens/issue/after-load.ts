@@ -1,6 +1,7 @@
 import { restAfter } from '../../parts/drafts.ts'
 import { askOfDraft } from '../../parts/question.tsx'
 import { checkOfDraft } from '../../parts/verdict.tsx'
+import { Lost } from '../../store/carrier.ts'
 import type { Store } from '../../store/store.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { newLineOf, type Place } from './props.ts'
@@ -88,28 +89,48 @@ export function hasWords(issue: Pick<IssueView, 'title' | 'description' | 'done_
   return kind === 'line' ? isIt(line?.text) : kind === 'tick' && line?.met_at != null && isIt(line.proof)
 }
 
-/** Takes the words out of their fields that the page before this one sent, and that are saved. */
+/** Calls `then` once Nonlinear answers. If it does already, and only one call broke, in a moment. */
+function onceHere(store: Store, then: () => void) {
+  if (store.standing().is === 'here') {
+    setTimeout(then, LAST_CALL)
+    return
+  }
+  const end = store.subscribe(() => {
+    if (store.standing().is !== 'here') return
+    end()
+    then()
+  })
+}
+
+/** Takes the words out of their fields that the page before this one sent, and that are saved. They
+    stay noted until the server has said whether they are: else a second press after the next load
+    would send them again. */
 export function takeOutSaved(store: Store, issue: string) {
   const now = store.calledNow(issue)
-  const its = before.filter((one) => store.calledNow(one.issue) === now)
-  if (its.length === 0) return
-  before = before.filter((one) => !its.includes(one))
-  write()
-  const look = async (left: readonly Noted[]) => {
+  const look = async (isLast: boolean) => {
+    const its = before.filter((one) => store.calledNow(one.issue) === now)
+    if (its.length === 0) return
     const view = await store.call({ view: { id: now } })
-    for (const one of left) {
-      if (!hasWords(view, one)) continue
-      const draft = store.drafts(now).drafts[one.place]
-      if (draft?.text.trim() === one.words.trim()) store.write(now, one.place, null)
-      // Somebody has gone on writing. Only for something new is that a thing of its own.
-      else if (one.place === 'comment' || newLineOf(one.place) !== null) store.write(now, one.place, restAfter(draft, one.words)?.text ?? null)
+    for (const one of its) {
+      // Another look can have been quicker.
+      if (!before.includes(one)) continue
+      const isSaved = hasWords(view, one)
+      if (isSaved) {
+        const draft = store.drafts(now).drafts[one.place]
+        if (draft?.text.trim() === one.words.trim()) store.write(now, one.place, null)
+        // Somebody has gone on writing. Only for something new is that a thing of its own.
+        else if (one.place === 'comment' || newLineOf(one.place) !== null) store.write(now, one.place, restAfter(draft, one.words)?.text ?? null)
+      }
+      if (isSaved || isLast) before = before.filter((other) => other !== one)
     }
-    return left.filter((one) => !hasWords(view, one))
+    write()
+    if (its.some((one) => before.includes(one))) setTimeout(() => { go(true) }, LAST_CALL)
   }
-  look(its)
-    .then((left) => {
-      if (left.length > 0) setTimeout(() => { look(left).catch(() => undefined) }, LAST_CALL)
+  const go = (isLast: boolean) => {
+    look(isLast).catch((why: unknown) => {
+      // Of an issue in the trash nobody can say it now. The next page of it asks again.
+      if (why instanceof Lost) onceHere(store, () => { go(isLast) })
     })
-    // Nobody answers. The words stay a draft.
-    .catch(() => undefined)
+  }
+  go(false)
 }

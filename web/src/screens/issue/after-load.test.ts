@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
+import type { Store } from '../../store/store.ts'
 import { hasWords } from './after-load.ts'
 
 const at = 1_000_000
@@ -27,4 +28,75 @@ test('the same words from before, by somebody else or in another line don’t co
   for (const [place, words] of [
     ['comment', 'An old one.'], ['comment', 'By an agent.'], ['line 5', 'It is blue'], ['tick 4', 'I felt it.'], ['comment 2', 'It smells.'], ['answer 7', 'Dark'], ['touches', 'a.ts'],
   ] as const) expect(has(place, words), `${place}: ${words}`).toBe(false)
+})
+
+// ---- After a load ----
+
+const ends: (() => void)[] = []
+afterEach(() => {
+  for (const end of ends.splice(0)) end()
+  vi.unstubAllGlobals()
+})
+const waitFor = (so: () => void) => vi.waitFor(so, { timeout: 4_500, interval: 1 })
+
+/** What the browser keeps for the window, over all of its pages. */
+function session() {
+  const kept = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => { kept.set(key, value) },
+    removeItem: (key: string) => { kept.delete(key) },
+  })
+  return () => [...kept.values()].join('')
+}
+/** A page is loaded: it knows nothing but what the browser kept. */
+async function page() {
+  vi.resetModules()
+  const [{ noteWords, takeOutSaved }, { Listed, row }, { Store }] = await Promise.all([import('./after-load.ts'), import('../../store/listed.ts'), import('../../store/store.ts')])
+  return {
+    noteWords,
+    takeOutSaved,
+    /** With what the server says of the issue, and a draft of the words that were sent. */
+    opens: async (id: string, place: string, text: string, view: () => object) => {
+      const server = new Listed([row(id)])
+      server.answers['view'] = () => ({ ...issue, comments: [], id, ...view() })
+      const key = `draft.${id}.${place}`
+      server.drafts.set(key, { key, value: { from: '', text }, at: 1 })
+      const store = new Store(server, { first: 2, longest: 5, typing: 5 })
+      ends.push(() => { store.close() })
+      store.start()
+      await waitFor(() => { expect(store.standing().is).toBe('here') })
+      return { server, store }
+    },
+  }
+}
+const isThere = () => ({ comments: [comment(1, 'It smells.', { at: Date.now() })] })
+const draftOf = (store: Store, id: string, place: string) => store.drafts(id).drafts[place]?.text
+
+test('words that got there are taken out of their field after a load', async () => {
+  const kept = session()
+  ;(await page()).noteWords('TST-1', 'comment', 'It smells.')
+  const { takeOutSaved, opens } = await page()
+  const { store } = await opens('TST-1', 'comment', 'It smells.', isThere)
+  expect(draftOf(store, 'TST-1', 'comment')).toBe('It smells.')
+  takeOutSaved(store, 'TST-1')
+  await waitFor(() => { expect(draftOf(store, 'TST-1', 'comment')).toBeUndefined() })
+  expect(kept()).toBe('')
+})
+
+test('if nobody answers whether they got there, that isn’t forgotten, and it is asked once somebody does', async () => {
+  const kept = session()
+  ;(await page()).noteWords('TST-1', 'comment', 'It smells.')
+  const { takeOutSaved, opens } = await page()
+  const { server, store } = await opens('TST-1', 'comment', 'It smells.', isThere)
+  server.goAway()
+  await waitFor(() => { expect(store.standing().is).toBe('away') })
+  takeOutSaved(store, 'TST-1')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  // The page can be loaded once more in the meantime.
+  expect(kept()).toContain('It smells.')
+  expect(draftOf(store, 'TST-1', 'comment')).toBe('It smells.')
+  server.comeBack()
+  await waitFor(() => { expect(draftOf(store, 'TST-1', 'comment')).toBeUndefined() })
+  expect(kept()).toBe('')
 })
