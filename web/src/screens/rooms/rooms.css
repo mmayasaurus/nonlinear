@@ -148,6 +148,11 @@
   }
   .room-talk-small {
     --side: 12px;
+
+    /* The bar that WebKit shows while something scrolls lies over what is below it. */
+    .room-scrolls > div {
+      padding-right: 18px;
+    }
   }
 
   .room-scrolls {
