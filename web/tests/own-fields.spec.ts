@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
-import { expectFocusKept, expectSent, openYours, others, server, ZONE } from './yours.ts'
+import { expectFocusKept, expectSent, openYours, others, sent, server, serverIsAway, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE })
 
@@ -234,4 +234,78 @@ test('a choice says what somebody saw when they chose it', async ({ page }) => {
   await page.keyboard.press('2')
   // Then the server can tell that somebody else was here in between.
   await expectSent(page, ['fill', 1, null, 12])
+})
+
+const text = (page: Page) => page.getByRole('textbox', { name: 'What stands there' })
+
+test('what was typed for a field that somebody takes away can still be read, and copied', async ({ page }) => {
+  await openYours(page, 'issue')
+  await value(page, 5).click()
+  await text(page).fill('The front desk')
+  await others(page, 'dropField', 5)
+  await expect(field(page, 5)).toHaveCount(0)
+  const kept = page.getByRole('region', { name: 'You were writing' })
+  await expect(kept).toContainText('in a field that this issue doesn’t have any more')
+  await expect(kept).toContainText('The front desk')
+  await expect(kept.getByRole('button', { name: 'Copy it' })).toBeVisible()
+  await expectNoBarriers(page)
+})
+
+test('"Try again" after a no sends the words as they are now', async ({ page }) => {
+  await openYours(page, 'issue', { save: 'refused' })
+  await value(page, 5).click()
+  await text(page).fill('The front desk')
+  await page.keyboard.press('Enter')
+  await expect(field(page, 5)).toContainText('Not saved.')
+  await page.mouse.move(5, 5)
+  await value(page, 5).click()
+  await text(page).fill('The back desk')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await field(page, 5).getByRole('button', { name: 'Try again' }).click()
+  await expectSent(page, ['fill', 5, null, 'The front desk'], ['fill', 5, null, 'The back desk'])
+  // The same words once more are the same change once more.
+  await page.mouse.move(5, 5)
+  await field(page, 5).getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(async () => (await sent(page)).at(-1)).toEqual(['again', 'own 5'])
+})
+
+test('"Try again" with what is no number opens the field, and says so', async ({ page }) => {
+  await openYours(page, 'issue', { save: 'refused' })
+  await value(page, 2).click()
+  const input = page.getByRole('textbox', { name: 'A number' })
+  await input.fill('5')
+  await page.keyboard.press('Enter')
+  await expect(field(page, 2)).toContainText('Not saved.')
+  await page.mouse.move(5, 5)
+  await value(page, 2).click()
+  await input.fill('many')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await field(page, 2).getByRole('button', { name: 'Try again' }).press('Enter')
+  await expect(input).toBeFocused()
+  await expect(page.getByText('Write a number, such as 4 or 2.5.')).toBeVisible()
+  await expectSent(page, ['fill', 2, 4, 5])
+})
+
+test('nothing is sent from a field that is open when the server goes away, and its words stay', async ({ page }) => {
+  await openYours(page, 'issue')
+  await value(page, 5).click()
+  await text(page).fill('The front desk')
+  await serverIsAway(page, true)
+  await expect(text(page)).toHaveAttribute('readonly', '')
+  await text(page).press('Enter')
+  await expect(text(page)).toHaveValue('The front desk')
+  await expectSent(page)
+  await serverIsAway(page, false)
+  await text(page).press('Enter')
+  await expectSent(page, ['fill', 5, null, 'The front desk'])
+})
+
+test('nor are choices that nobody has closed yet, and that is said', async ({ page }) => {
+  await openYours(page, 'issue', { all: '1' })
+  await value(page, 7).click()
+  await page.getByRole('menuitemcheckbox', { name: 'New people' }).click()
+  await serverIsAway(page, true)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expectSent(page)
+  await expect(page.getByRole('status').filter({ hasText: '“Good for” stays as it was' })).toContainText('Not while Nonlinear doesn’t answer')
 })

@@ -200,7 +200,7 @@ function OneIssue(props: IssuePageProps) {
                 <Ties {...ties} />
                 <Files files={issue.attachments} to={to} writing={writing} onAttach={attach} />
                 <FirstTies {...ties} />
-                <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name)} />
+                <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name, props.yours?.fields?.all)} />
                 <Activity
                   commentIsGoing={commentOnItsWay(writing.unsaved, issue.id)}
                   days={days}

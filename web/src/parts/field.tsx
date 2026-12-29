@@ -39,9 +39,11 @@ interface FieldProps
 }
 
 /** Nothing can be written in a field that is off, so its keys would mean something else:
-    Backspace is "one page back" to WebKit, and Enter sends the form around it. */
+    Backspace is "one page back" to WebKit, and Enter sends the form around it. A window around it
+    can have an Enter of its own that saves, and doesn't hear this one either. */
 function holdBack(event: KeyboardEvent) {
   if (event.key === 'Backspace' || event.key === 'Enter') event.preventDefault()
+  if (event.key === 'Enter') event.stopPropagation()
 }
 
 /** Something to write in. */

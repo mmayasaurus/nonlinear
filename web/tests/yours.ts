@@ -36,5 +36,11 @@ export const server = (page: Page, does: 'lands' | 'refuse') =>
     ;(window as unknown as { madeUp: Record<string, () => void> }).madeUp[does]?.()
   }, does)
 
+/** It goes away and comes back, on the page of an issue. The other pages have `others(page, 'away', …)`. */
+export const serverIsAway = (page: Page, is: boolean) =>
+  page.evaluate((is) => {
+    ;(window as unknown as { madeUp: { off: (why: string | null) => void } }).madeUp.off(is ? 'Not while Nonlinear doesn’t answer' : null)
+  }, is)
+
 /** The focus is somewhere on the page, and not lost. */
 export const expectFocusKept = (page: Page) => expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')

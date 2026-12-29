@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { use, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { LabelDot } from '../../icons/marks.tsx'
 import { Day } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -10,10 +10,12 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { inNumbers } from '../../parts/number.ts'
+import { AllOff } from '../../parts/off.tsx'
 import { Tick } from '../../parts/tick.tsx'
+import { toast } from '../../parts/toast.tsx'
 import { called } from '../issue/happened.ts'
 import { Face, type People } from '../issue/pieces.tsx'
-import { isOnItsWay, type Writing } from '../issue/props.ts'
+import { isOnItsWay, sentFrom, type Writing } from '../issue/props.ts'
 import { forget, SavingNote } from '../issue/saving.tsx'
 import { isSame, linkWords, read, wordsOf } from './field-values.ts'
 import type { Filled, OwnField, OwnValue, PickedChoices } from './made-of.ts'
@@ -67,14 +69,18 @@ function OneField({ field, filled, fields, people, writing }: OneProps) {
   const value = filled?.value ?? null
   const isGoing = isOnItsWay(writing, place)
   const [isOpen, setOpen] = useState(false)
+  const off = use(AllOff)
   const onFill: KindProps['onFill'] = (from, to, then = () => undefined) => {
-    if (!isGoing && !isSame(value, to)) fields.onFill(field, from, to, then)
+    if (off === undefined && !isGoing && !isSame(value, to)) fields.onFill(field, from, to, then)
   }
   const onPick: KindProps['onPick'] = (change) => {
-    if (!isGoing) fields.onPick(field, change)
+    // The list closes by itself when the server goes away. What was ticked in it isn't gone without a word.
+    if (off !== undefined) toast({ text: `“${field.name}” stays as it was`, note: `What you ticked wasn’t saved. ${off}.` })
+    else if (!isGoing) fields.onPick(field, change)
   }
   const kind = { field, value, isGoing, onFill, onPick }
-  const typed = { ...kind, writing, place, isOpen, onOpenChange: setOpen, nameOf: fields.nameOf }
+  const words = useTyped(kind, writing, place)
+  const typed = { ...kind, ...words, isOpen, onOpenChange: setOpen, nameOf: fields.nameOf }
   return (
     <div className="own-field" data-fact={place}>
       <dt>
@@ -97,6 +103,12 @@ function OneField({ field, filled, fields, people, writing }: OneProps) {
           onGoOn={() => {
             setOpen(true)
           }}
+          {...(isTyped(field) && {
+            onAgain: () => {
+              if (words.isAsSent) writing.onAgain(place)
+              else if (!words.save()) setOpen(true)
+            },
+          })}
         />
       </dd>
     </div>
@@ -269,9 +281,51 @@ function OnDay({ field, value, isGoing, onFill }: KindProps) {
   )
 }
 
-interface TypedProps extends KindProps {
-  writing: Writing
-  place: string
+const isTyped = ({ kind }: OwnField) => kind === 'text' || kind === 'number' || kind === 'link'
+
+/** What is typed in a field, and what sends it. */
+function useTyped({ field, value, isGoing, onFill }: KindProps, writing: Writing, place: string) {
+  const kind: 'text' | 'number' | 'link' = field.kind === 'number' || field.kind === 'link' ? field.kind : 'text'
+  const shown = value === null ? '' : typeof value === 'number' ? inNumbers(value) : String(value)
+  const draft = writing.drafts[place]
+  const text = draft?.text ?? shown
+  const [asked, setAsked] = useState<string | null>(null)
+  const now = read(kind, text)
+  /** Somebody else filled it in while this one was being written. */
+  const isOther = draft !== undefined && draft.from !== shown && !isGoing
+  const sent = sentFrom(writing, place)
+  return {
+    kind,
+    shown,
+    text,
+    now,
+    isOther,
+    /** It is said once somebody wants to save it, and until they write on. */
+    wrong: asked === text && 'wrong' in now ? now.wrong : undefined,
+    /** What stands there is what was sent last. */
+    isAsSent: draft === undefined || ('value' in now && sent === (now.value === null ? null : String(now.value))),
+    /** Says whether it could be saved as it stands there. */
+    save: (): boolean => {
+      if ('wrong' in now) {
+        setAsked(text)
+        return false
+      }
+      // What was seen when the writing began. If something else stands there by now, that is said
+      // here, and whoever saves all the same means it.
+      onFill(isOther ? value : typedAs(kind, draft?.from ?? shown), now.value, () => {
+        writing.putAway(place, text)
+      })
+      if (isSame(value, now.value)) forget(writing, place)
+      return true
+    },
+    onType: (to: string) => {
+      if (to === shown && draft?.from === shown) forget(writing, place)
+      else writing.writeOver(place, to, shown)
+    },
+  }
+}
+
+interface TypedProps extends KindProps, ReturnType<typeof useTyped> {
   isOpen: boolean
   onOpenChange: (isOpen: boolean) => void
   nameOf: Fields['nameOf']
@@ -281,30 +335,7 @@ const labels = { text: 'What stands there', number: 'A number', link: 'An addres
 
 /** A text, a number or a link, in a small window. What was typed stays a draft until the server
     has it. "Cancel" only closes the window. */
-function Typed({ field, value, isGoing, onFill, writing, place, isOpen, onOpenChange, nameOf }: TypedProps) {
-  const kind = field.kind === 'number' || field.kind === 'link' ? field.kind : 'text'
-  const shown = value === null ? '' : typeof value === 'number' ? inNumbers(value) : String(value)
-  const draft = writing.drafts[place]
-  const text = draft?.text ?? shown
-  const [asked, setAsked] = useState<string | null>(null)
-  const now = read(kind, text)
-  // It is said once somebody wants to save it, and until they write on.
-  const wrong = asked === text && 'wrong' in now ? now.wrong : undefined
-  /** Somebody else filled it in while this one was being written. */
-  const isOther = draft !== undefined && draft.from !== shown && !isGoing
-  const save = (close: () => void) => {
-    if ('wrong' in now) {
-      setAsked(text)
-      return
-    }
-    // What was seen when the writing began. If something else stands there by now, that is said
-    // here, and whoever saves all the same means it.
-    onFill(isOther ? value : typedAs(kind, draft?.from ?? shown), now.value, () => {
-      writing.putAway(place, text)
-    })
-    if (isSame(value, now.value)) forget(writing, place)
-    close()
-  }
+function Typed({ field, value, isGoing, kind, shown, text, now, isOther, wrong, save, onType, isOpen, onOpenChange, nameOf }: TypedProps) {
   const button =
     kind === 'link' && value !== null ? (
       <IconButton icon="write" label={`Change ${field.name}`} size={26} iconSize={15} isPending={isGoing} />
@@ -332,7 +363,7 @@ function Typed({ field, value, isGoing, onFill, writing, place, isOpen, onOpenCh
         button={button}
         answers={(close) => (
           <>
-            <Button look="primary" isDisabled={isSame(value, 'value' in now ? now.value : shown) && !('wrong' in now)} onPress={() => { save(close) }}>
+            <Button look="primary" isDisabled={isSame(value, 'value' in now ? now.value : shown) && !('wrong' in now)} onPress={() => { if (save()) close() }}>
               Save
             </Button>
             <Button look="quiet" onPress={close}>
@@ -341,7 +372,7 @@ function Typed({ field, value, isGoing, onFill, writing, place, isOpen, onOpenCh
           </>
         )}
       >
-        <EnterSaves onEnter={() => { save(() => { onOpenChange(false) }) }}>
+        <EnterSaves onEnter={() => { if (save()) onOpenChange(false) }}>
           <Field
             label={labels[kind]}
             look="medium"
@@ -349,10 +380,7 @@ function Typed({ field, value, isGoing, onFill, writing, place, isOpen, onOpenCh
             value={text}
             {...(wrong !== undefined && { error: wrong })}
             {...(isOther && wrong === undefined && { hint: <>Somebody changed it while you were writing. Now it says “{shown === '' ? 'nothing' : <Words>{shown}</Words>}”.</> })}
-            onChange={(to) => {
-              if (to === shown && draft?.from === shown) forget(writing, place)
-              else writing.writeOver(place, to, shown)
-            }}
+            onChange={onType}
           />
         </EnterSaves>
       </FieldAsk>
