@@ -350,7 +350,7 @@ pub enum Own { Nothing, Is(Value) }                                    // what s
 pub struct SetChange { pub at: At, pub from: Own, pub to: Own }        // `from`: what stood there when the asker looked, as in `Change`. Never only what counted
 pub struct Now { pub at: At, pub own: Own, pub value: Value, pub set_at: Option<Of> }        // `value`: what counts for `at`. `set_at`: where it was set, None: it is as at first
 
-Store::set(&self, ctx: &Ctx, by: SetBy, changes: &[SetChange]) -> Result<Vec<i64>, CoreError>;      // SetBy::{Owner, Pane, Setup, Agent(i64)}; `Pane` comes only by `Inside::freer(Vec<SetChange>)`, which 12b makes. Until then nothing is `freer` but what is confirmed in the Mac's own window. All or none, for what the database keeps. Who may what is one function, `may_set(by, row, given)`
+Store::set(&self, ctx: &Ctx, by: SetBy, changes: &[SetChange]) -> Result<Vec<i64>, CoreError>;      // SetBy::{Owner, Pane, Setup, Agent(i64)}; `Pane` comes only by `Inside::freer(Vec<SetChange>)`, which stage 11's Task 11 or 12b makes, whichever is first. Until then nothing is `freer` but what is confirmed in the Mac's own window. All or none, for what the database keeps. Who may what is one function, `may_set(by, row, given)`
 Store::for_the_mac(&self) -> Result<Vec<MacLine>, CoreError>;         // MacLine { line: i64, set: MacSet, to: Value }: what the Mac still has to be told, the newest of each setting only
 Store::the_mac_said(&self, line: i64, said: Result<(), String>) -> Result<(), CoreError>;
 Store::setting(&self, at: &At) -> Result<Now, CoreError>;
