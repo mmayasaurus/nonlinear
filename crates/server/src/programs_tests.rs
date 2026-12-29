@@ -306,8 +306,8 @@ fn the_real_places_are_made_from_the_environment() {
         search.map(|folder| Path::new(folder).join("gh"))
     );
     assert_eq!(places.home, Path::new("/h"));
-    let accounts = "/h/Library/Application Support/Nonlinear Accounts";
-    assert_eq!(places.accounts, Path::new(accounts));
+    let accounts = Path::new("/h").join(PathBuf::from_iter(nonlinear_wire::ACCOUNTS_FOLDER));
+    assert_eq!(places.accounts, accounts);
     let non = "/Apps/Nonlinear.app/Contents/MacOS/non";
     assert_eq!(places.non.as_deref(), Some(Path::new(non)));
     assert_eq!((places.claude, places.codex), (None, None));
