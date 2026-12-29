@@ -1301,6 +1301,7 @@ fn every_start_after_a_hard_stop_goes_on() {
     let mut found = BTreeMap::new();
     let since = Instant::now();
     let seconds = number("HARD_STOP_SECONDS", u64::MAX);
+    let is_half = |name: &String| name.starts_with(".nonlinear-unfinished-");
     for round in 0..number("HARD_STOPS", 40) {
         if since.elapsed().as_secs() >= seconds {
             break;
@@ -1324,7 +1325,6 @@ fn every_start_after_a_hard_stop_goes_on() {
                 let server = Running::begin(&place.top);
                 let copies = place.data.join("before-start");
                 let since = Instant::now();
-                let is_half = |name: &String| name.starts_with(".nonlinear-unfinished-");
                 while !names(&copies).iter().any(is_half)
                     && since.elapsed() < Duration::from_secs(1)
                 {
@@ -1415,6 +1415,15 @@ fn every_start_after_a_hard_stop_goes_on() {
             let number = conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0));
             assert!(number.unwrap() > 0, "{which}");
         }
+        let copies = on.data.join("before-start");
+        let hidden = || {
+            fs::read_dir(&copies)
+                .into_iter()
+                .flatten()
+                .map(|one| one.unwrap().file_name().into_string().unwrap())
+                .filter(|name| name.starts_with('.'))
+        };
+        let earlier: BTreeSet<_> = hidden().collect();
         let server = Running::begin(&on.top).listens(&on.top);
         let server = server.unwrap_or_else(|| panic!("{which}: the start is refused"));
         if new.is_none() {
@@ -1427,19 +1436,19 @@ fn every_start_after_a_hard_stop_goes_on() {
         // Nobody took anything away, so nobody may be told that.
         assert!(!server.heard.contains("may be missing"), "{which}");
         assert_eq!(about_missing_work(&server), [] as [&str; 0], "{which}");
-        // While it makes a backup, a server that runs puts a copy there for a moment too, to look
-        // at its files. What was left by a stop would stay, because only a start clears that.
-        let hidden = || {
-            // There is no such folder after a first start.
-            let beside = fs::read_dir(on.data.join("before-start"));
-            let mut beside = beside.into_iter().flatten().flatten();
-            let is_hidden = |one: &fs::DirEntry| one.file_name().to_str().unwrap().starts_with('.');
-            beside.find(is_hidden).map(|one| one.path())
-        };
-        let since = Instant::now();
-        while let Some(left) = hidden() {
-            assert!(since.elapsed() < running::LONG, "{which}: {left:?}");
-            thread::sleep(Duration::from_millis(5));
+        // A start clears everything left unfinished. By now a backup may already be
+        // reading a copy in a new folder of its own (backup_needs.rs).
+        for name in hidden() {
+            assert!(
+                !earlier.contains(&name) && is_half(&name),
+                "{which}: {name}"
+            );
+            let folder = copies.join(&name);
+            let since = Instant::now();
+            while folder.exists() {
+                assert!(since.elapsed() < running::LONG, "{which}: {name} stayed");
+                thread::sleep(Duration::from_millis(5));
+            }
         }
         let whole = |copy: &[Vec<u8>; 2]| !copy[0].is_empty();
         assert!(on.copies().values().all(whole), "{which}");

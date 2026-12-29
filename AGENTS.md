@@ -542,7 +542,8 @@ however long the server is away. If the server says no, it breaks with a `Refuse
   const number = await store.call({ comment: { id: 'TST-14', body } })
   ```
 - `useSend`: for forms and buttons. The callback runs once saved, even after the form goes.
-  It gets `undefined` if the answer expired. `forget` cancels after a no. A second `send` does
+  It gets `undefined` if the answer expired. `forget` cancels after a no. Call `changed` when
+  something else is written or ticked: the no goes, but not if it may have been done. A second `send` does
   nothing while saving. After a fault the same call keeps its number. If it changed, show
   `refused` before sending again. Two `call`s are two things.
   ```tsx
@@ -636,6 +637,9 @@ else wrote meanwhile may be written over without a question.
   ```tsx
   <Button off={useNotNow()} onPress={save}>Save</Button>
   ```
+- `useWhichData`, and `store.whichData()`: another number once the owner has gone back to a backup.
+  The number of an event means something else there. So whoever keeps one for later, as an "Undo"
+  does, keeps this number beside it, and sends nothing if it is another one by then.
 - `useStanding`: `here`, `away` with the time of what is on the screen, or `over`: Nonlinear was
   started again, and this window can never save anything more. `store.tryNow()` is for "Try now".
   ```tsx
@@ -709,6 +713,8 @@ halves: `npm run e2e -- --shard=1/2`, then `npx playwright test --shard=2/2`. Fo
 
 A new kind of call needs a line in `web/src/store/calls.ts`: what it answers, and whether it may
 be sent again when its answer got lost. It doesn't compile without one.
+If the server asks somebody else for the answer, such as another program, GitHub, the Mac or a
+disk, it also goes into `askOthers` there. Then nothing else in the window waits for it.
 
 **After a change to the store,** also run the random courses by hand. They break it in ways that
 nobody writes a test for: answers that come late or get lost, a server that comes back with a
@@ -1002,6 +1008,13 @@ When you build a screen:
   picture or two after somebody closed a menu, nothing has the focus. A key in that
   moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
   focus, as after the page opens: a key is for the whole window then.
+- **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
+  a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
+  then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what
+  not, and which test to look at when one of them gets a new version.
+- **Work beside the page:** `web/src/screens/map/use-map.ts` is the one file that may start a
+  worker. What runs in there has no `document`. So it takes nothing from `web/src/icons/` or
+  `web/src/parts/` that draws, not even through another file: `finishes.ts` stands alone for that.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that

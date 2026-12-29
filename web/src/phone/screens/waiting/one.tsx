@@ -3,7 +3,7 @@ import { Icon } from '../../../icons/icon.tsx'
 import { FromOutside, StatusMark } from '../../../icons/marks.tsx'
 import { OurPortrait } from '../../../icons/portraits.tsx'
 import { Ago, useClock, When, when } from '../../../parts/ago.tsx'
-import { textOf, type Drafting, type Sending } from '../../../parts/drafts.ts'
+import { ACCEPTED, textOf, type Drafting, type Sending } from '../../../parts/drafts.ts'
 import { Field } from '../../../parts/field.tsx'
 import { Words } from '../../../parts/long-words.tsx'
 import { Markdown } from '../../../parts/markdown.tsx'
@@ -320,7 +320,7 @@ function Check(props: Inside & { issue: IssueView }) {
                 look="yes"
                 icon="check"
                 isPending={sending.isSaving}
-                onPress={() => { onCheck({ issue: issue.id, finishedAt, pass: true, text: seen.trim() || 'Accepted.' }, () => { writing.putAway(saw, seen) }) }}
+                onPress={() => { onCheck({ issue: issue.id, finishedAt, pass: true, text: seen.trim() || ACCEPTED }, () => { writing.putAway(saw, seen) }) }}
               >
                 Accept
               </Big>

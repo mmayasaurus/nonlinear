@@ -18,16 +18,18 @@ export function PreferencesScreen({ page }: ScreenProps) {
   return page === 'look' ? <Appearance /> : <General />
 }
 
-/** Whether all that was changed here has arrived. Nothing is said while something else in the
-    window waits: "Everything is saved" wouldn't be true, and what waits says so by itself.
+/** Whether all that was changed here has arrived. Nothing is said while something in the window
+    waits, because Nonlinear doesn't answer, or because it is of another page: "Everything is
+    saved" wouldn't be true, and neither would "Saving…". What waits is said by the window.
     `isAsking`: the Mac is asked to change something, which the store doesn't know. */
-function useSaving({ isSaving }: OwnersName, isAsking = false): Saving | undefined {
+function useSaving({ isSaving, isWaiting }: OwnersName, isAsking = false): Saving | undefined {
   const unsaved = useUnsaved().filter(({ state }) => state !== 'said')
   const choices = unsaved.filter(({ op }) => {
     const pref = prefOf(op)
     return pref !== undefined && !isDraftKey(pref.key)
   })
   if (choices.some(({ needsYou }) => needsYou)) return 'failed'
+  if (choices.some(({ state }) => state !== 'saving') || (isWaiting && !isSaving)) return undefined
   if (isSaving || isAsking || choices.length > 0) return 'saving'
   return unsaved.length > 0 ? undefined : 'saved'
 }
