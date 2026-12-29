@@ -529,6 +529,8 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 
 ### Task 9: Web: Docs, the tree, a page's side, versions
 
+*(The guide, 2026-12-29: "How Nonlinear works" stands first in this tree, as a book that can be read and not changed. It comes from the articles that are built into the app, so no table here has it: [the guide](2026-12-29-the-guide.md), Task 8.)*
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds the outline of a page, and its Task 21 "To tidy up" and the list of what was asked and not found.*
 
 **Files:** Create: `web/src/screens/docs/{Home,Tree,Page,Side,Versions}.tsx`. Modify: `screens/shell/`, the project page. Test: `web/tests/docs.spec.ts`
