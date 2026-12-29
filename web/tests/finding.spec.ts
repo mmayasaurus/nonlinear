@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { enter, openGallery } from './gallery.ts'
+import { selectAll } from './keys.ts'
 
 // Lists that the server fills, what stands below them, links, and picking from a row.
 
@@ -20,10 +21,10 @@ test('a list that the server fills: by number or words, and what was found is ma
   await expect(page.locator('.pop mark')).toHaveText(['Claim', 'claim', 'claim', 'claim'])
   await expect(page.locator('.pop mark').first()).toHaveCSS('text-decoration-line', 'underline')
   // By its number too. The line doesn't have that in its `text`, so nothing here could find it.
-  await keys(page, 'Meta+a')
+  await keys(page, selectAll)
   await page.keyboard.type('29')
   await expect(lines).toHaveText([/End a claim with a handoff/])
-  await keys(page, 'Meta+a')
+  await keys(page, selectAll)
   await page.keyboard.type('zzz')
   await expect(page.locator('.pop')).toContainText('No issue has this number or these words.')
   // It starts anew each time.

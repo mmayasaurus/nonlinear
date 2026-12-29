@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, openGallery, openStill, palettes, pointAt, twice, until } from './gallery.ts'
+import { toEndOfLine, toEndOfText } from './keys.ts'
 
 // What all screens share: the box of a question, the verdict, words whose place has gone,
 // where the focus goes when something goes away, keys of an input method, and smaller parts.
@@ -1102,7 +1103,7 @@ test.describe('something else is looked at while an answer is on its way', () =>
     await expect(question(page)).toHaveCount(0)
     await button(page, 'Come back').click()
     await expect(answerField(page)).toHaveValue('first')
-    await answerField(page).press('Meta+ArrowDown')
+    await answerField(page).press(toEndOfText)
     await answerField(page).pressSequentially(' and more')
     await page.clock.runFor(310)
     await expect(sent(page)).toHaveText(['answer 12: first'])
@@ -1117,7 +1118,7 @@ test.describe('something else is looked at while an answer is on its way', () =>
     await button(page, 'Look at something else').click()
     await expect(verdict(page)).toHaveCount(0)
     await button(page, 'Come back').click()
-    await saw.press('Meta+ArrowRight')
+    await saw.press(toEndOfLine)
     await saw.pressSequentially(' on both')
     await page.clock.runFor(310)
     await expect(sent(page)).toHaveText(['accept TST-14: The undo works'])
