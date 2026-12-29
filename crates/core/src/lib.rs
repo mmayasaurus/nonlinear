@@ -96,6 +96,7 @@ mod stats;
 mod stats_times;
 mod store;
 mod stuck;
+mod table_files;
 mod team_settings;
 mod teams;
 #[cfg(feature = "testing")]

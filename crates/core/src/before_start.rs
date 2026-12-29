@@ -12,7 +12,6 @@ use std::time::{Duration, SystemTime};
 
 use nonlinear_wire::SERVER_FILE;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
-use rusqlite_migration::M;
 use tempfile::NamedTempFile;
 
 use crate::backup_keep::take_away_copy;
@@ -24,6 +23,7 @@ use crate::guarded;
 use crate::home::{INDEX, JOURNAL, LOG};
 use crate::made_here::{has_all_it_had, is_only_ours, is_untouched, note_what_it_holds};
 use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
+use crate::table_files::TableFile;
 use crate::to_tell::{Kept, ToTell, left_to_tell, note, together};
 use crate::{CantUse, CoreError, Found, Home, Lacking, LastLog, Ms};
 
@@ -78,7 +78,7 @@ enum Step {
 /// turn up, it fits only the database as it is now.
 ///
 /// `steps` are the upgrades that there are here, and `now` is what the store's clock says.
-pub(crate) fn look(home: &Home, steps: &[M], now: Ms) -> Result<Found, CoreError> {
+pub(crate) fn look(home: &Home, steps: &[TableFile], now: Ms) -> Result<Found, CoreError> {
     clear_what_was_left(home);
     look_and(home, steps, now, &|_| ()).map_err(|error| {
         // SQLite can say so at any step, not only once it has looked through everything.
@@ -91,7 +91,12 @@ pub(crate) fn look(home: &Home, steps: &[M], now: Ms) -> Result<Found, CoreError
 }
 
 /// `look`, which says how far it has come.
-fn look_and(home: &Home, steps: &[M], now: Ms, at: &dyn Fn(Step)) -> Result<Found, CoreError> {
+fn look_and(
+    home: &Home,
+    steps: &[TableFile],
+    now: Ms,
+    at: &dyn Fn(Step),
+) -> Result<Found, CoreError> {
     let database = home.database()?;
     let left = Left::by_the_last_run(home)?;
     let earlier = left_to_tell(home, now);
@@ -175,7 +180,7 @@ fn lacks_its_log(
     home: &Home,
     database: &Path,
     left: &Left,
-    steps: &[M],
+    steps: &[TableFile],
 ) -> Result<bool, CoreError> {
     // First comes what the index says, because whoever opens the database may begin that
     // anew. The next start couldn't see any more then that something is missing.
@@ -202,7 +207,7 @@ fn lacks_its_log(
 
 /// Refuses a newer version's database, one of another shape, and one in which SQLite finds
 /// anything that isn't in order. This reads all of it.
-fn look_through(conn: &Connection, home: &Home, steps: &[M]) -> Result<(), CoreError> {
+fn look_through(conn: &Connection, home: &Home, steps: &[TableFile]) -> Result<(), CoreError> {
     known_version(conn, home, steps)?;
     if is_sound(conn)? {
         Ok(())

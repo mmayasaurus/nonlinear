@@ -1,34 +1,37 @@
 //! What only the inside of the store can reach about the shape of a database, and about what an
 //! upgrade may do to it.
 
-use std::fs;
+use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
+use std::process::{self, Command};
 use std::sync::Arc;
+use std::{env, fs};
 
 use rusqlite::Connection;
-use rusqlite_migration::M;
 use tempfile::TempDir;
 
 use crate::store::{MIGRATIONS, Store};
+use crate::table_files::{TableFile, bring_up_to_date};
 use crate::testing::{Bench, owner_ctx};
 use crate::{CantUse, CoreError, Home, Limits, SystemClock};
 
 const DATABASE: &str = "nonlinear.db";
 
-fn open(dir: &TempDir, steps: &[M]) -> Store {
+fn open(dir: &TempDir, steps: &[TableFile]) -> Store {
     try_to_open(dir, steps).unwrap()
 }
 
-fn try_to_open(dir: &TempDir, steps: &[M]) -> Result<Store, CoreError> {
+fn try_to_open(dir: &TempDir, steps: &[TableFile]) -> Result<Store, CoreError> {
     let home = Home::open(dir.path()).unwrap();
     Store::open_with(home, Arc::new(SystemClock), Limits::default(), steps)
 }
 
-fn refused(dir: &TempDir, steps: &[M]) -> CoreError {
+fn refused(dir: &TempDir, steps: &[TableFile]) -> CoreError {
     try_to_open(dir, steps).err().expect("a refusal")
 }
 
 /// Every step that there is, and this one after them.
-fn with(step: M<'static>) -> Vec<M<'static>> {
+fn with(step: TableFile) -> Vec<TableFile> {
     let mut steps = MIGRATIONS.to_vec();
     steps.push(step);
     steps
@@ -97,7 +100,7 @@ fn a_database_of_another_shape_is_refused_before_anything_is_written() {
         let after = fs::read(dir.path().join(DATABASE)).unwrap();
         assert!(after == before, "{what}");
         // Nor is it upgraded.
-        let more = with(M::up("CREATE TABLE extra(x TEXT) STRICT"));
+        let more = with(TableFile::new("CREATE TABLE extra(x TEXT) STRICT"));
         refused(&dir, &more);
         assert_eq!(version(&dir), MIGRATIONS.len(), "{what}");
         assert_eq!(copies(&dir), [""; 0], "{what}");
@@ -112,7 +115,7 @@ fn a_table_that_other_files_made_is_another_shape_and_somebody_elses_is_not() {
     let more = "CREATE TABLE more(sha TEXT NOT NULL) STRICT;";
     let first = include_str!("migrations/0001_init.sql");
     let mut other = MIGRATIONS.to_vec();
-    other[0] = M::up(format!("{first}\n{more}").leak());
+    other[0] = TableFile::new(format!("{first}\n{more}").leak());
     let dir = TempDir::new().unwrap();
     drop(open(&dir, &other));
     let why = refused(&dir, MIGRATIONS);
@@ -149,7 +152,7 @@ fn what_says_nothing_about_the_shape_is_no_reason() {
     let steps = |settings: &str, words: &str| {
         let events =
             format!("CREATE TABLE events(id INTEGER PRIMARY KEY, what TEXT DEFAULT '{words}')");
-        [M::up(format!("{settings};\n{events};").leak())]
+        [TableFile::new(format!("{settings};\n{events};").leak())]
     };
     let plain = "CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)";
     drop(open(&dir, &steps(plain, " -- no comment ")));
@@ -195,7 +198,9 @@ fn a_frozen_table_file_never_changes() {
         );
     }
     // It would notice.
-    let other = [M::up("CREATE TABLE settings(key TEXT PRIMARY KEY)")];
+    let other = [TableFile::new(
+        "CREATE TABLE settings(key TEXT PRIMARY KEY)",
+    )];
     assert_ne!(super::fingerprints(&other).unwrap()[0], now[0]);
     // And it says the same each time.
     assert_eq!(super::fingerprints(MIGRATIONS).unwrap(), now);
@@ -226,7 +231,7 @@ fn an_upgrade_can_build_a_table_anew() {
          DROP TABLE teams;
          ALTER TABLE teams_new RENAME TO teams;"
     );
-    let steps = with(M::up(step.leak()));
+    let steps = with(TableFile::new(step.leak()));
     let store = open(&dir, &steps);
     let count = |table: &str| -> i64 {
         let sql = format!("SELECT count(*) FROM {table} JOIN teams ON teams.id = team_id");
@@ -248,7 +253,7 @@ fn an_upgrade_can_build_a_table_anew() {
 #[test]
 fn an_upgrade_that_would_break_a_tie_changes_nothing() {
     let dir = with_an_issue();
-    let steps = with(M::up("DELETE FROM teams;"));
+    let steps = with(TableFile::new("DELETE FROM teams;"));
     let why = refused(&dir, &steps).to_string();
     assert!(why.contains("nothing was changed"), "{why}");
     assert_eq!(version(&dir), MIGRATIONS.len());
@@ -256,11 +261,76 @@ fn an_upgrade_that_would_break_a_tie_changes_nothing() {
     assert_eq!(store.view_issue("TST-1").unwrap().title, "One");
 }
 
+/// The same if it is the part in Rust that breaks it, which comes after the SQL.
+#[test]
+fn a_step_in_rust_that_would_break_a_tie_changes_nothing() {
+    let dir = with_an_issue();
+    let steps = with(TableFile::and("CREATE TABLE extra(x TEXT) STRICT", |tx| {
+        // The database in memory has no issue, so nothing breaks there.
+        tx.execute("UPDATE issues SET team_id = 99", [])?;
+        Ok(())
+    }));
+    let why = refused(&dir, &steps).to_string();
+    assert!(why.contains("pointed to nothing"), "{why}");
+    assert!(why.contains("nothing was changed"), "{why}");
+    assert_eq!(version(&dir), MIGRATIONS.len());
+    let store = open(&dir, MIGRATIONS);
+    assert_eq!(store.view_issue("TST-1").unwrap().title, "One");
+}
+
+/// Stopped hard in the last step, or right after everything of it was saved and before the
+/// start does anything else. The database is as before or as after, and the next start of the
+/// version that fits goes on.
+#[test]
+fn an_upgrade_that_is_stopped_leaves_a_database_that_opens() {
+    const FOLDER: &str = "NONLINEAR_TEST_UPGRADE_IN";
+    const STOPS_IN_IT: &str = "NONLINEAR_TEST_STOPS_IN_IT";
+    let step = |stops: bool| {
+        with(TableFile::and(
+            "CREATE TABLE extra(x TEXT) STRICT",
+            move |tx| {
+                let in_the_folder = tx.path().is_some_and(|path| !path.is_empty());
+                if stops && in_the_folder {
+                    process::abort();
+                }
+                Ok(())
+            },
+        ))
+    };
+    if let Some(folder) = env::var_os(FOLDER) {
+        let mut conn = Connection::open(PathBuf::from(folder).join(DATABASE)).unwrap();
+        bring_up_to_date(&mut conn, &step(env::var_os(STOPS_IN_IT).is_some())).unwrap();
+        process::abort();
+    }
+    for stops_in_it in [true, false] {
+        let dir = with_an_issue();
+        let mut other = Command::new(env::current_exe().unwrap());
+        other
+            .args(["an_upgrade_that_is_stopped", "--nocapture"])
+            .env(FOLDER, dir.path());
+        if stops_in_it {
+            other.env(STOPS_IN_IT, "yes");
+        }
+        let ended = other.output().unwrap();
+        assert_eq!(ended.status.signal(), Some(6), "{ended:?}");
+        let upgraded = usize::from(!stops_in_it);
+        assert_eq!(version(&dir), MIGRATIONS.len() + upgraded);
+        if stops_in_it {
+            // The version before goes on, too.
+            drop(open(&dir, MIGRATIONS));
+        }
+        let store = open(&dir, &step(false));
+        assert_eq!(store.view_issue("TST-1").unwrap().title, "One");
+        drop(store);
+        assert_eq!(version(&dir), MIGRATIONS.len() + 1);
+    }
+}
+
 /// Somebody starts it again and again, and each try finds the same database.
 #[test]
 fn an_upgrade_that_is_tried_again_makes_one_copy() {
     let dir = with_an_issue();
-    let fails = with(M::up("CREATE TABLE"));
+    let fails = with(TableFile::new("CREATE TABLE"));
     let first = format!("before-upgrade-{}.db", MIGRATIONS.len());
     let second = format!("before-upgrade-{}-2.db", MIGRATIONS.len());
     for _ in 0..3 {

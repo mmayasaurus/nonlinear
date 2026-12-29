@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::backup_keep::{BACKUPS, snapshots_in};
 use crate::before_start::{has_a_copy, is_explained};
 use crate::issues::quoted;
+use crate::table_files::BROKEN_TIE;
 use crate::things::begin;
 use crate::undo_ends::CLAIM;
 use crate::{CantUse, ChangedSince, Field, HeldIssue, What};
@@ -484,13 +485,18 @@ impl From<rusqlite_migration::Error> for CoreError {
     fn from(error: rusqlite_migration::Error) -> Self {
         match error {
             rusqlite_migration::Error::RusqliteError { err, .. } => err.into(),
-            rusqlite_migration::Error::ForeignKeyCheck(_) => CoreError::Internal(
-                "Nonlinear couldn't bring its database up to date: something in it would have \
-                 pointed to nothing after that. So nothing was changed. This is a bug in \
-                 Nonlinear. Go on with the version that you had before."
-                    .into(),
-            ),
+            rusqlite_migration::Error::ForeignKeyCheck(_) => breaks_a_tie(),
+            rusqlite_migration::Error::Hook(why) if why == BROKEN_TIE => breaks_a_tie(),
             other => bug(other),
         }
     }
+}
+
+fn breaks_a_tie() -> CoreError {
+    CoreError::Internal(
+        "Nonlinear couldn't bring its database up to date: something in it would have \
+                 pointed to nothing after that. So nothing was changed. This is a bug in \
+                 Nonlinear. Go on with the version that you had before."
+            .into(),
+    )
 }

@@ -13,12 +13,13 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use nonlinear_wire::hex;
-use rusqlite::{Connection, OptionalExtension};
-use rusqlite_migration::{M, Migrations};
+use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite_migration::Migrations;
 use sha2::{Digest, Sha256};
 
 use crate::CoreError;
 use crate::store::MIGRATIONS;
+use crate::table_files::TableFile;
 
 /// Where a database keeps the mark of the files that built it.
 const MARK: &str = "shape";
@@ -50,9 +51,9 @@ impl Shape {
 
     /// What a database is like after each of these steps. They are made in memory for that, so
     /// a step in Rust may do nothing but use the connection that it is given.
-    fn after_each(steps: &[M]) -> Result<Vec<Shape>, CoreError> {
+    fn after_each(steps: &[TableFile]) -> Result<Vec<Shape>, CoreError> {
         let mut conn = Connection::open_in_memory()?;
-        let migrations = Migrations::from_slice(steps);
+        let migrations = Migrations::from_iter(steps.iter().map(TableFile::step));
         let mut shapes = Vec::new();
         for version in 1..=steps.len() {
             migrations.to_version(&mut conn, version)?;
@@ -80,11 +81,16 @@ impl Shape {
 }
 
 /// What a database is like after the first so many of these steps.
-fn wanted(version: usize, steps: &[M]) -> Result<Option<Shape>, CoreError> {
+fn wanted(version: usize, steps: &[TableFile]) -> Result<Option<Shape>, CoreError> {
     // Making them takes longer than looking at them.
     static OURS: OnceLock<Vec<Shape>> = OnceLock::new();
     let had = &steps[..version.min(steps.len())];
-    if !MIGRATIONS.starts_with(had) {
+    let ours = had.len() <= MIGRATIONS.len()
+        && had
+            .iter()
+            .zip(MIGRATIONS)
+            .all(|(one, our)| one.is_the_same(our));
+    if !ours {
         return Ok(Shape::after_each(had)?.pop());
     }
     let ours = match OURS.get() {
@@ -108,7 +114,7 @@ fn noted(conn: &Connection) -> rusqlite::Result<Option<String>> {
 pub(crate) fn is_as_made(
     conn: &Connection,
     version: usize,
-    steps: &[M],
+    steps: &[TableFile],
 ) -> Result<bool, CoreError> {
     let Some(wanted) = wanted(version, steps)? else {
         return Ok(true);
@@ -119,24 +125,25 @@ pub(crate) fn is_as_made(
     Ok(noted(conn)?.is_none_or(|mark| mark == wanted.mark()))
 }
 
-/// Notes in a database that has had all of these steps what they have made. If it says so
-/// already, nothing is written.
-pub(crate) fn note(conn: &Connection, steps: &[M]) -> Result<(), CoreError> {
-    if let Some(wanted) = wanted(steps.len(), steps)? {
-        let mark = wanted.mark();
-        if noted(conn)?.as_ref() != Some(&mark) {
-            conn.execute(
-                "INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)",
-                [MARK, &mark],
-            )?;
-        }
+/// The mark of a database that has had all of these steps. None if there are none.
+pub(crate) fn mark_after(steps: &[TableFile]) -> Result<Option<String>, CoreError> {
+    Ok(wanted(steps.len(), steps)?.map(|shape| shape.mark()))
+}
+
+/// Gives a database this mark. If it has it already, nothing is written.
+pub(crate) fn note(conn: &Connection, mark: &Option<String>) -> rusqlite::Result<()> {
+    if mark.is_some() && noted(conn)? != *mark {
+        conn.execute(
+            "INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)",
+            params![MARK, mark],
+        )?;
     }
     Ok(())
 }
 
 /// What the words of `FROZEN` are made of: a short mark of the shape after each step.
 #[cfg(test)]
-fn fingerprints(steps: &[M]) -> Result<Vec<String>, CoreError> {
+fn fingerprints(steps: &[TableFile]) -> Result<Vec<String>, CoreError> {
     let shapes = Shape::after_each(steps)?;
     Ok(shapes.iter().map(Shape::mark).collect())
 }

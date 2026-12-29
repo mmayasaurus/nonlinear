@@ -12,7 +12,6 @@ use rusqlite::config::DbConfig;
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
 };
-use rusqlite_migration::{M, Migrations};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
@@ -25,6 +24,7 @@ use crate::disk::{is_waited_for, wait_for_the_disk};
 use crate::error::{WRONG_WORD, about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
 use crate::remains::BEFORE_UPGRADE;
+use crate::table_files::{TableFile, bring_up_to_date};
 use crate::undo_rules::GONE;
 use crate::{
     Actor, CantUse, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims,
@@ -46,9 +46,9 @@ const LONG_LOG: i64 = 1000;
 const TEMPORARY: &str = "MEMORY";
 
 /// The upgrades, in order. The database's version is how many it has had.
-pub(crate) const MIGRATIONS: &[M] = &[
-    M::up(include_str!("migrations/0001_init.sql")),
-    M::up(include_str!("migrations/0002_chats.sql")),
+pub(crate) const MIGRATIONS: &[TableFile] = &[
+    TableFile::new(include_str!("migrations/0001_init.sql")),
+    TableFile::new(include_str!("migrations/0002_chats.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -179,7 +179,7 @@ impl Store {
         mut home: Home,
         clock: Arc<dyn Clock>,
         limits: Limits,
-        migrations: &[M],
+        migrations: &[TableFile],
     ) -> Result<Store, CoreError> {
         let may_commit = Arc::new(AtomicBool::new(false));
         // Looked for only once, even if the rest is tried again. By then the first try
@@ -895,7 +895,7 @@ pub(crate) fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
 /// takes it away then. If the start is refused, that may be a newer version's database,
 /// or not even the one that the log belongs to, and then the newest work would be gone
 /// for good.
-fn open_database(home: &Home, migrations: &[M], now: Ms) -> Result<Connection, CoreError> {
+fn open_database(home: &Home, migrations: &[TableFile], now: Ms) -> Result<Connection, CoreError> {
     let database = home.database()?;
     let mut how = OpenFlags::default();
     if let Err(why) = home.may_begin() {
@@ -923,13 +923,9 @@ fn open_database(home: &Home, migrations: &[M], now: Ms) -> Result<Connection, C
     if version > 0 && version < migrations.len() {
         copy_aside(&conn, home, version)?;
     }
-    // The usual way to change a table is to build it anew. SQLite would take that for the end
-    // of everything that points to it (sqlite.org: lang_altertable.html, 7). So it doesn't watch
-    // the ties meanwhile, and all of them are looked at before anything of it is saved.
-    conn.pragma_update(None, "foreign_keys", false)?;
-    let checked = migrations.iter().cloned().map(M::foreign_key_check);
-    Migrations::from_iter(checked).to_latest(&mut conn)?;
-    shape::note(&conn, migrations)?;
+    bring_up_to_date(&mut conn, migrations)?;
+    // One from before there was such a mark. Every other one has it by now.
+    shape::note(&conn, &shape::mark_after(migrations)?)?;
     if version > 0 {
         put_back::note(&mut conn, now)?;
     }
@@ -960,7 +956,7 @@ fn open_database(home: &Home, migrations: &[M], now: Ms) -> Result<Connection, C
 pub(crate) fn known_version(
     conn: &Connection,
     home: &Home,
-    steps: &[M],
+    steps: &[TableFile],
 ) -> Result<usize, CoreError> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let version = usize::try_from(version).unwrap_or(0);
