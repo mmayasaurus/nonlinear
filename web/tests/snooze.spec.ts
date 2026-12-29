@@ -340,6 +340,7 @@ test('nor to one that is on its way, also not once that is over', async ({ page 
   await page.keyboard.press('s')
   await expect(page.getByRole('menu', { name: 'Status of TST-17' })).toBeVisible()
   await page.keyboard.press('Escape')
+  await expect(page.locator('[data-issue=TST-17]')).toBeFocused()
   // And if it begins while the menu is open, that goes.
   await page.keyboard.press('h')
   await expect(page.getByRole('menu', { name: 'Snooze TST-17 until' })).toBeVisible()
