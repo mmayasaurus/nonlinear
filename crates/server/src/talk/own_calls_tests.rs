@@ -69,6 +69,7 @@ fn the_question_shows_letters_and_plain_signs_and_writes_out_all_else() {
     ] {
         assert_eq!(whole(text), shown, "{text}");
     }
+    assert_eq!(seen("Cafe\u{301} モテ\u{3099}ル", 20), "Café モデル");
     // Signs without a shape, places for no letter, private ones, and accents on nothing.
     for c in [
         '\u{70f}',
@@ -90,6 +91,10 @@ fn the_question_shows_letters_and_plain_signs_and_writes_out_all_else() {
         '\u{1d159}',
         '\u{e0041}',
         '\u{336}',
+        '\u{345}',
+        '\u{5bc}',
+        '\u{650}',
+        '\u{f90}',
         '\u{a0}',
         '\t',
         '\n',

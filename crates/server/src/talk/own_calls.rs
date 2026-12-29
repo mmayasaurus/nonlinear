@@ -361,7 +361,7 @@ fn written_out(text: &str) -> String {
 /// On one line, without anything that can't be seen, and not longer than this.
 fn seen(text: &str, most: usize) -> String {
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let all: Vec<char> = words.chars().filter(|c| shows_itself(*c)).collect();
+    let all: Vec<char> = words.nfc().filter(|c| shows_itself(*c)).collect();
     let mut seen: String = all.iter().take(most).collect();
     if all.len() > most {
         seen.push_str(&format!("… ({} more)", all.len() - most));

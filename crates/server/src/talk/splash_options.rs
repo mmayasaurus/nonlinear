@@ -9,6 +9,7 @@ use std::net::Ipv4Addr;
 
 use nonlinear_wire::{ChatSetting, ChatStep, MORE, Tuning, is_hidden, is_invisible};
 use serde_json::Value;
+use unicode_normalization::char::is_combining_mark;
 
 use super::engine::Opens;
 
@@ -459,9 +460,11 @@ fn can_be_seen(value: &str) -> Result<(), String> {
 
 /// What a question can show as it is: the plain signs of a keyboard, and the letters and digits
 /// of every language, and the mark for what was cut. Everything else is written out. A list of
-/// what can't be seen would never be whole, because each year brings new signs.
+/// what can't be seen would never be whole, because each year brings new signs. Marks that stand
+/// over or under a letter are written out as well: many of them would reach into the next lines.
 pub(super) fn shows_itself(c: char) -> bool {
-    matches!(c, ' ' | '…') || c.is_ascii_graphic() || (c.is_alphanumeric() && !is_invisible(c))
+    let is_letter = || c.is_alphanumeric() && !is_invisible(c) && !is_combining_mark(c);
+    matches!(c, ' ' | '…') || c.is_ascii_graphic() || is_letter()
 }
 
 /// The longest name of an option. Those of Splash have less than half of that.
