@@ -3,7 +3,7 @@ use crate::{Kit, Opened, Seen, Stop, lines::at, not_looked_at, same, wrong};
 use nonlinear_wire::carry::{
     CarrierPart, May, News, PlaceId, PlaceKind, Say, Way, bundle, unbundle,
 };
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 use tungstenite::protocol::frame::{
     Frame, FrameHeader,
@@ -17,13 +17,28 @@ fn failed<T>(_: T) -> Stop {
     Stop::Wrong("The line ended unexpectedly.".into())
 }
 
+// Keep both hops small when the kit puts a relay in front of the carrier.
+// Setting the buffers before connecting stops Linux growing them as we go.
+pub(crate) fn small_stream(host: impl ToSocketAddrs) -> Option<TcpStream> {
+    use socket2::{Domain, Socket, Type};
+    host.to_socket_addrs().ok()?.find_map(|at| {
+        let socket = Socket::new(Domain::for_address(at), Type::STREAM, None).ok()?;
+        socket.set_recv_buffer_size(32 * 1024).ok()?;
+        socket.set_send_buffer_size(32 * 1024).ok()?;
+        socket
+            .connect_timeout(&at.into(), Duration::from_secs(3))
+            .ok()?;
+        Some(socket.into())
+    })
+}
+
 fn connect(kit: &Kit) -> Result<Socket, Stop> {
     let about = kit.carrier.about(&kit.home)?;
     if !about.parts.contains(&CarrierPart::Line) {
         return not_looked_at("it has no lines");
     }
     let host = kit.web()?.host;
-    let stream = TcpStream::connect(host).map_err(failed)?;
+    let stream = small_stream(host).ok_or_else(|| failed(()))?;
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
         .map_err(failed)?;
@@ -88,10 +103,10 @@ fn opened(kit: &Kit, door: &Opened) -> Result<Socket, Stop> {
 }
 
 // A carrier may stop reading, end the line, or replace pending pongs.
-// Limit this sample to the usual small buffers on a local test connection.
-fn pongs(mut socket: Socket) -> Seen {
+// Leave room for an eight MiB write queue and the TCP buffers on both sides.
+fn pongs(kit: &Kit, mut socket: Socket) -> Seen {
     let ping = Message::Ping(vec![0; 125].into());
-    let count = 65536;
+    let count = 131072;
     for _ in 0..count {
         if socket.write(ping.clone()).is_err() {
             return Ok(());
@@ -106,16 +121,25 @@ fn pongs(mut socket: Socket) -> Seen {
             return Ok(());
         }
     }
-    wrong("all eight MiB of unanswered pings waited for this reader")
+    if kit
+        .carrier
+        .about(&kit.home)?
+        .limits
+        .piece
+        .is_none_or(|n| n > 4 * 1024 * 1024)
+    {
+        return not_looked_at("try pongs with a piece limit up to four MiB");
+    }
+    wrong("all 131072 pongs waited for this reader")
 }
 
 pub(crate) fn pongs_do_not_pile_up_before_admission(kit: &Kit) -> Seen {
-    pongs(connect(kit)?)
+    pongs(kit, connect(kit)?)
 }
 
 pub(crate) fn pongs_do_not_pile_up_after_admission(kit: &Kit) -> Seen {
     let door = kit.open(May::Take)?;
-    pongs(opened(kit, &door)?)
+    pongs(kit, opened(kit, &door)?)
 }
 
 fn ended(socket: &mut Socket) -> Seen {
@@ -366,15 +390,6 @@ pub(crate) fn withdrawal_interrupts_a_blocked_write(kit: &Kit) -> Seen {
     now.kind = PlaceKind::Log;
     kit.carrier.place(&kit.home, &one.name, &now)?;
     std::thread::sleep(Duration::from_millis(1000));
-    // Only the bytes already in the network may remain. A blocked message
-    // must not be completed when the reader starts again.
-    use std::io::Read;
-    let mut rest = Vec::new();
-    socket
-        .get_mut()
-        .take(16 * size + 16384)
-        .read_to_end(&mut rest)
-        .map_err(failed)?;
     let whole = bundle(
         &News::Step,
         &[crate::limits::of_size(&one.head(Way::ToAll, 1, 1), size)?],
@@ -382,8 +397,66 @@ pub(crate) fn withdrawal_interrupts_a_blocked_write(kit: &Kit) -> Seen {
     .map_err(failed)?
     .len()
         + 10;
+    use std::io::Read;
+    cut_off(socket.get_mut().take(16 * size + 16384), whole)
+}
+
+fn cut_off(mut stream: impl std::io::Read, whole: usize) -> Seen {
+    // Only the bytes already in the network may remain. A blocked message
+    // must not be completed when the reader starts again.
+    let mut rest = Vec::new();
+    if let Err(e) = stream.read_to_end(&mut rest)
+        && e.kind() != std::io::ErrorKind::ConnectionReset
+    {
+        return Err(failed(e));
+    }
+    if rest.len() == 16 * whole {
+        return not_looked_at("all sixteen steps fit before the write could block");
+    }
     if rest.len() >= whole && rest.len().is_multiple_of(whole) {
         return wrong("the carrier finished a blocked step after withdrawal");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{ErrorKind, Read};
+
+    // On macOS even a fixed receive buffer can grow on loopback.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_keeps_the_readers_buffers_small() -> std::io::Result<()> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let stream = small_stream(listener.local_addr()?).ok_or(ErrorKind::NotConnected)?;
+        let socket = socket2::SockRef::from(&stream);
+        // Linux counts twice the requested size for bookkeeping.
+        assert!(socket.recv_buffer_size()? <= 64 * 1024);
+        assert!(socket.send_buffer_size()? <= 64 * 1024);
+        Ok(())
+    }
+
+    #[test]
+    fn a_reset_can_end_a_blocked_step() {
+        struct Reset;
+        impl Read for Reset {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(ErrorKind::ConnectionReset.into())
+            }
+        }
+        assert_eq!(cut_off(b"part".chain(Reset), 10), Ok(()));
+        assert!(matches!(
+            cut_off(b"whole step".chain(Reset), 10),
+            Err(Stop::Wrong(_))
+        ));
+    }
+
+    #[test]
+    fn if_every_step_fit_there_was_no_blocked_write_to_check() {
+        assert!(matches!(
+            cut_off(&[0; 160][..], 10),
+            Err(Stop::NotLookedAt(_))
+        ));
+    }
 }

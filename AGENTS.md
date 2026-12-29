@@ -103,7 +103,7 @@ A script that a test or the server starts, such as one in the place of git, is w
 `check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
 
-To check the kit against 24 broken carriers, run this in a build folder of your own.
+To try the kit against 26 ways a carrier can go wrong, run this in a build folder of your own.
 It builds a temporary copy and tries one fault at a time.
 
 ```sh

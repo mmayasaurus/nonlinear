@@ -2516,6 +2516,7 @@ dependencies = [
  "nonlinear-wire",
  "rand 0.10.5",
  "serde_json",
+ "socket2",
  "tempfile",
  "tokio",
  "tokio-tungstenite",

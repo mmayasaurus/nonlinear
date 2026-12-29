@@ -105,11 +105,12 @@ checks! {
     lines::the_first_message_must_fit_every_door_and_origin,
     lines::a_room_remembers_no_messages_and_gives_everybody_one_order,
     lines::two_doors_of_one_person_share_the_pace_and_the_wait,
-    lines::a_slow_reader_cannot_hold_up_a_room,
     lines::a_room_only_lets_a_reader_send_a_look,
     lines::an_expiring_door_ends_a_sleeping_line,
     lines::an_open_log_waits_for_a_gap_and_starts_at_its_door,
     lines::a_line_hears_nothing_from_another_room,
+    // The burst still counts after restoring the limit. The next check waits a second.
+    lines::a_slow_reader_cannot_hold_up_a_room,
     lines::all_rooms_share_one_second_and_each_person_keeps_their_day,
     sockets::a_ping_can_come_between_two_pieces_of_the_door_list,
     sockets::a_long_message_stops_at_the_header_or_the_next_piece,

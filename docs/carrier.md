@@ -72,6 +72,14 @@ an unfinished message or a quiet line, or check the 60-second ceiling on a wait.
 Four pieces cross each way, but that alone can't show whether the carrier
 keeps reading during a blocked write.
 
+The kit asks for small TCP buffers on its lines and on the relay's lines.
+Before and after showing a key it sends 131,072 pings without reading.
+A carrier can stop reading, end the line or replace waiting pongs. If every
+pong comes back, try with a piece limit of at most 4 MiB. With larger pieces
+or no limit, even a bounded queue can hold the whole sample. The kit says
+"not looked at" then. It says the same if all sixteen steps fit when it
+tries to block a write before taking away a door.
+
 ## The words
 
 - **Home:** the Nonlinear that has the board. It alone opens and closes places.

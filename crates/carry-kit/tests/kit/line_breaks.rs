@@ -1,6 +1,6 @@
-//! One check for each change to the carrier in the review, in the same order.
+//! The 24 changes in the review, then unlimited pongs before and after admission.
 use super::*;
-const BREAKS: [&str; 24] = [
+const BREAKS: [&str; 26] = [
     "a_changed_room_right_ends_the_line",
     "the_first_message_must_fit_every_door_and_origin",
     "a_writer_cannot_hear_the_room",
@@ -25,6 +25,8 @@ const BREAKS: [&str; 24] = [
     "changing_limits_keeps_the_day",
     "closing_a_log_with_a_last_step_ends_the_line",
     "a_removed_door_leaves_the_room",
+    "pongs_do_not_pile_up_before_admission",
+    "pongs_do_not_pile_up_after_admission",
 ];
 
 #[test]
@@ -69,6 +71,10 @@ fn broken_carrier(folder: &Path) -> std::path::PathBuf {
             ),
             "main.rs" => change("use nonlinear_carrier::", "use broken_carrier::"),
             "lines.rs" => {
+                change(
+                    ".max_write_buffer_size(most.saturating_mul(2))",
+                    ".max_write_buffer_size(if crate::broken(25) || crate::broken(26) { usize::MAX } else { most.saturating_mul(2) })",
+                );
                 change(
                     "old.app_at == new.app_at",
                     "crate::broken(1) || old.app_at == new.app_at",
@@ -222,7 +228,7 @@ fn broken_carrier(folder: &Path) -> std::path::PathBuf {
 }
 
 #[test]
-#[ignore = "builds a temporary carrier with 24 separate faults"]
+#[ignore = "builds a temporary carrier with deliberate faults"]
 fn the_kit_notices_each_break_on_a_line() {
     let folder = TempDir::new().unwrap();
     let program = broken_carrier(folder.path());
