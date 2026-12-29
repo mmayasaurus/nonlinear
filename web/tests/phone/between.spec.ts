@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { asked, expectMadeForAPhone, looks, open, press, tap } from './phone.ts'
+import { asked, expectMadeForAPhone, looks, meanwhile, open, press, readSheet, tap } from './phone.ts'
 
 // What stands between the phone and the Mac: asleep, no internet, used up, both values, gone.
 
@@ -123,4 +123,26 @@ test('a phone that was canceled says so, and how it comes back', async ({ page }
       - paragraph: "Is it your phone, and you want it back? Pair it again: on your Mac, Preferences, Phones, Add a phone."
       - link "Pair it again"
   `)
+})
+
+test('what waits keeps the focus on its line when it can’t be taken back any more', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'PhoneOffline')
+  await tap(page, band(page))
+  await readSheet(page)
+  await button(page, 'Take back: Your comment').focus()
+  await meanwhile(page, 'goes out')
+  await expect(page.getByRole('button', { name: /^Take back/ })).toHaveCount(0)
+  await expect(page.locator('.all-waits > [data-key="w1"]')).toBeFocused()
+})
+
+test('the focus stays in the question when the other one changes it again', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'PhoneBoth')
+  await readSheet(page)
+  const ask = page.getByRole('alertdialog')
+  await ask.getByRole('button', { name: /^Keep High/ }).focus()
+  await meanwhile(page, 'changes it again')
+  await expect(ask.getByRole('button', { name: /^Keep Low/ })).toBeVisible()
+  await expect(ask).toBeFocused()
 })

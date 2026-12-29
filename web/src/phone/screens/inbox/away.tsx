@@ -3,6 +3,7 @@ import { Icon } from '../../../icons/icon.tsx'
 import { StatusMark } from '../../../icons/marks.tsx'
 import { useClock, When, when } from '../../../parts/ago.tsx'
 import { MayBeOff } from '../../../parts/button.tsx'
+import { Goes } from '../../parts/goes.tsx'
 import { Rows } from '../../parts/screen.tsx'
 import { sayWell, type NewsLine } from './lines.ts'
 
@@ -29,11 +30,13 @@ export function WhileAway({ since, look, well, line }: Away & { line: (one: News
       )}
       {well.length > 0 && (
         <>
-          <MayBeOff className="row went-well" aria-expanded={isOpen} onPress={() => { setOpen(!isOpen) }} again>
-            <StatusMark kind="done" size={22} silent />
-            <span className="row-words"><span className="row-what">{well.length} went well</span><span className="small">{sayWell(well)}</span></span>
-            <Icon name="chevron" size={19} color="mut" />
-          </MayBeOff>
+          <Goes>
+            <MayBeOff className="row went-well" aria-expanded={isOpen} onPress={() => { setOpen(!isOpen) }} again>
+              <StatusMark kind="done" size={22} silent />
+              <span className="row-words"><span className="row-what">{well.length} went well</span><span className="small">{sayWell(well)}</span></span>
+              <Icon name="chevron" size={19} color="mut" />
+            </MayBeOff>
+          </Goes>
           {isOpen && <Rows>{well.map(line)}</Rows>}
         </>
       )}

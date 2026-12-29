@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, expectOnPage, expectUncovered, looks, meanwhile, open, press, tap, wereWriting } from './phone.ts'
+import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, expectOnPage, expectUncovered, looks, meanwhile, open, press, readSheet, tap, wereWriting } from './phone.ts'
 
 // One issue on the phone: its fields, its talk and its menu.
 
@@ -303,4 +303,33 @@ test('a label in a group isn’t taken for the one with the same name', async ({
   await expect(chosen).toHaveCount(1)
   await tap(page, page.getByRole('option', { name: 'Import' }))
   await expect.poll(() => asked(page)).toEqual(['change TST-14 {"is":"labels","to":[9,2]}'])
+})
+
+test('what waits keeps the focus on its line when it can’t be taken back any more', async ({ page }) => {
+  for (const [says, key] of [['Priority: High', 'w4'], ['Try it with 500, too.', 'w1']] as const) {
+    await open(page, 'PhoneIssueWaits')
+    await button(page, `Take back: ${says}`).focus()
+    await meanwhile(page, 'goes out')
+    await expect(button(page, /^Take back/)).toHaveCount(0)
+    await expect(page.locator(`[data-key="${key}"]`)).toBeFocused()
+  }
+})
+
+test('a question in the talk keeps the focus on its line when it is answered', async ({ page }) => {
+  await open(page, 'PhoneIssueStuck')
+  await page.getByRole('link', { name: 'Answer it' }).focus()
+  await meanwhile(page, 'answered there')
+  await expect(page.locator('[data-key="ask 2"]')).toContainText('You: Keep trying')
+  await expect(page.locator('[data-key="ask 2"]')).toBeFocused()
+})
+
+test('the focus stays in the menu when the claim ends that it could end', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'PhoneIssue')
+  await tap(page, menu(page))
+  await readSheet(page)
+  await inSheet(page, /^End agent-a’s claim/).focus()
+  await meanwhile(page, 'lets go')
+  await expect(inSheet(page, /^End /)).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toBeFocused()
 })

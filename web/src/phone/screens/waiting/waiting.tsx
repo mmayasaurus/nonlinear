@@ -13,6 +13,7 @@ import type { AskView } from '../../../wire/AskView.ts'
 import type { IssueView } from '../../../wire/IssueView.ts'
 import { waitsSaid, type Around, type Waits } from '../../around.ts'
 import { Face, type Faces } from '../../parts/crew-face.tsx'
+import { Goes } from '../../parts/goes.tsx'
 import { Big } from '../../parts/press.tsx'
 import { Groups, Place } from '../../parts/screen.tsx'
 import './waiting.css'
@@ -59,7 +60,7 @@ export function Waiting({ around, asks, checks, crew, knowsAll, useAllDrafts, wr
       tab="waiting"
       around={around}
       isLowPlain
-      low={all.length > 0 ? <Big look="yes" href={around.to.through}>{all.length === 1 ? 'Look at it' : `Go through all ${String(all.length)}`}</Big> : undefined}
+      low={all.length > 0 ? <Goes><Big look="yes" href={around.to.through}>{all.length === 1 ? 'Look at it' : `Go through all ${String(all.length)}`}</Big></Goes> : undefined}
     >
       {groups.length === 0 ? <NothingWaits /> : (
         <Groups className="rows" groups={groups.map(({ id, name, things }) => ({ id, name, rows: things.map((thing) => ({ key: thing.key, row: <Row thing={thing} around={around} crew={crew} /> })) }))} />

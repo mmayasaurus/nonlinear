@@ -156,11 +156,11 @@ function OneChange({ one, around }: { one: Waits; around: Around }) {
         <strong><Words>{one.says}</Words></strong>
         {one.refused === undefined ? <OnItsWay waits={one} around={around} /> : <Refused what="Not taken.">{one.refused}</Refused>}
       </span>
-      {one.takeBack && <Say isStrong label={`Take back: ${one.says}`} onPress={one.takeBack}>Take back</Say>}
+      {one.takeBack && <Goes><Say isStrong label={`Take back: ${one.says}`} onPress={one.takeBack}>Take back</Say></Goes>}
       {(one.again ?? one.letGo) && (
         <span className="bubble-acts">
-          {one.again && <Say isStrong label={`Try again: ${one.says}`} onPress={one.again}>Try again</Say>}
-          {one.letGo && <Say label={`Let it go: ${one.says}`} onPress={one.letGo}>Let it go</Say>}
+          {one.again && <Goes><Say isStrong label={`Try again: ${one.says}`} onPress={one.again}>Try again</Say></Goes>}
+          {one.letGo && <Goes><Say label={`Let it go: ${one.says}`} onPress={one.letGo}>Let it go</Say></Goes>}
         </span>
       )}
     </li>
@@ -235,9 +235,9 @@ function Talk({ around, issue, history, isMore = false, crew, proof, onFetch, on
             {one.refused === undefined ? <OnItsWay waits={one} around={around} /> : <Refused what="Not taken.">{one.refused}</Refused>}
             {(one.takeBack ?? one.again ?? one.letGo) && (
               <span className="bubble-acts">
-                {one.takeBack && <Say isStrong label={`Take back: ${one.says}`} onPress={one.takeBack}>Take back</Say>}
-                {one.again && <Say isStrong label={`Try again: ${one.says}`} onPress={one.again}>Try again</Say>}
-                {one.letGo && <Say label={`Let it go: ${one.says}`} onPress={one.letGo}>Let it go</Say>}
+                {one.takeBack && <Goes><Say isStrong label={`Take back: ${one.says}`} onPress={one.takeBack}>Take back</Say></Goes>}
+                {one.again && <Goes><Say isStrong label={`Try again: ${one.says}`} onPress={one.again}>Try again</Say></Goes>}
+                {one.letGo && <Goes><Say label={`Let it go: ${one.says}`} onPress={one.letGo}>Let it go</Say></Goes>}
               </span>
             )}
           </li>
@@ -289,7 +289,7 @@ function Entry({ one, crew, around, proof, onFetch, onOpen }: { one: Happened; c
         <p><Words>{questionOf(question).asked}</Words></p>
         <div className="left">
           {answer === null
-            ? <Leads href={around.to.thing(`ask-${String(id)}`)} className="say say-strong">Answer it</Leads>
+            ? <Goes><Leads href={around.to.thing(`ask-${String(id)}`)} className="say say-strong">Answer it</Leads></Goes>
             : <p><strong>You:</strong> <Words>{answer}</Words></p>}
         </div>
       </>

@@ -2,6 +2,7 @@ import { useCallback, type ReactNode } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { StatusMark } from '../../../icons/marks.tsx'
 import { Field } from '../../../parts/field.tsx'
+import { useGoesAway } from '../../../parts/hanging.ts'
 import { Words } from '../../../parts/long-words.tsx'
 import { AppIcon } from '../../parts/app-icon.tsx'
 import { Big } from '../../parts/press.tsx'
@@ -37,7 +38,7 @@ export function Scan({ sees, isRefused, problem, paste, onPhoto }: ScanProps) {
     return () => { video.srcObject = null }
   }, [sees])
   return (
-    <main className="phone-screen scan" tabIndex={-1}>
+    <main ref={useGoesAway<HTMLElement>()} className="phone-screen scan" tabIndex={-1}>
       <div className="scan-view">
         {/* Muted and in its place, or an iPhone opens it over the whole screen. */}
         <video ref={show} className="scan-sees" autoPlay muted playsInline aria-hidden="true" />

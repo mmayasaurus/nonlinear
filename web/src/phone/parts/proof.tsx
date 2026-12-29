@@ -52,10 +52,10 @@ function Shown({ shown, name, state, mac, onFetch, onOpen, isSmall = false }: Pr
   const kind = kindOfProof(name)
   const className = isSmall ? 'proof-of-phone proof-small' : 'proof-of-phone'
   if (state.is === 'here' && kind === 'film') {
-    return <video className={className} src={state.url} aria-label={name} tabIndex={0} controls playsInline preload="metadata" />
+    return <Goes key="film" returnTo={shown}><video className={className} src={state.url} aria-label={name} tabIndex={0} controls playsInline preload="metadata" /></Goes>
   }
   if (state.is === 'here' && kind === 'picture') {
-    return <img className={className} src={state.url} alt={name} tabIndex={-1} />
+    return <Goes key="picture" returnTo={shown}><img className={className} src={state.url} alt={name} tabIndex={-1} /></Goes>
   }
   const canCome = mac.is === 'here'
   const says =
@@ -74,9 +74,9 @@ function Shown({ shown, name, state, mac, onFetch, onOpen, isSmall = false }: Pr
       </span>
     </>
   )
-  if (!canPress) return <div className={className} data-rests tabIndex={-1}>{inner}</div>
+  if (!canPress) return <Goes key="rests" returnTo={shown}><div className={className} data-rests tabIndex={-1}>{inner}</div></Goes>
   return (
-    <Goes returnTo={shown}>
+    <Goes key="press" returnTo={shown}>
       <MayBeOff className={className} isPending={state.is === 'coming'} onPress={() => { if (state.is === 'here') onOpen(state.url); else onFetch() }}>
         {inner}
       </MayBeOff>

@@ -499,3 +499,46 @@ test('at another question nothing offers to bring them back', async ({ page }) =
   await expect(heading(page, IMPORT)).toBeVisible()
   await expect(button(page, 'Undo that')).toHaveCount(0)
 })
+
+test('the focus goes to the page when what was said can’t be taken back any more', async ({ page }) => {
+  await open(page, 'PhoneWaits', {}, {}, 'thing/ask-15')
+  await meanwhile(page, 'waits here')
+  await button(page, 'Take back').focus()
+  await meanwhile(page, 'goes out')
+  await expect(button(page, 'Take back')).toHaveCount(0)
+  await expectOnPage(page)
+  await open(page, 'PhoneRefused', {}, {}, 'thing/ask-15')
+  await button(page, 'Try again').focus()
+  await meanwhile(page, 'goes out')
+  await expect(button(page, 'Try again')).toHaveCount(0)
+  await expectOnPage(page)
+})
+
+test('the focus goes to the page when there is nothing to go through any more', async ({ page }) => {
+  await open(page, 'PhoneWaits')
+  await page.getByRole('link', { name: 'Go through all 4' }).focus()
+  await meanwhile(page, 'all answered')
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  await expect(page.getByRole('link', { name: /Go through/ })).toHaveCount(0)
+  await expectOnPage(page)
+})
+
+test('a proof keeps the focus while the Mac falls asleep and wakes up', async ({ page }) => {
+  await open(page, 'PhoneCheck')
+  const film = button(page, /^Play undo-on-the-board.mov/)
+  await film.focus()
+  await meanwhile(page, 'sleeps')
+  await expect(page.locator('.proof-of-phone').first()).toContainText('Comes when your Mac is back')
+  await expect(page.locator('.proof-of-phone').first()).toBeFocused()
+  await meanwhile(page, 'wakes')
+  await expect(film).toBeFocused()
+})
+
+test('the focus goes to the page when the film that has it is put in the trash', async ({ page }) => {
+  await open(page, 'PhoneCheck')
+  await press(page, button(page, /^Play undo-on-the-board.mov/))
+  await expect(page.locator('video')).toBeFocused()
+  await meanwhile(page, 'trashes the film')
+  await expect(page.locator('video')).toHaveCount(0)
+  await expectOnPage(page)
+})

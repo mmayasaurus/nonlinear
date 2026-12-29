@@ -2,6 +2,7 @@ import type { ReactElement } from 'react'
 import { Lead, MayBeOff } from '../../../parts/button.tsx'
 import type { IconName } from '../../../icons/icons.ts'
 import { Words } from '../../../parts/long-words.tsx'
+import { Goes } from '../../parts/goes.tsx'
 import { Sheet } from '../../parts/sheet.tsx'
 
 interface One {
@@ -34,10 +35,12 @@ export function Both({ issue, title, sub, theirs, mine, isOpen, onClose }: BothP
       <p className="between-text"><Words>{sub}</Words> Which one counts?</p>
       <div className="both-of-phone">
         {[theirs, mine].map((one) => (
-          <MayBeOff key={one.press} className="way" onPress={one.onPress}>
-            <Lead icon={one.icon} size={24} />
-            <span><strong><Words>{one.press}</Words></strong><span className="small"><Words>{one.note}</Words></span></span>
-          </MayBeOff>
+          <Goes key={one.press}>
+            <MayBeOff className="way" onPress={one.onPress}>
+              <Lead icon={one.icon} size={24} />
+              <span><strong><Words>{one.press}</Words></strong><span className="small"><Words>{one.note}</Words></span></span>
+            </MayBeOff>
+          </Goes>
         ))}
       </div>
     </Sheet>

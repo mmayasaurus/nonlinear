@@ -12,6 +12,7 @@ import { labelInFull, pickedLabels } from '../../../screens/issues/edits.ts'
 import { nothingKnown } from '../../../screens/issues/view.ts'
 import type { IssueView } from '../../../wire/IssueView.ts'
 import { Due } from '../../parts/due.tsx'
+import { Goes } from '../../parts/goes.tsx'
 import { Pick, type Choice } from '../../parts/pick.tsx'
 import { Big, Line } from '../../parts/press.tsx'
 import { Small } from '../../parts/screen.tsx'
@@ -94,7 +95,7 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
           <li><Line icon="calendar" now={issue.due_on === null ? 'No date' : dayInWords(issue.due_on, today, 'plain')} onPress={() => { go('due') }}>Due</Line></li>
           <li><Line icon="tag" now={issue.labels.length === 0 ? 'None' : issue.labels.join(', ')} onPress={() => { go('labels') }}>Labels</Line></li>
           <li><Line icon="inbox" now={hears.find((one) => one.id === tell)?.name} onPress={() => { go('tell') }}>Tell me about it</Line></li>
-          {claim && <li><Line icon="crew" onPress={() => { setAsked(claim); go('end') }}>{`End ${claim.crew}’s claim…`}</Line></li>}
+          {claim && <li><Goes><Line icon="crew" onPress={() => { setAsked(claim); go('end') }}>{`End ${claim.crew}’s claim…`}</Line></Goes></li>}
           <li><Line icon="trash" tone="stuck" onPress={() => { go('trash') }}>Put it in the trash</Line></li>
         </ul>
       </Sheet>

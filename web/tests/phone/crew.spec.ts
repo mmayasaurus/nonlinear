@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test'
-import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, inGroup, keyboards, looks, meanwhile, open, tap, wereWriting } from './phone.ts'
+import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, expectOnPage, inGroup, keyboards, looks, meanwhile, open, tap, wereWriting } from './phone.ts'
 
 // The crew on the phone, and one of them.
 
@@ -146,5 +146,46 @@ test('an agent that goes to another group keeps the focus', async ({ page }) => 
   await meanwhile(page, 'goes on')
   await expect(inGroup(page, 'Needs you').filter({ hasText: 'agent-a' })).toHaveCount(1)
   await expect(page.locator('.rows h2')).toHaveText([/^Needs you \d$/, /^At work \d$/, /^Not on shift \d$/])
+  await expect(link).toBeFocused()
+})
+
+test('the focus has a place when the agent has another issue, or none', async ({ page }) => {
+  await open(page, 'PhoneCrewOne')
+  const cards = page.locator('.agent-part').first().getByRole('list')
+  await page.locator('.has-issue').focus()
+  await meanwhile(page, 'moves')
+  await expect(page.locator('.has-now')).toContainText('TST-99')
+  await expect(page.locator('body')).not.toBeFocused()
+  await expect(cards).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('.has-issue')).toBeFocused()
+  await meanwhile(page, 'rests')
+  await expect(page.getByText('Nothing. It can take an issue by itself.')).toBeVisible()
+  await expectOnPage(page)
+})
+
+test('when only the pull request goes, its issue has the focus', async ({ page }) => {
+  await open(page, 'PhoneCrewOne')
+  await page.getByRole('link', { name: /^Pull request 33/ }).focus()
+  await meanwhile(page, 'loses the pull request')
+  await expect(page.locator('.has-pull')).toHaveCount(0)
+  await expect(page.locator('[data-key="TST-14"]')).toBeFocused()
+})
+
+test('when the issue goes with its pull request, the list has the focus', async ({ page }) => {
+  await open(page, 'PhoneCrewOne')
+  await page.getByRole('link', { name: /^Pull request 33/ }).focus()
+  await meanwhile(page, 'moves')
+  await expect(page.locator('.has-now')).toContainText('TST-99')
+  await expect(page.locator('.agent-part').first().getByRole('list')).toBeFocused()
+})
+
+test('an issue keeps the focus when something else becomes of it', async ({ page }) => {
+  await open(page, 'PhoneCrewOne')
+  const link = page.getByRole('link', { name: /Undo anything an agent did/ })
+  await expect(link).toContainText('waits for your check')
+  await link.focus()
+  await meanwhile(page, 'sends back')
+  await expect(link).toContainText('sent back')
   await expect(link).toBeFocused()
 })

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { asked, expectInSight, expectMadeForAPhone, looks, open, tap } from './phone.ts'
+import { asked, expectInSight, expectMadeForAPhone, expectOnPage, looks, open, press, tap } from './phone.ts'
 
 // Getting the phone's app, and pairing it with the Mac.
 
@@ -137,4 +137,14 @@ test('a real keyboard makes the page lower, and it is as high as before once tha
   // On iOS 26 some 24 pixels can stay after it.
   await covers(24)
   await expect.poll(high).toBe(844)
+})
+
+test('the focus goes along from step to step', async ({ page }) => {
+  await open(page, 'PhoneScan')
+  await press(page, page.getByRole('link', { name: 'Paste the code' }))
+  await expect(page.getByRole('heading', { name: 'Paste the code' })).toBeVisible()
+  await expectOnPage(page)
+  await press(page, page.getByRole('link', { name: 'Camera' }))
+  await expect(page.getByRole('heading', { name: 'Scan the picture on your Mac' })).toBeVisible()
+  await expectOnPage(page)
 })

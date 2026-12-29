@@ -40,7 +40,7 @@
       rotate: 90deg;
     }
   }
-  .away > h2 + .went-well {
+  .away > h2 + .goes > .went-well {
     margin-top: 8px;
   }
 

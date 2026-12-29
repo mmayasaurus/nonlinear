@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { asked, expectMadeForAPhone, expectOnPage, looks, open, press, tap } from './phone.ts'
+import { asked, expectMadeForAPhone, expectOnPage, looks, meanwhile, open, press, tap } from './phone.ts'
 
 // The Inbox on the phone, with "While you were away" at its top.
 
@@ -68,4 +68,12 @@ test('one press marks all of it as read, and then there is nothing to press', as
   await expect.poll(() => asked(page)).toEqual(['read 31,30,29,28,27,26,25,20,18'])
   await expect(page.getByRole('img', { name: 'New', exact: true })).toHaveCount(0)
   await expect(button(page, 'Mark all as read')).toBeDisabled()
+})
+
+test('the focus goes to the page when nothing of what went well is left', async ({ page }) => {
+  await open(page, 'PhoneInbox')
+  await button(page, /went well/).focus()
+  await meanwhile(page, 'nothing went well')
+  await expect(button(page, /went well/)).toHaveCount(0)
+  await expectOnPage(page)
 })

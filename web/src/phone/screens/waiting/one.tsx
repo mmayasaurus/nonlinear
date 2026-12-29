@@ -271,9 +271,9 @@ function Taken({ waits, around }: { waits: Waits; around: Around }) {
       <p className="row-you"><Words>{`You: “${waits.says}”`}</Words></p>
       <OnItsWay waits={waits} around={around} />
       {waits.refused !== undefined && <Refused what="Not taken.">{waits.refused}</Refused>}
-      {waits.again && <Big onPress={waits.again}>Try again</Big>}
-      {waits.letGo && <Big look="quiet" onPress={waits.letGo}>Let it go</Big>}
-      {waits.takeBack && <Big icon="undo" onPress={waits.takeBack}>Take back</Big>}
+      {waits.again && <Goes><Big onPress={waits.again}>Try again</Big></Goes>}
+      {waits.letGo && <Goes><Big look="quiet" onPress={waits.letGo}>Let it go</Big></Goes>}
+      {waits.takeBack && <Goes><Big icon="undo" onPress={waits.takeBack}>Take back</Big></Goes>}
     </Goes>
   )
 }

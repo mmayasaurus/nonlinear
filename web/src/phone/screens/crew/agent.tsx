@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Icon } from '../../../icons/icon.tsx'
 import { FromOutside, StatusMark } from '../../../icons/marks.tsx'
 import { Portrait } from '../../../icons/portraits.tsx'
@@ -95,16 +95,15 @@ function One({ around, member, saidOf, projects, pullHref, useDrafts, sending, o
             </Goes>
           </div>
         )}
-        {work.has.length > 0 && <Part name="Has now">{work.has.map((row) => <Now key={row.id} row={row} href={to.issue(row.id)} saidOf={saidOf} pullHref={pullHref} />)}</Part>}
+        {work.has.length > 0 && <Part name="Has now"><Rows>{work.has.map((row) => <Now key={row.id} row={row} href={to.issue(row.id)} saidOf={saidOf} pullHref={pullHref} />)}</Rows></Part>}
         {work.has.length + work.checks.length === 0 && <Part name="Has now"><Small>{on_shift ? 'Nothing. It can take an issue by itself.' : 'Nothing.'}</Small></Part>}
         {work.checks.length > 0 && <Part name="Is checking"><Rows>{work.checks.map((row) => <Brief key={row.id} row={row} href={to.issue(row.id)} more={row.claim && <>for <Lasting since={row.claim.since} /></>} />)}</Rows></Part>}
         {work.owns.length > 0 && <Part name="Also owns"><Rows>{work.owns.map((row) => <Brief key={row.id} row={row} href={to.issue(row.id)} more={whyOf(row)} />)}</Rows></Part>}
         {work.lately.length > 0 && (
           <Part name="In the last day">
             <Rows>
-              {work.lately.map(({ row, what, at }) => (
-                <Fragment key={`${row.id} ${what} ${String(at)}`}><Brief row={row} href={to.issue(row.id)} more={<Became row={row} what={what} at={at} />} /></Fragment>
-              ))}
+              {/* The core says only the last thing of each issue, so the issue alone is the key. */}
+              {work.lately.map(({ row, what, at }) => <Brief key={row.id} row={row} href={to.issue(row.id)} more={<Became row={row} what={what} at={at} />} />)}
             </Rows>
           </Part>
         )}
@@ -152,7 +151,7 @@ function Brief({ row, href, more }: { row: IssueRow; href: string; more: ReactNo
 function Now({ row, href, saidOf, pullHref }: { row: IssueRow; href: string } & Pick<AgentProps, 'saidOf' | 'pullHref'>) {
   const [shown, all] = row.done_means
   return (
-    <div className="has-now">
+    <li className="has-now" data-key={row.id}>
       <Leads href={href} className="row has-issue">
         <StatusMark kind={row.flags.includes('stuck') ? 'stuck' : row.status_kind} size={23} silent />
         <span className="row-words">
@@ -171,14 +170,16 @@ function Now({ row, href, saidOf, pullHref }: { row: IssueRow; href: string } & 
         const said = saidOf?.(pull) ?? {}
         const facts = [said.checks && checkWords(said.checks), commentWords(said.comments ?? 0)].filter((one) => one !== undefined)
         return (
-          <Leads key={`${pull.repo} ${String(pull.number)}`} href={pullHref(pull)} className="has-pull">
-            <span className="has-pull-first"><Icon name="pr" size={20} color="mut" /><span>Pull request {pull.number}</span><span className="small">{pull.state.charAt(0).toUpperCase() + pull.state.slice(1)}</span></span>
-            {facts.map(({ icon, words, loud }) => (
-              <span key={icon} className="pull-fact" data-loud={loud && true} style={{ color: `var(--${loud ?? 'mut'})` }}><Icon name={icon} size={19} />{words}</span>
-            ))}
-          </Leads>
+          <Goes key={`${pull.repo} ${String(pull.number)}`}>
+            <Leads href={pullHref(pull)} className="has-pull">
+              <span className="has-pull-first"><Icon name="pr" size={20} color="mut" /><span>Pull request {pull.number}</span><span className="small">{pull.state.charAt(0).toUpperCase() + pull.state.slice(1)}</span></span>
+              {facts.map(({ icon, words, loud }) => (
+                <span key={icon} className="pull-fact" data-loud={loud && true} style={{ color: `var(--${loud ?? 'mut'})` }}><Icon name={icon} size={19} />{words}</span>
+              ))}
+            </Leads>
+          </Goes>
         )
       })}
-    </div>
+    </li>
   )
 }

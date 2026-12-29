@@ -93,12 +93,12 @@ function OneWaits({ one, mac }: { one: Waits; mac: MacNow }) {
         {isNo && <Refused what="Not taken.">{one.refused}</Refused>}
         {(one.again ?? one.letGo) && (
           <div className="all-waits-acts">
-            {one.again && <Say isStrong label={`Try again: ${name}`} onPress={one.again}>Try again</Say>}
-            {one.letGo && <Say label={`Let it go: ${name}`} onPress={one.letGo}>Let it go</Say>}
+            {one.again && <Goes><Say isStrong label={`Try again: ${name}`} onPress={one.again}>Try again</Say></Goes>}
+            {one.letGo && <Goes><Say label={`Let it go: ${name}`} onPress={one.letGo}>Let it go</Say></Goes>}
           </div>
         )}
       </div>
-      {!isNo && one.takeBack && <Say isStrong label={`Take back: ${name}`} onPress={one.takeBack}>Take back</Say>}
+      {!isNo && one.takeBack && <Goes><Say isStrong label={`Take back: ${name}`} onPress={one.takeBack}>Take back</Say></Goes>}
     </li>
   )
 }
