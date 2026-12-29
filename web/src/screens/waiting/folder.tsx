@@ -86,7 +86,7 @@ export function FolderAsk(props: FolderAskProps) {
       <p className="opened-note">
         {isOpen
           ? `You can change your answer at any time${foldersHref === undefined ? '' : ', under Crew and accounts'}.`
-          : `You can change your answer here at any time.${foldersHref === undefined ? '' : ` All folders and what you said are under Crew and accounts, ${crewPages.crew}.`}`}
+          : `You can ${folder.counts === null ? 'still answer' : 'change your answer'} here at any time.${foldersHref === undefined ? '' : ` All folders and what you said are under Crew and accounts, ${crewPages.crew}.`}`}
       </p>
     </Opened>
   )

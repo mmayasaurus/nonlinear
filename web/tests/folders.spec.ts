@@ -246,6 +246,7 @@ test('a second window that answered first is said, and so is one that turned the
   await says(page, 'You turned this question off in another window.')
   await expect(opened(page)).toContainText('You didn’t answer')
   await expect(opened(page)).not.toContainText('This no longer applies')
+  await expect(opened(page)).toContainText('You can still answer here at any time.')
   // It can be answered all the same.
   await button(page, 'Answer it').click()
   await expect(answer(page, YES)).not.toContainText('so far')
