@@ -958,7 +958,7 @@ fn only_the_latest_join_offers_to_take_back_the_issues_it_changed() {
     assert!(line(latest).can_undo);
     assert_eq!(line(latest).together, 1);
     assert!(!line(first).can_undo, "{:?}", line(first));
-    // Every line of the older one leads to the newest, also what only came along with it.
+    // Every line of the older one leads to the newest.
     let all = lines_after(&b, 0);
     for line in all.iter().filter(|line| line.step == Some(first)) {
         assert_eq!(
