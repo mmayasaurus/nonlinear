@@ -149,9 +149,13 @@ fn fingerprints(steps: &[TableFile]) -> Result<Vec<String>, CoreError> {
 }
 
 /// The words that made something, as SQLite reads them: without comments, and with a space
-/// only where two words would run together. What is in quotes stays as it is.
+/// only where two words or two texts would run together. What is in quotes stays as it is.
 fn without_comments(sql: &str) -> String {
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    // Two texts right behind each other are one, with a quote in it.
+    let run_together = |before: char, c: char| {
+        is_word(before) && is_word(c) || before == c && matches!(c, '\'' | '"' | '`')
+    };
     let mut plain = String::new();
     let mut left = sql.chars().peekable();
     // Whether something was left out right before.
@@ -171,7 +175,12 @@ fn without_comments(sql: &str) -> String {
             }
             (c, _) if c.is_whitespace() => gap = true,
             _ => {
-                if gap && is_word(c) && plain.chars().next_back().is_some_and(is_word) {
+                if gap
+                    && plain
+                        .chars()
+                        .next_back()
+                        .is_some_and(|before| run_together(before, c))
+                {
                     plain.push(' ');
                 }
                 gap = false;

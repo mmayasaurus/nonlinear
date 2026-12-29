@@ -163,6 +163,37 @@ fn what_says_nothing_about_the_shape_is_no_reason() {
     assert!(matches!(why, CoreError::CantUse { .. }), "{why:?}");
 }
 
+/// A quote that is doubled belongs to the text, and nothing in a text is a comment or a gap. Two
+/// texts with something between them are something else than one text with a quote in it.
+#[test]
+fn a_doubled_quote_and_two_texts_are_not_the_same() {
+    for text in [
+        "'it''s'",
+        "'it''s -- no comment'",
+        "'''/* nor  this */'''",
+        "'--'''",
+        r#""a""b  c""#,
+        "`a``--`",
+    ] {
+        let words = format!("SELECT {text} /* a word */ , 1");
+        let plain = format!("SELECT{text},1");
+        assert_eq!(super::without_comments(&words), plain);
+    }
+    for (two, one) in [
+        (
+            "CREATE VIEW v AS SELECT 'a' 'b'",
+            "CREATE VIEW v AS SELECT 'a''b'",
+        ),
+        (
+            r#"CREATE TABLE t("a" /* its type */ "b")"#,
+            r#"CREATE TABLE t("a""b")"#,
+        ),
+    ] {
+        let made = |sql: &'static str| super::fingerprints(&[TableFile::new(sql)]).unwrap();
+        assert_ne!(made(two), made(one), "{two}");
+    }
+}
+
 /// The same for a backup, before anything is made of it.
 #[test]
 fn a_backup_of_another_shape_is_not_put_back() {
