@@ -1981,16 +1981,16 @@ fn two_new_paragraphs_below_a_rewritten_heading_both_stay() {
 fn one_ticks_while_the_other_rewords() {
     let (base, ticked, reworded) = ("- [ ] one two\n", "- [x] one two\n", "- [ ] one 2\n");
     let text = "- [x] one 2\n";
-    let joined = proposed_then_asked(base, ticked, reworded, text);
+    let joined = joins(base, ticked, reworded, text);
     assert_eq!(joined.second, [0]);
-    let joined = proposed_then_asked(base, reworded, ticked, text);
+    let joined = joins(base, reworded, ticked, text);
     assert_eq!(joined.second, [0]);
     // The same with a whole sentence in the box.
     let long = "- [ ] ask everybody who was there about the door\n";
     let (ticked, reworded) = (long.replace("[ ]", "[x]"), long.replace("door", "window"));
     let text = ticked.replace("door", "window");
-    proposed_then_asked(long, &ticked, &reworded, &text);
-    proposed_then_asked(long, &reworded, &ticked, &text);
+    joins(long, &ticked, &reworded, &text);
+    joins(long, &reworded, &ticked, &text);
     // Both changed the words, and one of them ticked it: the words are a place, the tick isn't.
     asks(
         [base, "- [ ] one 1\n", "- [x] one 2\n"],
@@ -2487,8 +2487,8 @@ fn a_word_in_another_section_doesnt_move_a_new_box() {
     let ticked = base.replacen("[ ]", "[x]", 1);
     let more = base.replace("the build", "the build\n- [ ] run smoke test");
     let both = changed.replacen("[ ]", "[x]", 1);
-    proposed_then_asked(base, &changed, &ticked, &both);
-    proposed_then_asked(base, &ticked, &changed, &both);
+    joins(base, &changed, &ticked, &both);
+    joins(base, &ticked, &changed, &both);
     let both = changed.replace("check build", "check build\n- [ ] run smoke test");
     joins(base, &changed, &more, &both);
     joins(base, &more, &changed, &both);
@@ -2634,7 +2634,7 @@ fn a_box_cant_take_half_a_label_from_a_distant_point() {
     let ticked = base.replace("[ ] check", "[x] check");
     let changed = base.replace("check the build", "check build") + "- [ ] the\n";
     for (a, b) in [(&ticked, &changed), (&changed, &ticked)] {
-        proposed_then_asked(base, a, b, &changed.replace("[ ] check", "[x] check"));
+        joins(base, a, b, &changed.replace("[ ] check", "[x] check"));
     }
 }
 
@@ -2691,13 +2691,13 @@ fn a_new_point_stays_under_its_heading_when_its_neighbour_moves() {
 }
 
 #[test]
-fn a_reworded_box_moved_across_a_heading_needs_a_choice() {
+fn a_reworded_box_follows_the_move_across_a_heading() {
     let base = "# Now\n- [ ] check the server\n# Later\n- [ ] write release notes\n";
     let words = base.replace("the server", "the production server");
     let moved = "# Now\n# Later\n- [ ] write release notes\n- [ ] check the server\n";
     let want = moved.replace("the server", "the production server");
-    proposed_then_asked(base, &words, moved, &want);
-    proposed_then_asked(base, moved, &words, &want);
+    joins(base, &words, moved, &want);
+    joins(base, moved, &words, &want);
 }
 
 #[test]
@@ -3115,4 +3115,28 @@ fn a_question_about_numbered_points_leaves_the_last_paragraph_alone() {
     for joined in &both {
         assert!(joined.text.contains("The very end."), "{both:?}");
     }
+}
+
+#[test]
+fn clear_rewordings_between_unchanged_points_keep_the_ticks() {
+    let base = "# Work\n- before\n- [ ] check the build\n- middle\n- [ ] write the notes\n- after\n# Later\n- tomorrow\n";
+    let changed = base
+        .replace("build", "new build")
+        .replace("notes", "release notes");
+    let ticked = base.replace("[ ]", "[x]").replace("tomorrow", "next week");
+    let wanted = changed
+        .replace("[ ]", "[x]")
+        .replace("tomorrow", "next week");
+    joins(base, &changed, &ticked, &wanted);
+    joins(base, &ticked, &changed, &wanted);
+}
+
+#[test]
+fn an_intact_ticked_box_can_move_to_another_heading() {
+    let base = "# Work\n- [x] check the build\n# Later\n- tomorrow\n";
+    let moved = "# Work\n# Later\n- tomorrow\n- [x] check the build\n";
+    let other = base.replace("tomorrow", "next week");
+    let wanted = moved.replace("tomorrow", "next week");
+    joins(base, moved, &other, &wanted);
+    joins(base, &other, moved, &wanted);
 }

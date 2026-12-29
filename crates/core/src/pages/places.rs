@@ -42,6 +42,113 @@ struct Doubt<'t> {
     extra_ticks: usize,
 }
 
+struct Point<'t> {
+    heading: Heading<'t>,
+    words: String,
+    ticked: bool,
+}
+
+/// Only settle a doubt if all four pages account for that point exactly
+/// once. The saved words, heading and tick must already be right.
+fn transfers<'a>(pages: &'a [Vec<Point>; 4]) -> (HashSet<&'a str>, HashSet<&'a str>) {
+    let mut copies = HashMap::new();
+    let mut lists = HashMap::new();
+    for (i, page) in pages.iter().enumerate() {
+        for point in page {
+            let label = point.words.as_str();
+            copies
+                .entry(label)
+                .or_insert_with(|| [const { Vec::new() }; 4])[i]
+                .push(point);
+            lists
+                .entry(point.heading)
+                .or_insert_with(|| [const { Vec::new() }; 4])[i]
+                .push(label);
+        }
+    }
+
+    let mut clear = HashSet::new();
+    let mut restored = HashSet::new();
+    // A tick that went with its box needn't also be in the old section.
+    for (&label, at) in &copies {
+        if let [[base], [a], [b], [now]] = at.each_ref().map(Vec::as_slice)
+            && base.ticked
+            && a.ticked
+            && b.ticked
+            && now.ticked
+            && ((base.heading == a.heading && now.heading == b.heading)
+                || (base.heading == b.heading && now.heading == a.heading))
+        {
+            clear.insert(label);
+        }
+    }
+
+    for lists in lists.values() {
+        let base = &lists[0];
+        for (writer, other) in [(1, 2), (2, 1)] {
+            let edited = &lists[writer];
+            if base.len() != edited.len() || base == edited {
+                continue;
+            }
+            let mut difference = HashMap::new();
+            for (&old, &new) in base.iter().zip(edited) {
+                *difference.entry(old).or_insert(0) += 1;
+                *difference.entry(new).or_insert(0) -= 1;
+            }
+            // A changed neighbor or two identical pairs of neighbors
+            // leave us unable to say which replacement belongs where.
+            let changes = |list: &[&'a str]| {
+                let mut slots = HashMap::new();
+                for (i, &label) in list.iter().enumerate() {
+                    if difference[label] == 0 {
+                        continue;
+                    }
+                    let before = i.checked_sub(1).map(|n| list[n]);
+                    let after = list.get(i + 1).copied();
+                    if slots.insert((before, after), label).is_some() {
+                        return None;
+                    }
+                }
+                Some(slots)
+            };
+            let (Some(before), Some(mut after)) = (changes(base), changes(edited)) else {
+                continue;
+            };
+            let mut pairs = Vec::new();
+            let mut put_back = Vec::new();
+            let certain = before.into_iter().all(|(neighbors, old)| {
+                let Some(new) = after.remove(&neighbors) else {
+                    return false;
+                };
+                let order = [0, writer, other, 3];
+                let [[original], [], [kept], []] = order.map(|n| copies[old][n].as_slice()) else {
+                    return false;
+                };
+                let [[], [changed], [], [saved]] = order.map(|n| copies[new][n].as_slice()) else {
+                    return false;
+                };
+                // Neither transfer a tick to the wrong heading nor put
+                // back a tick that one writer explicitly took off.
+                if original.ticked && changed.ticked != kept.ticked {
+                    if saved.ticked {
+                        put_back.push(new);
+                    }
+                } else if saved.heading == kept.heading
+                    && saved.ticked == (changed.ticked || kept.ticked)
+                {
+                    pairs.extend([old, new]);
+                }
+                true
+            });
+            if certain && after.is_empty() {
+                clear.extend(pairs);
+                restored.extend(put_back);
+            }
+        }
+    }
+    (clear, restored)
+}
+
 /// Compare the words on the pages themselves. The only title we can
 /// recognise by position is a single change in an otherwise identical list.
 fn check<'t>(pages: [&Side<'t>; 4]) -> Vec<Doubt<'t>> {
@@ -52,7 +159,7 @@ fn check<'t>(pages: [&Side<'t>; 4]) -> Vec<Doubt<'t>> {
             .map(|p| title(p.words))
             .collect::<Vec<_>>()
     });
-    let mut points = HashMap::new();
+    let mut lines = [const { Vec::new() }; 4];
     let mut renamed = [None; 4];
     for (text, page) in pages.iter().enumerate() {
         let names = &titles[text];
@@ -83,15 +190,24 @@ fn check<'t>(pages: [&Side<'t>; 4]) -> Vec<Doubt<'t>> {
                     });
                 }
                 PieceKind::Item { tick, .. } => {
-                    let words = words(part);
-                    let counts = points
-                        .entry((heading, words))
-                        .or_insert([Count::default(); 4]);
-                    counts[text].points += 1;
-                    counts[text].ticks += usize::from(tick == Some(true));
+                    lines[text].push(Point {
+                        heading,
+                        words: words(part),
+                        ticked: tick == Some(true),
+                    });
                 }
                 _ => {}
             }
+        }
+    }
+    let mut points = HashMap::new();
+    for (text, page) in lines.iter().enumerate() {
+        for point in page {
+            let counts = points
+                .entry((point.heading, point.words.as_str()))
+                .or_insert([Count::default(); 4]);
+            counts[text].points += 1;
+            counts[text].ticks += usize::from(point.ticked);
         }
     }
     // If both took the same words out from under one heading, putting
@@ -100,18 +216,22 @@ fn check<'t>(pages: [&Side<'t>; 4]) -> Vec<Doubt<'t>> {
         .iter()
         .filter_map(|((_, words), counts)| {
             let [old, a, b, _] = counts.map(|c| c.points);
-            (old > a && old > b).then(|| words.clone())
+            (old > a && old > b).then_some(*words)
         })
         .collect();
+    let (clear, restored) = transfers(&lines);
     let mut wrong = Vec::new();
     for ((heading, words), [old, a, b, now]) in points {
+        if clear.contains(words) {
+            continue;
+        }
         let missing = [(a, b), (b, a)].map(|(one, other)| {
             let mut need = 0;
             if one.points > old.points {
                 // The other writer may have removed some of the old copies.
                 let kept = old.points.min(other.points);
                 need = need.max((kept + one.points - old.points).saturating_sub(now.points));
-                if both_took.contains(&words) {
+                if both_took.contains(words) {
                     need = need.max(one.points.saturating_sub(other.points.max(old.points)));
                 }
             }
@@ -121,14 +241,18 @@ fn check<'t>(pages: [&Side<'t>; 4]) -> Vec<Doubt<'t>> {
             }
         });
         let unwritten = now.points > a.points + b.points;
-        let extra_ticks = now.ticks.saturating_sub(a.ticks + b.ticks);
+        let extra_ticks = if restored.contains(words) {
+            now.ticks
+        } else {
+            now.ticks.saturating_sub(a.ticks + b.ticks)
+        };
         if unwritten || extra_ticks > 0 || missing.iter().any(|n| n.points > 0 || n.ticks > 0) {
             let heading = [1, 2].map(|i| match renamed[i] {
                 Some((from, to)) if Some(to) == heading => Some(from),
                 _ => heading,
             });
             wrong.push(Doubt {
-                words,
+                words: words.to_owned(),
                 heading,
                 missing,
                 unwritten,
@@ -220,6 +344,96 @@ mod tests {
             let sides = [base, first, second, page].map(Side::of);
             assert!(!check(sides.each_ref()).is_empty(), "{page}");
         }
+    }
+
+    #[test]
+    fn a_clear_rewording_can_take_the_other_writers_tick_and_move() {
+        let base = "# A\n- before\n- [ ] old\n- after\n# B\n";
+        let edit = base.replace("old", "new");
+        for moved in [
+            base.replace("[ ]", "[x]"),
+            "# A\n- before\n- after\n# B\n- [x] old\n".into(),
+        ] {
+            let saved = moved.replace("old", "new");
+            for (a, b) in [(&edit, &moved), (&moved, &edit)] {
+                let pages = [base, a, b, &saved].map(Side::of);
+                assert!(check(pages.each_ref()).is_empty(), "{saved}");
+            }
+            rejects([base, &edit, &moved], &saved.replace("[x]", "[ ]"));
+            rejects([base, &edit, &moved], &moved);
+            rejects([base, &edit, &moved], &(saved.clone() + "- old\n"));
+            rejects([base, &edit, &moved], &(saved + "- new\n"));
+        }
+        rejects(
+            [base, &edit, "# A\n- before\n- after\n# B\n- [ ] old\n"],
+            &edit,
+        );
+    }
+
+    #[test]
+    fn a_tick_only_follows_one_clear_change_between_the_same_neighbors() {
+        let base = "# A\n- before\n- [ ] old\n- after\n- end\n# B\n";
+        let edit = base.replace("old", "new");
+        let ticked = base.replace("[ ]", "[x]");
+        let saved = edit.replace("[ ]", "[x]");
+        for other in [
+            edit.replace("- end\n", ""),
+            edit.replace("- end\n", "- end\n- more\n"),
+            edit.replace("- after\n- end", "- end\n- after"),
+            edit.replace("- before\n- [ ] new", "- [ ] new\n- before"),
+            edit.replace("- [ ] new\n", "") + "- [ ] new\n",
+            edit.clone() + "- [ ] old\n",
+            edit.clone() + "- [ ] new\n",
+        ] {
+            rejects(
+                [base, &other, &ticked],
+                &other.replace("[ ] new", "[x] new"),
+            );
+        }
+        for extra in ["- old\n", "- new\n"] {
+            rejects([&(base.to_owned() + extra), &edit, &ticked], &saved);
+            rejects([base, &edit, &(ticked.clone() + extra)], &saved);
+        }
+        rejects([base, &edit, &ticked.replace("- [x] old\n", "")], &saved);
+        rejects([base, &edit, base], &saved);
+    }
+
+    #[test]
+    fn a_rewording_cannot_put_back_a_tick_somebody_took_off() {
+        rejects(["- [x] old\n", "- [ ] new\n", "- [x] old\n"], "- [x] new\n");
+        rejects(["- [x] old\n", "- [x] new\n", "- [ ] old\n"], "- [x] new\n");
+    }
+
+    #[test]
+    fn the_same_neighbors_can_move_together() {
+        let base = "- start\n- before\n- [ ] old\n- after\n";
+        let edit = "- before\n- [ ] new\n- after\n- start\n";
+        let ticked = base.replace("[ ]", "[x]");
+        let saved = edit.replace("[ ]", "[x]");
+        for (first, second) in [(edit, ticked.as_str()), (ticked.as_str(), edit)] {
+            let pages = [base, first, second, &saved].map(Side::of);
+            assert!(check(pages.each_ref()).is_empty());
+        }
+    }
+
+    #[test]
+    fn identical_neighbors_do_not_tell_two_rewordings_apart() {
+        let base = "- before\n- [ ] one\n- after\n- before\n- [ ] two\n- after\n";
+        let ticked = base.replacen("[ ]", "[x]", 1);
+        let edit = base.replace("one", "new").replace("two", "other");
+        rejects([base, &edit, &ticked], &edit.replacen("[ ]", "[x]", 1));
+    }
+
+    #[test]
+    fn an_intact_tick_cannot_excuse_a_missing_or_disputed_move() {
+        let base = "# A\n- [x] one\n# B\n# C\n";
+        let moved = "# A\n# B\n- [x] one\n# C\n";
+        let elsewhere = "# A\n# B\n# C\n- [x] one\n";
+        rejects([base, moved, base], base);
+        rejects([base, moved, base], elsewhere);
+        rejects([base, moved, elsewhere], moved);
+        rejects([base, moved, "# A\n# B\n# C\n"], moved);
+        rejects([base, moved, base], &moved.replace("[x]", "[ ]"));
     }
 
     #[test]
