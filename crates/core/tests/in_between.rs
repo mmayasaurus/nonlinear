@@ -957,8 +957,8 @@ fn whoever_is_retired_again_loses_open_issues_only_once_the_owner_knows() {
     assert_eq!(
         again.message,
         "\"agent-a\" is back in the crew. Its key is a new one, and what it had stays where it \
-         went. Only this is its own again: TST-1, TST-2, TST-4, TST-5. By now somebody else owns \
-         TST-3."
+         went. Only this is its own again: TST-1, TST-2, TST-4, TST-5. TST-3 stays with those who own it \
+         now."
     );
     assert_eq!(
         owners(),
@@ -1116,11 +1116,157 @@ fn an_issue_left_without_owners_by_hand_stays_that_way() {
     assert!(back.message.ends_with("Nobody owns TST-1 now."));
 }
 
+#[test]
+fn an_older_co_owner_can_leave_without_costing_the_returning_agent_its_issue() {
+    for other in ["owner", "agent-b"] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let [came, _] = two_who_came_back(&b);
+        let give = |to| set(&b, &id, Field::Owners, json!(null), add(json!([to]))).unwrap()[0];
+        give("agent-a");
+        let joined = give(other);
+        let retired = undo_anyway(&b, came).unwrap().events[0];
+        undo(&b, joined).unwrap();
+        undo(&b, retired).unwrap();
+        assert_eq!(row(&b, &id).owners, ["agent-a"]);
+    }
+}
+
+#[test]
+fn taking_back_a_gift_while_somebody_is_away_has_a_line_of_its_own() {
+    for together in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let [came, _] = two_who_came_back(&b);
+        let mut to = Vec::new();
+        to.extend(together.then_some("owner"));
+        to.push("agent-a");
+        let gift = set(&b, &id, Field::Owners, json!(null), add(json!(to))).unwrap()[0];
+        let retired = undo_anyway(&b, came).unwrap().events[0];
+        let (taken, lines) = left(&b, || undo(&b, gift).unwrap());
+        assert_eq!(kinds(&lines), ["issue.owners"]);
+        assert_eq!(
+            taken.message,
+            "Took back the change to the list of owners of TST-1. It won't go back to agent-a \
+             when they return."
+        );
+        let again = taken.events[0];
+        assert!(invalid(undo(&b, again)).ends_with("Bring it back first."));
+        assert_eq!(row(&b, &id).owners, [""; 0]);
+        undo(&b, retired).unwrap();
+        assert_eq!(row(&b, &id).owners, [""; 0]);
+        undo(&b, again).unwrap();
+        assert_eq!(row(&b, &id).owners, to);
+    }
+}
+
+#[test]
+fn a_withdrawn_gift_allows_the_old_owner_back_instead() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let [a, other] = two_who_came_back(&b);
+    let give = |to| set(&b, &id, Field::Owners, json!(null), add(json!([to]))).unwrap()[0];
+    give("agent-a");
+    let first = undo_anyway(&b, a).unwrap().events[0];
+    let gift = give("agent-b");
+    let second = undo_anyway(&b, other).unwrap().events[0];
+    undo(&b, gift).unwrap();
+    undo(&b, first).unwrap();
+    undo(&b, second).unwrap();
+    assert_eq!(row(&b, &id).owners, ["agent-a"]);
+}
+
+#[test]
+fn opening_again_by_menu_or_drag_is_no_choice_of_owners() {
+    for menu in [true, false] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let [a, other] = two_who_came_back(&b);
+        let both = add(json!(["agent-a", "agent-b"]));
+        set(&b, &id, Field::Owners, json!(null), both).unwrap();
+        let retired = undo_anyway(&b, a).unwrap().events[0];
+        dragged(&b, &id, "done");
+        undo(&b, other).unwrap();
+        if menu {
+            let from = common::edits::status_from(&row(&b, &id));
+            set(
+                &b,
+                &id,
+                Field::Status,
+                from,
+                json!(status(&b, "TST", "todo")),
+            )
+            .unwrap();
+        } else {
+            dragged(&b, &id, "todo");
+        }
+        assert_eq!(row(&b, &id).owners, [""; 0]);
+        undo(&b, retired).unwrap();
+        assert_eq!(row(&b, &id).owners, ["agent-a"]);
+    }
+}
+
+/// Before automatic removals were marked, the lines of a reopening by menu looked
+/// just like those of a drag, but belonged to an edit.
+#[test]
+fn an_older_reopening_by_menu_was_no_choice_either() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let [a, other] = two_who_came_back(&b);
+    let both = add(json!(["agent-a", "agent-b"]));
+    set(&b, &id, Field::Owners, json!(null), both).unwrap();
+    let retired = undo_anyway(&b, a).unwrap().events[0];
+    dragged(&b, &id, "done");
+    undo(&b, other).unwrap();
+    let (_, lines) = left(&b, || dragged(&b, &id, "todo"));
+    assert_eq!(kinds(&lines), ["issue.owners", "issue.status"]);
+    b.store
+        .write(&owner_ctx(), "edit", &(), |tx| {
+            for line in &lines {
+                let mut after = line.after.clone();
+                after.as_object_mut().unwrap().remove("automatic");
+                tx.event(&line.kind, line.issue, line.before.clone(), after)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    undo(&b, retired).unwrap();
+    assert_eq!(row(&b, &id).owners, ["agent-a"]);
+}
+
+#[test]
+fn the_issue_stays_with_whoever_owned_it_all_along() {
+    for count in [1, 2] {
+        let b = Bench::quick();
+        let [came, _] = two_who_came_back(&b);
+        let ids: Vec<_> = (0..count).map(|_| b.issue("One")).collect();
+        for id in &ids {
+            let all = add(json!(["owner", "agent-a", "agent-b"]));
+            set(&b, id, Field::Owners, json!(null), all).unwrap();
+        }
+        let retired = undo_anyway(&b, came).unwrap().events[0];
+        for id in &ids {
+            let off = remove(json!(["agent-b"]));
+            set(&b, id, Field::Owners, json!(null), off).unwrap();
+        }
+        let back = undo(&b, retired).unwrap();
+        for id in &ids {
+            assert_eq!(row(&b, id).owners, ["owner"]);
+        }
+        let words = if count == 1 {
+            "TST-1 stays with those who own it now."
+        } else {
+            "TST-1, TST-2 stay with those who own them now."
+        };
+        assert!(back.message.ends_with(words), "{}", back.message);
+    }
+}
+
 /// Whoever comes back gets no issue that the owner has given to somebody else, also if it went
 /// there because something was taken back or done again.
 #[test]
 fn whoever_comes_back_owns_nothing_beside_one_who_was_given_it() {
-    let gone = " By now somebody else owns TST-1.";
+    let gone = " TST-1 stays with those who own it now.";
     let owners = |b: &Bench, on: &[&str], off: &[&str]| {
         let to = json!({ "add": on, "remove": off });
         set(b, "TST-1", Field::Owners, json!(null), to).unwrap()[0]

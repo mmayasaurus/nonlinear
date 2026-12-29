@@ -101,6 +101,8 @@ fn own_no_more(tx: &Tx, issue: i64, crew: &[i64]) -> Result<(), CoreError> {
 fn owned(tx: &Tx, issue: i64, on: &[i64], off: &[i64]) -> Result<(), CoreError> {
     touch(tx, issue)?;
     Said::of_issue(issue)
+        // Opening a finished issue from the status menu is itself an edit.
+        .note("automatic", json!(null), json!(true))
         .field(
             Field::Owners,
             json!({ "add": off, "remove": on }),
@@ -195,7 +197,7 @@ pub(crate) fn bring_back_again(
             again.push(issue_name(conn, issue)?);
             continue;
         }
-        if owners_chosen_since(conn, issue, then, last)? {
+        if owners_chosen_since(conn, issue, crew, then, last)? {
             let kept = if has_owner { &mut others } else { &mut nobody };
             kept.push(issue_name(conn, issue)?);
             continue;
@@ -213,11 +215,13 @@ pub(crate) fn bring_back_again(
             again.join(", ")
         ));
     }
-    if !others.is_empty() {
-        said.push_str(&format!(
-            " By now somebody else owns {}.",
-            others.join(", ")
-        ));
+    match others.as_slice() {
+        [] => {}
+        [one] => said.push_str(&format!(" {one} stays with those who own it now.")),
+        all => said.push_str(&format!(
+            " {} stay with those who own them now.",
+            all.join(", ")
+        )),
     }
     if !nobody.is_empty() {
         said.push_str(&format!(" Nobody owns {} now.", nobody.join(", ")));
@@ -225,18 +229,43 @@ pub(crate) fn bring_back_again(
     Ok(said)
 }
 
-/// A co-owner leaving or coming back isn't a choice of owners. An edit is, even if nobody
-/// owns the issue now. As in `ruled_since`, an older choice can have been taken back since.
+/// A new choice of owners stands even if it left the issue with nobody. Taking back
+/// an older choice matters only if that choice gave this agent the issue.
 fn owners_chosen_since(
     conn: &Connection,
     issue: i64,
+    crew: i64,
     then: i64,
     last: i64,
 ) -> Result<bool, CoreError> {
-    let sql = "SELECT DISTINCT step FROM events
-               WHERE issue_id = ?1 AND kind = 'issue.owners' AND op = 'edit'";
-    for choice in numbers(conn, sql, [issue])? {
-        if held_after(conn, choice, then)? != held_after(conn, choice, last)? {
+    // Older lines have no mark. Opening an issue took off only retired agents,
+    // immediately before the status changed. A hand edit can be in the same step.
+    let sql = format!(
+        "SELECT it.step, max(EXISTS(SELECT 1 FROM json_each(it.after, '$.fields.owners.add')
+                                    WHERE value = ?2))
+         FROM events it WHERE it.issue_id = ?1 AND it.kind = 'issue.owners' AND it.op = 'edit'
+           AND it.after ->> 'automatic' IS NULL
+           AND NOT EXISTS (
+               SELECT 1 FROM events n WHERE n.id = it.id + 1 AND n.step = it.step
+                 AND n.issue_id = it.issue_id AND n.kind = 'issue.status'
+                 AND NOT ({}) AND {}
+                 AND json_array_length(it.after, '$.fields.owners.add') = 0
+                 AND NOT EXISTS (
+                     SELECT 1 FROM json_each(it.after, '$.fields.owners.remove') off
+                     WHERE (SELECT kind FROM events WHERE id < it.id
+                            AND kind IN ('crew.retire', 'crew.bring_back')
+                            AND after ->> 'crew' = off.value ORDER BY id DESC LIMIT 1)
+                           IS NOT 'crew.retire'))
+         GROUP BY it.step",
+        open_condition("(n.before ->> 'kind')"),
+        open_condition("(n.after ->> 'kind')"),
+    );
+    let mut statement = conn.prepare(&sql)?;
+    let mut rows = statement.query([issue, crew])?;
+    while let Some(row) = rows.next()? {
+        let (choice, gave_it): (i64, bool) = (row.get(0)?, row.get(1)?);
+        let holds = held_after(conn, choice, last)?;
+        if (holds || gave_it) && holds != held_after(conn, choice, then)? {
             return Ok(true);
         }
     }
