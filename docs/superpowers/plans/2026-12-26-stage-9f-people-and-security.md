@@ -611,7 +611,7 @@ pub struct Reach { /* as in 9e */ pub things: BTreeMap<Thing, Right> }          
 pub fn rights(what: &Thing) -> &'static [Right];                                                          // the table in "How it works", 7
 pub(crate) fn brings(conn: &Connection, what: &Thing) -> Result<Brings, CoreError>;                       // what goes along, and what was left out, in words. A match without an "else": a stage that adds a kind to a project has to say here whether it goes along
 Store::{share(&Ctx, &NewShare) -> i64, change_share(&Ctx, id, &ShareChange), stop_sharing(&Ctx, id), shares_of(&Ctx, &Thing) -> Vec<ShareView>, shared_with(&Ctx, person) -> Vec<ShareView>}
-// `PhoneOp` gets `Looked { share }` (at most once an hour), `WritePage` (stage 7, Task 21), `Say` (stage 5, Task 14), `NewVersion { file }`, `NewPage { inside }`, `CanvasNote`, `Draw` (stage 8, Task 2), `PassOn { share, to }`, `React`, `Settle { said, on }`, `GiveTo { issue, who }`, `AskForIt { number }`, `PutIntoTriage { team, issue }`.
+// `PhoneOp` gets `Looked { share }` (at most once an hour), `WritePage` (stage 7, Task 21; with `start`, as the owner's window sends it, if this person may write that page; an agent of theirs is refused one, as every agent is), `Say` (stage 5, Task 14), `NewVersion { file }`, `NewPage { inside }`, `CanvasNote`, `Draw` (stage 8, Task 2), `PassOn { share, to }`, `React`, `Settle { said, on }`, `GiveTo { issue, who }`, `AskForIt { number }`, `PutIntoTriage { team, issue }`.
 ```
 - [ ] **Step 1: Write the failing tests:**
 ```rust
