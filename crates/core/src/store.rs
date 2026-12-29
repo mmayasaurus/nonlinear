@@ -33,6 +33,9 @@ use crate::{
 };
 
 pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
+/// How long the last save waits once more for a backup of our own. With the first wait it has to
+/// fit into the ten seconds that the server gives all of this when it stops.
+const ONCE_MORE: Duration = Duration::from_secs(3);
 
 /// How many can look at the same time.
 const LOOKS: usize = 4;
@@ -431,7 +434,15 @@ impl Store {
         if !self.home.has_its_database() {
             return Ok(false);
         }
-        let (in_use, all_there) = self.empty_the_log(BUSY_TIMEOUT)?;
+        // Our own backup can be reading an older page. Look now, since it
+        // might finish just as the first try gives up.
+        let copying = self.stopping.load(Ordering::SeqCst) && self.is_backing_up();
+        let (mut in_use, mut all_there) = self.empty_the_log(BUSY_TIMEOUT)?;
+        // Try again only if newer work was kept out. Don't wait for the whole
+        // backup, which can go on copying files long after that read.
+        if !all_there && copying && self.home.has_its_database() {
+            (in_use, all_there) = self.empty_the_log(ONCE_MORE)?;
+        }
         if !all_there {
             return Err(CoreError::Internal(about_path(
                 "Some of the newest changes are still only in nonlinear.db-wal, because \

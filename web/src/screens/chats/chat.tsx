@@ -15,7 +15,7 @@ import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
-import { inSmallWindow, sayNoFolder, taken } from '../files/drop.tsx'
+import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import { useAfterMenu } from '../issue/in-place.tsx'
 import { Fine } from './fine.tsx'
 import { useFollowing } from './following.ts'
@@ -118,8 +118,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
         // What hangs on this chat, as a small window does, isn't the chat.
         if (inSmallWindow(event.target)) return
         const { files: dropped, folders } = taken(event.dataTransfer)
-        if (folders > 0) sayNoFolder()
-        if (off === undefined && dropped.length > 0) does.onAddFiles(dropped)
+        if (mayAttach(dropped, folders, off)) does.onAddFiles(dropped)
       }}
     >
       <header className="chat-head">
