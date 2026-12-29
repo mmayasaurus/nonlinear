@@ -215,6 +215,8 @@ B   (after 4)  9 the map of the code ─ 10 non, MCP, ⌘K ─ 11 code by meanin
 
 ### Task 3: Core: passages, and two lists made one
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 23, Step 4, adds the beginning of a word, and overdue pages lower as a setting.*
+
 **Files:** Create: `crates/core/src/find/{mod,passages,order,join}.rs`. Test: `crates/core/tests/find_passages.rs`
 
 **Interfaces — Consumes:** the pieces of stage 7's Task 3 (`pages/pieces.rs`). **Produces:**
@@ -332,6 +334,8 @@ switched_off_nothing_of_it_runs()                // no `finder`, no new numbers,
 - [ ] **Step 6 (real Mac):** Try each available way with this project's papers, shut in where we start the program. Check the chosen cut and the signed bytes against Step 1. Compare 200,000 passages in 50 ms, time claims and saves in turns and use the window during the first 5,000 pages. Record the load and results. The trial's claim timings were for a different model. **Commit.** `git commit -m "finder, server: work out what texts mean"`
 
 ### Task 5: One search
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 21 keeps what was asked and not found.*
 
 **Files:** Create: `crates/core/src/find/search.rs`, `crates/wire/src/find.rs`. Modify: `crates/core/src/{search,brief_facts}.rs`, `crates/server/src/call.rs`, a numbered file in `migrations/`. Test: `crates/core/tests/find.rs`, `crates/server/tests/find_old.rs`
 

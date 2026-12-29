@@ -265,6 +265,9 @@ a_note_of_another_kind_needs_no_new_table()    // a made-up `pin_kind` in a test
 - [ ] **Step 4: Run the tests.** Expected: 13 passed. **Step 5: Commit.** `git commit -m "server: add the canvas's doors, waiting and pictures"`
 
 ### Task 6: `non` and MCP
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 11 gives `non wait` two more reasons to end: an issue is done, or the checks of a pull request are through.*
+
 **Files:** Create: `crates/non/src/{canvas,notes,wait}.rs`. Modify: `args.rs`, `commands.rs`, `mcp.rs`, `help.txt`. Test: `crates/non/tests/{canvas,mcp}.rs`
 
 | Command | MCP tool | Does |

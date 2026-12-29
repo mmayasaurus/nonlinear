@@ -463,6 +463,9 @@ A thread is a comment or a message with the answers below it. "Settled" says tha
 - [ ] **Step 2: Run, implement as drawn, run. Step 3: Commit.** `git commit -m "web: write to an agent that runs in another app"`
 
 ### Task 13: Web: the crew page with its states
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Tasks 12 and 13 add what each agent left running, and who uses most when the Mac is in trouble.*
+
 **Files:** Create: `web/src/screens/crew/{State,Pause,TakeBack}.tsx`. Modify: 1b's crew and account pages. Test: `web/tests/crew-states.spec.ts`
 **Waits for:** 3 (for the switch and the numbers of "Talk between agents"), 9, 10, a yes to the drawings
 
@@ -477,6 +480,9 @@ A thread is a comment or a message with the answers below it. "Settled" says tha
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "phone: read and write in rooms"`
 
 ### Task 15: "Wake it" (only with a yes to decision 2, and if the trial showed that it works)
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 7 shows this button's warning before any quiet, long chat gets a message.*
+
 **Files:** Create: `crates/server/src/wake.rs`. Modify: `hook.rs`, `hooks.rs`, 1b's page for hooks, `AGENTS.md`. Test: `crates/server/tests/wake.rs`
 **Waits for:** 7, 11
 

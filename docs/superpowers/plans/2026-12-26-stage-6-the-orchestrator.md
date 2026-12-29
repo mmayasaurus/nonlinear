@@ -426,6 +426,8 @@ offers::words(&Offered, conn) -> OfferWords { button: String, says: String }    
 
 ### Task 10: Core: goals and plans
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 25 adds "What would you do next?", and its Task 9 asking first before a plan.*
+
 **Files:** Create: `crates/core/src/goals/{mod,plan,log}.rs`, `migrations/NNNN_goals.sql`, `crates/wire/src/goals.rs`. Modify: `call.rs`, `crates/non/src/mcp_sets.rs`, `trash.rs`. Test: `crates/core/tests/goals.rs`
 
 **Waits for:** Task 9.
@@ -508,6 +510,8 @@ a_change_of_the_goals_words_ends_the_yes()
 
 ### Task 13: Server: starting a worker
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 14 runs what gets a copy ready for every new copy, from one file of the project.*
+
 **Files:** Create: `crates/server/src/goals/starts.rs`, `crates/core/src/goals/runs.rs`. Modify: `runner.rs`, `talk/{claude,codex}.rs`, stage 3's `git` list, `mcp_sets.rs`. Test: `crates/server/tests/goals.rs`, with stand-ins
 
 **Waits for:** Task 11, 12b's Task 12, stage 3's `start` and `pr`.
@@ -535,6 +539,8 @@ Op::OpenPull { title: String, about: String }                          // for Ru
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "server: start an agent on one piece, with what it needs and no more"`
 
 ### Task 14: The driver
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 10 holds new pieces while too much waits for the owner. Its Task 11 can keep the Mac awake for any agent, and keeps at one pull request until it is green.*
 
 **Files:** Create: `crates/server/src/goals/{mod,driver}.rs`, `crates/core/src/goals/next.rs`, `crates/app/src/awake.rs`. Modify: `crates/app/src/{quit,mac}.rs`, `desk.rs`, `live.rs`. Test: `crates/server/tests/driver.rs`, `crates/core/tests/goals_next.rs`
 

@@ -360,6 +360,9 @@ nothing_typed_or_printed_is_written_anywhere()   // marker word: database, logs,
 - [ ] **Step 4: It stays switched off** (`pane.on`, which only `Inside` can set and `set_pref` refuses) until Task 14 is done and the owner has said yes. **Step 5: Commit.** `git commit -m "app: add the command pane with a terminal in it"`
 
 ### Task 12: Run, Test, and the running app beside it
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 12 gives each worktree its own port numbers, lists what runs where, and adds a note on a spot of the running app.*
+
 **Files:** Create: `crates/core/src/code/commands.rs`, `crates/app/src/{runs,app_view}.rs`. Modify: `web/pane/`, `Code.tsx`, `NNNN_code.sql`. Test: `crates/app/src/{runs,app_view}_tests.rs`, `web/tests/run.spec.ts`
 **Interfaces — Produces:** table `run_commands(id AUTOINCREMENT, clone_id, kind CHECK(kind IN ('run','test','other')), name, command, subfolder, last_meaning, trashed_at)`; `suggest(folder) -> Vec<Suggestion>` from `package.json` (`dev`, `start`, `test`), `Cargo.toml`, `Makefile`, `justfile`, `pyproject.toml`; `Desk::show_app(&self, at: Option<AppAt>)`.
 - [ ] **Step 1: Write the failing tests:** a suggestion is never run, only offered; a command is written and changed only in the pane, and an `OwnerOp` that tries doesn't exist; "npm run dev" shows what stands behind it in `package.json`, and after an agent changed that line, Run asks again with old and new; a command without a folder of its own runs at the top of the worktree; Run and Test have a mark for running, passed and failed, with words, on the Code screen too; "Send to the issue" puts the last 200 lines on it as a file, after they are shown; two worktrees run at once, and the second one's taken port is said, in plain words.

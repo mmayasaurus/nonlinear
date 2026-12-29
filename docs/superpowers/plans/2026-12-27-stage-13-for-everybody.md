@@ -301,6 +301,8 @@ Task 1 is one builder for a few days, and nobody else touches `parts/`, `prefs.r
 
 ### Task 1: One table for all settings, easy first, and the little "i"
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds "What does this mean here?" for any marked words, and its Task 28 the switch "Only issues, no AI" and the rule that whatever moves leaves a line at its old place.*
+
 **Waits for:** 1b's Tasks 9 to 18b, because it changes pages that are being built. **Has to be in before** 1b's Task 20: from then on names of settings are in a real database.
 
 **Files:** Create: `crates/wire/src/settings.rs`, `crates/core/src/set.rs`, `web/src/parts/{more-options,about}.tsx`, `web/src/words/about.ts`, `NNNN_mac_sets.sql`. Modify: `crates/core/src/{prefs,edit,edit_rules,emptying,undo_rules}.rs`, `web/src/screens/preferences/{general,telling,look}.tsx`, the settings of a project, an agent's form, the command menu, `web/src/gallery/any-parts.tsx`, `AGENTS.md`. Test: `crates/core/tests/settings.rs`, `web/tests/settings.spec.ts`
@@ -533,6 +535,8 @@ the_workflow_has_no_secret              # reads release.yml: only contents: read
 
 ### Task 5: New versions
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28 asks for one first choice for "Look for new versions" here and in "One page, several plans", adds "Only versions that are a week old", and lets "What is new" begin with what moved.*
+
 **Waits for:** Task 4, which has made the second key and signed a file for updates with it, and 1b's going back to a backup.
 
 **Files:** Create: `crates/app/src/update.rs`, `web/src/screens/preferences/version.tsx`. Modify: `desk.rs` of the server and of the app, `crates/wire/src/window.rs`, `quit.rs`, `outside.rs`, `tests/rules.rs`, `settings.rs`. Test: `crates/app/src/update_tests.rs`, a try in `tests/tries.rs`, `web/tests/version.spec.ts`
@@ -691,6 +695,8 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 - [ ] **Step 2: Run, implement, run.** Each place that leaves it out asks one function, `is_practice(team)`. **Commit:** `git commit -m "core: add a practice project that real work never meets by itself"`
 
 ### Task 12: The pages of the setup
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28, Step 4, asks for the second backup folder at the end of the first pages.*
 
 **Files:** Create: `web/src/screens/setup/`. Modify: `web/src/screens/welcome/` (goes, once this is in), `crates/app/src/start.rs`, Preferences, `keys.ts`. Test: `web/tests/setup.spec.ts`
 

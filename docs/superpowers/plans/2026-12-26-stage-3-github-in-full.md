@@ -265,6 +265,8 @@ In 1b a merge alone was enough at the level "checks", because no results were kn
 
 ### Task 5: Real files, `non start`, `non pr` and `non merge`
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 6 looks for keys before anything is pushed, its Task 14 runs the ready file in `non start`, its Task 18 can let agents write under a name of their own, and its Task 27 names the random word of `non pr` on the page. From the same comparison: let a claim hold more than one folder in its table from the start, also while the page shows one.*
+
 **Files:** Create: `crates/non/src/{start,pull,merge}.rs`, `crates/wire/src/merge.rs`. Modify: `overlaps.rs`, `changes.rs`, `claims.rs`, `args.rs`, and `mcp.rs` from 1a's Task 15. Test: `crates/core/tests/overlaps.rs`, `crates/non/tests/{start,pull,merge}.rs`
 
 **Interfaces — Produces:** `Overlap.real: bool`; `claims.folder TEXT`, `claims.branch TEXT`, `claims.made_branch` (yes only if `non start` or a worker of stage 6 made it new), `claims.begun_on TEXT` (the branch that this one was begun on, if it isn't the main one; 9c's `non start --on` fills it, and until then it is empty); `WindowOp::{WhereItWouldStart { issue } -> { branch, folder, private }, ShowFolder { issue }}`: the window names both before the yes, and opens only folders that a claim has; `Op::Started { id, branch, folder, made: bool, on: Option<String> }`; `Op::Repo { name } -> RepoView { private, default_branch, teams }`; `non start ID`; `non pr [--draft] [--title "…"] [--text "…"]`; `non merge [7]`. And in `merge.rs`, pure, for everybody who merges, here, in stage 6 and in 9c:
@@ -320,6 +322,8 @@ A worktree **can go** only if all ten hold. For any other one there is "Take it 
 
 ### Task 7: Worktrees: removing after a yes, and bringing back
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 2 keeps states of a folder under `refs/nonlinear/states/`, beside the names made here. They stay when a worktree goes, and its Task 3 shows their room in this list.*
+
 **Files:** Create: `worktrees/remove.rs`. Modify: `clones.rs`. Test: `crates/server/tests/worktrees_remove.rs`
 
 **Interfaces — Produces:** `OwnerOp::{RemoveWorktrees(Vec<(PathBuf, [u8; 32])>), BringBack(i64)}`, with `Went { freed }`, `Stayed(Vec<Stay>)` or `Half { left, words }` for each; `OwnerOp::RemoveAnyway { folder: PathBuf, seal: [u8; 32], lost: Vec<PathBuf> }` for one alone, never for a list; table `worktrees_gone(id, clone_id, folder, branch, commit_id, issue_id, pull_id, kept, at)`. **Agents have no `Op` for it:** `non worktrees` only lists.
@@ -358,6 +362,8 @@ anyway_puts_the_whole_folder_into_the_trash()          // a file written between
 - [ ] **Step 3: Run the tests.** Expected: 13 passed. **Commit.** `git commit -m "core, server: keep chosen issues in step with GitHub"`
 
 ### Task 9: The window
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 15 adds how fit a project is for agents, point by point.*
 
 **Files:** Create: `web/src/screens/worktrees/` (a tab of Crew and accounts), `web/src/parts/pull.tsx`. Modify: `web/src/screens/{github,issue,issues,waiting,crew}/`. Test: `web/tests/{pulls,worktrees,github}.spec.ts`. Each part begins with the owner's yes to its drawing and ends as 1b's Tasks 9 to 18 do.
 

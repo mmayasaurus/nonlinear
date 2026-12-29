@@ -443,6 +443,9 @@ a_release_name_from_outside_is_text();  it_stays_within_githubs_share();  nothin
 - [ ] **Step 2: Run, implement as drawn, run.** Expected: 6 passed in the core. **Commit.** `git commit -m "core, web: let automations listen to pages"`
 
 ### Task 19: Automations that start an agent (after 6b and 12b, and a separate yes)
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 25 begins such an automation with a watched first run, and its Task 11 has the one guard for everything that wakes a chat.*
+
 **Files:** Modify: `rule_effects.rs`, `crates/server/src/runner.rs` (12b), `screens/automations/`. Create: `NNNN_runs.sql`. Test: `crates/core/tests/runs.rs`, `crates/server/tests/automation_runs.rs` with the stand-in programs
 
 **Interfaces. Produces:** `Effect::Start { crew: i64, template: i64, limits: RunLimits }`; `RunLimits { a_day: Option<u32>, at_once: u32, plan_below: u8, minutes: Option<u32>, may_change: MayChange }`, `enum MayChange { ItsIssue, ItsProject, WhatItsAgentMay }`, with 3, 1, 60 percent, 60 minutes and the first filled in, and `None` for "No end" (`plan_below` calls stage 1b's `may_begin` with `share: plan_below`: every covering `AllowanceHolds::Together` allowance must pass by itself, never hidden behind an average or `room_for_time_left`, and `AllowanceHolds::After` paid allowances count only if turned on for the account and never act as an extra limit on included ones); a number for all of them together (10 a day at first). The core only says that a run is due (`runs_due`); the server's runner starts it, by the same single way as a chat that works in a project.
