@@ -120,7 +120,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 | | Recommendation | If you say nothing |
 |---|---|---|
 | 1. **May an automation start an agent** while nobody looks? | Not in this stage's first parts. Later, with limits that you set: a few runs a day at first, only while a plan has room, on paid credits only where the account says so (Task 19) | It stays off |
-| 2. **Which automations are there from the start?** | Eight recipes, all switched off. Switch on "Tell me when a check was sent back twice" and "A fact whose day to check again has come makes an issue" | All stay off |
+| 2. **Which automations are there from the start?** | Eight recipes, all switched off, and with 9h's Task 29 two more, about closing. Switch on "Tell me when a check was sent back twice" and "A fact whose day to check again has come makes an issue" | All stay off |
 | 3. **Should old issues that nobody touches be closed?** | No. A monthly issue "These 23 haven't moved for 6 months" asks you instead | Nothing is closed |
 | 4. **Your targets** | Urgent: taken within 1 hour, done within 24. High: done within a week. The rest: none | Off |
 | 5. **Which reports, and when?** | Each Monday at 8:00, one for everything. No daily one, because "While you were away" does that | None |
@@ -216,7 +216,7 @@ docs/notes/stage-9b-trial.md, docs/notes/stage-9b-results.md
 - [ ] **Step 6: Commit.** `git commit -m "docs: draw automation and reports, and record the trial"`
 
 ### Task 2: Core: automations, by event and by the clock
-**Files:** Create: `crates/core/src/{automations,rule_trial,recipes}.rs`, `NNNN_automations.sql`. Modify: `rules.rs`, `rule_effects.rs`, `store.rs` (`tick`), `inbox.rs`, `crates/wire/src/rule.rs`. Test: `crates/core/tests/{automations,rule_trial}.rs`. **Waits for:** 9a's Tasks 4, 9 and 12
+**Files:** Create: `crates/core/src/{automations,rule_trial,recipes}.rs`, `NNNN_automations.sql`. Modify: `rules.rs`, `rule_effects.rs`, `store.rs` (`tick`), `inbox.rs`, `crates/wire/src/rule.rs`. Test: `crates/core/tests/{automations,rule_trial}.rs`. **Waits for:** 9a's Tasks 4, 9 and 12, stage 4's Task 5 (`FilterBy` in Rust, and `cases.json`)
 
 **Interfaces. Produces:**
 ```rust
@@ -287,8 +287,8 @@ the_four_recipes_that_file_nothing_are_valid_and_off()
 **Interfaces. Produces:**
 ```rust
 pub enum Until { Taken, Done }
-pub struct Target { pub id: i64, pub team: Option<String>, pub until: Until, pub only_if: Filter, pub since: Since, pub minutes: u32, pub position: i64, pub on: bool }     // 0 minutes: these have none
-pub enum Since { ItFits, Filed }
+pub struct Target { pub id: i64, pub team: Option<String>, pub until: Until, pub only_if: Filter, pub since: TargetSince, pub minutes: u32, pub position: i64, pub on: bool }     // 0 minutes: these have none
+pub enum TargetSince { ItFits, Filed }
 pub enum TargetState { Runs { due: Ms }, Near { due: Ms }, Missed { since: Ms }, Met { took: Ms }, MetLate { took: Ms, by: Ms } }                      // Near: the last quarter, at most a day
 IssueRow.targets: Vec<(Until, TargetState)>;  OwnerOp::{SaveTarget, SetTargetByHand { id, until, due: Option<Ms> }}
 // targets(…, trashed_at)   issue_targets(id, issue_id, target_id NULL, until, from_at, due_at, ended_at, how)
@@ -445,7 +445,7 @@ a_release_name_from_outside_is_text();  it_stays_within_githubs_share();  nothin
 ### Task 19: Automations that start an agent (after 6b and 12b, and a separate yes)
 **Files:** Modify: `rule_effects.rs`, `crates/server/src/runner.rs` (12b), `screens/automations/`. Create: `NNNN_runs.sql`. Test: `crates/core/tests/runs.rs`, `crates/server/tests/automation_runs.rs` with the stand-in programs
 
-**Interfaces. Produces:** `Effect::Start { crew: i64, template: i64, limits: RunLimits }`; `RunLimits { a_day: Option<u32>, at_once: u32, plan_below: u8, minutes: Option<u32>, may_change: MayChange }`, `enum MayChange { ItsIssue, ItsProject, WhatItsAgentMay }`, with 3, 1, 60 percent, 60 minutes and the first filled in, and `None` for "No end" (`plan_below` calls stage 1b's `may_begin` with `share: plan_below`: every covering `Holds::Together` allowance must pass by itself, never hidden behind an average or `room_for_time_left`, and `Holds::After` paid allowances count only if turned on for the account and never act as an extra limit on included ones); a number for all of them together (10 a day at first). The core only says that a run is due (`runs_due`); the server's runner starts it, by the same single way as a chat that works in a project.
+**Interfaces. Produces:** `Effect::Start { crew: i64, template: i64, limits: RunLimits }`; `RunLimits { a_day: Option<u32>, at_once: u32, plan_below: u8, minutes: Option<u32>, may_change: MayChange }`, `enum MayChange { ItsIssue, ItsProject, WhatItsAgentMay }`, with 3, 1, 60 percent, 60 minutes and the first filled in, and `None` for "No end" (`plan_below` calls stage 1b's `may_begin` with `share: plan_below`: every covering `AllowanceHolds::Together` allowance must pass by itself, never hidden behind an average or `room_for_time_left`, and `AllowanceHolds::After` paid allowances count only if turned on for the account and never act as an extra limit on included ones); a number for all of them together (10 a day at first). The core only says that a run is due (`runs_due`); the server's runner starts it, by the same single way as a chat that works in a project.
 - [ ] **Step 1: The threat model on one page,** and the owner reads it: who could set a run off, with what words, and what the run may do.
 - [ ] **Step 2: Write the failing tests:** `off_until_the_owner_says_yes_to_this_one` (in the pane that the app draws itself, 12b); `an_event_from_outside_never_starts_anything` (also not through an issue, a comment, a commit or another automation in between; somebody on "People you trust" isn't outside); `no_plan_reading_no_run`, and none above the limit; `never_on_paid_credits`, unless the account's setting says so, and no key in its environment that wasn't set for this project; `a_run_is_a_chat_in_a_worktree_with_claim_and_hooks`; `it_changes_only_what_it_may` (held by the core; a run by the clock has the issue that its template made); `it_asks_for_permission_like_any_other_and_waits_without_holding_anybody_up`; `pause_new_claims_stops_these_first`; `the_mac_slept_and_ten_were_due` (one, and it says so); `a_run_that_hangs_is_ended_and_leaves_a_handoff`; `two_starts_for_one_event_are_one`; `each_says_what_it_used_as_far_as_its_program_tells`.
 - [ ] **Step 3: Run, implement, run.** Expected: 12 passed. **It is attacked by a fresh agent. Then the owner's yes, for one automation, and a week of watching it.**
