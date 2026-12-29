@@ -12,7 +12,7 @@ use axum::body::{Body, to_bytes};
 use axum::extract::{ConnectInfo, Request};
 use axum::serve::Listener;
 use nonlinear_core::testing::Bench;
-use tokio::io::{AsyncRead, ReadBuf};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, sleep, timeout};
 use tower::ServiceExt;
@@ -120,7 +120,7 @@ fn a_window_gives_up_only_the_connections_that_it_does_not_use() {
         }
         let _answering = answering.then(|| link.answering());
         let what = (moved, answering, window);
-        assert_eq!(link.facts().can_go(), goes, "{what:?}");
+        assert_eq!(link.facts().can_go(false), goes, "{what:?}");
         // Never before those that nobody knows.
         assert!(!link.makes_way(), "{what:?}");
         assert_eq!(link.is_spare(), goes, "{what:?}");
@@ -274,6 +274,56 @@ async fn whoever_has_asked_is_not_cut_off_because_the_server_is_slow() {
     };
     assert_eq!(answers.iter().filter(good).count(), CONNECTIONS + 1);
     serving.abort();
+}
+
+/// The server looked, nothing was there yet, and then it stood still for a while, as a busy
+/// computer makes it. Meanwhile all of a call came. But the library only hears from the system
+/// that there is something to read when it has a moment for that, and until then it says that
+/// there is nothing. So a call that was sent whole was thrown away unread, and whoever had
+/// hung up by then never heard of it.
+#[tokio::test]
+async fn what_came_while_the_server_stood_still_is_read() {
+    // Silent for a moment, and for so long that it isn't young any more.
+    for still in [2 * SILENT, YOUNG + SILENT] {
+        let listener = listen(0).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut few = Few::new(listener, PATIENCE);
+        let mut other_end = TcpStream::connect(address).unwrap();
+        let (mut here, _) = few.accept().await;
+        assert!(timeout(SILENT / 10, read(&mut here)).await.is_err());
+        other_end.write_all(b"GET").unwrap();
+        drop(other_end);
+        // Everything here runs on one thread. So nobody hears from the system meanwhile.
+        std::thread::sleep(still);
+        assert!(here.link.makes_way());
+        assert_eq!(read(&mut here).await.unwrap(), 3, "still for {still:?}");
+    }
+}
+
+/// What lies there unread keeps nobody here who doesn't take their answers. The server reads
+/// nothing more from them before they do, so it would lie there for ever.
+#[tokio::test]
+async fn whoever_takes_no_answer_goes_although_they_have_said_more() {
+    let listener = listen(0).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut few = Few::new(listener, PATIENCE);
+    let mut other_end = TcpStream::connect(address).unwrap();
+    let (mut here, _) = few.accept().await;
+    let answer = vec![0; 64 * 1024];
+    let mut write = async || {
+        let write = poll_fn(|context| Pin::new(&mut here).poll_write(context, &answer));
+        timeout(SILENT, write).await
+    };
+    // Until nothing more fits between the two.
+    while let Ok(wrote) = write().await {
+        assert!(wrote.unwrap() > 0);
+    }
+    other_end.write_all(b"GET").unwrap();
+    here.stream.peek(&mut [0; 1]).await.unwrap();
+    sleep(2 * SILENT).await;
+    assert!(here.link.makes_way());
+    let flushed = poll_fn(|context| Pin::new(&mut here).poll_flush(context)).await;
+    assert_eq!(flushed.unwrap_err().kind(), ErrorKind::ConnectionAborted);
 }
 
 /// Asks how the server is, without a key, and waits for all of the answer. None comes on a
