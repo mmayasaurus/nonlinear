@@ -281,6 +281,8 @@ fn git_fetches_nothing_with_a_program_that_the_repository_names() {
 }
 
 /// The one in `/usr/bin` opens a window if there is nothing behind it.
+// Only a Mac has Apple's stand-in for git and xcode-select.
+#[cfg(target_os = "macos")]
 #[test]
 fn apples_git_is_only_started_if_its_tools_are_there() {
     let b = Bench::new();
@@ -322,6 +324,17 @@ fn apples_git_is_only_started_if_its_tools_are_there() {
         OsStr::new("/usr/bin"),
         Path::new(FINDS_TOOLS)
     ));
+}
+
+#[test]
+fn system_git_answers_for_a_real_repository() {
+    let b = Bench::new();
+    let git = Git {
+        program: Path::new("git"),
+        patience: LONG,
+        worktree: &b.tree(),
+    };
+    assert!(git.answers());
 }
 
 /// Whatever it is started with, it goes by nothing else.

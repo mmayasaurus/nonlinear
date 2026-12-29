@@ -293,17 +293,21 @@ fn a_file_that_may_not_be_changed_is_known_before() {
     mode(b.dir.path(), 0o755);
     assert!(may());
     // Locked in the Finder.
-    let lock = |word| {
-        let done = std::process::Command::new("/usr/bin/chflags")
-            .arg(word)
-            .arg(&b.file)
-            .status();
-        assert!(done.unwrap().success());
-    };
-    lock("uchg");
-    let locked = may();
-    lock("nouchg");
-    assert!(!locked);
+    #[cfg(target_os = "macos")]
+    {
+        // Only a Mac has the Finder's immutable flag (chflags uchg).
+        let lock = |word| {
+            let done = std::process::Command::new("/usr/bin/chflags")
+                .arg(word)
+                .arg(&b.file)
+                .status();
+            assert!(done.unwrap().success());
+        };
+        lock("uchg");
+        let locked = may();
+        lock("nouchg");
+        assert!(!locked);
+    }
 }
 
 #[test]

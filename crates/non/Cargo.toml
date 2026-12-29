@@ -26,6 +26,9 @@ tokio = { workspace = true, features = ["fs", "io-std", "rt"] }
 ureq = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, features = ["event"] }
+
 [dev-dependencies]
 # The tests start a real server in their own process. The program has neither.
 jiff = { workspace = true }
