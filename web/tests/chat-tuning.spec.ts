@@ -437,6 +437,23 @@ for (const by of ['the keys', 'the pointer']) {
   })
 }
 
+for (const [what, says] of [['Back to the model’s own', '64'], ['Careful', '0.2']] as const) {
+  test(`“${what}” lets go of a number outside its limits, and “Done” closes`, async ({ page }) => {
+    await openFine(page)
+    const isBack = what !== 'Careful'
+    const typed = page.getByRole('textbox', { name: isBack ? 'How many words to pick from, as a number' : 'Imagination, as a number' })
+    await typed.fill('5000')
+    await page.keyboard.press('Enter')
+    await expect(page.getByText(/^A number from/)).toBeVisible()
+    if (isBack) await press(page, what)
+    else await space(page, page.getByRole('radio', { name: what }))
+    await expect(page.getByText(/^A number from/)).toHaveCount(0)
+    await expect(typed).toHaveValue(says)
+    await press(page, 'Done')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+}
+
 test('Esc says the limits of a number once, and then it closes', async ({ page }) => {
   await openFine(page)
   await page.getByRole('textbox', { name: 'Imagination, as a number' }).fill('3')

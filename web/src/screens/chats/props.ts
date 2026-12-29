@@ -65,8 +65,9 @@ export interface ChatDoes {
       changed before `page.tuning` says so. `saving.money` is on its way as long as the Mac asks,
       and has the reason if nothing came of it. */
   onMoney: (name: string, isOn: boolean) => void
-  /** This chat goes on with another model. */
-  onOtherModel: (model: ModelView) => void
+  /** This chat goes on with another model. As `onTune`, it comes only while no other one is on its
+      way: of several models that are picked one after the other, the last one goes out. */
+  onOtherModel: (model: ModelView, then: () => void) => void
   /** Another chat begins with this one so far, with another model. `along`: what stands in the
       line here is sent there as its first message, and goes out of this one with `then`. The
       files are told by their `key`. */

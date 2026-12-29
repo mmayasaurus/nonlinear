@@ -213,9 +213,9 @@ function All({ place }: { place: string }) {
         did('money', { setting, isOn })
         sends(id, 'money', () => { change(id, (it) => ({ ...it, page: { ...it.page, tuning: { ...it.page.tuning, [setting]: isOn } } })) })
       },
-      onOtherModel: (model) => {
+      onOtherModel: (model, then) => {
         did('model', model.id)
-        sends(id, 'model', () => { change(id, (it) => ({ ...it, page: { ...it.page, tuning: {}, chat: { ...it.page.chat, model: model.name, place: model.place, state: 'quiet' } } })) })
+        sends(id, 'model', () => { then(); change(id, (it) => ({ ...it, page: { ...it.page, tuning: {}, chat: { ...it.page.chat, model: model.name, place: model.place, state: 'quiet' } } })) })
       },
       onAskToo: (model, along, then) => {
         const files = now.files.filter(({ key }) => along?.files.includes(key))

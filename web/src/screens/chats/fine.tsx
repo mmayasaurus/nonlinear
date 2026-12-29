@@ -37,6 +37,9 @@ export function Fine({ model, more, tuner, saving, onUsual, onMoney, onClose, re
   const sets = more?.sets ?? []
   /** The line that says it can be out of sight. */
   const atLine = free.map(plainSetting).find(({ name }) => lines.noTo(name) !== undefined)
+  /** How often a line began anew: it lets go of a number that was typed and isn't one yet. */
+  const [anew, setAnew] = useState<Record<string, number>>({})
+  const letGo = (names: readonly string[]) => { setAnew((now) => ({ ...now, ...Object.fromEntries(names.map((one) => [one, (now[one] ?? 0) + 1])) })) }
   const rows = useRef<HTMLUListElement>(null)
   /** What was typed and can't be used isn't let go without a word: its line has said why. */
   const leave = () => {
@@ -61,7 +64,10 @@ export function Fine({ model, more, tuner, saving, onUsual, onMoney, onClose, re
       }
       actions={
         <>
-          <Button onPress={() => { begin({}) }}>Back to the model’s own</Button>
+          <Button onPress={() => {
+            letGo(free.map((one) => plainSetting(one).name))
+            begin({})
+          }}>Back to the model’s own</Button>
           <Button isPending={saving.usual?.isSaving ?? false} onPress={() => {
             const now = besidesMoney(tuning, more)
             onUsual(now, () => { setUsual(now) })
@@ -83,15 +89,16 @@ export function Fine({ model, more, tuner, saving, onUsual, onMoney, onClose, re
             value={setOf(free, tuning, sets)?.id ?? OWN}
             onChange={(id) => {
               const one = sets.find((of) => of.id === id)
-              if (one) change(one.tuning)
+              if (!one) return
+              letGo(Object.keys(one.tuning))
+              change(one.tuning)
             }}
           />
         </div>
       )}
       <ul ref={rows}>
         {free.map(plainSetting).map((setting) => (
-          // A field forgets what was typed in it when a set changes its number.
-          <SettingRow key={setting.name} setting={setting} tuning={tuning} lines={lines} onChange={(name, value) => { change({ [name]: value }) }} />
+          <SettingRow key={`${setting.name} ${String(anew[setting.name] ?? 0)}`} setting={setting} tuning={tuning} lines={lines} onChange={(name, value) => { change({ [name]: value }) }} />
         ))}
       </ul>
       {money.length > 0 && <Money settings={money} tuning={tuning} onMoney={onMoney} asking={saving.money} />}

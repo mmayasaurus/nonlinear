@@ -13,6 +13,7 @@ import { Title } from '../../parts/title.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
+import type { ModelView } from '../../wire/ModelView.ts'
 import { taken } from '../files/drop.tsx'
 import { Fine } from './fine.tsx'
 import { useFollowing } from './following.ts'
@@ -26,8 +27,15 @@ import { NOT_KEPT, paidNow, REAL_MONEY, Tune } from './tune.tsx'
 import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
 import { chatName, isBusy, issueFrom, modelOf, placeIcon, placeName } from './words.ts'
+import { useWish } from './wish.ts'
 import { whyHeld, Write } from './write.tsx'
 import './chat.css'
+
+/** Of a model there is nothing left after a no but the one that was chosen since. */
+const aModel = {
+  isSame: (one: ModelView | undefined, other: ModelView | undefined) => one?.id === other?.id,
+  sinceThen: (has: ModelView | undefined, refused: ModelView | undefined, now: ModelView | undefined) => (now?.id === refused?.id ? has : now),
+}
 
 /** One chat. It fills what it stands in, from 320 pixels on, and several of them can stand on one
     page: nothing in it is there only once. */
@@ -54,6 +62,9 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const last = said.at(-1)
   const words = textOf(writing, WORDS)
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
+  const other = useWish(aModel, model, String(chat.id), saving.model, (one, then) => { if (one) does.onOtherModel(one, then) })
+  /** Another model that the server doesn't have yet. */
+  const chosen = other.isSettled ? undefined : other.now
   const tuner = useTuner(page, about, writing, saving.tune, does.onTune)
   const paid = paidNow(model, about, page.tuning)
   /** The small windows say it themselves as long as they are open. */
@@ -66,6 +77,8 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
     ['Not asked.', saving.ask_too?.refused],
     ['Not in the trash.', saving.trash?.refused],
   ]
+  /** Each of these begins a chat of its own, so none may take the place of another. */
+  const whyNotNow = opens === 'goes_on' ? undefined : saving.ask_too?.isSaving ? 'Not before the last one has begun' : opens === 'sees' ? whyHeld(files) : undefined
   /** Nothing has answered here yet, so it stands in the middle. */
   const isFirstStart = chat.state === 'starts' && !moreOfChat?.line && !said.some(({ by }) => by === 'model')
 
@@ -226,14 +239,15 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
         <OtherModel
           what={opens}
           {...{ models, accounts, more }}
-          off={off ?? (opens === 'sees' ? whyHeld(files) : undefined)}
+          off={off ?? whyNotNow}
           {...(opens === 'sees' && { along: goAlong(words, files) })}
-          last={chat}
+          last={opens === 'goes_on' && chosen ? { place: chosen.place, model: chosen.name } : chat}
+          isChosen={chosen !== undefined}
           onSignIn={does.onSignIn}
-          onPick={(chosen) => {
-            if (opens === 'goes_on') does.onOtherModel(chosen)
-            else if (opens === 'too') does.onAskToo(chosen, null, () => undefined)
-            else does.onAskToo(chosen, { words, files: files.map(({ key }) => key) }, () => { writing.takeOut(WORDS, words) })
+          onPick={(one) => {
+            if (opens === 'goes_on') other.want(() => one)
+            else if (opens === 'too') does.onAskToo(one, null, () => undefined)
+            else does.onAskToo(one, { words, files: files.map(({ key }) => key) }, () => { writing.takeOut(WORDS, words) })
             setOpens(null)
           }}
           onClose={() => { setOpens(null) }}
@@ -304,23 +318,41 @@ function Name({ name, writing, saving, off, returnTo, onRename, onDone }: NamePr
   const box = useGoesAway<HTMLDivElement>(returnTo, () => true)
   /** Esc ends it, and then the field loses the focus as well. */
   const isOver = useRef(false)
+  /** What the server took from here. `name` can come a moment later. */
+  const taken = useRef<string | null>(null)
+  /** It was written on while the last one was on its way, and then left. */
+  const [waits, setWaits] = useState(false)
+  const isSaving = saving.rename?.isSaving ?? false
   const isDone = isSent && writing.drafts[NAME] === undefined
   const end = useEffectEvent(onDone)
   useEffect(() => {
     if (isDone) end()
   }, [isDone])
   const save = () => {
-    if (isOver.current || saving.rename?.isSaving || off !== undefined) return
+    if (isOver.current || off !== undefined) return
+    if (isSaving) {
+      setWaits(!isSent)
+      return
+    }
+    setWaits(false)
     const to = text.trim()
-    if (to === name || (to === '' && name === '')) {
+    if (to === (taken.current ?? name)) {
       isOver.current = true
       writing.throwAway(NAME)
       onDone()
       return
     }
     setSent(true)
-    onRename(to, () => { writing.putAway(NAME, text) })
+    onRename(to, () => {
+      taken.current = to
+      writing.putAway(NAME, text)
+    })
   }
+  const saveNow = useEffectEvent(save)
+  const isNext = waits && !isSaving
+  useEffect(() => {
+    if (isNext) queueMicrotask(saveNow)
+  }, [isNext])
   return (
     <div ref={box} className="chat-naming">
       <Field
@@ -335,6 +367,7 @@ function Name({ name, writing, saving, off, returnTo, onRename, onDone }: NamePr
         value={text}
         onChange={(now) => {
           setSent(false)
+          setWaits(false)
           writing.write(NAME, now)
         }}
         onBlur={save}

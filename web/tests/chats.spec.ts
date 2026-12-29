@@ -738,6 +738,27 @@ test('what is written on in the name after Enter stays, and Esc ends it for good
   expect(await did(page)).toEqual([['rename', 'Who wins'], ['rename', 'Who wins in the end']])
 })
 
+for (const [how, no] of [['a yes', undefined], ['a no', 'The disk is full.']] as const) {
+  test(`a name that is written on after Enter is saved by leaving it: after ${how}`, async ({ page }) => {
+    await open(page, 'chats/second', { wait: '1' })
+    await choose(page, 'A second opinion', 'Rename')
+    const name = page.getByRole('textbox', { name: 'Name of this chat' })
+    await expect(name).toBeFocused()
+    await page.keyboard.type('Who wins')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type(' in the end')
+    await field(page).focus()
+    await page.keyboard.type('Hello')
+    await answer(page, no)
+    await expect.poll(() => did(page)).toEqual([['rename', 'Who wins'], ['rename', 'Who wins in the end']])
+    await answer(page)
+    await expect(page.getByRole('heading', { name: 'Who wins in the end' })).toBeVisible()
+    await expect(name).toHaveCount(0)
+    await expect(field(page)).toBeFocused()
+    await expect(field(page)).toHaveValue('Hello')
+  })
+}
+
 // ---------------------------------------------------------------- Finding one
 
 test('a chat is found by its words, and Enter opens it', async ({ page }) => {
@@ -761,6 +782,78 @@ test('each chat has the sign of where its model runs', async ({ page }) => {
   const [cloud, here, computer, company] = [await sign('A second opinion'), await sign('Warm grays'), await sign('Release checklist'), await sign('What the cloud costs')]
   expect(company).toBe(cloud)
   expect(new Set([cloud, here, computer]).size).toBe(3)
+})
+
+/** Opens the list from the menu of the small window, and picks a model by its name. */
+const goOnWith = async (page: Page, name: string) => {
+  await press(page, /^Model: /)
+  await press(page, /Choose another model$/)
+  const list = page.getByRole('dialog', { name: 'Go on with another model' })
+  await expect(which(page)).toBeFocused()
+  await which(page).fill(name)
+  await expect(list.getByRole('option')).not.toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(list).toHaveCount(0)
+}
+
+test('of two models picked one after the other the last one counts', async ({ page }) => {
+  await open(page, 'chats/code', { wait: '1' })
+  await goOnWith(page, 'Astra')
+  await goOnWith(page, 'Gemma')
+  expect(await did(page)).toEqual([['model', 5]])
+  await answer(page)
+  await expect.poll(() => did(page)).toEqual([['model', 5], ['model', 6]])
+  await answer(page)
+  await expect(button(page, /^Model: Gemma 27B/)).toBeVisible()
+  expect(await did(page)).toHaveLength(2)
+})
+
+test('the model that a chat had can be picked again while another one is on its way', async ({ page }) => {
+  await open(page, 'chats/code', { wait: '1' })
+  await goOnWith(page, 'Astra')
+  await press(page, /^Model: /)
+  await press(page, /Choose another model$/)
+  const list = page.getByRole('dialog', { name: 'Go on with another model' })
+  await list.getByRole('option').filter({ hasText: 'Astra' }).click()
+  const go = button(page, 'Go on with GPT-6.3-Astra')
+  await go.focus()
+  await expect(page.getByRole('tooltip')).toHaveText('It is chosen already')
+  await list.getByRole('option').filter({ hasText: 'Opus 5.6' }).first().click()
+  await press(page, 'Go on with Opus 5.6')
+  await answer(page)
+  await expect.poll(() => did(page)).toEqual([['model', 5], ['model', 1]])
+  await answer(page)
+  await expect(button(page, /^Model: Opus 5.6/)).toBeVisible()
+})
+
+test('after a no to the first model the last one still goes out', async ({ page }) => {
+  await open(page, 'chats/code', { wait: '1' })
+  await goOnWith(page, 'Astra')
+  await goOnWith(page, 'Gemma')
+  await answer(page, 'It isn’t on the list.')
+  await expect.poll(() => did(page)).toEqual([['model', 5], ['model', 6]])
+  await answer(page, 'The disk is full.')
+  await expect(page.getByText('It stays with this model. The disk is full.')).toBeInViewport({ ratio: 1 })
+  expect(await did(page)).toHaveLength(2)
+})
+
+test('while one chat with another model begins, the list says why no second one can', async ({ page }) => {
+  await open(page, 'chats/second', { wait: '1' })
+  for (const isFirst of [true, false]) {
+    await choose(page, 'A second opinion', 'Ask another model too…')
+    await expect(which(page)).toBeFocused()
+    await which(page).fill('gemma')
+    await expect(page.getByRole('option')).toHaveCount(1)
+    await page.keyboard.press('Enter')
+    if (isFirst) await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+  expect(await did(page)).toHaveLength(1)
+  await button(page, 'Ask Gemma 27B too').focus()
+  await expect(page.getByRole('tooltip')).toHaveText('Not before the last one has begun')
+  await answer(page)
+  await button(page, 'Ask Gemma 27B too').focus()
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toHaveLength(2)
 })
 
 test('“Go on with another model” begins on another one, and the chat’s own says why it is off', async ({ page }) => {

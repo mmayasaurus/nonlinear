@@ -110,6 +110,8 @@ interface OtherModelProps extends PickProps {
   /** `goes_on`: this chat, with another model. `too`: a chat of its own that begins with this
       one. `sees`: the same, with a model that sees pictures. */
   what: 'goes_on' | 'too' | 'sees'
+  /** For `goes_on`: `last` is only chosen yet, and the chat doesn't have it. */
+  isChosen?: boolean
   /** What stands in the line and goes along, for `sees`: "What you wrote and the picture go along." */
   along?: string
   onPick: (model: ModelView) => void
@@ -122,7 +124,7 @@ const others = {
 }
 
 /** Another model for a chat that is there. */
-export function OtherModel({ what, along, onPick, ...pick }: OtherModelProps) {
+export function OtherModel({ what, isChosen = false, along, onPick, ...pick }: OtherModelProps) {
   const { title: name, says, verb } = others[what]
   const { last, models, more = {} } = pick
   const own = last && modelOf(last, models)?.id
@@ -133,11 +135,11 @@ export function OtherModel({ what, along, onPick, ...pick }: OtherModelProps) {
       label={name}
       verb={(model) => verb(model.name)}
       onPick={onPick}
-      lastIs="This chat’s"
+      lastIs={what === 'goes_on' && isChosen ? 'Chosen' : 'This chat’s'}
       {...(what === 'goes_on' && {
         // Its own model may be the one that can't go on.
         beginsOn: ({ id }: ModelView) => id !== own,
-        whyNot: ({ id }: ModelView) => (id === own ? 'This chat has it already' : undefined),
+        whyNot: ({ id }: ModelView) => (id !== own ? undefined : isChosen ? 'It is chosen already' : 'This chat has it already'),
       })}
       {...(what === 'sees' && {
         beginsOn: (model: ModelView) => sees(model) === true,

@@ -3,7 +3,7 @@ import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { MoreOfModel } from './not-in-wire.ts'
 import { INSTRUCTIONS, lineDraft, type ChatDoes } from './props.ts'
-import { useWish } from './wish.ts'
+import { settings, useWish } from './wish.ts'
 import { besidesMoney, onlyMoney } from './words.ts'
 
 /** What is typed into the free lines of a model. It is a draft until the server has it, and a no
@@ -22,7 +22,7 @@ export function useTuner(page: ChatPage, more: MoreOfModel | undefined, writing:
   const money = onlyMoney(page.tuning, more)
   const has = { tuning: besidesMoney(page.tuning, more), instructions: page.instructions }
   const of = `${JSON.stringify(page.chat.place)} ${page.chat.model}`
-  const { no, want, letGo, isSettled, ...now } = useWish(has, of, saving, (set, then) => {
+  const { no, want, letGo, isSettled, now } = useWish(settings, has, of, saving, (set, then) => {
     onTune({ ...set.tuning, ...money }, set.instructions, () => {
       // Whoever has written on meanwhile keeps that.
       writing.putAway(INSTRUCTIONS, set.instructions)
@@ -32,7 +32,7 @@ export function useTuner(page: ChatPage, more: MoreOfModel | undefined, writing:
       then()
     })
   })
-  const change = (some: Tuning) => { want(({ tuning }) => ({ tuning: { ...tuning, ...besidesMoney(some, more) } })) }
+  const change = (some: Tuning) => { want(({ tuning, instructions }) => ({ instructions, tuning: { ...tuning, ...besidesMoney(some, more) } })) }
   const lines: Lines = {
     textOf: (name) => writing.drafts[lineDraft(name)]?.text,
     noTo: (name) => (no && typeof no.about.tuning[name] === 'string' && no.about.tuning[name] !== has.tuning[name] ? no.says : undefined),
@@ -62,9 +62,9 @@ export function useTuner(page: ChatPage, more: MoreOfModel | undefined, writing:
     /** All of it anew, without what was typed into the lines. */
     begin: (tuning: Tuning) => {
       for (const name of Object.keys(writing.drafts)) if (name.startsWith(lineDraft(''))) writing.throwAway(name)
-      want(() => ({ tuning: besidesMoney(tuning, more) }))
+      want(({ instructions }) => ({ instructions, tuning: besidesMoney(tuning, more) }))
     },
-    say: (instructions: string) => { want(() => ({ instructions })) },
+    say: (instructions: string) => { want(({ tuning }) => ({ tuning, instructions })) },
   }
 }
 export type Tuner = ReturnType<typeof useTuner>
