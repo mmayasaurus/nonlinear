@@ -1,4 +1,5 @@
 import { later } from '../../parts/days.ts'
+import { listed } from '../../parts/listed.ts'
 import { whoName } from '../issues/words.tsx'
 import type { Every, Repeat, RepeatDraft } from '../planning/made-of.ts'
 import { ordinal, shortOrdinal, weekdayName } from '../planning/words.ts'
@@ -10,9 +11,6 @@ const dates = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', 
 
 /** "8:00 AM" */
 export const timeWords = (at: string) => times.format(new Date(`1970-01-01T${at}Z`))
-
-/** "agent-a, agent-b and agent-c" */
-export const listed = (words: readonly string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1) ?? ''}`)
 
 const isWorkWeek = (days: readonly number[]) => days.length === 5 && !days.includes(0) && !days.includes(6)
 

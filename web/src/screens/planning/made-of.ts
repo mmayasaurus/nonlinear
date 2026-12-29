@@ -267,3 +267,27 @@ export interface Repeating extends RepeatDraft {
   open: { id: string; since: string } | null
   is_template_in_trash: boolean
 }
+
+/** What of a team's Triage is set in its settings. The piece for Triage has a longer type with the same names. */
+export interface TeamTriage {
+  on: boolean
+  /** What agents file on their own waits there. */
+  agents_wait: boolean
+  /** Somebody of the crew who may sort it, too. */
+  sorted_by: string | null
+}
+
+/** A weekday from 0, Sunday, to 6. */
+export interface CycleSettings {
+  on: boolean
+  /** 1 to 8. */
+  weeks: number
+  weekday: number
+  /** The weeks between two cycles. */
+  rest_weeks: number
+  /** How many are there before they begin. */
+  ahead: number
+  /** What begins or gets done without a cycle joins the one that runs. */
+  adds_begun: boolean
+  adds_done: boolean
+}

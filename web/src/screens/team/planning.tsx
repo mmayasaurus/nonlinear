@@ -1,0 +1,250 @@
+import { useState, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { Button } from '../../parts/button.tsx'
+import { Leads } from '../../parts/link.tsx'
+import { number } from '../../parts/number.ts'
+import { Picker } from '../../parts/picker.tsx'
+import { Popup } from '../../parts/popup.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { Segments } from '../../parts/segments.tsx'
+import { Settings, SettingsLine } from '../../parts/settings.tsx'
+import { Switch } from '../../parts/tick.tsx'
+import type { CrewView } from '../../wire/CrewView.ts'
+import { sizeName, stepsOf } from '../estimates/scale.ts'
+import { Steps } from '../estimates/size.tsx'
+import { useSending } from '../panes/sending.tsx'
+import type { CycleSettings, Estimates, Scale, TeamTriage } from '../planning/made-of.ts'
+import { AboutCycles } from '../planning/pieces.tsx'
+import { weekdayName } from '../planning/words.ts'
+import { About } from '../said/about.tsx'
+import { MoreOptions } from './step.tsx'
+import './planning.css'
+
+/** What else a team has, each on a page of its own. Without it there is no such page yet. */
+export interface TeamMore {
+  templates?: { count: number; for_agents: number; href: string }
+  rules?: { count: number; turned_off: number; href: string }
+  repeats?: { count: number; href: string }
+  claim?: { quiet_minutes: number; href: string }
+  trash?: { href: string }
+}
+
+export interface TeamPlanningProps {
+  /** Each of the three has a line as soon as the core has it. */
+  triage?: TeamTriage
+  estimates?: Estimates
+  cycles?: CycleSettings
+  more: TeamMore
+  crew: readonly Pick<CrewView, 'name' | 'portrait'>[]
+  /** Each is saved at once. `from` is what stood there. It is kept once the server has it, and breaks with
+      the server's sentence if that says no. */
+  onTriage: (to: TeamTriage, from: TeamTriage) => Promise<unknown>
+  onEstimates: (to: Estimates, from: Estimates) => Promise<unknown>
+  onCycles: (to: CycleSettings, from: CycleSettings) => Promise<unknown>
+  off?: string | undefined
+}
+
+/** The first page of a team's settings: the names at the left, and what they are set to beside them. */
+export function TeamGeneral({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="team-general"><Settings label={label}>{children}</Settings></div>
+}
+
+/** The lines that planning adds to it: Triage, estimates, cycles, and the way to what else there is. */
+export function TeamPlanning({ triage, estimates, cycles, more, crew, onTriage, onEstimates, onCycles, off }: TeamPlanningProps) {
+  return (
+    <>
+      {triage && <TriageLine value={triage} onChange={onTriage} {...{ crew, off }} />}
+      {estimates && <EstimatesLine value={estimates} onChange={onEstimates} off={off} />}
+      {cycles && <CyclesLine value={cycles} onChange={onCycles} off={off} />}
+      <More {...more} />
+    </>
+  )
+}
+
+interface LineProps<V> {
+  value: V
+  onChange: (to: V, from: V) => Promise<unknown>
+  off: string | undefined
+}
+
+/** What is chosen shows at once. A second choice right after the first one goes on from there. */
+function useSet<V extends object>({ value, onChange }: Pick<LineProps<V>, 'value' | 'onChange'>) {
+  const [last, setLast] = useState(value)
+  const { send, stateOf } = useSending()
+  const { isSending, problem } = stateOf('set')
+  const now = isSending ? last : value
+  const set = (more: Partial<V>) => {
+    const to = { ...now, ...more }
+    setLast(to)
+    send('set', async () => { await onChange(to, now) }, undefined, true)
+  }
+  return { now, set, no: <Refused what="Not changed.">{problem}</Refused> }
+}
+
+const Row = ({ children }: { children: ReactNode }) => <div className="team-row">{children}</div>
+
+function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'>) {
+  const { now: { on, agents_wait, sorted_by }, set, no } = useSet(of)
+  const [isChoosing, setChoosing] = useState(false)
+  const isShared = sorted_by !== null || isChoosing
+  return (
+    <SettingsLine name="Triage">
+      <div role="group" aria-label="Triage">
+        <Row><Switch label="On" off={off} isSelected={on} onChange={(to) => { set({ on: to }) }} /></Row>
+        {on && (
+          <>
+            <Row><Switch label="What agents find waits there first" off={off} isSelected={agents_wait} onChange={(to) => { set({ agents_wait: to }) }} /></Row>
+            <Row>
+              <span className="team-word">Who sorts it</span>
+              <Segments
+                label="Who sorts it"
+                off={off}
+                choices={[{ id: 'me', name: 'Only me' }, { id: 'agent', name: isShared ? 'One agent, too' : 'One agent, too…' }]}
+                value={isShared ? 'agent' : 'me'}
+                onChange={(to) => {
+                  setChoosing(to === 'agent')
+                  if (to === 'me' && sorted_by !== null) set({ sorted_by: null })
+                }}
+              />
+              {isShared && (
+                <Picker
+                  label="Which agent"
+                  none="Choose one"
+                  caret
+                  off={off}
+                  choices={crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> }))}
+                  value={sorted_by}
+                  onChange={(name) => {
+                    setChoosing(false)
+                    set({ sorted_by: name })
+                  }}
+                />
+              )}
+            </Row>
+            {isShared && <p className="plan-quiet">It can take something in that you would have declined.</p>}
+          </>
+        )}
+        {no}
+      </div>
+    </SettingsLine>
+  )
+}
+
+const scales: readonly { id: Scale; name: string }[] = [
+  { id: 'off', name: 'Off' },
+  { id: 'fibonacci', name: '1 2 3 5 8' },
+  { id: 'doubling', name: '1 2 4 8 16' },
+  { id: 'even', name: '1 2 3 4 5' },
+  { id: 'shirts', name: 'XS to XL' },
+  { id: 'any', name: 'Any number' },
+]
+const NEVER = 'never'
+
+function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
+  const { now, set, no } = useSet(of)
+  const { scale, split_above } = now
+  // One that isn't a step of this scale stays what it is until somebody chooses another one.
+  const steps = [...new Set([...stepsOf({ ...now, longer: true }).map(({ value }) => value), ...(split_above === null ? [] : [split_above])])].sort((a, b) => a - b)
+  return (
+    <SettingsLine
+      name="Estimates"
+      beside={<About what="What an estimate is">An estimate says how big an issue is beside the others. It says nothing about hours.</About>}
+    >
+      <Segments label="Estimates" off={off} choices={scales} value={scale} onChange={(to) => { set({ scale: to }) }} />
+      {scale !== 'off' && (
+        <Row>
+          <span>Split an issue into parts first if it is above</span>
+          {scale === 'any' ? <AnySplit value={split_above} estimates={now} off={off} onChange={(to) => { set({ split_above: to }) }} /> : (
+            <Picker
+              label="Split it above"
+              none=""
+              caret
+              width={130}
+              off={off}
+              choices={[{ id: NEVER, name: 'Never' }, ...steps.map((value) => ({ id: String(value), name: sizeName(value, now) }))]}
+              value={split_above === null ? NEVER : String(split_above)}
+              onChange={(id) => { set({ split_above: id === NEVER ? null : Number(id) }) }}
+            />
+          )}
+        </Row>
+      )}
+      {no}
+    </SettingsLine>
+  )
+}
+
+/** With any number as an estimate, any number can be the one above which it is too big. */
+function AnySplit({ value, estimates, off, onChange }: { value: number | null; estimates: Estimates; off: string | undefined; onChange: (to: number | null) => void }) {
+  return (
+    <Popup label="Split it above" side="bottom start" width={260} button={<Button size="snug" off={off}><span className="unseen">Split it above: </span>{value === null ? 'Never' : sizeName(value, estimates)}<span className="picker-caret"><Icon name="chevron" size={12} color="mut" /></span></Button>}>
+      {(close) => {
+        const take = (to: number | null) => { onChange(to); close() }
+        return (
+          <div className="team-split">
+            <Steps label="Split it above" estimates={estimates} value={value} onChange={take} />
+            <Button look="quiet" size="small" onPress={() => { take(null) }}>Never</Button>
+          </div>
+        )
+      }}
+    </Popup>
+  )
+}
+
+const weeks = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ id, name: id === 1 ? '1 week' : `${String(id)} weeks` }))
+const weekdays = [0, 1, 2, 3, 4, 5, 6].map((id) => ({ id, name: weekdayName(id) }))
+
+function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
+  const { now, set, no } = useSet(of)
+  return (
+    <SettingsLine name="Cycles" beside={<AboutCycles />}>
+      <div role="group" aria-label="Cycles">
+        <Row><Switch label="On" off={off} isSelected={now.on} onChange={(on) => { set({ on }) }} /></Row>
+        {now.on && (
+          <Row>
+            <span>Each one takes</span>
+            <Picker label="How long each one takes" none="" caret width={150} off={off} choices={weeks} value={now.weeks} onChange={(to) => { set({ weeks: to }) }} />
+            <span>and begins on a</span>
+            <Picker label="The day on which it begins" none="" caret width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
+          </Row>
+        )}
+        {no}
+      </div>
+    </SettingsLine>
+  )
+}
+
+/** "6, one of them for your agents" */
+const templatesSaid = (count: number, forAgents: number) => `${number(count)}${forAgents === 0 ? '' : forAgents === count ? ', for your agents' : `, ${forAgents === 1 ? 'one' : number(forAgents)} of them for your agents`}`
+
+function More({ templates, rules, repeats, claim, trash }: TeamMore) {
+  const all: { name: string; says: ReactNode; href: string }[] = [
+    ...(templates ? [{ name: 'Templates', says: templatesSaid(templates.count, templates.for_agents), href: templates.href }] : []),
+    ...(rules ? [{
+      name: 'Triage rules',
+      says: <>{number(rules.count)}{rules.turned_off > 0 && <> · <strong className="team-wrong">{rules.turned_off === 1 ? '1 is' : `${number(rules.turned_off)} are`} turned off</strong></>}</>,
+      href: rules.href,
+    }] : []),
+    ...(repeats ? [{ name: 'Recurring issues', says: number(repeats.count), href: repeats.href }] : []),
+    ...(claim ? [{ name: 'A claim ends after', says: `${number(claim.quiet_minutes)} quiet ${claim.quiet_minutes === 1 ? 'minute' : 'minutes'}`, href: claim.href }] : []),
+    ...(trash ? [{ name: 'Trash', says: 'Put this team in the trash…', href: trash.href }] : []),
+  ]
+  if (all.length === 0) return null
+  return (
+    <li className="team-more">
+      <MoreOptions count={all.length} about="You don’t need these.">
+        <ul>
+          {all.map(({ name, says, href }) => (
+            <li key={name}>
+              <Leads href={href} className="team-more-line">
+                <strong>{name}</strong>
+                <span>{says}</span>
+                <Icon name="chevron" size={13} color="mut" />
+              </Leads>
+            </li>
+          ))}
+        </ul>
+      </MoreOptions>
+    </li>
+  )
+}

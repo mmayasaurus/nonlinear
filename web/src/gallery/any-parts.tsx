@@ -303,6 +303,7 @@ export const places: Record<string, Words> = {
   'Settings, what it is for': (text) => settings(<SettingsLine name="One" />, { intro: text }),
   'Settings, foot': (text) => settings(<SettingsLine name="One" />, { foot: text }),
   'SettingsLine, name': (text) => settings(<SettingsLine name={text} />),
+  'SettingsLine, beside its name': (text) => settings(<SettingsLine name="One" beside={text} />),
   'SettingsLine, how it is': (text) => settings(<SettingsLine name="One" state={text} />),
   'SettingsLine, words': (text) => settings(<SettingsLine name="One">{text}</SettingsLine>),
   'SettingsLine, what to do': (text) => settings(<SettingsLine name="One" action={text} />),

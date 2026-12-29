@@ -7,6 +7,7 @@ import { Segments } from '../../parts/segments.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { whoName } from '../issues/words.tsx'
+import { About } from '../said/about.tsx'
 import type { Health, HealthSaid, Scope, Which } from './made-of.ts'
 import { healthName } from './words.ts'
 import '../team/step.css'
@@ -78,6 +79,14 @@ export function Ways<K extends string>({ label, ways, way, onWay }: WaysProps<K>
     <div className="plan-ways">
       <Segments label={label} size="medium" choices={ways} value={way} onChange={onWay} />
     </div>
+  )
+}
+
+export function AboutCycles() {
+  return (
+    <About what="What a cycle is">
+      A cycle is a short time with a beginning and an end. You choose what you want to see done by then. What isn’t done moves on to the next one.
+    </About>
   )
 }
 
