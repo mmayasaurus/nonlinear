@@ -200,8 +200,17 @@ jobs:
       # Playwright cuts its list of tests once, in the middle. The tests of the look stand one after
       # the other there and take longest, so they are cut by themselves.
       - run: npm run e2e -- look.spec --shard="$SHARD/$SHARDS"
+      # Each run empties its folder first, so this one has its own inside of the other.
       - if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
-        run: npx playwright test --grep-invert look.spec --shard="$SHARD/$SHARDS"
+        run: npx playwright test --grep-invert look.spec --shard="$SHARD/$SHARDS" --output test-results/rest
+      # What a failed test left, with its trace: `npx playwright show-trace <the trace.zip>`.
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ github.job }}-${{ env.SHARD }}-try-${{ github.run_attempt }}
+          path: web/test-results
+          if-no-files-found: ignore
+          retention-days: 5
 
   mac:
     needs: guards
@@ -363,6 +372,14 @@ jobs:
       - run: npm run build && npx vite build --mode gallery
       - run: ../scripts/install-webkit.sh
       - run: npx playwright test look.spec texts.spec
+      # What a failed test left, with its trace: `npx playwright show-trace <the trace.zip>`.
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: look-try-${{ github.run_attempt }}
+          path: web/test-results
+          if-no-files-found: ignore
+          retention-days: 5
 
   # On main, the whole Rust test suite and the whole browser suite still run on Macs.
   checks:
