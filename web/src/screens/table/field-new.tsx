@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useState } from 'react'
 import { Button as Handle } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { ToggleButton } from 'react-aria-components/ToggleButton'
@@ -125,14 +125,8 @@ export function FieldNew({ team, isOpen, onClose, draft, onDraft, taken, onAdd, 
 /** The choices, the best one first. They are moved by their grip, with the pointer or the keys. */
 function ChoiceLines({ draft, onDraft }: Pick<FieldNewProps, 'draft' | 'onDraft'>) {
   const { choices } = draft
-  const list = useRef<HTMLDivElement>(null)
-  /** The line that was just added gets the caret. */
-  const isNew = useRef(false)
-  useEffect(() => {
-    if (!isNew.current) return
-    isNew.current = false
-    ;[...(list.current?.querySelectorAll('input') ?? [])].at(-1)?.focus()
-  }, [choices.length])
+  /** The line that was just added gets the caret as soon as it is drawn. */
+  const [newest, setNewest] = useState<string | null>(null)
   const change = (key: string, more: Partial<FieldDraft['choices'][number]>) => {
     onDraft({ ...draft, choices: choices.map((one) => (one.key === key ? { ...one, ...more } : one)) })
   }
@@ -144,11 +138,12 @@ function ChoiceLines({ draft, onDraft }: Pick<FieldNewProps, 'draft' | 'onDraft'
     },
   })
   const another = () => {
-    isNew.current = true
-    onDraft(withChoice(draft))
+    const next = withChoice(draft)
+    setNewest(next.choices.at(-1)?.key ?? null)
+    onDraft(next)
   }
   return (
-    <div ref={list}>
+    <div>
       <p className="field-new-label" id="field-new-choices">The choices, best first</p>
       <div className="field-new-choices">
         {/* The fields in it keep the arrows and the letters: Tab goes from one thing to the next. */}
@@ -176,7 +171,7 @@ function ChoiceLines({ draft, onDraft }: Pick<FieldNewProps, 'draft' | 'onDraft'
                     if (name.trim() !== '') another()
                   }}
                 >
-                  <Field label="Name of the choice" hideLabel look="bare" placeholder="Name it" value={name} onChange={(to) => { change(key, { name: to }) }} />
+                  <Field label="Name of the choice" hideLabel look="bare" autoFocus={key === newest} placeholder="Name it" value={name} onChange={(to) => { change(key, { name: to }) }} />
                 </div>
                 <IconButton
                   icon="close" size={26} iconSize={14} label={`Take ${called} away`}

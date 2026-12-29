@@ -344,6 +344,18 @@ test('Enter goes down over the head of a group', async ({ page }) => {
   await isAt(page, 'TST-12 own 2')
 })
 
+test('the arrows stay in their column, also over the head of a group', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'TST-33', 'own 2')
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('button', { name: 'Fold In review' })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await isAt(page, 'TST-12 own 2')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await isAt(page, 'TST-33 own 2')
+})
+
 test('the arrows, Home and select-all are the field’s while somebody types, and a press beside it saves', async ({ page }) => {
   await open(page)
   await goTo(page, 'TST-14', 'title')
@@ -747,7 +759,10 @@ for (const mode of ['light', 'dark']) {
 
 test('a field with choices is made with the keys alone, and it is a column at once', async ({ page }) => {
   await open(page)
-  await page.getByRole('button', { name: 'Add a field' }).focus()
+  // Up over the head of the first group to the headings, and the last one is the button.
+  await goTo(page, 'TST-21', 'due')
+  for (const key of ['ArrowUp', 'ArrowUp', 'End']) await page.keyboard.press(key)
+  await expect(page.getByRole('button', { name: 'Add a field' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(field(page, 'What is it called?')).toBeFocused()
   const add = dialog(page).getByRole('button', { name: 'Add the field' })
@@ -767,7 +782,7 @@ test('a field with choices is made with the keys alone, and it is a column at on
   // The second one goes above the first with the keys of its grip.
   await dialog(page).getByRole('button', { name: 'Move Big' }).focus()
   await page.keyboard.press('Enter')
-  await page.keyboard.press('ArrowUp')
+  await expect(page.getByRole('button', { name: 'Insert between Small and Big' })).toBeFocused()
   await page.keyboard.press('ArrowUp')
   await page.keyboard.press('Enter')
   await expect.poll(() => named(page)).toEqual(['Big', 'Small'])

@@ -249,6 +249,16 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
               else onOpenIssue(its.row)
               return
             }
+            // The head of a group is one wide cell. Whoever goes on over it stays in their column.
+            const head = target instanceof Element ? target.closest<HTMLElement>('.table-group')?.dataset['key'] : undefined
+            const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+            const next = head !== undefined && step !== 0 && isPlainKey(event) ? lines[lines.findIndex(({ id }) => id === head) + step] : undefined
+            if (next && isIssue(next) && columns.some(({ id }) => id === atRef.current)) {
+              event.preventDefault()
+              event.stopPropagation()
+              go({ row: next.id, column: atRef.current })
+              return
+            }
             around.onKeyDownCapture(event)
           }}
           onKeyDown={around.onKeyDown}
