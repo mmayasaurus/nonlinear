@@ -4,6 +4,15 @@ import './clock.ts'
 import { expect, test } from 'vitest'
 import { run, tapeOf, usual, type How, type Tape } from './course.ts'
 
+/** All courses share one clock. One that ran out of time goes on by itself, and would turn that
+    clock under the next one and break it too. So each waits until the one before has ended. */
+let before: Promise<unknown> = Promise.resolve()
+function alone(...given: Parameters<typeof run>) {
+  const course = before.then(() => run(...given))
+  before = course.catch(() => undefined)
+  return course
+}
+
 /** Each kind of run, with seeds that once found something and some that never did. */
 const kinds: [name: string, how: Partial<How>, steps: number, seeds: number[]][] = [
   ['as usual', {}, 150, [1, 7, 13, 37, 42, 44, 47, 76, 118, 131, 460, 635, 773, 839, 993, 1300, 1435, 2963, 7161, 8845, 700349]],
@@ -15,13 +24,13 @@ const kinds: [name: string, how: Partial<How>, steps: number, seeds: number[]][]
 ]
 
 test('810215: a move leaves the discarded draft out of the field', { timeout: 120_000 }, async () => {
-  expect(await run(tapeOf(810215, 150))).toEqual([])
+  expect(await alone(tapeOf(810215, 150))).toEqual([])
 })
 
 for (const [name, how, steps, seeds] of kinds) {
   test(`random courses, ${name}: nothing is lost, nothing is there twice, nothing waits for ever`, { timeout: 120_000 }, async () => {
     for (const seed of seeds) {
-      const broken = await run(tapeOf(seed, steps), { ...usual, ...how })
+      const broken = await alone(tapeOf(seed, steps), { ...usual, ...how })
       expect(broken, `seed ${String(seed)}`).toEqual([])
     }
   })
@@ -120,6 +129,6 @@ const found: [name: string, how: Partial<How>, tape: Tape][] = [
 
 for (const [name, how, tape] of found) {
   test(`a course that was found: ${name}`, { timeout: 120_000 }, async () => {
-    expect(await run(tape, { ...usual, ...how })).toEqual([])
+    expect(await alone(tape, { ...usual, ...how })).toEqual([])
   })
 }
