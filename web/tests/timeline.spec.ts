@@ -162,8 +162,9 @@ test('a project that is finished, canceled or put in the trash while dragged is 
     window.plan.give({ projects: window.plan.projects.filter(({ id }) => id !== 1) })
   })
   await expect(bar(page, 'project 1')).toHaveCount(0)
-  await page.mouse.up()
+  // Before the pointer is let go: what comes up under it then may keep the release to itself.
   await expect(message(page)).toContainText('Claims and status isn’t here any more, so nothing was moved.')
+  await page.mouse.up()
   expect(await sent(page)).toEqual([])
 })
 

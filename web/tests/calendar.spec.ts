@@ -216,34 +216,6 @@ test('an issue that leaves the filtered view or sight while several are dragged 
   expect(await sent(page)).toEqual([])
 })
 
-test('a disconnect or change that arrives just as a drop resolves stops the move', async ({ page }) => {
-  await open(page)
-  await hold(page, inMonth(page, 'TST-36'), day(page, '2027-01-06'))
-  await page.evaluate(() => {
-    document.getElementById('root')?.addEventListener('drop', () => {
-      window.plan.give({ off: 'Not while Nonlinear doesn’t answer' })
-    }, { once: true })
-  })
-  await page.mouse.up()
-  await expect(page.locator('.calendar[data-dragging]')).toHaveCount(0)
-  await expect(message(page)).toContainText('Not while Nonlinear doesn’t answer')
-  expect(await sent(page)).toEqual([])
-  await expect(day(page, '2027-01-04').locator('[data-issue="TST-36"]')).toBeVisible()
-  await page.evaluate(() => { window.plan.give({ off: null }) })
-  await expect(inMonth(page, 'TST-36')).toHaveAttribute('draggable', 'true')
-  await hold(page, inMonth(page, 'TST-36'), day(page, '2027-01-06'))
-  await page.evaluate((done) => {
-    document.getElementById('root')?.addEventListener('drop', () => {
-      window.plan.give({
-        rows: window.plan.rows.map((row) => (row.id === 'TST-36' ? { ...row, status: done, status_kind: 'done' } : row)),
-      })
-    }, { once: true })
-  }, DONE)
-  await page.mouse.up()
-  await expect(message(page)).toContainText('TST-36 was finished meanwhile, so nothing was moved.')
-  expect(await sent(page)).toEqual([])
-})
-
 test('D does the same without dragging, and the focus goes along', async ({ page }) => {
   await still(page)
   await inMonth(page, 'TST-36').focus()

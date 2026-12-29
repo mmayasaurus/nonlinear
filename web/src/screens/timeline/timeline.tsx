@@ -202,26 +202,10 @@ export function Timeline(props: TimelineProps) {
     whyNow.current = whyCantMove
     return () => { whyNow.current = null }
   })
-  const lostHold = useRef<AbortController>(null)
-  useEffect(() => () => { lostHold.current?.abort() }, [])
+  /** Said at once. The release may come up over something else, and then nobody here hears it. */
   const onLostHold = (before: PlannedRow | ProjectView) => {
-    lostHold.current?.abort()
-    const watch = new AbortController()
-    lostHold.current = watch
-    const stop = () => { watch.abort() }
-    const first = { capture: true, signal: watch.signal }
-    window.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      event.stopPropagation()
-      stop()
-    }, first)
-    window.addEventListener('pointercancel', stop, first)
-    window.addEventListener('pointerup', () => {
-      stop()
-      const problem = whyNow.current?.(before)
-      if (problem) toast(problem)
-    }, first)
+    const problem = whyNow.current?.(before)
+    if (problem) toast(problem)
   }
   const move = (before: PlannedRow | ProjectView, days: number, which: Which) => {
     const isIssue = 'title' in before
