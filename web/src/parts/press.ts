@@ -114,9 +114,8 @@ interface Note {
 interface Lay {
   what: Under
   box: DOMRect
-  /** If somebody else than the wheel brought it where it is: when, and where the wheel had left it
-      on the screen, if it had. */
-  brought: { at: number; during: number; from: DOMRect | undefined } | undefined
+  /** If somebody else than the wheel put it there: when, and for how long it takes no press then. */
+  brought: { at: number; during: number } | undefined
 }
 let note: Note | undefined
 /** Sees the lines of that list change. */
@@ -125,6 +124,8 @@ let changes: MutationObserver | undefined
     the wheel's. What an agent changes comes in a turn of its own. */
 let isRolling = false
 let rolled: MessageChannel | undefined
+/** The last scroll that seemed to be the page's. A busy page can hear of the wheel only after it. */
+let byPage: { list: Element | Document; at: number } | undefined
 /** How far each list was scrolled when the page last heard of it. */
 const heard = new WeakMap<Element, Place>()
 /** The press that is held back now, until its click. */
@@ -184,6 +185,13 @@ function onWheel(event: WheelEvent) {
     turn = undefined
   }
   if (note && !event.composedPath().includes(note.list)) forget()
+  if (byPage && performance.now() - byPage.at < WHEELED && event.composedPath().includes(byPage.list)) {
+    // That was the hand as well, and so was what came with it.
+    if (came && came.at >= byPage.at) came = undefined
+    forget()
+    roll(byPage.list)
+  }
+  byPage = undefined
   const its = (turn ??= { at: 0, picture: undefined, around: [], rolls: undefined })
   its.at = performance.now()
   its.around = event.composedPath()
@@ -206,7 +214,9 @@ function onRolled({ type, target }: Event) {
   const box = scrollerOf(target)
   if (type === 'scroll' && box) heard.set(box, scrolledBy(target))
   if (!turn || !isByWheel() || !turn.around.includes(target)) {
-    if (type === 'scroll' && note?.list === target) writeDown('page')
+    if (type !== 'scroll') return
+    byPage = { list: target, at: performance.now() }
+    if (note?.list === target) writeDown('page')
     return
   }
   if (type === 'scroll') {
@@ -259,7 +269,7 @@ function start(list: Element | Document): Note {
   changes ??= new MutationObserver(() => {
     if (!isRolling) writeDown('agent')
   })
-  changes.observe(list, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-key', 'style'] })
+  changes.observe(list, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })
   return (note = { list, scrolled: scrolledBy(list), lay: new Map(), drawing: undefined })
 }
 
@@ -291,46 +301,31 @@ function isIn({ left, right, top, bottom }: DOMRect, { x, y }: Place): boolean {
   return x >= left && x <= right && y >= top && y <= bottom
 }
 
-/** Whether both are the same place, but for a part of a pixel. */
-function isAt(a: DOMRect, b: DOMRect, by: Place = { x: 0, y: 0 }): boolean {
-  return Math.abs(a.left - b.left - by.x) <= 1 && Math.abs(a.top - b.top - by.y) <= 1
-}
-
 /** Writes down anew what lies where, after the wheel or the page has scrolled the list, or after an
-    agent has changed it: then what is new there or has another place in the list was brought by
-    them. What the page scrolls, it brings, and the wheel brings what it scrolls. But nobody brought
-    what lay under the pointer before and still does. */
+    agent has changed it. What comes under the pointer by that was brought by them. But nobody
+    brought what lay there before and still does, also if WebKit had to scroll the list for that. */
 function writeDown(by: 'wheel' | 'page' | 'agent') {
   if (!note) return
-  const { list, scrolled, lay, drawing } = note
-  const now = scrolledBy(list)
-  const how = { x: now.x - scrolled.x, y: now.y - scrolled.y }
-  const brought = { at: performance.now(), during: drawing === undefined ? SEEN : LOOKED }
-  const whoBrought = (what: Under, box: DOMRect, before: Lay | undefined): Lay['brought'] => {
-    if (!before || !isSame(before.what, what)) return by === 'wheel' ? undefined : { ...brought, from: undefined }
-    const from = before.brought ? before.brought.from : before.box
-    // If something above it goes, WebKit scrolls the list so that it stays where it was.
-    if (by !== 'agent' && from && isAt(from, box)) return undefined
-    if (last && isIn(before.box, last) && isIn(box, last)) return before.brought
-    if (by === 'wheel') return undefined
-    return by === 'agent' && isAt(before.box, box, how) ? before.brought : { ...brought, from }
-  }
-  note.scrolled = now
+  const { list, lay, drawing } = note
+  const now = by === 'wheel' ? undefined : { at: performance.now(), during: drawing === undefined ? SEEN : LOOKED }
+  note.scrolled = scrolledBy(list)
   note.lay = new Map([...list.querySelectorAll(TAKES)].map((one) => {
-    const [what, box] = [whatTakes(one), one.getBoundingClientRect()]
-    return [one, { what, box, brought: whoBrought(what, box, lay.get(one)) }]
+    const [what, box, before] = [whatTakes(one), one.getBoundingClientRect(), lay.get(one)]
+    const hasStayed = before && last && isSame(before.what, what) && isIn(before.box, last) && isIn(box, last)
+    return [one, { what, box, brought: hasStayed ? before.brought : now }]
   }))
   // WebKit may have said what lies there before the page heard of the scroll.
   const its = layOf(under)
   if (its) judge(under, its)
 }
 
-/** What is written about this, if it still lies where the pointer is. The wheel may have rolled the
-    list without the page having heard of it. Then it brought what didn't lie there before. */
+/** What is written about this, if it still lies where the pointer is. Until the end of a turn, the
+    wheel may have rolled the list without the page having heard of it. Then it brought what didn't
+    lie there before. */
 function layOf(now: Under): Lay | undefined {
   const lay = now.one ? note?.lay.get(now.one) : undefined
   if (!note || !lay || !last || !isSame(lay.what, now)) return undefined
-  const to = isByWheel() ? scrolledBy(note.list) : note.scrolled
+  const to = isByWheel() && turn?.around.includes(note.list) ? scrolledBy(note.list) : note.scrolled
   if (!isIn(lay.box, { x: last.x + to.x - note.scrolled.x, y: last.y + to.y - note.scrolled.y })) return undefined
   return isIn(lay.box, last) ? lay : { ...lay, brought: undefined }
 }

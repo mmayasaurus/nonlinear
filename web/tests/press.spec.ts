@@ -582,8 +582,12 @@ test.describe('after the wheel', () => {
     const said = await openStill(page, { only: 'press' })
     const box = await rolls(page)
     await pointAt(page, page.locator('.gallery-row', { hasText: 'The same element with other words' }).getByRole('button'))
-    await says(box, 'wheel', 'scroll')
-    await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-words')))
+    // In the very same moment, as what a scroll brings is drawn.
+    await box.evaluate((box) => {
+      box.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+      box.dispatchEvent(new Event('scroll'))
+      window.dispatchEvent(new Event('gallery-agent-words'))
+    })
     await expect(button(page, 'Open it again')).toHaveCount(1)
     await press(page)
     await expect(pressed(page)).toHaveCount(0)
@@ -777,6 +781,17 @@ test.describe('the wheel, and an agent in the same list', () => {
     })
   }
 
+  test('what the page brings by scrolling after a turn waits, also if the press comes before the page hears of that', async ({ page }) => {
+    const { list } = await lines(page)
+    await turn(page, list, 80)
+    await stands(page)
+    await unheard(page, 'scroll scrollend')
+    await list.evaluate((list) => { list.scrollTop += 40 })
+    await lies(page, 'line 9')
+    await press(page)
+    expect(await pressedLines(page)).toEqual([])
+  })
+
   test('a line that an agent or the page moves by a little under the pointer takes the press', async ({ page }) => {
     for (const isAgent of [true, false]) {
       const { list } = await lines(page)
@@ -846,6 +861,47 @@ test.describe('the wheel, and an agent in the same list', () => {
     expect(await pressedLines(page)).toEqual(['line 7'])
   })
 
+  // WebKit scrolls beside the page. So a busy page can hear of the wheel only after the scroll.
+  for (const [when, turned] of [['the first turn', false], ['a turn after another one', true]] as const) {
+    for (const isSaid of [false, true]) {
+      test(`${when}: what the wheel brings takes the press, also if the page hears of the wheel only after the scroll${isSaid ? ', and of the line in between' : ''}`, async ({ page }) => {
+        const { list } = await lines(page)
+        if (turned) {
+          await turn(page, list, 40)
+          await page.clock.runFor(1000)
+        }
+        const now = turned ? 'line 9' : 'line 8'
+        const wheel = () => list.evaluate((list) => list.dispatchEvent(new WheelEvent('wheel', { bubbles: true })))
+        await list.evaluate((list) => new Promise<void>((done) => {
+          list.addEventListener('scroll', () => { done() }, { once: true })
+          list.scrollTop += 80
+        }))
+        if (isSaid) {
+          await lies(page, now)
+          await page.clock.runFor(100)
+        }
+        await wheel()
+        await page.clock.runFor(400)
+        await lies(page, now)
+        await press(page)
+        expect(await pressedLines(page)).toEqual([now])
+      })
+    }
+  }
+
+  for (const [what, where, wait] of [['long after', '#lines', 400], ['elsewhere right after', 'body', 100]] as const) {
+    test(`a wheel that turns ${what} the page has scrolled a list changes nothing for what the page brought`, async ({ page }) => {
+      const { list } = await lines(page)
+      await list.evaluate((list) => { list.scrollTop += 80 })
+      await lies(page, 'line 8')
+      await page.clock.runFor(wait)
+      await page.locator(where).evaluate((one) => one.dispatchEvent(new WheelEvent('wheel', { bubbles: true })))
+      await page.clock.runFor(100)
+      await press(page)
+      expect(await pressedLines(page)).toEqual([])
+    })
+  }
+
   // WebKit scrolls beside the page, and can say what lies there before the page hears of the scroll.
   for (const [when, turned] of [['the first turn', false], ['a turn after another one', true]] as const) {
     test(`${when}: what the wheel brings takes the press, also if it is there before the page hears of the scroll`, async ({ page }) => {
@@ -868,23 +924,33 @@ test.describe('the wheel, and an agent in the same list', () => {
     })
   }
 
-  test('a line that comes back waits, also if the pointer was between two lines meanwhile', async ({ page }) => {
-    const { list, x, y } = await lines(page)
-    await quiet(page)
-    await turn(page, list, 80)
-    await stands(page)
-    // A line that takes no press lies there for three seconds.
-    await list.evaluate((list) => {
-      const words = document.createElement('p')
-      words.style.cssText = 'height: 40px; margin: 0'
-      list.insertBefore(words, list.children[7] ?? null)
+  // A long list of React Aria moves its lines by their style alone.
+  for (const how of ['a new line', 'style'] as const) {
+    test(`a line that comes back waits, also if the pointer was between two lines meanwhile, moved by ${how}`, async ({ page }) => {
+      const { list, x, y } = await lines(page)
+      await quiet(page)
+      await turn(page, list, 80)
+      await stands(page)
+      // For three seconds something lies there that takes no press.
+      await list.evaluate((list, how) => {
+        const eighth = list.children[7] as HTMLElement
+        if (how === 'style') eighth.style.marginTop = '40px'
+        else {
+          const words = document.createElement('p')
+          words.style.cssText = 'height: 40px; margin: 0'
+          list.insertBefore(words, eighth)
+        }
+      }, how)
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x, y })).not.toBe('BUTTON')
+      await page.clock.runFor(3000)
+      await list.evaluate((list) => {
+        list.querySelector('p')?.remove()
+        ;(list.children[7] as HTMLElement).style.marginTop = ''
+      })
+      await press(page)
+      expect(await pressedLines(page)).toEqual([])
     })
-    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x, y })).toBe('P')
-    await page.clock.runFor(3000)
-    await list.evaluate((list) => { list.querySelector('p')?.remove() })
-    await press(page)
-    expect(await pressedLines(page)).toEqual([])
-  })
+  }
 
   test('a line that WebKit keeps in its place while an agent changes the list above it takes the press', async ({ page }) => {
     const { list } = await lines(page, { keeps: true })
