@@ -35,19 +35,22 @@ run_with_limit() {
     timeout -k "$grace" "$limit" "$@"
     return $?
   fi
-  "$@" &
+  # In a group of its own, so that everything it started ends with it.
+  set -m
+  "$@" </dev/null &
   local cmd_pid=$!
+  set +m
   (
     spid=""
     trap '[ -n "$spid" ] && kill "$spid" 2>/dev/null || true; exit 0' TERM
     sleep "$limit" &
     spid=$!
     wait "$spid" || exit 0
-    kill -TERM "$cmd_pid" 2>/dev/null || true
+    kill -TERM -- "-$cmd_pid" 2>/dev/null || true
     sleep "$grace" &
     spid=$!
     wait "$spid" || exit 0
-    kill -KILL "$cmd_pid" 2>/dev/null || true
+    kill -KILL -- "-$cmd_pid" 2>/dev/null || true
   ) </dev/null >/dev/null 2>&1 &
   local timer_pid=$!
   local rc=0

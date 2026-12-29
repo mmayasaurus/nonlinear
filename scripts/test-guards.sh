@@ -1197,12 +1197,15 @@ fi
 EOF
   chmod +x "$webkit_dir/flaky.sh"
   rm -f "$webkit_dir/count"
+  began=$SECONDS
   status=0
   out="$(PATH=/usr/bin:/bin WEBKIT_COUNT="$webkit_dir/count" INSTALL_WEBKIT_CMD="$webkit_dir/flaky.sh" \
     INSTALL_WEBKIT_SECONDS=2 INSTALL_WEBKIT_GRACE=1 INSTALL_WEBKIT_WAIT=0 RUNNER_OS=macOS \
     /bin/bash "$scripts/install-webkit.sh" 2>&1)" || status=$?
   [ "$status" -eq 0 ] || fail "install-webkit.sh must retry after a timeout and succeed"
   [ "$(cat "$webkit_dir/count")" = "2" ] || fail "install-webkit.sh should have succeeded on try 2"
+  # What the first try had started ends with it, or its `sleep` would keep the output open.
+  [ $((SECONDS - began)) -lt 20 ] || fail "install-webkit.sh must end everything that a try started"
 
   # After 3 failing tries it fails with a plain sentence blaming the download.
   cat >"$webkit_dir/fail.sh" <<'EOF'
