@@ -125,14 +125,15 @@ export function Asked({ ask: { id, name, form }, answers, hideName = false, onEn
       look="field"
       size="medium"
       choices={choices}
-      none={all.length === 0 ? 'Nothing found yet' : 'Pick one'}
+      none={all.length === 0 ? NOTHING : 'Pick one'}
       value={picked ?? null}
       onChange={onPick}
-      isDisabled={all.length === 0}
-      off={off}
+      off={off ?? (all.length === 0 ? NOTHING : undefined)}
     />
   )
 }
+
+const NOTHING = 'Nothing found yet'
 
 function Named({ name, children }: { name: string | undefined; children: React.ReactNode }) {
   return (

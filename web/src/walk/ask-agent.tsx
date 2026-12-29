@@ -77,7 +77,7 @@ export function AskAgent({ asking, onCopy, off }: { asking: Asking; onCopy: () =
                 end={
                   <>
                     <Picker label="Who answers" none="Pick a model" caret choices={models} value={model} onChange={onModel} off={off} />
-                    <Button type="submit" look="primary" size="snug" icon="send" isDisabled={isEmpty || model === null} isPending={isSending} off={off}>
+                    <Button type="submit" look="primary" size="snug" icon="send" isDisabled={isEmpty} isPending={isSending} off={off ?? (model === null ? 'Pick a model first' : undefined)}>
                       Send
                     </Button>
                   </>

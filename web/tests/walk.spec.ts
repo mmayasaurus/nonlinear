@@ -578,6 +578,18 @@ test('what is typed and picked stays when another step opens, and Enter looks', 
   await page.keyboard.press('Enter')
   await expect(disk).toContainText('Example Disk')
   await expect(disk).toBeFocused()
+  // Another look finds none: whoever stands on the list stays there, and it opens nothing.
+  await page.evaluate(() => {
+    const nothing = () => undefined
+    const answers = { typed: {}, picked: {}, boxes: {}, found: { disk: [] }, onType: nothing, onPick: nothing, onFolder: nothing, onPaste: nothing }
+    window.dispatchEvent(new CustomEvent('gallery-set', { detail: { answers } }))
+  })
+  await expect(disk).toContainText('Nothing found yet')
+  await expect(disk).toBeDisabled()
+  await expect(disk).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('option')).toHaveCount(0)
+  await expect(disk).toBeFocused()
   expect(await did(page)).toEqual([['folder', 'where'], ['page', 'before'], ['page', 'choose'], ['look', 'choose'], ['pick', 'how', 'Everything'], ['pick', 'disk', 'Example Disk']])
 })
 
@@ -850,6 +862,26 @@ test('“Ask an agent” shows its whole first message before anything goes', as
   await expect(head(page, 'Paste the key')).toBeFocused()
 })
 
+test('Send keeps the keyboard when the model that was picked goes, and says what is missing', async ({ page }) => {
+  await open(page, 'ask')
+  await page.getByRole('textbox', { name: 'Your question' }).fill('Why?')
+  const send = button(page, 'Send')
+  await send.focus()
+  await page.evaluate(() => {
+    const nothing = () => undefined
+    const asking: Asking = {
+      step: 'paste-key', first: 'The key was refused.', models: [{ id: 'one', name: 'Large' }], model: null, onModel: nothing,
+      goesTo: '', question: 'Why?', onQuestion: nothing, onSend: () => { document.title = 'sent' }, isSending: false, onClose: nothing,
+    }
+    window.dispatchEvent(new CustomEvent('gallery-set', { detail: { asking } }))
+  })
+  await expect(send).toBeDisabled()
+  await expect(send).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('tooltip')).toHaveText('Pick a model first')
+  await expect(page).not.toHaveTitle('sent')
+})
+
 for (const when of ['at once', 'later']) {
   test(`Send returns the focus to the question when it clears ${when}`, async ({ page }) => {
     await open(page, 'ask')
@@ -954,12 +986,14 @@ test('what doesn’t work any more is never shown as connected', async ({ page }
   await expect(head(page, 'Nonlinear can’t tell whether all of it works: Set up Example Cloud')).toBeVisible()
 })
 
-test('a connection that breaks while somebody looks at its last page is read out, and no key goes to another button', async ({ page }) => {
-  await page.clock.install()
-  for (const name of ['Take this connection away…', 'Pair a phone now…', 'Done']) {
+for (const name of ['Take this connection away…', 'Pair a phone now…', 'Done']) {
+  test(`a connection that breaks while somebody stands on “${name}” is read out, and no key goes to another button`, async ({ page }) => {
+    await page.clock.install()
     await open(page, 'done')
+    await page.clock.pauseAt(Date.now() + 60_000)
     await button(page, name).focus()
     await says(page, 'put-up', 'not_yet')
+    await page.clock.runFor(16)
     await expect(head(page, 'Not all of it works: Set up Example Cloud')).toBeFocused()
     await page.keyboard.press('Enter')
     expect(await did(page)).toEqual([])
@@ -968,12 +1002,12 @@ test('a connection that breaks while somebody looks at its last page is read out
     await page.keyboard.press('Tab')
     await page.keyboard.press('Enter')
     expect(await did(page)).toEqual([])
-  }
-  await expect(note(page)).toHaveText('Step 4 says what to try.')
-  await page.clock.runFor(500)
-  await press(page, 'Go to step 4')
-  expect(await did(page)).toEqual([['page', 'put-up']])
-})
+    await expect(note(page)).toHaveText('Step 4 says what to try.')
+    await page.clock.runFor(500)
+    await press(page, 'Go to step 4')
+    expect(await did(page)).toEqual([['page', 'put-up']])
+  })
+}
 
 test('whoever writes keeps the focus when the page changes, in the chat and outside of the walk', async ({ page }) => {
   await open(page, 'ask')
