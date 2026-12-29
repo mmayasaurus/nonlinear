@@ -2119,6 +2119,8 @@ fn pages_that_are_hard_to_compare_dont_take_long() {
             .map(|i| format!("new {i}\n\n"))
             .collect::<String>()
     );
+    let numbered = lines(&|i| format!("1. point {i} of many\n"));
+    let others_numbered = numbered.replace("many", "them");
     let lists = |number: usize, word: &str| {
         lines(&|i| format!("List {i}:\n\n{number}. {word}{i} one of them\n2. another {i}\n\n"))
     };
@@ -2154,6 +2156,14 @@ fn pages_that_are_hard_to_compare_dont_take_long() {
         // As many numbered lists, and each begins somewhere else for one of both.
         [&lists(1, "x"), &lists(1, "y"), &lists(5, "x")],
         [&lists(1, "x"), &lists(3, "x"), &lists(5, "x")],
+        // One took a long numbered list out, the other put as many new points into it. And both
+        // put a list of their own there.
+        [&numbered, "a\n", &numbered.replace("1. ", "1. new\n1. ")],
+        [
+            "a\n",
+            &format!("a\n\n{numbered}"),
+            &format!("a\n\n{others_numbered}"),
+        ],
         // It can't be joined at the first try.
         [
             &around(["Milk", "Bread", "Eggs"], ' '),

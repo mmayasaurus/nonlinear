@@ -56,6 +56,10 @@ pub(super) fn firsts<'w>(parts: impl Iterator<Item = (&'w str, PieceKind)>) -> V
 /// The points of each list, by its first one, for each of the three texts.
 type Members = [HashMap<usize, Vec<usize>>; 3];
 
+/// The first point of a list that another text has too, by the two texts and the list. Each point
+/// of a long list would go through all of it again.
+type Known = HashMap<(usize, usize, usize), Option<usize>>;
+
 /// The numbered lists of the three texts.
 pub(super) struct Lists<'s, 't> {
     pub sides: [&'s Side<'t>; 3],
@@ -90,22 +94,29 @@ impl Lists<'_, '_> {
         &self,
         [base, first, second]: [Option<usize>; 3],
         members: &Members,
+        known: &mut Known,
     ) -> Option<[usize; 3]> {
         let all = |text: usize, list: usize| members[text].get(&list).into_iter().flatten();
         let list_in = |text: usize, at: Option<usize>| at.and_then(|at| self.firsts[text][at]);
-        let base_of = |text: usize, at: Option<usize>| {
-            at.and_then(|at| self.was(text, at))
-                .or_else(|| all(text, list_in(text, at)?).find_map(|&now| self.was(text, now)))
+        let mut base_of = |text: usize, at: Option<usize>| {
+            at.and_then(|at| self.was(text, at)).or_else(|| {
+                let list = list_in(text, at)?;
+                *known
+                    .entry((text, 0, list))
+                    .or_insert_with(|| all(text, list).find_map(|&now| self.was(text, now)))
+            })
         };
         let base = base
             .or_else(|| base_of(1, first))
             .or_else(|| base_of(2, second));
         let base = list_in(0, base)?;
-        let begin = |text: usize, at: Option<usize>| {
+        let mut begin = |text: usize, at: Option<usize>| {
             list_in(text, at).or_else(|| {
-                all(0, base)
-                    .flat_map(|&was| version(self.compared[text - 1], &[was]))
-                    .find_map(|now| self.firsts[text][now])
+                *known.entry((0, text, base)).or_insert_with(|| {
+                    all(0, base)
+                        .flat_map(|&was| version(self.compared[text - 1], &[was]))
+                        .find_map(|now| self.firsts[text][now])
+                })
             })
         };
         Some([base, begin(1, first)?, begin(2, second)?])
@@ -159,6 +170,7 @@ impl Lists<'_, '_> {
                 shared.entry(list).or_insert((at, was, [first, second]));
             }
         }
+        let mut known = Known::new();
         let mut done = HashSet::new();
         // The points that lists begin with in the first and second text, as far as they were used.
         let mut spoke = HashSet::new();
@@ -168,7 +180,7 @@ impl Lists<'_, '_> {
             let Some(at) = first.filter(|at| !done.contains(at)) else {
                 continue;
             };
-            let Some([base, first, second]) = self.begins_with(point, &members) else {
+            let Some([base, first, second]) = self.begins_with(point, &members, &mut known) else {
                 continue;
             };
             done.insert(at);
