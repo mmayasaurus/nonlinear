@@ -810,7 +810,14 @@ test('what is left of a new rule’s draft goes to the rule that was made, never
     await dialog(page).getByRole('group', { name: part, exact: true }).getByRole('button', { name: 'Add' }).press('Enter')
     await page.getByRole('menuitem', { name: kind }).press('ArrowRight')
     await answered(page)
-    await page.getByRole(part === 'If' ? 'menuitemcheckbox' : 'menuitemradio', { name: what, exact: true }).press('Enter')
+    const one = page.getByRole(part === 'If' ? 'menuitemcheckbox' : 'menuitemradio', { name: what, exact: true })
+    // A list with a field takes its keys there, and Enter chooses what the field has found.
+    if (await page.locator('.pop input:focus').count() > 0) {
+      await page.keyboard.type(what)
+      await answered(page)
+      await expect(one).toBeVisible()
+      await page.keyboard.press('Enter')
+    } else await one.press('Enter')
     await answered(page)
     await closeMenus()
   }
