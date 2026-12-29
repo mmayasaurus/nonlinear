@@ -250,11 +250,12 @@ test('4.499 is not enough', () => {
 
 test('one accent stays one color, also if it can’t be read in one of its two places only', () => {
   const base = block('fleece-light')
-  // Links and buttons can be read. "Waiting on you" has the same color and can't, on this well.
-  const own = { acc: '#5a55c8', well: '#d8dce4' }
+  // "Waiting on you" can be read wherever it stands. Links have the same color and can't, on a
+  // chosen line.
+  const own = { acc: '#5a55c8', soft: '#ccd0e0' }
   const bad = under(derive(base, own)).map(({ rule }) => rule.what)
-  expect(bad).toContain('ask on well')
-  expect(bad.filter((what) => what.includes('acc'))).toEqual([])
+  expect(bad).toContain('acc on soft')
+  expect(bad.filter((what) => what.includes('ask'))).toEqual([])
   const after = derive(base, fix(base, own).own)
   expect(under(after)).toEqual([])
   expect(after.ask).toBe(after.acc)

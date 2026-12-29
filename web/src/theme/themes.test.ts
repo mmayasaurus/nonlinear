@@ -5,7 +5,7 @@ import { pickedColors } from '../icons/marks.tsx'
 import { blocksIn } from './blocks.ts'
 import { contrast, mixed } from './contrast.ts'
 import { colors, themes } from './palettes.ts'
-import { has, rules, under, type Rule } from './rules.ts'
+import { has, inOurThemes, rules, under, type Rule } from './rules.ts'
 
 const sheet = readFileSync(join(import.meta.dirname, 'themes.css'), 'utf8')
 const icons = readFileSync(join(import.meta.dirname, '../icons/icons.css'), 'utf8')
@@ -38,7 +38,7 @@ const isWords = ({ needs }: Rule) => needs === 4.5
 
 test('no rule is gone, and none stands there twice', () => {
   const count = (which: (rule: Rule) => boolean) => rules.filter(which).length
-  expect(count((rule) => !isMixed(rule) && isWords(rule))).toBe(43)
+  expect(count((rule) => !isMixed(rule) && isWords(rule))).toBe(44)
   expect(count((rule) => !isMixed(rule) && !isWords(rule))).toBe(24)
   expect(count((rule) => isMixed(rule) && isWords(rule))).toBe(7)
   expect(count((rule) => isMixed(rule) && !isWords(rule))).toBe(19)
@@ -63,6 +63,7 @@ test('the line of what is done is as strong in the rules as on the page', () => 
 test('a bar can have the colors that a project can have', () => {
   const bars = rules.filter(({ onShare, text }) => onShare === 0.16 && text === 'ink')
   expect(bars.map(({ on }) => on)).toEqual([...pickedColors])
+  expect(inOurThemes.map(({ on }) => on)).toEqual([...pickedColors])
 })
 
 test('4.499 is not enough', () => {
@@ -106,5 +107,6 @@ describe.each(palettes)('$name', ({ set }) => {
 
   test('words on a bar can be read: 4.5 to 1', () => {
     expect(tooFaint((rule) => isMixed(rule) && isWords(rule))).toEqual([])
+    expect(under(set, inOurThemes).map(({ rule, has }) => ({ pair: rule.what, has }))).toEqual([])
   })
 })

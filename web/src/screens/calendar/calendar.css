@@ -1,0 +1,623 @@
+/* The issues on the days that they are due. The heights here are in calendar.tsx too, which
+   works out how many issues a day has room for. */
+@layer screens {
+  .calendar-turner {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 18px 12px 12px;
+  }
+  .calendar-back .mark {
+    rotate: 180deg;
+  }
+  .calendar-title {
+    margin: 0 12px 0 4px;
+    font-size: 17px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .calendar-zoom {
+    display: flex;
+    margin-left: 14px;
+  }
+  .calendar-besides {
+    display: flex;
+    margin-left: auto;
+  }
+
+  .calendar-place {
+    min-height: 0;
+  }
+  /* Nothing has a date yet. It stands in the middle, below the line of the bar. */
+  .issues-empty:has(> .calendar-none) {
+    align-items: center;
+    padding: 0 40px 14px;
+    border-top: 1px solid var(--line);
+  }
+  .calendar-none .empty {
+    align-items: center;
+    text-align: center;
+
+    h2 {
+      margin-top: 9px;
+      font-size: 18px;
+    }
+    .empty-words {
+      max-width: 44ch;
+      margin-top: 5px;
+      color: var(--mut);
+      line-height: 1.5;
+      text-wrap: balance;
+    }
+    .empty-actions {
+      margin-top: 17px;
+    }
+  }
+  .calendar-beside {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+
+  /* ---------- The month ---------- */
+
+  .calendar-month {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-right: 1px solid var(--line);
+  }
+  .calendar-names {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 500;
+
+    span {
+      overflow: hidden;
+      padding: 0 0 6px 8px;
+      text-overflow: ellipsis;
+    }
+  }
+  .calendar-weeks {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+  }
+  .calendar-sheet {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .calendar-week {
+    --lanes: 0;
+    position: relative;
+    flex: 1 1 0;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    min-height: 0;
+  }
+
+  .calendar-day {
+    position: relative;
+    min-width: 0;
+    outline: none;
+    border-top: 1px solid var(--line);
+    --ko: var(--panel);
+
+    & + & {
+      border-left: 1px solid var(--line);
+    }
+    &[data-far] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+  }
+  .calendar-day-head {
+    position: absolute;
+    z-index: 1;
+    inset: 4px 7px auto 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 22px;
+    font-size: 13px;
+    pointer-events: none;
+  }
+  .calendar-number {
+    display: grid;
+    place-items: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 4px;
+    border-radius: 11px;
+    font-weight: 600;
+
+    :is([data-far], [data-over]) > .calendar-day-head > & {
+      color: var(--mut);
+      font-weight: 400;
+    }
+    [data-now] > .calendar-day-head > & {
+      background: var(--acc);
+      color: var(--onacc);
+      font-weight: 700;
+    }
+  }
+  .calendar-late {
+    color: var(--prog);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  /* All of the day, so that something can be dropped anywhere on it. */
+  .calendar-issues {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    padding: calc(28px + var(--lanes) * 20px) 4px 0;
+    outline: none;
+  }
+  .calendar-issue {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 4px;
+    border-radius: 5px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.22;
+    cursor: default;
+    user-select: none;
+    outline: none;
+
+    [data-high] & {
+      align-items: flex-start;
+      height: auto;
+      min-height: 22px;
+      max-height: 34px;
+      padding: 1px 2px 1px 5px;
+    }
+    .title {
+      flex: 1;
+      min-width: 0;
+
+      /* In so little room each letter counts. */
+      &[data-lines='1'] {
+        word-break: break-all;
+      }
+    }
+    &[data-done] {
+      color: var(--mut);
+      font-weight: 400;
+    }
+    &[data-hovered] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    &[data-selected] {
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+    &[data-dragging] {
+      opacity: 0.4;
+    }
+  }
+  .calendar-issue,
+  .calendar-card {
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .calendar-more {
+    --above: 0;
+    position: absolute;
+    top: calc(28px + var(--lanes) * 20px + var(--above) * 22px);
+    left: 4px;
+
+    .button {
+      height: 22px;
+      padding: 0 5px;
+
+      &[data-focus-visible],
+      &[data-press-held] {
+        outline-offset: -2px;
+      }
+      /* What it opens is open. */
+      &[aria-expanded='true'] {
+        background: var(--sel);
+        color: var(--ink);
+      }
+    }
+  }
+  /* The head of all that a day has. */
+  .calendar-all-title {
+    padding: 3px 0 5px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .calendar-all-count {
+    flex: 1;
+    padding: 3px 0 5px 10px;
+    color: var(--mut);
+    font-weight: 400;
+  }
+
+  /* Where what is held would land. */
+  .calendar-aim {
+    display: none;
+    position: absolute;
+    inset: auto 7px 6px;
+    overflow: hidden;
+    padding: 4px 7px;
+    border-radius: 6px;
+    background: var(--soft);
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .calendar-day[data-aimed] {
+    .calendar-aim {
+      display: block;
+    }
+    &::after {
+      content: '';
+      position: absolute;
+      z-index: 2;
+      inset: 2px;
+      border: 2.5px solid var(--acc);
+      border-radius: 8px;
+      pointer-events: none;
+    }
+  }
+  .calendar-day:has(> .calendar-issues[data-empty]) .calendar-aim {
+    inset: calc(32px + var(--lanes) * 20px) 7px auto;
+  }
+
+  /* ---------- A week ---------- */
+
+  .calendar-week-heads {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    font-size: 13px;
+
+    > span {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      padding: 0 8px 7px 7px;
+      white-space: nowrap;
+    }
+    &[data-narrow] > span {
+      padding-inline: 4px;
+    }
+    strong {
+      display: grid;
+      flex: none;
+      place-items: center;
+      min-width: 26px;
+      height: 24px;
+      border-radius: 12px;
+      font-weight: 600;
+    }
+    span > span {
+      overflow: hidden;
+      color: var(--mut);
+      text-overflow: ellipsis;
+    }
+    [data-over] > strong {
+      color: var(--mut);
+    }
+    [data-now] > strong {
+      background: var(--acc);
+      color: var(--onacc);
+      font-weight: 700;
+    }
+    [data-now] > span {
+      color: var(--ink);
+      font-weight: 600;
+    }
+  }
+  .calendar-one-week {
+    /* The lines of the projects, and what is above and below them. */
+    --above: calc(7px + var(--lanes) * 26px + min(var(--lanes), 1) * 6px);
+    --beside: 7px;
+    position: relative;
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    min-height: 0;
+
+    &[data-narrow] {
+      --above: calc(7px + var(--lanes) * 26px + min(var(--lanes), 1) * 1px);
+      --beside: 5px;
+    }
+    .calendar-day[data-now] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    .calendar-bands {
+      inset: 7px 0 auto;
+      grid-auto-rows: 24px;
+    }
+    .calendar-band {
+      gap: 7px;
+      padding: 0 10px;
+    }
+  }
+  /* The cards of a day scroll below the lines of the projects. */
+  .calendar-week-cards {
+    position: absolute;
+    /* The list works out how wide its cards are, and knows nothing of a padding. */
+    inset: var(--above) calc(var(--beside) - 1px) 0 var(--beside);
+    overflow: hidden auto;
+    padding-bottom: 7px;
+    outline: none;
+  }
+  .calendar-week-card {
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 9px 9px;
+
+    [data-narrow] & {
+      gap: 4px;
+      padding: 6px 6px 6px 7px;
+      font-size: 13px;
+    }
+    > .title {
+      font-weight: 600;
+    }
+    &[data-done] {
+      color: var(--mut);
+    }
+    /* Beside the ID, and not over the title. */
+    .calendar-take {
+      top: 18px;
+    }
+  }
+  .calendar-week-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    align-self: stretch;
+    min-height: 18px;
+  }
+  .calendar-week-id {
+    margin-left: auto;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .calendar-week-who {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  /* ---------- Projects ---------- */
+
+  .calendar-bands {
+    position: absolute;
+    z-index: 1;
+    inset: 28px 0 auto;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-auto-rows: 18px;
+    row-gap: 2px;
+    pointer-events: none;
+  }
+  .calendar-band {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+    padding: 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    &[data-begins] {
+      margin-left: 4px;
+      border-start-start-radius: 6px;
+      border-end-start-radius: 6px;
+    }
+    &[data-ends] {
+      margin-right: 4px;
+      border-start-end-radius: 6px;
+      border-end-end-radius: 6px;
+    }
+  }
+  .calendar-band-more {
+    grid-column: 1 / -1;
+    padding: 0 8px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  /* ---------- Late, and without a date ---------- */
+
+  .calendar-side {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 246px;
+    padding: 2px 16px 16px;
+    overflow: hidden auto;
+  }
+  .calendar-side-head {
+    flex: none;
+    display: flex;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 700;
+
+    span {
+      color: var(--mut);
+      font-weight: 400;
+    }
+  }
+  .calendar-side .field-box {
+    padding: 0 9px;
+    font-size: 14px;
+
+    input {
+      height: 30px;
+    }
+  }
+  .calendar-side-note {
+    flex: none;
+    margin-top: 4px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  /* All of the rest of the side takes what is held. */
+  .calendar-loose {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    border-radius: 8px;
+    outline: none;
+
+    .calendar-cards-around + & {
+      margin-top: 16px;
+    }
+    &[data-aimed] {
+      outline: 2.5px solid var(--acc);
+      outline-offset: 6px;
+    }
+  }
+  .calendar-all-loose {
+    flex: none;
+    display: flex;
+    align-self: flex-start;
+
+    .button {
+      padding: 0;
+    }
+  }
+  .calendar-cards-around {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 60px;
+    border-radius: 8px;
+
+    &[data-late] {
+      max-height: 45%;
+    }
+  }
+  .calendar-cards {
+    flex: 1 1 auto;
+    min-height: 0;
+    /* The list rounds its height down, and the last edge would be cut off. */
+    padding-bottom: 1px;
+    overflow: hidden auto;
+    outline: none;
+  }
+  .calendar-card,
+  .calendar-held {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.3;
+    --ko: var(--card);
+  }
+  .calendar-card {
+    position: relative;
+    /* The list rounds its width up. Without this the edge at the right would be cut off. */
+    margin-right: 1px;
+    cursor: default;
+    user-select: none;
+    outline: none;
+
+    .calendar-late {
+      display: block;
+    }
+    &[data-hovered] {
+      border-color: var(--mut);
+    }
+    &[data-selected] {
+      border-color: var(--acc);
+      background: var(--soft);
+      --ko: var(--soft);
+
+      /* There only the marks keep their color, so that the words can be read. */
+      .calendar-late {
+        color: var(--ink);
+      }
+    }
+    &[data-dragging] {
+      border-style: dashed;
+      opacity: 0.4;
+    }
+  }
+  .calendar-card-words {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* ---------- What is held ---------- */
+
+  .calendar-held {
+    width: 214px;
+    border-color: var(--acc);
+  }
+  .calendar-take {
+    position: absolute;
+    top: 50%;
+    right: 2px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    background: var(--card);
+    opacity: 0;
+    pointer-events: none;
+    translate: 0 -50%;
+
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -1px;
+      opacity: 1;
+    }
+  }
+
+  @media (width <= 1100px) {
+    .calendar-side {
+      width: 204px;
+      padding-inline: 12px;
+    }
+  }
+}
