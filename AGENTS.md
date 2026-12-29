@@ -845,6 +845,8 @@ When you build a screen:
   the screen gives it to the issue afterwards. What was dragged is compared with how it is when it is
   let go: if an agent finished it meanwhile, it is named, and nothing moves. Something of another window
   can come down too, so the ID that comes down has to be that of what was taken.
+  If the line that the keyboard holds goes, React Aria tells of an end, but keeps every key and locks
+  the page until Esc. `useDragging` ends that, and the screen says why nothing moved.
 - **Keys that an input method takes,** such as the Enter that takes a Japanese word,
   never reach a part or a screen. There is nothing to do. Only what listens at the window
   before everything else asks `isComposing(event)` from `web/src/parts/composing.ts`.

@@ -277,15 +277,36 @@ export function Calendar(props: CalendarProps) {
   /** What was put down last. While something is dragged, React Aria keeps every change of the
       focus to itself, and leaves it at the day in the end. So the issue gets it afterwards. */
   const [landed, setLanded] = useState<{ id: string } | null>(null)
-  const focusLanded = useEffectEvent(() => {
-    if (!landed) return
-    const key = lines.flatMap(({ keys }) => keys).find((one) => idOfKey(one) === landed.id)
+  /** To the issue where it is now, or to "2 more" if it is behind that. Else to the next one. */
+  const focusIssue = (id: string) => {
+    const all = lines.flatMap(({ keys }) => keys)
+    const due = rows.find((row) => row.id === id)?.due_on
+    const key = all.find((one) => idOfKey(one) === id) ?? all.find((one) => due != null && one === moreKey(due))
     if (key === undefined) focusBack()
     else focusOn(key)
+  }
+  const focusLanded = useEffectEvent(() => {
+    if (landed) focusIssue(landed.id)
   })
   useEffect(() => {
     focusLanded()
   }, [landed])
+  /** What the keyboard held when the drag ended and it came down nowhere. Somebody pressed Esc. Or
+      its line went, and React Aria ended the drag by itself: then nobody would hear why, and
+      nothing would have the focus. */
+  const [unplaced, setUnplaced] = useState<Held | null>(null)
+  const sayUnplaced = useEffectEvent(() => {
+    if (!unplaced) return
+    const { held } = unplaced
+    if (isAsBefore(unplaced.rows)) {
+      if (lines.some(({ keys }) => keys.some((key) => idOfKey(key) === held.id))) return
+      toast({ text: `${held.id} isn’t in sight any more, so nothing was moved.` })
+    }
+    focusIssue(held.id)
+  })
+  useEffect(() => {
+    sayUnplaced()
+  }, [unplaced])
   /** All that are chosen, if this is one of them. Else this alone. */
   const together = (id: string): Held | null => {
     const held = rows.find((row) => row.id === id)
@@ -300,8 +321,10 @@ export function Calendar(props: CalendarProps) {
     },
     onEnd: () => {
       setIsDragging(false)
-      if (!isByPointer.current || !taken.current) {
+      const { current } = taken
+      if (!isByPointer.current || !current) {
         forget()
+        if (current) setUnplaced(current)
         return
       }
       // While the system drags, the page hears of no pointer and no key.

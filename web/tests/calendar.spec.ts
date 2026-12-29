@@ -710,6 +710,89 @@ test('what was picked up by the keyboard and put back is forgotten too', async (
   expect(await sent(page)).toEqual([['TST-17 due_on 2027-01-08']])
 })
 
+/** The letters that reach the window, where C would be a new issue. */
+async function hearLetters(page: Page) {
+  await page.evaluate(() => {
+    const heard: string[] = []
+    Object.assign(window, { heard })
+    window.addEventListener('keydown', ({ key, defaultPrevented }) => { if (key.length === 1 && !defaultPrevented) heard.push(key) })
+  })
+  return () => page.evaluate(() => (window as unknown as { heard: string[] }).heard)
+}
+
+for (const [what, happens, words, then] of [
+  ['gives another day', (page: Page) => agent(page, 'TST-36', 'due_on', '2027-01-06'), 'Somebody else changed the dates of TST-36 meanwhile, so nothing was moved.', 'TST-36'],
+  ['finishes', (page: Page) => agent(page, 'TST-36', 'status', DONE), 'TST-36 was finished meanwhile, so nothing was moved.', 'TST-17'],
+  ['puts into the trash', (page: Page) => rowsWith(page, { without: ['TST-36'] }), 'TST-36 isn’t here any more, so nothing was moved.', 'TST-17'],
+] as const) {
+  test(`an issue that an agent ${what} while the keyboard holds it is named, and the focus goes on`, async ({ page }) => {
+    await still(page, { finished: 'none' })
+    const heard = await hearLetters(page)
+    await inMonth(page, 'TST-36').focus()
+    await page.clock.runFor(500)
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await until(page, async () => { expect(await over(page)).toBe('2027-01-04') })
+    // It is held, so these are for nothing.
+    await page.keyboard.type('dc')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await happens(page)
+    await until(page, async () => { expect(await focused(page)).toBe(then) })
+    await expect(message(page)).toContainText(words)
+    // Whoever goes on typing right then didn't see where the focus went.
+    await page.keyboard.type('dc')
+    await page.clock.runFor(100)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(await heard()).toEqual([])
+    expect(await sent(page)).toEqual([])
+    // Nothing of the page is locked any more.
+    await expect(page.locator('[inert]')).toHaveCount(0)
+    // After a pause a key is for the issue that has the focus: nothing is held any more.
+    await page.clock.runFor(500)
+    await page.keyboard.press('d')
+    await until(page, () => expect(page.getByRole('dialog', { name: `Due date of ${then}` })).toBeVisible({ timeout: 100 }))
+  })
+}
+
+test('the same in a week', async ({ page }) => {
+  await open(page, { zoom: 'week' })
+  await inMonth(page, 'TST-21').focus()
+  await pickUp(page, '2026-12-24')
+  await agent(page, 'TST-21', 'due_on', '2026-12-22')
+  await expect(message(page)).toContainText('Somebody else changed the dates of TST-21 meanwhile, so nothing was moved.')
+  await expect(day(page, '2026-12-22').locator('[data-issue="TST-21"]')).toBeFocused()
+  await expect(page.locator('[inert]')).toHaveCount(0)
+  expect(await sent(page)).toEqual([])
+})
+
+for (const key of ['Enter', 'Escape']) {
+  test(`at the side, where another issue takes its place, ${key} says why nothing moves`, async ({ page }) => {
+    await open(page)
+    await aside(page, 'TST-41').focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    // Only now React Aria hears the keys: it locks the rest of the page with the next picture.
+    await expect(page.locator('[inert]')).not.toHaveCount(0)
+    await agent(page, 'TST-41', 'due_on', '2027-01-06')
+    await expect(day(page, '2027-01-06').locator('[data-issue="TST-41"]')).toBeVisible()
+    await page.keyboard.press(key)
+    await expect(message(page)).toContainText('Somebody else changed the dates of TST-41 meanwhile, so nothing was moved.')
+    await expect(day(page, '2027-01-06').locator('[data-issue="TST-41"]')).toBeFocused()
+    await expect(page.locator('[inert]')).toHaveCount(0)
+    expect(await sent(page)).toEqual([])
+  })
+}
+
+test('an issue that goes behind “more” while the keyboard holds it is named too, and the button has the focus', async ({ page }) => {
+  await open(page)
+  await inMonth(page, 'TST-36').focus()
+  await pickUp(page, '2027-01-04')
+  await rowsWith(page, { more: [5, '2027-01-04'] })
+  await expect(message(page)).toContainText('TST-36 isn’t in sight any more, so nothing was moved.')
+  await expect(page.getByRole('button', { name: '4 more on Monday, January 4, show all' })).toBeFocused()
+  expect(await sent(page)).toEqual([])
+})
+
 test('an issue that went while it was held, and was let go over nothing, is forgotten too', async ({ page }) => {
   await open(page, { finished: 'none' })
   await hold(page, inMonth(page, 'TST-36'), page.getByRole('heading', { name: 'December 2026' }))
