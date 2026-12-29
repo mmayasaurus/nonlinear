@@ -120,7 +120,7 @@ Names, counts, times and sums are samples, and they don't always agree from one 
 | The sidebar | Every drawing with `newest`: Chats and Rooms, each with its number; in the smallest window the crew is one row of faces | The older ones, which have only one of the two and four lines for the crew |
 | Who is there: pausing, and how much agents talk | `CrewNearly`, `CrewWays`: "Pause…", and "Talk between agents" in sight | `CrewList`, with "Pause all" and with the talk in a folded line |
 | Agents that were asked to stop | `LeadStopped`: "Heard it at 3:12 PM", "Hasn't heard it yet", on the crew page too | `StopDone`, with "Told to stop" |
-| Answers to a question in a room | None is filled, as in `LeadOffers` | `RoomProject`, which fills one of two |
+| Answers to a question in a room | None is filled, as in `LeadOffers` | `RoomProject`, which fills the first of three |
 | A page of a project | `PageWrite`, with "About this page" closed | `Docs`, which has it open |
 | The orchestrator's chat beside the plan | `LeadGoal`, `LeadNotes`: the model stands below the words, not in the head | The panel in `GoalPlan`, `GoalRun`, `GoalRests`, `GoalDone` |
 | Who is on shift, and limits | `Shift` | `Crew` |
@@ -299,12 +299,12 @@ The owner said yes to these in the night to 2026-12-29. They are the rest of the
 
 ### One frame for the drawings of 2026-12-28 and 29
 
-The last drawings of stages 4, 5, 6, 7 and 9a (`views.py`, `lead_more.py`, `rooms_more.py`, `docs_pages.py`, `docs_folders.py`, `planning.py`, `planning_more.py`, and the end of `yours.py`) were made side by side. `newest` in `kit.py` gives all of them the same sidebar and the same tabs. The older drawings keep theirs, to the byte.
+The last drawings of stages 4, 5, 6, 7 and 9a (`views.py`, `lead_more.py`, `rooms_more.py`, `docs_pages.py`, `docs_folders.py`, `planning.py`, `planning_more.py`, and the end of `yours.py`) were made side by side. `newest` in `kit.py` gives all of them the same sidebar and the same tabs. The older drawings keep theirs, to the byte. This was joined after the owner's yes. Outside of the sidebar and the tabs, only days, numbers and other samples changed with it.
 
 - **Today is Wednesday, December 16, 2026** in all of them.
 - Claims and status goes until January 29, Look and feel until January 25, Phone app until March 12. The roadmap, the timeline and the graphs agree on that, and on how much is done.
 - **Triage, Cycles and Roadmap stand in the sidebar only where they are turned on,** so only in the drawings of stage 9a.
-- **What still differs, because each drawing tells its own story:** Niddy and Bobbin work in some of them, and in others one is out of its plan and the other rests. The board shows 22 issues of Claims and status, as in the older drawings, and the roadmap counts 44. All issues has 7 projects, and the roadmap the 5 that belong to a goal. The whole day in `CalendarDay` shows more issues than the table has for that day.
+- **What still differs, because each drawing tells its own story:** Niddy and Bobbin work in some of them, and in others one is out of its plan and the other rests. The board shows 22 issues of Claims and status, as in the older drawings, and the roadmap counts 44. All issues has 7 projects, and the roadmap the 5 that belong to a goal. The whole day in `CalendarDay` shows more issues than the table has for that day, and the timeline leaves out a few that have a day.
 
 ### Stages 5 and 6: rooms and the orchestrator
 
