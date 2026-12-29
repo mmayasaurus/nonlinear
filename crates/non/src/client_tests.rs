@@ -253,6 +253,28 @@ fn numbered_home(dir: &TempDir) -> PathBuf {
     home
 }
 
+#[test]
+fn a_run_keeps_its_number_while_the_folder_cant_be_read() {
+    let dir = TempDir::new().unwrap();
+    let home = numbered_home(&dir);
+    let fake = Fake::on(&home, |_| Answer::ok(Value::Null));
+    let mut client = Client::new(home.clone());
+    client.bind((fake.file.folder, 1, "AGENT-A".into()));
+    let lock = home.join("nonlinear.lock");
+    let away = home.join("away");
+    fs::rename(&lock, &away).unwrap();
+    let local = client.local_crew_key("agent-a");
+    fs::rename(&away, &lock).unwrap();
+    let keys = json!({
+        "crew:1":"AGENT-B", "AGENT-B":"key-of-a",
+        "crew:2":"AGENT-A", "AGENT-A":"other"
+    });
+    fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+    client.sign_in(Some("agent-a"), LONG).unwrap();
+    assert_eq!(client.signed_key().as_deref(), Some("key-of-a"));
+    assert!(local.is_err());
+}
+
 fn rejected() -> Answer {
     Answer::Json(
         401,

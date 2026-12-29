@@ -512,6 +512,101 @@ fn linking_to_an_issue_does_not_confirm_its_outside_mark() {
 }
 
 #[test]
+fn a_mark_can_be_taken_back_after_the_title_returns() {
+    take_back_mark_after_return(Field::Title);
+}
+
+#[test]
+fn a_mark_can_be_taken_back_after_the_description_returns() {
+    take_back_mark_after_return(Field::Description);
+}
+
+fn take_back_mark_after_return(field: Field) {
+    let b = Bench::quick();
+    let mut new = new_issue("X");
+    new.description = "X".into();
+    let id = common::create(&b, new);
+    let edit = |to, outside| {
+        let words = change(field, json!("X"), json!(to));
+        b.store
+            .edit_issue(&owner_ctx(), &id, &[words], Default::default(), outside)
+            .unwrap()[0]
+    };
+    let mark = edit("X", true);
+    let replacement = edit("Y", false);
+    b.store.undo(&owner_ctx(), replacement, None).unwrap();
+    let issue = view(&b, &id);
+    assert_eq!((&*issue.title, &*issue.description), ("X", "X"));
+    assert!(issue.outside);
+    let undone = b.store.undo(&owner_ctx(), mark, None).unwrap();
+    assert!(!undone.events.is_empty(), "{}", undone.message);
+    assert!(
+        undone
+            .message
+            .contains("Removed the warning about outside text")
+    );
+    assert!(!view(&b, &id).outside);
+}
+
+#[test]
+fn undoing_a_replacement_brings_back_the_warning_on_unchanged_words() {
+    for undo_mark in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let edit = |to, outside| {
+            let title = change(Field::Title, json!("One"), json!(to));
+            b.store
+                .edit_issue(&owner_ctx(), &id, &[title], Default::default(), outside)
+                .unwrap()[0]
+        };
+        let mark = edit("One", true);
+        let replacement = edit("My words", false);
+        if undo_mark {
+            b.store.undo(&owner_ctx(), mark, None).unwrap();
+            assert!(!view(&b, &id).outside);
+        }
+        b.store.undo(&owner_ctx(), replacement, None).unwrap();
+        let issue = view(&b, &id);
+        assert_eq!(issue.title, "One");
+        assert!(issue.outside, "undo_mark = {undo_mark}");
+    }
+}
+
+#[test]
+fn an_unchanged_second_field_keeps_its_warning_without_taking_a_history_line() {
+    for (first, second) in [
+        (Field::Description, Field::Title),
+        (Field::Title, Field::Description),
+    ] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let edit = |field, to| {
+            let from = if field == Field::Title { "One" } else { "" };
+            let change = change(field, json!(from), json!(to));
+            b.store
+                .edit_issue(&owner_ctx(), &id, &[change], Default::default(), true)
+                .unwrap()
+        };
+        let original = edit(first, "From outside");
+        let same = if second == Field::Title { "One" } else { "" };
+        let before = common::newest_event(&b);
+        assert!(edit(second, same).is_empty());
+        let confirmation = common::newest_event(&b);
+        assert!(confirmation > before);
+        assert!(edit(second, same).is_empty());
+        assert_eq!(common::newest_event(&b), confirmation);
+        for about in [Some(id.as_str()), None] {
+            let page = b.store.history(about, None, 1).unwrap();
+            assert_eq!(page[0].event, before);
+        }
+        let why = b.store.undo(&owner_ctx(), confirmation, None).unwrap_err();
+        assert!(why.to_string().contains("already marked"), "{why}");
+        b.store.undo(&owner_ctx(), original[0], None).unwrap();
+        assert!(view(&b, &id).outside);
+    }
+}
+
+#[test]
 fn marking_alone_changes_the_time_and_can_be_undone() {
     let b = Bench::quick();
     let id = b.issue("One");

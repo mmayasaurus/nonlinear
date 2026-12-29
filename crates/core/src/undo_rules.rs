@@ -378,6 +378,13 @@ impl Verdict {
             }
             match kind.as_str() {
                 "issue.status" => moved.push((id, issue)),
+                // An unchanged warning is written last. If it came first, it stands alone.
+                "issue.outside" if along && id == step => {
+                    refused = refused.or(Some(
+                        "The issue was already marked as having outside text. This only confirmed \
+                         the warning, so there is no separate change to take back.",
+                    ));
+                }
                 "account.remove" if refused == Some(GONE_ACCOUNT) => {
                     refused = Some(why_it_stays(conn, row.get(9)?)?);
                 }
