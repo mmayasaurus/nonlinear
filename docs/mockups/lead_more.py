@@ -22,19 +22,6 @@ HERE = "Claims and status"  # the project that every page here is about
 WIDE = 396  # as wide as the approved panel beside the plan
 NARROW = 348  # the same in the smallest window
 
-# ------------------------------------------------ The tabs of a project, as they are now
-def five(draw):
-    """Issues, Plan, Room, Pages, Settings (one page, several plans, 2026-12-28). The head in `kit.py` stays as it is for the older drawings. Every drawing of this file goes through here, at the end."""
-    def drawn():
-        html = draw()
-        old = re.findall(r'<div style="display: flex; gap: 2px">((?:<a href="[^"]*" [^>]*>[^<]*</a>){5})</div>', html)
-        if not old: return html  # no page of a project
-        t = {name: a for a, name in re.findall(r"(<a [^>]*>([^<]*)</a>)", old[0])}
-        pages = t["Docs"].replace(">Docs<", ">Pages<")
-        sets = re.sub(r'href="[^"]*"', 'href="ProjectSettings.dc.html"', t["Docs"], count=1).replace(">Docs<", ">Settings<")
-        return swap(html, old[0], t["Issues"] + t["Plan"] + t["Room"] + pages + sets)
-    return drawn
-
 # ------------------------------------------------ The panel
 def narrow(c, hint, tune=""):
     """In a narrow panel the words get a line of their own, and what belongs to them stands below: the model, a file, send."""
@@ -122,7 +109,7 @@ def LeadIssue(small=False):
         said(p, "it", "One line of “Done means”: 200 claims at once. Merino is building the test for it. Then another agent checks all of it.", more=live(p, (14, "Merino", "Working, 12 min", "--mut")))]
     head = swap(crumb(p, 14), '<span style="position: relative; margin-left: auto">', f'<span style="margin-left: auto">{askabout(p)}</span><span style="position: relative">')
     if small: items = items[2:]
-    left = whole(p, "", [top_(p, True, 14, text=TEXT), means(p, True), subs(p), ties(p), files(p)], [merino(p, True), facts(p, True), f'<section>{pull(p, 33, "Draft", [])}</section>'], True)
+    left = whole(p, "", [top_(p, True, 14, text=TEXT), means(p, True), subs(p), ties(p), files(p)], [merino(p, True), facts(p, True, when="December 18"), f'<section>{pull(p, 33, "Draft", [])}</section>'], True)
     if small:  # what stands at the side of the issue goes away while the panel is there
         left = left[:left.index('<aside aria-label="About it"')] + "</div>"
     return page("The orchestrator beside an issue", p, side(p, "board", small) + beside_page(head, left, panel(p, items, "It can change issues, but it starts nobody.", n14 + "&nbsp;", small)), small)
@@ -264,10 +251,10 @@ def LeadPaused():
     away = p.ic("away", 15, MUT); no = p.ic("blocked", 15, MUT)
     left = plan(goalhead(p, f"{LEAD} leads this", GOAL, acts_(p)), far_(p, 2, 6, "2 of 6 proven, since 1:05 PM"),
         tell(p, p.ic("pause", 22, "color: var(--acc)"), "<strong>You paused this at 3:20 PM.</strong> Whoever works now finishes their step.<br>Nothing new starts, and nothing is merged."),
-        group("Finishing their step", "", piece(p, 34, "progress", "Niddy", "", "Working, 31 min", first=True), piece(p, 33, "progress", "Bobbin", "half done", "Rests until 5:10 PM", mark=away)),
+        group("Finishing their step", "", piece(p, 34, "progress", "Niddy", "", "Working, 31 min", first=True), piece(p, 33, "progress", "Bobbin", "half done", "Rests until 4:10 PM", mark=away)),
         group("Next", "waits until you go on", piece(p, 21, "review", "Merino", "proven", "To be merged", first=True), piece(p, 35, "todo", "Merino", "", "Blocked by 3 issues", mark=no), piece(p, 36, "todo", "Madder", "by somebody who did none of it", "Blocked by NON-35", mark=no)),
         group("Done", "", piece(p, 32, "done", "Shetland", "264 issues in the copy", "Proven at 1:20 PM", "--done", True)), gap=17)
-    items = [aside_note(p, "away", "Bobbin rests until 5:10 PM.", "The 5 hours of GLM are used up. Bobbin keeps NON-33, and goes on by itself where it was."),
+    items = [aside_note(p, "away", "Bobbin rests until 4:10 PM.", "The 5 hours of GLM are used up. Bobbin keeps NON-33, and goes on by itself where it was."),
         step(p, "pause", "You paused the goal", "3:20 PM"), said(p, "you", "What still happens now?"),
         said(p, "it", "Niddy finishes the labels. Bobbin does the same when it is back. Then nobody works until you go on.")]
     return planpage(p, "A goal that you paused", left, planchat(p, items, "Between messages it uses nothing of your plan."))
@@ -392,4 +379,4 @@ LM = [
  [("LeadYes", "The whole plan, and your yes", LeadYes, False), ("LeadChanged", "What changed since your yes", LeadChanged, False), ("LeadFew", "A crew that is too small for the plan", LeadFew, False), ("LeadLog", "The log of a goal, with the reasons", LeadLog, False), dark_("LeadYes", "The whole plan, and your yes"), small_one("LeadYes", "The whole plan, and your yes", LeadYes)],
  [("LeadPaused", "A goal that you paused, and an agent that rests", LeadPaused, False), ("LeadStopped", "A goal after you stopped everything", LeadStopped, False), ("LeadFailed", "Three tries that didn’t work", LeadFailed, False), ("LeadMainFails", "The main branch fails a check", LeadMainFails, False), dark_("LeadStopped", "A goal after you stopped everything"), dark_("LeadFailed", "Three tries that didn’t work"), small_one("LeadFailed", "Three tries that didn’t work", LeadFailed)],
 ]
-LM = [[(name, title, five(draw), small) for name, title, draw, small in row] for row in LM]
+LM = [[(name, title, newest(draw), small) for name, title, draw, small in row] for row in LM]

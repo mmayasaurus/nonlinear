@@ -20,13 +20,15 @@ from yours import HAS_, HELPS, KIND, NAME, TITLES, CSS, allhead, calendarbar, da
 
 TODAY = datetime.date(2026, 12, 16)
 assert TODAY.strftime("%A") == "Wednesday"
+ENDS = "January 29"  # when Claims and status is to be finished. This and the other days and shares of the projects are those of the roadmap in planning.py
+TITLES[45] = TITLES[25]  # the same issue with another number: 25 is taken in the Inbox
 grey = lambda t: f'<span style="{SMALL}; {MUT}">{t}</span>'
 line_ = '<div style="margin: 6px 4px; border-top: 1px solid var(--line)"></div>'
 
 # ------------------------------------------------ Table: its columns, and one cell for several rows
 ROWS = [("progress", [(21, "Dec 14", "A lot", 12, True), (14, "Dec 18", "Some", 6, False), (15, "Dec 18", "", 4, True), (34, "Dec 20", "Some", 3, False), (33, "Dec 20", "A little", 2, False)]),
         ("review", [(12, "Dec 18", "Some", 5, True), (28, "Dec 19", "A lot", 8, False), (9, "Dec 20", "A little", 3, True)]),
-        ("todo", [(23, "Dec 14", "Some", 2, False), (37, "Dec 20", "A little", 4, False), (35, "Dec 21", "A lot", 2, True), (36, "Dec 23", "Some", 1, True), (17, "Dec 28", "A lot", 4, False), (13, "Dec 30", "A lot", 9, True), (19, "", "Some", 3, False)])]
+        ("todo", [(23, "Dec 14", "Some", 2, False), (13, "Dec 17", "A lot", 9, True), (37, "Dec 20", "A little", 4, False), (35, "Dec 21", "A lot", 2, True), (36, "Dec 23", "Some", 1, True), (17, "Dec 28", "A lot", 4, False), (19, "", "Some", 3, False)])]
 def TableColumns():
     """Under Display: which columns the table has, and in which order."""
     p = Page()
@@ -54,7 +56,7 @@ def TableCell():
     return screen("Table: a cell for several issues", p, seen(p, "table", tablebody(p, editing=False, groups=rows, late="Dec 14", picked=(14, 15, 34), over=(15, ask)) + foot))
 
 # ------------------------------------------------ Calendar: the week, and a whole day
-WEEK = {14: [21, 23], 15: [20], 16: [3, 13], 17: [28], 18: [14, 15, 12], 19: []}
+WEEK = {14: [21, 23], 15: [20], 16: [3], 17: [13], 18: [14, 15, 12], 19: [28]}
 def weekgrid(p, small=False):
     """December 13 to 19. There is room for the whole title and for who has it."""
     def one(n, d):
@@ -72,14 +74,14 @@ def weekgrid(p, small=False):
         edge = "; border-left: 1px solid var(--line)" if i else ""
         heads += f'<span role="columnheader" style="display: flex; align-items: center; gap: 5px; padding: 0 {4 if small else 8}px 7px {4 if small else 7}px; {SMALL}">{num}<span style="{"font-weight: 600" if d == TODAY.day else MUT}">{name}</span></span>'
         cols += f'<div role="gridcell" aria-label="December {d}" style="min-width: 0; box-sizing: border-box; padding: {39 if not small else 34}px {5 if small else 7}px 0; display: flex; flex-direction: column; gap: {5 if small else 7}px; border-top: 1px solid var(--line){edge}{"; background: var(--well)" if d == TODAY.day else ""}">{"".join(one(n, d) for n in WEEK.get(d, []))}</div>'
-    band = f'<span style="position: absolute; top: 7px; left: 0; right: 0; height: 24px; box-sizing: border-box; padding: 0 10px; display: flex; align-items: center; gap: 7px; background: color-mix(in srgb, var(--prog) 16%, var(--panel)); {SMALL}; font-weight: 600; white-space: nowrap">{wave("--prog", 15)}Claims and status, until December 24</span>'
+    band = f'<span style="position: absolute; top: 7px; left: 0; right: 0; height: 24px; box-sizing: border-box; padding: 0 10px; display: flex; align-items: center; gap: 7px; background: color-mix(in srgb, var(--prog) 16%, var(--panel)); {SMALL}; font-weight: 600; white-space: nowrap">{wave("--prog", 15)}Claims and status, until {ENDS}</span>'
     grid = "display: grid; grid-template-columns: repeat(7, minmax(0, 1fr))"
     return f'<div role="grid" aria-label="December 13 to 19, 2026" style="flex: 1; min-width: 0; display: flex; flex-direction: column{"" if small else "; border-right: 1px solid var(--line)"}"><div role="row" style="{grid}">{heads}</div><div role="row" style="position: relative; flex: 1; min-height: 0; {grid}">{cols}{band}</div></div>'
 def CalendarWeek(small=False, mode="Light"):
     p = Page()
     bar = calendarbar(p, "December 13 to 19", "Week")
     if small: bar = bar.replace("</span></div>", f'</span><button style="{SEC}; height: 28px; margin-left: auto; {SMALL}">11 late or without a date</button></div>') if bar.endswith("</span></div>") else bar
-    side = "" if small else dateless(p, rows=(19, 16, 25), n=9, gone=0)
+    side = "" if small else dateless(p, rows=(19, 16, 45), n=9, gone=0)
     return screen("Calendar: a week", p, seen(p, "calendar", bar + f'<div style="flex: 1; min-height: 0; display: flex">{weekgrid(p, small)}{side}</div>', small), small, mode=mode)
 
 FULL = [14, 15, 12, 28, 34, 33, 9, 6, 37, 35, 36, 17, 13, 19]  # what is due on December 18
@@ -87,19 +89,19 @@ def CalendarDay():
     """A day with more than fits. "12 more" opens all of it."""
     p = Page()
     dues = {1: [22], 3: [24], 7: [32], 10: [30], 11: [29], 14: [21, 23], 15: [20], 16: [3], 18: FULL}
-    bands = {0: [(5, 2, 0, "Claims and status")], 1: [(0, 7, 0, "")], 2: [(0, 7, 0, "")], 3: [(0, 5, 0, "Claims and status, until December 24")], 4: [(1, 6, 1, "Phone app, from December 28")], 5: [(0, 7, 1, "")]}
+    bands = {0: [(5, 2, 0, "Claims and status")], 1: [(0, 7, 0, "")], 2: [(0, 7, 0, "")], 3: [(0, 7, 0, "")], 4: [(0, 7, 0, f"Claims and status, until {ENDS}")], 5: [(0, 7, 0, "")]}
     def row_(i, n):
         face = HAS_.get(n)
         return f'<a {issue_link(n)} style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 9px; border-radius: 7px{"; background: var(--sel); --ko: var(--sel)" if i == 0 else ""}">{p.st(KIND(n), 16)}<span style="flex: 1; min-width: 0; font-weight: 500; white-space: nowrap">{NAME(n)}</span>{p.av(face, 20) if face else ""}</a>'
     over = f'<div role="dialog" aria-label="Friday, December 18" style="{POP}; position: absolute; z-index: 3; right: calc(100% / 7 * 2 + 8px); top: 112px; width: 386px; padding: 7px"><div style="display: flex; align-items: center; gap: 10px; padding: 5px 4px 9px 9px"><h3 style="margin: 0; font-size: 15px; font-weight: 700">Friday, December 18</h3><span style="flex: 1; {MUT}">{len(FULL)} issues</span><button aria-label="Close" style="display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close", 14)}</button></div>{"".join(row_(i, n) for i, n in enumerate(FULL))}</div>'
     grid = monthgrid(p, dues, bands, now=TODAY.day, late_on=14, aim=None, opened=18, over=over)
-    return screen("Calendar: a whole day", p, seen(p, "calendar", calendarbar(p, "December 2026", "Month") + f'<div style="flex: 1; min-height: 0; display: flex">{grid}{dateless(p, rows=(16, 25), n=2, gone=0)}</div>'))
+    return screen("Calendar: a whole day", p, seen(p, "calendar", calendarbar(p, "December 2026", "Month") + f'<div style="flex: 1; min-height: 0; display: flex">{grid}{dateless(p, rows=(16, 45), n=2, gone=0)}</div>'))
 
 # ------------------------------------------------ Timeline: week and quarter
 # As LINES in yours.py. Day 0 is Sunday, December 6 in the week, and December 1 in the quarter. A bar ends at the end of its last day.
-WEEKS = [("Claims and status", "--prog", -2, 19, .62, True, "Until December 24", [(21, 2, 9, {"late": "2 days late"}), (14, 5, 13), (15, 7, 13), (12, 8, 13, {"soft": True, "says": "began December 14"}), (28, 9, 14), (34, 9, 15), (35, 13, 16), (36, None, 17.5, {"says": "Due December 23, nobody has begun"})], 9),
-         ("Phone app", "--rev", 21, 55, 0, False, "Until January 29", [], 0),
-         ("Look and feel", "--merg", 12, 41, .2, True, "Until January 15", [(42, 3, 12), (26, 15, 23)], 0),
+WEEKS = [("Claims and status", "--prog", -48, 55, .61, True, f"Until {ENDS}", [(21, 2, 9, {"late": "2 days late"}), (14, 5, 13), (15, 7, 13), (12, 8, 13, {"soft": True, "says": "began December 14"}), (28, 9, 14), (34, 9, 15), (35, 13, 16), (36, None, 17.5, {"says": "Due December 23, nobody has begun"})], 9),
+         ("Phone app", "--rev", 43, 97, 0, False, "Until March 12", [], 0),
+         ("Look and feel", "--merg", -41, 51, .64, True, "Until January 25", [(42, 3, 12), (26, 15, 23)], 0),
          ("GitHub", "--done", -4, 6, 1, False, "Finished on December 11", [], 0), ("Rooms", "--ask", 32, 90, 0, False, "From January 7", [], 0)]
 NAMES = 375  # as wide as the longest title
 def TimelineWeek(mode="Light"):
@@ -108,9 +110,9 @@ def TimelineWeek(mode="Light"):
     heads = [("December 6", 0), ("December 13", 7), ("December 20", 14), ("December 27", 21)]
     grid = timegrid(p, WEEKS, 32, NAMES, now_=10.5, day=16, months_=heads, days=days, cuts=(7, 14, 21), wide=25.6)
     return screen("Timeline: weeks", p, sidebar(p, "list") + main(allhead(p) + views(p, "timeline") + timebar(p, "December 2026", "Week") + grid), mode=mode)
-QUARTERS = [("Claims and status", "--prog", 3, 24, .62, False, '<span style="font-weight: 600; color: var(--prog)">1 issue is late</span>, until December 24', [], 0),
-            ("Phone app", "--rev", 27, 60, 0, True, "Until January 29", [(18, 27, 38), (40, 35, 49), (41, None, 59.5, {"says": "Due January 29, nobody has begun"})], 6),
-            ("Look and feel", "--merg", 17, 46, .2, True, "Until January 15", [(42, 8, 17), (26, 20, 32)], 0),
+QUARTERS = [("Claims and status", "--prog", -43, 60, .61, False, f'<span style="font-weight: 600; color: var(--prog)">1 issue is late</span>, until {ENDS}', [], 0),
+            ("Phone app", "--rev", 48, 102, 0, True, "Until March 12", [(18, 48, 67), (40, 60, 86), (41, None, 101.5, {"says": "Due March 12, nobody has begun"})], 6),
+            ("Look and feel", "--merg", -36, 56, .64, True, "Until January 25", [(42, 8, 17), (26, 20, 32)], 0),
             ("GitHub", "--done", -4, 11, 1, False, "Finished on December 11", [], 0), ("Rooms", "--ask", 37, 102, 0, False, "Until March 12", [], 0),
             ("Canvas", "--merg", 90, 151, 0, False, "Until April 30", [], 0), ("Workbench", "--prog", 135, 230, 0, False, "Until July 18", [], 0)]
 def TimelineQuarter():
@@ -123,16 +125,16 @@ def TimelineSmall():
     """The month in the smallest window. The names keep their room, and there are fewer days."""
     p = Page()
     issues = [(21, 2, 9, {"late": "2 days late"}), (14, 5, 13), (15, 7, 13), (12, 8, 13, {"soft": True, "says": "began December 14"}), (28, 9, 14), (36, None, 17.5, {"says": "Due December 23"})]
-    lines = [(*WEEKS[0][:6], "Until Dec 24", issues, 9)] + [(*l[:5], False, *l[6:]) for l in WEEKS[1:4]]
+    lines = [(*WEEKS[0][:6], "Until Jan 29", issues, 9)] + [(*l[:5], False, *l[6:]) for l in WEEKS[1:4]]
     grid = timegrid(p, lines, 11, 334, 10.5, 16, [("December 2026", 0), ("January", 26)], [(0, 6), (7, 13), (14, 20), (21, 27), (28, 3)], (7, 14, 21, 28), 35.7)
     return screen("Timeline, smallest window", p, sidebar(p, "list", True) + main(allhead(p) + views(p, "timeline", True) + timebar(p, "December 2026", "Month", "") + grid), True)
 
 # ------------------------------------------------ Map: a piece that is too big
 BOX = (176, 98)
 BIG = {21: (28, 262, "chain"), 33: (244, 190, "chain"), 34: (460, 262, "chain"), 35: (676, 190, "chain"), 36: (892, 262, "chain"), "on": (1106, 294, "chain"),
-       "WEB-12": (460, 62, ""), 23: (892, 118, ""), 19: (244, 334, ""), 17: (244, 478, ""), 16: (460, 406, ""), 25: (460, 550, ""), 28: (676, 372, ""), 12: (892, 420, "")}
-BIGTIES = [(21, 33), (33, 34), (34, 35), (35, 36), (36, "on"), (21, 19), (21, 17), (19, 16), (17, 25), (34, 28), (28, 12), (35, 23), ("WEB-12", 35)]
-HIDDEN_ = {16: 31, 25: 8, 12: 46, 23: 9}  # how many more hang on these
+       "WEB-12": (460, 62, ""), 23: (892, 118, ""), 19: (244, 334, ""), 17: (244, 478, ""), 16: (460, 406, ""), 45: (460, 550, ""), 28: (676, 372, ""), 12: (892, 420, "")}
+BIGTIES = [(21, 33), (33, 34), (34, 35), (35, 36), (36, "on"), (21, 19), (21, 17), (19, 16), (17, 45), (34, 28), (28, 12), (35, 23), ("WEB-12", 35)]
+HIDDEN_ = {16: 31, 45: 8, 12: 46, 23: 9}  # how many more hang on these
 def onward(at, n):
     """The chain goes on where there is no room."""
     return f'<button style="position: absolute; left: {at[0]}px; top: {at[1] + 34}px; height: 30px; box-sizing: border-box; padding: 0 10px; border: 2px solid var(--acc); border-radius: 15px; background: var(--card); {SMALL}; font-weight: 700; white-space: nowrap">{n} more</button>'
@@ -197,7 +199,7 @@ def Snoozed():
     until = prop("Snoozed", value(p.ic("moon", 16) + "Until December 21"))
     body = issue17(p, bar=moonbar(p), talk=[small_(p, "Fred", f"You snoozed it until {BACK}", "2:20 PM")], more=[until], says=("No agent is offered it now", "From Monday on, agents find it again when they ask what they could do."))
     return page("An issue that is snoozed", p, body)
-ASLEEP = [("todo", [(17, "Until Monday, December 21"), (36, "Until Wednesday, December 23"), (13, "Until you wake it"), (16, "Until you wake it")]), ("backlog", [(25, "Until Monday, January 4")])]
+ASLEEP = [("todo", [(17, "Until Monday, December 21"), (36, "Until Wednesday, December 23"), (13, "Until you wake it"), (16, "Until you wake it")]), ("backlog", [(45, "Until Monday, January 4")])]
 def SnoozedList():
     """A filter shows them, also only them."""
     p = Page()
@@ -299,7 +301,7 @@ def QuickStates(mode="Light"):
     win = lambda words_, *parts: quickwindow(face, words_, *parts, place="width: 640px")
     empty = win(f'{CARET}<span style="margin-left: 3px; {MUT}; font-weight: 500">What is it about?</span>', quickprops(p), presses((["Esc"], "Close it"), last=(QUICK, "Opens and closes it")))
     look = win(f"linear labels{CARET}", quickprops(p), these(found(p, 34, True) + found(p, 21)), presses((["Enter"], "Open NON-34"), (["↑"], "Back to your words"), last=(["Esc"], "Keep it for later")))
-    done = win('NON-44 is added', f'<p style="margin: -6px 0 0; padding: 0 20px 20px 67px; font-size: 15px; line-height: 1.5; {MUT}">A card jumps when I drag it fast. Nobody has it yet.</p>').replace(face(34), f'<span style="flex: none; width: 34px; display: grid; place-items: center">{p.st("done", 30)}</span>', 1)
+    done = win('NON-65 is added', f'<p style="margin: -6px 0 0; padding: 0 20px 20px 67px; font-size: 15px; line-height: 1.5; {MUT}">A card jumps when I drag it fast. Nobody has it yet.</p>').replace(face(34), f'<span style="flex: none; width: 34px; display: grid; place-items: center">{p.st("done", 30)}</span>', 1)
     kept = f'<div role="alert" style="margin: 0 14px 14px; padding: 12px 12px 13px 15px; border-radius: 10px; background: var(--soft); --ko: var(--soft); display: flex; align-items: center; gap: 12px"><span style="display: flex; align-self: flex-start; padding-top: 1px; color: var(--stuck)">{p.st("stuck", 20)}</span><p style="margin: 0; flex: 1; line-height: 1.45"><strong>This isn’t saved yet.</strong><br>The disk of this Mac is full. Your words stay here.</p><button style="{SEC}">Copy it</button><button style="{PRIM}">Try again</button></div>'
     failed = win("A card jumps when I drag it fast", quickprops(p), kept)
     card = lambda t, note, w: f'<section style="min-width: 0; display: flex; flex-direction: column; gap: 13px"><p style="margin: 0; line-height: 1.45"><strong style="font-size: 16px">{t}</strong><br><span style="{MUT}">{note}</span></p>{w}</section>'
@@ -353,3 +355,4 @@ VW = [
  [("TeamFields", "A team’s own fields", TeamFields, False), ("IssueFields", "Own fields on an issue", IssueFields, False), ("IssueFieldsDark", "Own fields on an issue, dark", lambda: IssueFields("Dark"), False)],
  [("QuickStates", "The small window from any app: empty, finding, added, not saved", QuickStates, False), ("KeysChoose", "Choosing the keys for the small window", KeysChoose, False), ("KeysAnswers", "What it says to the keys", _told(KeysAnswers), False), ("QuickStatesDark", "The small window from any app, dark", lambda: QuickStates("Dark"), False)],
 ]
+VW = [[(name, title_, newest(draw), small) for name, title_, draw, small in r] for r in VW]

@@ -52,7 +52,7 @@ def TriageAnswers():
 # ------------------------------------------------ Triage rules
 def teamstep(p, name, inner, wide=820, right=""):
     """A page one step behind the page General of a team's settings."""
-    tabs = [("general", "General", "TeamGeneral.dc.html"), ("statuses", "Statuses", "TeamStatuses.dc.html"), ("labels", "Labels", "TeamLabels.dc.html"), ("proof", "Proof", "TeamProof.dc.html"), ("github", "GitHub", "TeamGitHub.dc.html")]
+    tabs = [("general", "General", "TeamGeneral.dc.html"), ("statuses", "Statuses", "TeamStatuses.dc.html"), ("labels", "Labels", "TeamLabels.dc.html"), ("proof", "Proof", "TeamProof.dc.html"), ("github", "GitHub", "TeamGitHub.dc.html"), ("fields", "Own fields", "TeamFields.dc.html")]
     way = f'<div style="display: flex; align-items: center; gap: 7px; min-height: 32px; margin-bottom: 12px"><a href="TeamGeneral.dc.html" style="font-size: 19px; {MUT}">General</a><span style="display: flex; {MUT}">{p.ic("chevron", 14)}</span><h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">{name}</h2><span style="margin-left: auto">{right}</span></div>'
     return side(p, "team") + main(pagehead("Settings of Nonlinear", "general", tabs) + f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: 26px 40px 0"><div style="width: {wide}px; max-width: 100%">{way}{inner}</div></div>')
 # name, what it does, how often, on
@@ -168,13 +168,14 @@ def UpdateWrite(tiny=False, mode="Light"):
 # ------------------------------------------------ The graph, when there is no day to say
 YOUNG = datetime.date(2026, 11, 30)  # a Monday: two whole weeks until today
 SHORT = [(YOUNG, 12, 0, 0), (YOUNG + datetime.timedelta(6), 14, 3, 1), (YOUNG + datetime.timedelta(13), 15, 4, 4), (TODAY, 15, 5, 5)]
-GROWS = [(10, 0, 0), (13, 2, 0), (17, 3, 1), (19, 3, 3), (22, 4, 4), (26, 4, 6), (28, 5, 8), (31, 5, 10), (34, 6, 12)]
-LONG = [(BEGAN + datetime.timedelta(7 * i - bool(i)), *w) for i, w in enumerate(GROWS)] + [(TODAY, 34, 6, 12)]
+GROWS = [(5, 0, 0), (6, 1, 0), (8, 1, 0), (9, 2, 0), (10, 2, 1), (12, 1, 1), (13, 2, 1), (15, 2, 1), (16, 2, 2)]  # it ends where the roadmap has it
+LONG = [(BEGAN + datetime.timedelta(7 * i - bool(i)), *w) for i, w in enumerate(GROWS)] + [(TODAY, *GROWS[-1])]
 def GraphNoDay():
     p = Page()
     whole = (TODAY - YOUNG).days // 7
     third = YOUNG + datetime.timedelta(21)
     came, went = GROWS[-1][0] - GROWS[0][0], GROWS[-1][2] - GROWS[0][2]
+    assert (GROWS[-1][0], GROWS[-1][2]) == WORK["Phone app"][:2]
     assert whole == 2 and third.weekday() == 0 and came > went, "One graph is too young for a day, and in the other one more comes than goes."
     who = lambda t: f'<p style="margin: 0 0 12px; display: flex; align-items: center; gap: 8px; {MUT}">{wave(dict(PROJ)[t], 17)}{t}</p>'
     say = lambda t: f'<p style="margin: 6px 0 20px; min-height: 48px; font-size: 15px; line-height: 1.6; text-wrap: pretty">{t}</p>'
@@ -184,7 +185,7 @@ def GraphNoDay():
     sets = f'<div style="padding: 4px 0 0 23px"><div style="display: flex; align-items: center; gap: 14px"><span style="{B}">Say a day after</span>{rad(p, "Say a day after", "3 weeks", "1 week", "2 weeks", "3 weeks", "Other…", "Never", pad=11)}</div>{small("A guess from one or two weeks is often wrong.", 7)}</div>'
     young += f'<div style="margin-top: 20px; border-top: 1px solid var(--line)">{fold(p, "More options", "", "You don’t need this.", open_=True, pad=0)}{sets}</div>'
     under = [(BEGAN + datetime.timedelta(14 * i), short(BEGAN + datetime.timedelta(14 * i))) for i in range(4)] + [(TODAY, "Today")]
-    grows = who("Phone app") + head("Issues, week by week", "", table) + say(f'<strong>More comes than goes.</strong> In the last {len(GROWS) - 1} weeks {came} issues were added and {went} were finished. If it goes on like this, there is no end.') + graph(LONG, 40, [(0, "0"), (10, "10"), (20, "20"), (30, "30")], 260, under)
+    grows = who("Phone app") + head("Issues, week by week", "", table) + say(f'<strong>More comes than goes.</strong> In the last {len(GROWS) - 1} weeks {came} issues were added and {went} were finished. If it goes on like this, there is no end.') + graph(LONG, 20, [(0, "0"), (5, "5"), (10, "10"), (15, "15")], 260, under)
     grows += f'<div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; gap: 8px"><button style="{SEC}">Show the {came} that were added</button></div>'
     return wide_sheet(p, "The graph of a project, when there is no day to say", "The graph of a project, when there is no day to say", [("Too young", "fewer than 3 whole weeks", young), ("It grows", "more is added than finished", grows)], 2, NODAY_HIGH)
 
@@ -208,7 +209,7 @@ def TeamPlanning(tiny=False):
     loud = f' · <span style="{B}; color: var(--stuck)">1 is turned off</span>'
     rest_ = away("Templates", "6, one of them for your agents", "Templates") + away("Triage rules", str(len(RULES)), "TriageRules", loud) + away("Recurring issues", str(len(REPEATS)), "Recurring") + away("A claim ends after", "30 quiet minutes", "TeamGeneral") + away("Trash", "Put this team in the trash…", "TeamGeneral")
     more_ = f'<div style="border-top: 1px solid var(--line)">{fold(p, "More options", 5, "You don’t need these.", "", not tiny, 0)}{"" if tiny else f"<div style=\"padding-left: 23px\">{rest_}</div>"}</div>'
-    tabs = [("general", "General", "TeamPlanning.dc.html"), ("statuses", "Statuses", "TeamStatuses.dc.html"), ("labels", "Labels", "TeamLabels.dc.html"), ("proof", "Proof", "TeamProof.dc.html"), ("github", "GitHub", "TeamGitHub.dc.html")]
+    tabs = [("general", "General", "TeamPlanning.dc.html"), ("statuses", "Statuses", "TeamStatuses.dc.html"), ("labels", "Labels", "TeamLabels.dc.html"), ("proof", "Proof", "TeamProof.dc.html"), ("github", "GitHub", "TeamGitHub.dc.html"), ("fields", "Own fields", "TeamFields.dc.html")]
     return page("A team’s settings: Triage, estimates and cycles", p, side(p, "team", small=tiny) + main(pagehead("Settings of Nonlinear", "general", tabs) + f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: {"6px 24px" if tiny else "18px 40px"} 0"><div style="width: 780px; max-width: 100%">{"".join(lines)}{more_}</div></div>'), tiny)
 def Estimates():
     p = Page()
@@ -330,11 +331,11 @@ def VoteOver():
 
 # ------------------------------------------------ The next cycle, and a finished one
 LATER_ISS = {58: "Fetch pictures again that didn’t arrive", 59: "Undo a whole day at once", 60: "Say who is touched by an undo", 61: "Show an undo in the history", 62: "Move between cards with the arrow keys", 54: "Say when the last copy was made", 55: "Show who has an issue in the search", 56: "Keep the place in a long list", 57: "Shorter names for long branches", 63: "Say how old a copy is", 64: "Two windows side by side",
-             10: "Say who has an issue on the board", 11: "One line for each change in the history", 8: "Keep the last 30 copies", 13: "Type a day instead of picking it", 16: "Sort a column by age"}
+             10: "Say who has an issue on the board", 11: "One line for each change in the history", 8: "Keep the last 30 copies", 4: "Type a day instead of picking it", 1: "Sort a column by age"}
 def _more_issues(draw):
     """Issues that only the drawings of cycles have."""
     def run():
-        new = {n: ("todo", "high" if n in (58, 59) else "low" if n in (57, 16) else "medium", t) for n, t in LATER_ISS.items() if n not in ISS}
+        new = {n: ("todo", "high" if n in (58, 59) else "low" if n in (57, 1) else "medium", t) for n, t in LATER_ISS.items() if n not in ISS}
         ISS.update(new)
         try: return draw()
         finally:
@@ -370,7 +371,7 @@ def CycleNext():
 WAS_FROM, WAS_TO = datetime.date(2026, 11, 23), datetime.date(2026, 12, 6)
 WAS = [(16, 2, 0), (16, 4, 1), (17, 4, 3), (17, 5, 3), (17, 5, 4), (17, 5, 5), (17, 5, 5), (18, 5, 6), (18, 6, 7), (19, 6, 8), (19, 5, 10), (19, 5, 12), (19, 4, 13), (19, 4, 14)]
 WENT_ON, CANCELED = [15, 12, 17, 36], 1
-WAS_DONE = [29, 30, 24, 22, 10, 11, 8, 13, 16]
+WAS_DONE = [29, 30, 24, 22, 10, 11, 8, 4, 1]
 def CycleOver():
     p = Page()
     all_, _, done = WAS[-1]
@@ -417,4 +418,4 @@ PM = [
  [("TriageRulesDark", "Triage rules, dark", lambda: TriageRules(mode="Dark"), False), ("UpdateWriteDark", "An update being written, dark", lambda: UpdateWrite(mode="Dark"), False), ("VoteRunsDark", "A vote on an estimate, dark", lambda: VoteRuns(mode="Dark"), False)],
  [("UpdateWriteSmall", "An update being written, smallest window", lambda: UpdateWrite(True), True), ("VoteRunsSmall", "A vote on an estimate, smallest window", lambda: VoteRuns(True), True), ("TeamPlanningSmall", "A team’s settings, smallest window", lambda: TeamPlanning(True), True)],
 ]
-PM = [[(name, title_, _told(_more_issues(draw)), small_) for name, title_, draw, small_ in r] for r in PM]
+PM = [[(name, title_, _told(newest(_more_issues(draw))), small_) for name, title_, draw, small_ in r] for r in PM]

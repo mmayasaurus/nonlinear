@@ -190,7 +190,7 @@ def PairIssue():
              issue.small_(p, "Merino", "Merino claimed it", "2:35 PM"), issue.small_(p, "Merino", "Merino added the label “Database”", "2:36 PM"),
              issue.said(p, "Merino", "Merino", "2:38 PM", "The app can close halfway now, and the claim is still there."), mine, talk_]
     left = [issue.activity(p, items)]
-    right = [issue.merino(p, False), issue.facts(p, False)]
+    right = [issue.merino(p, False), issue.facts(p, False, when="December 18")]
     return page("Their talk on the page of the issue", p, side(p, "board") + main(issue.whole(p, issue.crumb(p, 14, ISS[14][2]), left, right, False, True)))
 
 # ------------------------------------------------ Letters: to an agent that runs in another app
@@ -344,7 +344,7 @@ def TakeBack(small=False, mode="Light"):
     row = lambda i, n, what, right, when: f'<li style="display: flex; align-items: center; gap: 12px; min-height: {h}px; padding: 0 15px; {"border-top: 1px solid var(--line)" if i else ""}"><span style="flex: none; width: 52px; {MUT}">{n}</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{what}</span>{right}<span style="flex: none; width: 58px; text-align: right; {SMALL}; {MUT}">{when}</span></li>'
     lab = lambda t, sub: f'<h3 style="margin: 0 0 6px; font-size: 14px; font-weight: 700">{t} <span style="font-weight: 400; {SMALL}; {MUT}">{sub}</span></h3>'
     pr = lambda n: f'<span style="display: inline-flex; align-items: center; gap: 5px">{p.pri(n.lower(), 15)}{n}</span>'
-    back_ = [("NON-14", "One sentence in the description", val("Added", "Out again"), "2:41 PM"), ("NON-14", "The label “Database”", val("Added", "Off again"), "2:36 PM"), ("NON-35", "The day it is due", val("December 23", "December 28"), "2:22 PM"), ("NON-17", "The priority", val(pr("Medium"), pr("High")), "2:19 PM"), ("NON-39", "Try 200 claims on a slow disk", val("Filed", "In the trash"), "2:08 PM")]
+    back_ = [("NON-14", "One sentence in the description", val("Added", "Out again"), "2:41 PM"), ("NON-14", "The label “Database”", val("Added", "Off again"), "2:36 PM"), ("NON-35", "The day it is due", val("December 21", "December 23"), "2:22 PM"), ("NON-17", "The priority", val(pr("Medium"), pr("High")), "2:19 PM"), ("NON-39", "Try 200 claims on a slow disk", val("Filed", "In the trash"), "2:08 PM")]
     n_ = len(back_)
     goes = f'<section>{lab(f"Goes back, {n_}", "As it is now, and as it will be")}{card([row(i, *x) for i, x in enumerate(back_)], "Goes back")}</section>'
     two_ = rad(p, "The priority of NON-14", "Keep Medium", "Keep Medium", "Put back Urgent", pad=12)
@@ -414,5 +414,6 @@ RO = [
   ("CrewNearlyDark", "A plan that is nearly used up, dark", lambda: CrewNearly(mode="Dark"), False), ("PausedBoardDark", "A paused board, dark", lambda: PausedBoard(mode="Dark"), False), ("CrewNearlySmall", "A plan that is nearly used up, smallest window", lambda: CrewNearly(True), True), ("PauseNewSmall", "Pausing new work, smallest window", lambda: PauseNew(True), True), ("PausedBoardSmall", "A paused board, smallest window", lambda: PausedBoard(True), True)],
  [("AgentTalk", "Talk between agents", AgentTalk, False), ("AgentTalkMore", "Talk between agents, with the numbers open", lambda: AgentTalk(more=True), False), ("CrewWays", "Who is there, with the menu of an agent", CrewWays, False), ("TakeBack", "Before anything is taken back", TakeBack, False), ("TakeBackDark", "Before anything is taken back, dark", lambda: TakeBack(mode="Dark"), False), ("AgentTalkSmall", "Talk between agents, smallest window", lambda: AgentTalk(True), True), ("TakeBackSmall", "Before anything is taken back, smallest window", lambda: TakeBack(True), True)],
 ]
+RO = [[(name, title_, newest(draw), small) for name, title_, draw, small in r] for r in RO]
 ROP = [[("PhoneInboxRooms", "Inbox, with the switch to the rooms", PhoneInboxRooms, phone.SIZE), ("PhoneRooms", "The rooms, inside the tab Inbox", PhoneRooms, phone.SIZE), ("PhoneRoomOne", "One room", PhoneRoomOne, phone.SIZE), ("PhoneRoomAt", "Writing in a room, with a name", PhoneRoomAt, phone.SIZE),
         ("PhoneRoomsDark", "The rooms, dark", lambda: PhoneRooms("Dark"), phone.SIZE), ("PhoneRoomOneDark", "One room, dark", lambda: PhoneRoomOne("Dark"), phone.SIZE)]]

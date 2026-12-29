@@ -158,7 +158,7 @@ def DocsFolderAway(small=False, mode="Light"):
     head_ = f'<li style="{cols}; min-height: 34px; background: var(--well); --ko: var(--well); {SMALL}; font-weight: 600"><span>Name</span><span>What it is</span><span>Last change</span></li>'
     r = lambda ic, name, what, when: f'<li style="{cols}; min-height: 46px; border-top: 1px solid var(--line)"><a style="display: flex; align-items: center; gap: 11px; min-width: 0; font-weight: 600">{p.ic(ic, 20)}{name}</a><span style="{MUT}">{what}</span><span style="{MUT}">{when}</span></li>'
     rows = [head_, r("folder", "Before 2024", "Folder, 38 inside", "March 2"), r("file", "How we chose the name", "Note", "April 18"), r("file", "First sketches", "Note", "April 11"), r("file", "What went wrong in spring", "Note", "May 30")]
-    note = strip_(p, p.ic("folder", 20, MUT), "<strong>The disk “Blue disk” isn’t here.</strong> You see the notes as they were on December 21.", "Look again", c="--well")
+    note = strip_(p, p.ic("folder", 20, MUT), "<strong>The disk “Blue disk” isn’t here.</strong> You see the notes as they were on December 14.", "Look again", c="--well")
     foot = f'<p style="margin: 10px 2px 0; {SMALL}; line-height: 1.5; {MUT}">You can read them, but not change them. It goes on by itself when the disk is back.</p>'
     title_ = '<h2 style="margin: 0 0 12px; font-size: 21px; line-height: 1.3; font-weight: 700">Old notes</h2>'
     left = folders(p, others=[("folder", "Before 2024"), ("file", "How we chose the name"), ("file", "First sketches"), ("file", "What went wrong in spring")])
@@ -171,4 +171,4 @@ DF = [
  [("DocsFolderGrid", "A table", DocsFolderGrid, False), ("DocsFolderOutside", "Another program changed a note", DocsFolderOutside, False), ("DocsFolderAway", "The disk of a folder is away", DocsFolderAway, False)],
  [("DocsFolderAddSmall", "Adding a folder, small window", small_(DocsFolderAdd), True), ("DocsFolderSmall", "Looking through a folder, small window", small_(DocsFolder), True), ("DocsFolderAddDark", "Adding a folder, dark", dark_(DocsFolderAdd), False), ("DocsFolderTextDark", "A file as text, dark", dark_(DocsFolderText), False)],
 ]
-DF = [[(name, title_, told(draw), small) for name, title_, draw, small in row] for row in DF]
+DF = [[(name, title_, told(newest(draw)), small) for name, title_, draw, small in row] for row in DF]

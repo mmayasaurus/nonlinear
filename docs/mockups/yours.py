@@ -329,7 +329,7 @@ def timegrid(p, lines=LINES, px=PX, left_=LEFT, now_=NOW, day=26, months_=MONTHS
             rows.append(row_(fold_, f'<span style="position: absolute; right: 14px; top: 4px; display: flex; align-items: center; gap: 6px; height: 28px; font-size: 13px; {MUT}">{words}{p.ic("chevron", 13)}</span>', 12)); continue
         left, long = x(max(a, 0)), (min(b, wide or b) - max(a, 0)) * PX
         ends = bool(wide) and b > wide  # it goes on beyond the edge
-        bar = f'<span style="position: absolute; left: {left}px; top: 8px; width: {long}px; height: 22px; box-sizing: border-box; border: 1.5px solid var({c}); border-radius: {"0 7px 7px 0" if a < 0 else "7px 0 0 7px" if ends else "7px"}; overflow: hidden; background: color-mix(in srgb, var({c}) 12%, var(--panel))"><span style="position: absolute; inset: 0 auto 0 0; width: {part * 100 * (b - max(a, 0)) / (long / PX) if ends else part * 100:.0f}%; background: color-mix(in srgb, var({c}) 38%, var(--panel))"></span></span>'
+        bar = f'<span style="position: absolute; left: {left}px; top: 8px; width: {long}px; height: 22px; box-sizing: border-box; border: 1.5px solid var({c}); border-radius: {"0 7px 7px 0" if a < 0 else "7px 0 0 7px" if ends else "7px"}; overflow: hidden; background: color-mix(in srgb, var({c}) 12%, var(--panel))"><span style="position: absolute; inset: 0 auto 0 0; width: {100 * (part * (b - a) + min(a, 0)) / (long / PX):.0f}%; background: color-mix(in srgb, var({c}) 38%, var(--panel))"></span></span>'
         said = words + (f", {part * 100:.0f}% done" if 0 < part < 1 else "")
         if "<" in words: said = f"<span>{said}</span>"  # so that all of it is one line of words
         bar += f'<span style="position: absolute; z-index: 1; left: {left + 12}px; top: 8px; height: 22px; font-size: 13px; line-height: 22px; font-weight: 600; white-space: nowrap">{said}</span>' if ends else beside(left + long + 10, said)
@@ -621,3 +621,4 @@ Y2 = [
  [("LookDarkSide", "Appearance: the dark side, while the window is light", LookDarkSide, False), ("LookColorsSmall", "Appearance: colors, smallest window", LookColorsSmall, True)],
  [("LookFontsCode", "Appearance: the two fonts for code", LookFontsCode, False), ("LookFontsMac", "Appearance: your Mac’s own font, and a file that can’t be used", LookFontsMac, False), ("LookFontsSmall", "Appearance: fonts, smallest window", LookFontsSmall, True)],
 ]
+Y2 = [[(name, title_, newest(draw), small) for name, title_, draw, small in r] for r in Y2]

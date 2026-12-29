@@ -17,14 +17,9 @@ from together import agents, callout, strip_
 
 # ------------------------------------------------ The frame
 def head(p, small=False, quiet=False):
-    """The project's head with its newer tabs, as in "One page, several plans": the shared brain is in Room, and what was called Docs is called Pages.
+    """The project's head. The shared brain is in Room now, and what was called Docs is called Pages.
     `quiet`: something else on the screen is what to press first."""
     html = projhead(p, "docs", small)
-    old = re.search(r'<div style="display: flex; gap: 2px">(.*?)</div>', html, re.S)
-    tab = {re.sub("<[^>]+>", "", a): a for a in re.findall(r"<a .*?</a>", old[1], re.S)}
-    tab["Pages"] = tab["Docs"].replace(">Docs<", ">Pages<")
-    tab["Settings"] = tab["Room"].replace(">Room<", ">Settings<").replace("Rooms.dc.html", "ProjectSettings.dc.html")
-    html = html.replace(old[1], "".join(tab[n] for n in ["Issues", "Plan", "Room", "Pages", "Settings"]))
     assert not quiet or PRIM in html
     return html.replace(PRIM, SEC) if quiet else html
 def places(p, on, own=""):
@@ -219,7 +214,7 @@ def PageLeftOut(small=False, mode="Light"):
 
 # ------------------------------------------------ 10. Versions, two side by side
 VERSIONS = [("Shetland", "Now", "Shetland changed 3 places at 2:40 PM"), ("Fred", "Today, 11:20 AM", "You checked it"), ("Niddy", "Today, 9:05 AM", "Niddy left out 2 paragraphs, so this one wasn’t taken"),
-            ("Merino", "Yesterday, 4:12 PM", "Merino added the 30 minutes"), ("Fred", "December 19", "You began this page")]
+            ("Merino", "Yesterday, 4:12 PM", "Merino added the 30 minutes"), ("Fred", "December 12", "You began this page")]
 def versionlist(p, on):
     def one(i, v):
         who, when, what = v
@@ -259,7 +254,7 @@ def PageCheck(small=False, mode="Light"):
     p = Page()
     ask = f'<div style="padding: 15px 18px 17px"><h3 style="margin: 0; font-size: 15px; font-weight: 700">Is this page still right?</h3><p style="margin: 3px 0 14px">It was good until December 3. Nobody has checked it since.</p>'
     label = lambda t: f'<span style="flex: none; width: 104px; font-weight: 600">{t}</span>'
-    ask += f'<div style="display: flex; align-items: center; margin-bottom: 9px">{label("Good for")}{radios(p, "Good for", "1 month", "1 month", "3 months", "Until a day…", "For good")}<span style="margin-left: 12px; {MUT}">until January 28</span></div>'
+    ask += f'<div style="display: flex; align-items: center; margin-bottom: 9px">{label("Good for")}{radios(p, "Good for", "1 month", "1 month", "3 months", "Until a day…", "For good")}<span style="margin-left: 12px; {MUT}">until January 16</span></div>'
     ask += f'<div style="display: flex; align-items: center; margin-bottom: 15px">{label("How you know")}<span role="textbox" aria-label="How you know" style="flex: 1; box-sizing: border-box; height: 32px; padding: 0 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); line-height: 30px; {MUT}">You can leave this empty</span></div>'
     ask += answers("Yes, it is still right", "No, it needs work…", "Not now") + "</div>"
     text = P_("A brief is what an agent reads before it begins. It says what is wanted, and how somebody can tell that it is done.") + H3_("What belongs in it")
@@ -295,4 +290,4 @@ def small_(draw): return lambda: draw(True)
 def dark_(draw): return lambda: draw(mode="Dark")
 DP += [[(name + "Small", title_ + ", small window", small_(draw), True) for name, title_, draw in [("PageWrite", "A page that you write", PageWrite), ("PageSlash", "The menu behind /", PageSlash), ("PageAbout", "About this page", PageAbout), ("PageBoth", "You both changed this paragraph", PageBoth), ("PageVersions", "Two versions side by side", PageVersions)]],
        [(name + "Dark", title_ + ", dark", dark_(draw), False) for name, title_, draw in [("PageWrite", "A page that you write", PageWrite), ("PageSlash", "The menu behind /", PageSlash), ("PageChanged", "What an agent has just changed", PageChanged), ("PageBoth", "You both changed this paragraph", PageBoth), ("PageVersions", "Two versions side by side", PageVersions)]]]
-DP = [[(name, title_, told(draw), small) for name, title_, draw, small in row] for row in DP]
+DP = [[(name, title_, told(newest(draw)), small) for name, title_, draw, small in row] for row in DP]

@@ -41,7 +41,7 @@ def _told(draw):
 
 # ------------------------------------------------ What the pages share
 def side(p, active, waits="7", bare=False, small=False):
-    """The sidebar of a team that has all three turned on. They stand under its issues, because all of it belongs to this team. `small`: the crew is one line of faces, so that everything else keeps its place."""
+    """The sidebar of a team that has all three turned on. They stand under its issues, because all of it belongs to this team."""
     html = sidebar(p, active, small, bare=bare)
     def line(key, ic, t, to, n=""):
         on = key == active
@@ -50,21 +50,15 @@ def side(p, active, waits="7", bare=False, small=False):
     more = line("triage", "triage", "Triage", "Triage", waits) + line("cycles", "cycle", "Cycles", "CycleNow") + line("roadmap", "goal", "Roadmap", "Roadmap")
     html, n = re.subn(r'(<a href="FlagsList\.dc\.html"(?:(?!</a>).)*?>All issues</span></a>)', lambda m: m[1] + "\n" + more, html, count=1, flags=re.S)
     assert n == 1, "The sidebar has changed: look where All issues stands."
-    if small:
-        sign = {"Waiting on you": p.ic("waiting", 15, "color: var(--ask)"), "Stuck": p.st("stuck", 14)}  # the same shapes as on the board, so that the color isn't alone
-        badge = lambda s: f'<span style="position: absolute; right: -10px; bottom: -6px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 9px; background: var(--side); --ko: var(--side)">{sign[s]}</span>' if s in sign else ""
-        crew = "".join(f'<a href="CrewWork.dc.html" aria-label="{n}: {s}" style="position: relative; display: flex">{p.av(n, 22)}{badge(s)}</a>' for n, s in (("Merino", "Working"), ("Shetland", "Working"), ("Jacob", "Waiting on you"), ("Weld", "Stuck")))
-        html, n = re.subn(r'(On shift now</p>).*?(</div>\s*<div style="margin-top: auto)', lambda m: f'{m[1]}<div style="display: flex; align-items: center; gap: 17px; height: 26px; padding: 0 10px">{crew}</div>{m[2]}', html, count=1, flags=re.S)
-        assert n == 1, "The sidebar has changed: look where the crew stands."
+    # Three lines more have to fit the same window. So the groups stand a little closer together, and in the smallest window the lines, too.
+    near, wide = ("gap: 6px", "gap: 7px") if small else ("gap: 12px", "gap: 20px")
+    assert html.count(f"flex-direction: column; {wide}") == 1
+    html = html.replace(f"flex-direction: column; {wide}", f"flex-direction: column; {near}")
+    if small: html = html.replace("height: 26px", "height: 25px")
     return html
 def phead(p, tab, name="", small=False):
     """The head of a project with the tabs that it has in the end: Issues, Plan, Room, Pages, Settings. `name`: another project than Claims and status."""
-    html = projhead(p, tab, small)
-    row = re.search(r'<div style="display: flex; gap: 2px">(.*?)</div>', html, re.S)
-    has_ = {re.sub("<[^>]+>", "", a): a for a in re.findall(r"<a .*?</a>", row[1], re.S)}
-    has_["Pages"] = has_["Docs"].replace(">Docs<", ">Pages<")
-    has_["Settings"] = has_["Room"].replace(">Room<", ">Settings<").replace("Rooms.dc.html", "ProjectSettings.dc.html")
-    html = html.replace(row[1], "".join(has_[t] for t in ("Issues", "Plan", "Room", "Pages", "Settings"))).replace('"Plan.dc.html', '"ProjectPlan.dc.html')
+    html = projhead(p, tab, small).replace('"Plan.dc.html', '"ProjectPlan.dc.html')
     if not name: return html
     html, n = re.subn(r'<div style="display: flex; gap: 4px"><svg.*?</div>', "", html, flags=re.S)  # nobody is at work in it yet
     assert n == 1
@@ -334,4 +328,4 @@ PN = [
  [(f"{n}Dark", f"{t}, dark", (lambda d: lambda: d(mode="Dark"))(d), False) for n, t, d in LOOKS],
  [(f"{n}Small", f"{t}, smallest window", (lambda d: lambda: d(True))(d), True) for n, t, d in LOOKS],
 ]
-PN = [[(name, title_, _told(draw), small) for name, title_, draw, small in r] for r in PN]
+PN = [[(name, title_, _told(newest(draw)), small) for name, title_, draw, small in r] for r in PN]
