@@ -1,5 +1,4 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { Segments } from '../parts/segments.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
@@ -9,7 +8,8 @@ import { allColumns, ID, TITLE } from '../screens/table/columns.ts'
 import { emptyField } from '../screens/table/field-draft.ts'
 import { FieldNew } from '../screens/table/field-new.tsx'
 import type { TableChoice } from '../screens/table/order.ts'
-import type { OwnField, OwnValue } from '../screens/table/own.ts'
+import { ownWith, type OwnField } from '../screens/table/own.ts'
+import { NoIssuesYet } from '../screens/table/no-issues-yet.tsx'
 import { useTable, type CellDrafts } from '../screens/table/use-table.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { Edit } from '../wire/Edit.ts'
@@ -20,25 +20,12 @@ import { known as usuallyKnown, today } from './made-up.ts'
 import { fields as usualFields, manyOwn, moreFields, ownRows, type OwnRow } from './table-samples.ts'
 import './issues.css'
 
-type Diff = { add: number[]; remove: number[] }
-
-/** As the server would do it with the owner's own fields. It keeps nothing for an empty one. */
+/** As the server would do it with the owner's own fields. */
 function withOwn(row: OwnRow, edits: readonly Edit[]): OwnRow {
   const mine = edits.filter(({ what }) => 'issue' in what && what.issue === row.id)
   if (mine.length === 0) return row
-  const isOwn = ({ field }: Edit['changes'][number]) => (field as string) === 'own'
-  const values = new Map(Object.entries(row.fields))
-  for (const { to } of mine.flatMap(({ changes }) => changes.filter(isOwn))) {
-    for (const [id, value] of Object.entries(to as Record<string, OwnValue | Diff | null>)) {
-      const now = value !== null && typeof value === 'object' && 'add' in value
-        ? [...((values.get(id) ?? []) as number[]).filter((one) => !value.remove.includes(one)), ...value.add]
-        : value
-      if (now === null || (Array.isArray(now) && now.length === 0)) values.delete(id)
-      else values.set(id, now as OwnValue)
-    }
-  }
-  const others = mine.map((edit) => ({ ...edit, changes: edit.changes.filter((one) => !isOwn(one)) }))
-  return { ...changed(row, others), fields: Object.fromEntries(values) }
+  const others = mine.map((edit) => ({ ...edit, changes: edit.changes.filter(({ field }) => (field as string) !== 'own') }))
+  return { ...changed(row, others), fields: ownWith(row.fields, mine) }
 }
 
 interface Given {
@@ -65,17 +52,17 @@ interface ForTests {
 }
 
 /** The table, as big as the window: `gallery.html?only=table`. With `rows=5000` there are so many
-    issues, and with `all` every column shows. Changes happen here only. With `slow` nothing
+    issues, with `empty` there is none, and with `all` every column shows. Changes happen here only. With `slow` nothing
     answers, so what is changed is only sent. The event `gallery-edit` is an agent. */
 export function TablePage() {
   const from = new URLSearchParams(window.location.search)
   useLook({ theme: from.get('theme') ?? usualLook.theme, mode: from.get('mode') === 'dark' ? 'dark' : 'light', font: from.get('font') ?? usualLook.font })
   const count = howMany(from.get('rows'))
-  const [rows, setRows] = useState<readonly OwnRow[]>(() => (count > 0 ? manyOwn(count) : ownRows))
+  const [rows, setRows] = useState<readonly OwnRow[]>(() => (from.has('empty') ? [] : count > 0 ? manyOwn(count) : ownRows))
   const [known, setKnown] = useState<Known>(usuallyKnown)
   const [view, setView] = useState<View>({ ...usualView, sortBy: 'due' })
   const [fields, setFields] = useState<readonly OwnField[]>(from.has('all') ? [...usualFields, ...moreFields] : usualFields)
-  const [table, setTable] = useState<TableChoice>(() => (from.has('all') ? { columns: [ID, TITLE, ...allColumns([...usualFields, ...moreFields]).map(({ id }) => id).filter((id) => id !== ID && id !== TITLE)].map((id) => ({ id })) } : {}))
+  const [table, setTable] = useState<TableChoice>(() => (from.has('all') ? { columns: allColumns([...usualFields, ...moreFields]).map(({ id }) => id).filter((id) => id !== ID && id !== TITLE) } : {}))
   const [folded, setFolded] = useState<readonly string[]>([])
   const [off, setOff] = useState<string | null>(from.has('off') ? 'Not while Nonlinear doesn’t answer' : null)
   const [isAdding, setIsAdding] = useState(from.has('field'))
@@ -125,7 +112,7 @@ export function TablePage() {
         <h1 className="unseen">Gallery: table</h1>
         <Issues
           label="Issues of Claims and status"
-          kept="Kept for this project"
+          kept="Kept for this view"
           rows={rows}
           known={known}
           today={today}
@@ -134,7 +121,7 @@ export function TablePage() {
           usual={usualView}
           another={isTable ? another : undefined}
           {...(off !== null && { off })}
-          empty={<Empty title="There is nothing here yet" icon="table" />}
+          empty={<NoIssuesYet off={off ?? undefined} onNew={() => { toast({ text: 'This would open “New issue”' }) }} />}
           onSearchEverything={(typed) => {
             toast({ text: `This would search everything for ${typed}` })
           }}

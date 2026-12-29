@@ -6,15 +6,16 @@ import type { Known, SortBy, View } from '../issues/view.ts'
 
 /** What a person chose for the columns of a table. It is kept with the view of its place. */
 export interface TableChoice {
-  /** From left to right, after the ID and the title. Without them the usual ones show.
-      `width` is in pixels, and is there once somebody has changed it. */
-  columns?: readonly ColumnChoice[]
+  /** The IDs from left to right, after the ID of the issue and its title. Without them the usual
+      ones show, and a small window usually has fewer. */
+  columns?: readonly string[]
+  /** The fields of the owner's own that were left out when somebody chose. A field that is in
+      neither list was made later. */
+  hidden?: readonly string[]
+  /** In pixels, by the ID of a column, of those that somebody changed. */
+  widths?: Readonly<Partial<Record<string, number>>>
   /** Without it the order of the view counts. */
   sort?: Sort
-}
-export interface ColumnChoice {
-  id: string
-  width?: number
 }
 export interface Sort {
   /** The ID of a column. */
@@ -45,8 +46,8 @@ export function sortInAList(sort: Sort): SortBy | undefined {
 }
 
 /** Goes by the order of the view again. */
-export function withoutSort({ columns }: TableChoice): TableChoice {
-  return columns ? { columns } : {}
+export function withoutSort({ columns, hidden, widths }: TableChoice): TableChoice {
+  return { ...(columns && { columns }), ...(hidden && { hidden }), ...(widths && { widths }) }
 }
 
 /** An issue that is stuck stands with the others of its status, and its cell says that it is

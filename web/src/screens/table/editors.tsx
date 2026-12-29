@@ -1,266 +1,22 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
-import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
-import { dayInWords } from '../../parts/ago.tsx'
-import { BothValues } from '../../parts/both-values.tsx'
-import { Button } from '../../parts/button.tsx'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { DayPick } from '../../parts/day-pick.tsx'
 import { Field } from '../../parts/field.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
+import { listed } from '../../parts/listed.ts'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
-import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { words } from '../../store/words.ts'
-import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { useLeaving } from '../issue/in-place.tsx'
-import type { ShownIssues } from '../issues/another.ts'
 import { MANY, NONE, TickSections, type Choice } from '../issues/choices.tsx'
-import { few, useAsked } from '../issues/claim-question.tsx'
-import { endings } from '../issues/ends.ts'
 import type { Known } from '../issues/view.ts'
 import { issues } from '../issues/words.tsx'
-import { inNumbers } from './cells.tsx'
-import { TITLE, type Changes, type Plain, type ShownColumn } from './columns.ts'
-import { inSentence, type At, type Way } from './order.ts'
+import type { Changes, ShownColumn } from './columns.ts'
+import type { Way } from './order.ts'
 import type { OwnField } from './own.ts'
-import { rowsOf } from './rows-of.ts'
+import { anchorOf, sayNotSaved, sayPlain, type Save, type Saved } from './saving.tsx'
 import { asTyped, readTyped } from './typed.ts'
 import type { CellDrafts } from './use-table.tsx'
-
-/** What changes these issues. It is asked again right before it is sent, with what they say then. */
-export type Make = (rows: readonly IssueRow[]) => Edit[]
-/** `asked`: a question is open now, so the focus goes nowhere else. `gone`: the issue isn't in the
-    table any more, so nothing was saved. */
-export type Saved = 'sent' | 'asked' | 'gone'
-interface HowSaved {
-  /** Somebody else changed the value since the cell was opened. */
-  isOther?: boolean
-  /** For what was typed: the server has it, or somebody chose what was there. Only then it isn't a
-      draft any more. */
-  then?: () => void
-}
-export type Save = (make: Make, says: string, how?: HowSaved) => Saved
-
-type Cell = Pick<At, 'column'> & { id: string }
-
-interface SavingProps {
-  its: ShownIssues
-  rows: readonly IssueRow[]
-  columns: readonly ShownColumn[]
-  /** The cell as it is drawn now. The table draws only what is in sight. */
-  find: (cell: At) => HTMLElement | null
-}
-
-/** What something hangs on that is asked for anew each time. */
-function anchorOf(find: () => HTMLElement | null): RefObject<Element | null> {
-  return {
-    get current() {
-      return find()
-    },
-    set current(_) {
-      // Only the table says which one it is.
-    },
-  }
-}
-
-/** The value of a cell in words: "High", "Dec 24", "12". */
-function inWords(change: Changes, row: IssueRow, known: Known, all: readonly IssueRow[], today: string): string {
-  if (change.as === 'some') return ''
-  const value = change.as === 'one' ? change.value(row, known) : change.value(row)
-  if (change.as === 'one') return change.choices([row], known, all).find(({ id }) => id === value)?.name ?? 'None'
-  return sayPlain(change.as, value, today)
-}
-function sayPlain(as: Changes['as'], value: Plain, today: string): string {
-  if (value === null || value === '') return 'None'
-  if (typeof value === 'number') return inNumbers(value)
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
-  return as === 'day' ? dayInWords(value, today, 'short') : value
-}
-
-/** What happens between a value and the one function that hands it out. One issue: if somebody
-    else changed the value meanwhile, both are shown. Several: it is asked first, and says how
-    many really change. If a claim would end, the question about that is the only one. */
-export function useSaving({ its, rows, columns, find }: SavingProps): { save: (cell: Cell, ...how: Parameters<Save>) => Saved; asks: ReactNode } {
-  const { chosen, known, off, today, returnTo, onEdit } = its
-  const change = useAsked()
-  const [several, setSeveral] = useState<{ cell: Cell; ids: ReadonlySet<string>; make: Make; says: string; then: (() => void) | undefined } | null>(null)
-  const [both, setBoth] = useState<{ cell: Cell; make: Make; says: string; then: (() => void) | undefined } | null>(null)
-  const at = ({ id, column }: Cell): At => ({ row: id, column })
-  const columnOf = (cell: Cell | undefined) => columns.find(({ id }) => id === cell?.column)
-
-  const save = (cell: Cell, make: Make, says: string, { isOther = false, then }: HowSaved = {}): Saved => {
-    const column = columnOf(cell)
-    const its = column ? rowsOf(cell.id, chosen, rows, column) : []
-    if (its.length === 0) return 'gone'
-    const edits = make(its)
-    if (edits.length === 0) {
-      if (its.length > 1) toast({ text: `All ${String(its.length)} have that already.` })
-      then?.()
-      return 'sent'
-    }
-    const isAsked = endings(rows, edits, known).length > 0
-    if (its.length > 1 && !isAsked) {
-      setSeveral({ cell, ids: new Set(its.map(({ id }) => id)), make, says, then })
-      return 'asked'
-    }
-    if (isOther) {
-      setBoth({ cell, make, says, then })
-      return 'asked'
-    }
-    // Only a status ends a claim, and nobody types that.
-    if (isAsked) change(edits, anchorOf(() => find(at(cell))))
-    else onEdit(edits, then)
-    return isAsked ? 'asked' : 'sent'
-  }
-
-  const now = several ? rows.filter(({ id }) => several.ids.has(id)) : []
-  const edits = several?.make(now) ?? []
-  // Somebody else did it meanwhile, or none of them is here any more.
-  if (several && edits.length === 0) setSeveral(null)
-  const bothRow = both && rows.find(({ id }) => id === both.cell.id)
-  const bothColumn = columnOf(both?.cell)
-  if (both && (!bothRow || !bothColumn)) setBoth(null)
-  const back = (cell: Cell): ReturnTo => () => find(at(cell)) ?? returnTo()
-  const asks = (
-    <>
-      {several && edits.length > 0 && (
-        <Several
-          key={`${several.cell.id} ${several.cell.column}`}
-          ids={edits.flatMap(({ what }) => ('issue' in what ? [what.issue] : []))}
-          all={now.length}
-          says={`${columnOf(several.cell)?.name ?? ''}: ${several.says}.`}
-          off={off}
-          find={() => find(at(several.cell))}
-          returnTo={back(several.cell)}
-          onAnswer={(isYes) => {
-            setSeveral(null)
-            if (!isYes) return
-            onEdit(edits, several.then)
-          }}
-        />
-      )}
-      {both && bothRow && bothColumn?.change && (
-        <Both
-          row={bothRow}
-          column={bothColumn}
-          there={inWords(bothColumn.change, bothRow, known, rows, today)}
-          mine={both.says}
-          off={off}
-          returnTo={back(both.cell)}
-          onClose={() => {
-            setBoth(null)
-          }}
-          onAnswer={(isMine) => {
-            setBoth(null)
-            const edits = isMine ? both.make([bothRow]) : []
-            if (edits.length === 0) both.then?.()
-            else if (endings(rows, edits, known).length > 0) change(edits, anchorOf(() => find(at(both.cell))))
-            else onEdit(edits, both.then)
-          }}
-        />
-      )}
-    </>
-  )
-  return { save, asks }
-}
-
-interface SeveralProps {
-  /** Those that really change. */
-  ids: readonly string[]
-  /** So many are chosen. */
-  all: number
-  says: string
-  off: string | undefined
-  find: () => HTMLElement | null
-  returnTo: ReturnTo
-  onAnswer: (isYes: boolean) => void
-}
-
-/** Before a cell changes all issues that are chosen. */
-function Several({ ids, all, says, off, find, returnTo, onAnswer }: SeveralProps) {
-  const [anchor] = useState(() => anchorOf(find))
-  const same = all - ids.length
-  const already = same > 0 ? ` ${String(same)} of the ${String(all)} selected ${same === 1 ? 'has' : 'have'} that already.` : ''
-  return (
-    <Ask
-      title={`Change ${issues(ids.length)}?`}
-      about={few(ids)}
-      anchor={anchor}
-      isOpen
-      returnTo={returnTo}
-      onClose={() => {
-        onAnswer(false)
-      }}
-      answers={
-        <>
-          <Button
-            look="primary"
-            off={off}
-            onPress={() => {
-              onAnswer(true)
-            }}
-          >
-            Change {issues(ids.length)}
-          </Button>
-          <Button
-            onPress={() => {
-              onAnswer(false)
-            }}
-          >
-            Leave them
-          </Button>
-        </>
-      }
-    >
-      {`${says}${already} One undo takes all of it back.`}
-    </Ask>
-  )
-}
-
-interface BothProps {
-  row: IssueRow
-  column: ShownColumn
-  there: string
-  mine: string
-  off: string | undefined
-  returnTo: ReturnTo
-  onClose: () => void
-  onAnswer: (isMine: boolean) => void
-}
-
-/** What somebody else put into a cell meanwhile, and what was chosen or typed here. */
-function Both({ row, column: { id, name, change, own }, there, mine, off, returnTo, onClose, onAnswer }: BothProps) {
-  const usual = { isOpen: true, onClose, returnTo, title: own ? words.fieldByNow(name) : words.anotherByNow(id === TITLE ? 'title' : inSentence(name)) }
-  const theirs = () => {
-    onAnswer(false)
-  }
-  const ours = () => {
-    onAnswer(true)
-  }
-  if (change?.as === 'text') {
-    return (
-      <BothValues
-        {...usual}
-        about={`${row.id}.`}
-        texts={[
-          { title: words.thereNow, note: words.savedThere, face: <OurPortrait size={32} silent />, text: there, press: words.keepTheirs, onPress: theirs },
-          { title: words.yours, note: words.notSavedYet, face: <Portrait name="You" owner size={32} silent />, text: mine, press: words.useMine, onPress: ours, off },
-        ]}
-      />
-    )
-  }
-  return (
-    <BothValues
-      {...usual}
-      sub={`${row.id}, ${row.title}`}
-      answers={[
-        { press: words.keep(there), note: words.itIsThere, onPress: theirs },
-        { press: words.changeTo(mine), note: words.youWanted, onPress: ours, off },
-      ]}
-    />
-  )
-}
 
 interface EditorProps {
   row: IssueRow
@@ -299,8 +55,12 @@ export function Editor({ row, rows, all, column, known, today, off, find, return
     // As it is in this moment: Enter ticks a line and closes the menu in one go.
     const { turned } = now
     if (change?.as === 'some' && turned.size > 0 && !now.gaveUp && !isOff) {
-      const says = choices.filter(({ id }) => turned.has(id)).map(({ id, name }) => `${name} ${turned.get(id) === true ? 'on' : 'off'}`).join(', ')
-      now.saved = onSave((its) => change.edits(its, turned, known), says)
+      const [on, off] = [true, false].map((isOn) => choices.filter(({ id }) => turned.get(id) === isOn).map(({ name }) => `“${name}”`))
+      const gets = (isOne: boolean) => listed([
+        ...(on?.length ? [`${isOne ? 'gets' : 'get'} ${listed(on)}`] : []),
+        ...(off?.length ? [`${isOne ? 'loses' : 'lose'} ${listed(off)}`] : []),
+      ])
+      now.saved = onSave((its) => change.edits(its, turned, known), '', { gets })
     }
     onClose(now.saved === 'asked' ? undefined : now.way)
   }
@@ -334,6 +94,11 @@ export function Editor({ row, rows, all, column, known, today, off, find, return
       event.preventDefault()
       event.stopPropagation()
       how.current.way = shiftKey ? 'left' : 'right'
+      // What was ticked is saved, and the line that is marked stays as it is.
+      if (how.current.turned.size > 0) {
+        close()
+        return
+      }
       for (const type of ['keydown', 'keyup']) has?.dispatchEvent(new globalThis.KeyboardEvent(type, { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
       // No line was marked. Then there is nothing to save, and it goes on all the same.
       if (change.as !== 'day') setTimeout(close)
@@ -441,17 +206,26 @@ interface TypedProps {
 /** A cell that is typed in. What is typed is a draft with each letter. Leaving it saves, as on
     the page of an issue. As long as nothing was typed it shows what somebody else writes there. */
 export function Typed({ row, column, change, drafts, off, onSave, onClose }: TypedProps) {
-  const there = asTyped(change.value(row))
-  const draft = drafts?.of(row.id, column.id)
-  const [typed, setTyped] = useState({ text: draft?.text ?? there, from: draft?.from ?? there })
+  const value = change.value(row)
+  const there = asTyped(value)
+  /** It says just what stands there now: a change of one's own that is on its way, for example. */
+  const isThere = (text: string) => {
+    const read = readTyped(text, change)
+    return 'to' in read && read.to === value
+  }
+  const [typed, setTyped] = useState(() => {
+    const draft = drafts?.of(row.id, column.id)
+    // The next change begins where that one ends.
+    return draft && !isThere(draft.text) ? { text: draft.text, from: draft.from } : { text: there, from: there }
+  })
   if (typed.text === typed.from && typed.from !== there) setTyped({ text: there, from: there })
   const isOver = useRef(false)
+  /** Something was typed since the cell was opened. */
+  const hasTyped = useRef(false)
   const { text, from } = typed
 
   const lost = useEffectEvent(() => {
-    if (isOver.current || text === from) return
-    const kept = drafts ? 'It is kept as a draft. ' : ''
-    toast({ text: `What you wrote in ${column.name} of ${row.id} wasn’t saved.`, note: `${kept}You wrote: “${text}”`, stays: true, wrong: true })
+    if (!isOver.current && text !== from) sayNotSaved(column.name, row.id, text, drafts !== undefined)
   })
   // Somebody took the issue away, or the table goes.
   useEffect(() => () => {
@@ -463,7 +237,7 @@ export function Typed({ row, column, change, drafts, off, onSave, onClose }: Typ
     if (text !== from) drafts?.putAway(row.id, column.id, text)
     onClose(way)
   }
-  const commit = (way?: Way, isLeaving = false) => {
+  const commit = (by: 'enter' | 'tab' | 'leaving', way?: Way) => {
     if (isOver.current) return
     if (text === from) {
       giveUp(way)
@@ -471,14 +245,22 @@ export function Typed({ row, column, change, drafts, off, onSave, onClose }: Typ
     }
     // The draft stays, and so does the field: nothing can be saved now.
     if (off !== undefined) return
+    // An older draft, and somebody only looked at it. Nobody asked to save it.
+    if (by !== 'enter' && !hasTyped.current) {
+      isOver.current = true
+      sayNotSaved(column.name, row.id, text, drafts !== undefined)
+      onClose(way)
+      return
+    }
     const read = readTyped(text, change)
     if ('wrong' in read) {
-      toast({ text: read.wrong, wrong: true, ...(isLeaving && { note: `${column.name} of ${row.id} is as it was. You wrote: “${text}”` }) })
-      if (isLeaving) giveUp()
+      toast({ text: read.wrong, wrong: true, ...(by === 'leaving' && { note: `${column.name} of ${row.id} is as it was. You wrote: “${text}”` }) })
+      if (by === 'leaving') giveUp()
       return
     }
     const saved = onSave((its) => change.edits(its, read.to), sayPlain(change.as, read.to, ''), {
       isOther: from !== there,
+      typed: text,
       then: () => drafts?.putAway(row.id, column.id, text),
     })
     // It is said when the field goes, right after this.
@@ -487,7 +269,7 @@ export function Typed({ row, column, change, drafts, off, onSave, onClose }: Typ
     onClose(saved === 'asked' ? undefined : way)
   }
   const onBlur = useLeaving(() => {
-    commit(undefined, true)
+    commit('leaving')
   })
   // One and the same function, or it would move the caret with each letter.
   const [place] = useState(() => (field: HTMLInputElement | null) => {
@@ -505,7 +287,7 @@ export function Typed({ row, column, change, drafts, off, onSave, onClose }: Typ
         const way: Way | undefined = event.key === 'Enter' ? (event.shiftKey ? 'up' : 'down') : event.key === 'Tab' ? (event.shiftKey ? 'left' : 'right') : undefined
         if (!way && event.key !== 'Escape') return
         event.preventDefault()
-        if (way) commit(way)
+        if (way) commit(event.key === 'Enter' ? 'enter' : 'tab', way)
         else giveUp()
       }}
     >
@@ -513,6 +295,7 @@ export function Typed({ row, column, change, drafts, off, onSave, onClose }: Typ
         label={`${column.name} of ${row.id}`} hideLabel look="bare" autoFocus inputRef={place} value={text} off={off}
         {...(change.as === 'number' && { inputMode: 'decimal' as const })}
         onChange={(now) => {
+          hasTyped.current = true
           setTyped({ text: now, from })
           drafts?.write(row.id, column.id, now, from)
         }}

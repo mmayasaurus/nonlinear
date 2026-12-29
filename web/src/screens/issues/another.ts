@@ -7,8 +7,8 @@ import type { Known, SortBy, View } from './view.ts'
 
 /** What stands in the menu "Display" for columns, instead of what a row or a card shows. */
 export interface ColumnsShown {
-  all: readonly { id: string; name: string; isOn: boolean }[]
-  onColumn: (id: string, isOn: boolean) => void
+  /** Which ones show, and in which order. */
+  list: ReactNode
   /** The heading that the rows go by, if a list has no such order. */
   sortedBy: string | null
   onSortBy: (sortBy: SortBy) => void

@@ -17,9 +17,10 @@ import { useRows } from '../issues/rows.ts'
 import { groupHead, issues } from '../issues/words.tsx'
 import { inNumbers } from './cells.tsx'
 import { columnsShown, ID, TITLE, withWidth, type ShownColumn } from './columns.ts'
-import { Editor, Typed, useSaving } from './editors.tsx'
+import { Editor, Typed } from './editors.tsx'
 import { cellNextTo, heldAt, inSentence, sortInAList, sortShown, sumOf, withoutSort, type At, type Way } from './order.ts'
 import { rowsOf } from './rows-of.ts'
+import { useSaving } from './saving.tsx'
 import type { OpenCell, TableProps } from './use-table.tsx'
 import './table.css'
 
@@ -62,6 +63,8 @@ const isIssue = (line: Line): line is IssueRow => !('of' in line)
 
 interface Around {
   open: OpenCell | null
+  /** The cell that is asked about, with what it would say then. */
+  pending: ReturnType<typeof useSaving>['pending']
   onOpen: (id: string, column: string) => void
   /** Saves what a cell says now and closes it. */
   onSave: ReturnType<typeof useSaving>['save']
@@ -94,12 +97,12 @@ const isPlainKey = ({ metaKey, ctrlKey, altKey, shiftKey }: KeyboardEvent) => !m
 
 /** Every issue is a row, and everything that it says a column. What can be changed is changed in
     its cell. Only what is in sight is drawn, both ways. */
-export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props) {
+export function IssueTable({ its, props, open: given, setOpen, atRef, onFolded }: Props) {
   const { groups, chosen, known, today, label, isNarrow, off, onOpen: onOpenIssue, returnTo } = its
   const { table, onTable, view, onView, folded, fields, onAddField } = props
   const box = useRef<HTMLDivElement>(null)
   const hands = useRef<TableState<unknown>>(null)
-  const columns = useMemo(() => columnsShown(table.columns, fields, isNarrow), [table.columns, fields, isNarrow])
+  const columns = useMemo(() => columnsShown({ columns: table.columns, hidden: table.hidden, widths: table.widths }, fields, isNarrow), [table.columns, table.hidden, table.widths, fields, isNarrow])
   const openGroups = useMemo(() => groups.filter(({ id }) => !folded.includes(id)), [groups, folded])
   const { around, list: { onAction, ...list } } = useRows({ ...its, groups: openGroups })
   const lines = useMemo(
@@ -112,6 +115,14 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
   const heads = useMemo(() => lines.filter(isHead).map(({ id }) => id), [lines])
   const rows = useMemo(() => lines.filter(isIssue), [lines])
   const height = isNarrow ? heights.narrow : heights.wide
+  const openRow = given && rows.find(({ id }) => id === given.id)
+  const openColumn = given && columns.find(({ id }) => id === given.column)
+  /** Not if its row or its column is gone. */
+  const open = openRow && openColumn ? given : null
+  const isGone = given !== null && open === null
+  useEffect(() => {
+    if (isGone) setOpen(null)
+  }, [isGone, setOpen])
 
   const find = (cell: At) => findCell(box.current, cell)
   const go = (to: At) => {
@@ -135,7 +146,8 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
     if (way) go(cellNextTo(from, way, all.rows, all.columns))
     setOpen(null)
   }
-  const { save, asks } = useSaving({ its, rows, columns, find })
+  const heading = (column: string) => box.current?.querySelector<HTMLElement>(`[data-heading="${CSS.escape(column)}"]`) ?? null
+  const { save, asks, pending } = useSaving({ its, rows, columns, find, heading })
 
   const onOpen = (id: string, column: string) => {
     const change = columns.find((one) => one.id === column)?.change
@@ -152,10 +164,6 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
     onFolded(folded.includes(id) ? folded.filter((one) => one !== id) : [...folded, id])
   }
 
-  // Its row or its column is gone, or nothing can be changed any more.
-  const openRow = open && rows.find(({ id }) => id === open.id)
-  const openColumn = open && columns.find(({ id }) => id === open.column)
-  if (open && (!openRow || !openColumn)) setOpen(null)
   /** What is typed is typed in the cell itself. The others open beside the table. */
   const isBeside = openColumn?.change !== undefined && ['one', 'some', 'day'].includes(openColumn.change.as)
 
@@ -182,8 +190,8 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
   }, [goes])
 
   const saidRef = useRef<HTMLParagraphElement>(null)
-  useInPlace({ box, say: (what) => { if (saidRef.current) saidRef.current.textContent = what }, lines, rows, groups, known, rowHeight: height.rowHeight, openId: open?.id })
-  const { widths, resizing } = useWidths({ columns, onWidth: (id, width) => { onTable({ ...table, columns: withWidth(columns, id, width) }) } })
+  useInPlace({ box, say: (what) => { if (saidRef.current) saidRef.current.textContent = what }, lines, rows, groups, known, rowHeight: height.rowHeight, openId: given?.id })
+  const { widths, resizing } = useWidths({ columns, onWidth: (id, width) => { onTable(withWidth(table, id, width)) } })
 
   const cellAt = (target: EventTarget | null): (At & { cell: HTMLElement }) | null => {
     const cell = target instanceof Element ? target.closest<HTMLElement>('[data-column]') : null
@@ -199,17 +207,19 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
     return change && change.as !== 'yes_no' && its.column !== TITLE ? its : null
   }
   const sort = sortShown(view.sortBy, table)
+  const isChoosing = chosen.size > 0
+  const count = groups.reduce((sum, group) => sum + group.rows.length, 0)
   const onSort = (by: string, isDown: boolean) => {
     const sortBy = sortInAList({ by, isDown })
     const rest = withoutSort(table)
     if (sortBy !== undefined) onView({ ...view, sortBy })
     onTable(sortBy === undefined ? { ...table, sort: { by, isDown } } : rest)
   }
-  const heading = [{ id: TICK }, ...columns, ...(onAddField ? [{ id: ADD }] : [])]
+  const headings = [{ id: TICK }, ...columns, ...(onAddField ? [{ id: ADD }] : [])]
   return (
-    <Look value={{ ...its, isChoosing: chosen.size > 0 }}>
+    <Look value={{ ...its, isChoosing }}>
       <InTable
-        value={{ open, onOpen, onSave: save, onDone: done, props, columns, off, isFolded: (id) => folded.includes(id), onFold: fold }}
+        value={{ open, pending, onOpen, onSave: save, onDone: done, props, columns, off, isFolded: (id) => folded.includes(id), onFold: fold }}
       >
         <div
           ref={box}
@@ -220,6 +230,7 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
             if (its) atRef.current = its.column
             // The arrow to the left leads from the first cell to the row as a whole.
             else if (relatedTarget && target.matches('[data-issue]') && target.contains(relatedTarget)) atRef.current = ''
+            else atRef.current = target.closest<HTMLElement>('[data-heading]')?.dataset['heading'] ?? atRef.current
           }}
           onPointerDownCapture={(event) => {
             around.onPointerDownCapture(event)
@@ -259,6 +270,13 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
               go({ row: next.id, column: atRef.current })
               return
             }
+            // And over the head of the first one they come to the heading of their column.
+            if (head !== undefined && head === lines[0]?.id && step === -1 && isPlainKey(event) && columns.some(({ id }) => id === atRef.current)) {
+              event.preventDefault()
+              event.stopPropagation()
+              hands.current?.selectionManager.setFocusedKey(atRef.current)
+              return
+            }
             around.onKeyDownCapture(event)
           }}
           onKeyDown={around.onKeyDown}
@@ -282,9 +300,9 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
                   onSort(String(column), direction === 'descending')
                 }}
               >
-                <TableHeader columns={heading} dependencies={[widths, isNarrow]}>
+                <TableHeader columns={headings} dependencies={[widths, isNarrow]}>
                   {(one) => ('name' in one ? <Heading column={one} width={widths?.get(one.id)} isNarrow={isNarrow} /> : one.id === TICK ? (
-                    <Column id={TICK} width={38} minWidth={38} className="table-heading">
+                    <Column id={TICK} width={38} minWidth={38} className="table-heading" data-stays>
                       <span className="unseen">Select</span>
                       <Hands onState={(state) => { hands.current = state }} />
                     </Column>
@@ -294,13 +312,13 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
                     </Column>
                   ))}
                 </TableHeader>
-                <TableBody items={lines} dependencies={[columns, heading.length]}>
+                <TableBody items={lines} dependencies={[columns, headings.length]}>
                   {(line) => isHead(line) ? (
                     <Row id={line.id} className="table-group">
-                      <Cell colSpan={heading.length} className="table-group-cell"><Head group={line} /></Cell>
+                      <Cell colSpan={headings.length} className="table-group-cell"><Head group={line} /></Cell>
                     </Row>
                   ) : (
-                    <Row id={line.id} className="table-row" data-issue={line.id} columns={heading}>
+                    <Row id={line.id} className="table-row" data-issue={line.id} columns={headings}>
                       {(one) => 'name' in one ? (
                         <Cell className="table-cell" data-column={one.id} data-side={one.side} {...(one.id === TITLE && { textValue: SILENT + line.title })}>
                           <Inside row={line} column={one} />
@@ -338,10 +356,14 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
         {asks}
         {!isNarrow && (
           <p className="table-foot">
-            <span aria-hidden="true"><Keys press={['Enter']} /> saves and goes down</span>
-            <span aria-hidden="true"><Keys press={['Tab']} /> saves and goes right</span>
-            <span aria-hidden="true"><Keys press={['Esc']} /> leaves it as it was</span>
-            <span className="table-count">{issues(groups.reduce((sum, group) => sum + group.rows.length, 0))}</span>
+            {open || pending ? (
+              <>
+                <span aria-hidden="true"><Keys press={['Enter']} /> saves and goes down</span>
+                <span aria-hidden="true"><Keys press={['Tab']} /> saves and goes right</span>
+                <span aria-hidden="true"><Keys press={['Esc']} /> leaves it as it was</span>
+              </>
+            ) : <span>Drag the edge of a heading to make a column wider.</span>}
+            <span className="table-count">{isChoosing ? `${String(rows.filter(({ id }) => chosen.has(id)).length)} of ${String(count)} picked` : issues(count)}</span>
           </p>
         )}
         <p ref={saidRef} className="unseen" role="status" />
@@ -360,6 +382,26 @@ function Hands({ onState }: { onState: (state: TableState<unknown> | null) => vo
   return null
 }
 
+/** Says to the styles how wide the columns are that stay at the left, so that a cell that gets the
+    focus scrolls out from behind them. The title takes what the others leave, so only the page
+    knows it. It stands in the last one of them. */
+function HowWide() {
+  const here = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const place = here.current?.closest<HTMLElement>('.table-place')
+    if (!place) return
+    const all = [...place.querySelectorAll<HTMLElement>('[data-stays]')]
+    const watching = new ResizeObserver(() => {
+      place.style.setProperty('--table-stays', `${String(all.reduce((sum, one) => sum + one.offsetWidth, 0))}px`)
+    })
+    for (const one of all) watching.observe(one)
+    return () => {
+      watching.disconnect()
+    }
+  }, [])
+  return <span ref={here} hidden />
+}
+
 function Heading({ column: { id, name, icon, width, narrow = width, side, chosen }, width: now, isNarrow }: { column: ShownColumn; width: ColumnSize | undefined; isNarrow: boolean }) {
   const isTitle = id === TITLE
   return (
@@ -370,17 +412,19 @@ function Heading({ column: { id, name, icon, width, narrow = width, side, chosen
       className="table-heading"
       data-side={side}
       data-takes-press
+      data-stays={stays.includes(id) || undefined}
       width={now ?? chosen ?? (isTitle ? '1fr' : isNarrow ? narrow : width)}
       minWidth={isTitle ? (isNarrow ? LEAST.narrowTitle : LEAST.title) : LEAST.other}
     >
       {({ sortDirection }) => (
         <>
           {/* It takes the focus, as React Aria's own example has it: a press or Enter sorts. */}
-          <span className="table-name" tabIndex={-1} title={name}>
+          <span className="table-name" tabIndex={-1} title={name} data-heading={id}>
             {icon && <Icon name={icon} size={14} color="acc" />}
             <span className="table-words"><Words>{name}</Words></span>
             {sortDirection && <span className="table-arrow" data-to={sortDirection}><Icon name="chevron" size={13} /></span>}
           </span>
+          {isTitle && <HowWide key={String(isNarrow)} />}
           <ColumnResizer className="table-resizer" aria-label={`Width of ${name}`} />
         </>
       )}
@@ -430,18 +474,23 @@ function KeysAreTheField() {
   return null
 }
 
-function Inside({ row, column }: { row: IssueRow; column: ShownColumn }) {
-  const { open, onOpen, onSave, onDone, props: { drafts }, off } = useInTable()
+function Inside({ row: its, column }: { row: IssueRow; column: ShownColumn }) {
+  const { open, pending, onOpen, onSave, onDone, props: { drafts }, off } = useInTable()
   const { change } = column
-  const isOpen = open?.id === row.id && open.column === column.id && !open.goes
+  const isOpen = open?.id === its.id && open.column === column.id && !open.goes
+  const isAsked = pending?.id === its.id && pending.column === column.id
+  const row = isAsked ? pending.row : its
   if (change?.as === 'yes_no') {
     return (
-      <Tick
-        hideLabel label={`${column.name}, ${row.id}`} off={off} isSelected={change.value(row) === true}
-        onChange={() => {
-          onOpen(row.id, column.id)
-        }}
-      />
+      <>
+        <Tick
+          hideLabel label={`${column.name}, ${row.id}`} off={off} isSelected={change.value(row) === true}
+          onChange={() => {
+            onOpen(row.id, column.id)
+          }}
+        />
+        {isAsked && <span className="table-frame" />}
+      </>
     )
   }
   if (isOpen && change && (change.as === 'text' || change.as === 'number' || change.as === 'link')) {
@@ -458,7 +507,7 @@ function Inside({ row, column }: { row: IssueRow; column: ShownColumn }) {
   }
   const isEmpty = change?.as === 'one' && column.own !== undefined && change.value(row, { teams: [], projects: [], labels: [], crew: [] }) === null
   return (
-    <div className="table-inside" data-open={isOpen || undefined}>
+    <div className="table-inside" data-open={isOpen || isAsked || undefined}>
       {isOpen && isEmpty ? <span className="table-none">Pick one</span> : <column.Cell row={row} column={column} />}
     </div>
   )

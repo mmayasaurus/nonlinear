@@ -1,6 +1,6 @@
-import { createElement, type ComponentType } from 'react'
+import { createElement, type ComponentType, type ReactElement } from 'react'
 import type { IconName } from '../../icons/icons.ts'
-import { LabelDot } from '../../icons/marks.tsx'
+import { LabelDot, PriorityMark, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -10,7 +10,7 @@ import { choicesFor, labelChoices, NONE, projectChoices, type Choice } from '../
 import { onAndOff, pickedLabels, toPriority, toProject, toStatus } from '../issues/edits.ts'
 import type { Known } from '../issues/view.ts'
 import { CountCell, DayCell, DoneCell, IdCell, LabelsCell, LinkCell, NamesCell, NumberCell, OwnChoicesCell, PriorityCell, ProjectCell, StatusCell, TextCell, TitleCell, WhenCell, WhoCell } from './cells.tsx'
-import type { ColumnChoice, Compare } from './order.ts'
+import type { Compare, TableChoice } from './order.ts'
 import { ownEdit, ownValue, type OwnField } from './own.ts'
 
 // Every column of the table, in one list. What stands in a cell, what can be done there, how
@@ -62,6 +62,8 @@ export interface Column {
   name: string
   /** The mark of its kind, for a field of the owner's own. */
   icon?: IconName
+  /** What stands before its name in the list of columns, for one that Nonlinear has. */
+  sign?: IconName | ReactElement
   /** In pixels, until somebody changes it. The title takes what the others leave. */
   width: number
   /** The same in a small window, if it is another one there. */
@@ -77,7 +79,7 @@ export interface Column {
   own?: OwnField
 }
 
-/** Always there, on the left, and never moved: they say which issue it is. */
+/** Always on the left, and never moved: they say which issue it is. */
 export const TITLE = 'title'
 export const ID = 'id'
 
@@ -141,23 +143,23 @@ const builtIn: readonly Column[] = [
     change: { as: 'text', value: ({ title }) => title, edits: plainly('title'), isOfOne: true, needed: 'A title needs at least one word.' },
   },
   {
-    id: 'status', name: 'Status', width: 118, Cell: StatusCell, change: statusChange,
+    id: 'status', name: 'Status', sign: createElement(StatusMark, { kind: 'todo', size: 15, silent: true }), width: 118, Cell: StatusCell, change: statusChange,
     compare: (known) => {
       const order = new Map(statusesOf(known).flatMap(({ statuses }, i) => statuses.map((id) => [id, i])))
       return by(({ status }) => order.get(status) ?? order.size)(known)
     },
   },
-  { id: 'who', name: 'Who has it', width: 112, narrow: 122, Cell: WhoCell, compare: by(({ claim }) => claim?.crew ?? null) },
-  { id: 'due', name: 'Due', width: 80, narrow: 76, Cell: DayCell, compare: by(({ due_on }) => due_on), change: { as: 'day', value: ({ due_on }) => due_on, edits: plainly('due_on') } },
+  { id: 'who', name: 'Who has it', sign: 'crew', width: 112, narrow: 122, Cell: WhoCell, compare: by(({ claim }) => claim?.crew ?? null) },
+  { id: 'due', name: 'Due', sign: 'calendar', width: 80, narrow: 76, Cell: DayCell, compare: by(({ due_on }) => due_on), change: { as: 'day', value: ({ due_on }) => due_on, edits: plainly('due_on') } },
   {
-    id: 'priority', name: 'Priority', width: 112, Cell: PriorityCell, compare: by(urgency),
+    id: 'priority', name: 'Priority', sign: createElement(PriorityMark, { level: 2, size: 15, silent: true }), width: 112, Cell: PriorityCell, compare: by(urgency),
     change: {
       as: 'one', choices: (rows, known) => choicesFor('priority', rows, known), value: ({ priority }) => String(priority),
       edits: (rows, { values: [to] }) => toPriority(rows, Number(to)),
     },
   },
   {
-    id: 'labels', name: 'Labels', width: 168, Cell: LabelsCell,
+    id: 'labels', name: 'Labels', sign: 'tag', width: 168, Cell: LabelsCell,
     compare: by(({ labels: [first] }, known) => known.labels.find(({ id }) => id === first)?.name ?? null),
     change: {
       as: 'some',
@@ -167,7 +169,7 @@ const builtIn: readonly Column[] = [
     },
   },
   {
-    id: 'project', name: 'Project', width: 156, Cell: ProjectCell,
+    id: 'project', name: 'Project', sign: createElement(ProjectMark, { color: 'mut', size: 15 }), width: 156, Cell: ProjectCell,
     compare: by(({ project }, known) => known.projects.find(({ id }) => id === project)?.name ?? null),
     change: {
       as: 'one',
@@ -181,20 +183,20 @@ const builtIn: readonly Column[] = [
     },
   },
   {
-    id: 'owners', name: 'Owner', width: 124, Cell: NamesCell, compare: by(({ owners: [first] }) => first ?? null),
+    id: 'owners', name: 'Owner', sign: 'person', width: 124, Cell: NamesCell, compare: by(({ owners: [first] }) => first ?? null),
     change: {
       as: 'some', choices: (rows, known) => choicesFor('owner', rows, known).filter(({ id }) => id !== NONE), value: ({ owners }) => owners,
       edits: several('owners', ({ owners }) => owners, (before, turned) => turnedOf(before, turned, String)),
     },
   },
-  { id: 'type', name: 'Type', width: 104, Cell: TextCell, compare: by(({ type }) => type), change: oneOfTexts('type', 'No type') },
-  { id: 'area', name: 'Area', width: 104, Cell: TextCell, compare: by(({ area }) => area), change: oneOfTexts('area', 'No area') },
-  { id: 'parent', name: 'Part of', width: 92, Cell: TextCell, compare: by(({ parent }) => parent) },
-  { id: 'done_means', name: 'Done means', width: 108, side: 'right', Cell: DoneCell, compare: by(({ done_means: [met, of] }) => (of === 0 ? null : met / of)) },
-  { id: 'files', name: 'Files', width: 76, side: 'right', Cell: CountCell, compare: by(({ files }) => files || null) },
-  { id: 'comments', name: 'Comments', width: 100, side: 'right', Cell: CountCell, compare: by(({ comments }) => comments || null) },
-  { id: 'created', name: 'Created', width: 108, Cell: WhenCell, compare: by(({ created_at }) => created_at) },
-  { id: 'updated', name: 'Last changed', width: 118, Cell: WhenCell, compare: by(({ updated_at }) => updated_at) },
+  { id: 'type', name: 'Type', sign: 'shape', width: 104, Cell: TextCell, compare: by(({ type }) => type), change: oneOfTexts('type', 'No type') },
+  { id: 'area', name: 'Area', sign: 'folder', width: 104, Cell: TextCell, compare: by(({ area }) => area), change: oneOfTexts('area', 'No area') },
+  { id: 'parent', name: 'Part of', sign: 'link', width: 92, Cell: TextCell, compare: by(({ parent }) => parent) },
+  { id: 'done_means', name: 'Done means', sign: 'check', width: 108, side: 'right', Cell: DoneCell, compare: by(({ done_means: [met, of] }) => (of === 0 ? null : met / of)) },
+  { id: 'files', name: 'Files', sign: 'clip', width: 76, side: 'right', Cell: CountCell, compare: by(({ files }) => files || null) },
+  { id: 'comments', name: 'Comments', sign: 'comment', width: 100, side: 'right', Cell: CountCell, compare: by(({ comments }) => comments || null) },
+  { id: 'created', name: 'Created', sign: 'calendar', width: 108, Cell: WhenCell, compare: by(({ created_at }) => created_at) },
+  { id: 'updated', name: 'Last changed', sign: 'calendar', width: 118, Cell: WhenCell, compare: by(({ updated_at }) => updated_at) },
 ]
 
 const looks: Record<OwnField['kind'], { icon: IconName; width: number; narrow?: number; side?: 'right' | 'middle'; Cell: ComponentType<CellProps> }> = {
@@ -257,48 +259,54 @@ export function allColumns(fields: readonly OwnField[]): Column[] {
   return [...builtIn, ...[...fields].sort((one, other) => one.position - other.position).map(ownColumn)]
 }
 
-/** What shows as long as nobody chose. There is less room in a small window. */
-function usualColumns(fields: readonly OwnField[], isNarrow: boolean): ColumnChoice[] {
-  const its = isNarrow ? [TITLE, 'who', 'due'] : [ID, TITLE, 'status', 'who', 'due']
-  return [...its.map((id) => ({ id })), ...allColumns(fields).filter(({ own }) => own).map(({ id }) => ({ id }))]
-}
+/** What shows after the ID and the title as long as nobody chose. There is less room in a small
+    window: the drawing has no status there, and no box to tick. */
+const usualColumns = (fields: readonly OwnField[], isNarrow: boolean): string[] =>
+  [...(isNarrow ? [] : ['status']), 'who', 'due', ...allColumns(fields).filter(({ own }) => own && !(isNarrow && own.kind === 'yes_no')).map(({ id }) => id)]
 
 export type ShownColumn = Column & { chosen: number | undefined }
+type Chosen = Pick<TableChoice, 'columns' | 'hidden' | 'widths'>
 
-/** The columns that show, from left to right. The ID and the title are always the first ones.
-    One that is gone, such as a field in the trash, is left out. */
-export function columnsShown(chosen: readonly ColumnChoice[] | undefined, fields: readonly OwnField[], isNarrow: boolean): ShownColumn[] {
+const isFirst = (id: string) => id === ID || id === TITLE
+
+/** The columns that show, from left to right. The ID and the title are always the first ones, and
+    only a small window has no room for the ID. A field that is in the trash is left out. */
+export function columnsShown({ columns, hidden = [], widths = {} }: Chosen, fields: readonly OwnField[], isNarrow: boolean): ShownColumn[] {
   const all = allColumns(fields)
-  const its = chosen ?? usualColumns(fields, isNarrow)
-  const title = its.find(({ id }) => id === TITLE) ?? { id: TITLE }
-  const first = [...its.filter(({ id }) => id === ID), title]
-  return [...first, ...its.filter(({ id }) => id !== ID && id !== TITLE)].flatMap(({ id, width }) => {
+  // One that is in neither list was made after somebody chose. Its window has just said that it
+  // shows in the table.
+  const isNew = ({ id, own }: Column) => own !== undefined && !columns?.includes(id) && !hidden.includes(id)
+  const its = columns ? [...columns, ...all.filter(isNew).map(({ id }) => id)] : usualColumns(fields, isNarrow).filter((id) => !hidden.includes(id))
+  return [...(isNarrow ? [] : [ID]), TITLE, ...its.filter((id) => !isFirst(id))].flatMap((id) => {
     const column = all.find((one) => one.id === id)
-    return column ? [{ ...column, chosen: width }] : []
+    return column ? [{ ...column, chosen: widths[id] }] : []
   })
 }
 
-const choiceOf = ({ id, chosen }: ShownColumn): ColumnChoice => ({ id, ...(chosen !== undefined && { width: chosen }) })
+/** These show now, in this order, and it is noted which fields were left out by then. */
+function withThese<T extends Chosen>(table: T, ids: readonly string[], fields: readonly OwnField[]): T {
+  const columns = ids.filter((id) => !isFirst(id))
+  return { ...table, columns, hidden: allColumns(fields).flatMap(({ id, own }) => (own && !columns.includes(id) ? [id] : [])) }
+}
 
 /** Shows a column or hides it. A new one comes where it stands in the list of all. */
-export function withColumn(shown: readonly ShownColumn[], id: string, isOn: boolean, fields: readonly OwnField[]): ColumnChoice[] {
-  const now = shown.filter((one) => one.id !== id).map(choiceOf)
-  if (!isOn) return now
+export function withColumn<T extends Chosen>(table: T, shown: readonly ShownColumn[], id: string, isOn: boolean, fields: readonly OwnField[]): T {
+  const now = shown.map((one) => one.id).filter((one) => one !== id)
+  if (!isOn) return withThese(table, now, fields)
   const order = allColumns(fields).map((one) => one.id)
-  const before = now.findLastIndex((one) => order.indexOf(one.id) < order.indexOf(id))
-  return now.toSpliced(before + 1, 0, { id })
+  const before = now.findLastIndex((one) => order.indexOf(one) < order.indexOf(id))
+  return withThese(table, now.toSpliced(before + 1, 0, id), fields)
 }
 
-export function withWidth(shown: readonly ShownColumn[], id: string, width: number): ColumnChoice[] {
-  return shown.map((one) => (one.id === id ? { id, width } : choiceOf(one)))
+/** Puts a column before or after another one. */
+export function withMoved<T extends Chosen>(table: T, shown: readonly ShownColumn[], id: string, to: string, place: 'before' | 'after', fields: readonly OwnField[]): T {
+  const now = shown.map((one) => one.id)
+  if (id === to || !now.includes(id)) return table
+  const others = now.filter((one) => one !== id)
+  return withThese(table, others.toSpliced(others.indexOf(to) + (place === 'after' ? 1 : 0), 0, id), fields)
 }
 
-/** So many places to the right, or to the left with a number below zero. The first two stay. */
-export function withMoved(shown: readonly ShownColumn[], id: string, by: number): ColumnChoice[] {
-  const all = shown.map(choiceOf)
-  const fixed = all.filter((one) => one.id === ID || one.id === TITLE).length
-  const from = all.findIndex((one) => one.id === id)
-  const [one] = all.slice(from, from + 1)
-  if (!one || from < fixed) return all
-  return all.toSpliced(from, 1).toSpliced(Math.max(fixed, Math.min(all.length - 1, from + by)), 0, one)
+/** A width is only that. Which columns show stays as it was, also in a window of another size. */
+export function withWidth<T extends Chosen>(table: T, id: string, width: number): T {
+  return { ...table, widths: { ...table.widths, [id]: width } }
 }

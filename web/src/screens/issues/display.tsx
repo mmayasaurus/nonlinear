@@ -51,7 +51,7 @@ function idOf(by: GroupBy): string {
 export function DisplayMenu({ view, onView, usual, kept, known, showsProject = false, columns }: DisplayProps) {
   const ways = groupings(known, showsProject)
   return (
-    <Popup label="Display" width={312} button={<Button look="quiet" size="snug" icon="display">Display</Button>}>
+    <Popup label="Display" width={columns ? 330 : 312} button={<Button look="quiet" size="snug" icon="display">Display</Button>}>
       <div className="issue-display">
         <Line name="Group by">
           <Picker
@@ -81,24 +81,7 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
             }}
           />
         </Line>
-        {columns ? (
-          <div className="issue-display-part" role="group" aria-label="Columns">
-            <p>Columns</p>
-            <div className="issue-display-chips">
-              {columns.all.map(({ id, name, isOn }) => (
-                <Chip
-                  key={id}
-                  isOn={isOn}
-                  onChange={(now) => {
-                    columns.onColumn(id, now)
-                  }}
-                >
-                  {name}
-                </Chip>
-              ))}
-            </div>
-          </div>
-        ) : (
+        {columns ? columns.list : (
         <div className="issue-display-part" role="group" aria-label={`Show on each ${view.layout === 'board' ? 'card' : 'row'}`}>
           <p>Show on each {view.layout === 'board' ? 'card' : 'row'}</p>
           <div className="issue-display-chips">

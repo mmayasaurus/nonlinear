@@ -1,12 +1,10 @@
 import { useState } from 'react'
-import { Button as Handle } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { ToggleButton } from 'react-aria-components/ToggleButton'
 import { ToggleButtonGroup } from 'react-aria-components/ToggleButtonGroup'
-import { useDragAndDrop } from 'react-aria-components/useDragAndDrop'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
-import { colorName, Grip, LabelDot, pickedColors } from '../../icons/marks.tsx'
+import { colorName, LabelDot, pickedColors } from '../../icons/marks.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -16,6 +14,7 @@ import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { finished, hasChoices, withChoice, withMovedChoices, type FieldDraft } from './field-draft.ts'
+import { MoveGrip, useMoving } from './moving.tsx'
 import type { FieldKind, NewOwnField } from './own.ts'
 import './field-new.css'
 
@@ -130,13 +129,10 @@ function ChoiceLines({ draft, onDraft }: Pick<FieldNewProps, 'draft' | 'onDraft'
   const change = (key: string, more: Partial<FieldDraft['choices'][number]>) => {
     onDraft({ ...draft, choices: choices.map((one) => (one.key === key ? { ...one, ...more } : one)) })
   }
-  const { dragAndDropHooks } = useDragAndDrop({
-    getItems: (keys) => [...keys].map((key) => ({ 'text/plain': choices.find((one) => one.key === key)?.name ?? '' })),
-    pointerDragSource: 'handle',
-    onReorder: ({ keys, target }) => {
-      if (target.dropPosition !== 'on') onDraft(withMovedChoices(draft, new Set([...keys].map(String)), String(target.key), target.dropPosition))
-    },
-  })
+  const hooks = useMoving(
+    (key) => choices.find((one) => one.key === key)?.name ?? '',
+    (keys, to, place) => { onDraft(withMovedChoices(draft, keys, to, place)) },
+  )
   const another = () => {
     const next = withChoice(draft)
     setNewest(next.choices.at(-1)?.key ?? null)
@@ -147,12 +143,12 @@ function ChoiceLines({ draft, onDraft }: Pick<FieldNewProps, 'draft' | 'onDraft'
       <p className="field-new-label" id="field-new-choices">The choices, best first</p>
       <div className="field-new-choices">
         {/* The fields in it keep the arrows and the letters: Tab goes from one thing to the next. */}
-        <GridList aria-labelledby="field-new-choices" items={choices} dragAndDropHooks={dragAndDropHooks} keyboardNavigationBehavior="tab">
+        <GridList aria-labelledby="field-new-choices" items={choices} dragAndDropHooks={hooks} keyboardNavigationBehavior="tab">
           {({ key, name, color }) => {
             const called = name.trim() || 'this choice'
             return (
               <GridListItem id={key} textValue={called} className="field-new-choice">
-                <Handle slot="drag" className="field-new-grip" aria-label={`Move ${called}`}><Grip /></Handle>
+                <MoveGrip name={called} />
                 <Menu
                   label={`Color of ${called}`} side="bottom start" width={180}
                   button={<Button size="small" label={`Color of ${called}: ${colorName(colorOf(color))}`}><LabelDot color={color} /></Button>}

@@ -50,3 +50,19 @@ export function ownEdit(row: IssueRow, field: Pick<OwnField, 'id'>, from: JsonVa
   const id = String(field.id)
   return { what: { issue: row.id }, changes: [{ field: 'own' as Field, from: { [id]: from }, to: { [id]: to } }] }
 }
+
+/** The values with what these edits of one issue change. An empty one isn't there at all. */
+export function ownWith(values: OwnValues, edits: readonly Edit[]): OwnValues {
+  const now = new Map(Object.entries(values))
+  for (const { field, to } of edits.flatMap(({ changes }) => changes)) {
+    if ((field as string) !== 'own') continue
+    for (const [id, value] of Object.entries(to as Record<string, OwnValue | { add: number[]; remove: number[] } | null>)) {
+      const next = value !== null && typeof value === 'object' && 'add' in value
+        ? [...((now.get(id) ?? []) as number[]).filter((one) => !value.remove.includes(one)), ...value.add]
+        : value
+      if (next === null || (Array.isArray(next) && next.length === 0)) now.delete(id)
+      else now.set(id, next as OwnValue)
+    }
+  }
+  return Object.fromEntries(now)
+}

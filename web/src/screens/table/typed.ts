@@ -6,8 +6,9 @@ export function readTyped(typed: string, change: Extract<Changes, { edits: (rows
   const text = typed.trim()
   if (text === '') return 'needed' in change && change.needed !== undefined ? { wrong: change.needed } : { to: null }
   if (change.as === 'number') {
-    // "1,250.5" is how it stands in the cell.
-    const plain = text.replace(/,(?=\d{3}(\D|$))/g, '')
+    // "1,250.5" is how it stands in the cell. Any other comma could be meant as the point of
+    // "0,125", so that is asked about and not taken for something.
+    const plain = /^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(text) ? text.replaceAll(',', '') : text
     const much = Number(plain)
     return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(plain) && Number.isFinite(much) ? { to: much } : { wrong: 'Write a number, such as 12 or 3.5.' }
   }

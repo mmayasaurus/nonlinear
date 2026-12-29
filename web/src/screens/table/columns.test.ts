@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest'
 import { known, madeUp } from '../../gallery/made-up.ts'
+import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { asItWouldBe } from './as-it-would-be.ts'
 import { allColumns, columnsShown, withColumn, withMoved, withWidth, type Turned } from './columns.ts'
-import { sorted } from './order.ts'
+import { sorted, type TableChoice } from './order.ts'
 import type { FieldKind, OwnField, OwnValue } from './own.ts'
 
 const field = (id: number, kind: FieldKind, name = kind): OwnField => ({
@@ -92,22 +94,61 @@ test('no priority is after low', () => {
   expect(sorted([{ id: 'all', of: { by: 'nothing' }, rows }], column('priority').compare(known), false)[0]?.rows.map(({ priority }) => priority)).toEqual([1, 4, 0])
 })
 
-test('the ID and the title are the first ones, however they were kept', () => {
-  const ids = (chosen: { id: string }[]) => columnsShown(chosen, fields, false).map(({ id }) => id)
-  expect(ids([{ id: 'due' }, { id: 'title' }, { id: 'own 2' }, { id: 'id' }])).toEqual(['id', 'title', 'due', 'own 2'])
+const shows = (table: TableChoice, isNarrow = false, all = fields) => columnsShown(table, all, isNarrow).map(({ id }) => id)
+
+test('the ID and the title are the first ones, and a small window has no room for the ID', () => {
   // The title can't be hidden, and a field that is in the trash isn't shown.
-  expect(ids([{ id: 'due' }, { id: 'own 99' }])).toEqual(['title', 'due'])
+  const table = { columns: ['due', 'title', 'own 2', 'id', 'own 99'], hidden: kinds.map((_, i) => `own ${String(i + 1)}`) }
+  expect(shows(table)).toEqual(['id', 'title', 'due', 'own 2'])
+  expect(shows(table, true)).toEqual(['title', 'due', 'own 2'])
 })
 
-test('columns are shown where they belong, hidden, moved and made wider', () => {
-  const start = [{ id: 'id' }, { id: 'title' }, { id: 'status', width: 200 }, { id: 'due' }]
-  const shown = columnsShown(start, fields, false)
-  expect(withColumn(shown, 'who', true, fields)).toEqual([{ id: 'id' }, { id: 'title' }, { id: 'status', width: 200 }, { id: 'who' }, { id: 'due' }])
-  expect(withColumn(shown, 'due', false, fields)).toEqual([{ id: 'id' }, { id: 'title' }, { id: 'status', width: 200 }])
-  expect(withWidth(shown, 'due', 140)).toEqual([...start.slice(0, 3), { id: 'due', width: 140 }])
-  expect(withMoved(shown, 'due', -1)).toEqual([start[0], start[1], start[3], start[2]])
-  // Not past the title, not past the end, and the title itself doesn't move.
-  expect(withMoved(shown, 'status', -5)).toEqual(start)
-  expect(withMoved(shown, 'status', 9)).toEqual([start[0], start[1], start[3], start[2]])
-  expect(withMoved(shown, 'title', 1)).toEqual(start)
+test('a small window usually has fewer: no status, and no box to tick', () => {
+  expect(shows({})).toEqual(['id', 'title', 'status', 'who', 'due', 'own 1', 'own 2', 'own 3', 'own 4', 'own 5', 'own 6', 'own 7'])
+  expect(shows({}, true)).toEqual(['title', 'who', 'due', 'own 1', 'own 2', 'own 3', 'own 5', 'own 6', 'own 7'])
+})
+
+test('a width changes a width, and nothing about which columns show', () => {
+  const table = withWidth({ hidden: ['own 1'] }, 'due', 140)
+  expect(table).toEqual({ hidden: ['own 1'], widths: { due: 140 } })
+  expect(shows(withWidth({}, 'due', 140), true)).toEqual(shows({}, true))
+  expect(shows(withWidth({}, 'due', 140))).toEqual(shows({}))
+  expect(columnsShown(withWidth(withWidth({}, 'due', 140), 'who', 90), fields, false).flatMap(({ id, chosen }) => (chosen === undefined ? [] : `${id} ${String(chosen)}`))).toEqual(['who 90', 'due 140'])
+})
+
+test('columns are shown where they belong, hidden and moved', () => {
+  const start = { columns: ['status', 'due'], hidden: ['own 1', 'own 2'], widths: { due: 140 } }
+  const two = fields.slice(0, 2)
+  const ids = (table: TableChoice) => shows(table, false, two).slice(2)
+  const shown = columnsShown(start, two, false)
+  expect(ids(withColumn(start, shown, 'who', true, two))).toEqual(['status', 'who', 'due'])
+  expect(ids(withColumn(start, shown, 'own 2', true, two))).toEqual(['status', 'due', 'own 2'])
+  expect(ids(withColumn(start, shown, 'due', false, two))).toEqual(['status'])
+  expect(ids(withMoved(start, shown, 'due', 'status', 'before', two))).toEqual(['due', 'status'])
+  expect(ids(withMoved(start, shown, 'status', 'due', 'after', two))).toEqual(['due', 'status'])
+  expect(ids(withMoved(start, shown, 'status', 'status', 'after', two))).toEqual(['status', 'due'])
+  // Nobody asked for another width.
+  expect(withMoved(start, shown, 'due', 'status', 'before', two).widths).toEqual({ due: 140 })
+})
+
+test('a field that is made later shows, whatever was done with the columns before', () => {
+  const [first, second, third] = fields
+  if (!first || !second || !third) throw new Error('There are no fields.')
+  const before = [first, second]
+  const hidden = withColumn({}, columnsShown({}, before, false), 'own 1', false, before)
+  expect(shows(hidden, false, before)).toEqual(['id', 'title', 'status', 'who', 'due', 'own 2'])
+  // The one that somebody took out stays out.
+  expect(shows(hidden, false, [...before, third])).toEqual(['id', 'title', 'status', 'who', 'due', 'own 2', 'own 3'])
+})
+
+test('a cell that is asked about shows what it would say', () => {
+  const its = row('TST-14', { fields: { 1: 'as it was', 2: 4, 6: [11] } })
+  const with_ = (all: Edit[]) => asItWouldBe(its, all, known)
+  expect(with_(plain('own 2').edits([its], 9))).toEqual({ ...its, fields: { 1: 'as it was', 2: 9, 6: [11] } })
+  expect(with_(plain('own 2').edits([its], null))).toEqual({ ...its, fields: { 1: 'as it was', 6: [11] } })
+  expect(with_(some('own 6').edits([its], turned({ 11: false, 12: true }), known))).toMatchObject({ fields: { 6: [12] } })
+  expect(with_(plain('due').edits([its], '2026-12-31')).due_on).toBe('2026-12-31')
+  expect(with_(some('labels').edits([its], turned({ 2: true }), known)).labels).toContain(2)
+  // What is for another issue changes nothing here.
+  expect(with_(plain('own 2').edits([row('TST-15')], 9))).toEqual(its)
 })

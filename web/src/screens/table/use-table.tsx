@@ -3,7 +3,8 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AnotherWay, ShownIssues } from '../issues/another.ts'
 import type { Group } from '../issues/arrange.ts'
 import type { Known, View } from '../issues/view.ts'
-import { allColumns, columnsShown, TITLE, withColumn } from './columns.ts'
+import { ColumnsList } from './columns-list.tsx'
+import { allColumns, columnsShown, ID, TITLE, withColumn, withMoved } from './columns.ts'
 import { hold, sorted, withoutSort, withStuckInPlace, type Held, type TableChoice, type Way } from './order.ts'
 import type { OwnField } from './own.ts'
 import { IssueTable } from './table.tsx'
@@ -72,12 +73,21 @@ export function useTable(props: TableProps): AnotherWay {
     isOpen,
     takes,
     columns: (isNarrow) => {
-      const shown = columnsShown(table.columns, fields, isNarrow)
+      const shown = columnsShown(table, fields, isNarrow)
+      const isChosen = ({ id }: { id: string }) => id !== ID && id !== TITLE
       return {
-        all: allColumns(fields).filter(({ id }) => id !== TITLE).map(({ id, name }) => ({ id, name, isOn: shown.some((one) => one.id === id) })),
-        onColumn: (id, isOn) => {
-          onTable({ ...table, columns: withColumn(shown, id, isOn, fields) })
-        },
+        list: (
+          <ColumnsList
+            shown={shown.filter(isChosen)}
+            others={allColumns(fields).filter((one) => isChosen(one) && !shown.some(({ id }) => id === one.id))}
+            onColumn={(id, isOn) => {
+              onTable(withColumn(table, shown, id, isOn, fields))
+            }}
+            onMove={(id, to, place) => {
+              onTable(withMoved(table, shown, id, to, place, fields))
+            }}
+          />
+        ),
         sortedBy: by ? by.name : null,
         onSortBy: (sortBy) => {
           onTable(withoutSort(table))

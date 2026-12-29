@@ -10,7 +10,9 @@ test('a number is read as it stands in the cell, and nothing else is taken for o
     return 'to' in its ? its.to : 'no'
   }
   expect(['12', ' 3.5 ', '-4', '.5', '1,250.5', '1,250,000', '0', ''].map(read)).toEqual([12, 3.5, -4, 0.5, 1250.5, 1_250_000, 0, null])
-  expect(['abc', '12h', '1,2', '1e5', '0x10', 'Infinity', '1 2'].map(read)).toEqual(Array.from({ length: 7 }, () => 'no'))
+  // Many write 0.125 as "0,125". That is never 125.
+  const wrong = ['abc', '12h', '1,2', '0,125', '-0,125', '1250,500', '1,25,000', '1.5,000', '1e5', '0x10', 'Infinity', '1 2']
+  expect(wrong.map(read)).toEqual(wrong.map(() => 'no'))
 })
 
 test('an address gets its beginning, and only one of the internet is taken', () => {

@@ -13,8 +13,9 @@
     overflow: auto;
     border-top: 1px solid var(--line);
     outline: none;
-    /* What gets the focus isn't behind the headings then, nor behind the columns that stay. */
-    scroll-padding: 36px 0 0;
+    /* What gets the focus isn't behind the headings then, nor behind the columns that stay. How
+       wide those are is only known on the page. */
+    scroll-padding: 36px 0 0 var(--table-stays, 0);
 
     /* What React Aria puts around a row or a cell that stays in place is part of a line of text by
        itself, and would hang as low as one. */
@@ -170,6 +171,14 @@
       justify-content: flex-end;
     }
   }
+  /* The same around a box to tick, which fills its cell by itself. */
+  .table-frame {
+    position: absolute;
+    inset: 0;
+    outline: 2px solid var(--acc);
+    outline-offset: -2px;
+    pointer-events: none;
+  }
   .table-words {
     min-width: 0;
     overflow: hidden;
@@ -192,6 +201,11 @@
   .table-late {
     color: var(--prog);
     font-weight: 600;
+
+    /* On the ground of a chosen row `prog` is only strong enough for marks: see theme/rules.ts. */
+    .table-row[data-selected] .table-inside:not([data-open]) & {
+      color: var(--ink);
+    }
   }
   .table-number {
     font-variant-numeric: tabular-nums;
@@ -272,7 +286,10 @@
     display: flex;
     align-items: center;
     gap: 20px;
-    padding: 10px 18px;
+    box-sizing: border-box;
+    /* The same with the keys as with words alone, or the rows would jump when a cell opens. */
+    height: 41px;
+    padding: 0 18px;
     border-top: 1px solid var(--line);
     color: var(--mut);
     font-size: 13px;
@@ -288,5 +305,33 @@
   }
   .table-editor {
     display: contents;
+  }
+
+  /* ---------- Nothing here yet ---------- */
+
+  /* In the middle, below the line of the bar: `ViewsEmpty` in docs/mockups. */
+  .issues-empty:has(> .table-no-issues) {
+    align-items: center;
+    padding: 0 40px 14px;
+    border-top: 1px solid var(--line);
+  }
+  .table-no-issues .empty {
+    align-items: center;
+    text-align: center;
+
+    h2 {
+      margin-top: 9px;
+      font-size: 18px;
+    }
+    .empty-words {
+      max-width: 44ch;
+      margin-top: 5px;
+      color: var(--mut);
+      line-height: 1.5;
+      text-wrap: balance;
+    }
+    .empty-actions {
+      margin-top: 17px;
+    }
   }
 }
