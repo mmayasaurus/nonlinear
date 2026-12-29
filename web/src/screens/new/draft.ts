@@ -4,7 +4,7 @@ import type { LabelView } from '../../wire/LabelView.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { isLimited } from '../crew/agent-draft.ts'
-import { pickedLabels } from '../issues/edits.ts'
+import { labelInFull, pickedLabels } from '../issues/edits.ts'
 
 /** What was written and not filed yet. The window keeps it as it is, spaces and all. */
 export interface IssueDraft {
@@ -109,7 +109,7 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
     parent: draft.parent,
     labels: labels
       .filter(({ id }) => picked.includes(id))
-      .map(({ group, name }) => (group === null ? name : `${group} › ${name}`)),
+      .map(labelInFull),
     done_means: draft.doneMeans.map(({ text }) => text.trim()).filter((text) => text !== ''),
     touches: [],
     outside: false,
