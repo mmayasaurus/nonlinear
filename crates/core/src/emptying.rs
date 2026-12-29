@@ -1362,6 +1362,12 @@ pub(crate) fn forget_raw(
         "SELECT kind,id,json FROM linear_raw WHERE (kind,id) IN
            (SELECT kind,id FROM linear_refs WHERE parent=?1)",
     )?;
+    // These can speak of a project without naming it in a field of its own.
+    let mut speaks = conn.prepare_cached(
+        "SELECT kind,id,json FROM linear_raw
+         WHERE kind IN ('initiatives','initiative updates','projects')
+           AND (kind<>'projects' OR instr(json,?1)>0)",
+    )?;
     while !pending.is_empty() {
         let mut changed = BTreeMap::new();
         for (of, id) in std::mem::take(&mut pending) {
@@ -1390,12 +1396,6 @@ pub(crate) fn forget_raw(
             if !keep_record(conn, &kind, &id, &mut value, gone, None)? {
                 let of = raw_of(&kind);
                 if gone.get(of).is_some_and(|ids| ids.contains(&id))
-    // These can speak of a project without naming it in a field of its own.
-    let mut speaks = conn.prepare_cached(
-        "SELECT kind,id,json FROM linear_raw
-         WHERE kind IN ('initiatives','initiative updates','projects')
-           AND (kind<>'projects' OR instr(json,?1)>0)",
-    )?;
                     || !has_copy(conn, None, of, &id)?
                 {
                     pending.extend(dropped(&kind, &id, &value));
@@ -1436,27 +1436,6 @@ pub(crate) fn removed_records(conn: &Connection) -> Result<Removed, CoreError> {
     Ok(gone)
 }
 
-// Record each reference where we check it. Otherwise emptying and a later
-// page can disagree about which words go with an issue.
-fn keep_record(
-    conn: &Connection,
-    kind: &str,
-    id: &str,
-    v: &mut Value,
-    gone: &Removed,
-    fetched: Option<Ms>,
-) -> Result<bool, CoreError> {
-    let mut refs = BTreeSet::new();
-    let mut has = |of: &str, id: &str| {
-        refs.insert(id.to_owned());
-        gone.get(of).is_some_and(|ids| ids.contains(id))
-    };
-    if has(raw_of(kind), id) {
-        return Ok(false);
-    }
-    // A project still belongs to the teams that remain.
-    if kind == "projects"
-        && let Some(teams) = v
 /// What Linear wrote about a change can name a project that was removed for good, and its schema
 /// doesn't say where. An initiative's changes are about its projects, so none of them stays.
 /// Those of another project only go if they name the ID.
@@ -1496,6 +1475,27 @@ fn names_one_of(value: &Value, ids: &HashSet<String>) -> bool {
     }
 }
 
+// Record each reference where we check it. Otherwise emptying and a later
+// page can disagree about which words go with an issue.
+fn keep_record(
+    conn: &Connection,
+    kind: &str,
+    id: &str,
+    v: &mut Value,
+    gone: &Removed,
+    fetched: Option<Ms>,
+) -> Result<bool, CoreError> {
+    let mut refs = BTreeSet::new();
+    let mut has = |of: &str, id: &str| {
+        refs.insert(id.to_owned());
+        gone.get(of).is_some_and(|ids| ids.contains(id))
+    };
+    if has(raw_of(kind), id) {
+        return Ok(false);
+    }
+    // A project still belongs to the teams that remain.
+    if kind == "projects"
+        && let Some(teams) = v
             .get_mut("teams")
             .and_then(|t| t.get_mut("nodes"))
             .and_then(Value::as_array_mut)
@@ -1514,27 +1514,6 @@ fn names_one_of(value: &Value, ids: &HashSet<String>) -> bool {
     {
         return Ok(false);
     }
-    let mut hangs = |v: &Value| {
-        [&v["issueId"], &v["issue"]["id"], &v["relatedIssue"]["id"]]
-            .iter()
-            .any(|id| about("issue", id))
-            || [
-                &v["projectId"],
-                &v["project"]["id"],
-                &v["relatedProject"]["id"],
-            ]
-            .iter()
-            .any(|id| about("project", id))
-            || [
-                &v["projectMilestone"]["id"],
-                &v["relatedProjectMilestone"]["id"],
-            ]
-            .iter()
-            .any(|id| about("milestone", id))
-            || about("team", &v["team"]["id"])
-            || about("team", &v["teamId"])
-            || about("cycle", &v["cycle"]["id"])
-            || about("document", &v["parentDocument"]["id"])
     // A customer's request stays as long as its issue does, whatever else it names. One
     // without an issue belongs to its project.
     if kind == "customer needs" {
@@ -1560,6 +1539,27 @@ fn names_one_of(value: &Value, ids: &HashSet<String>) -> bool {
         }
     }
     without_words_on(kind, v, gone.get("project"));
+    let mut hangs = |v: &Value| {
+        [&v["issueId"], &v["issue"]["id"], &v["relatedIssue"]["id"]]
+            .iter()
+            .any(|id| about("issue", id))
+            || [
+                &v["projectId"],
+                &v["project"]["id"],
+                &v["relatedProject"]["id"],
+            ]
+            .iter()
+            .any(|id| about("project", id))
+            || [
+                &v["projectMilestone"]["id"],
+                &v["relatedProjectMilestone"]["id"],
+            ]
+            .iter()
+            .any(|id| about("milestone", id))
+            || about("team", &v["team"]["id"])
+            || about("team", &v["teamId"])
+            || about("cycle", &v["cycle"]["id"])
+            || about("document", &v["parentDocument"]["id"])
             || about("link", &v["attachment"]["id"])
             || about("comment", &v["comment"]["id"])
     };
@@ -1611,30 +1611,6 @@ fn names_one_of(value: &Value, ids: &HashSet<String>) -> bool {
             "UPDATE linear_raw SET json=?1 WHERE kind=?2 AND id=?3",
             (&text, kind, id),
         )?;
-    }
-    // A customer's request stays as long as its issue does, whatever else it names. One
-    // without an issue belongs to its project.
-    if kind == "customer needs" {
-        let has_issue = v["issue"]["id"].is_string();
-        let its_project_went = about("project", &v["project"]["id"]);
-        if about("issue", &v["issue"]["id"]) || its_project_went && !has_issue {
-            return Ok(false);
-        }
-        if its_project_went {
-            v["project"] = Value::Null;
-        }
-        if about("comment", &v["comment"]["id"]) {
-            v["comment"] = Value::Null;
-        }
-        if about("link", &v["attachment"]["id"]) {
-            // `body` was typed by hand. Without it the words came from the link.
-            if v["body"].as_str().is_none_or(|body| body.trim().is_empty()) {
-                return Ok(false);
-            }
-            v["attachment"] = Value::Null;
-            v["url"] = Value::Null;
-            v["content"] = v["body"].clone();
-        }
     }
     conn.prepare_cached("DELETE FROM linear_refs WHERE kind=?1 AND id=?2")?
         .execute((kind, id))?;

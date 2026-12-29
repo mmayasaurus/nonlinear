@@ -4161,7 +4161,10 @@ fn a_returned_label_gets_one_try_when_the_group_is_full() {
     let b = Bench::empty();
     let (d, _, large) = waiting_labels(&b, true);
     let r = b.store.import(&owner_ctx(), d.clone()).unwrap();
-    assert_eq!((r.changed, r.warnings.len()), (0, 0));
+    assert_eq!((r.changed, r.warnings.len()), (0, 2), "{r:?}");
+    for said in &r.warnings {
+        assert!(said.contains("another label of its group"), "{said}");
+    }
     assert!(waiting(&b, "issue").is_empty() && waiting(&b, "project").is_empty());
     trash(&b, TrashKind::Label, large);
     quiet_copy(&b, &d);
@@ -4174,7 +4177,7 @@ fn a_returned_label_leaves_room_for_one_still_in_the_trash() {
     let (d, _, large) = waiting_labels(&b, true);
     trash(&b, TrashKind::Label, large);
     let r = b.store.import(&owner_ctx(), d.clone()).unwrap();
-    assert_eq!((r.changed, r.warnings.len()), (0, 0));
+    assert_eq!((r.changed, r.warnings.len()), (0, 2), "{r:?}");
     common::bin::put_back(&b, TrashKind::Label, large);
     assert_eq!(
         b.store.basics(CopyKind::Test).unwrap().projects[0].labels,
@@ -4225,7 +4228,9 @@ fn a_returned_project_that_left_the_team_stops_waiting() {
     assert_eq!(s.import(&owner_ctx(), d.clone()).unwrap().warnings.len(), 1);
     common::bin::put_back(&b, TrashKind::Project, p);
     d.projects[0].teams = vec!["o".into()];
-    assert_eq!(s.import(&owner_ctx(), d.clone()).unwrap().changed, 1);
+    let r = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (1, 1), "{r:?}");
+    assert!(r.warnings[0].contains("isn't a project of that team"));
     assert!(waiting(&b, "issue").is_empty());
     d.projects[0].teams.push("t".into());
     assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
@@ -4304,28 +4309,153 @@ fn each_refused_copy_gives_one_reason_and_keeps_the_local_edit() {
     }
 }
 
+/// An issue that waits for a label and a project from the trash, with both back again. What is
+/// done in between comes first.
+fn both_are_back(b: &Bench, mut meanwhile: impl FnMut(&Batch)) -> (Batch, i64, i64) {
+    let s = &b.store;
+    let mut d = with_project();
+    d.issues[0].labels.clear();
+    d.issues[0].project = None;
+    s.import(&owner_ctx(), d).unwrap();
+    let x = s.basics(CopyKind::Test).unwrap();
+    let (label, project) = (x.labels[0].id, x.projects[0].id);
+    trash(b, TrashKind::Label, label);
+    trash(b, TrashKind::Project, project);
+    let d = with_project();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    meanwhile(&d);
+    common::bin::put_back(b, TrashKind::Label, label);
+    common::bin::put_back(b, TrashKind::Project, project);
+    (d, label, project)
+}
+
 #[test]
-fn a_returned_label_does_not_wait_out_a_claim_or_an_edit() {
-    for claim in [true, false] {
+fn what_comes_back_while_an_agent_has_the_issue_waits_until_the_issue_is_free() {
+    // What the agent did with it: only let it go, or worked on it, which changes more.
+    for how in ["let go", "edited", "done"] {
         let b = Bench::empty();
         let s = &b.store;
-        let mut d = batch();
-        d.issues[0].labels.clear();
-        s.import(&owner_ctx(), d).unwrap();
-        let l = s.basics(CopyKind::Test).unwrap().labels[0].id;
-        trash(&b, TrashKind::Label, l);
-        s.import(&owner_ctx(), batch()).unwrap();
-        if claim {
-            let a = b.agent("agent-a", "one");
+        let a = b.agent("agent-a", "one");
+        let (d, label, project) = both_are_back(&b, |_| {
             s.claim(&a.ctx(), ID, false, &[]).unwrap();
-        } else {
-            set(&b, ID, Field::Title, json!("Vanishingtitle"), json!("Here")).unwrap();
+        });
+        let both = [json!({"area":false,"labels":[label],"project":project})];
+        for _ in 0..2 {
+            quiet_copy(&b, &d);
+            assert_eq!(waiting(&b, "issue"), both);
         }
-        common::bin::put_back(&b, TrashKind::Label, l);
-        assert_eq!(s.import(&owner_ctx(), batch()).unwrap().changed, 0);
-        assert!(waiting(&b, "issue").is_empty());
         assert!(s.view_issue(ID).unwrap().labels.is_empty());
+        if how == "edited" {
+            let new_title = nonlinear_core::Change {
+                field: Field::Title,
+                from: json!("Vanishingtitle"),
+                to: json!("What it is about"),
+            };
+            let edit = nonlinear_core::Edit {
+                what: What::Issue(ID.into()),
+                changes: vec![new_title],
+            };
+            s.edit(&a.ctx(), &[edit]).unwrap();
+        }
+        if how != "done" {
+            s.unclaim(&a.ctx(), ID, None).unwrap();
+        } else {
+            s.done(&a.ctx(), ID, "Built it.").unwrap();
+        }
+        let r = s.import(&owner_ctx(), d.clone()).unwrap();
+        assert_eq!((r.changed, r.warnings.len()), (1, 0), "{how}: {r:?}");
+        let v = s.view_issue(ID).unwrap();
+        assert_eq!((v.labels.len(), v.project), (1, Some(project)), "{how}");
+        assert!(waiting(&b, "issue").is_empty());
+        quiet_copy(&b, &d);
     }
+}
+
+#[test]
+fn what_comes_back_is_left_out_with_a_word_if_somebody_has_decided_it_here() {
+    // What was changed here and by whom, and whether the label and the project come.
+    for (what, by_agent, comes) in [
+        ("title", false, [false, false]),
+        ("status", false, [true, true]),
+        ("labels", true, [false, true]),
+        ("project", true, [true, false]),
+        ("labels", false, [false, false]),
+    ] {
+        let b = Bench::empty();
+        let s = &b.store;
+        let mut other = None;
+        let a = b.agent("agent-a", "one");
+        let who = || if by_agent { a.ctx() } else { owner_ctx() };
+        let (d, label, project) = both_are_back(&b, |_| {
+            if by_agent {
+                s.claim(&who(), ID, false, &[]).unwrap();
+            }
+            match what {
+                "title" => {
+                    set(&b, ID, Field::Title, json!("Vanishingtitle"), json!("Here")).unwrap();
+                }
+                "status" => s.set_status(&who(), ID, "backlog").unwrap(),
+                "labels" => {
+                    s.add_label(&who(), ID, "Another").unwrap();
+                }
+                _ => {
+                    let new = common::edits::new_project("Another");
+                    let new = s.add_project(&owner_ctx(), new).unwrap();
+                    let into = nonlinear_core::Change {
+                        field: Field::Project,
+                        from: json!(null),
+                        to: json!(new),
+                    };
+                    let edit = nonlinear_core::Edit {
+                        what: What::Issue(ID.into()),
+                        changes: vec![into],
+                    };
+                    s.edit(&who(), &[edit]).unwrap();
+                    other = Some(new);
+                }
+            }
+            if by_agent {
+                s.unclaim(&who(), ID, None).unwrap();
+            }
+        });
+        let r = s.import(&owner_ctx(), d.clone()).unwrap();
+        let out = comes.iter().filter(|comes| !**comes).count();
+        assert_eq!(r.warnings.len(), out, "{what}: {r:?}");
+        for (thing, comes) in [
+            (format!("Label number {label}"), comes[0]),
+            (format!("Project number {project}"), comes[1]),
+        ] {
+            let said = r.warnings.iter().find(|w| w.starts_with(&thing));
+            assert_eq!(said.is_none(), comes, "{what}: {r:?}");
+            assert!(
+                said.is_none_or(|said| said.contains(ID)
+                    && said.contains("changed here")
+                    && said.contains("by hand")),
+                "{said:?}"
+            );
+        }
+        let v = s.view_issue(ID).unwrap();
+        assert_eq!(v.labels.contains(&"Small".to_owned()), comes[0], "{what}");
+        assert_eq!(v.project, if comes[1] { Some(project) } else { other });
+        // Said once.
+        assert!(waiting(&b, "issue").is_empty());
+        quiet_copy(&b, &d);
+    }
+}
+
+#[test]
+fn nothing_is_said_of_what_the_owner_has_put_there_meanwhile() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let (d, _, project) = both_are_back(&b, |_| {});
+    s.add_label(&owner_ctx(), ID, "Small").unwrap();
+    set(&b, ID, Field::Project, json!(null), json!(project)).unwrap();
+    let r = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (0, 0), "{r:?}");
+    quiet_copy(&b, &d);
+    assert!(waiting(&b, "issue").is_empty());
+    let v = s.view_issue(ID).unwrap();
+    assert_eq!((v.labels.len(), v.project), (1, Some(project)));
 }
 
 #[test]
@@ -5619,28 +5749,6 @@ fn what_was_written_about_changes_doesnt_name_a_project_that_went() {
 }
 
 #[test]
-fn a_label_of_two_teams_keeps_its_record_until_the_last_one_goes() {
-    let b = Bench::empty();
-    let s = &b.store;
-    let mut d = shared();
-    d.labels.push(LabelIn {
-        team: Some("o".into()),
-        ..d.labels[0].clone()
-    });
-    s.import(&owner_ctx(), d).unwrap();
-    let raw = page("labels", vec![("l", json!({"id":"l","name":"Small"}))]);
-    s.keep_raw(&owner_ctx(), &raw).unwrap();
-    let labels = s.basics(CopyKind::Test).unwrap().labels;
-    assert_eq!(labels.len(), 2);
-    for (label, left) in labels.iter().zip([1, 0]) {
-        trash(&b, TrashKind::Label, label.id);
-        empty(&b, &[(TrashKind::Label, &label.id)]);
-        assert_eq!(s.raw("labels").unwrap().len(), left);
-        assert_eq!(s.keep_raw(&owner_ctx(), &raw).unwrap(), 1 - left);
-    }
-}
-
-#[test]
 fn a_line_of_the_history_comes_once_when_its_issue_is_copied_again() {
     let b = Bench::empty();
     let s = &b.store;
@@ -5671,4 +5779,26 @@ fn a_line_of_the_history_comes_once_when_its_issue_is_copied_again() {
     assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
     assert_eq!(past(Some(all[end].0)), all[end + 1..]);
     assert_eq!(past(None), all);
+}
+
+#[test]
+fn a_label_of_two_teams_keeps_its_record_until_the_last_one_goes() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = shared();
+    d.labels.push(LabelIn {
+        team: Some("o".into()),
+        ..d.labels[0].clone()
+    });
+    s.import(&owner_ctx(), d).unwrap();
+    let raw = page("labels", vec![("l", json!({"id":"l","name":"Small"}))]);
+    s.keep_raw(&owner_ctx(), &raw).unwrap();
+    let labels = s.basics(CopyKind::Test).unwrap().labels;
+    assert_eq!(labels.len(), 2);
+    for (label, left) in labels.iter().zip([1, 0]) {
+        trash(&b, TrashKind::Label, label.id);
+        empty(&b, &[(TrashKind::Label, &label.id)]);
+        assert_eq!(s.raw("labels").unwrap().len(), left);
+        assert_eq!(s.keep_raw(&owner_ctx(), &raw).unwrap(), 1 - left);
+    }
 }

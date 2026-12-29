@@ -549,6 +549,26 @@ impl Copying<'_> {
         Ok(gone)
     }
 
+    /// The same as `changed_here`, for what waited for the trash. Work on an issue doesn't
+    /// decide what it is missing: that changes its status, and an agent can edit it meanwhile.
+    /// Only an edit of the very thing counts then, and a move to another team.
+    fn decided_here(&self, kind: &str, id: i64, since: i64, this: &str) -> Result<bool, CoreError> {
+        if kind != "issue" {
+            return self.changed_here(kind, id, since);
+        }
+        let sql = "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND id>?2
+            AND (kind IN (?3,'issue.team')
+                OR actor NOT GLOB 'crew:*'
+                    AND kind IN ('issue.title','issue.description','issue.type','issue.area',
+                        'issue.priority','issue.estimate','issue.due_on','issue.project','issue.owners',
+                        'issue.label','issue.outside')))";
+        Ok(self
+            .tx
+            .conn
+            .prepare_cached(sql)?
+            .query_row((id, since, this), |r| r.get(0))?)
+    }
+
     /// Whether somebody changed it here after it was copied. The history knows.
     fn changed_here(&self, kind: &str, id: i64, since: i64) -> Result<bool, CoreError> {
         // The change of lead belongs to the team's trash event. Giving it
@@ -1115,24 +1135,38 @@ impl Copying<'_> {
         let Some((id, team, event, parts)) = waiting else {
             return Ok(None);
         };
-        // After a local edit or move, an area or a link still waiting costs
-        // only a few reads on each repeat.
-        let mut can_fill = !(self.changed_here(kind, id, event)?
-            || kind == "issue" && crate::claims::holder(conn, id)?.is_some());
         for (what, number) in [(kind, id), ("team", team)] {
             match self.removed(what, number) {
                 Ok(false) => {}
-                Ok(true) => can_fill = false,
-                Err(CoreError::Invalid(_)) => return Ok(None),
+                Ok(true) | Err(CoreError::Invalid(_)) => return Ok(None),
                 Err(e) => return Err(e),
             }
         }
+        // An agent has it. Everything goes on waiting until the issue is free.
+        if kind == "issue" && crate::claims::holder(conn, id)?.is_some() {
+            return Ok(None);
+        }
+        // An issue that somebody edited here is left as it is. An area then waits on, at the
+        // price of a few reads on each repeat.
+        const CHANGED: &str = "that was changed here since it was copied";
+        let is_decided = |this: &str| self.decided_here(kind, id, event, this);
+        let left_out = |what: String, why: &str| -> Result<(), CoreError> {
+            let there = match kind {
+                "issue" => issues::issue_name(conn, id)?,
+                _ => format!("{kind} number {id}"),
+            };
+            self.stays.borrow_mut().push(format!(
+                "{what} is back from the trash, but it wasn't added to {there}, because {why}. \
+                 Add it by hand if it belongs there."
+            ));
+            Ok(())
+        };
         let mut missing: Missing = serde_json::from_str(&parts)?;
         let mut changed = false;
-        if can_fill
-            && missing.area
+        if missing.area
             && let Some(area) = area
             && let Some(spelling) = issues::inside_spelling(conn, team, area)?
+            && !is_decided("issue.area")?
         {
             conn.execute("UPDATE issues SET area=?1 WHERE id=?2", (&spelling, id))?;
             missing.area = false;
@@ -1151,13 +1185,25 @@ impl Copying<'_> {
         {
             missing.project = None;
             settled = true;
-            if can_fill {
+            let what = format!("Project number {project}");
+            let is_in_it = conn.query_row(
+                "SELECT project_id IS ?2 FROM issues WHERE id=?1",
+                [id, project],
+                |r| r.get::<_, bool>(0),
+            )?;
+            if is_in_it {
+                // The owner has put it there meanwhile.
+            } else if is_decided("issue.project")? {
+                left_out(what, CHANGED)?;
+            } else {
                 match projects::in_this_team(conn, project, Some(team), "this issue") {
                     Ok(()) => {
                         conn.execute("UPDATE issues SET project_id=?1 WHERE id=?2", (project, id))?;
                         changed = true;
                     }
-                    Err(CoreError::NotFound(_)) => {}
+                    Err(CoreError::NotFound(_)) => {
+                        left_out(what, "it isn't a project of that team any more")?;
+                    }
                     Err(e) => return Err(e),
                 }
             }
@@ -1167,7 +1213,7 @@ impl Copying<'_> {
             missing.labels.retain(|id| !back.contains(id));
             settled = true;
         }
-        if can_fill && !back.is_empty() {
+        if !back.is_empty() {
             let on = if kind == "issue" {
                 On::Issue(id)
             } else {
@@ -1175,17 +1221,31 @@ impl Copying<'_> {
             };
             let labels = Labels::on(conn, on, team)?;
             let (fits, _) = labels.with_room_for(&back);
-            for label in fits {
+            let is_decided = is_decided("issue.label")?;
+            for label in back {
+                // The owner has put it there meanwhile.
+                if labels.worn.iter().any(|l| l.id == label) {
+                    continue;
+                }
+                if is_decided {
+                    left_out(format!("Label number {label}"), CHANGED)?;
+                    continue;
+                }
                 let group = labels.group_of(label).map(nonlinear_wire::name_key);
                 // A hidden label still needs its place when the owner puts it back.
-                if !labels
+                let is_taken = labels
                     .worn
                     .iter()
-                    .any(|l| l.id == label || (l.key.0 == group && labels.one_at_most(&l.key)))
-                {
-                    put_on(conn, on, label)?;
-                    changed = true;
+                    .any(|l| l.key.0 == group && labels.one_at_most(&l.key));
+                if is_taken || !fits.contains(&label) {
+                    left_out(
+                        format!("Label number {label}"),
+                        "another label of its group has the place",
+                    )?;
+                    continue;
                 }
+                put_on(conn, on, label)?;
+                changed = true;
             }
         }
         if changed || settled {
@@ -1573,6 +1633,8 @@ impl Copying<'_> {
                     Holder::Person(who) => {
                         let name = crate::views::shown(self.tx.conn, who.clone())?;
                         let theirs = format!("assignment:{who}");
+                        // The same assignment keeps its time. With another one its line would
+                        // move, and a page of the history could show lines twice.
                         self.tx.conn.execute(
                             "INSERT INTO imported_history(issue_id,at,who,what,after,theirs)
                             VALUES(?1,?2,'system','assigned',?3,?4)
@@ -1633,8 +1695,6 @@ impl Copying<'_> {
             return Ok(false);
         }
         let Some((id, team)) = self.issue_ref(&pair.child)? else {
-                        // The same assignment keeps its time. With another one its line would
-                        // move, and a page of the history could show lines twice.
             self.stays_away("parent", &pair.child);
             return Ok(false);
         };
