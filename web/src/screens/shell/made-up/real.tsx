@@ -107,6 +107,7 @@ const thrown = ['An older layout', 'A second try', 'Written twice'].map((title, 
   title,
   by: 'owner',
   at: Date.now() - (at + 1) * 3_600_000,
+  event: 900 + at,
   holds: { open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0 },
   on: null,
   author: null,
@@ -119,7 +120,7 @@ const thrown = ['An older layout', 'A second try', 'Written twice'].map((title, 
 function RealTrash() {
   return (
     <Trash
-      trash={{ items: thrown, in_backups_until: null, other_copies: 0, unfinished: false, files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: 0 }, files_may_stay_longer: [] }}
+      trash={{ items: thrown, in_backups_until: null, backup_folder_unreadable: false, other_copies: 0, unfinished: false, files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: 0 }, files_may_stay_longer: [] }}
       puttingBack={[]}
       onPutBack={nothing}
       onEmpty={nothing}

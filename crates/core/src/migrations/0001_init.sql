@@ -1,8 +1,10 @@
 -- Nothing has been released yet, so this file is still changed in place. A test database made by an older version
--- won't work: start a new one. From the first release on, this file never changes: add a new numbered file instead.
+-- won't work, and Nonlinear refuses it: start a new one. From the first release on, this file never changes: add a new
+-- numbered file instead. crates/core/src/shape.rs says how that is held.
 --
 -- AUTOINCREMENT is on the tables whose numbers stand in other places too, such as the history. Without it SQLite gives
 -- the number of the newest row out again once that row is gone. It keeps the highest ones in sqlite_sequence.
+-- When Nonlinear goes back to a backup, those go on too (put_back.rs): a number from after the backup means nothing else.
 --
 -- trashed_at: since when it is in the trash. emptied_at: when it was removed from there for good. Then only the row is
 -- left, without a word in it, so that its number still means it and nothing else.
@@ -11,19 +13,19 @@ CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 INSERT INTO settings VALUES('safe.word', lower(hex(randomblob(16))));
 CREATE TABLE prefs(key TEXT PRIMARY KEY, value TEXT NOT NULL,  -- what the owner chose in the window, as JSON
   updated_at INTEGER NOT NULL) STRICT;
-CREATE TABLE teams(id INTEGER PRIMARY KEY, prefix TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
+CREATE TABLE teams(id INTEGER PRIMARY KEY AUTOINCREMENT, prefix TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
   next_number INTEGER NOT NULL DEFAULT 1, proof_rules TEXT NOT NULL, agents_check INTEGER NOT NULL DEFAULT 1,
   repos TEXT NOT NULL DEFAULT '[]', trashed_at INTEGER, emptied_at INTEGER) STRICT;
-CREATE TABLE statuses(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
+CREATE TABLE statuses(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK(kind IN ('triage','backlog','todo','progress','review','needs_check','done','canceled','duplicate')),
   position INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, UNIQUE(team_id, name)) STRICT;
-CREATE TABLE crew(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, family TEXT NOT NULL,
+CREATE TABLE crew(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, family TEXT NOT NULL,
   portrait TEXT, strengths TEXT NOT NULL DEFAULT '', account_label TEXT, trashed_at INTEGER) STRICT;
 CREATE TABLE crew_teams(crew_id INTEGER NOT NULL REFERENCES crew, team_id INTEGER NOT NULL REFERENCES teams,
   PRIMARY KEY(crew_id, team_id)) STRICT;                      -- no rows means every team
 CREATE TABLE crew_keys(id INTEGER PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES crew, hash BLOB NOT NULL UNIQUE,
   created_at INTEGER NOT NULL, revoked_at INTEGER) STRICT;
-CREATE TABLE projects(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
+CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
   goal TEXT NOT NULL DEFAULT '', color TEXT, lead_crew_id INTEGER REFERENCES crew, starts_on TEXT, due_on TEXT,
   health TEXT, agreement TEXT NOT NULL DEFAULT '',
   state TEXT NOT NULL DEFAULT 'planned' CHECK(state IN ('planned','started','paused','completed','canceled')),
@@ -58,7 +60,7 @@ CREATE INDEX issues_by_finish ON issues(finished_at);         -- the open ones, 
 CREATE TABLE issue_owners(issue_id INTEGER NOT NULL REFERENCES issues, crew_id INTEGER REFERENCES crew,
   UNIQUE(issue_id, crew_id)) STRICT;                          -- crew_id NULL means the owner
 CREATE UNIQUE INDEX one_owner_row ON issue_owners(issue_id) WHERE crew_id IS NULL;  -- UNIQUE lets NULLs repeat
-CREATE TABLE labels(id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams, grp TEXT, pick_one INTEGER NOT NULL DEFAULT 0,
+CREATE TABLE labels(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER REFERENCES teams, grp TEXT, pick_one INTEGER NOT NULL DEFAULT 0,
   name TEXT NOT NULL, color TEXT, trashed_at INTEGER, emptied_at INTEGER) STRICT;
 CREATE TABLE issue_labels(id INTEGER PRIMARY KEY,              -- the order they were put on in
   issue_id INTEGER NOT NULL REFERENCES issues, label_id INTEGER NOT NULL REFERENCES labels,
@@ -162,17 +164,24 @@ ALTER TABLE brain ADD COLUMN checked_at INTEGER;               -- when checked_b
 CREATE INDEX asks_by_decision ON asks(decision_id) WHERE decision_id IS NOT NULL;  -- the question behind a decision
 CREATE TABLE sent_files(sha TEXT PRIMARY KEY,                  -- sent, and not attached yet
   at INTEGER NOT NULL, written INTEGER NOT NULL) STRICT;       -- written: when the file was, in nanoseconds
-CREATE TABLE events(id INTEGER PRIMARY KEY CHECK(id > 0), at INTEGER NOT NULL, actor TEXT NOT NULL, session_id TEXT, request_id TEXT,
+-- No number is above 2 to the power of 53, because the page can't tell two such numbers apart. SQLite would give the one
+-- after the highest number that there is to nobody.
+CREATE TABLE events(id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 9007199254740991), at INTEGER NOT NULL, actor TEXT NOT NULL, session_id TEXT, request_id TEXT,
   op TEXT,                                                    -- the call that it belongs to, or nothing for the housekeeping
   step INTEGER,                                               -- the first event of the same call: they are taken back together
   undoes INTEGER,                                             -- the step that this one takes back
   kind TEXT NOT NULL, issue_id INTEGER, before TEXT NOT NULL, after TEXT NOT NULL) STRICT;
 -- One change to the history is allowed: what is emptied from the trash loses its words. Who did what and when stays.
+-- A line about proofs can lose the words of one proof and nothing else, because the rest of it is about other work.
 CREATE TRIGGER events_no_update BEFORE UPDATE ON events
   WHEN NOT (NEW.id IS OLD.id AND NEW.at IS OLD.at AND NEW.actor IS OLD.actor AND NEW.session_id IS OLD.session_id
     AND NEW.request_id IS OLD.request_id AND NEW.op IS OLD.op AND NEW.step IS OLD.step AND NEW.undoes IS OLD.undoes
     AND NEW.kind IS OLD.kind AND NEW.issue_id IS OLD.issue_id
-    AND NEW.before IS '{"removed":true}' AND NEW.after IS '{"removed":true}')
+    AND (NEW.before IS '{"removed":true}' AND NEW.after IS '{"removed":true}'
+      OR NEW.kind IN ('issue.done_means', 'proof.add') AND NOT EXISTS(
+        SELECT 1 FROM json_tree(json_array(json(OLD.before), json(OLD.after))) was
+        FULL JOIN json_tree(json_array(json(NEW.before), json(NEW.after))) now ON now.fullkey = was.fullkey
+        WHERE (was.type IS NOT now.type OR was.atom IS NOT now.atom) AND NOT (was.key IS 'proof' AND now.type IS 'null'))))
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
 CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
 -- INSERT OR REPLACE only fires the delete guard when recursive_triggers is on; this one needs no setting.
@@ -197,6 +206,8 @@ CREATE INDEX trashed_issues ON issues(trashed_at) WHERE trashed_at IS NOT NULL; 
 CREATE INDEX trashed_comments ON comments(trashed_at) WHERE trashed_at IS NOT NULL;        -- without reading every text
 CREATE INDEX trashed_attachments ON attachments(trashed_at) WHERE trashed_at IS NOT NULL;
 CREATE INDEX issues_by_project ON issues(project_id) WHERE project_id IS NOT NULL;  -- what goes into the trash with one
+CREATE INDEX rewordings ON events(kind, coalesce(before ->> 'brain', before ->> 'comment'), id)
+  WHERE kind IN ('brain.text', 'comment.body');  -- what a comment or a fact said before
 CREATE INDEX renumberings ON events(kind) WHERE kind = 'board.renumber';  -- from when on a place in the history is only a number
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT, actor TEXT NOT NULL, input_hash BLOB,
   reply TEXT, at INTEGER NOT NULL) STRICT;

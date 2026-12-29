@@ -275,6 +275,9 @@ nobody_looks_nobody_watches()                        // after the last window cl
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "non: tell agents about notes on lines and let them answer"`
 
 ### Task 6: Web: the Code screen
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 2 shows here what each turn of a chat changed, with each file as it was, and its Task 27, Step 3, adds "Agents may still read it" at a hidden password file.*
+
 **Files:** Create: `web/src/screens/code/{Code,Files,Changes}.tsx`, `editor.ts` (the only file that calls CodeMirror). Modify: `screens/issue/`, `keys.ts`. Test: `web/tests/code.spec.ts`
 **Interfaces — Consumes:** `web/src/parts/notes/` (stage 8), `<AgentWork>` (1b). **Produces:** `openText(root: ShadowRoot, two: Two, how: { side: "one" | "two", readOnly: boolean }): Shown`, used by 10, 20 and the phone; `Desk::open_in(&self, folder: &Path) -> Result<(), String>`, with the program that the owner picked in a window of the Mac.
 - [ ] **Step 1: Write the failing tests:** an agent's saved file changes on the screen within a second, and my place stays; only the list and one file are open at first, and what I closed stays closed; two thousand changed files scroll without a frame over 32 ms; a generated file is folded, a hidden one says why, a picture shows both versions; lines are marked with the mouse and with the keyboard, and N writes a note there; a note moves with its lines, a guess has a question mark, a lost one is at the top with its old lines; letters that nobody can see are shown (right-to-left marks, zero-width: CodeMirror's `highlightSpecialChars`); a file with HTML, a script or a link in it is text and nothing else; the main copy says why nothing can be written there; a password file says why it is closed, and "Show it anyway" opens it to be read; a worktree that went away keeps what was on the screen, with the time; two agents on one issue: a switch, and each folder says whose it is; Open in… hands over the folder (our page names no program).
@@ -360,6 +363,9 @@ nothing_typed_or_printed_is_written_anywhere()   // marker word: database, logs,
 - [ ] **Step 4: It stays switched off** (`pane.on`, which only `Inside` can set and `set_pref` refuses) until Task 14 is done and the owner has said yes. **Step 5: Commit.** `git commit -m "app: add the command pane with a terminal in it"`
 
 ### Task 12: Run, Test, and the running app beside it
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 12 gives each worktree its own port numbers, lists what runs where, and adds a note on a spot of the running app.*
+
 **Files:** Create: `crates/core/src/code/commands.rs`, `crates/app/src/{runs,app_view}.rs`. Modify: `web/pane/`, `Code.tsx`, `NNNN_code.sql`. Test: `crates/app/src/{runs,app_view}_tests.rs`, `web/tests/run.spec.ts`
 **Interfaces — Produces:** table `run_commands(id AUTOINCREMENT, clone_id, kind CHECK(kind IN ('run','test','other')), name, command, subfolder, last_meaning, trashed_at)`; `suggest(folder) -> Vec<Suggestion>` from `package.json` (`dev`, `start`, `test`), `Cargo.toml`, `Makefile`, `justfile`, `pyproject.toml`; `Desk::show_app(&self, at: Option<AppAt>)`.
 - [ ] **Step 1: Write the failing tests:** a suggestion is never run, only offered; a command is written and changed only in the pane, and an `OwnerOp` that tries doesn't exist; "npm run dev" shows what stands behind it in `package.json`, and after an agent changed that line, Run asks again with old and new; a command without a folder of its own runs at the top of the worktree; Run and Test have a mark for running, passed and failed, with words, on the Code screen too; "Send to the issue" puts the last 200 lines on it as a file, after they are shown; two worktrees run at once, and the second one's taken port is said, in plain words.

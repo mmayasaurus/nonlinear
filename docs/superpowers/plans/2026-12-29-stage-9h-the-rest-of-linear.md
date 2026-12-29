@@ -213,6 +213,8 @@ interface Group { …; inside: readonly Group[]; parts: number }
 
 ### Task 9: Three small things at the keyboard
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 8 adds "Answer this" for a marked passage of an answer in a chat.*
+
 **Files:** Create: `crates/server/src/lately.rs`, `web/src/screens/command/lately.ts`. Modify: `window.rs`, `remains.rs`, `command-menu.tsx`, `keys.ts`, `activity.tsx`, `inbox.tsx`, `parts/{question,verdict}.tsx`, `general.tsx`, `issue-page.tsx`. Test: `web/tests/lately.spec.ts`, `send-with.spec.ts`. **Waits for:** 1b's Tasks 10, 11 and 17
 
 **Interfaces. Produces:** `WindowOp::{KeepLately { address }, Lately}`, 50 addresses in `lately.json` in the data folder, because opening a page isn't history (stage 4's Task 14 keeps its tabs in the same way); the preference `send_with: "command" | "enter"`; `sendsHere(event, sendWith)`, which is true for a bare Enter only in the text box itself. It is for comments, answers and what is sent back, for letters to an agent, and for rooms and chats once they are there. "New issue" and what is changed in its place keep `⌘Enter`: Enter has work of its own there.
@@ -241,6 +243,8 @@ interface Group { …; inside: readonly Group[]; parts: number }
 # Part two: after stages 2 to 5
 
 ### Task 12: Reminders
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 11 lets a reminder wake its chat, within one guard, and its Task 28 lets one repeat.*
 
 **Files:** Create: `crates/core/src/reminders.rs`, `NNNN_reminders.sql`, `crates/non/src/remind.rs`. Modify: `store.rs` (`housekeeping`), `inbox.rs`, `views.rs`, stage 4's `parts/snooze.tsx`. Test: `crates/core/tests/reminders.rs`, `web/tests/reminders.spec.ts`. **Waits for:** 1b's Task 12; the window for stage 4's Tasks 3 and 9, best built together. Pages and initiatives join with 7 and 9a
 
@@ -289,6 +293,8 @@ A project has its room (stage 5), and a word about an update goes there with a l
 
 ### Task 17: The answer that settled it, and a summary with its sources
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 7 uses `summary::check` for a chat. A message of a chat is `ChatSaid.id`, a number, and not a `SaidId`, so the check has to take both.*
+
 **Files:** Create: `crates/core/src/summary.rs`, `NNNN_summaries.sql`, `web/src/parts/summary.tsx`. Modify: `rooms/settled.rs`, `room-talk.tsx`, `crates/server/src/chats.rs`, `crates/non/src/show.rs`. Test: `crates/core/tests/summary.rs`, `crates/server/tests/sum_up.rs`. **Waits for:** stage 5's Task 11b; the summary for 12a's Task 3 and "Quick questions" (6c, Task 26)
 
 **Interfaces. Produces:** `Store::settle` takes `answer: Option<SaidId>`; `summary::check(raw: &str, said: &[SaidId]) -> Result<Vec<Line { text, from: Vec<SaidId> }>, BadSummary>`, pure; `summaries(id, room, lines, upto, model, at)`; `WindowOp::SumUp { room }`; `non view TST-12 --summary`.
@@ -297,6 +303,8 @@ A project has its room (stage 5), and a word about an update goes there with a l
 - [ ] **Step 2: Run, implement as drawn, run. Commit.** `git commit -m "core, server, web: sum up a talk, with a source for each line"`
 
 ### Task 18: A comment on some words
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 12 adds a note on a spot of the running app.*
 
 **Files:** Modify: `notes.rs`, `crates/wire/src/pages.rs`, `screens/issue/`, `screens/project/`, `crates/non/src/notes.rs`. Test: `crates/core/tests/text_notes.rs`, `web/tests/text-notes.spec.ts`. **Waits for:** stage 8's Task 3, stage 11's Task 3, stage 7's Tasks 11 and 22. "Quote in a comment" (Task 9) does until then
 
@@ -322,6 +330,8 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 
 ### Task 20: The next message waits in line
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 11 adds "Go on when the limit is over" at the waiting messages.*
+
 **Files:** Modify: `crates/core/src/{chats,chat_says}.rs`, `crates/server/src/{chats,runner}.rs`, `talk/{claude,codex,acp}.rs`, `web/src/screens/chats/Write.tsx`; `NNNN_chat_line.sql`. Test: `crates/server/tests/chat_line.rs`, `web/tests/chat-line.spec.ts`. **Waits for:** 12a's Tasks 3 and 6; "Now" for 12b's Tasks 12 and 13
 
 **Interfaces. Consumes:** `SaidState::Waits`. **Produces:** `chat_said.place`; `ChatOp::{Later { chat, words, files }, MoveUp { said }, ChangeWaiting { said, words }, TakeOut { said }, SendNow { said }}`; `Talk::now(&mut self, words: &Said) -> Result<Heeds, TalkError>`, with `Heeds { AtTheNextStep, OnlyAfterAStop }`; `chats.aside_until`.
@@ -334,13 +344,15 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 
 **Files:** Create: `NNNN_phone_chats.sql` (`repos.chats_on_phone`). Modify: `crates/wire/src/phone.rs`, `phone_copy.rs`, `phone_mail.rs`, `web/src/phone/`, `docs/security/`. Test: `crates/server/tests/phone_chats.rs`, `web/tests/phone-chats.spec.ts`. **Waits for:** stage 2, 6a's Task 8, 12b's Tasks 15 and 16, 11a's Task 8, Task 20
 
-**Interfaces. Produces:** the choice "Chats on the phone" at a repository, beside the one for its code (stage 11, decision 3); `Want::Chat { chat, before: Option<SaidId> }`, beside stage 11's `Want::Changes`, and it needs no other level than they do; `PhoneOp::{SayInChat { chat, words, later: bool }, GiveAndStart { issue, crew }, StopChat { chat }}`. The first two need `AlsoStart`, because an agent begins to work. `StopChat` needs `AnswerAndComment`, as every phone may stop (stage 6, Task 20). `SayInChat` is also that of 9f's Task 13c, where a person's right to write counts and no level: whichever comes first makes it. `later: false` is "Send now" of Task 20. From the owner's phone it counts. What a guest says always stands in line, unless the owner gave them the right to stop and steer (9f).
+**Interfaces. Produces:** the choice "Chats on the phone" at a repository, beside the one for its code (stage 11, decision 3); `Want::Chat { chat, before: Option<i64> }`, by `ChatSaid.id`, beside stage 11's `Want::Changes`, and it needs no other level than they do; `PhoneOp::{SayInChat { chat, words, later: bool }, GiveAndStart { issue, crew }, StopChat { chat }}`. The first two need `AlsoStart`, because an agent begins to work. `StopChat` needs `AnswerAndComment`, as every phone may stop (stage 6, Task 20). `SayInChat` is also that of 9f's Task 13c, where a person's right to write counts and no level: whichever comes first makes it. `later: false` is "Send now" of Task 20. From the owner's phone it counts. What a guest says always stands in line, unless the owner gave them the right to stop and steer (9f).
 
 - [ ] **Step 1: The threat model gets its lines first.** A phone that may allow something can then also read what it allows.
 - [ ] **Step 2: Write the failing tests:** `a_chat_that_works_or_waits_comes_with_its_newest_messages`, twenty at first, and a press brings earlier ones up to the first; sealed, whole and not word by word; `without_the_choice_there_is_only_that_somebody_waits`; `a_key_in_a_command_is_blacked_out_before_it_leaves`; `a_message_from_yesterday_says_so_and_isnt_taken_as_new`; `asleep_it_says_so_and_goes_later`; `below_the_third_level_a_chat_is_only_read`; `a_guests_message_never_breaks_into_a_turn`; `give_and_start_only_at_the_third_level`, for an issue that exists, with branch and folder named before the press, and once.
 - [ ] **Step 3: Run, implement, run. It is attacked, and has a yes of its own. Commit.** `git commit -m "phone: read a chat, answer it, and start an agent"`
 
 ### Task 22: What a project's tests need
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 14 adds the file that gets every new copy ready, on the same page.*
 
 **Files:** Create: `crates/server/src/run_needs.rs`, `NNNN_run_needs.sql`. Modify: `crates/non/src/{start,run}.rs`, 6b's `starts.rs`, `web/pane/`, a repository's page. Test: `crates/server/tests/run_needs.rs`, `crates/non/tests/run_with.rs`. **Waits for:** stage 3's Task 5. The Keychain is there (`safe.rs`). **Goes in before 6b's first real goal**
 
@@ -360,6 +372,8 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 - [ ] **Step 3: Run, implement, run. Commit.** `git commit -m "server: let agents sign their commits, and say when they can't"`
 
 ### Task 24: The running app, tried by the agent
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): `non app` answers from the list of its Task 12, which also gives each worktree its own port numbers.*
 
 **Files:** Modify: `proof.rs`, `crates/wire/src/asked.rs`, `crates/non/src/{args,commands}.rs`, `runs.rs` (11b), `means.tsx`; `NNNN_before_after.sql`. Test: `crates/core/tests/before_after.rs`, `crates/app/src/runs_tests.rs`, `web/tests/before-after.spec.ts`. **Waits for:** 11b's Task 12
 

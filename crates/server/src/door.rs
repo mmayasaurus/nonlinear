@@ -154,6 +154,9 @@ pub struct App {
     /// The note about what the owner has been told couldn't be taken away, and the log says
     /// why.
     pub(crate) couldnt_forget: AtomicBool,
+    /// Whether `after_going_back` has succeeded once in this run. Until then, each round tries
+    /// again.
+    pub(crate) settled_going_back: AtomicBool,
     /// Last answer still coming at startup, if marking it had to wait for a warning.
     pub(crate) interrupted_through: AtomicI64,
     /// The runs of which nobody can say which process they are. The log has a line about each.
@@ -213,17 +216,28 @@ impl App {
             settings.window.as_ref().map(|w| w.copy),
             Some(nonlinear_wire::CopyKind::Backup { .. })
         ) {
+            let kept = &store.found().kept_chat_folders;
+            if !kept.is_empty() {
+                let numbers = kept
+                    .iter()
+                    .map(i64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                settings
+                    .log
+                    .line(format!("Chat folders kept after going back: {numbers}."));
+            }
             // Even with no interrupted chats this writes to the log. If the
             // empty log is the only sign of a loss, tell_what_was_found goes first.
             if store.found().not_noted.is_none() {
                 store.chats_were_cut_off()?;
+                crate::chat_folders::clear_folders(&store, folder, &settings.log, |_| true);
             } else {
                 interrupted_through = store.read(|conn| {
                     let sql = "SELECT coalesce(max(id), 0) FROM chat_said WHERE state = 'coming'";
                     Ok(conn.query_row(sql, [], |row| row.get(0))?)
                 })?;
             }
-            crate::chat_folders::clear_folders(&store, &settings.log, |_| true);
         }
         live.hear(&store);
         Ok(App {
@@ -238,6 +252,7 @@ impl App {
             moved: Arc::default(),
             news: Arc::default(),
             couldnt_forget: AtomicBool::default(),
+            settled_going_back: AtomicBool::default(),
             interrupted_through: AtomicI64::new(interrupted_through),
             unnamed: Mutex::default(),
             last_look: AtomicI64::new(-1),

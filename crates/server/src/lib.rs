@@ -79,7 +79,7 @@ pub use window::Window;
 
 use copies::When;
 use door::without_folder;
-use jobs::{end_what_has_gone, save_a_sign_of_life, say_if_it_went_back, tell_what_was_found};
+use jobs::{end_what_has_gone, save_a_sign_of_life, tell_what_was_found};
 use listen::{Few, Link, Patience};
 
 /// For the log, if the next start will take this run for one that was cut off.
@@ -148,7 +148,6 @@ pub async fn serve_until(
             // Nothing else can refuse the start any more.
             app.store.start_worked()?;
             tell_what_was_found(&app);
-            say_if_it_went_back(&app);
             // Whoever asks from here on finds nobody at work who isn't.
             end_what_has_gone(&app);
             Ok(app)

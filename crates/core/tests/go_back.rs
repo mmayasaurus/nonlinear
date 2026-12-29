@@ -89,6 +89,11 @@ fn agent(store: &Store, top: &Path, name: &str) -> Ctx {
         teams: Vec::new(),
     };
     let (id, _) = store.add_crew(&owner_ctx(), new).unwrap();
+    signs_on(store, top, id)
+}
+
+/// Somebody of the crew goes on shift.
+fn signs_on(store: &Store, top: &Path, id: i64) -> Ctx {
     let folder = top.join(format!("work-{id}"));
     fs::create_dir_all(&folder).unwrap();
     let on = SignOn {
@@ -816,16 +821,18 @@ fn nothing_is_taken_away_from_a_folder_that_changed_after_it_was_looked_at() {
     assert_eq!(all_in(&left), whole);
 }
 
-/// Two backups in one hour, and then none for more than two days: both are still listed, and
-/// by the rules the next backup takes the older one away. Gives back the older one.
+/// Two backups in one hour, one a day later, and then none for a day: all are still listed, and
+/// by the rules the next backup takes the oldest one away. Gives back that one.
 fn an_old_backup_whose_time_is_up(p: &Place) -> Snapshot {
     issue(&p.store, "one");
     let chosen = p.store.back_up().unwrap();
     p.clock.advance(5 * 60_000);
     issue(&p.store, "two");
     let later = p.store.back_up().unwrap();
-    // The Mac sleeps for over two days, and no backup is made meanwhile.
-    p.clock.advance(2 * 24 * 3_600_000 + 10 * 60_000);
+    // Not two days without one, or what was before that would stay.
+    p.clock.advance(24 * 3_600_000);
+    p.store.back_up().unwrap();
+    p.clock.advance(24 * 3_600_000);
     let listed = p.store.snapshots().unwrap();
     assert!(listed.contains(&chosen) && listed.contains(&later));
     chosen
@@ -875,10 +882,16 @@ fn nor_does_it_take_away_the_second_copy_of_the_backup_that_was_chosen() {
     assert!(chosen.dir.join("nonlinear.db").is_file(), "the first copy");
     ready.give_up();
 
-    // It was only kept for that long. The next backup goes by the rules again.
+    // It was only kept for that long. The next backups go by the rules again. The one of now
+    // isn't in the second folder, so that one has a gap, and two days more until it goes there.
     p.clock.advance(3_600_000);
     p.store.back_up().unwrap();
-    assert!(!copy.exists() && !chosen.dir.exists());
+    assert!(!chosen.dir.exists());
+    for _ in 0..2 {
+        p.clock.advance(24 * 3_600_000);
+        p.store.back_up().unwrap();
+    }
+    assert!(!copy.exists());
 }
 
 /// Nothing new can be made beside the data folder while this is held.
@@ -1176,10 +1189,10 @@ fn goes_back(p: &mut Place, to: &Snapshot) {
     assert!(p.store.after_going_back().unwrap().is_some());
 }
 
-/// The same agent after Nonlinear went back: it has its name, and the session that the
-/// backup has for it, if that is still on.
+/// The same agent after Nonlinear went back: it has its name, and no session until it signs
+/// on again.
 fn by_name(store: &Store, name: &str) -> Ctx {
-    let (id, session) = store
+    let (id, session): (i64, Option<String>) = store
         .with_reader(|conn| {
             Ok(conn.query_row(
                 "SELECT id, (SELECT id FROM sessions WHERE crew_id = crew.id AND ended_at IS NULL)
@@ -1189,6 +1202,7 @@ fn by_name(store: &Store, name: &str) -> Ctx {
             )?)
         })
         .unwrap();
+    assert_eq!(session, None, "a session of the backup goes on");
     Ctx {
         actor: Actor::Crew(id),
         session,
@@ -1317,7 +1331,16 @@ fn going_back_keeps_the_account_of_a_run_separate_from_the_crews_choice() {
     let backup = p.store.back_up().unwrap();
     p.store.move_crew(&owner_ctx(), &[1], first).unwrap();
     goes_back(&mut p, &backup);
-    assert_eq!(p.store.at_work_on().unwrap()[0].0, first);
+    // Going back ends every session and companion hold from the backup's day, while keeping
+    // the account recorded on the ended run separate from the crew's restored choice.
+    assert!(p.store.at_work_on().unwrap().is_empty());
+    assert_eq!(
+        one::<String>(
+            &p.store,
+            "SELECT account FROM sessions WHERE external_id = 'run-1'"
+        ),
+        first.program.word()
+    );
     assert_eq!(p.store.account_of(1).unwrap().1.unwrap().which(), next);
     let text = the_notice(&p.store);
     assert!(text.contains("Check each agent's account"), "{text}");
@@ -1368,6 +1391,10 @@ fn a_claim_from_after_the_backup_is_ended_and_its_agent_hears_why() {
     assert_eq!(one::<i64>(&p.store, reasons), 2);
 
     // Somebody else takes it. From then on the first one hears who has it.
+    let [a, c] = [a, c].map(|ctx| match ctx.actor {
+        Actor::Crew(id) => signs_on(&p.store, p.top.path(), id),
+        _ => unreachable!(),
+    });
     p.store.comment(&again(&a), &id, "I go on").unwrap();
     p.store.claim(&again(&c), &id, false, &[]).unwrap();
     let said = p.store.lost_claim(&again(&a), &id).unwrap().unwrap();
@@ -1635,8 +1662,8 @@ fn the_earlier_backups_come_along_and_going_back_can_be_undone() {
     assert!(one::<i64>(&p.store, noted) >= 1);
 }
 
-/// After Nonlinear went back, an ID can belong to another issue than in an older backup. An
-/// agent's claim on the new one isn't a claim on the old one.
+/// After a database was put back by hand, an ID can belong to another issue than in a backup
+/// that is there too. An agent's claim on the new one isn't a claim on the old one.
 #[test]
 fn an_issue_with_the_same_id_that_was_filed_at_another_time_is_another_issue() {
     let mut p = place();
@@ -1646,12 +1673,20 @@ fn an_issue_with_the_same_id_that_was_filed_at_another_time_is_another_issue() {
     let of_now = ready.backed_up.clone().unwrap();
     p.close();
     go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    // Nonlinear itself gives out no number again, so this is as if the database had been put
+    // back by hand.
+    let db = rusqlite::Connection::open(p.data.join("nonlinear.db")).unwrap();
+    db.execute("UPDATE teams SET next_number = 2", []).unwrap();
+    drop(db);
     p.again();
     p.store.after_going_back().unwrap();
     // TST-2 was "two". Here it is something else, and agent-a takes it.
     p.clock.advance(3_600_000);
     assert_eq!(issue(&p.store, "another two"), "TST-2");
-    let a = by_name(&p.store, "agent-a");
+    let Actor::Crew(a) = by_name(&p.store, "agent-a").actor else {
+        unreachable!()
+    };
+    let a = signs_on(&p.store, p.top.path(), a);
     p.store.claim(&again(&a), "TST-2", false, &[]).unwrap();
     p.clock.advance(3_600_000);
 
@@ -3467,7 +3502,7 @@ fn going_back_stops_an_answer_in_the_backup_and_keeps_the_words_and_file() {
 }
 
 #[test]
-fn going_back_keeps_chat_folders_beside_the_data_even_when_numbers_come_again() {
+fn going_back_keeps_chat_folders_beside_the_data_and_gives_no_number_again() {
     let mut p = place();
     let first = chat(&p.store);
     let old = p.store.back_up().unwrap();
@@ -3481,7 +3516,7 @@ fn going_back_keeps_chat_folders_beside_the_data_even_when_numbers_come_again() 
     p.close();
     let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
     p.again();
-    assert_eq!(chat(&p.store), later);
+    assert!(chat(&p.store) > later);
     for id in [first, later] {
         let name = Path::new("chats").join(id.to_string());
         assert!(!p.data.join(&name).exists());
@@ -4455,4 +4490,82 @@ fn a_read_of_the_second_disk_can_hold_up_the_store_too() {
     });
     assert!(tried.get());
     assert_eq!(p.store.snapshots().unwrap().len(), 1);
+}
+
+/// The numbers that were given out stand in the database that is damaged. If they can't be read,
+/// the owner hears that one can come a second time, and nothing says that it can't.
+#[test]
+fn if_the_numbers_cant_be_read_the_owner_hears_that_an_id_can_come_again() {
+    const AGAIN: &str = "can mean another issue now";
+    const ABOVE: &str = "above those that were given out";
+    for (what, is_told) in [
+        ("comments", false),
+        ("teams", true),
+        ("sqlite_sequence", true),
+    ] {
+        let mut p = place();
+        let snapshot = worked(&p.store, p.top.path());
+        p.close();
+        damage(&p, what);
+        p.again();
+        goes_back(&mut p, &snapshot);
+        let told = the_notice(&p.store);
+        assert_eq!(told.contains(AGAIN), is_told, "{what}: {told}");
+        let line: String = one(
+            &p.store,
+            "SELECT after FROM events WHERE kind = 'note' AND after LIKE '%this backup%'",
+        );
+        assert_eq!(line.contains(ABOVE), !is_told, "{what}: {line}");
+        assert_eq!(
+            issue(&p.store, "Next") == "TST-2",
+            what == "teams",
+            "{what}"
+        );
+    }
+}
+
+/// If the folder above the data folder can't be listed, `after_going_back` must not close the
+/// notice about leftover copies, and `take_away_what_going_back_left` must not falsely close it.
+#[test]
+fn an_unreadable_parent_folder_does_not_close_the_leftover_notice() {
+    use std::os::unix::fs::PermissionsExt;
+    struct RestoreMode(PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    drop(p.store.get_ready_to_go_back(&snapshot.dir).unwrap());
+    p.store.after_going_back().unwrap();
+    let has_notice = || {
+        notices(&p.store)
+            .iter()
+            .any(|text| text.starts_with(NOT_GONE_BACK))
+    };
+    assert!(has_notice(), "leftover notice must be open first");
+
+    let above = p.data.parent().unwrap().to_owned();
+    let guard = RestoreMode(above.clone());
+    // Searchable (so `data/` still opens and writes), but unreadable to `read_dir`.
+    fs::set_permissions(&above, fs::Permissions::from_mode(0o111)).unwrap();
+
+    p.store.after_going_back().unwrap();
+    assert!(
+        has_notice(),
+        "unreadable parent folder closed NOT_GONE_BACK in after_going_back"
+    );
+
+    let err = p.store.take_away_what_going_back_left();
+    assert!(
+        err.is_err(),
+        "take_away_what_going_back_left must fail when parent folder can't be listed"
+    );
+    assert!(
+        has_notice(),
+        "unreadable parent folder closed NOT_GONE_BACK in take_away_what_going_back_left"
+    );
+    drop(guard);
 }

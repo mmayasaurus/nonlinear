@@ -524,6 +524,8 @@ the_judging_is_one_of_the_six_programs_and_stands_in_the_usage()
 
 ### Task 29: Core: instructions, and what an agent is told
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 6 needs `looks_like_a_key.rs` too. Whichever comes first makes it.*
+
 **Files:** Create: `crates/wire/src/told.rs`, `crates/core/src/{instructions,told}.rs`, `own_part.txt`, `NNNN_instructions.sql`. Modify: `projects.rs`, `brief_facts.rs`, `trash.rs`, `history.rs`, `undo_rules.rs`. Test: `crates/core/tests/instructions.rs`
 
 **Waits for:** Task 26 (jobs), 12a (`chat` instructions).
@@ -643,6 +645,8 @@ an_agent_gets_the_new_text_with_what_still_fits()     // through `put_together`:
 - [ ] **Step 2: Run, implement, run.** Expected: 10 passed. **Step 3: Commit.** `git commit -m "core: keep the owner's changes to a text and find their place in a new one"`
 
 ### Task 34: Web: the page "Instructions"
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 21 takes "Look for contradictions" on to pages, with candidates from the search by meaning.*
 
 *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): once Crew and accounts switches to the grouped left list, `Instructions` sits behind a `Rules | Instructions` switch on the `Rules` page under **Crew**, keeping the left list at nine pages, waiting for the owner.)*
 

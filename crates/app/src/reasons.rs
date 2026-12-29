@@ -637,6 +637,19 @@ fn cant_use(why: &CantUse, at: &Place, when: When) -> Problem {
             ways_out: vec![WayOut::Quit],
             small: vec![line(WITHOUT_IT)],
         },
+        CantUse::OtherShape => page(
+            "Your issues are in a database that this Nonlinear can’t use",
+            format!(
+                "It isn’t built the way this version builds it. A version from before the first \
+                 release made it, or another program changed it. {CHANGED_NOTHING}"
+            ),
+            steps([
+                "If you still have the Nonlinear that you used before, quit this one and open that.",
+                "If another program changed nonlinear.db, put back the one from before that.",
+                TRY_AGAIN,
+            ]),
+            at,
+        ),
         CantUse::UnsafeDisk => page(
             title(when),
             "The disk that its folder is on can’t keep your issues safe. That is so with some \

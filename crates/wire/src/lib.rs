@@ -68,8 +68,9 @@ pub use rows::{
 };
 pub use seen::number_of;
 pub use server_file::{
-    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_NUMBER, EVERYDAY_FOLDER, FolderId, Health,
-    NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, everyday_folder, hex,
+    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_HIGHEST, CREW_NUMBER, EVERYDAY_FOLDER,
+    FolderId, Health, NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, everyday_folder,
+    hex,
 };
 pub use shell::for_a_shell;
 pub use show::{Show, counted, size};

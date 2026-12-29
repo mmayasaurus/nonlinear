@@ -79,8 +79,8 @@ const WATCHING: About = About {
 const EMPTYING: About = About {
     what: "What you removed from the trash is gone for everybody, but Nonlinear couldn't clear \
            away all traces of it on the disk yet.",
-    advice: "Check that you're allowed to change the folder \"files\" in Nonlinear's data folder \
-             and what is in it, that no file in there is locked, and that the disk works.",
+    advice: "Check that you're allowed to change the folders \"files\" and \"chats\" in Nonlinear's \
+             data folder and what is in them, that no file in there is locked, and that the disk works.",
     quiet: Some(DAY),
 };
 
