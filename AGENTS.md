@@ -61,6 +61,7 @@ Read these before you change anything. The project owner is "the owner".
   going back, which files were sent, how far the emptying of the trash has
   come, that the name of a folder goes with that once its agent has left,
   that an answer told an agent of an issue that it was given,
+  that another shift asked an already-open question,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
