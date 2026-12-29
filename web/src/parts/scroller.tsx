@@ -4,12 +4,15 @@ interface ScrollerProps {
   /** What is in it, for VoiceOver. */
   label: string
   className: string
+  /** The name by which the window keeps how far it was scrolled, for whoever comes back. Each
+      one on a screen has its own. */
+  place?: string | undefined
   children: ReactNode
 }
 
 /** A part that scrolls if what is in it doesn't fit. Then Tab reaches it, and the arrow keys
     scroll it. WebKit doesn't see to that by itself. */
-export function Scroller({ label, className, children }: ScrollerProps) {
+export function Scroller({ label, className, place, children }: ScrollerProps) {
   const [scrolls, setScrolls] = useState(false)
   const watch = useCallback((inside: HTMLDivElement | null) => {
     const box = inside?.parentElement
@@ -24,7 +27,7 @@ export function Scroller({ label, className, children }: ScrollerProps) {
     }
   }, [])
   return (
-    <div className={className} {...(scrolls && { role: 'group', 'aria-label': label, tabIndex: 0 })}>
+    <div className={className} data-place={place} {...(scrolls && { role: 'group', 'aria-label': label, tabIndex: 0 })}>
       <div ref={watch}>{children}</div>
     </div>
   )

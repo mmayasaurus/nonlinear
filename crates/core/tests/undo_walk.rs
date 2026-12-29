@@ -474,7 +474,7 @@ impl Walk {
             }
             Call::OwnerNamed(name) => {
                 let name = [None, Some("Skipper"), Some("Captain")][*name];
-                let _ = b.store.call_owner(&owner, name);
+                let _ = b.store.call_owner(&owner, name, None);
             }
         }
     }
@@ -669,10 +669,39 @@ fn is_of(key: &[String; 3], issues: &BTreeSet<String>, now: &Values) -> bool {
         "attachment_versions" => of(&key[0], &key[1], "attachment_id")
             .and_then(|file| of("attachments", &file, "issue_id")),
         "issue_owners" | "issue_labels" => Some(number(&row()["issue_id"])),
-        "search" => (row()["kind"] == "issue").then(|| number(&row()["ref"])),
+        "search" => {
+            let hit = row();
+            let id = number(&hit["ref"]);
+            match hit["kind"].as_str() {
+                Some("issue") => Some(id),
+                Some("file") => of("attachments", &id, "issue_id"),
+                _ => None,
+            }
+        }
         _ => None,
     };
     issue.is_some_and(|issue| issues.contains(&issue))
+}
+
+#[test]
+fn a_file_in_search_goes_with_the_filing_through_undo_and_redo() {
+    let b = Bench::quick();
+    let owner = owner_ctx();
+    let (sha, _) = b.store.save_blob(&owner, &b"A sketch"[..]).unwrap();
+    let mut new = new_issue("An issue");
+    new.files.push(NewFile {
+        name: "sketch.png".into(),
+        sha,
+    });
+    let before = values(&b);
+    let filed = b.store.file(&owner, new, false, &[]).unwrap();
+    let find = || b.store.search("sketch", 10).unwrap();
+    assert_eq!(find()[0].id, filed.id);
+    let back = undo(&b, filed.events[0]).unwrap();
+    assert!(find().is_empty());
+    assert_eq!(another(&before, &values(&b), false), [""; 0]);
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(find()[0].id, filed.id);
 }
 
 /// Which of these issues aren't in the trash. One that was filed and taken back is there.
