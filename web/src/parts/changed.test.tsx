@@ -109,7 +109,7 @@ test('signs that turn the writing around move no mark', () => {
 test('what is marked is counted, so old words can’t hold the page up', () => {
   expect(shownBy(text, undefined, places)).toBeGreaterThan(shownBy(text))
   // More than four times what was written, and 20,000 on top.
-  const html = drawn('Short.', [{ line: 0, was: `${'word '.repeat(9_000)}`, now: 'Short.' }])
+  const html = drawn('Short.', [{ line: 0, was: 'word '.repeat(9_000), now: 'Short.' }])
   expect(html).toContain('markdown-written')
   expect(html).toContain('What changed can’t be shown in it')
 })

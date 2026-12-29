@@ -166,7 +166,7 @@ function placeName(spot: Spot): string {
   spot.isSaid = true
   return `Place ${spot.name}. `
 }
-const goneIn = (spot: Spot, value: string) => wrapped('del', [unseen(`${placeName(spot)}Gone: `), words(value), unseen('. ')], { className: 'changed-gone' })
+const goneIn = (spot: Spot, value: string) => wrapped('del', [unseen(`${placeName(spot)}Gone: `), words(value), unseen('.')], { className: 'changed-gone' })
 const freshIn = (spot: Spot, inside: Piece) => wrapped('mark', [unseen(`${placeName(spot)}New: `), inside], { className: 'changed-new' })
 
 /** Puts the marks into a text. Everything that it adds is a piece of the text like any other
