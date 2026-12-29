@@ -42,9 +42,16 @@ impl OverHttp {
     /// without `https` everybody on the way sees the door keys.
     pub fn typed(address: &str, patience: Option<Duration>) -> Result<OverHttp, String> {
         let address = address.trim_end_matches('/');
-        let name = address.strip_prefix("http://").ok_or(
-            "The address has to begin with http://. This version has no https yet.".to_owned(),
-        )?;
+        let Some((_, name)) = address.split_once("://") else {
+            return Err(
+                "The address has to begin with http://. This version has no https yet.".to_owned(),
+            );
+        };
+        if address != format!("http://{name}") {
+            return Err(
+                "The address has to begin with http://. This version has no https yet.".to_owned(),
+            );
+        }
         if name.is_empty()
             || name.contains(['/', '@', '?', '#'])
             || !name.bytes().all(|b| b.is_ascii_graphic())
