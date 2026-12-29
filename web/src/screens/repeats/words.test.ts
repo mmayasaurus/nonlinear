@@ -64,6 +64,7 @@ test('who gets it', () => {
   expect(turnWords(['agent-a'])).toBe('agent-a gets each of them.')
   expect(turnWords(['owner'])).toBe('You get each of them.')
   expect(turnWords(['agent-a', 'agent-b'])).toBe('agent-a gets the first one, agent-b the second.')
-  expect(turnWords(['owner', 'agent-a', 'agent-b', 'agent-c'])).toBe('You get the first one, agent-a the second, agent-b the third.')
+  expect(turnWords(['owner', 'agent-a', 'agent-b', 'agent-c'])).toBe('You get the first one, agent-a the second, agent-b the third, and so on.')
+  expect(turnWords(['owner', 'agent-a', 'agent-b'])).toBe('You get the first one, agent-a the second, agent-b the third.')
   expect(turnWords(['agent-a', 'owner'])).toBe('agent-a gets the first one, you the second.')
 })

@@ -91,7 +91,7 @@ export function turnWords(turns: readonly string[]): string {
   const gets = `${whoName(first)} ${first === 'owner' ? 'get' : 'gets'}`
   if (others.length === 0) return `${gets} each of them.`
   const name = (who: string) => (who === 'owner' ? 'you' : who)
-  return `${gets} the first one, ${others.slice(0, 2).map((who, i) => `${name(who)} the ${ordinal(i + 2)}`).join(', ')}.`
+  return `${gets} the first one, ${others.slice(0, 2).map((who, i) => `${name(who)} the ${ordinal(i + 2)}`).join(', ')}${turns.length > 3 ? ', and so on' : ''}.`
 }
 
 export const dueAfter = (days: number | null) => (days === null ? 'No date' : days === 0 ? 'The same day' : `${String(days)} ${days === 1 ? 'day' : 'days'} later`)
