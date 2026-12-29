@@ -36,7 +36,7 @@ function sayNoFolder() {
   toast({ text: 'A folder can’t be attached', note: 'Attach the files in it, or a .zip of it.', wrong: true })
 }
 
-/** The issue and a line of Done means say the same when a file can't be added. */
+/** An issue, a line of Done means and a chat say the same when a file can't be added. */
 export function mayAttach(files: File[], folders: number, off: string | undefined) {
   if (off !== undefined) {
     toast({ text: files.length + folders === 1 ? 'The file wasn’t added' : 'The files weren’t added', note: off, wrong: true })

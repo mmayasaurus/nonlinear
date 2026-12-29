@@ -734,6 +734,19 @@ test('files that are let go over a chat go along with that chat, and a folder do
   await expect(chat(page, 'A second opinion').getByRole('list', { name: 'Goes along' })).toHaveCount(0)
 })
 
+test('a file that comes to a chat while Nonlinear is away isn’t added, and the window says so', async ({ page }) => {
+  await open(page, 'chats/second,runs')
+  await tell(page, 'gallery-off')
+  await page.evaluate(() => {
+    const data = new DataTransfer()
+    data.items.add(new File(['x'], 'plan.txt', { type: 'text/plain' }))
+    document.querySelector('.chat')?.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }))
+  })
+  await expect(page.getByText('The file wasn’t added')).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Goes along' })).toHaveCount(0)
+  expect(await did(page)).toEqual([])
+})
+
 test('what is let go or pasted in a small window isn’t for the chat behind it', async ({ page }) => {
   const along = page.getByRole('list', { name: 'Goes along' })
   await open(page, 'chats/writes')
