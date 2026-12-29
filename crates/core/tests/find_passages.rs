@@ -610,6 +610,9 @@ fn long_list_points_html_and_properties_are_cut_like_text() {
     let p = cut(&text, 2);
     assert!(p.iter().any(|p| p.text.contains(code)));
     assert!(p.iter().any(|p| p.text.contains(row)));
+    let header = "- | a b c | d |\n  |---|---|\n";
+    let p = cut(&format!("{header}  | one | two |\n"), 2);
+    assert!(p[0].text.starts_with(header));
 }
 
 #[test]
@@ -646,6 +649,55 @@ fn a_quoted_heading_ends_with_its_quote() {
     let under = cut("> > Foo\r\n> > bar\r\n> > ===\r\n> > text", 300);
     assert!(for_numbers("Book", &under[0]).starts_with("title: Book Foo bar |"));
     whole(text, 300);
+}
+
+#[test]
+fn a_blank_line_after_a_quote_stays_with_it() {
+    let quoted = "> # H\n> text\n\n";
+    let p = cut(quoted, 300);
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].text, quoted);
+    let text = "# Refunds\nfirst\n\n> ## Quoted\n> text\n\n# Next\nx\n";
+    let p = cut(text, 300);
+    assert_eq!(p.len(), 3);
+    assert_eq!(p[1].text, "> ## Quoted\n> text\n\n");
+    whole(text, 300);
+}
+
+#[test]
+fn a_long_quoted_point_breaks_between_paragraphs() {
+    let mut text = String::new();
+    for i in 1..=5 {
+        if i > 1 {
+            text.push_str(">\n");
+        }
+        for line in 0..8 {
+            let mark = if (i, line) == (1, 0) { "> - " } else { ">   " };
+            text.push_str(&format!("{mark}{i} {}\n", "word ".repeat(11)));
+        }
+    }
+    let p = cut(&text, 300);
+    assert!(p[1].text.starts_with(">   4 "));
+    whole(&text, 300);
+    let p = cut("> - > > one two", 1);
+    assert!(
+        p.iter()
+            .all(|p| !p.text.trim_matches([' ', '>']).is_empty())
+    );
+}
+
+#[test]
+fn a_greater_than_sign_in_code_does_not_continue_a_quote() {
+    let p = cut("> # Q\n    > code here\n", 300);
+    assert_eq!(p.len(), 2);
+    assert_eq!(p[1].text, "    > code here\n");
+    assert!(p[1].heading.is_empty());
+}
+
+#[test]
+fn an_underlined_heading_keeps_a_literal_greater_than_sign() {
+    let p = cut("> words\n>     > sign\n> ===\n> body", 300);
+    assert_eq!(p[0].heading.as_ref(), ["words > sign".into()]);
 }
 
 #[test]

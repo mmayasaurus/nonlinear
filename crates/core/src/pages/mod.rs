@@ -19,19 +19,38 @@ pub use self::{
     spelling::keep_spelling,
 };
 
-/// A list point can hold several blocks. Keep the lines of code and table
-/// rows inside it so that even a very long point can be cut safely.
-pub(crate) fn pieces_for_passages(
-    text: &str,
-) -> (Vec<Piece>, Vec<(usize, std::ops::Range<usize>)>) {
+pub(crate) use pieces::is_blank;
+
+pub(crate) struct PassagePieces {
+    pub pieces: Vec<Piece>,
+    /// Lines of code and table rows inside a list point, by piece.
+    pub keep: Vec<(usize, std::ops::Range<usize>)>,
+    /// For each quoted heading, the depth and last line of its own quote.
+    pub quotes: std::collections::HashMap<usize, (usize, usize)>,
+}
+
+pub(crate) fn pieces_for_passages(text: &str) -> PassagePieces {
     use comrak::{Arena, nodes::NodeValue, parse_document};
 
     let arena = Arena::new();
     let page = parse_document(&arena, text, &pieces::options());
     let mut keep = Vec::new();
+    let mut quotes = std::collections::HashMap::new();
     let parts = pieces::cut(text, page, |i, node| {
         let data = node.data();
         let header = match &data.value {
+            NodeValue::Heading(_) => {
+                let mut around = node.ancestors().filter(|n| {
+                    matches!(
+                        n.data().value,
+                        NodeValue::BlockQuote | NodeValue::Callout(_)
+                    )
+                });
+                if let Some(inner) = around.next() {
+                    quotes.insert(i, (1 + around.count(), inner.data().sourcepos.end.line));
+                }
+                return;
+            }
             NodeValue::CodeBlock(_) => false,
             NodeValue::TableRow(row) => row.header,
             _ => return,
@@ -46,7 +65,11 @@ pub(crate) fn pieces_for_passages(
             keep.push((i, first..last + 1));
         }
     });
-    (parts, keep)
+    PassagePieces {
+        pieces: parts,
+        keep,
+        quotes,
+    }
 }
 
 #[cfg(test)]

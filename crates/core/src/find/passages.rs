@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Kind, Ref};
-use crate::pages::{PieceKind, pieces_for_passages};
+use crate::pages::{PieceKind, is_blank, pieces_for_passages};
 
 #[derive(Debug)]
 pub struct Passage {
@@ -28,14 +28,24 @@ pub fn for_numbers(name: &str, passage: &Passage) -> String {
 struct Heading {
     level: u8,
     quote: usize,
+    through: usize,
     title: Arc<str>,
     print: [u8; 32],
 }
 
 /// Remove the marks on each line, including those of nested quotes.
-fn heading(text: &str) -> Arc<str> {
+fn heading(text: &str, depth: usize) -> Arc<str> {
+    fn unquote(mut line: &str, depth: usize) -> &str {
+        for _ in 0..depth {
+            let Some(rest) = line.trim_start().strip_prefix('>') else {
+                break;
+            };
+            line = rest;
+        }
+        line.trim()
+    }
     let text = text.trim_end();
-    let first = text.trim_start_matches([' ', '\t', '>']);
+    let first = unquote(text, depth);
     if first.starts_with('#') {
         let rest = first.trim_start_matches('#');
         let without_end = rest.trim_end_matches('#');
@@ -49,7 +59,7 @@ fn heading(text: &str) -> Arc<str> {
         .map_or(text, |(title, _)| title);
     title
         .split(['\r', '\n'])
-        .map(|line| line.trim_start_matches([' ', '\t', '>']).trim_end())
+        .map(|line| unquote(line, depth))
         .filter(|line| !line.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
@@ -60,14 +70,22 @@ fn heading(text: &str) -> Arc<str> {
 /// As in the trial, two Japanese characters count as one word.
 fn starts(text: &str) -> impl Iterator<Item = (usize, usize, bool)> {
     let mut inside = false;
+    let mut prefix = true;
     let mut sentence = false;
     text.grapheme_indices(true)
         .filter_map(move |(at, cluster)| {
             let c = cluster.chars().next()?;
             if c.is_whitespace() {
                 inside = false;
+                prefix |= matches!(c, '\n' | '\r');
                 return None;
             }
+            // Quoting a paragraph adds marks to each line, but no words.
+            if prefix && c == '>' {
+                return None;
+            }
+            // A list mark can stand between two quote marks.
+            prefix &= matches!(c, '-' | '+' | '*' | '0'..='9' | '.' | ')' | '[' | ']');
             if matches!(c, '。' | '！' | '？') {
                 inside = false;
                 sentence = true;
@@ -134,33 +152,29 @@ pub fn passages(
 
     let mut held = 0;
     let mut has_body = false;
-    let (pieces, keep) = pieces_for_passages(text);
-    let mut keep = keep.into_iter().peekable();
-    for (index, piece) in pieces.into_iter().enumerate() {
+    let parts = pieces_for_passages(text);
+    let mut keep = parts.keep.into_iter().peekable();
+    let mut line = 0;
+    for (index, piece) in parts.pieces.into_iter().enumerate() {
         let part = &text[piece.from..piece.to];
-        let quote = if piece.kind == PieceKind::Gap {
-            // A gap can include a quoted blank line followed by an unquoted one.
-            let mut at = 0;
-            line_ends(part)
-                .map(|end| {
-                    let depth = quote_depth(&part[at..end]);
-                    at = end;
-                    depth
-                })
-                .min()
-                .unwrap_or(0)
-        } else {
-            quote_depth(part)
-        };
-        if heads.last().is_some_and(|h| h.quote > quote) {
+        let first = line + 1;
+        if !parts.quotes.is_empty() {
+            line += line_ends(part).count();
+        }
+        // Leave blank lines with the preceding passage, even after a quote.
+        if piece.kind == PieceKind::Gap {
+            continue;
+        }
+        if heads.last().is_some_and(|h| h.through < first) {
             finish(piece.from, &heads, &titles);
-            heads.retain(|h| h.quote <= quote);
+            heads.retain(|h| h.through >= first);
             titles = heads.iter().map(|h| h.title.clone()).collect();
             held = 0;
             has_body = false;
         }
         match piece.kind {
             PieceKind::Heading(level) => {
+                let (quote, through) = parts.quotes.get(&index).copied().unwrap_or((0, usize::MAX));
                 // A bare parent and its first child belong to the same passage.
                 if has_body
                     || heads
@@ -170,11 +184,12 @@ pub fn passages(
                     finish(piece.from, &heads, &titles);
                 }
                 heads.retain(|h| h.quote < quote || h.level < level);
-                let title = heading(part);
+                let title = heading(part, quote);
                 let print = Sha256::digest(title.as_bytes()).into();
                 heads.push(Heading {
                     level,
                     quote,
+                    through,
                     title,
                     print,
                 });
@@ -183,7 +198,6 @@ pub fn passages(
                 has_body = false;
                 continue;
             }
-            PieceKind::Gap => continue,
             _ => has_body = true,
         }
         let length = length_of(part);
@@ -211,7 +225,7 @@ pub fn passages(
         while let Some((line, mut end)) = lines.next() {
             let block = keep.next_if(|(i, span)| *i == index && span.start == line);
             let before = if block.is_some() { at } else { end };
-            if block.is_some() || part[at..end].trim().is_empty() || end == part.len() {
+            if block.is_some() || is_blank(&part[at..end]) || end == part.len() {
                 split_lines(&part[paragraph..before], limit, &mut held, |i| {
                     end_at(paragraph + i)
                 });
@@ -241,11 +255,6 @@ fn line_ends(text: &str) -> impl Iterator<Item = usize> {
         .filter(|&(i, e)| e != "\r" || text.as_bytes().get(i + 1) != Some(&b'\n'))
         .map(|(i, _)| i + 1)
         .chain((!text.ends_with(['\r', '\n'])).then_some(text.len()))
-}
-
-fn quote_depth(line: &str) -> usize {
-    let rest = line.trim_start_matches([' ', '\t', '>']);
-    line[..line.len() - rest.len()].matches('>').count()
 }
 
 fn length_of(text: &str) -> usize {
