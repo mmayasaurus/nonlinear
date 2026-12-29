@@ -416,6 +416,9 @@ Three pages under "Appearance", as drawn: Theme and colors; Fonts; Icons and row
 - [ ] **Step 2: Implement.** `nodesDraggable: false`, `deleteKeyCode: null`; an empty map explains how an issue comes to wait for another. The chain has a thicker line and the words "Longest chain, 7 steps". The credit stays, and its link leaves through `Desk`.
 
 ### Task 14: Tabs
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 23, Step 3, adds "Open links in a new tab" and "Go to the tab that has it".*
+
 **Files:** Create: `web/src/screens/tabs/`, `crates/server/src/tabs.rs`. Modify: `remains.rs`, `web/src/screens/shell/`, `keys.ts`, `crates/app/src/menu.rs`. Test: `web/tests/tabs.spec.ts`
 **Interfaces — Produces:** `Tab { id, entries: string[], at: number, pinned: boolean }`, one router with a memory history for each (React Router's `MemoryRouter`, reactrouter.com). `WindowOp::{KeepTabs, Tabs, CloseWindow}`. They are kept in `tabs.json` in the data folder, not in the database: opening a page isn't history. A broken file means one tab with the board.
 - [ ] **Step 1: Write the failing tests:** `⌘T`, `⌘W`, `⇧⌘T`, `⌃Tab`, `⌘1` to `⌘9`, and `⌘`-click; back and forward stay inside a tab; `⇧⌘T` brings back the last 20, each with its way back; the last tab closes the window, not the app; a pinned tab stays at the left, isn't closed by `⌘W`, and opens other pages in a new tab; tabs can be moved, also by keyboard; they are there again after quitting and after a crash; a tab whose issue is in the trash says so; two windows keep their own; a copy that can only be looked at writes no `tabs.json`; 30 tabs need no more memory than one plus 20 MB, because only the one in front is built.

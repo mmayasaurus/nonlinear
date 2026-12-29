@@ -301,6 +301,8 @@ Task 1 is one builder for a few days, and nobody else touches `parts/`, `prefs.r
 
 ### Task 1: One table for all settings, easy first, and the little "i"
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds "What does this mean here?" for any marked words, and its Task 28 the switch "Only issues, no AI" and the rule that whatever moves leaves a line at its old place.*
+
 **Waits for:** 1b's Tasks 9 to 18b, because it changes pages that are being built. **Has to be in before** 1b's Task 20: from then on names of settings are in a real database.
 
 **Files:** Create: `crates/wire/src/settings.rs`, `crates/core/src/set.rs`, `web/src/parts/{more-options,about}.tsx`, `web/src/words/about.ts`, `NNNN_mac_sets.sql`. Modify: `crates/core/src/{prefs,edit,edit_rules,emptying,undo_rules}.rs`, `web/src/screens/preferences/{general,telling,look}.tsx`, the settings of a project, an agent's form, the command menu, `web/src/gallery/any-parts.tsx`, `AGENTS.md`. Test: `crates/core/tests/settings.rs`, `web/tests/settings.spec.ts`
@@ -533,6 +535,8 @@ the_workflow_has_no_secret              # reads release.yml: only contents: read
 
 ### Task 5: New versions
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28 asks for one first choice for "Look for new versions" here and in "One page, several plans", adds "Only versions that are a week old", and lets "What is new" begin with what moved.*
+
 **Waits for:** Task 4, which has made the second key and signed a file for updates with it, and 1b's going back to a backup.
 
 **Files:** Create: `crates/app/src/update.rs`, `web/src/screens/preferences/version.tsx`. Modify: `desk.rs` of the server and of the app, `crates/wire/src/window.rs`, `quit.rs`, `outside.rs`, `tests/rules.rs`, `settings.rs`. Test: `crates/app/src/update_tests.rs`, a try in `tests/tries.rs`, `web/tests/version.spec.ts`
@@ -576,6 +580,8 @@ going_back_is_told_in_words()                      // the older app refuses a ne
 
 ### Task 6: Words, what goes where, and how to leave
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28 adds each company's own usage data to "What leaves this Mac", and one page for the day the makers stop.*
+
 **Files:** Create: `crates/wire/src/{leaves,mac_asks}.rs`, `docs/guide/{get-started,what-goes-where,updates-and-leaving}.md`, `crates/app/src/leave.rs`, `web/src/screens/preferences/leave.tsx`. Modify: `README.md`, `docs/guide/for-you.md`, `crates/app/src/menu.rs` (Help). Test: `crates/app/src/leave_tests.rs`, `crates/server/tests/guide.rs`, `web/tests/leave.spec.ts`
 
 **Interfaces, produces:** `leave::what_is_there(home: &Path) -> Vec<Left>`; `leave::take_back(&[Left]) -> Vec<TakenBack>`; `enum Left { Hook { program }, Link, LoginItem, KeychainItems(u32), AccountFolders { size }, DataFolder { size }, SecondBackups { place }, WindowPlaces, OnlineCopy }`. Two tables that the guide, the pages and the setup all read, so that each thing is said once: `LEAVES: &[Leaves]` with `Leaves { to, what, when, address, off_at: SettingId | Connection }`, and `MAC_ASKS: &[MacAsk]` with `MacAsk { id, name, why, after_no, go: MacPane }` (notices, folders, the network at home, the Keychain, the start at login, and what else the trial of Task 2 saw).
@@ -585,6 +591,8 @@ going_back_is_told_in_words()                      // the older app refuses a ne
 - [ ] **Step 3: Run, implement, run.** **Step 4:** Do it for real in the second user account, and look through its Library for what is left. **Commit:** `git commit -m "app, docs: say what goes where, and take back what Nonlinear put on a Mac"`
 
 ### Task 7: A way to report trouble
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28, Step 6, says on the page for reports what happens to one.*
 
 **Files:** Create: `SECURITY.md`, `.github/ISSUE_TEMPLATE/{trouble,wish,config}.yml`, `crates/server/src/report.rs`, `web/src/screens/preferences/report.tsx`. Modify: `CONTRIBUTING.md`. Test: `crates/server/tests/report.rs`, `web/tests/report.spec.ts`
 
@@ -665,6 +673,8 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 ### Task 10: Examples, and a setup as a file
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28, Step 4, makes "Only issues, no AI" a switch that can be turned at any time.*
+
 **Files:** Create: `crates/core/src/{examples,setup_file}.rs`, `crates/core/examples/*.json`. Test: `crates/core/tests/setup_file.rs`. **Interfaces, consumes:** `way_file` of the plan for ways of working, whose form it takes into its own; the instructions of the same plan. **Produces,** pure: `setup_file::write(settings, ways, texts: &[Ticked]) -> String`; `setup_file::read(text: &str) -> Result<ReadSetup, Vec<SetupProblem>>`; `ReadSetup { wanted: Vec<Wanted>, ways: Vec<Way>, texts: Vec<OutsideText>, asks: Vec<Ask> }`; `examples::all() -> &[Example]` with `Example { name, for_whom, file }`.
 
 **The six.** An example sets only what differs from the first settings. Which exact rows, says the table when this is built.
@@ -691,6 +701,8 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 - [ ] **Step 2: Run, implement, run.** Each place that leaves it out asks one function, `is_practice(team)`. **Commit:** `git commit -m "core: add a practice project that real work never meets by itself"`
 
 ### Task 12: The pages of the setup
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28, Step 4, keeps 1b's question for a second backup folder in the setup, at the end of its first pages.*
 
 **Files:** Create: `web/src/screens/setup/`. Modify: `web/src/screens/welcome/` (goes, once this is in), `crates/app/src/start.rs`, Preferences, `keys.ts`. Test: `web/tests/setup.spec.ts`
 
@@ -756,6 +768,8 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 - [ ] **Step 2: Run, implement as drawn, run.** The four windows of 1b go when this is in, and not before. Their texts and rules come along: nothing has to be there, not even the name. Without one, agents say "the owner". (They say that today already, in briefs and in `non view`. The first start and Preferences of 1b refuse an empty name. That ends here.) **Pictures** are drawn from the real parts with made-up rows, so they wear the theme and never get old. **Step 3:** Measure how long "The basics" and "The basics and what is useful" take, with the testers of Task 15. Only then write a time on the page. The one part for "before the Mac asks" is `TellMe` and `TellMeOff` of 1b, made to take a row of `MAC_ASKS`. The setting of "What your agents may do" is the one that stage 12 has at "May I?", for all projects, and no second one. **Commit:** `git commit -m "web: add the setup"`
 
 ### Task 12b: "How am I set up?"
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28, Step 4, adds "All copies are on this Mac" and whether FileVault is on, and its Task 17 which version of each AI program last worked.*
 
 **Files:** Create: `crates/server/src/how_set_up.rs`, `web/src/screens/preferences/how-set-up.tsx`. Modify: `settings.rs`, `crates/wire/src/window.rs`. Test: `crates/server/tests/how_set_up.rs`, `web/tests/how-set-up.spec.ts`. **Interfaces, consumes:** `Connection` of Task 1; `Connected`, `walk_of` and `WalkWork` of stage 2, Task 10b. **Produces:** `WindowOp::{HowSetUp, LookAgain { at: Option<Connected> }}`; `SetUpLine { of: Connected, name: String, state: SetUpState, looked_at: Option<Ms> }`; `enum SetUpState { Works { found: String }, HalfDone { walk: String, step: String }, NotThere, Trouble { walk: String, step: String, fail: Fail, theirs: Option<String> }, CantTell(String) }`; a row `connections.look` (`Time { ready: [1 hour, 1 day, 1 week], never: "Only when I press" }`, at first each day, folded, `SetupToo`).
 
