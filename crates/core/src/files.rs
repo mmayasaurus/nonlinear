@@ -318,7 +318,7 @@ impl Store {
                 } else if actor == Actor::Owner {
                     Err(CoreError::DamagedFile(
                         "This file is damaged. The next backup will look for a good copy. \
-                         You can still open or save it as it is."
+                         Until then the damaged one stays as it is."
                             .into(),
                     ))
                 } else {

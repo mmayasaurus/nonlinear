@@ -29,7 +29,9 @@ Read these before you change anything. The project owner is "the owner".
   disks. Every start also clears what was left unfinished in `before-start/`. When a backup replaces
   a damaged attached file in `files/`, the old file is kept in `files/damaged/` and is never
   cleared by itself; emptying the trash takes away the copies in `files/damaged/` of what it
-  removes, and only of that. `crates/core/src/backup_let_go.rs` is the only code that does it,
+  removes, and only of that. The server gives the owner a damaged file with `as_it_is`, but no
+  page has a button for that yet, so the words in `files.rs` don't offer it. Whoever adds the
+  buttons changes the words too. `crates/core/src/backup_let_go.rs` is the only code that does it,
   and `crates/core/src/backup_needs.rs` says what is needed. Whoever keeps a
   copy of the database in a new place, or lets a database name a file in a new
   way, changes that file too.
