@@ -2110,9 +2110,12 @@ for (const layout of ['list', 'board']) {
     expect(await place(page)).toEqual({ at: of, of })
   })
 
-  test(`far down in a long ${layout}, arrows that come faster than the pictures lose nothing`, async ({ page }) => {
+  // The old line went, the next one wasn't there, and nothing had the focus.
+  test(`in a long ${layout}, arrows that come faster than the pictures lose nothing`, async ({ page }) => {
     await open(page, { layout, rows: '200' })
-    await goDown(page, page.locator(layout === 'list' ? '.issue-list' : '.issue-cards').first(), 0.7)
+    const list = page.locator(layout === 'list' ? '.issue-list' : '.issue-cards').first()
+    await goDown(page, list, 0.8)
+    await goDown(page, list, 0.4)
     const { at, of } = await place(page)
     expect(at).toBeGreaterThan(0)
     expect(at).toBeLessThan(of - 3)
@@ -2125,7 +2128,7 @@ for (const layout of ['list', 'board']) {
         // React draws what a key changes right after it, before anything else.
         for (let turn = 0; turn < 20; turn++) await Promise.resolve()
       }
-      return now()
+      return document.activeElement === document.body ? 'nothing has the focus' : now()
     }, of)
     expect(end).toBe(of)
     await pictures(page)
