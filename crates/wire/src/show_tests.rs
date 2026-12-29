@@ -790,7 +790,7 @@ fn what_was_found_says_what_it_is() {
 fn a_file_is_named_even_when_its_name_is_the_issues_title() {
     let hit: Hit = serde_json::from_value(json!({
         "kind": "file", "id": "TST-1", "title": "crash.log", "snippet": "crash.log",
-        "outside": false, "by": "agent-b", "authors": ["agent-b"], "reported": false,
+        "outside": false, "by": "agent-b", "by_person": false, "authors": ["agent-b"], "reported": false,
         "file": 7, "versions": 1,
     }))
     .unwrap();
