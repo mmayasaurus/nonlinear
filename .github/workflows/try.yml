@@ -23,10 +23,10 @@ jobs:
           B=$PWD/$(grep -oE 'target/[^)]*swapped-[0-9a-f]+' built.txt | tail -1)
           cd crates/server; export CARGO_MANIFEST_DIR=$PWD
           mkdir -p ../../out; red=0
-          for r in $(seq 1 12); do
-            for i in 1 2 3 4 5 6; do
-              ( "$B" --exact a_new_database_beside_somebody_who_has_the_old_one_open_is_refused --nocapture > ../../out/$r-$i.txt 2>&1 || echo "red $r-$i" ) &
+          for r in $(seq 1 14); do
+            for i in 1 2; do
+              ( "$B" --nocapture > ../../out/$r-$i.txt 2>&1 || echo "red $r-$i" ) &
             done; wait
           done | tee ../../reds.txt
-          cd ../..; echo "one that is fine:"; grep LOOK out/1-1.txt
-          for x in $(cut -d' ' -f2 reds.txt); do echo "=== $x"; grep -E 'LOOK|panicked|damaged' out/$x.txt | cut -c1-420; done
+          cd ../..
+          for x in $(cut -d' ' -f2 reds.txt); do echo "=== $x"; grep -E 'LOOK|panicked|damaged|FAILED' out/$x.txt | cut -c1-420; done
