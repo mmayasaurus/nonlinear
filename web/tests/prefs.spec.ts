@@ -24,7 +24,7 @@ async function open(page: Page, show: string, more: Record<string, string> = {})
   said.length = 0
   const query = new URLSearchParams({ only: 'prefs', mode: 'light', show, ...more })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
-  await expect(page.getByRole('main').or(page.getByRole('dialog')).first()).toBeVisible()
+  await expect(page.getByRole('main').or(page.getByRole('dialog')).or(page.getByRole('alertdialog')).first()).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   return said
 }
@@ -98,7 +98,7 @@ const pages = [
 ]
 const dialogs = [
   'TellMe', 'TellMeOff', 'GoBack', 'GoBackCounting', 'GoBackFailed', 'KeptCopies',
-  'HistoryChanged', 'HistoryChangedText', 'HistoryChangedMany', 'HistoryChangedClaim', 'HistoryChangedStuck', 'TrashEmpty',
+  'HistoryChanged', 'HistoryChangedText', 'HistoryChangedMany', 'HistoryChangedClaim', 'HistoryChangedStuck', 'TrashEmpty', 'TrashDrafts',
 ]
 
 // The usual theme each time, and all of them with `THEMES=all`.
@@ -963,6 +963,41 @@ test('emptying the trash stays as it is while it removes, sends nothing while no
   await page.keyboard.press('Enter')
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
   expect(await asked(page)).toEqual([])
+})
+
+test('the question about drafts keeps the focus and says a second no above the list', async ({ page }) => {
+  await page.setViewportSize(sizes.smallest)
+  await openStill(page, 'TrashDrafts', { wait: '200', refuses: '' })
+  const ask = page.getByRole('alertdialog', { name: 'Remove these for good?' })
+  await expect(ask.getByRole('alert')).toContainText('You had begun to write a comment on TST-16.')
+  const yes = button(page, 'Remove them too')
+  await yes.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(button(page, 'Keep everything')).toBeDisabled()
+  await page.clock.runFor(210)
+  await expect(yes).toBeFocused()
+  await expectInSight(ask.getByRole('alert').filter({ hasText: 'There is no room' }))
+  expect(await asked(page)).toEqual(['remove issue TST-16 anyway mark-1 [916]'])
+  await page.keyboard.press('Escape')
+  await expect(ask).toHaveCount(0)
+  await button(page, 'Empty the trash').press('Enter')
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await expect(yes).toHaveCount(0)
+})
+
+test('a question about drafts takes no yes while the server is away', async ({ page }) => {
+  await open(page, 'TrashDrafts')
+  await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
+  await button(page, 'Remove them too').press('Enter')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  expect(await asked(page)).toEqual([])
+  // The first Esc takes away only the words that say why.
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
 })
 
 test('nothing in the trash is ticked at first, and only what is ticked goes, after the word', async ({ page }) => {

@@ -1,0 +1,272 @@
+@layer screens {
+  /* The small window beside the text box. */
+  .tune {
+    display: flex;
+    flex-direction: column;
+    font-size: 14px;
+  }
+
+  .tune-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 12px 4px 14px;
+
+    > .button-secondary {
+      flex: 1;
+      min-width: 0;
+      justify-content: flex-start;
+      padding: 0 9px;
+      background: var(--well);
+      font-size: 13px;
+      font-weight: 400;
+      --ko: var(--well);
+
+      > span {
+        flex: 1;
+        min-width: 0;
+        text-align: left;
+        white-space: normal;
+      }
+    }
+    > .button-secondary .mark:last-child {
+      rotate: 90deg;
+      color: var(--mut);
+    }
+  }
+
+  .tune-all {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 10px 16px 14px;
+  }
+
+  .tune-one h3 {
+    font-family: inherit;
+    font-size: 14px;
+  }
+
+  .tune-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .tune-word {
+    color: var(--acc);
+    font-weight: 600;
+  }
+
+  .tune-ends {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .tune-says {
+    margin-top: 2px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  .tune-switch {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+
+    > div:first-child {
+      flex: 1;
+      min-width: 0;
+    }
+    .switch {
+      gap: 0;
+      min-height: 24px;
+      padding: 0;
+    }
+  }
+
+  .tune-pick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+
+    > h3 {
+      flex: 1;
+    }
+    > .picker {
+      flex: 1 1 160px;
+    }
+  }
+
+  /* What costs real money. It is never folded away. */
+  .tune-money {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 11px 13px 12px;
+    border: 1px solid var(--prog);
+    border-radius: 9px;
+
+    > p {
+      display: flex;
+      gap: 8px;
+      font-size: 13px;
+      line-height: 1.45;
+
+      .mark {
+        flex: none;
+        color: var(--prog);
+      }
+    }
+  }
+
+  /* A line that leads further. */
+  .tune-further > .button {
+    justify-content: flex-start;
+    gap: 9px;
+    width: 100%;
+    height: auto;
+    min-height: 32px;
+    padding: 4px 0;
+    white-space: normal;
+
+    > span {
+      flex: 1;
+      min-width: 0;
+      text-align: left;
+    }
+    small {
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 400;
+    }
+    .mark {
+      flex: none;
+      color: var(--mut);
+    }
+  }
+
+  .tune-all > .button-secondary {
+    height: auto;
+    min-height: 32px;
+    padding-block: 5px;
+    white-space: normal;
+  }
+
+  .tune-foot {
+    display: flex;
+    gap: 9px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--line);
+    background: var(--well);
+    font-size: 13px;
+    line-height: 1.45;
+    --ko: var(--well);
+
+    .mark {
+      flex: none;
+      margin-top: 1px;
+    }
+    > div {
+      min-width: 0;
+    }
+  }
+
+  .tune-text {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px 16px;
+
+    h3 {
+      font-size: 15px;
+    }
+    textarea {
+      min-height: 140px;
+    }
+    > div:last-of-type {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  }
+
+  /* Everything there is to set, in lines. */
+  .fine-from {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding-bottom: 8px;
+    font-weight: 600;
+  }
+
+  .fine-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 18px;
+    min-height: 47px;
+    padding: 4px 0;
+  }
+
+  .fine-name {
+    flex: 1 1 240px;
+    min-width: 0;
+    line-height: 1.35;
+
+    strong {
+      font-weight: 600;
+    }
+    > span {
+      display: block;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .fine-value {
+    flex: 0 1 314px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    min-width: 0;
+  }
+
+  .fine-number,
+  .fine-word {
+    flex: none;
+    width: 86px;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .fine-number {
+    .field-box {
+      padding: 0 10px;
+    }
+    input {
+      text-align: right;
+    }
+    .field-error {
+      text-align: left;
+    }
+  }
+
+  .fine-wide {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .fine-end {
+    margin-left: auto;
+  }
+}

@@ -399,13 +399,19 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                 false
             } else {
                 let run = store.chat_to_run(chat)?;
-                check(talks.book().model_of(&run)?, &tuning)?;
-                run.tuning != tuning || run.instructions != instructions
+                check(
+                    talks.book().model_of(&run)?,
+                    &Tuning::default().changed(&tuning),
+                )?;
+                run.tuning.changed(&tuning) != run.tuning
+                    || instructions
+                        .as_ref()
+                        .is_some_and(|text| *text != run.instructions)
             };
             if !repeat {
                 before()?;
             }
-            store.chat_tune(ctx, chat, &tuning, &instructions)?;
+            store.chat_tune(ctx, chat, &tuning, instructions.as_deref())?;
             if different {
                 changed(app, chat);
             }
@@ -1968,7 +1974,7 @@ mod between_calls {
             {
                 let store = store.upgrade().unwrap();
                 store
-                    .chat_tune(&ctx, chat, &Tuning::default(), "one")
+                    .chat_tune(&ctx, chat, &Tuning::default(), Some("one"))
                     .unwrap();
                 let kind = nonlinear_wire::TrashKind::Chat;
                 let id = chat.to_string();
@@ -1990,7 +1996,7 @@ mod between_calls {
         let op = ChatOp::Tune {
             chat,
             tuning: Tuning::default(),
-            instructions: "one".into(),
+            instructions: Some("one".into()),
         };
         let reply = answer(&app, &ctx, op);
         assert!(app.store.has_answered(&ctx).unwrap());
@@ -2139,7 +2145,7 @@ mod going_back {
         let op = ChatOp::Tune {
             chat,
             tuning: Tuning::default(),
-            instructions: "new".into(),
+            instructions: Some("new".into()),
         };
         let reply = answer(&app, &owner_ctx(), op);
         assert!(app.store.chat_to_run(chat).unwrap().instructions.is_empty());
@@ -2191,7 +2197,7 @@ mod going_back {
             let op = ChatOp::Tune {
                 chat,
                 tuning: Tuning::default(),
-                instructions: "new".into(),
+                instructions: Some("new".into()),
             };
             assert!(
                 answer(&app, &owner_ctx(), op).is_err(),
@@ -2529,7 +2535,7 @@ fn tuning_and_starting_ask_only_for_a_missing_model() {
         ask(ChatOp::Tune {
             chat,
             tuning: Tuning::default(),
-            instructions: "short".into(),
+            instructions: Some("short".into()),
         })
     };
     app.talks.book().looked_at = None;

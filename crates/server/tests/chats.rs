@@ -12,7 +12,7 @@ use nonlinear_core::{Store, TrashId, TrashKind};
 use nonlinear_server::talk::{Heard, Prepared};
 use nonlinear_server::{StandIn, Window};
 use nonlinear_wire::{AiProgram, ChatPlace, CopyKind, NewChat, NewChatFile, SaidState};
-use nonlinear_wire::{ChatOp, LimitView, Op, OwnerOp, SignedIn, WindowOp};
+use nonlinear_wire::{ChatOp, LimitView, Op, OwnerOp, SignedIn, Tuning, WindowOp};
 use serde_json::{Value, json};
 use std::fs;
 use std::sync::Arc;
@@ -357,6 +357,42 @@ async fn asking_for_the_models_sends_no_message_and_isnt_asked_again_at_once() {
     .ok();
     assert_eq!(page_of(&s, &page, chat).await["instructions"], "stay");
     assert!(fake.sent().is_empty());
+}
+
+#[tokio::test]
+async fn a_window_that_knows_less_changes_only_what_it_names() {
+    let (s, page, fake) = talking();
+    let chat = begin(&s, &page).await;
+    // Another window set these since, and one of them isn't on the model's list any more.
+    let since = Tuning([("fast".into(), json!(true))].into());
+    s.store
+        .chat_tune(&owner_ctx(), chat, &since, Some("Be short."))
+        .unwrap();
+    let tune = |change: Value| {
+        let op = json!({ "tune": { "chat": chat, "tuning": change, "instructions": null } });
+        s.call(&page, chats(op))
+    };
+    let set = || async {
+        let page = page_of(&s, &page, chat).await;
+        (page["tuning"].clone(), page["instructions"].clone())
+    };
+    tune(json!({ "effort": "high" })).await.ok();
+    let now = (
+        json!({ "effort": "high", "fast": true }),
+        json!("Be short."),
+    );
+    assert_eq!(set().await, now);
+    // Its program begins anew with that. What is so already changes nothing.
+    assert_eq!(fake.ended(), [chat]);
+    s.call(&page, chats(json!({ "go_on": { "chat": chat } })))
+        .await;
+    let ended = fake.ended().len();
+    tune(json!({ "effort": "high", "other": null })).await.ok();
+    assert_eq!((set().await, fake.ended().len()), (now, ended));
+    // What isn't on the list can still be taken away, and nothing else.
+    tune(json!({ "fast": null })).await.ok();
+    tune(json!({ "fast": false })).await.refused(400);
+    assert_eq!(set().await.0, json!({ "effort": "high" }));
 }
 
 #[tokio::test]
@@ -1068,6 +1104,49 @@ async fn the_trash_stops_a_chat_and_only_emptying_takes_its_empty_folder() {
     assert_eq!(fake.ended(), [chat]);
     s.call(&page, empties(&s.store, 1)).await.ok();
     assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn a_yes_to_a_draft_clears_only_the_chat_that_was_shown() {
+    let (s, page) = window();
+    let chat = kept(&s);
+    let folder = s.file("chats/1");
+    fs::create_dir_all(&folder).unwrap();
+    let key = "draft.chat.1";
+    s.store
+        .set_draft(
+            &owner_ctx(),
+            key,
+            None,
+            json!({"from":"","text":"Keep this."}),
+            None,
+        )
+        .unwrap();
+    let trash = || s.store.trash(&owner_ctx(), TrashKind::Chat, "1").unwrap();
+    trash();
+    let first = empties(&s.store, chat);
+    let refusal = s.call(&page, first.clone()).await;
+    assert_eq!(refusal.status, 409);
+    let confirm = |request: &Value, refusal: &Value| {
+        let these = &request["owner"]["empty_trash"];
+        let anyway = refusal["detail"]["shown"].as_str().unwrap();
+        json!({"owner":{"empty_trash":{"these":these,"anyway":anyway}}})
+    };
+    s.store
+        .put_back(&owner_ctx(), TrashKind::Chat, "1")
+        .unwrap();
+    trash();
+    let stale = s.call(&page, confirm(&first, &refusal.body)).await;
+    assert_eq!(stale.status, 400);
+    assert!(folder.is_dir());
+    assert!(s.store.pref(key).unwrap().is_some());
+    let next = empties(&s.store, chat);
+    let refusal = s.call(&page, next.clone()).await;
+    assert_eq!(refusal.status, 409);
+    let answer = s.call(&page, confirm(&next, &refusal.body)).await.ok();
+    assert_eq!(answer["finished"], true);
+    assert!(!folder.exists());
+    assert!(s.store.pref(key).unwrap().is_none());
 }
 
 #[tokio::test]
@@ -3303,7 +3382,11 @@ async fn a_folder_added_while_clearing_is_not_a_failure() {
         s.store.trash(&owner_ctx(), kind, &id).unwrap();
         let rows = shown(&s.store, &[TrashId { kind, id }]);
         s.store
-            .empty_trash_with(&owner_ctx(), &rows, || false)
+            .empty_trash_with(
+                &owner_ctx(),
+                &nonlinear_wire::EmptyTrash::These(rows),
+                || false,
+            )
             .unwrap();
     };
     add();

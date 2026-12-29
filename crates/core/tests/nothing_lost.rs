@@ -612,6 +612,7 @@ fn a_yes_to_an_undo_counts_for_the_proof_that_was_shown() {
     )
     .unwrap()[0];
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.brief(&a.ctx(), &id, None).unwrap();
     let prove = |words: &str, file: Option<ProofFile>| {
         b.store.prove(&a.ctx(), &id, Some(1), words, file).unwrap();
     };
@@ -940,6 +941,7 @@ fn an_undo_confirmation_hides_trashed_and_emptied_proof_files() {
     )
     .unwrap()[0];
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.brief(&a.ctx(), &id, None).unwrap();
     let file = attach(&b, &a.ctx(), &id, "secret-name.png", b"data");
     b.store
         .prove(
@@ -956,7 +958,7 @@ fn an_undo_confirmation_hides_trashed_and_emptied_proof_files() {
 
     // While in the trash, the filename must not leak.
     trash(&b, TrashKind::File, file);
-    let CoreError::ChangedSince { changed, .. } = undo(&b, event).unwrap_err() else {
+    let CoreError::ChangedSince { changed, shown } = undo(&b, event).unwrap_err() else {
         panic!("expected ChangedSince while file is trashed");
     };
     let also = changed[0].also.as_deref().unwrap_or_default();
@@ -971,9 +973,14 @@ fn an_undo_confirmation_hides_trashed_and_emptied_proof_files() {
 
     // Once removed for good, must not render `the file ""`.
     empty(&b, &[(TrashKind::File, &file)]);
-    let CoreError::ChangedSince { changed, .. } = undo(&b, event).unwrap_err() else {
+    let CoreError::ChangedSince {
+        changed,
+        shown: again,
+    } = undo(&b, event).unwrap_err()
+    else {
         panic!("expected ChangedSince after file is emptied");
     };
+    assert_ne!(shown, again);
     let also = changed[0].also.as_deref().unwrap_or_default();
     assert!(!also.contains("\"\""), "empty filename rendered: {also}");
     assert!(

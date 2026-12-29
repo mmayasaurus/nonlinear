@@ -198,6 +198,7 @@ fn what_the_server_does_not_know_is_never_ignored() {
         json!({ "owner": { "undo": { "event": 5, "force": true } } }),
         json!({ "owner": { "trash": [{ "kind": "issue", "id": "TST-1", "anyway": true }] } }),
         json!({ "owner": { "empty_trash": [{ "kind": "everything", "id": "", "event": 1 }] } }),
+        json!({ "owner": { "empty_trash": { "these": [], "anyway": "yes", "force": true } } }),
     ] {
         let error = from_value::<Call>(call(op.clone())).unwrap_err();
         // For that reason, and not because something is missing.
@@ -681,7 +682,18 @@ fn the_trash_and_an_undo_look_like_this() {
         { "kind": "issue", "id": "TST-1", "held_by": { "crew": "agent-a", "since": 1234 } },
     ]));
     assert!(from_value::<ToTrash>(unknown).is_err());
-    same::<ShownInTrash>(json!([{ "kind": "file", "id": "4", "event": 5 }]));
+    let these = json!([{ "kind": "file", "id": "4", "event": 5 }]);
+    same::<ShownInTrash>(these.clone());
+    same::<OwnerOp>(json!([
+        { "empty_trash": these },
+        { "empty_trash": { "these": these, "anyway": "ab12" } },
+    ]));
+    assert!(
+        from_value::<OwnerOp>(json!({
+            "empty_trash": { "these": these, "anyway": true }
+        }))
+        .is_err()
+    );
     // Whoever doesn't say what they saw removes nothing.
     for unseen in [
         json!({ "kind": "file", "id": "4" }),
