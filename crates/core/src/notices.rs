@@ -46,8 +46,12 @@ impl Store {
         spot: Option<&Spot>,
         said: Option<&str>,
     ) -> Result<Option<Notice>, CoreError> {
+        if self.is_going_back() {
+            return Ok(None);
+        }
         let when = (self.now(), self.limits());
-        self.read(|conn| notice(conn, crew, spot, when, said))
+        let found = self.read(|conn| notice(conn, crew, spot, when, said))?;
+        Ok((!self.is_going_back()).then_some(found).flatten())
     }
 
     /// The same for an answer that is sent now. If it says that the owner gave the agent an
@@ -59,6 +63,9 @@ impl Store {
         spot: Option<&Spot>,
         said: Option<&str>,
     ) -> Result<Option<Notice>, CoreError> {
+        if self.is_going_back() {
+            return Ok(None);
+        }
         // Most replies have nothing new to note. Check in the same snapshot as the
         // answer, so that an assignment can't slip in between the two.
         let when = (self.now(), self.limits());
@@ -76,12 +83,15 @@ impl Store {
             }
         })?;
         if let Some(answer) = answer {
-            return Ok(answer);
+            return Ok((!self.is_going_back()).then_some(answer).flatten());
         }
         // The owner can take an issue away or give another one. Choose and note
         // the very same list while nobody else can change it.
         let mut answer = None;
         let noted = self.without_history(|tx| {
+            if self.is_going_back() {
+                return Ok(());
+            }
             answer = notice(tx.conn, crew, spot, (tx.now, tx.limits), said)?;
             if let Some(notice) = &answer {
                 let given: Vec<_> = notice
@@ -175,16 +185,24 @@ impl Store {
             }
             for about in asks.values() {
                 // Looked up again: it may have been marked or changed just now.
-                let Some(issue) = untold(tx.conn, crew, &recipient, about)? else {
+                let Some(untold) = untold(tx.conn, crew, &recipient, about)? else {
                     continue;
                 };
-                tx.conn.execute(
-                    "UPDATE asks SET told_at = ?1 WHERE id = ?2",
-                    [tx.now, about.ask],
-                )?;
+                if untold.first {
+                    tx.conn.execute(
+                        "UPDATE asks SET told_at = ?1 WHERE id = ?2",
+                        [tx.now, about.ask],
+                    )?;
+                }
+                for session in untold.shifts {
+                    tx.conn.execute(
+                        "UPDATE ask_shifts SET told_at = ?1 WHERE ask_id = ?2 AND session_id = ?3",
+                        params![tx.now, about.ask, session],
+                    )?;
+                }
                 tx.event(
                     "ask.told",
-                    Some(issue),
+                    Some(untold.issue),
                     Value::Null,
                     json!({ "ask": about.ask, "crew": crew }),
                 )?;
@@ -448,27 +466,55 @@ fn unheard_of(
         .flatten())
 }
 
+/// Which shifts of a question this recipient is confirming for.
+struct UntoldAsk {
+    issue: i64,
+    first: bool,
+    shifts: Vec<String>,
+}
+
 /// The issue of a question that still waits to be marked: the crew member asked
-/// it, that change is its latest, and it hasn't heard of it.
+/// it, that change is its latest, and this shift hasn't heard of it.
 fn untold(
     conn: &Connection,
     crew: i64,
     recipient: &Recipient,
     about: &NoticeAsk,
-) -> Result<Option<i64>, CoreError> {
-    Ok(conn
+) -> Result<Option<UntoldAsk>, CoreError> {
+    let first = conn
         .query_row(
             &format!(
                 "SELECT a.issue_id, s.shift, s.folder, s.worktree, s.run, s.program
                  FROM asks a LEFT JOIN {SHIFTS} s ON s.id = a.session_id
-                 WHERE a.id = ?1 AND a.crew_id = ?2 AND told_at IS NULL
-                   AND iif(closed_at IS NULL, reopened_at, answered_at) = ?3"
+                 WHERE a.id = ?1 AND a.crew_id = ?2 AND a.told_at IS NULL
+                   AND iif(a.closed_at IS NULL, a.reopened_at, a.answered_at) = ?3"
             ),
             params![about.ask, crew, about.changed_at],
             |r| recipient.issue(r),
         )
         .optional()?
-        .flatten())
+        .flatten();
+    let mut statement = conn.prepare(&format!(
+        "SELECT a.issue_id, w.session_id, s.shift, s.folder, s.worktree, s.run, s.program
+         FROM ask_shifts w JOIN asks a ON a.id = w.ask_id
+         LEFT JOIN {SHIFTS} s ON s.id = w.session_id
+         WHERE w.ask_id = ?1 AND a.crew_id = ?2 AND w.told_at IS NULL
+           AND iif(a.closed_at IS NULL, a.reopened_at, a.answered_at) = ?3"
+    ))?;
+    let mut rows = statement.query(params![about.ask, crew, about.changed_at])?;
+    let mut issue = first;
+    let mut shifts = Vec::new();
+    while let Some(r) = rows.next()? {
+        if let Some(id) = recipient.issue(r)? {
+            issue = Some(id);
+            shifts.push(r.get(1)?);
+        }
+    }
+    Ok(issue.map(|issue| UntoldAsk {
+        issue,
+        first: first.is_some(),
+        shifts,
+    }))
 }
 
 /// What a crew member hasn't heard, oldest question first. Never more than can be
@@ -478,24 +524,34 @@ fn untold(
 fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT a.id, iif(a.closed_at IS NULL, a.reopened_at, a.answered_at),
-             t.prefix || '-' || i.number, a.closed_at IS NULL, s.shift, s.folder, s.worktree, s.run, s.program
-         FROM asks a LEFT JOIN {SHIFTS} s ON s.id = a.session_id
+             t.prefix || '-' || i.number, a.closed_at IS NULL,
+             s.shift, s.folder, s.worktree, s.run, s.program
+         FROM (
+             SELECT id, issue_id, crew_id, session_id, closed_at, reopened_at, answered_at
+             FROM asks WHERE crew_id = ?1 AND told_at IS NULL
+             UNION ALL
+             SELECT a.id, a.issue_id, a.crew_id, w.session_id, a.closed_at, a.reopened_at,
+                 a.answered_at
+             FROM ask_shifts w JOIN asks a ON a.id = w.ask_id
+             WHERE a.crew_id = ?1 AND w.told_at IS NULL
+         ) a
+         LEFT JOIN {SHIFTS} s ON s.id = a.session_id
          JOIN issues i ON i.id = a.issue_id
          JOIN teams t ON t.id = i.team_id
-         WHERE a.crew_id = ?1 AND a.told_at IS NULL
-           AND iif(a.closed_at IS NULL, a.reopened_at, a.answered_at) IS NOT NULL
+         WHERE iif(a.closed_at IS NULL, a.reopened_at, a.answered_at) IS NOT NULL
            AND i.trashed_at IS NULL AND t.trashed_at IS NULL
          ORDER BY a.id"
     ))?;
     let mut news = Vec::new();
     let mut rows = statement.query([crew])?;
     while let Some(r) = rows.next()? {
-        if !recipient.hears(r)? {
+        let ask: i64 = r.get(0)?;
+        if news.last().is_some_and(|last: &News| last.about.ask == ask) || !recipient.hears(r)? {
             continue;
         }
         news.push(News {
             about: NoticeAsk {
-                ask: r.get(0)?,
+                ask,
                 changed_at: r.get(1)?,
             },
             name: r.get(2)?,

@@ -1387,6 +1387,148 @@ fn only_the_run_that_claimed_after_the_backup_hears_the_loss() {
     assert!(hears(&mine).is_none());
 }
 
+#[test]
+fn going_back_keeps_an_earlier_shifts_loss_when_another_shift_later_held_the_issue() {
+    for claimed_by_second in [false, true] {
+        let mut p = place();
+        let id = issue(&p.store, "one");
+        let a = agent(&p.store, p.top.path(), "agent-a");
+        let f1 = p.top.path().join("shift-1");
+        let f2 = p.top.path().join("shift-2");
+        fs::create_dir_all(&f1).unwrap();
+        fs::create_dir_all(&f2).unwrap();
+        let spot_for = |folder: &Path, run: &str| {
+            nonlinear_core::Spot::look_up(&nonlinear_wire::Place {
+                program: "claude".into(),
+                folder: folder.to_owned(),
+                worktree: None,
+                session: Some(run.into()),
+                program_run: None,
+                settings: None,
+            })
+            .unwrap()
+        };
+        let sign_on = |store: &Store, folder: &Path, run: &str| {
+            let on = SignOn {
+                program: "claude".into(),
+                folder: folder.to_owned(),
+                worktree: None,
+                external_id: Some(run.into()),
+                hooked: true,
+                wrapped: false,
+                take_over: true,
+            };
+            let s = spot_for(folder, run);
+            let mut ctx = again(&a);
+            ctx.session = Some(store.sign_on_at(&again(&a), &on, &s).unwrap());
+            (ctx, s)
+        };
+
+        let (s1, spot1) = sign_on(&p.store, &f1, "run-1");
+        p.store.claim(&s1, &id, false, &[]).unwrap();
+        let snapshot = p.store.back_up().unwrap();
+
+        let (s2, spot2) = sign_on(&p.store, &f2, "run-2");
+        if claimed_by_second {
+            p.store.claim(&s2, &id, false, &[]).unwrap();
+        } else {
+            p.store.end_claim(&owner_ctx(), &id, Some(1), None).unwrap();
+        }
+
+        goes_back(&mut p, &snapshot);
+
+        let hears = |s: &nonlinear_core::Spot| p.store.notice_after(1, Some(s), None).unwrap();
+        let lost1 = hears(&spot1).expect("earlier shift from backup still hears it lost the issue");
+        assert!(lost1.line.contains(WENT_BACK), "{lost1:?}");
+
+        if claimed_by_second {
+            let lost2 = hears(&spot2)
+                .expect("later shift that claimed after the backup also hears it lost the issue");
+            assert!(lost2.line.contains(WENT_BACK), "{lost2:?}");
+            p.store.told_in(1, Some(&spot2), &lost2).unwrap();
+            assert!(hears(&spot2).is_none());
+            assert!(hears(&spot1).is_some());
+        } else {
+            assert!(hears(&spot2).is_none());
+        }
+        p.store.told_in(1, Some(&spot1), &lost1).unwrap();
+        assert!(hears(&spot1).is_none());
+    }
+}
+
+#[test]
+fn nothing_is_told_while_going_back_to_a_backup() {
+    let mut p = place();
+    let one_id = issue(&p.store, "one");
+    let two_id = issue(&p.store, "two");
+    let a = agent(&p.store, p.top.path(), "agent-a");
+    let ask = p
+        .store
+        .ask(
+            &again(&a),
+            nonlinear_core::NewAsk {
+                issue: two_id.clone(),
+                question: "Which one?".into(),
+                choices: Vec::new(),
+                pick: None,
+                reason: None,
+                meanwhile: None,
+            },
+        )
+        .unwrap();
+    let snapshot = p.store.back_up().unwrap();
+
+    // Everything below happens after the backup, so going back will take it away again.
+    p.store
+        .end_claim(&owner_ctx(), &one_id, Some(1), None)
+        .unwrap();
+    p.store.answer(&owner_ctx(), ask, "The first.").unwrap();
+    p.store
+        .stuck(&again(&a), &two_id, Some("Waiting."))
+        .unwrap();
+
+    let s = spot(&p, 1, None);
+    let saw_during = std::cell::Cell::new(false);
+    let ready = p
+        .store
+        .get_ready_to_go_back_with(&snapshot.dir, |step| {
+            if step == Step::Copied {
+                saw_during.set(true);
+                assert_eq!(p.store.notice_to_send(1, Some(&s), None).unwrap(), None);
+                assert_eq!(p.store.notice_after(1, Some(&s), None).unwrap(), None);
+                assert_eq!(p.store.worth_a_notice(0, 10).unwrap(), []);
+            }
+        })
+        .unwrap();
+    assert!(saw_during.get());
+    assert_eq!(
+        one::<i64>(&p.store, "SELECT given FROM claims WHERE ended_at IS NULL"),
+        0
+    );
+
+    // If going back is given up, the notices come through again.
+    ready.give_up();
+    let after_abort = p.store.notice_after(1, Some(&s), None).unwrap().unwrap();
+    assert!(after_abort.line.contains(&one_id), "{after_abort:?}");
+    assert!(after_abort.line.contains(&two_id), "{after_abort:?}");
+    assert!(!p.store.worth_a_notice(0, 10).unwrap().is_empty());
+
+    // Going all the way back leaves the unheard assignment unheard.
+    let ready = p
+        .store
+        .get_ready_to_go_back_with(&snapshot.dir, |step| {
+            if step == Step::Copied {
+                assert_eq!(p.store.notice_to_send(1, Some(&s), None).unwrap(), None);
+            }
+        })
+        .unwrap();
+    p.close();
+    go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    p.store.after_going_back().unwrap();
+    assert_eq!(p.store.notice_after(1, Some(&s), None).unwrap(), None);
+}
+
 /// What Nonlinear can't tell an agent, the owner has to: an issue that the backup doesn't
 /// have, or an agent that it doesn't have. The notice names them.
 #[test]

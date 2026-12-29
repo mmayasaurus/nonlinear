@@ -121,6 +121,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     });
     let tx = &Tx { call, ..*tx };
     let step: Vec<i64> = verdict.ways.iter().map(|(id, _)| *id).collect();
+    let checks_before = inbox::to_check(tx.conn, false)?;
     let marks = Marks::of(tx.conn, &step)?;
     let since = RefCell::default();
     let mut said = Told::default();
@@ -319,7 +320,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let events = events_of_step(tx.conn, at)?;
     // What the owner was told about it isn't so any more, or is so again.
     if let Some(call) = tx.call {
-        inbox::count_anew(tx, call.step)?;
+        inbox::count_anew(tx, call.step, &checks_before)?;
     }
     let message = match events.as_slice() {
         [] if said.level_stays.is_empty() => {

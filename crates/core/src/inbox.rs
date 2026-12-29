@@ -272,7 +272,7 @@ fn is_taken_back(conn: &Connection, step: i64) -> Result<bool, CoreError> {
 /// back, and so on down to what somebody did first. A line about what was taken back
 /// isn't shown, and comes back when that is done again. A wait that one of these steps
 /// ended is open again while that step is taken back.
-pub(crate) fn count_anew(tx: &Tx, step: i64) -> Result<(), CoreError> {
+pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<(), CoreError> {
     let (mut events, mut issues) = (BTreeSet::new(), BTreeSet::new());
     let mut next = Some(step);
     let mut seen = BTreeSet::new();
@@ -329,8 +329,6 @@ pub(crate) fn count_anew(tx: &Tx, step: i64) -> Result<(), CoreError> {
                 .execute("UPDATE inbox SET count = 0 WHERE id = ?1", [line])?,
         };
     }
-    // A check can be hidden by the trash or a claim when its rule is taken back.
-    let checks = serde_json::to_string(&to_check(tx.conn, false)?)?;
     // What is done again ends the wait by itself, like the first time.
     for step in seen {
         if !is_taken_back(tx.conn, step)? {
@@ -340,18 +338,64 @@ pub(crate) fn count_anew(tx: &Tx, step: i64) -> Result<(), CoreError> {
         // today, and the old one stays what it was.
         tx.conn.execute(
             "UPDATE inbox SET done_at = NULL, done_step = NULL
-             WHERE done_step = ?1
-               AND (kind <> 'needs_your_check' OR issue_id IN (SELECT value FROM json_each(?2)))
+             WHERE done_step = ?1 AND kind <> 'needs_your_check'
                AND NOT EXISTS(
                  SELECT 1 FROM inbox newer
                  WHERE newer.whose = inbox.whose
                    AND newer.issue_id IS inbox.issue_id AND newer.ask_id IS inbox.ask_id
                    AND newer.kind = inbox.kind AND newer.id > inbox.id AND newer.count > 0
                    AND newer.done_at IS NULL)",
-            params![step, checks],
+            [step],
         )?;
     }
+    // A check can be hidden by the trash or a claim when its rule is taken back, and a wait
+    // can be closed by a redo or by several overlapping changes undone in any order.
+    let checks = to_check(tx.conn, false)?;
+    if !checks.is_empty() {
+        let mut statement = tx.conn.prepare(
+            "SELECT b.id, b.issue_id, b.done_step
+             FROM inbox b
+             WHERE b.kind = 'needs_your_check' AND b.count > 0 AND b.done_at IS NOT NULL
+               AND b.issue_id IN (SELECT value FROM json_each(?1))
+               AND NOT EXISTS(
+                 SELECT 1 FROM inbox newer
+                 WHERE newer.whose = b.whose AND newer.issue_id = b.issue_id
+                   AND newer.kind = 'needs_your_check' AND newer.id > b.id AND newer.count > 0)",
+        )?;
+        let closed: Vec<(i64, i64, Option<i64>)> = statement
+            .query_map([serde_json::to_string(&checks)?], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        for (line, issue, done_step) in closed {
+            let Some(done_step) = done_step else {
+                continue;
+            };
+            let came_back = checks_before.binary_search(&issue).is_err()
+                && can_undo_ending(tx.conn, done_step)?;
+            if is_taken_back(tx.conn, done_step)? || came_back {
+                tx.conn.execute(
+                    "UPDATE inbox SET done_at = NULL, done_step = NULL WHERE id = ?1",
+                    [line],
+                )?;
+            }
+        }
+    }
     Ok(())
+}
+
+/// Whether the step that ended a check's wait was one the owner can take back (not a verdict,
+/// an import, or a merged pull request).
+fn can_undo_ending(conn: &Connection, step: i64) -> Result<bool, CoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT op IN ('edit', 'move_to_team', 'place', 'set_status', 'undo')
+             FROM events WHERE id = ?1",
+            [step],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(false))
 }
 
 // ---- Reading ----
@@ -470,7 +514,7 @@ fn beginning(text: String) -> String {
 
 /// Finished work that only the owner can accept, oldest first. For the owner, leave
 /// out what's in the trash and what somebody is already checking.
-fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>, CoreError> {
+pub(crate) fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>, CoreError> {
     // From the few statuses of that kind, so that only what waits there is read.
     let mut statement = conn.prepare(&format!(
         "SELECT i.id, i.proof_level, t.proof_rules, i.type, t.agents_check, {WAITING_PASS} IS NOT NULL
@@ -653,7 +697,10 @@ impl Store {
     /// oldest first: of the kinds that the owner wants one for, unread, and still so.
     pub fn worth_a_notice(&self, after: i64, limit: u32) -> Result<Vec<WorthNotice>, CoreError> {
         at_once(limit as usize, "notices")?;
-        self.read(|conn| {
+        if self.is_going_back() {
+            return Ok(Vec::new());
+        }
+        let notices = self.read(|conn| {
             let kinds = mac_notice_kinds(conn)?;
             // Check before the limit, or an old check can crowd out a later notice.
             let checks = if kinds.contains(&InboxKind::NeedsYourCheck) {
@@ -685,6 +732,11 @@ impl Store {
                 });
             }
             Ok(notices)
+        })?;
+        Ok(if self.is_going_back() {
+            Vec::new()
+        } else {
+            notices
         })
     }
 }

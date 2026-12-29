@@ -13,6 +13,7 @@ use nonlinear_core::{
     Clock, CoreError, Flag, InboxFilter, InboxKind, InboxLine, NewAsk, Numbers, Part, ReadLines,
     Rows, SignOn, TrashKind, Trouble,
 };
+use proptest::prelude::*;
 use serde_json::json;
 
 const HAPPENED: InboxFilter = InboxFilter::Happened;
@@ -1832,4 +1833,385 @@ fn only_work_that_still_needs_the_owners_check_is_worth_a_notice() {
     );
     stuck(&b, &a, &b.issue("Two"), "Why.");
     assert_eq!(worth()[0].kind, InboxKind::Stuck);
+}
+
+#[test]
+fn a_restored_check_reopens_after_undo_redo_and_undo_of_the_first_step() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    the_owner_checks(&b);
+    finishes(&b, &a, &id, "Ready.");
+
+    let todo = status(&b, "TST", "todo");
+    let moved = drag(&b, &id, todo, None).unwrap()[0];
+    let undone = b.store.undo(&owner_ctx(), moved, None).unwrap().events[0];
+    let _redone = b.store.undo(&owner_ctx(), undone, None).unwrap().events[0];
+    // Undoing the original history line after a redo leaves the issue waiting again.
+    b.store.undo(&owner_ctx(), moved, None).unwrap();
+
+    assert_eq!(numbers(&b).0, 1);
+    assert_eq!(lines(&b, EVERYTHING)[0].done_at, None);
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap().len(), 1);
+}
+
+#[test]
+fn a_restored_check_reopens_when_overlapping_endings_are_undone_in_any_order() {
+    use common::edits::{change_it, set};
+    use nonlinear_core::{Field, What};
+
+    // Path B: two overlapping closing steps undone in opposite order.
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    the_owner_checks(&b);
+    finishes(&b, &a, &id, "Ready.");
+    let rule = change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::AgentsCheck,
+        json!(false),
+        json!(true),
+    )
+    .unwrap()[0];
+    let moved = drag(&b, &id, status(&b, "TST", "todo"), None).unwrap()[0];
+    b.store.undo(&owner_ctx(), rule, None).unwrap();
+    assert_eq!(numbers(&b).0, 0);
+    b.store.undo(&owner_ctx(), moved, None).unwrap();
+    assert_eq!(numbers(&b).0, 1);
+    assert_eq!(lines(&b, EVERYTHING)[0].done_at, None);
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap().len(), 1);
+
+    // Path C: two independent reasons to wait; removing the second closes the line,
+    // then undoing the first brings the wait back.
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("Two");
+    the_owner_checks(&b);
+    set(&b, &id, Field::ProofLevel, json!(null), json!("owner")).unwrap();
+    finishes(&b, &a, &id, "Ready.");
+    let rule = change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::AgentsCheck,
+        json!(false),
+        json!(true),
+    )
+    .unwrap()[0];
+    assert_eq!(lines(&b, EVERYTHING)[0].done_at, None);
+    set(&b, &id, Field::ProofLevel, json!("owner"), json!(null)).unwrap();
+    assert!(lines(&b, EVERYTHING)[0].done_at.is_some());
+    b.store.undo(&owner_ctx(), rule, None).unwrap();
+    assert_eq!(numbers(&b).0, 1);
+    assert_eq!(lines(&b, EVERYTHING)[0].done_at, None);
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap().len(), 1);
+}
+
+// ---- Random walk of waiting checks across every ending and undo/redo order ----
+
+#[derive(Debug, Clone, Copy)]
+enum WaitAction {
+    /// End (or undo/redo) a check wait via one of the slots; `original` chooses the first
+    /// history line of that decision rather than the latest one.
+    Turn { slot: usize, original: bool },
+}
+
+fn inbox_wait_walk(actions: &[WaitAction]) {
+    use common::edits::{change_it, set};
+    use nonlinear_core::{Field, What};
+
+    let b = Bench::quick();
+    let try_undo = |event: i64| match b.store.undo(&owner_ctx(), event, None) {
+        Err(CoreError::ChangedSince { shown, .. }) => {
+            b.store.undo(&owner_ctx(), event, Some(&shown))
+        }
+        other => other,
+    };
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    b.store.add_team(&owner_ctx(), "VRD", "Verdict").unwrap();
+    seed(
+        &b,
+        "seed",
+        r#"UPDATE teams SET agents_check = 0, proof_rules = '{"*":"agent","review":"owner"}'
+             WHERE prefix = 'TST';
+           UPDATE teams SET agents_check = 1, proof_rules = '{"*":"agent"}'
+             WHERE prefix IN ('OTH', 'VRD');
+           UPDATE sessions SET external_id = 'shared';"#,
+    );
+
+    // Issue 0: TST, "I want to see it" label (proof_level = owner) + agents_check = false.
+    let i0 = b.issue("Labelled");
+    b.store
+        .add_label(&owner_ctx(), &i0, "I want to see it")
+        .unwrap();
+    finishes(&b, &a, &i0, "Built 0.");
+
+    // Issue 1: TST, explicit proof_level = owner + type = review + agents_check = false.
+    let mut n1 = new_issue("Typed with level");
+    n1.kind = Some("review".into());
+    let i1 = create(&b, n1);
+    set(&b, &i1, Field::ProofLevel, json!(null), json!("owner")).unwrap();
+    finishes(&b, &a, &i1, "Built 1.");
+
+    // Issue 2: TST, type = review + agents_check = false.
+    let mut n2 = new_issue("Typed only");
+    n2.kind = Some("review".into());
+    let i2 = create(&b, n2);
+    finishes(&b, &a, &i2, "Built 2.");
+
+    // Issue 3: VRD, same-run check.pass (Way::Verdict) where agents_check = true.
+    let mut n3 = new_issue("Same-run pass");
+    n3.team = Some("VRD".into());
+    let i3 = create(&b, n3);
+    finishes(&b, &a, &i3, "Built 3.");
+    b.store.claim(&z.ctx(), &i3, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &i3, true, "Checked 3.").unwrap();
+    let verdict_event = newest_event(&b);
+
+    let db_ids: Vec<i64> = b
+        .store
+        .read(|c| {
+            let mut s = c.prepare("SELECT id FROM issues ORDER BY id")?;
+            Ok(s.query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<_>, _>>()?)
+        })
+        .unwrap();
+    let current_id = |idx: usize| -> (String, String, bool) {
+        b.store
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT t.prefix || '-' || i.number, t.prefix, i.trashed_at IS NOT NULL
+                     FROM issues i JOIN teams t ON t.id = i.team_id WHERE i.id = ?1",
+                    [db_ids[idx]],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )?)
+            })
+            .unwrap()
+    };
+
+    let check_invariant = |step_label: &str| {
+        let mut open_lines: Vec<String> = lines(&b, EVERYTHING)
+            .into_iter()
+            .filter(|l| l.kind == InboxKind::NeedsYourCheck && l.done_at.is_none())
+            .map(|l| l.issue.unwrap())
+            .collect();
+        let raw_len = open_lines.len();
+        open_lines.sort();
+        open_lines.dedup();
+        assert_eq!(
+            open_lines.len(),
+            raw_len,
+            "duplicate open needs_your_check line {step_label}: {open_lines:?}"
+        );
+
+        let mut waiting_checks: Vec<String> = b
+            .store
+            .waiting()
+            .unwrap()
+            .checks
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
+        waiting_checks.sort();
+        assert_eq!(
+            open_lines, waiting_checks,
+            "open lines vs waiting checks {step_label}"
+        );
+        assert_eq!(
+            numbers(&b).0,
+            u32::try_from(waiting_checks.len()).unwrap(),
+            "waiting count {step_label}"
+        );
+
+        let mut worth: Vec<String> = b
+            .store
+            .worth_a_notice(0, 100)
+            .unwrap()
+            .into_iter()
+            .filter(|n| n.kind == InboxKind::NeedsYourCheck)
+            .map(|n| n.issue.unwrap())
+            .collect();
+        worth.sort();
+        assert_eq!(worth, waiting_checks, "worth_a_notice {step_label}");
+    };
+
+    // 14 undoable slots covering every way a check wait can end (plus trashing and same-run pass).
+    const SLOTS: usize = 14;
+    let mut first = [None; SLOTS];
+    let mut latest = [None; SLOTS];
+    // Slot 13 is the same-run check.pass verdict on Issue 3.
+    first[13] = Some(verdict_event);
+    latest[13] = Some(verdict_event);
+
+    check_invariant("at start");
+
+    for (step, action) in actions.iter().enumerate() {
+        let WaitAction::Turn { slot, original } = *action;
+        let slot = slot % SLOTS;
+        if let (Some(orig), Some(last)) = (first[slot], latest[slot]) {
+            let preferred = if original { orig } else { last };
+            let fallback = if original { last } else { orig };
+            let outcome = match try_undo(preferred) {
+                Ok(done) => Ok(done),
+                Err(CoreError::Invalid(_)) if preferred != fallback => try_undo(fallback),
+                other => other,
+            };
+            if let Ok(done) = outcome
+                && let Some(&ev) = done.events.first()
+            {
+                latest[slot] = Some(ev);
+            }
+        } else {
+            let made: Option<i64> = match slot {
+                // 0: team agents_check false -> true
+                0 => change_it(
+                    &b,
+                    What::Team("TST".into()),
+                    Field::AgentsCheck,
+                    json!(false),
+                    json!(true),
+                )
+                .ok()
+                .and_then(|e| e.first().copied()),
+                // 1: team proof_rules review:owner -> agent
+                1 => change_it(
+                    &b,
+                    What::Team("TST".into()),
+                    Field::ProofRules,
+                    json!({"*": "agent", "review": "owner"}),
+                    json!({"*": "agent"}),
+                )
+                .ok()
+                .and_then(|e| e.first().copied()),
+                // 2: remove "I want to see it" on Issue 0
+                2 => {
+                    let (id, _, gone) = current_id(0);
+                    if gone {
+                        None
+                    } else {
+                        set(
+                            &b,
+                            &id,
+                            Field::Labels,
+                            json!(null),
+                            json!({"remove": ["I want to see it"]}),
+                        )
+                        .ok()
+                        .and_then(|e| e.first().copied())
+                    }
+                }
+                // 3: clear proof_level on Issue 1
+                3 => {
+                    let (id, _, gone) = current_id(1);
+                    if gone {
+                        None
+                    } else {
+                        set(&b, &id, Field::ProofLevel, json!("owner"), json!(null))
+                            .ok()
+                            .and_then(|e| e.first().copied())
+                    }
+                }
+                // 4: change type review -> feature on Issue 1
+                4 => {
+                    let (id, _, gone) = current_id(1);
+                    if gone {
+                        None
+                    } else {
+                        set(&b, &id, Field::Type, json!("review"), json!("feature"))
+                            .ok()
+                            .and_then(|e| e.first().copied())
+                    }
+                }
+                // 5: change type review -> feature on Issue 2
+                5 => {
+                    let (id, _, gone) = current_id(2);
+                    if gone {
+                        None
+                    } else {
+                        set(&b, &id, Field::Type, json!("review"), json!("feature"))
+                            .ok()
+                            .and_then(|e| e.first().copied())
+                    }
+                }
+                // 6..=9: drag Issues 0..=3 to todo
+                6..=9 => {
+                    let idx = slot - 6;
+                    let (id, team, gone) = current_id(idx);
+                    if gone {
+                        None
+                    } else {
+                        drag(&b, &id, status(&b, &team, "todo"), None)
+                            .ok()
+                            .and_then(|e| e.first().copied())
+                    }
+                }
+                // 10: set Issue 2 status to done
+                10 => {
+                    let (id, _, gone) = current_id(2);
+                    if gone {
+                        None
+                    } else {
+                        let before = newest_event(&b);
+                        b.store
+                            .set_status(&owner_ctx(), &id, "done")
+                            .ok()
+                            .and_then(|()| (newest_event(&b) > before).then_some(before + 1))
+                    }
+                }
+                // 11: move Issue 2 to OTH (where agents check)
+                11 => {
+                    let (id, team, gone) = current_id(2);
+                    if gone || team == "OTH" {
+                        None
+                    } else {
+                        let ids = [id];
+                        b.store
+                            .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+                            .ok()
+                            .and_then(|m| m.events.first().copied())
+                    }
+                }
+                // 12: trash Issue 0
+                12 => {
+                    let (id, _, gone) = current_id(0);
+                    if gone {
+                        None
+                    } else {
+                        let before = newest_event(&b);
+                        trash(&b, TrashKind::Issue, &id);
+                        (newest_event(&b) > before).then_some(before + 1)
+                    }
+                }
+                _ => None,
+            };
+            if let Some(ev) = made {
+                first[slot] = Some(ev);
+                latest[slot] = Some(ev);
+            }
+        }
+        check_invariant(&format!("after step {step}: {action:?}"));
+    }
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: std::env::var("PROPTEST_CASES")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(30),
+        failure_persistence: None,
+        ..proptest::test_runner::Config::default()
+    })]
+
+    #[test]
+    fn waiting_check_lines_match_waiting_issues_through_every_ending_and_undo_order(
+        actions in proptest::collection::vec(
+            (0..14usize, proptest::bool::ANY)
+                .prop_map(|(slot, original)| WaitAction::Turn { slot, original }),
+            10..35,
+        )
+    ) {
+        inbox_wait_walk(&actions);
+    }
 }

@@ -2140,3 +2140,28 @@ fn the_drafts_that_changed_are_named() {
     assert!(everything.too_many && everything.drafts.is_empty());
     assert!(everything.parts.contains(&Part::Drafts));
 }
+
+#[test]
+fn check_fail_names_the_inbox() {
+    let b = Bench::quick();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let id = b.issue("One");
+    claim(&b, &a, &id);
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    claim(&b, &z, &id);
+    b.store.check(&z.ctx(), &id, false, "Not yet.").unwrap();
+
+    let (event, kind): (i64, String) = b
+        .store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT id, kind FROM events ORDER BY id DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(kind, "check.fail");
+    let changes = b.store.changes_since(event - 1).unwrap();
+    assert!(changes.parts.contains(&Part::Inbox), "{changes:?}");
+}

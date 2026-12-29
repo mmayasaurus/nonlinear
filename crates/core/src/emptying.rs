@@ -711,6 +711,11 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Issue,
+        "DELETE FROM ask_shifts WHERE ask_id IN (
+             SELECT id FROM asks WHERE issue_id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Issue,
         "UPDATE asks SET question = '', choices = '[]', pick = NULL, reason = NULL,
              meanwhile = NULL, answer = iif(answer IS NULL, NULL, ''),
              told_at = coalesce(told_at, :now), closed_at = coalesce(closed_at, :now)

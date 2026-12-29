@@ -91,7 +91,7 @@ impl Store {
         };
         // Before the change, which makes everyone else wait.
         let choices = fits(&new).and_then(|()| clean_choices(&new.choices));
-        self.write(ctx, "ask", &new, |tx| {
+        let id = self.write(ctx, "ask", &new, |tx| {
             let choices = choices?;
             let issue = find_to_change(tx, &new.issue)?;
             if new.question.trim().is_empty() {
@@ -147,7 +147,45 @@ impl Store {
             )?;
             inbox::tell(tx, InboxKind::Asked, About::issue(issue.id).ask(id))?;
             Ok(id)
-        })
+        })?;
+        // A later shift that asks the same open question again hears its answer too,
+        // while leaving the earlier shift's own delivery intact.
+        if let Some(session) = ctx.session.as_deref()
+            && !self.is_going_back()
+        {
+            let needs = self.read(|conn| {
+                Ok(conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM asks
+                     WHERE id = ?1 AND crew_id = ?2 AND closed_at IS NULL
+                       AND session_id IS NOT ?3
+                       AND NOT EXISTS(
+                           SELECT 1 FROM ask_shifts WHERE ask_id = ?1 AND session_id = ?3))",
+                    params![id, crew, session],
+                    |r| r.get::<_, bool>(0),
+                )?)
+            })?;
+            if needs {
+                self.without_history(|tx| {
+                    let filled = tx.conn.execute(
+                        "UPDATE asks SET session_id = ?1
+                         WHERE id = ?2 AND crew_id = ?3 AND closed_at IS NULL
+                           AND session_id IS NULL",
+                        params![session, id, crew],
+                    )?;
+                    if filled == 0 {
+                        tx.conn.execute(
+                            "INSERT OR IGNORE INTO ask_shifts(ask_id, session_id)
+                             SELECT id, ?1 FROM asks
+                             WHERE id = ?2 AND crew_id = ?3 AND closed_at IS NULL
+                               AND session_id IS NOT ?1",
+                            params![session, id, crew],
+                        )?;
+                    }
+                    Ok(())
+                })?;
+            }
+        }
+        Ok(id)
     }
 
     /// The questions that wait for an answer, oldest first.
@@ -194,6 +232,10 @@ impl Store {
                      closed_at = ?2, told_at = NULL, decision_id = ?3, closed_itself = 0
                  WHERE id = ?4",
                 params![answer, at, decision, ask],
+            )?;
+            tx.conn.execute(
+                "UPDATE ask_shifts SET told_at = NULL WHERE ask_id = ?1",
+                [ask],
             )?;
             inbox::question_is_over(tx, ask)?;
             record(
@@ -265,14 +307,32 @@ impl Store {
                 None => None,
             };
             let answer = words.unwrap_or(ANSWERED_IN_CHAT);
-            // An asker that passes it on itself has heard it.
-            let told = (question.crew == Some(crew)).then_some(tx.now);
+            // An asker shift that passes it on itself has heard it; any other shift that
+            // asked the same question still needs to hear.
+            let same_crew = question.crew == Some(crew);
             let at = question.change_time(tx.now);
             tx.conn.execute(
                 "UPDATE asks SET answer = ?1, answered_at = ?2, reported_by = ?3,
-                     closed_at = ?2, told_at = ?4, decision_id = ?5
-                 WHERE id = ?6",
-                params![answer, at, crew, told, decision, ask],
+                     closed_at = ?2,
+                     told_at = iif(?4 AND (?5 IS NULL OR session_id IS ?5), ?6, NULL),
+                     decision_id = ?7
+                 WHERE id = ?8",
+                params![
+                    answer,
+                    at,
+                    crew,
+                    same_crew,
+                    tx.ctx.session,
+                    tx.now,
+                    decision,
+                    ask
+                ],
+            )?;
+            tx.conn.execute(
+                "UPDATE ask_shifts
+                 SET told_at = iif(?1 AND (?2 IS NULL OR session_id = ?2), ?3, NULL)
+                 WHERE ask_id = ?4",
+                params![same_crew, tx.ctx.session, tx.now, ask],
             )?;
             record(
                 tx,
@@ -319,6 +379,10 @@ impl Store {
                      closed_at = NULL, told_at = NULL, decision_id = NULL, reopened_at = ?1
                  WHERE id = ?2",
                 [question.change_time(tx.now), ask],
+            )?;
+            tx.conn.execute(
+                "UPDATE ask_shifts SET told_at = NULL WHERE ask_id = ?1",
+                [ask],
             )?;
             inbox::question_waits_again(tx, ask)?;
             record(
@@ -612,10 +676,21 @@ fn find(tx: &Tx, ask: i64) -> Result<Question, CoreError> {
         .query_row(
             "SELECT issue_id, crew_id, question, answer, reported_by, decision_id,
                  closed_at IS NULL,
-                 closed_at IS NULL AND reopened_at IS NOT NULL AND told_at IS NULL,
+                 closed_at IS NULL AND reopened_at IS NOT NULL AND (
+                     CASE
+                         WHEN ?2 IS NOT NULL AND session_id = ?2 THEN told_at IS NULL
+                         WHEN ?2 IS NOT NULL AND EXISTS(
+                             SELECT 1 FROM ask_shifts WHERE ask_id = asks.id AND session_id = ?2)
+                             THEN EXISTS(
+                                 SELECT 1 FROM ask_shifts
+                                 WHERE ask_id = asks.id AND session_id = ?2 AND told_at IS NULL)
+                         ELSE told_at IS NULL AND NOT EXISTS(
+                             SELECT 1 FROM ask_shifts
+                             WHERE ask_id = asks.id AND told_at IS NOT NULL)
+                     END),
                  max(coalesce(answered_at, 0), coalesce(reopened_at, 0)), choices
              FROM asks WHERE id = ?1",
-            [ask],
+            params![ask, tx.ctx.session],
             |r| {
                 let question = Question {
                     id: ask,

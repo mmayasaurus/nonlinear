@@ -124,12 +124,14 @@ enum Others {
 /// one, always counts as changed. Nothing if the kind isn't known.
 fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
-        "link.add" | "import.page" | "attachment.add" | "check.fail" | "claim.override"
-        | "comment.add" | "handoff.add" | "issue.area" | "issue.description"
-        | "issue.done_means" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order"
-        | "issue.owners" | "issue.priority" | "issue.project" | "issue.relate" | "issue.title"
+        "link.add" | "import.page" | "attachment.add" | "claim.override" | "comment.add"
+        | "handoff.add" | "issue.area" | "issue.description" | "issue.done_means"
+        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
+        | "issue.priority" | "issue.project" | "issue.relate" | "issue.title"
         | "issue.unrelate" | "proof.add" => (&[], Others::None),
-        "check.pass" | "check.wait" | "pull.change" | "pull.new" => (&[Part::Inbox], Others::None),
+        "check.fail" | "check.pass" | "check.wait" | "pull.change" | "pull.new" => {
+            (&[Part::Inbox], Others::None)
+        }
         // What a line of the inbox says, and whether only the owner can accept the work: a
         // label can say that too.
         "comment.body" | "issue.label" | "issue.proof_level" | "issue.stuck" | "issue.type" => {

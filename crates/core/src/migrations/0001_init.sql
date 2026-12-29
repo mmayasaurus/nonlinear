@@ -159,6 +159,11 @@ CREATE INDEX asks_by_issue ON asks(issue_id);                 -- also looked up 
 CREATE INDEX asks_open ON asks(closed_at) WHERE closed_at IS NULL;  -- what lists the open ones
 CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every reply looks up
 CREATE INDEX asks_closed ON asks(closed_at) WHERE closed_at IS NOT NULL;  -- what was answered lately
+-- Later shifts of the same agent that asked an already-open question, so each hears its answer.
+CREATE TABLE ask_shifts(ask_id INTEGER NOT NULL REFERENCES asks,
+  session_id TEXT NOT NULL REFERENCES sessions, told_at INTEGER,
+  PRIMARY KEY(ask_id, session_id)) STRICT, WITHOUT ROWID;
+CREATE INDEX ask_shifts_untold ON ask_shifts(ask_id) WHERE told_at IS NULL;
 CREATE TABLE brain(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER REFERENCES teams, project_id INTEGER REFERENCES projects,
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
   at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT,

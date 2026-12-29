@@ -1,9 +1,9 @@
 //! Telling an agent what its questions have come to.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::sync::Barrier;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier};
 use std::thread;
-use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{NewAsk, NewIssue, Notice, NoticeNews, SignOn, ToTrash, TrashId, TrashKind};
@@ -592,25 +592,42 @@ fn what_every_answer_looks_up_stays_quick_on_an_issue_with_many_comments() {
         hears(&b, &a).unwrap(),
         "The owner commented on TST-1. Run `non comments TST-1`."
     );
-    // The best of a few, because whatever else this computer does takes time too.
-    let quick = |news: usize| {
-        let took = (0..5).map(|_| {
-            let since = Instant::now();
-            let notice = due(&b, &a);
-            let took = since.elapsed();
-            assert_eq!(notice.map_or(0, |notice| notice.news.len()), news);
-            took
-        });
-        let took: Vec<Duration> = took.collect();
-        assert!(
-            took.iter().min().unwrap() < &Duration::from_millis(10),
-            "{took:?}"
-        );
+    // Count SQLite virtual-machine steps instead of wall-clock time, so a busy computer never
+    // makes this fail. Scanning 100,000 comments would take hundreds of thousands of steps.
+    let work = |news: usize| {
+        let steps = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&steps);
+        b.store
+            .with_reader(|c| {
+                c.progress_handler(
+                    1,
+                    Some(move || {
+                        count.fetch_add(1, Ordering::Relaxed);
+                        false
+                    }),
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let notice = due(&b, &a);
+        b.store
+            .with_reader(|c| {
+                c.progress_handler(0, None::<fn() -> bool>)?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(notice.map_or(0, |notice| notice.news.len()), news);
+        steps.load(Ordering::Relaxed)
     };
     // Most of the time nothing is new, and then nothing of the long talk is read.
-    quick(0);
+    let none = work(0);
+    assert!(none < 5_000, "scanned too much with nothing new: {none}");
     owner_comments(&b, "TST-1", "One more.");
-    quick(1);
+    let one_more = work(1);
+    assert!(
+        one_more < 5_000,
+        "scanned too much with one new comment: {one_more}"
+    );
 }
 
 #[test]
@@ -1011,4 +1028,302 @@ fn only_the_assignments_noted_as_sent_go_in_the_answer() {
     let next = b.store.notice_to_send(a.id, None, None).unwrap().unwrap();
     assert_eq!(next.news[0].claim, 2);
     assert_eq!(one::<i64>(&b, "SELECT given FROM claims WHERE id = 2"), 2);
+}
+
+#[test]
+fn a_question_asked_again_by_a_later_shift_reaches_the_shift_there_now() {
+    use nonlinear_core::{Actor, Ctx, Spot};
+    use nonlinear_wire::Place;
+    use std::fs;
+    use uuid::Uuid;
+
+    let b = Bench::quick();
+    b.issue("one");
+    let a = b.agent("agent-a", "one");
+    let f1 = b.dir.path().join("first");
+    let f2 = b.dir.path().join("second");
+    fs::create_dir_all(&f1).unwrap();
+    fs::create_dir_all(&f2).unwrap();
+
+    let spot_of = |folder: &std::path::Path, run: Option<&str>| {
+        Spot::look_up(&Place {
+            program: "claude".into(),
+            folder: folder.to_owned(),
+            worktree: None,
+            session: run.map(str::to_owned),
+            program_run: None,
+            settings: None,
+        })
+        .unwrap()
+    };
+    let sign_on = |folder: &std::path::Path, run: Option<&str>, take_over: bool| {
+        let on = SignOn {
+            program: "claude".into(),
+            folder: folder.to_owned(),
+            worktree: None,
+            external_id: run.map(str::to_owned),
+            hooked: true,
+            wrapped: false,
+            take_over,
+        };
+        let spot = spot_of(folder, run);
+        let ctx = Ctx {
+            actor: Actor::Crew(a.id),
+            session: None,
+            request_id: Some(Uuid::new_v4()),
+        };
+        let session = b.store.sign_on_at(&ctx, &on, &spot).unwrap();
+        (
+            Ctx {
+                actor: Actor::Crew(a.id),
+                session: Some(session),
+                request_id: Some(Uuid::new_v4()),
+            },
+            spot,
+        )
+    };
+    let new_q = || NewAsk {
+        issue: "TST-1".into(),
+        question: "Use JSON or TOML?".into(),
+        choices: Vec::new(),
+        pick: None,
+        reason: None,
+        meanwhile: None,
+    };
+
+    let (s1, _spot1) = sign_on(&f1, Some("run-1"), true);
+    let first = b.store.ask(&s1, new_q()).unwrap();
+    let off = Ctx {
+        request_id: Some(Uuid::new_v4()),
+        ..s1
+    };
+    b.store.sign_off(&off).unwrap();
+
+    let (s2, spot2) = sign_on(&f2, Some("run-2"), false);
+    assert_eq!(b.store.ask(&s2, new_q()).unwrap(), first);
+
+    owner_says(&b, first, "JSON");
+    let heard = b
+        .store
+        .notice_after(a.id, Some(&spot2), None)
+        .unwrap()
+        .expect("the shift there now hears the answer");
+    assert_eq!(heard.line, HEARD);
+    b.store.told_in(a.id, Some(&spot2), &heard).unwrap();
+    assert_eq!(
+        b.store.notice_after(a.id, Some(&spot2), None).unwrap(),
+        None
+    );
+
+    // Reopening after a rejected report also reaches the later shift, and once confirmed it
+    // can pass on the real answer even though the earlier shift is gone.
+    let again_q = || NewAsk {
+        issue: "TST-1".into(),
+        question: "Keep both?".into(),
+        choices: Vec::new(),
+        pick: None,
+        reason: None,
+        meanwhile: None,
+    };
+    let (s3, _spot3) = sign_on(&f1, Some("run-3"), true);
+    let second = b.store.ask(&s3, again_q()).unwrap();
+    let off3 = Ctx {
+        request_id: Some(Uuid::new_v4()),
+        ..s3
+    };
+    b.store.sign_off(&off3).unwrap();
+    let (s4, spot4) = sign_on(&f2, Some("run-4"), false);
+    assert_eq!(b.store.ask(&s4, again_q()).unwrap(), second);
+    let rep = Ctx {
+        request_id: Some(Uuid::new_v4()),
+        ..s4.clone()
+    };
+    b.store
+        .report_answer(&rep, &second.to_string(), Some("Yes"))
+        .unwrap();
+    assert_eq!(
+        b.store.notice_after(a.id, Some(&spot4), None).unwrap(),
+        None
+    );
+    rejects(&b, second);
+    let reopened = b
+        .store
+        .notice_after(a.id, Some(&spot4), None)
+        .unwrap()
+        .expect("the shift there now hears the reopening");
+    assert!(
+        reopened.line.starts_with("Open again: TST-1."),
+        "{reopened:?}"
+    );
+    let rep2 = Ctx {
+        request_id: Some(Uuid::new_v4()),
+        ..s4.clone()
+    };
+    assert!(
+        b.store
+            .report_answer(&rep2, &second.to_string(), Some("No"))
+            .is_err()
+    );
+    b.store.told_in(a.id, Some(&spot4), &reopened).unwrap();
+    assert_eq!(
+        b.store.notice_after(a.id, Some(&spot4), None).unwrap(),
+        None
+    );
+    let rep3 = Ctx {
+        request_id: Some(Uuid::new_v4()),
+        ..s4
+    };
+    b.store
+        .report_answer(&rep3, &second.to_string(), Some("No"))
+        .unwrap();
+}
+
+#[test]
+fn a_question_asked_again_reaches_both_the_later_shift_and_an_earlier_shift_still_living_elsewhere()
+{
+    use nonlinear_core::{Actor, Ctx, Spot};
+    use nonlinear_wire::Place;
+    use std::fs;
+    use uuid::Uuid;
+
+    for (named, worktree) in [(true, false), (false, false), (false, true)] {
+        let b = Bench::quick();
+        b.issue("one");
+        let a = b.agent("agent-a", "one");
+        let repo = b.dir.path().join("repo");
+        let f1 = b.dir.path().join("first");
+        let f2 = b.dir.path().join("second");
+        let f3 = b.dir.path().join("third");
+        for f in [&repo, &f1, &f2, &f3] {
+            fs::create_dir_all(f).unwrap();
+        }
+        let spot_of = |folder: &std::path::Path, run: Option<&str>| {
+            Spot::look_up(&Place {
+                program: if named { "claude" } else { "codex" }.into(),
+                folder: if worktree {
+                    repo.clone()
+                } else {
+                    folder.to_owned()
+                },
+                worktree: worktree.then(|| folder.to_owned()),
+                session: run.map(str::to_owned),
+                program_run: None,
+                settings: None,
+            })
+            .unwrap()
+        };
+        let sign_on = |folder: &std::path::Path, run: Option<&str>, take_over: bool| {
+            let on = SignOn {
+                program: if named { "claude" } else { "codex" }.into(),
+                folder: if worktree {
+                    repo.clone()
+                } else {
+                    folder.to_owned()
+                },
+                worktree: worktree.then(|| folder.to_owned()),
+                external_id: run.map(str::to_owned),
+                hooked: true,
+                wrapped: false,
+                take_over,
+            };
+            let spot = spot_of(folder, run);
+            let ctx = Ctx {
+                actor: Actor::Crew(a.id),
+                session: None,
+                request_id: Some(Uuid::new_v4()),
+            };
+            let session = b.store.sign_on_at(&ctx, &on, &spot).unwrap();
+            (
+                Ctx {
+                    actor: Actor::Crew(a.id),
+                    session: Some(session),
+                    request_id: Some(Uuid::new_v4()),
+                },
+                spot,
+            )
+        };
+        let new_q = || NewAsk {
+            issue: "TST-1".into(),
+            question: "Use JSON or TOML?".into(),
+            choices: Vec::new(),
+            pick: None,
+            reason: None,
+            meanwhile: None,
+        };
+        let r1 = named.then_some("run-1");
+        let r2 = named.then_some("run-2");
+        let r3 = named.then_some("run-3");
+
+        let (s1, spot1) = sign_on(&f1, r1, true);
+        let q = b.store.ask(&s1, new_q()).unwrap();
+        // A later shift takes over in another folder while the earlier shift still lives in f1.
+        let (s2, spot2) = sign_on(&f2, r2, true);
+        assert_eq!(b.store.ask(&s2, new_q()).unwrap(), q);
+        let spot3 = spot_of(&f3, r3);
+
+        owner_says(&b, q, "JSON");
+
+        // An unrelated shift neither hears nor confirms it.
+        assert_eq!(
+            b.store.notice_after(a.id, Some(&spot3), None).unwrap(),
+            None
+        );
+
+        // First order: the current shift hears and confirms; the earlier shift still hears it.
+        let n2 = b
+            .store
+            .notice_after(a.id, Some(&spot2), None)
+            .unwrap()
+            .expect("later shift hears");
+        assert_eq!(n2.line, HEARD);
+        b.store.told_in(a.id, Some(&spot3), &n2).unwrap();
+        assert!(
+            b.store
+                .notice_after(a.id, Some(&spot2), None)
+                .unwrap()
+                .is_some()
+        );
+        b.store.told_in(a.id, Some(&spot2), &n2).unwrap();
+        assert_eq!(
+            b.store.notice_after(a.id, Some(&spot2), None).unwrap(),
+            None
+        );
+
+        let n1 = b
+            .store
+            .notice_after(a.id, Some(&spot1), None)
+            .unwrap()
+            .expect("earlier shift still living elsewhere also hears");
+        assert_eq!(n1.line, HEARD);
+        b.store.told_in(a.id, Some(&spot1), &n1).unwrap();
+        assert_eq!(
+            b.store.notice_after(a.id, Some(&spot1), None).unwrap(),
+            None
+        );
+
+        // Reverse order: the owner changes the answer; earlier shift confirms first,
+        // and the later shift still hears it.
+        owner_says(&b, q, "TOML");
+        let n1 = b
+            .store
+            .notice_after(a.id, Some(&spot1), None)
+            .unwrap()
+            .expect("earlier shift hears updated answer");
+        b.store.told_in(a.id, Some(&spot1), &n1).unwrap();
+        assert_eq!(
+            b.store.notice_after(a.id, Some(&spot1), None).unwrap(),
+            None
+        );
+
+        let n2 = b
+            .store
+            .notice_after(a.id, Some(&spot2), None)
+            .unwrap()
+            .expect("later shift still hears updated answer");
+        b.store.told_in(a.id, Some(&spot2), &n2).unwrap();
+        assert_eq!(
+            b.store.notice_after(a.id, Some(&spot2), None).unwrap(),
+            None
+        );
+    }
 }

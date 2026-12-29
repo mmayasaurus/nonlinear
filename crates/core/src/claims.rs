@@ -1790,6 +1790,7 @@ pub(crate) fn end_all_after_going_back(tx: &Tx, note: &str) -> Result<usize, Cor
 /// A claim as it is in another data folder: who has which issue there, and from where.
 #[derive(Debug, Clone)]
 pub(crate) struct HeldThere {
+    id: i64,
     /// The agent's name.
     pub agent: String,
     /// The issue's ID, such as `ABC-12`.
@@ -1805,7 +1806,6 @@ pub(crate) struct HeldThere {
     session_started: Ms,
     run: Option<String>,
     program_run: Option<String>,
-    knew: bool,
     since: Ms,
     last_heard: Ms,
 }
@@ -1823,34 +1823,35 @@ pub(crate) enum Carried {
     NoIssue,
 }
 
-/// Every claim that is held, for a data folder that Nonlinear is about to go back from.
+/// Every claim that its agent could know about, for a data folder that Nonlinear is about to
+/// go back from.
 pub(crate) fn held_there(conn: &Connection) -> Result<Vec<HeldThere>, CoreError> {
     let mut statement = conn.prepare(&format!(
-        "SELECT crew.name, teams.prefix || '-' || issues.number, issues.created_at,
+        "SELECT claims.id, crew.name, teams.prefix || '-' || issues.number, issues.created_at,
              claims.kind = 'check', s.id, s.started, s.folder, s.worktree, s.started_at,
-             claims.started_at, claims.last_heard, s.run, s.program, {KNEW}
+             claims.started_at, claims.last_heard, s.run, s.program
          FROM claims JOIN crew ON crew.id = claims.crew_id
              JOIN issues ON issues.id = claims.issue_id JOIN teams ON teams.id = issues.team_id
              JOIN {SHIFTS} s ON s.id = claims.session_id
-         WHERE claims.ended_at IS NULL ORDER BY claims.id",
+         WHERE claims.ended_at IS NULL AND ({KNEW}) ORDER BY claims.id",
     ))?;
     let held = statement
         .query_map([], |r| {
             Ok(HeldThere {
-                agent: r.get(0)?,
-                issue: r.get(1)?,
-                issue_made: r.get(2)?,
-                check: r.get(3)?,
-                session: r.get(4)?,
-                program: r.get(5)?,
-                folder: r.get(6)?,
-                worktree: r.get(7)?,
-                session_started: r.get(8)?,
-                since: r.get(9)?,
-                last_heard: r.get(10)?,
-                run: r.get(11)?,
-                program_run: r.get(12)?,
-                knew: r.get(13)?,
+                id: r.get(0)?,
+                agent: r.get(1)?,
+                issue: r.get(2)?,
+                issue_made: r.get(3)?,
+                check: r.get(4)?,
+                session: r.get(5)?,
+                program: r.get(6)?,
+                folder: r.get(7)?,
+                worktree: r.get(8)?,
+                session_started: r.get(9)?,
+                since: r.get(10)?,
+                last_heard: r.get(11)?,
+                run: r.get(12)?,
+                program_run: r.get(13)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -1901,12 +1902,11 @@ pub(crate) fn end_one_from_after_the_backup(
     // may have heard of the assignment only since the backup.
     let remember = |claim: i64| {
         tx.conn.execute(
-            "UPDATE claims SET end_untold = ?2, quiet_run = ?3, quiet_program = ?4,
-                 quiet_folder = iif(?3 IS NULL AND ?6 IS NULL, ?5, NULL),
-                 quiet_worktree = iif(?3 IS NULL, ?6, NULL) WHERE id = ?1",
+            "UPDATE claims SET end_untold = 1, quiet_run = ?2, quiet_program = ?3,
+                 quiet_folder = iif(?2 IS NULL AND ?5 IS NULL, ?4, NULL),
+                 quiet_worktree = iif(?2 IS NULL, ?5, NULL) WHERE id = ?1",
             params![
                 claim,
-                held.knew.then_some(1),
                 held.run,
                 held.program_run,
                 held.folder,
@@ -1918,9 +1918,16 @@ pub(crate) fn end_one_from_after_the_backup(
     let told: Option<i64> = tx
         .conn
         .query_row(
-            "SELECT id FROM claims WHERE issue_id = ?1 AND crew_id = ?2
-             AND end_reason = ?3 AND ended_at = ?4 ORDER BY id DESC LIMIT 1",
-            params![issue, crew, Ending::WentBack.reason(), tx.now],
+            "SELECT id FROM claims WHERE id = ?1 AND issue_id = ?2 AND crew_id = ?3
+             AND session_id = ?4 AND end_reason = ?5 AND ended_at = ?6",
+            params![
+                held.id,
+                issue,
+                crew,
+                held.session,
+                Ending::WentBack.reason(),
+                tx.now
+            ],
             |r| r.get(0),
         )
         .optional()?;
