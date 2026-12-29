@@ -443,6 +443,29 @@ test.describe('a table', () => {
     await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Row 5, column 2: 28')
   })
 
+  test('each letter is kept at once: also without Enter, and if its row goes out of sight', async ({ page }) => {
+    await open(page, { open: COSTS, rows: '20000' })
+    await cell(page, 2, 1).click()
+    await page.keyboard.type('28')
+    await expect(page.locator('.file-frame-state')).toHaveText('Not saved yet')
+    const grid = page.getByRole('grid', { name: 'costs.csv' })
+    await grid.evaluate((one) => { one.scrollTop = 100_000 })
+    await expect(cell(page, 0, 1)).toHaveCount(0)
+    await page.keyboard.type('5')
+    await meanwhile(page, 'open-goes')
+    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Row 3, column 2: 285')
+  })
+
+  test('Enter takes a word that is offered, as in Japanese, and doesn’t leave the cell', async ({ page }) => {
+    await open(page, { open: COSTS })
+    await cell(page, 0, 0).dblclick()
+    const field = page.getByRole('textbox', { name: 'What, Internet' })
+    await field.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true })
+    await expect(field).toBeFocused()
+    await field.press('Enter')
+    await expect(field).toHaveCount(0)
+  })
+
   test('20,000 rows: only what is in sight is drawn, and a letter is drawn within a second', async ({ page }) => {
     await open(page, { open: COSTS, rows: '20000' })
     const rows = page.locator('.grid-row')
@@ -459,7 +482,18 @@ test.describe('a table', () => {
     })
     test.info().annotations.push({ type: 'milliseconds', description: String(took) })
     expect(took).toBeLessThan(MOST)
-    await expect(page.getByRole('textbox', { name: 'How much, Thing 1' })).toHaveValue('7')
+    const field = page.getByRole('textbox', { name: 'How much, Thing 1' })
+    await expect(field).toHaveValue('7')
+    const next = await field.evaluate(async (one) => {
+      const began = performance.now()
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      document.execCommand('insertText', false, '8')
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+      return { took: performance.now() - began, value: (one as HTMLInputElement).value }
+    })
+    test.info().annotations.push({ type: 'milliseconds for the next letter', description: String(next.took) })
+    expect(next.value).toBe('78')
+    expect(next.took).toBeLessThan(MOST)
   })
 })
 

@@ -2,6 +2,7 @@ import { use, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, ty
 import { Input } from 'react-aria-components/Input'
 import { Cell, Column, Row, Table, TableBody, TableHeader, TableStateContext } from 'react-aria-components/Table'
 import { TableLayout, Virtualizer } from 'react-aria-components/Virtualizer'
+import { isComposing } from '../../parts/composing.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { CellChange } from './made-of.ts'
@@ -24,7 +25,8 @@ interface GridProps {
   heading: readonly string[]
   rows: readonly (readonly string[])[]
   changes: readonly CellChange[]
-  onChange: (change: CellChange) => void
+  /** All that is changed now. It comes with each letter, so that none of them is only in a field. */
+  onChanges: (changes: readonly CellChange[]) => void
   off?: string | undefined
 }
 
@@ -34,12 +36,16 @@ interface At {
   row: number
   column: number
   begins: string | null
+  /** What was changed before. The whole table is drawn from it while somebody writes: only their
+      cell has other words then, and a long table would take its time with each letter. */
+  before: readonly CellChange[]
 }
 
 /** A table to write in. The arrow keys go from cell to cell, Enter or a letter begins to write, Enter
     and Tab go on, and Esc leaves the cell as it was. It draws only what is in sight. */
-export function Grid({ name, heading, rows, changes, onChange, off }: GridProps) {
+export function Grid({ name, heading, rows, changes: all, onChanges, off }: GridProps) {
   const [at, setAt] = useState<At | null>(null)
+  const changes = at?.before ?? all
   const around = useRef<HTMLDivElement>(null)
   /** The cell that has the focus once nobody writes in it any more. */
   const next = useRef<string | null>(null)
@@ -65,13 +71,20 @@ export function Grid({ name, heading, rows, changes, onChange, off }: GridProps)
     cellAt(row, column)?.focus()
   }, [at])
   const begin = (row: number, column: number, begins: string | null) => {
-    if (off === undefined) setAt({ row, column, begins })
+    if (off !== undefined) return
+    setAt({ row, column, begins, before: all })
+    if (begins !== null && begins !== valueOf(row, column)) onChanges([...all, { row, column, to: begins }])
   }
-  /** Ends the writing. `to`: what stands there now, or `null` to leave it. */
-  const end = (to: string | null, [down, right]: readonly [number, number]) => {
+  /** What stands in the cell now, letter by letter. `null`: what stood there before. */
+  const write = (to: string | null) => {
+    if (!at) return
+    const { row, column, before } = at
+    onChanges(to === null || to === valueOf(row, column) ? before : [...before, { row, column, to }])
+  }
+  /** Ends the writing, and goes on to another cell. */
+  const end = ([down, right]: readonly [number, number]) => {
     if (!at) return
     const { row, column } = at
-    if (to !== null && to !== valueOf(row, column)) onChange({ row, column, to })
     const [nextRow, nextColumn] = [Math.min(rows.length - 1, row + down), column + right]
     const isOver = nextColumn < 0 || nextColumn >= wide
     next.current = isOver ? `${String(row)}:${String(column)}` : `${String(nextRow)}:${String(nextColumn)}`
@@ -87,7 +100,7 @@ export function Grid({ name, heading, rows, changes, onChange, off }: GridProps)
     event.preventDefault()
     event.stopPropagation()
     if (event.key === 'Backspace') {
-      if (off === undefined && valueOf(row, column) !== '') onChange({ row, column, to: '' })
+      if (off === undefined && valueOf(row, column) !== '') onChanges([...all, { row, column, to: '' }])
       return
     }
     begin(row, column, isLetter ? event.key : null)
@@ -125,6 +138,7 @@ export function Grid({ name, heading, rows, changes, onChange, off }: GridProps)
                           <Writes
                             label={`${called === '' ? `Column ${String(column + 1)}` : called}, ${valueOf(row, 0) || `row ${String(row + 1)}`}`}
                             begins={at.begins ?? valueOf(row, column)}
+                            onText={write}
                             onEnd={end}
                           />
                         ) : (
@@ -146,11 +160,13 @@ export function Grid({ name, heading, rows, changes, onChange, off }: GridProps)
 interface WritesProps {
   label: string
   begins: string
-  onEnd: (to: string | null, goes: readonly [number, number]) => void
+  /** `null`: the cell gets back what stood in it. */
+  onText: (text: string | null) => void
+  onEnd: (goes: readonly [number, number]) => void
 }
 
 /** The cell that is being written in. Meanwhile the arrow keys are its own, and not the table's. */
-function Writes({ label, begins, onEnd }: WritesProps): ReactNode {
+function Writes({ label, begins, onText, onEnd }: WritesProps): ReactNode {
   const [text, setText] = useState(begins)
   const state = use(TableStateContext)
   const field = useRef<HTMLInputElement>(null)
@@ -166,10 +182,10 @@ function Writes({ label, begins, onEnd }: WritesProps): ReactNode {
     // Once, when the writing begins: the state of the table is another object with each draw.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  const end = (to: string | null, goes: readonly [number, number]) => {
+  const end = (goes: readonly [number, number]) => {
     if (isOver.current) return
     isOver.current = true
-    onEnd(to, goes)
+    onEnd(goes)
   }
   return (
     <Input
@@ -179,21 +195,24 @@ function Writes({ label, begins, onEnd }: WritesProps): ReactNode {
       value={text}
       onChange={({ target }) => {
         setText(target.value)
+        onText(target.value)
       }}
       onBlur={() => {
-        end(text, [0, 0])
+        end([0, 0])
       }}
       onKeyDown={(event) => {
         // Nothing of what is typed here is for the table around it, but ⌘S is for the file.
         if (event.metaKey || event.ctrlKey) {
-          if (event.key.toLowerCase() === 's') end(text, [0, 0])
+          if (event.key.toLowerCase() === 's') end([0, 0])
           return
         }
         event.stopPropagation()
+        if (isComposing(event)) return
         const goes = { Enter: [event.shiftKey ? -1 : 1, 0], Tab: [0, event.shiftKey ? -1 : 1], Escape: [0, 0] }[event.key]
         if (!goes) return
         event.preventDefault()
-        end(event.key === 'Escape' ? null : text, goes as [number, number])
+        if (event.key === 'Escape') onText(null)
+        end(goes as [number, number])
       }}
     />
   )

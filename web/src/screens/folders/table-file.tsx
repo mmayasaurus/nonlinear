@@ -58,9 +58,7 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
         heading={heading}
         rows={rows}
         changes={changes}
-        onChange={(change) => {
-          onChanges([...changes, change])
-        }}
+        onChanges={onChanges}
         off={off}
       />
     </FileFrame>
