@@ -92,6 +92,10 @@ unicode-normalization = "0.1"
 heck = "0.5"
 uuid = "1.30"
 jiff = "1.1"
+# Reads the Markdown of pages. Without its command line, and without colors for code.
+comrak = { version = "1.4", default-features = false }
+# Compares the pieces of two texts. Only its algorithms.
+similar = { version = "3.3", default-features = false, features = ["std"] }
 tempfile = "3.27"
 
 # For tests. tower comes with axum too.
