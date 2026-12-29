@@ -3219,7 +3219,10 @@ fn a_chat_has_one_small_window() {
         // The page has the size of its window without the bar above it.
         let size = app.js("more-0", "[innerWidth, innerHeight]");
         let is = |at: usize| size[at].as_u64().unwrap();
-        assert!(is(0) == 620 && (580..=640).contains(&is(1)), "{what}: {size}");
+        assert!(
+            is(0) == 620 && (580..=640).contains(&is(1)),
+            "{what}: {size}"
+        );
     };
     open("/chat/12");
     app.loaded("more-0");
