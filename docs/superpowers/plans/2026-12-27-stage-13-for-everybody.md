@@ -490,6 +490,18 @@ It can come any time after 1b's Task 20. It has to be there before anybody but t
 - [ ] **Step 2: Run, implement, run.** **Step 3 (owner): Make a second user on this Mac,** in System Settings, for tests. An agent can't. It is the nearest thing to a fresh Mac, and Tasks 4, 5, 8 and 15 use it too. Take the downloaded kind of file: made at GitHub, opened from Downloads. `docs/guide/signing.md` says how.
 - [ ] **Step 4: Commit.** `git commit -m "app: say where the app is best kept, and what works without the rest"`
 
+### Task 3b: It starts again by itself after a crash
+
+**Files:** Create: `crates/app/src/again.rs`. Modify: `start.rs`, `login.rs`, `web/src/screens/preferences/`. Test: `crates/app/src/again_tests.rs`, `web/tests/again.spec.ts`. **Waits for:** stage 1b's Task 20
+
+Until this is built, the app starts at login and by hand (1b, "Decisions made in this plan"). An agent whose Nonlinear is gone is told so and goes on without it. That stays so for a crash that no start can mend.
+
+**What it holds to:** the start after a crash is an ordinary one. It uses the same lock and the same look at the database as each start, so there are never two. It gives up after three tries within ten minutes, because a copy that a safe start made is gone after 20 more cut-off runs ([the design](../specs/2026-12-25-safe-start-design.md)). Then it says so and waits for a press.
+
+- [ ] **Step 1: Read first,** on Apple's own pages, how an app that isn't sandboxed is started again after a crash, and by whom. Try it with the built app: ended by force, crashed, quit by hand, a new version put in, the Mac shut down. Write down what the Mac says in each case. If it can't tell a crash from quitting, this task ends with a sentence in Preferences.
+- [ ] **Step 2: Write the failing tests:** `ended_by_force_it_is_back_within_ten_seconds`; `quitting_is_no_crash`; `an_update_and_a_shutdown_are_no_crash`; `the_fourth_time_it_stays_down_and_says_so`; `two_starts_at_once_give_one_app`; `it_starts_nothing_that_the_owner_stopped`; "Start again after a crash" stands in Preferences under "This Mac", is on at first, and can be turned off; after a start of this kind one quiet line says when it was gone and for how long.
+- [ ] **Step 3: Run, implement, run.** **Step 4: Commit.** `git commit -m "app: start again after a crash, and give up after three tries"`
+
 ### Task 4: One file to download
 
 **Waits for:** Task 2, and an answer to question 1.
