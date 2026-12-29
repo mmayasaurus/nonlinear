@@ -14,6 +14,8 @@ import type { Field } from '../../wire/Field.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import { useAsked } from '../issues/claim-question.tsx'
+import type { IssueYours } from '../yours/of-issue.ts'
+import { OwnFields } from '../yours/own-fields.tsx'
 import { onAndOff, pickedLabels } from '../issues/edits.ts'
 import { Face, type People } from './pieces.tsx'
 import { isOnItsWay, sentFrom, type Choices, type Place, type To, type Writing } from './props.ts'
@@ -30,6 +32,9 @@ interface FactsProps {
   to: To
   writing: Writing
   onEdit: (change: Change, then: () => void) => void
+  /** Until when it is put away, if it is. */
+  snoozed?: ReactNode
+  yours?: IssueYours | undefined
 }
 
 /** "Nobody", "None" and so on are choices too, with a name that no other one has. */
@@ -57,7 +62,7 @@ const BESIDE = 'left top'
 
 /** What the issue is set to. A press on a value opens the choices. Something that isn't one
     of them can't be typed. */
-export function Facts({ issue, choices, people, spent, to, writing, onEdit }: FactsProps) {
+export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoozed, yours }: FactsProps) {
   const { statuses, labels, projects } = choices
   const status = statuses.find(({ name }) => name === issue.status)
   const shown = statuses.filter((one) => !one.hidden || one === status)
@@ -105,8 +110,8 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
     { id: 'owner', name: 'You', icon: <Face of="owner" people={people} size={20} /> },
     ...people.crew.map(({ name }) => ({ id: name, name, icon: <Face of={name} people={people} size={20} /> })),
   ]
-  return (
-    <dl className="issue-facts">
+  const first = (
+    <>
       <Fact name="Status" place="status" writing={writing} at={statusAt}>
         <Picker
           label="Status"
@@ -206,6 +211,21 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           }}
         />
       </Fact>
+      {yours?.starts && (
+        <Fact name="Starts on" place="starts_on" writing={writing}>
+          <Starts {...yours.starts} />
+        </Fact>
+      )}
+      {snoozed && (
+        <div className="issue-about" data-fact="snooze">
+          <dt>Snoozed</dt>
+          <dd>{snoozed}</dd>
+        </div>
+      )}
+    </>
+  )
+  const last = (
+    <>
       <Fact name="Checked by" place="proof_level" writing={writing}>
         <Picker
           label="Checked by"
@@ -253,7 +273,16 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           </dd>
         </div>
       )}
-    </dl>
+    </>
+  )
+  // The owner's own fields stand by themselves, so the column is in two parts then.
+  if (!yours?.fields || yours.fields.all.length === 0) return <dl className="issue-facts">{first}{last}</dl>
+  return (
+    <>
+      <dl className="issue-facts">{first}</dl>
+      <OwnFields fields={yours.fields} people={people} writing={writing} />
+      <dl className="issue-facts">{last}</dl>
+    </>
   )
 }
 
@@ -298,6 +327,29 @@ function Due({ issue: { due_on: on, finished_at: finished }, onChange }: { issue
         button={
           <Button look="plain" size="small" {...(on !== null && { icon: 'calendar' })}>
             <span className="unseen">Due: </span>
+            {on === null ? 'No date' : <Day on={on} form="plain" />}
+          </Button>
+        }
+      />
+    </span>
+  )
+}
+
+/** The day on which it is meant to begin. */
+function Starts({ on, onChange }: NonNullable<IssueYours['starts']>) {
+  const seen = useAsSeen(on)
+  return (
+    <span className={on === null ? 'issue-value issue-value-none' : 'issue-value'}>
+      <DayPick
+        label="Starts on"
+        value={on}
+        onOpenChange={seen.onOpenChange}
+        onChange={(to) => {
+          if (to !== on) onChange(seen.from, to)
+        }}
+        button={
+          <Button look="plain" size="small" {...(on !== null && { icon: 'calendar' })}>
+            <span className="unseen">Starts on: </span>
             {on === null ? 'No date' : <Day on={on} form="plain" />}
           </Button>
         }

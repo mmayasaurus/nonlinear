@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { useChosen } from '../../parts/chosen.ts'
 import { Empty } from '../../parts/empty.tsx'
@@ -15,11 +15,12 @@ import { isAllAsSent, isOnlyAsSent } from './edits.ts'
 import { FilterBar, FilterMenu } from './filter.tsx'
 import { IssueList } from './list.tsx'
 import { cardLook, type RowsLook } from './row.tsx'
-import type { Changing } from './rows.ts'
+import type { RowKey } from './rows.ts'
 import { search } from './search.ts'
 import { SeveralBar } from './several.tsx'
 import type { View } from './view.ts'
 import { groupHead } from './words.tsx'
+import { SnoozeRow } from '../yours/snoozed-row.tsx'
 import { SearchNote, ViewSearch } from './view-search.tsx'
 import './issues.css'
 
@@ -60,10 +61,15 @@ const OWN = 1_000
 /** The issues of a project, of a team or of everything: the bar with the ways to look at
     them, what is filtered, the list or the board, and the bar for several at once. */
 export function Issues(props: IssuesProps) {
-  const { label, rows, view, usual, kept, known, today, showsProject, off, beside, empty } = props
-  const { onMove, onCopy } = props
+  const { label, rows: all, view, usual, kept, known, today, showsProject, off, beside, empty } = props
+  const { onMove, onCopy, snoozing } = props
+  // What is put away is out of sight, unless the view asks for it.
+  const rows = useMemo(() => {
+    if (!snoozing || view.snoozed === 'show') return all
+    return all.filter(({ id }) => snoozing.of.has(id) === (view.snoozed === 'only'))
+  }, [all, snoozing, view.snoozed])
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
-  const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
+  const [open, setOpen] = useState<{ what: RowKey; on: string | null } | null>(null)
   const place = useRef<HTMLDivElement>(null)
   /** What was sent from here for each issue, and when, and what the issue was like before the
       first of it. Until the rows say so too. And what was put in the trash, and when. */
@@ -99,8 +105,8 @@ export function Issues(props: IssuesProps) {
   const [inView, inPlace] = useMemo(() => {
     // A match still counts when its team hides the column.
     const so = { ...view, layout: 'list', groupBy: 'nothing' } as const
-    return [count(arrange(rows, so, today, known)), count(arrange(rows, { ...so, filter: [] }, today, known))]
-  }, [rows, view, today, known])
+    return [count(arrange(rows, so, today, known)), count(arrange(all, { ...so, filter: [] }, today, known))]
+  }, [rows, all, view, today, known])
   /** What a team keeps off its boards, and nobody has asked for. */
   const hidden = useMemo(() => {
     const teams = withHidden(known, (column) => columns[column] === true).teams
@@ -129,14 +135,14 @@ export function Issues(props: IssuesProps) {
   /** Whether all that changed since the last picture was changed here: the view, the columns
       or what is searched for, and nothing else. An agent's change always brings new rows. */
   const wasHere = useRef(false)
-  const was = useRef({ rows, known, today, isNarrow, view, columns })
+  const was = useRef({ all, asleep: snoozing?.of, known, today, isNarrow, view, columns })
   // Before the lists and what is chosen look at what shows now.
   useLayoutEffect(() => {
     const before = was.current
     wasHere.current =
-      rows === before.rows && known === before.known && today === before.today && isNarrow === before.isNarrow &&
+      all === before.all && snoozing?.of === before.asleep && known === before.known && today === before.today && isNarrow === before.isNarrow &&
       (view === before.view || view === asked.current.view) && (columns === before.columns || columns === asked.current.columns)
-    was.current = { rows, known, today, isNarrow, view, columns }
+    was.current = { all, asleep: snoozing?.of, known, today, isNarrow, view, columns }
   })
   /** Whether it was changed or put in the trash here, and that is why it is as it is now. Not
       if an agent did something to it in the same step. And not if what was sent never came:
@@ -192,9 +198,17 @@ export function Issues(props: IssuesProps) {
     wasChosen.current = false
   })
 
-  const filtering = { view, onView, rows, known, today, showsProject }
+  const filtering = { view, onView, rows, known, today, showsProject, canSnooze: snoozing !== undefined }
   const showing = {
     ...props,
+    // What goes because of a press here is one's own doing.
+    snoozing: snoozing && {
+      ...snoozing,
+      onWake: (id: string) => {
+        mine.current.trashed.set(id, Date.now())
+        snoozing.onWake(id)
+      },
+    },
     onEdit: send,
     returnTo,
     show: view.show,
@@ -205,20 +219,27 @@ export function Issues(props: IssuesProps) {
       wasChosen.current = true
       choose(ids)
     },
-    onChange: (what: Changing, row: IssueRow) => {
+    onChange: (what: RowKey, row: IssueRow) => {
       setOpen({ what, on: picked.length > 0 ? null : row.id })
     },
   }
   const single = open?.on === undefined || open.on === null ? undefined : shown.find(({ id }) => id === open.on)
   // Its row is gone. The menu doesn't come back with it.
   if (open && open.on !== null && !single) setOpen(null)
+  const closeMenu = useCallback(() => {
+    setOpen(null)
+  }, [])
   const searchEverything = () => {
     props.onSearchEverything(word)
   }
   /** What the page says if there is nothing to show, and why. */
   let instead: ReactNode = null
-  if (rows.length === 0) {
+  if (all.length === 0) {
     instead = empty
+  } else if (found === 0 && word === '' && view.snoozed === 'only' && view.filter.length === 0) {
+    instead = (
+      <Empty title="Nothing here is snoozed" icon="moon" actions={<Button onPress={() => { onView({ ...view, snoozed: 'hide' }) }}>Show all</Button>} />
+    )
   } else if (found === 0 && word !== '') {
     instead = <Empty title={`No issue here has “${word}” in it`} icon="search" actions={<Button onPress={searchEverything}>Search everything</Button>} />
   } else if (found === 0 && view.filter.length > 0) {
@@ -299,7 +320,7 @@ export function Issues(props: IssuesProps) {
               onGone={() => {
                 focusBack()
               }}
-              open={open?.on === null ? open.what : null}
+              open={open?.on === null && open.what !== 'snooze' ? open.what : null}
               onOpen={(what) => {
                 setOpen(what && { what, on: null })
               }}
@@ -307,7 +328,20 @@ export function Issues(props: IssuesProps) {
           </div>
           {beside && <aside className="issues-strip">{beside}</aside>}
         </div>
-        {open && single && (
+        {open?.what === 'snooze' && single && snoozing && (
+          <SnoozeRow
+            row={single}
+            {...{ known, off, returnTo }}
+            anchor={line}
+            snoozing={snoozing}
+            onSnooze={(op) => {
+              mine.current.trashed.set(single.id, Date.now())
+              snoozing.onSnooze(single.id, op)
+            }}
+            onClose={closeMenu}
+          />
+        )}
+        {open && open.what !== 'snooze' && single && (
           <ChangeMenu
             what={open.what}
             rows={[single]}

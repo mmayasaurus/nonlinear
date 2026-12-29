@@ -31,7 +31,7 @@ export function IssueList({ label, ...props }: ListProps) {
         <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 40 }} shouldObserveItemSize>
           {/* Dragging comes here, as `dragAndDropHooks` from React Aria's `useDragAndDrop`. */}
           <GridList aria-label={label} className="issue-list"
-            data-choosing={chosen.size > 0 || undefined} items={lines} dependencies={[known, today]} {...list}>
+            data-choosing={chosen.size > 0 || undefined} items={lines} dependencies={[known, today, props.snoozing]} {...list}>
             {(line) =>
               'of' in line ? (
                 <GridListItem id={line.id} isDisabled textValue={headSaid(line, known)} className="issue-group">

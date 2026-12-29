@@ -1,0 +1,9 @@
+/* Only for the gallery: the pages that make Nonlinear one's own, in a window. */
+@layer screens {
+  .yours-page {
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+}

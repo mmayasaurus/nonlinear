@@ -5,6 +5,7 @@ import { answerDraft } from '../parts/question.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { checkedSince, IssuePage } from '../screens/issue/issue-page.tsx'
 import { checkPlace, placeOf, type IssuePageProps, type MeansChange, type Place, type Saving, type TwoTexts } from '../screens/issue/props.ts'
+import type { IssueYours } from '../screens/yours/of-issue.ts'
 import { usualLook, useLook, type Look } from '../theme/look.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Flag } from '../wire/Flag.ts'
@@ -14,7 +15,8 @@ import type { Op } from '../wire/Op.ts'
 import { choices, crew, found, samples } from './issue-samples.ts'
 import './issue.css'
 
-// The page of an issue with made-up issues: `gallery.html?only=issue&show=stuck`. What it is
+// The page of an issue with made-up issues: `gallery.html?only=issue&show=stuck`,
+// or `of=stuck` where `show` says something else. What it is
 // told to do it does here, and notes it for the tests. `save` says how far a change comes:
 // `saving`, `only_here` or `refused`. `off=1`: the server is away. `two=1`: two people
 // changed the description. `crew=0`: there is no crew yet.
@@ -33,7 +35,7 @@ const stays: Record<string, (sent: string | null) => Saving> = {
   refused,
 }
 type How = 'yes' | 'saving' | 'only_here' | 'refused'
-const first = from.get('show') ?? 'page'
+const first = from.get('of') ?? from.get('show') ?? 'page'
 const mode = from.get('mode')
 const look: Look = { theme: from.get('theme') ?? usualLook.theme, mode: mode === 'dark' ? 'dark' : 'light', font: from.get('font') ?? usualLook.font }
 
@@ -71,13 +73,21 @@ interface OneIssueProps {
   onLook?: (look: Look) => void
   /** What stands around the page. Without it that is the gallery's own window. */
   around?: (page: ReactNode) => ReactNode
+  /** What makes it one's own. `does` sends it from a place, as far as `save` lets it come. */
+  yours?: (tools: YoursTools) => IssueYours
+}
+export interface YoursTools {
+  issue: IssueView
+  note: (...call: unknown[]) => void
+  does: (place: Place, then: () => void, sent?: string | null) => void
+  endClaim: () => void
 }
 const noLook = () => undefined
 
 type Drafts = Readonly<Record<string, Draft>>
 const without = <T,>(all: Readonly<Record<string, T>>, name: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([key]) => key !== name))
 
-export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
+export function OneIssue({ onLook = noLook, around, yours }: OneIssueProps) {
   const [show, setShow] = useState<string | null>(samples[first] ? first : 'page')
   const [issues, setIssues] = useState<Record<string, IssueView>>(() => Object.fromEntries(Object.entries(samples).map(([name, { issue }]) => [name, issue])))
   const [flagsOf, setFlagsOf] = useState<Record<string, Flag[]>>(() => Object.fromEntries(Object.entries(samples).map(([name, { flags }]) => [name, flags])))
@@ -341,7 +351,25 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
       setTwo(null)
     },
   }
-  if (around) return around(<IssuePage {...props} />)
+  const tools: YoursTools = {
+    issue,
+    note,
+    does: (place, then, sent = null) => {
+      does(place, undefined, then, sent)
+    },
+    endClaim: () => {
+      setIssue(() => ({ claim: null, status: 'To do', status_kind: 'todo' }))
+    },
+  }
+  const page = yours ? <WithYours props={props} yours={yours} tools={tools} /> : <IssuePage {...props} />
+  if (around) {
+    return (
+      <>
+        {around(page)}
+        {yours && <pre hidden data-testid="calls">{JSON.stringify(calls)}</pre>}
+      </>
+    )
+  }
   return (
     <LinksProvider
       openLink={(address) => {
@@ -358,7 +386,7 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
           ))}
         </nav>
         <main className="gallery-one-issue-page" tabIndex={-1}>
-          <IssuePage {...props} />
+          {page}
         </main>
       </div>
       <Toasts />
@@ -367,6 +395,10 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
       </pre>
     </LinksProvider>
   )
+}
+
+function WithYours({ props, yours, tools }: { props: IssuePageProps; yours: (tools: YoursTools) => IssueYours; tools: YoursTools }) {
+  return <IssuePage {...props} yours={yours(tools)} />
 }
 
 /** The words of a change, as they were sent. */

@@ -1,0 +1,40 @@
+import { expect, type Page } from '@playwright/test'
+import { openGallery } from './gallery.ts'
+
+/** Wednesday, December 16, 2026, 2:20 PM in Vienna. The pages of `gallery.html?only=yours` say
+    days and hours, so their tests have a day and a place of their own, wherever they run. */
+export const NOW = new Date('2026-12-16T14:20:00+01:00')
+export const ZONE = 'Europe/Vienna'
+
+/** Opens one of the pages of `src/gallery/yours.tsx`. Its clock begins at `NOW` and goes on. */
+export async function openYours(page: Page, show: string, more: Record<string, string> = {}, at = NOW): Promise<string[]> {
+  await page.clock.install({ time: at })
+  return openGallery(page, { only: 'yours', show, ...more })
+}
+
+/** What the page sent, the oldest first. */
+export const sent = (page: Page): Promise<unknown[][]> =>
+  page.evaluate(() => {
+    const calls = document.querySelector('[data-testid=calls]')?.textContent
+    return (calls ? JSON.parse(calls) : (window as unknown as { yours: { sent: unknown[][] } }).yours.sent) as unknown[][]
+  })
+
+/** It sent this, and nothing else. */
+export const expectSent = (page: Page, ...what: unknown[][]) => expect.poll(() => sent(page)).toEqual(what)
+
+/** What somebody else does meanwhile, by its name in the gallery. */
+export const others = (page: Page, name: string, ...what: unknown[]) =>
+  page.evaluate(([name, what]) => {
+    const { does } = (window as unknown as { yours: { does: Record<string, (...what: unknown[]) => void> } }).yours
+    if (!does[name]) throw new Error(`Nobody can do "${name}" on this page.`)
+    does[name](...what)
+  }, [name, what] as const)
+
+/** What the made-up server of the issue does. */
+export const server = (page: Page, does: 'lands' | 'refuse') =>
+  page.evaluate((does) => {
+    ;(window as unknown as { madeUp: Record<string, () => void> }).madeUp[does]?.()
+  }, does)
+
+/** The focus is somewhere on the page, and not lost. */
+export const expectFocusKept = (page: Page) => expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')

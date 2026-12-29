@@ -1,0 +1,60 @@
+@layer screens {
+  .snooze-title {
+    font-size: 15px;
+  }
+
+  .snooze-who {
+    display: flex;
+    gap: 10px;
+  }
+
+  /* With nothing to say it takes no room, but it is there: VoiceOver only reads words that come
+     into something that it knows already. */
+  .snooze-place:not(:has(.snooze-bar, .issue-saving:not(:empty))) {
+    position: absolute;
+  }
+  .snooze-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 8px;
+    max-width: 720px;
+    padding: 11px 11px 11px 15px;
+    border-radius: 10px;
+    background: var(--well);
+    --ko: var(--well);
+
+    > p {
+      flex: 1 1 240px;
+      min-width: 0;
+      padding-left: 5px;
+      line-height: 1.45;
+    }
+    strong {
+      display: block;
+      font-size: 15px;
+    }
+    span {
+      color: var(--mut);
+    }
+    .button span {
+      color: inherit;
+    }
+  }
+
+  /* A line of the list: until when, and what wakes it. */
+  .snooze-until {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 232px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  @container (width < 760px) {
+    .snooze-until {
+      width: 176px;
+    }
+  }
+}

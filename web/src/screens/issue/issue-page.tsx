@@ -18,6 +18,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import { isTextPaste, pastedFiles, sayNoFolder, taken } from '../files/drop.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { finished } from '../waiting/sort.ts'
+import { useIssueSnooze } from '../yours/issue-snooze.tsx'
 import { Activity, OneFile } from './activity.tsx'
 import { asRow } from './as-row.ts'
 import { Facts } from './facts.tsx'
@@ -73,6 +74,7 @@ function OneIssue(props: IssuePageProps) {
     onEdit({ field: 'flagged', from: isFlagged, to: isOn }, nothing)
   }
 
+  const snooze = useIssueSnooze({ issue, people, writing, snooze: props.yours?.snooze, off })
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
   const ties = { issue, statuses: choices.statuses, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
@@ -128,6 +130,7 @@ function OneIssue(props: IssuePageProps) {
                 history={to.history}
                 isFlagged={isFlagged}
                 onFlag={flag}
+                onSnooze={snooze.open}
                 off={off}
                 onMoveTeam={props.onMoveTeam}
                 onCopyMarkdown={props.onCopyMarkdown}
@@ -179,6 +182,7 @@ function OneIssue(props: IssuePageProps) {
                     flag(false)
                   }}
                 />
+                {snooze.bar}
                 <TextInPlace
                   place="description"
                   label="Description"
@@ -208,6 +212,7 @@ function OneIssue(props: IssuePageProps) {
                   onEditComment={props.onEditComment}
                   onTrashComment={props.onTrashComment}
                   onAttach={attach}
+                  reactions={props.yours?.reactions}
                 />
               </article>
               {waitsForYou && (
@@ -227,7 +232,7 @@ function OneIssue(props: IssuePageProps) {
               )}
             </div>
             <aside ref={aside} className="issue-aside" data-place="about" aria-label="About it">
-              <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} onEndClaim={props.onEndClaim} onGive={props.onGive} />
+              <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onGive={props.onGive} />
               <ClaimQuestion
                 rows={rows}
                 shown={rows}
@@ -238,10 +243,11 @@ function OneIssue(props: IssuePageProps) {
                   for (const { changes } of edits) for (const change of changes) onEdit(change, nothing)
                 }}
               >
-                <Facts issue={issue} choices={choices} people={people} spent={props.spent} to={to} writing={writing} onEdit={onEdit} />
+                <Facts issue={issue} choices={choices} people={people} spent={props.spent} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} />
               </ClaimQuestion>
             </aside>
           </div>
+          {snooze.hanging}
         </div>
       </ThrowAway>
       {props.two && <Two two={props.two} people={people} onTwo={props.onTwo} />}

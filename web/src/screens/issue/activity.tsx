@@ -14,6 +14,8 @@ import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
 import type { Handoff } from '../../wire/Handoff.ts'
 import { NoFile } from '../files/no-file.tsx'
+import type { ReactsTo } from '../yours/made-of.ts'
+import { Reactions } from '../yours/reactions.tsx'
 import { called, type Happened, type OneDay } from './happened.ts'
 import { TextInPlace } from './in-place.tsx'
 import { Attach, Face, Part, useOwnDoing, type People } from './pieces.tsx'
@@ -27,6 +29,7 @@ interface ActivityProps extends Pick<IssuePageProps, 'onComment' | 'onEditCommen
   people: People
   to: To
   writing: Writing
+  reactions?: NonNullable<IssuePageProps['yours']>['reactions']
 }
 
 /** What happened, the newest at the end, and what you have to say about it. */
@@ -74,7 +77,8 @@ export function Activity({ days, isMore, people, to, writing, ...does }: Activit
 
 type OneProps = Omit<ActivityProps, 'days' | 'isMore'> & { one: Happened }
 
-function One({ one, people, to, writing, onEditComment, onTrashComment }: OneProps) {
+function One({ one, people, to, writing, reactions, onEditComment, onTrashComment }: OneProps) {
+  const under = (about: string, what: ReactsTo) => reactions && <Under about={about} what={what} reactions={reactions} />
   const { at, by } = one
   if (one.is === 'change') {
     return (
@@ -108,12 +112,33 @@ function One({ one, people, to, writing, onEditComment, onTrashComment }: OnePro
     </li>
   )
   if (one.is === 'ask') return said(askTitle(one.ask), <Asked ask={one.ask} people={people} />)
-  if (one.is === 'handoff') return said(one.title, <Left handoff={one.handoff} />)
+  if (one.is === 'handoff') return said(one.title, <><Left handoff={one.handoff} />{under(`the handoff by ${called(by)}`, { handoff: at })}</>)
   const { comment, title } = one
   return said(
     title ?? called(by),
-    <Comment comment={comment} to={to} writing={writing} onEditComment={onEditComment} onTrashComment={onTrashComment} />,
+    <>
+      <Comment comment={comment} to={to} writing={writing} onEditComment={onEditComment} onTrashComment={onTrashComment} />
+      {by !== 'owner' && under(`the comment by ${called(by)}`, { comment: comment.id })}
+    </>,
     comment.outside,
+  )
+}
+
+/** What you put under it. */
+function Under({ about, what, reactions }: { about: string; what: ReactsTo; reactions: NonNullable<ActivityProps['reactions']> }) {
+  return (
+    <Reactions
+      about={about}
+      marks={reactions.of(what)}
+      all={reactions.all}
+      refused={reactions.refused?.(what)}
+      onReact={(emoji) => {
+        reactions.onReact(what, emoji)
+      }}
+      onTakeBack={(emoji) => {
+        reactions.onTakeBack(what, emoji)
+      }}
+    />
   )
 }
 
