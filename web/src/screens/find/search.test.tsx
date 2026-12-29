@@ -10,6 +10,7 @@ const fileHit = (more: Partial<SearchHit> = {}): SearchHit => ({
   snippet: 'marker-test.csv',
   outside: false,
   by: 'agent-b',
+  by_person: false,
   authors: ['agent-b'],
   reported: false,
   at: 0,
