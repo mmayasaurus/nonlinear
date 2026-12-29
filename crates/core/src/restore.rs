@@ -338,6 +338,18 @@ fn checked(db: &Path, snapshot: &Path, what_for: For) -> Result<Checked, CoreErr
             snapshot,
         )));
     }
+    // It couldn't be opened once it was back.
+    if !copy.is_as_made()? {
+        return Err(CoreError::Invalid(about_path(
+            &format!(
+                "The backup in the folder below isn't built the way this version of Nonlinear \
+                 builds its database, so nothing was {}. A version from before the first release \
+                 made it, or another program changed it. Choose another backup.",
+                what_for.done()
+            ),
+            snapshot,
+        )));
+    }
     Ok(copy)
 }
 

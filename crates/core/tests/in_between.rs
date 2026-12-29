@@ -626,6 +626,11 @@ fn that_an_issue_is_stuck_since_only_ends_once_the_owner_knows() {
     let (changed, words) = asked(&b, event);
     assert_eq!(changed.len(), 2);
     assert_eq!((&changed[0], &*changed[1].called), (&stuck, "claim"));
+    let (_, mark) = question(&b, event, None);
+    b.clock.advance(1);
+    b.store.stuck(&a.ctx(), &id, None).unwrap();
+    b.store.stuck(&a.ctx(), &id, Some(why)).unwrap();
+    assert_eq!(question(&b, event, None).1, mark);
     assert_eq!(
         words,
         "Taking this back would change more than that, so nothing was saved. TST-1 is stuck by \
@@ -4442,6 +4447,19 @@ fn a_yes_counts_as_long_as_the_question_is_the_same() {
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     let undone = b.store.undo(&owner_ctx(), event, Some(&mark)).unwrap();
     assert_eq!(undone.over, []);
+}
+
+#[test]
+fn the_time_an_issue_was_finished_is_not_part_of_the_question() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let event = dragged(&b, &id, "progress");
+    dragged(&b, &id, "done");
+    let (_, mark) = question(&b, event, None);
+    b.clock.advance(1);
+    dragged(&b, &id, "progress");
+    dragged(&b, &id, "done");
+    assert_eq!(question(&b, event, None).1, mark);
 }
 
 /// The question named a claim. That one is over when the yes comes, and the same agent has the

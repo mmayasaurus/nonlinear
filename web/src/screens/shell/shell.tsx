@@ -16,7 +16,7 @@ import { Broke } from './broke.tsx'
 import { Nowhere, titleOf } from './nowhere.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
-import { ChoicesBelow, find, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
+import { ChoicesBelow, entryNow, find, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
 import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
@@ -454,9 +454,11 @@ function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = f
 /** The right address for the same thing: the window goes there, and the wrong one isn't kept. */
 function Elsewhere({ address }: { address: string }) {
   const go = useGo()
+  const { entry } = useAddress()
   useEffect(() => {
-    go.to(address, { instead: true })
-  }, [go, address])
+    // Whoever has gone on meanwhile stays where they went.
+    if (entryNow() === entry) go.to(address, { instead: true })
+  }, [go, address, entry])
   return null
 }
 
