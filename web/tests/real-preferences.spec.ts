@@ -745,6 +745,17 @@ test.describe('the history', () => {
   const lines = (page: Page) => page.locator('.past-line')
   const line = (page: Page, words: string) => lines(page).filter({ hasText: words })
 
+  test('an open history sees that tokens are counted, and no longer, when that was changed elsewhere', async ({ nonlinear, openWindow }) => {
+    await file(nonlinear.call, 'Dye the wool')
+    const page = await openWindow({ path: '/history' })
+    await expect(lines(page).first()).toBeVisible()
+    await expect(line(page, 'whether tokens are counted')).toHaveCount(0)
+    for (const on of [true, false]) {
+      await nonlinear.call({ window: { count_tokens: { on } } })
+      await expect(line(page, 'whether tokens are counted')).toHaveCount(on ? 1 : 2)
+    }
+  })
+
   test('of an issue: what an agent changes comes by itself, and one press takes it back', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     const other = await file(nonlinear.call, 'Card the fleece')

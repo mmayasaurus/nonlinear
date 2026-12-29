@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useBasics, useIssue, useNotNow, usePref, useRow, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
 import type { HistoryBy } from '../../wire/HistoryBy.ts'
-import type { Part as Changing } from '../../wire/Part.ts'
 import { useIsBuilt, useKept } from '../shell/around.ts'
 import { useChoice } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { undoneBy } from '../shell/undone-by.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { useUntilShown } from '../shell/until-shown.ts'
+import { anything } from './anything.ts'
 import { History, type Above } from './history.tsx'
 import { goesWithOthers, goingBack, type PastLine, type Whose } from './past.ts'
 import { reader, STEP, type Part, type Read } from './reader.ts'
@@ -43,9 +43,6 @@ export function IssueHistory({ issue: id = '' }: ScreenProps) {
 
 const kinds: readonly Whose[] = ['everyone', 'agents', 'you']
 const byOf: Record<Whose, HistoryBy> = { everyone: 'everyone', agents: 'agents', you: 'owner' }
-
-/** Whatever happens has a line here, so everything makes the answer an old one. */
-const anything: readonly Changing[] = ['teams', 'projects', 'labels', 'crew', 'brain', 'asks', 'inbox', 'backups', 'prefs', 'trash', 'chats']
 
 function useLines(issue: string | null, by: HistoryBy, count: number, data: number): Read {
   const store = useStore()
