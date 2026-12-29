@@ -370,6 +370,12 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp>>(['pick_folder', 'save_as'])
 
+/** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
+    disk that may be slow. That can take minutes. */
+const askOthers: ReadonlySet<string> = new Set<Name<WindowOp>>([
+  'accounts', 'github', 'repos_to_choose', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
+])
+
 function nameOf(op: object | string): string {
   return typeof op === 'string' ? op : (Object.keys(op)[0] ?? '')
 }
@@ -394,6 +400,11 @@ export function kindOf(op: Op): Kind {
         : kinds
   const kind = of[name]
   return typeof kind === 'string' ? kind : 'once'
+}
+
+/** Nothing else that a window loads may wait for this one. */
+export function asksOthers(op: Op): boolean {
+  return askOthers.has(callName(op))
 }
 
 export function takesItsTime(op: Op): boolean {

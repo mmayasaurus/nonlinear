@@ -1,5 +1,5 @@
 import { chmodSync, mkdirSync, readdirSync } from 'node:fs'
-import type { Locator, Page, Route } from '@playwright/test'
+import type { Locator, Page, Request, Route } from '@playwright/test'
 import { kindOf } from '../src/store/calls.ts'
 import type { Call } from '../src/wire/Call.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
@@ -1464,6 +1464,29 @@ test.describe('the first start', () => {
     const next = await openWindow()
     await expect(next.getByRole('navigation', { name: 'Main' })).toBeVisible()
     expect(path(next)).not.toBe('/welcome')
+  })
+
+  test('going on while the Mac still looks for accounts is no fault', async ({ nonlinear, openWindow }) => {
+    await fresh(nonlinear)
+    await nonlinear.call({ owner: { call_owner: { name: 'Sam' } } })
+    const page = await openWindow()
+    // The answer about the accounts never comes, as on a Mac that has a lot to do.
+    const asksForAccounts = (request: Request) => request.postData()?.includes('"accounts"') === true
+    await page.route('**/v1/call', (route, request) => (asksForAccounts(request) ? undefined : route.fallback()))
+    await expect(field(page, you)).toHaveValue('Sam')
+    await go(page).click()
+    const asked = page.waitForRequest(asksForAccounts)
+    for (const title of ['Your first team', 'A second backup folder']) {
+      await expect(heading(page, title)).toBeVisible()
+      await page.getByRole('button', { name: 'Do this later' }).press('Enter')
+    }
+    await expect(heading(page, 'Your first agent')).toBeVisible()
+    await asked
+    const ended = page.waitForEvent('requestfailed', asksForAccounts)
+    await page.getByRole('button', { name: 'Do this later' }).press('Enter')
+    // It doesn't keep one of the few connections that a window has.
+    await ended
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
   })
 
   test('closing the window in the middle loses nothing: the next one goes on at that step', async ({ nonlinear, openWindow }) => {
