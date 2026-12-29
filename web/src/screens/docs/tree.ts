@@ -46,12 +46,16 @@ export function insideOf(tree: readonly Branch[], id: number): PageLine[] {
   return []
 }
 
-/** The page to look at once this one is gone with all that lies in it: the one below, else the
-    one above. */
-export function afterGone(tree: readonly Branch[], id: number): PageLine | undefined {
+/** The pages to look at once this one is gone with all that lies in it, the best one first: those
+    below, and then those above. */
+export function nextTo(tree: readonly Branch[], id: number): PageLine[] {
   const all = fromTop(tree)
   const goes = new Set([id, ...insideOf(tree, id).map((page) => page.id)])
   const at = all.findIndex((page) => page.id === id)
-  const stays = ({ id: one }: PageLine) => !goes.has(one)
-  return all.slice(at + 1).find(stays) ?? all.slice(0, Math.max(at, 0)).findLast(stays)
+  return [...all.slice(at + 1), ...all.slice(0, Math.max(at, 0)).reverse()].filter(({ id: one }) => !goes.has(one))
+}
+
+/** The first of them: the one below, else the one above. */
+export function afterGone(tree: readonly Branch[], id: number): PageLine | undefined {
+  return nextTo(tree, id)[0]
 }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock } from '../../parts/ago.tsx'
@@ -6,7 +6,9 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { stillThere } from '../../parts/changed.ts'
 import { ChangedText } from '../../parts/page/changed-text.tsx'
+import { useKeepsFocus } from '../../parts/page/keeps-focus.ts'
 import { PageText } from '../../parts/page/page-text.tsx'
 import { PlainText } from '../../parts/page/plain-text.tsx'
 import { Ask } from '../../parts/popup.tsx'
@@ -14,11 +16,12 @@ import { Scroller } from '../../parts/scroller.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { Writing } from '../panes/store.ts'
 import { useSending } from '../panes/sending.tsx'
+import { useAfterMenu } from '../issue/in-place.tsx'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
 import { About } from './about-page.tsx'
 import { ChangeStrip } from './change-strip.tsx'
-import type { OpenPage, PageView } from './made-of.ts'
+import type { OpenPage, PageView, TakenBack } from './made-of.ts'
 import { NameInPlace } from './name-in-place.tsx'
 import { placesInWords, stateOf, whoIs, whosePage } from './words.ts'
 
@@ -28,9 +31,11 @@ export interface ArticleProps extends Omit<OpenPage, 'page'> {
   inside: number
   /** It was made here a moment ago. */
   isNew: boolean
+  /** It has been shown. Whoever comes back to a page that was made here finds it like any other. */
+  onSeen?: () => void
   isAboutOpen: boolean
   onAbout: (isOpen: boolean) => void
-  onTakeBack: (version: number) => Promise<void>
+  onTakeBack: (version: number) => Promise<TakenBack>
   onTrash: () => Promise<void>
   ownerName: string
   faceOf: (name: string) => string | null
@@ -44,15 +49,27 @@ const none = {}
 /** One page: its name, whose it is, how far it can be trusted, and then only the text. Give it the
     `key` of its page: nothing is carried over to another one. */
 export function Article(props: ArticleProps) {
-  const { page, name, text, isSaving, about, isNew, isAboutOpen, onAbout, onTakeBack, ownerName, faceOf, returnTo, off } = props
-  const { owner, checked, changed } = page
+  const { page, name, text, isSaving, about, isNew, onSeen, isAboutOpen, onAbout, onTakeBack, ownerName, faceOf, returnTo, off } = props
+  const { owner, checked } = page
+  // Only what is still there: the owner can have written in one of the places since.
+  const changed = useMemo(() => {
+    const places = page.changed ? stillThere(page.text, page.changed.places) : []
+    return page.changed && places.length > 0 ? { ...page.changed, places } : null
+  }, [page.changed, page.text])
   const state = useClock((now) => JSON.stringify(stateOf(checked, dayAt(now))))
   const { says, icon, color } = JSON.parse(state) as ReturnType<typeof stateOf>
-  const [isAsText, setAsText] = useState(false)
+  /** As text, and behind how many letters somebody goes on writing. */
+  const [asText, setAsText] = useState<number | null>(null)
+  const isAsText = asText !== null
   /** Somebody said that the marks are in the way. That holds for what comes later, too. */
   const [isHidden, setHidden] = useState(false)
   const box = useGoesAway<HTMLElement>(returnTo)
   const nameWords = useRef<HTMLButtonElement>(null)
+  const seen = useEffectEvent(() => onSeen?.())
+  useEffect(() => {
+    seen()
+  }, [])
+  const around = useKeepsFocus(() => nameWords.current)
   /** Where somebody is writing now. */
   const [isIn, setIn] = useState<'name' | 'text' | null>(null)
   useLayoutEffect(() => {
@@ -68,7 +85,7 @@ export function Article(props: ArticleProps) {
       <article ref={box} className="docs-page" aria-label={page.name}>
         <Scroller label={page.name} className="docs-page-scroll">
           <div className="docs-page-inside">
-            <NameInPlace writing={name} startsHere={isNew} back={nameWords} onWriting={(isWriting) => { setIn(isWriting ? 'name' : null) }} off={off} />
+            <NameInPlace writing={name} name={page.name} startsHere={isNew} back={nameWords} onWriting={(isWriting) => { setIn(isWriting ? 'name' : null) }} off={off} />
             <div className="docs-page-facts">
               <span className="docs-fact">
                 {owner !== null && <Portrait name={owner === 'owner' ? ownerName : owner} face={faceOf(owner)} owner={owner === 'owner'} silent />}
@@ -90,14 +107,22 @@ export function Article(props: ArticleProps) {
                 >
                   About this page
                 </Button>
-                <More {...props} isAsText={isAsText} onAsText={setAsText} />
+                <More
+                  {...props}
+                  isAsText={isAsText}
+                  onAsText={setAsText}
+                  onLetters={(letters) => {
+                    if (off === undefined) text.onChange(letters + page.text)
+                  }}
+                />
               </span>
             </div>
-            <NotSavedYet writing={name} what="The new name" isQuiet={isSaving || isIn === 'name'} off={off} />
+            <NotSavedYet writing={name} what="The new name" isQuiet={isSaving || isIn === 'name' || name.value.trim() === ''} off={off} />
             {/* Always there, so that VoiceOver says what comes. It says it once: the time beside it
                 moves on every minute. */}
             <p role="status" className="unseen">
-              {changed && `${whoIs(changed.by)} changed ${placesInWords(changed.places.length)} in this page.`}
+              {/* With each change it is new, or the same words again would say nothing. */}
+              {changed && <span key={changed.version}><Words>{`${whoIs(changed.by)} changed ${placesInWords(changed.places.length)} in this page.`}</Words></span>}
             </p>
             {changed && (
               <ChangeStrip
@@ -106,30 +131,33 @@ export function Article(props: ArticleProps) {
                 isShown={isMarked}
                 onShow={canMark ? (isShown) => { setHidden(!isShown) } : undefined}
                 onTakeBack={onTakeBack}
+                isWritten={text.isWritten}
                 returnTo={() => nameWords.current}
                 off={off}
               />
             )}
-            {isAsText ? (
-              <PlainText
-                name={page.name}
-                text={text.value}
-                onText={text.onChange}
-                onCome={() => {
-                  setIn('text')
-                }}
-                onLeave={() => {
-                  setIn(null)
-                  if (off === undefined) text.saveTyped()
-                }}
-                startsHere
-                off={off}
-              />
-            ) : isMarked ? (
-              <ChangedText name={page.name} text={page.text} places={changed.places} />
-            ) : (
-              <PageText name={page.name} text={text.value} onText={text.onChange} readOnly={off !== undefined} blocks={none} />
-            )}
+            <div ref={around}>
+              {isAsText ? (
+                <PlainText
+                  name={page.name}
+                  text={text.value}
+                  onText={text.onChange}
+                  onCome={() => {
+                    setIn('text')
+                  }}
+                  onLeave={() => {
+                    setIn(null)
+                    if (off === undefined) text.saveTyped()
+                  }}
+                  startsAt={asText}
+                  off={off}
+                />
+              ) : isMarked ? (
+                <ChangedText name={page.name} text={page.text} places={changed.places} />
+              ) : (
+                <PageText name={page.name} text={text.value} onText={text.onChange} readOnly={off !== undefined} blocks={none} />
+              )}
+            </div>
             <NotSavedYet writing={text} what="What you wrote" isQuiet={isSaving || isIn === 'text'} off={off} />
           </div>
         </Scroller>
@@ -163,22 +191,41 @@ function NotSavedYet({ writing: { isWritten, state, saveShown }, what, isQuiet, 
 
 interface MoreProps extends ArticleProps {
   isAsText: boolean
-  onAsText: (isAsText: boolean) => void
+  /** Shows it as text, behind so many letters, or as a page again. */
+  onAsText: (at: number | null) => void
+  /** All that somebody typed while the menu closed. It belongs at the beginning of the text. */
+  onLetters: (letters: string) => void
 }
 
-function More({ page, inside, onTrash, returnTo, off, isAsText, onAsText }: MoreProps) {
+function More({ page, inside, onTrash, returnTo, off, isAsText, onAsText, onLetters }: MoreProps) {
   const [isAsking, setAsking] = useState(false)
   const around = useRef<HTMLSpanElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const letters = useRef('')
+  // A menu gives the focus back to its button, so the field comes right after that.
+  const { begin, onFocus } = useAfterMenu(
+    () => {
+      onAsText(letters.current.length)
+    },
+    (typed) => {
+      if (off !== undefined) return
+      letters.current = typed
+      onLetters(typed)
+    },
+    button,
+  )
   const { send, stateOf: how } = useSending()
   const { isSending, problem } = how('trash')
   const it = inside === 0 ? 'it' : 'them'
   return (
     <span ref={around} className="docs-page-more">
-      <Menu label="More about this page" width={220} button={<IconButton icon="more" label="More about this page" iconSize={18} />}>
+      <Menu label="More about this page" width={220} button={<IconButton ref={button} onFocus={onFocus} icon="more" label="More about this page" iconSize={18} />}>
         <MenuItem
           icon={isAsText ? 'file' : 'text'}
           onAction={() => {
-            onAsText(!isAsText)
+            letters.current = ''
+            if (isAsText) onAsText(null)
+            else begin()
           }}
         >
           {isAsText ? 'Show as a page' : 'Show as text'}

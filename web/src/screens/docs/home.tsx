@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { pickedColors, ProjectMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -6,6 +6,7 @@ import { useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Empty } from '../../parts/empty.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -46,6 +47,7 @@ export function Docs({ pages, projects, hrefOf, projectHref, onNew, ownerName, f
   const [which, setWhich] = useState<Which>('all')
   const [most, setMost] = useState(FIRST)
   const lines = useNextLine()
+  const all = useRef<HTMLDivElement>(null)
   const today = useClock(dayAt)
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('new')
@@ -127,7 +129,7 @@ export function Docs({ pages, projects, hrefOf, projectHref, onNew, ownerName, f
                 {which === 'yours' ? 'A page that you make is yours.' : 'A page stands here once its day is over, or once somebody else has changed it since it was checked.'}
               </Empty>
             ) : (
-              <div className="docs-table" role="group" aria-label="Pages, the table" tabIndex={0}>
+              <div ref={all} className="docs-table" role="group" aria-label="Pages, the table" tabIndex={0}>
                 <table>
                   <thead>
                     <tr>
@@ -149,19 +151,29 @@ export function Docs({ pages, projects, hrefOf, projectHref, onNew, ownerName, f
               </div>
             )}
             {rest > 0 && (
-              <Button
-                again
+              <ShowMore
+                count={Math.min(rest, FIRST)}
                 onPress={() => {
                   setMost(most + FIRST)
                 }}
-              >
-                Show {Math.min(rest, FIRST)} more
-              </Button>
+                // It goes with the last of them, and the first line that came has the focus. A line,
+                // and not its link: Enter twice would open a page that nobody has seen.
+                returnTo={() => all.current?.querySelector<HTMLElement>(`tbody > tr:nth-child(${String(most + 1)})`)}
+              />
             )}
           </section>
         </div>
       </Scroller>
     </Screen>
+  )
+}
+
+function ShowMore({ count, onPress, returnTo }: { count: number; onPress: () => void; returnTo: ReturnTo }) {
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  return (
+    <div ref={box} className="docs-more">
+      <Button again onPress={onPress}>{`Show ${String(count)} more`}</Button>
+    </div>
   )
 }
 
@@ -176,7 +188,7 @@ interface RowProps extends Pick<DocsProps, 'ownerName' | 'faceOf'> {
 function Row({ page: { id, name, owner, at, checked }, inside, href, project, today, ownerName, faceOf }: RowProps) {
   const { says, icon, color } = stateInTable(checked, today)
   return (
-    <tr data-key={id}>
+    <tr data-key={id} tabIndex={-1}>
       <th scope="row">
         <span>
           <Icon name="file" size={20} />

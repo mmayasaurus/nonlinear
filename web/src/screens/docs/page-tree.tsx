@@ -33,9 +33,14 @@ const isDue = ({ checked }: PageLine) => checked !== 'no' && 'due' in checked
     in sight, so it can have thousands of pages. */
 export function PageTree({ tree, open, onOpen, isOwn, ref }: PageTreeProps) {
   const around = useRef<HTMLDivElement>(null)
-  const { keys, all } = useMemo(() => {
-    const ids = fromTop(tree).map(({ id }) => id)
-    return { keys: [{ id: 'pages', keys: ids.map(String) }], all: ids }
+  const { keys, withOthers } = useMemo(() => {
+    const pages = fromTop(tree)
+    const parents = new Set(pages.map(({ parent }) => parent))
+    return {
+      keys: [{ id: 'pages', keys: pages.map(({ id }) => String(id)) }],
+      // Only those with pages in them. From any other the arrow to the left leads to the page above.
+      withOthers: pages.flatMap(({ id }) => (parents.has(id) ? [id] : [])),
+    }
   }, [tree])
   const { focusOn } = useLines({ around, shown: keys, isOwn: (key) => isOwn(Number(key)) })
   useImperativeHandle(ref, () => ({
@@ -50,7 +55,8 @@ export function PageTree({ tree, open, onOpen, isOwn, ref }: PageTreeProps) {
       className="docs-line"
       style={({ level }) => ({ paddingLeft: 10 + 20 * Math.min(level - 1, DEEPEST) })}
       // `TreeItem` has no word for the page that is open. Its own way for more attributes is this.
-      render={(line) => <div {...line} {...(page.id === open && { 'aria-current': 'page' })} />}
+      // Nothing here can be folded, so no page says that it is unfolded.
+      render={(line) => <div {...line} aria-expanded={undefined} {...(page.id === open && { 'aria-current': 'page' })} />}
     >
       <TreeItemContent>
         <Icon name="file" />
@@ -74,7 +80,14 @@ export function PageTree({ tree, open, onOpen, isOwn, ref }: PageTreeProps) {
           data-place="pages"
           items={tree}
           dependencies={[open]}
-          expandedKeys={all}
+          expandedKeys={withOthers}
+          onExpandedChange={(next) => {
+            // The arrow to the left on a page with others in it. It folds nothing, and leads to
+            // the page above, as from any other.
+            const folded = withOthers.find((id) => !next.has(id))
+            const above = fromTop(tree).find(({ id }) => id === folded)?.parent
+            if (above !== undefined && above !== null) focusOn(String(above))
+          }}
           onAction={(page) => {
             onOpen(Number(page))
           }}

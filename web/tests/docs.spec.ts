@@ -77,12 +77,21 @@ test.describe('the list', () => {
     await expect(tree(page).locator('[aria-current]')).toHaveCount(1)
   })
 
-  test('the arrows to the left and right hide no page', async ({ page }) => {
+  test('the arrow to the left goes to the page above, hides none, and no page says that it can be folded', async ({ page }) => {
     await open(page, { page: '1' })
-    await line(page, 'How claims work').focus()
+    await line(page, 'What counts as quiet').focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(line(page, 'How claims work')).toBeFocused()
     await page.keyboard.press('ArrowLeft')
     await page.keyboard.press('ArrowRight')
+    await expect(line(page, 'How claims work')).toBeFocused()
     await expect(tree(page).getByRole('row')).toHaveCount(6)
+    await expect(tree(page).locator('[aria-expanded]')).toHaveCount(0)
+    // The same from a page that has others in it and lies in one itself.
+    await meanwhile(page, 'deeper')
+    await line(page, 'When a claim ends').focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(line(page, 'How claims work')).toBeFocused()
   })
 
   test('a letter is a shortcut of the window and no search in the list', async ({ page }) => {
@@ -137,7 +146,7 @@ test.describe('the list', () => {
       return performance.now() - began
     })
     test.info().annotations.push({ type: 'milliseconds', description: String(took) })
-    expect(took).toBeLessThan(1_000)
+    expect(took).toBeLessThan(MOST)
     await expect(title(page, 'Page number 3')).toBeVisible()
     await tree(page).evaluate((one) => { one.scrollTop = one.scrollHeight })
     await expect(line(page, 'Page number 5000')).toBeVisible()
@@ -162,6 +171,20 @@ test.describe('a new page', () => {
     await expect(title(page, 'What we decided')).toBeVisible()
     await expect(title(page, 'What we decided').getByRole('button')).toBeFocused()
     await expect(line(page, 'What we decided')).toBeVisible()
+  })
+
+  test('opens its name only once, and not each time that somebody comes back', async ({ page }) => {
+    await open(page, { page: '1' })
+    await button(page, 'New page').click()
+    await expect(page.getByRole('textbox', { name: 'Name of this page' })).toBeFocused()
+    await page.keyboard.type('What we decided')
+    await page.keyboard.press('Enter')
+    await line(page, 'When a claim ends').click()
+    await expect(title(page, 'When a claim ends')).toBeVisible()
+    await line(page, 'What we decided').click()
+    await expect(title(page, 'What we decided')).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Name of this page' })).toHaveCount(0)
+    await expect(line(page, 'What we decided')).toBeFocused()
   })
 
   test('doesn’t take somebody away from the page that they went to meanwhile', async ({ page }) => {
@@ -233,6 +256,33 @@ test.describe('the name', () => {
     await button(page, 'Take the old one back').click()
     await expect(title(page, 'How claims work').getByRole('button')).toBeFocused()
     await expect(sent(page)).toHaveCount(0)
+  })
+
+  test('is asked for again if somebody left it empty and comes back, and nothing sends an empty one', async ({ page }) => {
+    await open(page, { page: '1' })
+    await title(page, 'How claims work').getByRole('button').click()
+    await name(page).fill('')
+    await line(page, 'When a claim ends').click()
+    await expect(title(page, 'When a claim ends')).toBeVisible()
+    await line(page, 'How claims work').click()
+    await expect(name(page)).toHaveValue('')
+    await expect(page.getByText('A page needs a name.')).toBeVisible()
+    // Whoever only looks at the page isn't taken into the field.
+    await expect(name(page)).not.toBeFocused()
+    await expect(button(page, 'Save it')).toHaveCount(0)
+    await expect(sent(page)).toHaveCount(0)
+    await button(page, 'Take the old one back').click()
+    await expect(title(page, 'How claims work').getByRole('button')).toBeFocused()
+  })
+
+  test('that was left empty is the old one while Nonlinear doesn’t answer', async ({ page }) => {
+    await open(page, { page: '1' })
+    await title(page, 'How claims work').getByRole('button').click()
+    await name(page).fill('')
+    await line(page, 'When a claim ends').click()
+    await meanwhile(page, 'away')
+    await line(page, 'How claims work').click()
+    await expect(title(page, 'How claims work')).toBeVisible()
   })
 
   test('that the server doesn’t take stays, with the reason and a way to send it again', async ({ page }) => {
@@ -323,6 +373,79 @@ test.describe('what an agent changed', () => {
     await expect(sent(page)).toHaveText(['{"take_back":{"page":1,"version":9}}'])
   })
 
+  test('the owner wrote in one of the places: the line above counts what is left, and the message says what stayed', async ({ page }) => {
+    await open(page, { page: 'changed' })
+    await more(page, 'Show as text')
+    const field = asText(page)
+    await field.fill((await field.inputValue()).replace('is told who has it', 'hears who has it').replace('A claim means', 'A line of my own.\n\nA claim means'))
+    await button(page, 'New page').focus()
+    await expect(sent(page)).toHaveCount(1)
+    await more(page, 'Show as a page')
+    await expect(page.locator('.docs-strip')).toContainText('agent-d changed 2 places')
+    await expect(page.locator('.page-place')).toHaveText(['1', '2'])
+    await button(page, 'Take them back').click()
+    await expect(page.locator('.toast')).toContainText('What agent-d changed was taken back')
+    await expect(page.locator('.toast')).toContainText('1 place stayed, because somebody has written there since.')
+    await expect(page.getByRole('group', { name: 'How claims work, the text' })).toContainText('Anyone after that hears who has it.')
+  })
+
+  test('the owner’s words aren’t saved yet: the message says that they still have it, and they write nothing over', async ({ page }) => {
+    await open(page, { page: 'changed' })
+    await more(page, 'Show as text')
+    await asText(page).fill(`${await asText(page).inputValue()}My own line.`)
+    await meanwhile(page, 'fails')
+    await button(page, 'New page').focus()
+    await expect(page.getByRole('alert')).toContainText('What you wrote isn’t saved yet.')
+    await meanwhile(page, 'works')
+    await button(page, 'Take them back').click()
+    await expect(page.locator('.toast')).toContainText('The words that you haven’t saved yet still have it in them.')
+    await button(page, 'Save it').click()
+    await expect(page.getByRole('alert')).toContainText('Somebody else changed this page since you began')
+    await expect(asText(page)).toHaveValue(/My own line\.$/)
+  })
+
+  test('words that aren’t saved yet stay in sight, whatever somebody else changes', async ({ page }) => {
+    await open(page, { page: '1', fails: '' })
+    await more(page, 'Show as text')
+    await asText(page).fill('Only my words')
+    await button(page, 'New page').focus()
+    await expect(page.getByRole('alert')).toContainText('What you wrote isn’t saved yet.')
+    await more(page, 'Show as a page')
+    await meanwhile(page, 'changes')
+    await expect(page.locator('.docs-strip')).toContainText('agent-d changed 3 places')
+    await expect(page.getByRole('group', { name: 'How claims work, the text' })).toHaveText('Only my words')
+  })
+
+  test('a change that arrives, or goes, leaves the focus in the text', async ({ page }) => {
+    await open(page, { page: '1' })
+    const table = page.getByRole('group', { name: 'Table' })
+    const link = page.locator('.page-text').getByRole('link', { name: /^TST-17/ })
+    for (const [one, change, places] of [[table, 'changes', 3], [link, 'changes-one', 1]] as const) {
+      await one.focus()
+      await meanwhile(page, change)
+      await expect(page.locator('.page-place')).toHaveCount(places)
+      await expect(one).toBeFocused()
+      await meanwhile(page, 'taken-back')
+      await expect(page.locator('.docs-strip')).toHaveCount(0)
+      await expect(one).toBeFocused()
+    }
+    // What had it is gone altogether.
+    await link.focus()
+    await meanwhile(page, 'writes')
+    await expect(link).toHaveCount(0)
+    await expect(title(page, 'How claims work').getByRole('button')).toBeFocused()
+  })
+
+  test('a second change of the same size is said, too', async ({ page }) => {
+    await open(page, { page: 'changed' })
+    const says = page.locator('.docs-page [role=status] > *')
+    await says.evaluate((one) => { one.setAttribute('data-first', '') })
+    await meanwhile(page, 'changes-as-many')
+    await expect(says).toHaveText('agent-d changed 3 places in this page.')
+    // The same words again are only said if they are new on the page.
+    await expect(says).not.toHaveAttribute('data-first')
+  })
+
   test('VoiceOver hears of it once, when it comes', async ({ page }) => {
     await open(page, { page: '1' })
     const says = page.locator('.docs-page [role=status]')
@@ -345,6 +468,22 @@ test.describe('as text', () => {
     await more(page, 'Show as a page')
     await expect(page.getByRole('heading', { level: 3, name: 'Only this' })).toBeVisible()
   })
+
+  for (const by of ['mouse', 'keyboard']) {
+    test(`whoever chose it by ${by} can write at once, also while the menu still closes`, async ({ page }) => {
+      await open(page, { page: '1' })
+      if (by === 'mouse') await more(page, 'Show as text')
+      else {
+        await enter(page, 'More about this page')
+        await page.keyboard.press('Enter')
+      }
+      await page.keyboard.type('Now ')
+      await expect(asText(page)).toBeFocused()
+      await expect(asText(page)).toHaveValue(/^Now A claim means/)
+      await page.keyboard.type('and here. ')
+      await expect(asText(page)).toHaveValue(/^Now and here\. A claim means/)
+    })
+  }
 
   test('what an agent writes meanwhile takes no letter away, and it is said', async ({ page }) => {
     await open(page, { page: '1' })
@@ -392,7 +531,7 @@ test.describe('as text', () => {
     await meanwhile(page, 'open-goes')
     await expect(title(page, 'This page isn’t there any more')).toBeVisible()
     await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Words that nobody else has')
-    expect(await hasFocus(page)).toBe('4')
+    await expect.poll(() => hasFocus(page)).toBe('4')
   })
 })
 
@@ -430,6 +569,29 @@ test.describe('the trash', () => {
     await expect(sent(page)).toHaveText(['{"trash":{"page":1}}'])
     await expect.poll(() => hasFocus(page)).toBe('4')
     await expect(page.locator('.toast')).toContainText('“How claims work” is in the trash')
+  })
+
+  test('its answer takes nobody away from the page that they went to meanwhile', async ({ page }) => {
+    await open(page, { page: '3' })
+    await meanwhile(page, 'holds')
+    await more(page, 'Put it in the trash…')
+    await page.getByRole('dialog').getByRole('button', { name: 'Put in the trash' }).click()
+    await page.keyboard.press('Escape')
+    await line(page, 'How claims work').click()
+    await expect(title(page, 'How claims work')).toBeVisible()
+    await meanwhile(page, 'answers')
+    await expect(tree(page).getByRole('row')).toHaveCount(5)
+    await expect(title(page, 'How claims work')).toBeVisible()
+  })
+
+  test('in the smallest window the name of the next page has the focus then', async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 640 })
+    await open(page, { page: '1' })
+    await more(page, 'Put it in the trash…')
+    await page.getByRole('dialog').getByRole('button', { name: 'Put in the trash' }).click()
+    await expect(title(page, 'Writing a good brief').getByRole('button')).toBeFocused()
+    await meanwhile(page, 'open-goes')
+    await expect(title(page, 'This page isn’t there any more')).toBeVisible()
   })
 
   test('after the last page there is none, as at the beginning', async ({ page }) => {
@@ -527,6 +689,15 @@ test.describe('Docs, all projects together', () => {
     await expect(rows(page)).toHaveCount(101)
     await button(page, 'Show 100 more').click()
     await expect(rows(page)).toHaveCount(201)
+  })
+
+  test('when the button for more goes with the last of them, the first new line has the focus', async ({ page }) => {
+    await open(page, { home: '', rows: '150' })
+    await enter(page, 'Show 50 more')
+    await expect(rows(page)).toHaveCount(151)
+    await expect(rows(page).nth(101)).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(rows(page).nth(101).getByRole('link')).toBeFocused()
   })
 })
 

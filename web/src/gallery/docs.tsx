@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Button } from '../parts/button.tsx'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
@@ -7,9 +7,10 @@ import type { OpenPage, PageLine, PageView } from '../screens/docs/made-of.ts'
 import { Pages } from '../screens/docs/pages.tsx'
 import type { Writing } from '../screens/panes/store.ts'
 import { ProjectScreen } from '../screens/project/top.tsx'
+import { stillThere } from '../parts/changed.ts'
 import { useLook } from '../theme/look.ts'
 import { asked, howMany } from './asked.ts'
-import { about, before, changedView, crew, lines, many, projects, viewOf } from './docs-data.ts'
+import { about, before, changedView, claims, crew, lines, many, projects, viewOf } from './docs-data.ts'
 import { madeUp, type MadeUp } from './made-up-store.ts'
 import './screens-waiting.css'
 
@@ -70,6 +71,22 @@ export function DocsScreens() {
       const next = one && changedView(one).changed
       if (next) change(1, { changed: { ...next, version: 10, by: 'agent-c', places: next.places.slice(0, 1) } })
     },
+    'changes-as-many': () => {
+      const [one] = all.filter(({ id }) => id === 1)
+      const next = one && changedView(one).changed
+      if (next) change(1, { changed: { ...next, version: 11 } })
+    },
+    'changes-one': () => {
+      const [one] = all.filter(({ id }) => id === 1)
+      const next = one && changedView(one).changed
+      if (next) change(1, { text: claims, changed: { ...next, places: next.places.slice(0, 1) } })
+    },
+    'taken-back': () => {
+      change(1, { text: claims, changed: null })
+    },
+    deeper: () => {
+      change(6, { parent: 2 })
+    },
     writes: () => {
       change(1, { text: 'Quite other words of agent-b.' })
     },
@@ -105,11 +122,18 @@ export function DocsScreens() {
       change(id, { name: to })
     })
     const text = useWriting(store, id, 'text', page?.text ?? '', (to) => {
-      change(id, { text: to, changed: null })
+      // As the core does it: it finds the places again in the new text, and leaves out those in
+      // which somebody has written.
+      const lines = to.split('\n')
+      const places = page?.changed?.places.flatMap((place) => {
+        const line = lines.indexOf(place.now ?? '')
+        return line < 0 ? [] : [{ ...place, line }]
+      })
+      change(id, { text: to, changed: page?.changed && places ? { ...page.changed, places } : null })
     })
     return { page: isLate ? undefined : (page ?? null), name, text, isSaving: name.isSaving || text.isSaving, about: needsAbout && !from.has('looking') ? about : undefined }
   }
-  const [claims] = projects
+  const [project] = projects
   const own = count > 0 ? all : all.filter(({ project }) => project === 1)
   const rest = { ownerName: 'Owner', faceOf, off }
   return (
@@ -123,11 +147,11 @@ export function DocsScreens() {
           <Said store={store} />
         </nav>
         <main tabIndex={-1}>
-          {isHome || !claims ? (
+          {isHome || !project ? (
             <Docs {...rest} pages={all} projects={projects} hrefOf={({ id }) => `#page-${String(id)}`} projectHref={(id) => `#project-${String(id)}`} onNew={(name) => make(name, null)} />
           ) : (
             <ProjectScreen
-              project={claims}
+              project={project}
               tab="pages"
               issuesHref="#issues"
               brainHref="#brain"
@@ -148,13 +172,27 @@ export function DocsScreens() {
                 isAboutOpen={isAboutOpen}
                 onAbout={setAbout}
                 onNew={(name) => make(name, 1)}
-                onTakeBack={(id, version) =>
-                  store.ask(JSON.stringify({ take_back: { page: id, version } }), () => {
+                onTakeBack={async (id, version) => {
+                  let stayed = 0
+                  await store.ask(JSON.stringify({ take_back: { page: id, version } }), () => {
                     // Only what this version changed. What somebody changed since then stays.
-                    setAll((now) => now.map((one) => (one.id === id && one.changed?.version === version ? { ...one, text: before, changed: null } : one)))
+                    setAll((now) =>
+                      now.map((one) => {
+                        if (one.id !== id || one.changed?.version !== version) return one
+                        const { text } = one
+                        const places = stillThere(text, one.changed.places)
+                        stayed = 3 - places.length
+                        if (stayed === 0) return { ...one, text: before, changed: null }
+                        const lines: (string | null)[] = text.split('\n')
+                        for (const { line, was } of places) lines[line] = was
+                        return { ...one, text: lines.filter((line) => line !== null).join('\n'), changed: null }
+                      }),
+                    )
                     return undefined
                   })
-                }
+                  await new Promise((done) => setTimeout(done))
+                  return { stayed }
+                }}
                 onTrash={(id) =>
                   store.ask(JSON.stringify({ trash: { page: id } }), () => {
                     goes(id)
@@ -178,6 +216,11 @@ function useWriting(store: MadeUp, id: number, field: 'name' | 'text', shown: st
   const [problem, setProblem] = useState<string>()
   const [isSaving, setSaving] = useState(false)
   const draft = drafts[field]
+  /** What the server has, when the answer comes. */
+  const now = useRef(shown)
+  useEffect(() => {
+    now.current = shown
+  })
   const save = () => {
     if (!draft || isSaving) return
     if (draft.text === shown) {
@@ -188,6 +231,7 @@ function useWriting(store: MadeUp, id: number, field: 'name' | 'text', shown: st
     setSaving(true)
     store
       .ask(JSON.stringify({ page: id, [field]: draft.text }), () => {
+        if (draft.from !== '' && now.current !== draft.from) return 'Somebody else changed this page since you began. Nothing was written over.'
         onSaved(draft.text)
         return undefined
       })
@@ -209,7 +253,7 @@ function useWriting(store: MadeUp, id: number, field: 'name' | 'text', shown: st
     isWritten: draft !== undefined,
     state: draft && problem !== undefined ? { state: 'refused', says: problem } : undefined,
     onChange: (text) => {
-      store.write(about, field, text)
+      store.writeOver(about, field, text, shown)
     },
     saveTyped: save,
     saveShown: save,

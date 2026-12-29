@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
-import { plainWords, wordsChanged, type ChangedPlace } from './changed.ts'
+import { plainWords, stillThere, wordsChanged, type ChangedPlace } from './changed.ts'
 import { Markdown, shownBy } from './markdown.tsx'
 import { renew } from './share.ts'
 
@@ -108,8 +108,29 @@ test('where a sign is written by its number, all of that text is marked, and not
   expect(all(html, 'del')).toEqual(['old'])
 })
 
+test('a changed line of code is marked too: the old line crossed out above the new one', () => {
+  const now = '```sh\nrun the new command\n```'
+  const html = drawn(`Do this:\n\n${now}\n`, [{ line: 2, was: '```sh\nrun the old command\n```', now }])
+  expect(all(html.replace(/\n/g, ' '), 'del').join('')).toMatch(/<code>run the old command *<\/code>/)
+  expect(all(html.replace(/\n/g, ' '), 'mark').join('')).toContain('run the new command')
+  expect(html).toMatch(/data-changed="1"/)
+  expect(html.replace(/<[^>]*>/g, '')).toMatch(/Place 1\. Gone: run the old command.*New: run the new command/s)
+  // A new one, and one that is gone.
+  expect(all(drawn(now, [{ line: 0, was: null, now }]).replace(/\n/g, ' '), 'mark').join('')).toContain('run the new command')
+  expect(all(drawn('Words.', [{ line: 1, was: now, now: null }]).replace(/\n/g, ' '), 'del').join('')).toContain('run the new command')
+})
+
+test('words that only got another format are no words that are gone', () => {
+  const now = 'Some **bold** word that stays here.'
+  const html = drawn(now, [{ line: 0, was: 'Some bold word that stays here.', now }])
+  expect(all(html, 'del')).toEqual([])
+  expect(all(html, 'mark')).toEqual(['bold'])
+})
+
 test('a place that isn’t in this text any more marks nothing', () => {
-  expect(drawn(text, [{ line: 0, was: 'a', now: 'Other words' }, { line: 90, was: null, now: 'far' }])).toBe(drawn(text, []))
+  const gone: ChangedPlace[] = [{ line: 0, was: 'a', now: 'Other words' }, { line: 90, was: null, now: 'far' }]
+  expect(drawn(text, gone)).toBe(drawn(text, []))
+  expect(stillThere(text, [...gone, ...places])).toEqual(places)
 })
 
 test('signs that turn the writing around move no mark', () => {

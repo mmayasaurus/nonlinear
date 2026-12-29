@@ -122,27 +122,49 @@ interface Spot {
   gone: { at: number; words: string }[]
   /** All of it was taken out: what stood there. */
   out: string | null
+  was: string | null
   isSaid: boolean
 }
 
 const PIECES = new Set(['paragraph', 'heading', 'listItem', 'tableRow', 'code', 'blockquote', 'thematicBreak'])
 
+const startsOf = (text: string) => [0, ...[...text.matchAll(/\n/g)].map(({ index }) => index + 1)]
+
+function isThere({ line, was, now }: ChangedPlace, text: string, starts: readonly number[]): boolean {
+  const start = starts[line]
+  if (now === null) return was !== null && line <= starts.length
+  return start !== undefined && text.startsWith(now, start)
+}
+
+/** Those of the places that are still in this text. Where somebody has written since then,
+    nobody can say any more what of it is whose. */
+export function stillThere(text: string, places: readonly ChangedPlace[]): ChangedPlace[] {
+  const starts = startsOf(text)
+  return places.filter((place) => isThere(place, text, starts))
+}
+
+const isCode = (source: string) => /^[ \t]*(?:`{3,}|~{3,})/.test(source)
+
 /** Where each place is in this text. One that isn't there any more is left out: then the text
     has changed since. */
 function spotsIn(text: string, places: readonly ChangedPlace[]): Spot[] {
-  const starts = [0, ...[...text.matchAll(/\n/g)].map(({ index }) => index + 1)]
-  return places.flatMap(({ line, was, now }, i): Spot[] => {
-    const start = starts[line]
-    const spot = { name: String(i + 1), line, end: line, fresh: [], gone: [], out: null, isSaid: false } satisfies Spot
-    if (now === null) return was === null || (start === undefined && line > starts.length) ? [] : [{ ...spot, out: was }]
-    if (start === undefined || !text.startsWith(now, start)) return []
+  const starts = startsOf(text)
+  return places.flatMap((place, i): Spot[] => {
+    if (!isThere(place, text, starts)) return []
+    const { line, was, now } = place
+    const spot = { name: String(i + 1), line, end: line, fresh: [], gone: [], out: null, was, isSaid: false } satisfies Spot
+    if (now === null) return [{ ...spot, out: was }]
     const end = line + now.replace(/\n$/, '').split('\n').length
     const [fresh, gone]: [Spot['fresh'], Spot['gone']] = [[], []]
-    let at = start
-    for (const run of was === null ? [{ text: now, kind: 'new' } as const] : wordsChanged(was, now)) {
+    let at = starts[line] ?? 0
+    const runs: readonly Run[] = was === null ? [{ text: now, kind: 'new' }] : wordsChanged(was, now)
+    for (const [i, run] of runs.entries()) {
       if (run.kind === 'gone') {
         const words = plainWords(run.text)
-        if (words !== '') gone.push({ at, words })
+        // A word that only became bold isn't gone. In code every sign counts.
+        const next = runs[i + 1]
+        const isSame = next?.kind === 'new' && !isCode(now) && plainWords(next.text) === words
+        if (words !== '' && !isSame) gone.push({ at, words })
         continue
       }
       if (run.kind === 'new' && run.text.trim() !== '') fresh.push({ from: at, to: at + run.text.length })
@@ -168,6 +190,16 @@ function placeName(spot: Spot): string {
 }
 const goneIn = (spot: Spot, value: string) => wrapped('del', [unseen(`${placeName(spot)}Gone: `), words(value), unseen('.')], { className: 'changed-gone' })
 const freshIn = (spot: Spot, inside: Piece) => wrapped('mark', [unseen(`${placeName(spot)}New: `), inside], { className: 'changed-new' })
+
+const code = (source: string): Piece => {
+  const lines = source.replace(/\n$/, '').split('\n').slice(1)
+  if (/^[ \t]*(?:`{3,}|~{3,})[ \t]*$/.test(lines.at(-1) ?? '')) lines.pop()
+  return { type: 'code', value: lines.join('\n') }
+}
+/** The same for a whole block of code, which has no words that could be marked one by one: a
+    new sign in a command can be as much as a new word. */
+const codeGone = (spot: Spot, source: string): Piece =>
+  wrapped('del', [unseen(`${placeName(spot)}Gone: `), code(source), unseen('.')], { className: 'changed-gone', dataChanged: spot.name })
 
 /** Puts the marks into a text. Everything that it adds is a piece of the text like any other
     from then on, so `countAll` counts it. `all`: the text as the parser had it. */
@@ -199,12 +231,29 @@ function markIn(tree: Piece, spots: readonly Spot[], text: string) {
       piece.data = { ...piece.data, hProperties: { ...piece.data?.hProperties, dataChanged: spot.name } }
     }
     if (!piece.children) continue
-    piece.children = piece.children.flatMap((child) => (child.type === 'text' || child.type === 'inlineCode' ? marked(child, spots, text) : [child]))
+    piece.children = piece.children.flatMap((child) =>
+      child.type === 'text' || child.type === 'inlineCode' ? marked(child, spots, text) : child.type === 'code' ? codeMarked(child, spots) : [child],
+    )
     // The last one first, so that they come in the order of the text.
     for (const child of piece.children.toReversed()) if (child.position) open.push({ piece: child, of })
   }
   // Gone words that stood where no text is now, such as at the end of a line.
   for (const spot of spots) for (const { at, words: gone } of spot.gone.splice(0)) nearest(tree, at, spot)?.push(goneIn(spot, gone))
+}
+
+/** A block of code that somebody changed: the old one crossed out, and below it the new one. */
+function codeMarked(piece: Piece, spots: readonly Spot[]): Piece[] {
+  const line = (piece.position?.start.line ?? 0) - 1
+  const [from, to] = offsetsOf(piece)
+  const spot = spots.find((one) => line >= one.line && line < one.end)
+  if (!spot) return [piece]
+  const isIn = ({ at }: { at: number }) => at >= from && at <= to
+  const gone = spot.gone.filter(isIn)
+  spot.gone = spot.gone.filter((one) => !isIn(one))
+  const isFresh = spot.fresh.some((one) => one.from < to && one.to > from)
+  if (!isFresh && gone.length === 0) return [piece]
+  const was = spot.was !== null && spot.line === line && isCode(spot.was) ? [codeGone(spot, spot.was)] : gone.map(({ words }) => goneIn(spot, words))
+  return [...was, wrapped('mark', [unseen(`${placeName(spot)}New: `), piece], { className: 'changed-new', dataChanged: spot.name })]
 }
 
 /** The children of the last piece of a place that begins before this point. */
@@ -227,7 +276,7 @@ function marked(piece: Piece, spots: readonly Spot[], text: string): Piece[] {
   const [from, to] = offsetsOf(piece)
   if (from < 0) return [piece]
   // A sign can be written by its number, and then nobody knows which letter is where. So such a
-  // text is marked as a whole, and so is code.
+  // text is marked as a whole, and so is code within a line.
   const isExact = piece.type === 'text' && text.slice(from, to) === value
   const out: Piece[] = []
   let at = from
@@ -303,5 +352,5 @@ function putBack(tree: Piece, spot: Spot, source: string) {
     list.children.splice(at(list.children), 0, { type: 'listItem', data, children: [{ type: 'paragraph', children: say(source) }] })
     return
   }
-  tree.children?.splice(at(tree.children), 0, { type: 'paragraph', data, children: say(source) })
+  tree.children?.splice(at(tree.children), 0, isCode(source) ? codeGone(spot, source) : { type: 'paragraph', data, children: say(source) })
 }

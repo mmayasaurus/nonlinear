@@ -94,9 +94,28 @@
     color: var(--mut);
     text-decoration: line-through;
   }
+  /* A whole block of code. */
+  :is(.changed-new, .changed-gone):has(> pre) {
+    display: block;
+    padding: 0;
+    margin-bottom: 16px;
+
+    pre {
+      margin-bottom: 0;
+    }
+  }
+  .changed-new:has(> pre) pre {
+    background: var(--soft);
+    --ko: var(--soft);
+  }
 
   .page-changed {
     position: relative;
+
+    /* What the page itself crosses out is still there, and must not look like what is gone. */
+    del:not(.changed-gone) {
+      text-decoration-style: dotted;
+    }
   }
   .page-place {
     position: absolute;

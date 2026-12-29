@@ -7,7 +7,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
-import type { PageChange } from './made-of.ts'
+import type { PageChange, TakenBack } from './made-of.ts'
 import { placesInWords, whoIs } from './words.ts'
 
 interface ChangeStripProps {
@@ -16,14 +16,16 @@ interface ChangeStripProps {
   isShown: boolean
   /** Nothing if the marks can't be shown now. */
   onShow: ((isShown: boolean) => void) | undefined
-  onTakeBack: (version: number) => Promise<void>
+  onTakeBack: (version: number) => Promise<TakenBack>
+  /** Somebody here has words in the page that the server doesn't have. */
+  isWritten: boolean
   returnTo: ReturnTo
   off?: string | undefined
 }
 
 /** One quiet line above the text: who has just changed something in it, with one press that takes
     it back. What it sends names the version, so a change that comes meanwhile stays. */
-export function ChangeStrip({ change: { by, at, version, places }, face, isShown, onShow, onTakeBack, returnTo, off }: ChangeStripProps) {
+export function ChangeStrip({ change: { by, at, version, places }, face, isShown, onShow, onTakeBack, isWritten, returnTo, off }: ChangeStripProps) {
   const { send, stateOf } = useSending()
   /** The version that the server has taken back. The page can be there a moment later. */
   const [taken, setTaken] = useState<number | null>(null)
@@ -57,10 +59,18 @@ export function ChangeStrip({ change: { by, at, version, places }, face, isShown
               isPending={isSending || taken === version}
               onPress={() => {
                 sent()
-                send(String(version), () => onTakeBack(version), () => {
+                let stayed = 0
+                const takeBack = async () => {
+                  ;({ stayed } = await onTakeBack(version))
+                }
+                send(String(version), takeBack, () => {
                   wasTaken()
                   setTaken(version)
-                  toast({ text: `What ${whoIs(by)} changed was taken back`, icon: 'undo' })
+                  const note = [
+                    stayed > 0 && `${placesInWords(stayed)} stayed, because somebody has written there since.`,
+                    isWritten && 'The words that you haven’t saved yet still have it in them.',
+                  ].filter((one) => one !== false)
+                  toast({ text: `What ${whoIs(by)} changed was taken back`, icon: 'undo', ...(note.length > 0 && { note: note.join(' ') }) })
                 })
               }}
             >

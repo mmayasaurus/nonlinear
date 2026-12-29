@@ -8,9 +8,9 @@ import { Panes, Quiet, useStaysOpen } from '../panes/panes.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import { Article } from './article.tsx'
-import type { OpenPage, PageLine } from './made-of.ts'
+import type { OpenPage, PageLine, TakenBack } from './made-of.ts'
 import { PageTree, type PageTreeRef } from './page-tree.tsx'
-import { afterGone, insideOf, inTree } from './tree.ts'
+import { afterGone, fromTop, insideOf, inTree, nextTo } from './tree.ts'
 import './docs.css'
 
 export interface PagesProps {
@@ -30,7 +30,7 @@ export interface PagesProps {
       others that change something, it ends in the sentence of the server if that says no. */
   onNew: (name: string) => Promise<number>
   /** Takes back what somebody changed in this version, and leaves whatever came later. */
-  onTakeBack: (page: number, version: number) => Promise<void>
+  onTakeBack: (page: number, version: number) => Promise<TakenBack>
   /** With all pages inside it. */
   onTrash: (page: number) => Promise<void>
   /** What the agents call the owner. Its first letter is on the owner's mark. */
@@ -113,7 +113,14 @@ export function Pages(props: PagesProps) {
             id={id}
             inside={insideOf(tree, id).length}
             isNew={fresh === id}
+            onSeen={() => {
+              if (fresh === id) setFresh(null)
+            }}
             returnTo={() => {
+              // In a narrow window the list isn't there. The name of the next page has the focus,
+              // or the place of the page, which hands it on once that is here.
+              const place = document.querySelector<HTMLElement>('.docs-open')
+              if (left.current?.checkVisibility() === false) return place?.querySelector<HTMLElement>('.docs-name-words') ?? place
               const next = afterGone(tree, id) ?? tree[0]?.page
               if (!next) return null
               list.current?.focusOn(next.id)
@@ -127,7 +134,10 @@ export function Pages(props: PagesProps) {
               setGoneHere(id)
               for (const page of insideOf(tree, id)) own.current.add(page.id)
               toast({ text: `“${name}” is in the trash`, icon: 'trash' })
-              const next = afterGone(tree, id)
+              // Whoever went to another page meanwhile stays there.
+              if (now.current.open !== open) return
+              const here = new Set(fromTop(now.current.tree).map((page) => page.id))
+              const next = nextTo(tree, id).find((page) => here.has(page.id))
               if (next) onOpen(next.id)
             }}
           />
@@ -141,13 +151,14 @@ interface OpenedProps extends PagesProps {
   id: number
   inside: number
   isNew: boolean
+  onSeen: () => void
   /** Where the focus goes if the page goes while somebody is in it: to the next one in the list. */
   returnTo: ReturnTo
   /** Somebody here put it in the trash, and the server has done it. */
   onGo: (name: string) => void
 }
 
-function Opened({ id, inside, isNew, returnTo, onGo, usePage, isAboutOpen, onAbout, onTakeBack, onTrash, ownerName, faceOf, off }: OpenedProps) {
+function Opened({ id, inside, isNew, onSeen, returnTo, onGo, usePage, isAboutOpen, onAbout, onTakeBack, onTrash, ownerName, faceOf, off }: OpenedProps) {
   const { page, name, text, isSaving, about } = usePage(id, isAboutOpen)
   if (page === undefined) return <p className="docs-waits" aria-busy="true">Opening the page…</p>
   if (page === null) {
@@ -177,7 +188,7 @@ function Opened({ id, inside, isNew, returnTo, onGo, usePage, isAboutOpen, onAbo
   }
   return (
     <Article
-      {...{ page, name, text, isSaving, about, inside, isNew, isAboutOpen, onAbout, ownerName, faceOf, returnTo, off }}
+      {...{ page, name, text, isSaving, about, inside, isNew, onSeen, isAboutOpen, onAbout, ownerName, faceOf, returnTo, off }}
       onTakeBack={(version) => onTakeBack(id, version)}
       onTrash={async () => {
         await onTrash(id)

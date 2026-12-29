@@ -37,7 +37,16 @@ export interface PageChange {
   at: number
   /** The version that it made: what "Take them back" names. */
   version: number
+  /** Where they stand in the page's text as it is now, after whatever somebody wrote since. The
+      core works that out anew with each version: a place that somebody has changed since isn't
+      among them any more, because taking it back would take their words, too. */
   places: readonly ChangedPlace[]
+}
+
+/** What came of taking a change back. */
+export interface TakenBack {
+  /** So many places stayed as they are, because somebody has written there since. */
+  stayed: number
 }
 
 /** A page with its text. */

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Checked, PageLine } from './made-of.ts'
-import { afterGone, fromTop, insideOf, inTree } from './tree.ts'
+import { afterGone, fromTop, insideOf, inTree, nextTo } from './tree.ts'
 import { needsCheck, stateInTable, stateOf, versionInWords, whosePage } from './words.ts'
 
 const page = (id: number, parent: number | null = null): PageLine => ({
@@ -26,6 +26,7 @@ test('when a page goes with all that lies in it, the next one is looked at, else
   expect(afterGone(tree, 2)?.id).toBe(3)
   expect(afterGone(tree, 4)?.id).toBe(3)
   expect(afterGone(inTree([page(1), page(2, 1)]), 1)).toBeUndefined()
+  expect(ids(nextTo(tree, 3))).toEqual([4, 2, 1])
 })
 
 test('how far a page can be trusted is said in words, wherever it stands', () => {

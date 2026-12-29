@@ -7,6 +7,8 @@ import type { Writing } from '../panes/store.ts'
 
 interface NameInPlaceProps {
   writing: Writing
+  /** The name that the page has. */
+  name: string
   /** The page has just been made here, so its name comes first. */
   startsHere: boolean
   /** The name as something to press. */
@@ -18,8 +20,12 @@ interface NameInPlaceProps {
 
 /** The name of a page, changed where it stands, as the title of an issue is. It is saved with
     Enter, and when its field is left. */
-export function NameInPlace({ writing, startsHere, back, onWriting, off }: NameInPlaceProps) {
-  const [isWriting, setWriting] = useState(startsHere && off === undefined)
+export function NameInPlace({ writing, name, startsHere, back, onWriting, off }: NameInPlaceProps) {
+  const isEmpty = writing.value.trim() === ''
+  // Somebody left the field empty and went elsewhere: then it is still there, and says so.
+  const [isWriting, setWriting] = useState((startsHere || isEmpty) && off === undefined)
+  /** Whether the field has the focus once it is there: not if somebody only looks at the page. */
+  const takesFocus = useRef(startsHere)
   const field = useRef<HTMLTextAreaElement>(null)
   const goesBack = useRef(false)
   const say = useEffectEvent(onWriting)
@@ -28,6 +34,7 @@ export function NameInPlace({ writing, startsHere, back, onWriting, off }: NameI
   }, [isWriting])
   useLayoutEffect(() => {
     if (isWriting) {
+      if (!takesFocus.current) return
       field.current?.focus()
       field.current?.select()
     } else if (goesBack.current) {
@@ -35,7 +42,6 @@ export function NameInPlace({ writing, startsHere, back, onWriting, off }: NameI
       back.current?.focus()
     }
   }, [isWriting, back])
-  const isEmpty = writing.value.trim() === ''
   const leave = (isAsked = false) => {
     // Without a name the page couldn't be found again, so the field stays and says so.
     if (isEmpty) return
@@ -55,10 +61,11 @@ export function NameInPlace({ writing, startsHere, back, onWriting, off }: NameI
           aria-description="Press to change it"
           off={off}
           onPress={() => {
+            takesFocus.current = true
             setWriting(true)
           }}
         >
-          <Words>{writing.value}</Words>
+          <Words>{isEmpty ? name : writing.value}</Words>
         </MayBeOff>
       </h2>
     )
