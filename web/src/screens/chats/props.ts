@@ -58,10 +58,12 @@ export interface ChatDoes {
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
   onRename: (name: string, then: () => void) => void
-  /** All of it, always, besides what costs real money: the server keeps those switches as they are,
-      and only `onMoney` changes one. It comes only while no other one is on its way: the chat itself keeps what
-      is set meanwhile, and sends it after that. */
-  onTune: (tuning: Tuning, instructions: string, then: () => void) => void
+  /** Only what was changed: each setting by its name, `null` to take it back to its usual, and
+      `null` for instructions that stay. The server leaves every other setting as it is, so none is
+      ever set by this that nobody pressed. A switch that costs real money, or may, isn't in it:
+      `onMoney` is for those. It comes only while no other one is on its way: the chat itself keeps
+      what is set meanwhile, and sends it after that. */
+  onTune: (change: Tuning, instructions: string | null, then: () => void) => void
   /** New chats with this model begin like this. */
   onUsual: (tuning: Tuning, then: () => void) => void
   /** A switch that costs real money. The Mac asks in a window of its own, so nothing has

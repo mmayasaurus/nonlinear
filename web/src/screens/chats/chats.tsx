@@ -21,8 +21,8 @@ export interface ChatsProps {
   models: readonly ModelView[]
   accounts: readonly ChatAccount[]
   more?: MoreOfModels | undefined
-  /** Begins a chat. `tuning`: set it like that before its first message. `null`: as usual. `then`
-      once the server has it. */
+  /** Begins a chat. It begins as usual, and `tuning` is what is changed of that before its first
+      message, as in `onTune`. `null`: nothing. `then` once the server has it. */
   onNew: (model: ModelView, tuning: Tuning | null, isTab: boolean, then: () => void) => void
   starting: Sending
   onSearch: (words: string) => void

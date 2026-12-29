@@ -35,14 +35,18 @@
     }
   }
 
-  .pick-both {
+  .pick-two {
     flex: 1;
-    display: flex;
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
     min-height: 0;
+
+    > .pick-search {
+      grid-column: 1 / -1;
+    }
   }
 
   .pick-left {
-    flex: 1;
     display: flex;
     min-width: 0;
     min-height: 200px;
@@ -159,7 +163,7 @@
   }
 
   .pick-right {
-    flex: 0 0 292px;
+    width: 292px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -178,7 +182,7 @@
       padding: 11px 12px;
     }
     @container (max-width: 740px) {
-      flex-basis: 258px;
+      width: 258px;
     }
   }
 

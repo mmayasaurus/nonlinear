@@ -32,10 +32,12 @@ import { useWish } from './wish.ts'
 import { whyHeld, Write } from './write.tsx'
 import './chat.css'
 
-/** Of a model there is nothing left after a no but the one that was chosen since. */
+/** Of several models the last one counts. */
 const aModel = {
   isSame: (one: ModelView | undefined, other: ModelView | undefined) => one?.id === other?.id,
-  sinceThen: (has: ModelView | undefined, refused: ModelView | undefined, now: ModelView | undefined) => (now?.id === refused?.id ? has : now),
+  after: (_: ModelView | undefined, to: ModelView): ModelView | undefined => to,
+  both: (_: ModelView, last: ModelView) => last,
+  left: (has: ModelView | undefined, to: ModelView) => (has?.id === to.id ? undefined : to),
 }
 
 /** One chat. It fills what it stands in, from 320 pixels on, and several of them can stand on one
@@ -67,11 +69,11 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const last = said.at(-1)
   const words = textOf(writing, WORDS)
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
-  const other = useWish(aModel, model, String(chat.id), saving.model, (one, then) => { if (one) does.onOtherModel(one, then) })
+  const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
   /** Another model that the server doesn't have yet. */
-  const chosen = other.isSettled ? undefined : other.now
+  const chosen = other.open
   const drop = useThrowAway(writing)
-  const tuner = useTuner({ page, model, more: about, writing, drop, saving: saving.tune, onTune: does.onTune })
+  const tuner = useTuner({ page, writing, drop, saving: saving.tune, onTune: does.onTune })
   const paid = paidSays(model, about, page.tuning)
   /** What was typed for a setting that this model doesn't have. */
   const gone = (draft: string) => {
@@ -270,7 +272,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           isChosen={chosen !== undefined}
           onSignIn={does.onSignIn}
           onPick={(one) => {
-            if (opens === 'goes_on') other.want(() => one)
+            if (opens === 'goes_on') other.want(one)
             else if (opens === 'too') does.onAskToo(one, null, () => undefined)
             else does.onAskToo(one, { words, files: files.map(({ key }) => key) }, () => { writing.takeOut(WORDS, words) })
             setOpens(null)

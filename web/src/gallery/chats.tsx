@@ -10,6 +10,7 @@ import { Chats, sayTrashed } from '../screens/chats/chats.tsx'
 import { MacModel } from '../screens/chats/mac-model.tsx'
 import type { ChatDoes, ChatPlaceOfNo, ChatWriting, GoingAlong } from '../screens/chats/props.ts'
 import { WORDS } from '../screens/chats/props.ts'
+import { changed } from '../screens/chats/wish.ts'
 import { withNews } from '../screens/chats/words.ts'
 import { hasWords } from '../parts/plain.ts'
 import { useLook } from '../theme/look.ts'
@@ -34,7 +35,8 @@ function did(what: string, given?: unknown) {
 interface Answers { yes: () => void; no: (why: string) => void; letGo?: () => void }
 const waiting: Answers[] = []
 /** A server that isn't there. It says yes at once. With `&wait=1` it says nothing until it is told
-    to: `gallery-answer` without words is a yes, and with words those are its no. `gallery-let-go`:
+    to: `gallery-answer` without words is a yes, and with words those are its no. `gallery-answer-last`
+    says yes to what was asked last. `gallery-let-go`:
     somebody pressed "Let it go" in the list of what isn't saved, so no answer ever comes. */
 function ask(answers: Answers) {
   if (asked.has('wait')) waiting.push(answers)
@@ -47,6 +49,7 @@ window.addEventListener('gallery-answer', (event) => {
   else one?.no(no)
 })
 
+window.addEventListener('gallery-answer-last', () => { waiting.pop()?.yes() })
 window.addEventListener('gallery-let-go', () => { waiting.shift()?.letGo?.() })
 
 const quiet: Sending = { isSaving: false, refused: undefined }
@@ -57,6 +60,10 @@ interface Kept {
   drafts: Record<string, Draft>
   files: readonly GoingAlong[]
   saving: Partial<Record<ChatPlaceOfNo, Sending>>
+  /** For `&two=1`: what is on its way in the second window, and how the chat was set when that
+      window heard of it last. */
+  second: Partial<Record<ChatPlaceOfNo, Sending>>
+  known?: ChatPage | undefined
   sample: Sample
   /** The last piece of the answer that is coming. */
   piece: number
@@ -64,7 +71,7 @@ interface Kept {
 const keep = (sample: Sample): Kept => ({
   page: sample.page,
   drafts: sample.typed === undefined ? {} : { [WORDS]: { from: '', text: sample.typed } },
-  files: sample.files ?? [], saving: {}, sample, piece: 0,
+  files: sample.files ?? [], saving: {}, second: {}, known: asked.has('two') ? sample.page : undefined, sample, piece: 0,
 })
 
 const NOT_NOW = 'Not while Nonlinear doesn’t answer'
@@ -78,7 +85,9 @@ const NOT_NOW = 'Not while Nonlinear doesn’t answer'
     brings more of it and `gallery-end` ends it. `gallery-comes` brings an answer that is whole
     already, and `gallery-off` is the moment in which Nonlinear stops answering. With
     `gallery-chat-goes` and `gallery-model-goes` another window takes one away, by its number. What
-    was asked is in `window.did`. */
+    was asked is in `window.did`. `&two=1` shows the chat in a second window, too. That one knows
+    how the chat was set at first, with `gallery-knows` how it is at that moment, and with
+    `gallery-hears` all that comes. */
 export function ChatScreens() {
   const [place, setPlace] = useState(() => window.location.hash.slice(1))
   useLook(look())
@@ -150,17 +159,19 @@ function All({ place }: { place: string }) {
     }, listening)
     window.addEventListener('gallery-chat-goes', (event) => { setTrash((all) => [...all, Number((event as CustomEvent<string>).detail)]) }, listening)
     window.addEventListener('gallery-model-goes', (event) => { setGoneModels((all) => [...all, Number((event as CustomEvent<string>).detail)]) }, listening)
+    window.addEventListener('gallery-knows', () => { setChats((now) => Object.fromEntries(Object.entries(now).map(([id, it]) => [id, { ...it, known: it.page }]))) }, listening)
+    window.addEventListener('gallery-hears', () => { setChats((now) => Object.fromEntries(Object.entries(now).map(([id, it]) => [id, { ...it, known: undefined }]))) }, listening)
     window.addEventListener('gallery-off', () => { setOff(true) }, listening)
     return () => { listening.abort() }
   }, [])
 
   /** What waits for its answer: `useSend` of the store does nothing with a second one either. */
   const onItsWay = useRef(new Set<string>())
-  const sends = (id: number, place: ChatPlaceOfNo, then: () => void) => {
-    const key = `${String(id)} ${place}`
+  const sendsIn = (window: 'saving' | 'second', id: number, place: ChatPlaceOfNo, then: () => void) => {
+    const key = `${window} ${String(id)} ${place}`
     if (onItsWay.current.has(key)) return
     onItsWay.current.add(key)
-    const tell = (now: Sending) => { change(id, (it) => ({ ...it, saving: { ...it.saving, [place]: now } })) }
+    const tell = (now: Sending) => { change(id, (it) => ({ ...it, [window]: { ...it[window], [place]: now } })) }
     tell({ isSaving: true, refused: undefined })
     ask({
       yes: () => {
@@ -188,19 +199,18 @@ function All({ place }: { place: string }) {
     ...{ page: { ...now.page, chat: { ...now.page.chat, state: 'writes' }, said: [...now.page.said.map((it) => (it.state === 'waits' ? { ...it, state: 'whole' as const } : it)), one('model', '', 'coming')] } },
   })
 
-  const show = (id: number): ReactNode => {
+  const show = (id: number, isSecond = false): ReactNode => {
     const now = chats[id]
     if (!now) return null
-    const { page, sample } = now
+    const { sample } = now
+    // A second window can know less for a while.
+    const page = isSecond && now.known ? { ...now.page, tuning: now.known.tuning, instructions: now.known.instructions } : now.page
+    const sends = (of: number, place: ChatPlaceOfNo, then: () => void) => { sendsIn(isSecond ? 'second' : 'saving', of, place, then) }
     const name = page.chat.name
-    const tune = (tuning: Tuning, instructions = page.instructions) => {
-      // It keeps every paid switch as it is: only a question of its own changes one.
+    const tune = (tuning: Tuning, instructions: string | null) => {
       change(id, (it) => {
-        const { place, model } = it.page.chat
-        const paid = more[models.find((one) => one.name === model && JSON.stringify(one.place) === JSON.stringify(place))?.id ?? -1]?.money ?? []
-        const kept = Object.entries(it.page.tuning).filter(([setting]) => paid.includes(setting))
-        const free = Object.entries(tuning).filter(([setting]) => !paid.includes(setting))
-        return { ...it, page: { ...it.page, tuning: Object.fromEntries([...free, ...kept]), instructions } }
+        const all = { ...it.page, tuning: changed(it.page.tuning, tuning), instructions: instructions ?? it.page.instructions }
+        return { ...it, page: all, ...(isSecond && { known: all }) }
       })
     }
     const does: ChatDoes = {
@@ -282,7 +292,7 @@ function All({ place }: { place: string }) {
         moreOfChat={isPlain ? undefined : sample.moreOfChat}
         writing={draftsOf(now.drafts, (to) => { change(id, (it) => ({ ...it, drafts: to(it.drafts) })) })}
         files={now.files}
-        saving={now.saving}
+        saving={isSecond ? now.second : now.saving}
         does={does}
         off={off}
         pictureOf={({ name: called }) => (called === 'chart.png' && !isPlain ? picture : undefined)}
@@ -305,7 +315,7 @@ function All({ place }: { place: string }) {
     )
   }
   const columns = open.filter((column) => column.length > 0)
-  const all = columns.map((column) => <div key={column.join()} className="chats-column">{column.map(show)}</div>)
+  const all = columns.map((column) => <div key={column.join()} className="chats-column">{column.map((id) => show(id))}</div>)
   if (screen === 'alone') {
     return (
       <main className="chats-alone" tabIndex={-1}>
@@ -344,7 +354,7 @@ function All({ place }: { place: string }) {
                 const id = ++next.current
                 const page: ChatPage = {
                   chat: { id, name: '', place: model.place, model: model.name, used_at: Date.now(), state: 'quiet', found: null },
-                  tuning: tuning ?? model.usual, instructions: '', said: [], more: false, limit: null,
+                  tuning: changed(model.usual, tuning ?? {}), instructions: '', said: [], more: false, limit: null,
                 }
                 setChats((now) => ({ ...now, [id]: keep({ page }) }))
                 setOpen([[id]])
@@ -358,6 +368,7 @@ function All({ place }: { place: string }) {
           {...(asked.has('tabs') && { tabs: <span>Tabs come here</span> })}
         >
           {all}
+          {asked.has('two') && <section className="chats-column" aria-label="Second window">{columns.flat().map((id) => show(id, true))}</section>}
         </Chats>
       </main>
     </div>

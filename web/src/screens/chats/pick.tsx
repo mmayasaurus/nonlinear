@@ -22,9 +22,10 @@ import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 import { SmallSetting } from './setting-rows.tsx'
-import { byMoney, paidSays } from './tune.tsx'
+import { byMoney, Money } from './tune.tsx'
 import { Where } from './where.tsx'
-import { besidesMoney, inPicker, inSmallWindow, LITTLE, modelOf, placeIcon, tuningWords, whatIsLeft, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
+import { changed } from './wish.ts'
+import { inPicker, inSmallWindow, LITTLE, modelOf, placeIcon, plainSetting, saysMoney, tuningWords, valueOf, whatIsLeft, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
 import './pick.css'
 import './settings.css'
 
@@ -44,26 +45,24 @@ interface PickProps {
 }
 
 interface NewChatProps extends PickProps {
-  /** `tuning`: what was set here, or `null` for the usual. `isTab`: by Shift and Enter. */
-  onStart: (model: ModelView, tuning: Tuning | null, isTab: boolean) => void
+  /** `change`: only what was set here, or `null` for nothing. `isTab`: by Shift and Enter. */
+  onStart: (model: ModelView, change: Tuning | null, isTab: boolean) => void
   /** Chats can stand beside each other here, so it says how one becomes a tab. */
   hasTabs?: boolean
 }
 
 /** A new chat: which model, and what for. */
 export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
-  const { more = {} } = pick
-  const [set, setSet] = useState<{ model: number; tuning: Tuning } | null>(null)
-  const tuningOf = (model: ModelView) => (set?.model === model.id ? set.tuning : null)
+  /** Only what is changed here. All else is as usual. */
+  const [set, setSet] = useState<{ model: number; change: Tuning } | null>(null)
+  const changeOf = (model: ModelView) => (set?.model === model.id ? set.change : null)
   return (
     <Pick
       {...pick}
       label="New chat"
       verb={({ name }) => `Start ${name}`}
       onPick={(model, isTab) => {
-        const tuning = tuningOf(model)
-        // What costs money can be known only since it was set here.
-        onStart(model, tuning && besidesMoney(tuning, model, more[model.id]), isTab && hasTabs)
+        onStart(model, changeOf(model), isTab && hasTabs)
       }}
       keys={hasTabs}
       above={
@@ -78,16 +77,16 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
         />
       }
       settings={(model, about) => {
-        const { free } = byMoney(model, about)
+        const { free, money } = byMoney(model, about)
         const { small } = inSmallWindow(free)
-        const paid = paidSays(model, about, tuningOf(model) ?? model.usual)
-        const costs = paid !== undefined && <p className="costs-money"><Words>{paid}</Words></p>
-        if (small.length === 0) return costs
-        const tuning = tuningOf(model) ?? besidesMoney(model.usual, model, about)
+        const tuning = changed(model.usual, changeOf(model) ?? {})
+        const change = (name: string, value: string | number | boolean) => { setSet({ model: model.id, change: { ...changeOf(model), [name]: value } }) }
+        // It would be on from the first message.
+        const paid = money.filter((one) => valueOf(plainSetting(one), model.usual) === true)
         return (
           <>
-          {costs}
-          <Popup
+          {paid.length > 0 && <Money settings={paid} isSure={saysMoney(model, about)} tuning={tuning} onMoney={change} noYes="It can be turned on in the chat. The Mac asks there" />}
+          {small.length > 0 && <Popup
             label={`How ${model.name} is set`}
             side="top end"
             width={300}
@@ -104,11 +103,11 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
                   key={setting.name}
                   setting={setting}
                   tuning={tuning}
-                  onChange={(name, value) => { setSet({ model: model.id, tuning: { ...tuning, [name]: value } }) }}
+                  onChange={change}
                 />
               ))}
             </div>
-          </Popup>
+          </Popup>}
           </>
         )
       }}
@@ -230,12 +229,15 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
     <div
       className="pick"
       onFocusCapture={(event) => {
+        if (!event.currentTarget.contains(event.target)) return
         // The keys stay in the line to search with. React Aria tells the marked line.
         virtual.onFocusCapture(event)
         const key = lineOf(event.target)
         if (key !== null && lines.includes(key)) setWent(key)
       }}
       onKeyDownCapture={(event) => {
+        // What hangs on something in here, such as a list of choices, has keys of its own.
+        if (!event.currentTarget.contains(event.target as Node)) return
         virtual.onKeyDownCapture(event)
         const { key, shiftKey, target } = event
         const isAtLines = target instanceof HTMLInputElement ? target.type === 'search' : isWholeList(target) || (target instanceof Element && target.closest('[role=option]') !== null)
@@ -245,6 +247,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
         act(shiftKey)
       }}
     >
+      <div className="pick-two">
       <Autocomplete
         inputValue={typed}
         onInputChange={(now) => {
@@ -269,7 +272,6 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
           />
           <Keys press={['Esc']} />
         </SearchField>
-        <div className="pick-both">
           <div className="pick-left">
             {lines.length === 0 ? (
               <p className="pick-nothing" role="status">
@@ -327,6 +329,8 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
               </Reached>
             )}
           </div>
+      </Autocomplete>
+          {/* Outside of the search, or its lists would take themselves for the one below the line. */}
           <div className="pick-right">
             {above}
             {model && (
@@ -352,8 +356,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
               </p>
             )}
           </div>
-        </div>
-      </Autocomplete>
+      </div>
     </div>
   )
 }

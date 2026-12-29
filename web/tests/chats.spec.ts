@@ -140,6 +140,61 @@ test('a model is set before its chat begins, and a no stands in the window', asy
   expect(await did(page)).toEqual([['new', { model: 5, tuning: { effort: 'high' }, isTab: false }]])
 })
 
+test('a list of more than three choices in “New chat” goes by the keys', async ({ page }) => {
+  await open(page, 'chats')
+  await press(page, 'New chat')
+  await which(page).fill('sonnet')
+  await expect(page.getByRole('option')).toHaveCount(2)
+  await press(page, 'High')
+  const tone = page.getByRole('button', { name: /Tone/ })
+  await tone.focus()
+  await page.keyboard.press('Enter')
+  const list = page.getByRole('listbox', { name: 'Tone' })
+  await expect(list.getByRole('option')).toHaveCount(4)
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(list).toHaveCount(0)
+  await expect(tone).toContainText('Brief')
+  // It chose there, and started nothing.
+  expect(await did(page)).toEqual([])
+  await page.keyboard.press('Escape')
+  await press(page, 'Start Sonnet 5.6')
+  expect(await did(page)).toEqual([['new', { model: 2, tuning: { tone: 'brief' }, isTab: false }]])
+})
+
+for (const isTurnedOff of [true, false]) {
+  test(`“New chat” shows a paid switch that is usually on, and it can be turned off there: ${isTurnedOff ? 'turned off' : 'left on'}`, async ({ page }) => {
+    await open(page, 'chats')
+    await press(page, 'New chat')
+    await which(page).fill('sonnet 2')
+    await expect(page.getByRole('option')).toHaveCount(1)
+    const fast = page.getByRole('switch', { name: 'Fast mode. This is real money, also on a plan.' })
+    await expect(fast).toBeChecked()
+    // One that is usually off isn't there: the Mac asks for that in the chat.
+    await expect(page.getByRole('dialog').getByRole('switch')).toHaveCount(1)
+    // Another setting takes nothing away from it.
+    await press(page, 'Low')
+    await page.getByRole('slider', { name: 'Effort' }).focus()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Escape')
+    await expect(fast).toBeChecked()
+    if (isTurnedOff) {
+      await fast.focus()
+      await page.keyboard.press('Space')
+      await expect(fast).not.toBeChecked()
+      await expect(page.getByRole('tooltip')).toHaveText('It can be turned on in the chat. The Mac asks there')
+      await page.keyboard.press('Space')
+      await expect(fast).not.toBeChecked()
+    }
+    await press(page, 'Start Sonnet 5.6')
+    expect(await did(page)).toEqual([['new', { model: 4, tuning: { effort: 'medium', ...(isTurnedOff && { fast_mode: false }) }, isTab: false }]])
+    const foot = page.locator('.chat-foot')
+    if (isTurnedOff) await expect(foot).not.toContainText('Fast mode')
+    else await expect(foot).toContainText('Fast mode is on. This is real money, also on a plan.')
+  })
+}
+
 test('nothing is open yet: one press starts a chat, and without a model it says where they come from', async ({ page }) => {
   await open(page, 'chats')
   await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()

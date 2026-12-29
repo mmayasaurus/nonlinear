@@ -2,101 +2,121 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import type { Sending } from '../../parts/drafts.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 
-/** What the server keeps of how a chat is set. It takes both in one call, and always all of it. */
+/** What the server keeps of how a chat is set. */
 export interface ChatSet {
   tuning: Tuning
   instructions: string
 }
 
-interface Wish<T> {
-  now: T
-  /** What went out of it, what the server had at that moment, and whether it said yes. */
-  sent?: { it: T; had: T; isTaken: boolean }
+/** What somebody changed of it, and nothing else. A setting that is `null` goes back to its usual.
+    Without `instructions` those stay. */
+export interface ChatChange {
+  tuning: Tuning
+  instructions?: string
 }
 
-/** What a wish is about: when two of them say the same, and what is left of one after a no, from
-    what the server has, what it said no to, and what is wanted by now. */
-interface Kind<T> {
+/** How a change of one kind of thing works. */
+interface Kind<T, C extends object> {
   isSame: (one: T, other: T) => boolean
-  sinceThen: (has: T, refused: T, now: T) => T
+  /** What there is with this change. */
+  after: (has: T, change: C) => T
+  /** Both, one after the other. */
+  both: (first: C, then: C) => C
+  /** What of a change isn't so already. Nothing if all of it is. */
+  left: (has: T, change: C) => C | undefined
 }
 
-const names = (...all: Tuning[]) => new Set(all.flatMap((tuning) => Object.keys(tuning)))
-
-export const isSameTuning = (one: Tuning, other: Tuning) => [...names(one, other)].every((name) => one[name] === other[name])
-export const isSameSet = (one: ChatSet, other: ChatSet) => one.instructions === other.instructions && isSameTuning(one.tuning, other.tuning)
-
-/** What is left of all settings after a no: what the server has, with what was set since. */
-export function sinceThen(has: ChatSet, refused: ChatSet, now: ChatSet): ChatSet {
-  const tuning: Tuning = {}
-  for (const name of names(has.tuning, refused.tuning, now.tuning)) {
-    const value = (now.tuning[name] === refused.tuning[name] ? has : now).tuning[name]
-    if (value !== undefined) tuning[name] = value
-  }
-  return { tuning, instructions: now.instructions === refused.instructions ? has.instructions : now.instructions }
+/** Settings after a change, as the server makes them of it. */
+export function changed(tuning: Tuning, change: Tuning): Tuning {
+  return Object.fromEntries(Object.entries({ ...tuning, ...change }).filter(([, value]) => value !== null))
 }
 
-/** All settings of a chat, and with them its instructions. */
-export const settings: Kind<ChatSet> = { isSame: isSameSet, sinceThen }
+export const isSameTuning = (one: Tuning, other: Tuning) => Object.keys({ ...one, ...other }).every((name) => one[name] === other[name])
 
-/** What a chat has, as whoever sits here wants it. It shows at once, and stays until the server
-    has just that. One change goes out at a time, and always as it is then: what is set while one
-    is on its way goes out after it. If the server says no, or somebody lets go of a change, only
-    that one goes back.
+/** The settings of a chat, and with them its instructions. */
+export const settings: Kind<ChatSet, ChatChange> = {
+  isSame: (one, other) => one.instructions === other.instructions && isSameTuning(one.tuning, other.tuning),
+  after: (has, change) => ({ tuning: changed(has.tuning, change.tuning), instructions: change.instructions ?? has.instructions }),
+  both: (first, then) => ({ ...first, ...then, tuning: { ...first.tuning, ...then.tuning } }),
+  left: (has, { tuning, instructions }) => {
+    const other = Object.fromEntries(Object.entries(tuning).filter(([name, value]) => (has.tuning[name] ?? null) !== value))
+    const isNew = instructions !== undefined && instructions !== has.instructions
+    return isNew || Object.keys(other).length > 0 ? { tuning: other, ...(isNew && { instructions }) } : undefined
+  },
+}
+
+interface Wish<T, C> {
+  /** The server said yes to these. `had`: what it had before. The yes can be here before the chat
+      as it is now. */
+  taken?: { it: C; had: T } | undefined
+  /** On its way. */
+  sent?: { it: C } | undefined
+  /** What was changed since. */
+  next?: C | undefined
+}
+
+/** What somebody changes in a chat. It shows at once, and stays until the server has it. One change
+    goes out at a time, with nothing in it but what was changed: this window may not know yet what
+    somebody else set. What is changed while one is on its way goes out after it. If the server says
+    no, or somebody lets go of a change, only that one goes back.
 
     `has` is what the server has, and `of` is which model that is for: another one has other
-    settings. `send` calls `then` once the server took this. */
-export function useWish<T>({ isSame, sinceThen: rest }: Kind<T>, has: T, of: string, saving: Sending | undefined, send: (it: T, then: () => void) => void) {
-  const [wish, setWish] = useState<Wish<T> | null>(null)
+    settings. `send` calls `then` once the server took this. `isThere`: the server has all of this
+    change, whether it was sent or was so already. */
+export function useWish<T, C extends object>(kind: Kind<T, C>, has: T, of: string, saving: Sending | undefined, send: (it: C, then: () => void) => void, isThere?: (it: C) => void) {
+  const [wish, setWish] = useState<Wish<T, C>>({})
   /** A no, with what it was about. */
-  const [no, setNo] = useState<{ says: string; about: T } | null>(null)
+  const [no, setNo] = useState<{ says: string; about: C } | null>(null)
   const [was, setWas] = useState(of)
   if (was !== of) {
     setWas(of)
-    setWish(null)
+    setWish({})
     setNo(null)
   }
   const isSaving = saving?.isSaving ?? false
-  const sent = wish?.sent
-  if (sent && !isSaving) {
-    if (sent.isTaken) {
-      if (!isSame(wish.now, sent.it)) setWish({ now: wish.now })
-      // A yes can be here before the chat as it is now.
-      else if (isSame(wish.now, has) || !isSame(has, sent.had)) setWish(null)
-    } else {
-      // A no, or somebody let go of it in the list of what isn't saved. Then no answer ever comes.
-      const left = rest(has, sent.it, wish.now)
-      if (saving?.refused !== undefined) setNo({ says: saving.refused, about: sent.it })
-      setWish(isSame(left, has) ? null : { now: left })
-    }
+  const { taken, sent, next } = wish
+  if (taken && (!kind.isSame(has, taken.had) || !kind.left(has, taken.it))) setWish({ sent, next })
+  else if (sent && !isSaving) {
+    // A no, or somebody let go of it in the list of what isn't saved. Then no answer ever comes.
+    if (saving?.refused !== undefined) setNo({ says: saving.refused, about: sent.it })
+    setWish({ taken, next })
   }
 
+  /** What the server has, as far as this window knows. */
+  const there = taken ? kind.after(has, taken.it) : has
   const goOut = useEffectEvent(() => {
-    if (!wish) return
-    const out = { it: wish.now, had: has, isTaken: false }
-    setWish({ now: wish.now, sent: out })
-    send(out.it, () => {
-      setWish((before) => (before?.sent === out ? { ...before, sent: { ...out, isTaken: true } } : before))
+    if (next === undefined) return
+    const it = kind.left(there, next)
+    if (it === undefined) {
+      setWish({ taken })
+      isThere?.(next)
+      return
+    }
+    const out = { it }
+    setWish({ taken, sent: out })
+    send(it, () => {
+      setWish((now) => (now.sent === out ? { next: now.next, taken: { it: now.taken ? kind.both(now.taken.it, it) : it, had: now.taken?.had ?? has } } : now))
       // Saved after all, from the list of what isn't saved.
-      setNo((before) => (before?.about === out.it ? null : before))
+      setNo((before) => (before?.about === it ? null : before))
+      isThere?.(next)
     })
   })
-  const isWaiting = wish !== null && !sent && !isSaving
+  const isWaiting = next !== undefined && !sent && !isSaving
   useEffect(() => {
     // Right after this turn, and also if the chat is gone by then: what was set is sent.
     if (isWaiting) queueMicrotask(goOut)
   }, [isWaiting])
 
+  const open = [taken?.it, sent?.it, next].filter((one) => one !== undefined)
   return {
-    now: wish ? wish.now : has,
+    now: open.reduce((there, one) => kind.after(there, one), has),
     no,
-    /** The server has all of it. */
-    isSettled: wish === null,
+    /** What the server doesn't have yet, or this window doesn't know of it. */
+    open: open.length > 0 ? open.reduce((first, then) => kind.both(first, then)) : undefined,
     letGo: () => { setNo(null) },
-    /** Something else, made of what is wanted by now. */
-    want: (to: (now: T) => T) => {
+    want: (change: C) => {
       setNo(null)
-      setWish((before) => ({ ...before, now: to(before ? before.now : has) }))
+      setWish((now) => ({ ...now, next: now.next === undefined ? change : kind.both(now.next, change) }))
     },
   }
 }

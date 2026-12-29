@@ -365,7 +365,7 @@ function WordsRow({ setting, tuning, onChange, lines }: Of<'words'> & Pick<RowPr
           }}
         />
         {lines && <Refused what="Not changed.">{no}</Refused>}
-        {!isIn && lines?.isUnsent(name) && <p className="tune-says">Not saved yet. Press Enter in it to save it.</p>}
+        {!isIn && lines?.isUnsent(name, value) && <p className="tune-says">Not saved yet. Press Enter in it to save it.</p>}
         <span id={hint} hidden>
           <Words>{says}</Words>
         </span>
