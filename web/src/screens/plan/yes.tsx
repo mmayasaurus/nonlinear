@@ -96,6 +96,16 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
   const set = (some: Partial<Covers>) => { setOwn((now) => ({ seal, chosen: { ...(now.seal === seal ? now.chosen : untouched), ...some } })) }
   const all = waves(plan.pieces, covers.at_once)
   const box = useGoesAway<HTMLElement>(toTheTop)
+  // Esc also closes it before anybody has pressed into it. Then nothing had the focus, and the page
+  // below has it now.
+  useLayoutEffect(() => {
+    const it = box.current
+    return () => {
+      queueMicrotask(() => {
+        if (it?.isConnected === false && document.activeElement === document.body) toTheTop()?.focus()
+      })
+    }
+  }, [box])
   const beside = sideBySide(all)
   return (
     <section

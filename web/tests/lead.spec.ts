@@ -1324,11 +1324,12 @@ test('while a yes is on its way Esc and “Not now” say no no, and the frame s
 
 test('after the frame has closed the title of the plan has the focus', async ({ page }) => {
   const title = page.locator('.lead-top h2')
-  for (const close of ['Esc', 'Not now', 'Yes, start']) {
+  for (const close of ['Esc at once', 'Esc', 'Not now', 'Yes, start']) {
     await openYes(page)
     await look(page)
-    await button(page, close === 'Esc' ? 'Not now' : close).focus()
-    await page.keyboard.press(close === 'Esc' ? 'Escape' : 'Space')
+    // At first nothing has the focus.
+    if (close !== 'Esc at once') await button(page, close === 'Esc' ? 'Not now' : close).focus()
+    await page.keyboard.press(close.startsWith('Esc') ? 'Escape' : 'Space')
     await expect(frame(page)).toHaveCount(0)
     await expect(title).toBeFocused()
   }
@@ -1379,10 +1380,12 @@ test('in the smallest window everything is in sight that the drawings show', asy
   expect.soft(await bottom(page.getByRole('list', { name: 'What was found' }))).toBeLessThanOrEqual(await bar())
   await open(page, 'goal')
   expect.soft(await bottom(button(page, /More options/))).toBeLessThanOrEqual(await bar())
-  // The chat opens at its end.
-  await open(page, 'board', { closed: '1' })
-  await press(page, 'Ask about this')
-  await expect.soft.poll(() => panel(page).locator('.chat-said').evaluate((it) => it.scrollHeight - it.scrollTop - it.clientHeight)).toBeLessThanOrEqual(1)
+  // The chat stands at its end, on a page that has just come and once it is opened.
+  for (const isClosed of [false, true]) {
+    await open(page, 'board', isClosed ? { closed: '1' } : {})
+    if (isClosed) await press(page, 'Ask about this')
+    await expect.soft.poll(() => panel(page).locator('.chat-said').evaluate((it) => it.scrollHeight - it.scrollTop - it.clientHeight)).toBeLessThanOrEqual(1)
+  }
   // One line, with its mark right before the words.
   await open(page, 'main')
   const waits = whole(page).locator('[data-key=TST-33] .lead-piece-state')

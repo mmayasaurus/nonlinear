@@ -22,7 +22,7 @@ import { MainFails, PlanFailed } from '../screens/plan/several.tsx'
 import { ABOUT, goToLine, Talk, writeInto, type LeadChat, type TalkProps } from '../screens/plan/talk.tsx'
 import { isStillAtWork, justChanged, leadName } from '../screens/plan/words.ts'
 import { BehindYes, Yes } from '../screens/plan/yes.tsx'
-import { useLook } from '../theme/look.ts'
+import { useLook, worn } from '../theme/look.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
 import type { ChatSaid } from '../wire/ChatSaid.ts'
 import type { CrewView } from '../wire/CrewView.ts'
@@ -72,6 +72,9 @@ export interface Others {
     `&stays=1` (the page shows for a while longer what has an answer), `&closed=1` (the panel is closed at first), `&unnamed=1` (the owner gave it no name). What was
     asked for is in `window.did`. */
 export function LeadScreens() {
+  // As in the app, the look is there before anything is drawn. Without it there are no lines around the
+  // boxes yet, and all that measures itself measures something else.
+  useState(() => Object.assign(document.documentElement.dataset, worn(look(), window.matchMedia('(prefers-color-scheme: dark)').matches)))
   useLook(look())
   const show = asked.get('show') ?? 'board'
   const page = pages[show]?.() ?? <BesideBoard />
