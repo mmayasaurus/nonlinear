@@ -8,9 +8,9 @@ use nonlinear_wire::{AiProgram, BY_ITSELF};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::chats::{model_name, owner_only};
+use crate::chats::{chosen, model_name, owner_only};
 use crate::sizes::TUNING;
-use crate::{ChatPlace, CoreError, Ctx, Store, Tuning};
+use crate::{ChatPlace, CoreError, Ctx, NewChat, Store, Tuning};
 
 /// What a setting is called that would hold a key, by its letters: all of its name,
 const KEYS: [&str; 3] = ["key", "token", "bearer"];
@@ -46,13 +46,35 @@ impl Store {
         model: &str,
         tuning: &Tuning,
     ) -> Result<(), CoreError> {
+        self.set_usual(ctx, &(place, model, tuning), Ok((place, model)), tuning)
+    }
+
+    /// Keep the number and settings the window sent, even if the list changes.
+    pub fn set_tuning_usual_from_list(
+        &self,
+        ctx: &Ctx,
+        choice: u32,
+        new: Option<&NewChat>,
+        tuning: &Tuning,
+    ) -> Result<(), CoreError> {
+        self.set_usual(ctx, &(choice, tuning), chosen(new), tuning)
+    }
+
+    fn set_usual(
+        &self,
+        ctx: &Ctx,
+        input: &impl serde::Serialize,
+        selected: Result<(&ChatPlace, &str), CoreError>,
+        tuning: &Tuning,
+    ) -> Result<(), CoreError> {
         owner_only(ctx)?;
-        let checked = model_name(model).and_then(|model| {
+        let checked = selected.and_then(|(place, name)| {
+            let model = model_name(name)?;
             never_by_itself(tuning)?;
-            Ok((model, as_text(tuning)?))
+            Ok((place, model, as_text(tuning)?))
         });
-        self.write(ctx, "set_tuning_usual", &(place, model, tuning), |tx| {
-            let (model, text) = checked?;
+        self.write(ctx, "set_tuning_usual", input, |tx| {
+            let (place, model, text) = checked?;
             if usual_of(tx.conn, place, &model)? == *tuning {
                 return Ok(());
             }
