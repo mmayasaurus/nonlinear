@@ -11,6 +11,7 @@ import { Issues } from './issues.tsx'
 import { Lines } from './lines.tsx'
 import { NewAndFindAlone } from './new-and-find.tsx'
 import { NamesPage } from './part.tsx'
+import { PlanCalendar } from './plan.tsx'
 import { PrefsScreens } from './prefs.tsx'
 import { Presses } from './presses.tsx'
 import { OneScreen, screens, WaitingList } from './screens-waiting.tsx'
@@ -22,6 +23,7 @@ import { Screens as UsageAndFiles } from './usage.tsx'
     one list of them. Whoever adds a page adds its name here. */
 export const pages: Readonly<Record<string, { about: string; show: () => ReactNode }>> = {
   issues: { about: 'All issues: the list and the board', show: () => <Issues /> },
+  calendar: { about: 'The issues on the days that they are due', show: () => <PlanCalendar /> },
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
   settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },

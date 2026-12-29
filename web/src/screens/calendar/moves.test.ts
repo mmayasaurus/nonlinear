@@ -7,12 +7,12 @@ const [like] = madeUp
 if (!like) throw new Error('There is no made-up issue.')
 const issue = (id: string, due_on: string | null, more: Partial<PlannedRow> = {}): PlannedRow => ({ ...like, id, due_on, status_kind: 'todo', finished_at: null, ...more })
 const said = (edits: readonly Edit[]) =>
-  edits.map(({ what, changes }) => `${'issue' in what ? what.issue : '?'}: ${changes.map(({ field, from, to }) => `${field} ${String(from)} > ${String(to)}`).join(', ')}`)
+  edits.map(({ what, changes }) => `${'issue' in what ? what.issue : '?'}: ${changes.map(({ field, from, to }) => `${field} ${JSON.stringify(from)} > ${JSON.stringify(to)}`).join(', ')}`)
 
 test('one issue goes to a day, and its date can be taken away', () => {
   const one = issue('TST-1', '2026-12-28')
-  expect(said(toDay([one], one, '2027-01-02').edits)).toEqual(['TST-1: due_on 2026-12-28 > 2027-01-02'])
-  expect(said(toDay([one], one, null).edits)).toEqual(['TST-1: due_on 2026-12-28 > null'])
+  expect(said(toDay([one], one, '2027-01-02').edits)).toEqual(['TST-1: due_on "2026-12-28" > "2027-01-02"'])
+  expect(said(toDay([one], one, null).edits)).toEqual(['TST-1: due_on "2026-12-28" > null'])
   expect(toDay([one], one, '2026-12-28').edits).toEqual([])
 })
 
@@ -30,7 +30,7 @@ test('twelve move by the same number of days, over the end of the year too', () 
 test('one with a date is held: those without one stay out, and are named', () => {
   const [held, none] = [issue('TST-1', '2026-12-28'), issue('TST-2', null)]
   const move = toDay([held, none], held, '2026-12-30')
-  expect(said(move.edits)).toEqual(['TST-1: due_on 2026-12-28 > 2026-12-30'])
+  expect(said(move.edits)).toEqual(['TST-1: due_on "2026-12-28" > "2026-12-30"'])
   expect(move.out).toEqual(['TST-2'])
   expect(moveSaid(move, '2026-12-26')).toBe('TST-1 is due Wednesday, December 30 now. TST-2 has no date, so it stayed as it was.')
 })
@@ -38,7 +38,7 @@ test('one with a date is held: those without one stay out, and are named', () =>
 test('one without a date is held: all without one get that day, and the others stay', () => {
   const [held, none, has] = [issue('TST-1', null), issue('TST-2', null), issue('TST-3', '2026-12-29')]
   const move = toDay([held, none, has], held, '2027-01-02')
-  expect(said(move.edits)).toEqual(['TST-1: due_on null > 2027-01-02', 'TST-2: due_on null > 2027-01-02'])
+  expect(said(move.edits)).toEqual(['TST-1: due_on null > "2027-01-02"', 'TST-2: due_on null > "2027-01-02"'])
   expect(move.out).toEqual(['TST-3'])
   expect(moveSaid(move, '2026-12-26')).toBe('2 issues are due Saturday, January 2 now. TST-3 has a date already, so it stayed as it was.')
 })
@@ -46,7 +46,7 @@ test('one without a date is held: all without one get that day, and the others s
 test('taking the dates away leaves alone what has none', () => {
   const [held, none] = [issue('TST-1', '2026-12-28'), issue('TST-2', null)]
   const move = toDay([held, none], held, null)
-  expect(said(move.edits)).toEqual(['TST-1: due_on 2026-12-28 > null'])
+  expect(said(move.edits)).toEqual(['TST-1: due_on "2026-12-28" > null'])
   expect(move.out).toEqual([])
   expect(moveSaid(move, '2026-12-26')).toBe('TST-1 has no due date now.')
 })
@@ -57,11 +57,11 @@ test('a day before the start is found, and the start can come along', () => {
   const move = toDay([planned, other], planned, '2026-12-30')
   expect(move.early.map(({ row }) => row.id)).toEqual(['TST-1'])
   // The start goes first, so that it is never after the end.
-  expect(said(move.withStarts)).toEqual(['TST-1: starts_on 2027-01-02 > 2026-12-27, due_on 2027-01-05 > 2026-12-30', 'TST-2: due_on 2027-01-06 > 2026-12-31'])
+  expect(said(move.withStarts)).toEqual(['TST-1: starts_on "2027-01-02" > "2026-12-27", due_on "2027-01-05" > "2026-12-30"', 'TST-2: due_on "2027-01-06" > "2026-12-31"'])
   // On its start it is in time.
   expect(toDay([planned], planned, '2027-01-02').early).toEqual([])
   const none = issue('TST-3', null, { starts_on: '2027-01-02' })
-  expect(said(toDay([none], none, '2026-12-30').withStarts)).toEqual(['TST-3: starts_on 2027-01-02 > 2026-12-30, due_on null > 2026-12-30'])
+  expect(said(toDay([none], none, '2026-12-30').withStarts)).toEqual(['TST-3: starts_on "2027-01-02" > "2026-12-30", due_on null > "2026-12-30"'])
 })
 
 test('what others did meanwhile is named, and then nothing moves', () => {
