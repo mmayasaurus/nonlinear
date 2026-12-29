@@ -4,12 +4,13 @@ import { Words } from '../../parts/long-words.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { Unsaved } from '../../store/store.ts'
+import type { ShownInTrash } from '../../wire/ShownInTrash.ts'
 import type { TrashId } from '../../wire/TrashId.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
 import { counted } from '../said/said.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { useUntilShown } from '../shell/until-shown.ts'
-import { calledInTrash, keyOf, withoutAccount } from './thrown.ts'
+import { calledInTrash, keyOf, withoutAccount, type DraftQuestion } from './thrown.ts'
 import { Trash, TrashEmpty } from './trash.tsx'
 
 // The trash, with what the store has.
@@ -34,6 +35,11 @@ export function TrashScreen() {
   const unsaved = useUnsaved()
   const [isOpen, setIsOpen] = useState(false)
   const removing = useSend()
+  const [sent, setSent] = useState<{ these: ShownInTrash[]; drafts?: DraftQuestion }>()
+  // Keep the question while its answer travels, also if that same call has to be tried again.
+  const drafts = sent && removing.shown !== undefined && removing.refused !== undefined
+    ? { these: sent.these, message: removing.refused, shown: removing.shown, changed: sent.drafts !== undefined }
+    : sent?.drafts
   const isBack = useUntilShown<TrashItem>(at)
   // The page says these, whoever sent them and whenever the answer comes. One that stood here long
   // enough to be read is over when somebody goes on. The others the window says then.
@@ -81,6 +87,7 @@ export function TrashScreen() {
         onPutBack={onPutBack}
         puttingBack={[...trash.items.filter((item) => going.some((one) => isSame(one, item))), ...isBack.done]}
         onEmpty={() => {
+          setSent(undefined)
           setIsOpen(true)
         }}
         refused={refused.map((one) => {
@@ -101,8 +108,11 @@ export function TrashScreen() {
           removing.forget()
           setIsOpen(false)
         }}
-        onRemove={(these) => {
-          removing.send({ owner: { empty_trash: these } }, (done) => {
+        drafts={drafts}
+        onRemove={(these, question) => {
+          setSent({ these, drafts: question })
+          const empty_trash = question ? { these, anyway: question.shown } : these
+          removing.send({ owner: { empty_trash } }, (done) => {
             setIsOpen(false)
             const removed = done?.removed ?? these.length
             const kept = done?.changed_copies ?? 0
@@ -115,8 +125,9 @@ export function TrashScreen() {
           })
         }}
         isRemoving={removing.isSaving}
-        error={removing.refused ?? null}
+        error={removing.shown === undefined ? removing.refused : undefined}
         onChange={() => {
+          setSent(undefined)
           if (removing.refused !== undefined) removing.forget()
         }}
         off={off}

@@ -30,6 +30,8 @@ export interface Unsaved {
   before?: number
   state: 'said' | 'saving' | 'only_here' | 'refused' | 'changed'
   says: string
+  /** The mark of a question in the server's refusal. */
+  shown?: string
   /** It doesn't go by itself any more. Somebody has to decide what becomes of it. */
   needsYou: boolean
   /** `about`: an issue's ID, or what the thing is and its name, for a sentence. `what`: the
@@ -82,6 +84,7 @@ interface Waiting {
   unsure: boolean
   tries: number
   says: string
+  shown?: string
   /** What is there instead, once it is `changed`, and of which thing of the call. */
   clash?: { about: string; what?: What; field: Field; now: JsonValue }
   /** It isn't sent by itself any more, and why. */
@@ -454,8 +457,8 @@ export class Line {
   }
 
   #isRefused(one: Waiting, why: Refused) {
-    const { field, now, what, draft, changed, done } = (why.detail ?? {}) as {
-      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean
+    const { field, now, what, draft, changed, done, shown } = (why.detail ?? {}) as {
+      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean; shown?: unknown
     }
     if (done === true) {
       this.#isKept(one, why)
@@ -488,6 +491,7 @@ export class Line {
     else if (why.status >= 500 || one.unsure) one.mayBeDone = true
     one.unsure = false
     one.says = why.message
+    one.shown = why.status === 409 && typeof shown === 'string' && shown !== '' ? shown : undefined
     this.#noes += 1
     one.state = 'refused'
     if (why.status === 409 && field !== undefined && now !== undefined) {
@@ -910,6 +914,7 @@ export class Line {
       key,
       op,
       ...this.#stateOf(one),
+      ...(one.state === 'refused' && one.shown !== undefined && { shown: one.shown }),
       needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,
       canDrop: this.#canDrop(one),
       mayBeDone: one.state !== 'said' && (one.unsure || one.mayBeDone === true),

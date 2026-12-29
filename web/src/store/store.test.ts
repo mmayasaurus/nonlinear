@@ -5318,6 +5318,21 @@ test('a comment with a lost reply keeps its number through two backups and an ex
   expect(store.takeDone()).toEqual(['Saved last week.'])
 })
 
+test('only a question from the server keeps its mark beside the refusal, even after a retry', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('empty_trash')
+  const op = { owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 10 }] } } as const satisfies Op
+  const result = outcome(store.call(op))
+  held(server).refuse(500, 'Try again.', { shown: 'not a question' })
+  await result
+  expect(store.unsaved()[0]?.shown).toBeUndefined()
+  store.unsaved()[0]?.again()
+  held(server).refuse(409, 'Remove these too?', { shown: 'first' })
+  await until('the question', () => store.unsaved()[0]?.needsYou === true)
+  expect(store.unsaved()[0]).toMatchObject({ op, says: 'Remove these too?', shown: 'first' })
+})
+
 const withExpectations: [string, Op][] = [
   ['check', verdict(true, '')],
   ['edit', change('priority', 1, 3)],

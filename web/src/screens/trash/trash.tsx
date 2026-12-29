@@ -17,16 +17,19 @@ import type { ShownInTrash } from '../../wire/ShownInTrash.ts'
 import type { Trash as InTrash } from '../../wire/Trash.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
 import type { TrashKind } from '../../wire/TrashKind.ts'
+import { useRestsForNewWords } from '../crew/rests.ts'
 import { whoDid } from '../history/past.ts'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
 import {
   calledInTrash,
+  draftsFor,
   goesOnlyWith,
   heldInWords,
   keptElsewhere,
   keyOf,
   stillThere,
+  type DraftQuestion,
 } from './thrown.ts'
 import './trash.css'
 
@@ -171,7 +174,9 @@ export interface TrashEmptyProps {
   trash: InTrash
   onClose: () => void
   /** Only what the owner ticked, as the list showed it. It can't be undone. */
-  onRemove: (these: ShownInTrash[]) => void
+  onRemove: (these: ShownInTrash[], drafts?: DraftQuestion) => void
+  /** What else would go, and the mark of those exact drafts. */
+  drafts?: DraftQuestion
   /** Set it in the same moment in which `onRemove` is called. */
   isRemoving: boolean
   /** Why it was refused and what to do, in the server's words: a thing is another one by now,
@@ -189,12 +194,14 @@ export function TrashEmpty(props: TrashEmptyProps) {
   return props.isOpen ? <Emptying {...props} /> : null
 }
 
-function Emptying({ trash, onClose, onRemove, isRemoving, error = null, onChange, off }: TrashEmptyProps) {
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
-  const [typed, setTyped] = useState('')
+function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error = null, onChange, off }: TrashEmptyProps) {
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(asked?.these.map(keyOf)))
+  const [typed, setTyped] = useState(asked ? WORD : '')
   const { items, in_backups_until: until, other_copies: copies } = trash
   // Something can be put back meanwhile, in another window. Then it isn't among them any more.
   const chosen = items.filter((item) => ticked.has(keyOf(item)))
+  const drafts = draftsFor(chosen, asked)
+  const { begins, isStill } = useRestsForNewWords(drafts?.shown ?? '')
   // Only of what goes: a file that stays in the trash is no reason to speak of files.
   const hasFiles = chosen.some(({ kind, holds }) => kind === 'file' || holds.files > 0)
   const isAll = chosen.length === items.length
@@ -210,6 +217,16 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, onChange
   return (
     <Dialog
       title="Remove these for good?"
+      role={drafts ? 'alertdialog' : 'dialog'}
+      sub={drafts && (
+        <>
+          {drafts.changed && <Refused>The drafts have changed since then.</Refused>}
+          <Scroller key={drafts.shown} label="Drafts that would go too" className="empty-drafts">
+            <p role="alert"><Words>{drafts.message}</Words></p>
+          </Scroller>
+          {error !== null && <Refused>{error}</Refused>}
+        </>
+      )}
       width={640}
       isOpen
       onClose={close}
@@ -237,28 +254,31 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, onChange
       actions={
         <>
           {/* Above the word that was typed, over the whole width: in the list it could be out of sight. */}
-          {error !== null && (
+          {!drafts && error !== null && (
             <div className="empty-no">
               <Refused what="That didn’t work.">{error}</Refused>
             </div>
           )}
           <Button onPress={close} isDisabled={isRemoving}>
-            Cancel
+            {drafts ? 'Keep everything' : 'Cancel'}
           </Button>
           <Button
             look="danger"
             isDisabled={!isSure || chosen.length === 0}
             isPending={isRemoving}
+            onPressStart={begins}
             onPress={() => {
-              onRemove(chosen.map(({ kind, id, at }) => ({ kind, id, at })))
+              if (isStill()) onRemove(chosen.map(({ kind, id, at }) => ({ kind, id, at })), drafts)
             }}
             off={off}
           >
             {isRemoving
               ? 'Removing…'
-              : chosen.length === 0
-                ? 'Nothing is ticked'
-                : `Remove ${counted(chosen.length, 'thing')} for good`}
+              : drafts
+                ? 'Remove them too'
+                : chosen.length === 0
+                  ? 'Nothing is ticked'
+                  : `Remove ${counted(chosen.length, 'thing')} for good`}
           </Button>
         </>
       }
