@@ -5551,3 +5551,69 @@ fn a_customers_request_stays_as_long_as_its_issue() {
     empty(&b, &[(TrashKind::Project, &project)]);
     assert!(s.raw("customer needs").unwrap().is_empty());
 }
+
+#[test]
+fn what_was_written_about_changes_doesnt_name_a_project_that_went() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = with_project();
+    d.projects.push(ProjectIn {
+        theirs: "other".into(),
+        name: "Other".into(),
+        ..d.projects[0].clone()
+    });
+    s.import(&owner_ctx(), d).unwrap();
+    let pages = [
+        page(
+            "initiative updates",
+            vec![(
+                "u",
+                json!({"id":"u","body":"All is well","initiative":{"id":"n"},
+                    "diff":{"p":{"name":"Vanishing"}},"diffMarkdown":"Vanishing started"}),
+            )],
+        ),
+        page(
+            "initiatives",
+            vec![(
+                "n",
+                json!({"id":"n","name":"Aim","history":{"nodes":[
+                    {"id":"nh","entries":{"added":["Vanishing"]}}]}}),
+            )],
+        ),
+        page(
+            "projects",
+            vec![(
+                "other",
+                json!({"id":"other","name":"Other","teams":{"nodes":[{"id":"t"}]},"history":{"nodes":[
+                    {"id":"h1","entries":{"tied":{"id":"p","name":"Vanishing"}}},
+                    {"id":"h2","entries":{"name":["Old","Other"]}}]}}),
+            )],
+        ),
+    ];
+    let words = || {
+        let all =
+            ["initiative updates", "initiatives", "projects"].map(|kind| s.raw(kind).unwrap());
+        serde_json::to_string(&all).unwrap()
+    };
+    for p in &pages {
+        s.keep_raw(&owner_ctx(), p).unwrap();
+    }
+    // Nobody took anything out as long as nothing went.
+    assert_eq!(words().matches("Vanishing").count(), 4);
+    let p = s.view_issue(ID).unwrap().project.unwrap();
+    trash(&b, TrashKind::Project, p);
+    empty(&b, &[(TrashKind::Project, &p)]);
+    for again in [false, true] {
+        if again {
+            for p in &pages {
+                assert_eq!(s.keep_raw(&owner_ctx(), p).unwrap(), 0);
+            }
+        }
+        let words = words();
+        assert!(!words.contains("Vanishing"), "{words}");
+        // The update, the initiative and the other project's own past stay.
+        for stays in ["All is well", "Aim", "Old"] {
+            assert!(words.contains(stays), "{stays}: {words}");
+        }
+    }
+}

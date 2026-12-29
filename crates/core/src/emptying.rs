@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use rusqlite::types::FromSql;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{CachedStatement, Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
@@ -1349,12 +1349,19 @@ pub(crate) fn forget_raw(
             }
             conn.prepare_cached("INSERT OR IGNORE INTO linear_removed VALUES(?1,?2)")?
                 .execute((&of, &id))?;
-            let mut rows = find.query([id])?;
-            while let Some(row) = rows.next()? {
-                changed.insert(
-                    (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
-                    row.get::<_, String>(2)?,
-                );
+            let mut look = |statement: &mut CachedStatement| -> Result<(), CoreError> {
+                let mut rows = statement.query([&id])?;
+                while let Some(row) = rows.next()? {
+                    changed.insert(
+                        (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
+                        row.get::<_, String>(2)?,
+                    );
+                }
+                Ok(())
+            };
+            look(&mut find)?;
+            if of == "project" {
+                look(&mut speaks)?;
             }
         }
         for ((kind, id), text) in changed {
@@ -1362,6 +1369,12 @@ pub(crate) fn forget_raw(
             if !keep_record(conn, &kind, &id, &mut value, gone, None)? {
                 let of = raw_of(&kind);
                 if gone.get(of).is_some_and(|ids| ids.contains(&id))
+    // These can speak of a project without naming it in a field of its own.
+    let mut speaks = conn.prepare_cached(
+        "SELECT kind,id,json FROM linear_raw
+         WHERE kind IN ('initiatives','initiative updates','projects')
+           AND (kind<>'projects' OR instr(json,?1)>0)",
+    )?;
                     || !has_copy(conn, None, of, &id)?
                 {
                     pending.extend(dropped(&kind, &id, &value));
@@ -1423,6 +1436,45 @@ fn keep_record(
     // A project still belongs to the teams that remain.
     if kind == "projects"
         && let Some(teams) = v
+/// What Linear wrote about a change can name a project that was removed for good, and its schema
+/// doesn't say where. An initiative's changes are about its projects, so none of them stays.
+/// Those of another project only go if they name the ID.
+fn without_words_on(kind: &str, v: &mut Value, projects: Option<&HashSet<String>>) {
+    let Some(projects) = projects.filter(|projects| !projects.is_empty()) else {
+        return;
+    };
+    if kind == "initiative updates" {
+        for key in ["diff", "diffMarkdown"] {
+            if let Some(words) = v.get_mut(key) {
+                *words = Value::Null;
+            }
+        }
+    }
+    if matches!(kind, "initiatives" | "projects")
+        && let Some(nodes) = v
+            .get_mut("history")
+            .and_then(|list| list.get_mut("nodes"))
+            .and_then(Value::as_array_mut)
+    {
+        for entries in nodes.iter_mut().filter_map(|node| node.get_mut("entries")) {
+            if kind == "initiatives" || names_one_of(entries, projects) {
+                *entries = Value::Null;
+            }
+        }
+    }
+}
+
+fn names_one_of(value: &Value, ids: &HashSet<String>) -> bool {
+    match value {
+        Value::String(text) => ids.contains(text),
+        Value::Array(all) => all.iter().any(|one| names_one_of(one, ids)),
+        Value::Object(all) => all
+            .iter()
+            .any(|(key, one)| ids.contains(key) || names_one_of(one, ids)),
+        _ => false,
+    }
+}
+
             .get_mut("teams")
             .and_then(|t| t.get_mut("nodes"))
             .and_then(Value::as_array_mut)
@@ -1462,6 +1514,31 @@ fn keep_record(
             || about("team", &v["teamId"])
             || about("cycle", &v["cycle"]["id"])
             || about("document", &v["parentDocument"]["id"])
+    // A customer's request stays as long as its issue does, whatever else it names. One
+    // without an issue belongs to its project.
+    if kind == "customer needs" {
+        let has_issue = v["issue"]["id"].is_string();
+        let its_project_went = about("project", &v["project"]["id"]);
+        if about("issue", &v["issue"]["id"]) || its_project_went && !has_issue {
+            return Ok(false);
+        }
+        if its_project_went {
+            v["project"] = Value::Null;
+        }
+        if about("comment", &v["comment"]["id"]) {
+            v["comment"] = Value::Null;
+        }
+        if about("link", &v["attachment"]["id"]) {
+            // `body` was typed by hand. Without it the words came from the link.
+            if v["body"].as_str().is_none_or(|body| body.trim().is_empty()) {
+                return Ok(false);
+            }
+            v["attachment"] = Value::Null;
+            v["url"] = Value::Null;
+            v["content"] = v["body"].clone();
+        }
+    }
+    without_words_on(kind, v, gone.get("project"));
             || about("link", &v["attachment"]["id"])
             || about("comment", &v["comment"]["id"])
     };
