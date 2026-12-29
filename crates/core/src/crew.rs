@@ -132,6 +132,19 @@ impl Spot {
         })
     }
 
+    /// The same without a look at the disk, for whoever says where it really is.
+    pub(crate) fn as_said(from: &Place) -> Spot {
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        Spot {
+            folder: text(&from.folder),
+            worktree: from.worktree.as_deref().map(text),
+            run: from.session.clone(),
+            program_run: from.program_run.clone(),
+            settings: None,
+            names_its_run: names_its_run(&from.program),
+        }
+    }
+
     /// The worktree if there is one, otherwise the folder.
     pub(crate) fn path(&self) -> &Path {
         Path::new(self.worktree.as_ref().unwrap_or(&self.folder))
@@ -1001,6 +1014,25 @@ fn belongs_to<'a>(sessions: &'a [Session], spot: &Spot) -> Option<&'a Session> {
     let same_run = |s: &&Session| spot.run.is_some() && s.external_id == spot.run;
     let here = || sessions.iter().find(|s| s.is_at(spot));
     sessions.iter().find(same_run).or_else(here)
+}
+
+/// Whether this crew member is on shift where a request comes from, and that can be the run that
+/// asks. Also if its conversation was cleared a moment ago and goes on there. If its run is over,
+/// it isn't, and neither is it by a single command that was given its name. This notes nothing.
+pub(crate) fn is_on_shift_at(
+    conn: &Connection,
+    crew: i64,
+    spot: &Spot,
+    now: Ms,
+) -> Result<bool, CoreError> {
+    let sessions = live_sessions(conn, crew)?;
+    let is_at_work = |its: &Session| its.run_ended_at.is_none() && its.keeps_others_out();
+    let its = belongs_to(&sessions, spot);
+    if its.is_some_and(|its| is_at_work(its) && its.may_be_run(spot, now)) {
+        return Ok(true);
+    }
+    let goes_on = |its: &Session| is_at_work(its) && its.was_cleared_for(spot, now);
+    Ok(sessions.iter().any(goes_on))
 }
 
 /// Goes on with the session that is here, or starts one if nothing is in the way.

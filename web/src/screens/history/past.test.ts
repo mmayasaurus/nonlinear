@@ -13,6 +13,8 @@ describe('what happened, in words', () => {
   test('says who did it', () => {
     expect(says('issue.priority')).toBe('agent-a changed the priority')
     expect(says('issue.priority', { by: 'owner' })).toBe('You changed the priority')
+    expect(says('folder.name', { by: 'owner' })).toBe('You said whether the name in a folder counts')
+    expect(says('folders.ask', { by: 'owner' })).toBe('You changed whether you are asked about new folders')
     expect(says('claim.end')).toBe('agent-a let it go')
     expect(says('claim.end', { by: 'system' })).toBe('Nonlinear ended the claim')
     expect(says('claim.end', { by: 'owner' })).toBe('You ended the claim')
@@ -183,6 +185,10 @@ test('why something can’t be undone is said once for all that have it, and not
     'A new account can’t be undone. Remove it on the page “AI accounts” instead.',
     'A removed account can’t be undone. Add it again on the page “AI accounts”.',
     'Hooks can’t be undone here, because they are in the settings of another program. Add them or take them away on the page “Hooks”.',
+  ])
+  expect(whyNotUndone([line('folder.name'), line('folders.ask')])).toEqual([
+    'What you said about a folder can’t be undone. Give the folder the other answer instead.',
+    'Settings can’t be undone here. Set them back in Preferences.',
   ])
   expect(whyNotUndone([line('issue.priority', { can_undo: true }), line('claim.start', { undone: true })])).toEqual([])
 })

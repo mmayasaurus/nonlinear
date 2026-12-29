@@ -21,12 +21,12 @@ use nonlinear_wire::{
     BackupsView, Basics, BeforeGoingBack, BeforeTrash, Change, ChangedSince, Changes, ClaimReply,
     Cloud, CommentView, CopyKind, CrewMember, DraftView, Edit, Emptied, Field, Filed, GO_BACK_PAGE,
     GhState, GitHubNow, Had, HeldIssue, HistoryLine, Hit, HookChange, HookDoes, HookPlace,
-    IssueView, Joining, KeptCopies, ListFilter, MacShows, Me, MovedToTeam, NewAccount, NewAsk,
-    NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op,
-    Outcome, OwnerOp, Part, PlaceKind, PlaceState, ProjectLine, ProofFile, RepoChoice, Report,
-    Reported, Role, Rows, RowsPage, RunsOn, Saved, SecondPlace, ShownInTrash, Sign, SignInTo,
-    Since, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WhichAccount,
-    WindowOp,
+    IssueView, Joining, KeptCopies, ListFilter, MacShows, Me, MovedToTeam, NameCounts, NameFolders,
+    NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject, NextItem,
+    NextKind, Notice, Op, Outcome, OwnerOp, Part, PlaceKind, PlaceState, ProjectLine, ProofFile,
+    RepoChoice, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, SecondPlace, ShownInTrash,
+    Sign, SignInTo, Since, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What,
+    WhichAccount, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -62,6 +62,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Run(_) => what_is_said_about_a_run,
         Op::WhoseRun => whose_run_it_is,
         Op::Retired { .. } => who_was_retired,
+        Op::NameInFolder { .. } => whether_a_name_in_a_folder_counts,
         Op::Edit(_) => what_is_changed,
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
@@ -103,6 +104,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::Hooks
             | WindowOp::HookChange { .. }
             | WindowOp::ChangeHooks { .. } => which_account_and_which_hooks,
+            WindowOp::NameFolders
+            | WindowOp::AskAboutFolders { .. }
+            | WindowOp::AnswerNameFolder { .. } => whether_a_name_in_a_folder_counts,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
             WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
@@ -864,6 +868,91 @@ async fn whose_run_it_is() {
     assert_eq!(whose, json!("agent-b"));
     let whose = inside(&wrapper, "program-2", Op::WhoseRun).await;
     assert_eq!(whose, Value::Null);
+}
+
+/// Whoever asks has no name yet, so the key that only looks has to be enough. It is enough to
+/// ask, and never to say yes.
+#[tokio::test]
+async fn whether_a_name_in_a_folder_counts() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let folder = s.folder("somebody-elses");
+    let reader = s.reader().at(&folder).run("run-1");
+    let name_in = |name: &str| Op::NameInFolder {
+        name: name.into(),
+        folder: folder.clone(),
+        repo: Some(folder.join(".git")),
+    };
+    let counts = async |who: &Agent| -> NameCounts { ask(&s, who, name_in("agent-a")).await };
+    assert_eq!(counts(&reader).await, NameCounts::Asked);
+    // Also with somebody else's key, and that is no work of theirs: nobody comes on shift.
+    assert_eq!(counts(&b.at(&folder)).await, NameCounts::Asked);
+    assert_eq!(s.sessions(), 0);
+
+    // The page gets the question like any other, with what it is about.
+    let open: Vec<AskView> = ask(&s, &window, Op::AskList).await;
+    let [asked] = open.as_slice() else {
+        panic!("{open:?}");
+    };
+    assert_eq!(asked.choices, ["Yes, that is them", "No"]);
+    let folders =
+        async || -> NameFolders { ask(&s, &window, Op::Window(WindowOp::NameFolders)).await };
+    let now = folders().await;
+    assert!(now.ask);
+    assert_eq!(asked.folder.as_ref(), now.folders.first());
+    let its = &now.folders[0];
+    assert_eq!(
+        (&*its.name, &*its.folder, its.repo.as_deref(), its.counts),
+        (
+            "agent-a",
+            folder.to_str().unwrap(),
+            folder.join(".git").to_str(),
+            None
+        )
+    );
+
+    // Nobody but the owner can answer, with whatever call. The agent that is named least of all.
+    let yes = "Yes, that is them".to_owned();
+    let say = |counts| Op::Window(WindowOp::AnswerNameFolder { id: its.id, counts });
+    let answer = |answer: &str| {
+        Op::Owner(OwnerOp::Answer {
+            ask: asked.id,
+            answer: answer.into(),
+        })
+    };
+    let passed_on = Op::AskAnswered {
+        issue: asked.id.to_string(),
+        answer: Some(yes.clone()),
+    };
+    let off = Op::Window(WindowOp::AskAboutFolders { on: false });
+    for who in [&reader, &a.at(&folder), &b] {
+        for op in [say(true), answer(&yes), off.clone()] {
+            assert_eq!(refused(&s, who, op).await, "403");
+        }
+        refused(&s, who, passed_on.clone()).await;
+    }
+    // Nor is the owner's key in a script the window. It answers questions, and no more.
+    assert_eq!(refused(&s, &s.owner(), say(true)).await, "403");
+    assert_eq!(refused(&s, &window, answer("You closed it.")).await, "400");
+    assert_eq!(counts(&reader).await, NameCounts::Asked);
+
+    let () = ask(&s, &window, answer(&yes)).await;
+    assert_eq!(counts(&reader).await, NameCounts::Yes);
+    let () = ask(&s, &window, say(false)).await;
+    assert_eq!(counts(&reader).await, NameCounts::No);
+    let other: NameCounts = ask(&s, &reader, name_in("agent-b")).await;
+    assert_eq!(other, NameCounts::Asked);
+    let () = ask(&s, &window, off).await;
+    let now = folders().await;
+    assert!(!now.ask);
+    let said: Vec<_> = now
+        .folders
+        .iter()
+        .map(|one| (&*one.name, one.counts))
+        .collect();
+    assert_eq!(said, [("agent-b", None), ("agent-a", Some(false))]);
+    let open: Vec<AskView> = ask(&s, &window, Op::AskList).await;
+    assert_eq!(open, []);
 }
 
 /// The key that only looks is enough to ask: whoever was retired has no other.

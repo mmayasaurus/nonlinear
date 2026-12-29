@@ -195,6 +195,11 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     // What is said of it goes by what has become of it since.
     ("remove_account", Err(GONE_ACCOUNT)),
     // ---- Settings ----
+    (
+        "answer_name_folder",
+        Err("This can't be taken back. Give the folder the other answer instead."),
+    ),
+    ("ask_about_folders", Err(SETTING)),
     ("count_tokens", Err(SETTING)),
     ("set_pref", Err(SETTING)),
     ("set_second_backup_folder", Err(SETTING)),
@@ -211,6 +216,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("go_back", Err(OWN)),
     ("note_hooks", Err(HOOKS)),
     ("note_watched", Err(OWN)),
+    ("name_in_folder", Err(OWN)),
     ("replace_keys", Err(OWN)),
     ("run_cleared", Err(OWN)),
     ("run_ended", Err(OWN)),

@@ -133,6 +133,13 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             crew: vec![1],
             account: WhichAccount { id: None, ..SECOND },
         },
+        WindowOp::NameFolders,
+        // Nobody was asked about a folder yet.
+        WindowOp::AnswerNameFolder {
+            id: 1,
+            counts: true,
+        },
+        WindowOp::AskAboutFolders { on: false },
         // Last, when nobody needs it any more.
         WindowOp::RemoveAccount {
             account: SECOND,
@@ -195,7 +202,10 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::GoBack { .. } => 43,
         WindowOp::RenameAccount { .. } => 44,
         WindowOp::MoveCrew { .. } => 45,
-        WindowOp::RemoveAccount { .. } => 46,
+        WindowOp::NameFolders => 46,
+        WindowOp::AnswerNameFolder { .. } => 47,
+        WindowOp::AskAboutFolders { .. } => 48,
+        WindowOp::RemoveAccount { .. } => 49,
     }
 }
 

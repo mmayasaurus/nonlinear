@@ -29,6 +29,13 @@ fn a_call_reads_as_it_is_written() {
         json!({ "claim": { "id": "TST-1", "anyway": false, "with": ["TST-2"] } }),
         json!({ "heard": { "sign": "file_change" } }),
         json!({ "owner": "back_up_now" }),
+        json!({ "name_in_folder": { "name": "agent-a", "folder": "/work/new" } }),
+        json!({ "name_in_folder": {
+            "name": "agent-a", "folder": "/work/new", "repo": "/work/repo/.git",
+        } }),
+        json!({ "window": "name_folders" }),
+        json!({ "window": { "ask_about_folders": { "on": false } } }),
+        json!({ "window": { "answer_name_folder": { "id": 3, "counts": true } } }),
         json!({ "window": "drafts" }),
         json!({ "window": { "drafts_named": { "keys": ["draft.TST-1.comment"] } } }),
         json!({ "window": { "set_draft": {

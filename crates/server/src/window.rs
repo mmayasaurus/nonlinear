@@ -157,6 +157,16 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::NameFolders => at_the_store(app, |app| value(app.store.name_folders())).await,
+        WindowOp::AskAboutFolders { on } => {
+            at_the_store(app, move |app| value(app.store.ask_about_folders(&ctx, on))).await
+        }
+        WindowOp::AnswerNameFolder { id, counts } => {
+            at_the_store(app, move |app| {
+                value(app.store.answer_name_folder(&ctx, id, counts))
+            })
+            .await
+        }
         WindowOp::RemoveAccount { account, moves } => {
             // All of it in one piece of work, which goes on if nobody waits for it any more. But
             // it keeps its place among the calls only until the list has changed.

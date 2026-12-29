@@ -1,0 +1,558 @@
+//! A name that stands in the file of a folder: the owner is asked about it once, and what they
+//! say is kept with the folder and the name.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use common::asked::{lines_after, undo};
+use common::edits::invalid;
+use common::{MINUTE, newest_event};
+use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::{
+    Actor, AskView, CoreError, Ctx, NameCounts, NameFolder, Report, SignOn, Spot, Start,
+};
+use nonlinear_wire::Place;
+
+const YES: &str = "Yes, that is them";
+
+/// What asks: a program that was started in a folder.
+fn from(folder: &Path, run: Option<&str>) -> Place {
+    Place {
+        program: "claude".into(),
+        folder: folder.into(),
+        worktree: None,
+        session: run.map(Into::into),
+        program_run: None,
+        settings: None,
+    }
+}
+
+fn spot(folder: &Path, run: &str) -> Spot {
+    Spot::look_up(&from(folder, Some(run))).unwrap()
+}
+
+/// A folder of that name, where it really is.
+fn folder(b: &Bench, name: &str) -> PathBuf {
+    let folder = b.dir.path().join("work").join(name);
+    fs::create_dir_all(&folder).unwrap();
+    fs::canonicalize(folder).unwrap()
+}
+
+/// Asks whether the name counts in this folder, for a run that nobody knows.
+fn counts(b: &Bench, name: &str, folder: &Path) -> NameCounts {
+    in_repo(b, name, folder, None)
+}
+
+fn in_repo(b: &Bench, name: &str, folder: &Path, repo: Option<&Path>) -> NameCounts {
+    let from = from(folder, Some("run-new"));
+    b.store.name_in_folder(name, folder, repo, &from).unwrap()
+}
+
+/// The only question that is open.
+fn question(b: &Bench) -> AskView {
+    let mut open = b.store.open_asks().unwrap();
+    assert_eq!(open.len(), 1, "{open:?}");
+    open.remove(0)
+}
+
+fn answer(b: &Bench, answer: &str) {
+    let ask = question(b).id;
+    b.store.answer(&owner_ctx(), ask, answer).unwrap();
+}
+
+fn folders(b: &Bench) -> Vec<NameFolder> {
+    b.store.name_folders().unwrap().folders
+}
+
+fn turn(b: &Bench, on: bool) {
+    b.store.ask_about_folders(&owner_ctx(), on).unwrap();
+}
+
+/// A bench with somebody whom a file can name, and who is on shift in a folder of their own.
+fn bench() -> (Bench, Agent) {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    (b, a)
+}
+
+#[test]
+fn the_owner_is_asked_about_a_new_folder_once() {
+    let (b, _) = bench();
+    let there = folder(&b, "new");
+    let at = newest_event(&b);
+    assert_eq!(counts(&b, "agent-a", &there), NameCounts::Asked);
+    let ask = question(&b);
+    assert_eq!((&ask.issue, &ask.crew), (&None, &None));
+    assert_eq!(ask.choices, [YES, "No"]);
+    let path = there.to_str().unwrap();
+    // Nothing of what the folder says is in a sentence of ours: it stands on lines of its own.
+    assert!(ask.question.contains(&format!("\n> {path}\n")), "{ask:?}");
+    assert!(ask.question.ends_with("\n> agent-a"), "{ask:?}");
+    let first = ask.question.lines().next().unwrap();
+    assert!(
+        first.ends_with('?') && !first.contains("agent-a"),
+        "{first}"
+    );
+    let its = ask.folder.clone().unwrap();
+    assert_eq!(
+        (&*its.folder, &*its.name, its.counts, its.ask, its.asked_at),
+        (path, "agent-a", None, ask.id, ask.asked_at)
+    );
+    assert_eq!((its.repo.clone(), its.answered_at), (None, None));
+    // It says so in the history, and is no change to anything of the owner's.
+    let lines = lines_after(&b, at);
+    let [line] = &lines[..] else {
+        panic!("{lines:?}")
+    };
+    assert_eq!((&*line.what, &*line.by), ("ask.new", "system"));
+    assert!(line.outside && !line.can_undo, "{line:?}");
+
+    // Another hook, and another run beside it.
+    let at = newest_event(&b);
+    b.clock.advance(MINUTE);
+    for run in [None, Some("run-new"), Some("run-2")] {
+        let from = from(&there, run);
+        let again = b.store.name_in_folder("Agent-A", &there, None, &from);
+        assert_eq!(again.unwrap(), NameCounts::Asked);
+    }
+    assert_eq!((question(&b), newest_event(&b)), (ask.clone(), at));
+
+    b.clock.advance(MINUTE);
+    answer(&b, YES);
+    assert_eq!(b.store.open_asks().unwrap(), []);
+    assert_eq!(counts(&b, "agent-a", &there), NameCounts::Yes);
+    assert_eq!(b.store.open_asks().unwrap(), []);
+    let said = NameFolder {
+        counts: Some(true),
+        answered_at: Some(ask.asked_at + 2 * MINUTE),
+        ..its
+    };
+    assert_eq!(folders(&b), [said]);
+}
+
+#[test]
+fn a_no_stays_until_the_owner_says_yes() {
+    let (b, _) = bench();
+    let there = folder(&b, "new");
+    counts(&b, "agent-a", &there);
+    let ask = question(&b).id;
+    answer(&b, "No");
+    assert_eq!(counts(&b, "agent-a", &there), NameCounts::No);
+    assert_eq!(b.store.open_asks().unwrap(), []);
+    let id = folders(&b)[0].id;
+    for (says, heard) in [(true, NameCounts::Yes), (false, NameCounts::No)] {
+        b.store.answer_name_folder(&owner_ctx(), id, says).unwrap();
+        assert_eq!(counts(&b, "agent-a", &there), heard);
+        assert_eq!(folders(&b)[0].counts, Some(says));
+    }
+    // By the question too, which has its number for good.
+    b.store.answer(&owner_ctx(), ask, YES).unwrap();
+    assert_eq!(folders(&b)[0].counts, Some(true));
+    // The same answer again changes nothing.
+    let at = newest_event(&b);
+    b.store.answer(&owner_ctx(), ask, YES).unwrap();
+    b.store.answer_name_folder(&owner_ctx(), id, true).unwrap();
+    assert_eq!(newest_event(&b), at);
+    let missing = b.store.answer_name_folder(&owner_ctx(), id + 1, true);
+    assert!(
+        matches!(missing, Err(CoreError::NotFound(_))),
+        "{missing:?}"
+    );
+}
+
+#[test]
+fn another_name_and_another_folder_are_questions_of_their_own() {
+    let (b, _) = bench();
+    b.agent("agent-b", "one");
+    let (there, inside) = (folder(&b, "new"), folder(&b, "new/inside"));
+    counts(&b, "agent-a", &there);
+    answer(&b, YES);
+    assert_eq!(counts(&b, "agent-b", &there), NameCounts::Asked);
+    answer(&b, "No");
+    assert_eq!(counts(&b, "agent-a", &inside), NameCounts::Asked);
+    assert_eq!(counts(&b, "agent-a", &there), NameCounts::Yes);
+    assert_eq!(counts(&b, "agent-b", &there), NameCounts::No);
+    // The one that was asked about last is first.
+    let all = folders(&b);
+    let all: Vec<_> = all.iter().map(|one| (&*one.name, one.counts)).collect();
+    assert_eq!(
+        all,
+        [
+            ("agent-a", None),
+            ("agent-b", Some(false)),
+            ("agent-a", Some(true))
+        ]
+    );
+}
+
+#[test]
+fn only_the_owner_answers_and_only_with_yes_or_no() {
+    let (b, a) = bench();
+    let there = folder(&b, "new");
+    counts(&b, "agent-a", &there);
+    let ask = question(&b).id;
+    let id = folders(&b)[0].id;
+    // What the button of a notice sends, what somebody types, and what looks like a yes.
+    for words in [
+        "You closed it.",
+        "Yes",
+        "yes, that is them",
+        "No.",
+        YES.trim_end_matches('m'),
+    ] {
+        let refused = invalid(b.store.answer(&owner_ctx(), ask, words));
+        assert_eq!(
+            refused,
+            "Answer this question with \"Yes, that is them\" or with \"No\"."
+        );
+    }
+    let at = newest_event(&b);
+    for actor in [Actor::Crew(a.id), Actor::ReadOnly, Actor::System] {
+        let ctx = Ctx {
+            actor,
+            session: None,
+            request_id: None,
+        };
+        let calls = [
+            b.store.answer(&ctx, ask, YES),
+            b.store.answer_name_folder(&ctx, id, true),
+            b.store.ask_about_folders(&ctx, false),
+        ];
+        for refused in calls {
+            assert!(
+                matches!(refused, Err(CoreError::Forbidden(_))),
+                "{refused:?}"
+            );
+        }
+    }
+    // An agent can't pass a yes on either: nobody could tell whether the owner said it.
+    let passed_on = b.store.report_answer(&a.ctx(), &ask.to_string(), Some(YES));
+    assert!(invalid(passed_on).contains("only the owner"));
+    assert_eq!((question(&b).id, newest_event(&b)), (ask, at));
+    assert_eq!(counts(&b, "agent-a", &there), NameCounts::Asked);
+}
+
+#[test]
+fn all_worktrees_of_a_repository_go_by_one_answer() {
+    let (b, _) = bench();
+    b.agent("agent-b", "one");
+    let (repo, other) = (folder(&b, "repo/.git"), folder(&b, "other/.git"));
+    let trees = ["one", "two", "three"].map(|name| folder(&b, name));
+    // Twenty of them can be started together, and that is one question.
+    for tree in &trees {
+        let its = in_repo(&b, "agent-a", tree, Some(&repo));
+        assert_eq!(its, NameCounts::Asked);
+    }
+    let ask = question(&b);
+    assert_eq!(ask.folder.unwrap().repo.as_deref(), repo.to_str());
+    assert!(ask.question.contains("worktree"), "{}", ask.question);
+    for (says, heard) in [(YES, NameCounts::Yes), ("No", NameCounts::No)] {
+        b.store.answer(&owner_ctx(), ask.id, says).unwrap();
+        for tree in &trees {
+            assert_eq!(in_repo(&b, "agent-a", tree, Some(&repo)), heard);
+        }
+        let new = folder(&b, &format!("new, {says}"));
+        assert_eq!(in_repo(&b, "agent-a", &new, Some(&repo)), heard);
+    }
+    assert_eq!(b.store.open_asks().unwrap(), []);
+    // A folder below, whose file isn't at the top, and one of another repository.
+    let below = folder(&b, "two/below");
+    assert_eq!(counts(&b, "agent-a", &below), NameCounts::Asked);
+    answer(&b, "No");
+    let another = folder(&b, "another");
+    let its = in_repo(&b, "agent-a", &another, Some(&other));
+    assert_eq!(its, NameCounts::Asked);
+    answer(&b, YES);
+    // And another name in the same repository.
+    let its = in_repo(&b, "agent-b", &trees[0], Some(&repo));
+    assert_eq!(its, NameCounts::Asked);
+}
+
+#[test]
+fn what_was_said_of_the_folder_itself_comes_first() {
+    let (b, _) = bench();
+    let (there, tree, repo) = (
+        folder(&b, "there"),
+        folder(&b, "tree"),
+        folder(&b, "there/.git"),
+    );
+    // It wasn't a repository then.
+    counts(&b, "agent-a", &there);
+    answer(&b, "No");
+    let its = in_repo(&b, "agent-a", &tree, Some(&repo));
+    assert_eq!(its, NameCounts::Asked);
+    answer(&b, YES);
+    assert_eq!(in_repo(&b, "agent-a", &there, Some(&repo)), NameCounts::No);
+    assert_eq!(in_repo(&b, "agent-a", &tree, Some(&repo)), NameCounts::Yes);
+}
+
+fn signs_on(b: &Bench, a: &Agent, folder: &Path, run: Option<&str>) {
+    let on = SignOn {
+        program: "claude".into(),
+        folder: folder.into(),
+        worktree: None,
+        external_id: run.map(Into::into),
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    let ctx = Ctx {
+        session: None,
+        ..a.ctx()
+    };
+    b.store.sign_off(&a.ctx()).unwrap();
+    b.store.sign_on(&ctx, on).unwrap();
+}
+
+/// Whoever is on shift was let in before, by the owner or before there was this question.
+#[test]
+fn whoever_is_on_shift_there_already_is_not_asked_about() {
+    let (b, a) = bench();
+    b.agent("agent-b", "one");
+    let there = folder(&b, "there");
+    signs_on(&b, &a, &there, Some("run-1"));
+    let asks = |name: &str, folder: &Path, run: Option<&str>| {
+        let from = from(folder, run);
+        b.store.name_in_folder(name, folder, None, &from).unwrap()
+    };
+    // Its hooks, a command that somebody types, and its run in another folder with that name.
+    assert_eq!(asks("agent-a", &there, Some("run-1")), NameCounts::Yes);
+    assert_eq!(asks("agent-a", &there, None), NameCounts::Yes);
+    let elsewhere = folder(&b, "elsewhere");
+    assert_eq!(asks("agent-a", &elsewhere, Some("run-1")), NameCounts::Yes);
+    assert_eq!(b.store.open_asks().unwrap(), []);
+    // Even if the owner said no before: nobody is thrown out in the middle of their work.
+    let no = folder(&b, "no");
+    counts(&b, "agent-a", &no);
+    answer(&b, "No");
+    assert_eq!(asks("agent-a", &no, Some("run-1")), NameCounts::Yes);
+
+    // Not for somebody else, nor for another run.
+    assert_eq!(asks("agent-b", &there, Some("run-1")), NameCounts::Asked);
+    answer(&b, "No");
+    assert_eq!(asks("agent-a", &there, Some("run-2")), NameCounts::Asked);
+    answer(&b, "No");
+    assert_eq!(asks("agent-a", &there, Some("run-1")), NameCounts::Yes);
+
+    // A conversation that is cleared goes on under another name in a moment.
+    let say = |run: &str, report: Report| {
+        let ctx = Ctx {
+            session: None,
+            ..a.ctx()
+        };
+        b.store
+            .report(&ctx, "claude", &spot(&there, run), report)
+            .unwrap()
+    };
+    assert!(say("run-1", Report::Cleared).known);
+    assert_eq!(asks("agent-a", &there, Some("run-3")), NameCounts::Yes);
+    assert!(say("run-3", Report::Started(Start::Cleared)).known);
+    // And once the run is over, it is a new start like any other.
+    let issue = b.issue("An issue");
+    let ctx = Ctx {
+        session: b.store.session_for(a.id, &spot(&there, "run-3")).unwrap(),
+        ..a.ctx()
+    };
+    b.store.claim(&ctx, &issue, false, &[]).unwrap();
+    assert!(say("run-3", Report::Ended).known);
+    assert_eq!(asks("agent-a", &there, Some("run-4")), NameCounts::No);
+    assert_eq!(asks("agent-a", &there, None), NameCounts::No);
+}
+
+/// Anybody can give a command the name of somebody else. One such command in the folder is no yes
+/// to its file.
+#[test]
+fn a_command_with_a_name_of_its_own_is_no_yes_to_the_file() {
+    let (b, a) = bench();
+    let there = folder(&b, "there");
+    b.store.sign_off(&a.ctx()).unwrap();
+    let on = SignOn {
+        program: "claude".into(),
+        folder: there.clone(),
+        worktree: None,
+        external_id: None,
+        hooked: false,
+        wrapped: false,
+        take_over: false,
+    };
+    let session = b.store.start_session(a.id, on).unwrap();
+    assert_eq!(counts(&b, "agent-a", &there), NameCounts::Asked);
+    // With an issue it is somebody at work, who would lose it.
+    let ctx = Ctx {
+        session: Some(session),
+        ..a.ctx()
+    };
+    b.store
+        .claim(&ctx, &b.issue("An issue"), false, &[])
+        .unwrap();
+    let from = from(&there, None);
+    let its = b.store.name_in_folder("agent-a", &there, None, &from);
+    assert_eq!(its.unwrap(), NameCounts::Yes);
+}
+
+#[test]
+fn with_the_question_turned_off_a_name_counts_at_once() {
+    let (b, _) = bench();
+    // On at first, and that isn't written down anywhere.
+    assert!(b.store.name_folders().unwrap().ask);
+    let [no, open, new] = ["no", "open", "new"].map(|name| folder(&b, name));
+    counts(&b, "agent-a", &no);
+    answer(&b, "No");
+    counts(&b, "agent-a", &open);
+    let first = question(&b);
+    let at = newest_event(&b);
+    b.clock.advance(MINUTE);
+    turn(&b, false);
+    assert!(!b.store.name_folders().unwrap().ask);
+    // Nobody has to answer any more.
+    assert_eq!(b.store.open_asks().unwrap(), []);
+    assert_eq!(counts(&b, "agent-a", &open), NameCounts::Yes);
+    assert_eq!(counts(&b, "agent-a", &new), NameCounts::Yes);
+    // What the owner said stays.
+    assert_eq!(counts(&b, "agent-a", &no), NameCounts::No);
+    let lines = lines_after(&b, at);
+    let said: Vec<_> = lines
+        .iter()
+        .map(|line| (&*line.what, line.after.as_deref()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("folders.ask", Some("You aren't asked about new folders")),
+            ("ask.answer", Some("This no longer applies.")),
+        ]
+    );
+    assert_eq!(
+        lines[0].before.as_deref(),
+        Some("You are asked about new folders")
+    );
+    let its = &folders(&b)[0];
+    assert_eq!((its.counts, its.answered_at), (None, None));
+
+    // And on again: what wasn't answered is asked again, under the same number.
+    turn(&b, true);
+    turn(&b, true);
+    b.clock.advance(MINUTE);
+    assert_eq!(counts(&b, "agent-a", &open), NameCounts::Asked);
+    let again = question(&b);
+    assert_eq!((again.id, again.answer), (first.id, None));
+    assert_eq!(again.asked_at, first.asked_at + 2 * MINUTE);
+    assert_eq!(folders(&b).len(), 2);
+    answer(&b, YES);
+    assert_eq!(counts(&b, "agent-a", &open), NameCounts::Yes);
+}
+
+/// The window can show a question that has just closed.
+#[test]
+fn an_answer_to_a_question_that_was_closed_counts() {
+    let (b, _) = bench();
+    let there = folder(&b, "there");
+    counts(&b, "agent-a", &there);
+    let ask = question(&b).id;
+    turn(&b, false);
+    b.store.answer(&owner_ctx(), ask, "No").unwrap();
+    assert_eq!(counts(&b, "agent-a", &there), NameCounts::No);
+    turn(&b, true);
+    assert_eq!(counts(&b, "agent-a", &there), NameCounts::No);
+}
+
+#[test]
+fn nobody_is_asked_about_a_name_that_the_crew_lacks() {
+    let (b, a) = bench();
+    let there = folder(&b, "there");
+    b.store.sign_off(&a.ctx()).unwrap();
+    let retired = b.agent("agent-b", "one");
+    b.store
+        .trash(
+            &owner_ctx(),
+            nonlinear_core::TrashKind::Crew,
+            &retired.id.to_string(),
+        )
+        .unwrap();
+    let at = newest_event(&b);
+    let long = "x".repeat(5000);
+    for name in ["agent-b", "agent-z", "owner", "", &long, "> agent-a"] {
+        assert_eq!(counts(&b, name, &there), NameCounts::Yes, "{name}");
+    }
+    assert_eq!(newest_event(&b), at);
+}
+
+/// Somebody can leave many such folders behind, and each would be a question.
+#[test]
+fn too_many_open_questions_are_not_asked() {
+    let (b, _) = bench();
+    for at in 0..50 {
+        let its = counts(&b, "agent-a", &folder(&b, &format!("folder-{at}")));
+        assert_eq!(its, NameCounts::Asked, "{at}");
+    }
+    let one_more = folder(&b, "one-more");
+    assert_eq!(counts(&b, "agent-a", &one_more), NameCounts::NotNow);
+    // Those that are open are still known, and an answer makes room.
+    let known = folder(&b, "folder-0");
+    assert_eq!(counts(&b, "agent-a", &known), NameCounts::Asked);
+    let first = b.store.open_asks().unwrap()[0].id;
+    b.store.answer(&owner_ctx(), first, "No").unwrap();
+    assert_eq!(counts(&b, "agent-a", &one_more), NameCounts::Asked);
+}
+
+#[test]
+fn a_path_that_hides_something_is_refused() {
+    let (b, _) = bench();
+    let there = folder(&b, "there");
+    let from = from(&there, None);
+    let long = format!("/{}", "x".repeat(1024));
+    let at = newest_event(&b);
+    for odd in ["there", "", "/a\nb", "/a\u{200b}b", &long] {
+        let (odd, fine) = (Path::new(odd), &*there);
+        for (folder, repo) in [(odd, None), (fine, Some(odd))] {
+            let refused = b.store.name_in_folder("agent-a", folder, repo, &from);
+            invalid(refused);
+        }
+    }
+    assert_eq!(newest_event(&b), at);
+}
+
+#[test]
+fn an_answer_has_its_line_in_the_history() {
+    let (b, _) = bench();
+    let there = folder(&b, "there");
+    counts(&b, "agent-a", &there);
+    let at = newest_event(&b);
+    answer(&b, YES);
+    let id = folders(&b)[0].id;
+    b.store.answer_name_folder(&owner_ctx(), id, false).unwrap();
+    let path = there.to_str().unwrap();
+    let (yes, no) = (
+        format!("agent-a in {path}: yes"),
+        format!("agent-a in {path}: no"),
+    );
+    let lines = lines_after(&b, at);
+    let said: Vec<_> = lines
+        .iter()
+        .map(|line| {
+            (
+                &*line.what,
+                &*line.by,
+                line.before.clone(),
+                line.after.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("folder.name", "owner", None, Some(yes.clone())),
+            ("folder.name", "owner", Some(yes), Some(no)),
+        ]
+    );
+    for line in &lines {
+        assert!(!line.can_undo);
+        assert_eq!(
+            invalid(undo(&b, line.event)),
+            "This can't be taken back. Give the folder the other answer instead."
+        );
+    }
+}

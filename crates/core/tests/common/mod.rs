@@ -145,9 +145,12 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 "{:?} {:?} {:?}",
                 basics.crew, basics.retired, basics.owner_name
             ),
-            Part::Prefs => format!("{:?}", basics.prefs),
+            Part::Prefs => format!("{:?} {}", basics.prefs, b.store.name_folders().unwrap().ask),
             Part::Drafts => format!("{:?}", b.store.drafts().unwrap()),
-            Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
+            Part::Asks => {
+                let folders = b.store.name_folders().unwrap().folders;
+                format!("{:?} {folders:?}", b.store.open_asks().unwrap())
+            }
             // With the names that stand for its numbers.
             Part::Brain => rows(
                 "SELECT brain.*, writer.name, checker.name FROM brain
