@@ -58,16 +58,31 @@ pub(crate) fn the_app_comes_byte_for_byte_with_the_right_headers(kit: &Kit) -> S
     }
     same("whether there was a file at all", &(files > 0), &true)?;
     let nobody = web.send("GET", "/v1/nothing", &[], b"")?;
+    // A service that hands out the files by itself may say 405, or point to the file's own path.
     for (method, path) in [
         ("POST", "/"),
         ("PUT", "/index.html"),
         ("DELETE", "/"),
         ("OPTIONS", "/"),
-        ("GET", "/index%2Ehtml"),
-        ("GET", "//index.html"),
     ] {
         let got = web.send(method, path, &[], b"")?;
-        same(&format!("{method} {path}"), &got, &nobody)?;
+        if got != nobody && got.status != 405 {
+            return wrong(format!(
+                "{method} {path} got {}, and not 404 or 405",
+                got.status
+            ));
+        }
+    }
+    for path in ["/index%2Ehtml", "//index.html"] {
+        let got = web.send("GET", path, &[], b"")?;
+        let to_the_file = matches!(got.status, 301 | 302 | 307 | 308)
+            && got.header("location") == Some("/index.html");
+        if got != nobody && !to_the_file {
+            return wrong(format!(
+                "GET {path} got {}, and neither 404 nor the way to /index.html",
+                got.status
+            ));
+        }
     }
     Ok(())
 }

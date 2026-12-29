@@ -131,8 +131,8 @@ Keep the work. Report a different version separately. Never follow a redirect.
 
 **The 404 that everybody gets.** Its body is empty. It is the answer to: no key, a wrong key, the
 key of another place, a key that may not do this, a place that isn't there, an address or a method
-that isn't on this page, a name or a number of the wrong shape. All of them are the same, byte for byte, headers
-too. (Only `date` may differ, and what a program in front of yours adds to every answer.) Look at
+that isn't on this page, a name or a number of the wrong shape. (For the files of the app see
+"The part `app`".) All of them are the same, byte for byte, headers too. (Only `date` may differ, and what a program in front of yours adds to every answer.) Look at
 the shape first, then at the key, and only then at anything else, so that a stranger costs little
 and stores nothing.
 
@@ -681,7 +681,9 @@ You also hand out the files of the phone's app, byte for byte, to anybody and wi
 `index.html`, and each other file is at its own path. Use plain names without spaces or escapes.
 Skip links and any file or folder whose name starts with a dot. Pass over `Origin` and keys here.
 `HEAD` gives the same headers as `GET` with no body. A path with no file gets the 404.
-So does any other method, and a path written another way, such as `/index%2Ehtml` or `//index.html`.
+So does any other method, and a path with `%` or `//` in it. A service that hands out the files by
+itself, without starting your program, may answer such a method at a file with 405, and such a path
+with a redirect to the file's own path. Everybody may see these files, so that tells nobody anything.
 A browser takes your word for the `content-type`. Use `text/html`, `text/javascript`, `text/css`, `image/svg+xml`,
 `image/png`, `font/woff2`, `application/wasm`, and `application/manifest+json` for `.webmanifest`. A
 `; charset=utf-8` may follow. Each file comes with exactly these headers:

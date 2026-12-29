@@ -532,9 +532,8 @@ fn the_kit_notices_what_a_quiet_time_forgot() {
     });
 }
 
-/// A service that hands out the files by itself says 405 to a wrong method, not the 404.
-#[test]
-fn the_kit_notices_another_refusal_at_a_file() {
+/// The kit looks at the app through something that answers two wrong calls by itself.
+fn with_answers(to_post: &'static str, to_escaped: &'static str) -> Result<(), Stop> {
     use std::io::Write;
     use std::net::{Shutdown, TcpStream};
 
@@ -552,22 +551,44 @@ fn the_kit_notices_another_refusal_at_a_file() {
                 asked.push(byte[0]);
             }
             let mut answer = Vec::new();
-            if asked.starts_with(b"POST / ") {
-                answer.extend(b"HTTP/1.1 405 Method Not Allowed\r\ncontent-length: 0\r\n\r\n");
-            } else {
+            let own = match &asked {
+                it if it.starts_with(b"POST / ") => to_post,
+                it if it.starts_with(b"GET /index%2Ehtml ") => to_escaped,
+                _ => "",
+            };
+            if own.is_empty() {
                 let mut on = TcpStream::connect(&behind).unwrap();
                 on.write_all(&asked).unwrap();
                 on.read_to_end(&mut answer).unwrap();
+            } else {
+                answer.extend(format!("HTTP/1.1 {own}\r\ncontent-length: 0\r\n\r\n").bytes());
             }
             stream.write_all(&answer).unwrap();
             stream.shutdown(Shutdown::Both).ok();
         }
     });
     let name = "the_app_comes_byte_for_byte_with_the_right_headers";
-    let carrier = over_http(&ours.address);
-    let seen = ours.try_with(&carrier, &address, name);
-    assert!(
-        matches!(&seen, Err(Stop::Wrong(why)) if why.contains("POST /")),
-        "{seen:?}"
-    );
+    ours.try_with(&over_http(&ours.address), &address, name)
+}
+
+#[test]
+fn a_service_may_answer_wrong_calls_at_files_in_its_own_way() {
+    let there = "307 Temporary Redirect\r\nlocation: /index.html";
+    assert_eq!(with_answers("405 Method Not Allowed", there), Ok(()));
+}
+
+#[test]
+fn the_kit_notices_a_wrong_answer_at_a_file() {
+    let elsewhere = "307 Temporary Redirect\r\nlocation: https://app.example/";
+    for (to_post, to_escaped, what) in [
+        ("200 OK", "", "POST / got 200"),
+        ("", "200 OK", "GET /index%2Ehtml got 200"),
+        ("", elsewhere, "GET /index%2Ehtml got 307"),
+    ] {
+        let seen = with_answers(to_post, to_escaped);
+        assert!(
+            matches!(&seen, Err(Stop::Wrong(why)) if why.contains(what)),
+            "{seen:?}"
+        );
+    }
 }
