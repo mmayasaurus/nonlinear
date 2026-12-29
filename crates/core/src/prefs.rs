@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::sizes::{ATTACH, PREF, PREF_KEY, WHOLE, at_most, at_once};
-use crate::{Actor, CoreError, Ctx, DraftView, Store, Tx};
+use crate::{Actor, CoreError, Ctx, DraftView, Store, TrashKind, Tx};
 
 /// What the name of a draft begins with.
 const DRAFT: &str = "draft.";
@@ -102,6 +102,14 @@ impl Store {
                 return Ok(());
             }
             if let Some(believed) = believed {
+                // A window can still have a save on its way when the trash is emptied.
+                if !value.is_null() && removed(tx.conn, key)? {
+                    return Err(CoreError::Invalid(
+                        "This draft's place was removed for good. Copy your words somewhere \
+                         else before closing."
+                            .into(),
+                    ));
+                }
                 // As a window is shown it.
                 let now = stored.map(stored_draft);
                 let text_now = now.as_ref().and_then(as_draft).map(|(_, text)| text);
@@ -224,6 +232,103 @@ fn as_draft(value: &Value) -> Option<(&str, &str)> {
     let all = value.as_object()?;
     let (from, text) = (all.get("from")?.as_str()?, all.get("text")?.as_str()?);
     (all.len() == 2).then_some((from, text))
+}
+
+fn removed(conn: &Connection, key: &str) -> Result<bool, CoreError> {
+    let Some((kind, id)) = draft_of(conn, key)? else {
+        return Ok(false);
+    };
+    let table = crate::trash::table(kind);
+    let sql =
+        format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id = ?1 AND emptied_at IS NOT NULL)");
+    Ok(conn.query_row(&sql, [id], |r| r.get(0))?)
+}
+
+/// Every client must name drafts as the window's draftAbout does. The part before
+/// the next dot names the thing, including for drafts kept beside a field.
+fn draft_of(conn: &Connection, key: &str) -> Result<Option<(TrashKind, i64)>, CoreError> {
+    let Some((about, field)) = key.strip_prefix(DRAFT).and_then(|key| key.split_once('.')) else {
+        return Ok(None);
+    };
+    if about == "chat" {
+        return Ok(field.parse().ok().map(|id| (TrashKind::Chat, id)));
+    }
+    let Some((kind, name)) = about.split_once('-') else {
+        return Ok(None);
+    };
+    if kind == "team" {
+        let id = conn
+            .query_row("SELECT id FROM teams WHERE prefix = ?1", [name], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        return Ok(id.map(|id| (TrashKind::Team, id)));
+    }
+    let Ok(id) = name.parse::<i64>() else {
+        return Ok(None);
+    };
+    let kind = match kind {
+        "comment" => TrashKind::Comment,
+        "fact" => TrashKind::Fact,
+        "label" => TrashKind::Label,
+        "project" => TrashKind::Project,
+        "status" => {
+            let team = conn
+                .query_row("SELECT team_id FROM statuses WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            return Ok(team.map(|id| (TrashKind::Team, id)));
+        }
+        "ask" => {
+            let issue = conn
+                .query_row("SELECT issue_id FROM asks WHERE id = ?1", [id], |r| {
+                    r.get::<_, Option<i64>>(0)
+                })
+                .optional()?;
+            return Ok(issue.flatten().map(|id| (TrashKind::Issue, id)));
+        }
+        // Issue IDs are in capitals. A new draft's own name can look like an ID.
+        _ if crate::issues::shown_id(about).as_deref() == Some(about) => {
+            return match crate::issues::known_issue(conn, about) {
+                Ok((issue, _)) => Ok(Some((TrashKind::Issue, issue.id))),
+                Err(CoreError::NotFound(_)) => Ok(None),
+                Err(e) => Err(e),
+            };
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some((kind, id)))
+}
+
+/// A draft carries a copy of the old words. If it also has words of its own, the
+/// owner must first decide what happens to them, even on a save that came in late.
+pub(crate) fn remove_drafts(
+    conn: &Connection,
+    goes: impl Fn(TrashKind, i64) -> bool,
+) -> Result<(), CoreError> {
+    let mut statement = conn.prepare(&format!("SELECT key FROM prefs WHERE {DRAFTS}"))?;
+    let keys = statement
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    for key in keys {
+        if !draft_of(conn, &key)?.is_some_and(|(kind, id)| goes(kind, id)) {
+            continue;
+        }
+        let draft = stored_now(conn, &key)?.map(stored_draft);
+        if draft
+            .as_ref()
+            .and_then(as_draft)
+            .is_none_or(|(from, text)| !text.is_empty() && text != from)
+        {
+            return Err(CoreError::Invalid(format!(
+                "Nothing was removed. The draft \"{key}\" may be the only copy of your words. \
+                 Save them elsewhere or throw the draft away first."
+            )));
+        }
+        conn.execute("DELETE FROM prefs WHERE key = ?1", [key])?;
+    }
+    Ok(())
 }
 
 /// What the owner has begun to write for an issue goes with it when it gets another ID,

@@ -382,6 +382,117 @@ fn left_of(b: &Bench, word: &str) -> Vec<String> {
 
 const WORD: &str = "zyrkonflux";
 
+#[test]
+fn drafts_go_only_with_their_own_issue() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let other = b.issue("Another");
+    set(&b, &id, Field::Description, json!(""), json!(WORD)).unwrap();
+    let key = format!("draft.{id}.description");
+    let draft = json!({"from": WORD, "text": WORD});
+    common::keep(&b, &key, draft.clone()).unwrap();
+    let stays = format!("draft.{other}.comment");
+    common::keep(&b, &stays, json!({"from": "", "text": "Mine."})).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+    let drafts = b.store.drafts().unwrap();
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].key, stays);
+    assert!(common::keep(&b, &key, draft).is_err());
+    assert!(!has_the_word(&b));
+    let later = b.store.back_up().unwrap();
+    let bytes = fs::read(later.dir.join("nonlinear.db")).unwrap();
+    assert!(!bytes.windows(WORD.len()).any(|s| s == WORD.as_bytes()));
+}
+
+#[test]
+fn a_late_draft_needs_another_look_before_removing_it() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    trash(&b, TrashKind::Issue, &id);
+    let one = [(TrashKind::Issue, &id as &dyn ToString)];
+    let seen = shown(&b.store, &these(&one));
+    let key = format!("draft.{id}.comment");
+    let draft = json!({"from": "", "text": "My only copy."});
+    common::keep(&b, &key, draft.clone()).unwrap();
+    let err = b.store.empty_trash(&owner_ctx(), &seen).unwrap_err();
+    assert!(err.to_string().contains("draft"), "{err}");
+    assert_eq!(b.store.pref(&key).unwrap(), Some(draft));
+    assert_eq!(trashed(&b).len(), 1);
+    common::keep(&b, &key, Value::Null).unwrap();
+    empty(&b, &one);
+}
+
+#[test]
+fn drafts_under_old_names_and_on_things_that_go_along() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let id = b.issue("One");
+    let comment = b.store.comment(&owner_ctx(), &id, "First").unwrap();
+    let moved = b
+        .store
+        .move_to_team(
+            &owner_ctx(),
+            std::slice::from_ref(&id),
+            "OTH",
+            &b.shown_all(std::slice::from_ref(&id)),
+        )
+        .unwrap();
+    let team = basics(&b)
+        .teams
+        .into_iter()
+        .find(|t| t.prefix == "OTH")
+        .unwrap();
+    let mut new = new_project("Project");
+    new.team = team.prefix.clone();
+    let project = b.store.add_project(&owner_ctx(), new).unwrap();
+    let fact = b
+        .store
+        .learn(&owner_ctx(), "learned", "One fact.", None, Some(project))
+        .unwrap();
+    let label = b
+        .store
+        .add_label_to_team(
+            &owner_ctx(),
+            NewLabel {
+                team: Some(team.prefix.clone()),
+                name: "Red".into(),
+                group: None,
+                color: None,
+            },
+        )
+        .unwrap();
+    let keys = [
+        format!("draft.{id}.description-2"),
+        format!("draft.{}.title", moved.issues[0].to),
+        format!("draft.comment-{comment}.body"),
+        format!("draft.status-{}.name", team.statuses[0].id),
+        format!("draft.project-{project}.agreement"),
+        format!("draft.fact-{fact}.text"),
+        format!("draft.label-{label}.name"),
+        "draft.team-OTH.name".into(),
+    ];
+    let draft = json!({"from": WORD, "text": ""});
+    for key in &keys {
+        common::keep(&b, key, draft.clone()).unwrap();
+    }
+    for other in [
+        "draft.new.7",
+        "draft.OTH-10.comment",
+        "draft.team-TST.new project name",
+    ] {
+        common::keep(&b, other, json!({"from": "", "text": "Keep."})).unwrap();
+    }
+    trash(&b, TrashKind::Team, "OTH");
+    empty(&b, &[(TrashKind::Team, &"OTH")]);
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+    assert_eq!(b.store.drafts().unwrap().len(), 3);
+    for key in &keys {
+        assert!(common::keep(&b, key, draft.clone()).is_err(), "{key}");
+    }
+}
+
 /// The question that an agent asks on an issue, and what it is given as the answer.
 fn asks(b: &Bench, a: &Agent, id: &str, words: &str) -> i64 {
     let mut ask = question(id);

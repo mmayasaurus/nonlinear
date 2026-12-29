@@ -530,6 +530,9 @@ impl Going {
 fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     let going = Going::from(tx.conn, chosen)?;
     going.all_chosen(tx.conn, chosen)?;
+    crate::prefs::remove_drafts(tx.conn, |kind, id| {
+        going.0.get(&kind).is_some_and(|ids| ids.contains(&id))
+    })?;
     let mut todo = Unfinished::of(tx.conn)?.unwrap_or_default();
     todo.begins(tx.now);
     todo.told = false;
@@ -730,12 +733,6 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::Chat,
         "DELETE FROM chat_said WHERE chat_id IN (SELECT value FROM json_each(:these))",
-    ),
-    (
-        // What the owner had begun to write there, which the window keeps under this name.
-        TrashKind::Chat,
-        "DELETE FROM prefs WHERE key IN
-             (SELECT 'draft.chat.' || value FROM json_each(:these))",
     ),
     (
         TrashKind::Team,
