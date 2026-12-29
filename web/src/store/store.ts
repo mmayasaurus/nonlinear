@@ -276,6 +276,9 @@ export class Store {
       wrote meanwhile. Without an entry it is what the server said last. Not the newest text
       that the window has heard of: it may show its own on top of that. */
   readonly #over = new Map<string, string | null>()
+  /** Drafts of which a refusal said what is there, each with the number of the load that was the
+      last one then. What that load or an earlier one says of them is older. */
+  readonly #toldSince = new Map<string, number>()
   /** Who hears of a text that was put away, and those that nobody has heard of yet. */
   readonly #hearers = new Set<(one: PutAway) => void>()
   #unheard: PutAway[] = []
@@ -782,9 +785,11 @@ export class Store {
       if (page) this.#take(page.ok as RowsPage, every ? undefined : names)
       if (named) this.#basics = named.ok as Basics
       if (written) {
-        const found = written.ok as unknown as DraftView[]
+        const isKnownBetter = ({ key }: DraftView) => (this.#toldSince.get(key) ?? 0) >= number
+        const found = (written.ok as unknown as DraftView[]).filter((one) => !isKnownBetter(one))
         // One that was asked for by name and didn't come is no more.
-        const others = drafts ? [] : this.#draftsSaid.filter(({ key }) => !keys.includes(key))
+        const others = this.#draftsSaid.filter((one) => isKnownBetter(one) || (!drafts && !keys.includes(one.key)))
+        for (const [key, load] of this.#toldSince) if (load < number) this.#toldSince.delete(key)
         this.#draftsSaid = [...others, ...found].sort((one, other) => other.at - one.at || (one.key < other.key ? -1 : 1))
       }
     } catch (why) {
@@ -1265,8 +1270,12 @@ export class Store {
     // Under the ID that the issue has now: that is where `write` keeps it.
     const key = this.#fieldKey(what, field)
     const draft = this.#draftNow(key)
-    if (draft?.text === to) this.#putAway(key)
-    else if (draft && draft.from === from) {
+    // Another text of this field comes after it. So whoever has gone back to this one meanwhile
+    // wrote it anew, and it isn't saved yet.
+    const isPassed = this.#line.hasOnItsWay((op) => changesOf(op).some((one) =>
+      one.change.field === field && one.change.to !== to && this.#calledNow(draftAbout(one.what)) === this.#calledNow(draftAbout(what))))
+    if (draft?.text === to && !isPassed) this.#putAway(key)
+    else if (draft && (draft.from === from || draft.text === to)) {
       const next = { from: to, text: draft.text }
       if (this.#typedHere.has(key)) this.#typedHere.set(key, next)
       this.#setDraft(key, next)
@@ -1436,6 +1445,7 @@ export class Store {
     const others = this.#draftsSaid.filter((one) => one.key !== key)
     this.#draftsSaid = now === null ? others : [{ key, value: now, at }, ...others]
     this.#over.set(key, textOf(now))
+    this.#toldSince.set(key, this.#loads)
     this.#old.named.add(key)
     if (copiedTo) this.#old.named.add(copiedTo)
     this.#reloadSoon()

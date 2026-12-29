@@ -5889,3 +5889,57 @@ test('a slow question that ends only after the next connection has begun is aske
   await until('the answer', () => store.answered(op).answer === 3)
   expect(store.answered(op).problem).toBeUndefined()
 })
+
+test('whoever goes back to an earlier text while a later one waits to be saved keeps it in the field', async () => {
+  const server = new Listed([row('TST-1', { title: 'Old' })])
+  const store = await open(server)
+  const what = { issue: 'TST-1' }
+  server.byHand.add('edit')
+  store.write('TST-1', 'title', 'A', 'Old')
+  store.saveField(what, 'title', 'shown')?.catch(() => undefined)
+  store.write('TST-1', 'title', 'B', 'Old')
+  store.saveField(what, 'title', 'shown')?.catch(() => undefined)
+  // They change their mind, and haven't left the field yet.
+  store.write('TST-1', 'title', 'A', 'Old')
+  held(server).answer()
+  await until('the second one to be on its way', () => server.held.length === 1)
+  expect(store.drafts('TST-1').drafts['title']?.text).toBe('A')
+  held(server).answer()
+  await until('both to be saved', () => server.rows.get('TST-1')?.title === 'B' && store.unsaved().length === 0)
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'B', text: 'A' })
+  server.byHand.clear()
+  // And leaving the field saves it.
+  await store.saveField(what, 'title', 'typed')
+  expect(server.rows.get('TST-1')?.title).toBe('A')
+  await until('the draft to go', () => store.drafts('TST-1').drafts['title'] === undefined)
+})
+
+test.each(['drafts_named', 'drafts'])('an older answer to %s never brings back what stood in a draft before another window wrote there', async (asks) => {
+  const server = one()
+  const store = await open(server)
+  const key = 'draft.TST-1.comment'
+  store.write('TST-1', 'comment', 'Old')
+  await until('the draft', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  const old = [{ key, value: { from: '', text: 'Old' }, at: 5 }]
+  // The server reads the drafts, and the answer takes its time.
+  server.byHand.add('drafts_named').add('drafts')
+  if (asks === 'drafts') server.changePart('drafts', {})
+  else server.changeDraft(key, 'Old')
+  await until('the drafts to be asked for', () => server.held.length === 1)
+  const load = held(server)
+  expect(load.name).toBe(asks)
+  // Meanwhile another window writes there, and this one wants to put away what it knew.
+  server.drafts.set(key, { key, value: { from: '', text: 'Theirs' }, at: 9 })
+  store.putAway('TST-1', 'comment', 'Old')
+  await until('the other text', () => store.drafts('TST-1').drafts['comment']?.text === 'Theirs')
+  const seen: (string | undefined)[] = []
+  store.subscribe(() => { seen.push(store.drafts('TST-1').drafts['comment']?.text) })
+  load.answer(old)
+  await until('it to be asked for once more', () => server.held.length === 1 && held(server) !== load)
+  // One more letter goes behind their text, and never over it.
+  store.write('TST-1', 'comment', `${store.drafts('TST-1').drafts['comment']?.text ?? ''}!`)
+  held(server).answer()
+  await until('it to be saved', () => draftOn(server, key)?.endsWith('!') === true)
+  expect(draftOn(server, key)).toBe('Theirs!')
+  expect(seen).not.toContain('Old')
+})
