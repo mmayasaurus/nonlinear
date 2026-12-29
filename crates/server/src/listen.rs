@@ -50,8 +50,16 @@ const AGAIN: Duration = Duration::from_millis(50);
 
 /// Listens on this Mac's own address, where no other computer can reach it.
 pub async fn listen(port: u16) -> Result<TcpListener, CoreError> {
-    TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-        .await
+    let longer = std::env::var("QUEUE").ok().and_then(|all| all.parse().ok());
+    let bound = match longer {
+        None => TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await,
+        Some(longer) => tokio::net::TcpSocket::new_v4().and_then(|socket| {
+            socket.set_reuseaddr(true)?;
+            socket.bind((Ipv4Addr::LOCALHOST, port).into())?;
+            socket.listen(longer)
+        }),
+    };
+    bound
         .map_err(|error| {
             CoreError::Invalid(match error.kind() {
                 ErrorKind::AddrInUse => format!(
@@ -147,6 +155,7 @@ impl Listener for Few {
             writing: false,
             ending: false,
             over: Box::pin(sleep(self.patience.silence)),
+            got: 0,
             _seat: Seat {
                 open: Arc::clone(&self.open),
                 number: self.count,
@@ -363,6 +372,7 @@ pub(crate) struct Watched {
     /// The other end has gone, or stopped sending.
     ending: bool,
     over: Pin<Box<Sleep>>,
+    got: usize,
     _seat: Seat,
 }
 
@@ -408,6 +418,21 @@ impl Watched {
             // Not if something has come in after all, whether or not it was read yet. Whoever
             // doesn't take their answers gets no further by sending more.
             if facts.told && facts.can_go(!self.writing && self.has_unread()) {
+                let there = self.has_unread();
+                if facts.strange <= 1 {
+                    let note = format!(
+                        "CUT server={} peer={} got={} there={there} writing={} age={:?} moved={:?} waited={:?} strange={}\n",
+                        self.stream.local_addr().map_or(0, |a| a.port()),
+                        self.stream.peer_addr().map_or(0, |a| a.port()),
+                        self.got,
+                        self.writing,
+                        facts.came.elapsed(),
+                        facts.moved.elapsed(),
+                        facts.waited.saturating_duration_since(facts.came),
+                        facts.strange,
+                    );
+                    let _ = io::Write::write_all(&mut io::stderr(), note.as_bytes());
+                }
                 return Err(ErrorKind::ConnectionAborted.into());
             }
             facts.told = false;
@@ -449,6 +474,7 @@ impl AsyncRead for Watched {
     ) -> Poll<io::Result<()>> {
         let before = into.filled().len();
         let tried = Pin::new(&mut self.stream).poll_read(context, into);
+        self.got += into.filled().len() - before;
         let ends = match &tried {
             Poll::Ready(Ok(())) => into.filled().len() == before,
             Poll::Ready(Err(_)) => true,
