@@ -1202,6 +1202,7 @@ fn whoever_is_started_gets_a_clean_environment_and_a_folder_of_its_own() {
         [ "$line" = '"private words"' ] || exit 3
         pwd -P > "$HOME/here"
         env | cut -d= -f1 > "$HOME/names"
+        printf %s "$ANTHROPIC_CONFIG_DIR" > "$HOME/profiles"
         echo $$ > "$HOME/pid"
         echo 'words heard'
         echo 'end'
@@ -1229,9 +1230,16 @@ fn whoever_is_started_gets_a_clean_environment_and_a_folder_of_its_own() {
         assert!(
             !name.starts_with("NONLINEAR_")
                 && name != "FLEET_AGENT"
-                && !nonlinear_wire::paid().any(|key| key == name)
+                // This one stays, but points to a folder with no saved profile that costs money.
+                && (name == "ANTHROPIC_CONFIG_DIR"
+                    || !nonlinear_wire::paid().any(|key| key == name)),
+            "{name}"
         );
     }
+    assert_eq!(
+        fs::read_to_string(home.path().join("profiles")).unwrap(),
+        nonlinear_wire::NO_PROFILES
+    );
     let pid = fs::read_to_string(home.path().join("pid"))
         .unwrap()
         .trim()
