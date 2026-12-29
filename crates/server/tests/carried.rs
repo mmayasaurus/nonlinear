@@ -887,8 +887,9 @@ async fn whether_a_name_in_a_folder_counts() {
     let folders =
         async || -> NameFolders { ask(&s, &window, Op::Window(WindowOp::NameFolders)).await };
     let turned = |on| Op::Window(WindowOp::AskAboutFolders { on });
-    // Off until the owner turns it on.
-    assert!(!folders().await.ask);
+    // On from the start, and the owner can turn it off.
+    assert!(folders().await.ask);
+    let () = ask(&s, &window, turned(false)).await;
     assert_eq!(counts(&reader).await, NameCounts::Yes);
     let () = ask(&s, &window, turned(true)).await;
     assert_eq!(counts(&reader).await, NameCounts::Asked);

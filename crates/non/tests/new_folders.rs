@@ -25,7 +25,7 @@ use tempfile::TempDir;
 
 const YES: &str = "Yes, that is them";
 
-/// A team whose owner has turned on that they are asked about new folders.
+/// A team whose owner is asked about new folders, as at first. The other tests turn that off.
 fn team() -> Team {
     let server = Server::start();
     server.store.ask_about_folders(&owner_ctx(), true).unwrap();

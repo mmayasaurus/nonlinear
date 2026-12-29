@@ -1,7 +1,7 @@
 //! Names that stand in the file `.fleet-agent` of a folder. Such a file can come along with
 //! somebody else's repository, and whoever started there would be signed on under that name. So
-//! the owner is asked, once for each folder and name, and what they say is kept here. They have
-//! to turn that on.
+//! the owner is asked, once for each folder and name, and what they say is kept here. They can
+//! turn that off.
 //!
 //! This is no wall against an agent. Every program of the owner can do what `non` does. It is
 //! there so that a file alone never says who somebody is.
@@ -28,7 +28,7 @@ use crate::sizes::{PATH, SHORTER, at_most};
 use crate::store::SYSTEM;
 use crate::{Actor, CoreError, Ctx, Ms, NameCounts, NameFolder, NameFolders, Spot, Store, Tx};
 
-/// The setting that says whether the owner is asked. Off until they turn it on.
+/// The setting that says whether the owner is asked. On until they turn it off.
 const ASKING: &str = "ask_about_folders";
 
 /// How many of these questions can be open at once. Whoever fills a disk with such folders
@@ -269,7 +269,7 @@ fn whole_path(path: &Path) -> Result<&str, CoreError> {
 fn is_asking(conn: &Connection) -> Result<bool, CoreError> {
     let sql = "SELECT value FROM settings WHERE key = ?1";
     let value: Option<String> = conn.query_row(sql, [ASKING], |r| r.get(0)).optional()?;
-    Ok(value.as_deref() == Some("true"))
+    Ok(value.as_deref() != Some("false"))
 }
 
 fn look_up(conn: &Connection, asked: &Asked, now: Ms) -> Result<Known, CoreError> {

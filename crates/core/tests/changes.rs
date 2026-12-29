@@ -1179,10 +1179,12 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         "You are asked about new folders",
         "You aren't asked about new folders",
     );
-    says(
-        &|| b.store.ask_about_folders(&owner(), true).unwrap(),
-        &[("owner", "folders.ask", off, on)],
-    );
+    for (turned, before, after) in [(false, on, off), (true, off, on)] {
+        says(
+            &|| b.store.ask_about_folders(&owner(), turned).unwrap(),
+            &[("owner", "folders.ask", before, after)],
+        );
+    }
     let asked = b
         .store
         .name_in_folder("agent-b", Path::new("/work"), None, &nobody);
@@ -1201,10 +1203,6 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             &[("owner", "folder.name", before, after)],
         );
     }
-    says(
-        &|| b.store.ask_about_folders(&owner(), false).unwrap(),
-        &[("owner", "folders.ask", on, off)],
-    );
     // Which one, and never what is in it.
     for value in [json!({ "from": "", "text": "A secret plan" }), json!(null)] {
         says(

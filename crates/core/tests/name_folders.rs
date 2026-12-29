@@ -76,26 +76,31 @@ fn retire(b: &Bench, a: &Agent) {
     b.store.trash(&owner_ctx(), TrashKind::Crew, &id).unwrap();
 }
 
-/// Until a page can show the question with its answers, nobody could give one.
+/// Whoever has chosen nothing is asked. Somebody else's file mustn't count before they know that
+/// there is such a thing.
 #[test]
-fn nobody_is_asked_until_the_owner_turns_it_on() {
+fn the_owner_is_asked_from_the_start_and_can_turn_it_off() {
     let b = Bench::quick();
     b.agent("agent-a", "one");
-    let there = folder(&b, "new");
-    assert!(!b.store.name_folders().unwrap().ask);
-    let at = newest_event(&b);
-    assert_eq!(counts(&b, "agent-a", &there), NameCounts::Yes);
-    assert_eq!((newest_event(&b), folders(&b)), (at, vec![]));
-    turn(&b, true);
     assert!(b.store.name_folders().unwrap().ask);
-    assert_eq!(counts(&b, "agent-a", &there), NameCounts::Asked);
+    assert_eq!(counts(&b, "agent-a", &folder(&b, "new")), NameCounts::Asked);
+    // To turn on what is on changes nothing.
+    let at = newest_event(&b);
+    turn(&b, true);
+    assert_eq!(newest_event(&b), at);
+    turn(&b, false);
+    assert!(!b.store.name_folders().unwrap().ask);
+    let (at, before) = (newest_event(&b), folders(&b));
+    let another = folder(&b, "another");
+    assert_eq!(counts(&b, "agent-a", &another), NameCounts::Yes);
+    assert_eq!((newest_event(&b), folders(&b)), (at, before));
+    turn(&b, true);
+    assert_eq!(counts(&b, "agent-a", &another), NameCounts::Asked);
 }
 
-/// A bench with somebody whom a file can name, and who is on shift in a folder of their own. The
-/// owner has turned the question on.
+/// A bench with somebody whom a file can name, and who is on shift in a folder of their own.
 fn bench() -> (Bench, Agent) {
     let b = Bench::quick();
-    turn(&b, true);
     let a = b.agent("agent-a", "one");
     (b, a)
 }
