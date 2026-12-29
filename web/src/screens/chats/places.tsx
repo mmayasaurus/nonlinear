@@ -1,0 +1,300 @@
+import { createContext, use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
+import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps } from 'dockview-react'
+import 'dockview-react/dist/styles/dockview.css'
+import { few } from '../../parts/listed.ts'
+import { GAP, inTabs, leaves, LEAST, type Box, type Line, type Place, type Room, type View } from './layout.ts'
+import './places.css'
+
+// Dockview shows what `layout.ts` says, and decides nothing itself. Each chat is a panel of it
+// that is always drawn (`renderer: 'always'`): it lies in a layer above, and only its place
+// changes. So whatever becomes of its place, a chat is never built anew, and keeps the focus,
+// what is written in it, how far it was scrolled and an answer that is just coming.
+//
+// Its own tabs, its own drag, its spoken words and its pop-out windows are off. The first would
+// be a second row of tabs, the drag begins only there, the words speak of "panels", and the
+// windows need a pop-up, which the app refuses. Its paid modules aren't there at all.
+
+type ShowChat = (chat: number) => ReactNode
+const Shows = createContext<ShowChat>(() => null)
+
+/** One chat, where Dockview puts it. */
+function Stand({ params }: IDockviewPanelProps<{ chat: number }>) {
+  return use(Shows)(params.chat)
+}
+
+// The same objects each time, or Dockview would make everything anew.
+const components = { chat: Stand }
+const theme = { name: 'chats', className: 'chats-dock', gap: GAP }
+
+const group = (chat: number, others: readonly number[] = []) => ({
+  id: `place ${String(chat)}`, views: [chat, ...others].map(String), activeView: String(chat), hideHeader: true,
+})
+
+/** The page as Dockview reads it. Those in the tabs lie behind the first chat that shows. */
+function asDockview(view: View, room: Room, hidden: readonly number[]) {
+  const { page, rects } = view
+  const shown = page.fills ?? page.places
+  const [first] = leaves(shown)
+  const extent = (place: Place, along: 'width' | 'height') => {
+    const [from, to] = along === 'width' ? (['left', 'width'] as const) : (['top', 'height'] as const)
+    const all = leaves(place).flatMap((chat) => rects.get(chat) ?? [])
+    return Math.max(...all.map((box) => box[from] + box[to])) - Math.min(...all.map((box) => box[from]))
+  }
+  type Node = { type: 'leaf'; size: number; data: ReturnType<typeof group> } | { type: 'branch'; size: number; data: Node[] }
+  const node = (place: Place, size: number): Node => {
+    if (typeof place === 'number') return { type: 'leaf', size, data: group(place, place === first ? hidden : []) }
+    const along = place.along === 'across' ? 'width' : 'height'
+    // Dockview takes the lines out of each part in equal pieces.
+    const line = (GAP * (place.parts.length - 1)) / place.parts.length
+    return { type: 'branch', size, data: place.parts.map(({ is }) => node(is, extent(is, along) + line)) }
+  }
+  const isDown = shown !== null && typeof shown !== 'number' && shown.along === 'down'
+  const across = isDown ? room.width : room.height
+  const data = shown === null ? [] : typeof shown === 'number' ? [node(shown, room.width)] : (node(shown, across).data as Node[])
+  const floats = page.floats.map(({ chat, ...position }) => ({ data: group(chat), position }))
+  const all = [...rects.keys(), ...hidden]
+  return {
+    grid: { root: { type: 'branch' as const, size: across, data }, ...room, orientation: (isDown ? 'VERTICAL' : 'HORIZONTAL') as never },
+    panels: Object.fromEntries(all.map((chat) => [String(chat), { id: String(chat), contentComponent: 'chat', renderer: 'always' as const, params: { chat }, title: '' }])),
+    ...(first !== undefined && { activeGroup: group(first).id }),
+    floatingGroups: floats,
+  }
+}
+
+/** What has to be the same for Dockview to only move its lines. */
+function shapeOf({ page }: View, hidden: readonly number[]): string {
+  const shape = (place: Place): unknown => (typeof place === 'number' ? place : [place.along, place.parts.map(({ is }) => shape(is))])
+  const shown = page.fills ?? page.places
+  return JSON.stringify([shown === null ? null : shape(shown), page.floats, hidden])
+}
+
+const lineKey = ({ along, before, after }: Line) => `${along} ${before.join()} ${after.join()}`
+
+interface PlacesProps {
+  view: View
+  room: Room
+  nameOf: (chat: number) => string
+  /** Draws a chat. */
+  children: ShowChat
+  onLine: (line: Line, share: number) => void
+  /** A floating one got another size. */
+  onFloat: (chat: number, box: Box) => void
+}
+
+/** The chats, each in its place. */
+export function Places({ view, room, nameOf, children, onLine, onFloat }: PlacesProps) {
+  const box = useRef<HTMLDivElement>(null)
+  const [api, setApi] = useState<DockviewApi>()
+  /** Those in the tabs that were on the page before stay as they were left. The others aren't
+      drawn before somebody brings them up. */
+  const [wasThere, setWasThere] = useState<ReadonlySet<number>>(new Set())
+  if ([...view.rects.keys()].some((chat) => !wasThere.has(chat))) setWasThere(new Set([...wasThere, ...view.rects.keys()]))
+  const hidden = inTabs(view).filter((chat) => wasThere.has(chat))
+  const shape = shapeOf(view, hidden)
+  const shown = useRef('')
+
+  const lay = useEffectEvent(() => {
+    if (!api || !box.current) return
+    const page = asDockview(view, room, hidden)
+    if (shown.current === shape) {
+      api.layout(room.width, room.height)
+      setSizes(api, view)
+    } else {
+      const had = document.activeElement instanceof HTMLElement ? document.activeElement.dataset['line'] : undefined
+      shown.current = shape
+      api.fromJSON(page, { reuseExistingPanels: true })
+      api.layout(room.width, room.height, true)
+      setSizes(api, view)
+      // Dockview gives one that begins to float its size only after the next picture. Until then
+      // it would be as small as its least size, and its words would break elsewhere.
+      for (const { chat, width, height } of view.page.floats) {
+        api.getPanel(String(chat))?.group.api.setConstraints({ minimumWidth: width, minimumHeight: height })
+      }
+      beQuiet(api)
+      if (had !== undefined) window.queueMicrotask(() => box.current?.querySelector<HTMLElement>(`[data-line="${had}"]`)?.focus())
+    }
+    drawLines(box.current, view, nameOf)
+  })
+  const hasFloats = view.page.floats.length > 0
+  useEffect(() => {
+    if (!api || !hasFloats) return
+    const timer = window.setTimeout(() => { setLeast(api, 'floating') }, 100)
+    return () => { window.clearTimeout(timer) }
+  }, [api, hasFloats, shape])
+  useLayoutEffect(() => { lay() }, [api, view, shape, room.width, room.height, nameOf])
+
+  const onReady = useCallback(({ api: ready }: DockviewReadyEvent) => { setApi(ready) }, [])
+  const lineAt = (target: EventTarget) => {
+    const key = target instanceof HTMLElement ? target.dataset['line'] : undefined
+    return key === undefined ? undefined : view.lines.find((line) => lineKey(line) === key)
+  }
+
+  /** After the pointer let go: what Dockview made of it is a change like any other. */
+  const [held, setHeld] = useState<{ line: Line } | { float: number } | null>(null)
+  const letGo = useEffectEvent(() => {
+    setHeld(null)
+    if (!held) return
+    if ('line' in held) {
+      const { line } = held
+      const size = (chats: readonly number[]) => extentOf(box, chats, line.along)
+      const [before, after] = [size(line.before), size(line.after)]
+      if (before + after > 0) onLine(line, before / (before + after))
+    } else {
+      const { float: floating } = held
+      const there = standOf(box, floating)?.getBoundingClientRect()
+      const page = box.current?.getBoundingClientRect()
+      if (there && page) onFloat(floating, { left: there.left - page.left, top: there.top - page.top, width: there.width, height: there.height })
+    }
+  })
+  const isHeld = held !== null
+  useEffect(() => {
+    if (!isHeld) return
+    let next = 0
+    const end = () => {
+      // Dockview puts the chats in their places with the next picture.
+      next = requestAnimationFrame(() => { next = requestAnimationFrame(() => { letGo() }) })
+    }
+    window.addEventListener('pointerup', end, { once: true })
+    window.addEventListener('pointercancel', end, { once: true })
+    return () => {
+      cancelAnimationFrame(next)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+    }
+  }, [isHeld])
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    const line = lineAt(event.target)
+    const edge = event.target instanceof HTMLElement ? event.target.closest('[class*=dv-resize-handle]') : null
+    const float = edge?.closest<HTMLElement>('[data-float]')?.dataset['float']
+    if (line) setHeld({ line })
+    else if (float !== undefined) setHeld({ float: Number(float) })
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const line = lineAt(event.target)
+    if (!line || event.metaKey || event.ctrlKey || event.altKey) return
+    const ends = { Home: line.least, End: line.most }
+    const steps = line.along === 'across' ? { ArrowLeft: line.at - 0.05, ArrowRight: line.at + 0.05 } : { ArrowUp: line.at - 0.05, ArrowDown: line.at + 0.05 }
+    const to = ({ ...ends, ...steps } as Partial<Record<string, number>>)[event.key]
+    if (to === undefined) return
+    event.preventDefault()
+    onLine(line, Math.min(Math.max(to, line.least), line.most))
+  }
+
+  return (
+    <div ref={box} className="chats-places" data-held={isHeld || undefined} onPointerDownCapture={onPointerDown} onKeyDown={onKeyDown}>
+      <Shows value={children}>
+        <DockviewReact
+          components={components}
+          theme={theme}
+          onReady={onReady}
+          defaultRenderer="always"
+          disableAutoResizing
+          disableDnd
+          announcements={false}
+          floatingGroupDragHandle="tabbar"
+          floatingGroupBounds="boundedWithinViewport"
+        />
+      </Shows>
+    </div>
+  )
+}
+
+/** Its sizes, without building anything anew. */
+function setSizes(api: DockviewApi, { page, rects }: View) {
+  const set = (place: Place) => {
+    const [first] = leaves(place)
+    if (typeof place === 'number' || first === undefined) return
+    const along = place.along === 'across' ? 'width' : 'height'
+    for (const { is } of place.parts.slice(0, -1)) {
+      const chat = leaves(is)[0]
+      if (chat === undefined) continue
+      const all = leaves(is).flatMap((one) => rects.get(one) ?? [])
+      const [from, size] = along === 'width' ? (['left', 'width'] as const) : (['top', 'height'] as const)
+      const extent = Math.max(...all.map((one) => one[from] + one[size])) - Math.min(...all.map((one) => one[from]))
+      api.getPanel(String(chat))?.group.api.setSize({ [along]: extent })
+    }
+    for (const { is } of place.parts) set(is)
+  }
+  const shown = page.fills ?? page.places
+  setLeast(api, 'grid')
+  if (shown !== null) set(shown)
+}
+
+function setLeast(api: DockviewApi, where: 'grid' | 'floating') {
+  for (const one of api.groups) {
+    if (one.api.location.type === where) one.api.setConstraints({ minimumWidth: LEAST.width, minimumHeight: LEAST.height })
+  }
+}
+
+/** The places of Dockview are empty: the chats lie above them. So they say nothing. */
+function beQuiet(api: DockviewApi) {
+  for (const { element, model } of api.groups) {
+    const float = element.closest<HTMLElement>('.dv-resize-container')
+    const one = float ?? element
+    one.setAttribute('aria-hidden', 'true')
+    if (float) float.dataset['float'] = model.activePanel?.id
+    for (const place of element.querySelectorAll('[tabindex]')) place.removeAttribute('tabindex')
+  }
+}
+
+/** The lines between the chats are Dockview's, and what they say is ours. Their order in the
+    page is the one in which `viewOf` goes through the parts. */
+function drawLines(box: HTMLElement, { page, lines }: View, nameOf: (chat: number) => string) {
+  const root = box.querySelector('.dv-dockview > .dv-branch-node > .dv-split-view-container')
+  const all: Line[] = []
+  const found: HTMLElement[] = []
+  const go = (place: Place, container: Element | null | undefined) => {
+    if (typeof place === 'number' || !container) return
+    const bars = container.querySelectorAll<HTMLElement>(':scope > .dv-sash-container > .dv-sash')
+    const parts = container.querySelectorAll(':scope > .dv-view-container > .dv-view')
+    place.parts.forEach(({ is }, i) => {
+      go(is, parts[i]?.querySelector('.dv-split-view-container'))
+      const next = place.parts[i + 1]
+      const bar = bars[i]
+      const line = next && lines.find(({ before, after }) => before.join() === leaves(is).join() && after.join() === leaves(next.is).join())
+      if (!line || !bar) return
+      all.push(line)
+      found.push(bar)
+    })
+  }
+  if (page.fills === null && page.places !== null) go(page.places, root)
+  found.forEach((bar, i) => {
+    const line = all[i]
+    if (!line) return
+    const percent = (share: number) => String(Math.round(share * 100))
+    const about = {
+      role: 'separator', tabindex: '0', 'aria-label': 'Make bigger or smaller', 'aria-orientation': line.along === 'across' ? 'vertical' : 'horizontal',
+      'aria-valuemin': percent(line.least), 'aria-valuemax': percent(line.most), 'aria-valuenow': percent(line.at),
+      'aria-valuetext': `${few(line.before.map(nameOf))} ${percent(line.at)} percent, ${few(line.after.map(nameOf))} ${percent(1 - line.at)} percent`,
+      'data-line': lineKey(line),
+    }
+    for (const [name, value] of Object.entries(about)) if (bar.getAttribute(name) !== value) bar.setAttribute(name, value)
+  })
+}
+
+const standOf = (box: RefObject<HTMLElement | null>, chat: number) => box.current?.querySelector<HTMLElement>(`[data-stand="${String(chat)}"]`)
+function extentOf(box: RefObject<HTMLElement | null>, chats: readonly number[], along: Line['along']): number {
+  const all = chats.flatMap((chat) => standOf(box, chat)?.getBoundingClientRect() ?? [])
+  return along === 'across'
+    ? Math.max(...all.map(({ right }) => right)) - Math.min(...all.map(({ left }) => left))
+    : Math.max(...all.map(({ bottom }) => bottom)) - Math.min(...all.map(({ top }) => top))
+}
+
+/** How big something is, in whole pixels, whenever it is on the page. Give the first one as its
+    `ref`. Nothing before the first picture. */
+export function useRoom(): [(box: HTMLElement | null) => void, { box: HTMLElement | null; room: Room | undefined }] {
+  const [box, setBox] = useState<HTMLElement | null>(null)
+  const [room, setRoom] = useState<Room>()
+  useEffect(() => {
+    if (!box) return
+    const look = () => {
+      const [width, height] = [box.clientWidth, box.clientHeight]
+      if (width > 0 && height > 0) setRoom((was) => (was?.width === width && was.height === height ? was : { width, height }))
+    }
+    const sizes = new ResizeObserver(look)
+    sizes.observe(box)
+    look()
+    return () => { sizes.disconnect() }
+  }, [box])
+  return [setBox, { box, room }]
+}

@@ -184,7 +184,7 @@ test('every line of the list says something, once, and each of its keys works', 
   const names: Record<string, string> = { '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', Space: ' ', Esc: 'Escape' }
   for (const { id, area, keys } of bindings) {
     for (const key of keys) {
-      const [, sign = '', cap = ''] = /^(⌘?)(.+)$/u.exec(key) ?? []
+      const [, sign = '', cap = ''] = /^(⇧?⌘?)(.+)$/u.exec(key) ?? []
       const said = sign + (names[cap] ?? (cap.length === 1 ? cap.toLowerCase() : cap))
       const where = area === 'anywhere' || area === 'go' ? 'page' : area
       const begun = area === 'go' ? 900 : undefined
@@ -201,6 +201,13 @@ test('the caps on the screen are those that the drawings have', () => {
   expect(capsFor('waiting')).toEqual(['G', 'W'])
   expect(capsFor('undo')).toEqual(['⌘', 'Z'])
   expect(capsFor('status')).toEqual(['S'])
+  expect(capsFor('fill-page')).toEqual(['⇧', '⌘', 'Enter'])
+})
+
+test('a chat fills the page also while somebody writes in it, and nowhere else', () => {
+  expect(does('⇧⌘Enter', at('chat', { isTyping: true }))).toBe('fill-page')
+  for (const where of ['page', 'list', 'issue', 'moving', 'dialog'] as const) expect(does('⇧⌘Enter', at(where)), where).toBeUndefined()
+  expect(does('⌘Enter', at('chat'))).toBeUndefined()
 })
 
 test('a dialog can ask for its own key', () => {

@@ -1,0 +1,575 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import type { JsonValue } from '../src/wire/serde_json/JsonValue.ts'
+import { expectNoBarriers, palettes } from './gallery.ts'
+import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+
+// Many chats on one page, with made-up models: `#many/…` of `gallery.html?only=chats`. How the
+// page is made is tried without a browser in `src/screens/chats/layout.test.ts`. Here is what
+// somebody sees and does.
+
+const BIG = { width: 1440, height: 900 }
+const SMALL = { width: 960, height: 640 }
+
+const [RUNS, SECOND, YARN, LETTER, CODE, WRITES] = ['How a claim runs out', 'A second opinion', 'Which name fits', 'Thank-you letter', 'How a claim is tested', 'Names for wool colors'] as const
+
+/** Everything that the window says, and each style or script that its policy stops. */
+async function open(page: Page, hash: string, look: Record<string, string> = {}): Promise<string[]> {
+  const said: string[] = []
+  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', ({ violatedDirective, sample }) => { console.error(`stopped: ${violatedDirective} ${sample}`) })
+  })
+  const query = new URLSearchParams({ only: 'chats', mode: 'light', ...look })
+  await page.goto('about:blank')
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}#${hash}`)
+  await expect(page.getByRole('main').first()).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await expect(page.getByRole('textbox', { name: /^Write to/ }).first()).toBeVisible()
+  return said
+}
+const chat = (at: Page | Locator, name: string) => at.getByRole('region', { name: `Chat: ${name}` })
+const line = (at: Page | Locator, name: string) => chat(at, name).getByRole('textbox', { name: /^Write to/ })
+const tab = (at: Page | Locator, name: string) => at.getByRole('tab', { name })
+const tell = (page: Page, what: string, detail?: string) =>
+  page.evaluate(([name, more]) => window.dispatchEvent(new CustomEvent(name ?? '', { detail: more })), [what, detail])
+const kept = (page: Page) => page.evaluate(() => (window as unknown as { kept: JsonValue }).kept)
+const did = (page: Page) => page.evaluate(() => (window as unknown as { did?: unknown[] }).did ?? [])
+
+interface Box { x: number; y: number; width: number; height: number }
+const boxOf = async (page: Page, name: string): Promise<Box> => (await chat(page, name).boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 }
+/** Waits until it is so: Dockview puts the chats in their places with the next picture. */
+const stands = (page: Page, names: readonly string[], isSo: (...boxes: Box[]) => boolean, what: string) =>
+  expect.poll(async () => isSo(...await Promise.all(names.map((name) => boxOf(page, name)))), { message: what }).toBe(true)
+const isLeftOf = (a: Box, b: Box) => a.width > 0 && b.width > 0 && a.x + a.width <= b.x
+const isAbove = (a: Box, b: Box) => a.height > 0 && b.height > 0 && a.y + a.height <= b.y
+
+/** By the keyboard: "Arrange", and one of its lines. */
+async function arrange(page: Page, name: string | RegExp, inside?: string | RegExp) {
+  await page.getByRole('button', { name: 'Arrange' }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name, exact: true }).focus()
+  await page.keyboard.press('Enter')
+  if (inside === undefined) return
+  await page.getByRole('menuitem', { name: inside }).focus()
+  await page.keyboard.press('Enter')
+}
+/** Takes something with the pointer and holds it there. `at`: a part of the box, from 0 to 1. */
+async function carry(page: Page, from: Locator, to: Locator, at: { x: number; y: number }) {
+  const start = await from.boundingBox()
+  if (!start) throw new Error('There is nothing to take.')
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(start.x + start.width / 2 + 12, start.y + start.height / 2 + 9)
+  const box = await to.boundingBox()
+  if (!box) throw new Error('There is nowhere to go.')
+  await page.mouse.move(box.x + box.width * at.x, box.y + box.height * at.y, { steps: 4 })
+}
+const head = (page: Page, name: string) => chat(page, name).getByRole('heading', { name })
+const landing = (page: Page) => page.locator('.chats-lands')
+
+/** Marks the elements of a chat, to see whether they are the same ones later. */
+const mark = (page: Page, name: string) => chat(page, name).evaluate((one) => {
+  Object.assign(one, { isTheSame: true })
+  Object.assign(one.querySelector('textarea') ?? {}, { isTheSame: true })
+})
+const isTheSame = (page: Page, name: string) => chat(page, name).evaluate((one) => 'isTheSame' in one && 'isTheSame' in (one.querySelector('textarea') ?? {}))
+
+// ---------------------------------------------------------------- Moving
+
+for (const [at, words, isSo] of [
+  [{ x: 0.1, y: 0.5 }, `Left of ${SECOND}`, (moved: Box, other: Box) => isLeftOf(moved, other)],
+  [{ x: 0.9, y: 0.5 }, `Right of ${SECOND}`, (moved: Box, other: Box) => isLeftOf(other, moved)],
+  [{ x: 0.5, y: 0.1 }, `Above ${SECOND}`, (moved: Box, other: Box) => isAbove(moved, other)],
+  [{ x: 0.5, y: 0.9 }, `Below ${SECOND}`, (moved: Box, other: Box) => isAbove(other, moved)],
+] as const) {
+  test(`a chat is moved by its head and by its tab: ${words}`, async ({ page }) => {
+    await page.setViewportSize(BIG)
+    const said = await open(page, 'many/runs,second/letter')
+    // By its tab, one that isn't on the page yet.
+    await carry(page, tab(page, LETTER), chat(page, SECOND), at)
+    await expect(landing(page)).toContainText(words)
+    await page.mouse.up()
+    await stands(page, [LETTER, SECOND], isSo, words)
+    await expect(landing(page)).toHaveCount(0)
+    await expect(tab(page, LETTER)).toHaveAttribute('aria-selected', 'true')
+    // By its head, one that is.
+    await open(page, 'many/runs,second')
+    await carry(page, head(page, RUNS), chat(page, SECOND), at)
+    await expect(landing(page)).toContainText(words)
+    await page.mouse.up()
+    await stands(page, [RUNS, SECOND], isSo, words)
+    expect(said).toEqual([])
+  })
+}
+
+test('a chat takes the place of another one, goes into the tabs, and floats', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/runs,second/letter')
+  await carry(page, tab(page, LETTER), chat(page, SECOND), { x: 0.5, y: 0.5 })
+  await expect(landing(page)).toContainText(`In the place of ${SECOND}`)
+  await page.mouse.up()
+  await expect(chat(page, LETTER)).toBeVisible()
+  await expect(chat(page, SECOND)).toBeHidden()
+  await expect(tab(page, SECOND)).toHaveAttribute('aria-selected', 'false')
+  // Its head to the tabs.
+  await carry(page, head(page, LETTER), page.getByRole('tablist'), { x: 0.5, y: 0.5 })
+  await expect(page.locator('.chats-held')).toContainText('Only in the tabs')
+  await page.mouse.up()
+  await expect(chat(page, LETTER)).toBeHidden()
+  await expect(tab(page, LETTER)).toBeVisible()
+  // With Shift it floats where it is let go.
+  await tab(page, SECOND).click()
+  await expect(chat(page, SECOND)).toBeVisible()
+  await arrange(page, 'Put another chat beside it', LETTER)
+  await expect(chat(page, LETTER)).toBeVisible()
+  await carry(page, head(page, LETTER), chat(page, SECOND), { x: 0.5, y: 0.2 })
+  await page.keyboard.down('Shift')
+  await page.mouse.move(700, 300)
+  await expect(landing(page)).toContainText('Floats here')
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
+  await expect(chat(page, LETTER).getByRole('button', { name: 'Put it back beside the others' })).toBeVisible()
+  // It goes along by its head from then on.
+  const before = await boxOf(page, LETTER)
+  await carry(page, head(page, LETTER), page.getByRole('main'), { x: 0.6, y: 0.5 })
+  await page.mouse.up()
+  await stands(page, [LETTER], (box) => Math.abs(box.x - before.x) > 40 && box.width === before.width, 'it floats elsewhere')
+  expect(said).toEqual([])
+})
+
+test('Esc while a chat is held leaves everything as it was', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second/letter')
+  const before = await kept(page)
+  await carry(page, head(page, RUNS), chat(page, SECOND), { x: 0.5, y: 0.9 })
+  await expect(landing(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(landing(page)).toHaveCount(0)
+  await page.mouse.up()
+  expect(await kept(page)).toEqual(before)
+})
+
+test('where there is no room it says so, and nothing happens', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await open(page, 'many/runs,second/letter')
+  const before = await kept(page)
+  await carry(page, tab(page, LETTER), chat(page, SECOND), { x: 0.9, y: 0.5 })
+  await expect(landing(page)).toContainText('No room here')
+  await page.mouse.up()
+  expect(await kept(page)).toEqual(before)
+})
+
+test('a chat that is moved isn’t built anew: words, focus, the place in it and a slow answer go along', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/writes,second/letter')
+  const box = chat(page, WRITES).getByRole('group', { name: 'What was said' })
+  await tell(page, 'gallery-words', `${Array.from({ length: 90 }, (_, i) => `Line ${String(i)}.`).join('\n\n')}\n\n`)
+  await expect(box).toContainText('Line 89.')
+  await line(page, WRITES).focus()
+  await page.keyboard.type('Half a sent')
+  await line(page, WRITES).evaluate((one: HTMLTextAreaElement) => { one.setSelectionRange(4, 6) })
+  await box.evaluate((one) => { one.scrollTop = 400 })
+  await expect.poll(() => box.evaluate((one) => Math.round(one.scrollTop))).toBe(400)
+  /** How far below the top of the box one of the lines stands. */
+  const reads = () => box.evaluate((one) => (Array.from(one.querySelectorAll('p')).find((p) => p.textContent === 'Line 20.')?.getBoundingClientRect().top ?? 9_999) - one.getBoundingClientRect().top)
+  const from = await reads()
+  await mark(page, WRITES)
+  const isAsItWas = async (what: string, words: number) => {
+    // The answer goes on in between.
+    await tell(page, 'gallery-words', `Word ${String(words)}. `)
+    await expect(box, what).toContainText(`Word ${String(words)}.`)
+    expect(await isTheSame(page, WRITES), what).toBe(true)
+    await expect(line(page, WRITES), what).toBeFocused()
+    expect(await line(page, WRITES).evaluate((one: HTMLTextAreaElement) => [one.value, one.selectionStart, one.selectionEnd]), what).toEqual(['Half a sent', 4, 6])
+    // Where the text breaks elsewhere, WebKit keeps the same words in sight.
+    expect(Math.abs(await reads() - from), what).toBeLessThan(30)
+  }
+  // By the pointer nobody loses the keyboard.
+  await carry(page, head(page, WRITES), chat(page, SECOND), { x: 0.9, y: 0.5 })
+  await isAsItWas('while it is held', 1)
+  await page.mouse.up()
+  await stands(page, [SECOND, WRITES], isLeftOf, 'at the right')
+  await isAsItWas('at the right', 2)
+  await carry(page, head(page, WRITES), chat(page, SECOND), { x: 0.5, y: 0.1 })
+  await page.mouse.up()
+  await stands(page, [WRITES, SECOND], isAbove, 'above')
+  await isAsItWas('above', 3)
+  // By the keys: it fills the page and goes back.
+  await page.keyboard.press('Shift+Meta+Enter')
+  await expect(chat(page, SECOND)).toBeHidden()
+  await isAsItWas('alone on the page', 4)
+  await page.keyboard.press('Shift+Meta+Enter')
+  await expect(chat(page, SECOND)).toBeVisible()
+  await isAsItWas('beside the other one again', 5)
+  // Floating, and back.
+  await carry(page, head(page, WRITES), chat(page, SECOND), { x: 0.5, y: 0.5 })
+  await page.keyboard.down('Shift')
+  await page.mouse.move(800, 400)
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
+  await expect(chat(page, WRITES).getByRole('button', { name: 'Put it back beside the others' })).toBeVisible()
+  await isAsItWas('floating', 6)
+  // Put away, and brought up again: only the keyboard was somewhere else meanwhile.
+  await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).click()
+  await expect(chat(page, WRITES)).toBeHidden()
+  await tell(page, 'gallery-words', 'Word 7. ')
+  await tab(page, WRITES).click()
+  await expect(line(page, WRITES)).toBeFocused()
+  await isAsItWas('brought up again', 8)
+  expect(said).toEqual([])
+})
+
+// ---------------------------------------------------------------- By the keyboard
+
+test('everything goes by the keyboard too, and says where the chat stands now', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/runs,second/letter')
+  const now = page.getByRole('status').filter({ hasText: /^(How|A second|Thank|Which|Names)/ }).last()
+  await line(page, RUNS).focus()
+  await arrange(page, 'Move this chat to the right')
+  await stands(page, [SECOND, RUNS], isLeftOf, 'to the right')
+  await expect(now).toHaveText(`${RUNS}: Place 2 of 2, right of ${SECOND}.`)
+  await expect(page.getByRole('button', { name: 'Arrange' })).toBeFocused()
+  await arrange(page, 'Move this chat up')
+  await stands(page, [RUNS, SECOND], isAbove, 'up')
+  await arrange(page, 'Move this chat down')
+  await stands(page, [SECOND, RUNS], isAbove, 'down')
+  await arrange(page, 'Move this chat to the left')
+  await stands(page, [RUNS, SECOND], isLeftOf, 'to the left')
+  await arrange(page, 'Another place', `Below ${SECOND}`)
+  await stands(page, [SECOND, RUNS], isAbove, 'below')
+  await arrange(page, 'Put another chat beside it', LETTER)
+  await expect(chat(page, LETTER)).toBeVisible()
+  await expect(now).toContainText('Place 3 of 3')
+  await arrange(page, 'Float over the others')
+  await expect(now).toHaveText(`${LETTER}: It floats over the others.`)
+  await stands(page, [LETTER], ({ height }) => height < 500, 'it floats')
+  const before = await boxOf(page, LETTER)
+  await arrange(page, 'Move this chat to the left')
+  await stands(page, [LETTER], ({ x }) => x < before.x - 20, 'floats further left')
+  await arrange(page, 'Make this chat smaller')
+  await stands(page, [LETTER], ({ width }) => width < before.width - 20, 'floats smaller')
+  await arrange(page, 'Put it back beside the others')
+  await expect(now).toContainText('Place 3 of 3')
+  await arrange(page, /^Fill the page/)
+  await expect(chat(page, SECOND)).toBeHidden()
+  await arrange(page, 'Put it back beside the others')
+  await expect(chat(page, SECOND)).toBeVisible()
+  await arrange(page, 'Next chat')
+  await expect(line(page, SECOND)).toBeFocused()
+  await arrange(page, 'Put it away, it stays in the tabs')
+  await expect(chat(page, SECOND)).toBeHidden()
+  await arrange(page, 'Close its tab')
+  await expect(page.getByRole('tab')).toHaveCount(2)
+  await expect(now).toContainText('is closed. It is still in All chats.')
+  expect(said).toEqual([])
+})
+
+test('the command menu finds the places by what somebody types', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second/letter')
+  await line(page, RUNS).focus()
+  await page.keyboard.press('Meta+k')
+  await page.keyboard.type('below a second')
+  await expect(page.getByRole('menuitem', { name: `Move this chat below ${SECOND}` })).toBeVisible()
+  await page.keyboard.press('Enter')
+  await stands(page, [SECOND, RUNS], isAbove, 'below')
+})
+
+test('the tabs: one stop for Tab, the arrows go on, Enter brings up, and Delete closes', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second/letter,code')
+  const row = page.getByRole('tablist', { name: 'Open chats' })
+  await expect(row).toHaveAttribute('aria-multiselectable', 'true')
+  await expect(row.locator('[tabindex="0"]')).toHaveCount(1)
+  await expect(tab(page, RUNS)).toHaveAttribute('aria-current', 'true')
+  await tab(page, RUNS).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(tab(page, SECOND)).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(tab(page, CODE)).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Enter')
+  // It comes up in the place that was used last, and has the keyboard.
+  await expect(line(page, LETTER)).toBeFocused()
+  await expect(chat(page, RUNS)).toBeHidden()
+  await expect(tab(page, LETTER)).toHaveAttribute('aria-current', 'true')
+  // One that is on the page only gets the keyboard.
+  await tab(page, SECOND).focus()
+  await page.keyboard.press('Enter')
+  await expect(line(page, SECOND)).toBeFocused()
+  await expect(chat(page, LETTER)).toBeVisible()
+  await tab(page, SECOND).focus()
+  await page.keyboard.press('Delete')
+  await expect(tab(page, SECOND)).toHaveCount(0)
+  await expect(tab(page, LETTER)).toBeFocused()
+})
+
+test('the line between two chats is dragged, and moved by the arrow keys in steps of 5 percent', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/runs,second+letter')
+  const bars = page.getByRole('separator', { name: 'Make bigger or smaller' })
+  await expect(bars).toHaveCount(2)
+  const upright = page.locator('[role=separator][aria-orientation=vertical]')
+  await expect(upright).toHaveAttribute('aria-valuenow', '50')
+  const before = await boxOf(page, RUNS)
+  await upright.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(upright).toHaveAttribute('aria-valuenow', '60')
+  await expect(upright).toHaveAttribute('aria-valuetext', `${RUNS} 60 percent, ${SECOND} and ${LETTER} 40 percent`)
+  await expect(upright).toBeFocused()
+  await stands(page, [RUNS], ({ width }) => width > before.width + 100, 'wider')
+  await page.keyboard.press('End')
+  await stands(page, [SECOND], ({ width }) => Math.abs(width - 320) < 1, 'never under 320 pixels')
+  // With the pointer.
+  const at = await upright.boundingBox()
+  if (!at) throw new Error('There is no line.')
+  await page.mouse.move(at.x + at.width / 2, at.y + 300)
+  await page.mouse.down()
+  await page.mouse.move(at.x - 300, at.y + 300, { steps: 5 })
+  await page.mouse.up()
+  await stands(page, [SECOND], ({ width }) => width > 580, 'dragged')
+  const flat = page.locator('[role=separator][aria-orientation=horizontal]')
+  await flat.focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(flat).toHaveAttribute('aria-valuenow', '45')
+  // What was dragged is kept, like what the keys did.
+  const page1 = JSON.stringify(await kept(page))
+  expect(page1).toContain('"share":0.45')
+  expect(said).toEqual([])
+})
+
+test('a floating chat gets another size at its edge, and that is kept', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second/letter')
+  await arrange(page, 'Float over the others')
+  await stands(page, [RUNS], ({ height }) => height < 500, 'it floats')
+  const before = await boxOf(page, RUNS)
+  await page.mouse.move(before.x, before.y + 200)
+  await page.mouse.move(before.x - 2, before.y + 200)
+  await page.mouse.down()
+  // Dockview takes the first move only for where it begins. A hand makes many of them.
+  await expect(async () => {
+    await page.mouse.move(before.x - 60, before.y + 200)
+    await page.mouse.move(before.x - 120, before.y + 200)
+    expect((await boxOf(page, RUNS)).width).toBeGreaterThan(before.width + 40)
+  }).toPass()
+  await page.mouse.up()
+  const { width } = await boxOf(page, RUNS)
+  await expect.poll(async () => ((await kept(page)) as { floats: { width: number }[] }).floats[0]?.width ?? 0).toBeGreaterThan(width - 3)
+})
+
+// ---------------------------------------------------------------- What is kept
+
+test('the page looks the same after a restart', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second+yarn/letter')
+  await line(page, SECOND).focus()
+  await arrange(page, 'Float over the others')
+  await page.getByRole('separator').first().focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect.poll(async () => JSON.stringify(await kept(page))).toContain('0.45')
+  const names = [RUNS, SECOND, YARN]
+  const before = await Promise.all(names.map((name) => boxOf(page, name)))
+  await open(page, 'many', { kept: JSON.stringify(await kept(page)) })
+  await stands(page, names, (...boxes) => boxes.every((box, i) => Math.abs(box.x - (before[i]?.x ?? 0)) < 1.5 && Math.abs(box.width - (before[i]?.width ?? 0)) < 1.5), 'the same')
+  await expect(page.getByRole('tab')).toHaveCount(4)
+  // Nobody did anything yet, so nothing is written.
+  expect(await did(page)).toEqual([])
+})
+
+test('at 960 by 640 two stand beside each other and the rest are tabs; six fit at 1440 by 900', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs+second,yarn+letter,code+writes')
+  await expect(page.getByRole('region', { name: /^Chat: / })).toHaveCount(6)
+  const before = await kept(page)
+  await page.setViewportSize(SMALL)
+  await expect(page.getByRole('region', { name: /^Chat: / })).toHaveCount(2)
+  await stands(page, [RUNS], ({ width }) => width >= 320, 'wide enough')
+  // The rest can be reached: in the row, or behind the button at its end.
+  const more = page.getByRole('button', { name: /more chats?$/ })
+  await more.click()
+  const [shown, hidden] = [await page.locator('.chat-tab').count(), await page.getByRole('menuitem').count()]
+  expect(shown + hidden).toBe(6)
+  await page.keyboard.press('Escape')
+  await page.setViewportSize(BIG)
+  await expect(page.getByRole('region', { name: /^Chat: / })).toHaveCount(6)
+  expect(await kept(page)).toEqual(before)
+})
+
+test('of a page that is broken, what is left opens, and the broken one is set aside', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const broken = { v: 1, tabs: [1, 5, 99_999], places: { along: 'across', parts: [{ is: 99_999, share: 0.5 }, { is: 'nonsense', share: 2 }] }, floats: [{ chat: 1, left: 9_000, top: -900, width: 510, height: 480 }], windows: 'none', fills: null, now: null, last: [] }
+  await open(page, 'many', { kept: JSON.stringify(broken) })
+  await expect(page.getByRole('region', { name: /^Chat: / }).first()).toBeVisible()
+  await expect(page.getByRole('tab')).toHaveCount(2)
+  expect(await did(page)).toEqual([['set aside', broken]])
+  for (const one of await page.getByRole('region', { name: /^Chat: / }).all()) await expect(one).toBeInViewport({ ratio: 0.99 })
+})
+
+test('the cross at a chat puts it away, the cross at a tab closes it, and neither stops an answer', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/writes,second')
+  await line(page, WRITES).focus()
+  await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).press('Enter')
+  await expect(chat(page, WRITES)).toBeHidden()
+  // Whoever pressed it goes on in the other one.
+  await expect(line(page, SECOND)).toBeFocused()
+  await expect(page.getByRole('tab', { name: `${WRITES} Writing` })).toBeVisible()
+  await tell(page, 'gallery-words', 'More of it.')
+  await tell(page, 'gallery-end')
+  // It ended while nobody saw it.
+  await expect(page.getByRole('tab', { name: `${WRITES} New` })).toBeVisible()
+  await tab(page, WRITES).click()
+  await expect(chat(page, WRITES)).toContainText('More of it.')
+  await expect(page.getByRole('tab', { name: `${WRITES} New` })).toHaveCount(0)
+  await tab(page, SECOND).locator('.chat-tab-close').click()
+  await expect(tab(page, SECOND)).toHaveCount(0)
+  expect((await did(page)).filter((one) => one === 'stop')).toEqual([])
+})
+
+test('after the last tab is closed, the page offers to begin a chat', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs')
+  await tab(page, RUNS).focus()
+  await page.keyboard.press('Delete')
+  await expect(page.getByRole('tab')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
+  // And one that is begun there stands on the page.
+  await page.getByRole('option').first().or(page.locator('.first-chat').getByRole('button').first()).first().click()
+  await expect(chat(page, 'New chat')).toBeVisible()
+})
+
+test('a new chat stands beside the others, and with Shift only in the tabs', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs')
+  for (const [keys, count] of [['Enter', 2], ['Shift+Enter', 2]] as const) {
+    await page.getByRole('button', { name: 'New chat', exact: true }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('searchbox', { name: 'Which model?' })).toBeFocused()
+    await page.keyboard.press(keys)
+    await expect(page.getByRole('dialog', { name: 'New chat' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: /^Chat: / })).toHaveCount(count)
+    if (keys === 'Enter') await expect(line(page, 'New chat')).toBeFocused()
+  }
+  await expect(page.getByRole('tab')).toHaveCount(3)
+})
+
+test('a chat that goes to the trash leaves the page, and the focus goes to one that is there', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second')
+  await chat(page, RUNS).getByRole('button', { name: /^More about/ }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'Move to the trash' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(chat(page, RUNS)).toHaveCount(0)
+  await expect(tab(page, RUNS)).toHaveCount(0)
+  await stands(page, [SECOND], ({ width }) => width > 1_000, 'it has all of the page')
+  // Put back, it stands where it was.
+  await page.getByRole('button', { name: 'Put it back' }).click()
+  await stands(page, [RUNS, SECOND], isLeftOf, 'where it was')
+})
+
+// ---------------------------------------------------------------- Several windows
+
+test('two windows change the page at the same moment, and nothing of either is lost', async ({ page }) => {
+  await page.setViewportSize({ width: 1_300, height: 1_500 })
+  await open(page, 'two/runs,second/letter,code', { slow: '1' })
+  const [one, other] = [page.getByRole('main', { name: 'Window 1' }), page.getByRole('main', { name: 'Window 2' })]
+  await tab(one, LETTER).focus()
+  await page.keyboard.press('Delete')
+  await tab(other, CODE).focus()
+  await page.keyboard.press('Delete')
+  // Each sees only its own so far.
+  await expect(tab(one, CODE)).toBeVisible()
+  await expect(tab(other, LETTER)).toBeVisible()
+  await expect(async () => {
+    await tell(page, 'gallery-take')
+    for (const window of [one, other]) await expect(window.getByRole('tab')).toHaveCount(2, { timeout: 200 })
+  }).toPass()
+  expect(((await kept(page)) as { tabs: number[] }).tabs).toHaveLength(2)
+})
+
+test('a chat in a window of its own stands there only', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second/letter')
+  await line(page, SECOND).focus()
+  await arrange(page, 'Open in a window of its own')
+  await expect(chat(page, SECOND)).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: `${SECOND} In a window of its own` })).toHaveAttribute('aria-selected', 'false')
+  expect((await did(page)).flat()).toContain('/chat/1')
+  const there = JSON.stringify(await kept(page))
+  // A press on its tab brings it back.
+  await tab(page, SECOND).click()
+  await expect(chat(page, SECOND)).toBeVisible()
+  const back = JSON.stringify(await kept(page))
+
+  // Its own window: first as it was opened, then after it was brought back.
+  await page.setViewportSize({ width: 620, height: 640 })
+  await open(page, 'window/second', { kept: there })
+  await expect(chat(page, SECOND)).toBeVisible()
+  await chat(page, SECOND).getByRole('button', { name: 'Put it back into the big window' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(chat(page, SECOND)).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'This chat is in the big window' })).toBeVisible()
+  await page.getByRole('button', { name: 'Show it here' }).click()
+  await expect(chat(page, SECOND)).toBeVisible()
+  expect(back).not.toBe(there)
+})
+
+test('a window that can’t be opened leaves the chat where it is, and says why', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second', { wait: '1' })
+  await arrange(page, 'Open in a window of its own')
+  await tell(page, 'gallery-answer', 'There are 4 more windows already. Close one of them, then try again.')
+  await expect(page.getByText('There are 4 more windows already.')).toBeVisible()
+  await expect(chat(page, RUNS)).toBeVisible()
+})
+
+// ---------------------------------------------------------------- For everybody
+
+test('a tab that asks or writes says so to a screen reader too', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second/writes,letter', { asks: 'second' })
+  await expect(page.getByRole('tab', { name: `${WRITES} Writing` })).toBeVisible()
+  await expect(page.getByRole('tab', { name: `${SECOND} Asks you something` })).toBeVisible()
+  await expect(page.getByRole('tablist')).toMatchAriaSnapshot(`
+    - tablist "Open chats":
+      - tab "${RUNS}" [selected]
+      - tab "${SECOND} Asks you something" [selected]
+      - tab "${WRITES} Writing"
+      - tab /Thank-you letter/
+  `)
+})
+
+for (const { theme, mode } of palettes) {
+  test(`no barriers with many chats: ${theme}, ${mode}`, async ({ page }) => {
+    await page.setViewportSize(BIG)
+    // The one that floats lies over nothing that has words: axe can't tell whether those can be read.
+    const said = await open(page, 'many', { theme, mode, asks: 'letter', kept: JSON.stringify({
+      v: 1, tabs: [20, 1, 5, 6, 2], places: { along: 'across', parts: [{ is: 5, share: 0.5 }, { is: 20, share: 0.5 }] }, floats: [{ chat: 1, left: 640, top: 60, width: 510, height: 480 }], windows: [2], fills: null, now: 1, last: [],
+    }) })
+    await expect(chat(page, SECOND).getByRole('button', { name: 'Put it back beside the others' })).toBeVisible()
+    await expectNoBarriers(page)
+    await carry(page, tab(page, LETTER), chat(page, RUNS), { x: 0.1, y: 0.5 })
+    await expect(landing(page)).toBeVisible()
+    const { violations, passes } = await new AxeBuilder({ page }).include('.chats-lands').include('.chats-held').withRules('color-contrast').analyze()
+    expect(violations.flatMap(({ nodes }) => nodes.map(({ html }) => html))).toEqual([])
+    expect(passes.flatMap(({ nodes }) => nodes).length).toBeGreaterThan(1)
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    expect(said).toEqual([])
+  })
+}
+
+for (const [name, size, look] of [['the smallest window', SMALL, {}], ['the widest letters', SMALL, { font: 'lexend' }], ['a big window', BIG, { mode: 'dark' }]] as const) {
+  test(`nothing is cut off or too small to be pressed: ${name}`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await open(page, 'many/runs,second/letter,writes,code', look)
+    await expectNothingCutOff(page)
+    await expectBigEnough(page)
+  })
+}

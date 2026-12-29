@@ -2,12 +2,12 @@
 // keys in the command menu all come from here, so they can't say different things.
 
 /** A key counts in one of these. `go` is what comes after G. */
-type Area = 'anywhere' | 'go' | 'list' | 'moving' | 'issue'
+type Area = 'anywhere' | 'go' | 'list' | 'moving' | 'issue' | 'chat'
 
 /** Where the keyboard is. `list`: at an issue in a list or on the board, or some are selected.
-    `moving`: a card is picked up. `issue`: the page of an issue. `dialog`: a dialog, a menu or
-    anything else is open over the page. `page`: anywhere else. */
-export type Where = 'page' | 'list' | 'moving' | 'issue' | 'dialog'
+    `moving`: a card is picked up. `issue`: the page of an issue. `chat`: the page of the chats.
+    `dialog`: a dialog, a menu or anything else is open over the page. `page`: anywhere else. */
+export type Where = 'page' | 'list' | 'moving' | 'issue' | 'chat' | 'dialog'
 
 /** Which areas count there. Behind a dialog nothing does: it has keys of its own. */
 export const areas: Record<Where, readonly Area[]> = {
@@ -15,6 +15,7 @@ export const areas: Record<Where, readonly Area[]> = {
   list: ['anywhere', 'list', 'issue'],
   moving: ['moving'],
   issue: ['anywhere', 'issue'],
+  chat: ['anywhere', 'chat'],
   dialog: [],
 }
 
@@ -103,6 +104,13 @@ const all = [
       { words: 'Label', does: [{ id: 'label', area: 'issue', keys: ['L'] }] },
       { words: 'Owner', does: [{ id: 'owner', area: 'issue', keys: ['A'] }] },
       { words: 'Send, or create', does: [{ id: 'send', area: 'issue', keys: ['⌘Enter'], typing: true }] },
+    ],
+  },
+  {
+    title: 'In Chats',
+    side: 'right',
+    lines: [
+      { words: 'Fill the page with a chat, and go back', does: [{ id: 'fill-page', area: 'chat', keys: ['⇧⌘Enter'], typing: true }] },
     ],
   },
 ] as const satisfies readonly Group<string>[]
@@ -210,8 +218,11 @@ export function isKeyFor(id: Does, press: KeyPress): boolean {
   return !press.repeat && bindings.some((one) => one.id === id && one.keys.includes(key))
 }
 
-/** `⌘K` as two caps. */
-const apart = (key: string) => (key.startsWith('⌘') ? ['⌘', key.slice(1)] : [key])
+/** `⌘K` as two caps, and `⇧⌘Enter` as three. */
+const apart = (key: string) => {
+  const [, held = '', cap = key] = /^([⌃⌥⇧⌘]*)(.+)$/u.exec(key) ?? []
+  return [...(held.match(/./gu) ?? []), cap]
+}
 
 /** The caps at the end of a line of the list: first one way to do it, then the other. */
 export function capsOfLine({ does }: Line<Does>): string[] {

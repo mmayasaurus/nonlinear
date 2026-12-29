@@ -1,0 +1,144 @@
+import { useEffect, useEffectEvent, useState, type RefObject } from 'react'
+import { leaves, targetHere, type Box, type Room, type TargetHere, type View } from './layout.ts'
+
+// Moving a chat with the pointer: by its head or by its tab. It ends in the same changes as the
+// commands. Dockview's own drag can only begin at its own tabs, and the page has none of those.
+
+/** So far the pointer goes before a press is a move, in pixels. */
+const FAR = 5
+/** So near to the edge of a chat it lands beside it, and not in its place. */
+const NEAR = 0.28
+/** So near to the edge of the page it lands beside all of them. */
+const AT_EDGE = 14
+
+/** Where it would land. `tabs`: nowhere on the page, only its tab is left. */
+export type Lands =
+  | { at: 'place'; target: TargetHere; box: Box }
+  | { at: 'float'; box: Box }
+  | { at: 'tabs' }
+
+export interface Carried {
+  chat: number
+  /** Where the pointer is, in the window. */
+  x: number
+  y: number
+  /** One that floats goes along with the pointer by itself. */
+  isFloat: boolean
+  lands: Lands | undefined
+}
+
+interface Carrying {
+  view: View
+  room: Room | undefined
+  /** Where the chats stand, and the row of their tabs. */
+  places: () => HTMLElement | null
+  tabs: RefObject<HTMLElement | null>
+  onDrop: (chat: number, lands: Lands) => void
+}
+
+interface Begun {
+  chat: number
+  x: number
+  y: number
+  /** Of one that floats: where it stood. */
+  from: Box | undefined
+  isTab: boolean
+}
+
+/** What a press begins, and what is carried just now. */
+export function useCarry({ view, room, places, tabs, onDrop }: Carrying) {
+  const [begun, setBegun] = useState<Begun | null>(null)
+  const [carried, setCarried] = useState<Carried | null>(null)
+
+  const landsAt = (one: Begun, x: number, y: number, isShift: boolean): Lands | undefined => {
+    const page = places()?.getBoundingClientRect()
+    const row = tabs.current?.getBoundingClientRect()
+    if (!page || !room) return undefined
+    if (row && y < row.bottom && y > row.top && x > row.left && x < row.right) return one.isTab ? undefined : { at: 'tabs' }
+    const [left, top] = [x - page.left, y - page.top]
+    if (left < 0 || top < 0 || left > room.width || top > room.height) return undefined
+    const { from } = one
+    // One that floats goes on floating, and with Shift it lands. One that stands does it the
+    // other way round.
+    if (from ? !isShift : isShift) {
+      return { at: 'float', box: from ? { ...from, left: from.left + x - one.x, top: from.top + y - one.y } : { left: left - 120, top: top - 20, width: 510, height: 480 } }
+    }
+    return placeAt(view, one.chat, room, left, top)
+  }
+  const go = useEffectEvent((event: PointerEvent) => {
+    if (!begun) return
+    const { clientX: x, clientY: y } = event
+    if (!carried && Math.hypot(x - begun.x, y - begun.y) < FAR) return
+    setCarried({ chat: begun.chat, x, y, isFloat: begun.from !== undefined && !event.shiftKey, lands: landsAt(begun, x, y, event.shiftKey) })
+  })
+  const end = useEffectEvent((isDone: boolean) => {
+    if (isDone && carried?.lands) onDrop(carried.chat, carried.lands)
+    // The press that comes with letting go is the end of the move, and no press on a tab.
+    if (carried) {
+      const none = (event: Event) => { event.stopPropagation(); event.preventDefault() }
+      window.addEventListener('click', none, { capture: true, once: true })
+      window.setTimeout(() => { window.removeEventListener('click', none, true) }, 0)
+    }
+    setBegun(null)
+    setCarried(null)
+  })
+  const isBegun = begun !== null
+  useEffect(() => {
+    if (!isBegun) return
+    const listening = new AbortController()
+    const { signal } = listening
+    window.addEventListener('pointermove', (event) => { go(event) }, { signal })
+    window.addEventListener('pointerup', () => { end(true) }, { signal })
+    window.addEventListener('pointercancel', () => { end(false) }, { signal })
+    window.addEventListener('blur', () => { end(false) }, { signal })
+    window.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      end(false)
+    }, { signal, capture: true })
+    return () => { listening.abort() }
+  }, [isBegun])
+
+  return {
+    carried,
+    begin: (chat: number, event: { clientX: number; clientY: number; button: number }, isTab: boolean) => {
+      if (event.button !== 0) return
+      const isFloat = view.page.floats.some((one) => one.chat === chat)
+      setBegun({ chat, x: event.clientX, y: event.clientY, from: isFloat && !isTab ? view.rects.get(chat) : undefined, isTab })
+    },
+  }
+}
+
+/** The place under the pointer, and the box in which the chat would stand there. */
+export function placeAt(view: View, chat: number, room: Room, left: number, top: number): Lands | undefined {
+  const { page, rects } = view
+  const docked = leaves(page.fills ?? page.places)
+  const others = docked.filter((one) => one !== chat)
+  if (others.length === 0) return undefined
+  const lands = (side: TargetHere['side'], of: readonly number[], around: Box): Lands => ({
+    at: 'place', target: targetHere(view, chat, { side, of }, room), box: side === 'instead' ? around : half(around, side),
+  })
+  if (others.length > 1) {
+    const all = { left: 0, top: 0, ...room }
+    if (left < AT_EDGE) return lands('left', others, all)
+    if (left > room.width - AT_EDGE) return lands('right', others, all)
+    if (top > room.height - AT_EDGE) return lands('below', others, all)
+  }
+  const near = others.find((one) => {
+    const box = rects.get(one)
+    return box && left >= box.left && left <= box.left + box.width && top >= box.top && top <= box.top + box.height
+  })
+  const box = near === undefined ? undefined : rects.get(near)
+  if (near === undefined || !box) return undefined
+  const [x, y] = [(left - box.left) / box.width, (top - box.top) / box.height]
+  const edges = [['left', x], ['right', 1 - x], ['above', y], ['below', 1 - y]] as const
+  const [side, far] = edges.reduce((best, one) => (one[1] < best[1] ? one : best))
+  return lands(far < NEAR ? side : 'instead', [near], box)
+}
+
+function half(box: Box, side: 'left' | 'right' | 'above' | 'below'): Box {
+  const { left, top, width, height } = box
+  if (side === 'left' || side === 'right') return { ...box, width: width / 2, left: side === 'left' ? left : left + width / 2 }
+  return { ...box, height: height / 2, top: side === 'above' ? top : top + height / 2 }
+}
