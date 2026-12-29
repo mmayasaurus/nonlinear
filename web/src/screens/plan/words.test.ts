@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { known, madeUp } from '../../gallery/made-up.ts'
 import type { DidLine, LiveIssue, RunningPiece, RunState } from './made-of.ts'
 import {
-  allInSight, ask, atTime, calledIn, changeInWords, failedDraft, farInWords, foundInWords, fromTo, goalDraft, goneFrom, groupsOf, intoLine, leadName, leadsInWords, newLineOf, newsOf, noteDraft, offerTitle, oneLine, runInWords, stateOf, timesOf, tookInWords, tryOf, undoOf,
+  allInSight, ask, atTime, calledIn, changeInWords, failedDraft, farInWords, foundInWords, fromTo, goalDraft, goneFrom, groupsOf, intoLine, justChanged, leadName, leadsInWords, newLineOf, newsOf, noteDraft, offerTitle, oneLine, runInWords, stateOf, timesOf, tookInWords, tryOf, undoOf,
 } from './words.ts'
 
 const issue = (id: string): LiveIssue => {
@@ -199,4 +199,14 @@ test('in the frame of a yes nothing hides in a text', () => {
   expect(allInSight('npm\u200b ci\u202e\nrm')).toBe('npm[U+200B] ci[U+202E] rm')
   expect(allInSight('plain “words”, 🧶 and 👩\u200d💻')).toBe('plain “words”, 🧶 and 👩\u200d💻')
   expect(allInSight('a\u3164b\u00adc')).toBe('a[U+3164]b[U+00AD]c')
+})
+
+test('what was just changed is what the last message changed, as long as some of it stands', () => {
+  const line = (undone: boolean) => ({ ...({} as DidLine), undone })
+  const did = (issue: string | null, ...lines: DidLine[]) => ({ issue, at: 0, lines })
+  const [first, last] = [{ id: 1 }, { id: 2 }]
+  const below = { 1: { did: [did('TST-1', line(false))] }, 2: { did: [did('TST-2', line(true), line(false)), did('TST-3', line(true)), did(null, line(false))] } }
+  expect(justChanged([first, last], below)).toEqual(['TST-2'])
+  expect(justChanged([first, last, { id: 3 }], below)).toEqual([])
+  expect(justChanged([], below)).toEqual([])
 })

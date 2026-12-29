@@ -300,6 +300,9 @@
     &[data-hovered] {
       border-color: var(--mut);
     }
+    &[data-lit] {
+      border-color: var(--acc);
+    }
     &[data-stuck] {
       border-color: var(--stuck);
     }

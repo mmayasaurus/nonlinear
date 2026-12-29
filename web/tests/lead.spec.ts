@@ -260,6 +260,35 @@ test('“Undo” takes back one change, its line has the focus then, and Enter d
   expect(await did(page)).toEqual([['undo', 501, null]])
 })
 
+test('the card that was changed last has an edge, until all of it is taken back or the talk goes on', async ({ page }) => {
+  const edge = (id: string) => page.locator(`[data-issue=${id}]`).evaluate((card) => {
+    const [ours, probe] = [getComputedStyle(card).borderTopColor, document.createElement('i')]
+    probe.style.color = 'var(--acc)'
+    card.append(probe)
+    const isLit = ours === getComputedStyle(probe).color
+    probe.remove()
+    return isLit
+  })
+  await open(page, 'board')
+  await expect.poll(() => edge('TST-23')).toBe(true)
+  expect(await edge('TST-17')).toBe(false)
+  await press(page, 'Undo: Priority')
+  await expect(row(page, 'Priority')).toContainText('Taken back')
+  expect(await edge('TST-23')).toBe(true)
+  await press(page, 'Undo: Place in To do')
+  await expect(row(page, 'Place in To do')).toContainText('Taken back')
+  await expect.poll(() => edge('TST-23')).toBe(false)
+
+  await open(page, 'board')
+  await expect.poll(() => edge('TST-23')).toBe(true)
+  await field(page).fill('And the next one?')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => edge('TST-23')).toBe(false)
+  await open(page, 'board', { closed: '1' })
+  await expect(page.locator('[data-issue=TST-23]')).toBeVisible()
+  expect(await edge('TST-23')).toBe(false)
+})
+
 test('a no to an undo stands at its line, and it can be tried again', async ({ page }) => {
   await open(page, 'board', { wait: '1' })
   await press(page, 'Undo: Priority')

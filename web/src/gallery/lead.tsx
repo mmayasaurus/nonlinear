@@ -20,7 +20,7 @@ import { GO_ON, PAUSE, PlanRuns, STOP } from '../screens/plan/plan-runs.tsx'
 import { LOOK, PlanWaits, whoPlace } from '../screens/plan/plan-waits.tsx'
 import { MainFails, PlanFailed } from '../screens/plan/several.tsx'
 import { ABOUT, goToLine, Talk, writeInto, type LeadChat, type TalkProps } from '../screens/plan/talk.tsx'
-import { leadName } from '../screens/plan/words.ts'
+import { justChanged, leadName } from '../screens/plan/words.ts'
 import { BehindYes, Yes } from '../screens/plan/yes.tsx'
 import { useLook } from '../theme/look.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
@@ -247,6 +247,7 @@ function BesideBoard() {
           label={`Issues of ${PROJECT}`}
           kept="Kept for this project"
           rows={issues}
+          lit={panel ? justChanged(talk.chat.page.said, talk.below) : []}
           {...{ known, today, view }}
           onView={setView}
           usual={usualView}

@@ -12,6 +12,7 @@ import { groupHead, issues, rowSaid } from './words.tsx'
 import './issues.css'
 
 interface BoardProps extends RowsProps {
+  lit: readonly string[]
   room: Room
   /** What somebody opened or folded, by the ID of the column. The others are as usual. */
   open: OpenColumns
@@ -35,7 +36,7 @@ export function isColumnOpen({ id, of }: Group, open: OpenColumns, room: Room): 
 
 /** The issues of a view as cards in columns. Each column scrolls by itself and draws only
     what is in sight. */
-export function IssueBoard({ room, open, onOpenColumns, focusOn, hidden, ...props }: BoardProps) {
+export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, ...props }: BoardProps) {
   const { groups, chosen } = props
   // What is folded can't be chosen.
   const { around, list } = useRows({ ...props, groups: groups.filter((group) => isColumnOpen(group, open, room)) }, true)
@@ -71,6 +72,7 @@ export function IssueBoard({ room, open, onOpenColumns, focusOn, hidden, ...prop
             key={group.id}
             group={group}
             props={props}
+            lit={lit}
             list={list}
             isOpen={isColumnOpen(group, open, room)}
             canFold={!isColumnOpen(group, {}, room) || open[group.id] !== undefined}
@@ -103,6 +105,7 @@ export function IssueBoard({ room, open, onOpenColumns, focusOn, hidden, ...prop
 interface ColumnProps {
   group: Group
   props: RowsProps
+  lit: readonly string[]
   list: ReturnType<typeof useRows>['list']
   isOpen: boolean
   /** It is folded as long as nobody opens it. */
@@ -110,7 +113,7 @@ interface ColumnProps {
   onTurn: (isOpen: boolean) => void
 }
 
-function Column({ group, props: { known, today, chosen }, list, isOpen, canFold, onTurn }: ColumnProps) {
+function Column({ group, props: { known, today, chosen }, lit, list, isOpen, canFold, onTurn }: ColumnProps) {
   const name = groupHead(group.of, known).title
   const said = `${name}, ${issues(group.rows.length)}`
   if (!isOpen) {
@@ -152,7 +155,7 @@ function Column({ group, props: { known, today, chosen }, list, isOpen, canFold,
           className="issue-cards"
           data-choosing={chosen.size > 0 || undefined}
           items={group.rows}
-          dependencies={[known, today]}
+          dependencies={[known, today, lit.join(' ')]}
           // So that the arrow keys to the left and right are free for the next column.
           keyboardNavigationBehavior="tab"
           {...list}
@@ -163,6 +166,7 @@ function Column({ group, props: { known, today, chosen }, list, isOpen, canFold,
               textValue={rowSaid(row, known, today)}
               className="issue-card"
               data-issue={row.id}
+              data-lit={lit.includes(row.id) || undefined}
               data-stuck={row.flags.includes('stuck') || undefined}
             >
               {({ isSelected }) => <CardInside row={row} isChosen={isSelected} />}

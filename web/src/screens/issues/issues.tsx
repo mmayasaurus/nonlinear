@@ -44,6 +44,8 @@ interface IssuesProps extends Omit<RowsLook, 'show' | 'words'> {
       usual. Without these two it is forgotten when the screen goes. */
   open?: OpenColumns | undefined
   onOpenColumns?: ((open: OpenColumns) => void) | undefined
+  /** The issues that something beside the board has just changed. Their cards have an edge. */
+  lit?: readonly string[] | undefined
   /** At the right edge, beside the issues: the strip with an agent's work. */
   beside?: ReactNode
   /** Instead of the list or the board, if the place has no issue at all: an `Empty`. */
@@ -284,7 +286,7 @@ export function Issues(props: IssuesProps) {
             {instead ? (
               <div className="issues-empty">{instead}</div>
             ) : isBoard ? (
-              <IssueBoard {...showing} room={room} open={columns} onOpenColumns={onOpenColumns} {...{ focusOn, hidden }} />
+              <IssueBoard {...showing} lit={props.lit ?? []} room={room} open={columns} onOpenColumns={onOpenColumns} {...{ focusOn, hidden }} />
             ) : (
               <IssueList {...showing} label={label} />
             )}

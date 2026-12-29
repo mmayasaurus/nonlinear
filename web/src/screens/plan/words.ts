@@ -5,7 +5,7 @@ import { inWords } from '../crew/words.ts'
 import { statusName } from '../../icons/marks.tsx'
 import { isLong, pastInWords, whoDid } from '../history/past.ts'
 import type { IconName } from '../../icons/icons.ts'
-import type { DidLine, FailedView, FoundInNotes, GoalView, LiveIssue, OfferView, Orchestrator, RunningPiece, RunState } from './made-of.ts'
+import type { BelowAll, DidLine, FailedView, FoundInNotes, GoalView, LiveIssue, OfferView, Orchestrator, RunningPiece, RunState } from './made-of.ts'
 
 // What these pages say, wherever it is more than a fixed sentence.
 
@@ -175,6 +175,14 @@ export function newLineOf(name: string, goal: number): number | null {
 export interface NotesHere {
   offer: number
   found: readonly Pick<FoundInNotes, 'key'>[]
+}
+
+/** The issues that the last message changed, as long as some of it stands. Whoever says something more
+    has seen it. */
+export function justChanged(said: readonly { id: number }[], below: BelowAll): string[] {
+  const last = said.at(-1)
+  const did = (last && below[last.id]?.did) ?? []
+  return did.flatMap(({ issue, lines }) => (issue !== null && lines.some((one) => !one.undone) ? [issue] : []))
 }
 
 /** Where a draft was written, if that place isn't on the page any more. */
