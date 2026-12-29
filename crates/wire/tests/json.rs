@@ -547,7 +547,7 @@ fn chats_look_like_this() {
     ]));
     same::<nonlinear_wire::ChatSent>(json!([{"said":5,"waiting":[2,4]}]));
     same::<ChatPage>(json!([{
-        "limit": null,
+        "limit": { "name": "5 hours", "used": 12.5, "full_again": 123, "runs_out": null },
         "chat": row, "tuning": { "effort": "high", "fast": false, "stop": ["a"] },
         "instructions": "Be short.",
         "said": [

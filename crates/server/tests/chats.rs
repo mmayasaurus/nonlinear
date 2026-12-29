@@ -188,12 +188,17 @@ async fn a_backup_that_is_looked_into_starts_nothing() {
 
 #[tokio::test]
 async fn only_numbers_and_settings_from_the_list_can_be_chosen() {
-    let (s, page) = window();
+    let (s, page, _) = talking();
+    let models = s.call(&page, chats(json!("models"))).await.ok();
+    // Each of them has only one thing wrong with it.
+    let there = &models[0]["id"];
     for op in [
         json!({"new":{"model":"--other"}}),
-        json!({"new":{"model":1,"path":"/"}}),
+        json!({"new":{"model":there,"path":"/"}}),
         json!({"new":{"model":999}}),
-        json!({"usual":{"model":999,"tuning":{"unknown":true}}}),
+        json!({"usual":{"model":999,"tuning":{"effort":"high"}}}),
+        json!({"usual":{"model":there,"tuning":{"unknown":true}}}),
+        json!({"usual":{"model":there,"tuning":{"effort":"unknown"}}}),
     ] {
         s.call(&page, chats(op)).await.refused(400);
     }
@@ -203,6 +208,11 @@ async fn only_numbers_and_settings_from_the_list_can_be_chosen() {
             .ok()["chats"],
         json!([])
     );
+    let fine = json!({"usual":{"model":there,"tuning":{"effort":"high"}}});
+    s.call(&page, chats(fine)).await.ok();
+    s.call(&page, chats(json!({"new":{"model":there}})))
+        .await
+        .ok();
 }
 
 #[tokio::test]
