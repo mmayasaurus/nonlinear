@@ -1730,6 +1730,11 @@ fn a_second_start_at_login_leaves_the_window_as_it_is() {
     mac.fill(|_| ());
     let app = mac.start();
     let page = app.page();
+    // It goes on by itself from "/" to the page that it begins with.
+    until("the first page", || {
+        let its = app.windows()[&page]["url"].as_str()?.to_owned();
+        (!its.ends_with('/')).then_some(())
+    });
     let once_more = || {
         let before = app.windows();
         assert!(at_login(&mac).ended().success());
