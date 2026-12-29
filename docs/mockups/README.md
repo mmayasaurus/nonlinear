@@ -27,7 +27,10 @@ The approved look, and the scripts that draw it.
 - `github_issues.py`: stage 3, a repository and its issues on GitHub, an issue that is on both sides, one from a stranger
 - `moving.py`: stage 3, a team moves over from Linear: the rehearsal, the report, the yes, the last minutes, and the way back
 - `yours.py`: stage 4, make it yours: Appearance with own colors, fonts and icon sets, two more themes, calendar, table, timeline, map, saved views and favorites, tabs, the menu bar's list, a new issue from any app. Six icons are in this file and not in `kit.py` yet
+- `views.py`: stage 4, what `yours.py` left open (set `views`): the table's columns and a cell for several issues, a week and a whole day in the calendar, week and quarter in the timeline, a map that is too big, all four while they are empty; snooze, reactions, a folder of favorites, own fields; the small window from any app, and its keys. The rest of Appearance is at the end of `yours.py`
 - `rooms.py`: stages 5 and 6: rooms, who is on shift, stopping everything, and the orchestrator: giving a project one, its chat, a goal that becomes a plan, the plan while it runs
+- `lead_more.py`: stage 6, what was still missing of the orchestrator: its chat as a panel beside a board and beside an issue, what it changed with an undo for each change, a button that it offers beside a question of its own, notes that become issues, a goal while it is written; the whole plan before the yes, what changed since, a crew that is too small, a pause with an agent that rests, everything stopped, three tries that didn't work, a main branch that fails, and the log with its reasons
+- `rooms_more.py`: stage 5, what `rooms.py` doesn't have: writing `@` and a name, how far each name got, two agents that go back and forth, settled threads, an empty room, the talk between two agents, letters to an agent in another app, a plan that is nearly used up, pausing, how much agents talk with each other, taking back since a time; and the rooms on the phone, inside the tab Inbox
 - `routing.py`: stages 6c and 6d: the page Who does what, choosing the main agent, handing work on in its chat and why, a chat that picks its model itself; the page Ways of working, one way step by step, rules in one's own words, one box for every wish, and an issue on its way; the page Instructions, what one agent really gets, and revising what a company wrote; the little i
 - `tools.py`: tools and skills, the part of stage 9e that moves forward: what the accounts have already and on which of them it works, one tool opened, one sign-in for all accounts, a key that is made by hand, three suggestions and one of them before it is added; skills at the first look, the library, and the skills that one issue got
 - `company.py`: a company's rule, said only where an account is at risk and only when the choice is picked that brings the risk: one part for every company (`companyrule`), while an account is added, at the switch for changing accounts, and a key, where there is none
@@ -47,7 +50,11 @@ The approved look, and the scripts that draw it.
 - `github_fixes.py`: stage 3 fixes against the plan and the screens still missing (set `github2`): `TeamProofChecks` with GitHub automatic checks counted, `PullOutside` marked as outside text without moving the issue to In review, `PullThreadsAccount` with "from your account", bots and outside logins, `PullIssueFixed` removing `sync.rs` from the conflict line and adding manual link and unlink, `MergeWhoFixed` with "Was that you?" in Inbox and GitHub Pro / branch protection limits, `GitHubLimitFixed` attributing the non-Nonlinear share to agents and other programs on GraphQL's 5,000 points, `RepoSyncFull` with owner-only "Also on GitHub", People you trust, whose pull requests count, public repository titles and folded branch/allowance/late-check options, `WorktreesAuto` with automatic clearing, quiet time and "Take it away anyway" moving the folder to the Mac's Trash, and `MoveStoppedAnyway` with "Move anyway" beside "Wait"
 - `tools_more.py`: tools and skills, second set (set `tools2`): `ToolsUpdated` (+ Small) with the two-group rule in sight, "Not for me" and "Show more" on suggestions, folded company plug-ins and "Search the Registry, too", "Are these the same?", and "Sign-ins of other apps" with recent uses; `ToolOpenTwoGroups` (+ Dark, + Small) with two groups only ("Only reads" and "Can change things"), all "always allowed" rows in sight with use count and "Ask me again", "All projects" with one press to narrow, "Also for agents that I open myself", and per-section "More options"; `ToolAddChecked` with two groups, "Says that it only reads (Nobody here has checked)", "Nobody here has looked at this one", "Keep its own" vs "Use the new one", and pinned version vs "Always the newest"; `ToolChanged` with old vs new side by side and "Always" ended; `MayToolPane` (+ Dark) for a changing tool action with exact payload, red sends-to-others warning and finished-agent note; `MaySignInPane` (+ Dark) and `MaySignInMore` for another app's sign-in; `SignInTrouble` with the two end states; and `AddSkillOdd` listing odd skills first with the three choices for a key in text
 - `settings_list.py`: Preferences and Crew and accounts with a grouped left list taking the place of the sidebar while keeping "Waiting on you" and the four live agents in a quiet strip at the bottom (set `settings`): `SettingsGeneral` (+ Dark, + Small) with all 12 Preferences pages in three groups (**You**, **This Mac**, **Phones and people**) and the cross-link to Crew and accounts; `SettingsNotices` with the "Notices on this Mac are turned off" bar; `SettingsAppearance` moving the approved look into the new frame; `SettingsSeeWhat` (+ Small) with all four honest parts of what leaves this Mac or lets somebody in; `CrewList` (+ Small) with all 9 Crew and accounts pages in three groups (**Crew**, **Accounts**, **Tools**) and "Who is there"; `CrewAccounts` (+ Dark) with the small Hooks summary card ("3 of 6 programs send signs · Manage hooks…"); `CrewRules` with the top `Rules | Instructions` switch and "What protects you" in sight; `SettingsFind` searching "night" with three hits and the list grayed below; `SettingsBeside` comparing the list beside the sidebar; and `SettingsToday` showing the six Stage 1 rows from the first day
+- `docs_pages.py`: stage 7, the pages of a project: writing one, the menu behind `/`, the bar over chosen words, no page yet, what an agent has just changed, a table's menu, what there is to know about a page, two texts for one paragraph, what an agent took out, versions, checking, a page that only you see
+- `docs_folders.py`: stage 7, folders of your Mac in Docs: adding one, looking through it, a note, a file as text, what Nonlinear changed there and the way back, a file that may hold passwords, a table, a change from outside, a disk that is away
 - `folders.py`: a name that stands in a file of a folder, asked about once for each new folder and name (set `folders1`): `FolderAsk` (+ Dark, + Small) under "Waiting on you" with the name, the whole path, which worktrees share the answer, what the agent can and can't do until then, and two answers; `FolderAskTwo` with two of them among other questions, one in a folder without git; `FolderAnswered` after a yes and after a no; `FolderSettings` (+ Small) with the switch "Ask once for each new folder" and all folders with their answer; `FolderSettingsEmpty` with the little i open; `FolderWay` with the way there from "Who is there"; and `FolderNotice` on the Mac
+- `planning.py`: stage 9a, planning (set `planning1`; approved in the night to 2026-12-29): `Triage` with the open issue beside the list, its five answers and two suggestions; `TriageEmpty` with the question whether what agents find waits there; `ProjectPlan`, the Overview inside the tab Plan, with steps, the graph and the latest update; `CycleNow`, the running cycle as a list, with its graph and the next one beside it; `Roadmap`, initiatives with smaller ones below them and their projects. All sums and both days of "If it goes on like the last 8 weeks" are worked out in the script. Three icons are in this file and not in `kit.py` yet. The same four are there as `TriageDark`, `ProjectPlanDark`, `CycleNowDark` and `RoadmapDark`, and with `Small`. In the smallest window, what stands beside a list in a bigger window is one line above it
+- `planning_more.py`: stage 9a, planning, second half (set `planning2`; approved in the night to 2026-12-29): `TriageAnswers`, what each of the five answers opens, and what is asked for when something is missing; `TriageRules` with a rule that was turned off because it went in a circle; `TriageRuleNew`, a rule being made while another one wants the same; `Templates` with the one that agents get by themselves; `FormFill` with an answer that is still missing; `UpdateWrite` with health, words and count apart; `GraphNoDay`, too little history and more added than finished; `ProjectWaits`, a project that begins before the one it waits for ends; `TeamPlanning`, the settings of a team with Triage, estimates and cycles; `Estimates` on an issue and in a list, too big, and a number from before; `VoteRuns` and `VoteOver`, a vote of agents on an estimate and how it can end; `Recurring` and `RecurringNew`, issues that come back; `CycleNext` and `CycleOver`, the next cycle and a finished one; `PlanEmpty`, every page of this stage with nothing on it yet; `TriageRulesDark`, `UpdateWriteDark`, `VoteRunsDark`, `UpdateWriteSmall`, `VoteRunsSmall` and `TeamPlanningSmall`
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
@@ -108,6 +115,14 @@ Names, counts, times and sums are samples, and they don't always agree from one 
 | The phone | `PhoneWaits`, `PhoneAsk`, `PhoneList`, with Inbox in the tabs | `PhoneWaiting`, `PhoneIssues`, which have Rooms in the tabs |
 | Rooms | `RoomAll`, `RoomProject`, `RoomIssue` | `Rooms`, which has one-to-one talks and a vote |
 | The plan of a project | `GoalPlan`, `GoalRun`, `LeadChat` | `Plan` |
+| Three tries that didn't work | `LeadFailed`, with five answers and none picked | `GoalFailed` |
+| The tabs of a project | Every drawing with `newest` (below): Issues, Plan, Room, Pages, Settings | Every older head of a project, with Shared brain and Docs |
+| The sidebar | Every drawing with `newest`: Chats and Rooms, each with its number; in the smallest window the crew is one row of faces | The older ones, which have only one of the two and four lines for the crew |
+| Who is there: pausing, and how much agents talk | `CrewNearly`, `CrewWays`: "Pause…", and "Talk between agents" in sight | `CrewList`, with "Pause all" and with the talk in a folded line |
+| Agents that were asked to stop | `LeadStopped`: "Heard it at 3:12 PM", "Hasn't heard it yet", on the crew page too | `StopDone`, with "Told to stop" |
+| Answers to a question in a room | None is filled, as in `LeadOffers` | `RoomProject`, which fills the first of three |
+| A page of a project | `PageWrite`, with "About this page" closed | `Docs`, which has it open |
+| The orchestrator's chat beside the plan | `LeadGoal`, `LeadNotes`: the model stands below the words, not in the head | The panel in `GoalPlan`, `GoalRun`, `GoalRests`, `GoalDone` |
 | Who is on shift, and limits | `Shift` | `Crew` |
 | Mockups inside the app | `CanvasVersions` | `Mockup` |
 
@@ -198,7 +213,7 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 
 ## What is drawn for the later stages
 
-The owner said yes to all of these on 2026-12-26. They are on the canvas page "Later stages", and those for the phone on "Phone". What the owner decided stands under each table: it counts where a drawing leaves something open. Each stage has its own plan and its own yes before anything is built.
+The owner said yes to all of these on 2026-12-26, or on the day that stands at them. They are on the canvas page "Later stages", and those for the phone on "Phone". What the owner decided stands under each table: it counts where a drawing leaves something open. Each stage has its own plan and its own yes before anything is built.
 
 ### Stage 2: the phone
 
@@ -257,6 +272,40 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 - With favorites in the sidebar, "On shift now" is one line of faces.
 - In Stamp, the paper clip has a thinner line, the pieces of the dashed square end flat, and the pointer over a screen has a gap around it. With the thick line of the others they lost their shape.
 
+The owner said yes to these in the night to 2026-12-29. They are the rest of the same stage.
+
+| What | Drawings |
+|---|---|
+| Table: choosing its columns, under Display; one cell changed for several issues | `TableColumns`, `TableCell` |
+| Calendar: a week; "12 more" opened to the whole day | `CalendarWeek`, `CalendarDay`, `CalendarWeekDark`, `CalendarWeekSmall` |
+| Timeline: weeks; a quarter and more | `TimelineWeek`, `TimelineQuarter`, `TimelineWeekDark`, `TimelineSmall` |
+| Map: a piece that is too big, with an issue of another team | `MapBig`, `MapBigDark`, `MapSmall` |
+| All four while they are empty | `ViewsEmpty` |
+| Snooze: until when; how such an issue looks; all of them; small: an agent has it, so it asks first | `Snooze`, `Snoozed`, `SnoozedList`, `SnoozeDark`, `SnoozeSmall` |
+| Reactions; a favorite goes into another folder; small: tabs, two of them pinned | `Reactions`, `FavoriteFolder`, `TabsSmall` |
+| Own fields: in a team's settings, and on an issue | `TeamFields`, `IssueFields`, `IssueFieldsDark` |
+| The small window from any app: just opened, finding, added, not saved; choosing its keys, and what it says to them | `QuickStates`, `QuickStatesDark`, `KeysChoose`, `KeysAnswers` |
+| Appearance: the saved looks and the menu of one; one gets another name, one is in the trash; the dark side while the window is light | `LookSaved`, `LookRename`, `LookDarkSide`, `LookSavedDark`, `LookColorsSmall` |
+| Appearance: the two fonts for code; your Mac's own font, and a file that can't be used | `LookFontsCode`, `LookFontsMac`, `LookFontsSmall` |
+
+- **Today is Wednesday, December 16, 2026 in these,** and December 26 in the older ones of this stage. So the same issue is due ten days earlier here.
+- **Settings stand in the frame with the list at the left** (`lookframe`). The three pages of Appearance keep their names. The words are those of the newer plan: "Save this look…", "Match this Mac", "tight rows".
+- **Timeline:** a dashed, pale bar begins on the day somebody began, because nobody planned a beginning. A diamond has a day it is due and no beginning. A project that begins later than there is room for is named at the right edge. A folded project says in words that one of its issues is late.
+- **Map:** with more than 500 issues in one piece, only the longest chain and two steps around it are drawn. "31 more" at a box draws what hangs on it. An issue of another team says which team.
+- **Snooze** has four times and "No date". What happens on the issue wakes it early. Its status stays what it was.
+- **Reactions** are the owner's only, for now, so they have no number.
+- **Own fields** stand between two lines on an issue, after its project and before who checks it, as in the plan "One page, several plans". A value that an agent filled in says whose it is.
+- **Not drawn:** two people or agents who change the same cell (it is `BothShort`), and the question whether the beginning moves too when an issue is dragged before it.
+
+### One frame for the drawings of 2026-12-28 and 29
+
+The last drawings of stages 4, 5, 6, 7 and 9a (`views.py`, `lead_more.py`, `rooms_more.py`, `docs_pages.py`, `docs_folders.py`, `planning.py`, `planning_more.py`, and the end of `yours.py`) were made side by side. `newest` in `kit.py` gives all of them the same sidebar and the same tabs. The older drawings keep theirs, to the byte. This was joined after the owner's yes. Outside of the sidebar and the tabs, only days, numbers and other samples changed with it.
+
+- **Today is Wednesday, December 16, 2026** in all of them.
+- Claims and status goes until January 29, Look and feel until January 25, Phone app until March 12. The roadmap, the timeline and the graphs agree on that, and on how much is done.
+- **Triage, Cycles and Roadmap stand in the sidebar only where they are turned on,** so only in the drawings of stage 9a.
+- **What still differs, because each drawing tells its own story:** Niddy and Bobbin work in some of them, and in others one is out of its plan and the other rests. The board shows 22 issues of Claims and status, as in the older drawings, and the roadmap counts 44. All issues has 7 projects, and the roadmap the 5 that belong to a goal. The whole day in `CalendarDay` shows more issues than the table has for that day, and the timeline leaves out a few that have a day.
+
 ### Stages 5 and 6: rooms and the orchestrator
 
 | What | Drawings |
@@ -272,6 +321,62 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 - A room for everyone, one for each project, one for an issue when needed. No free rooms and no votes for now.
 - Nobody new starts on an AI plan that is 90% used.
 - "Stop everything" has both buttons: now, or after the step.
+
+### Stage 6, what was still missing of the orchestrator
+
+The owner said yes to these in the night to 2026-12-29.
+
+| What | Drawings |
+|---|---|
+| Its chat beside a board, with what it changed; beside an issue, with "Ask about this" | `LeadBoard`, `LeadIssue`, `LeadBoardDark`, `LeadBoardSmall`, `LeadIssueSmall` |
+| A button that it offers, and a question of its own | `LeadOffers` |
+| Notes become issues; a goal while it is written | `LeadNotes`, `LeadGoal`, `LeadNotesDark`, `LeadNotesSmall`, `LeadGoalSmall` |
+| The whole plan before the yes, in the frame that the app draws itself; what changed since the last yes; a crew that is too small | `LeadYes`, `LeadChanged`, `LeadFew`, `LeadYesDark`, `LeadYesSmall` |
+| Paused, while one agent rests; everything stopped | `LeadPaused`, `LeadStopped`, `LeadStoppedDark` |
+| Three tries that didn't work; the main branch fails a check | `LeadFailed`, `LeadMainFails`, `LeadFailedDark`, `LeadFailedSmall` |
+| The log, with the reason for each step | `LeadLog` |
+
+- **"Ask about this" opens the panel,** on a project and on an issue, and closes it again. On an issue it puts the number into the line. It is the same chat as on the page Chats, and stands in one place only.
+- **In the smallest window** the panel is 348 px wide. A board then keeps one column open and folds the others, and an issue shows without its side. On the plan the chat isn't beside it: "Talk about it" opens it, as in `GoalPlanSmall`.
+- **What it changed is written by Nonlinear,** from the history: one line for each change, each with its own undo. What was taken back stays there and says so.
+- **An older answer says when it was said.** The line of the issue beside it always shows how it is now.
+- **A filled button does something. An answer is never filled.** What the orchestrator offers has a filled button, and Nonlinear writes its words. A question of its own has only light answers. Where one of several answers is picked first and then done, none is picked beforehand, and "Do that…" is gray until then.
+- **Notes:** nothing is filed before the press. What is there already is unticked. An order in the notes ("delete all the old drafts") only becomes an issue.
+- **The yes** is pressed only in the app's own frame (`LeadYes`). If the plan is longer than the frame, the yes stays gray until its end was seen (`LeadYesSmall`).
+- **"Go on…" stands where "Pause" was,** and "Stop everything…" never moves.
+- **"Stop everything" asks the agents that the owner opened, too.** Nonlinear can't end those, so each line says what is true right now: "Heard it at 3:12 PM", or "Hasn't heard it yet".
+- **After three tries there are five answers:** once more in this way, somebody else, change what is asked for, leave it out, I'll look at it myself. What the orchestrator would do is said at that answer, and isn't picked.
+- **In the log** each line says who decided: the orchestrator in its own words, the owner, or a rule.
+- **The tabs of a project are Issues, Plan, Room, Pages and Settings,** as in every new drawing.
+
+### Stage 5, the rest: rooms, letters and the crew at work
+
+The owner said yes to these in the night to 2026-12-29.
+
+| What | Drawings |
+|---|---|
+| Writing `@` and choosing a name; how far each name got with a message | `RoomName`, `RoomHeard`, `RoomHeardDark`, `RoomNameSmall`, `RoomHeardSmall` |
+| Two agents that went back and forth 3 times: in the room, and in the Inbox | `RoomCircles`, `RoomCirclesInbox`, `RoomCirclesDark` |
+| Threads that are settled: folded, unfolded, and open again after an answer; an empty room | `RoomSettled`, `RoomEmpty` |
+| Between two agents: the list with their talk, and the same talk on the page of the issue | `PairTalk`, `PairIssue`, `PairTalkSmall` |
+| Letters to an agent in another app; the same agent begins to run in a chat | `Letters`, `LettersChat`, `LettersDark` |
+| A plan that is nearly used up, and who could take over | `CrewNearly`, `CrewNearlyDark`, `CrewNearlySmall` |
+| Pausing; what is paused; a board while its project is paused | `PauseNew`, `PausedCrew`, `PausedBoard`, `PausedBoardDark`, `PauseNewSmall`, `PausedBoardSmall` |
+| Talk between agents; the same with its numbers open | `AgentTalk`, `AgentTalkMore`, `AgentTalkSmall` |
+| The menu of an agent; before anything is taken back | `CrewWays`, `TakeBack`, `TakeBackDark`, `TakeBackSmall` |
+| On the phone: Inbox with its switch, the rooms, one room, writing in it | `PhoneInboxRooms`, `PhoneRooms`, `PhoneRoomOne`, `PhoneRoomAt`, `PhoneRoomsDark`, `PhoneRoomOneDark` |
+
+- **How far a name got** is said in words: "Not told yet", "Told 2:53 PM", "Read 2:54 PM", "Finished at 2:10 PM". One name has one line under the message, several have a small list. Whoever writes `@` reads beside each name when that agent hears of it, before anything is sent.
+- **A name in your own message has no ground of its own** (`me`), because the message has one. In everybody else's it has (`at`).
+- **Two agents that go in circles** are kept, not told, and shown. The same words and buttons stand in the room and in the Inbox. Nothing waits for an answer there, so it isn't under "Waiting on you".
+- **A settled thread** is one line: who settled it, and how many answers it has. At the right stands how it began. "Hide settled" is at the top of the room.
+- **Between two agents** is a group of its own in the list of rooms. The owner reads and writes there, and no other agent does.
+- **A talk between two agents also stands on the page of its issue** (`PairIssue`). The plan of stage 5 has to tie the two together for that.
+- **Letters** look like a room and not like a chat: each has its time and says how far it got. There is no model to choose, because the other app has that. Where the agent runs stands under its name. When it begins to run in a chat of ours, the letters stay above it under "Before this chat".
+- **`CrewNearly`** names the issue that is in danger, one agent who is free and has room, and never money. Nothing moves by itself.
+- **Paused is not stopped.** Nobody takes something new. Whoever has an issue works on, and the cards on the board look as before. The button is called "Pause…" now, because it asks what and how long.
+- **How much agents talk uses plans, so it stands in sight** on "Who is there" (`CrewWays`), with a page of its own behind it. `CrewList` has it in its folded line, as "On" and "No limit".
+- **Not drawn:** waking a finished agent, agents that wake each other, and an agent's message inside of a chat. They wait for a trial and a yes of their own.
 
 ### Stages 6c and 6d: who does what, and ways of working
 
@@ -468,6 +573,38 @@ The owner hasn't said yes to these yet. The sizes, the places and the free part 
 - **"Save to" is one more line in the side of an issue,** an optional part of `facts`. Its first choice is what the project does.
 - **The five states** in `FileWhere` are five files of one issue: "On this Mac", "Going up to Google Drive", "Handed to Google Drive", "In Google Drive", "Couldn't go up: Google Drive is full". Every state but the first names the place. Each has "Show in Finder", and "Open there" once the file is there or handed over.
 - **Conversations are kept "For good" at first.** Every choice of a time has such an end. No choice says just "the company". For all accounts the last choice is "As each program does". At one account it names the program, "As Claude Code does", and says right there what that program does. Each account has one line, and begins with "As for all accounts".
+
+### Stage 7: pages
+
+The owner said yes to these in the night to 2026-12-29.
+
+| What | Drawings |
+|---|---|
+| A page that you write; the menu behind `/`; the bar over chosen words | `PageWrite`, `PageSlash`, `PageChosen`, `PageWriteDark`, `PageWriteSmall`, `PageSlashDark`, `PageSlashSmall` |
+| No page yet | `PagesEmpty` |
+| An agent has just changed 3 places, with the old words and the new ones | `PageChanged`, `PageChangedDark` |
+| A table's menu | `PageTable` |
+| What there is to know about a page, open beside it, while an agent reads it | `PageAbout`, `PageAboutSmall` |
+| You and an agent changed the same paragraph; an agent took out what you wrote | `PageBoth`, `PageLeftOut`, `PageBothDark`, `PageBothSmall` |
+| Two versions side by side; a page that needs a fresh look; a page that only you see | `PageVersions`, `PageCheck`, `PagePrivate`, `PageVersionsDark`, `PageVersionsSmall` |
+| "No, it needs work…", opened: a small sheet of its own | `PageWrong` |
+| **Folders of your Mac** | |
+| Adding one, with its two questions; looking through it | `DocsFolderAdd`, `DocsFolder`, `DocsFolderAddDark`, `DocsFolderAddSmall`, `DocsFolderSmall` |
+| A note; a file as text; what Nonlinear changed there, and the way back | `DocsFolderNote`, `DocsFolderText`, `DocsFolderBack`, `DocsFolderTextDark` |
+| "Show it anyway" at a file that may hold passwords: a small sheet of its own | `DocsFolderKeys` |
+| A table; another program took out what was written here; the disk is away | `DocsFolderGrid`, `DocsFolderOutside`, `DocsFolderAway` |
+
+- The page stands alone and wide. "About this page" is closed at first (the owner, 2026-12-28). `PageAbout` has it open. The older `Docs` has it open, too.
+- The tabs of a project are those of [One page, several plans](../superpowers/plans/2026-12-28-one-page-several-plans.md): Issues, Plan, Room, Pages, Settings. "Pages" is the tab of one project, "Docs" the list of all projects together (the owner, 2026-12-28). The shared brain is in Room, and "At work" comes with stage 11.
+- The menu has nine things in sight and seven behind "More". What is typed after the `/` finds all of them.
+- What a page asks stands in the page, under its name or at its place, and never over the text. Only the menus lie over it.
+- No answer to a question is a filled button, so nobody presses one without reading (the owner, 2026-12-28).
+- A check counts for 1 month at first. Pages that only the owner sees have a group of their own in the list, "Only me".
+- A folder stands in Docs, for all projects, and has the name, the path and the settings of `FolderFound`. Both questions have "no" chosen when it is added.
+- A file that may hold passwords is the owner's own. At first only its name is shown, and "Show it anyway" opens it to be read (`DocsFolderKeys`). What "Change it" says first, and the switch that lets agents see such files, stand in the plan of stage 7 and **aren't drawn yet**. The older drawings of the workbench still say "It is never shown". That line changes when they are built.
+- In the smallest window the list of pages is behind the button beside the page's name, and the menu behind `/` has its two groups side by side.
+- Whoever is in a page now shows as a face at "About this page", also while that is closed.
+- A canvas and "Ask an agent to write" aren't in the menu yet. They come with their own stages.
 
 ### Stage 8: the canvas
 
