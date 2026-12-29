@@ -1,0 +1,175 @@
+//! The last look gets joined texts that are wrong, one for each thing that it has to notice.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use super::check::look;
+use super::compare::Side;
+use super::join::{Joined, Place, join};
+use super::samples::SAMPLES;
+
+/// Whether something is wrong with this text, if these places are named with it.
+fn is_wrong([base, first, second]: [&str; 3], text: &str, places: &[Place]) -> bool {
+    let joined = Joined {
+        text: text.to_owned(),
+        places: places.to_vec(),
+        second: Vec::new(),
+    };
+    let sides = [base, first, second].map(Side::of);
+    let [base, first, second] = &sides;
+    !look([base, first, second], &joined, &Side::of(text)).is_empty()
+}
+
+fn place(was: &str, first: &str, second: &str) -> Place {
+    let some = |words: &str| (!words.is_empty()).then(|| words.to_owned());
+    Place {
+        piece: None,
+        was: some(was),
+        first: some(first),
+        second: some(second),
+    }
+}
+
+/// The right text passes, and the wrong one doesn't.
+fn tells(sides: [&str; 3], right: &str, wrong: &str) {
+    assert!(!is_wrong(sides, right, &[]), "{right:?} is right");
+    assert!(is_wrong(sides, wrong, &[]), "{wrong:?} is wrong");
+}
+
+#[test]
+fn a_piece_that_is_gone_is_noticed() {
+    // What the second one wrote.
+    tells(
+        ["a\n\nb\n", "a 1\n\nb\n", "a\n\nb\n\nnew\n"],
+        "a 1\n\nb\n\nnew\n",
+        "a 1\n\nb\n",
+    );
+    // What nobody touched.
+    tells(
+        ["a\n\nb\n\nc\n", "a 1\n\nb\n\nc\n", "a\n\nb\n\nc 2\n"],
+        "a 1\n\nb\n\nc 2\n",
+        "a 1\n\nc 2\n",
+    );
+}
+
+#[test]
+fn equal_pieces_are_counted() {
+    let table = |rows: [&str; 3]| {
+        let rows = rows.map(|row| format!("| {row} |\n"));
+        format!("| when |\n|---|\n{}", rows.concat())
+    };
+    let base = table(["early", "later", "never"]);
+    let first = table(["-", "later", "never"]);
+    let second = table(["early", "later", "-"]);
+    let right = table(["-", "later", "-"]);
+    let wrong = right.replacen("| - |\n", "", 1);
+    tells([&base, &first, &second], &right, &wrong);
+    // Three equal rows are three.
+    let base = table(["-", "-", "-"]) + "\nend\n";
+    let (first, second) = (base.clone() + "\nn\n", base.replace("end", "end 2"));
+    let right = second.clone() + "\nn\n";
+    let wrong = right.replacen("| - |\n", "", 1);
+    tells([&base, &first, &second], &right, &wrong);
+}
+
+/// A mixture of both, or two that ran together.
+#[test]
+fn words_that_nobody_wrote_are_noticed() {
+    let sides = ["a\n\nb\n", "a 1\n\nb\n", "a\n\nb 2\n"];
+    tells(sides, "a 1\n\nb 2\n", "a 1\n\nb 2\n\na 1 b 2\n");
+}
+
+#[test]
+fn a_lost_tick_is_noticed() {
+    let page = |a: &str, b: &str| format!("- [{a}] Test\n- [{b}] Test\n");
+    tells(
+        [&page(" ", " "), &page("x", " "), &page(" ", "x")],
+        &page("x", "x"),
+        &page("x", " "),
+    );
+    // One ticked it, the other wrote other words. Neither is all that there has to be.
+    let sides = ["- [ ] one two\n", "- [x] one two\n", "- [ ] one 2\n"];
+    tells(sides, "- [x] one 2\n", "- [ ] one 2\n");
+}
+
+#[test]
+fn old_words_beside_the_new_ones_are_noticed() {
+    tells(
+        [
+            "one two three\n\nend\n",
+            "one two three\n\nend 1\n",
+            "one two four\n\nend\n",
+        ],
+        "one two four\n\nend 1\n",
+        "one two three\n\none two four\n\nend 1\n",
+    );
+    // Two that came in the stead of the same one, and no place.
+    let sides = ["a\n\nold\n\nz\n", "a\n\nmine\n\nz\n", "a\n\nyours\n\nz\n"];
+    let clash = place("old", "mine", "yours");
+    assert!(!is_wrong(sides, "a\n\nmine\n\nz\n", &[clash]));
+    assert!(is_wrong(sides, "a\n\nmine\n\nz\n", &[]));
+    assert!(is_wrong(sides, "a\n\nmine\n\nyours\n\nz\n", &[]));
+}
+
+#[test]
+fn a_piece_that_is_back_is_noticed() {
+    tells(
+        ["a\n\nb\n\nc\n", "a\n\nb\n\nc 1\n", "a\n\nc\n"],
+        "a\n\nc 1\n",
+        "a\n\nb\n\nc 1\n",
+    );
+    // Also if the other side made something else of the same words.
+    let sides = [
+        "| a |\n|---|\n| 1 |\n",
+        "| a |\n|---|\n",
+        "| a |\n|---|\n\n| 1 |\n",
+    ];
+    assert!(is_wrong(sides, sides[2], &[]));
+}
+
+#[test]
+fn an_order_that_nobody_had_is_noticed() {
+    tells(
+        ["a\n\nb\n\nc\n", "a 1\n\nb\n\nc\n", "a\n\nb\n\nc 2\n"],
+        "a 1\n\nb\n\nc 2\n",
+        "c 2\n\nb\n\na 1\n",
+    );
+    tells(
+        ["a\n\nb\n\nc\n", "a\n\nb\n\nc\n\nd\n", "n\n\na\n\nb\n\nc\n"],
+        "n\n\na\n\nb\n\nc\n\nd\n",
+        "n\n\nb\n\na\n\nc\n\nd\n",
+    );
+}
+
+#[test]
+fn a_place_has_to_name_the_whole_piece() {
+    // "it" is nowhere. A place has the word "quit", and that is another one.
+    let sides = [
+        "I quit now.\n\nend\n",
+        "I quit today.\n\nend\n",
+        "I quit soon.\n\nend\n\nit\n",
+    ];
+    let clash = place("I quit now.", "I quit today.", "I quit soon.");
+    let text = "I quit today.\n\nend\n";
+    assert!(is_wrong(sides, text, std::slice::from_ref(&clash)));
+    assert!(!is_wrong(sides, text, &[clash, place("", "", "it")]));
+    assert!(!is_wrong(
+        sides,
+        "I quit today.\n\nend\n\nit\n",
+        &[place("I quit now.", "I quit today.", "I quit soon.",)]
+    ));
+}
+
+#[test]
+fn what_the_join_makes_passes() {
+    for base in SAMPLES {
+        for second in SAMPLES {
+            let first = format!("{base}\n\nMine.\n");
+            let joined = join(base, &first, second);
+            // If everything was given up, the text is the first one's.
+            assert!(
+                joined.text == first
+                    || !is_wrong([base, &first, second], &joined.text, &joined.places),
+                "{base:?}\n{second:?}\n{joined:?}"
+            );
+        }
+    }
+}

@@ -319,6 +319,79 @@ test.describe('with the wheel', () => {
   })
 })
 
+test.describe('after the wheel', () => {
+  // So high that nothing scrolls by itself: the places stay the same.
+  test.use({ viewport: { width: 1280, height: 2400 } })
+
+  /** An agent's answer comes up under the pointer, and somebody presses at once. */
+  async function pressWhatComesUp(page: Page) {
+    const told = untilWebKitSays(page)
+    await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-answers')))
+    await told
+    await press(page)
+  }
+  const turns = (page: Page) => page.evaluate(() => document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true })))
+  const held = ['came up: That’s not what I saidThe question is open again.']
+
+  test('a key ends the turn, however long the page scrolls by keys after it', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
+    await turns(page)
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('PageDown')
+      await page.evaluate(() => document.dispatchEvent(new Event('scroll')))
+      await page.clock.runFor(100)
+    }
+    await pressWhatComesUp(page)
+    await expect(pressed(page)).toHaveCount(0)
+    expect(heldIn(said)).toEqual(held)
+  })
+
+  test('a turn is over when its scroll has come to its end, however often the page scrolls by itself after it', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    await page.evaluate(() => {
+      const box = document.body.appendChild(document.createElement('div'))
+      box.id = 'rolls'
+      box.style.cssText = 'position: fixed; right: 0; bottom: 0; width: 100px; height: 100px; overflow: auto'
+      box.appendChild(document.createElement('div')).style.height = '2000px'
+      let ends = 0
+      box.addEventListener('scrollend', () => { box.dataset['ends'] = String(++ends) })
+    })
+    const box = page.locator('#rolls')
+    await pointAt(page, box)
+    await page.mouse.wheel(0, 50)
+    await expect(box).toHaveAttribute('data-ends', '1')
+    await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
+    for (let i = 0; i < 6; i++) {
+      await page.clock.runFor(100)
+      await box.evaluate((box) => { box.scrollTop += 17 })
+      await expect(box).toHaveAttribute('data-ends', String(i + 2))
+    }
+    await pressWhatComesUp(page)
+    await expect(pressed(page)).toHaveCount(0)
+    expect(heldIn(said)).toEqual(held)
+  })
+
+  test('a turn that was cut off by hiding the window is over when it is shown again', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
+    const shows = (state: DocumentVisibilityState) =>
+      page.evaluate((state) => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: state })
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+      }, state)
+    await turns(page)
+    // Nothing is drawn while it is hidden, and here neither, as the clock stands still.
+    await shows('hidden')
+    await shows('visible')
+    // The two pictures after the turn come only now.
+    await page.clock.runFor(100)
+    await pressWhatComesUp(page)
+    await expect(pressed(page)).toHaveCount(0)
+    expect(heldIn(said)).toEqual(held)
+  })
+})
+
 test.describe('with a finger', () => {
   // So high that nothing has to scroll: the places stay the same.
   test.use({ hasTouch: true, viewport: { width: 1280, height: 2400 } })

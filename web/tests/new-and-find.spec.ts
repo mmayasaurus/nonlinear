@@ -1164,18 +1164,27 @@ test('the wheel counts as the hand also if the page was drawn once before it hea
 
 test('one turn of the wheel counts as the hand as long as it rolls on', async ({ page }) => {
   await page.setViewportSize(SMALL)
+  await page.clock.install()
+  // A turn says once that it has come to its end, after its last scroll. Here each step would.
+  await page.addInitScript(() => {
+    window.addEventListener('scrollend', (event) => { event.stopImmediatePropagation() }, true)
+  })
   await openGallery(page)
   await enter(page, 'Find or do something')
   const { x, y } = await rest(page, line(page, 'Change the priority'))
   // On Linux WebKit scrolls by a little in each picture. On a slow computer that goes on for a
-  // while after the page has heard of the wheel. Here it takes more than half a second.
-  await menu(page).getByRole('menu').evaluate(async (list) => {
-    list.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
-    for (let i = 0; i < 6; i++) {
-      await new Promise((done) => setTimeout(done, 100))
+  // while after the page has heard of the wheel. Here it takes more than half a second, by the
+  // clock of the page, so no step can be late.
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const list = menu(page).getByRole('menu')
+  await list.evaluate((list) => list.dispatchEvent(new WheelEvent('wheel', { bubbles: true })))
+  for (let i = 0; i < 6; i++) {
+    await page.clock.runFor(100)
+    await list.evaluate((list) => new Promise<void>((done) => {
+      list.addEventListener('scroll', () => { done() }, { once: true })
       list.scrollTop += 17
-    }
-  })
+    }))
+  }
   await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
   await page.mouse.move(x + 1, y)
   await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
