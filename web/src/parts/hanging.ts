@@ -255,28 +255,33 @@ export function reasonOf(button: ReactElement | undefined): string | undefined {
   return (button?.props as CanBeOff | undefined)?.off
 }
 
-/** What got the focus last. It may be gone by now. */
-let latest: Element | null = null
+/** What got the focus last, and the small window that it was in. Both may be gone by now, and
+    then they no longer say that they belong together. */
+let latest: { one: Element | null; pop: Element | null } = { one: null, pop: null }
 if (typeof window !== 'undefined') {
   window.addEventListener('focusin', ({ target }) => {
-    latest = target instanceof Element ? target : null
+    const one = target instanceof Element ? target : null
+    latest = { one, pop: one?.closest('.pop') ?? null }
   }, true)
 }
 
 /** Knows whether somebody has gone on since something closed. Going from one line of a menu to
-    another isn't that, if the menu has gone with both. */
+    another isn't that, if the menu has gone with both. The line that was pressed can go before the
+    menu does, and then the menu itself has the focus for a moment. */
 function sinceItClosed() {
-  let atEnd: { had: Element | null } | undefined
+  let atEnd: typeof latest | undefined
   return {
     opens: () => {
       atEnd = undefined
     },
     closes: () => {
-      atEnd = { had: latest }
+      atEnd = latest
     },
     hasGoneOn: () => {
-      if (!atEnd || latest === atEnd.had) return false
-      return latest?.isConnected !== false || latest.getRootNode() !== atEnd.had?.getRootNode()
+      if (!atEnd || latest.one === atEnd.one) return false
+      if (latest.one?.isConnected !== false) return true
+      if (latest.pop !== null && latest.pop === atEnd.pop) return false
+      return latest.one.getRootNode() !== atEnd.one?.getRootNode()
     },
   }
 }
