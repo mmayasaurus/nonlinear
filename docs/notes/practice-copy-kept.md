@@ -1,4 +1,4 @@
-# What the practice copy keeps and leaves out
+# What the trial copy keeps and leaves out
 
 The reader asks for the chosen teams, their members and their work. It asks for
 archived records too and keeps the sign that an item is in the trash when Linear

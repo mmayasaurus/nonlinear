@@ -171,6 +171,7 @@ If a program changed one of these, the run ends before its first step, with a se
 | xAI | the same | unclear | It isn't clear whether xAI allows this, and it can end an account without telling you first. | Its terms forbid giving an account to somebody else. It names a few programs in which one may sign in with a plan, such as OpenCode, and says nothing about others | `spacexsi.com/legal/terms-of-service`, `grok.com/news/grok-opencode` |
 | Anthropic | One old conversation: "By its share link" | yes | Anthropic can suspend or end your account if a program reads its pages. Its export file is the safe way. | Section 3 as above, and it names no exception for a page that anybody may open. No crawling or scraping either | `anthropic.com/legal/consumer-terms` |
 | OpenAI | the same | yes | OpenAI can suspend or end your account if a program reads its pages. Its export file is the safe way. | As in OpenAI's row above | `openai.com/policies/terms-of-use` |
+| Tailscale | How it gets there: "Straight to this Mac", through Tailscale, for work, on its free plan | yes | Tailscale can suspend an account for this. | Its terms don't say it clearly, its page on prices does: the free plan is "only suitable for non-commercial use" | `tailscale.com/pricing` |
 
 "Also for other things" is the choice under "If an account gets signed out". The plan for tools and skills shows its seven rows from here and has no list of its own.
 
@@ -225,7 +226,7 @@ At each connected account (the AI companies, GitHub, connected tools) stands one
 
 The second line is always there, because this is a right. Under "More options" at the same account stands **"Also for things that Nonlinear has no way of its own for"**, such as fetching one old conversation, with the same three choices and "Ask me each time" at first.
 
-- **"Yes" is given by your press only,** in the Mac's own small window. It counts for that one account and is taken back in the same place.
+- **"Yes" is given by your press only,** in the Mac's own window for a yes or no, for every account, tool and app alike. It counts for that one and is taken back in the same place.
 - **The history has each use:** who, for what, when. The first one after a "Yes" makes one line of news: "agent-b signed in to Claude (work) for you."
 - **A password, and a code that comes by message, are typed by you.** Nonlinear never has them, so no choice covers them. Then the page says: "Claude wants your password. Sign in here."
 - **The agent never sees the words of a sign-in,** and nothing is disguised. A company's page and program see what they always see.
@@ -438,7 +439,7 @@ crates/core/src/accounts.rs          company and way of an account; old ones are
 crates/core/src/account_choices.rs   what the owner chose for an account or a key
 crates/server/src/programs/          mod.rs (looking, asking), answers.rs (what each says, one function each)
 crates/server/src/hooks/             mod.rs, json.rs, toml.rs, own_file.rs: one for each form of file
-crates/core/src/signs_in.rs          may agents sign in for you, at each account; crates/server/src/signs_in.rs does it
+crates/core/src/may_sign_in.rs       may agents use a sign-in, at each account, tool and app: the one store. crates/server/src/signs_in_again.rs makes a new sign-in
 crates/server/src/chatgpt/           "Sign in with ChatGPT": signing in, renewing, models, asking
 crates/server/src/usage/muse.rs      `muse usage`
 crates/wire/walks/, crates/server/src/walks/programs.rs   kimi, grok, muse, glm, deepseek, chatgpt: once stage 2's Task 10b is there
@@ -532,8 +533,9 @@ pub const OFFERS: &[Offer];
 **Interfaces. Produces:**
 ```rust
 pub enum AtRisk { Yes, Unclear, No }                                      // by the company's own words
-pub enum Choice { WorksByItself, MovesByItself, SignsInForMe, OtherThings, HowItIsPaid, AnotherProgram, ContributorMode, PrivateProjects, WhichProgram, HandTheKeyOver, WhichHosts, WithoutAFence, ByShareLink }
-pub struct Says { pub id: &'static str, pub company: Company, pub at_risk: AtRisk, pub picked: Option<(Choice, Set)>, pub pays: &'static [Pays], pub only: Option<AiProgram>, pub free_key: bool,
+pub enum Choice { WorksByItself, MovesByItself, SignsInForMe, OtherThings, HowItIsPaid, AnotherProgram, ContributorMode, PrivateProjects, WhichProgram, HandTheKeyOver, WhichHosts, WithoutAFence, ByShareLink, StraightByTailscale }
+pub enum SaysBy { Ai(Company), Tailscale }                                // a service that can suspend an account is an entry here, whether it sells models or not
+pub struct Says { pub id: &'static str, pub by: SaysBy, pub at_risk: AtRisk, pub picked: Option<(Choice, Set)>, pub pays: &'static [Pays], pub only: Option<AiProgram>, pub free_key: bool,
                   pub sentence: Option<&'static str>, pub found: &'static str, pub address: &'static str, pub read_on: Date }   // `sentence` is there for Yes and Unclear, and for No never
 pub const SAYS: &[Says];                                                  // the two tables under "What a company says"; the only place with such a sentence
 pub const MEANS: &[Means];                                                // the second line of a choice: company, choice, set, the few words. Never a rule
@@ -546,7 +548,7 @@ pub fn by_itself(works: Set, quiet: Option<(u16, u16)>, now: Ms, zone: &Zone) ->
 pub enum AccountOrKey { Account(AccountRef), Key(i64) }                    // `AccountRef` stands in Task 2
 OwnerOp::Choose { of: AccountOrKey, choice: Choice, set: Set, seen: Option<Ms> }            // the only way to change a choice, of an account or a key; one line in the history, with an undo
 ```
-`SignsInForMe` and `OtherThings` stand in this list only so that the table can name them. They are kept and changed by Task 3b alone, because GitHub and connected tools have them too, and `Choose` refuses them. It refuses `ByShareLink`, too: that one belongs to a single link in stage 12's Task 9b, which takes its sentence from here by `risk`. `MovesByItself` and its suggestion are built with the accounts of 1b. This task gives them their entries and the place where the choice is kept.
+`SignsInForMe` and `OtherThings` stand in this list only so that the table can name them. They are kept and changed by Task 3b alone, because GitHub and connected tools have them too, and `Choose` refuses them. It refuses `ByShareLink`, too: that one belongs to a single link in stage 12's Task 9b, which takes its sentence from here by `risk`. `StraightByTailscale` is the same kind of thing: it is picked in "Where it runs", Task 6, and only its sentence comes from here. `MovesByItself` and its suggestion are built with the accounts of 1b. This task gives them their entries and the place where the choice is kept.
 
 - [ ] **Step 1: The drawings,** light and dark, at 1440 × 900 and 960 × 640, with the pieces in `kit.py`:
   - `AddCompany`: the first step. "Whose AI?" Nine tiles in three columns (two when small), each one line high, and under them "Another service…" and "Another program…" as one quiet line: name, and in gray what is there ("2 accounts", "not on this Mac"). Those you have come first. No text else.
@@ -568,24 +570,24 @@ OwnerOp::Choose { of: AccountOrKey, choice: Choice, set: Set, seen: Option<Ms> }
 - [ ] **Step 5: Run, implement as drawn, run.** Two pull requests: the table with its choices first, then the form. Because a choice can be undone, the random walk runs too: `PROPTEST_CASES=500 cargo test -p nonlinear-core --test undo_walk`. `scripts/company-says.sh` lists what is older than ten months, and the notes for a new version name it. **Commit:** `git commit -m "core, web: say where an account is at risk, and let the owner choose"`, then `git commit -m "web: add accounts of more companies in two steps"`
 
 ### Task 3b: May your agents sign in for you?
-**Files:** Create: `crates/core/src/signs_in.rs`, `NNNN_signs_in.sql`, `crates/server/src/signs_in.rs`, `web/src/parts/signs-in.tsx`. Modify: the pages of an AI account, of GitHub and of a connected tool, `history.rs`, the Inbox. Test: `crates/core/tests/signs_in.rs`, `crates/server/tests/signs_in.rs`, `web/tests/signs-in.spec.ts`
+**Files:** Create: `crates/core/src/may_sign_in.rs`, `NNNN_may_sign_in.sql`, `crates/server/src/signs_in_again.rs`, `web/src/parts/may-sign-in.tsx`. Modify: the pages of an AI account, of GitHub and of a connected tool, `history.rs`, the Inbox. Test: `crates/core/tests/may_sign_in.rs`, `crates/server/tests/signs_in_again.rs`, `web/tests/may-sign-in.spec.ts`
 **Needs:** Tasks 2 and 3. For GitHub stage 3, for tools the plan for tools and skills. Each gets the same part when it is there.
 
 **Interfaces. Produces:**
 ```rust
-pub enum SignInOf { Ai(AccountRef), GitHub(i64), Tool(i64) }           // not stage 2's `Connected`, which says what a walk has connected
+pub enum SignInOf { Ai(AccountRef), GitHub(i64), Tool(i64), App(AppId) }   // App: a tool that stands alone and has no account in Nonlinear, such as `glab`. Not stage 2's `Connected`, which says what a walk has connected
 pub enum SignInFor { SignedOut, OtherThings }
 pub enum MaySignIn { AskMe, Yes, No }                                  // `AskMe` where nothing was chosen
-OwnerOp::MaySignIn { of: SignInOf, for_what: SignInFor, may: MaySignIn, unseen: bool, seen: Option<Ms> }  // `unseen`: "Go on without my look", only where the program can't tell who is signed in. `Yes` goes through the Mac's own small window
-Store::{signs_in(&SignInOf, SignInFor) -> MaySignIn, signed_in_for_you(&Ctx, &SignInOf, for_what: &str)}     // the second writes the line of the history
+OwnerOp::MaySignIn { of: SignInOf, for_what: SignInFor, may: MaySignIn, unseen: bool, seen: Option<Ms> }  // `unseen`: "Go on without my look", only where the program can't tell who is signed in. `Yes` goes through `Desk::ask`, the Mac's own window for a yes or no
+Store::{may_sign_in(&SignInOf, SignInFor) -> MaySignIn, signed_in_for_you(&Ctx, &SignInOf, for_what: &str)}     // the second writes the line of the history
 pub enum CameOut { SignedIn, CantTellWho, WantsYou(Wants), AnotherAccount, Failed(String) }     pub enum Wants { Password, Code, Press }
-signs_in::begin(of: &SignInOf, by: AgentId) -> CameOut                // the company's own command, from the table; the agent names no command, address or folder
+signs_in_again::begin(of: &SignInOf, by: AgentId) -> CameOut                // the company's own command, from the table; the agent names no command, address or folder
 Facts::shares: Shares                                                  // enum Shares { NotKnown, SignsOutTheOther { read: &'static str }, Fine { tried: Date } }: the second sentence at "Yes"
 ```
 
 - [ ] **Step 1 (owner): the trial,** for each account that you have, about two minutes each, with the commands in the notes word by word. An account in a folder of its own is signed out, then signed in again by the company's command. Does the page ask for a password, for one press, or for nothing? Is the first app still signed in, right away and after a day? Written down in `docs/notes/programs/`. Until then the account says "Not tried yet. It may want you there".
 - [ ] **Step 2: Threats first, half a page:** an agent or a text that says "you are signed out" to get a sign-in made; a page that looks like the company's; a second account in the browser; a sign-in that is made again and again; an agent that turns "Ask me" into "Yes".
-- [ ] **Step 3: Write the failing tests:** nothing begins before the program itself says that it is signed out; `AskMe` asks once and the work rests, "No" waits and says so once, "Yes" goes on without a question; "Yes" for one account changes no other, and no agent, `non` command, import or backup can give it; after an old state came back, by the app or as a file that somebody copied, it is "Ask me each time", also for the usual sign-in of each program; the usual sign-in has a choice of its own, and an added account of the same program another one; a password, a code: `WantsYou`, nothing is typed and nothing is kept; another account in the browser: ended again, and no name or address stands in the history, a log or an answer; the same at a program that can't tell who is signed in: nothing goes on before "Yes, go on", and with "Go on without my look" it does, and the history says that nobody looked; one failure, then it waits, and with another number as often as that says, a minute apart; each use has its line (who, for what, when), and only the first after a "Yes" makes news; `only_one_file_may_take_a_sign_in`: nothing reads, copies or moves a file or a Keychain item with a sign-in (a search through the code for the names in the table). One file is excepted by its name, `crates/server/src/sign_ins/take.rs` of [Tools and skills](2026-12-27-tools-and-skills.md), Task 13b, also before it is there, and it is called only after `signs_in(account, OtherThings)`, the owner's setting for that account; the second line is there with each of the three choices; `SignsOutTheOther` shows its sentence at "Yes" only; "Also for other things" is folded, has its own choice; a company's sentence comes only when "Yes" is picked, by the table of Task 3, for both settings; a key has no such setting.
+- [ ] **Step 3: Write the failing tests:** nothing begins before the program itself says that it is signed out; `AskMe` asks once and the work rests, "No" waits and says so once, "Yes" goes on without a question; "Yes" for one account changes no other, and no agent, `non` command, import or backup can give it; after an old state came back, by the app or as a file that somebody copied, it is "Ask me each time", also for the usual sign-in of each program; the usual sign-in has a choice of its own, and an added account of the same program another one; a password, a code: `WantsYou`, nothing is typed and nothing is kept; another account in the browser: ended again, and no name or address stands in the history, a log or an answer; the same at a program that can't tell who is signed in: nothing goes on before "Yes, go on", and with "Go on without my look" it does, and the history says that nobody looked; one failure, then it waits, and with another number as often as that says, a minute apart; each use has its line (who, for what, when), and only the first after a "Yes" makes news; `only_one_file_may_take_a_sign_in`: nothing reads, copies or moves a file or a Keychain item with a sign-in (a search through the code for the names in the table). One file is excepted by its name, `crates/server/src/sign_ins/take.rs` of [Tools and skills](2026-12-27-tools-and-skills.md), Task 13b, also before it is there, and it is called only after `may_sign_in(account, OtherThings)`, the owner's setting for that account; the second line is there with each of the three choices; `SignsOutTheOther` shows its sentence at "Yes" only; "Also for other things" is folded, has its own choice; a company's sentence comes only when "Yes" is picked, by the table of Task 3, for both settings; a key has no such setting.
 - [ ] **Step 4: Run, implement as drawn, run. Step 5: A short attack** by a fresh agent, on a test copy with stand-ins, with the goals of step 2. **Commit:** `git commit -m "core, server, web: let agents sign in for the owner, by a choice at each account"`
 
 ### Tasks 4, 5 and 6: Kimi, Grok, Muse

@@ -23,7 +23,7 @@ Read on 2026-12-26 and again on 2026-12-29 in Linear's public documentation (`li
 | **Triage and its rules** | Agents find ten things while they do one. Today each lands in "To do" and the next agent may start on it. Triage puts your yes in between, and rules keep that from becoming a second job | First |
 | **Templates** | Agents write most issues, and a template gives each one the same parts, above all the lines of "Done means", without which nobody can check the work | First |
 | **Draft and paused projects** | You can think a plan through, or stop one, and no agent begins on it | First |
-| **Milestones** | A step in a project, so that agents finish one thing before they begin five | First |
+| **Milestones** | A part of a project with an end of its own, so that agents finish one thing before they begin five | First |
 | **The graph of a project** | It shows whether work gets less or more. With many agents it easily gets more, because they also file what they find | First |
 | **Updates and health** | You read one page instead of a hundred issues; Nonlinear counts, an agent drafts the words, you publish | First |
 | **Dependencies between projects** | Agents don't start on a project whose groundwork another one still lays | Second |
@@ -146,7 +146,7 @@ crates/wire/src/      plan.rs (Estimates, Triage, Milestone, Update, Facts, Repe
 crates/core/src/      estimates.rs templates.rs template_fill.rs rules.rs rule_effects.rs triage.rs suggest.rs
                       milestones.rs project_links.rs past.rs pace.rs facts.rs updates.rs
                       days.rs repeats.rs votes.rs cycles.rs initiatives.rs calendar_file.rs from_linear.rs
-crates/core/src/migrations/  NNNN_work_held.sql NNNN_templates.sql NNNN_rules.sql NNNN_triage.sql NNNN_steps.sql
+crates/core/src/migrations/  NNNN_work_held.sql NNNN_templates.sql NNNN_rules.sql NNNN_triage.sql NNNN_milestones.sql
                              NNNN_updates.sql NNNN_repeats.sql NNNN_votes.sql NNNN_cycles.sql NNNN_initiatives.sql
 crates/non/src/       plan.rs (template, triage, suggest, update, vote; one line each in the list of commands)
 web/src/screens/      triage/ templates/ rules/ project/{steps,graph,updates}/ repeats/ votes/ cycles/ initiatives/
@@ -329,7 +329,7 @@ an_urgent_one_is_in_the_inbox_at_once();  all_others_are_one_line_a_day()       
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit.** `git commit -m "web: add Triage, templates and rules"`
 
 ### Task 8: Core and `non`: milestones, projects that wait for projects, and dates that say how sure they are
-**Files:** Create: `crates/core/src/{milestones,project_links}.rs`, `NNNN_steps.sql`. Modify: `projects.rs`, `moved_issues.rs`, `next.rs`, `brief_parts.rs`, `rows.rs`, `trash.rs`. Test: `crates/core/tests/{milestones,project_links}.rs`. **Waits for:** Task 2
+**Files:** Create: `crates/core/src/{milestones,project_links}.rs`, `NNNN_milestones.sql`. Modify: `projects.rs`, `moved_issues.rs`, `next.rs`, `brief_parts.rs`, `rows.rs`, `trash.rs`. Test: `crates/core/tests/{milestones,project_links}.rs`. **Waits for:** Task 2
 
 **Interfaces. Produces:**
 ```rust
@@ -500,7 +500,7 @@ usual_is_what_was_really_done()                            // fewer than three: 
 ### Task 18: What came from Linear
 **Files:** Create: `crates/core/src/from_linear.rs`. Modify: 1c's `import` and its report. Test: `crates/core/tests/from_linear.rs`, with 1c's made-up records. **Waits for:** Tasks 3, 8, 10, 15, 16; 1c merged
 
-1c keeps every record as it came in `linear_raw`. This reads milestones, cycles, project updates, initiatives and templates from there. Linear isn't asked again.
+1c keeps every record as it came in `import_raw`. This reads milestones, cycles, project updates, initiatives and templates from there. Linear isn't asked again.
 - [ ] **Step 1: Look at the shape of each record** as 1c fetched it, and write down what it lacks. If the way a template or an update is stored isn't documented, it is shown as text and said so.
 - [ ] **Step 2: Write the failing tests:** `each_kind_arrives_and_twice_changes_nothing`; `issues_are_in_their_milestone_and_cycle`; `an_update_keeps_its_day_its_words_and_who_wrote_them`, and its count says "Counted by Linear, not by Nonlinear"; `a_finished_cycle_shows_what_is_known` (new and done; begun: not known); `a_template_that_cant_be_read_whole_is_kept_as_text`; `what_was_changed_here_since_isnt_overwritten`; `the_report_counts_what_came_and_what_didnt`; `what_has_to_be_set_up_by_hand_is_named` (Triage rules, reminders, recurring issues).
 - [ ] **Step 3: Implement, run, commit.** Expected: 8 passed. `git commit -m "core: bring over milestones, cycles, updates, initiatives and templates"`

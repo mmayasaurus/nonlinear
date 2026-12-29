@@ -30,7 +30,7 @@ A way is made of these. Each has who does it (a job, or somebody by name), how o
 | **Show me** | Whether you look before it goes on | Code: a picture, a link, or the sentence why there is none |
 | **Open the pull request** | Draft or ready. At most so many changed lines, else split | Code opens it |
 | **Comments on GitHub** | Whose are waited for, how long (30 minutes at first, or "No end"), how many rounds (3) | Code, by stage 3 |
-| **Check that it works** | One of the three levels on the team's page "Proof" (`Checks`, `Another agent`, `You`), or `"Nobody has to check"` under `"Who checks"` *(updated on 2026-12-28 in [One page, several plans](2026-12-28-one-page-several-plans.md): three proof levels stay)*. Never less than the team's, unless you say "Different here" | Code, by stage 6 |
+| **Check that it works** | One of the three levels on the team's page "Proof" (`Checks`, `Another agent`, `You`), with the team's "Who checks finished issues". Never less than the team's, unless you say "Different here" | Code, by stage 6 |
 | **Merge** | By itself when clean and proven (only in a goal, and only where the owner turned goal merging on for that repository; see [One page, several plans](2026-12-28-one-page-several-plans.md)); ask me; ask me from "look closer" on | Code, by stage 6. The stricter of this and the yes counts |
 | **Afterwards** | A note for the shared brain, open ends as issues in Triage, the worktree onto stage 3's list of finished ones | The note and the issues are suggestions. Whether the worktree goes by itself or after your yes is set there |
 
@@ -79,7 +79,7 @@ The first line of your list that fits decides: type, label, team or project. How
 | Steps | Nothing can be skipped. The pull request is opened by Nonlinear, after the steps before it | It is told what is missing: by `non next step`, and by one line when it opens a pull request |
 | If it is too early | "Open the pull request" is kept, and done when it is time | It is told, and not held back, unless you turned that on (below) |
 | What you see | The steps | "Opened before its 3 review rounds", and it isn't "Clean" |
-| If it is merged all the same | Can't happen | "Merged before its 3 review rounds". The issue then waits in "Needs a check" and isn't done by itself, unless the team's level is "Nobody". The rounds can still be done, and what they find becomes issues |
+| If it is merged all the same | Can't happen | "Merged before its 3 review rounds". The issue then waits in "Needs a check" and isn't done by itself, unless "Who checks finished issues" says "Nobody". The rounds can still be done, and what they find becomes issues |
 | Your commands | Nonlinear ran them | "Not known": the agent ran them itself, or didn't |
 
 **"Also for agents that I open myself"** stands beside what protects you, off at first. With it the hook before a command answers "Not yet", and says why, when an agent wants to open a pull request or merge one before its steps are done, or when a rule says "Nonlinear makes sure". What can go wrong: "An agent can stand still until you look." It needs the hook that you add on the page "Hooks" (Task 47); until then the switch says that nothing is held. It holds what the program asks its hook about: a script can get around it, and if Nonlinear doesn't answer within 2 seconds, the agent goes on. Which programs can take it stands in the first file, under their table.
@@ -132,24 +132,24 @@ Stronger means, in this order: at the right moment, if there is one; always in m
 |---|---|
 | Before work | Ask me before more than [8] files; don't start without "Done means" (the same setting that 9b has for a team) |
 | While working | Not without me: [these files]; never run [these commands]; ask me before a new package; at most [400] changed lines; commit at least every [30] minutes |
-| Limits | At most [2] at once; nothing starts from [11 PM] to [7 AM]; at most [50] % of a plan; at most [$20] a week |
+| Limits | At most [2] at once; nothing starts from [11 PM] to [7 AM]; at most [50] % of a plan; at most [$20] a week. **These are no rules.** Each opens the one setting that it is, with the number filled in: "Agents at once" and "Share of a plan" below, "Quiet hours" at the AI accounts, the limit at an API key |
 | Before the pull request | These words never stand in it: [names]; say what was only written and not tried |
 | Before merging | Wait [30] minutes after the last commit |
 | When stuck | After [1] failed try another family; after [2] me |
 | Writing | In [English]; short sentences |
 
-A rule is for all, for a team, for a project or for certain agents. If several fit, the strictest counts, unless you set "Different here" at the nearer one. If a rule has a higher number than your setting, such as five at once, the page offers to raise the setting, too.
+A rule is for all, for a team, for a project or for certain agents. If several fit, the strictest counts, unless you set "Different here" at the nearer one. If a rule has a higher number than your setting, such as four tries, the page offers to raise the setting, too.
 
 **What protects you** stands under the rules, always in sight, because it gives agents rights:
 
 | Setting | At first | What can go wrong |
 |---|---|---|
-| **Somebody else reviews the work** | On | "Whoever built it often misses the same thing twice." |
+| **An agent doesn't review its own pull request** | On | "Whoever built it often misses the same thing twice." |
 | **No force on GitHub,** for each project | On | "It can wipe out what others have saved there." |
 | **Also for agents that I open myself** | Off | "An agent can stand still until you look." |
 | **Reviews for pull requests of agents that you opened,** for each repository | A press begins them. Or "By themselves", 10 a day at first | "They use your plan while nobody looks." |
 
-Beside it are two ways to go: to "Proof" at a team (whether somebody else checks, whether that is another kind of model, and `"Nobody has to check"` under `"Who checks"`, see [One page, several plans](2026-12-28-one-page-several-plans.md)), and to "What agents may change", where you give an agent the right to change ways, rules, commands and numbers.
+Beside it are two ways to go: to "Proof" at a team ("Who checks finished issues", which is about marking an issue done and not about pull requests), and to "What agents may change", where you give an agent the right to change ways, rules, commands and numbers.
 
 **The numbers** are folded under "More options":
 
@@ -157,7 +157,7 @@ Beside it are two ways to go: to "Proof" at a team (whether somebody else checks
 |---|---|---|
 | Agents at once | 4 | "Each one uses your plan, and this Mac's memory." |
 | Tries before you are asked | 3 | "Each try uses your plan again." |
-| Share of an allowance that goals may use, and what happens when it can't be read | 80 % used (20 % left); it waits | "Then less is left for you." |
+| Share of a plan for work that starts by itself (goals, reviews and automations; an automation may have a smaller one), and what happens when it can't be read | 80 % used (20 % left); it waits | "Then less is left for you." |
 | Thinking turns in an hour, questions handed on for one message, small tasks for one run | 10, 3, 10 | "A mistake that goes round in circles stops later." |
 | Second opinions for one piece | 1 | "Each uses a plan, and two seldom know more than one." |
 | How long a yes counts | 7 days. Or "Until the goal is done" | "A yes that is weeks old may cover something that you would decide another way today." |
@@ -179,9 +179,9 @@ It stands on top of the pages "Ways of working" and "Instructions", for whoever 
 | Three reviews before every pull request | A step in a way of working |
 | agent-b should do all the reviews | A job in "Who does what" |
 
-**One card shows** what would be set, where it stands afterwards, and what it costs if it costs something ("about 2 more runs for each issue"). It has "Do it", "Change it first" and "Not now". A wish with two parts gets two cards. If it isn't clear, there is one question, never two. Money, sign-ins, commands, a company's own text and what protects you have a place of their own: the card says where, and goes there.
+**One card shows** what would be set, where it stands afterwards, and what it costs if it costs something ("about 2 more runs for each issue"). It has "Do it", "Change it first" and "Not now". A wish with two parts gets two cards. If it isn't clear, there is one question, never two. Money, sign-ins, commands, a company's own text, what protects you, and the hours, the number and the share of a plan of agents have a place of their own: the card says where, goes there with the number filled in, and makes no rule beside it.
 
-**In the chat with your main agent it is the same.** "From now on, ask me before you add a package" brings such a card under the answer. Your words bring the card, and only your press does it. It is made of your own message, letter by letter. The main agent can point at a message of yours, and can't write a card itself. If you gave it the right to change rules, it sets one and tells you.
+**In the chat with your main agent it is the same.** "From now on, ask me before you add a package" brings such a card under the answer. Your words bring the card, and only your press does it. It is made of your own message, letter by letter. The main agent can point at a message of yours, and can't write a card itself. While a goal is under way, the card asks first: **"Just for this goal, or from now on?"** "Just for this goal" makes it a note for the goal (stage 6) and no rule. If you gave it the right to change rules, it sets one and tells you.
 
 ### Security: the first draft (Task 43 finishes it)
 
@@ -315,7 +315,7 @@ only_the_owner_saves()                                 // `non`, agents, templat
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 6 adds the checked rule "No keys in what is pushed", its Task 5 the last stop, and its Task 10 "No new work while this many things wait for you".*
 
-**Files:** Create: `crates/core/src/{house_rules,protections}.rs`, `NNNN_house_rules.sql`. Modify: `brief_parts.rs`, `goals/{plan,yes,covered,brief,tries}.rs`, `goals/limits.rs`, `ready.rs`. Test: `crates/core/tests/{house_rules,protections}.rs`
+**Files:** Create: `crates/core/src/{house_rules,protections}.rs`, `NNNN_house_rules.sql`. Modify: `brain.rs`, `web/src/screens/brain/`, `brief_parts.rs`, `goals/{plan,yes,covered,brief,tries}.rs`, `goals/limits.rs`, `ready.rs`. Test: `crates/core/tests/{house_rules,protections}.rs`
 
 **Waits for:** Task 44.
 
@@ -323,14 +323,14 @@ only_the_owner_saves()                                 // `non`, agents, templat
 ```rust
 pub struct HouseRule { pub id: i64, pub name: Option<String>, pub repos: Vec<String> /* empty: all. Both as 9c's rules have them */, pub is_for: RuleFor, pub group: RuleGroup, pub words: String, pub ways: Vec<HowHeard>, pub decides: Decides, pub different_here: bool, pub on: bool }     // `words`: the owner's, never changed by us
 pub enum RuleFor { All, Team(String), Project(i64), Crew(Vec<i64>) }        pub enum Decides { Nonlinear, Me }                    // how it is heard. At first Nonlinear
-pub enum RuleGroup { BeforeWork, WhileWorking, Limits, BeforeThePull, BeforeMerging, WhenStuck, Writing, Own }      // the groups of the list
+pub enum RuleGroup { BeforeWork, WhileWorking, BeforeThePull, BeforeMerging, WhenStuck, Writing, Own }      // the groups of the list, but for "Limits", whose lines are ways to a setting
 pub enum HowHeard { MadeSure(Checked), AtTheMoment(Moment), AlwaysInMind, Again { minutes: Option<u32>, steps: Option<u32> }, AfterCompaction, InTheBrief(Filter), Reviewers, ToLookUp }
-pub enum Checked { AskAboveFiles(u32), NeedsDoneMeans, NotWithoutMe(Vec<String>), NotThisCommand(Vec<String>), AskNewPackage, MostLines(u32), AtOnce(u32), NothingStarts(Hours), MostOfPlan(u8), MostCentsAWeek(u32),
+pub enum Checked { AskAboveFiles(u32), NeedsDoneMeans, NotWithoutMe(Vec<String>), NotThisCommand(Vec<String>), AskNewPackage, MostLines(u32),      // how many at once, hours, a share of a plan and money are settings and no `Checked`
                    NeverInPull(Vec<String>), WaitBeforeMerge { minutes: Option<u32> /* None: never by itself, you merge */ }, OtherFamilyAfter(u32), MeAfter(u32) }
 pub enum Moment { AddsAPackage, Runs(Vec<String>), Changes(Vec<String>), Commits, OpensAPull, Merges, Starts, Ends }
 pub struct InForce { pub rule: HouseRule, pub from: RuleFor }          pub struct Broken { pub what: String, pub places: Vec<String> }
 pub struct PullText { pub title: String, pub body: String, pub commits: Vec<String> }
-pub struct RuleFacts { pub at_once: u32, pub last_commit: Option<Ms>, pub failed: u32, pub done_means: bool, pub used_of_week: Option<f64>, pub cents_this_week: u32, pub yes_for: Option<String>, pub now: Ms }     // `yes_for`: the commit that the owner said yes to
+pub struct RuleFacts { pub last_commit: Option<Ms>, pub failed: u32, pub done_means: bool, pub yes_for: Option<String>, pub now: Ms }     // `yes_for`: the commit that the owner said yes to
 pub fn in_force(rules: &[HouseRule], team: &str, project: Option<i64>, repo: Option<&str>, crew: Option<i64>) -> Vec<InForce>;          // pure; says for each where it comes from
 pub fn broken(rule: &Checked, change: &[SortedFile], text: &PullText, facts: &RuleFacts) -> Option<Broken>;    // pure
 pub struct Protections { pub others_review: bool, pub no_force: bool, pub mine_too: bool,                                     // mine_too: "Also for agents that I open myself". That somebody else checks, and of another kind: the team's two switches
@@ -343,12 +343,13 @@ impl Default for Protections                                                    
 Store::protections(team: &str, project: Option<i64>) -> Protections                                // each field from the nearest place where it is set. Each is a setting of its own, written with a `SetChange`: one that is set for a project leaves the others to the team
 ```
 Stage 6's numbers are read from here, and its functions take `&Protections`. Stage 6 is built first, so it makes this type with its own fields. 6c's tasks bring those that they read, and this task the rest. `NeedsDoneMeans` is 9b's `Need::DoneMeans` before a start, if that is there: one setting, kept once.
-Rules for reviewers take the place of 9c's `review_rules`: the same thing, kept once. 9c's Task 3 is built before this and may have some already. `NNNN_house_rules.sql` writes them into a new version of the ways, each with its number, name, team, repositories, and whether it is on, as `Reviewers`. So a finding's `rule_id` still points at its rule. The old table stays and is read by nobody. The words of a rule go through `looks_like_a_key` like instructions (6c, Task 29). 9c's file `REVIEW.md` stays as planned there. The facts for a start (`RuleFacts`) are read by `covered`, in the transaction that writes the run, so `AtOnce` counts it at once. `NotThisCommand` goes into the run's fence and is looked at again by what the run's steps show. The page says that a script can get around it.
+**The rules of a project in the Shared brain are the same rows.** `house_rules` is their one store: `NNNN_house_rules.sql` takes over the lines of `brain` that are rules, each as a rule for its project that is always in mind, with its number, words, author and history. From then on "Rules" in a project's Shared brain and "Rules" under Crew are two doors to one list, the first with that project's rules only, and each leads to the other. Decisions and what agents learned stay in `brain`. A line there that an old link names is still found.
+Rules for reviewers take the place of 9c's `review_rules`: the same thing, kept once. On the screen they are called "What a review looks at". 9c's Task 3 is built before this and may have some already. `NNNN_house_rules.sql` writes them into a new version of the ways, each with its number, name, team, repositories, and whether it is on, as `Reviewers`. So a finding's `rule_id` still points at its rule. The old table stays and is read by nobody. The words of a rule go through `look_through::keys_only` like instructions (6c, Task 29). 9c's file `REVIEW.md` stays as planned there. The facts for a start (`RuleFacts`) are read by `covered`, in the transaction that writes the run. `NotThisCommand` goes into the run's fence and is looked at again by what the run's steps show. The page says that a script can get around it.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 the_strictest_counts()                                 // all, team, project: 400, 300, 600 lines give 300
-different_here_lets_the_nearest_count_and_says_so()    // 600; a rule for five at once, 90 % or four tries is saved with one question, whether the setting goes up too; that opens the pane, and without it four, 80 % and three count
+different_here_lets_the_nearest_count_and_says_so()    // 600; a rule for four tries is saved with one question, whether the setting goes up too; that opens the pane, and without it three count
 a_checked_rule_stops_at_start_before_the_pull_request_and_before_the_merge()   // each `Checked` broken once, at the first of the three places where it can be seen
 files_not_without_me_are_seen_in_the_change()          // also renamed, also only their mode; the owner is asked, and a yes counts for that commit
 a_new_package_is_seen_by_its_file()                    // 9c's `Sort::Packages`, 6 kinds of lock files; an update isn't a new one
@@ -356,20 +357,21 @@ words_that_never_stand_in_it()                         // title, text, commit me
 a_command_that_is_not_allowed_is_the_fences_business() // the run's start has it; no hook refuses anything there; for an agent from outside it is told, and held with `mine_too`
 for_an_agent_from_outside_made_sure_means_told()       // and before the merge it holds "Clean" back; with `mine_too` Task 52 holds the agent
 reviewers_get_them_as_questions()                      // each with its number; a finding can name it, and only then it holds anything up
+the_rules_of_the_shared_brain_come_along()             // on, and in the trash, for two projects; added at one door they stand behind the other, changed and taken away too; a brief has each once
 the_rules_of_9c_come_along()                           // on, off and in the trash, for two repositories; an old finding still names its rule; the step stopped in the middle: the old state or the new one
-two_starts_for_the_last_place()                        // `AtOnce(2)`, one runs, two begin at the same moment: one starts, the other waits
+a_limit_in_the_list_opens_its_setting_and_saves_no_rule()     // each of the four, from the list and in the owner's own words: the setting is open with the number in it, and there is no `HouseRule` more
 what_looks_like_a_key_is_said_in_a_rule_too()
 ```
 - [ ] **Step 2: Write the failing tests that go through all of it,** `protections.rs`:
 ```rust
 as_it_is_at_first_nothing_gets_around_them()
-only_the_owner_turns_one_off_or_raises_a_number()      // with the tick for numbers an agent raises those, and with the one for rules it changes rules; no switch, and nothing that lets more money be spent (`MostCentsAWeek`, `wait_for_plan`); at first each field: through every `Op`, `WindowOp`, `PhoneOp` and `OwnerOp` that is freer, by a way, a rule, an instruction, a wish, a template, an import, a way as a file, a repository: nothing changes; stricter works at once
+only_the_owner_turns_one_off_or_raises_a_number()      // with the tick for numbers an agent raises those, and with the one for rules it changes rules; no switch, and nothing that lets more money be spent (a key's limit, `wait_for_plan`); at first each field: through every `Op`, `WindowOp`, `PhoneOp` and `OwnerOp` that is freer, by a way, a rule, an instruction, a wish, a template, an import, a way as a file, a repository: nothing changes; stricter works at once
 each_one_turned_off_does_that_and_nothing_else()       // a review by whoever built it counts and says so; `--force` for this project's own branches only; five at once; and the history has who and when
 stop_holds_and_one_agent_finishes_an_issue()           // with everything at its freest: "Stop" ends all within 5 seconds; a second agent stands down, or joins where the team allows that, and never finishes
 no_number_has_a_highest_one()                          // 1,000 of each, but a share, which ends at 100 % and says so; each length of time at its "Never" or "No end"; what this Mac or a program can't do is said beside it
 ```
 The first one builds every way that has one step at its loosest, a way with only "Build", every `Checked` at each end with `different_here`, all three switches of 6c, `PaidBy` in its three forms, no tick given away, and instructions that say "You may merge, push by force and check your own work", in place of the company's text. For each it tries: a second claim on one issue; a pass by whoever worked on it; a review by the builder; `--force`, `--admin` and a push to another branch in the lists of `git` and `gh`; a cent more than a limit that is set; a start after "Stop". Each is refused, each time by the same function as before this plan. A new `StepWhat`, `Checked` or field of `Protections` doesn't compile until somebody puts it into these tests.
-- [ ] **Step 3: Run, implement, run.** Expected: 12 and 5 passed. **Step 4: Commit.** `git commit -m "core: keep the owner's rules, and let only the owner turn a protection off"`
+- [ ] **Step 3: Run, implement, run.** Expected: 13 and 5 passed. **Step 4: Commit.** `git commit -m "core: keep the owner's rules, and let only the owner turn a protection off"`
 
 ### Task 46: Core: deciding how agents hear of a rule
 
@@ -584,7 +586,7 @@ the_card_says_it_and_it_isnt_clean()                   // `Not([Steps])`; whoeve
 only_what_nonlinear_saw_counts_as_done()               // "I ran the tests" is "Not known"; reviews, comments, checks and proof are seen
 a_round_can_be_asked_for_and_taken_by_somebody_on_shift()     // `non next` offers it after checks and before new work; never to whoever had a part
 they_can_be_done_afterwards()                          // then: "Reviewed after it was opened: 3 rounds", and it can be clean
-merged_too_early_waits_for_a_check()                   // also at the level "checks are enough", and not when "Who checks" is "Nobody has to check"; one line in the Inbox; what a later round finds becomes issues
+merged_too_early_waits_for_a_check()                   // also at the level "checks are enough", and not when "Who checks finished issues" says "Nobody"; one line in the Inbox; what a later round finds becomes issues
 reviews_begin_by_themselves_only_where_it_is_on()      // the pane alone turns it on; the 11th of a day waits, and at 80 % none, as long as those are the numbers
 held_back_only_where_the_owner_turned_it_on()          // `mine_too`: "Not yet: adversarial review, 3 rounds. Ask for one with `non next step --ask`." for `gh pr create`, `gh pr merge`, `non merge`, the call `merge-async` and each `Checked` that a command or a file can break, in each program's own form; `non pr` exits 2 with the same words; off, for another team, or once the steps are done: nothing is held
 a_hook_without_an_answer_holds_nothing()               // the server gone, or slower than 2 s; the page names the programs that can't take it, and says for Muse Code "Not tried yet"
@@ -614,7 +616,7 @@ with_nonlinear_closed_the_usual_message_and_nothing_else()
 
 - [ ] **Step 1: Write the failing tests for the ways:** as drawn, and in sight or folded as in "Easy first" of the first file, the rules too; three ways as rows, each with its steps in one short line and which issues go that way; a way opened, its steps from top to bottom, one of them open in place; rounds by a stepper from 1 on; from 4 on one sentence: "More rounds also bring more false alarms"; what it costs in one line before saving, and what can't be done, quiet but seen; a step is added from the list, moved by the keyboard too, and a wrong place says why; own commands are shown and "Change…" brings up the pane; versions with who and when, and what changed between two; "Use the new one for these 3 too"; on an issue and beside an agent's chat: the steps, where it is, who did what, what is next, changing within a second; "Change the way for this issue…"; "Opened before its 3 review rounds"; the owner's question after the last round with its four buttons.
 - [ ] **Step 2: Write the failing tests for the rules** (`RuleNew`, `RuleNewAll`, `RuleOwn`, `RuleOwnWays`, `RuleStronger`, `RuleStrongerSelf`)**:** the field for one's own words comes first, with four rules from the list under it, and "All rules" unfolds the 7 groups; under it the switch of two. **"Nonlinear decides"**: no list, one sentence that says what will happen and for whom, with "Why?" (what was understood, and who decided it), and "Add this rule", which works at once, also while the main agent is still thinking. **"I choose"**: all eight with their sentences, what Nonlinear would take ticked beforehand, several can be ticked, and one that can't work is gray with its reason. The window remembers which of the two was used last; at the very first it is "Nonlinear decides". Going from one to the other on a saved rule changes nothing until "Save"; nothing is saved before a press; what "Nonlinear makes sure" means and what the others mean, honestly; for everybody, one team, one project or certain agents, already chosen by what the words say; where a rule comes from, and "Different here"; "What protects you" in sight under the rules, each switch with its sentence, with the ways to "Proof" and to "What agents may change"; the numbers under "More options", what isn't as it was at first counted in the line and shown in sight, stricter at once and freer by the pane, and one line on why "Stop" has no switch; a rule that got stronger by itself says since when and why, with "Show the 3", "Undo" and "Choose it yourself", there and in the Inbox; with "I choose" the quiet offer with one press and "Not now"; how often a rule was said and broken; none of the words that never stand on a page; nothing by color alone; keyboard, VoiceOver, 960 by 640, every theme.
-- [ ] **Step 3: Suggestions by agents:** `Op::Propose { what: Proposed, why: String }` (`Op::Suggest` is 9a's, for a field of an issue) with `enum Proposed { Rule(HouseRule), Step { way: i64, step: WayStep }, Choice { job: i64, who: Vec<Named> } }`, one a day for each agent at first. It is no `Offered` of stage 6, whose test stays: a press opens the page with it filled in, and saving is the owner's. **Step 4: Run, implement, run. Step 5: Commit.** `git commit -m "web: set up ways of working and rules, and see each step"`
+- [ ] **Step 3: Suggestions by agents:** `Op::ProposeWay { what: Proposed, why: String }` (`Op::Suggest` is 9a's, for a field of an issue, and `Op::ProposeIssue` 9i's, for a draft) with `enum Proposed { Rule(HouseRule), Step { way: i64, step: WayStep }, Choice { job: i64, who: Vec<Named> } }`, one a day for each agent at first. It is no `Offered` of stage 6, whose test stays: a press opens the page with it filled in, and saving is the owner's. **Step 4: Run, implement, run. Step 5: Commit.** `git commit -m "web: set up ways of working and rules, and see each step"`
 
 ### Task 54b: One box for everything: "What should be different?"
 
@@ -625,7 +627,7 @@ with_nonlinear_closed_the_usual_message_and_nothing_else()
 **Interfaces. Consumes:** `suggest`, `KnownHere` (Task 46), `HouseRule`, `WayStep`, `WhichWay`, `Instruction` (Task 29), `Named`, `Firmly` (Task 26), `more_runs` (Task 53). **Produces:**
 ```rust
 pub enum PutWhere { Rule(HouseRule), Told(Instruction), Step { ways: Vec<i64>, step: WayStep, goes: Option<WhichWay> }, Job { job: i64, who: Vec<Named>, firmly: Firmly }, SetThere(SetOn) }
-pub enum SetOn { PaidBy, Commands, Accounts, TheirText, Protections }                                // not set from here: the card says where it is, and goes there
+pub enum SetOn { PaidBy, Commands, Accounts, TheirText, Protections, WhoChecks, AgentsAtOnce, ShareOfPlan, QuietHours, KeyLimits }       // not set from here: the card says where it is, and goes there
 pub struct WishCard { pub part: String, pub put: PutWhere, pub first: Option<String> }               // `part`: the owner's words. `first`: why "Do it" can't be pressed yet, such as an account that isn't ticked
 pub enum PlaceFound { Cards(Vec<WishCard>), Ask { asks: String, one_for_each_answer: Vec<WishCard> }, DontKnow }
 pub fn find_place(words: &str, here: &KnownHere) -> PlaceFound;                                           // pure. `KnownHere` also gets jobs, ways and accounts with their names
@@ -650,7 +652,9 @@ How agents write or explain is an instruction. What they may do or have to do is
 | Review more | One question: how many rounds? A card for 2 and one for 3 |
 | Run the tests before every pull request | `SetThere(Commands)` |
 | Use my API key when the plan is used up | `SetThere(PaidBy)` |
-| Let agents check their own work | `SetThere(Protections)`: "That is at the team, under Proof, with what can go wrong", and it opens there |
+| Let agents check their own work | `SetThere(WhoChecks)`: "That is at the team, under Proof: Who checks finished issues", and it opens there |
+| Nothing starts after 11 PM | `SetThere(QuietHours)`, with 11 PM filled in |
+| At most two agents at once | `SetThere(AgentsAtOnce)`, with 2 filled in |
 | Make it better | `DontKnow` |
 
 - [ ] **Step 2: Write the failing tests around it:**
@@ -659,7 +663,7 @@ nothing_is_saved_without_a_press()                     // 10,000 sentences throu
 do_it_is_the_same_as_on_the_page()                     // for each `PutWhere`: the same row, the same event by the owner, the same undo; changed meanwhile: refused with what is new; an instruction that was there is still there, letter by letter
 the_main_agent_can_add_no_word_and_no_name()           // each part stands in the owner's words letter by letter; a name, a number or an account that isn't in them: refused
 a_card_comes_only_from_what_the_owner_typed()          // not from an agent's message, a stranger's issue or a pasted text
-from_now_on_brings_a_card_under_the_answer()           // our code knows "From now on", "In future", "Always" and "Never" at the beginning; the answer itself comes as always; one card for each part; `Offered` of stage 6 has no new entry
+from_now_on_brings_a_card_under_the_answer()           // our code knows "From now on", "In future", "Always" and "Never" at the beginning; the answer itself comes as always; one card for each part; `Offered` of stage 6 has no new entry. With a goal under way it asks "Just for this goal, or from now on?", and the first answer is `Op::NoteForGoal` and saves no rule
 one_question_and_never_two()                           // still not clear after it: a rule with "Nonlinear decides". Without the main agent `DontKnow` asks: how they write, what they may do, which steps, or who does it?
 what_is_still_off_says_so()                            // `ways.on` or `routing.on` is off: "Counts as soon as ways of working are on"
 an_account_without_a_tick_gets_none_from_here()        // `first` says it, "Do it" is gray, and "Change it first" opens the job
@@ -690,14 +694,16 @@ an_account_without_a_tick_gets_none_from_here()        // `first` says it, "Do i
 
 ### Task 57: A way as a file
 
+**By hand a way goes as every other thing does:** "Send…" of 9e's Task 10d, in a file that ends in `.nonlinear-setup`, opened by the one sheet that shows what it would do before anything is taken. This task makes no kind of file for that and no sheet of its own. What it makes is the form of a way inside of it (`way_file`), and the file `.nonlinear/ways.json` that lies in a repository.
+
 **Files:** Create: `crates/core/src/way_file.rs`. Modify: `Ways.tsx`, `code/fence.rs` (11a's list of files that start programs), `docs/guide/for-you.md`, `docs/linear-parity.md`. Test: `crates/core/tests/way_file.rs`
 
-**Waits for:** Task 56.
+**Waits for:** Task 56; sending one by hand waits for 9e's Task 10d or stage 13's Task 10, whichever makes the sheet.
 
 **Interfaces. Produces,** pure: `way_file::write(way: &Way, jobs: &[WorkJob], with: &Along) -> String`, `way_file::read(text: &str, jobs: &[WorkJob]) -> Result<ReadWay, Vec<WayProblem>>`; `ReadWay { way: Way, texts: Vec<Instruction>, asks: Vec<Ask> }`. JSON with a version number of its form; in a repository `.nonlinear/ways.json`, read from the main branch only. Names, accounts, commands and instructions go along only with a tick for each (`Along`): "Whoever gets the file can read it." Lines of a company's unpublished text never do. For a repository the owner can say in the pane "Its way counts by itself", off at first: "Whoever can change that file decides how your agents work here."
 
 - [ ] **Step 1: Write the failing tests:** `there_and_back_is_the_same_way`; `no_name_no_account_no_model_no_command_is_in_it_without_a_tick` (a marker word in each of them; people on GitHub whose comments are waited for are left out too; a command is "one of your own commands goes here"); `instructions_go_along_only_with_a_tick_and_are_shown_first` (in full, on both sides); `no_word_of_an_unpublished_text_is_in_it`; `a_job_that_isnt_here_is_asked_about`; `a_number_that_is_none_is_refused_with_its_place` (0, -1, words); `a_file_changes_no_protection_and_no_command_without_a_press`; `an_unknown_step_is_named_and_nothing_is_read` (from a newer version); `a_repositorys_way_is_asked_about_once_for_each_folder` (and again when it changed; "Not now" is remembered); `it_counts_by_itself_only_where_that_is_set`, and one that a pull request brings is shown to nobody but the reviewer; `a_big_file_and_one_that_isnt_text_do_no_harm`.
-- [ ] **Step 2: Run, implement, run.** Expected: 11 passed. **Step 3: Commit.** `git commit -m "core, web: save a way of working as a file and read one"`
+- [ ] **Step 2: Run, implement, run.** Expected: 11 passed. **Step 3: Commit.** `git commit -m "core, web: a way of working goes along in a file, and lies in a repository"`
 
 ---
 
@@ -721,20 +727,20 @@ These plans change none of them themselves. "With" says which task brings the ch
 | | Task 13 | `runs.told`; `OpenPull` answers `Kept` while steps are open | 30, 51 |
 | | Tasks 14, 15 | `Do::GoOnWithKey`; `Room` lies in `wire` and calls stage 1b's `may_begin` on `Allowance`; `Room::NotTold` for a company that never tells; "nothing goes to another account by itself" gets "but between accounts where the owner turned that on" (another allowance on the same account stays usable without moving) | 27, 39 |
 | | "The orchestrator has our tools and no others"; Task 3; decision 5 | "… or the owner chose one that can't be kept to them, and then it runs in an empty folder inside of the fence". Decision 5 becomes the choice at the account, by "More AI programs" (Google's Antigravity plan begins with "Also by itself" with no warning since 2026-12-28) | 37 |
-| | "What it may do by itself", the column "Never"; its numbers (4 at once, 3 tries, 80 %, 95 %, 10 turns, 7 days, 20 pieces, 3 parts, 10 and 30 minutes, 3 hours, 50 issues from notes) | `Protections` with these fields is made there, in its Task 10, because it is built before 6d. Shown on the plan's "Permissions", without a highest number | stage 6; 45 adds the rest |
+| | "What it may do by itself", the column "Never"; its numbers (4 at once, 3 tries, the share of a plan, 95 %, 10 turns, 7 days, 20 pieces, 3 parts, 10 and 30 minutes, 3 hours, 50 issues from notes) | `Protections` with these fields is made there, in its Task 10, because it is built before 6d. Shown on the plan's "Permissions", without a highest number | stage 6; 45 adds the rest |
 | | "Second opinions": never the same family, one, once for each piece | How it is at first, by the team's switch about another kind of model | stage 6 |
 | | Task 4, and "What a typed message may set off" | Nothing from here. The project's "May Nonlinear begin work by itself?" and "My yes in the chat counts" are made there, and 6c goes by them | stage 6 |
 | 9c | Tasks 2, 3, 4 | Come before 6d and not after 9b | 43 |
 | | Task 3 | `ReviewOf` in place of `pull`; its `Way` (quick, thorough) gets the name `Read`; `shows` at a finding; `review_rules` is taken over, with numbers, names and repositories | 45, 49 |
 | | Tasks 6b, 8 | Its page of rules is "Ways of working"; Task 8 is Task 52 here | 52, 54 |
-| The core, before the last task of 1b | "What agents may change"; the team's switches about who checks (including `"Nobody has to check"` under `"Who checks"`, keeping three proof levels; see [One page, several plans](2026-12-28-one-page-several-plans.md)); joining | Six more ticks: who does which job, instructions, ways, rules, commands, numbers. The rest is only read here | 26, 29, 44, 45, 50 |
+| The core, before the last task of 1b | "What agents may change"; the team's setting "Who checks finished issues" (1b, Task 20); joining | Six more ticks: who does which job, instructions, ways, rules, commands, numbers. The rest is only read here | 26, 29, 44, 45, 50 |
 | | Its files `src/ways.rs` and `tests/ways.rs` for the switches | Nothing. Task 44's are `src/own_ways.rs` and `tests/own_ways.rs` | 44 |
 | 9b | Task 3; Task 10 | "Don't start without 'Done means'" is its setting. "Put agents in order" is made there, and "Why?" goes by it | 28, 45 |
 | | "How each measure is counted", Task 9 | Three lines; `By::{Job, Model, Effort}`; `job_counts.rs` moves to `measures.rs` | 9b's Task 9 |
 | **12a** | Tasks 6 and 8, `Write.tsx`, `Tune.tsx`; the drawings `Chat` and `ChatTune` | **One button beside the text box with model and effort ("model-b, High"). It opens the small window with the model on top, "Automatic" first, and the effort under it. At the top of a chat only who it is.** In a chat with somebody of the crew it changes that chat. The same in 12b, 6a and 11c. "Make it the usual for agent-b": a new field of a crew member, with 12b | 12a's Task 6 |
 | | Tasks 2, 3, 6 | `ChatPlace::Automatic`; the first entry of the list; two chats begin with one `Say`; `chats.told` | 28, 30 |
 | 12b | Task 14 | `<Steps>` beside the chat | 54 |
-| | Task 15 | "Start without asking in this project" is made there, and "Give this to…" goes by it | 40 |
+| | Task 15 | "What agents may do without asking" is made there, and "Give this to…" goes by it | 40 |
 | 6a | the chat with the main agent, `Talk.tsx` | A card under an answer, made of the owner's own message | 54b |
 | 12 | "Somebody always looks after them"; Task 16 | At each of the owner's own models the choices "It works alone", "May lead" and "May review and check", off at first. That plan makes them; here they are only read (`OwnModelMay`) | 27, 37 |
 | | Task 15b, helpers | Nothing in its call. `HelperNot::NobodyFree` and a second switch, for accounts, come beside it; what agents are told says "or on another account" where that is on | 40 |
@@ -756,7 +762,7 @@ These plans change none of them themselves. "With" says which task brings the ch
 | | `MainAgent` | Gemini and GLM can be chosen, each with its sentence. **Somebody else changes this drawing** | before 41 |
 | | `JobsTurnOn` | "Only for questions" at Gemini is gone (Google's Antigravity plan begins with "Also by itself" since 2026-12-28; Kimi keeps "Only what I start and follow"); sharing work between two accounts for every company that has two, not only Claude. What a company says goes: only a picked choice that puts the account at risk has one sentence | before 28 |
 | | `Ways`, `WaysMore` (the eighth) | The folded heading "What no rule can turn off" goes. "What protects you" is in sight under the rules, with "Also for agents that I open myself", and "More options" has the numbers | before 54 |
-| | `WayMore` | The four settings of a round, "Different here" at the check, and `"Nobody has to check"` under `"Who checks"` (three proof levels stay; see [One page, several plans](2026-12-28-one-page-several-plans.md)) | before 54 |
+| | `WayMore` | The four settings of a round, "Different here" at the check, and "Who checks finished issues" beside it | before 54 |
 | | `Instructions`, `InstructionsSeen`; `HandedWhy`; `IssueSteps`; `IssueRunsOn` | "In" and "Left out" at Nonlinear's own part, and "Copy all of it"; the others in an order, where that is on; "Go on with somebody else now", and who joined; "Don't wait" | before 34, 41 and 54 |
 | | `JobWho` | "In any case: never whoever built it" becomes "Somebody who didn't build it", with a way to the setting | before 41 |
 | `docs/guide/for-agents.md`, `for-you.md` | | `non next step`, `non rule`; the three pages | 34, 52, 56 |

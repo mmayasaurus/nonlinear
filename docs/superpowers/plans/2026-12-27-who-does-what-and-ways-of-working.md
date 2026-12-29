@@ -66,9 +66,9 @@ If round 1 finds nothing important, rounds 2 and 3 don't happen. You can turn th
 |---|---|---|
 | Work begins without your press | A project's settings: by an automation of yours, or whatever is ready. There a typed "yes" can count, too | "It uses your plans while you aren't looking." |
 | An agent changes ways, rules, instructions, jobs or commands, or takes a less strict way | "What agents may change": one agent, a project, or all | "An agent can then make its own work easier to finish." |
-| Somebody reviews or checks their own work | Reviews: "What protects you", under the rules. Checks: the team, "Proof" | "Whoever built it often misses the same thing twice." |
+| Somebody reviews or checks their own work | Reviews: "What protects you", under the rules. Checks: the team, "Proof", "Who checks finished issues" | "Whoever built it often misses the same thing twice." |
 | An agent's message wakes another one | "Talk between agents", on the crew page | "Two agents can keep each other awake until both plans are used up." |
-| Work is done and nobody looked | The team, "Proof", under "Who checks": "Nobody has to check" *(updated on 2026-12-28 in [One page, several plans](2026-12-28-one-page-several-plans.md): three proof levels stay, and "Nobody has to check" is a choice under "Who checks", not a fourth level)* | "'Done' then only means that an agent said so." |
+| Work is done and nobody looked | The team, "Proof", "Who checks finished issues": "Nobody" | "'Done' then only means that an agent said so." |
 | Several agents are on one issue | The team: others join the one that has it | "Two agents can do the same work twice, or write over each other." |
 | Something is pushed to GitHub by force | "What protects you", for each project | "It can wipe out what others have saved there." |
 | An API key is used, or there is no limit in dollars | The project, and the key | "Then it costs as much as the agents use, until you stop it." |
@@ -132,10 +132,10 @@ For each job you also say how firmly. **"Always"**: if nobody on your list is fr
 | Not ticked; not ticked for private projects; not ticked for this job | A project is private unless all its repositories are public on GitHub. A chat without a project counts as private |
 | You said "Only what I start and follow" at this account, or you turned on "Quiet hours" for it | "Only what I start and follow" is how Kimi's plan and "Sign in with ChatGPT" begin, and one press at the account changes it (Google's Antigravity plan begins with "Also by itself" since 2026-12-28). "Quiet hours" is off at first; when it is on, waiting work says "Goes on at 7 AM", with "Go on now". What you start yourself goes there in any case |
 | Work doesn't move between your accounts of this company | You haven't turned that on. See below. Another allowance on the same account (covering another model) stays usable without moving |
-| No room | By stage 1b's `may_begin` on the `Allowance` list for the chosen model: **first**, every covering `AllowanceHolds::Together` allowance has to pass your share by itself (80 % used / 20 % left at first, never hidden behind an average or `room_for_time_left`), or a limit in dollars; an empty `AllowanceHolds::After` allowance (paid credits, overage) is never an extra limit on included ones; when an included `Together` limit has no room, a paid `After` allowance counts only if you turned that on; also if a reading that should be there failed (`NoAnswer`), unless you set "Go on without a reading", or if the account hit an unnamed limit for this model and no reading has named it yet. **An allowance whose company never tells what is left (`NotTold`)** says "Not known" and is no reason to leave it out: it stays on the list, after those whose room is known, until its program says that a limit is reached |
+| No room | By stage 1b's `may_begin` on the `Allowance` list for the chosen model: **first**, every covering `AllowanceHolds::Together` allowance has to pass "Share of a plan for work that starts by itself" (80 % used / 20 % left at first, never hidden behind an average or `room_for_time_left`), or a limit in dollars; an empty `AllowanceHolds::After` allowance (paid credits, overage) is never an extra limit on included ones; when an included `Together` limit has no room, a paid `After` allowance counts only if you turned that on; also if a reading that should be there failed (`NoAnswer`), unless you set "Go on without a reading", or if the account hit an unnamed limit for this model and no reading has named it yet. **An allowance whose company never tells what is left (`NotTold`)** says "Not known" and is no reason to leave it out: it stays on the list, after those whose room is known, until its program says that a limit is reached |
 | Working on something else; no place free | As many places as you set, four at first. Only for work, not for an answer in a chat |
-| Had a part in it, also by joining or helping | For reviews, checks and second opinions, as long as "Somebody else reviews" and "Somebody else checks" are on |
-| Same family as whoever built it | For the same three, if somebody of another family can and you didn't name this one yourself, as long as "Another kind of model, if one is there" is on |
+| Had a part in it, also by joining or helping | For reviews, checks and second opinions, as long as "An agent doesn't review its own pull request" is on and "Who checks finished issues" doesn't say "Nobody" |
+| Same family as whoever built it | For the same three, if somebody of another family can and you didn't name this one yourself, as long as "Who checks finished issues" says "Another kind of model" |
 | One of your own models | At first it works only with somebody who checks its work. With "It works alone" it can also work, lead, or review and check. Each of the three is a choice at that agent, made by the plan of stage 12 |
 | Can't see pictures; can't read that much at once | Only if this work needs it |
 | Keys | Not allowed for this project; you said "Public projects only" at this key, and this one is private; a plan still has room |
@@ -335,7 +335,7 @@ after 26, and for work in projects after 12b:
 
 The numbers go on from stage 6, so "Task 18" is always that of stage 6. They begin at 25; 24 is free. One builder for the core (26, 27, 29, 33, 36 to 39), one for the server (28, 30, 32, 40), one for the pages (34, 41).
 
-**What it needs from others.** 25 to 28: all of 12a, 1b's accounts and readings, and from "More AI programs" the table `SAYS` and the choices at an account. Whichever is built first makes these as they are written there. Made in the core before the last task of 1b, and only read here: "What agents may change", the team's switches about who checks, the level "Nobody", and joining an issue. 29 to 34: 12a for chats; 12b with its yes for everything about work, and for the pane. 35 to 42: all of 6b with its yes; for Task 39 part A of the plan for API keys.
+**What it needs from others.** 25 to 28: all of 12a, 1b's accounts and readings, and from "More AI programs" the table `SAYS` and the choices at an account. Whichever is built first makes these as they are written there. Made in the core before the last task of 1b, and only read here: "What agents may change", the team's setting "Who checks finished issues", and joining an issue. 29 to 34: 12a for chats; 12b with its yes for everything about work, and for the pane. 35 to 42: all of 6b with its yes; for Task 39 part A of the plan for API keys.
 
 ---
 
@@ -453,7 +453,7 @@ A choice with several names keeps their order. `Because` is the line in which th
 | a review; a built it; c is of a's family; b rests | c | c: `OnlyOne` |
 | the same, and the step wants only another family | nobody | c: `OnlyOtherFamily` |
 | a review; a built it; your choice: c, of a's family. Usually | c, b | `YourChoice(1)`; the page says "The same family as whoever built it" |
-| a review; a built it; you turned "Somebody else reviews" off | b, c, a | a comes last, and the page says that it built it |
+| a review; a built it; you turned "An agent doesn't review its own pull request" off | b, c, a | a comes last, and the page says that it built it |
 | a review with somebody new each time; b reviewed at 1 PM, c at 2 PM; a built it | b, c | `LooksForTheFirstTime` |
 | your choice: c, then a. Always | c, a | `YourChoice(1)`; b: `YouSaidAlways` |
 | the same, and c and a rest | nobody | it waits |
@@ -524,11 +524,11 @@ the_judging_is_one_of_the_six_programs_and_stands_in_the_usage()
 
 ### Task 29: Core: instructions, and what an agent is told
 
-*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 6 needs `looks_like_a_key.rs` too. Whichever comes first makes it.*
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 6 builds the one look for keys (`look_through::keys_only`). This task waits for it and uses it.*
 
 **Files:** Create: `crates/wire/src/told.rs`, `crates/core/src/{instructions,told}.rs`, `own_part.txt`, `NNNN_instructions.sql`. Modify: `projects.rs`, `brief_facts.rs`, `trash.rs`, `history.rs`, `undo_rules.rs`. Test: `crates/core/tests/instructions.rs`
 
-**Waits for:** Task 26 (jobs), 12a (`chat` instructions).
+**Waits for:** Task 26 (jobs), 12a (`chat` instructions), 9i's Task 6 (the look for keys).
 
 **Interfaces. Produces:** tables `instructions(id AUTOINCREMENT, for_whom, text, how, is_on, at, trashed_at)` and `told(hash PRIMARY KEY, body, at)`; and
 ```rust
@@ -556,11 +556,11 @@ the_nearest_in_place_counts_and_the_others_still_add()
 revise_and_in_place_are_saved_in_the_pane_only()      // each `OwnerOp`, `WindowOp`, `Op`, `PhoneOp`: refused with the sentence that says where
 revise_needs_one_company()                            // for everybody: refused, "Each company has its own text. Choose one first."
 two_thousand_words_and_ten_rules_are_said_and_not_refused()
-what_looks_like_a_key_is_refused()                    // 30 forms: known beginnings, PRIVATE KEY blocks, 32 random letters behind "key" or "password"; the refusal names the line and not the words; "It isn't a key" saves it after all, and beside it stands "If it is one, it stands in your database and your backups then"; that is the owner's press, an agent has none
+what_looks_like_a_key_is_refused()                    // each form on the one list (`look_through::keys_only`); the refusal names the line and not the words; "Not a key" saves it after all and holds everywhere, and beside it stands "If it is one, it stands in your database and your backups then"; that is the owner's press, an agent has none
 forty_pages_are_said_and_can_be_saved()               // over 60,000 letters: "Make a page of it that agents look up", or save it; where a program takes less, that account says so
 only_the_owner_writes_them()                          // and each change has its history, its undo, and the trash
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 11 passed. The check for keys is new: 1a has the rule "no secrets", but no code that looks for one in a text. It lies in `crates/core/src/looks_like_a_key.rs`, so that other fields can use it later. **Step 3: Commit.** `git commit -m "core: keep instructions and put together what an agent is told"`
+- [ ] **Step 2: Run, implement, run.** Expected: 11 passed. The check for keys is the one of 9i's Task 6, with its list and its "Not a key". **Step 3: Commit.** `git commit -m "core: keep instructions and put together what an agent is told"`
 
 ### Task 30: Server: handing them over
 
@@ -784,14 +784,14 @@ no_way_no_rule_and_no_main_agent_sets_it()            // an agent, and an issue 
 
 **Interfaces. Produces:**
 ```rust
-Op::HandOn { said: i64, job: i64, issues: Vec<String>, instead: Option<Instead>, why: String }   // for the main agent's chat. `said`: a message of the owner's in this chat, as in stage 6's `Op::Wish`
+Op::HandOn { said: i64, job: i64, issues: Vec<String>, instead: Option<Instead>, why: String }   // for the main agent's chat. `said`: a message of the owner's in this chat, as in stage 6's `Op::NoteForGoal`
 Op::OfferWork { issue: String, job: i64, instead: Option<Instead>, why: String } -> i64          // makes a goal with a plan of one piece, which waits for the yes
 HelperNot::NobodyFree { until: Option<Ms> }                                                       // one more reason; the call itself is Task 15b's
 pub enum AccountsToo { No, Plans, PlansAndKeys }
 Store::{may_ask_accounts(crew: i64) -> AccountsToo, set_may_ask_accounts(crew: i64, to: AccountsToo)}     // beside its `may_ask_helper`. Only the owner sets it. `No` for everybody at first
 ChatSaid { .., pub handed: Option<i64> }                                                         // the pick behind this answer
 ```
-`OfferWork` starts nothing. Its button brings up the pane (`Desk::show_pane` with stage 6's `Yes { goal }`), and there is the press. Where the project has "Start without asking" (made by 12b), the press on the button is enough. So stage 6's test that no `Offered` starts anything stays as it is. The words on the button are ours.
+`OfferWork` starts nothing. Its button brings up the pane (`Desk::show_pane` with stage 6's `Yes { goal }`), and there is the press. Where "What agents may do without asking" (made by 12b) says "Go ahead" for this project, the press on the button is enough. So stage 6's test that no `Offered` starts anything stays as it is. The words on the button are ours.
 
 - [ ] **Step 1: Write the failing tests for handing on:**
 ```rust

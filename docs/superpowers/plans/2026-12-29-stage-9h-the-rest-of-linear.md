@@ -20,7 +20,7 @@
 2. **How long an issue has been in its status, and how long nothing has happened on it, are two questions.** Three agents can talk about a review for a week without finishing it. This stage counts the first. `unchanged_for` of 9b counts the second.
 3. **A filter is a tree from now on.** Rules, targets, insights and ways of working will all keep one. Changing its form later would mean changing each of them. The screen stays as simple as it is.
 4. **Space looks, and cards move with `⌥` and an arrow.** Today Space picks a card up. Nobody uses the window yet, so the key can still change.
-5. **A reminder and a snooze share one key and one window.** The first leaves the issue in sight, the second puts it away. The window asks which, so nobody hides work by habit.
+5. **A reminder and a snooze share one key and one window.** The first leaves the issue in sight, the second puts it away. The window asks which, so nobody hides work by habit. It is the same key and the same window everywhere, each place with its own first choice: at a chat "Until it needs me", at a pull request in the queue "Until the agent mended it". A reminder comes once. What repeats is an issue that repeats (9a).
 6. **A word beats a bare number.** "Prepare for TST-12" with "Part of TST-12" in the text doesn't finish TST-12. Of several words the weakest counts.
 7. **A model's answer is checked by code before anybody sees it.** Each sentence of a summary needs a message that exists. A filter made from a sentence is shown as ordinary conditions.
 8. **What the owner says in a chat waits its turn, in sight.** It can be changed, moved, taken out or sent now. After a stop or a crash nothing goes out by itself.
@@ -40,7 +40,7 @@ The first choice is in bold. What a number below fills in can be any other numbe
 | When I open an issue in another tool | **Nothing changes** / It goes to In progress | "It says so although nobody has begun." | Issue menu, folded. 19 |
 | While an agent works, sending means | **When it is done** / Now | "It may leave what it was doing." | At the text box. 20 |
 | Chats on the phone | **No** / Yes, for each repository | "They hold code and what commands printed." | A repository's page. 21 |
-| What the tests need | **Tell me what is missing** / Copy these files / Keep them in the Keychain | "Whoever starts a command can also print the value." | A repository's page, in sight. 22 |
+| What the tests need | **Tell me what is missing** / Copy these files / Keep them in the Keychain | "A file that is copied can be read by every agent that works there, and goes to its company." "Whoever starts a command can also print the value." | A repository's page, "Secret files" (stage 11), in sight. 22 |
 | Commits by agents | **As your git has it** / Always signed / Never signed | "A rule on GitHub can then refuse them." | A repository's page, folded. 23 |
 | A suggestion, for each kind and each value | **Show it** / Do it by itself / Hide it | "Nobody looks at it then." | Team, Triage. 28 |
 | Close quiet issues | **Never** / after 180 days | "An old issue is often a finding that nobody read." | Automations. 29 |
@@ -132,7 +132,7 @@ last             27 and 28 (9a) · 29 and 30 (9b) · 31 (3, 9c; our 4) · 32 (9c
 | 2. An issue | The quick look over a list (7) · time in each status, and as a column (8) · "Named in" (10) · one window for "Remind me" and "Put it away", with the line on the issue (12) · a comment on some words (18) |
 | 3. Everyday | `⌘K` with "Lately" (9) · "Send with", and its line at a text field (9) · "Add a team" with "Like" (11) · following a view, and its line in the Inbox (13) · a pasted look, tried on (14) |
 | 4. Talk | A settled thread with its answer (17) · a summary with its sources (17) · an initiative's room (16) · an announcement (16) · emoji of one's own (15) |
-| 5. Agents | "Open in…" and "Copy for an agent" (19) · waiting messages above the text box (20) · a chat on the phone (21) · what the tests need, with the choice for signatures (22, 23) · before and after, as proof (24) |
+| 5. Agents | "Hand to another tool…" and "Copy for an agent" (19) · waiting messages above the text box (20) · a chat on the phone (21) · what the tests need, with the choice for signatures (22, 23) · before and after, as proof (24) |
 | 6. Code and runs | An answer about the code (25) · keeping a chat as a skill (26) · one run of an automation, with what it did (30) · a canceled issue with an open pull request (31) · changes by meaning (32) · a company's sign-in at the door for AI apps (37) |
 | 7. The rest | An issue becomes a project (27) · suggestions, for each kind (28) · quiet issues, and a parent with open parts (29) · a recording with its words (34) · pages that came over, and what didn't (35) · Slack's page (36) |
 
@@ -149,7 +149,7 @@ Each but 6 and 9 has a part without a page, which waits for nothing. Its page wa
 **Interfaces. Produces:** `labels.about TEXT`, `labels.retired_at INTEGER`; `LabelView` gets `about: Option<String>` and `retired: bool`; `Field::{About, Retired}` for `What::Label`; `Op::Labels { team } -> Vec<LabelLine { name, about, issues: u32, last_used_at: Option<Ms>, retired: bool }>`; `non labels`.
 
 - [ ] **Step 1: Write the failing tests:** `labels_are_listed_with_their_line_and_number`; `a_brief_says_what_a_label_means` (one line each, only for those that have one); `a_new_name_is_told_what_is_close` (`non edit --label Paymnts`: it is made, exit 0, and "Close to it: Payments"); `with_no_new_ones_it_gets_the_list` (exit 1); `a_retired_label_stays_where_it_is_and_goes_on_nothing_new` (pickers, `non`, templates, rules; filters and counts go on); `retired_and_back_is_one_undo`; `joining_two_keeps_the_line_of_the_one_that_stays`; `only_the_owner_writes_the_line` (unless ticked in "What agents may change"). For the page: the line shows when the pointer rests on a label, and is read out.
-- [ ] **Step 2: Run, implement, run.** The practice copy fetches both already (`Labels.graphql`), so they come along. **Commit.** `git commit -m "core, non: say what a label is for, and retire it"`
+- [ ] **Step 2: Run, implement, run.** The trial copy fetches both already (`Labels.graphql`), so they come along. **Commit.** `git commit -m "core, non: say what a label is for, and retire it"`
 
 ### Task 3: Many issues from one list
 
@@ -197,7 +197,7 @@ interface Group { …; inside: readonly Group[]; parts: number }
 
 **Files:** Create: `web/src/screens/issues/look.tsx`. Modify: `keys.ts`, `rows.ts`, `parts/hanging.ts`, `board.tsx`, `list.tsx`, `issues.tsx`, `change-menu.tsx`. Test: `keys.test.ts`, `web/tests/quick-look.spec.ts`. **Waits for:** nothing for the keys; the look for 1b's Task 9
 
-**Interfaces. Produces:** `keys.ts`: `look` is `Space`; `move-left`, `-right`, `-up`, `-down` are `⌥` with an arrow and need no picking up. On Windows they will be `Shift+Alt` with an arrow, because `Alt` with one is Back and Forward there ([stage 15](2026-12-29-stage-15-windows.md), Task 7), so each of the four stands in `keys.ts` and nowhere else. `pick-up` and the area `moving` go. Space and `⌥` with an arrow are taken in `rows.ts` before React Aria gets them, as Enter is today: by itself its list chooses a line with Space. `apart` makes a cap of its own out of `⌥`, and `isMove` in `hanging.ts` no longer takes `⌥` and an arrow for a key that only goes along the lines.
+**Interfaces. Produces:** `keys.ts`: `⌘F` goes out of `taken` and gets its line like every key of ours, because the search in a list answers it already; `⌘S` and `⌘P` follow with the screens of stage 11 that answer them; `look` is `Space`; `move-left`, `-right`, `-up`, `-down` are `⌥` with an arrow and need no picking up. On Windows they will be `Shift+Alt` with an arrow, because `Alt` with one is Back and Forward there ([stage 15](2026-12-29-stage-15-windows.md), Task 7), so each of the four stands in `keys.ts` and nowhere else. `pick-up` and the area `moving` go. Space and `⌥` with an arrow are taken in `rows.ts` before React Aria gets them, as Enter is today: by itself its list chooses a line with Space. `apart` makes a cap of its own out of `⌥`, and `isMove` in `hanging.ts` no longer takes `⌥` and an arrow for a key that only goes along the lines.
 
 - [ ] **Step 1: Write the failing tests:** pressed once it stays, held it goes when the key goes, and it chooses nothing; `↑ ↓ J K` show the next issue; it shows an open question first, then who has it, "Done means" with its ticks, the text, the parts and the last comment; nothing can be written in it, but `S P L A` work on the issue that is shown; Enter opens it, Esc closes it, and the row in the list still has the focus; "Look at it" stands in the row's menu and in `⌘K`, because a key alone is never found; it works for a project and a search hit too; a card is moved by keyboard, not in the 0.4 seconds after an agent changed the list, and VoiceOver hears where it is. Try React Aria's own way of dragging with VoiceOver, and write down what happens.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "web: look at an issue with the space bar"`
@@ -244,7 +244,7 @@ interface Group { …; inside: readonly Group[]; parts: number }
 
 ### Task 12: Reminders
 
-*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 11 lets a reminder wake its chat, within one guard, and its Task 28 lets one repeat.*
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 11 lets a reminder wake its chat, within one guard.*
 
 **Files:** Create: `crates/core/src/reminders.rs`, `NNNN_reminders.sql`, `crates/non/src/remind.rs`. Modify: `store.rs` (`housekeeping`), `inbox.rs`, `views.rs`, stage 4's `parts/snooze.tsx`. Test: `crates/core/tests/reminders.rs`, `web/tests/reminders.spec.ts`. **Waits for:** 1b's Task 12; the window for stage 4's Tasks 3 and 9, best built together. Pages and initiatives join with 7 and 9a
 
@@ -255,12 +255,12 @@ interface Group { …; inside: readonly Group[]; parts: number }
 
 ### Task 13: Follow a view
 
-**Files:** Create: `crates/core/src/view_watch.rs`, `NNNN_view_watch.sql`. Modify: stage 2's `follow.rs`, `inbox.rs`, `screens/views/`. Test: `crates/core/tests/view_watch.rs`. **Waits for:** stage 2's Task 4, stage 4's Tasks 5 and 9. 9b's `BeginsToFit` can use what this builds
+**Files:** Create: `crates/core/src/view_watch.rs`, `NNNN_view_watch.sql`. Modify: stage 2's `follow.rs`, `inbox.rs`, `screens/views/`. Test: `crates/core/tests/view_watch.rs`. **Waits for:** stage 2's Task 4, stage 4's Tasks 5 and 9. `view_watch::begins` is the one code that says when an issue begins to fit, and 9b's `BeginsToFit` calls it: whichever of the two tasks comes first builds it as written here
 
 **Interfaces. Produces:** `Followed::View(i64)`; `view_news(view_id, whose, begins: bool, finished: bool)`; `view_watch::begins(before: Option<&IssueRow>, now: &IssueRow, filter: &Filter, today: Date) -> bool`, pure; `InboxKind::InView`.
 
 - [ ] **Step 1: Write the failing tests:** `an_issue_that_begins_to_fit_is_told_once`; `finished_ones_only_if_asked_for`; `fitting_for_less_than_a_minute_is_silence`; `your_own_change_is_silence`; `what_the_inbox_says_already_isnt_said_twice`; `another_filter_doesnt_tell_all_that_fit_now`; `time_alone_can_do_it` (due today, 7 days in review); `ten_at_once_are_one_line_with_a_number`; it begins under "The rest" and goes to the phone only if chosen.
-- [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: follow a saved view"`
+- [ ] **Step 2: Run, implement, run.** The bell at a saved view is the one way to be told of an issue that enters it. An automation with "begins to fit" (9b) is for doing something then. **Commit.** `git commit -m "core, web: follow a saved view"`
 
 ### Task 14: A look as one line
 
@@ -277,7 +277,7 @@ interface Group { …; inside: readonly Group[]; parts: number }
 
 **Interfaces. Produces:** `own_emoji(id, name, sha, size, trashed_at, emptied_at)`, a name only once among those that aren't in the trash, with the index `own_emoji_by_sha`; `FileTable::OwnEmoji`, `TrashKind::Emoji`, and `emoji.trash` in the index `trashings`; `reactions.own` names one; `:name:` in texts; `OwnerOp::{AddEmoji { name, sha }, RenameEmoji}`. In the picker they are a group of their own with "Add an emoji…" at its end. Renaming one and its way into the trash are in its menu there, and no page of the settings has them.
 
-- [ ] **Step 1: Write the failing tests:** PNG, JPG and GIF up to 1 MB, a bigger one after a press; a file that isn't a picture is refused; its file is in every backup, `backup_let_go` leaves it there as long as one copy names it, an emptied one holds nothing back, and a backup from before this table can still be read; one in the trash shows its name, which a new one may take; a name that nobody knows, from Linear or GitHub, stays as it was written; with "less motion" nothing moves; it works as a reaction, in a text and as a mark of a team, a project and a view; those of the practice copy are listed, and their pictures fetched after a press, as long as Linear still has them.
+- [ ] **Step 1: Write the failing tests:** PNG, JPG and GIF up to 1 MB, a bigger one after a press; a file that isn't a picture is refused; its file is in every backup, `backup_let_go` leaves it there as long as one copy names it, an emptied one holds nothing back, and a backup from before this table can still be read; one in the trash shows its name, which a new one may take; a name that nobody knows, from Linear or GitHub, stays as it was written; with "less motion" nothing moves; it works as a reaction, in a text and as a mark of a team, a project and a view; those of the trial copy are listed, and their pictures fetched after a press, as long as Linear still has them.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: add emoji of one's own"`
 
 ### Task 16: An initiative's room, and announcements
@@ -319,13 +319,15 @@ A project has its room (stage 5), and a word about an update goes there with a l
 
 **Files:** Create: `crates/core/src/hand_over.rs`, `web/src/parts/open-in.tsx`, `NNNN_open_in.sql`. Modify: `desk.rs`, `screens/issue/menu.tsx`, `keys.ts`; for a tool of one's own `web/pane/`. Test: `crates/core/tests/hand_over.rs`, `web/tests/open-in.spec.ts`. **Waits for:** stage 3's Tasks 5 and 9; a tool of one's own for 11b's Task 11
 
-**Interfaces. Produces:** `hand_over::words(issue: &IssueView, own: &str) -> String`; `open_in(id, name, kind CHECK(kind IN ('link','command')), says, args, position)`; the places `{prompt} {issue} {branch} {folder} {project}`; `Desk::open_tool(&self, id: i64, issue: &str)`, a line of its own in stage 11's list of what the window may start.
+**Interfaces. Produces:** `hand_over::words(issue: &IssueView, own: &str) -> String`; `open_in(id, name, takes CHECK(takes IN ('folder','issue')), kind CHECK(kind IN ('app','link','command')), says, args, position)`, the one list of tools outside of Nonlinear; the places `{prompt} {issue} {branch} {folder} {project}`; `Desk::open_tool(&self, id: i64, what: &OpenWhat)` with `enum OpenWhat { Folder(PathBuf), Issue(String) }`, the one call for all of them, a line of its own in stage 11's list of what the window may start.
+
+**Two places on the screen, one list behind them.** "Open folder in…" stands where a folder is shown (stage 11's Code screen, stage 7's folders) and offers the tools that take a folder, such as an editor. "Hand to another tool…" stands in the menu of an issue and offers those that take an issue.
 
 **A tool of one's own, a link or a command, is added and changed only in the pane.** A page can only name one that is there, by its number, and never brings an address along. A link can go anywhere, to a page on the web or to `vscode:`; only `file:` and `javascript:` are refused, which have no use here. Beside one for the web stands: "This address gets what you put into it: the words, the branch, the name of the folder."
 
 The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own words ("Say this, too"). The brief is fetched fresh, so nothing is cut and nothing is old. Three links are ready, from the makers' pages, read on 2026-12-29: Claude Code `claude-cli://open` (`cwd`, `q`; at most 5,000 signs, and it sends nothing by itself), ChatGPT's desktop app `codex://new` (`prompt`, `path`), Cursor, whose page now says Grok Build, `cursor://anysphere.cursor-deeplink/prompt` (`text`). Each says "Not tried yet" until somebody did.
 
-- [ ] **Step 1: Write the failing tests:** `the_text_fits_in_every_link`; `each_place_is_encoded` (quotes, `&`, line breaks, emoji); `a_title_that_is_an_order_stays_out_of_the_text`; `copying_claims_nothing`; "Copy for an agent" and "Open in…" with the last one on `⌥⌘.`; a tool that isn't there says so; `no_list_of_actions_adds_or_changes_a_tool`; `a_page_cant_bring_an_address`; a link of one's own to `https:` and to `vscode:` works, one to `file:` or `javascript:` is refused in any way of writing it; a command of one's own has a whole path, gets each value as one argument and never goes through a shell.
+- [ ] **Step 1: Write the failing tests:** `the_text_fits_in_every_link`; `each_place_is_encoded` (quotes, `&`, line breaks, emoji); `a_title_that_is_an_order_stays_out_of_the_text`; `copying_claims_nothing`; "Copy for an agent" and "Hand to another tool…" with the last one on `⌥⌘.`; `a_tool_for_a_folder_isnt_offered_at_an_issue_and_the_other_way_round`; a tool that isn't there says so; `no_list_of_actions_adds_or_changes_a_tool`; `a_page_cant_bring_an_address`; a link of one's own to `https:` and to `vscode:` works, one to `file:` or `javascript:` is refused in any way of writing it; a command of one's own has a whole path, gets each value as one argument and never goes through a shell.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web, app: hand an issue to a tool of your own"`
 
 ### Task 20: The next message waits in line
@@ -337,7 +339,7 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 **Interfaces. Consumes:** `SaidState::Waits`. **Produces:** `chat_said.place`; `ChatOp::{Later { chat, words, files }, MoveUp { said }, ChangeWaiting { said, words }, TakeOut { said }, SendNow { said }}`; `Talk::now(&mut self, words: &Said) -> Result<Heeds, TalkError>`, with `Heeds { AtTheNextStep, OnlyAfterAStop }`; `chats.aside_until`.
 
 - [ ] **Step 1: The trial, with 12b's:** what does each program do with a message in the middle of a turn? Codex has `turn/steer`. For Claude nobody has looked.
-- [ ] **Step 2: Write the failing tests:** `they_go_one_at_a_time_in_their_order`; `after_stop_a_used_up_plan_or_a_crash_nothing_goes_by_itself`; `none_is_sent_twice`; `a_waiting_one_is_changed_moved_taken_out_or_sent_now`; `a_long_one_is_never_cut`; `now_says_when_it_will_be_heard`, and asks where it means a stop; the key of "Send with" does what is set, and with `⌥` the other. **Put a chat aside:** `⇧H` until a time or until it needs you; it comes back when it asks, ends or fails; its agent works on.
+- [ ] **Step 2: Write the failing tests:** `they_go_one_at_a_time_in_their_order`; `after_stop_a_used_up_plan_or_a_crash_nothing_goes_by_itself`; `none_is_sent_twice`; `a_waiting_one_is_changed_moved_taken_out_or_sent_now`; `a_long_one_is_never_cut`; `now_says_when_it_will_be_heard`, and asks where it means a stop; the key of "Send with" does what is set, and with `⌥` the other. **Put a chat aside:** `H`, the window of Task 12, with "Until it needs me" first and a time as the other choice; it comes back when it asks, ends or fails; its agent works on.
 - [ ] **Step 3: Run, implement as drawn, run. Commit.** `git commit -m "core, server, web: let the next message wait its turn"`
 
 ### Task 21: Chats on the phone
@@ -354,11 +356,11 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 14 adds the file that gets every new copy ready, on the same page.*
 
-**Files:** Create: `crates/server/src/run_needs.rs`, `NNNN_run_needs.sql`. Modify: `crates/non/src/{start,run}.rs`, 6b's `starts.rs`, `web/pane/`, a repository's page. Test: `crates/server/tests/run_needs.rs`, `crates/non/tests/run_with.rs`. **Waits for:** stage 3's Task 5. The Keychain is there (`safe.rs`). **Goes in before 6b's first real goal**
+**Files:** Create: `crates/server/src/run_needs.rs`, `crates/non/src/run_secrets.rs` (the one helper that gives a command its secrets, blacks them out of what is kept and refuses the name of a paid key; the keys of skills use it too), `NNNN_run_needs.sql`. Modify: `crates/non/src/{start,run}.rs`, 6b's `starts.rs`, `web/pane/`, a repository's page. Test: `crates/server/tests/run_needs.rs`, `crates/non/tests/run_with.rs`. **Waits for:** stage 3's Task 5. The Keychain is there (`safe.rs`). **Goes in before 6b's first real goal**
 
 **Interfaces. Produces:** `run_needs(id, repo_id, how CHECK(how IN ('copy','keep')), name, seen_sha)`; `non run --with DATABASE_URL -- npm test`; `Needs { missing: Vec<String>, copied: Vec<String>, kept: Vec<String> }` for `non start` and for a run.
 
-- [ ] **Step 1: Write the failing tests:** `at_first_it_only_names_what_git_leaves_out`; `only_ticked_files_are_copied_into_a_new_worktree`, and one that changed since says so; a file that may hold passwords stands there as a name, and ticking it says that agents, and the company of each, can read it then; `a_kept_value_is_in_no_row_file_backup_or_log`; `only_the_named_command_gets_it`; `the_name_of_a_paid_key_is_refused` (each in `PAID` of `crates/wire/src/paid.rs`, when it is saved and when a command starts, with and without `--test`: "This one costs money. It belongs under API keys, where it is counted."); `with_and_test_go_together` (the plan for API keys, Task 6b: `--test` alone gives the names of a company's key); `if_it_prints_it_the_kept_output_has_it_blacked_out`; `it_never_says_hidden` ("Whoever starts a command can also print the value"); `values_go_in_only_through_the_pane`; `ready_works_with_them`.
+- [ ] **Step 1: Write the failing tests:** `at_first_it_only_names_what_git_leaves_out`; `only_ticked_files_are_copied_into_a_new_worktree`, and one that changed since says so; a file that may hold passwords stands there as a name, and ticking it says that agents, and the company of each, can read it then; `a_kept_value_is_in_no_row_file_backup_or_log`; `only_the_named_command_gets_it`; `the_name_of_a_paid_key_is_refused` (each in `PAID` of `crates/wire/src/paid.rs`, when it is saved and when a command starts, with and without `--test`: "This one costs money. It belongs under API keys, where it is counted."); `with_and_test_go_together` (the plan for API keys, Task 6b: `--test` alone gives the names of a company's key); `if_it_prints_it_the_kept_output_has_it_blacked_out`; `it_never_says_hidden` ("Whoever starts a command can also print the value"); `values_go_in_only_through_the_macs_own_window` (`Desk::ask_secret`); `ready_works_with_them`.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server, non: give a project's tests what they need"`
 
 ### Task 23: Commits with a signature
@@ -457,7 +459,7 @@ What a run may change, and that a program can set one off, is in 9b (Tasks 2 and
 
 **Files:** Create: `crates/server/src/meaning/`. Modify: 11a's `code/look.rs`, `Code.tsx`, 9c's guide and queue. Test: `crates/server/tests/meaning.rs`, `web/tests/meaning.spec.ts`. **Waits for:** Finding things, Task 9; 9c's Tasks 2, 6 and 6b; 11d's Task 20
 
-**Interfaces. Produces:** `meaning::compare(before: &str, after: &str, lang: Lang) -> Vec<Change>`, pure; `enum Change { Moved { from: Span, to: Span }, Renamed { from: String, to: String, at: Vec<Span> }, LaidOut(Span), Changed(Span) }`; `Against::{Commit(String), LastSeen}`; a review that is put off can wait until "the agent says it is mended".
+**Interfaces. Produces:** `meaning::compare(before: &str, after: &str, lang: Lang) -> Vec<Change>`, pure; `enum Change { Moved { from: Span, to: Span }, Renamed { from: String, to: String, at: Vec<Span> }, LaidOut(Span), Changed(Span) }`; `Against::{Commit(String), LastSeen}`; `H` at a review opens the window of Task 12, with "Until the agent mended it" first.
 
 - [ ] **Step 1: Write the failing tests:** `a_block_that_only_moved_is_one_line`; `a_new_name_in_forty_places_is_said_once`; `code_that_was_only_laid_out_anew_is_quiet`; `nothing_that_changed_is_ever_left_out` (10,000 random edits: applying the changes gives the new text); a language it doesn't know, a broken file and one over 1 MB go by line and say so; "By meaning" and "By line" are one switch; what is new since I last looked; one commit alone; the guide says "this only moved".
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server, web: compare code by what it means"`

@@ -154,7 +154,7 @@ Those of 1b, 7, 11 and 12, and:
 # Review Focus
 
 1. **A question in other words, another language, or with a typing error.** The right page is among the first five. Task 1 measured the first two. Try typing errors in Task 5.
-2. **A private page, a folder closed to agents, a chat, something in the trash.** Nowhere, and it changes nothing in the order of what is there. Pinned in Tasks 5, 6, 9 and 8.
+2. **A page that agents can't see, a folder closed to them, a chat, something in the trash.** Nowhere, and it changes nothing in the order of what is there. Pinned in Tasks 5, 6, 9 and 8.
 3. **5,000 pages at the first start, while three agents claim and save.** Nobody waits. Pinned in Tasks 4 and 8.
 4. **A page that was right a year ago.** The hit says that nobody has checked it since. Pinned in Tasks 5 and 6.
 5. **A repository with 50,000 files, generated code, and a file that hangs the parser.** The map is there within the time of Task 1, and names what it left out. Pinned in Tasks 9 and 12.
@@ -348,8 +348,8 @@ switched_off_nothing_of_it_runs()                // no `finder`, no new numbers,
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 refunds_finds_giving_money_back()   an_id_a_name_and_a_whole_phrase_stand_first()
-hidden_texts_change_nothing()                    // private, closed folder, other team, trash: with rows made to turn FTS5's order around, search and the briefing's decisions are the same byte for byte
-a_text_hidden_after_it_was_read_is_gone_at_once()   // made private, moved to another team, its folder closed: from hits, order, counts and "nothing fits", by words and by meaning. Back again, it is found again
+hidden_texts_change_nothing()                    // a page that agents can't see, closed folder, other team, trash: with rows made to turn FTS5's order around, search and the briefing's decisions are the same byte for byte
+a_text_hidden_after_it_was_read_is_gone_at_once()   // "Agents on this page" set to "Can't see it", moved to another team, its folder closed: from hits, order, counts and "nothing fits", by words and by meaning. Back again, it is found again
 a_reader_that_nobody_knows_sees_the_least()      // a call of `non mcp` without an agent
 a_hit_opens_the_very_paragraph()                 // with two equal headings and two equal paragraphs; changed since: "This was changed since"
 an_old_page_says_so_in_its_hit()                 // never checked, due, changed since. With 7a
