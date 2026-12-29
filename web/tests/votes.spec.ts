@@ -1,6 +1,6 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
-import { button, called, enter, expectGood, expectGoodInside, looks, open, others, smallLooks, take } from './planning.ts'
+import { button, called, enter, expectGood, expectGoodInside, looks, open, others, smallLooks, take, test } from './planning.ts'
 
 // How big an issue is, and the vote on it.
 
@@ -253,6 +253,44 @@ test('if it ends by itself while the owner writes, the words are kept, and the f
   await expect(page.getByRole('textbox', { name: 'Why?' })).toHaveValue('')
   await expect(vote(page).getByRole('radio', { checked: true })).toHaveCount(0)
   expect(await called(page)).toEqual([])
+})
+
+/** The vote ends elsewhere, and in the very moment in which it goes a key comes. Whether the page hears it. */
+const hearsAKeyThen = (page: Page) => page.evaluate(async (result) => {
+  let hears = false
+  const listen = () => { hears = true }
+  document.addEventListener('keydown', listen)
+  window.dispatchEvent(new CustomEvent('gallery-others', { detail: { vote: null, result } }))
+  while (document.querySelector('[data-vote-runs]')) await new Promise((go) => { setTimeout(go) })
+  await Promise.resolve()
+  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }))
+  document.removeEventListener('keydown', listen)
+  return hears
+}, five)
+
+test('an end that was refused isn’t the owner’s doing when it ends elsewhere: a key does nothing for a moment', async ({ page }) => {
+  await open(page, 'VoteRuns', { answers: 'no' })
+  await enter(page, 'End it now')
+  await expect(vote(page).locator('.refused')).toHaveText('Not ended. The server said no.')
+  await expect(button(page, 'End it now')).toBeFocused()
+  expect(await hearsAKeyThen(page)).toBe(false)
+})
+
+test('neither is one after a vote that was taken', async ({ page }) => {
+  await open(page, 'VoteRuns')
+  await size(page, '3').click()
+  await enter(page, 'Vote 3')
+  await expect.poll(() => called(page)).toHaveLength(1)
+  await expect(button(page, 'Vote 3')).toHaveAttribute('data-off')
+  await button(page, 'End it now').focus()
+  expect(await hearsAKeyThen(page)).toBe(false)
+})
+
+test('one that the owner sent is, and the keys go on at once', async ({ page }) => {
+  await open(page, 'VoteRuns', { answers: 'never' })
+  await enter(page, 'End it now')
+  await expect(button(page, 'End it now')).toHaveAttribute('data-pending')
+  expect(await hearsAKeyThen(page)).toBe(true)
 })
 
 test('a size chosen in a vote that ends without a reason is still shown in You were writing', async ({ page }) => {

@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { selectAll } from './keys.ts'
-import { button, called, enter, expectGood, looks, open, others } from './planning.ts'
+import { button, called, enter, expectGood, looks, open, others, test } from './planning.ts'
 
 // The cycle that comes next, and those that are finished.
 

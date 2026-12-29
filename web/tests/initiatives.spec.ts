@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import type { Initiative, PlannedProject } from '../src/screens/planning/made-of.ts'
-import { button, called, enter, expectGood, looks, open, others } from './planning.ts'
+import { button, called, enter, expectGood, looks, open, others, test } from './planning.ts'
 
 // The big goals, and the projects that lead there.
 

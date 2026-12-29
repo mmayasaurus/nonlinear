@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { button, called, enter, expectGood, looks, open, others } from './planning.ts'
+import { expect, type Page } from '@playwright/test'
+import { button, called, enter, expectGood, looks, open, others, test } from './planning.ts'
 
 // The two weeks that run now, beside the next two.
 
@@ -235,4 +235,32 @@ test('if the numbers go for a while, the focus stays beside them', async ({ page
   await others(page, { flow: null })
   await expect(now(page)).toContainText('Counting…')
   await expect(now(page)).toBeFocused()
+})
+
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true })
+
+  test('two quick taps on a number open its issues once, and a later one opens them again', async ({ page }) => {
+    await open(page, 'CycleNow')
+    const count = button(page, '12 of 20 done: show the issues')
+    // In the page itself: from here two taps can come too far apart on a Mac that is busy.
+    const taps = (gap: number) => count.evaluate(async (it, gap) => {
+      const { x, y, width, height } = it.getBoundingClientRect()
+      const at = { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 1, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 }
+      for (const wait of [gap, 0]) {
+        it.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1 }))
+        it.dispatchEvent(new PointerEvent('pointerup', at))
+        it.dispatchEvent(new PointerEvent('click', { ...at, detail: 1 }))
+        await new Promise((go) => { setTimeout(go, wait) })
+      }
+    }, gap)
+    await taps(100)
+    expect(await called(page)).toHaveLength(1)
+    await page.waitForTimeout(700)
+    await taps(700)
+    expect(await called(page)).toHaveLength(3)
+    await enter(page, '12 of 20 done: show the issues')
+    await page.keyboard.press('Enter')
+    expect(await called(page)).toHaveLength(5)
+  })
 })

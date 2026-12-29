@@ -96,6 +96,8 @@ interface Turn {
 let turn: Turn | undefined
 /** The press that is held back now, until its click. */
 let isHeld = false
+/** The press that began last is the second half of a double one. */
+let isSecondHalf = false
 /** What the press that is on now began on, if it wasn't held back. */
 let began: Under | undefined
 /** Whether the first half of a double press was on something that takes one. */
@@ -261,8 +263,13 @@ function hold(event: Event, why: HeldPress['why'], on: Under) {
   window.dispatchEvent(new CustomEvent<HeldPress>(HELD, { detail: { why, on: name || (on.line ?? '') } }))
 }
 
+/** Whether the press that began last is the second half of a double one, on the same thing. For what
+    has `data-again` because its words change by themselves, and still means a double press once. */
+export const isSecondOne = () => isSecondHalf
+
 function onDown(event: PointerEvent) {
   isHeld = false
+  isSecondHalf = false
   began = undefined
   if (event.button !== 0 || !event.isPrimary) return
   const now = whatTakes(event.target)
@@ -276,6 +283,7 @@ function onDown(event: PointerEvent) {
     const before = tapped
     tapped = { at: time, place: at, under: now, takesOne }
     const isNear = before !== undefined && time - before.at < SEEN && apart(before.place, at) <= MOVED
+    isSecondHalf = isNear && time - before.at <= DOUBLE && isSame(before.under, now)
     if (now.one && ((isNear && !isSame(before.under, now)) || isResting(time, at))) hold(event, 'came up', now)
     else if (isNear && time - before.at <= DOUBLE && (takesOne || (before.takesOne && !now.one))) hold(event, 'twice', now)
     else if (now.one) began = now
@@ -289,7 +297,8 @@ function onDown(event: PointerEvent) {
   last = at
   // Its second half does nothing wherever it lands: the first one may have opened a menu,
   // and a press beside a menu closes it.
-  const isSecond = event.detail > 1 && (takesOne || (wasOnOne && !now.one))
+  isSecondHalf = event.detail > 1
+  const isSecond = isSecondHalf && (takesOne || (wasOnOne && !now.one))
   if (event.detail <= 1) wasOnOne = takesOne
   if (now.one && isResting(time, at)) hold(event, 'came up', now)
   else if (isSecond) hold(event, 'twice', now)

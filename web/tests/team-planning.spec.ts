@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { button, called, enter, expectGood, expectGoodInside, looks, open, others, smallLooks, take } from './planning.ts'
+import { expect, type Page } from '@playwright/test'
+import { button, called, enter, expectGood, expectGoodInside, looks, open, others, smallLooks, take, test } from './planning.ts'
 
 // What planning adds to the settings of a team.
 

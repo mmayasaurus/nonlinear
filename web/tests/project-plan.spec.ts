@@ -1,5 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
-import { button, called, enter, expectGood, looks, open, others, shown, take } from './planning.ts'
+import { expect, type Locator, type Page } from '@playwright/test'
+import { button, called, enter, expectGood, looks, open, others, shown, take, test } from './planning.ts'
 import { pointAt } from './gallery.ts'
 
 // The overview of a project: its steps, its graph, its latest update and what is set.

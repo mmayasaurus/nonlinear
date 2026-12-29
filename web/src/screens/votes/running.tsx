@@ -6,7 +6,7 @@ import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { textOf, type Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
-import { useGoesAway } from '../../parts/hanging.ts'
+import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
 import { Refused } from '../../parts/refused.tsx'
@@ -37,9 +37,10 @@ export function VoteRuns(props: VoteRunsProps) {
 }
 
 function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, crew, writing, onVote, onEnd, off }: VoteRunsProps) {
-  // It can end by itself while somebody chooses or writes here. What came of it has the focus then.
-  const box = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('[data-vote-over]') ?? document.querySelector<HTMLElement>('[data-fact=estimate] button'))
   const [going, setGoing] = useState<'vote' | 'end' | null>(null)
+  const sentIt = useSentIt(going !== null)
+  // It can end by itself while somebody chooses or writes here. What came of it has the focus then.
+  const box = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('[data-vote-over]') ?? document.querySelector<HTMLElement>('[data-fact=estimate] button'), sentIt.isOwn)
   const [refused, setRefused] = useState<{ how: 'vote' | 'end'; why: string } | null>(null)
   const ends = useClock((now) => until === null ? 'It ends when you end it.' : `It ends ${dayAt(until) === dayAt(now) ? `at ${when(until, now, 'time')}` : `on ${when(until, now, 'at')}`}.`)
   const voted = asked.filter(({ has_voted }) => has_voted).length
@@ -52,10 +53,13 @@ function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, cr
     if (going !== null) return
     setRefused(null)
     setGoing(how)
+    sentIt.sent()
     const over = () => { setGoing(null) }
     Promise.resolve()
       .then(by)
       .then(() => {
+        // A vote that was taken ends nothing. If it was the last one, that comes along with the answer.
+        if (how === 'end') sentIt.taken()
         then?.()
         over()
       }, (wrong: unknown) => {
@@ -88,8 +92,8 @@ function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, cr
       </ul>
       <div className="vote-mine">
         <h3>How big is it for you?</h3>
-        <Steps label="How big is it for you?" estimates={estimates} value={size} off={off} onChange={(to) => { writing.write(sizeDraft(id), String(to)) }} />
-        <Field label="Why?" hideLabel look="medium" placeholder="Why? If you like" off={off} value={why} onChange={(text) => { writing.write(whyDraft(id), text) }} />
+        <Steps label="How big is it for you?" estimates={estimates} value={size} off={off} onChange={(to) => { sentIt.typed(); writing.write(sizeDraft(id), String(to)) }} />
+        <Field label="Why?" hideLabel look="medium" placeholder="Why? If you like" off={off} value={why} onChange={(text) => { sentIt.typed(); writing.write(whyDraft(id), text) }} />
         <div className="vote-ways">
           <Button
             look="primary"

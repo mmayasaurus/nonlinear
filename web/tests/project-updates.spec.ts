@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { button, called, enter, expectGood, expectGoodInside, looks, open, others, shown, smallLooks } from './planning.ts'
+import { expect, type Page } from '@playwright/test'
+import { button, called, enter, expectGood, expectGoodInside, looks, open, others, shown, smallLooks, test } from './planning.ts'
 
 // The next update of a project, the graph when there is no day to say, and a project that waits.
 

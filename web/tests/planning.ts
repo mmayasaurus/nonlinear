@@ -1,10 +1,25 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, test as plain, type Page } from '@playwright/test'
 import type { PlannedProject } from '../src/screens/planning/made-of.ts'
 import { expectNoBarriers, HELD, sayHeld } from './gallery.ts'
+import { isOnlySlow } from './said.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 // What the tests of a project's overview, a cycle and the roadmap share. It is always Wednesday,
 // December 16, 2026 in them, a quarter to three: the day of the drawings.
+
+/** As Playwright's own, and whatever a page writes into its console fails the test at its end, also
+    after its last step. So does an error in it. A press that was held back is no fault. */
+export const test = plain.extend<{ hasNoErrors: undefined }>({
+  hasNoErrors: [async ({ page }, use) => {
+    const said: string[] = []
+    page.on('console', (message) => {
+      if (!isOnlySlow(message) && !message.text().startsWith(HELD)) said.push(`${message.type()}: ${message.text()}`)
+    })
+    page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+    await use(undefined)
+    expect(said, 'what the page wrote into its console').toEqual([])
+  }, { auto: true }],
+})
 
 const listening = new WeakSet<Page>()
 
