@@ -65,7 +65,7 @@ pub(crate) struct Follow {
     /// Whether `non run` could sign on. If not, this does once it can.
     pub(crate) signed_on: bool,
     /// The name is from the file of a folder, and the owner hasn't said yet that it counts there.
-    /// Until they have, there is no key, and nobody is signed on.
+    /// Until they have, there is no key and no data folder for it, and nobody is signed on.
     #[serde(default)]
     pub(crate) waits_for: Option<InFile>,
     /// How often it says that the program runs, in milliseconds.
@@ -179,8 +179,8 @@ impl Follow {
     }
 
     fn key_after_a_yes(&self, file: &InFile) -> Option<(String, Option<FolderId>)> {
+        // Whichever data folder is there by now: its own yes counts, and its own key.
         let mut client = Client::hurried(named_home()?, PATIENCE);
-        client.folder = self.folder;
         client.sign_in(None, Duration::ZERO).ok()?;
         if file.counts(&mut client, &self.place).ok()? != NameCounts::Yes {
             return None;
