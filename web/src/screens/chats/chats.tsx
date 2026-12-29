@@ -1,0 +1,142 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Button, IconButton } from '../../parts/button.tsx'
+import type { Sending } from '../../parts/drafts.ts'
+import { Refused } from '../../parts/refused.tsx'
+import { toast } from '../../parts/toast.tsx'
+import type { ChatList } from '../../wire/ChatList.ts'
+import type { ChatPlace } from '../../wire/ChatPlace.ts'
+import type { ChatRow } from '../../wire/ChatRow.ts'
+import type { ModelView } from '../../wire/ModelView.ts'
+import type { Tuning } from '../../wire/Tuning.ts'
+import { FindChat } from './find.tsx'
+import { FirstChat } from './first-chat.tsx'
+import type { MoreOfModels } from './not-in-wire.ts'
+import { NewChat } from './pick.tsx'
+import type { ChatAccount } from './words.ts'
+import './chats.css'
+
+export interface ChatsProps {
+  /** All chats, whichever was used last first. */
+  list: ChatList
+  models: readonly ModelView[]
+  accounts: readonly ChatAccount[]
+  more?: MoreOfModels | undefined
+  /** Begins a chat. It begins as usual, and `tuning` is what is changed of that before its first
+      message, as in `onTune`. `null`: nothing. `then` once the server has it. */
+  onNew: (model: ModelView, tuning: Tuning | null, isTab: boolean, then: () => void) => void
+  starting: Sending
+  onSearch: (words: string) => void
+  /** What was found, and for which words. */
+  found: { words: string; list: ChatList }
+  /** Why the server looks for nothing, and for which words it said that. */
+  noSearch?: { words: string; says: string } | undefined
+  /** The chats that stand on the page. */
+  open: ReadonlySet<number>
+  onOpen: (chat: ChatRow, isTab: boolean) => void
+  onSignIn: (place: ChatPlace) => void
+  /** The address of the trash. */
+  trash: string
+  off?: string | undefined
+  /** The tabs of the open chats, and how they stand. For whoever puts several beside each other. */
+  tabs?: ReactNode
+  arrange?: ReactNode
+  /** The open chats. Without one the page offers to begin one. */
+  children?: ReactNode
+}
+
+/** The page of the chats: what is open, finding any other, and a new one. */
+export function Chats(props: ChatsProps) {
+  const { list, models, accounts, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, trash, off, tabs, arrange, children } = props
+  const [shows, setShows] = useState<'new' | 'find' | null>(null)
+  const close = () => { setShows(null) }
+  const goTo = useGoTo(open, shows)
+  const last = list.chats[0]
+  const hasTabs = tabs !== undefined
+  const newButton = () => document.querySelector<HTMLElement>('.chats-head .button-primary')
+  const isNone = open.size === 0
+  const start = (model: ModelView, tuning: Tuning | null, isTab: boolean) => {
+    const there = goTo.theNewOne()
+    onNew(model, tuning, isTab, () => {
+      there()
+      // Something else can be open by now.
+      setShows((now) => (now === 'new' ? null : now))
+    })
+  }
+  return (
+    <div className="chats">
+      <header className="chats-head">
+        <h1 className={hasTabs ? 'unseen' : undefined}>Chats</h1>
+        <div className="chats-tabs">{tabs}</div>
+        <IconButton icon="search" label="All chats" size={34} framed onPress={() => { setShows('find') }} />
+        {arrange}
+        <Button look="primary" icon="plus" off={off} onPress={() => { setShows('new') }}>
+          New chat
+        </Button>
+      </header>
+      {shows !== 'new' && <div className="chats-no"><Refused what="Not started.">{starting.refused}</Refused></div>}
+      {isNone ? (
+        <FirstChat
+          {...{ models, accounts, more, last, off }}
+          isPending={starting.isSaving}
+          onStart={(model) => { start(model, null, false) }}
+          onEvery={() => { setShows('new') }}
+        />
+      ) : (
+        <div className="chats-open">{children}</div>
+      )}
+      {shows === 'new' && (
+        <NewChat
+          {...{ models, accounts, more, last, off, hasTabs, onSignIn }}
+          isPending={starting.isSaving}
+          refused={starting.refused}
+          onStart={start}
+          onClose={close}
+          returnTo={newButton}
+        />
+      )}
+      {shows === 'find' && (
+        <FindChat
+          {...{ onSearch, found, noSearch, models, more, open, hasTabs, trash }}
+          onOpen={(chat, isTab) => {
+            close()
+            goTo.the(chat.id)
+            onOpen(chat, isTab)
+          }}
+          onClose={close}
+        />
+      )}
+    </div>
+  )
+}
+
+/** Leads into the line of a chat that was begun or opened from here, once it is on the page, and
+    takes the focus from nobody: only from the button that led there, or if nothing has it. */
+function useGoTo(open: ReadonlySet<number>, shows: 'new' | 'find' | null) {
+  const to = useRef<{ chat: number } | { not: ReadonlySet<number>; isLeft: boolean } | null>(null)
+  const now = useRef({ open, shows })
+  useEffect(() => {
+    now.current = { open, shows }
+    const goes = to.current
+    if (!goes || shows !== null) return
+    const chat = 'chat' in goes ? goes.chat : [...open].find((id) => !goes.not.has(id))
+    const line = chat === undefined ? null : document.querySelector<HTMLElement>(`[data-chat="${String(chat)}"] .chat-write textarea`)
+    if (!line) return
+    to.current = null
+    const has = document.activeElement
+    const isFree = !has || has === document.body || has.matches('main') || (!('isLeft' in goes && goes.isLeft) && has.closest('.chats-head') !== null)
+    if (isFree) line.focus()
+  })
+  return {
+    the: (chat: number) => { to.current = { chat } },
+    /** To call when a new one is asked for. What it gives is for the moment in which it is there. */
+    theNewOne: () => {
+      const { open: not, shows: from } = now.current
+      return () => { to.current = { not, isLeft: now.current.shows !== from } }
+    },
+  }
+}
+
+/** After a chat went to the trash: it says so, and offers the way back. */
+export function sayTrashed(name: string, onPutBack: () => void) {
+  toast({ text: `“${name}” is in the trash`, icon: 'trash', action: { name: 'Put it back', icon: 'undo', onPress: onPutBack } })
+}
