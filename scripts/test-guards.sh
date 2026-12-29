@@ -36,7 +36,7 @@ fail() {
 new_repo() {
   cases=$((cases + 1))
   repo="$tmp/case$cases/repo"
-  mkdir -p "$repo/scripts" "$repo/docs/mockups" "$repo/crates/core/src" "$repo/web/src"
+  mkdir -p "$repo/scripts" "$repo/docs/mockups" "$repo/crates/core/src" "$repo/web/src" "$repo/online/src"
   cp "$scripts/check-private.sh" "$scripts/check-names.sh" "$repo/scripts/"
   cat >"$repo/docs/mockups/kit.py" <<'KIT'
 AV = {
@@ -48,6 +48,7 @@ THEMES = {"Plum": "plum", "Grey Day": "grey"}
 KIT
   echo "//! Clean." >"$repo/crates/core/src/lib.rs"
   echo "// Clean." >"$repo/web/src/main.tsx"
+  echo "// Clean." >"$repo/online/src/worker.ts"
   git -C "$repo" init -q -b main
   commit "Start"
 }
@@ -550,12 +551,30 @@ names
 expect "a folder of ours in the app is searched" 1 "crates/app/src/gen/a.rs:1:// Wobble"
 expect "and so is what it is called" 1 "crates/app/snork"
 
-for folder in crates web; do
+for folder in crates web online; do
   new_repo
   mv "$repo/$folder" "$repo/elsewhere"
   names
   expect "without $folder/ it can't say that all is well" 2 "Could not search $folder/."
 done
+
+new_repo
+put online/src/worker.ts "// Wobble"
+names
+expect "name in the online copy" 1 "online/src/worker.ts:1:// Wobble"
+
+new_repo
+for folder in node_modules .wrangler; do
+  mkdir -p "$repo/online/$folder/snork"
+  put "online/$folder/snork/a.js" "// Wobble"
+done
+names
+expect "online packages and wrangler state are not ours" 0
+
+new_repo
+put online/wrangler.jsonc 'https://example.workers.dev'
+names
+expect "workers.dev address in online is refused" 1 'online/wrangler.jsonc:1:https://example.workers.dev'
 
 # --- the pre-push hook
 
