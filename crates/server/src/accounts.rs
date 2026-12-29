@@ -1,6 +1,7 @@
 //! The AI accounts: what the window shows of them, their folders, and which one an agent's
 //! program is started on.
 
+use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
@@ -37,6 +38,8 @@ pub(crate) struct Asked {
     // A chat protects its account folder without announcing a removal or
     // throwing away the last reading on the accounts page.
     folders: RwLock<()>,
+    // Only numbered accounts have a folder that can go to the Trash.
+    checking: Mutex<BTreeMap<i64, usize>>,
     /// Held for as long as they are asked.
     last: Mutex<Option<(Instant, Accounts)>>,
     /// While removal holds the lock, the window can still read the last answer.
@@ -63,6 +66,22 @@ impl Asked {
         self.folders.write().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(crate) fn checking_sign_in(&self, id: i64) -> Checking<'_> {
+        *locked(&self.checking).entry(id).or_default() += 1;
+        Checking { asked: self, id }
+    }
+
+    pub(crate) fn wait_for_sign_ins(&self, id: i64, most: Duration) -> bool {
+        let since = Instant::now();
+        while locked(&self.checking).contains_key(&id) {
+            if self.is_over() || since.elapsed() >= most {
+                return false;
+            }
+            thread::sleep(AGAIN);
+        }
+        true
+    }
+
     /// Nobody asks any of them for as long as this is held, because an account goes. What they
     /// said last is forgotten.
     pub(crate) fn alone(&self, which: WhichAccount) -> Alone<'_> {
@@ -79,6 +98,24 @@ impl Asked {
     /// Waits until the last one has.
     pub(crate) fn wait(&self) {
         drop(self.last.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+}
+
+/// Even a program that crashes while checking a sign-in lets its folder go.
+pub(crate) struct Checking<'a> {
+    asked: &'a Asked,
+    id: i64,
+}
+
+impl Drop for Checking<'_> {
+    fn drop(&mut self) {
+        let mut checking = locked(&self.asked.checking);
+        if let Some(count) = checking.get_mut(&self.id) {
+            *count -= 1;
+            if *count == 0 {
+                checking.remove(&self.id);
+            }
+        }
     }
 }
 

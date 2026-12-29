@@ -21,7 +21,7 @@ use crate::accounts::NOT_HERE;
 use crate::desk::Desk;
 use crate::door::App;
 use crate::hooks::as_read;
-use crate::programs::{Places, is_own_folder, name_of, sign_out};
+use crate::programs::{LAST_WORDS, Places, is_own_folder, name_of, sign_out};
 use crate::refusal::Refusal;
 
 /// How long the Mac may take to put a folder into its Trash.
@@ -105,9 +105,15 @@ impl<'a> Leaving<'a> {
     /// Gives back what is left and where, in words. `at_start` is the second time.
     fn go(&self, which: WhichAccount, at_start: bool) -> Option<String> {
         let id = which.id?;
+        // The account is off the list. Only a check that began before that
+        // can still write here. Let other accounts go while it finishes.
+        let quiet = self
+            .app
+            .asked
+            .wait_for_sign_ins(id, self.places.patience + LAST_WORDS);
         // Nobody else is asked anything meanwhile. A program that is still at it could write
         // into the folder that has just gone, and make a new one.
-        let _alone = self.app.asked.alone(which);
+        let _alone = quiet.then(|| self.app.asked.alone(which));
         let all = match self.app.store.removed_accounts() {
             Ok(all) => all,
             Err(error) => {
@@ -128,6 +134,12 @@ impl<'a> Leaving<'a> {
             return Some(why.into());
         };
         let place = as_read(self.places, &path);
+        if !quiet {
+            return Some(format!(
+                "A chat is still checking the sign-in. This account is off the list, but its \
+                 folder is still at {place}. Restart Nonlinear to try again."
+            ));
+        }
         // A disk that is away for a moment has taken nothing away for good.
         if !self.places.accounts.is_dir() {
             return Some(away(&place));

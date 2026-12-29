@@ -1758,6 +1758,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 #[derive(Default, Debug)]
 struct Slow {
     crash: Arc<Crash>,
+    sign_in_at: Option<nonlinear_server::Places>,
     ignores_stop: bool,
     stopping: Arc<AtomicBool>,
     inner: Prepared,
@@ -1766,6 +1767,7 @@ struct Slow {
     asking: AtomicBool,
     models_only: AtomicBool,
     hold_start: AtomicBool,
+    hold_end: Arc<AtomicBool>,
     overlap: AtomicBool,
 }
 
@@ -1801,6 +1803,10 @@ impl TalkWith for Slow {
         Ok(models)
     }
     fn sign_in(&self, account: &nonlinear_core::Account, stop: &AtomicBool) -> SignedIn {
+        self.crash.here("sign_in");
+        if let Some(places) = &self.sign_in_at {
+            return nonlinear_server::look(places, account, stop).signed_in;
+        }
         self.pause(stop);
         self.inner.sign_in(account, stop)
     }
@@ -1824,6 +1830,7 @@ impl TalkWith for Slow {
         Ok(Box::new(TestTalk {
             talk,
             crash: self.crash.clone(),
+            hold_end: self.hold_end.clone(),
             silent: self.ignores_stop.then(|| self.stopping.clone()),
         }))
     }
@@ -2110,6 +2117,140 @@ fn a_slow_sign_in_lets_its_account_go_and_another_chat_start() {
 }
 
 #[test]
+fn a_sign_in_finishes_writing_before_its_folder_goes_to_the_trash() {
+    let (s, slow, id, folder) = checking_sign_in();
+    let other = common::ai::add(&s, "third", AiProgram::Claude.word(), true);
+    let pending = check_in_chat(&s);
+    // A second check of the same account crashes while the first is still at it.
+    slow.crash.once("sign_in");
+    start_one(&s);
+    let take_off = send_without_waiting(&s, &json!({"window":take_off_account(id)}));
+    common::open::until("the list to change", || {
+        s.store.accounts().unwrap().iter().all(|a| a.id != Some(id))
+    });
+    // A different folder can go while this one is still in use.
+    assert_eq!(s.asks(&take_off_account(other)).ok()["left"], Value::Null);
+    fs::write(s.dir.path().join("home/go"), "").unwrap();
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    let left = common::open::got(&mut std::io::BufReader::new(take_off))
+        .0
+        .ok();
+    assert_eq!(left["left"], Value::Null, "{left}");
+    assert!(!folder.exists(), "the sign-in made its folder again");
+    assert!(last_in_trash(&s, &folder));
+    assert!(slow.inner.begun().is_empty());
+}
+
+fn last_in_trash(s: &Open, folder: &std::path::Path) -> bool {
+    let moved = s.dir.path().join("trash").join(folder.file_name().unwrap());
+    moved.join("last").is_file()
+}
+
+fn take_off_account(id: i64) -> Value {
+    json!({"remove_account":{"account":{"program":AiProgram::Claude,"id":id},"moves":[]}})
+}
+
+fn checking_sign_in() -> (Open, Arc<Slow>, i64, std::path::PathBuf) {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut places = common::ai::places(dir.path());
+    let slow = Arc::new(Slow {
+        sign_in_at: Some(places.clone()),
+        ..Slow::default()
+    });
+    // Give the stand-in longer than the server waits for it.
+    places.patience = Duration::from_secs(2);
+    let s = Open::on(dir, CopyKind::Test, |given| {
+        given.talk_with = Some(slow.clone());
+        given.places = Some(places);
+    });
+    s.desk.prepare(nonlinear_server::Answers {
+        trash: Some(s.dir.path().join("trash")),
+        ..Default::default()
+    });
+    fs::create_dir_all(s.dir.path().join("home/.local/bin")).unwrap();
+    let program = AiProgram::Claude.word();
+    common::ai::program(
+        &s,
+        program,
+        &format!(
+            r#"
+        own="$CLAUDE_CONFIG_DIR"
+        if [ "$2" = logout ]; then touch "$own/out"; exit 0; fi
+        if [ -e "$own/out" ]; then echo '{{"loggedIn": false}}'; exit 1; fi
+        touch "$HOME/asking"
+        while [ ! -e "$HOME/go" ]; do sleep 0.05; done
+        mkdir -p "$own"
+        touch "$own/last"
+        {}
+    "#,
+            common::ai::PLAN
+        ),
+    );
+    let id = common::ai::add(&s, "second", program, false);
+    slow.account.store(id, Ordering::SeqCst);
+    let account = s
+        .store
+        .accounts()
+        .unwrap()
+        .into_iter()
+        .find(|a| a.id == Some(id))
+        .unwrap();
+    let folder = common::ai::places(s.dir.path())
+        .accounts
+        .join(account.folder.unwrap());
+    (s, slow, id, folder)
+}
+
+fn check_in_chat(s: &Open) -> std::net::TcpStream {
+    let model = s.asks(&json!({"chats":"models"})).ok()[0]["id"].clone();
+    let pending = send_without_waiting(s, &chats(json!({"new":{"model":model}})));
+    common::open::until("the sign-in", || s.dir.path().join("home/asking").exists());
+    pending
+}
+
+#[test]
+fn a_sign_in_that_never_answers_leaves_the_folder_for_the_next_start() {
+    let (s, slow, id, folder) = checking_sign_in();
+    let pending = check_in_chat(&s);
+    let since = Instant::now();
+    let answer = s.asks(&take_off_account(id)).ok();
+    let took = since.elapsed();
+    fs::write(s.dir.path().join("home/go"), "").unwrap();
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    assert!(took < Duration::from_secs(10), "{took:?}");
+    let left = answer["left"].as_str().unwrap();
+    assert!(
+        left.contains("sign-in") && left.contains("Restart"),
+        "{left}"
+    );
+    assert!(left.contains(folder.file_name().unwrap().to_str().unwrap()));
+    assert!(folder.join("last").exists());
+    assert!(s.store.removed_accounts().unwrap()[0].left.is_some());
+    assert!(slow.inner.begun().is_empty());
+
+    let desk = s.desk.clone();
+    let places = common::ai::places(s.dir.path());
+    let s = Open::at(
+        s.leave(),
+        "data",
+        CopyKind::Test,
+        desk.clone(),
+        desk,
+        |given| {
+            given.places = Some(places);
+        },
+    );
+    common::open::until("the folder to go on the next start", || {
+        last_in_trash(&s, &folder)
+    });
+    assert!(!folder.exists());
+}
+
+#[test]
 fn starting_a_chat_is_no_removal_on_the_accounts_page() {
     let slow = Arc::new(Slow::default());
     let dir = tempfile::TempDir::new().unwrap();
@@ -2336,6 +2477,7 @@ impl Crash {
 struct TestTalk {
     talk: Box<dyn Talk>,
     crash: Arc<Crash>,
+    hold_end: Arc<AtomicBool>,
     silent: Option<Arc<AtomicBool>>,
 }
 
@@ -2357,6 +2499,9 @@ impl Talk for TestTalk {
         self.talk.has_ended()
     }
     fn end(self: Box<Self>) {
+        common::open::until("letting the program end", || {
+            !self.hold_end.load(Ordering::SeqCst)
+        });
         if self.silent.is_some() {
             std::thread::sleep(Duration::from_millis(180));
         }
@@ -2514,6 +2659,61 @@ async fn a_crash_in_one_round_of_the_clock_leaves_it_ticking() {
     until(|| slow.crash.0.lock().unwrap().is_none()).await;
     s.clock.advance(600_000);
     until(|| slow.inner.ended() == [chat]).await;
+}
+
+#[test]
+fn the_clock_saves_another_answer_while_a_stopped_program_is_ending() {
+    let slow = Arc::new(Slow {
+        ignores_stop: true,
+        ..Slow::default()
+    });
+    let s = Open::with(|given| given.talk_with = Some(slow.clone()));
+    slow.inner.prepare(vec![]);
+    let first = run(&s);
+    slow.inner.prepare(vec![]);
+    let other = run(&s);
+    slow.hold_end.store(true, Ordering::SeqCst);
+    let pending = send_without_waiting(&s, &chats(json!({"stop":{"chat":first}})));
+    common::open::until("a stop", || slow.stopping.load(Ordering::SeqCst));
+    slow.inner.reply(first, Heard::Ended(None));
+    slow.inner.reply(other, Heard::Words("one ".into()));
+    slow.inner.reply(other, Heard::Words("two".into()));
+    let saved = || s.store.chat(other, None).unwrap().said[1].words == "one two";
+    let since = Instant::now();
+    common::open::until("the clock to save", || {
+        saved() || since.elapsed() >= Duration::from_secs(2)
+    });
+    let while_ending = saved();
+    slow.hold_end.store(false, Ordering::SeqCst);
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    assert!(while_ending, "the last words waited for the other program");
+}
+
+#[test]
+fn a_stop_takes_no_more_words_after_the_turn_ends() {
+    let slow = Arc::new(Slow {
+        ignores_stop: true,
+        ..Slow::default()
+    });
+    let s = Open::with(|given| given.talk_with = Some(slow.clone()));
+    slow.inner.prepare(vec![]);
+    let chat = run(&s);
+    // The change makes the program end even if it answers Stop.
+    s.asks(&json!({"chats":{"tune":{"chat":chat,"tuning":{},"instructions":"new"}}}))
+        .ok();
+    slow.hold_end.store(true, Ordering::SeqCst);
+    let pending = send_without_waiting(&s, &chats(json!({"stop":{"chat":chat}})));
+    common::open::until("a stop", || slow.stopping.load(Ordering::SeqCst));
+    slow.inner.reply(chat, Heard::Words("last".into()));
+    slow.inner.reply(chat, Heard::TurnEnded);
+    slow.inner.reply(chat, Heard::Words("too late".into()));
+    slow.hold_end.store(false, Ordering::SeqCst);
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    assert_eq!(s.store.chat(chat, None).unwrap().said[1].words, "last");
 }
 
 #[test]

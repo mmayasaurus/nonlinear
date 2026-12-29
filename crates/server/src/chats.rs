@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, TryLockError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -756,10 +756,14 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                         .find(|a| a.program == program && a.id == account)
                         .ok_or(ChatWait::SignIn)
                 };
+                // Mark it before looking. Either removal sees the check,
+                // or the check finds the account gone and asks nothing.
+                let checking = account.map(|id| app.asked.checking_sign_in(id));
                 let found = find()?;
                 if !found.own_key && provider.sign_in(&found, &app.asked.stop) != SignedIn::Plan {
                     return Err(ChatWait::SignIn);
                 }
+                drop(checking);
                 // The account may have gone during sign-in. Keep it from
                 // going between this last look and listing the new program.
                 using_folder = Some(app.asked.using_folder());
@@ -1092,7 +1096,12 @@ fn tick(app: &Arc<App>) {
         .collect();
     for (chat, id, end) in retry {
         let gate = app.talks.gate(chat);
-        let _one = lock(&gate);
+        // Stop may still be ending the program. Try again next round.
+        let _one = match gate.try_lock() {
+            Ok(one) => one,
+            Err(TryLockError::WouldBlock) => continue,
+            Err(TryLockError::Poisoned(error)) => error.into_inner(),
+        };
         if app
             .talks
             .book()
