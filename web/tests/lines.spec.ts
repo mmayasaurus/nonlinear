@@ -529,15 +529,28 @@ test('that is so from the first moment, before a picture has shown it', async ({
   await line(page, 'LIN-61').focus()
   // The menu is there, and before the next picture its line is gone. On a busy Mac that is long.
   const wasOpen = await line(page, 'LIN-61').evaluate(async (one) => {
+    // For some pictures after it got the focus, the list still brings the line back into sight.
+    for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame)
     one.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }))
     for (let i = 0; i < 20; i++) await Promise.resolve()
     const list = one.closest('[role=grid]')
-    if (list) list.scrollTop = 1000
-    return document.querySelector('.pop') !== null
+    if (!list) return false
+    const isOpen = document.querySelector('.pop') !== null
+    // Only for a moment: the focus goes back to the line of the menu, and the list goes along.
+    const isAway = new Promise<void>((done) => {
+      new MutationObserver((_, watch) => {
+        if (!list.querySelector('[data-key="LIN-90"]')) return
+        watch.disconnect()
+        done()
+      }).observe(list, { childList: true, subtree: true, attributes: true })
+    })
+    list.scrollTop = 1000
+    await isAway
+    return isOpen
   })
   expect(wasOpen).toBe(true)
-  await expect(line(page, 'LIN-90')).toBeVisible()
   await expect(pop(page)).toHaveCount(0)
+  await expect(line(page, 'LIN-61')).toBeFocused()
 })
 
 test('what somebody has written stays, and its line comes back into sight', async ({ page }) => {

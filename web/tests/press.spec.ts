@@ -354,21 +354,18 @@ test.describe('after the wheel', () => {
       box.id = 'rolls'
       box.style.cssText = 'position: fixed; right: 0; bottom: 0; width: 100px; height: 100px; overflow: auto'
       box.appendChild(document.createElement('div')).style.height = '2000px'
+      let ends = 0
+      box.addEventListener('scrollend', () => { box.dataset['ends'] = String(++ends) })
     })
     const box = page.locator('#rolls')
-    const ends = (by: number) =>
-      box.evaluate((box, by) => new Promise<void>((done) => {
-        box.addEventListener('scrollend', () => { done() }, { once: true })
-        box.scrollTop += by
-      }), by)
     await pointAt(page, box)
-    const turned = ends(0)
     await page.mouse.wheel(0, 50)
-    await turned
+    await expect(box).toHaveAttribute('data-ends', '1')
     await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
     for (let i = 0; i < 6; i++) {
       await page.clock.runFor(100)
-      await ends(17)
+      await box.evaluate((box) => { box.scrollTop += 17 })
+      await expect(box).toHaveAttribute('data-ends', String(i + 2))
     }
     await pressWhatComesUp(page)
     await expect(pressed(page)).toHaveCount(0)
