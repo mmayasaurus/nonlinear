@@ -1,10 +1,12 @@
 import { LiveCommandMenu } from './command/live.tsx'
+import { crewPages } from './crew/settings-search.ts'
 import { FileScreen } from './files/live-file.tsx'
 import { LiveSearch } from './find/live.tsx'
 import { IssueScreen } from './issue/screen.tsx'
 import { ProjectIssues, TeamIssues } from './issues/screen.tsx'
 import { LiveDrafts } from './new/live-drafts.tsx'
 import { LiveNewIssue, SaysFiled } from './new/live.tsx'
+import { preferencesPages } from './preferences/settings-search.ts'
 import type { Line } from './shell/screen.ts'
 import { LiveShortcuts } from './shortcuts/live.tsx'
 import { UsageScreen } from './usage/live.tsx'
@@ -60,14 +62,16 @@ export const screens: readonly Line[] = [
     place: 'foot',
     icon: 'crew',
     key: 'crew',
-    pages: { crew: 'Crew', accounts: 'AI accounts', hooks: 'Hooks' },
+    settings: true,
+    pages: crewPages,
   },
   {
     address: '/preferences/:page?',
     name: 'Preferences',
     place: 'foot',
     icon: 'display',
-    pages: { general: 'General', look: 'Appearance', backups: 'Backups' },
+    settings: true,
+    pages: preferencesPages,
   },
 
   // Reached from a menu or from another screen. The trash has no entry in the sidebar.
