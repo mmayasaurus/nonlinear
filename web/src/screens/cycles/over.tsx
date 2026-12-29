@@ -1,0 +1,186 @@
+import { useState, type ComponentProps, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { PriorityMark, StatusMark } from '../../icons/marks.tsx'
+import { dayInWords } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import { Empty } from '../../parts/empty.tsx'
+import { Leads } from '../../parts/link.tsx'
+import { useNextLine } from '../../parts/lines.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { number } from '../../parts/number.ts'
+import { Opens } from '../../parts/numbers.tsx'
+import { Title } from '../../parts/title.tsx'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import { Issues } from '../issues/issues.tsx'
+import { statusOf } from '../issues/words.tsx'
+import { Course, TableButton } from '../planning/course.tsx'
+import type { Cycle, Flow } from '../planning/made-of.ts'
+import { Counting, Progress, type OnShow, type OnShowIssues } from '../planning/pieces.tsx'
+import { range } from '../planning/words.ts'
+import { CycleFrame, cycleTabs, nameOf, OneCycle, type CycleHrefs } from './cycle.tsx'
+
+/** A finished cycle in the list of them. */
+export interface PastCycle {
+  cycle: Cycle
+  all: number
+  done: number
+}
+
+export interface CycleOverProps extends CycleHrefs {
+  /** The finished one that shows. `null`: none has ended yet. */
+  cycle: Cycle | null
+  /** All finished ones, the newest first. */
+  past: readonly PastCycle[]
+  cycleHref: (id: number) => string
+  running: Cycle | null
+  next: Cycle | null
+  /** Day by day until its last one. These numbers never change. Nothing while they come. */
+  flow: Flow | null
+  /** What wasn't done and moved on when it ended, and to which cycle. */
+  moved: { to: Cycle; issues: readonly string[]; rows: readonly IssueRow[] }
+  canceled: readonly string[]
+  /** Those that were opened again after its end, and on which day. */
+  reopened: readonly { issue: string; on: string }[]
+  /** The list, as it stands everywhere else, with what was done in it or canceled. */
+  issues: Omit<ComponentProps<typeof Issues>, 'beside' | 'above' | 'off' | 'today'>
+  issueHref: (id: string) => string
+  /** Takes an issue out of the cycle that it moved on to. It gives back what ends with the server's answer. */
+  onTakeOut: (issue: string) => Promise<unknown>
+  today: string
+  onShow: OnShow
+  onShowIssues: OnShowIssues
+  off?: string | undefined
+}
+
+/** The finished cycles: how one of them went, and what moved on. */
+export function CycleOver(props: CycleOverProps) {
+  const { cycle, running, next } = props
+  return (
+    <CycleFrame page="over" tabs={cycleTabs(props, running, next)}>
+      {cycle
+        ? <Inside key={cycle.id} {...props} cycle={cycle} />
+        : <div className="cycle-none"><Empty title="No cycle has ended yet" icon="calendar">After three of them you read here how much you usually finish.</Empty></div>}
+    </CycleFrame>
+  )
+}
+
+function Inside(props: CycleOverProps & { cycle: Cycle }) {
+  const { moved, issues, today, off } = props
+  return (
+    <OneCycle>
+      <Issues
+        {...issues}
+        today={today}
+        {...(off !== undefined && { off })}
+        above={moved.rows.length > 0 && <Moved {...props} />}
+        beside={
+          <div className="cycle-side" role="group" aria-label="About the finished cycles">
+            <How {...props} />
+            <Past {...props} />
+          </div>
+        }
+      />
+    </OneCycle>
+  )
+}
+
+/** So many of a list show at first. */
+const FIRST = 3
+
+/** What wasn't done went on by itself. Each can be taken out again. */
+function Moved({ moved: { to, rows }, issues: { known }, issueHref, onTakeOut, off }: CycleOverProps) {
+  const list = useNextLine()
+  return (
+    <section aria-label={`Moved on to cycle ${String(to.number)}`} className="cycle-moved">
+      <h2><Icon name="cycle" size={18} color="mut" />Moved on to cycle {to.number} <span>{number(rows.length)}</span></h2>
+      <ul ref={list}>
+        {rows.map((row) => (
+          <li key={row.id} data-key={row.id}>
+            <PriorityMark level={row.priority} />
+            <span className="issue-number">{row.id}</span>
+            <StatusMark kind={row.status_kind} name={statusOf(row, known)} />
+            <Leads href={issueHref(row.id)} className="cycle-moved-title"><Title>{row.title}</Title></Leads>
+            <TakeOut id={row.id} onTakeOut={onTakeOut} off={off} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function TakeOut({ id, onTakeOut, off }: { id: string } & Pick<CycleOverProps, 'onTakeOut' | 'off'>) {
+  const [isGoing, setGoing] = useState(false)
+  return (
+    <Button
+      look="text"
+      label={`Take it out again: ${id}`}
+      off={off}
+      isPending={isGoing}
+      onPress={() => {
+        if (isGoing) return
+        setGoing(true)
+        const over = () => { setGoing(false) }
+        onTakeOut(id).then(over, over)
+      }}
+    >
+      Take it out again
+    </Button>
+  )
+}
+
+function How({ cycle, flow, moved, canceled, reopened, today, onShow, onShowIssues, off }: CycleOverProps & { cycle: Cycle }) {
+  const [asTable, setAsTable] = useState(false)
+  const { id, number: n, starts_on, ends_on } = cycle
+  const last = flow?.points.at(-1)
+  const part = (ids: readonly string[], what: string): ReactNode => ids.length > 0 && (
+    <>, <span className="plan-whole"><Opens label={`${number(ids.length)} ${what}: show the issues`} onPress={() => { onShowIssues([...ids], `${what === 'canceled' ? 'Canceled' : 'Moved on'}, cycle ${String(n)}`) }}>{number(ids.length)} {what}</Opens></span></>
+  )
+  return (
+    <section aria-label="How it went">
+      <p className="plan-quiet">{range(starts_on, ends_on, today)}</p>
+      <h2><Words>{nameOf(cycle)}</Words></h2>
+      {!flow ? <Counting off={off} /> : !last || last.all.issues === 0 ? <p className="cycle-says">Nothing was in it.</p> : (
+        <>
+          <div className="cycle-sum">
+            <p>
+              <Opens label={`${number(last.done.issues)} of ${number(last.all.issues)} done: show the issues`} off={off} onPress={() => { onShow({ cycle: id }, 'all', ends_on) }}><strong>{number(last.done.issues)} of {number(last.all.issues)} done</strong></Opens>
+              {part(moved.issues, 'moved on')}{part(canceled, 'canceled')}
+            </p>
+            <TableButton asTable={asTable} onChange={setAsTable} />
+          </div>
+          <Course label={`Issues of cycle ${String(n)}, day by day`} today={today} flow={flow} asTable={asTable} height={168} onPick={(day, which) => { onShow({ cycle: id }, which, day) }} off={off} />
+        </>
+      )}
+      {reopened.length > 0 && (
+        <p className="cycle-says cycle-again plan-quiet">
+          <Words>{`${reopened.slice(0, FIRST).map(({ issue, on }) => `${issue} was opened again on ${dayInWords(on, today, 'plain')}.`).join(' ')}${reopened.length > FIRST ? ` So were ${number(reopened.length - FIRST)} more.` : ''} The numbers of a finished cycle stay as they were.`}</Words>
+        </p>
+      )}
+    </section>
+  )
+}
+
+function Past({ cycle, past, cycleHref }: CycleOverProps & { cycle: Cycle }) {
+  const [isAll, setAll] = useState(false)
+  const at = past.findIndex((one) => one.cycle.id === cycle.id)
+  // The one that shows always stands in the list.
+  const shown = isAll || at >= FIRST ? past : past.slice(0, FIRST)
+  const rest = past.length - shown.length
+  return (
+    <section aria-label="Finished cycles" className="cycle-part">
+      <h3>Finished cycles</h3>
+      <ul className="cycle-past">
+        {shown.map(({ cycle: one, all, done }) => (
+          <li key={one.id}>
+            <Leads href={cycleHref(one.id)} className="cycle-past-one" current={one.id === cycle.id}>
+              <strong>Cycle {one.number}</strong><span className="unseen">: </span>
+              <Progress done={done} all={all} />
+              <span className="cycle-past-count">{number(done)} of {number(all)}<span className="unseen"> done</span></span>
+            </Leads>
+          </li>
+        ))}
+      </ul>
+      {(rest > 0 || isAll) && <Button look="text" again onPress={() => { setAll(!isAll) }}>{isAll ? 'Show fewer' : `Show ${number(rest)} more`}</Button>}
+    </section>
+  )
+}

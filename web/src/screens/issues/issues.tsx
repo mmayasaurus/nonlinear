@@ -46,6 +46,8 @@ interface IssuesProps extends Omit<RowsLook, 'show' | 'words'> {
   onOpenColumns?: ((open: OpenColumns) => void) | undefined
   /** At the right edge, beside the issues: the strip with an agent's work. */
   beside?: ReactNode
+  /** Above the issues, where they are: what moved on from a finished cycle. */
+  above?: ReactNode
   /** Instead of the list or the board, if the place has no issue at all: an `Empty`. */
   empty: ReactNode
   /** Opens the big search, with what was typed in the one inside this view. */
@@ -60,7 +62,7 @@ const OWN = 1_000
 /** The issues of a project, of a team or of everything: the bar with the ways to look at
     them, what is filtered, the list or the board, and the bar for several at once. */
 export function Issues(props: IssuesProps) {
-  const { label, rows, view, usual, kept, known, today, showsProject, movedOn, off, beside, empty } = props
+  const { label, rows, view, usual, kept, known, today, showsProject, movedOn, off, beside, above, empty } = props
   const { onMove, onCopy } = props
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
@@ -279,6 +281,7 @@ export function Issues(props: IssuesProps) {
         )}
         <div className="issues-beside">
           <div className="issues-place" ref={place}>
+            {above}
             {instead ? (
               <div className="issues-empty">{instead}</div>
             ) : isBoard ? (

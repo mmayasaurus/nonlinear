@@ -5,6 +5,10 @@
   .cycle .issues-strip {
     flex-basis: 372px;
     position: relative;
+
+    @container screen (max-width: 1000px) {
+      flex-basis: 292px;
+    }
   }
   .cycle-one {
     display: contents;
@@ -60,6 +64,139 @@
       }
     }
   }
+  .cycle-none {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 150px 40px 24px;
+    overflow: auto;
+
+    @container screen (max-width: 860px) {
+      padding-top: 84px;
+    }
+  }
+
+  /* What moved on. It stands above the list, with a place of its own to scroll if it is much. */
+  .cycle-moved {
+    flex: none;
+    max-height: 45%;
+    overflow: auto;
+    border-bottom: 1px solid var(--line);
+
+    h2 {
+      position: sticky;
+      z-index: 1;
+      top: 0;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-height: 36px;
+      padding: 0 18px;
+      background: var(--well);
+      --ko: var(--well);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+
+      > span {
+        color: var(--mut);
+        font-weight: 400;
+      }
+    }
+    li {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 40px;
+      padding: 0 18px;
+
+      & + li {
+        border-top: 1px solid var(--line);
+      }
+      &:focus-visible {
+        outline-offset: -2px;
+      }
+      > .mark {
+        flex: none;
+      }
+    }
+    .button {
+      flex: none;
+    }
+  }
+  .cycle-moved-title {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    min-height: 32px;
+    border-radius: 4px;
+    font-weight: 500;
+
+    &[data-hovered] {
+      text-decoration: underline;
+    }
+  }
+
+  .cycle-part {
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+
+    h3 {
+      margin-bottom: 9px;
+      font-size: 15px;
+    }
+  }
+  .cycle-days {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+  }
+  .cycle-to {
+    color: var(--mut);
+  }
+  .cycle-note {
+    margin-top: 8px;
+    line-height: 1.5;
+  }
+  .cycle-side .cycle-large {
+    font-size: 15px;
+  }
+  .cycle-past-one {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 38px;
+    border-radius: 7px;
+
+    strong {
+      flex: none;
+      min-width: 62px;
+      font-weight: 600;
+    }
+    /* The ground goes 10 pixels past the words on both sides, and takes no room for it. */
+    &[data-hovered] {
+      background: var(--well);
+      box-shadow: -10px 0 0 var(--well), 10px 0 0 var(--well);
+    }
+    &[data-current] {
+      background: var(--sel);
+      box-shadow: -10px 0 0 var(--sel), 10px 0 0 var(--sel);
+    }
+  }
+  .cycle-past-count {
+    flex: none;
+    min-width: 58px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  .cycle-past + .button {
+    margin-top: 8px;
+  }
+
   .cycle-short-head {
     display: flex;
     align-items: baseline;
@@ -133,6 +270,11 @@
 
     p {
       font-size: 15px;
+
+      /* Its numbers can stand below each other here, each with its place to press. */
+      @container screen (max-width: 1000px) {
+        line-height: 27px;
+      }
     }
   }
   .cycle-says {

@@ -7,8 +7,9 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 /** What is counted: `Scope` of the core. */
 export type Scope = { project: number } | { milestone: number } | { cycle: number } | { initiative: number }
 
-/** Which of the issues on a day. `not_begun`: what is in it, and neither begun nor done. */
-export type Which = 'all' | 'begun' | 'done' | 'not_begun'
+/** Which of the issues on a day. `not_begun`: what is in it, and neither begun nor done. `open`: what
+    isn't done, begun or not. The plan of the core has the first three. */
+export type Which = 'all' | 'begun' | 'done' | 'not_begun' | 'open'
 
 export interface Sum {
   issues: number

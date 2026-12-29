@@ -19,7 +19,15 @@ import { useNarrow } from '../usage/narrow.ts'
 import '../panes/panes.css'
 import './cycles.css'
 
-export interface CycleNowProps {
+/** Where the pages of the cycles are. */
+export interface CycleHrefs {
+  nowHref: string
+  /** Each of the two is a tab as soon as there is such a page. */
+  nextHref?: string | undefined
+  finishedHref?: string | undefined
+}
+
+export interface CycleNowProps extends CycleHrefs {
   /** The one that runs. */
   cycle: Cycle
   /** Day by day, from its first day until now. Nothing while the numbers come. */
@@ -30,12 +38,8 @@ export interface CycleNowProps {
   next: { cycle: Cycle; planned: number } | null
   /** The least and the most that were done in one of the last three. `null`: not known yet. */
   usual: readonly [number, number] | null
-  nowHref: string
-  /** Each of the two is a tab as soon as there is such a page. */
-  nextHref?: string | undefined
-  finishedHref?: string | undefined
   /** The list, as it stands everywhere else, with the issues of this cycle. */
-  issues: Omit<ComponentProps<typeof Issues>, 'beside' | 'off' | 'today'>
+  issues: Omit<ComponentProps<typeof Issues>, 'beside' | 'above' | 'off' | 'today'>
   /** Like "2026-12-26": the day that it is for the whole workspace, and not that of the Mac. */
   today: string
   onShow: OnShow
@@ -45,19 +49,20 @@ export interface CycleNowProps {
 
 /** The two weeks that run now: their issues, how it is going, and what comes after them. */
 export function CycleNow(props: CycleNowProps) {
-  const { cycle, next, nowHref, nextHref, finishedHref } = props
+  const { cycle, next } = props
   return (
-    <CycleFrame
-      page="now"
-      tabs={[
-        { id: 'now', name: `Cycle ${String(cycle.number)}, now`, href: nowHref },
-        ...(next && nextHref !== undefined ? [{ id: 'next', name: `Cycle ${String(next.cycle.number)}, next`, href: nextHref }] : []),
-        ...(finishedHref === undefined ? [] : [{ id: 'over', name: 'Finished', href: finishedHref }]),
-      ]}
-    >
+    <CycleFrame page="now" tabs={cycleTabs(props, cycle, next?.cycle ?? null)}>
       <Inside key={cycle.id} {...props} />
     </CycleFrame>
   )
+}
+
+export function cycleTabs({ nowHref, nextHref, finishedHref }: CycleHrefs, now: Cycle | null, next: Cycle | null): PageTab[] {
+  return [
+    ...(now ? [{ id: 'now', name: `Cycle ${String(now.number)}, now`, href: nowHref }] : []),
+    ...(next && nextHref !== undefined ? [{ id: 'next', name: `Cycle ${String(next.number)}, next`, href: nextHref }] : []),
+    ...(finishedHref === undefined ? [] : [{ id: 'over', name: 'Finished', href: finishedHref }]),
+  ]
 }
 
 /** What the running cycle, the next one and the finished ones have around them. */
@@ -136,7 +141,7 @@ function insteadOf(flow: Flow | null, off: string | undefined): ReactNode {
   return <p className="cycle-says">{was ? 'Nothing is in it any more.' : 'Nothing is in it yet. Give an issue this cycle, and it shows here day by day.'}</p>
 }
 
-const nameOf = ({ name, number: n }: Cycle) => name ?? `Cycle ${String(n)}`
+export const nameOf = ({ name, number: n }: Cycle) => name ?? `Cycle ${String(n)}`
 
 function Now({ cycle, flow, came, today, onShow, onShowIssues, off }: CycleNowProps) {
   const [asTable, setAsTable] = useState(false)

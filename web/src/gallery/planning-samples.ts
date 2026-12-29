@@ -120,12 +120,39 @@ export const came: Came = { at_start: from(17, 60), later: issues(17, 35, 36), i
 export const firstDay: Flow = { points: [point(0, [10, 0, 0])], begun_known_from: null, emptied: 0 }
 
 const IN_IT = [21, 14, 15, 12, 6, 17, 35, 36]
-const done = madeUp.filter(({ status_kind }) => status_kind === 'done')
+const finishedRows = madeUp.filter(({ status_kind }) => status_kind === 'done')
 /** Eight that are open, and twelve that are done. */
 export const inCycle: IssueRow[] = [
   ...IN_IT.flatMap((n) => madeUp.find(({ id }) => id === `TST-${String(n)}`) ?? []),
-  ...Array.from({ length: 12 }, (_, i) => done[i % done.length]).flatMap((one, i) => (one ? [{ ...one, id: `TST-${String(60 + i)}`, title: i < done.length ? one.title : `${one.title}, once more` }] : [])),
+  ...Array.from({ length: 12 }, (_, i) => finishedRows[i % finishedRows.length]).flatMap((one, i) => (one ? [{ ...one, id: `TST-${String(60 + i)}`, title: i < finishedRows.length ? one.title : `${one.title}, once more` }] : [])),
 ]
+
+/** Made-up issues that only stand in a cycle: nobody has them, and nothing is wrong with them. */
+const plain = (kind: IssueRow['status_kind'], first: number, titles: readonly string[]): IssueRow[] => {
+  const like = madeUp.find(({ status_kind }) => status_kind === kind) ?? madeUp[0]
+  const status = { backlog: 2, todo: 3, done: 7, canceled: 8 }[kind as 'todo']
+  return titles.flatMap((title, i) => like ? [{ ...like, id: `TST-${String(first + i)}`, title, status, status_kind: kind, claim: null, flags: [], due_on: null, priority: ([2, 2, 3, 3, 3, 4] as const)[i % 6] ?? 3 }] : [])
+}
+export const plannedRows: IssueRow[] = [
+  ...plain('todo', 40, [
+    'Undo a whole day at once', 'Fetch pictures again that didn’t arrive', 'Say who is touched by an undo', 'Show an undo in the history', 'Drag a card between columns with the keyboard', 'Move between cards with the arrow keys',
+    'Show pull request checks on the card', 'Answer a question from the lock screen', 'Look for duplicates before filing a new issue', 'A calendar that shows due dates and night shifts', 'Say when the last copy was made', 'Show who has an issue in the search',
+  ]),
+  ...plain('backlog', 52, ['Keep the place in a long list', 'Shorter names for long branches', 'Say how old a copy is', 'Two windows side by side']),
+]
+const WAS = [[16, 2, 0], [16, 4, 1], [17, 4, 3], [17, 5, 3], [17, 5, 4], [17, 5, 5], [17, 5, 5], [18, 5, 6], [18, 6, 7], [19, 6, 8], [19, 5, 10], [19, 5, 12], [19, 4, 13], [19, 4, 14]] as const
+export const overFlow: Flow = { points: WAS.map((one, i) => point(i - 23, one)), begun_known_from: null, emptied: 0 }
+export const over: Cycle = { id: 6, team: 'TST', number: 6, name: 'One agent for each issue', note: '', starts_on: dayFrom(-23), ends_on: dayFrom(-10), state: 'over' }
+export const movedRows: IssueRow[] = [15, 12, 17, 36].flatMap((n) => madeUp.find(({ id }) => id === `TST-${String(n)}`) ?? [])
+export const overRows: IssueRow[] = [
+  ...plain('done', 70, [
+    'Keep a draft when the window closes', 'End a claim with a handoff', 'Keep a claim while files change', 'Draw a mark for each priority', 'Say who has an issue on the board', 'One line for each change in the history', 'Keep the last 30 copies',
+    'Type a day instead of picking it', 'Sort a column by age', 'Ask before a team goes', 'Say when somebody else has it', 'Notes stay with the issue', 'Show what an agent is at', 'Free an issue after a quiet while',
+  ]),
+  ...plain('canceled', 84, ['Two agents for one issue']),
+]
+const PAST = [[6, 14, 19], [5, 9, 17], [4, 12, 15], [3, 10, 12], [2, 7, 13], [1, 4, 8]] as const
+export const past = PAST.map(([n, done, all]) => ({ cycle: { ...over, id: n, number: n, ...(n !== 6 && { name: null }) }, done, all }))
 
 const goal = (id: number, name: string, about: string, due: [string, Initiative['due_by']], projects: number[], more: Partial<Initiative> = {}): Initiative => ({
   id, name, goal: about, color: 'acc', state: 'running', priority: 0, labels: [], due_on: due[0], due_by: due[1], parent: null, position: id, said: null, projects, ...more,

@@ -1,0 +1,134 @@
+import { expect, test, type Page } from '@playwright/test'
+import { selectAll } from './keys.ts'
+import { button, called, enter, expectGood, looks, open, others } from './planning.ts'
+
+// The cycle that comes next, and those that are finished.
+
+for (const look of looks) {
+  test(`${look.theme}, ${look.mode}, ${String(look.size.width)} wide: every state can be read, and fits`, async ({ page }) => {
+    test.slow()
+    await expectGood(page, look, ['CycleNext', 'CycleNextAlone', 'CycleOver', 'CycleOverNone'])
+  })
+}
+
+const planned = (page: Page) => page.getByRole('region', { name: 'What is planned' })
+const how = (page: Page) => page.getByRole('region', { name: 'How it went' })
+const moved = (page: Page) => page.getByRole('region', { name: 'Moved on to cycle 7' })
+const past = (page: Page) => page.getByRole('region', { name: 'Finished cycles' })
+
+test('the next cycle says how much is planned, and what will come on top', async ({ page }) => {
+  await open(page, 'CycleNext')
+  await expect(page.getByRole('navigation', { name: 'Cycles' }).getByRole('link', { name: 'Cycle 8, next' })).toHaveAttribute('aria-current', 'page')
+  await expect(planned(page)).toContainText('December 21 to January 3')
+  await expect(planned(page).getByRole('heading')).toHaveText('Undo, and the board by keyboard')
+  await expect(planned(page)).toContainText('16 are planned. You usually finish 9 to 14.')
+  await expect(planned(page).getByRole('img')).toHaveAccessibleName('16 planned. Usually 9 to 14 are finished.')
+  await expect(planned(page)).toContainText('8 issues of cycle 7 are still open. What isn’t done on Sunday comes on top.')
+  await expect(page.locator('.issue-group')).toHaveText([/To do\s*12/, /Backlog\s*4/])
+  await expect(page.getByText('Cycle 7 then ends today, and its open issues come along.')).toBeVisible()
+  await enter(page, '8 issues of cycle 7 still open: show the issues')
+  await enter(page, 'Begin it now…')
+  expect(await called(page)).toEqual(['onShow cycle 7 open now', 'onBegin'])
+})
+
+test('its two days are one change, and it never begins before the other one ends', async ({ page }) => {
+  await open(page, 'CycleNext')
+  await enter(page, 'Last day: January 3')
+  await expect(page.getByRole('menuitemradio', { name: /No end yet/ })).toHaveCount(0)
+  await page.keyboard.type('Jan 10')
+  await page.keyboard.press('Enter')
+  expect(await called(page)).toEqual(['onDays 2026-12-21 to 2027-01-10 from 2026-12-21 to 2027-01-03'])
+  await expect(button(page, 'Last day: January 10')).toBeFocused()
+
+  await enter(page, 'First day: December 21')
+  await page.keyboard.type('Dec 18 2026')
+  await expect(page.getByText('That isn’t a day.')).toBeVisible()
+  await page.keyboard.press('Enter')
+  expect(await called(page)).toHaveLength(1)
+  // One that begins after its end takes the end along, and stays as long as it was.
+  await page.keyboard.press(selectAll)
+  await page.keyboard.type('Jan 18 2027')
+  await page.keyboard.press('Enter')
+  expect((await called(page))[1]).toBe('onDays 2027-01-18 to 2027-02-07 from 2026-12-21 to 2027-01-10')
+})
+
+test('when nothing runs, only what is planned stands there', async ({ page }) => {
+  await open(page, 'CycleNextAlone')
+  await expect(planned(page)).toContainText('Nothing is planned yet. How many you usually finish isn’t known yet.')
+  await expect(planned(page)).not.toContainText('comes on top')
+  await expect(page.getByRole('region', { name: 'Begin it now' })).toHaveText('Begin it now…')
+})
+
+test('a finished cycle says how it went, with numbers that open their issues', async ({ page }) => {
+  // So high that all of the list is drawn.
+  await page.setViewportSize({ width: 1440, height: 1300 })
+  await open(page, 'CycleOver')
+  await expect(how(page)).toContainText('November 23 to December 6')
+  await expect(how(page).locator('.cycle-sum p')).toHaveText('14 of 19 done, 4 moved on, 1 canceled')
+  await expect(page.locator('.graph-name')).toHaveText(['19 in all', '4 begun', '14 done'])
+  await expect(how(page)).toContainText('TST-70 was opened again on December 9. The numbers of a finished cycle stay as they were.')
+  await enter(page, '14 of 19 done: show the issues')
+  await enter(page, '4 moved on: show the issues')
+  await enter(page, '1 canceled: show the issues')
+  expect(await called(page)).toEqual(['onShow cycle 6 all 2026-12-06', 'onShowIssues Moved on, cycle 6: TST-15, TST-12, TST-17, TST-36', 'onShowIssues Canceled, cycle 6: TST-84'])
+  await expect(page.locator('.issue-group')).toHaveText([/Done\s*14/, /Canceled\s*1/])
+})
+
+test('what moved on can be taken out again, once each, and the next line has the focus', async ({ page }) => {
+  await open(page, 'CycleOver')
+  await expect(moved(page).getByRole('listitem')).toHaveCount(4)
+  await expect(moved(page).getByRole('link', { name: 'Waiting on you inbox' })).toHaveAttribute('href', '#TST-15')
+  await button(page, 'Take it out again: TST-12').focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(moved(page).getByRole('listitem')).toHaveCount(3)
+  await expect(moved(page).getByRole('listitem').filter({ hasText: 'TST-17' })).toBeFocused()
+  expect(await called(page)).toEqual(['onTakeOut TST-12'])
+  // What it was in the finished cycle stays.
+  await expect(how(page).locator('.cycle-sum p')).toHaveText('14 of 19 done, 4 moved on, 1 canceled')
+})
+
+test('after a no it stays where it is, and can be taken out again', async ({ page }) => {
+  await open(page, 'CycleOver', { answers: 'no' })
+  await enter(page, 'Take it out again: TST-15')
+  await expect.poll(async () => {
+    await page.keyboard.press('Enter')
+    return (await called(page)).length
+  }).toBeGreaterThan(1)
+  await expect(moved(page).getByRole('listitem')).toHaveCount(4)
+})
+
+test('when the last one is taken out by somebody else, the page keeps the focus', async ({ page }) => {
+  await open(page, 'CycleOver')
+  await button(page, 'Take it out again: TST-15').focus()
+  await others(page, { moved: { to: { id: 7, team: 'TST', number: 7, name: null, note: '', starts_on: '2026-12-07', ends_on: '2026-12-20', state: 'running' }, issues: ['TST-15'], rows: [] } })
+  await expect(moved(page)).toHaveCount(0)
+  await expect(page.locator('main')).toBeFocused()
+})
+
+test('the finished ones stand below each other, three at first, and lead to theirs', async ({ page }) => {
+  await open(page, 'CycleOver')
+  await expect(past(page).getByRole('link')).toHaveCount(3)
+  await expect(past(page).getByRole('link', { name: /^Cycle 6 ?: 14 of 19 done$/ })).toHaveAttribute('aria-current', 'page')
+  await enter(page, 'Show 3 more')
+  await expect(past(page).getByRole('link')).toHaveCount(6)
+  await expect(button(page, 'Show fewer')).toBeFocused()
+  await expect(past(page).getByRole('link', { name: /^Cycle 5 ?: 9 of 17 done$/ })).toHaveAttribute('href', '#cycle-5')
+})
+
+test('while Nonlinear doesn’t answer nothing changes', async ({ page }) => {
+  await open(page, 'CycleOver', { off: '1' })
+  await enter(page, 'Take it out again: TST-15')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await open(page, 'CycleNext', { off: '1' })
+  await enter(page, 'Begin it now…')
+  await enter(page, 'First day: December 21')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await called(page)).toEqual([])
+})
+
+test('before any cycle has ended it says what will stand there', async ({ page }) => {
+  await open(page, 'CycleOverNone')
+  await expect(page.getByRole('heading', { name: 'No cycle has ended yet' })).toBeVisible()
+  await expect(page.getByText('After three of them you read here how much you usually finish.')).toBeVisible()
+})

@@ -4,6 +4,8 @@ import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { Toasts } from '../parts/toast.tsx'
 import { CycleNow } from '../screens/cycles/cycle.tsx'
+import { CycleNext } from '../screens/cycles/next.tsx'
+import { CycleOver } from '../screens/cycles/over.tsx'
 import { Roadmap } from '../screens/initiatives/roadmap.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
 import type { PlannedProject, Scope } from '../screens/planning/made-of.ts'
@@ -16,7 +18,7 @@ import { usualLook, useLook } from '../theme/look.ts'
 import { called } from './called.ts'
 import { known, today } from './made-up.ts'
 import { NamesPage } from './part.tsx'
-import { after, came, claims, code, crew, cycleFlow, draft, firstDay, growing, inCycle, initiatives, issues as some, late, looks, more, out, partlyKnown, phone, projectFlow, projectPace, running, since, update, waiting, young } from './planning-samples.ts'
+import { after, came, claims, code, crew, cycleFlow, dayFrom, draft, firstDay, growing, inCycle, initiatives, issues as some, late, looks, more, movedRows, out, over, overFlow, overRows, partlyKnown, past, phone, plannedRows, projectFlow, projectPace, running, since, update, waiting, young } from './planning-samples.ts'
 import './usage.css'
 
 // A project's overview, a cycle and the roadmap, with made-up planning.
@@ -192,24 +194,61 @@ type CycleGiven = Pick<CycleProps, 'today' | 'cycle' | 'flow' | 'came' | 'next' 
 const usual: View = { ...usualView, finished: 'all' }
 const movedOn = new Map([['TST-15', 3], ['TST-12', 1]])
 
+/** What the list of every cycle is given. */
+function useList(rows: CycleProps['issues']['rows'], empty: ReactNode): CycleProps['issues'] {
+  const [view, setView] = useState<View>({ ...usual, layout: from.get('layout') === 'board' ? 'board' : 'list' })
+  return {
+    label: 'Issues of this cycle', kept: 'Kept for this team', rows, known, view, onView: setView, usual, empty,
+    onOpen: (id) => { called('onOpen', id) },
+    onEdit: (edits) => { called('onEdit', JSON.stringify(edits)) },
+    onTrash: (ids) => { called('onTrash', ids.join(', ')) },
+    onSearchEverything: (typed) => { called('onSearchEverything', typed) },
+  }
+}
+const cycleHrefs = { nowHref: '#now', nextHref: '#next', finishedHref: '#finished' }
+
 function OneCycle(first: Partial<CycleGiven> & { alone?: boolean }) {
   const { alone, ...some } = first
   const [{ rows, ...given }] = useOthers<CycleGiven>({ today, cycle: running, flow: cycleFlow, came, next: { cycle: after, planned: 16 }, usual: [9, 14], rows: inCycle, ...some })
-  const [view, setView] = useState<View>({ ...usual, layout: from.get('layout') === 'board' ? 'board' : 'list' })
+  const list = useList(rows, <Empty title="Nothing is in this cycle yet" icon="cycle" />)
+  return <CycleNow {...given} {...(alone ? { nowHref: '#now' } : cycleHrefs)} {...{ onShow, onShowIssues, off }} issues={{ ...list, movedOn }} />
+}
+
+type NextGiven = Pick<Parameters<typeof CycleNext>[0], 'today' | 'cycle' | 'running' | 'usual'> & { rows: CycleProps['issues']['rows'] }
+
+function OneNext(first: Partial<NextGiven>) {
+  const [{ rows, ...given }, change] = useOthers<NextGiven>({ today, cycle: { ...after, name: 'Undo, and the board by keyboard' }, running: { cycle: running, open: 8 }, usual: [9, 14], rows: plannedRows, ...first })
+  const list = useList(rows, <Empty title="Nothing is planned yet" icon="cycle" />)
+  const both = ({ starts_on, ends_on }: { starts_on: string; ends_on: string }) => `${starts_on} to ${ends_on}`
   return (
-    <CycleNow
+    <CycleNext
       {...given}
-      nowHref="#now"
-      {...(!alone && { nextHref: '#next', finishedHref: '#finished' })}
-      {...{ onShow, onShowIssues, off }}
-      issues={{
-        label: 'Issues of this cycle', kept: 'Kept for this team', rows, known, view, onView: setView, usual, movedOn,
-        empty: <Empty title="Nothing is in this cycle yet" icon="cycle" />,
-        onOpen: (id) => { called('onOpen', id) },
-        onEdit: (edits) => { called('onEdit', JSON.stringify(edits)) },
-        onTrash: (ids) => { called('onTrash', ids.join(', ')) },
-        onSearchEverything: (typed) => { called('onSearchEverything', typed) },
-      }}
+      {...cycleHrefs}
+      {...{ onShow, off }}
+      issues={list}
+      onDays={(to, was) => { called('onDays', both(to), 'from', both(was)); return answer(() => { change({ cycle: { ...given.cycle, ...to } }) }) }}
+      onBegin={() => { called('onBegin') }}
+    />
+  )
+}
+
+type OverProps = Parameters<typeof CycleOver>[0]
+type OverGiven = Pick<OverProps, 'today' | 'cycle' | 'past' | 'flow' | 'moved' | 'canceled' | 'reopened'>
+
+function OneOver(first: Partial<OverGiven>) {
+  const [given, change] = useOthers<OverGiven>({
+    today, cycle: over, past, flow: overFlow, moved: { to: running, issues: movedRows.map(({ id }) => id), rows: movedRows }, canceled: some(1, 84), reopened: [{ issue: 'TST-70', on: dayFrom(-7) }], ...first,
+  })
+  return (
+    <CycleOver
+      {...given}
+      {...cycleHrefs}
+      {...{ running, onShow, onShowIssues, off }}
+      next={after}
+      issues={useList(overRows, <Empty title="Nothing was done in it" icon="cycle" />)}
+      cycleHref={(id) => `#cycle-${String(id)}`}
+      issueHref={(id) => `#${id}`}
+      onTakeOut={(id) => { called('onTakeOut', id); return answer(() => { change({ moved: { ...given.moved, rows: given.moved.rows.filter((one) => one.id !== id) } }) }) }}
     />
   )
 }
@@ -234,6 +273,11 @@ const states: Record<string, () => ReactNode> = {
   CycleNowFirst: () => <OneCycle cycle={{ ...running, starts_on: today }} flow={firstDay} came={{ at_start: [], later: some(10, 1), in_the_break: [] }} />,
   CycleNowEmpty: () => <OneCycle rows={[]} next={null} flow={{ points: [], begun_known_from: null, emptied: 0 }} />,
   CycleNowComes: () => <OneCycle flow={null} />,
+  CycleNext: () => <OneNext />,
+  // Nothing runs, and nobody knows yet what is usual.
+  CycleNextAlone: () => <OneNext running={null} usual={null} rows={[]} />,
+  CycleOver: () => <OneOver />,
+  CycleOverNone: () => <OneOver cycle={null} past={[]} />,
   Roadmap: () => <OneRoadmap />,
   RoadmapNone: () => <OneRoadmap initiatives={[]} ways={['list']} />,
   RoadmapDeep: () => (
