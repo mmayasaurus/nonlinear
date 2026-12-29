@@ -54,6 +54,7 @@ export interface IssueProps {
   onComment: (text: string, then: () => void) => void
   proof: (file: AttachmentView) => ProofState
   onFetch: (file: AttachmentView) => void
+  onOpen: (file: AttachmentView, url: string) => void
 }
 
 /** One issue: what it is, who has it, what "done" means, and below that its talk. */
@@ -212,7 +213,7 @@ function WhoHasIt({ issue, crew, around: { to } }: { issue: IssueView; crew: Fac
 // ---------- Talk and history ----------
 
 /** What was said and done, the newest at the end, where one writes. */
-function Talk({ around, issue, history, isMore = false, crew, proof, onFetch }: IssueProps) {
+function Talk({ around, issue, history, isMore = false, crew, proof, onFetch, onOpen }: IssueProps) {
   const all = whatHappened(issue, history).flatMap((day) => day.all)
   const mine = around.waits.filter((one) => one.issue === issue.id && one.is === 'comment')
   const lines = useNextLine()
@@ -224,7 +225,7 @@ function Talk({ around, issue, history, isMore = false, crew, proof, onFetch }: 
       <ol ref={lines}>
         {all.map((one) => (
           <li key={one.key} data-key={one.key} data-mine={(one.is === 'comment' && one.by === 'owner') || undefined}>
-            <Entry one={one} crew={crew} around={around} proof={proof} onFetch={onFetch} />
+            <Entry one={one} crew={crew} around={around} proof={proof} onFetch={onFetch} onOpen={onOpen} />
           </li>
         ))}
         {mine.map((one) => (
@@ -250,11 +251,11 @@ function Talk({ around, issue, history, isMore = false, crew, proof, onFetch }: 
     word for it. */
 const You = () => <span className="unseen">You: </span>
 
-function Entry({ one, crew, around, proof, onFetch }: { one: Happened; crew: Faces } & Pick<IssueProps, 'around' | 'proof' | 'onFetch'>) {
+function Entry({ one, crew, around, proof, onFetch, onOpen }: { one: Happened; crew: Faces } & Pick<IssueProps, 'around' | 'proof' | 'onFetch' | 'onOpen'>) {
   const { at, by } = one
   const face = (size: number) => <Face name={by} crew={crew} owner={around.owner} size={size} />
   if (one.is === 'change') {
-    return <div className="did">{face(26)}<span><Words>{one.says}</Words></span><When at={at} /></div>
+    return <div className="did">{face(26)}<span><Words>{one.says}</Words>{one.outside && <FromOutside />}</span><When at={at} /></div>
   }
   const said = (more: string | null, inner: ReactNode, isOutside = false) => (
     <div className="said">
@@ -295,7 +296,7 @@ function Entry({ one, crew, around, proof, onFetch }: { one: Happened; crew: Fac
     ))
   }
   const { body, attachment, outside, kind } = one.comment
-  const file = attachment && <Proof name={attachment.name} state={proof(attachment)} mac={around.mac} onFetch={() => { onFetch(attachment) }} isSmall />
+  const file = attachment && <Proof name={attachment.name} state={proof(attachment)} mac={around.mac} onFetch={() => { onFetch(attachment) }} onOpen={(url) => { onOpen(attachment, url) }} isSmall />
   if (by === 'owner') {
     return (
       <>

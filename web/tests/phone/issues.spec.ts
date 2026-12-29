@@ -1,10 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectMadeForAPhone, expectOnPage, looks, meanwhile, open, press, tap } from './phone.ts'
+import { expectMadeForAPhone, expectOnPage, inGroup, looks, meanwhile, open, press, tap } from './phone.ts'
 
 // All issues on the phone, in the groups of the drawing, and the filter.
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
-const group = (page: Page, name: RegExp) => page.locator('.phone-issues').filter({ has: page.getByRole('heading', { name }) })
 
 for (const { name, ...look } of looks) {
   test(`${name}: it can be read, pressed and reached`, async ({ page }) => {
@@ -22,10 +21,8 @@ for (const { name, ...look } of looks) {
 test('what is stuck stands first, then the statuses in their order', async ({ page }) => {
   await open(page, 'PhoneList')
   await expect(page.locator('.phone-issues h2')).toHaveText([/^Stuck 1$/, /^In progress 3$/, /^In review 2$/, /^Needs a check 3$/, /^To do 1$/, /^Done \d$/])
-  await expect(group(page, /^Stuck/).getByRole('link')).toHaveAccessibleName(/Bring issues over from another tracker TST-21, stuck/)
-  await expect(group(page, /^In progress/)).toContainText('TST-14, working, 12 min')
-  await expect(group(page, /^In progress/)).toContainText('TST-15, waiting on you')
-  await expect(group(page, /^In progress/)).toContainText('TST-34, quiet for')
+  await expect(inGroup(page, 'Stuck').getByRole('link')).toHaveAccessibleName(/Bring issues over from another tracker TST-21, stuck/)
+  await expect(inGroup(page, 'In progress')).toContainText(['TST-14, working, 12 min', 'TST-15, waiting on you', 'TST-34, quiet for'])
 })
 
 test('a line leads to its issue, and Search and New issue are at the bottom', async ({ page }) => {
@@ -47,7 +44,7 @@ test('what waits to be sent stands at its issue', async ({ page }) => {
 
 test('the filter counts at once, says that it is on, and goes again', async ({ page }) => {
   await open(page, 'PhoneList')
-  const all = await page.locator('.phone-issues li').count()
+  const all = await page.locator('.phone-issues li[data-key]').count()
   await tap(page, button(page, 'Filter'))
   await tap(page, button(page, /^Status/))
   await tap(page, page.getByRole('option', { name: /^In review/ }))
@@ -56,10 +53,10 @@ test('the filter counts at once, says that it is on, and goes again', async ({ p
   await expect(button(page, /^Status/)).toContainText('In review')
   await tap(page, button(page, 'Done'))
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.locator('.phone-issues li')).toHaveCount(2)
+  await expect(page.locator('.phone-issues li[data-key]')).toHaveCount(2)
   await expect(button(page, 'Filter, some issues don’t show')).toBeVisible()
   await tap(page, button(page, 'Show all'))
-  await expect(page.locator('.phone-issues li')).toHaveCount(all)
+  await expect(page.locator('.phone-issues li[data-key]')).toHaveCount(all)
 })
 
 test('a filter that nothing fits says so', async ({ page }) => {
@@ -104,4 +101,13 @@ test('the focus stays on the page after “Show all”, and goes back to the fil
   await press(page, sheet.getByRole('button', { name: 'Show all' }))
   await expect(sheet.getByRole('button', { name: 'Show all' })).toHaveCount(0)
   await expect(sheet).toBeFocused()
+})
+
+test('a line that goes to another group keeps the focus', async ({ page }) => {
+  await open(page, 'PhoneList')
+  const link = page.getByRole('link', { name: /TST-14/ })
+  await link.focus()
+  await meanwhile(page, 'goes on')
+  await expect(inGroup(page, 'In review').filter({ hasText: 'TST-14' })).toHaveCount(1)
+  await expect(link).toBeFocused()
 })

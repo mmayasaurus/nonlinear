@@ -123,9 +123,11 @@ test('several labels, and of a group only one', async ({ page }) => {
   await tap(page, menu(page))
   await tap(page, inSheet(page, /^Labels/))
   await expect(page.getByRole('option', { name: 'Database' })).toHaveAttribute('aria-selected', 'true')
-  await tap(page, page.getByRole('option', { name: 'Small' }))
+  // There is one without a group that has the same name.
+  const small = page.getByRole('group', { name: 'Size' }).getByRole('option', { name: 'Small' })
+  await tap(page, small)
   await tap(page, page.getByRole('option', { name: 'Big' }))
-  await expect(page.getByRole('option', { name: 'Small' })).toHaveAttribute('aria-selected', 'false')
+  await expect(small).toHaveAttribute('aria-selected', 'false')
   await tap(page, button(page, 'Done'))
   expect((await asked(page)).at(-1)).toBe('change TST-14 {"is":"labels","to":[1,4]}')
 })
@@ -171,7 +173,9 @@ test('what waits for you there leads to where it is answered', async ({ page }) 
 test('a text from outside keeps its mark, and what it orders stays text', async ({ page }) => {
   await open(page, 'PhoneIssueOutside')
   await expect(page.locator('.one > .outside-mark')).toHaveText('From outside')
-  await expect(page.locator('.talk')).toContainText('From outside')
+  // A change of theirs too, and not only what they said.
+  await expect(page.locator('.talk li').filter({ hasText: 'changed the title' })).toContainText('From outside')
+  await expect(page.locator('.talk li').filter({ hasText: 'Is there any news?' })).toContainText('From outside')
 })
 
 test('the keyboard covers nothing that is written', async ({ page }) => {
@@ -261,4 +265,41 @@ test('words about a check that is over are on the page of its issue', async ({ p
   await page.evaluate(() => { window.location.hash = 'issue/TST-6' })
   await expect(wereWriting(page)).toContainText('The card still shows it')
   await expect(wereWriting(page)).toContainText('about a check that is over')
+})
+
+test('the question about a claim goes when somebody else has the issue, and doesn’t come back', async ({ page }) => {
+  await open(page, 'PhoneIssue')
+  await press(page, menu(page))
+  await press(page, inSheet(page, /^End agent-a’s claim/))
+  await expect(page.getByRole('alertdialog', { name: 'End agent-a’s claim?' })).toBeVisible()
+  await meanwhile(page, 'hands over')
+  await expect(page.getByText('agent-c is working on it')).toBeVisible()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(menu(page)).toBeFocused()
+  await tap(page, menu(page))
+  await tap(page, inSheet(page, /^End agent-c’s claim/))
+  await tap(page, button(page, 'End the claim'))
+  expect(await asked(page)).toHaveLength(1)
+  expect((await asked(page))[0]).toContain('"whose":"agent-c"')
+})
+
+test('a PDF that has come is opened, and not fetched once more', async ({ page }) => {
+  await open(page, 'PhoneIssuePdf')
+  const file = page.locator('.talk').getByRole('button', { name: /^Open claims.pdf/ })
+  await expect(file).toContainText('On your Mac')
+  await press(page, file)
+  await expect(file).toContainText('On this phone')
+  await expect(file).toBeFocused()
+  await press(page, file)
+  expect(await asked(page)).toEqual(['fetch claims.pdf', expect.stringMatching(/^open claims.pdf blob:/)])
+})
+
+test('a label in a group isn’t taken for the one with the same name', async ({ page }) => {
+  await open(page, 'PhoneIssueTwoLabels')
+  await tap(page, menu(page))
+  await tap(page, inSheet(page, /^Labels/))
+  const chosen = page.getByRole('option', { selected: true })
+  await expect(chosen).toHaveCount(1)
+  await tap(page, page.getByRole('option', { name: 'Import' }))
+  expect(await asked(page)).toEqual(['change TST-14 {"is":"labels","to":[9,2]}'])
 })

@@ -122,13 +122,22 @@ export function Rows({ children }: { children: ReactNode }) {
   return <ul ref={useNextLine()} className="rows">{children}</ul>
 }
 
-/** Things of one kind, with how many there are. */
-export function Group({ name, count, children }: { name: string; count?: number; children: ReactNode }) {
+interface GroupsProps {
+  className: string
+  /** A key is that of the thing itself, wherever it stands. */
+  groups: readonly { name: string; rows: readonly { key: string | number; row: ReactNode }[] }[]
+}
+
+/** Things of several kinds, each kind below its name and how many there are. All of it is one flat
+    list. So a line that goes to another group stays the same one, and keeps the focus. */
+export function Groups({ className, groups }: GroupsProps) {
   return (
-    <section className="group">
-      <h2><Words>{name}</Words>{count !== undefined && <span> {count}</span>}</h2>
-      {children}
-    </section>
+    <ul ref={useNextLine()} className={className}>
+      {groups.flatMap(({ name, rows }) => [
+        <li key={`group ${name}`} className="group-name"><h2><Words>{name}</Words> <span>{rows.length}</span></h2></li>,
+        ...rows.map(({ key, row }) => <li key={key} data-key={key}>{row}</li>),
+      ])}
+    </ul>
   )
 }
 

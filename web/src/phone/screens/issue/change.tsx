@@ -1,14 +1,14 @@
-import { useState } from 'react'
+import { useEffectEvent, useLayoutEffect, useState } from 'react'
 import { Icon } from '../../../icons/icon.tsx'
 import { PriorityMark, priorities, priorityName, StatusMark } from '../../../icons/marks.tsx'
 import { dayInWords, useClock } from '../../../parts/ago.tsx'
 import { dayAt } from '../../../parts/days.ts'
-import { useFocusBack } from '../../../parts/hanging.ts'
+import { restKeys, useFocusBack } from '../../../parts/hanging.ts'
 import { Words } from '../../../parts/long-words.tsx'
 import { afterTheEnd } from '../../../screens/issue/holder.tsx'
 import type { Choices } from '../../../screens/issue/props.ts'
 import { labelChoices, projectChoices } from '../../../screens/issues/choices.tsx'
-import { pickedLabels } from '../../../screens/issues/edits.ts'
+import { labelInFull, pickedLabels } from '../../../screens/issues/edits.ts'
 import { nothingKnown } from '../../../screens/issues/view.ts'
 import type { IssueView } from '../../../wire/IssueView.ts'
 import { Due } from '../../parts/due.tsx'
@@ -62,11 +62,27 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
   const returnTo = () => had({ defaultTarget: null })
   const close = () => { setFromMenu(false); onPage(null) }
   const go = (to: ChangePage) => { setFromMenu(true); onPage(to) }
+  /** Whose claim the question is about: the one that was there when it was asked. */
+  const [asked, setAsked] = useState<IssueView['claim']>(null)
   const pick = (change: IssueChange) => { onChange(change); close() }
   const { id, claim } = issue
+  // As on the Mac: if somebody else has the issue by now, or nobody, the question goes and doesn't
+  // come back, or a press would end another one's claim.
+  const [past, setPast] = useState(0)
+  if (asked && (asked.crew !== claim?.crew || asked.since !== claim.since)) {
+    setAsked(null)
+    if (page === 'end') { setPast(past + 1); setFromMenu(false) }
+  }
+  const giveUp = useEffectEvent(() => { onPage(null) })
+  useLayoutEffect(() => {
+    if (past === 0) return
+    // Somebody may be pressing a key for what was asked.
+    restKeys()
+    giveUp()
+  }, [past])
   const status = choices.statuses.find(({ name }) => name === issue.status)
   const project = choices.projects.find(({ id: one }) => one === issue.project)
-  const labels = choices.labels.filter(({ name, group }) => issue.labels.includes(group === null ? name : `${group} › ${name}`) || issue.labels.includes(name)).map((one) => one.id)
+  const labels = choices.labels.filter((one) => issue.labels.includes(labelInFull(one))).map((one) => one.id)
   const back = isFromMenu ? { name: id, onPress: () => { onPage('menu') } } : undefined
 
   if (page === 'menu') {
@@ -78,17 +94,16 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
           <li><Line icon="calendar" now={issue.due_on === null ? 'No date' : dayInWords(issue.due_on, today, 'plain')} onPress={() => { go('due') }}>Due</Line></li>
           <li><Line icon="tag" now={issue.labels.length === 0 ? 'None' : issue.labels.join(', ')} onPress={() => { go('labels') }}>Labels</Line></li>
           <li><Line icon="inbox" now={hears.find((one) => one.id === tell)?.name} onPress={() => { go('tell') }}>Tell me about it</Line></li>
-          {claim && <li><Line icon="crew" onPress={() => { go('end') }}>{`End ${claim.crew}’s claim…`}</Line></li>}
+          {claim && <li><Line icon="crew" onPress={() => { setAsked(claim); go('end') }}>{`End ${claim.crew}’s claim…`}</Line></li>}
           <li><Line icon="trash" tone="stuck" onPress={() => { go('trash') }}>Put it in the trash</Line></li>
         </ul>
       </Sheet>
     )
   }
-  if (page === 'end' && claim) {
+  if (page === 'end' && claim && asked) {
     return (
       <Sheet
-        // Asked about one claim. If somebody else has the issue by now, it is another question.
-        key={`end ${claim.crew} ${String(claim.since)}`}
+        key="end"
         title={`End ${claim.crew}’s claim?`}
         about={id}
         isOpen

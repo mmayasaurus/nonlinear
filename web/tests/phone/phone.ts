@@ -71,6 +71,10 @@ export const meanwhile = (page: Page, what: string) => page.evaluate((does) => w
 /** The page itself has the focus: Tab goes on in it, and VoiceOver reads on from there. */
 export const expectOnPage = (page: Page) => expect(page.getByRole('main')).toBeFocused()
 
+/** The lines of one group of a list, below the title that begins so. They stand in one flat list,
+    so that a line that goes to another group stays the same one. */
+export const inGroup = (page: Page, name: string) => page.locator(`xpath=//li[@data-key][preceding-sibling::li[h2][1][starts-with(normalize-space(.), "${name}")]]`)
+
 /** Words whose own field has gone. */
 export const wereWriting = (page: Page) => page.getByRole('region', { name: 'You were writing' })
 

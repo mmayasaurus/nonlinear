@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test'
-import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, keyboards, looks, meanwhile, open, tap, wereWriting } from './phone.ts'
+import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, inGroup, keyboards, looks, meanwhile, open, tap, wereWriting } from './phone.ts'
 
 // The crew on the phone, and one of them.
 
@@ -137,4 +137,13 @@ test('words for an agent that is retired since are on the page of the crew', asy
   await expect(page.getByRole('heading', { level: 1, name: 'Crew' })).toBeVisible()
   await expect(wereWriting(page)).toContainText('Thank you')
   await expect(wereWriting(page)).toContainText('to an agent that isn’t in the crew any more, about TST-14')
+})
+
+test('an agent that goes to another group keeps the focus', async ({ page }) => {
+  await open(page, 'PhoneCrew')
+  const link = page.getByRole('link', { name: /^agent-a/ })
+  await link.focus()
+  await meanwhile(page, 'goes on')
+  await expect(inGroup(page, 'Needs you').filter({ hasText: 'agent-a' })).toHaveCount(1)
+  await expect(link).toBeFocused()
 })

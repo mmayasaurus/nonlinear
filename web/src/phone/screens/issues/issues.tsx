@@ -1,12 +1,10 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { FromOutside, StatusMark } from '../../../icons/marks.tsx'
 import { useClock } from '../../../parts/ago.tsx'
 import { dayAt } from '../../../parts/days.ts'
 import { Icon } from '../../../icons/icon.tsx'
 import { Empty } from '../../../parts/empty.tsx'
-import { useNextLine } from '../../../parts/lines.ts'
 import { Leads } from '../../../parts/link.tsx'
-import { Words } from '../../../parts/long-words.tsx'
 import { Title } from '../../../parts/title.tsx'
 import { arrange } from '../../../screens/issues/arrange.ts'
 import { groupHead } from '../../../screens/issues/words.tsx'
@@ -17,7 +15,7 @@ import type { Around, Waits } from '../../around.ts'
 import { Face } from '../../parts/crew-face.tsx'
 import { Goes } from '../../parts/goes.tsx'
 import { Round, Say } from '../../parts/press.tsx'
-import { Place } from '../../parts/screen.tsx'
+import { Groups, Place } from '../../parts/screen.tsx'
 import { OnItsWay } from '../waiting/waiting.tsx'
 import { FilterSheet } from './filter.tsx'
 import { saysOf } from './says.tsx'
@@ -72,18 +70,18 @@ export function Issues({ around, rows, known, members, view, onView }: IssuesPro
             </div>
           </Goes>
         )}
-        {groups.map(({ id, of, rows: its }) => (
-          <section key={id} className="phone-issues">
-            <h2><Words>{groupHead(of, known).title}</Words> <span>{its.length}</span></h2>
-            <Lines>
-              {its.map((row) => (
-                <li key={row.id} data-key={row.id}>
-                  <IssueLine row={row} isAway={isAway(row)} href={to.issue(row.id)} known={known} today={today} around={around} waits={around.waits.find(({ issue }) => issue === row.id)} />
-                </li>
-              ))}
-            </Lines>
-          </section>
-        ))}
+        {groups.length > 0 && (
+          <Groups
+            className="phone-issues"
+            groups={groups.map(({ of, rows: its }) => ({
+              name: groupHead(of, known).title,
+              rows: its.map((row) => ({
+                key: row.id,
+                row: <IssueLine row={row} isAway={isAway(row)} href={to.issue(row.id)} known={known} today={today} around={around} waits={around.waits.find(({ issue }) => issue === row.id)} />,
+              })),
+            }))}
+          />
+        )}
         {found === 0 && (
           <div className="nothing-here">
             <Empty icon="mine" title={isOn ? 'No issue is like that' : 'There is no issue yet'}>
@@ -95,11 +93,6 @@ export function Issues({ around, rows, known, members, view, onView }: IssuesPro
       <FilterSheet isOpen={isFiltering} onClose={() => { setFiltering(false) }} {...{ view, onView, rows, known, today, found }} />
     </>
   )
-}
-
-/** An agent can take one of them to another group. Then the next one has the focus. */
-function Lines({ children }: { children: ReactNode }) {
-  return <ul ref={useNextLine()}>{children}</ul>
 }
 
 function IssueLine({ row, isAway, href, known, today, around, waits }: { row: IssueRow; isAway: boolean; href: string; known: Known; today: string; around: Around; waits: Waits | undefined }) {

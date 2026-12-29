@@ -14,7 +14,7 @@ import type { IssueView } from '../../../wire/IssueView.ts'
 import { waitsSaid, type Around, type Waits } from '../../around.ts'
 import { Face, type Faces } from '../../parts/crew-face.tsx'
 import { Big } from '../../parts/press.tsx'
-import { Group, Place, Rows } from '../../parts/screen.tsx'
+import { Groups, Place } from '../../parts/screen.tsx'
 import './waiting.css'
 
 export interface WaitingProps extends Pick<LostProps, 'knowsAll' | 'useAllDrafts' | 'write'> {
@@ -61,15 +61,9 @@ export function Waiting({ around, asks, checks, crew, knowsAll, useAllDrafts, wr
       isLowPlain
       low={all.length > 0 ? <Big look="yes" href={around.to.through}>{all.length === 1 ? 'Look at it' : `Go through all ${String(all.length)}`}</Big> : undefined}
     >
-      {groups.length === 0 ? <NothingWaits /> : groups.map(({ name, things }) => (
-        <Group key={name} name={name} count={things.length}>
-          <Rows>
-            {things.map((thing) => (
-              <li key={thing.key} data-key={thing.key}><Row thing={thing} around={around} crew={crew} /></li>
-            ))}
-          </Rows>
-        </Group>
-      ))}
+      {groups.length === 0 ? <NothingWaits /> : (
+        <Groups className="rows" groups={groups.map(({ name, things }) => ({ name, rows: things.map((thing) => ({ key: thing.key, row: <Row thing={thing} around={around} crew={crew} /> })) }))} />
+      )}
       <Lost {...{ asks, checks, knowsAll, useAllDrafts, write }} useUnsaved={useNone} />
     </Place>
   )

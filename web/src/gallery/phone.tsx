@@ -16,14 +16,17 @@ import type { Hears, IssueChange } from '../phone/screens/issue/change.tsx'
 import { COMMENT, Issue } from '../phone/screens/issue/issue.tsx'
 import { Issues } from '../phone/screens/issues/issues.tsx'
 import { NewIssue } from '../phone/screens/new/new.tsx'
+import { together } from '../phone/screens/new/together.ts'
 import { AddToHome } from '../phone/screens/pair/add.tsx'
 import { Digits, NotPaired, Paired, Paste, Scan } from '../phone/screens/pair/pair.tsx'
 import { Search } from '../phone/screens/search/search.tsx'
 import { Settings, type PhonePrefs } from '../phone/screens/settings/settings.tsx'
 import { emptyDraft } from '../screens/new/draft.ts'
+import { labelInFull } from '../screens/issues/edits.ts'
 import { usualView } from '../screens/issues/view.ts'
 import { hasWords } from '../parts/plain.ts'
 import { answerDraft, choiceOf } from '../parts/question.tsx'
+import { checkDrafts } from '../parts/verdict.tsx'
 import { finished, sortWaiting, type WaitingThing } from '../screens/waiting/sort.ts'
 import { PriorityMark } from '../icons/marks.tsx'
 import type { AskView } from '../wire/AskView.ts'
@@ -32,7 +35,7 @@ import { usualLook, useLook } from '../theme/look.ts'
 import { asked } from './asked.ts'
 import { madeUp } from './made-up-store.ts'
 import film from './film.mp4?inline'
-import { answered, asks as allAsks, away, check, choices, comment, faces, hits, HOUR, known, made, matters, members, MIN, NOW, notice, outside, outsideCheck, page as usualIssue, passedOn, prefs as usualPrefs, projects, rest, rows as allRows, saidOf, stuck, unsaid } from './phone-samples.ts'
+import { answered, asks as allAsks, away, check, choices, comment, faces, hits, HOUR, known, made, matters, members, MIN, NOW, notice, outside, outsideCheck, page as usualIssue, passedOn, prefs as usualPrefs, projects, rest, rows as allRows, saidOf, stuck, unsaid, withPdf } from './phone-samples.ts'
 import { NamesPage } from './part.tsx'
 import './phone.css'
 
@@ -76,6 +79,8 @@ interface Show {
   waits?: readonly Waits[]
   asks?: readonly AskView[]
   checks?: readonly IssueView[]
+  /** Instead of the usual one with this ID. */
+  issue?: IssueView
 }
 
 /** The names of the drawings, and a few states that have none. */
@@ -114,6 +119,8 @@ export const shows: Record<string, Show> = {
   PhoneIssueStuck: { at: 'issue/TST-21' },
   PhoneIssueCheck: { at: 'issue/TST-6' },
   PhoneIssueOutside: { at: 'issue/TST-29' },
+  PhoneIssuePdf: { at: 'issue/TST-14', issue: withPdf },
+  PhoneIssueTwoLabels: { at: 'issue/TST-14', issue: { ...usualIssue.issue, labels: ['Small'] } },
   PhoneNew: { at: 'new' },
   PhoneSearch: { at: 'search' },
   PhoneCrew: { at: 'crew' },
@@ -124,6 +131,9 @@ export const shows: Record<string, Show> = {
   PhoneBoth: { at: 'both' },
   PhoneGone: { at: 'gone' },
 }
+
+const firstDraft = emptyDraft('d1', { team: 'TST', project: 1, priority: 3 })
+const nextDraft = emptyDraft('d2', { team: 'TST', project: 1 })
 
 function useHash(first: string): string {
   const [at, setAt] = useState(() => window.location.hash.slice(1) || first)
@@ -146,11 +156,11 @@ function MadeUpPhone({ show }: { show: Show }) {
   const [asks, setAsks] = useState(show.asks ?? [...allAsks, passedOn])
   const [checks, setChecks] = useState(show.checks ?? [check.issue])
   const [waits, setWaits] = useState(show.waits ?? [])
-  const [going, setGoing] = useState<Going>()
+  const [going, setGoing] = useState<readonly Going[]>([])
   const [notMine, setNotMine] = useState<number>()
   const [late, setLate] = useState<{ saw: string }>()
-  /** The one thing that was sent last, and how far it is. */
-  const [sent, setSent] = useState<Sending & { what: string }>({ what: '', isSaving: false, refused: undefined })
+  /** Everything that was sent, by what it is about, and how far it is. */
+  const [sent, setSent] = useState<Readonly<Record<string, Sending>>>({})
   const held = useRef<(() => void)[]>(null)
   const [proofs, setProofs] = useState<Record<number, ProofState>>({})
   // Who goes through all of it goes by how it was at the first press, or the count would change.
@@ -161,7 +171,7 @@ function MadeUpPhone({ show }: { show: Show }) {
   useLayoutEffect(() => { draftsNow.current = drafts })
   const [rows, setRows] = useState(allRows)
   const [view, setView] = useState(usualView)
-  const [draft, setDraft] = useState(() => ({ ...emptyDraft('d1', { team: 'TST', project: 1, priority: 3 }) }))
+  const [draft, setDraft] = useState(firstDraft)
   const last = useRef(10)
   /** The drafts that comments were sent from. */
   const [sentFrom, setSentFrom] = useState<Readonly<Record<string, readonly [about: string, name: string]>>>({})
@@ -172,10 +182,10 @@ function MadeUpPhone({ show }: { show: Show }) {
   const [tell, setTell] = useState<Hears>('needs_me')
   const [part, setPart] = useState<InboxPart>('matters')
   const [readAt, setReadAt] = useState<ReadonlySet<number>>(new Set())
-  const [issue, setIssue] = useState<Record<string, IssueView>>(() => Object.fromEntries([usualIssue, check, outside, stuck].map((one) => [one.issue.id, one.issue])))
+  const [issue, setIssue] = useState<Record<string, IssueView>>(() => ({ ...Object.fromEntries([usualIssue, check, outside, stuck].map((one) => [one.issue.id, one.issue])), ...(show.issue && { [show.issue.id]: show.issue }) }))
   const [code, setCode] = useState('')
   /** As one `useSend()` for each thing: the no to one answer doesn't stand at the next question. */
-  const sendingOf = (what: string): Sending => (sent.what === what ? sent : { isSaving: false, refused: undefined })
+  const sendingOf = (what: string): Sending => sent[what] ?? { isSaving: false, refused: undefined }
 
   const isMac = show.mac ?? (query.get('mac') as MacNow['is'] | null) ?? 'here'
   const mac: MacNow = { is: isMac, at: isMac === 'here' ? NOW - 4_000 : NOW - 80 * MIN, until: NOW + 3 * HOUR }
@@ -189,7 +199,7 @@ function MadeUpPhone({ show }: { show: Show }) {
     did(how, one.id)
     setWaits((now) => now.filter(({ id }) => id !== one.id))
     if (one.is === 'comment' && one.issue !== null) comeBack(...(sentFrom[one.id] ?? [one.issue, COMMENT]), one.says)
-    else if (one.is === 'new') setDraft((now) => (now.title.trim() === '' ? { ...(filed[one.id] ?? now), title: one.says } : { ...now, description: [now.description, one.says, filed[one.id]?.description ?? ''].filter((some) => some !== '').join('\n\n') }))
+    else if (one.is === 'new') setDraft((now) => together(filed[one.id] ?? { ...nextDraft, title: one.says }, now, now.id === firstDraft.id ? firstDraft : nextDraft))
   }
   const around: Around = {
     mac, to, owner: 'Somebody', count: all.length, hasNews: true,
@@ -204,11 +214,6 @@ function MadeUpPhone({ show }: { show: Show }) {
     setFrom(at)
     if (step === 1 && !from.startsWith('through') && keys(round) !== keys(all)) setRound(all)
   }
-  useEffect(() => {
-    if (!going) return
-    const timer = window.setTimeout(() => { setGoing(undefined) }, going.seconds * 1000)
-    return () => { window.clearTimeout(timer) }
-  }, [going])
 
   const asItIs = (key: string) => Object.values(sortWaiting(asks, checks)).flat().find((some) => some.key === key)
   const goOn = () => { if (step > 0) goTo(`through/${String(step + 1)}`) }
@@ -216,11 +221,11 @@ function MadeUpPhone({ show }: { show: Show }) {
   const ask = (about: string, what: string, yes: () => void) => {
     did(what)
     const answer = () => {
-      setSent({ what: about, isSaving: false, refused: query.has('refuse') ? NO : undefined })
+      setSent((now) => ({ ...now, [about]: { isSaving: false, refused: query.has('refuse') ? NO : undefined } }))
       if (!query.has('refuse')) yes()
     }
     if (!held.current && !query.has('slow')) { answer(); return }
-    setSent({ what: about, isSaving: true, refused: undefined })
+    setSent((now) => ({ ...now, [about]: { isSaving: true, refused: undefined } }))
     if (held.current) held.current.push(answer)
     else window.setTimeout(answer, Number(query.get('slow')))
   }
@@ -238,6 +243,17 @@ function MadeUpPhone({ show }: { show: Show }) {
     },
     /** agent-a takes another issue, or has none any more. */
     moves: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, work: { ...one.work, has: one.work.has.map((row) => ({ ...row, id: 'TST-99', title: 'Another one' })) } } : one))) },
+    /** Somebody else has TST-14 now. */
+    'hands over': () => { setIssue((now) => { const one = now['TST-14']; return one?.claim ? { ...now, 'TST-14': { ...one, claim: { ...one.claim, crew: 'agent-c', since: Date.now() } } } : now }) },
+    /** TST-14 goes to another group of the list, and agent-a to another one of the crew. */
+    'goes on': () => {
+      setRows((now) => now.map((row) => (row.id === 'TST-14' ? { ...row, status: 4, status_kind: 'review' } : row)))
+      setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, work: { ...one.work, waiting_on_you: 1 } } : one)))
+    },
+    /** The Mac didn't take the answer to the first question, so that one is on its way again. */
+    'waits again': () => { setWaits((now) => [...now, answered]) },
+    /** What the owner has begun to write on the Mac about the work that waits for a check. */
+    'saw it': () => { store.write(check.issue.id, checkDrafts(finished(check.issue).finishedAt).saw, 'I tried it with a label.') },
     /** agent-a is retired. */
     retires: () => { setCrew((now) => now.filter((one) => one.crew.id !== 1)) },
     /** agent-a signs off, with its issue. */
@@ -258,6 +274,7 @@ function MadeUpPhone({ show }: { show: Show }) {
     setProofs({ ...proofs, [id]: { is: 'coming' } })
     window.setTimeout(() => { setProofs((now) => ({ ...now, [id]: { is: 'here', url: proofOf(file) } })) }, 300)
   }
+  const open = ({ name: file }: { name: string }, url: string) => { did('open', file, url) }
   const aboutOf = (thing: WaitingThing) => (thing.kind === 'check' ? thing.issue.id : thing.ask.issue ?? thing.key)
   const one = (thing: WaitingThing) => (
     <WithDrafts of={aboutOf(thing)}>{(writing) => (
@@ -276,10 +293,14 @@ function MadeUpPhone({ show }: { show: Show }) {
           then()
           const was = asks.find((ask) => ask.id === id)
           setAsks((now) => now.map((ask) => (ask.id === id ? { ...ask, answer, answered_at: Date.now(), reported_by: null } : ask)))
-          setGoing({
-            to: was?.crew ?? 'an agent', answer, seconds: 5,
-            onTakeBack: () => { did('takeBack', id); setAsks((now) => now.map((ask) => (ask.id === id && was ? was : ask))); if (was && !was.choices.some((one) => choiceOf(one).answer === answer)) comeBack(aboutOf(thing), answerDraft(id), answer); setGoing(undefined); if (step > 0) goTo(`through/${String(step)}`) },
-          })
+          const mine = `going ${String(++last.current)}`
+          const over = () => { setGoing((now) => now.filter((one) => one.id !== mine)) }
+          // Each one has its own time, however quickly the next one is given.
+          window.setTimeout(over, 5000)
+          setGoing((now) => [{
+            id: mine, to: was?.crew ?? 'an agent', answer, seconds: 5,
+            onTakeBack: () => { did('takeBack', id); setAsks((now) => now.map((ask) => (ask.id === id && was ? was : ask))); if (was && !was.choices.some((one) => choiceOf(one).answer === answer)) comeBack(aboutOf(thing), answerDraft(id), answer); over(); if (step > 0) goTo(`through/${String(step)}`) },
+          }, ...now])
           goOn()
         })
       }}
@@ -304,6 +325,7 @@ function MadeUpPhone({ show }: { show: Show }) {
       }}
       proof={proof}
       onFetch={bring}
+      onOpen={open}
     />
     )}</WithDrafts>
   )
@@ -325,7 +347,7 @@ function MadeUpPhone({ show }: { show: Show }) {
       case 'priority': put({ priority: made.to }); break
       case 'due': put({ due_on: made.to }); break
       case 'project': put({ project: made.to }); break
-      case 'labels': put({ labels: made.to.flatMap((one) => choices.labels.find((label) => label.id === one)?.name ?? []) }); break
+      case 'labels': put({ labels: made.to.flatMap((one) => choices.labels.filter((label) => label.id === one).map(labelInFull)) }); break
       case 'tell': setTell(made.to); break
       case 'end_claim': put({ claim: null }); break
       case 'trash': setRows((now) => now.filter((row) => row.id !== id)); goTo('issues'); break
@@ -371,7 +393,7 @@ function MadeUpPhone({ show }: { show: Show }) {
         <WithDrafts of={name}>{(writing) => (
           <Issue
             around={around} issue={one} history={sample?.history ?? []} isMore choices={choices} crew={faces} tell={tell} writing={writing} sending={sendingOf(name)}
-            onChange={(made) => { change(name, made) }} onComment={(text, then) => { say(name, text, then) }} proof={proof} onFetch={bring}
+            onChange={(made) => { change(name, made) }} onComment={(text, then) => { say(name, text, then) }} proof={proof} onFetch={bring} onOpen={open}
           />
         )}</WithDrafts>
       )
@@ -379,7 +401,7 @@ function MadeUpPhone({ show }: { show: Show }) {
     new: () => (
       <NewIssue
         draft={draft} onChange={setDraft} choices={choices} cancel="#issues" sending={sendingOf('new')}
-        onCreate={() => { ask('new', `create ${JSON.stringify([draft.title, draft.status, draft.priority, draft.labels, draft.project, draft.dueOn])}`, () => { const id = wait({ is: 'new', issue: null, says: draft.title }); setFiled({ ...filed, [id]: draft }); setDraft(emptyDraft('d2', { team: 'TST', project: 1 })); goTo('issues') }) }}
+        onCreate={() => { ask('new', `create ${JSON.stringify([draft.title, draft.status, draft.priority, draft.labels, draft.project, draft.dueOn])}`, () => { const id = wait({ is: 'new', issue: null, says: draft.title }); setFiled({ ...filed, [id]: draft }); setDraft(nextDraft); goTo('issues') }) }}
       />
     ),
     search: () => (
@@ -440,6 +462,7 @@ function proofOf(name: string): string {
     const bytes = Uint8Array.from(atob(film.slice(film.indexOf(',') + 1)), (one) => one.charCodeAt(0))
     return URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }))
   }
+  if (name.endsWith('.pdf')) return URL.createObjectURL(new Blob(['%PDF-1.4'], { type: 'application/pdf' }))
   const canvas = document.createElement('canvas')
   canvas.width = 640
   canvas.height = 400

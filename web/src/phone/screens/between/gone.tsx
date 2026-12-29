@@ -9,7 +9,7 @@ export function Gone({ pair }: { pair: string }) {
       <div className="alone alone-middle">
         <AppIcon />
         <h1>This phone was canceled on your Mac</h1>
-        <p>Everything that Nonlinear kept here is gone. Your Mac still has all of it.</p>
+        <p>Everything that Nonlinear kept here is gone. Your Mac still has all of it, but for what hadn’t reached it yet.</p>
         <Small>Is it your phone, and you want it back? Pair it again: on your Mac, Preferences, Phones, Add a phone.</Small>
       </div>
     </Screen>

@@ -1,18 +1,15 @@
 @layer screens {
   .phone-issues {
     /* A phone holds some hundred issues. What is far out of sight isn't laid out. */
-    > h2 {
+    > .group-name {
       padding: 7px 20px;
       background: var(--well);
-      font-size: 0.88rem;
-      font-weight: 600;
 
-      > span {
+      span {
         color: var(--mut);
-        font-weight: 400;
       }
     }
-    li {
+    > [data-key] {
       border-top: 1px solid var(--line);
       content-visibility: auto;
       contain-intrinsic-block-size: auto 74px;
@@ -157,7 +154,7 @@
   }
 
   @container phone (width < 350px) {
-    .phone-issues > h2,
+    .phone-issues > .group-name,
     .phone-issue {
       padding-inline: 14px;
     }

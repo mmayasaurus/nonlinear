@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNothingCutOff } from '../well-made.ts'
-import { asked, expectAboveKeyboard, expectForFingers, expectInSight, expectMadeForAPhone, expectOnPage, looks, meanwhile, open, press, tap, wereWriting } from './phone.ts'
+import { asked, expectAboveKeyboard, expectForFingers, expectInSight, expectMadeForAPhone, expectOnPage, inGroup, looks, meanwhile, open, press, tap, wereWriting } from './phone.ts'
 
 // "Waiting on you" on the phone, with made-up things that wait.
 
@@ -17,6 +17,13 @@ for (const { name, ...look } of looks) {
       expect(said).toEqual([])
     })
   }
+  test(`what you saw, ${name}: it can be read, pressed and reached`, async ({ page }) => {
+    const said = await open(page, 'PhoneCheck', look)
+    await meanwhile(page, 'saw it')
+    await expect(page.getByRole('textbox', { name: 'What you saw' })).toBeVisible()
+    await expectMadeForAPhone(page, look)
+    expect(said).toEqual([])
+  })
   test(`words without a field, ${name}: they can be read, pressed and reached`, async ({ page }) => {
     const said = await open(page, 'PhoneWaits', look, {}, 'thing/ask-15')
     await page.getByRole('textbox').fill('Only on weekdays')
@@ -39,20 +46,21 @@ test('the list says what waits, for how long, and from whom', async ({ page }) =
     - main:
       - heading "Waiting on you" [level=1]
       - link "Settings of this phone"
-      - heading "To answer 3" [level=2]
       - list:
+        - listitem:
+          - heading "To answer 3" [level=2]
         - listitem:
           - link "agent-d, TST-15 8 min Should answered questions stay in the inbox for a day?"
         - listitem:
           - link "agent-b, TST-21 25 min The import failed three times. Keep trying, or hand it over?"
         - listitem:
           - 'link "agent-h, TST-9 1 hr Which pencil line do you like: thin or medium?"'
-      - heading "To check 1" [level=2]
-      - list:
+        - listitem:
+          - heading "To check 1" [level=2]
         - listitem:
           - link /agent-a, TST-6 .* Undo anything an agent did/
-      - heading "Passed on for you 1" [level=2]
-      - list:
+        - listitem:
+          - heading "Passed on for you 1" [level=2]
         - listitem:
           - link "agent-a, TST-6 20 min OK to remove 3 finished worktrees?"
       - link "Go through all 4"
@@ -246,7 +254,7 @@ test('a no of the Mac stands where the answer was given, and the words stay', as
 
 test('what was answered while the Mac sleeps is on its way, and can’t be answered twice', async ({ page }) => {
   await open(page, 'PhoneAsleep')
-  const way = page.locator('.group').filter({ has: page.getByRole('heading', { name: 'On its way 1' }) })
+  const way = inGroup(page, 'On its way 1')
   await expect(way).toContainText('You: “Keep them for a day”')
   await expect(way).toContainText('Waiting for your Mac')
   await expect(page.getByRole('link', { name: 'Go through all 3' })).toBeVisible()
@@ -386,4 +394,60 @@ test('VoiceOver hears what happened, in a place that was there before', async ({
   await page.getByRole('status').first().evaluate((place) => { place.id = 'was-there' })
   await tap(page, button(page, 'Accept'))
   await expect(page.locator('#was-there')).toContainText('Nothing was accepted.')
+})
+
+test('a question that goes to another group keeps the focus', async ({ page }) => {
+  await open(page, 'PhoneWaits')
+  const link = page.getByRole('link', { name: /TST-15/ })
+  await link.focus()
+  await meanwhile(page, 'waits again')
+  await expect(inGroup(page, 'On its way').filter({ hasText: 'TST-15' })).toHaveCount(1)
+  await expect(link).toBeFocused()
+})
+
+test('each of two answers waits for its own seconds, and can be taken back by itself', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'PhoneAsk')
+  await tap(page, button(page, /^Keep them for a day/))
+  await expect(heading(page, IMPORT)).toBeVisible()
+  await page.clock.runFor(2000)
+  await tap(page, button(page, /^Hand it over/))
+  await expect(page.getByText('3 of 4')).toBeVisible()
+  await expect(button(page, 'Take back: Keep them for a day')).toBeVisible()
+  await expect(button(page, 'Take back: Hand it over')).toBeVisible()
+  await expectForFingers(page)
+  await page.clock.runFor(3500)
+  await expect(button(page, 'Take back: Keep them for a day')).toHaveCount(0)
+  await tap(page, button(page, 'Take back: Hand it over'))
+  await expect(heading(page, IMPORT)).toBeVisible()
+  expect(await asked(page)).toEqual(['answer 15 Keep them for a day', 'answer 21 Hand it over', 'takeBack 21'])
+})
+
+test('an answer stays on its way while another one is sent', async ({ page }) => {
+  await open(page, 'PhoneAsk')
+  await meanwhile(page, 'holds')
+  await tap(page, button(page, /^Keep them for a day/))
+  await tap(page, page.getByRole('link', { name: 'Later' }))
+  await expect(heading(page, IMPORT)).toBeVisible()
+  await tap(page, button(page, /^Hand it over/))
+  await page.goBack()
+  await expect(heading(page, KEEP)).toBeVisible()
+  await expect(button(page, 'Remove them right away')).toHaveAttribute('aria-disabled', 'true')
+})
+
+test('what you began to write on the Mac about the work is shown, and goes along with Accept', async ({ page }) => {
+  await open(page, 'PhoneCheck')
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await meanwhile(page, 'saw it')
+  const saw = page.getByRole('textbox', { name: 'What you saw' })
+  await expect(saw).toHaveValue('I tried it with a label.')
+  await expect(saw).toHaveAccessibleDescription('What you saw. It goes along with Accept.')
+  await saw.fill('')
+  // Emptied, and not gone: somebody is writing there.
+  await expect(saw).toBeFocused()
+  await saw.fill('I tried it with two labels.')
+  await tap(page, button(page, 'Accept'))
+  expect(await asked(page)).toEqual(['check TST-6 as seen true I tried it with two labels.'])
+  await tap(page, page.getByRole('link', { name: 'Waiting', exact: true }))
+  await expect(wereWriting(page)).toHaveCount(0)
 })

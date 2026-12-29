@@ -31,6 +31,8 @@ import './waiting.css'
 /** The answer that was given a moment ago. An agent goes on from an answer, so there is no Undo
     for it later. That is why it waits a little before it goes. */
 export interface Going {
+  /** Of this one answer. The same question can be answered once more. */
+  id: string
   to: string
   answer: string
   /** For how long it waits, as it is set on this phone. */
@@ -54,7 +56,8 @@ export interface OneProps {
   thing: WaitingThing
   crew: Faces
   through?: Through | undefined
-  going?: Going | undefined
+  /** Every answer that still waits, the newest first. Each goes when its own time is over. */
+  going?: readonly Going[] | undefined
   /** The drafts of the issue that it is about, as `useDrafts` gives them. */
   writing: Drafting
   /** How far the answer to this thing has come, and to no other: else the Mac's no to one answer
@@ -79,6 +82,7 @@ export interface OneProps {
   onCheck: (check: { issue: string; finishedAt: number; pass: boolean; text: string }, then: () => void) => void
   proof: (file: AttachmentView) => ProofState
   onFetch: (file: AttachmentView) => void
+  onOpen: (file: AttachmentView, url: string) => void
   /** The owner has just said that an answer wasn't theirs. */
   isNotMine?: boolean
   /** The accept came too late: the work was finished again after the owner had looked. */
@@ -99,7 +103,8 @@ export function WaitingOne(props: OneProps) {
 
 /** What has just happened, for VoiceOver. */
 function whatHappened({ thing, isNotMine = false, late, going }: OneProps): string {
-  const sent = going ? `${going.answer}. ${goesTo(going)}.` : ''
+  const [newest] = going ?? []
+  const sent = newest ? `${newest.answer}. ${goesTo(newest)}.` : ''
   switch (thing.kind) {
     case 'question': return isNotMine ? `${notYours(thing.ask.crew ?? 'An agent')} ${IS_OPEN}` : sent
     case 'check': return late ? `${NOTHING} ${anew(finished(thing.issue).by ?? 'Somebody')}` : sent
@@ -126,9 +131,9 @@ function TheOne(props: OneProps) {
   }
 }
 
-/** After the last one. The way back is the tab bar's, and the answer that is still going can
+/** After the last one. The way back is the tab bar's, and the answers that are still going can
     be taken back here too. */
-export function WaitingEnd({ around, left, going }: { around: Around; left: number; going?: Going | undefined }) {
+export function WaitingEnd({ around, left, going }: { around: Around; left: number; going?: readonly Going[] | undefined }) {
   return (
     <Screen
       label="Waiting on you"
@@ -167,15 +172,15 @@ function Told({ children, end }: { children: ReactNode; end?: ReactNode }) {
   return <div className={end ? 'told told-end' : 'told'}>{children}{end}</div>
 }
 
-function GoesOut({ going }: Pick<OneProps, 'going'>) {
-  return going && (
-      <Goes key={going.answer}>
-        <Told end={<Say isStrong label={`Take back: ${going.answer}`} onPress={going.onTakeBack}>Take back</Say>}>
+function GoesOut({ going = [] }: Pick<OneProps, 'going'>) {
+  return going.map((one) => (
+      <Goes key={one.id}>
+        <Told end={<Say isStrong label={`Take back: ${one.answer}`} onPress={one.onTakeBack}>Take back</Say>}>
           <StatusMark kind="done" size={21} silent />
-          <span><strong><Words>{going.answer}</Words></strong><br /><Words>{goesTo(going)}</Words></span>
+          <span><strong><Words>{one.answer}</Words></strong><br /><Words>{goesTo(one)}</Words></span>
         </Told>
       </Goes>
-  )
+  ))
 }
 
 function faceOf({ crew }: OneProps, name: string) {
@@ -269,15 +274,19 @@ function Taken({ waits, around }: { waits: Waits; around: Around }) {
 // ---------- A check, with its proof ----------
 
 function Check(props: OneProps & { issue: IssueView }) {
-  const { around, through, going, issue, writing, sending, onCheck, proof, onFetch, late } = props
+  const { around, through, going, issue, writing, sending, onCheck, proof, onFetch, onOpen, late } = props
   const { by, said, at, finishedAt, outside } = finished(issue)
   const who = by ?? 'Somebody'
-  const { missing } = checkDrafts(finishedAt)
-  const lacks = textOf(writing, missing)
+  const { saw, missing } = checkDrafts(finishedAt)
+  const [seen, lacks] = [textOf(writing, saw), textOf(writing, missing)]
+  // The Mac has a field for what the owner saw, and the phone none. But what was begun there goes
+  // along with Accept, so it has to be seen here. The field stays while somebody empties it.
+  const [hasSeen, setHasSeen] = useState(false)
+  if (seen !== '' && !hasSeen) setHasSeen(true)
   const [isBack, setBack] = useState(false)
   const day = useClock((now) => when(at, now, 'on'))
   const files = [...new Map(issue.done_means.flatMap(({ attachment }) => (attachment ? [[attachment.id, attachment] as const] : []))).values()]
-  const shows = (file: AttachmentView) => <Proof key={file.id} name={file.name} state={proof(file)} mac={around.mac} onFetch={() => { onFetch(file) }} />
+  const shows = (file: AttachmentView) => <Proof key={file.id} name={file.name} state={proof(file)} mac={around.mac} onFetch={() => { onFetch(file) }} onOpen={(url) => { onOpen(file, url) }} />
   const [first, ...others] = files
   const wrote = whoWrote(issue)
   const left = linesLeft(issue.done_means)
@@ -289,14 +298,22 @@ function Check(props: OneProps & { issue: IssueView }) {
         head={<Head around={around} through={through} />}
         low={waits ? <Taken waits={waits} around={around} /> : (
           <Goes key="open">
-            {!isBack && <Refused isKept={lacks.trim() !== ''}>{sending.refused}</Refused>}
+            {hasSeen && (
+              <div className="write">
+                <Field
+                  label="What you saw" hideLabel placeholder="What you saw" lines={1} hint="What you saw. It goes along with Accept."
+                  isReadOnly={sending.isSaving} value={seen} onChange={(now) => { writing.write(saw, now) }}
+                />
+              </div>
+            )}
+            {!isBack && <Refused isKept={(lacks + seen).trim() !== ''}>{sending.refused}</Refused>}
             <div className="low-two low-two-one-bigger">
               <Big icon="undo" isPending={sending.isSaving} onPress={() => { setBack(true) }}>{lacks === '' ? 'Send back' : 'Go on writing'}</Big>
               <Big
                 look="yes"
                 icon="check"
                 isPending={sending.isSaving}
-                onPress={() => { onCheck({ issue: issue.id, finishedAt, pass: true, text: 'Accepted.' }, () => undefined) }}
+                onPress={() => { onCheck({ issue: issue.id, finishedAt, pass: true, text: seen.trim() || 'Accepted.' }, () => { writing.putAway(saw, seen) }) }}
               >
                 Accept
               </Big>

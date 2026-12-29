@@ -33,6 +33,9 @@ interface ProofProps {
   state: ProofState
   mac: MacNow
   onFetch: () => void
+  /** Hands a PDF that is here to the iPhone's own viewer. It has to do that in the very same press,
+      or the iPhone refuses. */
+  onOpen: (url: string) => void
   /** Inside a message: not as wide. */
   isSmall?: boolean
 }
@@ -45,7 +48,7 @@ export function Proof(props: ProofProps) {
   return <div ref={place} className="goes"><Shown {...props} shown={shown} /></div>
 }
 
-function Shown({ shown, name, state, mac, onFetch, isSmall = false }: ProofProps & { shown: () => HTMLElement | null }) {
+function Shown({ shown, name, state, mac, onFetch, onOpen, isSmall = false }: ProofProps & { shown: () => HTMLElement | null }) {
   const kind = kindOfProof(name)
   const className = isSmall ? 'proof-of-phone proof-small' : 'proof-of-phone'
   if (state.is === 'here' && kind === 'film') {
@@ -59,6 +62,7 @@ function Shown({ shown, name, state, mac, onFetch, isSmall = false }: ProofProps
     state.is === 'not' ? state.says
       : state.is === 'coming' ? 'It is on its way'
         : kind === 'other' ? 'It stays on your Mac'
+          : state.is === 'here' ? 'On this phone'
           : canCome ? 'On your Mac' : 'Comes when your Mac is back'
   const canPress = kind !== 'other' && state.is !== 'not' && (canCome || state.is === 'here')
   const inner = (
@@ -73,7 +77,7 @@ function Shown({ shown, name, state, mac, onFetch, isSmall = false }: ProofProps
   if (!canPress) return <div className={className} data-rests tabIndex={-1}>{inner}</div>
   return (
     <Goes returnTo={shown}>
-      <MayBeOff className={className} isPending={state.is === 'coming'} onPress={onFetch}>
+      <MayBeOff className={className} isPending={state.is === 'coming'} onPress={() => { if (state.is === 'here') onOpen(state.url); else onFetch() }}>
         {inner}
       </MayBeOff>
     </Goes>

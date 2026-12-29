@@ -30,7 +30,7 @@ export interface Waits {
   /** Only as long as no send was ever tried. After that nobody knows whether it arrived.
       Words that the owner wrote come back into the draft that they were sent from, before
       anything that was written there since: a comment, an answer in own words, what is missing,
-      a new issue. They are nowhere else then. */
+      a new issue (`together` in screens/new/together.ts). They are nowhere else then. */
   takeBack?: (() => void) | undefined
   /** Only for what was refused. */
   again?: (() => void) | undefined

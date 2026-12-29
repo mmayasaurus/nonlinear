@@ -451,18 +451,24 @@
     line-height: 1.45;
   }
 
-  .group {
-    margin-bottom: 10px;
+  .group-name > h2 {
+    font-size: 0.88rem;
+    font-weight: 600;
 
-    > h2 {
-      padding: 6px 0 0;
-      color: var(--mut);
-      font-size: 0.88rem;
-      font-weight: 600;
+    > span {
+      font-weight: 400;
+    }
+  }
+  .rows > .group-name {
+    padding-top: 6px;
+    color: var(--mut);
 
-      > span {
-        font-weight: 400;
-      }
+    & + li {
+      border-top: 0;
+    }
+    &:not(:first-child) {
+      margin-top: 10px;
+      border-top: 0;
     }
   }
 

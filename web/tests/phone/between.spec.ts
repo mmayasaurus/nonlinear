@@ -119,7 +119,7 @@ test('a phone that was canceled says so, and how it comes back', async ({ page }
   await expect(page.getByRole('main')).toMatchAriaSnapshot(`
     - main:
       - heading "This phone was canceled on your Mac" [level=1]
-      - paragraph: Everything that Nonlinear kept here is gone. Your Mac still has all of it.
+      - paragraph: Everything that Nonlinear kept here is gone. Your Mac still has all of it, but for what hadn’t reached it yet.
       - paragraph: "Is it your phone, and you want it back? Pair it again: on your Mac, Preferences, Phones, Add a phone."
       - link "Pair it again"
   `)

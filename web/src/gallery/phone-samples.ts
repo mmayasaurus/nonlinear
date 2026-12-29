@@ -1,4 +1,4 @@
-import { choices, samples } from './issue-samples.ts'
+import { choices as usualChoices, samples } from './issue-samples.ts'
 import { members, saidOf } from './crew-samples.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
@@ -16,7 +16,9 @@ export const HOUR = 60 * MIN
 /** All times go by the moment in which the page was opened. */
 export const NOW = Date.now()
 
-export { choices, members, saidOf }
+export { members, saidOf }
+/** With a label that has the name of one in a group. */
+export const choices = { ...usualChoices, labels: [...usualChoices.labels, { id: 9, team: null, group: null, pick_one: false, name: 'Small', color: 'rev' }] }
 /** agent-g leads one of them, and has no issue of its own. */
 export const projects = choices.projects.map((one) => (one.id === 1 ? { ...one, lead: 'agent-g' } : one))
 export const faces = members.map(({ crew }) => crew)
@@ -50,6 +52,8 @@ const sample = (name: string) => {
   return one
 }
 export const page = sample('page')
+/** Its proof is a PDF. */
+export const withPdf: IssueView = { ...page.issue, comments: page.issue.comments.map((one) => (one.attachment ? { ...one, attachment: { ...one.attachment, name: 'claims.pdf' } } : one)) }
 export const check = sample('check')
 export const outside = sample('outside')
 /** Somebody outside wrote it, and what was said about the work came from there too. */

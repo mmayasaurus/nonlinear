@@ -124,6 +124,10 @@
       margin: -8px -8px;
     }
   }
+  .did .outside-mark {
+    margin-left: 7px;
+    vertical-align: middle;
+  }
   .did {
     display: flex;
     align-items: center;

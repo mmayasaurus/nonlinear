@@ -17,7 +17,7 @@ import type { IssueRow } from '../../../wire/IssueRow.ts'
 import type { PullMark } from '../../../wire/PullMark.ts'
 import type { ProjectView } from '../../../wire/ProjectView.ts'
 import type { Around } from '../../around.ts'
-import { Group, Place, Rows } from '../../parts/screen.tsx'
+import { Groups, Place } from '../../parts/screen.tsx'
 import { agentOf, issueOfComment } from './drafts.ts'
 import { pullSaid } from './pull.ts'
 import '../waiting/waiting.css'
@@ -39,7 +39,7 @@ export function doingSaid({ crew, work, on_shift, last_heard }: CrewMember, proj
   if (now.word === 'Waiting on you') return { says: 'Asks you something', color: 'ask', needsYou: true }
   if (now.word === 'Quiet' && last_heard !== null) return { says: <>Quiet for <Lasting since={quietSince(work.has) ?? last_heard} /></>, color: 'prog', needsYou: false }
   const [leads] = projects.filter(({ lead, state }) => lead === crew.name && state === 'started')
-  if (now.words === 'Has nothing now') return { says: leads ? `Leading ${leads.name}` : now.words, color: 'mut', needsYou: false }
+  if (now.words === 'Has nothing now') return { says: leads ? <>Leading <Words>{leads.name}</Words></> : now.words, color: 'mut', needsYou: false }
   return { says: now.word, color: now.color === 'ink' ? 'mut' : now.color, needsYou: now.color === 'stuck' }
 }
 const quietSince = (rows: readonly IssueRow[]) => rows.find(({ flags }) => flags.some((flag) => flagKind(flag) === 'running_quiet'))?.claim?.last_heard
@@ -65,13 +65,12 @@ export function Crew({ around, members, saidOf, projects, useAllDrafts, write }:
       {groups.length === 0 && (
         <div className="nothing-waits"><Empty icon="crew" title="Nobody is in the crew yet">You add agents on your Mac, under Crew and accounts.</Empty></div>
       )}
-      {groups.map(({ name, all }) => (
-        <Group key={name} name={name} count={all.length}>
-          <Rows>
-            {all.map((one) => <li key={one.crew.id} data-key={one.crew.id}><Member one={one} href={around.to.agent(one.crew.id)} saidOf={saidOf} projects={projects} /></li>)}
-          </Rows>
-        </Group>
-      ))}
+      {groups.length > 0 && (
+        <Groups
+          className="rows"
+          groups={groups.map(({ name, all }) => ({ name, rows: all.map((one) => ({ key: one.crew.id, row: <Member one={one} href={around.to.agent(one.crew.id)} saidOf={saidOf} projects={projects} /> })) }))}
+        />
+      )}
       <LostAmongAll useAllDrafts={useAllDrafts} write={write} gone={gone} />
     </Place>
   )
