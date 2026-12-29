@@ -1213,6 +1213,8 @@ test('what a project is for keeps its lines: Enter begins a new one, and leaving
   await goal.press('Meta+Enter')
   const [first, second] = ['Read the plan first.\nThen ask.\nThen begin.', 'Read the plan first.\nThen ask.\nThen begin!']
   await expect(sent(page).last()).toHaveText(edit({ project: 3 }, 'goal', 'It is pleasant to look at all day, in light and in dark.', first))
+  // The made-up store takes one save after the other, and drops one that comes too early.
+  await expect(page.locator('.project-saved')).toHaveText('Everything is saved')
   // One letter that is mended later joins nothing together.
   await expect(goal).toHaveValue(first)
   await goal.press('Meta+ArrowDown')
