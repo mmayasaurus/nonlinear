@@ -67,6 +67,9 @@ struct Unfinished {
     /// By their hashes, the files of what was removed, each with when it was written. One that
     /// is sent again after this is another one.
     files: BTreeMap<String, i64>,
+    /// Only until the server has taken the folders away. Another database can
+    /// later leave a new folder under the same number.
+    chats: BTreeSet<i64>,
     /// How many there were besides these. They are gone.
     gone: usize,
     /// Nothing of the words is left in the database any more, only files.
@@ -154,6 +157,24 @@ impl Store {
     /// it could never come back: the refusal names it. And each has to be there since it was
     /// shown, by the line in the history that put it there. Otherwise somebody has had it back meanwhile, and there can be more on it now.
     pub fn empty_trash(&self, ctx: &Ctx, these: &[ShownInTrash]) -> Result<Emptied, CoreError> {
+        // Without a server nobody can be starting a program in a missing folder.
+        self.empty_trash_with(ctx, these, || {
+            self.clear_chat_folders(|id| {
+                let path = self.dir().join("chats").join(id.to_string());
+                path.symlink_metadata()
+                    .is_err_and(|why| why.kind() == std::io::ErrorKind::NotFound)
+            })
+            .unwrap_or(false)
+        })
+    }
+
+    /// The server waits for any program still using a chat folder before taking it away.
+    pub fn empty_trash_with(
+        &self,
+        ctx: &Ctx,
+        these: &[ShownInTrash],
+        clear_folders: impl FnOnce() -> bool,
+    ) -> Result<Emptied, CoreError> {
         may_use_it(ctx)?;
         changed_at_once(these.len())?;
         // Before the first row is touched. It costs time with every change, so it goes off
@@ -201,7 +222,9 @@ impl Store {
         }
         let removed = removed?;
         // What was chosen is gone, whatever comes of the traces. They are tried again.
-        let finished = self.finish_before_pause(&check).unwrap_or(false);
+        let cleared = !these.iter().any(|one| one.kind == TrashKind::Chat)
+            || (check().is_ok() && clear_folders());
+        let finished = self.finish_before_pause(&check).unwrap_or(false) && cleared;
         let has_no_words = |todo: Option<Unfinished>| todo.is_none_or(|todo| todo.written_anew);
         if !paused && has_no_words(self.read(Unfinished::of)?) {
             // Also if nothing went just now: nothing was chosen, or it was done before.
@@ -212,6 +235,47 @@ impl Store {
             finished,
             // Only the server makes any.
             changed_copies: 0,
+        })
+    }
+
+    /// Try only the folders still owed by an emptying. Waiting for a program must
+    /// leave the writer free. Another emptying may add to the list in the meantime.
+    pub fn clear_chat_folders(&self, clear: impl Fn(i64) -> bool) -> Result<bool, CoreError> {
+        let check = self.before_pause();
+        let Some(todo) = self.read(Unfinished::of)? else {
+            return Ok(true);
+        };
+        if todo.chats.is_empty() {
+            return Ok(true);
+        }
+        if !self.is_in_place() {
+            return Ok(false);
+        }
+        let mut gone = Vec::new();
+        for id in &todo.chats {
+            check()?;
+            let emptied = self.read(|conn| {
+                let sql =
+                    "SELECT EXISTS(SELECT 1 FROM chats WHERE id = ?1 AND emptied_at IS NOT NULL)";
+                Ok(conn.query_row(sql, [id], |r| r.get::<_, bool>(0))?)
+            })?;
+            if !emptied || clear(*id) {
+                gone.push(*id);
+            }
+        }
+        if gone.is_empty() {
+            return Ok(false);
+        }
+        self.without_history(|tx| {
+            check()?;
+            let Some(mut now) = Unfinished::of(tx.conn)? else {
+                return Ok(true);
+            };
+            for id in gone {
+                now.chats.remove(&id);
+            }
+            now.save(tx)?;
+            Ok(now.chats.is_empty())
         })
     }
 
@@ -259,7 +323,7 @@ impl Store {
         }
         // Until they are gone, nobody is told that they are.
         let stay = self.read(|conn| those_that_stay(conn, self.dir(), todo.files.iter()))?;
-        if files.is_err() || stay != FilesThatStay::default() {
+        if !todo.chats.is_empty() || files.is_err() || stay != FilesThatStay::default() {
             if !todo.only_files {
                 self.note(&todo, check, |now| {
                     now.only_files = true;
@@ -582,8 +646,9 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     proofs_of_checks(tx, &going)?;
     rejected_answers(tx.conn, &going)?;
     todo.sessions.extend(folders_named_after_it(tx, &going)?);
+    todo.chats.extend(going.of(TrashKind::Chat));
     names_in_notices(tx, &going)?;
-    let files = its_files(tx.conn, dir, &going)?;
+    let hashes = its_files(tx.conn, &going)?;
     let gone = Gone {
         issues: going.list(TrashKind::Issue),
         projects: going.list(TrashKind::Project),
@@ -606,16 +671,20 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     // database has a sender too, but no line in sent_files.
     tx.conn.execute(
         "DELETE FROM file_senders WHERE at <= ?1 OR (
-             sha IN (SELECT key FROM json_each(?2))
+             sha IN (SELECT value FROM json_each(?2))
          AND NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM chat_files WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM sent_files WHERE sha = file_senders.sha AND at > ?1))",
         params![
             tx.now - crate::sent::UNATTACHED,
-            serde_json::to_string(&files)?
+            serde_json::to_string(&hashes)?
         ],
     )?;
-    todo.files.extend(files);
+    // A missing file had a sender too. Only files still here need to be taken away.
+    todo.files.extend(hashes.into_iter().filter_map(|sha| {
+        let written = written_at(dir, &sha)?;
+        Some((sha, written))
+    }));
     if going.of(TrashKind::Team).next().is_some() {
         repositories_of_nobody(tx.conn)?;
     }
@@ -1228,13 +1297,8 @@ fn repositories_of_nobody(conn: &Connection) -> Result<(), CoreError> {
     )
 }
 
-/// The files of what goes, each as it is now. One that something else has too stays all the
-/// same: that is looked at once more right before they go.
-fn its_files(
-    conn: &Connection,
-    dir: &Path,
-    going: &Going,
-) -> Result<BTreeMap<String, i64>, CoreError> {
+/// The hashes have to be read before the rows are cleared.
+fn its_files(conn: &Connection, going: &Going) -> Result<Vec<String>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT sha FROM attachment_versions
          WHERE attachment_id IN (SELECT value FROM json_each(?1))
@@ -1242,14 +1306,9 @@ fn its_files(
              WHERE chat_id IN (SELECT value FROM json_each(?2)))",
     )?;
     let lists = [going.list(TrashKind::File), going.list(TrashKind::Chat)];
-    let hashes = statement
+    Ok(statement
         .query_map(lists, |r| r.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
-    let found = hashes.into_iter().filter_map(|sha| {
-        let written = written_at(dir, &sha)?;
-        Some((sha, written))
-    });
-    Ok(found.collect())
+        .collect::<Result<_, _>>()?)
 }
 
 // ---- The history and the saved replies ----

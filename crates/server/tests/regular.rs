@@ -371,6 +371,10 @@ fn a_backup_that_crashes_speaks_of_earlier_ones_only_if_there_are_some() {
 #[test]
 fn a_job_that_crashes_is_told_once_and_stops_nothing() {
     let mut b = Bench::new();
+    // The first round settles the start before housekeeping reads the clock.
+    assert!(b.round());
+    let earlier = b.lines.all().len();
+    b.clock.clock.advance(HOUR);
     b.clock.crash.store(1, Ordering::SeqCst);
     // The others are done all the same.
     assert!(b.round());
@@ -378,7 +382,10 @@ fn a_job_that_crashes_is_told_once_and_stops_nothing() {
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains("regular housekeeping"), "{told:?}");
     let lines = b.lines.all();
-    assert!(lines[0].ends_with(" housekeeping crashed"), "{lines:?}");
+    assert!(
+        lines[earlier].ends_with(" housekeeping crashed"),
+        "{lines:?}"
+    );
     assert!(!lines.iter().any(|line| line.contains("secret")));
     // Next time it works, and says so.
     b.round();

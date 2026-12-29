@@ -62,10 +62,12 @@ test('who still has what is removed for good is said as it is', () => {
 })
 
 test('an unreadable folder leaves the last day unknown, even with a backup here', () => {
-  const warning = 'Nonlinear couldn’t read one backup folder.'
+  const warning = 'Nonlinear couldn’t read a backup folder, so there may still be copies in it.'
+  const files = 'What was in files stays in the backup folder for as long as that is there.'
   expect(keptElsewhere(null, 0, false, true)).toBe(warning)
+  expect(keptElsewhere(null, 0, true, true)).toBe(`${warning} ${files}`)
   expect(keptElsewhere('December 26', 1, true, true)).toBe(
-    `${warning} 1 other copy of the database, from before a start or an upgrade, still has them.`,
+    `${warning} 1 other copy of the database, from before a start or an upgrade, still has them. ${files}`,
   )
 })
 

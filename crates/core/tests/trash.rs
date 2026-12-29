@@ -3069,6 +3069,18 @@ fn a_sender_receipt_goes_with_the_last_copy_of_the_file() {
         assert_eq!(receipt(&sha), kept);
         assert!(receipt(&pending));
     }
+    let missing = sent(b"Missing");
+    let file = attach(&b, &owner_ctx(), &issue, "three", b"Missing");
+    fs::rename(
+        b.store.blob_path(&missing).unwrap(),
+        b.dir.path().join("aside"),
+    )
+    .unwrap();
+    assert!(receipt(&missing));
+    trash(&b, TrashKind::File, file);
+    empty(&b, &[(TrashKind::File, &file)]);
+    assert!(!receipt(&missing));
+    assert!(receipt(&pending));
     b.clock.advance(DAY);
     b.store.forget_unattached().unwrap();
     assert!(!receipt(&pending));

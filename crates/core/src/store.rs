@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -93,6 +93,9 @@ pub struct Store {
     pub(crate) news: News,
     /// The words of answers in chats that aren't saved yet.
     pub(crate) chat_words: Mutex<Waiting>,
+    /// A database with its own log can be put back by hand too. Ask the other
+    /// copies once, when the first chat starts, without writing at startup.
+    pub(crate) last_chat_in_copies: OnceLock<i64>,
     /// Held by whoever saves such words, from before they are taken until they are saved or
     /// back. Always taken before the writer, and let go before anybody is told of a change.
     pub(crate) chat_saving: Mutex<()>,
@@ -205,11 +208,12 @@ impl Store {
         // may have added to the log, and it would no longer be as it was found.
         let mut found = None;
         let unchanged = crate::backup_opened::before_opening(&home.dir);
+        let last_chat_in_copies = OnceLock::new();
         let open = || {
             if found.is_none() {
                 found = Some(before_start::look(&home, migrations, clock.now())?);
             }
-            let mut writer = open_database(&home, migrations, clock.now())?;
+            let mut writer = open_database(&home, migrations, clock.now(), &last_chat_in_copies)?;
             let allowed = Arc::clone(&may_commit);
             // Returning true turns the commit into a rollback.
             writer.commit_hook(Some(move || !allowed.load(Ordering::SeqCst)))?;
@@ -239,6 +243,7 @@ impl Store {
             running: Running::default(),
             news: News::since(newest),
             chat_words: Mutex::default(),
+            last_chat_in_copies,
             chat_saving: Mutex::default(),
             found: found.unwrap_or_default(),
             told: AtomicBool::new(false),
@@ -775,6 +780,9 @@ impl Store {
                 *news = self.commit(outer)?;
                 Ok(value)
             }
+            // Until the notice is saved, even the housekeeping would fill
+            // the empty log that is the only sign of a loss.
+            Err(error) if asked.op == "cut_off" && self.found.not_noted.is_some() => Err(error),
             Err(error) => {
                 // Drop what this request did and keep what came before it. After
                 // some errors SQLite has already dropped both. A failure here
@@ -979,7 +987,12 @@ pub(crate) fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
 /// takes it away then. If the start is refused, that may be a newer version's database,
 /// or not even the one that the log belongs to, and then the newest work would be gone
 /// for good.
-fn open_database(home: &Home, migrations: &[TableFile], now: Ms) -> Result<Connection, CoreError> {
+fn open_database(
+    home: &Home,
+    migrations: &[TableFile],
+    now: Ms,
+    chats: &OnceLock<i64>,
+) -> Result<Connection, CoreError> {
     let database = home.database()?;
     let mut how = OpenFlags::default();
     if let Err(why) = home.may_begin() {
@@ -1011,7 +1024,7 @@ fn open_database(home: &Home, migrations: &[TableFile], now: Ms) -> Result<Conne
     // One from before there was such a mark. Every other one has it by now.
     shape::note(&conn, &shape::mark_after(migrations)?)?;
     if version > 0 {
-        put_back::note(&mut conn, &home.dir, now)?;
+        put_back::note(&mut conn, &home.dir, now, chats)?;
     }
 
     let journal: String =

@@ -193,6 +193,36 @@ fn a_new_chat_never_takes_a_folder_of_another_copy_of_the_database() {
 }
 
 #[test]
+fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
+    let b = Bench::quick();
+    assert_eq!(new_chat(&b), 1);
+    let older = b.store.back_up().unwrap().dir.join("nonlinear.db");
+    b.store.fold_in_the_log().unwrap();
+    let with_log = stopped_hard(&b);
+    assert_eq!(new_chat(&b), 2);
+    let before_start = stopped_hard(&b);
+    b.clock.advance(MINUTE);
+    let newer = b.store.back_up().unwrap().dir;
+    let new = NewChat {
+        place: ON_AN_ACCOUNT,
+        model: "model-a".into(),
+    };
+    let restored = TempDir::new().unwrap();
+    fs::copy(older, restored.path().join("nonlinear.db")).unwrap();
+    let backup = restored
+        .path()
+        .join("backups")
+        .join(newer.file_name().unwrap());
+    fs::create_dir_all(&backup).unwrap();
+    fs::copy(newer.join("nonlinear.db"), backup.join("nonlinear.db")).unwrap();
+    let copies = with_log.path().join("before-start");
+    fs::create_dir(&copies).unwrap();
+    fs::rename(before_start.path(), copies.join("1")).unwrap();
+    let next = |dir: &TempDir| open(dir.path()).chat_new(&owner_ctx(), &new).unwrap();
+    assert_eq!([next(&restored), next(&with_log)], [3, 3]);
+}
+
+#[test]
 fn a_new_chat_waits_if_its_folders_cant_be_read() {
     use std::os::unix::fs::PermissionsExt;
     let b = Bench::quick();

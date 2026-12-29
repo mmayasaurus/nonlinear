@@ -72,15 +72,16 @@ impl Jobs {
         if self.app.is_only_looked_at() || check().is_err() {
             return Folder::InPlace;
         }
+        // Even a tick can fill the empty log that is the only sign of a loss.
+        if !tell_then_settle(&app, false) && app.store.found().not_noted.is_some() {
+            return Folder::InPlace;
+        }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
             app.store.tick()
         });
         self.job("saving the agents' keys", Trouble::AgentKeys, |app| {
             app.keys.save_what_is_owed(&app.store)
         });
-        // Another program can have been in the middle of saving when it was tried at the
-        // start. What went wrong then is in the log already.
-        tell_then_settle(&self.app, false);
         let now = match catch_unwind(AssertUnwindSafe(|| self.app.store.now())) {
             Ok(now) => now,
             Err(_) => return Folder::InPlace,
@@ -327,12 +328,16 @@ pub(crate) fn tell_what_was_found(app: &App) {
     tell_then_settle(app, true);
 }
 
-fn tell_then_settle(app: &App, say_so: bool) {
-    // Settling can mark chats too. Neither may write over the only sign of a loss.
-    if !attempt(app, "telling the owner", say_so, |store| {
-        store.tell_cut_off()
-    }) {
-        return;
+fn tell_then_settle(app: &App, say_so: bool) -> bool {
+    // A pause is quiet in attempt, but it doesn't mean the owner was told.
+    let mut told = false;
+    attempt(app, "telling the owner", say_so, |store| {
+        store.tell_cut_off()?;
+        told = true;
+        Ok(())
+    });
+    if !told {
+        return false;
     }
     let last = app.interrupted_through.load(Ordering::SeqCst);
     if last != 0 {
@@ -342,8 +347,12 @@ fn tell_then_settle(app: &App, say_so: bool) {
             Ok(())
         });
     }
+    if app.store.found().not_noted.is_some() && !app.settled_going_back.load(Ordering::SeqCst) {
+        app.talks.clear_folders(app);
+    }
     forget_what_was_told(app);
     try_after_going_back(app, say_so);
+    true
 }
 
 /// For a start that comes after Nonlinear went back to a backup, or after it was stopped while

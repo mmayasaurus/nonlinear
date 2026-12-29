@@ -994,7 +994,7 @@ test.describe('the trash', () => {
     try {
       const page = await openWindow({ path: '/trash' })
       await page.getByRole('button', { name: 'Empty the trash' }).click()
-      await expect(ask(page)).toContainText('Nonlinear couldn’t read one backup folder.')
+      await expect(ask(page)).toContainText('Nonlinear couldn’t read a backup folder, so there may still be copies in it.')
       await expect(ask(page)).not.toContainText(/No backup has them|the last one until/)
     } finally {
       chmodSync(second, 0o700)

@@ -72,7 +72,8 @@ fn telling_later(from_backup: bool) {
     fs::write(data.join("server.json"), "{}").unwrap();
     fs::write(data.join("before-start"), "taken").unwrap();
     let home = Home::open(&data).unwrap();
-    let store = Arc::new(Store::open(home, Arc::new(TestClock::new())).unwrap());
+    let clock = Arc::new(TestClock::new());
+    let store = Arc::new(Store::open(home, clock.clone()).unwrap());
     assert!(store.found().not_noted.is_some());
     let settings = Settings {
         log: Log::new(|_| {}),
@@ -99,12 +100,19 @@ fn telling_later(from_backup: bool) {
     assert!(store.open_asks().unwrap().is_empty());
     let mut jobs = super::Jobs::new(app);
     jobs.last_backup = Some(store.now());
+    store.fold_in_the_log().unwrap();
+    let log = data.join("nonlinear.db-wal");
+    assert_eq!(fs::metadata(&log).unwrap().len(), 0);
+    clock.advance(1_000);
     jobs.round();
+    assert_eq!(fs::metadata(&log).unwrap().len(), 0);
+    assert!(jobs.last_clearing.is_none());
     assert_eq!(state(old), SaidState::Coming);
     assert!(store.open_asks().unwrap().is_empty());
     let new = writing(&store);
     change("DROP TRIGGER no_notice");
     jobs.round();
+    assert!(jobs.last_clearing.is_some());
     let notices = store.open_asks().unwrap();
     assert_eq!(notices.len(), 1 + usize::from(from_backup));
     assert!(
@@ -259,6 +267,7 @@ fn a_backup_job_due_during_the_pause_leaves_the_files_alone() {
     let first = store.back_up().unwrap();
     store.take_let_go();
     let ready = store.get_ready_to_go_back(&first.dir).unwrap();
+    assert!(!super::tell_then_settle(&app, true));
     let result = super::back_up(store, &app.settings.log, &app.live)
         .recv()
         .unwrap();

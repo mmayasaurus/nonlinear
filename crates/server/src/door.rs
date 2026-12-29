@@ -203,13 +203,13 @@ impl App {
             // empty log is the only sign of a loss, tell_what_was_found goes first.
             if store.found().not_noted.is_none() {
                 store.chats_were_cut_off()?;
+                crate::chat_folders::clear_folders(&store, &settings.log, |_| true);
             } else {
                 interrupted_through = store.read(|conn| {
                     let sql = "SELECT coalesce(max(id), 0) FROM chat_said WHERE state = 'coming'";
                     Ok(conn.query_row(sql, [], |row| row.get(0))?)
                 })?;
             }
-            crate::chat_folders::clear_folders(&store, &settings.log, |_| true);
         }
         live.hear(&store);
         Ok(App {

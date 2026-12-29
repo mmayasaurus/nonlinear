@@ -1071,6 +1071,42 @@ async fn the_trash_stops_a_chat_and_only_emptying_takes_its_empty_folder() {
 }
 
 #[tokio::test]
+async fn putting_the_newer_database_back_keeps_a_file_from_the_older_one() {
+    let (s, page) = window();
+    assert_eq!(kept(&s), 1);
+    let older = s.store.back_up().unwrap().dir.join("nonlinear.db");
+    assert_eq!(kept(&s), 2);
+    fs::create_dir_all(s.file("chats/2")).unwrap();
+    s.call(&page, json!({"owner":{"trash":[{"kind":"chat","id":"2"}]}}))
+        .await
+        .ok();
+    let answer = s.call(&page, empties(&s.store, 2)).await.ok();
+    assert_eq!(answer["finished"], true);
+    assert!(!s.file("chats/2").exists());
+
+    // Set the newer database aside, outside the copies Nonlinear knows about.
+    let stop = |s: Server| (s.dir, s.clock);
+    let db = s.file("nonlinear.db");
+    let newer = s.file("set-aside.db");
+    let (dir, clock) = stop(s);
+    fs::rename(&db, &newer).unwrap();
+    fs::copy(older, &db).unwrap();
+    let s = Server::on(dir, clock.clone(), clock, |_| ());
+    s.store.after_going_back().unwrap();
+    let chat = kept(&s);
+    let folder = s.file(&format!("chats/{chat}"));
+    fs::create_dir(&folder).unwrap();
+    let report = folder.join("report.md");
+    fs::write(&report, "kept").unwrap();
+
+    let (dir, clock) = stop(s);
+    fs::rename(newer, db).unwrap();
+    let s = Server::on(dir, clock.clone(), clock, |_| ());
+    assert_eq!(fs::read_to_string(report).unwrap(), "kept");
+    assert!(kept(&s) > chat);
+}
+
+#[tokio::test]
 async fn a_start_keeps_folders_without_a_record_and_never_follows_a_link() {
     use std::fs;
     use std::os::unix::fs::symlink;

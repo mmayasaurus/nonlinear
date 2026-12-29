@@ -63,12 +63,15 @@ impl Store {
         new: Option<&NewChat>,
     ) -> Result<i64, CoreError> {
         owner_only(ctx)?;
+        let in_copies = *self
+            .last_chat_in_copies
+            .get_or_init(|| crate::put_back::highest_known(self.dir(), "chats"));
         self.write(ctx, "chat_new", input, |tx| {
             let (place, name) = chosen(new)?;
             let model = model_name(name)?;
             let tuning = as_text(&usual_of(tx.conn, place, &model)?)?;
             let (program, account, mac_model) = columns_of(place);
-            let chat = next_chat(tx.conn, self.dir())?;
+            let chat = next_chat(tx.conn, self.dir(), in_copies)?;
             tx.conn.execute(
                 "INSERT INTO chats(id, program, account, mac_model, model, tuning, created_at, used_at)
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
@@ -275,13 +278,14 @@ impl Store {
 
 /// Two copies of the database can take turns with the same folders. Either
 /// can have left a chat there since the other one was last used.
-fn next_chat(conn: &Connection, dir: &Path) -> Result<i64, CoreError> {
+fn next_chat(conn: &Connection, dir: &Path, in_copies: i64) -> Result<i64, CoreError> {
     let mut last: i64 = conn.query_row(
         "SELECT max(coalesce(max(id), 0),
                     coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'chats'), 0)) FROM chats",
         [],
         |row| row.get(0),
     )?;
+    last = last.max(in_copies);
     let root = dir.join("chats");
     if let Some(found) = look(&root, &root)? {
         real_folder(dir, &root, &found)?;

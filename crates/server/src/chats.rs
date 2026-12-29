@@ -1488,7 +1488,7 @@ impl Talks {
         !busy(&book)
     }
 
-    pub(crate) fn clear_folders(&self, app: &App, these: &[nonlinear_wire::ShownInTrash]) -> bool {
+    pub(crate) fn clear_folders(&self, app: &App) -> bool {
         let until = Instant::now() + WAIT_FOR_PROGRAM;
         let check = app.store.before_pause();
         let free = |chat| {
@@ -1499,17 +1499,7 @@ impl Talks {
                         || book.stopping.contains_key(&chat))
             }) && check().is_ok()
         };
-        // A start may not even have made its folder yet. The sweep can
-        // also meet folders left by an earlier emptying.
-        let mut finished = true;
-        for one in these {
-            if one.kind == nonlinear_wire::TrashKind::Chat
-                && let Ok(chat) = one.id.parse()
-            {
-                finished &= free(chat);
-            }
-        }
-        finished & crate::chat_folders::clear_folders(&app.store, &app.settings.log, free)
+        crate::chat_folders::clear_folders(&app.store, &app.settings.log, free)
     }
 
     /// Keep a new start from slipping between the check and the change.
@@ -2211,7 +2201,7 @@ mod going_back {
         assert!(app.store.chat_to_run(chat).unwrap().instructions.is_empty());
     }
 
-    fn emptied_chat(store: Store) -> (Arc<App>, i64, PathBuf, Vec<nonlinear_wire::ShownInTrash>) {
+    fn emptied_chat(store: Store) -> (Arc<App>, i64, PathBuf) {
         let (app, _, chat) = chat_without_a_program(store);
         let path = folder(&app.store, chat).unwrap();
         let kind = nonlinear_wire::TrashKind::Chat;
@@ -2219,19 +2209,19 @@ mod going_back {
         app.store.trash(&owner_ctx(), kind, &id).unwrap();
         let rows = shown(&app.store, &[nonlinear_core::TrashId { kind, id }]);
         app.store.empty_trash(&owner_ctx(), &rows).unwrap();
-        (app, chat, path, rows)
+        (app, chat, path)
     }
 
     #[test]
     fn emptying_waits_for_the_program_before_taking_the_folder() {
         let b = Bench::new();
-        let (app, chat, path, rows) = emptied_chat(b.store);
+        let (app, chat, path) = emptied_chat(b.store);
         let (tell, waiting) = mpsc::channel();
         app.talks.book().waiting_for_end = Some(tell);
         app.talks.book().stopping.insert(chat, None);
         let place = Place::Stopping(&app.talks, chat);
         thread::scope(|scope| {
-            let done = scope.spawn(|| app.talks.clear_folders(&app, &rows));
+            let done = scope.spawn(|| app.talks.clear_folders(&app));
             // Let the program finish only once the emptying has met it.
             waiting.recv_timeout(WAIT).unwrap();
             assert!(path.exists());
@@ -2244,9 +2234,9 @@ mod going_back {
     #[test]
     fn a_pause_leaves_an_emptied_chat_folder_for_the_next_start() {
         let b = Bench::new();
-        let (app, _, path, rows) = emptied_chat(b.store);
+        let (app, _, path) = emptied_chat(b.store);
         app.stop_chats().unwrap();
-        assert!(!app.talks.clear_folders(&app, &rows));
+        assert!(!app.talks.clear_folders(&app));
         assert!(path.exists());
     }
 

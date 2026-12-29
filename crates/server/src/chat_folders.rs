@@ -109,51 +109,33 @@ pub(crate) fn count(app: &crate::App, trash: &mut Trash) {
 }
 
 pub(crate) fn clear_folders(store: &Store, log: &crate::Log, free: impl Fn(i64) -> bool) -> bool {
-    let done = match root(store) {
-        Err(Errno::NOENT) => true,
-        Ok(root) => clear(store, &root, free).is_ok(),
-        Err(_) => false,
-    };
+    let done = store
+        .clear_chat_folders(|id| {
+            // A program that is starting may not have made the folder yet.
+            if !free(id) {
+                return false;
+            }
+            let root = match root(store) {
+                Err(Errno::NOENT) => return true,
+                Ok(root) => root,
+                Err(_) => return false,
+            };
+            let Ok(name) = std::ffi::CString::new(id.to_string()) else {
+                return false;
+            };
+            match statat(&root, &name, AtFlags::SYMLINK_NOFOLLOW) {
+                Err(Errno::NOENT) => true,
+                Ok(_) => contents(&root, &name, true, &mut ChatFolder::default()).is_ok(),
+                Err(_) => false,
+            }
+        })
+        .unwrap_or(false);
     if !done {
         log.line(
             "A chat folder couldn't be taken away. Nonlinear will try again at the next start.",
         );
     }
     done
-}
-
-fn clear(store: &Store, root: &OwnedFd, free: impl Fn(i64) -> bool) -> Result<()> {
-    let mut result = Ok(());
-    for entry in Dir::read_from(root)? {
-        let entry = entry?;
-        let Ok(name) = entry.file_name().to_str() else {
-            continue;
-        };
-        let Ok(id) = name.parse::<i64>() else {
-            continue;
-        };
-        if id <= 0 || id.to_string() != name {
-            continue;
-        }
-        let gone = store.read(|conn| {
-            Ok(conn.query_row(
-                "SELECT (SELECT emptied_at IS NOT NULL FROM chats WHERE id=?1)",
-                [id],
-                |r| r.get::<_, Option<bool>>(0),
-            )?)
-        });
-        let taken = match gone {
-            Ok(Some(true)) if !free(id) => Err(Errno::BUSY),
-            Ok(Some(true)) => contents(root, entry.file_name(), true, &mut ChatFolder::default()),
-            // A folder with no record might belong to another copy of the database.
-            Ok(None | Some(false)) => continue,
-            Err(_) => Err(Errno::IO),
-        };
-        if let Err(why) = taken {
-            result = Err(why);
-        }
-    }
-    result
 }
 
 pub(crate) fn instructions(store: &Store, chat: i64) -> Result<Option<&'static str>> {

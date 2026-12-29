@@ -91,14 +91,13 @@ export function keptElsewhere(until: string | null, copies: number, hasFiles: bo
     copies > 0
       ? `${counted(copies, 'other copy', 'other copies')} of the database, from before a start or an upgrade, still ${copies === 1 ? 'has' : 'have'} them`
       : null
-  if (unreadable) {
-    const warning = 'Nonlinear couldn’t read one backup folder.'
-    return others === null ? warning : `${warning} ${others}.`
-  }
-  if (until === null) return others === null ? 'No backup has them.' : `No backup has them. But ${others}.`
+  let backups: string
+  if (unreadable) backups = 'Nonlinear couldn’t read a backup folder, so there may still be copies in it.'
+  else if (until === null) return others === null ? 'No backup has them.' : `No backup has them. But ${others}.`
+  else backups = `Backups made up to now still have them, the last one until ${until}.`
   return [
-    `Backups made up to now still have them, the last one until ${until}.`,
-    others !== null && `${others} too.`,
+    backups,
+    others !== null && (unreadable ? `${others}.` : `${others} too.`),
     hasFiles && 'What was in files stays in the backup folder for as long as that is there.',
   ]
     .filter((one) => one !== false)

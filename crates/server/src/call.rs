@@ -922,13 +922,8 @@ impl Asked<'_> {
                 {
                     return Err(why.into());
                 }
-                let mut emptied = store.empty_trash(ctx, &these)?;
-                if these
-                    .iter()
-                    .any(|one| one.kind == nonlinear_wire::TrashKind::Chat)
-                {
-                    emptied.finished &= self.app.talks.clear_folders(self.app, &these);
-                }
+                let mut emptied = store
+                    .empty_trash_with(ctx, &these, || self.app.talks.clear_folders(self.app))?;
                 // It is done, whatever comes of these. What stays goes when the server stops.
                 match self.app.copies.take_away_removed(store, &copies) {
                     Ok(changed) => emptied.changed_copies = changed,

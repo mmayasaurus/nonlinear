@@ -102,9 +102,13 @@ fn read_pending(conn: &Connection) -> rusqlite::Result<Option<Pending>> {
 /// Notes in a database that is being opened that it was put back, if it was, and that no key
 /// from before opens anything any more: the server makes new ones. Also clears backup-only
 /// handles (`companion_heard`, chat `their_id`, pending second-copy marker, removed account
-/// folders) and advances `crew` numbers above any crew ID still known in `dir` before WAL mode
-/// or key files are written.
-pub(crate) fn note(conn: &mut Connection, dir: &Path, now: Ms) -> Result<(), CoreError> {
+/// folders) and advances crew and chat numbers above those in other copies.
+pub(crate) fn note(
+    conn: &mut Connection,
+    dir: &Path,
+    now: Ms,
+    chats: &std::sync::OnceLock<i64>,
+) -> Result<(), CoreError> {
     let journal: String = conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
     if journal.eq_ignore_ascii_case("wal") {
         return Ok(());
@@ -131,7 +135,8 @@ pub(crate) fn note(conn: &mut Connection, dir: &Path, now: Ms) -> Result<(), Cor
         conn.query_row("SELECT coalesce(max(id), 0) FROM chat_said", [], |row| {
             row.get(0)
         })?;
-    let highest_crew = highest_known_crew(dir);
+    let crew = highest_known(dir, "crew");
+    let chats = *chats.get_or_init(|| highest_known(dir, "chats"));
 
     let tx = conn.transaction()?;
     tx.execute(
@@ -155,19 +160,9 @@ pub(crate) fn note(conn: &mut Connection, dir: &Path, now: Ms) -> Result<(), Cor
     // Leave backup's removed account folders alone immediately so `removed::once_more` can't
     // touch them even if `settle` fails at start.
     let left_folders = crate::accounts::leave_folders_alone(&tx)?;
-    if (1..TOO_HIGH).contains(&highest_crew) {
-        let raised = tx.execute(
-            "UPDATE sqlite_sequence SET seq = max(seq, ?1) WHERE name = 'crew'",
-            [highest_crew],
-        )?;
-        if raised == 0 {
-            tx.execute(
-                "INSERT INTO sqlite_sequence(name, seq)
-                 SELECT name, ?1 FROM sqlite_schema
-                 WHERE type = 'table' AND name = 'crew'
-                   AND instr(upper(sql), 'AUTOINCREMENT') > 0",
-                [highest_crew],
-            )?;
+    for (table, last) in [("crew", crew), ("chats", chats)] {
+        if last > 0 {
+            raise_number(&tx, table, last)?;
         }
     }
     let pending = Pending {
@@ -186,10 +181,9 @@ pub(crate) fn note(conn: &mut Connection, dir: &Path, now: Ms) -> Result<(), Cor
     Ok(())
 }
 
-/// Highest crew ID known in `dir` from `keys.json` (and any set-aside copy), backups, or other
-/// database copies, so putting a backup back by hand never reuses a crew number that a running
-/// program on this Mac may still carry in `NONLINEAR_CREW`.
-fn highest_known_crew(dir: &Path) -> i64 {
+/// Another copy can know a number even after a chat folder or a key has gone.
+pub(crate) fn highest_known(dir: &Path, table: &str) -> i64 {
+    let highest_in = |db: &Path| open_as_it_is(db).map_or(0, |conn| highest_in_db(&conn, table));
     let mut highest = 0_i64;
     let take = |highest: &mut i64, candidate: i64| {
         if (1..TOO_HIGH).contains(&candidate) {
@@ -207,7 +201,7 @@ fn highest_known_crew(dir: &Path) -> i64 {
             if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
                 continue;
             }
-            if name == CREW_FILE || name.starts_with(&set_aside) {
+            if table == "crew" && (name == CREW_FILE || name.starts_with(&set_aside)) {
                 if let Ok(text) = fs::read_to_string(&path)
                     && let Ok(keys) = serde_json::from_str::<BTreeMap<String, String>>(&text)
                 {
@@ -224,25 +218,36 @@ fn highest_known_crew(dir: &Path) -> i64 {
                     }
                 }
             } else if name.starts_with(BEFORE_UPGRADE) && name.ends_with(".db") {
-                take(&mut highest, highest_crew_in_db(&path));
+                take(&mut highest, highest_in(&path));
             }
         }
     }
     if let Ok(snapshots) = snapshots_in(&dir.join(BACKUPS)) {
         for snapshot in snapshots {
-            take(
-                &mut highest,
-                highest_crew_in_db(&snapshot.dir.join(DATABASE)),
-            );
+            take(&mut highest, highest_in(&snapshot.dir.join(DATABASE)));
         }
     }
-    if let Ok(entries) = fs::read_dir(dir.join(COPIES)) {
+    let copies = dir.join(COPIES);
+    if fs::symlink_metadata(&copies).is_ok_and(|meta| meta.is_dir())
+        && let Ok(entries) = fs::read_dir(&copies)
+    {
         for entry in entries.flatten() {
             let folder = entry.path();
             if fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_dir()) {
                 let db = folder.join(DATABASE);
                 if fs::symlink_metadata(&db).is_ok_and(|meta| meta.is_file()) {
-                    take(&mut highest, highest_crew_in_db(&db));
+                    let log = folder.join("nonlinear.db-wal");
+                    let last = if fs::symlink_metadata(&log)
+                        .is_ok_and(|m| m.is_file() && m.len() > 0)
+                    {
+                        crate::backup_needs::Reader::through_a_copy(&copies, &db, &log, |conn| {
+                            Ok(highest_in_db(conn, table))
+                        })
+                        .unwrap_or_else(|_| highest_in(&db))
+                    } else {
+                        highest_in(&db)
+                    };
+                    take(&mut highest, last);
                 }
             }
         }
@@ -250,20 +255,20 @@ fn highest_known_crew(dir: &Path) -> i64 {
     highest
 }
 
-/// Read-only immutable peek at a database file's highest crew ID. Never touches disk or WAL.
-fn highest_crew_in_db(db: &Path) -> i64 {
-    let Ok(conn) = open_as_it_is(db) else {
-        return 0;
-    };
+fn highest_in_db(conn: &Connection, table: &str) -> i64 {
     let row_max: i64 = conn
-        .query_row("SELECT coalesce(max(id), 0) FROM crew", [], |r| r.get(0))
+        .query_row(
+            &format!("SELECT coalesce(max(id), 0) FROM {table}"),
+            [],
+            |r| r.get(0),
+        )
         .ok()
         .filter(|n| (1..TOO_HIGH).contains(n))
         .unwrap_or(0);
     let seq_max: i64 = conn
         .query_row(
-            "SELECT seq FROM sqlite_sequence WHERE name = 'crew'",
-            [],
+            "SELECT seq FROM sqlite_sequence WHERE name = ?1",
+            [table],
             |r| r.get(0),
         )
         .optional()
@@ -272,6 +277,25 @@ fn highest_crew_in_db(db: &Path) -> i64 {
         .filter(|n| (1..TOO_HIGH).contains(n))
         .unwrap_or(0);
     row_max.max(seq_max)
+}
+
+fn raise_number(conn: &Connection, table: &str, last: i64) -> rusqlite::Result<()> {
+    let raised = conn.execute(
+        "UPDATE sqlite_sequence SET seq = max(seq, ?2) WHERE name = ?1",
+        params![table, last],
+    )?;
+    // SQLite makes the row only with the first number that a table gives out
+    // (sqlite.org: autoinc.html).
+    if raised == 0 {
+        conn.execute(
+            "INSERT INTO sqlite_sequence(name, seq)
+             SELECT name, ?2 FROM sqlite_schema
+             WHERE type = 'table' AND name = ?1
+               AND instr(upper(sql), 'AUTOINCREMENT') > 0",
+            params![table, last],
+        )?;
+    }
+    Ok(())
 }
 
 /// If this database was opened fresh from a backup and hasn't been settled yet, returns the
@@ -594,21 +618,7 @@ impl Replaced {
         let sound = |number: i64| (1..TOO_HIGH).contains(&number);
         let last = self.last.iter().flatten();
         for (table, last) in last.filter(|(_, last)| sound(**last)) {
-            let raised = tx.conn.execute(
-                "UPDATE sqlite_sequence SET seq = max(seq, ?2) WHERE name = ?1",
-                params![table, last],
-            )?;
-            // SQLite makes the row only with the first number that a table gives out
-            // (sqlite.org: autoinc.html).
-            if raised == 0 {
-                tx.conn.execute(
-                    "INSERT INTO sqlite_sequence(name, seq)
-                     SELECT name, ?2 FROM sqlite_schema
-                     WHERE type = 'table' AND name = ?1
-                       AND instr(upper(sql), 'AUTOINCREMENT') > 0",
-                    params![table, last],
-                )?;
-            }
+            raise_number(tx.conn, table, *last)?;
         }
         let mut missing = next_of_the_missing(tx.conn)?;
         let next = self.next.iter().flatten();
