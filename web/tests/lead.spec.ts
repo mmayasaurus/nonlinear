@@ -1368,6 +1368,37 @@ test('an issue that an answer speaks of goes while its link has the focus: the n
   await expect(now.getByRole('listitem').first()).toHaveText(/TST-21\s*Not found here/)
 })
 
+test('in the smallest window everything is in sight that the drawings show', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  const bottom = (one: Locator) => one.evaluate((it) => it.getBoundingClientRect().bottom)
+  const bar = () => page.locator('.lead-bar').evaluate((it) => it.getBoundingClientRect().top)
+  // The last note with what is said beside it, above the bar.
+  await open(page, 'notes')
+  expect.soft(await bottom(page.getByRole('list', { name: 'What was found' }))).toBeLessThanOrEqual(await bar())
+  await open(page, 'goal')
+  expect.soft(await bottom(button(page, /More options/))).toBeLessThanOrEqual(await bar())
+  // The chat opens at its end.
+  await open(page, 'board', { closed: '1' })
+  await press(page, 'Ask about this')
+  await expect.soft.poll(() => panel(page).locator('.chat-said').evaluate((it) => it.scrollHeight - it.scrollTop - it.clientHeight)).toBeLessThanOrEqual(1)
+  // One line, with its mark right before the words.
+  await open(page, 'main')
+  const waits = whole(page).locator('[data-key=TST-33] .lead-piece-state')
+  expect.soft(await waits.evaluate((it) => {
+    const words = document.createRange()
+    words.selectNodeContents(it.lastElementChild ?? it)
+    const at = words.getBoundingClientRect()
+    return { isOneLine: at.height < 24, isBesideItsMark: at.left - (it.firstElementChild?.getBoundingClientRect().right ?? 0) < 8 }
+  })).toEqual({ isOneLine: true, isBesideItsMark: true })
+  for (const size of [SMALL, BIG]) {
+    await page.setViewportSize(size)
+    await open(page, 'failed')
+    await page.evaluate(() => { window.lead.failed((now) => now && { ...now, suggest: null }) })
+    await expect(who1(page)).toContainText('Choose somebody')
+    expect.soft(await who1(page).locator('.picker-words').evaluate((it) => it.scrollWidth - it.clientWidth)).toBeLessThanOrEqual(0)
+  }
+})
+
 // ---------------------------------------------------------------- A project that nobody leads
 
 const who = (page: Page) => page.getByRole('dialog', { name: 'Who leads Claims and status?' })

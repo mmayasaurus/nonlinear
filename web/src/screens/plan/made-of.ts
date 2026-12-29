@@ -44,6 +44,7 @@ export type Does =
 export interface StepLine {
   key: string
   does: Does
+  /** Nonlinear's own sentence. */
   text: string
   at: number
   href: string | null
@@ -56,7 +57,7 @@ export interface RestLine {
   who: string
   /** `null`: nobody knows. */
   until: number | null
-  /** Which allowance, as a whole sentence. */
+  /** Which allowance, as a whole sentence of Nonlinear's. */
   why: string
   /** The issue that it keeps meanwhile. */
   issue: string | null
@@ -113,6 +114,7 @@ export interface OfferView {
 /** One thing to do that was found in the owner's notes. */
 export interface FoundInNotes {
   key: string
+  /** The orchestrator's proposal. The owner can write another one. */
   title: string
   /** The sentence that it comes from, as the owner wrote it. */
   sentence: string
@@ -146,6 +148,7 @@ export interface WishView {
 
 export interface GoalView {
   id: number
+  /** The owner's words, or what they took over from a proposal. */
   text: string
   done_means: readonly { id: number; text: string }[]
   wishes: readonly WishView[]
@@ -162,6 +165,7 @@ export type Doer = number | 'owner'
 /** One issue of a plan. Before the yes it is no issue yet. */
 export interface PieceView {
   key: string
+  /** The orchestrator writes the title and the lines, as those of an issue. */
   title: string
   done_means: readonly string[]
   /** The keys of those that come before it. */
@@ -225,13 +229,15 @@ export interface PlanShown {
 
 export type RunState =
   | { works: { since: number } }
+  /** `says`: a few words of Nonlinear's, never of a model's: they stand there without quotation
+      marks. */
   | { stuck: { since: number; says: string | null } }
   | { being_checked: { since: number } }
   | { rests: { until: number | null } }
   | 'waits_for_merge'
   /** It is proven, and nothing is merged while the main branch fails. */
   | 'waits_for_main'
-  /** `doing`: in the middle of what. */
+  /** `doing`: in the middle of what. Nonlinear says so, by what the program was doing last. */
   | { stopped: { doing: string | null } }
   | { next: { blocked_by: readonly string[] } }
   | { proven: { at: number } }
@@ -247,7 +253,7 @@ export interface RunningPiece {
   model: string
   /** Which try this is, from 1 on. */
   tries: number
-  /** One more word about it: "264 issues in the copy". */
+  /** One more word about it, by Nonlinear and never by a model: "proven". */
   note: string | null
   state: RunState
   /** Its chat while it works, and else the issue. */
@@ -281,6 +287,7 @@ export interface TryView {
   number: number
   began_at: number
   ended_at: number
+  /** What came of it, in the orchestrator's own words. The page puts quotation marks around them. */
   says: string
 }
 
@@ -291,11 +298,11 @@ export interface FailedView {
   /** Who tried it last. */
   who: number
   tries: readonly TryView[]
-  /** The orchestrator's hint for one more try. */
+  /** The orchestrator's hint for one more try, in its own words. */
   hint: string | null
-  /** Who else could do it, and why, as a sentence. */
+  /** Who else could do it, and why, as a sentence in the orchestrator's own words. */
   suggest: { who: number; why: string } | null
-  /** Its example of what could be asked for instead. */
+  /** Its example of what could be asked for instead, in its own words. */
   instead: string | null
   /** The issues that wait for this one. */
   needed_by: readonly string[]
@@ -305,8 +312,9 @@ export interface FailedView {
 export type FailedWay = 'again' | 'give' | 'change' | 'leave_out' | 'myself'
 export interface FailedAnswer {
   way: FailedWay
-  /** Who gets it. Only with `give`. */
+  /** Who gets it. Only with `give`, and then never `null`. */
   to: number | null
+  /** The owner's words. */
   hint: string
 }
 
@@ -314,6 +322,7 @@ export interface FailedAnswer {
 export interface MainFailsView {
   /** The pull request after which it failed. */
   since: { pull: number; at: number } | null
+  /** Both are GitHub's words for a check of the repository. */
   checks: readonly { name: string; says: string; href: string | null }[]
   /** Who could mend it. */
   mender: number | null
@@ -328,10 +337,11 @@ export interface LogLine {
   key: string
   at: number
   does: Does
+  /** Nonlinear's own sentence. */
   text: string
   /** `rule`: Nonlinear itself, by a rule. */
   by: 'lead' | 'owner' | 'rule'
-  /** The orchestrator's own words, or a sentence of Nonlinear's. */
+  /** With `lead` the orchestrator's own words, in quotation marks. Else a sentence of Nonlinear's. */
   why: string
   /** What it is about. */
   href: string | null

@@ -1106,6 +1106,8 @@
     background: var(--card);
     overflow-wrap: anywhere;
     --ko: var(--card);
+    /* So that "Choose somebody" fits. */
+    --choice-end: 164px;
 
     > h3 {
       display: flex;
@@ -1862,8 +1864,29 @@
     .lead-piece-who {
       flex-basis: 130px;
     }
+    /* "Waits for the main branch" is the longest, and stands in one line. */
     .lead-piece-state {
-      flex-basis: 160px;
+      flex-basis: 184px;
+    }
+    /* All of a list of notes and of a goal is in sight above the bar, as drawn. */
+    .lead-lines > li {
+      min-height: 40px;
+      padding-block: 3px;
+    }
+    .lead-notes {
+      > li {
+        padding-block: 2px 4px;
+      }
+      .field-box {
+        padding-block: 1px;
+      }
+    }
+    .lead-want .field-box {
+      padding-block: 0 1px;
+      font-size: 17px;
+    }
+    .lead-wishes > li {
+      padding-block: 8px 9px;
     }
     /* What is said there is enough for it: the rest is in the frame of the yes, and in the chat. */
     .lead-least,
