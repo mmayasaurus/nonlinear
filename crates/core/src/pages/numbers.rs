@@ -17,15 +17,13 @@ pub(super) struct Point<'a> {
     pub parts: [Option<usize>; 3],
 }
 
-/// What the first point of a list has to say.
+/// What has to be done about where a list begins.
+#[derive(Default)]
 pub(super) struct Beginning {
-    /// Which part of the joined text that is.
-    pub at: usize,
-    /// Its words with the right number, if it has another one, and whether that is the second
-    /// one's.
-    pub words: Option<(String, bool)>,
-    /// If somebody has to look: the point that the list begins with in each text that has one.
-    pub clash: Option<[Option<usize>; 3]>,
+    /// Parts of the joined text that get other words, and whether those are the second one's.
+    pub words: Vec<(usize, String, bool)>,
+    /// If somebody has to look: a part of the joined text, and what it is in each of the three.
+    pub clash: Option<(usize, [Option<usize>; 3])>,
 }
 
 /// For each part that is a point with a number, the first point of its list.
@@ -154,6 +152,13 @@ impl Lists<'_, '_> {
             members
         });
         let parts: Vec<_> = points.iter().map(|point| self.parts_of(point)).collect();
+        // For each list, the first point that the first and the second one have.
+        let mut shared = HashMap::new();
+        for (at, part) in parts.iter().enumerate() {
+            if let (Some(list), &[was, Some(first), Some(second)]) = (lists[at], part) {
+                shared.entry(list).or_insert((at, was, [first, second]));
+            }
+        }
         let mut done = HashSet::new();
         // The points that lists begin with in the first and second text, as far as they were used.
         let mut spoke = HashSet::new();
@@ -197,43 +202,72 @@ impl Lists<'_, '_> {
             let Some(number) = (if is_second { theirs } else { ours }) else {
                 continue;
             };
-            let words = with_number(points, at, number);
-            let is_clash = !is_same && is_ours && is_theirs || words.is_err();
-            let words = words.unwrap_or_default();
-            if is_clash || words.is_some() {
-                all.push(Beginning {
-                    at,
-                    words: words.map(|words| (words, is_second)),
-                    clash: is_clash.then_some([
-                        own[0].or(first[0]).or(second[0]),
-                        first[1],
-                        second[1],
-                    ]),
-                });
+            let words = with_number(points, at, points[at].words, number);
+            if let Ok(words) = &words
+                && (is_same || !is_ours || !is_theirs)
+            {
+                all.extend(words.clone().map(|words| Beginning {
+                    words: vec![(at, words, is_second)],
+                    clash: None,
+                }));
+                continue;
             }
+            // Somebody has to look, at the first point of the list that both have. New ones above
+            // it stay as they are, with the number that they came with.
+            let mut beginning = Beginning::default();
+            let is_firsts = own[1].is_some();
+            let shared = shared.get(&at).copied();
+            let mut number = if is_firsts { ours } else { theirs };
+            if let Some((point, was, [first, second])) = shared {
+                let same = self.number(1, first);
+                if same != self.number(2, second) {
+                    // At a place, the text has the first one's words.
+                    let words = self.sides[1].parts[first].words;
+                    let is_top = point == at && is_ours;
+                    let anew = ours.filter(|_| is_top);
+                    let anew = anew.and_then(|ours| with_number(points, at, words, ours).ok()?);
+                    let words = anew.unwrap_or_else(|| words.to_owned());
+                    beginning.words.push((point, words, false));
+                    beginning.clash = Some((point, [was, Some(first), Some(second)]));
+                } else if point == at {
+                    // Each began with another point, but gave this one the same number.
+                    number = Some(same);
+                }
+            }
+            if beginning.words.iter().all(|(point, ..)| *point != at)
+                && let Some(words) = number
+                    .and_then(|number| with_number(points, at, points[at].words, number).ok()?)
+            {
+                beginning.words.push((at, words, !is_firsts));
+            }
+            all.push(beginning);
         }
         all
     }
 }
 
-/// The words of a point with another number, if it has another one. An error if what belongs to
+/// These words for a point with another number, if it has another one. An error if what belongs to
 /// the point would have to stand further in then: "10." is wider than "1."
-fn with_number(points: &[Point], at: usize, number: &str) -> Result<Option<String>, ()> {
-    let point = &points[at];
-    let Some(digits) = number_at(point.words) else {
+fn with_number(
+    points: &[Point],
+    at: usize,
+    words: &str,
+    number: &str,
+) -> Result<Option<String>, ()> {
+    let Some(digits) = number_at(words) else {
         return Ok(None);
     };
-    let old = &point.words[digits.clone()];
+    let old = &words[digits.clone()];
     if old.trim_start_matches('0') == number {
         return Ok(None);
     }
     let number = if number.is_empty() { "0" } else { number };
     let is_below = |next: &Point| next.words.starts_with([' ', '\t']);
-    let has_more = point.words.contains(['\n', '\r']) || points.get(at + 1).is_some_and(is_below);
+    let has_more = words.contains(['\n', '\r']) || points.get(at + 1).is_some_and(is_below);
     if old.len() != number.len() && has_more {
         return Err(());
     }
-    let mut words = point.words.to_owned();
+    let mut words = words.to_owned();
     words.replace_range(digits, number);
     Ok(Some(words))
 }

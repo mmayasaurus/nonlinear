@@ -181,18 +181,18 @@ impl<'a, 't> Work<'a, 't> {
         };
         let mut known: HashSet<usize> = places.iter().filter_map(|place| place.node).collect();
         for beginning in lists.beginnings(&points) {
-            let at = there[beginning.at];
-            if let Some((words, is_second)) = beginning.words {
-                let node = &mut chain.nodes[at];
+            for (point, words, is_second) in beginning.words {
+                let node = &mut chain.nodes[there[point]];
                 node.words = Cow::Owned(words);
-                node.from_second |= is_second;
+                let is_place = beginning.clash.is_some_and(|(at, _)| at == point);
+                node.from_second = is_second || node.from_second && !is_place;
             }
             // If the words are a place already, both numbers can be seen there.
-            if let Some([base, first, second]) = beginning.clash
-                && known.insert(at)
+            if let Some((point, [base, first, second])) = beginning.clash
+                && known.insert(there[point])
             {
                 places.push(DraftPlace {
-                    node: Some(at),
+                    node: Some(there[point]),
                     was: spoken(sides[0], base.as_slice()),
                     first: spoken(sides[1], first.as_slice()),
                     second: spoken(sides[2], second.as_slice()),

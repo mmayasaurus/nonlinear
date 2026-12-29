@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use super::join::join;
+use super::pieces::pieces;
 use super::random_tests::{Dice, SHORT, rounds};
 
 /// The words of a line, and whether its box is ticked.
@@ -215,9 +216,13 @@ fn a_list_begins_where_somebody_said() {
         about.extend(base.iter().cloned().map(|(number, words)| (words, number)));
         let mut side = || {
             let mut points = base.clone();
-            for _ in 0..dice.below(3) {
+            // One kind of change, or all kinds. One written anew can't be told from one that was
+            // put in where another was taken out, so nobody knows then which are the same.
+            let (kind, changes) = (dice.below(4), dice.below(3));
+            let is_mixed = dice.one_in(3) || kind == 0 && changes > 1;
+            for _ in 0..changes {
                 let at = dice.below(points.len());
-                match dice.below(4) {
+                match if is_mixed { dice.below(4) } else { kind } {
                     0 => {
                         let words = own_words(&mut pen, &mut dice);
                         about.insert(words.clone(), about[&points[at].1]);
@@ -244,9 +249,11 @@ fn a_list_begins_where_somebody_said() {
             // If a point has the number that it had, only those before it were taken out.
             let is_told = !base.contains(&points[0]);
             let cut = dice.one_in(3).then(|| dice.below(points.len()));
-            (points, said.filter(|&from| from != begin && is_told), cut)
+            let said = said.filter(|&from| from != begin && is_told);
+            ((points, said, cut), is_mixed)
         };
-        let (first, second) = (side(), side());
+        let ((first, is_first_mixed), (second, is_second_mixed)) = (side(), side());
+        let is_mixed = is_first_mixed || is_second_mixed;
         let end = ["\n", "\r\n", "\r"][dice.below(3)];
         let write = |points: &Points, cut: Option<usize>, last: &str| {
             let list = points.iter().enumerate().map(|(at, (number, words))| {
@@ -312,10 +319,19 @@ fn a_list_begins_where_somebody_said() {
             let is_other = |side: &[(usize, usize)]| {
                 is_cut && (is_anew || top.0 != side[0].0) && is_known(top)
             };
+            // Each can begin with another point. If both gave the first one that they share the same
+            // number, there is nothing to ask.
+            let is_in =
+                |side: &[(usize, usize)], point: usize| side.iter().any(|other| other.0 == point);
+            let mut all = points.iter();
+            let shared = all.find(|it| is_in(&ours, it.0) && is_in(&theirs, it.0));
+            let is_in_both = |it: &(usize, usize)| ours.contains(it) && theirs.contains(it);
+            let is_same = is_known(top) && (is_mixed || shared.is_some_and(is_in_both));
             match (first.1, second.1) {
-                (Some(a), Some(b)) if a != b => is_other(&ours) || is_other(&theirs),
-                (Some(said), _) => top.1 == said || is_other(&ours),
-                (None, Some(said)) => top.1 == said || is_other(&theirs),
+                (Some(a), Some(b)) if a != b => is_same || is_other(&ours) || is_other(&theirs),
+                // A wider number doesn't go in if the point has more lines.
+                (Some(said), _) => top.1 == said || is_other(&ours) || has_more && is_same,
+                (None, Some(said)) => top.1 == said || is_other(&theirs) || has_more && is_same,
                 // Then only points went or came.
                 (None, None) => true,
             }
@@ -331,6 +347,22 @@ fn a_list_begins_where_somebody_said() {
             has_place || strange.is_none(),
             "{strange:?}\n{texts:?}\n{joined:?}"
         );
+        // At a place, the text has the first one's words. Only the number can be another one.
+        let parts = pieces(&joined.text);
+        for place in &joined.places {
+            if let (Some(piece), Some(first)) = (place.piece, &place.first) {
+                let piece = &parts[piece as usize];
+                let words = |text: &str| -> String {
+                    let text = text.trim_start_matches(|c: char| c.is_ascii_digit());
+                    text.trim_end().to_owned()
+                };
+                let there = words(&joined.text[piece.from..piece.to]);
+                assert!(
+                    words(first).starts_with(&there),
+                    "{place:?}\n{texts:?}\n{joined:?}"
+                );
+            }
+        }
         if end != "\n" {
             let rest = joined.text.replace(end, "");
             assert!(!rest.contains(['\n', '\r']), "{texts:?}\n{joined:?}");

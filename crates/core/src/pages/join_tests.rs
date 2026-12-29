@@ -1410,6 +1410,58 @@ fn two_other_beginnings_of_a_list_are_a_place() {
         five.replace("Close", "Bolt"),
     );
     assert_eq!(join(base, &shut, &bolt).places.len(), 1);
+    // Only the second one wrote its words anew. The text has the first one's words all the same.
+    let bolted = "5. Bolt the windows here.";
+    let joined = asks(
+        [base, &three, &five.replace("Close", "Bolt")],
+        &three,
+        [Some(&was), Some(&first), Some(bolted)],
+    );
+    assert_eq!(from_second(&joined), [""; 0]);
+    // Only the first one did.
+    let shut = "3. Shut the windows here.";
+    asks(
+        [base, &three.replace("Close", "Shut"), &five],
+        &three.replace("Close", "Shut"),
+        [Some(&was), Some(shut), Some(&second)],
+    );
+    // One put a point in above. It stays as it is, and the place is about the first one of both.
+    let above = format!(
+        "8. Go to the station.\n{}",
+        base.replace("1. Close", "9. Close")
+    );
+    let nine = "9. Close the windows here.";
+    let text = above.replace("9. Close", "3. Close");
+    asks(
+        [base, &three, &above],
+        &text,
+        [Some(&was), Some(&first), Some(nine)],
+    );
+    asks(
+        [base, &above, &three],
+        &above,
+        [Some(&was), Some(nine), Some(&first)],
+    );
+    // The other one gave it the number that it has there anyway.
+    let nine = base.replace("1. Close", "9. Close");
+    joins(base, &nine, &above, &above);
+    joins(base, &above, &nine, &above);
+    // The first one's number stands at a point that is gone. So the next one gets it.
+    let list = "1. Close the windows here.\n2. Lock the front door.\n3. Put out the lights.\n";
+    let from_five = list.replace("1. ", "5. ");
+    let from_nine = "9. Lock the front door.\n10. Put out the lights.\n";
+    let joined = join(list, &from_five, from_nine);
+    assert_eq!(joined.places.len(), 1, "{joined:?}");
+    assert!(
+        joined.text.starts_with("5. Lock the front door."),
+        "{joined:?}"
+    );
+    // The point that one of them begins with was taken out. Both gave the next one the same number.
+    let list = "3. Close the windows here.\n4. Lock the front door.\n5. Put out the lights.\n";
+    let from_one = "1. Close the windows here.\n2. Lock the front door.\n3. Put out the lights.\n";
+    let from_two = "2. Lock the front door, and the other one.\n3. Put out the lights.\n";
+    joins(list, from_one, from_two, from_two);
+    joins(list, from_two, from_one, from_two);
     // The first point goes on below it. With a wider number, that would have to stand further in.
     let base = "9. Close the windows here.\n10. Lock the front door.\n";
     let first = base.replace("here.\n", "there.\n\n   All of them.\n");
