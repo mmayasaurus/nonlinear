@@ -695,6 +695,10 @@ export class Store {
       for (const asked of this.#asked.values()) {
         asked.asked = 0
         asked.said = nothingYet
+        // What went wrong with the old data is no reason to wait long for the new.
+        clearTimeout(asked.retry)
+        delete asked.retry
+        asked.tries = 0
       }
       this.#draw()
       this.#newest = undefined
@@ -1628,6 +1632,7 @@ export class Store {
   }
   readonly row = (id: string): IssueRow | undefined => this.#seen.rows.get(id)
   readonly basics = (): SharedBasics | undefined => this.#seen.basics
+
   /** Also what the server has just saved, until the screen has loaded it. */
   readonly unsaved = (): readonly Unsaved[] => this.#seen.unsaved
 

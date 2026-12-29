@@ -10,6 +10,20 @@ export function keyOf({ kind, id, at }: ShownInTrash): string {
   return `${kind} ${id} ${String(at)}`
 }
 
+export interface DraftQuestion {
+  these: ShownInTrash[]
+  message: string
+  shown: string
+  changed: boolean
+}
+
+/** Another window can put something back, even while the answer is on its way. */
+export function draftsFor(chosen: readonly ShownInTrash[], drafts?: DraftQuestion): DraftQuestion | undefined {
+  if (!drafts || chosen.length !== drafts.these.length) return undefined
+  const keys = chosen.map(keyOf)
+  return drafts.these.every((item, i) => keyOf(item) === keys[i]) ? drafts : undefined
+}
+
 /** What it is called in the list. */
 export function calledInTrash({ kind, id, title }: TrashItem): string {
   if (kind === 'issue') return `${id}, ${title}`

@@ -40,7 +40,7 @@ export function NotSavedBar({
   onLook: () => void
 }) {
   if (count + waiting === 0) return null
-  const until = `only in this window until Nonlinear answers`
+  const until = `kept in this window until Nonlinear answers`
   return (
     <div className="not-saved-bar">
       <Lead icon={count > 0 ? <StatusMark kind="stuck" silent /> : <Icon name="pause" />} size={18} />
@@ -76,7 +76,7 @@ export function NotSavedList({
   return (
     <Dialog
       title="Not saved"
-      sub="This is only in this window, and it is gone if the window closes before it is saved. It stays here until then, or until you let it go."
+      sub="This window keeps changes until they are saved or you let them go. If you close it sooner, you may lose them."
       close="Close, and keep them"
       width={640}
       isOpen={isOpen}

@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, sayHeld } from '../gallery.ts'
 import { expectNothingCutOff } from '../well-made.ts'
+import { isOnlySlow } from '../said.ts'
 
 // What the tests of all the phone's screens share. The screens stand in the gallery, with made-up
 // data: `gallery.html?only=phone&show=PhoneAsk`.
@@ -35,7 +36,7 @@ export const looks: (Look & { name: string })[] = [
 export async function open(page: Page, show: string, { size = 'usual', mode = 'light', theme = 'fleece', font, text }: Look = {}, more: Record<string, string> = {}, at = ''): Promise<string[]> {
   const said: string[] = []
   await sayHeld(page)
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const { width, height } = sizes[size]
   await page.setViewportSize({ width, height })

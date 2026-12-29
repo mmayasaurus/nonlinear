@@ -2467,10 +2467,17 @@ fn emptied_the_words_are_gone() {
     assert!(has_the_word(b.dir.path()));
 
     trash(&b, TrashKind::Chat, chat);
+    let chosen = common::bin::these(&[(TrashKind::Chat, &chat)]);
+    let seen = nonlinear_core::testing::shown(&b.store, &chosen);
+    let refused = b.store.empty_trash(&owner_ctx(), &seen).unwrap_err();
+    assert!(refused.to_string().contains("draft"), "{refused}");
+    let key = format!("draft.chat.{chat}");
+    common::keep(&b, &key, Value::Null).unwrap();
     let at = newest_event(&b);
     empty(&b, &[(TrashKind::Chat, &chat)]);
 
     assert!(!has_the_word(b.dir.path()));
+    assert!(common::keep(&b, &key, json!({"from": "", "text": WORD})).is_err());
     assert!(!file_is_there(&b, &sha));
     let sql = format!("SELECT count(*) FROM search_chats WHERE search_chats MATCH '{WORD}'");
     assert_eq!(count(&b.store, &sql), 0);

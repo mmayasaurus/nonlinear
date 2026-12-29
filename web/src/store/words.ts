@@ -12,8 +12,7 @@ export const words = {
   mayAlready: 'The earlier change may already be saved. Check first, then press again to send the new one.',
   onlyHere: 'Kept only in this window until Nonlinear answers.',
   saving: 'Saving…',
-  /** Nonlinear is there, and has given no answer about this one. */
-  notTakenYet: 'Nonlinear hasn’t taken this yet. It is kept in this window and tried again.',
+  notTakenYet: 'Nonlinear hasn’t said whether this was saved. This window keeps it and tries again.',
   /** Nonlinear was started again, and this window's key is no good any more. */
   over: 'This is only in this window, and it can’t be saved from here. Copy it before you close the window.',
   /** The same, of something that had been sent. */
