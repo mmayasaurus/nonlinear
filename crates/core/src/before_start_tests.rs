@@ -14,10 +14,13 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 
 use super::{
-    Counted, Left, Step, TRIES, beside_others, counted, is_newer, look_and, what_there_is_of_it,
+    Counted, Left, Step, TRIES, beside_others, counted, is_newer, look_and, time_made,
+    what_there_is_of_it,
 };
 use crate::home::{INDEX, LOG};
-use crate::made_here::{MADE_HERE, is_only_ours, note_what_it_holds};
+#[cfg(target_os = "macos")]
+use crate::made_here::MADE_HERE;
+use crate::made_here::{is_only_ours, note_what_it_holds};
 use crate::store::MIGRATIONS;
 use crate::testing::{Bench, TestClock, owner_ctx};
 use crate::to_tell::note;
@@ -298,13 +301,9 @@ fn a_hard_stop_while_an_old_copy_goes_leaves_no_half_of_it() {
         fs::write(copy.join(DATABASE), "from an earlier start").unwrap();
         note_what_it_holds(&copy, number, &[DATABASE]).unwrap();
     }
-    // Somebody has locked the oldest in the Finder. That one stays as it is, number and all.
-    let locked = copies.join("1").join(DATABASE);
-    let lock = |flag: &str| {
-        let mut change = Command::new("/usr/bin/chflags");
-        assert!(change.arg(flag).arg(&locked).status().unwrap().success());
-    };
-    lock("uchg");
+    // Nothing in the oldest may be removed. That one stays as it is, number and all.
+    let first = copies.join("1");
+    fs::set_permissions(&first, Permissions::from_mode(0o500)).unwrap();
     let whole = |number: u64| {
         let copy = copies.join(number.to_string());
         copy.join(DATABASE).exists() && is_only_ours(&copy, number)
@@ -326,8 +325,8 @@ fn a_hard_stop_while_an_old_copy_goes_leaves_no_half_of_it() {
     look_and(&home, MIGRATIONS, 0, &|_| ()).unwrap();
     assert!((1..=21).all(whole), "{:?}", left());
 
-    lock("nouchg");
-    fs::remove_dir_all(copies.join("1")).unwrap();
+    fs::set_permissions(&first, Permissions::from_mode(0o700)).unwrap();
+    fs::remove_dir_all(&first).unwrap();
     change("one");
     let stopped = catch_unwind(AssertUnwindSafe(|| {
         look_and(&home, MIGRATIONS, 0, &|step| {
@@ -347,6 +346,8 @@ fn a_hard_stop_while_an_old_copy_goes_leaves_no_half_of_it() {
 
 /// Somebody has locked a file in it, as the Finder can. Which one decides how far taking it away
 /// gets, and nobody may find what is left of it under its number.
+// Only a Mac lets an ordinary user lock individual files in a writable folder with chflags.
+#[cfg(target_os = "macos")]
 #[test]
 fn a_copy_that_only_goes_in_part_keeps_no_number() {
     let (dir, home) = cut_off();
@@ -416,6 +417,19 @@ fn a_copy_counts_as_newer_only_if_the_times_leave_no_doubt() {
         let found = is_newer(at(made), began.map(at), at(30));
         assert_eq!(found, newer, "{made}, {began:?}");
     }
+    let created = at(10);
+    let modified = at(20);
+    assert_eq!(time_made(Ok(created), || Ok(modified)).unwrap(), created);
+    let unsupported = std::io::Error::from(std::io::ErrorKind::Unsupported);
+    assert_eq!(
+        time_made(Err(unsupported), || Ok(modified)).unwrap(),
+        modified
+    );
+    let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    assert_eq!(
+        time_made(Err(denied), || Ok(modified)).unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
 }
 
 /// Somebody may be writing there at the same moment.

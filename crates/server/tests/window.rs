@@ -7,6 +7,7 @@ use std::fs::{self, Permissions};
 use std::io::{BufReader, Write};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -1172,15 +1173,19 @@ fn the_stand_in_writes_over_nothing_and_leaves_nothing_half_done() {
     desk.save_as("new.txt", &dir.path().join("gone"))
         .unwrap_err();
     assert!(!new.exists());
-    let rule = "everyone deny writeextattr,file_inherit";
-    let ruled = Command::new("/bin/chmod")
-        .args(["+a", rule])
-        .arg(&folder)
-        .status();
-    assert!(ruled.unwrap().success());
-    let why = desk.save_as("new.txt", &from).unwrap_err();
-    assert!(why.contains("couldn't be saved"), "{why}");
-    assert!(!new.exists());
+    // Only a Mac has ACLs that deny extended attributes on new files (`chmod +a`).
+    #[cfg(target_os = "macos")]
+    {
+        let rule = "everyone deny writeextattr,file_inherit";
+        let ruled = Command::new("/bin/chmod")
+            .args(["+a", rule])
+            .arg(&folder)
+            .status();
+        assert!(ruled.unwrap().success());
+        let why = desk.save_as("new.txt", &from).unwrap_err();
+        assert!(why.contains("couldn't be saved"), "{why}");
+        assert!(!new.exists());
+    }
 }
 
 /// Waits in every dialog, and in whatever else it is told to, until the test lets it go on.

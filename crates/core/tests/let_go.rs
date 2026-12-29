@@ -1917,13 +1917,6 @@ fn the_trash_says_when_files_may_stay_longer_and_what_to_do() {
 /// The trash's day isn't true for those either, so it says so.
 #[test]
 fn the_trash_says_when_files_stay_although_nothing_is_in_the_way() {
-    let chflags = |flag: &str, path: &Path| {
-        let done = std::process::Command::new("/usr/bin/chflags")
-            .arg(flag)
-            .arg(path)
-            .status();
-        assert!(done.unwrap().success());
-    };
     let may_stay = |b: &Bench| b.store.trashed().unwrap().files_may_stay_longer;
 
     // Only by name.
@@ -1971,7 +1964,21 @@ fn the_trash_says_when_files_stay_although_nothing_is_in_the_way() {
         ]
     );
 
-    // Locked.
+    #[cfg(target_os = "macos")]
+    one_that_is_locked_stays_and_that_is_said();
+}
+
+/// Locked in the Finder, which only the Mac knows.
+#[cfg(target_os = "macos")]
+fn one_that_is_locked_stays_and_that_is_said() {
+    let chflags = |flag: &str, path: &Path| {
+        let done = std::process::Command::new("/usr/bin/chflags")
+            .arg(flag)
+            .arg(path)
+            .status();
+        assert!(done.unwrap().success());
+    };
+    let may_stay = |b: &Bench| b.store.trashed().unwrap().files_may_stay_longer;
     let b = Bench::new();
     let (sha, first) = only_the_first_backup_needs(&b, b"locked in the Finder");
     let locked = kept(&backups(&b), &sha);

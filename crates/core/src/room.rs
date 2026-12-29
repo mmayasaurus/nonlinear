@@ -95,7 +95,18 @@ fn free_space(folder: &Path) -> Option<u64> {
     // The other call of this kind counts in 32 bits on a Mac, which is too little for a large
     // disk.
     let disk = statfs(folder).ok()?;
-    Some(u64::from(disk.f_bsize).saturating_mul(disk.f_bavail))
+    free_bytes(disk.f_bsize, disk.f_bavail)
+}
+
+/// Free bytes from the disk's block size and free blocks. The types differ between macOS
+/// and Linux.
+fn free_bytes(block: impl TryInto<u64>, available: impl TryInto<u64>) -> Option<u64> {
+    Some(
+        block
+            .try_into()
+            .ok()?
+            .saturating_mul(available.try_into().ok()?),
+    )
 }
 
 /// Where SQLite puts its temporary files: the first of these that it can write to (sqlite3.c:
