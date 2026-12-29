@@ -1,5 +1,4 @@
 import type { RefObject } from 'react'
-import { whileAway } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import type { Writing } from './store.ts'
 import '../project/project.css'
@@ -16,9 +15,10 @@ interface NotSavedYetProps {
 }
 
 /** Beside a field that saves itself once it is left: what somebody wrote there isn't saved, with
-    the button for it. While Nonlinear is away the field says by itself how that is. */
+    the button for it. While Nonlinear is away the field says it of what was written since, and
+    then this isn't shown: see the styles. */
 export function NotSavedYet({ writing, off, isIn, isSaving, field }: NotSavedYetProps) {
-  if (!writing.isWritten || isIn || isSaving || whileAway(off) !== undefined) return null
+  if (!writing.isWritten || isIn || isSaving) return null
   return (
     <p className="project-set-unsaved">
       This isn’t saved yet.

@@ -125,4 +125,8 @@
     color: var(--mut);
     font-size: 13px;
   }
+  /* The field says already that its words are only here. */
+  .field:has(.field-only-here) + .project-set-unsaved {
+    display: none;
+  }
 }

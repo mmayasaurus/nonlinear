@@ -476,6 +476,34 @@ test.describe('while Nonlinear is away', () => {
     for (const of of [general, list]) await expect(of.getByRole('main').getByText(/Kept only|isn’t saved/)).toHaveCount(0)
   })
 
+  test('a name that was written before Nonlinear went away says that it isn’t saved too, and only once', async ({ nonlinear, openWindow }) => {
+    const general = await openWindow({ path: '/team/TST/settings', mayComplain: true })
+    const list = await openWindow({ path: page.statuses, mayComplain: true })
+    await field(general, 'Name').fill('Wool')
+    await button(list, 'Backlog, change its name').click()
+    await field(list, 'Name of Backlog').fill('Some day')
+    await isKept(nonlinear, 'Wool')
+    await isKept(nonlinear, 'Some day')
+    await nonlinear.kill()
+    for (const of of [general, list]) {
+      await expect(of.getByText(/doesn’t answer/).first()).toBeVisible()
+      await of.keyboard.press('Tab')
+      await expect(of.getByText('This isn’t saved yet.')).toBeVisible()
+      await expect(button(of, 'Save it')).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
+    }
+    // Whoever writes on is told by the field where the words are, and not twice.
+    await field(general, 'Name').press('Meta+ArrowRight')
+    await general.keyboard.type('en')
+    await general.keyboard.press('Tab')
+    await expect(field(general, 'Name')).not.toBeFocused()
+    await expect(general.getByRole('main').getByText('Kept only in this window until Nonlinear answers.')).toBeVisible()
+    await expect(general.getByText('This isn’t saved yet.')).toBeHidden()
+    await nonlinear.startAgain()
+    for (const of of [general, list]) await button(of, 'Save it').click()
+    await expect.poll(async () => (await basics(nonlinear)).teams[0]?.name).toBe('Woolen')
+    await expect.poll(() => statuses(nonlinear)).toContain('Some day')
+  })
+
   test('a field in a window that is over hears that it was left, and says that its words aren’t saved', async ({ nonlinear, openWindow }) => {
     const of = await openWindow({ path: '/team/TST/settings', mayComplain: true })
     await field(of, 'Name').fill('Wool')
