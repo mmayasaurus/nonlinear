@@ -89,10 +89,10 @@ impl Store {
                     events.push(row.get(0)?);
                 }
             }
-            // A confirmation needs a change that can take it back.
+            // A second field can need its own warning even if no value changed.
             if outside
                 && !marked
-                && !events.is_empty()
+                && (!events.is_empty() || needs_confirmation(tx, issue.id, changes)?)
                 && tx.conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND kind='issue.outside')",
                     [issue.id],
@@ -104,6 +104,31 @@ impl Store {
             Ok(events)
         })
     }
+}
+
+fn needs_confirmation(tx: &Tx, issue: i64, changes: &[Change]) -> Result<bool, CoreError> {
+    // A mark on earlier words doesn't cover the ones there now.
+    let mut marks = tx.conn.prepare(
+        "SELECT step FROM events WHERE issue_id=?1 AND kind='issue.outside' AND op='edit'
+         AND after ->> ?2 = 1 AND id > coalesce((
+             SELECT max(id) FROM events WHERE issue_id=?1 AND kind='issue.' || ?2
+         ), 0)",
+    )?;
+    'fields: for change in changes {
+        if !matches!(change.field, Field::Title | Field::Description) {
+            continue;
+        }
+        let mut rows = marks.query((issue, crate::edit_events::name_of(change.field)))?;
+        while let Some(row) = rows.next()? {
+            if crate::undo_rules::last_about(tx.conn, row.get(0)?, i64::MAX, None)?
+                .is_some_and(|(_, holds)| holds)
+            {
+                continue 'fields;
+            }
+        }
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 // An unchanged text has no event of its own. Remember which field was marked

@@ -536,6 +536,40 @@ fn undoing_a_replacement_brings_back_the_warning_on_unchanged_words() {
 }
 
 #[test]
+fn an_unchanged_second_field_keeps_its_warning_without_taking_a_history_line() {
+    for (first, second) in [
+        (Field::Description, Field::Title),
+        (Field::Title, Field::Description),
+    ] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let edit = |field, to| {
+            let from = if field == Field::Title { "One" } else { "" };
+            let change = change(field, json!(from), json!(to));
+            b.store
+                .edit_issue(&owner_ctx(), &id, &[change], Default::default(), true)
+                .unwrap()
+        };
+        let original = edit(first, "From outside");
+        let same = if second == Field::Title { "One" } else { "" };
+        let before = common::newest_event(&b);
+        assert!(edit(second, same).is_empty());
+        let confirmation = common::newest_event(&b);
+        assert!(confirmation > before);
+        assert!(edit(second, same).is_empty());
+        assert_eq!(common::newest_event(&b), confirmation);
+        for about in [Some(id.as_str()), None] {
+            let page = b.store.history(about, None, 1).unwrap();
+            assert_eq!(page[0].event, before);
+        }
+        let why = b.store.undo(&owner_ctx(), confirmation, None).unwrap_err();
+        assert!(why.to_string().contains("already marked"), "{why}");
+        b.store.undo(&owner_ctx(), original[0], None).unwrap();
+        assert!(view(&b, &id).outside);
+    }
+}
+
+#[test]
 fn marking_alone_changes_the_time_and_can_be_undone() {
     let b = Bench::quick();
     let id = b.issue("One");

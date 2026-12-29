@@ -22,8 +22,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use nix::errno::Errno;
-use nix::unistd::{Pid, close, setsid};
+use nix::unistd::{close, setsid};
 use nonlinear_wire::{FolderId, Op, Place, Report, SettingsOf};
 use serde::{Deserialize, Serialize};
 

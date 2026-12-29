@@ -35,7 +35,8 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
     }
     let mut events = Vec::new();
     let mut stands = vec![false; steps.len()];
-    let mut marked = Vec::new();
+    let mut marks = Vec::new();
+    let mut replaced = Vec::new();
     let mut had_outside_words = false;
     let mut issue = b.store.view_issue(&id).unwrap();
     for (n, step) in steps.iter().enumerate() {
@@ -98,12 +99,34 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
                 .events
             }
         };
-        if let Some(&event) = made.first() {
-            match step {
-                Mark | Priority { outside: true } => marked.push((Title, issue.title.clone())),
-                MarkAndLabel => marked.push((Description, issue.description.clone())),
-                _ => {}
+        let before = issue;
+        issue = b.store.view_issue(&id).unwrap();
+        // Remember the words only if the mark held when they first went away.
+        for (field, old, new) in [
+            (Title, &before.title, &issue.title),
+            (Description, &before.description, &issue.description),
+        ] {
+            if old != new {
+                if marks.iter().any(|&(f, at)| f == field && stands[at]) {
+                    replaced.push((field, old.clone()));
+                }
+                marks.retain(|&(f, _)| f != field);
             }
+        }
+        let marked = match *step {
+            Mark | Priority { outside: true } => Some(Title),
+            MarkAndLabel => Some(Description),
+            Outside(field) => Some(field),
+            _ => None,
+        };
+        if let Some(field) = marked
+            && (!made.is_empty() || !marks.iter().any(|&(f, at)| f == field && stands[at]))
+        {
+            // Confirming another field alone gives no event number to take back.
+            marks.push((field, n));
+            stands[n] = true;
+        }
+        if let Some(&event) = made.first() {
             // Each undo reverses its parent. The latest step on any branch
             // decides whether the original edit stands.
             events.push((event, decision));
@@ -115,14 +138,10 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
                 Outside(_) | Mark | MarkAndLabel | Priority { outside: true }
             )
         });
-        let before = issue;
-        issue = b.store.view_issue(&id).unwrap();
-        let returned = matches!(step, Undo(_))
-            && ((issue.title != before.title && marked.contains(&(Title, issue.title.clone())))
-                || (issue.description != before.description
-                    && marked.contains(&(Description, issue.description.clone()))));
-        let words =
-            returned || issue.title.starts_with("OUT ") || issue.description.starts_with("OUT ");
+        let words = issue.title.starts_with("OUT ")
+            || issue.description.starts_with("OUT ")
+            || replaced.contains(&(Title, issue.title.clone()))
+            || replaced.contains(&(Description, issue.description.clone()));
         had_outside_words |= words;
         // Until outside words have appeared, undoing all the marks must clear the warning.
         if outside || words || !had_outside_words {
@@ -207,6 +226,32 @@ fn redoing_the_label_alone_restores_its_warning() {
         &[MarkAndLabel, Outside(Title), Undo(0), Undo(1), Undo(2)],
     );
     assert_eq!(issue.labels, ["bug"]);
+    assert!(issue.outside);
+}
+
+#[test]
+fn a_mark_taken_back_before_the_words_change_stays_off() {
+    let b = Bench::quick();
+    for (mark, field) in [(Mark, Title), (MarkAndLabel, Description)] {
+        let issue = walk(&b, &[mark, Undo(0), Own(field), Undo(2)]);
+        assert!(!issue.outside);
+    }
+}
+
+#[test]
+fn undoing_another_mark_keeps_the_warning_on_returned_words() {
+    let issue = walk(
+        &Bench::quick(),
+        &[
+            Mark,
+            Own(Title),
+            Undo(0),
+            Undo(1),
+            Outside(Description),
+            Undo(4),
+        ],
+    );
+    assert_eq!(issue.title, "Own title");
     assert!(issue.outside);
 }
 

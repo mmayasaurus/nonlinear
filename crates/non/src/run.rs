@@ -227,11 +227,15 @@ impl Run<'_> {
             let mut runs_on = None;
             let mut follow = Follow::new(&place);
             let mut signed = sign_on(client, &named, &mut follow, most, &mut runs_on);
-            if follow.folder.is_some() && matches!(signed, Err(Trouble::Later(_))) {
-                // Our wait can end before the client gets to check the folder again.
+            if let Some(was) = follow.folder
+                && matches!(signed, Err(Trouble::Later(_) | Trouble::Stop(_)))
+            {
+                // A refusal or a lost answer can belong to the old folder.
                 let home = home.clone();
-                let was = follow.folder;
-                if within(PAUSE, move || FolderId::of(&home).ok() != was) == Some(true) {
+                if within(PAUSE, move || {
+                    FolderId::of(&home).is_ok_and(|here| here != was)
+                }) == Some(true)
+                {
                     signed = Err(Trouble::Changed);
                 }
             }
@@ -381,6 +385,8 @@ fn sign_on(
     let name = named.name.clone();
     let started = Instant::now();
     let late = || Trouble::Later(NO_ANSWER.into());
+    // Even the first look at the disk can outlast our wait.
+    follow.crew = client.crew.clone();
     let (mut client, local) = within(most, move || {
         let key = client.local_crew_key(&name);
         (client, key)

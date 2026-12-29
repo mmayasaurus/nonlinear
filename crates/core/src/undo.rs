@@ -256,7 +256,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     for (issue, change) in warnings {
         let mark = match change {
             _ if standing_warning(tx.conn, issue, taking_back)? => true,
-            _ if holds_outside_words(tx.conn, issue, at)? => true,
+            _ if holds_outside_words(tx.conn, issue)? => true,
             Some(before) => before,
             None => continue,
         };
@@ -335,29 +335,43 @@ fn standing_warning(
     Ok(false)
 }
 
-fn holds_outside_words(conn: &Connection, issue: i64, at: i64) -> Result<bool, CoreError> {
-    // For a text marked in place, the first replacement says what was marked.
-    // Only bringing those words back counts, not undoing the mark itself.
-    Ok(conn.query_row(
+fn holds_outside_words(conn: &Connection, issue: i64) -> Result<bool, CoreError> {
+    if conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM events e JOIN issues i ON i.id = e.issue_id
            WHERE e.issue_id = ?1 AND e.op = 'edit'
              AND ((e.kind = 'issue.title' AND e.after -> 'fields' ->> 'title' = i.title)
                OR (e.kind = 'issue.description'
                    AND e.after -> 'fields' ->> 'description' = i.description))
              AND EXISTS(SELECT 1 FROM events m WHERE m.step = e.step AND m.issue_id = e.issue_id
-                   AND m.kind = 'issue.outside' AND m.after ->> 'outside' = 1)
-         UNION ALL
-         SELECT 1 FROM events r JOIN events m ON m.issue_id = r.issue_id
-           WHERE r.issue_id = ?1 AND r.id > ?2 AND m.kind = 'issue.outside' AND m.op = 'edit'
-             AND ((r.kind = 'issue.title' AND m.after ->> 'title' = 1)
-               OR (r.kind = 'issue.description' AND m.after ->> 'description' = 1))
-             AND r.after -> 'fields' = (
-                 SELECT before -> 'fields' FROM events
-                 WHERE issue_id = ?1 AND kind = r.kind AND id > m.id AND id <= ?2
-                 ORDER BY id LIMIT 1))",
-        [issue, at],
+                   AND m.kind = 'issue.outside' AND m.after ->> 'outside' = 1))",
+        [issue],
         |row| row.get(0),
-    )?)
+    )? {
+        return Ok(true);
+    }
+    // The first replacement says which words were marked in place. A mark
+    // taken back while those words were still there doesn't travel with them.
+    let mut marks = conn.prepare(
+        "SELECT m.step, r.id FROM events m JOIN issues i ON i.id = m.issue_id
+         JOIN events r ON r.id IN (
+             (SELECT min(id) FROM events WHERE issue_id = ?1 AND id > m.id
+              AND kind = 'issue.title' AND m.after ->> 'title' = 1),
+             (SELECT min(id) FROM events WHERE issue_id = ?1 AND id > m.id
+              AND kind = 'issue.description' AND m.after ->> 'description' = 1))
+         WHERE m.issue_id = ?1 AND m.kind = 'issue.outside' AND m.op = 'edit'
+           AND ((r.kind = 'issue.title' AND r.before -> 'fields' ->> 'title' = i.title)
+             OR (r.kind = 'issue.description'
+                 AND r.before -> 'fields' ->> 'description' = i.description))",
+    )?;
+    let mut rows = marks.query([issue])?;
+    while let Some(row) = rows.next()? {
+        if crate::undo_rules::last_about(conn, row.get(0)?, row.get(1)?, None)?
+            .is_some_and(|(_, holds)| holds)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 // ---- The way back ----

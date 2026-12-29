@@ -264,9 +264,12 @@ impl Client {
         if named.source == crate::identity::Source::Variable("NONLINEAR_AGENT")
             && let Some(value) = env::var_os(crate::place::RUN_CREW)
         {
-            self.bind(serde_json::from_slice(value.as_encoded_bytes()).map_err(|_| {
+            let crew: RunCrew = serde_json::from_slice(value.as_encoded_bytes()).map_err(|_| {
                 "Nonlinear can't read this run's crew number. Ask the owner to start a new run."
-            })?);
+            })?;
+            if crew.2 == name_key(&named.name) {
+                self.bind(crew);
+            }
         }
         Ok(())
     }

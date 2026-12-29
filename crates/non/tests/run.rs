@@ -375,6 +375,61 @@ fn another_program_can_run_as_somebody_else() {
 }
 
 #[test]
+fn a_changed_name_cant_pass_the_old_number_to_the_companion_while_the_lock_is_away() {
+    let (dir, mut command) = stand_in();
+    let home = dir.path().join("home");
+    let lock = home.join("nonlinear.lock");
+    fs::write(&lock, "").unwrap();
+    let folder = nonlinear_wire::FolderId::of(&home).unwrap();
+    fs::rename(&lock, home.join("away")).unwrap();
+    let keys = json!({"crew:1":"AGENT-A","AGENT-A":"first","crew:2":"AGENT-B","AGENT-B":"second"});
+    fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+    command
+        .env("NONLINEAR_CREW", json!([folder, 1, "AGENT-A"]).to_string())
+        .env("NONLINEAR_AGENT", "agent-b")
+        .args([
+            "run",
+            "--stdin",
+            "--",
+            "/bin/sh",
+            "-c",
+            r#"echo "$NONLINEAR_CREW" > started; read -r done"#,
+        ]);
+    let mut program = Running(command.stdin(Stdio::piped()).spawn().unwrap());
+    let inherited = written(&dir.path().join("work/started"));
+    fs::rename(home.join("away"), &lock).unwrap();
+    let fake = Fake::on(&home, |_| Answer::ok(Value::Null));
+    writeln!(program.0.stdin.take().unwrap(), "done").unwrap();
+    assert!(program.0.wait().unwrap().success());
+    until("the end of the program", || !fake.asked().is_empty());
+    assert_eq!(
+        fake.asked()[0].header("authorization"),
+        Some("Bearer second")
+    );
+    assert_eq!(inherited, "\n");
+}
+
+#[test]
+fn a_run_keeps_its_number_when_the_first_disk_lookup_times_out() {
+    let (dir, mut command) = stand_in();
+    let home = dir.path().join("home");
+    fs::write(home.join("nonlinear.lock"), "").unwrap();
+    let folder = nonlinear_wire::FolderId::of(&home).unwrap();
+    let binding = json!([folder, 1, "AGENT-A"]);
+    fs::write(
+        home.join("keys.json"),
+        json!({"crew:1":"AGENT-A","AGENT-A":"key"}).to_string(),
+    )
+    .unwrap();
+    command
+        .env("NONLINEAR_CREW", binding.to_string())
+        .env("NON_TEST_LONGEST", "0")
+        .args(["run", "--", "/bin/sh", "-c", r#"echo "$NONLINEAR_CREW""#]);
+    let said = run(command, None);
+    assert_eq!(said.out.trim(), binding.to_string(), "{said:?}");
+}
+
+#[test]
 fn a_hook_in_a_run_uses_the_name_it_was_given() {
     let team = Team::new();
     let a = agent(&team, "agent-a").with("NON", program());
@@ -1208,12 +1263,12 @@ fn a_failed_sign_on_still_uses_the_account_folder() {
 
 #[test]
 fn a_run_asks_again_for_the_account_after_going_back_but_only_once() {
-    let accounts = [true, false].map(|during_sign_in| {
+    for (during_sign_in, missing_number) in [(true, false), (false, false), (true, true)] {
         let (dir, mut command) = stand_in();
         let home = dir.path().join("home");
         let here = home.clone();
         let mut before = true;
-        let _fake = Fake::without_proof(&home, move |seen| {
+        let fake = Fake::without_proof(&home, move |seen| {
             if before && seen.is_health() == during_sign_in {
                 before = false;
                 common::fake::go_back(&here);
@@ -1232,10 +1287,16 @@ fn a_run_asks_again_for_the_account_after_going_back_but_only_once() {
             }
             Answer::ok(json!("session-1"))
         });
+        if missing_number {
+            fs::write(home.join("keys.json"), "{}").unwrap();
+            fs::write(home.join("read.key"), "read").unwrap();
+            let binding = json!([fake.file.folder, 1, "AGENT-A"]);
+            command.env("NONLINEAR_CREW", binding.to_string());
+        }
         command.args(["run", "--", "/bin/sh", "-c", r#"echo "$CODEX_HOME""#]);
-        run(command, None).out
-    });
-    assert_eq!(accounts, ["/work/new\n"; 2]);
+        let said = run(command, None);
+        assert_eq!(said.out, "/work/new\n", "{said:?}");
+    }
 
     let stopping = Answer::Json(
         503,
@@ -1345,6 +1406,9 @@ fn a_lost_crew_number_needs_no_second_look_by_name() {
 #[test]
 fn the_design_and_help_say_what_stops_a_run() {
     let design = include_str!("../../../docs/superpowers/specs/2026-12-24-nonlinear-design.md");
+    assert!(
+        design.contains("Only a run without a crew number can use a key file with names alone.")
+    );
     let (_dir, mut command) = stand_in();
     command.args(["run", "--help"]);
     let help = run(command, None).out;
