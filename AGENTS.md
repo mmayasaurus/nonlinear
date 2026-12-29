@@ -18,10 +18,10 @@ Read these before you change anything. The project owner is "the owner".
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
   owner empties the trash. By itself the program takes away only copies that it
   made (old backups, copies of attached files that nobody changed, and those in
-  `before-start/` beyond the newest 20), files that somebody sent and nobody
-  attached for a day, and what a backup folder keeps of an attached file once no
-  backup, no other copy of the database and the database itself needs it any
-  more. That is set aside in the backup folder first, in `set-aside`, and goes a
+  `before-start/` beyond the newest 20), files that somebody sent, that
+  nobody attached for a day and that no draft names, and what a backup folder
+  keeps of an attached file once no backup, no other copy of the database and the
+  database itself needs it any more. That is set aside in the backup folder first, in `set-aside`, and goes a
   day later, together with the `._` file that the Mac puts beside it on some
   disks. Every start also clears what was left unfinished in `before-start/`. `crates/core/src/backup_let_go.rs` is the only code that does it,
   and `crates/core/src/backup_needs.rs` says what is needed. Whoever keeps a

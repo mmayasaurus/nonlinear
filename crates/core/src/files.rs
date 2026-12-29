@@ -20,6 +20,7 @@ use crate::access::find_to_change;
 use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, disk_words};
 use crate::issues::{Found, find_issue, issue_name, one_line, touch};
+use crate::prefs::files_in_drafts;
 use crate::sent::is_attached;
 use crate::sizes::{PATH, at_most_if_any};
 use crate::store::sync_folder;
@@ -465,9 +466,9 @@ pub(crate) fn kept_at(dir: &Path, sha: &str) -> Option<PathBuf> {
 }
 
 /// Whether the files in a folder have one with this hash, of the size it should
-/// be. Reading all of them each time would take too long.
-pub(crate) fn is_kept(dir: &Path, sha: &str, size: u64) -> bool {
-    saved(dir, sha).is_ok_and(|saved| saved.size == size)
+/// be, if that is known. Reading all of them each time would take too long.
+pub(crate) fn is_kept(dir: &Path, sha: &str, size: Option<u64>) -> bool {
+    saved(dir, sha).is_ok_and(|saved| size.is_none_or(|size| saved.size == size))
 }
 
 /// Whether the files in a folder have one with this hash, and what is in it still
@@ -704,22 +705,27 @@ pub(crate) fn take_away<'a>(
     done
 }
 
-/// What a kept file belongs to: an attachment, or a chat.
+/// What a kept file belongs to: an attachment, a chat, or a new issue that isn't filed yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Of {
     Attachment(i64),
     Chat(i64),
+    Draft,
+    /// Something in a draft that looks like the hash of a file. If there is no such file,
+    /// nothing is missing: it was something else.
+    MaybeDraft,
 }
 
-/// One version of an attachment, or one file that went along in a chat, as a database has
-/// it.
+/// One version of an attachment, one file that went along in a chat, or one that a draft
+/// names, as a database has it.
 pub(crate) struct StoredFile {
     pub of: Of,
-    /// An attachment's name. For a file of a chat it is only which chat: its name is the
-    /// owner's own, and this one goes into notices.
+    /// An attachment's name. For a file of a chat it is only which chat, and for one of a draft
+    /// only that: its name is the owner's own, and this one goes into notices.
     pub name: String,
     pub sha: String,
-    pub size: u64,
+    /// Nothing if the database doesn't say it, as with a draft.
+    pub size: Option<u64>,
 }
 
 /// Each place a database can name a file it keeps. Backups need the rows. To decide
@@ -760,8 +766,9 @@ pub(crate) fn file_tables(
     Ok(FILE_TABLES)
 }
 
-/// Every version of every attachment and every file of a chat, in the trash or not. A backup
-/// needs exactly these. For what may go there is `sent::needed`.
+/// Every version of every attachment and every file of a chat, in the trash or not, and every
+/// file that a draft names. A backup needs exactly these. For what may go there is
+/// `sent::needed`.
 pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile>> {
     let version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let mut files = Vec::new();
@@ -791,12 +798,23 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
                 name,
                 sha: row.get(1)?,
                 // No file has a size below nothing, so this fits none.
-                size: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(u64::MAX),
+                size: Some(u64::try_from(row.get::<_, i64>(2)?).unwrap_or(u64::MAX)),
             });
         }
     }
+    for (sha, is_file) in files_in_drafts(conn, "prefs")? {
+        files.push(StoredFile {
+            of: if is_file { Of::Draft } else { Of::MaybeDraft },
+            name: FILE_OF_A_DRAFT.into(),
+            sha,
+            size: None,
+        });
+    }
     Ok(files)
 }
+
+/// What a file that a draft names is called where others than the owner may read.
+pub(crate) const FILE_OF_A_DRAFT: &str = "a file in a draft";
 
 /// What a file that went along in a chat is called where others than the owner may read.
 pub(crate) fn file_of_chat(chat: i64) -> String {

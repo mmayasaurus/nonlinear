@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::testing::{TestClock, owner_ctx};
+use nonlinear_core::testing::{FILE_DRAFT, TestClock, draft_with_file, owner_ctx, put_draft_away};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Home, NewCrew, NewIssue, NotInIt, SignOn, Snapshot, Step, Store,
     SystemClock, TrashKind, go_back, go_back_with, take_away_leftover, take_away_leftover_with,
@@ -782,6 +782,66 @@ fn the_owner_is_told_which_attached_files_the_backup_doesnt_have() {
         ),
         "{told}"
     );
+}
+
+/// Somebody has put a file on a new issue and not filed it. After going back the draft is there
+/// again, and it can be filed, also if it was thrown away since, with its file.
+#[test]
+fn a_draft_comes_back_with_its_file() {
+    let mut p = place();
+    let sha = draft_with_file(&p.store, b"in a draft");
+    let live = p.data.join("files").join(&sha[..2]).join(&sha);
+    let first = p.store.back_up().unwrap();
+    put_draft_away(&p.store);
+    fs::remove_file(&live).unwrap();
+    p.clock.advance(61_000);
+    goes_back(&mut p, &first);
+    assert_eq!(fs::read(&live).unwrap(), b"in a draft");
+
+    // It stays as long as the draft, however long that takes.
+    p.clock.advance(30 * 24 * 3_600_000);
+    p.store.forget_unattached().unwrap();
+    assert_eq!(p.store.drafts().unwrap()[0].key, FILE_DRAFT);
+    let id = issue(&p.store, "Filed");
+    p.store
+        .attach(&owner_ctx(), &id, "my notes.txt", &sha)
+        .unwrap();
+}
+
+/// Backups from before they had the files of drafts are still there. The backup that is made
+/// before going back brings such a file along, if the draft is still there. Else the owner hears
+/// that it is missing.
+#[test]
+fn an_older_backup_that_has_a_draft_without_its_file_can_be_gone_back_to() {
+    for is_still_there in [true, false] {
+        let mut p = place();
+        let sha = draft_with_file(&p.store, b"in a draft");
+        let first = p.store.back_up().unwrap();
+        let kept = p.data.join("backups/files").join(&sha[..2]).join(&sha);
+        if kept.exists() {
+            fs::remove_file(&kept).unwrap();
+        }
+        if !is_still_there {
+            put_draft_away(&p.store);
+        }
+        p.clock.advance(61_000);
+        let ready = p.store.get_ready_to_go_back(&first.dir).unwrap();
+        let missing: &[&str] = if is_still_there {
+            &[]
+        } else {
+            &["a file in a draft"]
+        };
+        assert_eq!(ready.missing, missing);
+        p.close();
+        go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+        p.again();
+        p.store.after_going_back().unwrap();
+        assert_eq!(p.store.drafts().unwrap()[0].key, FILE_DRAFT);
+        assert_eq!(
+            the_notice(&p.store).contains("\"a file in a draft\""),
+            !is_still_there
+        );
+    }
 }
 
 /// Taking away goes by the path. If the folder at that path isn't the one that was looked at

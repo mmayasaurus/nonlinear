@@ -47,6 +47,30 @@ pub fn chat_with_file(store: &Store, content: &[u8]) -> (i64, String) {
     (chat, sha)
 }
 
+/// The name of what `draft_with_file` keeps.
+pub const FILE_DRAFT: &str = "draft.new-1.picks";
+
+/// A draft of a new issue that has this file, as the window keeps one, in the place of the one
+/// before it. Gives back the hash of the file. `put_draft_away` ends it.
+pub fn draft_with_file(store: &Store, content: &[u8]) -> String {
+    let (sha, _) = store.save_blob(&owner_ctx(), content).unwrap();
+    let text = format!("team TST\nfile {sha} my notes.txt");
+    keep_draft(store, serde_json::json!({ "from": "", "text": text }));
+    sha
+}
+
+pub fn put_draft_away(store: &Store) {
+    keep_draft(store, serde_json::Value::Null);
+}
+
+fn keep_draft(store: &Store, value: serde_json::Value) {
+    let there = store.drafts_named(&[FILE_DRAFT.into()]).unwrap();
+    let there = there.first().and_then(|draft| draft.value["text"].as_str());
+    store
+        .set_draft(&owner_ctx(), FILE_DRAFT, there, value, None)
+        .unwrap();
+}
+
 /// A clock that moves only when told to.
 pub struct TestClock {
     now: AtomicI64,

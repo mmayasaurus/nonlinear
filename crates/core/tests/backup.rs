@@ -13,7 +13,9 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
+use nonlinear_core::testing::{
+    Bench, FILE_DRAFT, TestClock, draft_with_file, owner_ctx, stands_alone,
+};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Home, Ms, NewAsk, NewIssue, SignOn, Snapshot, Store,
     no_longer_needed, restore_into,
@@ -1108,6 +1110,109 @@ fn attachments_in_the_trash_are_in_a_backup() {
     let home = place.path().join("restored");
     assert_eq!(restore_into(&made.dir, &home).unwrap().missing, [""; 0]);
     assert_eq!(kept_files(&home), right);
+}
+
+/// A new issue that nobody has filed yet has only its draft. Without the file, that could never
+/// be filed once the backup is put back.
+#[test]
+fn a_file_that_only_a_draft_names_is_in_a_backup_and_comes_back() {
+    let b = quick();
+    let sha = draft_with_file(&b.store, b"in a draft");
+    let made = b.store.back_up().unwrap();
+    let right = [(sha.clone(), b"in a draft".to_vec())];
+    assert_eq!(kept_files(&backups(&b)), right);
+    // It isn't copied anew each time, though a draft doesn't say how big its file is.
+    let which = || fs::metadata(stored(&backups(&b), &sha)).unwrap().ino();
+    let before = which();
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    assert_eq!(which(), before);
+
+    let place = TempDir::new().unwrap();
+    let home = place.path().join("restored");
+    assert_eq!(restore_into(&made.dir, &home).unwrap().missing, [""; 0]);
+    assert_eq!(kept_files(&home), right);
+    let back = open(&home);
+    assert_eq!(back.drafts().unwrap()[0].key, FILE_DRAFT);
+    let id = back
+        .create_issue(&owner_ctx(), new_issue("Filed"), false)
+        .unwrap();
+    back.attach(&owner_ctx(), &id, "my notes.txt", &sha)
+        .unwrap();
+}
+
+/// The name of such a file is the owner's own until the issue is filed, and agents read notices.
+#[test]
+fn a_file_of_a_draft_that_is_gone_is_told_without_its_name_and_the_backup_counts() {
+    const OF_A_DRAFT: &str = "a file in a draft";
+    let b = quick();
+    let sha = draft_with_file(&b.store, b"gone");
+    let other = json!({ "from": "", "text": format!("team TST\nfile {} b.csv", "ab".repeat(32)) });
+    b.store
+        .set_draft(&owner_ctx(), "draft.new-2.picks", None, other, None)
+        .unwrap();
+    let live = stored(b.dir.path(), &sha);
+    let away = b.dir.path().join("away");
+    fs::rename(&live, &away).unwrap();
+    let made = b.store.back_up().unwrap();
+    assert_eq!(b.store.snapshots().unwrap(), std::slice::from_ref(&made));
+    let open = open_notices(&b, NOT_COPIED);
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].1, lacking(&[OF_A_DRAFT]));
+
+    // The same if it is only gone by the time that the backup is put back.
+    let place = TempDir::new().unwrap();
+    let restored = restore_into(&made.dir, &place.path().join("restored")).unwrap();
+    assert_eq!(restored.missing, [OF_A_DRAFT]);
+
+    fs::rename(&away, &live).unwrap();
+    b.store
+        .set_draft(
+            &owner_ctx(),
+            "draft.new-2.picks",
+            Some(&format!("team TST\nfile {} b.csv", "ab".repeat(32))),
+            Value::Null,
+            None,
+        )
+        .unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, NOT_COPIED), []);
+}
+
+/// What only looks like the hash of a file goes along if there is such a file. If there is none,
+/// nobody has lost anything: somebody has pasted a checksum. And whatever is wrong with a draft,
+/// it is no reason to have no backup.
+#[test]
+fn what_a_draft_says_that_is_no_file_is_never_missing() {
+    let b = quick();
+    let (there, _) = b.store.save_blob(&owner_ctx(), &b"there"[..]).unwrap();
+    let text = format!(
+        "file {} a.csv\n{}\n{there}",
+        "cd".repeat(32),
+        "EF".repeat(32)
+    );
+    let draft = json!({ "from": "", "text": text });
+    b.store
+        .set_draft(&owner_ctx(), "draft.TST-1.comment", None, draft, None)
+        .unwrap();
+    b.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn.execute(
+                "INSERT INTO prefs(key, value, updated_at)
+                 VALUES('draft.new-3.picks', CAST(x'66ff00' AS TEXT), 1)",
+                [],
+            )?;
+            tx.event("note", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    let made = b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, NOT_COPIED), []);
+    let noted = "SELECT count(*) FROM events WHERE kind = 'backup.not_copied'";
+    assert_eq!(live(&b, noted), 0);
+    assert_eq!(kept_files(&backups(&b)), [(there, b"there".to_vec())]);
+    let place = TempDir::new().unwrap();
+    let restored = restore_into(&made.dir, &place.path().join("restored")).unwrap();
+    assert_eq!(restored.missing, [""; 0]);
 }
 
 #[test]

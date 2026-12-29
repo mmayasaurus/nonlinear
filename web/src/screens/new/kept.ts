@@ -33,7 +33,8 @@ function picksOf({ team, project, parent, status, priority, labels, owners, dueO
     dueOn !== null && `due ${dueOn}`,
     ...labels.map((label) => `label ${String(label)}`),
     ...owners.map((owner) => `owner ${owner}`),
-    // The core finds the file by its hash, and keeps it as long as the draft.
+    // The core finds the file by its hash, and keeps it as long as the draft. A backup has it too,
+    // and says if it is missing: `file_in` in crates/core/src/prefs.rs reads this very line.
     ...files.map(({ sha, name }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`),
   ].filter((line) => line !== false).join('\n')
 }
