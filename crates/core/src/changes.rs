@@ -95,8 +95,10 @@ enum Others {
     /// Those that somebody works on and that touch the same files.
     SameFiles,
     /// All that somebody works on: nobody can tell any more which of them it touched the
-    /// files of. And the clock jumped for all of them alike.
+    /// files of.
     AtWork,
+    /// All that have a live claim, to work or to check: the clock jumped for all of them alike.
+    Claimed,
     /// All that have its ID in them: what is below it, those that it blocks, and those that
     /// somebody works on, where it may stand among the ones with the same files. And its
     /// parent, because a move that is taken back can finish it or open it.
@@ -209,10 +211,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "claim.ask_handoff" | "claim.told" | "requests.forget" | "session.watch" => {
             (&[], Others::None)
         }
-        // The Mac slept, or its clock was set. For whoever works on something the time stood
-        // still meanwhile: what was spent on it isn't what the clock says, and the claim
-        // ends later.
-        "clock.gap" => (&[], Others::AtWork),
+        // The Mac slept, or its clock was set. For whoever works on or checks something the
+        // time stood still meanwhile: what was spent on it isn't what the clock says, and the
+        // claim ends later.
+        "clock.gap" => (&[], Others::Claimed),
         // The questions on it don't show without it either.
         "issue.put_back" | "issue.trash" => {
             (&[Part::Trash, Part::Asks, Part::Inbox], Others::Around)
@@ -272,7 +274,7 @@ const SINCE: &str = "
             WHEN 'team.put_back' THEN after ->> 'team'
             WHEN 'label.trash' THEN after ->> 'label'
             WHEN 'label.put_back' THEN after ->> 'label'
-            -- It is about no issue, and all that somebody works on go by it.
+            -- It is about no issue, and all that have a live claim go by it.
             WHEN 'clock.gap' THEN 0
             WHEN 'repo.name' THEN after ->> 'repo'
             ELSE issue_id
@@ -435,6 +437,10 @@ impl Others {
             Others::AtWork => {
                 "SELECT issue_id FROM claims
                  WHERE ended_at IS NULL AND kind = 'work' AND json_array_length(?1) > 0"
+            }
+            Others::Claimed => {
+                "SELECT issue_id FROM claims
+                 WHERE ended_at IS NULL AND json_array_length(?1) > 0"
             }
             Others::ToCheck => {
                 "SELECT issues.id FROM json_each(?1) these

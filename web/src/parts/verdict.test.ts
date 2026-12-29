@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
@@ -62,4 +64,17 @@ test('Only you names the checker when the same run did the work', () => {
   expect(says(null, 'owner')).toContain('that was chosen for this issue')
   expect(says(null, null)).toContain('the rules of its team say so')
   expect(says(null, null, false)).toBe('')
+})
+
+test('Only you lets a long checker name wrap inside its flex row', () => {
+  const long = 'a'.repeat(50)
+  const html = renderToStaticMarkup(
+    createElement(OnlyYou, { issue: { owner_accepts: true, own_proof_level: null, waiting_check_by: long } }),
+  )
+  // Words leaves a 50-letter plain Latin name whole, so CSS has to wrap `.only-you > span`.
+  expect(html).toContain(`<span>${long} checked this`)
+  const css = readFileSync(join(import.meta.dirname, 'verdict.css'), 'utf8')
+  const onlyYou = css.slice(css.indexOf('.only-you'))
+  expect(onlyYou).toMatch(/>\s*span\s*\{[^}]*min-width:\s*0/s)
+  expect(onlyYou).toMatch(/>\s*span\s*\{[^}]*overflow-wrap:\s*anywhere/s)
 })

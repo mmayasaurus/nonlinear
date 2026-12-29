@@ -50,6 +50,9 @@ test('what a change is about, in words', () => {
   expect(name({ edit: [{ what: { issue: 'TST-14' }, changes: [{ field: 'not_stuck', from: false, to: true }] }] })).toBe(
     'The stuck mark of TST-14',
   )
+  expect(name({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'own_checks', from: false, to: true }] }] })).toBe(
+    'The rule for agents checking their own work of Test',
+  )
   expect(name({ window: { set_pref: { key: 'look.theme', value: 'indigo' } } })).toBe('One of your settings')
 })
 

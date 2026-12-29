@@ -299,6 +299,17 @@ impl Binned {
             && crate::imported::from_outside(conn, word(kind), id)?
         {
             found.name = format!("the {} number {id}", word(kind));
+        } else if kind == TrashKind::File
+            && conn.query_row(
+                &format!(
+                    "SELECT {} FROM attachments WHERE id = ?1",
+                    crate::views::file_is_outside("attachments")
+                ),
+                [id],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            found.name = format!("the file number {id}");
         } else if kind == TrashKind::Label {
             let sql = "SELECT grp, name FROM labels WHERE id = ?1";
             let (group, name): (Option<String>, String) =
@@ -373,6 +384,14 @@ impl Binned {
                 begin(&self.name)
             ))),
         }
+    }
+
+    pub(crate) fn is_inside(&self) -> bool {
+        self.place == Place::Inside
+    }
+
+    pub(crate) fn is_outside(&self) -> bool {
+        self.place == Place::Outside
     }
 
     /// Whether it stands in the list of the trash, and didn't only go along with something.
@@ -610,7 +629,11 @@ fn went_along(project: i64, issue: i64) -> Said {
 // ---- And out ----
 
 /// Puts one thing back. It is clear by now that it is in the trash.
-fn take_out(tx: &Tx, one: &Binned, over: &mut Vec<ChangedSince>) -> Result<(), CoreError> {
+pub(crate) fn take_out(
+    tx: &Tx,
+    one: &Binned,
+    over: &mut Vec<ChangedSince>,
+) -> Result<(), CoreError> {
     let conn = tx.conn;
     let (name, went_with) = (begin(&one.name), one.went_with());
     if let Some(project) = went_with {

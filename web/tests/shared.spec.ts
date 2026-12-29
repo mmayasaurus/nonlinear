@@ -1157,6 +1157,7 @@ test.describe('a list below a line to search with', () => {
 for (const { theme, mode } of palettes) {
   test(`nothing of it is hard to read or to reach, ${theme} ${mode}`, async ({ page }) => {
     await openGallery(page, { only: 'shared', lost: '1', refuse: '1', theme, mode })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', `${theme}-${mode}`)
     // With everything showing that can: a refusal in both boxes, and the field for what is missing.
     await page.getByRole('textbox', { name: 'Or say it your way' }).fill('Only for an hour')
     await page.keyboard.press('Meta+Enter')

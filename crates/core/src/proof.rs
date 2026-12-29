@@ -52,13 +52,15 @@ impl Store {
                 return Err(CoreError::Invalid("A handoff can't be empty.".into()));
             }
             // Only an agent's handoff stands in for its claim's automatic one.
+            let held = holder(tx.conn, issue.id)?;
+            let its_own = has_it_here(tx, held.as_ref());
             let claim = match tx.ctx.actor {
-                Actor::Crew(crew) => holder(tx.conn, issue.id)?
+                Actor::Crew(crew) => held
                     .filter(|claim| claim.crew == crew)
                     .map(|claim| claim.id),
                 _ => None,
             };
-            if claim.is_none() {
+            if claim.is_none() || its_own {
                 note_work(tx, issue.id)?;
             }
             let handoff = add_handoff(tx, issue.id, claim, &h)?;
@@ -100,9 +102,11 @@ impl Store {
             } else {
                 free_or_mine(tx, issue.id)?;
             }
-            if matches!(tx.ctx.actor, Actor::Crew(_))
-                && holder(tx.conn, issue.id)?.is_none()
-                && (own_work || status_kind(tx.conn, issue.id)? != NEEDS_CHECK)
+            let held = holder(tx.conn, issue.id)?;
+            if has_it_here(tx, held.as_ref())
+                || matches!(tx.ctx.actor, Actor::Crew(_))
+                    && held.is_none()
+                    && (own_work || status_kind(tx.conn, issue.id)? != NEEDS_CHECK)
             {
                 note_work(tx, issue.id)?;
             }
@@ -798,6 +802,12 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
 
 const SAME_RUN: &str = "from the same run as the work";
 const SAME_FOLDER: &str = "from the same folder as the work";
+
+/// Whether the session that speaks has this claim. A session can go to another folder for one
+/// of its issues only, so the folder counts for the issue that it speaks about from there.
+fn has_it_here(tx: &Tx, held: Option<&Held>) -> bool {
+    held.is_some_and(|claim| tx.ctx.session.as_ref() == Some(&claim.session))
+}
 
 fn note_work(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     if let Some(session) = claims::own_session(tx.conn, tx.ctx)? {

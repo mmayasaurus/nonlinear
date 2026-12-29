@@ -17,7 +17,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
-import { countOf, hitChoices, inGroups, MOST, nameOf, saidBy, titleOf, whatShows, whoOf, type Found as FoundHits, type HitChoice, type SearchHit } from './hits.ts'
+import { aboutFile, countOf, hitChoices, inGroups, MOST, nameOf, saidBy, titleOf, whatShows, whoOf, type Found as FoundHits, type HitChoice, type SearchHit } from './hits.ts'
 import './search.css'
 
 export interface SearchProps {
@@ -153,9 +153,15 @@ function Line({ hit, words, crew }: { hit: SearchHit; words: string; crew: reado
           <Title found={words}>{titleOf(hit)}</Title>
         </span>
         <span className="search-where">
-          {said !== undefined && `${said}: `}
-          <Found words={words}>{snippet}</Found>
-          {reported && ' An agent passed this on, and you haven’t confirmed it.'}
+          {kind === 'file' ? (
+            <Words>{aboutFile(hit)}</Words>
+          ) : (
+            <>
+              {said !== undefined && `${said}: `}
+              <Found words={words}>{snippet}</Found>
+              {reported && ' An agent passed this on, and you haven’t confirmed it.'}
+            </>
+          )}
         </span>
       </span>
       {outside && <FromOutside />}

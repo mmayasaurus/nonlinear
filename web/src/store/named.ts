@@ -42,7 +42,7 @@ const fields: Record<Field, string> = {
   state: 'state',
   proof_rules: 'rules for proof',
   agents_check: 'rule for who checks',
-  own_checks: 'rule for checking your own work',
+  own_checks: 'rule for agents checking their own work',
   repos: 'list of repositories',
   hidden: 'hidden status',
   position: 'place in the list',

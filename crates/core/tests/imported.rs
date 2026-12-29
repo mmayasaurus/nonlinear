@@ -142,6 +142,13 @@ fn a_persons_name_shows_wherever_an_author_does() {
     let history = s.history(Some(ID), None, 10).unwrap();
     let past = history.iter().find(|line| line.imported).unwrap();
     assert!(past.outside);
+    assert!(past.by_person);
+    assert!(
+        history
+            .iter()
+            .filter(|line| !line.imported)
+            .all(|line| !line.by_person)
+    );
     assert!(v.attachments[0].outside);
     assert_eq!(&v.attachments[0].versions[0].author, who);
     assert_eq!(v.attachments[0].versions[0].at, -1);
@@ -2998,7 +3005,9 @@ fn a_shared_project_missing_from_the_list_stops_emptying() {
     let before = newest_event(&b);
     let why = s.empty_trash(&owner_ctx(), &old).unwrap_err().to_string();
     assert!(
-        why.contains("Shared") && why.contains("Look at the trash again"),
+        why.contains("project number 1")
+            && !why.contains("Shared")
+            && why.contains("Look at the trash again"),
         "{why}"
     );
     assert_eq!(before, newest_event(&b));
@@ -4262,7 +4271,10 @@ fn a_returned_label_gets_one_try_when_the_group_is_full() {
     let b = Bench::empty();
     let (d, _, large) = waiting_labels(&b, true);
     let r = b.store.import(&owner_ctx(), d.clone()).unwrap();
-    assert_eq!((r.changed, r.warnings.len()), (0, 0));
+    assert_eq!((r.changed, r.warnings.len()), (0, 2), "{r:?}");
+    for said in &r.warnings {
+        assert!(said.contains("another label of its group"), "{said}");
+    }
     assert!(waiting(&b, "issue").is_empty() && waiting(&b, "project").is_empty());
     trash(&b, TrashKind::Label, large);
     quiet_copy(&b, &d);
@@ -4275,7 +4287,7 @@ fn a_returned_label_leaves_room_for_one_still_in_the_trash() {
     let (d, _, large) = waiting_labels(&b, true);
     trash(&b, TrashKind::Label, large);
     let r = b.store.import(&owner_ctx(), d.clone()).unwrap();
-    assert_eq!((r.changed, r.warnings.len()), (0, 0));
+    assert_eq!((r.changed, r.warnings.len()), (0, 2), "{r:?}");
     common::bin::put_back(&b, TrashKind::Label, large);
     assert_eq!(
         b.store.basics(CopyKind::Test).unwrap().projects[0].labels,
@@ -4326,7 +4338,9 @@ fn a_returned_project_that_left_the_team_stops_waiting() {
     assert_eq!(s.import(&owner_ctx(), d.clone()).unwrap().warnings.len(), 1);
     common::bin::put_back(&b, TrashKind::Project, p);
     d.projects[0].teams = vec!["o".into()];
-    assert_eq!(s.import(&owner_ctx(), d.clone()).unwrap().changed, 1);
+    let r = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (1, 1), "{r:?}");
+    assert!(r.warnings[0].contains("isn't a project of that team"));
     assert!(waiting(&b, "issue").is_empty());
     d.projects[0].teams.push("t".into());
     assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
@@ -4405,28 +4419,153 @@ fn each_refused_copy_gives_one_reason_and_keeps_the_local_edit() {
     }
 }
 
+/// An issue that waits for a label and a project from the trash, with both back again. What is
+/// done in between comes first.
+fn both_are_back(b: &Bench, mut meanwhile: impl FnMut(&Batch)) -> (Batch, i64, i64) {
+    let s = &b.store;
+    let mut d = with_project();
+    d.issues[0].labels.clear();
+    d.issues[0].project = None;
+    s.import(&owner_ctx(), d).unwrap();
+    let x = s.basics(CopyKind::Test).unwrap();
+    let (label, project) = (x.labels[0].id, x.projects[0].id);
+    trash(b, TrashKind::Label, label);
+    trash(b, TrashKind::Project, project);
+    let d = with_project();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    meanwhile(&d);
+    common::bin::put_back(b, TrashKind::Label, label);
+    common::bin::put_back(b, TrashKind::Project, project);
+    (d, label, project)
+}
+
 #[test]
-fn a_returned_label_does_not_wait_out_a_claim_or_an_edit() {
-    for claim in [true, false] {
+fn what_comes_back_while_an_agent_has_the_issue_waits_until_the_issue_is_free() {
+    // What the agent did with it: only let it go, or worked on it, which changes more.
+    for how in ["let go", "edited", "done"] {
         let b = Bench::empty();
         let s = &b.store;
-        let mut d = batch();
-        d.issues[0].labels.clear();
-        s.import(&owner_ctx(), d).unwrap();
-        let l = s.basics(CopyKind::Test).unwrap().labels[0].id;
-        trash(&b, TrashKind::Label, l);
-        s.import(&owner_ctx(), batch()).unwrap();
-        if claim {
-            let a = b.agent("agent-a", "one");
+        let a = b.agent("agent-a", "one");
+        let (d, label, project) = both_are_back(&b, |_| {
             s.claim(&a.ctx(), ID, false, &[]).unwrap();
-        } else {
-            set(&b, ID, Field::Title, json!("Vanishingtitle"), json!("Here")).unwrap();
+        });
+        let both = [json!({"area":false,"labels":[label],"project":project})];
+        for _ in 0..2 {
+            quiet_copy(&b, &d);
+            assert_eq!(waiting(&b, "issue"), both);
         }
-        common::bin::put_back(&b, TrashKind::Label, l);
-        assert_eq!(s.import(&owner_ctx(), batch()).unwrap().changed, 0);
-        assert!(waiting(&b, "issue").is_empty());
         assert!(s.view_issue(ID).unwrap().labels.is_empty());
+        if how == "edited" {
+            let new_title = nonlinear_core::Change {
+                field: Field::Title,
+                from: json!("Vanishingtitle"),
+                to: json!("What it is about"),
+            };
+            let edit = nonlinear_core::Edit {
+                what: What::Issue(ID.into()),
+                changes: vec![new_title],
+            };
+            s.edit(&a.ctx(), &[edit]).unwrap();
+        }
+        if how != "done" {
+            s.unclaim(&a.ctx(), ID, None).unwrap();
+        } else {
+            s.done(&a.ctx(), ID, "Built it.").unwrap();
+        }
+        let r = s.import(&owner_ctx(), d.clone()).unwrap();
+        assert_eq!((r.changed, r.warnings.len()), (1, 0), "{how}: {r:?}");
+        let v = s.view_issue(ID).unwrap();
+        assert_eq!((v.labels.len(), v.project), (1, Some(project)), "{how}");
+        assert!(waiting(&b, "issue").is_empty());
+        quiet_copy(&b, &d);
     }
+}
+
+#[test]
+fn what_comes_back_is_left_out_with_a_word_if_somebody_has_decided_it_here() {
+    // What was changed here and by whom, and whether the label and the project come.
+    for (what, by_agent, comes) in [
+        ("title", false, [false, false]),
+        ("status", false, [true, true]),
+        ("labels", true, [false, true]),
+        ("project", true, [true, false]),
+        ("labels", false, [false, false]),
+    ] {
+        let b = Bench::empty();
+        let s = &b.store;
+        let mut other = None;
+        let a = b.agent("agent-a", "one");
+        let who = || if by_agent { a.ctx() } else { owner_ctx() };
+        let (d, label, project) = both_are_back(&b, |_| {
+            if by_agent {
+                s.claim(&who(), ID, false, &[]).unwrap();
+            }
+            match what {
+                "title" => {
+                    set(&b, ID, Field::Title, json!("Vanishingtitle"), json!("Here")).unwrap();
+                }
+                "status" => s.set_status(&who(), ID, "backlog").unwrap(),
+                "labels" => {
+                    s.add_label(&who(), ID, "Another").unwrap();
+                }
+                _ => {
+                    let new = common::edits::new_project("Another");
+                    let new = s.add_project(&owner_ctx(), new).unwrap();
+                    let into = nonlinear_core::Change {
+                        field: Field::Project,
+                        from: json!(null),
+                        to: json!(new),
+                    };
+                    let edit = nonlinear_core::Edit {
+                        what: What::Issue(ID.into()),
+                        changes: vec![into],
+                    };
+                    s.edit(&who(), &[edit]).unwrap();
+                    other = Some(new);
+                }
+            }
+            if by_agent {
+                s.unclaim(&who(), ID, None).unwrap();
+            }
+        });
+        let r = s.import(&owner_ctx(), d.clone()).unwrap();
+        let out = comes.iter().filter(|comes| !**comes).count();
+        assert_eq!(r.warnings.len(), out, "{what}: {r:?}");
+        for (thing, comes) in [
+            (format!("Label number {label}"), comes[0]),
+            (format!("Project number {project}"), comes[1]),
+        ] {
+            let said = r.warnings.iter().find(|w| w.starts_with(&thing));
+            assert_eq!(said.is_none(), comes, "{what}: {r:?}");
+            assert!(
+                said.is_none_or(|said| said.contains(ID)
+                    && said.contains("changed here")
+                    && said.contains("by hand")),
+                "{said:?}"
+            );
+        }
+        let v = s.view_issue(ID).unwrap();
+        assert_eq!(v.labels.contains(&"Small".to_owned()), comes[0], "{what}");
+        assert_eq!(v.project, if comes[1] { Some(project) } else { other });
+        // Said once.
+        assert!(waiting(&b, "issue").is_empty());
+        quiet_copy(&b, &d);
+    }
+}
+
+#[test]
+fn nothing_is_said_of_what_the_owner_has_put_there_meanwhile() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let (d, _, project) = both_are_back(&b, |_| {});
+    s.add_label(&owner_ctx(), ID, "Small").unwrap();
+    set(&b, ID, Field::Project, json!(null), json!(project)).unwrap();
+    let r = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (0, 0), "{r:?}");
+    quiet_copy(&b, &d);
+    assert!(waiting(&b, "issue").is_empty());
+    let v = s.view_issue(ID).unwrap();
+    assert_eq!((v.labels.len(), v.project), (1, Some(project)));
 }
 
 #[test]
@@ -4578,5 +4717,1198 @@ fn a_local_edit_or_move_keeps_a_waiting_area_from_being_applied() {
         quiet_copy(&b, &d);
         assert_eq!(s.view_issue(ID).unwrap().area, None);
         assert_eq!(waiting(&b, "issue")[0]["area"], true);
+    }
+}
+
+#[test]
+fn emptying_clears_cycle_and_nested_documents_project_labels_and_hanging_raw() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = with_project();
+    d.labels.push(LabelIn {
+        theirs: "pl".into(),
+        team: None,
+        group: None,
+        name: "Plabel".into(),
+        color: None,
+        pick_one: false,
+    });
+    s.import(&owner_ctx(), d).unwrap();
+    let project_label = s
+        .basics(CopyKind::Test)
+        .unwrap()
+        .labels
+        .into_iter()
+        .find(|l| l.name == "Plabel")
+        .unwrap()
+        .id;
+    let comment_id = s.view_issue(ID).unwrap().comments[0].id;
+    let link_id = s.links(ID).unwrap()[0].id;
+
+    let pl_page = page(
+        "project labels",
+        vec![("pl", json!({"id":"pl","name":"Plabel"}))],
+    );
+    let need_comment = page(
+        "customer needs",
+        vec![(
+            "nc",
+            json!({"id":"nc","comment":{"id":"c"},"body":"From comment"}),
+        )],
+    );
+    let need_link = page(
+        "customer needs",
+        vec![(
+            "nl",
+            json!({"id":"nl","attachment":{"id":"a"},"body":"From link"}),
+        )],
+    );
+    let cycle_page = page(
+        "cycles",
+        vec![("cyc", json!({"id":"cyc","team":{"id":"t"}}))],
+    );
+    let docs_page = page(
+        "documents",
+        vec![
+            (
+                "doc1",
+                json!({"id":"doc1","cycle":{"id":"cyc"},"documentContentId":"dc1"}),
+            ),
+            (
+                "doc2",
+                json!({"id":"doc2","parentDocument":{"id":"doc1"},"documentContentId":"dc2"}),
+            ),
+        ],
+    );
+    let doc_comments = page(
+        "comments",
+        vec![
+            ("c1", json!({"id":"c1","documentContentId":"dc1"})),
+            ("c2", json!({"id":"c2","documentContentId":"dc2"})),
+        ],
+    );
+    let milestone_page = page(
+        "milestones",
+        vec![("m1", json!({"id":"m1","project":{"id":"p"}}))],
+    );
+    let prel_page = page(
+        "project relations",
+        vec![(
+            "pr1",
+            json!({"id":"pr1","relatedProjectMilestone":{"id":"m1"}}),
+        )],
+    );
+    for p in [
+        &pl_page,
+        &need_comment,
+        &need_link,
+        &cycle_page,
+        &docs_page,
+        &doc_comments,
+        &milestone_page,
+        &prel_page,
+    ] {
+        s.keep_raw(&owner_ctx(), p).unwrap();
+    }
+
+    // Emptying a workspace project label removes its "project labels" raw row.
+    trash(&b, TrashKind::Label, project_label);
+    empty(&b, &[(TrashKind::Label, &project_label)]);
+    assert!(
+        s.raw("project labels").unwrap().is_empty(),
+        "project label stayed in linear_raw"
+    );
+    assert_eq!(s.keep_raw(&owner_ctx(), &pl_page).unwrap(), 1);
+
+    // Emptying a single comment or link takes only what points there out of a customer's request.
+    trash(&b, TrashKind::Comment, comment_id);
+    trash(&b, TrashKind::Link, link_id);
+    empty(
+        &b,
+        &[
+            (TrashKind::Comment, &comment_id),
+            (TrashKind::Link, &link_id),
+        ],
+    );
+    let points = |key: &str| {
+        let needs = s.raw("customer needs").unwrap();
+        assert_eq!(needs.len(), 2, "a request that somebody typed went");
+        needs.iter().any(|(_, need)| need[key]["id"].is_string())
+    };
+    assert!(!points("comment") && !points("attachment"));
+    assert_eq!(s.keep_raw(&owner_ctx(), &need_comment).unwrap(), 0);
+    assert_eq!(s.keep_raw(&owner_ctx(), &need_link).unwrap(), 0);
+    assert!(!points("comment") && !points("attachment"));
+
+    // Emptying the project drops its milestone and project relations pointing to that milestone.
+    let project_id = s.view_issue(ID).unwrap().project.unwrap();
+    trash(&b, TrashKind::Project, project_id);
+    empty(&b, &[(TrashKind::Project, &project_id)]);
+    assert!(
+        s.raw("project relations").unwrap().is_empty(),
+        "project relation by milestone stayed"
+    );
+    assert_eq!(s.keep_raw(&owner_ctx(), &prel_page).unwrap(), 1);
+
+    // Emptying the team drops its cycles, cycle documents, nested documents, and their comments.
+    trash(&b, TrashKind::Team, "TST");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    assert!(s.raw("cycles").unwrap().is_empty());
+    assert!(
+        s.raw("documents").unwrap().is_empty(),
+        "cycle or nested documents stayed"
+    );
+    assert!(
+        s.raw("comments").unwrap().is_empty(),
+        "document comments stayed"
+    );
+    assert_eq!(s.keep_raw(&owner_ctx(), &docs_page).unwrap(), 2);
+    assert_eq!(s.keep_raw(&owner_ctx(), &doc_comments).unwrap(), 2);
+}
+
+#[test]
+fn a_file_with_a_local_version_counts_as_changed_here() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let (sha1, _) = s.save_blob(&owner_ctx(), &b"v1"[..]).unwrap();
+    let (sha2, _) = s.save_blob(&owner_ctx(), &b"v2"[..]).unwrap();
+    let mut d = batch();
+    d.files.push(FileIn {
+        theirs: "f".into(),
+        issue: "i".into(),
+        name: "spec.txt".into(),
+        sha: sha1.clone(),
+        by: By::Owner,
+        at: 1,
+        outside: false,
+    });
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    // Attach a newer version locally under the same name.
+    s.attach(&owner_ctx(), ID, "spec.txt", &sha2).unwrap();
+    // Unchanged source import stays quiet.
+    quiet_copy(&b, &d);
+    // Any source change to the file must not overwrite the local name or revert to sha1.
+    d.files[0].name = "renamed.txt".into();
+    let r = s.import(&owner_ctx(), d).unwrap();
+    assert_eq!(r.changed, 0, "import overwrote locally updated file: {r:?}");
+    assert!(
+        r.warnings.iter().any(|w| w.contains("changed here")),
+        "{r:?}"
+    );
+    let file = &s.view_issue(ID).unwrap().attachments[0];
+    assert_eq!(file.name, "spec.txt");
+    assert_eq!(file.versions.len(), 2);
+    assert_eq!(file.versions[0].version, 2);
+    assert_eq!(file.versions[0].sha, sha2);
+}
+
+#[test]
+fn waiting_workspace_label_and_shared_project_wait_while_issue_or_team_is_trashed() {
+    for trash_team in [true, false] {
+        let b = Bench::empty();
+        let s = &b.store;
+        let mut d = shared();
+        // Put TST2 first so TST2 leads the shared project P.
+        d.projects[0].teams = vec!["o".into(), "t".into()];
+        d.labels.push(LabelIn {
+            theirs: "ws".into(),
+            team: None,
+            group: None,
+            name: "Global".into(),
+            color: None,
+            pick_one: false,
+        });
+        d.issues[0].project = None;
+        d.issues[0].labels.clear();
+        s.import(&owner_ctx(), d.clone()).unwrap();
+        let x = s.basics(CopyKind::Test).unwrap();
+        let ws = x.labels.iter().find(|l| l.name == "Global").unwrap().id;
+        let p = x.projects[0].id;
+        trash(&b, TrashKind::Label, ws);
+        trash(&b, TrashKind::Project, p);
+        d.issues[0].project = Some("p".into());
+        d.issues[0].labels = vec!["ws".into()];
+        let r = s.import(&owner_ctx(), d.clone()).unwrap();
+        assert_eq!(r.changed, 1);
+        assert_eq!(r.warnings.len(), 2, "{r:?}");
+
+        if trash_team {
+            trash(&b, TrashKind::Team, "TST");
+        } else {
+            trash(&b, TrashKind::Issue, ID);
+        }
+        common::bin::put_back(&b, TrashKind::Label, ws);
+        common::bin::put_back(&b, TrashKind::Project, p);
+        // Unchanged replay while TST or issue is in the trash must keep waiting and stay quiet.
+        quiet_copy(&b, &d);
+        assert_eq!(waiting(&b, "issue")[0]["labels"], json!([ws]));
+        assert_eq!(waiting(&b, "issue")[0]["project"], json!(p));
+
+        if trash_team {
+            common::bin::put_back(&b, TrashKind::Team, "TST");
+        } else {
+            common::bin::put_back(&b, TrashKind::Issue, ID);
+        }
+        let r = s.import(&owner_ctx(), d.clone()).unwrap();
+        assert_eq!((r.changed, r.warnings.len()), (1, 0), "{r:?}");
+        let v = s.view_issue(ID).unwrap();
+        assert_eq!(v.project, Some(p));
+        assert_eq!(v.labels, ["Global"]);
+        quiet_copy(&b, &d);
+    }
+}
+
+#[test]
+fn returning_to_an_old_issue_id_clears_its_alias_checks_team_rename_and_moves_drafts() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = shared();
+    d.statuses.push(StatusIn {
+        theirs: "s2".into(),
+        team: "o".into(),
+        kind: "todo".into(),
+        name: "Todo".into(),
+        position: 1,
+    });
+    d.issues[0].aliases.clear();
+    d.issues[0].labels.clear();
+    d.issues[0].project = None;
+    s.import(&owner_ctx(), d.clone()).unwrap();
+
+    // Draft on TST-7 before the import moves it to TST2-2.
+    common::keep(
+        &b,
+        "draft.TST-7.comment",
+        json!({"from": "", "text": "Draft one"}),
+    )
+    .unwrap();
+
+    // Move issue in source to TST2-2 with alias TST-7.
+    d.issues[0].team = "o".into();
+    d.issues[0].status = "s2".into();
+    d.issues[0].number = 2;
+    d.issues[0].aliases = vec!["TST-7".into()];
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!(s.view_issue("TST2-2").unwrap().id, "TST2-2");
+    assert!(
+        s.pref("draft.TST2-2.comment").unwrap().is_some(),
+        "draft did not follow issue move to TST2-2"
+    );
+    assert!(s.pref("draft.TST-7.comment").unwrap().is_none());
+
+    // Move issue back in source to TST-7 (which is currently in issue_aliases).
+    d.issues[0].team = "t".into();
+    d.issues[0].status = "s".into();
+    d.issues[0].number = 7;
+    d.issues[0].aliases = vec!["TST-7".into(), "TST2-2".into()];
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!(s.view_issue("TST-7").unwrap().id, "TST-7");
+    assert!(s.pref("draft.TST-7.comment").unwrap().is_some());
+    assert!(s.pref("draft.TST2-2.comment").unwrap().is_none());
+
+    // Moving locally afterwards must not collide with a leftover ('TST-7', id) alias.
+    let one = ["TST-7".to_owned()];
+    s.move_to_team(&owner_ctx(), &one, "TST2", &b.shown_all(&one))
+        .unwrap();
+
+    // Now test team prefix rename: drafts go along, and colliding with another issue's alias is refused.
+    let b2 = Bench::empty();
+    let s2 = &b2.store;
+    let mut d2 = shared();
+    d2.statuses.push(StatusIn {
+        theirs: "s2".into(),
+        team: "o".into(),
+        kind: "todo".into(),
+        name: "Todo".into(),
+        position: 1,
+    });
+    d2.issues[0].aliases.clear();
+    d2.issues[0].labels.clear();
+    d2.issues[0].project = None;
+    // Second issue in TST2 with alias COLL-7.
+    let mut second = d2.issues[0].clone();
+    second.theirs = "i2".into();
+    second.team = "o".into();
+    second.status = "s2".into();
+    second.number = 1;
+    second.aliases = vec!["COLL-7".into()];
+    d2.issues.push(second);
+    s2.import(&owner_ctx(), d2.clone()).unwrap();
+    common::keep(
+        &b2,
+        "draft.TST-7.comment",
+        json!({"from": "", "text": "Team rename draft"}),
+    )
+    .unwrap();
+
+    // Renaming TST to COLL collides with i2's alias COLL-7 -> must be refused.
+    let mut bad = d2.clone();
+    bad.teams[0].prefix = "COLL".into();
+    let r = s2.import(&owner_ctx(), bad).unwrap();
+    assert_eq!(
+        r.changed, 0,
+        "team rename collided with another issue's alias: {r:?}"
+    );
+    assert!(!r.warnings.is_empty(), "{r:?}");
+
+    // Renaming TST to REN succeeds and moves drafts from TST-7 to REN-7.
+    d2.teams[0].prefix = "REN".into();
+    let r = s2.import(&owner_ctx(), d2).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (1, 0), "{r:?}");
+    assert!(s2.pref("draft.REN-7.comment").unwrap().is_some());
+    assert!(s2.pref("draft.TST-7.comment").unwrap().is_none());
+}
+
+#[test]
+fn repeated_source_labels_and_owners_count_once_keeping_the_last() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let a = b.agent("agent-a", "one");
+    let crew_id = s
+        .basics(CopyKind::Test)
+        .unwrap()
+        .crew
+        .into_iter()
+        .find(|c| c.name == "agent-a")
+        .unwrap()
+        .id;
+    let mut d = with_project();
+    d.people.push(PersonIn {
+        theirs: "user:2".into(),
+        name: "Second person".into(),
+    });
+    d.labels[0].group = Some("Size".into());
+    d.labels[0].pick_one = true;
+    d.labels.push(LabelIn {
+        theirs: "l2".into(),
+        team: Some("t".into()),
+        group: None,
+        name: "Extra".into(),
+        color: None,
+        pick_one: false,
+    });
+    // Repeated pick_one label + repeated normal label on both issue and project.
+    d.issues[0].labels = vec!["l".into(), "l2".into(), "l".into()];
+    d.projects[0].labels = vec!["l".into(), "l2".into(), "l".into()];
+    // Repeated Owner, Crew, and external Person owners.
+    d.issues[0].owners = vec![
+        By::Owner,
+        By::Crew(crew_id),
+        By::Owner,
+        By::Crew(crew_id),
+        By::Person("user:1".into()),
+        By::Person("user:2".into()),
+        By::Person("user:1".into()),
+    ];
+    let _ = a;
+    let r = s.import(&owner_ctx(), d).unwrap();
+    assert!(
+        r.warnings.is_empty(),
+        "duplicates caused warnings/drop: {r:?}"
+    );
+    let v = s.view_issue(ID).unwrap();
+    assert_eq!(v.labels.len(), 2);
+    assert_eq!(
+        s.basics(CopyKind::Test).unwrap().projects[0].labels.len(),
+        2
+    );
+    // Keep the last occurrence: order in issue_labels should be l2 then l.
+    let order: Vec<String> = s
+        .read(|c| {
+            let mut st = c.prepare(
+                "SELECT l.name FROM issue_labels il JOIN labels l ON l.id = il.label_id ORDER BY il.id",
+            )?;
+            Ok(st.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)
+        })
+        .unwrap();
+    assert_eq!(order, ["Extra", "Small"]);
+    // Owners deduplicated (one owner row, one crew row), last occurrence kept.
+    let owners: Vec<Option<i64>> = s
+        .read(|c| {
+            let mut st = c.prepare("SELECT crew_id FROM issue_owners ORDER BY rowid")?;
+            Ok(st.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)
+        })
+        .unwrap();
+    assert_eq!(owners, [None, Some(crew_id)]);
+    // External owners deduplicated in imported_history, keeping the last occurrence order.
+    let assigned: Vec<String> = s
+        .read(|c| {
+            let mut st =
+                c.prepare("SELECT theirs FROM imported_history WHERE what='assigned' ORDER BY id")?;
+            Ok(st.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)
+        })
+        .unwrap();
+    assert_eq!(assigned.len(), 2);
+    assert!(assigned[1].ends_with(":1"), "{assigned:?}");
+}
+
+#[test]
+fn a_label_of_a_trashed_team_is_hidden_unworn_and_returns_with_its_team() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = shared();
+    d.labels[0].group = Some("Size".into());
+    d.labels[0].pick_one = true;
+    d.labels.push(LabelIn {
+        theirs: "l2".into(),
+        team: Some("o".into()),
+        group: Some("Size".into()),
+        name: "Large".into(),
+        color: None,
+        pick_one: true,
+    });
+    d.projects[0].labels = vec!["l".into()];
+    s.import(&owner_ctx(), d).unwrap();
+    let x = s.basics(CopyKind::Test).unwrap();
+    let p = x.projects[0].id;
+    let l1 = x.labels.iter().find(|l| l.name == "Small").unwrap().id;
+    let l2 = x.labels.iter().find(|l| l.name == "Large").unwrap().id;
+
+    // Trash TST: project passes to TST2, TST's label L1 must disappear from basics().projects.
+    trash(&b, TrashKind::Team, "TST");
+    let proj_labels = &s.basics(CopyKind::Test).unwrap().projects[0].labels;
+    assert!(
+        !proj_labels.contains(&l1),
+        "trashed team's label still shown on project: {proj_labels:?}"
+    );
+
+    // Adding TST2's label L2 in the same pick_one group must NOT strip L1, and undoing it must work.
+    let events = common::edits::change_it(
+        &b,
+        What::Project(p),
+        Field::Labels,
+        json!({"add": [], "remove": []}),
+        json!({"add": [l2], "remove": []}),
+    )
+    .unwrap();
+    assert_eq!(s.basics(CopyKind::Test).unwrap().projects[0].labels, [l2]);
+    s.undo(&owner_ctx(), events[0], None).unwrap();
+    assert!(
+        s.basics(CopyKind::Test).unwrap().projects[0]
+            .labels
+            .is_empty()
+    );
+
+    // Add L2 again, then put TST back: L1 must be back and shown, L2 hidden and not blocking.
+    common::edits::change_it(
+        &b,
+        What::Project(p),
+        Field::Labels,
+        json!({"add": [], "remove": []}),
+        json!({"add": [l2], "remove": []}),
+    )
+    .unwrap();
+    common::bin::put_back(&b, TrashKind::Team, "TST");
+    assert_eq!(s.basics(CopyKind::Test).unwrap().projects[0].labels, [l1]);
+}
+
+#[test]
+fn history_pagination_continues_after_rewriting_assignment_or_emptying_issue() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = two_issues();
+    d.issues[0].owners = vec![By::Person("user:1".into())];
+    d.issues[0].updated_at = 2000;
+    d.history[0].at = 1000;
+    d.history.push(PastIn {
+        theirs: "h2".into(),
+        issue: "j".into(),
+        by: By::Person("user:1".into()),
+        what: "title".into(),
+        before: Some("Old".into()),
+        after: Some("New".into()),
+        at: 3000,
+        outside: false,
+    });
+    s.import(&owner_ctx(), d.clone()).unwrap();
+
+    // (a) Page 1 of TST-7 stops on the negative-id `assigned` row.
+    let all_one = s.history(Some(ID), None, 20).unwrap();
+    let assigned = all_one.iter().find(|l| l.what == "assigned").unwrap();
+    assert!(assigned.event < 0);
+    // Re-import TST-7 with updated title (same external owner) -> cursor still returns h1.
+    d.issues[0].title = "Updated title".into();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let page2 = s.history(Some(ID), Some(assigned.event), 10).unwrap();
+    assert!(
+        page2.iter().any(|l| l.what == "title"),
+        "pagination stopped after re-importing issue with external owner: {page2:?}"
+    );
+    // Re-import TST-7 removing the external owner -> cursor STILL returns h1.
+    d.issues[0].owners.clear();
+    s.import(&owner_ctx(), d).unwrap();
+    let page2_after_remove = s.history(Some(ID), Some(assigned.event), 10).unwrap();
+    assert!(
+        page2_after_remove.iter().any(|l| l.what == "title"),
+        "pagination stopped after removing external owner: {page2_after_remove:?}"
+    );
+
+    // (b) Workspace history stops on h2 (belonging to TST-8), then TST-8 is emptied.
+    let all_ws = s.history(None, None, 20).unwrap();
+    let h2 = all_ws
+        .iter()
+        .find(|l| l.issue.as_deref() == Some("TST-8") && l.event < 0)
+        .unwrap();
+    trash(&b, TrashKind::Issue, "TST-8");
+    empty(&b, &[(TrashKind::Issue, &"TST-8")]);
+    let after_empty = s.history(None, Some(h2.event), 20).unwrap();
+    assert!(
+        after_empty.iter().any(|l| l.issue.as_deref() == Some(ID)),
+        "pagination stopped after emptying cursor's issue: {after_empty:?}"
+    );
+}
+
+#[test]
+fn refusals_and_trash_never_expose_outside_titles_unguarded() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = shared();
+    d.teams[0].name = "SecretTeamName".into();
+    d.statuses[0].name = "SecretStatusName".into();
+    d.projects[0].name = "SecretProjectTitle".into();
+    d.labels[0].group = Some("SecretGroup".into());
+    d.labels[0].name = "SecretLabel".into();
+    d.labels[0].pick_one = true;
+    d.labels.push(LabelIn {
+        theirs: "ungrouped".into(),
+        team: Some("t".into()),
+        group: None,
+        name: "SecretUngrouped".into(),
+        color: None,
+        pick_one: false,
+    });
+    d.labels.push(LabelIn {
+        theirs: "ws-grp".into(),
+        team: None,
+        group: Some("SecretWsGroup".into()),
+        name: "WsOne".into(),
+        color: None,
+        pick_one: true,
+    });
+    let (sha, _) = s.save_blob(&owner_ctx(), &b"secret file"[..]).unwrap();
+    d.files.push(FileIn {
+        theirs: "f1".into(),
+        issue: "i".into(),
+        name: "SecretFile.txt".into(),
+        sha,
+        by: By::Person("user:1".into()),
+        at: 1,
+        outside: true,
+    });
+    s.import(&owner_ctx(), d).unwrap();
+    let x = s.basics(CopyKind::Test).unwrap();
+    let status_id = x.teams[0]
+        .statuses
+        .iter()
+        .find(|st| st.name == "SecretStatusName")
+        .unwrap()
+        .id;
+    let ungrouped_id = x
+        .labels
+        .iter()
+        .find(|l| l.name == "SecretUngrouped")
+        .unwrap()
+        .id;
+    let secret_label_id = x
+        .labels
+        .iter()
+        .find(|l| l.name == "SecretLabel")
+        .unwrap()
+        .id;
+    let file_id = s.view_issue(ID).unwrap().attachments[0].id;
+    let project_id = x.projects[0].id;
+
+    // 1. can_be_hidden on sole imported status of its kind must not leak status name.
+    let err = common::edits::change_it(
+        &b,
+        What::Status(status_id),
+        Field::Hidden,
+        json!(false),
+        json!(true),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        !err.contains("SecretStatusName"),
+        "can_be_hidden leaked outside status name: {err}"
+    );
+
+    // 2. set_pick_one on ungrouped imported label must not leak label name.
+    let err = common::edits::change_it(
+        &b,
+        What::Label(ungrouped_id),
+        Field::PickOne,
+        json!(false),
+        json!(true),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        !err.contains("SecretUngrouped"),
+        "set_pick_one leaked outside label name: {err}"
+    );
+
+    // 3. set_pick_one(false) blocked by workspace imported group must not leak group name.
+    let local_in_ws_group = s
+        .add_label_to_team(
+            &owner_ctx(),
+            NewLabel {
+                team: Some("TST".into()),
+                group: Some("SecretWsGroup".into()),
+                name: "LocalInWs".into(),
+                color: None,
+            },
+        )
+        .unwrap();
+    let err = common::edits::change_it(
+        &b,
+        What::Label(local_in_ws_group),
+        Field::PickOne,
+        json!(true),
+        json!(false),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        !err.contains("SecretWsGroup"),
+        "set_pick_one leaked outside workspace group name: {err}"
+    );
+
+    // 4. Trashing already-trashed outside file must not leak file name.
+    trash(&b, TrashKind::File, file_id);
+    let err = s
+        .trash(&owner_ctx(), TrashKind::File, &file_id.to_string())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !err.contains("SecretFile.txt"),
+        "Binned::numbered leaked outside file name: {err}"
+    );
+    common::bin::put_back(&b, TrashKind::File, file_id);
+
+    // 5. comes_back collision and group conflict must not leak outside label/group names.
+    trash(&b, TrashKind::Label, secret_label_id);
+    let dup = s
+        .add_label_to_team(
+            &owner_ctx(),
+            NewLabel {
+                team: Some("TST".into()),
+                group: Some("SecretGroup".into()),
+                name: "SecretLabel".into(),
+                color: None,
+            },
+        )
+        .unwrap();
+    let err = s
+        .put_back(&owner_ctx(), TrashKind::Label, &secret_label_id.to_string())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !err.contains("SecretLabel") && !err.contains("SecretGroup"),
+        "comes_back collision leaked outside name: {err}"
+    );
+    trash(&b, TrashKind::Label, dup);
+    let other_in_group = s
+        .add_label_to_team(
+            &owner_ctx(),
+            NewLabel {
+                team: Some("TST".into()),
+                group: Some("SecretGroup".into()),
+                name: "OtherInGroup".into(),
+                color: None,
+            },
+        )
+        .unwrap();
+    common::edits::change_it(
+        &b,
+        What::Issue(ID.into()),
+        Field::Labels,
+        json!({"add": [], "remove": []}),
+        json!({"add": [other_in_group], "remove": []}),
+    )
+    .unwrap();
+    let err = s
+        .put_back(&owner_ctx(), TrashKind::Label, &secret_label_id.to_string())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !err.contains("SecretGroup"),
+        "comes_back group conflict leaked outside group name: {err}"
+    );
+
+    // 6. Trashed imported team and trashed fact on imported project have TrashItem.outside = true,
+    // and stale shared_projects refusal in empty_trash must not leak SecretProjectTitle.
+    let fact = s
+        .learn(&owner_ctx(), "rule", "Local fact", None, Some(project_id))
+        .unwrap();
+    trash(&b, TrashKind::Fact, fact);
+    let fact_item = s
+        .trashed()
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|it| it.kind == TrashKind::Fact && it.id == fact.to_string())
+        .unwrap();
+    assert!(
+        fact_item.outside,
+        "fact on imported project missing outside flag"
+    );
+    trash(&b, TrashKind::Team, "TST");
+    trash(&b, TrashKind::Team, "TST2");
+    let team_item = s
+        .trashed()
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|it| it.kind == TrashKind::Team && it.id == "TST")
+        .unwrap();
+    assert!(
+        team_item.outside,
+        "trashed imported team missing outside flag"
+    );
+    // Pass empty shared_projects for TST and TST2 to trigger stale shared project refusal.
+    let stale: Vec<_> = s
+        .trashed()
+        .unwrap()
+        .items
+        .into_iter()
+        .filter(|it| it.kind == TrashKind::Team)
+        .map(|it| ShownInTrash {
+            kind: TrashKind::Team,
+            id: it.id,
+            at: it.at,
+            shared_projects: vec![],
+        })
+        .collect();
+    let err = s.empty_trash(&owner_ctx(), &stale).unwrap_err().to_string();
+    assert!(
+        !err.contains("SecretProjectTitle"),
+        "empty_trash leaked outside project title: {err}"
+    );
+    assert!(err.contains("project number"), "{err}");
+
+    // 7. Local team sharing imported project also gets TrashItem.outside = true.
+    let b2 = Bench::empty();
+    let s2 = &b2.store;
+    let mut d2 = with_project();
+    d2.projects[0].name = "SecretSharedProj".into();
+    s2.import(&owner_ctx(), d2).unwrap();
+    s2.add_team(&owner_ctx(), "LOC", "Local").unwrap();
+    let p2 = s2.basics(CopyKind::Test).unwrap().projects[0].id;
+    let loc_id: i64 = s2
+        .read(|c| Ok(c.query_row("SELECT id FROM teams WHERE prefix='LOC'", [], |r| r.get(0))?))
+        .unwrap();
+    common::seed(
+        &b2,
+        "import.batch",
+        &format!("INSERT INTO project_teams(project_id,team_id) VALUES({p2},{loc_id})"),
+    );
+    trash(&b2, TrashKind::Team, "LOC");
+    let loc_item = s2
+        .trashed()
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|it| it.kind == TrashKind::Team && it.id == "LOC")
+        .unwrap();
+    assert!(
+        loc_item.outside,
+        "local team carrying imported shared project missing outside flag"
+    );
+
+    // 8. is_in_that_group and one_of_each_group must not leak an imported group name.
+    let b3 = Bench::empty();
+    let s3 = &b3.store;
+    let mut d3 = batch();
+    d3.labels[0].group = Some("SecretGrp3".into());
+    d3.labels[0].name = "One".into();
+    d3.labels[0].pick_one = false;
+    d3.labels.push(LabelIn {
+        theirs: "l2".into(),
+        team: Some("t".into()),
+        group: Some("SecretGrp3".into()),
+        name: "Two".into(),
+        color: None,
+        pick_one: false,
+    });
+    d3.issues[0].labels = vec!["l".into(), "l2".into()];
+    s3.import(&owner_ctx(), d3).unwrap();
+    let ls = s3.basics(CopyKind::Test).unwrap().labels;
+    let l1 = ls.iter().find(|l| l.name == "One").unwrap().id;
+    // Trash issue while wearing both labels, flip group to pick_one = true, try put_back -> one_of_each_group.
+    trash(&b3, TrashKind::Issue, ID);
+    let pick_ev = common::edits::change_it(
+        &b3,
+        What::Label(l1),
+        Field::PickOne,
+        json!(false),
+        json!(true),
+    )
+    .unwrap();
+    let err = s3
+        .put_back(&owner_ctx(), TrashKind::Issue, ID)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !err.contains("SecretGrp3"),
+        "one_of_each_group leaked outside group name: {err}"
+    );
+    // Move l1 out of SecretGrp3, then try to undo pick_ev -> is_in_that_group.
+    common::edits::change_it(
+        &b3,
+        What::Label(l1),
+        Field::Group,
+        json!("SecretGrp3"),
+        json!(null),
+    )
+    .unwrap();
+    let err = s3
+        .undo(&owner_ctx(), pick_ev[0], None)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !err.contains("SecretGrp3"),
+        "is_in_that_group leaked outside group name: {err}"
+    );
+}
+
+#[test]
+fn colliding_imported_labels_disambiguate_and_pick_one_keeps_existing_pairs() {
+    let b = Bench::empty();
+    let s = &b.store;
+    // (a) Two imported labels with the same name in one team disambiguate instead of colliding.
+    let mut d = with_project();
+    d.labels[0].name = "Dup".into();
+    d.labels.push(LabelIn {
+        theirs: "l2".into(),
+        team: Some("t".into()),
+        group: None,
+        name: "dup".into(),
+        color: None,
+        pick_one: false,
+    });
+    let r = s.import(&owner_ctx(), d).unwrap();
+    assert!(
+        r.warnings.iter().any(|w| w.contains("l2")),
+        "expected disambiguation warning: {r:?}"
+    );
+    let names: Vec<_> = s
+        .basics(CopyKind::Test)
+        .unwrap()
+        .labels
+        .into_iter()
+        .map(|l| (l.id, l.name))
+        .collect();
+    assert_eq!(names.len(), 2);
+    assert_ne!(
+        nonlinear_wire::name_key(&names[0].1),
+        nonlinear_wire::name_key(&names[1].1),
+        "duplicate label names were stored: {names:?}"
+    );
+    // Trashing the first and putting it back succeeds because the second got its own name.
+    trash(&b, TrashKind::Label, names[0].0);
+    common::bin::put_back(&b, TrashKind::Label, names[0].0);
+
+    // (b) Flipping pick_one to true while an issue and project already wear two labels of the group
+    // keeps both labels, keeps the group multi-select, and warns.
+    let b2 = Bench::empty();
+    let s2 = &b2.store;
+    let mut d2 = with_project();
+    d2.labels[0].group = Some("Size".into());
+    d2.labels[0].pick_one = false;
+    d2.labels.push(LabelIn {
+        theirs: "m".into(),
+        team: Some("t".into()),
+        group: Some("Size".into()),
+        name: "Large".into(),
+        color: None,
+        pick_one: false,
+    });
+    d2.issues[0].labels = vec!["l".into(), "m".into()];
+    d2.projects[0].labels = vec!["l".into(), "m".into()];
+    s2.import(&owner_ctx(), d2.clone()).unwrap();
+    assert_eq!(s2.view_issue(ID).unwrap().labels.len(), 2);
+
+    d2.labels[0].pick_one = true;
+    let r2 = s2.import(&owner_ctx(), d2).unwrap();
+    assert!(
+        !r2.warnings.is_empty(),
+        "expected warning when pick_one conflicts with existing wearers: {r2:?}"
+    );
+    // Nothing was taken off and the group stays pick_one = false.
+    assert_eq!(s2.view_issue(ID).unwrap().labels.len(), 2);
+    assert_eq!(
+        s2.basics(CopyKind::Test).unwrap().projects[0].labels.len(),
+        2
+    );
+    assert!(
+        s2.basics(CopyKind::Test)
+            .unwrap()
+            .labels
+            .iter()
+            .all(|l| !l.pick_one),
+        "group should stay pick_one = false"
+    );
+}
+
+#[test]
+fn rejected_import_does_not_grow_wal_before_takes_changes() {
+    let b = Bench::empty();
+    let s = std::sync::Arc::new(b.store);
+    let backup = s.back_up().unwrap();
+    let _ready = s.get_ready_to_go_back(&backup.dir).unwrap();
+    let wal = s.dir().join("nonlinear.db-wal");
+    let before = std::fs::metadata(&wal).unwrap().len();
+    assert!(matches!(
+        s.import(&owner_ctx(), batch()),
+        Err(CoreError::GoingBack)
+    ));
+    let after_import = std::fs::metadata(&wal).unwrap().len();
+    assert_eq!(
+        after_import, before,
+        "GoingBack import mutated WAL from {before} to {after_import} bytes"
+    );
+    assert!(matches!(
+        s.keep_raw(&owner_ctx(), &page("cycles", vec![])),
+        Err(CoreError::GoingBack)
+    ));
+    let after_raw = std::fs::metadata(&wal).unwrap().len();
+    assert_eq!(
+        after_raw, before,
+        "GoingBack keep_raw mutated WAL from {before} to {after_raw} bytes"
+    );
+}
+
+#[test]
+fn comments_on_the_text_of_a_milestone_go_with_its_project() {
+    // The comment names only the text, which has an ID of its own.
+    let comments = page(
+        "comments",
+        vec![(
+            "mc",
+            json!({"id":"mc","documentContentId":"mt","body":"Words","quotedText":"Vanishing"}),
+        )],
+    );
+    let milestones = page(
+        "milestones",
+        vec![(
+            "m",
+            json!({"id":"m","project":{"id":"p"},"documentContent":{"id":"mt"}}),
+        )],
+    );
+    // The milestone can also come only after its project has gone.
+    for milestone_first in [true, false] {
+        let b = Bench::empty();
+        let s = &b.store;
+        s.import(&owner_ctx(), with_project()).unwrap();
+        s.keep_raw(&owner_ctx(), &comments).unwrap();
+        if milestone_first {
+            s.keep_raw(&owner_ctx(), &milestones).unwrap();
+        }
+        let p = s.view_issue(ID).unwrap().project.unwrap();
+        trash(&b, TrashKind::Project, p);
+        empty(&b, &[(TrashKind::Project, &p)]);
+        assert_eq!(s.keep_raw(&owner_ctx(), &milestones).unwrap(), 1);
+        assert!(s.raw("milestones").unwrap().is_empty());
+        assert!(s.raw("comments").unwrap().is_empty());
+        assert_eq!(s.keep_raw(&owner_ctx(), &comments).unwrap(), 1);
+    }
+}
+
+#[test]
+fn a_customers_request_stays_as_long_as_its_issue() {
+    // What goes, whether somebody typed the request, and whether it stays.
+    for (what, body, stays) in [
+        ("project", json!("Typed"), true),
+        ("comment", json!("Typed"), true),
+        ("link", json!("Typed"), true),
+        ("link", json!(null), false),
+        ("link", json!(" "), false),
+        ("issue", json!("Typed"), false),
+    ] {
+        let b = Bench::empty();
+        let s = &b.store;
+        s.import(&owner_ctx(), with_project()).unwrap();
+        let v = s.view_issue(ID).unwrap();
+        let need = json!({"id":"n","issue":{"id":"i"},"project":{"id":"p"},"comment":{"id":"c"},
+            "attachment":{"id":"a"},"body":body,"content":"Words of the link","url":"https://example.org/link"});
+        let p = page("customer needs", vec![("n", need)]);
+        s.keep_raw(&owner_ctx(), &p).unwrap();
+        match what {
+            "project" => {
+                let project = v.project.unwrap();
+                set(&b, ID, Field::Project, json!(project), json!(null)).unwrap();
+                trash(&b, TrashKind::Project, project);
+                empty(&b, &[(TrashKind::Project, &project)]);
+            }
+            "comment" => {
+                trash(&b, TrashKind::Comment, v.comments[0].id);
+                empty(&b, &[(TrashKind::Comment, &v.comments[0].id)]);
+            }
+            "link" => {
+                let link = s.links(ID).unwrap()[0].id;
+                trash(&b, TrashKind::Link, link);
+                empty(&b, &[(TrashKind::Link, &link)]);
+            }
+            _ => {
+                trash(&b, TrashKind::Issue, ID);
+                empty(&b, &[(TrashKind::Issue, &ID)]);
+            }
+        }
+        // The same when Linear sends it once more.
+        for again in [false, true] {
+            if again {
+                let left = s.keep_raw(&owner_ctx(), &p).unwrap();
+                assert_eq!(left, usize::from(!stays), "{what} {body}");
+            }
+            let kept = s.raw("customer needs").unwrap();
+            assert_eq!(kept.len(), usize::from(stays), "{what} {body}");
+            let Some((_, need)) = kept.first() else {
+                continue;
+            };
+            assert_eq!(need["issue"]["id"], "i");
+            assert_eq!(need["project"].is_null(), what == "project");
+            assert_eq!(need["comment"].is_null(), what == "comment");
+            assert_eq!(need["attachment"].is_null(), what == "link");
+            assert_eq!(need["url"].is_null(), what == "link");
+            let content = if what == "link" {
+                "Typed"
+            } else {
+                "Words of the link"
+            };
+            assert_eq!(need["content"], content);
+        }
+    }
+    // Without an issue it belongs to its project.
+    let b = Bench::empty();
+    let s = &b.store;
+    s.import(&owner_ctx(), with_project()).unwrap();
+    let need = json!({"id":"n","issue":null,"project":{"id":"p"},"body":"Typed"});
+    let p = page("customer needs", vec![("n", need)]);
+    s.keep_raw(&owner_ctx(), &p).unwrap();
+    let project = s.view_issue(ID).unwrap().project.unwrap();
+    trash(&b, TrashKind::Project, project);
+    empty(&b, &[(TrashKind::Project, &project)]);
+    assert!(s.raw("customer needs").unwrap().is_empty());
+}
+
+#[test]
+fn what_was_written_about_changes_doesnt_name_a_project_that_went() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = with_project();
+    d.projects.push(ProjectIn {
+        theirs: "other".into(),
+        name: "Other".into(),
+        ..d.projects[0].clone()
+    });
+    s.import(&owner_ctx(), d).unwrap();
+    let pages = [
+        page(
+            "initiative updates",
+            vec![(
+                "u",
+                json!({"id":"u","body":"All is well","initiative":{"id":"n"},
+                    "diff":{"p":{"name":"Vanishing"}},"diffMarkdown":"Vanishing started"}),
+            )],
+        ),
+        page(
+            "initiatives",
+            vec![(
+                "n",
+                json!({"id":"n","name":"Aim","history":{"nodes":[
+                    {"id":"nh","entries":{"added":["Vanishing"]}}]}}),
+            )],
+        ),
+        page(
+            "projects",
+            vec![(
+                "other",
+                json!({"id":"other","name":"Other","teams":{"nodes":[{"id":"t"}]},"history":{"nodes":[
+                    {"id":"h1","entries":{"tied":{"id":"p","name":"Vanishing"}}},
+                    {"id":"h2","entries":{"name":["Old","Other"]}}]}}),
+            )],
+        ),
+    ];
+    let words = || {
+        let all =
+            ["initiative updates", "initiatives", "projects"].map(|kind| s.raw(kind).unwrap());
+        serde_json::to_string(&all).unwrap()
+    };
+    for p in &pages {
+        s.keep_raw(&owner_ctx(), p).unwrap();
+    }
+    // Nobody took anything out as long as nothing went.
+    assert_eq!(words().matches("Vanishing").count(), 4);
+    let p = s.view_issue(ID).unwrap().project.unwrap();
+    trash(&b, TrashKind::Project, p);
+    empty(&b, &[(TrashKind::Project, &p)]);
+    for again in [false, true] {
+        if again {
+            for p in &pages {
+                assert_eq!(s.keep_raw(&owner_ctx(), p).unwrap(), 0);
+            }
+        }
+        let words = words();
+        assert!(!words.contains("Vanishing"), "{words}");
+        // The update, the initiative and the other project's own past stay.
+        for stays in ["All is well", "Aim", "Old"] {
+            assert!(words.contains(stays), "{stays}: {words}");
+        }
+    }
+}
+
+#[test]
+fn a_line_of_the_history_comes_once_when_its_issue_is_copied_again() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = batch();
+    d.issues[0].owners = vec![By::Person("user:1".into())];
+    d.issues[0].updated_at = 2000;
+    d.history = (1..=6)
+        .map(|n| PastIn {
+            theirs: format!("h{n}"),
+            what: "title".into(),
+            after: Some(format!("T{n}")),
+            at: n * 700,
+            ..d.history[0].clone()
+        })
+        .collect();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let past = |before| -> Vec<(i64, i64)> {
+        let lines = s.history(Some(ID), before, 50).unwrap();
+        let old = lines.into_iter().filter(|line| line.imported);
+        old.map(|line| (line.event, line.at)).collect()
+    };
+    let all = past(None);
+    assert_eq!(all.len(), 7);
+    // A page ends with the line about who it was assigned to, and then the issue comes again.
+    let end = all.iter().position(|(_, at)| *at == 2000).unwrap();
+    d.issues[0].updated_at = 4000;
+    d.issues[0].title = "Another title".into();
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
+    assert_eq!(past(Some(all[end].0)), all[end + 1..]);
+    assert_eq!(past(None), all);
+}
+
+#[test]
+fn a_label_of_two_teams_keeps_its_record_until_the_last_one_goes() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = shared();
+    d.labels.push(LabelIn {
+        team: Some("o".into()),
+        ..d.labels[0].clone()
+    });
+    s.import(&owner_ctx(), d).unwrap();
+    let raw = page("labels", vec![("l", json!({"id":"l","name":"Small"}))]);
+    s.keep_raw(&owner_ctx(), &raw).unwrap();
+    let labels = s.basics(CopyKind::Test).unwrap().labels;
+    assert_eq!(labels.len(), 2);
+    for (label, left) in labels.iter().zip([1, 0]) {
+        trash(&b, TrashKind::Label, label.id);
+        empty(&b, &[(TrashKind::Label, &label.id)]);
+        assert_eq!(s.raw("labels").unwrap().len(), left);
+        assert_eq!(s.keep_raw(&owner_ctx(), &raw).unwrap(), 1 - left);
     }
 }

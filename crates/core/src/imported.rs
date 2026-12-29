@@ -549,6 +549,26 @@ impl Copying<'_> {
         Ok(gone)
     }
 
+    /// The same as `changed_here`, for what waited for the trash. Work on an issue doesn't
+    /// decide what it is missing: that changes its status, and an agent can edit it meanwhile.
+    /// Only an edit of the very thing counts then, and a move to another team.
+    fn decided_here(&self, kind: &str, id: i64, since: i64, this: &str) -> Result<bool, CoreError> {
+        if kind != "issue" {
+            return self.changed_here(kind, id, since);
+        }
+        let sql = "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND id>?2
+            AND (kind IN (?3,'issue.team')
+                OR actor NOT GLOB 'crew:*'
+                    AND kind IN ('issue.title','issue.description','issue.type','issue.area',
+                        'issue.priority','issue.estimate','issue.due_on','issue.project','issue.owners',
+                        'issue.label','issue.outside')))";
+        Ok(self
+            .tx
+            .conn
+            .prepare_cached(sql)?
+            .query_row((id, since, this), |r| r.get(0))?)
+    }
+
     /// Whether somebody changed it here after it was copied. The history knows.
     fn changed_here(&self, kind: &str, id: i64, since: i64) -> Result<bool, CoreError> {
         // The change of lead belongs to the team's trash event. Giving it
@@ -583,6 +603,8 @@ impl Copying<'_> {
             "parent" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND id>?2 AND kind='issue.parent')",
             "comment" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=(SELECT issue_id FROM comments WHERE id=?1)
                 AND id>?2 AND kind='comment.body' AND ?1 IN (before ->> 'comment', after ->> 'comment'))",
+            "file" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=(SELECT issue_id FROM attachments WHERE id=?1)
+                AND id>?2 AND kind='attachment.add' AND after ->> 'attachment'=?1)",
             // The partial indexes end with the event number. The last
             // entry for this record answers even a long-standing conflict.
             "team" => "SELECT coalesce(max(id),0)>?2 FROM events WHERE after ->> 'team'=?1 AND kind='team.name'",
@@ -747,22 +769,58 @@ impl Copying<'_> {
         self.save("team", &t.theirs, None, t, |old| {
             let prefix = teams::clean_prefix(&t.prefix)?;
             let name = crate::crew::readable_name(&t.name)?;
-            if let Some(id)=old {
-                self.tx.conn.execute("INSERT INTO issue_aliases(old,issue_id)
-                    SELECT prefix||'-'||number,i.id FROM issues i JOIN teams t ON t.id=i.team_id
-                    WHERE t.id=?1 AND t.prefix<>?2 AND i.emptied_at IS NULL",(id,&prefix))?;
-                self.tx.conn.execute("DELETE FROM issue_aliases WHERE issue_id IN
-                    (SELECT id FROM issues WHERE team_id=?1 AND old=?2||'-'||number)",(id,&prefix))?;
-            }
-            self.tx.conn
-                .query_row(
-                    "INSERT INTO teams(id,prefix,name,next_number,proof_rules) VALUES(?1,?2,?3,?4,?5)
+            let renamed = if let Some(id) = old {
+                let old_prefix: String = self.tx.conn.query_row(
+                    "SELECT prefix FROM teams WHERE id=?1",
+                    [id],
+                    |r| r.get(0),
+                )?;
+                if old_prefix != prefix {
+                    let mut statement = self.tx.conn.prepare(
+                        "SELECT id, number FROM issues WHERE team_id=?1 AND emptied_at IS NULL ORDER BY id",
+                    )?;
+                    let issues: Vec<(i64, i64)> = statement
+                        .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                        .collect::<Result<_, _>>()?;
+                    for &(issue_id, number) in &issues {
+                        let new_name = format!("{prefix}-{number}");
+                        if crate::moved_issues::once_called(self.tx.conn, &new_name)?
+                            .is_some_and(|other| other != issue_id)
+                        {
+                            return Err(invalid(
+                                "That prefix would reuse another issue's old ID. Check the old issue IDs.",
+                            ));
+                        }
+                    }
+                    Some((old_prefix, issues))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let id: i64 = self.tx.conn.query_row(
+                "INSERT INTO teams(id,prefix,name,next_number,proof_rules) VALUES(?1,?2,?3,?4,?5)
                 ON CONFLICT(id) DO UPDATE SET name=excluded.name,prefix=excluded.prefix,
                 next_number=max(teams.next_number,excluded.next_number) WHERE emptied_at IS NULL RETURNING id",
-                    params![old, prefix, name, next(t.highest)?, teams::PROOF_RULES],
-                    |r| r.get(0),
-                )
-                .map_err(Into::into)
+                params![old, prefix, name, next(t.highest)?, teams::PROOF_RULES],
+                |r| r.get(0),
+            )?;
+            if let Some((old_prefix, issues)) = renamed {
+                for (issue_id, number) in issues {
+                    let old_name = format!("{old_prefix}-{number}");
+                    let new_name = format!("{prefix}-{number}");
+                    self.tx
+                        .conn
+                        .execute("DELETE FROM issue_aliases WHERE old=?1", [&new_name])?;
+                    self.tx.conn.execute(
+                        "INSERT INTO issue_aliases(old,issue_id) VALUES(?1,?2)",
+                        (&old_name, issue_id),
+                    )?;
+                    crate::prefs::take_drafts_along(self.tx, &old_name, &new_name)?;
+                }
+            }
+            Ok(id)
         })
     }
 
@@ -864,15 +922,171 @@ impl Copying<'_> {
             .save("label", &l.theirs, team, l, |old| {
                 let (group, name) = crate::label_names::clean_label(l.group.as_deref(), &l.name)?;
                 let color = imported_color(l.color.as_deref())?;
+                let mut final_group = group.map(str::to_owned);
+                let mut pick_one = l.pick_one;
+                if let Some(grp) = group {
+                    let existing_pick_one = self.group_already_pick_one(team, grp, old)?;
+                    if (pick_one || (old.is_some() && existing_pick_one))
+                        && self.group_has_two(team, grp, old)?
+                    {
+                        if old.is_some() && existing_pick_one {
+                            let (old_grp, old_pick): (Option<String>, bool) = self
+                                .tx
+                                .conn
+                                .query_row(
+                                    "SELECT grp, pick_one FROM labels WHERE id=?1",
+                                    [old],
+                                    |r| Ok((r.get(0)?, r.get(1)?)),
+                                )?;
+                            final_group = old_grp;
+                            pick_one = old_pick;
+                        } else {
+                            pick_one = false;
+                        }
+                        let id = crate::given_back(&search::one_line(&l.theirs));
+                        self.stays.borrow_mut().push(format!(
+                            "Label {id:?} was kept without limiting its group to one label. Something here already has more than one label of that group."
+                        ));
+                    }
+                }
+                let chosen = self.free_label_name(team, final_group.as_deref(), name, old)?;
+                if chosen != name {
+                    let id = crate::given_back(&search::one_line(&l.theirs));
+                    self.stays.borrow_mut().push(format!(
+                        "Another label already has that name. The imported label {id:?} got its own name. Check the team's labels."
+                    ));
+                }
                 Ok(self.tx.conn.query_row(
                     "INSERT INTO labels(id,team_id,grp,pick_one,name,color) VALUES(?1,?2,?3,?4,?5,?6)
                 ON CONFLICT(id) DO UPDATE SET grp=excluded.grp,pick_one=excluded.pick_one,name=excluded.name,color=excluded.color
                 WHERE emptied_at IS NULL RETURNING id",
-                    params![old, team, group, l.pick_one, name, color],
+                    params![old, team, final_group, pick_one, chosen, color],
                     |r| r.get(0),
                 )?)
             })?
             .is_some())
+    }
+
+    fn free_label_name(
+        &self,
+        team: Option<i64>,
+        group: Option<&str>,
+        base: &str,
+        own: Option<i64>,
+    ) -> Result<String, CoreError> {
+        let mut names = self.tx.conn.prepare_cached(
+            "SELECT grp, name FROM labels
+             WHERE id IS NOT ?1 AND emptied_at IS NULL
+               AND (team_id IS ?2 OR (?2 IS NOT NULL AND team_id IS NULL))",
+        )?;
+        let taken = names
+            .query_map(params![own, team], |r| {
+                let grp: Option<String> = r.get(0)?;
+                let name: String = r.get(1)?;
+                Ok(crate::label_names::label_key(grp.as_deref(), &name))
+            })?
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        let max_name = match group {
+            Some(g) => sizes::LABEL.saturating_sub(g.chars().count() + 3),
+            None => sizes::LABEL,
+        };
+        let mut name = base.to_owned();
+        let mut n = 1;
+        while taken.contains(&crate::label_names::label_key(group, &name)) {
+            n += 1;
+            let suffix = format!(" {n}");
+            let trimmed: String = base
+                .chars()
+                .take(max_name.saturating_sub(suffix.len()))
+                .collect();
+            let trimmed = trimmed.trim_end();
+            name = if trimmed.is_empty() {
+                n.to_string()
+            } else {
+                format!("{trimmed}{suffix}")
+            };
+        }
+        Ok(name)
+    }
+
+    fn group_already_pick_one(
+        &self,
+        team: Option<i64>,
+        group: &str,
+        own: Option<i64>,
+    ) -> Result<bool, CoreError> {
+        let key = nonlinear_wire::name_key(group);
+        let mut statement = self.tx.conn.prepare_cached(
+            "SELECT l.grp FROM labels l LEFT JOIN teams t ON t.id = l.team_id
+             WHERE l.pick_one = 1 AND l.grp IS NOT NULL AND l.id IS NOT ?1
+               AND l.trashed_at IS NULL AND t.trashed_at IS NULL
+               AND (?2 IS NULL OR l.team_id IS NULL OR l.team_id = ?2)",
+        )?;
+        let mut rows = statement.query(params![own, team])?;
+        while let Some(row) = rows.next()? {
+            let grp: String = row.get(0)?;
+            if nonlinear_wire::name_key(&grp) == key {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn group_has_two(
+        &self,
+        team: Option<i64>,
+        group: &str,
+        own: Option<i64>,
+    ) -> Result<bool, CoreError> {
+        let key = nonlinear_wire::name_key(group);
+        let mut statement = self.tx.conn.prepare_cached(
+            "SELECT l.id, l.grp FROM labels l LEFT JOIN teams t ON t.id = l.team_id
+             WHERE l.grp IS NOT NULL AND l.trashed_at IS NULL AND t.trashed_at IS NULL
+               AND (?1 IS NULL OR l.team_id IS NULL OR l.team_id = ?1)",
+        )?;
+        let mut ids = Vec::new();
+        let mut rows = statement.query([team])?;
+        while let Some(row) = rows.next()? {
+            let id: i64 = row.get(0)?;
+            let grp: String = row.get(1)?;
+            if Some(id) != own && nonlinear_wire::name_key(&grp) == key {
+                ids.push(id);
+            }
+        }
+        if let Some(id) = own {
+            ids.push(id);
+        }
+        if ids.len() < 2 {
+            return Ok(false);
+        }
+        let ids = serde_json::to_string(&ids)?;
+        Ok(self
+            .tx
+            .conn
+            .prepare_cached(
+                "SELECT EXISTS(
+                 SELECT 1 FROM issue_labels worn
+                 JOIN issues it ON it.id = worn.issue_id
+                 JOIN teams t ON t.id = it.team_id
+                 JOIN labels l ON l.id = worn.label_id
+                 WHERE worn.label_id IN (SELECT value FROM json_each(?1))
+                   AND (?2 IS NULL OR it.team_id = ?2)
+                   AND (l.team_id IS NULL OR l.team_id = it.team_id)
+                   AND it.trashed_at IS NULL AND t.trashed_at IS NULL
+                 GROUP BY worn.issue_id HAVING count(*) > 1
+             ) OR EXISTS(
+                 SELECT 1 FROM project_labels worn
+                 JOIN projects it ON it.id = worn.project_id
+                 JOIN teams t ON t.id = it.team_id
+                 JOIN labels l ON l.id = worn.label_id
+                 WHERE worn.label_id IN (SELECT value FROM json_each(?1))
+                   AND (?2 IS NULL OR it.team_id = ?2)
+                   AND (l.team_id IS NULL OR l.team_id = it.team_id)
+                   AND it.trashed_at IS NULL AND t.trashed_at IS NULL
+                 GROUP BY worn.project_id HAVING count(*) > 1
+             )",
+            )?
+            .query_row(params![ids, team], |r| r.get(0))?)
     }
 
     fn remember_missing(
@@ -922,23 +1136,38 @@ impl Copying<'_> {
         let Some((id, team, event, parts)) = waiting else {
             return Ok(None);
         };
-        // After a local edit or move, an area or a link still waiting costs
-        // only a few reads on each repeat.
-        let mut can_fill = !(self.changed_here(kind, id, event)?
-            || kind == "issue" && crate::claims::holder(conn, id)?.is_some());
         for (what, number) in [(kind, id), ("team", team)] {
             match self.removed(what, number) {
                 Ok(false) => {}
-                Ok(true) | Err(CoreError::Invalid(_)) => can_fill = false,
+                Ok(true) | Err(CoreError::Invalid(_)) => return Ok(None),
                 Err(e) => return Err(e),
             }
         }
+        // An agent has it. Everything goes on waiting until the issue is free.
+        if kind == "issue" && crate::claims::holder(conn, id)?.is_some() {
+            return Ok(None);
+        }
+        // An issue that somebody edited here is left as it is. An area then waits on, at the
+        // price of a few reads on each repeat.
+        const CHANGED: &str = "that was changed here since it was copied";
+        let is_decided = |this: &str| self.decided_here(kind, id, event, this);
+        let left_out = |what: String, why: &str| -> Result<(), CoreError> {
+            let there = match kind {
+                "issue" => issues::issue_name(conn, id)?,
+                _ => format!("{kind} number {id}"),
+            };
+            self.stays.borrow_mut().push(format!(
+                "{what} is back from the trash, but it wasn't added to {there}, because {why}. \
+                 Add it by hand if it belongs there."
+            ));
+            Ok(())
+        };
         let mut missing: Missing = serde_json::from_str(&parts)?;
         let mut changed = false;
-        if can_fill
-            && missing.area
+        if missing.area
             && let Some(area) = area
             && let Some(spelling) = issues::inside_spelling(conn, team, area)?
+            && !is_decided("issue.area")?
         {
             conn.execute("UPDATE issues SET area=?1 WHERE id=?2", (&spelling, id))?;
             missing.area = false;
@@ -957,13 +1186,25 @@ impl Copying<'_> {
         {
             missing.project = None;
             settled = true;
-            if can_fill {
+            let what = format!("Project number {project}");
+            let is_in_it = conn.query_row(
+                "SELECT project_id IS ?2 FROM issues WHERE id=?1",
+                [id, project],
+                |r| r.get::<_, bool>(0),
+            )?;
+            if is_in_it {
+                // The owner has put it there meanwhile.
+            } else if is_decided("issue.project")? {
+                left_out(what, CHANGED)?;
+            } else {
                 match projects::in_this_team(conn, project, Some(team), "this issue") {
                     Ok(()) => {
                         conn.execute("UPDATE issues SET project_id=?1 WHERE id=?2", (project, id))?;
                         changed = true;
                     }
-                    Err(CoreError::NotFound(_)) => {}
+                    Err(CoreError::NotFound(_)) => {
+                        left_out(what, "it isn't a project of that team any more")?;
+                    }
                     Err(e) => return Err(e),
                 }
             }
@@ -973,7 +1214,7 @@ impl Copying<'_> {
             missing.labels.retain(|id| !back.contains(id));
             settled = true;
         }
-        if can_fill && !back.is_empty() {
+        if !back.is_empty() {
             let on = if kind == "issue" {
                 On::Issue(id)
             } else {
@@ -981,17 +1222,31 @@ impl Copying<'_> {
             };
             let labels = Labels::on(conn, on, team)?;
             let (fits, _) = labels.with_room_for(&back);
-            for label in fits {
+            let is_decided = is_decided("issue.label")?;
+            for label in back {
+                // The owner has put it there meanwhile.
+                if labels.worn.iter().any(|l| l.id == label) {
+                    continue;
+                }
+                if is_decided {
+                    left_out(format!("Label number {label}"), CHANGED)?;
+                    continue;
+                }
                 let group = labels.group_of(label).map(nonlinear_wire::name_key);
                 // A hidden label still needs its place when the owner puts it back.
-                if !labels
+                let is_taken = labels
                     .worn
                     .iter()
-                    .any(|l| l.id == label || (l.key.0 == group && labels.one_at_most(&l.key)))
-                {
-                    put_on(conn, on, label)?;
-                    changed = true;
+                    .any(|l| l.key.0 == group && labels.one_at_most(&l.key));
+                if is_taken || !fits.contains(&label) {
+                    left_out(
+                        format!("Label number {label}"),
+                        "another label of its group has the place",
+                    )?;
+                    continue;
                 }
+                put_on(conn, on, label)?;
+                changed = true;
             }
         }
         if changed || settled {
@@ -1014,9 +1269,9 @@ impl Copying<'_> {
             return Ok(ids);
         }
         let rules = crate::labels::Labels::of_team(self.tx.conn, team)?;
-        let mut reserved = BTreeSet::new();
+        let mut resolved = Vec::with_capacity(labels.len());
         for label in labels {
-            let (id, group, name, removed, trashed): (i64, Option<String>, String, bool, bool) = self.tx.conn
+            let found: (i64, Option<String>, String, bool, bool) = self.tx.conn
                 .query_row("SELECT l.id,l.grp,l.name,l.emptied_at IS NOT NULL,l.trashed_at IS NOT NULL
                  FROM imported_ids m JOIN labels l ON l.id=m.ours
                  WHERE m.kind='label' AND m.source=?1 AND m.theirs=?2 AND (m.team_id=?3 OR m.team_id IS NULL)
@@ -1025,6 +1280,19 @@ impl Copying<'_> {
                 })
                 .optional()?
                 .ok_or_else(|| invalid("Import the team's label first."))?;
+            resolved.push((label.as_str(), found));
+        }
+        // Keep the last occurrence so a repeated label counts once.
+        let mut seen = BTreeSet::new();
+        let mut unique = Vec::with_capacity(resolved.len());
+        for item in resolved.into_iter().rev() {
+            if seen.insert(item.1.0) {
+                unique.push(item);
+            }
+        }
+        unique.reverse();
+        let mut reserved = BTreeSet::new();
+        for (label, (id, group, name, removed, trashed)) in unique {
             if removed {
                 self.stays_away("label", label);
                 continue;
@@ -1255,6 +1523,9 @@ impl Copying<'_> {
             let finished =
                 teams::finishes(&status_kind).then_some(i.finished_at.unwrap_or(i.updated_at));
             let author = self.author(&i.by)?;
+            let was_named = old
+                .map(|id| issues::issue_name(self.tx.conn, id))
+                .transpose()?;
             let id = self.tx.conn.prepare_cached("INSERT INTO issues(id,team_id,number,title,description,type,area,status_id,priority,estimate,due_on,project_id,
                     board_order,outside,created_by,created_at,updated_at,finished_at)
                  VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)
@@ -1286,11 +1557,15 @@ impl Copying<'_> {
                 ],
                 |r| r.get(0),
             )?;
-            if crate::moved_issues::once_called(self.tx.conn, &issues::issue_name(self.tx.conn, id)?)?
+            let now_named = issues::issue_name(self.tx.conn, id)?;
+            if crate::moved_issues::once_called(self.tx.conn, &now_named)?
                 .is_some_and(|other| other != id)
             {
                 return Err(invalid("That number was already used. Check the old issue IDs."));
             }
+            self.tx
+                .conn
+                .execute("DELETE FROM issue_aliases WHERE old=?1", [&now_named])?;
             self.tx.conn
                 .prepare_cached("UPDATE teams SET next_number=max(next_number,?1) WHERE id=?2")?
                 .execute([next(i.number)?, team])?;
@@ -1300,7 +1575,6 @@ impl Copying<'_> {
                     .execute("DELETE FROM issue_labels WHERE issue_id=?1", [id])?;
                 self.tx.conn
                     .execute("DELETE FROM issue_owners WHERE issue_id=?1", [id])?;
-                self.tx.conn.execute("DELETE FROM imported_history WHERE issue_id=?1 AND what='assigned' AND theirs LIKE 'assignment:%'", [id])?;
             } else {
                 search::add_row(self.tx.conn, "issue", id, title, &i.description)?;
             }
@@ -1325,26 +1599,69 @@ impl Copying<'_> {
                 }
             }
             for label in labels { crate::labels::put_on(self.tx.conn, crate::labels::On::Issue(id), label)?; }
+            #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+            enum Holder {
+                Owner,
+                Crew(i64),
+                Person(String),
+            }
+            let mut resolved_owners = Vec::with_capacity(i.owners.len());
             for by in &i.owners {
-                let crew = match by {
-                    By::Owner => None,
+                resolved_owners.push(match by {
+                    By::Owner => Holder::Owner,
                     By::Crew(crew) => {
                         self.author(by)?;
-                        Some(*crew)
+                        Holder::Crew(*crew)
                     }
                     By::System => return Err(invalid("Choose a person to own the issue.")),
-                    By::Person(_) => {
-                        let who = self.author(by)?;
+                    By::Person(_) => Holder::Person(self.author(by)?),
+                });
+            }
+            // Keep the last occurrence so a repeated owner counts once.
+            let mut seen_owners = BTreeSet::new();
+            let mut unique_owners = Vec::with_capacity(resolved_owners.len());
+            for owner in resolved_owners.into_iter().rev() {
+                if seen_owners.insert(owner.clone()) {
+                    unique_owners.push(owner);
+                }
+            }
+            unique_owners.reverse();
+            let mut kept_assignments = Vec::new();
+            for owner in unique_owners {
+                let crew = match owner {
+                    Holder::Owner => None,
+                    Holder::Crew(crew) => Some(crew),
+                    Holder::Person(who) => {
                         let name = crate::views::shown(self.tx.conn, who.clone())?;
+                        let theirs = format!("assignment:{who}");
+                        // The same assignment keeps its time. With another one its line would
+                        // move, and a page of the history could show lines twice.
                         self.tx.conn.execute(
                             "INSERT INTO imported_history(issue_id,at,who,what,after,theirs)
-                            VALUES(?1,?2,'system','assigned',?3,?4)",
-                            (id, i.updated_at, name, format!("assignment:{who}")),
+                            VALUES(?1,?2,'system','assigned',?3,?4)
+                            ON CONFLICT(issue_id,theirs,what) WHERE emptied_at IS NULL
+                            DO UPDATE SET after=excluded.after",
+                            (id, i.updated_at, name, &theirs),
                         )?;
+                        kept_assignments.push(theirs);
                         continue;
                     }
                 };
                 self.tx.conn.execute("INSERT INTO issue_owners(issue_id,crew_id) VALUES(?1,?2)", (id, crew))?;
+            }
+            if old.is_some() {
+                self.tx.conn.execute(
+                    "UPDATE imported_history SET who='',what='',before=NULL,after=NULL,theirs='',emptied_at=?2
+                     WHERE issue_id=?1 AND what='assigned' AND theirs LIKE 'assignment:%'
+                       AND emptied_at IS NULL
+                       AND theirs NOT IN (SELECT value FROM json_each(?3))",
+                    (id, self.tx.now, serde_json::to_string(&kept_assignments)?),
+                )?;
+            }
+            if let Some(was) = &was_named
+                && was != &now_named
+            {
+                crate::prefs::take_drafts_along(self.tx, was, &now_named)?;
             }
             Ok(id)
         })
@@ -1566,7 +1883,8 @@ impl Copying<'_> {
             Ok(self.tx.conn.prepare_cached(
                 "INSERT INTO imported_history(issue_id,at,who,what,before,after,outside,theirs)
                  VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
-                 ON CONFLICT(issue_id,theirs,what) DO UPDATE SET at=excluded.at,who=excluded.who,
+                 ON CONFLICT(issue_id,theirs,what) WHERE emptied_at IS NULL
+                 DO UPDATE SET at=excluded.at,who=excluded.who,
                     before=excluded.before,after=excluded.after,outside=excluded.outside RETURNING id"
             )?.query_row(params![issue, h.at, self.author(&h.by)?, what, before, after,
                 h.by.outside(h.outside), h.theirs], |r|r.get(0))?)

@@ -41,5 +41,10 @@
     color: var(--check);
     font-size: 13px;
     font-weight: 600;
+
+    > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
   }
 }

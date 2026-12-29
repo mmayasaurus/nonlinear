@@ -701,12 +701,6 @@ impl Store {
         let mut conn = self.to_save()?;
         // Dropping either of these without committing, as a crash does, rolls back.
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if matches!(asked.op, "import" | "keep_raw") {
-            // The header, then one frame per page up to the usual checkpoint.
-            let page: i64 = outer.query_row("PRAGMA page_size", [], |r| r.get(0))?;
-            self.home
-                .room_in_log((32 + LONG_LOG * (24 + page)) as u64)?;
-        }
         // Before anything of theirs is saved or answered.
         crew::still_here(&outer, ctx.actor)?;
         let now = self.now();
@@ -716,6 +710,12 @@ impl Store {
         // After that: whoever asks again for what was done hears what came of it.
         if ctx.actor != Actor::System {
             self.takes_changes()?;
+        }
+        if matches!(asked.op, "import" | "keep_raw") {
+            // The header, then one frame per page up to the usual checkpoint.
+            let page: i64 = outer.query_row("PRAGMA page_size", [], |r| r.get(0))?;
+            self.home
+                .room_in_log((32 + LONG_LOG * (24 + page)) as u64)?;
         }
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.
         housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits))?;

@@ -238,7 +238,7 @@ fn wrapped<'a>(b: &'a Bench, crew: i64, folder: &Path) -> (Run<'a>, String) {
 
 #[test]
 fn a_start_signs_on_and_says_what_the_agent_has() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let run = Run::plain(&b, crew, &here, "run-1");
     let id = b.issue("One");
@@ -264,7 +264,7 @@ fn a_start_signs_on_and_says_what_the_agent_has() {
 
 #[test]
 fn what_a_run_says_keeps_its_own_claims_going_and_no_others() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let here = folder(&b, "here");
     let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
     let (run, second) = (
@@ -292,7 +292,7 @@ fn what_a_run_says_keeps_its_own_claims_going_and_no_others() {
 
 #[test]
 fn a_run_that_never_started_is_nobody() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let ghost = Run::plain(&b, crew, &here, "ghost");
     let reports = [
@@ -342,7 +342,7 @@ fn a_run_that_never_started_is_nobody() {
 
 #[test]
 fn a_program_in_a_wrapper_is_the_wrappers_run() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let (wrapper, session) = wrapped(&b, crew, &here);
     let program = wrapper.program("run-1");
@@ -368,7 +368,7 @@ fn a_program_in_a_wrapper_is_the_wrappers_run() {
 
 #[test]
 fn a_program_started_inside_a_wrapped_one_does_nothing() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let (wrapper, session) = wrapped(&b, crew, &here);
     let (program, inner) = (wrapper.program("run-1"), wrapper.program("run-2"));
@@ -415,7 +415,7 @@ fn a_program_started_inside_a_wrapped_one_does_nothing() {
 
 #[test]
 fn programs_one_after_the_other_in_one_wrapper_all_count() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let (wrapper, session) = wrapped(&b, crew, &here);
     let id = b.issue("One");
@@ -440,7 +440,7 @@ fn programs_one_after_the_other_in_one_wrapper_all_count() {
 
 #[test]
 fn a_start_signs_on_for_a_wrapper_that_couldnt() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     // The server was closed when it wanted to.
     let wrapper = Run::plain(&b, crew, &here, "wrapper-1");
@@ -767,7 +767,7 @@ fn a_wrapped_programs_first_hook_is_news_even_after_a_command_named_it() {
 
 #[test]
 fn a_program_that_crashed_in_a_wrapper_makes_way_for_the_next_one() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let (wrapper, session) = wrapped(&b, crew, &here);
     let id = b.issue("One");
@@ -817,7 +817,7 @@ fn a_program_that_crashed_in_a_wrapper_makes_way_for_the_next_one() {
 /// the other one is inside the same run.
 #[test]
 fn a_program_that_lost_its_place_to_a_helper_takes_it_back_once_that_one_is_gone() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let (wrapper, session) = wrapped(&b, crew, &here);
     let id = b.issue("One");
@@ -1129,7 +1129,7 @@ fn a_run_that_ends_while_it_waits_for_its_place_gets_none() {
 /// command of its agent began a session, and didn't say of which run.
 #[test]
 fn hooks_count_for_a_session_that_a_command_without_a_name_began() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let run = Run::plain(&b, crew, &here, "run-1");
     let nameless = Run {
@@ -1251,7 +1251,7 @@ fn a_session_without_a_name_that_holds_something_is_never_claude_codes() {
 /// Nothing can be lost there, and whoever began it may have been this program after all.
 #[test]
 fn claude_code_goes_on_with_a_session_without_a_name_that_holds_nothing() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let by_hand = Run {
         name: None,
@@ -1312,7 +1312,7 @@ fn whoever_goes_on_beside_a_run_that_has_ended_gets_nothing_of_it() {
 /// whatever a second window did meanwhile.
 #[test]
 fn a_run_that_comes_back_goes_on_although_a_second_window_is_open() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let first = Run::plain(&b, crew, &here, "window-1").of_claude();
     let second = first.named("window-2");
@@ -1354,7 +1354,7 @@ fn a_word_before_a_helper_starts_keeps_the_place() {
 #[test]
 fn a_program_that_was_heard_from_keeps_its_place_in_a_wrapper() {
     for asleep in [false, true] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
         let (wrapper, _) = wrapped(&b, crew, &here);
         let program = wrapper.program("run-1");
@@ -1381,7 +1381,7 @@ fn a_program_whose_start_went_unheard_counts_from_the_next_thing_it_does() {
         (Report::Working, true),
         (Report::Stopping, true),
     ] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
         let (wrapper, _) = wrapped(&b, crew, &here);
         let id = b.issue("One");
@@ -1419,7 +1419,7 @@ fn a_program_whose_start_went_unheard_counts_from_the_next_thing_it_does() {
 /// What its hooks say later shows that they can be heard, so the shorter limit is enough.
 #[test]
 fn a_plain_run_whose_start_went_unheard_is_known_to_have_hooks_later() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let run = Run::plain(&b, crew, &here, "run-1");
     let session = run.signs_on(false, false).unwrap();
@@ -1606,7 +1606,7 @@ fn a_first_hook_that_shows_which_run_it_is_has_one_line_in_the_history() {
 
 #[test]
 fn a_program_that_has_ended_says_nothing_more() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let (wrapper, _) = wrapped(&b, crew, &here);
     let (program, next) = (wrapper.program("run-1"), wrapper.program("run-2"));
@@ -1629,7 +1629,7 @@ fn a_program_that_outlives_its_wrapper_keeps_its_claims() {
     // With a command of its agent in between or without, and also if the server was closed
     // until the program had started, and all it ever heard of the wrapper is its end.
     for (says_something, signs_on) in [(false, true), (true, true), (false, false)] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
         let wrapper = Run::plain(&b, crew, &here, "wrapper-1");
         let accounts = b.store.accounts().unwrap();
@@ -1686,7 +1686,7 @@ fn a_program_that_outlives_its_wrapper_gives_way_to_whoever_goes_on_there() {
         "a command",
         "a command without a name",
     ] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
         let (wrapper, session) = wrapped(&b, crew, &here);
         let id = b.issue("One");
@@ -1716,7 +1716,7 @@ fn a_program_that_outlives_its_wrapper_gives_way_to_whoever_goes_on_there() {
 #[test]
 fn a_program_that_starts_after_its_wrapper_has_ended_is_a_run_of_its_own() {
     // As when the wrapper only started a terminal in the background.
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let (wrapper, _) = wrapped(&b, crew, &here);
     assert!(wrapper.known(Report::Ended));
@@ -1734,7 +1734,7 @@ fn a_program_that_starts_after_its_wrapper_has_ended_is_a_run_of_its_own() {
 #[test]
 fn clearing_keeps_the_session_and_its_claims() {
     for in_a_wrapper in [false, true] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
         let run = if in_a_wrapper {
             wrapped(&b, crew, &here).0.program("run-1")
@@ -1805,7 +1805,7 @@ fn clearing_in_another_place_keeps_the_session_and_its_claims() {
         assert_eq!(next.session().unwrap(), session, "{goes_on_in}");
     }
     // Somebody in a third place is another run.
-    let b = Bench::new();
+    let b = Bench::quick();
     let crew = agent(&b, "agent-a");
     let run = Run::plain(&b, crew, &folder(&b, "here"), "run-1");
     assert!(run.known(START));
@@ -1824,7 +1824,7 @@ fn clearing_in_another_place_keeps_the_session_and_its_claims() {
 
 #[test]
 fn a_clear_that_nobody_announced_is_a_plain_start() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let run = Run::plain(&b, crew, &here, "run-1");
     // Nobody is there: it signs on like any other.
@@ -1848,7 +1848,7 @@ fn a_clear_that_nobody_announced_is_a_plain_start() {
 #[test]
 fn a_run_that_ends_leaves_its_claims_to_the_next_one_here() {
     for in_a_wrapper in [false, true] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
         let first = Run::plain(&b, crew, &here, "run-1");
         if in_a_wrapper {
@@ -1891,7 +1891,7 @@ fn a_run_that_ends_leaves_its_claims_to_the_next_one_here() {
 
 #[test]
 fn an_end_without_claims_leaves_nobody_on_shift() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let run = Run::plain(&b, crew, &here, "run-1");
     assert!(run.known(START));
@@ -1906,7 +1906,7 @@ fn an_end_without_claims_leaves_nobody_on_shift() {
 fn what_was_known_of_an_ended_run_isnt_held_against_the_next_one() {
     // That one had hooks. The next one has none, so nobody hears from it while it is
     // busy, and it gets the longer limit.
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let run = Run::plain(&b, crew, &here, "run-1");
     let id = b.issue("One");
@@ -1934,7 +1934,7 @@ fn what_was_known_of_an_ended_run_isnt_held_against_the_next_one() {
 #[test]
 fn switching_to_another_conversation_keeps_the_claims() {
     for in_a_wrapper in [false, true] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
         let run = if in_a_wrapper {
             wrapped(&b, crew, &here).0.program("run-1")
@@ -1955,7 +1955,7 @@ fn switching_to_another_conversation_keeps_the_claims() {
 
 #[test]
 fn after_a_crash_another_run_is_told_what_stands_there() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let (run, next) = (
         Run::plain(&b, crew, &here, "run-1"),
@@ -1986,7 +1986,7 @@ fn after_a_crash_another_run_is_told_what_stands_there() {
 
 #[test]
 fn two_programs_in_one_folder_never_share() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let here = folder(&b, "here");
     let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
     let first = Run::plain(&b, a, &here, "run-1");
@@ -2008,7 +2008,7 @@ fn two_programs_in_one_folder_never_share() {
 
 #[test]
 fn taking_over_without_a_name_ends_a_named_run_in_the_same_place() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let run = Run::plain(&b, crew, &here, "run-1");
     let id = b.issue("One");
@@ -2449,7 +2449,7 @@ fn an_issue_that_goes_to_another_team_leaves_the_marks_of_its_session() {
 
 #[test]
 fn a_handoff_is_asked_for_once_per_claim() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let run = Run::plain(&b, crew, &here, "run-1");
     assert!(run.known(START));
@@ -2491,7 +2491,7 @@ fn a_handoff_is_asked_for_once_per_claim() {
 
 #[test]
 fn only_an_agent_reports() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let run = Run::plain(&b, crew, &here, "run-1");
     for report in [START, Report::Working, Report::Stopping, Report::Ended] {
@@ -3095,7 +3095,7 @@ fn says_by_its_run(b: &Bench, run: &Run, report: Report, folders: Option<i64>) -
 /// the short time that such a one has.
 #[test]
 fn an_agent_whose_run_gets_a_second_name_has_the_time_of_one_without_hooks() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let here = folder(&b, "here");
     let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
     let first = Run::plain(&b, a, &here, "run-1").of_claude();
@@ -3169,7 +3169,7 @@ fn an_agent_whose_run_gets_a_second_name_has_the_time_of_one_without_hooks() {
 /// really heard. Otherwise each tool of the new conversation would keep its issue for it.
 #[test]
 fn a_sign_on_by_hand_takes_the_run_from_a_shift_that_only_a_hook_put_into_it() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let here = folder(&b, "here");
     let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
     let id = b.issue("One");
@@ -3261,7 +3261,7 @@ fn a_shift_that_lost_its_run_can_leave_its_account_and_join_another_program() {
 /// heard. But what has run out stays so: the longer time isn't given afterwards.
 #[test]
 fn a_shift_that_had_run_out_when_its_run_is_taken_away_stays_so() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let here = folder(&b, "here");
     let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
     let id = b.issue("One");
@@ -3325,7 +3325,7 @@ fn a_shift_that_only_a_hook_began_ends_when_somebody_else_signs_on_from_its_run(
         (false, "sign-on"),
         (false, "claim"),
     ] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let here = folder(&b, "here");
         let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
         let as_theirs = Run::plain(&b, other, &here, "run-a").of_claude();
@@ -3399,7 +3399,7 @@ fn a_command_can_name_the_run_after_the_hook_asked() {
 /// says as much.
 #[test]
 fn a_run_that_a_hook_brought_to_a_shift_some_other_way_is_taken_away_as_well() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let here = folder(&b, "here");
     let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
     let nameless = |crew: i64| Run {
@@ -3440,7 +3440,7 @@ fn a_run_that_a_hook_brought_to_a_shift_some_other_way_is_taken_away_as_well() {
     assert_eq!(holder(&b, &id), Some(session));
 
     // A command that brings its run to a shift which had none.
-    let b = Bench::new();
+    let b = Bench::quick();
     let here = folder(&b, "here");
     let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
     let nameless = Run {

@@ -106,7 +106,7 @@ fn issue_of(b: &Bench, kind: &str, done_means: &[&str]) -> String {
 
 /// A bench with a feature, and two agents of two families on shift.
 fn two() -> (Bench, String, Agent, Agent) {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let a = b.agent("agent-a", "family-x");
     let z = b.agent("agent-b", "family-y");
@@ -187,7 +187,7 @@ fn an_agent_cannot_check_its_own_work() {
     set_status(&b, &id, "needs_check");
     own_work(b.store.claim(&a.ctx(), &id, false, &[]));
     // Also with nobody else there, so that the family rule isn't what refuses.
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let alone = b.agent("agent-a", "family-x");
     work(&b, &id, &alone);
@@ -273,7 +273,7 @@ fn an_agent_that_only_said_something_does_not_make_others_wait() {
 
 #[test]
 fn the_same_family_may_check_if_nobody_else_is_there() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let a = b.agent("agent-a", "family-x");
     let same = b.agent("agent-b", "family-x");
@@ -947,7 +947,7 @@ fn run_ends(b: &Bench, agent: &Agent) {
 /// Whether an agent of the worker's family may check, given what is done with
 /// the only agent of another family before it asks.
 fn same_family_may(other: impl FnOnce(&Bench, &str)) {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let a = b.agent("agent-a", "family-x");
     let same = b.agent("agent-b", "Family-X");
@@ -1203,7 +1203,7 @@ fn a_chore_that_failed_a_check_is_not_finished_by_its_worker_alone() {
 
 #[test]
 fn leaving_a_handoff_counts_as_having_worked_on_it() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = issue_of(&b, "feature", &["only"]);
     let a = b.agent("agent-a", "family-x");
     let z = b.agent("agent-b", "family-x");
@@ -1312,7 +1312,7 @@ fn comments_with_no_words_take_no_place_in_a_handoff() {
 
 #[test]
 fn an_agent_outside_the_team_cannot_change_its_issues() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = issue_of(&b, "chore", &[]);
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let away = in_team(&b, "agent-a", "family-x", "OTH");
@@ -3108,4 +3108,259 @@ fn the_comment_of_a_waiting_check_still_came_along_in_the_trash() {
         why.to_string(),
         "This only came with another change. Take that one back, and this goes with it."
     );
+}
+
+#[test]
+fn undo_and_redo_of_a_waiting_check_hold_after_moving_its_comment_by_hand() {
+    use common::bin::put_back;
+    use nonlinear_core::TrashKind;
+
+    let line = |b: &Bench, event| {
+        b.store
+            .history(None, None, 30)
+            .unwrap()
+            .into_iter()
+            .find(|line| line.event == event)
+            .unwrap()
+    };
+
+    // Case A: redo after manually restoring the comment from the trash.
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    let comment = view(&b, &id).comments.last().unwrap().id;
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    assert!(!view(&b, &id).owner_accepts);
+    put_back(&b, TrashKind::Comment, comment);
+    assert!(!view(&b, &id).owner_accepts);
+    assert!(line(&b, back.events[0]).can_undo);
+    let again = b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(again.message, format!("Put back agent-b's check of {id}."));
+    assert!(view(&b, &id).owner_accepts);
+    assert_eq!(view(&b, &id).waiting_check_by.as_deref(), Some("agent-b"));
+    assert!(view(&b, &id).comments.iter().any(|c| c.id == comment));
+    // Taking back that redo leaves the comment outside, where the owner put it.
+    assert!(line(&b, again.events[0]).can_undo);
+    let back_again = b.store.undo(&owner_ctx(), again.events[0], None).unwrap();
+    assert_eq!(
+        back_again.message,
+        format!("Took back agent-b's check of {id}. It waits for a check as before.")
+    );
+    assert!(!view(&b, &id).owner_accepts);
+    assert!(view(&b, &id).comments.iter().any(|c| c.id == comment));
+}
+
+#[test]
+fn undoing_a_redone_waiting_check_holds_after_trashing_its_comment_by_hand() {
+    use common::bin::{empty, trash};
+    use nonlinear_core::TrashKind;
+
+    let line = |b: &Bench, event| {
+        b.store
+            .history(None, None, 30)
+            .unwrap()
+            .into_iter()
+            .find(|line| line.event == event)
+            .unwrap()
+    };
+
+    // Case B: undo after redo and then manually trashing the comment.
+    {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let pass = common::newest_event(&b);
+        let comment = view(&b, &id).comments.last().unwrap().id;
+        let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+        let again = b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+        assert!(view(&b, &id).owner_accepts);
+        trash(&b, TrashKind::Comment, comment);
+        assert!(view(&b, &id).owner_accepts);
+        assert!(line(&b, again.events[0]).can_undo);
+        let back_again = b.store.undo(&owner_ctx(), again.events[0], None).unwrap();
+        assert_eq!(
+            back_again.message,
+            format!("Took back agent-b's check of {id}. It waits for a check as before.")
+        );
+        assert!(!view(&b, &id).owner_accepts);
+        assert!(view(&b, &id).waiting_check_by.is_none());
+        assert!(view(&b, &id).comments.iter().all(|c| c.id != comment));
+        // Redoing that keeps the comment in the trash and restores the wait.
+        assert!(line(&b, back_again.events[0]).can_undo);
+        let once_more = b
+            .store
+            .undo(&owner_ctx(), back_again.events[0], None)
+            .unwrap();
+        assert_eq!(
+            once_more.message,
+            format!("Put back agent-b's check of {id}.")
+        );
+        assert!(view(&b, &id).owner_accepts);
+        assert_eq!(view(&b, &id).waiting_check_by.as_deref(), Some("agent-b"));
+    }
+
+    // Emptying the comment out of the trash takes the offer away too.
+    {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let pass = common::newest_event(&b);
+        let comment = view(&b, &id).comments.last().unwrap().id;
+        let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+        empty(&b, &[(TrashKind::Comment, &comment)]);
+        assert!(!line(&b, back.events[0]).can_undo);
+        assert!(b.store.undo(&owner_ctx(), back.events[0], None).is_err());
+    }
+}
+
+#[test]
+fn moving_to_another_worktree_during_a_claim_marks_a_later_check_from_there() {
+    let (b, id, a, z) = two();
+    let work_a = b.dir.path().join("wt-a");
+    let work_b = b.dir.path().join("wt-b");
+    std::fs::create_dir_all(&work_a).unwrap();
+    std::fs::create_dir_all(&work_b).unwrap();
+    let on = SignOn {
+        program: "test".into(),
+        folder: work_a.clone(),
+        worktree: Some(work_a),
+        external_id: None,
+        hooked: false,
+        wrapped: false,
+        take_over: true,
+    };
+    let session = b
+        .store
+        .sign_on(
+            &Ctx {
+                session: None,
+                ..a.ctx()
+            },
+            on,
+        )
+        .unwrap();
+    let a = Agent { session, ..a };
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let moved = Spot::look_up(&Place {
+        program: "test".into(),
+        folder: work_b.clone(),
+        worktree: Some(work_b.clone()),
+        session: None,
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    b.store.asked_from(&a.session, &moved).unwrap();
+    b.store.handoff(&a.ctx(), &id, notes("Moved here")).unwrap();
+    b.store.unclaim(&a.ctx(), &id, Some("Done here")).unwrap();
+    set_status(&b, &id, "needs_check");
+    let z = sign_in(&b, &z, &work_b, Some("check-run"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(
+        mark(&view(&b, &id)),
+        Some("from the same folder as the work")
+    );
+}
+
+/// Work on one issue, and a look after another one from another folder in between. The first
+/// one was only worked on where it was.
+#[test]
+fn a_folder_counts_only_for_the_issue_that_the_agent_spoke_about_there() {
+    // What the agent says of the first issue while it is in the other folder.
+    for said in ["nothing", "handoff", "proof"] {
+        let (b, first, a, z) = two();
+        let second = b.issue("Another");
+        let (work_a, work_b) = (b.dir.path().join("wt-a"), b.dir.path().join("wt-b"));
+        for folder in [&work_a, &work_b] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let goes_to = |a: &Agent, folder: &std::path::Path| {
+            let place = Spot::look_up(&Place {
+                program: "test".into(),
+                folder: folder.into(),
+                worktree: Some(folder.into()),
+                session: None,
+                program_run: None,
+                settings: None,
+            });
+            b.store.asked_from(&a.session, &place.unwrap()).unwrap();
+        };
+        let on = SignOn {
+            program: "test".into(),
+            folder: work_a.clone(),
+            worktree: Some(work_a.clone()),
+            external_id: None,
+            hooked: false,
+            wrapped: false,
+            take_over: true,
+        };
+        let ctx = Ctx {
+            session: None,
+            ..a.ctx()
+        };
+        let session = b.store.sign_on(&ctx, on).unwrap();
+        let a = Agent { session, ..a };
+        b.store.claim(&a.ctx(), &first, false, &[]).unwrap();
+        goes_to(&a, &work_b);
+        b.store.claim(&a.ctx(), &second, false, &[]).unwrap();
+        match said {
+            "handoff" => b.store.handoff(&a.ctx(), &first, notes("Next")).unwrap(),
+            "proof" => {
+                b.store
+                    .prove(&a.ctx(), &first, None, "It works.", None)
+                    .unwrap();
+            }
+            _ => {}
+        }
+        b.store
+            .unclaim(&a.ctx(), &second, Some("Not mine"))
+            .unwrap();
+        goes_to(&a, &work_a);
+        b.store.done(&a.ctx(), &first, "Built it.").unwrap();
+        set_status(&b, &first, "needs_check");
+        let z = sign_in(&b, &z, &work_b, Some("check-run"));
+        b.store.claim(&z.ctx(), &first, false, &[]).unwrap();
+        b.store.check(&z.ctx(), &first, true, "Seen.").unwrap();
+        let expected = (said != "nothing").then_some("from the same folder as the work");
+        assert_eq!(mark(&view(&b, &first)), expected, "{said}");
+    }
+}
+
+/// A check taken back twice, by two of its lines: the second one finds nothing to do.
+#[test]
+fn an_undo_that_finds_the_check_as_it_wants_it_changes_nothing() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    let undo = |event| b.store.undo(&owner_ctx(), event, None).unwrap();
+    let back = undo(pass);
+    let again = undo(back.events[0]);
+    assert!(view(&b, &id).owner_accepts);
+    let back_again = undo(pass);
+    assert!(!view(&b, &id).owner_accepts);
+    // The line that put it back still offers Undo.
+    let offered = b.store.history(None, None, 30).unwrap();
+    assert!(
+        offered
+            .iter()
+            .any(|line| line.event == again.events[0] && line.can_undo)
+    );
+    let at = common::newest_event(&b);
+    let said = undo(again.events[0]);
+    assert_eq!(
+        said.message,
+        "It is as it was before already, so nothing changed."
+    );
+    assert!(said.events.is_empty() && said.had.is_empty());
+    assert_eq!(common::newest_event(&b), at);
+    assert!(!view(&b, &id).owner_accepts);
+    // The newest line still puts it back.
+    undo(back_again.events[0]);
+    assert!(view(&b, &id).owner_accepts);
 }

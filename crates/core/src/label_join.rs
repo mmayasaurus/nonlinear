@@ -509,9 +509,29 @@ pub(crate) fn turned_around(
             let what = wearer.on.called(tx.conn)?;
             let extra: Vec<_> = wearer.off.iter().filter(|id| **id != plan.from).collect();
             let lost = label_names(tx.conn, &json!(extra))?.unwrap_or_default();
+            let mut any_outside = false;
+            let mut safe = Vec::with_capacity(extra.len());
+            for &&id in &extra {
+                let (grp, name): (Option<String>, String) =
+                    tx.conn
+                        .query_row("SELECT grp, name FROM labels WHERE id = ?1", [id], |r| {
+                            Ok((r.get(0)?, r.get(1)?))
+                        })?;
+                if crate::imported::from_outside(tx.conn, "label", id)? {
+                    any_outside = true;
+                    safe.push(format!("label number {id}"));
+                } else {
+                    safe.push(format!("\"{}\"", in_group(grp.as_deref(), &name)));
+                }
+            }
+            let lost_in_sentence = if any_outside {
+                safe.join(", ")
+            } else {
+                format!("\"{lost}\"")
+            };
             over.push(ChangedSince {
                 also: Some(format!(
-                    "{what} would lose \"{lost}\" because its group allows only one label."
+                    "{what} would lose {lost_in_sentence} because its group allows only one label."
                 )),
                 what,
                 field: Some(Field::Labels),

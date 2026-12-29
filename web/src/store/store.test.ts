@@ -1065,6 +1065,120 @@ test('when an agent was last heard comes without an event, once a minute', async
   expect(JSON.stringify(named.map(({ op }) => op))).not.toContain('TST-2')
 })
 
+test('an agent whose session ran out leaves shift without an event, once a minute, and is back the same way', async () => {
+  const pass = onAClock()
+  const member = (on_shift: boolean) => ({
+    id: 1, name: 'agent-a', family: 'one', portrait: null, strengths: '', account: null,
+    teams: [], teams_in_trash: [], on_shift,
+  })
+  const server = new Listed([row('TST-1')], { crew: [member(true)] })
+  let onShift = true
+  server.answers['crew'] = () => [{ crew: member(onShift), working: false, last_heard: 1, work: { has: [], checks: [], asks: [], stuck: [] } }]
+  const store = await open(server)
+  const crewOp = { window: 'crew' as const }
+  store.watch(crewOp, { parts: ['crew'] })
+  await until('the crew', () => store.answered(crewOp).answer !== undefined)
+  expect(store.basics()?.crew[0]?.on_shift).toBe(true)
+
+  // The session expires by time alone, with no event.
+  onShift = false
+  server.basics = { ...server.basics, crew: [member(false)] }
+  const basicsBefore = server.names().filter((name) => name === 'basics').length
+  // Less than a minute: not asked yet.
+  for (let i = 0; i < 3; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.names().filter((name) => name === 'basics').length).toBe(basicsBefore)
+  // After a minute: both basics and the watched crew answer refresh.
+  for (let i = 0; i < 2; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await until('shift to end', () => store.basics()?.crew[0]?.on_shift === false)
+  await until('crew answer to update', () => {
+    const list = store.answered(crewOp).answer as { crew: { on_shift: boolean } }[] | undefined
+    return list?.[0]?.crew.on_shift === false
+  })
+
+  // It is heard from again, and that is no event either. Whoever was alone on shift is back too.
+  onShift = true
+  server.basics = { ...server.basics, crew: [member(true)] }
+  for (let i = 0; i < 5; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await until('back on shift', () => store.basics()?.crew[0]?.on_shift === true)
+  await until('crew answer to say so', () => {
+    const list = store.answered(crewOp).answer as { crew: { on_shift: boolean } }[] | undefined
+    return list?.[0]?.crew.on_shift === true
+  })
+
+  // Returning to a crew read that was unwatched while the shift ended doesn't keep the stale answer.
+  const stopAccounts = store.watch({ window: 'accounts' }, { parts: ['crew'] })
+  await until('accounts loaded', () => store.answered({ window: 'accounts' }).answer !== undefined)
+  stopAccounts()
+  onShift = false
+  server.basics = { ...server.basics, crew: [member(false)] }
+  const sentBefore = server.names().filter((name) => name === 'accounts').length
+  for (let i = 0; i < 5; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await until('second shift end', () => store.basics()?.crew[0]?.on_shift === false)
+  // Unwatched: forgotten rather than refetched while away, then fetched fresh on return.
+  expect(server.names().filter((name) => name === 'accounts').length).toBe(sentBefore)
+  store.watch({ window: 'accounts' }, { parts: ['crew'] })
+  await until('accounts refreshed on return', () => server.names().filter((name) => name === 'accounts').length === sentBefore + 1)
+})
+
+test('without a crew nothing is asked each minute', async () => {
+  const pass = onAClock()
+  const server = new Listed([row('TST-1')])
+  const store = await open(server)
+  expect(store.basics()?.crew).toEqual([])
+  const asked = server.sent.length
+  for (let i = 0; i < 9; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.sent.length).toBe(asked)
+})
+
+test('a window that nobody sees asks for nobody each minute, and at once when it is seen again', async () => {
+  const pass = onAClock()
+  const page = Object.assign(new EventTarget(), { documentElement: new EventTarget(), visibilityState: 'visible' })
+  vi.stubGlobal('document', page)
+  vi.stubGlobal('window', new EventTarget())
+  const member = (on_shift: boolean) => ({
+    id: 1, name: 'agent-a', family: 'one', portrait: null, strengths: '', account: null,
+    teams: [], teams_in_trash: [], on_shift,
+  })
+  const claim = { crew: 'agent-a', kind: 'work', since: 0, last_heard: 1, ends_at: 100, running_quiet: false }
+  const server = new Listed([row('TST-1', { claim })], { crew: [member(true)] })
+  const store = await open(server)
+  const see = (visibilityState: string) => {
+    page.visibilityState = visibilityState
+    page.dispatchEvent(new Event('visibilitychange'))
+  }
+  see('hidden')
+  await settled()
+  server.basics = { ...server.basics, crew: [member(false)] }
+  const asked = server.sent.length
+  for (let i = 0; i < 9; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.sent.length).toBe(asked)
+  expect(store.basics()?.crew[0]?.on_shift).toBe(true)
+  // Not a minute later: whoever looks at it now sees how it is now.
+  see('visible')
+  await until('the shift to end', () => store.basics()?.crew[0]?.on_shift === false)
+})
+
 test('both texts can go into one, one below the other', async () => {
   const server = one()
   const store = await open(server)
@@ -2229,6 +2343,23 @@ test('a change that is on its way for long is said too, and so is what waits beh
   held(server).answer()
   await until('both to be here', () => store.unsaved().length === 0)
   expect(server.rows.get('TST-1')).toMatchObject({ title: 'Mine', priority: 1 })
+})
+
+test('that is said also if the clock only gets there while the page is drawn', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server, { slow: 20 })
+  server.byHand.add('edit')
+  vi.useFakeTimers()
+  store.edit(edit('TST-1', 'title', 'As it was', 'Mine')).catch(() => undefined)
+  // A timer can be early by a part of a millisecond, and by the clock that is a whole one.
+  vi.setSystemTime(Date.now() - 1)
+  const seen: string[] = []
+  store.subscribe(() => {
+    seen.push(...store.unsaved().map(({ state }) => state))
+    if (seen.length === 1) vi.setSystemTime(Date.now() + 1)
+  })
+  await vi.advanceTimersByTimeAsync(25)
+  expect(seen.at(-1)).toBe('only_here')
 })
 
 const heldEdits = (server: Listed): Held[] => server.held.filter(({ name }) => name === 'edit')

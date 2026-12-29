@@ -9,6 +9,8 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::slice;
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use nonlinear_wire::hex;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
@@ -36,9 +38,9 @@ use crate::relations::tie_again;
 use crate::retired::is_about_an_owner;
 use crate::store::{Call, newest_event};
 use crate::things::{Thing, begin};
-use crate::trash::{Binned, let_go_first, put_in, turn_around};
+use crate::trash::{Binned, let_go_first, put_in, take_out, turn_around};
 use crate::undo_ends::{Marks, claims_over, is_a_claim};
-use crate::undo_rules::{Way, events_of_step, verdict_on};
+use crate::undo_rules::{Way, events_of_step, held_after, verdict_on};
 use crate::views::shown;
 use crate::{
     Actor, Change, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, MovedIssue, Ms, Store, Tx,
@@ -98,6 +100,8 @@ impl Event {
     }
 }
 
+const AS_BEFORE: &str = "It is as it was before already, so nothing changed.";
+
 fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
     let at = newest_event(tx.conn)?;
     let for_event = |id| verdict_on(tx.conn, id)?.map_err(|why| CoreError::Invalid(why.into()));
@@ -115,6 +119,20 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         }
     }
     let taking_back = verdict.ways.first().map(|(first, _)| *first);
+    // The check can have been taken back or put back by another line already.
+    if let Some(first) = taking_back
+        && verdict.ways.iter().any(|(_, way)| *way == Way::Verdict)
+        && held_after(tx.conn, first, first - 1)? == held_after(tx.conn, first, at)?
+    {
+        return Ok(Undone {
+            events: Vec::new(),
+            message: AS_BEFORE.into(),
+            over: Vec::new(),
+            had: Vec::new(),
+            needs_account: Vec::new(),
+            moved: Vec::new(),
+        });
+    }
     let call = tx.call.map(|call| Call {
         undoes: taking_back,
         ..call
@@ -171,20 +189,34 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 }
             }
             Way::Verdict => {
-                if let Some(comment) = event.after["comment"].as_i64()
-                    && let one = Binned::numbered(tx.conn, crate::TrashKind::Comment, comment)?
-                    && one.since.is_none()
-                {
-                    put_in(tx, &one.outside(tx.conn)?, None)?;
-                } else {
-                    // The comment was already in the trash. Only the verdict changes.
-                    let waits = event.after["waits"] == true;
-                    tx.event(
-                        "check.wait",
-                        event.issue,
-                        json!({"waits": waits}),
-                        json!({"waits": !waits}),
-                    )?;
+                let put_back = event.kind == "comment.trash";
+                let comment = event.after["comment"]
+                    .as_i64()
+                    .or_else(|| event.before["comment"].as_i64());
+                let one = comment
+                    .map(|id| Binned::numbered(tx.conn, crate::TrashKind::Comment, id))
+                    .transpose()?;
+                match (put_back, one) {
+                    (true, Some(one)) if one.is_inside() => {
+                        take_out(tx, &one.inside()?, &mut went_too)?;
+                    }
+                    (false, Some(one)) if one.is_outside() => {
+                        put_in(tx, &one.outside(tx.conn)?, None)?;
+                    }
+                    _ => {
+                        // The comment was already where undo would put it. Only the verdict changes.
+                        let waits = match event.kind.as_str() {
+                            "comment.trash" => false,
+                            "comment.put_back" => true,
+                            _ => event.after["waits"] == true,
+                        };
+                        tx.event(
+                            "check.wait",
+                            event.issue,
+                            json!({"waits": waits}),
+                            json!({"waits": !waits}),
+                        )?;
+                    }
                 }
             }
             Way::Outside => {
@@ -323,9 +355,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         inbox::count_anew(tx, call.step, &checks_before)?;
     }
     let message = match events.as_slice() {
-        [] if said.level_stays.is_empty() => {
-            "It is as it was before already, so nothing changed.".into()
-        }
+        [] if said.level_stays.is_empty() => AS_BEFORE.into(),
         _ => said.message(tx.conn, &had, &over, step.first().copied())?,
     };
     Ok(Undone {
@@ -480,9 +510,9 @@ fn with_their_words(conn: &Connection, issue: i64, lines: &mut Value) -> Result<
 const ONLY_THE_LAST: &str = "By now some of these labels are in a group that allows only one, so \
                              only the last of those";
 
-/// What was there and what is there again, once all has gone back. `at` is the newest event
-/// from before that.
-fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSince, CoreError> {
+/// What was there and what is there again, once all has gone back. `newest` is the newest
+/// event from before that.
+fn changed_since(conn: &Connection, since: Since, newest: i64) -> Result<ChangedSince, CoreError> {
     let Since {
         event,
         thing,
@@ -494,11 +524,16 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
         Field::Teams => json!(teams_in_words(conn, &thing)?),
         _ => now(conn, &thing, field)?,
     };
-    let (by, at) = who_changed(conn, [event, at], &thing, field)?;
+    let (by, at) = who_changed(conn, [event, newest], &thing, field)?;
     let words = |value| value_words(conn, field, value);
     let also = match field {
         // Nobody has put another one on or taken one off, so it is about their groups.
         Field::Labels if by.is_none() => Some(format!("{ONLY_THE_LAST} would be on.")),
+        // The same name on both sides: only when each check was tells them apart.
+        Field::CheckedBy if was == back && !was.is_null() => {
+            let times = checks_around(conn, &thing, newest)?;
+            Some(both_checks(times, &TimeZone::system()))
+        }
         _ => losing_words(&was),
     };
     Ok(ChangedSince {
@@ -513,15 +548,57 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
     })
 }
 
+/// When a fact was checked: as it was before this step, and as it is again now. `newest` is the
+/// newest event from before the step. An older check can have no time, and then there is none here.
+fn checks_around(
+    conn: &Connection,
+    fact: &Thing,
+    newest: i64,
+) -> Result<[Option<Ms>; 2], CoreError> {
+    let sql = "SELECT before ->> 'checked_at' FROM events
+               WHERE id > ?1 AND kind = 'brain.checked_by' AND after ->> 'brain' = ?2
+               ORDER BY id LIMIT 1";
+    let was: Option<Option<Ms>> = conn
+        .query_row(sql, [newest, fact.id], |r| r.get(0))
+        .optional()?;
+    Ok([was.flatten(), fact.column(conn, "checked_at")?.as_i64()])
+}
+
+/// Says when both checks were, for whoever has to pick one of two with the same name. By the
+/// calendar and never "today", because the mark of the question has these words in it.
+fn both_checks([now, back]: [Option<Ms>; 2], zone: &TimeZone) -> String {
+    let zoned = |at: Ms| {
+        let at = Timestamp::from_millisecond(at).ok()?;
+        Some(at.to_zoned_datetime(zone.clone()))
+    };
+    let at = [now, back].map(|at| at.and_then(zoned));
+    // The day is enough, unless both were on the same one.
+    let forms = ["%-d %B %Y", "%-d %B %Y at %H:%M", "%-d %B %Y at %H:%M:%S"];
+    let said = |form| {
+        at.each_ref()
+            .map(|at| at.as_ref().map(|at| at.strftime(form).to_string()))
+    };
+    let differ = forms.into_iter().map(said).find(|[now, back]| now != back);
+    let [now, back] = differ.unwrap_or_else(|| said(forms[2]));
+    let was =
+        |at: Option<String>| at.map_or("has no known date".into(), |at| format!("is from {at}"));
+    format!(
+        "The check there now {}. The one that would come back {}.",
+        was(now),
+        was(back)
+    )
+}
+
 /// A short mark of what somebody is asked about, so that a yes says what it is a yes to: this
 /// list, before this step is taken back. `step` is the first event of that step, because two
 /// steps can lead to the same list.
 ///
 /// The order of the list says nothing, and neither does the time of a change, because the same
-/// question can be asked twice. Two times do count. When a claim began: the same agent can have
-/// the issue again by now, and that is another claim than the one that was shown. And when a
-/// long text was changed: only its beginning is shown, and whoever changed the rest once more
-/// did that at another time.
+/// question can be asked twice. Three times do count. When a claim began: the same agent can have
+/// the issue again by now, and that is another claim than the one that was shown. When a long
+/// text was changed: only its beginning is shown, and whoever changed the rest once more did that
+/// at another time. And when a fact was checked: the same person can have checked it again since,
+/// which moves only its day.
 ///
 /// Where an issue stands by now is shown and isn't part of the mark. Where it would go is.
 fn mark_of(over: &[ChangedSince], step: Option<i64>, join: Option<String>) -> String {
@@ -537,7 +614,7 @@ fn mark_of(over: &[ChangedSince], step: Option<i64>, join: Option<String>) -> St
             also,
         } = one;
         let is_cut = now.as_deref().is_some_and(|now| now.ends_with('…'));
-        let at = at.filter(|_| is_cut || is_a_claim(one));
+        let at = at.filter(|_| is_cut || is_a_claim(one) || *field == Some(Field::CheckedBy));
         // Where an issue stands is said by its neighbour, which can go elsewhere at any time.
         // Nothing of that is lost when it goes back.
         let now = now.as_ref().filter(|_| *field != Some(Field::Order));
@@ -877,3 +954,7 @@ impl Told {
         Ok(said.join(" "))
     }
 }
+
+#[cfg(test)]
+#[path = "undo_tests.rs"]
+mod undo_tests;

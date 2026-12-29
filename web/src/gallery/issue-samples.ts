@@ -73,7 +73,7 @@ const shown = (by: string, at: number, id: number, name: string): Partial<DoneMe
 
 let event = 0
 const did = (at: number, by: string, what: string, before: string | null = null, after: string | null = null, outside = false): HistoryLine => ({
-  event: ++event, at, by, issue: null, what, before, after, can_undo: false, outside, step: null, together: 0, undone: false, undone_by: null, why_not: null, imported: false,
+  event: ++event, at, by, by_person: false, issue: null, what, before, after, can_undo: false, outside, step: null, together: 0, undone: false, undone_by: null, why_not: null, imported: false,
 })
 
 const plain: IssueView = {

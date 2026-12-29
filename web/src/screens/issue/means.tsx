@@ -48,7 +48,13 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
   const { did, isMine } = useOwnDoing(writing)
   const list = useNextLine(isMine)
   const adds = useRef<HTMLButtonElement>(null)
-  const then = issue.owner_accepts ? '. Then you check it.' : issue.proof_level === 'agent' ? '. Then another agent checks it.' : ''
+  const then = issue.owner_accepts
+    ? '. Then you check it.'
+    : issue.proof_level === 'agent'
+      ? issue.own_checks
+        ? '. Then an agent checks it.'
+        : '. Then another agent checks it.'
+      : ''
 
   // Each new line has a place of its own until the server has it. So one can be on its way,
   // or refused, while the next one is written, and none of them is lost.

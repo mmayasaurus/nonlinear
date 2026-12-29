@@ -207,7 +207,10 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
   )
   if (isOver) return alone(empty, 'Nobody has it', 'It is over', 'To work on it again, give it another status first.')
   if (kind === 'needs_check') {
-    return alone(empty, 'Nobody has it', 'It waits for a check', 'An agent that didn’t work on it finds it when it asks what it could do.', undefined, why)
+    const who = issue.own_checks
+      ? 'An agent finds it when it asks what it could do. That can be the one that worked on it.'
+      : 'An agent that didn’t work on it finds it when it asks what it could do.'
+    return alone(empty, 'Nobody has it', 'It waits for a check', who, undefined, why)
   }
   return alone(empty, 'Nobody has it', 'An agent can claim it', 'Agents find it when they ask what they could do. Only one of them can have it.', give || undefined, why)
 }

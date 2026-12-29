@@ -25,7 +25,7 @@ fn ask(b: &Bench, agent: &Agent, issue: &str, question: &str) -> i64 {
 
 /// A bench with one issue, TST-1, and two agents on shift.
 fn two() -> (Bench, Agent, Agent) {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.issue("one");
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
     (b, a, z)

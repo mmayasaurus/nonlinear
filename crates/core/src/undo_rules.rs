@@ -378,6 +378,9 @@ impl Verdict {
             // A deciding verdict moved the issue on and still stands.
             let way = match (op.as_deref(), kind.as_str()) {
                 (Some("undo"), "check.wait") => Way::Verdict,
+                (Some("undo"), "comment.trash" | "comment.put_back") if of_a_check(conn, step)? => {
+                    Way::Verdict
+                }
                 (Some("check"), "comment.add") => Way::None,
                 (Some("check"), "check.pass") if row.get(10)? => Way::Verdict,
                 _ if along => Way::None,
@@ -397,17 +400,9 @@ impl Verdict {
                 }
             });
             let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
-            // Undoing a check can leave only a change to its comment.
-            let comment = op.as_deref() == Some("undo")
-                && matches!(kind.as_str(), "comment.trash" | "comment.put_back");
-            if (way == Way::Verdict || comment)
+            if way == Way::Verdict
                 && let Some(issue) = issue
                 && !is_there(conn, issue)?
-                && conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM events WHERE id = ?1 AND op = 'check')",
-                    [original_step(conn, step)?],
-                    |r| r.get::<_, bool>(0),
-                )?
             {
                 check_in_trash = Some(why_hidden(conn, issue, &issue_name(conn, issue)?)?);
             }
@@ -553,6 +548,15 @@ fn undone_by(conn: &Connection, step: i64) -> Result<(i64, Option<String>), Core
         by = if by.is_none() { Some(actor) } else { None };
     }
     Ok((at, by))
+}
+
+/// Whether a step belongs to the undo chain of a check.
+fn of_a_check(conn: &Connection, step: i64) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM events WHERE id = ?1 AND op = 'check')",
+        [original_step(conn, step)?],
+        |r| r.get(0),
+    )?)
 }
 
 /// Follow an undo back to the decision it belongs to. UNION stops even on a loop.
