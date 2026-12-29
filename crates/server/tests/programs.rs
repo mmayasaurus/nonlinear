@@ -193,6 +193,35 @@ fn a_program_that_hangs_ends_with_the_server() {
 }
 
 #[test]
+fn claude_looks_for_profiles_where_there_are_none() {
+    let s = server(|_| ());
+    let seen = s.dir.path().join("profiles");
+    let note = format!(
+        r#"echo "$* [$ANTHROPIC_CONFIG_DIR][${{ANTHROPIC_PROFILE+set}}][${{ANTHROPIC_FEDERATION_RULE_ID+set}}]" >> '{}'"#,
+        seen.display()
+    );
+    program_with(
+        &s,
+        "claude",
+        &format!("{note}; echo 1.2.3"),
+        &format!("{note}; {PLAN}"),
+    );
+    add(&s, "Second", "claude", false);
+    accounts(&s);
+    let notes = fs::read_to_string(seen).unwrap();
+    let mut lines: Vec<_> = notes.lines().collect();
+    lines.sort_unstable();
+    assert_eq!(
+        lines,
+        [
+            "--version [/var/empty][][]",
+            "auth status [/var/empty][][]",
+            "auth status [/var/empty][][]",
+        ]
+    );
+}
+
+#[test]
 fn an_account_with_a_folder_gets_it_and_nothing_that_goes_before_it() {
     let s = server(|_| ());
     let seen = s.dir.path().join("seen");
@@ -244,7 +273,8 @@ fn an_account_with_a_folder_gets_it_and_nothing_that_goes_before_it() {
         assert!(!own.iter().any(|name| before.contains(&name.as_str())));
         // A key of the owner's shell would give another answer than the agent's program.
         for paid in nonlinear_wire::paid() {
-            assert!(!own.iter().any(|name| name == paid), "{paid}");
+            let hidden = is == AiProgram::Claude && paid == "ANTHROPIC_CONFIG_DIR";
+            assert_eq!(own.iter().any(|name| name == paid), hidden, "{paid}");
         }
         let about = fs::metadata(places(s.dir.path()).accounts.join(folder)).unwrap();
         assert_eq!(about.permissions().mode() & 0o777, 0o700);

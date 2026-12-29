@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
     ACCOUNTS_FOLDER, AiProgram, FolderId, Op, PAID, Place, RunsOn, SettingsOf, before_the_folder,
-    is_readable_line, paid, quoted,
+    is_readable_line, paid, quoted, take_out_paid,
 };
 use uuid::Uuid;
 
@@ -69,8 +69,8 @@ pub(crate) fn help() -> String {
          The exit code is the program's own. If it can't be started: 127 it isn't there,\n\
          126 it can't be run, 2 you are retired or already at work in another run,\n\
          1 anything else.\n\n\
-         So that nobody pays by accident, these variables are taken out of the program's\n\
-         environment. It uses the sign-in of the plan instead. To keep one: --keep-env NAME\n",
+         So that nobody pays by accident, the program starts without the values of these\n\
+         variables. To keep one: --keep-env NAME\n",
     );
     for (whose, names) in PAID {
         text.push_str(&format!("  For {whose}:\n"));
@@ -78,7 +78,12 @@ pub(crate) fn help() -> String {
             text.push_str(&format!("    {name}\n"));
         }
     }
-    text.push_str("An agent on an account with a folder of its own doesn't get these either:\n");
+    text.push_str(
+        "Claude Code looks in an empty folder for Anthropic profiles. That also hides a\n\
+         Console sign-in without a key. To use your profiles, even in the usual folder,\n\
+         add --keep-env ANTHROPIC_CONFIG_DIR before --. Each request can cost money.\n\n\
+         An agent on an account with a folder of its own doesn't get these either:\n",
+    );
     for (whose, name) in goes_before() {
         text.push_str(&format!("  For {whose}:\n    {name}\n"));
     }
@@ -318,8 +323,12 @@ impl Run<'_> {
                 None => command.env_remove(name),
             };
         }
-        for name in paid().filter(|name| !self.keep_env.iter().any(|kept| kept == name)) {
-            command.env_remove(name);
+        let started = AiProgram::from_command(&place.program);
+        if take_out_paid(&mut command, started, self.keep_env) {
+            self.say(
+                "Claude Code won't see saved Anthropic profiles. To use one, add --keep-env \
+                 ANTHROPIC_CONFIG_DIR before --. Each request can cost money.",
+            );
         }
         // Some programs read whatever is open there to its end, which may never come.
         if !self.stdin && !io::stdin().is_terminal() {

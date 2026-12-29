@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use nix::unistd::{Uid, User};
 use nonlinear_core::Account;
-use nonlinear_wire::{ACCOUNTS_FOLDER, AiProgram, SignedIn, before_the_folder, paid};
+use nonlinear_wire::{ACCOUNTS_FOLDER, AiProgram, SignedIn, before_the_folder, take_out_paid};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 use serde::Deserialize;
@@ -391,16 +391,9 @@ pub(crate) fn sign_out(
     }
     let path = places.find(command_of(program).0);
     let path = path.ok_or_else(|| format!("Nonlinear didn't find {name} on this Mac."))?;
-    let start = |words: &[&str]| {
-        let mut command = starts(places, &path, words, program, Some(folder));
-        if program == AiProgram::Claude {
-            // A sign-in at the Console without a key is outside of the account's folder, for all
-            // accounts together, and `claude auth logout` would end that too (`authentication`,
-            // "Sign in without an API key"). So it gets to look for one where there is none.
-            command.env("ANTHROPIC_CONFIG_DIR", folder.join("no-profiles"));
-        }
-        command
-    };
+    // As for a run, hide the shared profiles. Otherwise signing out here could also
+    // end a Console sign-in without a key outside this account's folder.
+    let start = |words: &[&str]| starts(places, &path, words, program, Some(folder));
     let silent = |why| match why {
         NoAnswer::NotStarted => format!("{name} is there but can't be started."),
         NoAnswer::Silent => format!("{name} didn't answer in time."),
@@ -432,9 +425,7 @@ pub(crate) fn starts(
     let mut command = Command::new(path);
     // Not the folder that the server happens to be in: a project can bring settings along.
     command.args(words).current_dir("/");
-    for name in paid() {
-        command.env_remove(name);
-    }
+    take_out_paid(&mut command, Some(program), &[]);
     command.env("HOME", &places.home);
     for one in AiProgram::ALL {
         let own = folder.filter(|_| one == program);

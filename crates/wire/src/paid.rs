@@ -2,6 +2,8 @@
 //! environment first: `non run` for an agent, and the server when it only asks a program
 //! how it is signed in.
 
+use std::process::Command;
+
 use crate::AiProgram;
 
 /// Keys that are paid for by use, and what else goes before the sign-in of the owner's
@@ -60,9 +62,8 @@ pub const PAID: [(&str, &[&str]); 3] = [
 /// refresh token, `claude auth login` signs in to the account which that is from. For Codex:
 /// learn.chatgpt.com/docs/config-file/environment-variables. That page doesn't say what goes
 /// first, but its source does (`load_auth` in `codex-rs/login/src/auth/manager.rs`).
-/// What else those pages name in the environment is in `PAID`. A program can also have something
-/// outside of it that goes first, such as a profile or an organization's gateway, and nobody
-/// takes that out.
+/// `take_out_paid` also hides Anthropic profiles. A program can have something else that
+/// goes first, such as an organization's gateway in its settings. That stays.
 pub fn before_the_folder(program: AiProgram) -> &'static [&'static str] {
     match program {
         AiProgram::Claude => &["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN"],
@@ -74,4 +75,22 @@ pub fn before_the_folder(program: AiProgram) -> &'static [&'static str] {
 /// The names of all variables in `PAID`.
 pub fn paid() -> impl Iterator<Item = &'static str> {
     PAID.iter().flat_map(|(_, names)| names.iter().copied())
+}
+
+/// Takes out what can cost money by use. Says whether Anthropic profiles were hidden.
+/// Only `non run --keep-env` names anything to keep.
+pub fn take_out_paid(command: &mut Command, program: Option<AiProgram>, keep: &[String]) -> bool {
+    let mut hidden = false;
+    for name in paid().filter(|name| !keep.iter().any(|kept| kept == name)) {
+        if program == Some(AiProgram::Claude) && name == "ANTHROPIC_CONFIG_DIR" {
+            // Without this name Claude Code looks in the usual folder. A federated profile
+            // goes before the plan, and another can take over when the sign-in ends.
+            // Nobody running it can put a profile in the Mac's empty folder by mistake.
+            command.env(name, "/var/empty");
+            hidden = true;
+        } else {
+            command.env_remove(name);
+        }
+    }
+    hidden
 }
