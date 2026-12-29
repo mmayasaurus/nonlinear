@@ -62,6 +62,8 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   /** The one that was moved last, to say where it stands now. */
   const [moved, setMoved] = useState<{ chat: number; isClosed: boolean } | null>(null)
   const { leadTo, leadFromTop, leadIfLost, leadToPage, isLeading } = useLeadsTo()
+  /** The chat that has the focus, and whether somebody writes there. */
+  const inside = useRef<{ chat: number; writes: boolean } | null>(null)
 
   const rows = useMemo(() => new Map(list.chats.map((chat) => [chat.id, chat])), [list.chats])
   const known = useMemo(() => new Set(rows.keys()), [rows])
@@ -92,7 +94,12 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   const drop = (chat: number, lands: Lands) => {
     if (lands.at === 'float') act(chat, floatAt(chat, lands.box))
     else if (lands.at === 'tabs') goesAway(chat, putAway(chat), false)
-    else if (lands.target.fits) act(chat, putAt(chat, lands.target))
+    else if (lands.target.fits) {
+      act(chat, putAt(chat, lands.target))
+      // Whoever was writing in the one that makes room goes on in this one.
+      const written = inside.current?.chat
+      if (lands.target.side === 'instead' && written !== undefined && lands.target.of.includes(written)) leadTo(chat)
+    }
   }
   const { carried, begin } = useCarry({ view: still, room, places: () => places.box, tabs, onDrop: drop })
   // One that floats goes along with the pointer, and is kept once it is let go.
@@ -119,10 +126,8 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   const around: Around = { view, room: least, nameOf, act, away: goesAway, goTo: (chat) => { setUsed(staying(still, [chat])); leadTo(chat) }, onOwnWindow: ownWindow, off }
   useImperativeHandle(ref, () => ({ commands: () => (now === null ? undefined : onChat(now, around)) }))
 
-  /** The chat that has the focus, and whether somebody writes there. If it goes away with it, to
-      the trash or in another window, what is typed on goes nowhere. What is done here with a chat's
-      place leads the keyboard somewhere by itself. */
-  const inside = useRef<{ chat: number; writes: boolean } | null>(null)
+  // If the chat goes away with the keyboard in it, to the trash or in another window, what is typed
+  // on goes nowhere. What is done here with a chat's place leads the keyboard somewhere by itself.
   const held = useRef<() => void>(undefined)
   useLayoutEffect(() => {
     const has = inside.current

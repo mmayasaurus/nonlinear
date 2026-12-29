@@ -372,7 +372,7 @@ test('⇧⌘Enter: one that floats floats again after it filled the page, and on
   await open(page, 'many/runs,second/letter')
   await line(page, RUNS).focus()
   await arrange(page, 'Float over the others')
-  /** Whether it is where the page says that it floats. The line around it takes 1.5 pixels at each side. */
+  /** Whether it is where the page says that it floats. The line around it takes a pixel at each side. */
   const floats = async (what: string) => {
     const all = await page.locator('.chats-places').boundingBox()
     const [one] = ((await kept(page)) as { floats: { left: number; top: number; width: number; height: number }[] }).floats
@@ -496,6 +496,7 @@ test('Tab comes through all chats that float and out again, both ways, and the o
   for (const [key, order] of [['Tab', [RUNS, ...FLOATING]], ['Shift+Tab', [...FLOATING].reverse().concat(RUNS as never)]] as const) {
     await page.getByRole('button', { name: 'New chat', exact: true }).focus()
     const passed: string[] = []
+    let isOut = false
     // It ends at the button where it began.
     for (let i = 0; i < 120; i++) {
       await page.keyboard.press(key)
@@ -503,7 +504,8 @@ test('Tab comes through all chats that float and out again, both ways, and the o
         const has = document.activeElement
         return { name: has?.closest('[aria-label^="Chat: "]')?.getAttribute('aria-label')?.replace('Chat: ', '') ?? '', isBack: has?.textContent === 'New chat' }
       })
-      if (at.isBack) break
+      isOut = at.isBack
+      if (isOut) break
       if (at.name !== '' && at.name !== passed.at(-1)) {
         passed.push(at.name)
         if (at.name === RUNS) continue
@@ -516,6 +518,7 @@ test('Tab comes through all chats that float and out again, both ways, and the o
       }
     }
     expect(passed, key).toEqual(order)
+    expect(isOut, `${key} comes out again`).toBe(true)
   }
   expect([...said, ...more]).toEqual([])
 })
@@ -554,52 +557,74 @@ test('a floating chat that comes to the front changes nothing in any of them, no
   await isAll('one was moved')
 })
 
-test('on a sharp screen a floating chat is as wide while it is used as it is otherwise', async ({ browser }) => {
-  // Only there half a pixel of a line can be drawn.
-  const page = await browser.newPage({ deviceScaleFactor: 2 })
-  await openFloating(page)
-  const width = () => chat(page, SECOND).evaluate((one) => one.getBoundingClientRect().width)
-  const ring = () => chat(page, SECOND).evaluate((one) => getComputedStyle(one.closest('[data-floats]') ?? one).borderTopWidth)
-  await line(page, SECOND).focus()
-  await expect.poll(ring).toBe('1.5px')
-  const used = await width()
-  await line(page, LETTER).focus()
-  await expect.poll(ring).toBe('1px')
-  expect(await width()).toBe(used)
-  await page.close()
-})
+for (const scale of [1, 2]) {
+  test(`a floating chat is as wide while it is used as it is otherwise, with ${String(scale)} dots for a pixel`, async ({ browser }) => {
+    const page = await browser.newPage({ deviceScaleFactor: scale })
+    await openFloating(page)
+    const inside = () => chat(page, SECOND).evaluate((one) => { const { left, top, width, height } = one.getBoundingClientRect(); return [left, top, width, height] })
+    await line(page, SECOND).focus()
+    await expect(page.locator('[data-floats][data-now]')).toHaveCount(1)
+    await expect(chat(page, SECOND).locator('xpath=ancestor::*[@data-stand]')).toHaveAttribute('data-now', 'true')
+    const used = await inside()
+    await line(page, LETTER).focus()
+    await expect(chat(page, SECOND).locator('xpath=ancestor::*[@data-stand]')).not.toHaveAttribute('data-now')
+    expect(await inside()).toEqual(used)
+    await page.close()
+  })
+}
 
-test('with a chat that floats the keyboard is still led to where one goes', async ({ page }) => {
+/** Three chats, one of them floating, and one more in the tabs. */
+async function openWithOneFloating(page: Page) {
   await page.setViewportSize(BIG)
-  const begin = async () => {
-    await open(page, 'many/runs,second,yarn/letter')
-    await line(page, YARN).focus()
-    await arrange(page, 'Float over the others')
-    await stands(page, [YARN], ({ height }) => height > 0 && height < 500, 'it floats')
-  }
-  await begin()
+  await open(page, 'many/runs,second,yarn/letter')
+  await line(page, YARN).focus()
+  await arrange(page, 'Float over the others')
+  await stands(page, [YARN], ({ height }) => height > 0 && height < 500, 'it floats')
+}
+
+test('with a chat that floats, “Next chat”, a tab and “New chat” still lead to where one goes', async ({ page }) => {
+  await openWithOneFloating(page)
   await arrange(page, 'Next chat')
-  await expect(line(page, RUNS)).toBeFocused()
+  await expect.soft(line(page, RUNS)).toBeFocused()
   await tab(page, YARN).focus()
   await page.keyboard.press('Enter')
-  await expect(line(page, YARN)).toBeFocused()
+  await expect.soft(line(page, YARN)).toBeFocused()
   // One that was only a tab.
   await tab(page, LETTER).focus()
   await page.keyboard.press('Enter')
-  await expect(line(page, LETTER)).toBeFocused()
+  await expect.soft(line(page, LETTER)).toBeFocused()
 
-  await begin()
+  await openWithOneFloating(page)
   await page.getByRole('button', { name: 'New chat', exact: true }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('searchbox', { name: 'Which model?' })).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(line(page, 'New chat')).toBeFocused()
+  await expect.soft(line(page, 'New chat')).toBeFocused()
+})
 
-  await begin()
-  await line(page, SECOND).focus()
+test('with a chat that floats, whoever puts one away or closes it goes on in another one', async ({ page }) => {
+  const isInALine = () => page.evaluate(() => document.activeElement?.matches('.chat-write textarea'))
+  await openWithOneFloating(page)
   await chat(page, SECOND).getByRole('button', { name: 'Put away, it stays in the tabs' }).press('Enter')
   await expect(chat(page, SECOND)).toBeHidden()
-  await expect.poll(() => page.evaluate(() => document.activeElement?.matches('.chat-write textarea'))).toBe(true)
+  await expect.soft.poll(isInALine, { message: 'after one was put away' }).toBe(true)
+  // By the cross of its tab, while somebody writes in it.
+  await openWithOneFloating(page)
+  await line(page, SECOND).focus()
+  await tab(page, SECOND).locator('.chat-tab-close').click()
+  await expect(tab(page, SECOND)).toHaveCount(0)
+  await expect.soft.poll(isInALine, { message: 'after its tab was closed' }).toBe(true)
+})
+
+test('whoever drops a chat on the one in which they write goes on in the one they dropped', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second')
+  await line(page, SECOND).focus()
+  await carry(page, head(page, RUNS), chat(page, SECOND), { x: 0.5, y: 0.5 })
+  await expect(landing(page)).toContainText(`In the place of ${SECOND}`)
+  await page.mouse.up()
+  await expect(chat(page, SECOND)).toBeHidden()
+  await expect(line(page, RUNS)).toBeFocused()
 })
 
 test('whoever moves the chat in which they were writing can still take back their words', async ({ page }) => {

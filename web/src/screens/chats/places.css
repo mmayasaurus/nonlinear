@@ -117,8 +117,6 @@
       opacity: 0.55;
     }
     &[data-floats] {
-      /* As much as the line of the one that is used takes, or its words would break elsewhere. */
-      padding: 0.5px;
       border: 1px solid var(--line);
       border-radius: 12px;
       background: var(--panel);
@@ -129,9 +127,20 @@
         box-shadow: none;
       }
     }
+    /* The line gets thicker over the chat, and takes no more room. Else it would be narrower while it
+       is used, and its words would break elsewhere. */
     &[data-floats][data-now] {
-      padding: 0;
-      border: 1.5px solid var(--acc);
+      border-color: var(--acc);
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        border: 0.5px solid var(--acc);
+        border-radius: 11px;
+        pointer-events: none;
+      }
     }
     &[data-floats][data-carried] {
       opacity: 1;
