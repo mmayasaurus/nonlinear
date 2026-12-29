@@ -74,8 +74,8 @@ interface Place {
 let last: Place | undefined
 let under = NOTHING
 /** When something came to lie under the pointer, and where the pointer was then. Without a
-    place it counts everywhere. */
-let came: { at: number; place: Place | undefined } | undefined
+    place it counts everywhere. `what` is what came, if anything says so. */
+let came: { at: number; place: Place | undefined; what?: Under } | undefined
 /** One turn of the wheel. All that is known of it is in here, and goes with it. */
 interface Turn {
   /** When the page last heard of the wheel, or of what it rolls. */
@@ -240,11 +240,20 @@ function see(now: Under) {
   if (line && line !== one) watching.observe(line, { attributes: true, attributeFilter: ['data-key'] })
 }
 
+/** The wheel brought this. So what came up before that has gone by. */
+function seeByWheel(now: Under) {
+  if (now.one && came?.what && !isSame(now, came.what)) came = undefined
+  see(now)
+}
+
 function comeUp(now: Under, place = last) {
-  const isByHand = hasLain(now)
+  if (hasLain(now)) {
+    seeByWheel(now)
+    return
+  }
   see(now)
   // Nothing that takes a press: then there is nothing to hold back either.
-  if (now.one && !isByHand) came = { at: performance.now(), place }
+  if (now.one) came = { at: performance.now(), place, what: now }
 }
 
 /** The pointer says where it is, and over what. */
@@ -262,7 +271,7 @@ function onPointer(event: PointerEvent) {
     return
   }
   // Whoever turns the wheel moves the page under the pointer by hand, and looks at it.
-  if (isByWheel()) see(now)
+  if (isByWheel()) seeByWheel(now)
   // WebKit says by itself that something else lies there now.
   else if (!hasMoved) comeUp(now)
   // A hand is never quite still. Either the pointer went over an edge by a little, or what

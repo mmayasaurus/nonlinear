@@ -638,7 +638,9 @@ test.describe('after the wheel over a long list', () => {
   /** Turns the real wheel over a list, with a pointer that rests there, until the list has come to
       its end and has been drawn. Says where the pointer is, and which line lies there now. */
   async function roll(page: Page, line: string, box: string, by: number) {
-    const at = await pointAt(page, page.locator(line).nth(3))
+    return turnOver(page, box, by, await pointAt(page, page.locator(line).nth(3)))
+  }
+  async function turnOver(page: Page, box: string, by: number, at: Place) {
     const index = await page.locator(box).evaluateAll((all, { x, y }) => all.findIndex((one) => one.contains(document.elementFromPoint(x, y))), at)
     const list = page.locator(box).nth(index)
     const before = await lineAt(list, at)
@@ -649,14 +651,15 @@ test.describe('after the wheel over a long list', () => {
     await page.mouse.wheel(0, by)
     await ends
     await page.clock.runFor(50)
-    const now = await lineAt(list, at)
-    expect(['', before]).not.toContain(now)
-    return { ...at, line: now, list }
+    return { ...at, line: await lineAt(list, at), list, before }
   }
-  /** The lines take the pointer again, and WebKit knows which one lies there. */
+  /** The lines take the pointer again. */
+  const takesPresses = (page: Page) => page.clock.runFor(400)
+  /** Mostly WebKit says a moment later which line lies there, and sometimes only right before the
+      press. The clock of the page stands still meanwhile, so nothing depends on how long it takes. */
   async function takesAgain(page: Page, list: Locator, at: Place) {
-    await page.clock.runFor(400)
-    await expect(list.locator(`[data-key="${await lineAt(list, at)}"]:hover`)).toHaveCount(1)
+    await takesPresses(page)
+    await list.locator(`[data-key="${await lineAt(list, at)}"]:hover`).waitFor({ timeout: 1000 }).catch(() => undefined)
   }
   const opened = (page: Page) => page.evaluate(() => window.gallery.opened)
   const takesAway = (page: Page, issue: string) =>
@@ -664,11 +667,13 @@ test.describe('after the wheel over a long list', () => {
 
   for (const [name, look, line, box] of lists) {
     // By the longer way nearly every line that is drawn shows another issue, also the one under the pointer.
-    for (const by of [360, 4000]) {
-      test(`${name}, ${String(by)} pixels: what it brought takes the first press`, async ({ page }) => {
+    for (const [by, when] of [[360, 'a moment later'], [360, 'at once'], [4000, 'a moment later']] as const) {
+      test(`${name}, ${String(by)} pixels: what it brought takes the first press, ${when}`, async ({ page }) => {
         const said = await openStill(page, look)
         const rest = await roll(page, line, box, by)
-        await takesAgain(page, rest.list, rest)
+        expect(['', rest.before]).not.toContain(rest.line)
+        if (when === 'at once') await takesPresses(page)
+        else await takesAgain(page, rest.list, rest)
         await press(page)
         await expect.poll(() => opened(page)).toEqual([rest.line])
         expect(heldIn(said)).toEqual([])
@@ -708,6 +713,30 @@ test.describe('after the wheel over a long list', () => {
     }
   }
 
+  // Something came up under the pointer, and right after that somebody turned the wheel.
+  for (const [by, takes] of [[360, true], [3, false]] as const) {
+    test(`after a line that came up by itself, ${takes ? 'the one that the wheel brought takes the first press' : 'a turn that leaves it there changes nothing'}`, async ({ page }) => {
+      const [, look, line, box] = lists[0]
+      const said = await openStill(page, look)
+      const at = await pointAt(page, page.locator(line).nth(3))
+      const list = page.locator(box).first()
+      const first = await lineAt(list, at)
+      expect(first).not.toBe('')
+      await takesAway(page, first)
+      await expect.poll(async () => { await page.clock.runFor(16); return lineAt(list, at) }).not.toBe(first)
+      const came = await lineAt(list, at)
+      await expect(page.locator(`[data-key="${came}"]:hover`)).toHaveCount(1)
+      const rest = await turnOver(page, box, by, at)
+      if (takes) expect(['', came]).not.toContain(rest.line)
+      else expect(rest.line).toBe(came)
+      await takesPresses(page)
+      await press(page)
+      await page.clock.runFor(100)
+      expect(await opened(page)).toEqual(takes ? [rest.line] : [])
+      expect(heldIn(said)).toHaveLength(takes ? 0 : 1)
+    })
+  }
+
   test('what the wheel brought takes no press at first if an agent takes it away and brings it back', async ({ page }) => {
     const [, look, line, box] = lists[0]
     const said = await openStill(page, look)
@@ -733,19 +762,26 @@ test.describe('after the wheel over a long list', () => {
   // it says nothing at all before the press, as on a Mac that is too busy.
   test('a list in a window: what the wheel brought takes the first press, also if nothing said so before', async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 640 })
+    // Before the page itself listens.
+    await page.addInitScript(() => {
+      for (const kind of ['pointerover', 'pointermove']) {
+        window.addEventListener(kind, (event) => {
+          if (document.body.dataset['quiet'] !== undefined) event.stopImmediatePropagation()
+        }, true)
+      }
+    })
     const said = await openStill(page)
     await enter(page, 'Find or do something')
     const menu = page.getByRole('dialog', { name: 'Command menu' })
     await expect(menu).toBeVisible()
     await page.clock.runFor(150)
-    await page.evaluate(() => {
-      for (const kind of ['pointerover', 'pointerout']) document.addEventListener(kind, (event) => { event.stopImmediatePropagation() }, true)
-    })
-    const rest = await roll(page, '[role=dialog] [role=menuitem]', '[role=dialog] .pop-lines', 102)
+    const at = await pointAt(page, menu.getByRole('menuitem').nth(3))
+    await page.evaluate(() => { document.body.dataset['quiet'] = '' })
+    const rest = await turnOver(page, '[role=dialog] .pop-lines', 102, at)
+    expect(['', rest.before]).not.toContain(rest.line)
     await page.clock.runFor(400)
     await press(page)
     await expect(page.getByText(/^It would do this|^This would open/)).toHaveCount(1)
-    expect(rest.line).not.toBe('')
     expect(heldIn(said)).toEqual([])
   })
 })
