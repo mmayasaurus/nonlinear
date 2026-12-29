@@ -16,12 +16,14 @@ import { Presses } from './presses.tsx'
 import { OneScreen, screens, WaitingList } from './screens-waiting.tsx'
 import { SettingsSideGallery } from './settings-side.tsx'
 import { Shared } from './shared.tsx'
+import { TablePage } from './table.tsx'
 import { Screens as UsageAndFiles } from './usage.tsx'
 
 /** Everything that the gallery can show alone, by its name: `gallery.html?only=crew`. This is the
     one list of them. Whoever adds a page adds its name here. */
 export const pages: Readonly<Record<string, { about: string; show: () => ReactNode }>> = {
   issues: { about: 'All issues: the list and the board', show: () => <Issues /> },
+  table: { about: 'All issues: the table, with fields of the owner’s own', show: () => <TablePage /> },
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
   settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },

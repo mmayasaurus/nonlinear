@@ -1,0 +1,509 @@
+import { createContext, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react'
+import type { ColumnSize, TableState } from 'react-stately/useTableState'
+import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableHeader, TableStateContext } from 'react-aria-components/Table'
+import { TableLayout, Virtualizer } from 'react-aria-components/Virtualizer'
+import { Icon } from '../../icons/icon.tsx'
+import { IconButton } from '../../parts/button.tsx'
+import { Keys } from '../../parts/keys.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Tick } from '../../parts/tick.tsx'
+import { toast } from '../../parts/toast.tsx'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { ShownIssues } from '../issues/another.ts'
+import type { Group } from '../issues/arrange.ts'
+import { GroupHead } from '../issues/list.tsx'
+import { Look } from '../issues/row.tsx'
+import { useRows } from '../issues/rows.ts'
+import { groupHead, issues } from '../issues/words.tsx'
+import { inNumbers } from './cells.tsx'
+import { columnsShown, ID, TITLE, withWidth, type ShownColumn } from './columns.ts'
+import { Editor, Typed, useSaving } from './editors.tsx'
+import { cellNextTo, heldAt, inSentence, sortInAList, sortShown, sumOf, withoutSort, type At, type Way } from './order.ts'
+import { rowsOf } from './rows-of.ts'
+import type { OpenCell, TableProps } from './use-table.tsx'
+import './table.css'
+
+/** The column with the boxes to tick, and the one of the button for another field. */
+const TICK = 'tick'
+const ADD = 'add'
+const stays: readonly string[] = [TICK, ID, TITLE]
+/** In pixels, with the line below. The heads of groups are as high as the rows, so the place of
+    a row can be worked out without drawing it. */
+const heights = { wide: { rowHeight: 38, headingHeight: 36 }, narrow: { rowHeight: 35, headingHeight: 36 } }
+const LEAST = { title: 200, narrowTitle: 240, other: 56 }
+
+/** Which issue a row is stays in sight while the others scroll. React Aria has this for
+    subclasses, and says so only in its source. */
+class Layout<T> extends TableLayout<T> {
+  protected override isStickyColumn(node: { colIndex?: number | null; index: number; colSpan?: number | null }): boolean {
+    const key = this.collection.columns[node.colIndex ?? node.index]?.key
+    return (node.colSpan ?? 1) === 1 && stays.includes(String(key))
+  }
+}
+
+type Line = Group | IssueRow
+const isHead = (line: Line): line is Group => 'of' in line
+const isIssue = (line: Line): line is IssueRow => !('of' in line)
+
+interface Around {
+  open: OpenCell | null
+  onOpen: (id: string, column: string) => void
+  /** Saves what a cell says now and closes it. */
+  onSave: ReturnType<typeof useSaving>['save']
+  onDone: (way?: Way) => void
+  props: TableProps
+  isFolded: (id: string) => boolean
+  onFold: (id: string) => void
+  columns: readonly ShownColumn[]
+  off: string | undefined
+}
+const InTable = createContext<Around | null>(null)
+const useInTable = () => {
+  const its = use(InTable)
+  if (!its) throw new Error('This is a part of the table.')
+  return its
+}
+
+interface Props {
+  its: ShownIssues
+  props: TableProps
+  open: OpenCell | null
+  setOpen: (open: OpenCell | null) => void
+  atRef: RefObject<string>
+  onFolded: (folded: readonly string[]) => void
+}
+
+const cellKey = ({ row, column }: At) => (column === '' ? row : `${row}:${column}`)
+const findCell = (box: HTMLElement | null, at: At) => box?.querySelector<HTMLElement>(`[data-key="${CSS.escape(cellKey(at))}"]`) ?? null
+const isPlainKey = ({ metaKey, ctrlKey, altKey, shiftKey }: KeyboardEvent) => !metaKey && !ctrlKey && !altKey && !shiftKey
+
+/** Every issue is a row, and everything that it says a column. What can be changed is changed in
+    its cell. Only what is in sight is drawn, both ways. */
+export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props) {
+  const { groups, chosen, known, today, label, isNarrow, off, onOpen: onOpenIssue, returnTo } = its
+  const { table, onTable, view, onView, folded, fields, onAddField } = props
+  const box = useRef<HTMLDivElement>(null)
+  const hands = useRef<TableState<unknown>>(null)
+  const columns = useMemo(() => columnsShown(table.columns, fields, isNarrow), [table.columns, fields, isNarrow])
+  const openGroups = useMemo(() => groups.filter(({ id }) => !folded.includes(id)), [groups, folded])
+  const { around, list: { onAction, ...list } } = useRows({ ...its, groups: openGroups })
+  const lines = useMemo(
+    () => groups.flatMap((group): Line[] => {
+      const rows = folded.includes(group.id) ? [] : group.rows
+      return groups.length === 1 && group.of.by === 'nothing' ? group.rows : [group, ...rows]
+    }),
+    [groups, folded],
+  )
+  const heads = useMemo(() => lines.filter(isHead).map(({ id }) => id), [lines])
+  const rows = useMemo(() => lines.filter(isIssue), [lines])
+  const height = isNarrow ? heights.narrow : heights.wide
+
+  const find = (cell: At) => findCell(box.current, cell)
+  const go = (to: At) => {
+    const { selectionManager } = hands.current ?? {}
+    atRef.current = to.column
+    const there = findCell(box.current, to)
+    // It has the focus in a list that draws only what is in sight, so React Aria brings it there.
+    selectionManager?.setFocused(true)
+    selectionManager?.setFocusedKey(cellKey(to))
+    there?.focus()
+  }
+  const ids = () => ({ rows: rows.map(({ id }) => id), columns: columns.map(({ id }) => id) })
+  /** Closes the cell, and the row goes where it belongs now. `way`: the focus goes on from it. */
+  const done = (way?: Way) => {
+    if (!open) return
+    const from = { row: open.id, column: open.column }
+    const all = ids()
+    const cell = findCell(box.current, from)
+    // What was in it gives the focus back first, or nothing would have it for a moment.
+    if (document.activeElement && cell?.contains(document.activeElement)) cell.focus()
+    if (way) go(cellNextTo(from, way, all.rows, all.columns))
+    setOpen(null)
+  }
+  const { save, asks } = useSaving({ its, rows, columns, find })
+
+  const onOpen = (id: string, column: string) => {
+    const change = columns.find((one) => one.id === column)?.change
+    const row = rows.find((one) => one.id === id)
+    if (!change || !row) return
+    if (off !== undefined) {
+      toast({ text: off, icon: 'blocked' })
+      return
+    }
+    if (change.as === 'yes_no') save({ id, column }, (all) => change.edits(all, change.value(row) !== true), change.value(row) === true ? 'No' : 'Yes')
+    else setOpen({ id, column, held: heldAt(groups, id) })
+  }
+  const fold = (id: string) => {
+    onFolded(folded.includes(id) ? folded.filter((one) => one !== id) : [...folded, id])
+  }
+
+  // Its row or its column is gone, or nothing can be changed any more.
+  const openRow = open && rows.find(({ id }) => id === open.id)
+  const openColumn = open && columns.find(({ id }) => id === open.column)
+  if (open && (!openRow || !openColumn)) setOpen(null)
+
+  // What opened beside the table gives the focus back to its cell. Only then it goes on.
+  const goOn = useEffectEvent((target: EventTarget | null) => {
+    if (!open?.goes) return
+    const cell = findCell(box.current, { row: open.id, column: open.column })
+    if (target instanceof Node && cell?.contains(target)) done(open.goes)
+    else setOpen(null)
+  })
+  const goes = open?.goes
+  useEffect(() => {
+    if (!goes) return
+    const onFocus = ({ target }: Event) => {
+      queueMicrotask(() => {
+        goOn(target)
+      })
+    }
+    window.addEventListener('focusin', onFocus)
+    if (document.activeElement !== document.body) goOn(document.activeElement)
+    return () => {
+      window.removeEventListener('focusin', onFocus)
+    }
+  }, [goes])
+
+  const saidRef = useRef<HTMLParagraphElement>(null)
+  useInPlace({ box, say: (what) => { if (saidRef.current) saidRef.current.textContent = what }, lines, rows, groups, known, rowHeight: height.rowHeight, openId: open?.id })
+  const { widths, resizing } = useWidths({ columns, onWidth: (id, width) => { onTable({ ...table, columns: withWidth(columns, id, width) }) } })
+
+  const cellAt = (target: EventTarget | null): (At & { cell: HTMLElement }) | null => {
+    const cell = target instanceof Element ? target.closest<HTMLElement>('[data-column]') : null
+    const [row, column] = [cell?.closest<HTMLElement>('[data-issue]')?.dataset['issue'], cell?.dataset['column']]
+    return cell && row !== undefined && column !== undefined ? { cell, row, column } : null
+  }
+  /** A press here opens the cell, or belongs to what is open in it. The title opens the issue. */
+  const isForCell = (event: PointerEvent | MouseEvent) => {
+    const its = event.button === 0 && !event.metaKey && !event.shiftKey ? cellAt(event.target) : null
+    if (!its) return null
+    if (open?.id === its.row && open.column === its.column) return its
+    const change = columns.find(({ id }) => id === its.column)?.change
+    return change && change.as !== 'yes_no' && its.column !== TITLE ? its : null
+  }
+  const sort = sortShown(view.sortBy, table)
+  const onSort = (by: string, isDown: boolean) => {
+    const sortBy = sortInAList({ by, isDown })
+    const rest = withoutSort(table)
+    if (sortBy !== undefined) onView({ ...view, sortBy })
+    onTable(sortBy === undefined ? { ...table, sort: { by, isDown } } : rest)
+  }
+  const heading = [{ id: TICK }, ...columns, ...(onAddField ? [{ id: ADD }] : [])]
+  return (
+    <Look value={{ ...its, isChoosing: chosen.size > 0 }}>
+      <InTable
+        value={{ open, onOpen, onSave: save, onDone: done, props, columns, off, isFolded: (id) => folded.includes(id), onFold: fold }}
+      >
+        <div
+          ref={box}
+          className="table-place"
+          data-narrow={isNarrow || undefined}
+          onFocusCapture={({ target, relatedTarget }: FocusEvent) => {
+            const its = cellAt(target)
+            if (its) atRef.current = its.column
+            // The arrow to the left leads from the first cell to the row as a whole.
+            else if (relatedTarget && target.matches('[data-issue]') && target.contains(relatedTarget)) atRef.current = ''
+          }}
+          onPointerDownCapture={(event) => {
+            around.onPointerDownCapture(event)
+            if (event.isPropagationStopped()) return
+            const its = isForCell(event)
+            if (!its) return
+            event.stopPropagation()
+            if (!its.cell.contains(document.activeElement)) its.cell.focus({ preventScroll: true })
+          }}
+          onClickCapture={(event) => {
+            around.onClickCapture(event)
+            if (event.isPropagationStopped()) return
+            const its = isForCell(event)
+            if (!its) return
+            event.stopPropagation()
+            if (open?.id !== its.row || open.column !== its.column) onOpen(its.row, its.column)
+          }}
+          onKeyDownCapture={(event) => {
+            if (open) return
+            const { target } = event
+            const its = cellAt(target)
+            const isKey = event.key === 'Enter' && isPlainKey(event)
+            if (its && isKey && (target === its.cell || its.column !== TICK)) {
+              event.preventDefault()
+              event.stopPropagation()
+              if (columns.find(({ id }) => id === its.column)?.change) onOpen(its.row, its.column)
+              else onOpenIssue(its.row)
+              return
+            }
+            around.onKeyDownCapture(event)
+          }}
+          onKeyDown={around.onKeyDown}
+        >
+          <ResizableTableContainer className="table-around" {...resizing}>
+            <Virtualizer layout={Layout} layoutOptions={height}>
+              <Table
+                aria-label={label}
+                className="table"
+                data-place="table"
+                {...list}
+                // A group can't be chosen, and it can still be folded.
+                disabledKeys={heads}
+                disabledBehavior="selection"
+                onRowAction={(key) => {
+                  if (heads.includes(String(key))) fold(String(key))
+                  else onAction(key)
+                }}
+                {...(sort && { sortDescriptor: { column: sort.by, direction: sort.isDown ? 'descending' as const : 'ascending' as const } })}
+                onSortChange={({ column, direction }) => {
+                  onSort(String(column), direction === 'descending')
+                }}
+              >
+                <TableHeader columns={heading} dependencies={[widths, isNarrow]}>
+                  {(one) => ('name' in one ? <Heading column={one} width={widths?.get(one.id)} isNarrow={isNarrow} /> : one.id === TICK ? (
+                    <Column id={TICK} width={38} minWidth={38} className="table-heading">
+                      <span className="unseen">Select</span>
+                      <Hands onState={(state) => { hands.current = state }} />
+                    </Column>
+                  ) : (
+                    <Column id={ADD} width={40} minWidth={40} className="table-heading table-add">
+                      <IconButton icon="plus" size={28} label="Add a field" off={off} {...(onAddField && { onPress: onAddField })} />
+                    </Column>
+                  ))}
+                </TableHeader>
+                <TableBody items={lines} dependencies={[columns, heading.length]}>
+                  {(line) => isHead(line) ? (
+                    <Row id={line.id} className="table-group">
+                      <Cell colSpan={heading.length} className="table-group-cell"><Head group={line} /></Cell>
+                    </Row>
+                  ) : (
+                    // Without a `textValue`: a table of React Aria goes to the row whose text
+                    // begins with a typed letter, and can't be told not to. A letter is a shortcut.
+                    <Row id={line.id} className="table-row" data-issue={line.id} columns={heading}>
+                      {(one) => 'name' in one ? (
+                        <Cell className="table-cell" data-column={one.id} data-side={one.side} {...(one.id === TITLE && { textValue: line.title })}>
+                          <Inside row={line} column={one} />
+                        </Cell>
+                      ) : (
+                        <Cell className="table-cell" data-column={one.id}>{one.id === TICK && <Tick slot="selection" hideLabel label="Select" />}</Cell>
+                      )}
+                    </Row>
+                  )}
+                </TableBody>
+              </Table>
+            </Virtualizer>
+          </ResizableTableContainer>
+        </div>
+        {open && !open.goes && openRow && openColumn?.change && (
+          <Editor
+            key={cellKey({ row: open.id, column: open.column })}
+            row={openRow}
+            column={openColumn}
+            known={known}
+            all={rows}
+            today={today}
+            off={off}
+            find={() => find({ row: open.id, column: open.column })}
+            returnTo={returnTo}
+            rows={rowsOf(open.id, chosen, rows, openColumn)}
+            onSave={(make, says) => save({ id: open.id, column: open.column }, make, says)}
+            onClose={(way) => {
+              if (way) setOpen({ ...open, goes: way })
+              else setOpen(null)
+            }}
+            {...(openColumn.own && props.onAddChoice && { onAddChoice: props.onAddChoice })}
+          />
+        )}
+        {asks}
+        {!isNarrow && (
+          <p className="table-foot">
+            <span aria-hidden="true"><Keys press={['Enter']} /> saves and goes down</span>
+            <span aria-hidden="true"><Keys press={['Tab']} /> saves and goes right</span>
+            <span aria-hidden="true"><Keys press={['Esc']} /> leaves it as it was</span>
+            <span className="table-count">{issues(groups.reduce((sum, group) => sum + group.rows.length, 0))}</span>
+          </p>
+        )}
+        <p ref={saidRef} className="unseen" role="status" />
+      </InTable>
+    </Look>
+  )
+}
+
+/** Hands out what React Aria knows of the table: where the focus is, for example. It is only to be
+    had inside, and the first heading is always drawn. */
+function Hands({ onState }: { onState: (state: TableState<unknown> | null) => void }) {
+  const state = use(TableStateContext)
+  useLayoutEffect(() => {
+    onState(state)
+  })
+  return null
+}
+
+function Heading({ column: { id, name, icon, width, narrow = width, side, chosen }, width: now, isNarrow }: { column: ShownColumn; width: ColumnSize | undefined; isNarrow: boolean }) {
+  const isTitle = id === TITLE
+  return (
+    <Column
+      id={id}
+      isRowHeader={isTitle}
+      allowsSorting
+      className="table-heading"
+      data-side={side}
+      data-takes-press
+      width={now ?? chosen ?? (isTitle ? '1fr' : isNarrow ? narrow : width)}
+      minWidth={isTitle ? (isNarrow ? LEAST.narrowTitle : LEAST.title) : LEAST.other}
+    >
+      {({ sortDirection }) => (
+        <>
+          {/* It takes the focus, as React Aria's own example has it: a press or Enter sorts. */}
+          <span className="table-name" tabIndex={-1} title={name}>
+            {icon && <Icon name={icon} size={14} color="acc" />}
+            <span className="table-words"><Words>{name}</Words></span>
+            {sortDirection && <span className="table-arrow" data-to={sortDirection}><Icon name="chevron" size={13} /></span>}
+          </span>
+          <ColumnResizer className="table-resizer" aria-label={`Width of ${name}`} />
+        </>
+      )}
+    </Column>
+  )
+}
+
+/** The head of a group, with what its numbers are together. */
+function Head({ group }: { group: Group }) {
+  const { known } = use(Look)
+  const { isFolded, onFold, columns } = useInTable()
+  const isOpen = !isFolded(group.id)
+  const sums = columns.flatMap(({ name, sum }) => {
+    const all = sum ? sumOf(group.rows, sum) : null
+    return all === null ? [] : `${inNumbers(all)} ${inSentence(name)}`
+  })
+  return (
+    <div className="table-group-inside">
+      <span className="table-fold" data-open={isOpen || undefined}>
+        <IconButton
+          icon="chevron" size={26} iconSize={13} aria-expanded={isOpen}
+          label={`${isOpen ? 'Fold' : 'Open'} ${groupHead(group.of, known).title}`}
+          onPress={() => {
+            onFold(group.id)
+          }}
+        />
+      </span>
+      <GroupHead group={group} known={known} />
+      {sums.length > 0 && <span className="table-sums"><Words>{sums.join(', ')}</Words></span>}
+    </div>
+  )
+}
+
+/** The table leaves the arrow keys, Home and Tab alone while something is typed in one of its
+    cells. That is what React Aria has this for. */
+function KeysAreTheField() {
+  const state = use(TableStateContext)
+  const setOff = useEffectEvent((isOff: boolean) => {
+    state?.setKeyboardNavigationDisabled(isOff)
+  })
+  useLayoutEffect(() => {
+    setOff(true)
+    return () => {
+      setOff(false)
+    }
+  }, [])
+  return null
+}
+
+function Inside({ row, column }: { row: IssueRow; column: ShownColumn }) {
+  const { open, onOpen, onSave, onDone, props: { drafts }, off } = useInTable()
+  const { change } = column
+  const isOpen = open?.id === row.id && open.column === column.id && !open.goes
+  if (change?.as === 'yes_no') {
+    return (
+      <Tick
+        hideLabel label={`${column.name}, ${row.id}`} off={off} isSelected={change.value(row) === true}
+        onChange={() => {
+          onOpen(row.id, column.id)
+        }}
+      />
+    )
+  }
+  if (isOpen && change && (change.as === 'text' || change.as === 'number' || change.as === 'link')) {
+    return (
+      <div className="table-inside" data-open>
+        <KeysAreTheField />
+        <Typed
+          {...{ row, change, drafts, off }} column={column}
+          onSave={(make, says) => onSave({ id: row.id, column: column.id }, make, says)}
+          onClose={onDone}
+        />
+      </div>
+    )
+  }
+  const isEmpty = change?.as === 'one' && column.own !== undefined && change.value(row, { teams: [], projects: [], labels: [], crew: [] }) === null
+  return (
+    <div className="table-inside" data-open={isOpen || undefined}>
+      {isOpen && isEmpty ? <span className="table-none">Pick one</span> : <column.Cell row={row} column={column} />}
+    </div>
+  )
+}
+
+/** The widths while somebody drags the edge of a heading. After that only the one that was
+    dragged is kept: the title goes on taking what the others leave. */
+function useWidths({ columns, onWidth }: { columns: readonly ShownColumn[]; onWidth: (id: string, width: number) => void }) {
+  const [widths, setWidths] = useState<ReadonlyMap<string, ColumnSize> | null>(null)
+  const began = useRef<ReadonlyMap<string, ColumnSize>>(new Map())
+  const all = (sizes: ReadonlyMap<string | number, ColumnSize>) => new Map([...sizes].map(([key, size]) => [String(key), size]))
+  return {
+    widths,
+    resizing: {
+      onResizeStart: (sizes: Map<string | number, ColumnSize>) => {
+        began.current = all(sizes)
+      },
+      onResize: (sizes: Map<string | number, ColumnSize>) => {
+        setWidths(all(sizes))
+      },
+      onResizeEnd: (sizes: Map<string | number, ColumnSize>) => {
+        const now = all(sizes)
+        const changed = columns.filter(({ id }) => typeof now.get(id) === 'number' && now.get(id) !== began.current.get(id))
+        const one = changed.find(({ id }) => id !== TITLE) ?? changed[0]
+        if (one) onWidth(one.id, Math.round(Number(now.get(one.id))))
+        setWidths(null)
+      },
+    },
+  }
+}
+
+interface InPlaceProps {
+  box: RefObject<HTMLElement | null>
+  /** Says to VoiceOver what happened. */
+  say: (what: string) => void
+  lines: readonly Line[]
+  rows: readonly IssueRow[]
+  groups: readonly Group[]
+  known: ShownIssues['known']
+  rowHeight: number
+  openId: string | undefined
+}
+
+/** The row that somebody is in stays where it is on the screen while rows come, go or move
+    around it, and also if it moves itself. What happened to it is said. */
+function useInPlace({ box, say, lines, rows, groups, known, rowHeight, openId }: InPlaceProps) {
+  const before = useRef({ lines, groups })
+  const look = useEffectEvent(() => {
+    const was = before.current
+    before.current = { lines, groups }
+    if (was.lines === lines) return
+    const has = document.activeElement?.closest<HTMLElement>('[data-issue]')
+    const id = openId ?? (has && box.current?.contains(has) ? has.dataset['issue'] : undefined)
+    if (id === undefined) return
+    const [from, to] = [was.lines, lines].map((all) => all.findIndex((line) => line.id === id))
+    const scroller = box.current?.querySelector('[role=grid]')
+    if (from === undefined || to === undefined || from < 0) return
+    if (!rows.some((row) => row.id === id)) {
+      say(`${id} isn’t in this table any more.`)
+      return
+    }
+    const group = (all: readonly Group[]) => all.find((one) => one.rows.some((row) => row.id === id))
+    const now = group(groups)
+    if (now && group(was.groups)?.id !== now.id) say(`${id} is in ${groupHead(now.of, known).title} now.`)
+    if (!scroller) return
+    const top = from * rowHeight - scroller.scrollTop
+    const isInSight = top >= -rowHeight && top < scroller.clientHeight
+    if (isInSight && from !== to) scroller.scrollTop += (to - from) * rowHeight
+  })
+  useLayoutEffect(() => {
+    look()
+  }, [lines])
+}

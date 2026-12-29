@@ -1,0 +1,304 @@
+import { createElement, type ComponentType } from 'react'
+import type { IconName } from '../../icons/icons.ts'
+import { LabelDot } from '../../icons/marks.tsx'
+import type { Edit } from '../../wire/Edit.ts'
+import type { Field } from '../../wire/Field.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { statusesOf, words } from '../issues/arrange.ts'
+import { choicesFor, labelChoices, NONE, projectChoices, type Choice } from '../issues/choices.tsx'
+import { onAndOff, pickedLabels, toPriority, toProject, toStatus } from '../issues/edits.ts'
+import type { Known } from '../issues/view.ts'
+import { CountCell, DayCell, DoneCell, IdCell, LabelsCell, LinkCell, NamesCell, NumberCell, OwnChoicesCell, PriorityCell, ProjectCell, StatusCell, TextCell, TitleCell, WhenCell, WhoCell } from './cells.tsx'
+import type { ColumnChoice, Compare } from './order.ts'
+import { ownEdit, ownValue, type OwnField } from './own.ts'
+
+// Every column of the table, in one list. What stands in a cell, what can be done there, how
+// it is sorted and what is added up in the head of a group: all of it is said here, and
+// nowhere else. So another column is another entry, and nothing more.
+
+/** What a cell of one value has. A day is "2026-12-26". */
+export type Plain = string | number | boolean | null
+/** What was ticked, and whether it is on now, by the IDs of the choices. */
+export type Turned = ReadonlyMap<string, boolean>
+
+/** What can be done in a cell. `edits` leaves out the issues that are so already. */
+export type Changes =
+  | {
+      as: 'text' | 'number' | 'link' | 'day' | 'yes_no'
+      value: (row: IssueRow) => Plain
+      edits: (rows: readonly IssueRow[], to: Plain) => Edit[]
+      /** Several issues never get the same one. */
+      isOfOne?: true
+      /** Why it can't be empty. */
+      needed?: string
+    }
+  | {
+      as: 'one'
+      /** `rows`: those that change. `all`: every issue there is, for what has no list of its own. */
+      choices: (rows: readonly IssueRow[], known: Known, all: readonly IssueRow[]) => Choice[]
+      /** The `id` of its choice. */
+      value: (row: IssueRow, known: Known) => string | null
+      edits: (rows: readonly IssueRow[], to: Choice, known: Known) => Edit[]
+      /** Another choice can be made there. */
+      canAdd?: true
+    }
+  | {
+      as: 'some'
+      choices: (rows: readonly IssueRow[], known: Known) => Choice[]
+      value: (row: IssueRow) => string[]
+      edits: (rows: readonly IssueRow[], turned: Turned, known: Known) => Edit[]
+      canAdd?: true
+    }
+
+export interface CellProps {
+  row: IssueRow
+  column: Column
+}
+
+export interface Column {
+  /** It is kept in the view, so it stays the same for good. */
+  id: string
+  name: string
+  /** The mark of its kind, for a field of the owner's own. */
+  icon?: IconName
+  /** In pixels, until somebody changes it. The title takes what the others leave. */
+  width: number
+  /** The same in a small window, if it is another one there. */
+  narrow?: number
+  /** Numbers stand at the right, and a box to tick in the middle. */
+  side?: 'right' | 'middle'
+  Cell: ComponentType<CellProps>
+  compare: (known: Known) => Compare
+  /** Without it nothing can be changed there, and a press opens the issue. */
+  change?: Changes
+  /** What the head of a group adds up. */
+  sum?: (row: IssueRow) => number | null
+  own?: OwnField
+}
+
+/** Always there, on the left, and never moved: they say which issue it is. */
+export const TITLE = 'title'
+export const ID = 'id'
+
+const change = (row: IssueRow, field: Field, from: JsonValue, to: JsonValue): Edit => ({ what: { issue: row.id }, changes: [{ field, from, to }] })
+
+/** For a field with one plain value. */
+const plainly = (field: 'title' | 'due_on' | 'type' | 'area') => (rows: readonly IssueRow[], to: Plain) =>
+  rows.filter((row) => row[field] !== to).map((row) => change(row, field, row[field], to))
+
+/** The smaller number, or the word that is first in an alphabet, comes first. */
+const by = (of: (row: IssueRow, known: Known) => string | number | null) => (known: Known): Compare => ({
+  of: (one, other) => {
+    const [a, b] = [of(one, known) ?? '', of(other, known) ?? '']
+    return typeof a === 'number' && typeof b === 'number' ? a - b : words.compare(String(a), String(b))
+  },
+  isEmpty: (row) => of(row, known) === null,
+})
+
+const oneOfTexts = (field: 'type' | 'area', none: string): Changes => ({
+  as: 'one',
+  choices: (_rows, known, all) => choicesFor(field, all, known).map((choice) => (choice.id === NONE ? { ...choice, name: none } : choice)),
+  value: (row) => row[field] ?? NONE,
+  edits: (rows, { values: [to = null] }) => plainly(field)(rows, to),
+})
+
+const statusChange: Changes = {
+  as: 'one',
+  choices: (rows, known) => {
+    // Only what each of their teams has.
+    const teams = known.teams.filter(({ prefix }) => rows.some(({ team }) => team === prefix))
+    return choicesFor('status', rows, { ...known, teams })
+      .filter(({ values }) => teams.every(({ statuses }) => statuses.some(({ id, hidden }) => !hidden && values.includes(id))))
+  },
+  value: ({ status }, known) => choicesFor('status', [], known).find(({ values }) => values.includes(status))?.id ?? null,
+  edits: (rows, { values }, known) => toStatus(rows, values.filter((one) => typeof one === 'number'), known),
+}
+
+/** The labels or the owners of an issue after some were turned on or off. */
+function turnedOf<T extends string | number>(before: readonly T[], turned: Turned, asId: (id: string) => T): T[] {
+  const on = [...turned].flatMap(([id, isOn]) => (isOn && !before.includes(asId(id)) ? [asId(id)] : []))
+  return [...before.filter((one) => turned.get(String(one)) !== false), ...on]
+}
+
+/** One edit for each issue that changes. It says what was seen there. */
+const several = <T extends string | number>(field: 'labels' | 'owners', of: (row: IssueRow) => readonly T[], next: (before: readonly T[], turned: Turned, known: Known) => readonly T[]) =>
+  (rows: readonly IssueRow[], turned: Turned, known: Known) =>
+    rows.flatMap((row) => {
+      const before = of(row)
+      const { add, remove } = onAndOff(before, next(before, turned, known))
+      return add.length + remove.length === 0 ? [] : [change(row, field, { add: [...before], remove: [] }, { add, remove })]
+    })
+
+/** Where a number of an issue comes from: `TST-14` is 14. */
+const numberOf = ({ id }: IssueRow) => Number(id.slice(id.lastIndexOf('-') + 1))
+const urgency = ({ priority }: IssueRow) => (priority === 0 ? null : priority)
+
+const builtIn: readonly Column[] = [
+  { id: ID, name: 'ID', width: 70, Cell: IdCell, compare: () => ({ of: (one, other) => words.compare(one.team, other.team) || numberOf(one) - numberOf(other), isEmpty: () => false }) },
+  {
+    id: TITLE, name: 'Issue', width: 330, Cell: TitleCell, compare: by(({ title }) => title),
+    change: { as: 'text', value: ({ title }) => title, edits: plainly('title'), isOfOne: true, needed: 'A title needs at least one word.' },
+  },
+  {
+    id: 'status', name: 'Status', width: 118, Cell: StatusCell, change: statusChange,
+    compare: (known) => {
+      const order = new Map(statusesOf(known).flatMap(({ statuses }, i) => statuses.map((id) => [id, i])))
+      return by(({ status }) => order.get(status) ?? order.size)(known)
+    },
+  },
+  { id: 'who', name: 'Who has it', width: 112, narrow: 122, Cell: WhoCell, compare: by(({ claim }) => claim?.crew ?? null) },
+  { id: 'due', name: 'Due', width: 80, narrow: 76, Cell: DayCell, compare: by(({ due_on }) => due_on), change: { as: 'day', value: ({ due_on }) => due_on, edits: plainly('due_on') } },
+  {
+    id: 'priority', name: 'Priority', width: 112, Cell: PriorityCell, compare: by(urgency),
+    change: {
+      as: 'one', choices: (rows, known) => choicesFor('priority', rows, known), value: ({ priority }) => String(priority),
+      edits: (rows, { values: [to] }) => toPriority(rows, Number(to)),
+    },
+  },
+  {
+    id: 'labels', name: 'Labels', width: 168, Cell: LabelsCell,
+    compare: by(({ labels: [first] }, known) => known.labels.find(({ id }) => id === first)?.name ?? null),
+    change: {
+      as: 'some',
+      choices: (rows, known) => labelChoices({ ...known, labels: known.labels.filter(({ team }) => team === null || rows.every((row) => row.team === team)) }),
+      value: ({ labels }) => labels.map(String),
+      edits: several('labels', ({ labels }) => labels, (before, turned, known) => pickedLabels(known.labels, turnedOf(before, turned, Number), before)),
+    },
+  },
+  {
+    id: 'project', name: 'Project', width: 156, Cell: ProjectCell,
+    compare: by(({ project }, known) => known.projects.find(({ id }) => id === project)?.name ?? null),
+    change: {
+      as: 'one',
+      // A project belongs to one team.
+      choices: (rows, known) => [
+        ...projectChoices({ ...known, projects: known.projects.filter(({ team }) => rows.every((row) => row.team === team)) }),
+        { id: NONE, values: [null], name: 'No project', icon: 'close' },
+      ],
+      value: ({ project }) => (project === null ? NONE : String(project)),
+      edits: (rows, { values: [to = null] }) => toProject(rows, to === null ? null : Number(to)),
+    },
+  },
+  {
+    id: 'owners', name: 'Owner', width: 124, Cell: NamesCell, compare: by(({ owners: [first] }) => first ?? null),
+    change: {
+      as: 'some', choices: (rows, known) => choicesFor('owner', rows, known).filter(({ id }) => id !== NONE), value: ({ owners }) => owners,
+      edits: several('owners', ({ owners }) => owners, (before, turned) => turnedOf(before, turned, String)),
+    },
+  },
+  { id: 'type', name: 'Type', width: 104, Cell: TextCell, compare: by(({ type }) => type), change: oneOfTexts('type', 'No type') },
+  { id: 'area', name: 'Area', width: 104, Cell: TextCell, compare: by(({ area }) => area), change: oneOfTexts('area', 'No area') },
+  { id: 'parent', name: 'Part of', width: 92, Cell: TextCell, compare: by(({ parent }) => parent) },
+  { id: 'done_means', name: 'Done means', width: 108, side: 'right', Cell: DoneCell, compare: by(({ done_means: [met, of] }) => (of === 0 ? null : met / of)) },
+  { id: 'files', name: 'Files', width: 76, side: 'right', Cell: CountCell, compare: by(({ files }) => files || null) },
+  { id: 'comments', name: 'Comments', width: 100, side: 'right', Cell: CountCell, compare: by(({ comments }) => comments || null) },
+  { id: 'created', name: 'Created', width: 108, Cell: WhenCell, compare: by(({ created_at }) => created_at) },
+  { id: 'updated', name: 'Last changed', width: 118, Cell: WhenCell, compare: by(({ updated_at }) => updated_at) },
+]
+
+const looks: Record<OwnField['kind'], { icon: IconName; width: number; narrow?: number; side?: 'right' | 'middle'; Cell: ComponentType<CellProps> }> = {
+  text: { icon: 'text', width: 168, Cell: TextCell },
+  number: { icon: 'number', width: 118, narrow: 84, side: 'right', Cell: NumberCell },
+  date: { icon: 'calendar', width: 104, Cell: DayCell },
+  yes_no: { icon: 'todo', width: 128, side: 'middle', Cell: TextCell },
+  one_of: { icon: 'tag', width: 166, narrow: 112, Cell: OwnChoicesCell },
+  some_of: { icon: 'several', width: 176, Cell: OwnChoicesCell },
+  link: { icon: 'link', width: 168, Cell: LinkCell },
+}
+
+/** A field of the owner's own as a column. */
+function ownColumn(field: OwnField): Column {
+  const of = (row: IssueRow) => ownValue(row, field)
+  const plain = (row: IssueRow) => of(row) as Plain
+  const ids = (row: IssueRow) => (of(row) as readonly number[] | null) ?? []
+  const place = new Map(field.choices.map(({ id, position }) => [id, position]))
+  const set = (rows: readonly IssueRow[], to: Plain) => rows.filter((row) => plain(row) !== to).map((row) => ownEdit(row, field, plain(row), to))
+  const { icon, width, narrow, side, Cell } = looks[field.kind]
+  const column = { id: `own ${String(field.id)}`, name: field.name, icon, width, Cell, own: field, ...(side && { side }), ...(narrow !== undefined && { narrow }) }
+  switch (field.kind) {
+    case 'number':
+      return { ...column, compare: by((row) => plain(row) as number | null), change: { as: 'number', value: plain, edits: set }, sum: (row) => plain(row) as number | null }
+    case 'yes_no':
+      // One that nobody has said yes to isn't ticked, and that looks the same as "no".
+      return { ...column, compare: by((row) => (plain(row) === true ? 0 : 1)), change: { as: 'yes_no', value: (row) => plain(row) === true, edits: (rows, to) => set(rows.filter((row) => (plain(row) === true) !== to), to) } }
+    case 'one_of':
+      return {
+        ...column, compare: by((row) => place.get(plain(row) as number) ?? null),
+        change: {
+          as: 'one', canAdd: true, choices: () => ownChoices(field), value: (row) => (plain(row) === null ? null : String(plain(row))),
+          edits: (rows, { values: [to = null] }) => set(rows, to),
+        },
+      }
+    case 'some_of':
+      return {
+        ...column, compare: by((row) => ids(row).reduce<number | null>((least, id) => Math.min(least ?? Infinity, place.get(id) ?? Infinity), null)),
+        change: {
+          as: 'some', canAdd: true, choices: () => ownChoices(field), value: (row) => ids(row).map(String),
+          edits: (rows, turned) =>
+            rows.flatMap((row) => {
+              const { add, remove } = onAndOff(ids(row), turnedOf(ids(row), turned, Number))
+              return add.length + remove.length === 0 ? [] : [ownEdit(row, field, { add: [...ids(row)], remove: [] }, { add, remove })]
+            }),
+        },
+      }
+    case 'date': return { ...column, compare: by((row) => plain(row) as string | null), change: { as: 'day', value: plain, edits: set } }
+    case 'text': case 'link': return { ...column, compare: by((row) => plain(row) as string | null), change: { as: field.kind, value: plain, edits: set } }
+  }
+}
+
+function ownChoices({ choices }: OwnField): Choice[] {
+  return [...choices].sort((one, other) => one.position - other.position)
+    .map(({ id, name, color }) => ({ id: String(id), values: [id], name, icon: createElement(LabelDot, { color }) }))
+}
+
+/** All that there can be: the ones that Nonlinear has, and the owner's own after them. */
+export function allColumns(fields: readonly OwnField[]): Column[] {
+  return [...builtIn, ...[...fields].sort((one, other) => one.position - other.position).map(ownColumn)]
+}
+
+/** What shows as long as nobody chose. There is less room in a small window. */
+function usualColumns(fields: readonly OwnField[], isNarrow: boolean): ColumnChoice[] {
+  const its = isNarrow ? [TITLE, 'who', 'due'] : [ID, TITLE, 'status', 'who', 'due']
+  return [...its.map((id) => ({ id })), ...allColumns(fields).filter(({ own }) => own).map(({ id }) => ({ id }))]
+}
+
+export type ShownColumn = Column & { chosen: number | undefined }
+
+/** The columns that show, from left to right. The ID and the title are always the first ones.
+    One that is gone, such as a field in the trash, is left out. */
+export function columnsShown(chosen: readonly ColumnChoice[] | undefined, fields: readonly OwnField[], isNarrow: boolean): ShownColumn[] {
+  const all = allColumns(fields)
+  const its = chosen ?? usualColumns(fields, isNarrow)
+  const title = its.find(({ id }) => id === TITLE) ?? { id: TITLE }
+  const first = [...its.filter(({ id }) => id === ID), title]
+  return [...first, ...its.filter(({ id }) => id !== ID && id !== TITLE)].flatMap(({ id, width }) => {
+    const column = all.find((one) => one.id === id)
+    return column ? [{ ...column, chosen: width }] : []
+  })
+}
+
+const choiceOf = ({ id, chosen }: ShownColumn): ColumnChoice => ({ id, ...(chosen !== undefined && { width: chosen }) })
+
+/** Shows a column or hides it. A new one comes where it stands in the list of all. */
+export function withColumn(shown: readonly ShownColumn[], id: string, isOn: boolean, fields: readonly OwnField[]): ColumnChoice[] {
+  const now = shown.filter((one) => one.id !== id).map(choiceOf)
+  if (!isOn) return now
+  const order = allColumns(fields).map((one) => one.id)
+  const before = now.findLastIndex((one) => order.indexOf(one.id) < order.indexOf(id))
+  return now.toSpliced(before + 1, 0, { id })
+}
+
+export function withWidth(shown: readonly ShownColumn[], id: string, width: number): ColumnChoice[] {
+  return shown.map((one) => (one.id === id ? { id, width } : choiceOf(one)))
+}
+
+/** So many places to the right, or to the left with a number below zero. The first two stay. */
+export function withMoved(shown: readonly ShownColumn[], id: string, by: number): ColumnChoice[] {
+  const all = shown.map(choiceOf)
+  const fixed = all.filter((one) => one.id === ID || one.id === TITLE).length
+  const from = all.findIndex((one) => one.id === id)
+  const [one] = all.slice(from, from + 1)
+  if (!one || from < fixed) return all
+  return all.toSpliced(from, 1).toSpliced(Math.max(fixed, Math.min(all.length - 1, from + by)), 0, one)
+}

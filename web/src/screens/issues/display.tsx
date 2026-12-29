@@ -2,6 +2,7 @@ import { Button } from '../../parts/button.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Chip } from '../../parts/tick.tsx'
+import type { ColumnsShown } from './another.ts'
 import { shows, type GroupBy, type Known, type Show, type SortBy, type View } from './view.ts'
 
 interface DisplayProps {
@@ -13,6 +14,8 @@ interface DisplayProps {
   kept: string
   known: Known
   showsProject?: boolean | undefined
+  /** Of a table: its columns, instead of what a row shows. */
+  columns?: ColumnsShown | undefined
 }
 
 const sortNames: Record<SortBy, string> = {
@@ -45,7 +48,7 @@ function idOf(by: GroupBy): string {
 
 /** The button "Display" with what it opens: how the issues are grouped and sorted, and what
     shows on each. Flags always show, so nothing here is about them. */
-export function DisplayMenu({ view, onView, usual, kept, known, showsProject = false }: DisplayProps) {
+export function DisplayMenu({ view, onView, usual, kept, known, showsProject = false, columns }: DisplayProps) {
   const ways = groupings(known, showsProject)
   return (
     <Popup label="Display" width={312} button={<Button look="quiet" size="snug" icon="display">Display</Button>}>
@@ -60,10 +63,13 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
           />
         </Line>
         <Line name="Sort by">
+          {/* Sorted by a heading that a list has no order for, it says which one that is. */}
           <Picker
-            label="Sort by" none="" caret width={190} choices={pickable(sortNames)} value={view.sortBy}
+            label="Sort by" none={columns?.sortedBy ?? ''} caret width={190} choices={pickable(sortNames)}
+            value={columns?.sortedBy == null ? view.sortBy : null}
             onChange={(sortBy) => {
-              onView({ ...view, sortBy })
+              if (columns) columns.onSortBy(sortBy)
+              else onView({ ...view, sortBy })
             }}
           />
         </Line>
@@ -75,6 +81,24 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
             }}
           />
         </Line>
+        {columns ? (
+          <div className="issue-display-part" role="group" aria-label="Columns">
+            <p>Columns</p>
+            <div className="issue-display-chips">
+              {columns.all.map(({ id, name, isOn }) => (
+                <Chip
+                  key={id}
+                  isOn={isOn}
+                  onChange={(now) => {
+                    columns.onColumn(id, now)
+                  }}
+                >
+                  {name}
+                </Chip>
+              ))}
+            </div>
+          </div>
+        ) : (
         <div className="issue-display-part" role="group" aria-label={`Show on each ${view.layout === 'board' ? 'card' : 'row'}`}>
           <p>Show on each {view.layout === 'board' ? 'card' : 'row'}</p>
           <div className="issue-display-chips">
@@ -92,12 +116,14 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
           </div>
           <p className="issue-display-note">Flags always show.</p>
         </div>
+        )}
         <div className="issue-display-part issue-display-foot">
           <span>{kept}</span>
           <Button
             look="text"
             onPress={() => {
               onView({ ...usual, filter: view.filter, layout: view.layout })
+              columns?.onUsual()
             }}
           >
             Back to the usual

@@ -1,0 +1,91 @@
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { AnotherWay, ShownIssues } from '../issues/another.ts'
+import type { Group } from '../issues/arrange.ts'
+import type { Known, View } from '../issues/view.ts'
+import { allColumns, columnsShown, TITLE, withColumn } from './columns.ts'
+import { hold, sorted, withoutSort, withStuckInPlace, type Held, type TableChoice, type Way } from './order.ts'
+import type { OwnField } from './own.ts'
+import { IssueTable } from './table.tsx'
+
+/** Words that somebody types in a cell are a draft with each letter, under the name of the
+    field, as on the page of the issue. The store has all three: `write`, `putAway`, and what
+    `useDrafts` gives. */
+export interface CellDrafts {
+  of: (issue: string, column: string) => { text: string; from: string } | undefined
+  write: (issue: string, column: string, text: string, from: string) => void
+  putAway: (issue: string, column: string, text: string) => void
+}
+
+export interface TableProps {
+  view: View
+  onView: (view: View) => void
+  /** Which columns show and what they are sorted by: kept with the view. */
+  table: TableChoice
+  onTable: (table: TableChoice) => void
+  /** The groups that are folded, by their IDs. */
+  folded: readonly string[]
+  onFolded: (folded: readonly string[]) => void
+  fields: readonly OwnField[]
+  drafts?: CellDrafts | undefined
+  /** Opens "A field of your own". Without it there is no button for that. */
+  onAddField?: (() => void) | undefined
+  /** Leads to where another choice of a field is made. */
+  onAddChoice?: ((field: OwnField) => void) | undefined
+  switcher?: ReactNode
+}
+
+/** The cell that is open, and where its row stood then. */
+export interface OpenCell {
+  id: string
+  column: string
+  held: Held | null
+  /** It is closed, and the focus is on its way back to it. From there it goes on this way. */
+  goes?: Way
+}
+
+/** The table as another way to look at the issues: for `another` of `Issues`. */
+export function useTable(props: TableProps): AnotherWay {
+  const { view, onView, table, onTable, folded, onFolded, fields } = props
+  const [open, setOpen] = useState<OpenCell | null>(null)
+  /** The column that the keyboard is in. Empty: on the row as a whole. */
+  const at = useRef('')
+  const held = open?.held ?? null
+  const { sort } = table
+  const arrange = useCallback(
+    (groups: readonly Group[], all: { rows: readonly IssueRow[]; view: View; today: string; known: Known }) => {
+      const inPlace = withStuckInPlace(groups, all.view, all.today, all.known)
+      const column = sort && allColumns(fields).find(({ id }) => id === sort.by)
+      return hold(column ? sorted(inPlace, column.compare(all.known), sort.isDown) : inPlace, held, all.rows)
+    },
+    [sort, fields, held],
+  )
+  const isOpen = useCallback((group: Group) => !folded.includes(group.id), [folded])
+  const [takes] = useState(() => (line: HTMLElement) => {
+    const cell = at.current === '' ? null : line.querySelector<HTMLElement>(`[data-column="${CSS.escape(at.current)}"]`)
+    return cell?.querySelector<HTMLElement>('input') ?? cell ?? line
+  })
+  const shown = useMemo(() => columnsShown(table.columns, fields, false), [table.columns, fields])
+  const by = sort && allColumns(fields).find(({ id }) => id === sort.by)
+  return {
+    switcher: props.switcher,
+    arrange,
+    isOpen,
+    takes,
+    columns: {
+      all: allColumns(fields).filter(({ id }) => id !== TITLE).map(({ id, name }) => ({ id, name, isOn: shown.some((one) => one.id === id) })),
+      onColumn: (id, isOn) => {
+        onTable({ ...table, columns: withColumn(shown, id, isOn, fields) })
+      },
+      sortedBy: by ? by.name : null,
+      onSortBy: (sortBy) => {
+        onTable(withoutSort(table))
+        onView({ ...view, sortBy })
+      },
+      onUsual: () => {
+        onTable({})
+      },
+    },
+    show: (its: ShownIssues) => <IssueTable its={its} {...{ props, open, setOpen }} atRef={at} onFolded={onFolded} />,
+  }
+}

@@ -87,9 +87,21 @@ type Diff = { add: (string | number)[]; remove: (string | number)[] }
 export function isAsSent(row: IssueRow, { changes }: Edit): boolean {
   return changes.every(({ field, to }) => {
     if (field === 'flagged') return row.flags.includes('flagged') === to
+    if ((field as string) === 'own') return isOwnAsSent(row, to)
     if (field !== 'owners' && field !== 'labels') return (row as unknown as Record<string, JsonValue>)[field] === to
     const [has, { add, remove }] = [row[field] as readonly JsonValue[], to as Diff]
     return add.every((one) => has.includes(one)) && !remove.some((one) => has.includes(one))
+  })
+}
+
+/** Of the owner's own fields an edit names only those that it changes: `{"7": 12, "9": null}`. */
+function isOwnAsSent(row: IssueRow, to: JsonValue): boolean {
+  const has = (row as { fields?: Record<string, JsonValue> }).fields ?? {}
+  return Object.entries(to as Record<string, JsonValue>).every(([id, value]) => {
+    const now = has[id] ?? null
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return now === value
+    const [its, { add, remove }] = [(now ?? []) as JsonValue[], value as Diff]
+    return add.every((one) => its.includes(one)) && !remove.some((one) => its.includes(one))
   })
 }
 
