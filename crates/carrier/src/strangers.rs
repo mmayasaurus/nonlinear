@@ -4,13 +4,14 @@
 //! Every request and every line without a key is a stranger's, also on a connection that is used
 //! again. A good key takes the connection out of here until its next request.
 //!
-//! If there is no more room, somebody has to go: from the address that holds the most, whoever
-//! has done nothing for the longest.
+//! If there is no more room, somebody has to go. First the address that holds the most is
+//! looked for, and then whoever has done the least there for the longest. Behind a proxy on the
+//! same computer all have one address, so there only the second part tells them apart.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 use std::future::poll_fn;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
@@ -41,7 +42,7 @@ struct Stranger {
     moved: u64,
 }
 
-/// How far a stranger has come.
+/// How far a stranger has come. Whoever is further stays longer.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Done {
     /// It has asked for nothing yet, or was refused.
@@ -65,6 +66,15 @@ pub(crate) struct Guest {
     pub(crate) has_shown_a_key: AtomicBool,
     /// Wakes the connection when it is sent away, and when it may read on.
     pub(crate) waker: AtomicWaker,
+}
+
+/// Which connections count as one address. One home can have 2^64 addresses of the newer kind.
+fn address(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        ip if ip.is_loopback() => Ipv4Addr::LOCALHOST.into(),
+        IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() & !u128::from(u64::MAX)).into(),
+        ip => ip,
+    }
 }
 
 impl Here {
@@ -91,7 +101,16 @@ impl Here {
         let others = self.all.iter().filter(|(id, _)| **id != asks);
         others
             .filter(|(_, it)| !bytes || it.bytes > 0)
-            .min_by_key(|(_, it)| (Reverse(held[&it.guest.from]), it.moved))
+            .min_by_key(|(_, it)| {
+                let useless = if bytes { it.bytes - it.useful } else { 0 };
+                (
+                    Reverse(held[&it.guest.from]),
+                    it.done == Done::MostlyHere,
+                    Reverse(useless),
+                    it.done,
+                    it.moved,
+                )
+            })
             .map(|(id, _)| *id)
     }
 }
@@ -120,7 +139,7 @@ impl Guest {
         };
         let guest = Arc::new(Guest {
             id,
-            from: ip,
+            from: address(ip),
             strangers,
             is_stranger: AtomicBool::new(false),
             is_sent_away: AtomicBool::new(false),
@@ -287,6 +306,44 @@ mod tests {
     }
 
     #[test]
+    fn whoever_did_the_least_for_the_longest_goes_first() {
+        let strangers = at_most(5, 1000);
+        let mostly = line(&strangers, PROXY, 60, 100);
+        let begun = line(&strangers, PROXY, 40, 100);
+        let asked = from(&strangers, PROXY);
+        asked.has_done(Done::Asked, 0);
+        let first = from(&strangers, PROXY);
+        let second = from(&strangers, PROXY);
+        for goes in [&first, &second] {
+            assert!(!goes.is_sent_away());
+            line(&strangers, PROXY, 3, 4);
+            assert!(goes.is_sent_away());
+        }
+        for goes in [&asked, &begun, &mostly] {
+            assert!(!goes.is_sent_away());
+            // These come further than all before them, so nobody else is left to go.
+            line(&strangers, PROXY, 3, 4);
+            assert!(goes.is_sent_away());
+        }
+    }
+
+    #[test]
+    fn whoever_claims_the_most_and_sends_the_least_gives_its_bytes_back() {
+        let strangers = at_most(10, 1000);
+        let phone = line(&strangers, PROXY, 60, 200);
+        let honest = line(&strangers, PROXY, 300, 400);
+        let claims = line(&strangers, PROXY, 0, 350);
+        let asks = from(&strangers, PROXY);
+        assert!(asks.holds(100));
+        assert!(claims.is_sent_away());
+        assert!(!phone.is_sent_away() && !honest.is_sent_away());
+        // Now only these two are left. The one with more than half stays.
+        assert!(asks.holds(400));
+        assert!(phone.is_sent_away());
+        assert!(!honest.is_sent_away());
+    }
+
+    #[test]
     fn too_much_for_one_alone_sends_nobody_else_away() {
         let strangers = at_most(4, 1000);
         let other = line(&strangers, HONEST, 1, 200);
@@ -333,5 +390,18 @@ mod tests {
         a.is_gone();
         b.is_gone();
         assert_eq!(endless.here().bytes, 0);
+    }
+
+    #[test]
+    fn one_home_counts_as_one_address() {
+        let same = |a: &str, b: &str| {
+            let of = |text: &str| text.parse().map(address);
+            of(a) == of(b)
+        };
+        assert!(same("2001:db8::1", "2001:db8::ffff:1"));
+        assert!(!same("2001:db8::1", "2001:db8:0:1::1"));
+        assert!(same("::ffff:10.0.0.1", "10.0.0.1"));
+        assert!(same("::1", "127.0.0.1"));
+        assert!(!same("10.0.0.1", "10.0.0.2"));
     }
 }

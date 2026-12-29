@@ -330,6 +330,65 @@ fn a_connection_with_a_good_key_may_be_quiet_between_two_calls() {
 }
 
 #[test]
+fn claims_go_before_a_phone_whose_list_is_on_its_way() {
+    let ours = Ours::with_limits(None, |s| s.patience = None);
+    let door = door(&ours);
+    let list = list(&door);
+    let mut phone = connect(&ours);
+    phone.get_mut().write_all(&list[..60]).unwrap();
+    // Together they claim more than strangers may hold.
+    let mut claims: Vec<_> = (0..5).map(|_| connect(&ours)).collect();
+    for line in &mut claims {
+        claim(line, 1024 * 1024 - 100);
+    }
+    is_refused(&mut claims[0]);
+    phone.get_mut().write_all(&list[60..]).unwrap();
+    says_open(&mut phone);
+}
+
+#[test]
+fn whoever_has_asked_for_a_line_stays_before_those_who_say_nothing() {
+    let ours = Ours::with_limits(None, |s| {
+        s.patience = None;
+        s.strangers = Some(4);
+    });
+    let list = list(&door(&ours));
+    let mut phone = connect(&ours);
+    let mut silent: Vec<_> = (0..20).map(|_| plain(&ours)).collect();
+    // The last but four is gone, so all of them have been let in.
+    assert!(is_over(&mut silent[15]));
+    phone.get_mut().write_all(&list).unwrap();
+    says_open(&mut phone);
+}
+
+#[test]
+fn whoever_has_sent_more_than_half_of_the_list_stays() {
+    let ours = Ours::with_limits(None, |s| {
+        s.patience = None;
+        s.strangers = Some(4);
+    });
+    let list = list(&door(&ours));
+    let mut phone = connect(&ours);
+    phone
+        .get_mut()
+        .write_all(&list[..list.len() * 2 / 3])
+        .unwrap();
+    // These have sent some of theirs too, later, but not half.
+    let mut others = Vec::new();
+    for _ in 0..12 {
+        let mut other = connect(&ours);
+        other.get_mut().write_all(&list[..list.len() / 3]).unwrap();
+        others.push(other);
+    }
+    is_refused(&mut others[0]);
+    phone
+        .get_mut()
+        .write_all(&list[list.len() * 2 / 3..])
+        .unwrap();
+    says_open(&mut phone);
+}
+
+#[test]
 fn a_refused_line_full_of_pongs_does_not_stay() {
     let ours = Ours::with_limits(None, |s| {
         s.patience = None;
@@ -468,4 +527,27 @@ fn every_device_that_heard_open_stays_while_strangers_come_and_go() {
         line.send(Message::text("here")).unwrap();
         assert_eq!(line.read().unwrap(), Message::text("here"));
     }
+}
+
+#[test]
+fn pieces_without_an_end_go_before_a_phone_that_has_said_little() {
+    let ours = Ours::with_limits(None, |s| s.patience = None);
+    let list = list(&door(&ours));
+    let mut phone = connect(&ours);
+    phone.get_mut().write_all(&list[..40]).unwrap();
+    let half = Message::Frame(Frame::message(
+        vec![b' '; 512 * 1024],
+        OpCode::Data(Data::Text),
+        false,
+    ));
+    let mut others: Vec<_> = (0..12)
+        .map(|_| {
+            let mut other = connect(&ours);
+            let _ = other.send(half.clone());
+            other
+        })
+        .collect();
+    is_refused(&mut others[0]);
+    phone.get_mut().write_all(&list[40..]).unwrap();
+    says_open(&mut phone);
 }
