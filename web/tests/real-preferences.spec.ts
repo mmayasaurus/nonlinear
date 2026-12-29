@@ -1029,13 +1029,11 @@ test.describe('the history', () => {
   test.describe('and very long', () => {
     test.use({ issues: 100 })
     test('a whole part that can’t be read is asked for again with the button', async ({ nonlinear, openWindow }) => {
-      const ids = Array.from({ length: 100 }, (_, i) => `TST-${String(i + 1)}`)
-      const { items } = await nonlinear.call({ window: 'trash' })
-      const all = ids.filter((id) => !items.some((item) => item.id === id))
-      const now = new Map(await Promise.all(all.map(async (id) => [id, (await there(nonlinear, id)).priority] as const)))
-      for (let i = 0; i < 10; i++) {
-        await nonlinear.call({ edit: all.map((issue) => {
-          const from = now.get(issue) ?? 0
+      const { rows } = await nonlinear.call({ window: { rows: { current: { team: null } } } })
+      const now = new Map(rows.map(({ id, priority }) => [id, priority]))
+      // Each issue has a line of its own for each of these calls.
+      for (let made = 0; made < 1_000; made += now.size) {
+        await nonlinear.call({ edit: [...now].map(([issue, from]) => {
           const to = from === 1 ? 2 : 1
           now.set(issue, to)
           return { what: { issue }, changes: [{ field: 'priority', from, to }] }
