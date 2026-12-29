@@ -3,7 +3,7 @@ import { readKey, type Does, type Where } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
 
 /** Something to write in. A box to tick is an `input` too, but nobody types there. */
-const WRITING =
+export const WRITING =
   'textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], ' +
   'input:not([type=checkbox], [type=radio], [type=button], [type=range])'
 

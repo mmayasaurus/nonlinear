@@ -77,9 +77,10 @@ export const MOVES = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home',
 
 /** Whether this key only moves the focus: one of those in a list, with Shift or without.
     React Aria sends an arrow once more, to what is around the lines, so the list as a whole
-    counts. Elsewhere an arrow can open something, as on a button with a menu. */
+    counts. The links in the settings and agent lists also move with the arrows.
+    Elsewhere an arrow can open something, as on a button with a menu. */
 function isMove({ key, target }: KeyboardEvent): boolean {
-  return MOVES.includes(key) && target instanceof Element && target.closest('[role=grid]') !== null
+  return MOVES.includes(key) && target instanceof Element && target.closest('[role=grid], a[data-agent-id], a[data-setting-nav]') !== null
 }
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or
@@ -269,7 +270,12 @@ export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
 export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElement | null = () => null) {
   return ({ defaultTarget }: { defaultTarget: Element | null }): HTMLElement | null => {
     const beside = defaultTarget instanceof HTMLElement ? defaultTarget : null
-    return had() ?? (returnTo ? returnTo() : beside) ?? document.querySelector('main')
+    const to = had() ?? (returnTo ? returnTo() : beside) ?? document.querySelector('main')
+    // To a line of a list React Aria doesn't give it at once. It tells the list, and that takes it
+    // when it is drawn next, also from another line that somebody has gone to by then. A line that
+    // has the focus now loses it as usual when somebody goes on.
+    if (lineOf(to) !== null) to?.focus({ preventScroll: true })
+    return to
   }
 }
 

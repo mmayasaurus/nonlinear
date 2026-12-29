@@ -65,6 +65,8 @@ export interface Screen {
   makes?: true
   /** It stands alone in the window, without the sidebar: the first start. */
   alone?: true
+  /** It lives in the settings list, which takes the place of the main sidebar while it is open. */
+  settings?: true
   /** The number beside its entry: how many things wait. A hook. Nothing or 0 shows none. */
   useCount?: () => number | undefined
   /** That number is what needs the owner, so it stands out. */
@@ -273,14 +275,14 @@ export function teamOf({ team, issue }: At, teams: readonly TeamView[]): TeamVie
 }
 
 /** What a screen is called, with what it shows. */
-export function nameOf({ name, pages }: Screen, at: At, row?: IssueRow): string {
+export function nameOf({ name, pages, settings }: Screen, at: At, row?: IssueRow): string {
   let own = 'This screen'
   try {
     own = typeof name === 'string' ? name : name({ ...at, row })
   } catch {
     // A name that can't be made takes no window down: the screen itself says what it shows.
   }
-  const page = at.page !== undefined && pages && at.page !== Object.keys(pages)[0] ? pages[at.page] : undefined
+  const page = at.page !== undefined && pages && (settings || at.page !== Object.keys(pages)[0]) ? pages[at.page] : undefined
   return page === undefined ? own : `${own}: ${page}`
 }
 
