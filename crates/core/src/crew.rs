@@ -1113,7 +1113,8 @@ pub(crate) fn come_on_shift(
 /// folder, and this command knows better: the run is taken away from that shift. It goes on
 /// without the run, with the time of an agent without hooks from when it was last really
 /// heard. If that hook began it and it holds nothing, nothing is left to go on for, and it
-/// ends. The run is taken away from it all the same: its agent never was in there.
+/// ends. The run is taken away from it all the same: its agent never was in there. So it is from
+/// such a shift that has ended before, in whatever way.
 ///
 /// In a run that `non run` named, the program's own name still tells two apart.
 pub(crate) fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreError> {
@@ -1130,6 +1131,16 @@ pub(crate) fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreEr
                AND (program_run IS NOT ?1 OR program_heard IS NOT NULL)",
             params![program, tx.now, crew, run],
         )?;
+    }
+    let ended = "SELECT id FROM sessions
+         WHERE external_id = ?1 AND crew_id != ?2 AND ended_at IS NOT NULL AND run_by_hook = 0
+           AND NOT wrapped AND (?3 IS NULL OR program_run = ?3)
+           AND NOT EXISTS(SELECT 1 FROM claims WHERE session_id = sessions.id)";
+    let ended = (tx.conn.prepare(ended)?)
+        .query_map(params![run, crew, at.program_run], |r| r.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    for session in ended {
+        forgets_the_run(tx, &session)?;
     }
     type Other = (String, Option<Ms>, bool, bool, Ms);
     let mut others = tx.conn.prepare(
