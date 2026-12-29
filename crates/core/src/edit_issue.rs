@@ -488,11 +488,23 @@ fn set_owners(
     let diff: Diff = object(to).unwrap_or_default();
     let there = owners(tx.conn, issue.id)?;
     let mut off: Vec<Person> = Vec::new();
+    let mut away = Vec::new();
     for named in &diff.remove {
         let person = person(tx.conn, named)?;
-        if there.contains(&person) && !off.contains(&person) {
-            off.push(person);
+        if off.contains(&person) {
+            continue;
         }
+        if !there.contains(&person) {
+            // Retirement took them off the list, but the gift still stands until this undo.
+            if !person.retired
+                || !matches!(purpose, Purpose::TakeBack { .. })
+                || !crate::retired::left_with_it(tx.conn, issue.id, person.crew)?
+            {
+                continue;
+            }
+            away.push(person.kept());
+        }
+        off.push(person);
     }
     let mut on: Vec<Person> = Vec::new();
     for named in &diff.add {
@@ -504,8 +516,8 @@ fn set_owners(
                 // Nobody chooses anybody here.
                 Purpose::TakeBack { .. } if person.retired => {
                     return Err(CoreError::Invalid(format!(
-                        "\"{}\" isn't in the crew any more, so {} can't go back to it. Bring it \
-                         back first.",
+                        "\"{}\" isn't in the crew any more. {} can't go back to it, so nothing \
+                         was changed. Bring it back first, or choose the owners yourself.",
                         person.name, issue.name
                     )));
                 }
@@ -531,14 +543,16 @@ fn set_owners(
     touch(tx, issue.id)?;
     let kept = |people: &[Person]| -> Value { people.iter().map(Person::kept).collect() };
     let (on, off) = (kept(&on), kept(&off));
-    issue
-        .said()
-        .field(
-            Field::Owners,
-            json!({ "add": off, "remove": on }),
-            json!({ "add": on, "remove": off }),
-        )
-        .save(tx, rule.event)
+    let mut said = issue.said();
+    if !away.is_empty() {
+        said = said.note("away", Value::Null, json!(away));
+    }
+    said.field(
+        Field::Owners,
+        json!({ "add": off, "remove": on }),
+        json!({ "add": on, "remove": off }),
+    )
+    .save(tx, rule.event)
 }
 
 /// One that is there already stays from when it is. One that comes back is as old as it was.
