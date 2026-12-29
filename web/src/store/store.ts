@@ -87,8 +87,15 @@ export interface Draft {
 }
 /** What somebody who hears of a change wants to know of it. Nothing: this one is of no interest.
     `sent`: as soon as it is on its way, with the first answer. `saved`: once the server has it,
-    also if that takes a "Save it again" long after. */
-export type Hears = (op: Op) => { sent: (answer: Promise<unknown>) => void; saved: () => void } | undefined
+    also if that takes a "Save it again" long after, with its answer. `isTakenAlong`: it is from
+    before the owner went back to a backup, and somebody saves it here now. Whoever sent it then
+    never hears of that. */
+export type Hears = (op: Op, isTakenAlong: boolean) => { sent: (answer: Promise<unknown>) => void; saved: (answer: JsonValue | undefined) => void } | undefined
+
+/** What comes once the server has some edits, whenever that is: also after a no and "Save it
+    again", and after an answer to the question what counts. `events` is empty if nothing was
+    changed, or if nobody can say any more. `saved` is what was saved in the end. */
+export type SavedEdits = (events: readonly number[], saved: readonly Edit[]) => void
 
 /** A change that a screen keeps by itself until it can be sent, or since it was refused. */
 export type Beside = Pick<Unsaved, 'op' | 'state' | 'says' | 'needsYou' | 'canDrop' | 'mayBeDone' | 'again' | 'drop'>
@@ -1107,23 +1114,32 @@ export class Store {
       `then` is what is to happen once the server has it: a comment that was posted is no draft
       any more. `answer` ends with the first no, and somebody can still say "Save it again" in
       the list long after. `then` happens then too, and never after "Let it go". So it has to be
-      right also when whoever sent it is gone.
+      right also when whoever sent it is gone. `saved` is what the server has: whoever kept what
+      somebody else wrote saves less than was sent.
 
       `as`: the number of the request, for whoever has to know it when this page is gone.
       `isRepeat`: it went out before under this number, from a page that was loaded anew since. */
-  readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined) => void, as?: { request: string; isRepeat: boolean }): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
-    const after = then as ((said: JsonValue | undefined) => void) | undefined
+  readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined, saved: Op) => void, as?: { request: string; isRepeat: boolean }): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
+    const after = then as ((said: JsonValue | undefined, saved: Op) => void) | undefined
     if (kindOf(op) === 'changes') {
-      const heard = [...this.#ears].flatMap((hears) => hears(op) ?? [])
-      const saved = heard.map(({ saved: tell }) => () => { tell() })
-      const its = (this.#previous ?? this.#line).add(op, after ? [...saved, (value) => { after(value) }] : saved, as && (as.isRepeat ? { repeat: as.request } : { id: as.request })) as { key: number; answer: Promise<AnswerTo<O>> }
-      for (const { sent } of heard) sent(its.answer)
+      const { saved, sent } = this.#told(op, false)
+      const its = (this.#previous ?? this.#line).add(op, after ? [...saved, after] : saved, as && (as.isRepeat ? { repeat: as.request } : { id: as.request })) as { key: number; answer: Promise<AnswerTo<O>> }
+      sent(its.answer)
       return its
     }
     // Nothing keeps this one: it is answered once, or not at all.
     const answer = this.#askOnce(op)
-    if (after) answer.then(after, () => undefined)
+    if (after) answer.then((said) => { after(said, op) }, () => undefined)
     return { key: undefined, answer: answer as Promise<AnswerTo<O>> }
+  }
+
+  /** Whoever hears of the changes that are sent. */
+  #told(op: Op, isTakenAlong: boolean) {
+    const heard = [...this.#ears].flatMap((hears) => hears(op, isTakenAlong) ?? [])
+    return {
+      saved: heard.map(({ saved }) => (answer: JsonValue | undefined) => { saved(answer) }),
+      sent: (answer: Promise<unknown>) => { for (const { sent } of heard) sent(answer) },
+    }
   }
 
   async #askOnce(op: Op): Promise<JsonValue> {
@@ -1142,8 +1158,13 @@ export class Store {
     return (await this.#look(op).catch(again)).ok
   }
 
-  readonly edit = (edits: Edit[]): Promise<number[]> => this.call({ edit: edits })
-  readonly place = (to: Place): Promise<number[]> => this.call({ owner: { place: to } })
+  /** `then` as in `send`. */
+  readonly edit = (edits: Edit[], then?: SavedEdits): Promise<number[]> =>
+    this.send({ edit: edits }, then && ((events, saved) => {
+      then(events ?? [], typeof saved === 'object' && 'edit' in saved ? saved.edit : edits)
+    })).answer
+  readonly place = (to: Place, then?: (events: readonly number[]) => void): Promise<number[]> =>
+    this.send({ owner: { place: to } }, then && ((events) => { then(events ?? []) })).answer
   readonly fetchFile: Carrier['file']['fetch'] = (sha, how) => this.#carrier.file.fetch(sha, how)
   /** While a file is on its way, the window has something that isn't saved: whoever sent it
       attaches it once it is there, and that never happens if the window goes before. */
@@ -1629,8 +1650,9 @@ export class Store {
       Enter or a button: it sends what the field shows, also a draft from another day. Nothing
       if nothing was written, or if this text is in the line already, on its way or refused. An
       older text of the field that was refused goes: the field says something newer. The draft
-      goes when the server has the text. `name` is that of the draft, if it isn't the field's. */
-  readonly saveField = (what: What, field: Field, which: 'typed' | 'shown', name: string = field): Promise<number[]> | undefined => {
+      goes when the server has the text. `name` is that of the draft, if it isn't the field's.
+      `then` as in `send`. */
+  readonly saveField = (what: What, field: Field, which: 'typed' | 'shown', name: string = field, then?: SavedEdits): Promise<number[]> | undefined => {
     const about = this.#calledNow(draftAbout(what))
     const key = `${DRAFT}${about}.${name}`
     const draft = this.#draftNow(key)
@@ -1651,7 +1673,7 @@ export class Store {
       return undefined
     }
     if (!before && this.#line.unsaved().some(({ op }) => isThis(op))) return undefined
-    return this.edit([{ what, changes: [{ field, from, to: draft.text }] }])
+    return this.edit([{ what, changes: [{ field, from, to: draft.text }] }], then)
   }
 
   #setDraft(key: string, value: Draft | null) {
@@ -1788,7 +1810,10 @@ export class Store {
           this.#draw()
         } else {
           // A backup can have the saved reply even if this window never heard it.
-          this.#line.add(op, [], { repeat: entry.repeat }).answer.catch(() => {
+          const { saved, sent } = this.#told(op, true)
+          const { answer } = this.#line.add(op, saved, { repeat: entry.repeat })
+          sent(answer)
+          answer.catch(() => {
             // The new request has its own place in Not saved.
           })
         }
@@ -1809,7 +1834,7 @@ export class Store {
   /** Hears of every change that this window sends, wherever that is, until what comes back is
       called. */
   readonly hears = (hears: Hears): (() => void) => {
-    const mine: Hears = (op) => hears(op)
+    const mine: Hears = (op, isTakenAlong) => hears(op, isTakenAlong)
     this.#ears.add(mine)
     return () => {
       this.#ears.delete(mine)

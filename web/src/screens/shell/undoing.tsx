@@ -6,10 +6,12 @@ import { few } from '../../parts/listed.ts'
 import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
 import { useAnswer, useBasics, useNotNow, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { nameOfChange } from '../../store/named.ts'
 import type { Store } from '../../store/store.ts'
 import { words } from '../../store/words.ts'
 import type { ChangedSince } from '../../wire/ChangedSince.ts'
 import type { Op } from '../../wire/Op.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { undoneBy } from './undone-by.ts'
 import { saysNoWayBack, wayBack } from './way-back.ts'
 import { UndoChanged } from '../history/undo-changed.tsx'
@@ -66,6 +68,13 @@ const Newest = createContext<LastOne>({ last: null, none: '' })
 export const useLastChange = (): LastOne => use(Newest)
 
 const isUndo = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'undo' in op.owner
+
+/** The events that a call gave, whichever way it says them. */
+function eventsIn(answer: JsonValue | undefined): readonly number[] {
+  const events = typeof answer === 'object' && answer !== null && 'events' in answer ? answer['events'] : answer
+  return Array.isArray(events) ? events.filter((one) => typeof one === 'number') : []
+}
+const issuesIn = (op: Op) => (typeof op === 'object' && 'edit' in op ? op.edit.flatMap(({ what }) => ('issue' in what ? [what.issue] : [])) : [])
 
 interface Since {
   event: number
@@ -355,12 +364,22 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
 
   // The store knows of all that is sent here. So no screen has to tell of what can't be taken
   // back: ⌘Z says that, and doesn't take back the change before it in its place.
-  useLayoutEffect(() => store.hears((op) => {
-    if (wayBack(op) !== 'none') return undefined
+  // Nor does any screen hear of a change from before a backup that somebody saves here now.
+  useLayoutEffect(() => store.hears((op, isTakenAlong) => {
+    const way = wayBack(op)
+    if (way === undefined || (way === 'goes back' && (!isTakenAlong || isUndo(op)))) return undefined
     const data = store.whichData()
     return {
       sent: (answer) => { waitFor(answer, data) },
-      saved: () => { note({ event: null, issues: [], data, op }) },
+      saved: (answer) => {
+        if (way === 'none') {
+          note({ event: null, issues: [], data, op })
+          return
+        }
+        const [event] = eventsIn(answer)
+        const about = store.basics()
+        if (event !== undefined) note({ event, issues: issuesIn(op), data, text: about && `${nameOfChange(op, about, store.calledNow)}.` })
+      },
     }
   }), [store])
 

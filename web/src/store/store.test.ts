@@ -1729,6 +1729,27 @@ test('whoever hears of changes hears of each that is sent, and once the server h
   expect(heard).toHaveLength(2)
 })
 
+test('whoever hears of changes is told of one from before a backup, once somebody saves it there', async () => {
+  const server = one()
+  server.byHand.add('edit')
+  const store = await open(server)
+  const heard: unknown[] = []
+  store.hears((op, isTakenAlong) => (callName(op) === 'edit' ? { sent: () => { heard.push(isTakenAlong) }, saved: (answer) => { heard.push(answer) } } : undefined))
+  const then = vi.fn()
+  store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine'), then).catch(() => undefined)
+  held(server).refuse(400, 'Not this one.')
+  await until('the no', () => store.unsaved()[0]?.needsYou === true)
+  await loadBackup(server, store)
+  expect(heard).toEqual([false])
+  store.unsaved()[0]?.again()
+  await until('it to be sent there', () => server.held.some(({ name }) => name === 'edit'))
+  held(server).answer([12])
+  await until('it to be saved', () => heard.length > 2)
+  expect(heard).toEqual([false, true, [12]])
+  // Whoever sent it did that in other data.
+  expect(then).not.toHaveBeenCalled()
+})
+
 test('the answer to a move that was sent a second time names nothing by itself: the window asks what the issue is called by then', async () => {
   const server = one()
   const store = await open(server)

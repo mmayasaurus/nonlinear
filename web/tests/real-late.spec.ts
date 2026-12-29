@@ -471,6 +471,82 @@ test.describe('⌘Z', () => {
     await expect(page.locator('.toast')).toHaveCount(0)
   })
 
+  /** A project, and its settings in a window that has changed the state of it already. */
+  const inSettings = async (nonlinear: Nonlinear, openWindow: Opens) => {
+    const id = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Look and feel', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+    const page = await openWindow({ path: `/project/${String(id)}/settings`, mayComplain: true })
+    const now = async () => {
+      const it = (await nonlinear.call({ window: 'basics' })).projects.find((one) => one.id === id)
+      return [it?.name, it?.state]
+    }
+    await page.getByRole('radio', { name: 'Paused' }).click()
+    await expect.poll(now).toEqual(['Look and feel', 'paused'])
+    return { id, page, now }
+  }
+
+  test('a setting that was refused, and then saved from “Not saved”, is the last change', async ({ nonlinear, openWindow }) => {
+    const { page, now } = await inSettings(nonlinear, openWindow)
+    const name = await hold(page, '"field":"name"')
+    await field(page, 'Name').fill('Look')
+    await page.keyboard.press('Enter')
+    await name.isHeld()
+    name.go('no')
+    await button(page, 'Look at it').click()
+    await page.getByRole('dialog', { name: 'Not saved' }).getByRole('button', { name: 'Save it again' }).click()
+    await expect.poll(now).toEqual(['Look', 'paused'])
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await undo(page)
+    await expect.poll(now).toEqual(['Look and feel', 'paused'])
+    await undo(page)
+    await expect.poll(now).toEqual(['Look and feel', 'planned'])
+  })
+
+  test('a setting that somebody else had changed first, and that “Use mine” saves, is the last change', async ({ nonlinear, openWindow }) => {
+    const { id, page, now } = await inSettings(nonlinear, openWindow)
+    await field(page, 'What it is for').fill('Calm at night.')
+    await nonlinear.call({ edit: [{ what: { project: id }, changes: [{ field: 'goal', from: '', to: 'Pleasant all day.' }] }] })
+    await page.keyboard.press('Meta+Enter')
+    await page.locator('main').focus()
+    const both = page.getByRole('alertdialog')
+    await expect(both.or(button(page, 'Look at it')).first()).toBeVisible()
+    if (!(await both.isVisible())) await button(page, 'Look at it').click()
+    await both.getByRole('button', { name: 'Use mine' }).click()
+    const goal = async () => (await nonlinear.call({ window: 'basics' })).projects.find((one) => one.id === id)?.goal
+    await expect.poll(goal).toBe('Calm at night.')
+    await expect(both).toHaveCount(0)
+    await undo(page)
+    await expect.poll(goal).toBe('Pleasant all day.')
+    expect(await now()).toEqual(['Look and feel', 'paused'])
+  })
+
+  test('a change from before a backup that is saved there is the last change there', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    const before = await nonlinear.copyData()
+    const title = await hold(page, '"field":"title"')
+    await button(page, 'Dye the wool').click()
+    await field(page, 'Title').fill('Dye it twice')
+    await page.keyboard.press('Enter')
+    await title.isHeld()
+    title.go('no')
+    await expect(page.locator('.issue-top')).toContainText('The test said no.')
+    // Something else, so that the backup is other data.
+    await file(nonlinear.call, 'Card the fleece')
+    await expect.poll(async () => (await nonlinear.call({ window: { rows: { these: [id] } } })).rows.length).toBe(1)
+    await nonlinear.stop()
+    await nonlinear.startAgain({ folder: before })
+    await expect(button(page, 'Look at it')).toBeVisible({ timeout: 30_000 })
+    await priority(page, 'High')
+    await has(nonlinear, id).toBe({ priority: 2 })
+    await button(page, 'Look at it').click()
+    await page.getByRole('dialog', { name: 'Not saved' }).getByRole('button', { name: 'Save it again' }).click()
+    await has(nonlinear, id).toBe({ title: 'Dye it twice', priority: 2 })
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await undo(page)
+    const ask = page.getByRole('alertdialog')
+    await has(nonlinear, id).toBe({ title: 'Dye the wool', priority: 2 })
+    await expect(ask).toHaveCount(0)
+  })
+
   test('⌘Z waits when the issue came back from a backup but its owner history got a 500', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     const before = await nonlinear.copyData()

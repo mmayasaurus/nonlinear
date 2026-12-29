@@ -1,5 +1,4 @@
 import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
@@ -10,7 +9,7 @@ import type { AnswerTo, Look } from './calls.ts'
 import { asKept, draftAbout } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
-import type { Answered, DraftLine, Drafts, DraftState, GoesBy, SharedBasics, Standing, Store, Unsaved } from './store.ts'
+import type { Answered, DraftLine, Drafts, DraftState, GoesBy, SavedEdits, SharedBasics, Standing, Store, Unsaved } from './store.ts'
 
 // How a component gets at the store. AGENTS.md has an example of each.
 
@@ -156,12 +155,19 @@ export interface Writing {
   state: DraftState | undefined
 }
 
+/** `sent`: as soon as an edit is on its way, with its first answer. `saved`: once the server has
+    it, whenever that is. */
+export interface TellsOfEdits {
+  sent: (answer: Promise<unknown>) => void
+  saved: SavedEdits
+}
+
 /** A field of something that is there, to write in: a title, a description. `shown` is what the
     field shows from the server, at every draw. The store notes it at the first letter, and the
     edit expects to find that. So what somebody else changes while the owner types comes up as a
     question, and is never written over. What is written is a draft until the server has it.
-    `onSent` gets the answer of each edit that is sent from here, and has to stay the same. */
-export function useField(what: What, field: Field, shown: string, draftName: string = field, onSent?: (answer: Promise<number[]>, edits: Edit[]) => void): Writing {
+    `tells` hears of each edit that is sent from here, and has to stay the same. */
+export function useField(what: What, field: Field, shown: string, draftName: string = field, tells?: TellsOfEdits): Writing {
   const store = useStore()
   const about = draftAbout(what)
   const { drafts, states } = useSeen((from) => from.drafts(about))
@@ -172,9 +178,9 @@ export function useField(what: What, field: Field, shown: string, draftName: str
   return useMemo(() => {
     const save = (which: 'typed' | 'shown') => () => {
       const its = JSON.parse(named) as What
-      const answer = store.saveField(its, field, which, name)
+      const answer = store.saveField(its, field, which, name, tells?.saved)
       if (!answer) return
-      onSent?.(answer, [{ what: its, changes: [{ field, from: shown, to: draft?.text ?? '' }] }])
+      tells?.sent(answer)
       answer.catch(() => {
         // The window says that it isn't saved, and why. The text is still in the field.
       })
@@ -192,7 +198,7 @@ export function useField(what: What, field: Field, shown: string, draftName: str
         store.write(about, name, null)
       },
     }
-  }, [store, about, named, field, name, shown, draft, state, onSent])
+  }, [store, about, named, field, name, shown, draft, state, tells])
 }
 
 /** Every draft there is, for a list of them. The one that was saved last comes first. */
