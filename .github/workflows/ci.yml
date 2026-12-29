@@ -48,9 +48,9 @@ jobs:
       - run: scripts/rust-part.sh --check
       - run: scripts/test-guards.sh
       # Scans crates/app/pages (skipping generated licenses.html) and quoted strings across all
-      # crate sources and web/src. carry-kit is a carrier test harness with .example URLs; linear
-      # is not wired into the app yet.
-      - run: scripts/check-addresses.sh crates/app/pages --skip crates/carry-kit/src --skip crates/linear/src --source crates/*/src web/src
+      # crate sources, web/src and online/src. carry-kit is a carrier test harness with .example
+      # URLs; linear is not wired into the app yet.
+      - run: scripts/check-addresses.sh crates/app/pages --skip crates/carry-kit/src --skip crates/linear/src --source crates/*/src web/src online/src
 
   licenses:
     needs: guards
@@ -74,9 +74,9 @@ jobs:
     needs: guards
     if: needs.guards.outputs.papers != 'true'
     # Known holes in packages, and packages from elsewhere. Apart from everything else, because
-    # one can become known on any day, whatever is being worked on. deny.toml and
-    # web/known-holes.json say how one is let through until it is mended. It needs no key: the
-    # lists are public.
+    # one can become known on any day, whatever is being worked on. deny.toml,
+    # web/known-holes.json and online/known-holes.json say how one is let through until it is
+    # mended. It needs no key: the lists are public.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -94,6 +94,9 @@ jobs:
       - if: ${{ !cancelled() }}
         run: npm run holes
         working-directory: web
+      - if: ${{ !cancelled() }}
+        run: npm run holes
+        working-directory: online
 
   web:
     needs: guards
@@ -123,6 +126,34 @@ jobs:
       - run: rustup toolchain install
       - run: cargo test --package nonlinear-wire --features types --locked --lib
       - run: git add --intent-to-add src/wire && git diff --exit-code src/wire
+
+  online:
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: online
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: online/.node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run style
+      - run: npm run types
+      - run: npm test
+      # web/scripts/licenses.ts uses spdx-satisfies from web/node_modules.
+      - run: npm ci
+        working-directory: web
+      - run: npm run licenses
+      - run: rustup toolchain install
+      - run: online/test/kit.sh
+        working-directory: .
 
   rust:
     name: rust (${{ matrix.part }})
@@ -177,8 +208,26 @@ jobs:
         run: |
           npm run build
           cargo test --package nonlinear-server --features pages --locked --test pages
+      - if: runner.os == 'Linux'
+        id: versions
+        run: |
+          playwright=$(node -p "require('playwright/package.json').version")
+          echo "packages=$ImageOS-$ImageVersion-$playwright" >> "$GITHUB_OUTPUT"
+      - if: runner.os == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: packages
+        with:
+          path: ${{ runner.temp }}/webkit-debs
+          key: webkit-debs-${{ runner.arch }}-${{ steps.versions.outputs.packages }}
+          restore-keys: webkit-debs-${{ runner.arch }}-
       - id: webkit
         run: ../scripts/install-webkit.sh
+      # A pull request can read main's cache. Its own would only help reruns of that request.
+      - if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && env.SHARD == '1' && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/webkit-debs
+          key: ${{ steps.packages.outputs.cache-primary-key }}
       # Playwright cuts its list of tests once, in the middle. The tests of the look stand one after
       # the other there and take longest, so they are cut by themselves.
       - run: npm run e2e -- look.spec --shard="$SHARD/$SHARDS"
@@ -298,6 +347,22 @@ jobs:
       - run: rustup toolchain install
       - run: npm ci && npm run build
         working-directory: web
+      # Stage a minimal Licenses page so `a_page_has_no_entrance_to_the_app` exercises the real
+      # Licenses window (without `<details>`, so `whole.rs` still rejects it for a release app).
+      - run: |
+          cat > crates/app/pages/licenses.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+            <head>
+              <meta charset="utf-8" />
+              <title>Licenses</title>
+              <link rel="stylesheet" href="page.css" />
+            </head>
+            <body>
+              <main><h1>What is inside</h1></main>
+            </body>
+          </html>
+          HTML
       - run: cargo test --package nonlinear-app --features trial,pages --locked --test tries --no-run
       # Whether this Mac opens a window at all isn't up to the code. If it doesn't, that is a
       # warning, and the tries don't run. Once one has opened, a try that fails is a failure.

@@ -21,21 +21,28 @@ type Common = Hung & {
 }
 
 type DayPickProps = Common & {
-  /** "2026-12-28", as the core keeps it. */
-  value: string | null
+  /** "2026-12-28", as the core keeps it. `null` is no day, and `undefined` that nobody has
+      picked anything yet, so that nothing is ticked. */
+  value: string | null | undefined
   onChange: (day: string | null) => void
+  /** Only a day that comes after today can be picked: for something that comes back then. */
+  isLater?: boolean
+  /** What picking no day is called. */
+  none?: string
 }
 
 /** A day to pick: typed, by a quick choice, or in a month. It hangs on its button, and
     closes when one is picked. */
-export function DayPick({ label, value, onChange, today, ...hung }: DayPickProps) {
+export function DayPick({ label, value, onChange, today, isLater = false, none = 'No date', ...hung }: DayPickProps) {
   return (
     <Popup side="left top" {...hung} label={label} width={300}>
       {(close) => (
         <OneDay
           label={label}
-          value={known(value)}
+          value={value === undefined ? undefined : known(value)}
           today={today}
+          isLater={isLater}
+          none={none}
           onPick={(day) => {
             onChange(day)
             close()
@@ -48,26 +55,34 @@ export function DayPick({ label, value, onChange, today, ...hung }: DayPickProps
 
 interface OneDayProps {
   label: string
-  value: string | null
+  value: string | null | undefined
   today: string | undefined
+  isLater: boolean
+  none: string
   onPick: (day: string | null) => void
 }
 
-function OneDay({ label, value, today: given, onPick }: OneDayProps) {
+function OneDay({ label, value, today: given, isLater, none, onPick }: OneDayProps) {
   const today = useToday(given)
   const order = orderIn(useLocale().locale)
   const month = useRef<HTMLDivElement>(null)
+  const tomorrow = later(today, { days: 1 })
+  const isTooEarly = (day: string | null | undefined) => isLater && typeof day === 'string' && day <= today
+  const read = (text: string) => typedDay(text, { today, order })
   const typing = useTyping(
     [
       { name: 'Today', day: today },
-      { name: 'Tomorrow', day: later(today, { days: 1 }) },
+      { name: 'Tomorrow', day: tomorrow },
       { name: 'End of the week', day: friday(today) },
       { name: 'In a week', day: later(today, { weeks: 1 }) },
-      { name: 'No date', day: null },
-    ],
-    (text) => typedDay(text, { today, order }),
+      { name: none, day: null },
+    ].filter(({ day }) => !isTooEarly(day)),
+    (text) => {
+      const day = read(text)
+      return isTooEarly(day) ? undefined : day
+    },
   )
-  const [at, turn] = useTurned(typing.said, typing.day ?? value ?? today)
+  const [at, turn] = useTurned(typing.said, typing.day ?? value ?? (isLater ? tomorrow : today))
   const wrong = useId()
   return (
     <div className="day-pick">
@@ -77,16 +92,24 @@ function OneDay({ label, value, today: given, onPick }: OneDayProps) {
           <Line typing={typing} month={month} words="“Friday”, “Jan 3” or “in 2 weeks”" onTake={onPick} />
         </TextField>
         <Choices lines={typing.lines} value={value} today={today} onPick={onPick} />
-        <div role="status">{typing.isOdd && <Odd key={typing.asked} id={wrong} />}</div>
+        <div role="status">
+          {typing.isOdd &&
+            (isTooEarly(read(typing.said)) ? (
+              <Odd key={typing.asked} id={wrong} what="That isn’t after today.">It can come back tomorrow at the earliest.</Odd>
+            ) : (
+              <Odd key={typing.asked} id={wrong} />
+            ))}
+        </div>
       </Autocomplete>
       <Month
         ref={month}
         label={label}
         today={today}
-        chosen={value === null ? [] : [{ day: value, as: 'chosen' }]}
+        chosen={value == null ? [] : [{ day: value, as: 'chosen' }]}
         at={at}
         onAt={turn}
         elsewhere={typing.day}
+        least={isLater ? tomorrow : undefined}
         onPick={onPick}
         foot={(looked) => looked && <Foot takes>{alone(looked, today)}</Foot>}
       />
@@ -498,7 +521,7 @@ function Line({ typing, month, words, onTake, onFocus, ref }: LineProps) {
 
 interface ChoicesProps {
   lines: readonly Choice[]
-  value: string | null
+  value: string | null | undefined
   today: string
   onPick: (day: string | null) => void
 }

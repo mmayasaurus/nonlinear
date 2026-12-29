@@ -71,6 +71,10 @@ impl Server {
         let home = dir.path().canonicalize().unwrap().join("data");
         let store = Store::open(Home::open(&home).unwrap(), Arc::new(SystemClock)).unwrap();
         let store = Arc::new(store);
+        // Most tests are about what comes after a yes, and name an agent by a file as if there
+        // had been one. So this is said here, whatever it is at first. `new_folders.rs` is about
+        // the question, and turns it on.
+        store.ask_about_folders(&owner_ctx(), false).unwrap();
         let runtime = Runtime::new().unwrap();
         let (stop, stopped) = oneshot::channel();
         let (served, listener) = (Arc::clone(&store), runtime.block_on(listen(0)).unwrap());
@@ -395,6 +399,22 @@ pub fn run(mut command: Command, input: Option<&[u8]>) -> Said {
 }
 
 impl Agent<'_> {
+    /// The name and number a run inherited before the owner gave that name to someone else.
+    pub fn after_rename(&self) -> Self {
+        let id = self.ok(&["whoami"])["crew"].clone();
+        let folder = nonlinear_wire::FolderId::of(&self.team.server.home).unwrap();
+        let run = self.with(
+            "NONLINEAR_CREW",
+            &json!([folder, id, "AGENT-A"]).to_string(),
+        );
+        self.team
+            .owner(json!({"owner":{"rename_crew":{"id":id,"name":"agent-b"}}}));
+        self.team.owner(
+            json!({"owner":{"add_crew":{"name":"agent-a","family":"agent-a","teams":["TST"]}}}),
+        );
+        run
+    }
+
     pub fn with(&self, name: &str, value: &str) -> Self {
         let mut agent = self.clone();
         agent.vars.push((name.into(), self.team.real(value)));

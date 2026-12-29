@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { toast } from '../../parts/toast.tsx'
 
 /** What is on its way, or didn't get there, by the key of what it belongs to. */
 interface OnItsWay {
@@ -48,6 +49,46 @@ export function useSending() {
       )
   }
   return { send, stateOf: (key: string): OnItsWay => all[key] ?? still }
+}
+
+interface Told {
+  /** What isn't so, if the server says no and nobody reads that at its place: "X wasn't saved." */
+  no: string
+  /** Whether that place is on the screen. Without it: as long as the part is there. */
+  isSeen?: () => boolean
+  /** Each one is a thing of its own, also with the same key: the no to one isn't over because
+      another one went out after it. */
+  isOfItsOwn?: boolean
+}
+
+/** `useSending` for something that can be left before the answer is there. The no stands at its
+    place, and if that is gone by then, it is a message. */
+export function useSendingTold() {
+  const { send, stateOf } = useSending()
+  const isHere = useRef(true)
+  /** The number of the last one for each key. Only that one's no stands at its place. */
+  const last = useRef<Readonly<Record<string, number>>>({})
+  useEffect(() => {
+    isHere.current = true
+    return () => {
+      isHere.current = false
+    }
+  }, [])
+  return {
+    stateOf,
+    send: (key: string, { no, isSeen = () => true, isOfItsOwn = false }: Told, what: () => Promise<unknown>, then?: () => void, again?: boolean) => {
+      const mine = (last.current[key] ?? 0) + 1
+      last.current = { ...last.current, [key]: mine }
+      send(key, async () => {
+        try {
+          await what()
+        } catch (why) {
+          if (!isHere.current || !isSeen() || (isOfItsOwn && last.current[key] !== mine)) toast({ text: no, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
+          throw why
+        }
+      }, then, again)
+    },
+  }
 }
 
 /** Why something didn't get there. */

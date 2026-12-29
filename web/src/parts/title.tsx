@@ -4,8 +4,9 @@ import './title.css'
 interface TitleProps {
   /** The whole title. */
   children: string
-  /** How many lines of it show at most: two in a row or a line of a list, three on a card. */
-  lines?: 1 | 2 | 3
+  /** How many lines of it show at most: two in a row or a line of a list, three on a card, six on
+      a narrow card that shows little else. */
+  lines?: 1 | 2 | 3 | 6
   /** What was searched for, to mark it. */
   found?: string
 }

@@ -1,9 +1,12 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import type { Head } from '../wire/Head.ts'
 import type { Kind } from '../wire/Kind.ts'
 import type { Way } from '../wire/Way.ts'
 import { checkDigits, digits, keys, open, openHello, seal, sealHello, suite, type Pair } from './seal.ts'
+
+// Hundreds of messages are sealed and opened. On a busy Mac that takes more than the usual limit.
+vi.setConfig({ testTimeout: 60_000 })
 
 const encode = (s: string) => new TextEncoder().encode(s)
 const hex = (s: string) => new Uint8Array(Buffer.from(s, 'hex'))

@@ -4,13 +4,14 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Barrier};
+use std::sync::{Arc, Barrier, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -801,10 +802,21 @@ fn slow() -> Arc<Slow> {
     })
 }
 
-/// A server with a call in it that doesn't get on.
+/// The folders that somebody called from, once the server has read that and looked them up.
+static CAME_FROM: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+fn look_up_and_note(place: &Place) -> Result<Spot, CoreError> {
+    let spot = Spot::look_up(place);
+    CAME_FROM.lock().unwrap().insert(place.folder.clone());
+    spot
+}
+
+/// A server with a call in it that doesn't get on. It files TST-2. TST-1 is there already, for
+/// whoever calls meanwhile: nobody knows which of several calls gets its turn first.
 fn held(change: impl FnOnce(&mut Settings)) -> (Arc<Slow>, Running, TcpStream) {
     let clock = slow();
     let s = start(clock.clone(), |settings| {
+        settings.look_up = look_up_and_note;
         // The replies to what was done until now are old, so the first round has
         // something to clear away. That is the last thing it does.
         clock.clock.advance(8 * 24 * 60 * 60_000);
@@ -815,12 +827,19 @@ fn held(change: impl FnOnce(&mut Settings)) -> (Arc<Slow>, Running, TcpStream) {
         common::one::<i64>(&s.store, cleared) == 1
     });
     s.without_the_disk();
-    // So from here on it is the call that looks at the clock, and nobody else.
+    let one = serde_json::from_value(json!({ "title": "one" })).unwrap();
+    let one = s.store.create_issue(&owner_ctx(), one, false).unwrap();
+    assert_eq!(one, "TST-1");
+    // From here on whoever looks at the clock waits. The call does, and so do the regular jobs
+    // and whatever watches the files. So that somebody waits there says nothing about the call.
     clock.hold.store(true, Ordering::SeqCst);
-    let body = s.call_as_json(&json!({ "create": { "issue": { "title": "one" } } }));
     let mut stream = s.connect();
-    s.write_on(&mut stream, &s.key, &body);
-    until("the call to begin", || clock.held.load(Ordering::SeqCst));
+    let two = json!({ "create": { "issue": { "title": "two" } } });
+    s.write_on(&mut stream, &s.key, &s.call_as_json(&two));
+    until("the call to begin", || {
+        CAME_FROM.lock().unwrap().contains(s.dir.path())
+    });
+    until("the clock", || clock.held.load(Ordering::SeqCst));
     (clock, s, stream)
 }
 
@@ -835,7 +854,7 @@ fn a_running_call_is_finished_before_it_stops() {
         TcpStream::connect(("127.0.0.1", s.port)).is_err()
     });
     clock.hold.store(false, Ordering::SeqCst);
-    assert_eq!(answer(stream).json()["ok"], "TST-1");
+    assert_eq!(answer(stream).json()["ok"], "TST-2");
     s.stop().unwrap();
 }
 
@@ -850,7 +869,7 @@ fn a_call_goes_on_and_gets_its_line_when_nobody_waits_for_it() {
     clock.hold.store(false, Ordering::SeqCst);
     s.stop().unwrap();
     let issues: i64 = common::one(&s.store, "SELECT count(*) FROM issues");
-    assert_eq!(issues, 1);
+    assert_eq!(issues, 2);
     let lines = s.lines.all();
     let of_it = lines.iter().filter(|line| line.contains(" crew 1 create "));
     assert_eq!(of_it.count(), 1, "{lines:?}");
@@ -962,10 +981,21 @@ fn a_call_that_never_ends_does_not_keep_it_from_stopping() {
 #[test]
 fn an_agent_that_hangs_up_a_lot_holds_up_nobody_else() {
     let (clock, mut s, first) = held(|settings| settings.grace = LONG);
-    // One after another they wait for the first one, and their senders are gone.
+    // One after another they wait for their turn, and their senders are gone.
     let comment = json!({ "comment": { "id": "TST-1", "body": "Good bye." } });
-    for _ in 0..1500 {
-        s.write_on(&mut s.connect(), &s.key, &s.call_as_json(&comment));
+    // Never more at once than there is room for. If there were none, whoever is silent for a
+    // moment before they write would have to go, and a busy computer makes anybody silent.
+    for _ in 0..30 {
+        let gone = [(); 50].map(|()| {
+            let mut stream = s.connect();
+            s.write_on(&mut stream, &s.key, &s.call_as_json(&comment));
+            stream.shutdown(Shutdown::Write).unwrap();
+            stream
+        });
+        // The server lets go of them at once, although none of their calls is done.
+        for mut stream in gone {
+            assert_eq!(stream.read(&mut [0; 1]).unwrap(), 0);
+        }
     }
     // Not one of them ends before the clock goes on. So whoever gets an answer now
     // has waited for none of them.
@@ -1190,7 +1220,7 @@ fn an_answer_that_takes_long_is_not_a_silence() {
     let (clock, s, stream) = held(|settings| settings.silence = silence);
     thread::sleep(4 * silence);
     clock.hold.store(false, Ordering::SeqCst);
-    assert_eq!(answer(stream).json()["ok"], "TST-1");
+    assert_eq!(answer(stream).json()["ok"], "TST-2");
     drop(s);
 }
 

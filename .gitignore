@@ -15,10 +15,17 @@ docs/mockups/static/
 # The window's packages and what its tools make
 /web/node_modules/
 /web/dist/
+/web/dist-phone/
 /web/test-results/
 /web/playwright-report/
 /web/.vitest/
 /web/*.tsbuildinfo
+
+# The online copy's packages and local state
+/online/node_modules/
+/online/.wrangler/
+/online/.dev.vars
+/online/*.tsbuildinfo
 
 # What building the app makes
 /crates/app/gen/

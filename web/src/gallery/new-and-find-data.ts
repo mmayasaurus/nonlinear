@@ -20,7 +20,7 @@ const project = (id: number, team: string, name: string, color: string) => ({
   id, team, name, goal: '', color, state: 'started', priority: 0, labels: [], lead: null, starts_on: null, due_on: null,
   health: null, agreement: '', orchestrator: null, shown_name: null,
 })
-const crew = (id: number, name: string, portrait: string) => ({ id, name, family: 'other', portrait, strengths: '', account: null, teams: [], teams_in_trash: [] })
+const crew = (id: number, name: string, portrait: string) => ({ id, name, family: 'other', portrait, strengths: '', account: null, teams: [], teams_in_trash: [], on_shift: true })
 
 export const basics: Pick<Basics, 'teams' | 'projects' | 'labels' | 'crew'> = {
   teams: [
@@ -42,9 +42,9 @@ export const basics: Pick<Basics, 'teams' | 'projects' | 'labels' | 'crew'> = {
 const row = (id: number, title: string, status_kind: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id: `TST-${String(id)}`, team: 'TST', title, status: 11, status_kind, priority: 3, type: null, area: null, project: 1, parent: null,
   labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0, due_on: null,
-  order: id, outside: false, created_at: opened - DAY, updated_at: opened - 60 * MINUTE, finished_at: null, ...more,
+  order: id, outside: false, created_at: opened - DAY, updated_at: opened - 60 * MINUTE, created_by: 'owner', finished_at: null, ...more,
 })
-const claim = (name: string) => ({ crew: name, kind: 'work', since: opened - 60 * MINUTE, last_heard: opened - MINUTE, running_quiet: false })
+const claim = (name: string) => ({ crew: name, kind: 'work', since: opened - 60 * MINUTE, last_heard: opened - MINUTE, running_quiet: false, ends_at: opened + 29 * MINUTE })
 
 export const rows: readonly IssueRow[] = [
   row(12, 'Drag a card to another column', 'review', { claim: claim('agent-a') }),
@@ -86,6 +86,7 @@ export const made: readonly KeptDraft[] = [
 
 const hit = (kind: string, id: string, title: string, snippet: string, by: string, ago: number, more: Partial<SearchHit> = {}): SearchHit => ({
   kind, id, title, snippet, by, authors: [by], at: opened - ago * MINUTE, outside: false, reported: false,
+  place: 'title', project: null, comment: null, file: null, versions: null,
   row: kind === 'issue' ? rows.find((one) => one.id === id) : undefined, ...more,
 })
 export const hits: readonly SearchHit[] = [

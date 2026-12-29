@@ -57,10 +57,10 @@ Those of 9f, and:
 
 | Who | What they could do | What stops it | What stays possible |
 |---|---|---|---|
-| Somebody in a live room, with a changed app | Send without end, so that the sharer's day is used up. What comes in counts, also if everybody drops it | The carrier counts by person, over all lines and after each new start of a line. Whoever sends faster than their pace is closed out, and the wait until they may come back doubles. Whoever stays just below it ends at their live day. The home is told who it was | Their share of a day, 5 percent at first. "Suspend" ends it |
+| Somebody in a live room, with a changed app | Send without end, so that the sharer's day is used up. What comes in counts, also if everybody drops it | The carrier counts by person, over all lines and after each new start of a line. Whoever sends faster than their pace is closed out, and the wait until they may come back doubles. Whoever stays just below it ends at their live day. The home is told who it was | Their share of a day, 5 percent at first. "Pause" and "Suspend" end it (9f, Task 9) |
 | Somebody who writes, with a changed app | Put their letters under another one's name, or a mark on their move that beats all others | A number belongs to whoever said it first, signed. A mark has to name what it goes by | Nothing known |
 | **The one who types,** by mistake | Type a key or a password while others are there | What looks like a key is held back letter by letter, before it leaves | A password that looks like a word, and the first signs of a key |
-| Somebody who may only look | Send changes, or go on after they were taken out | Every message is signed, and everybody who gets it goes by the sender's right. With "Taken out" the room has a new key | Nothing known |
+| Somebody who may only look | Send changes, or go on after they were taken out or paused | Every message is signed, and everybody who gets it goes by the sender's right. With both the room has a new key | Nothing known |
 | Anybody in the room | A live text that grows without end or is built to be slow, a pointer with a name of 10,000 letters, a script in a page | Limits for size and pace. That person then sends changes as in 9f. Text stays text | A moment of slowness |
 | Whoever carries it | Hold back, change the order, begin twice, show two people different texts | Numbers, marks that each sender signs, and the home's own state. While the home sleeps, each one's changes go to it by mail | What each sees can differ until the home wakes |
 
@@ -70,7 +70,7 @@ Money and rights are always in sight. The first choice is in bold.
 
 | Setting | Choices | Its sentence | Where | Task |
 |---|---|---|---|---|
-| Live bundles | **20 a second for all together** / any number | "More uses more of the day's allowance." | People, folded | 2 |
+| Live bundles | **20 a second for all together** / any number / No limit | "More uses more of the day's allowance." | People, folded | 2 |
 | One person's live day | **5 percent of the day** / any number / No end | "One person can then use up your day." | At the person, folded | 2 |
 | Hold back what looks like a key while it is typed | **Yes** / No | "A key is then at the others before you have finished it." | Behind the faces, in sight | 2 |
 | Work live in this | **Yes** / No, then changes go as in 9f's Task 7b | "What you type is at the others at once. Only what looks like a key waits." | At the first letter typed while others are there, then behind the faces, in sight | 2, 5 |
@@ -82,7 +82,7 @@ Money and rights are always in sight. The first choice is in bold.
 
 Those of 9f, and:
 
-- **New packages for working together,** read on 2026-12-27: `yjs` 13.6.33, which brings `lib0` 0.2.121 and that `isomorphic.js` 0.2.5; `y-protocols` 1.0.7; `y-prosemirror` 1.3.7; `@milkdown/plugin-collab` 7.27.0, which brings only parts of Milkdown that `kit` has; `y-codemirror.next` 0.3.6. In Rust `yrs` 0.28.2 with its feature `small-client`: 34 packages, of which `yrs`, `arc-swap`, `dashmap` and `smallstr` are new to us and `async-trait`, `hashbrown`, `proc-macro2` and `syn` come in one more version. All are MIT, or MIT or Apache-2.0. `yjs` 14 isn't out; `yrs` counts its writers as that one will, and without `small-client` it doesn't fit 13.
+- **New packages for working together,** read on 2026-12-27: `yjs` 13.6.33, which brings `lib0` 0.2.121 and that `isomorphic.js` 0.2.5; `y-protocols` 1.0.7; `y-prosemirror` 1.3.7; `@milkdown/plugin-collab` in the same version as `@milkdown/kit`, which stage 7 has moved to 7.28.1 (7.27.0 was read; whether 7.28.1 of this package is there is checked in Task 1), and it brings only parts of Milkdown that `kit` has; `y-codemirror.next` 0.3.6. In Rust `yrs` 0.28.2 with its feature `small-client`: 34 packages, of which `yrs`, `arc-swap`, `dashmap` and `smallstr` are new to us and `async-trait`, `hashbrown`, `proc-macro2` and `syn` come in one more version. All are MIT, or MIT or Apache-2.0. `yjs` 14 isn't out; `yrs` counts its writers as that one will, and without `small-client` it doesn't fit 13.
 - **What isn't open at two places sends nothing.** A person alone notices nothing of this stage.
 
 ## Review Focus
@@ -108,7 +108,7 @@ All of it counts for both kinds of people, with a Nonlinear and in the browser o
 
 ### Task 1: The trial
 **Files:** Create: `docs/notes/stage-9g-trial.md`. Trial code stays in the scratch folder
-- [ ] **Step 1: Try, with made-up texts:**
+- [ ] **Step 1: Try, with made-up texts.** Check on npm first whether `@milkdown/plugin-collab` is there in the version that `web/` has of `@milkdown/kit` (7.28.1 since stage 7). If it is, take that one. If it isn't, stop and say so: two versions bring two copies of Milkdown's parts, and going back to 7.27.0 would lose a mend that stage 7 needs. Then:
 
 | Question that no page answers | If it doesn't work |
 |---|---|
@@ -150,7 +150,7 @@ what_is_pasted_is_looked_through_before_it_goes()             // and what an age
 a_key_typed_letter_by_letter_waits()                          // each form of 9e's table, one letter at a time, with corrections, and behind "password: ": at most its first signs are ever in a message, never enough to be a form. "Send it anyway", a harmless word, a date, `TST-12`, a commit's number; and with the setting off all goes at once
 what_was_sent_is_on_ones_own_disk_first()                     // stopped hard between writing down, sending and `Saved`, 500 times: whatever another side has seen comes again from its own, once
 can_look_sends_and_nobody_takes_it()                          // `may_send` by every right and kind
-taken_out_a_second_ago_hears_and_says_nothing()               // the log's new key ends the turn
+taken_out_or_paused_a_second_ago_hears_and_says_nothing()     // the log's new key ends the turn. The same for all when sharing is turned off, and what somebody hadn't sent stays on their own disk
 an_old_message_again_does_nothing()                           // same number, an old turn, another room
 a_carrier_that_holds_back_or_turns_round_is_noticed()         // a gap brings `Want`; 2,000 lies, and at the end all have the same or say that they don't
 a_line_that_breaks_twenty_times_loses_nothing()
@@ -159,7 +159,7 @@ the_carrier_keeps_nothing_of_a_room()                         // its files, afte
 - [ ] **Step 2: Run** (`cargo test -p nonlinear-server --test live_room`, `npm test` in `web/`), **implement, run again.** Expected: 15 passed. Straight to this Mac, where a phone's way is set so (stage 2), the same messages go over that line, without Cloudflare's count. **Commit:** `git commit -m "wire, server, web: a live room for whoever has the same thing open"`
 
 ### Task 3: Pages at the same time
-**Files:** Create: `crates/core/src/pages/live.rs`, `NNNN_live_pages.sql` (`live_closed(page_id, turn, state)` and `live_owed(page_id, turn, who)`: the last state of a closed live text, and who hasn't said yet that they have nothing left), `web/src/parts/page/live.ts`, `web/src/parts/text/live.ts`, `web/src/looks/live-page.ts` (in the drawing room). Modify: `crates/core/src/pages/{write,versions}.rs`, `web/src/screens/docs/sync.ts`, `web/src/screens/issue/`. Test: `crates/core/tests/live_pages.rs`, `web/tests/live-page.spec.ts` (three real windows, a real server, `non` as an agent). **Interfaces, consumes:** `join`, `keep_spelling`, `write_page` (stage 7). **Produces:**
+**Files:** Create: `crates/core/src/pages/live.rs`, `NNNN_live_pages.sql` (`live_closed(page_id, turn, state)` and `live_owed(page_id, turn, who)`: the last state of a closed live text, and who hasn't said yet that they have nothing left), `web/src/parts/page/live.ts`, `web/src/parts/text/live.ts`, `web/src/looks/live-page.ts` (in the drawing room). Modify: `crates/core/src/pages/{write,versions}.rs`, `web/src/store/pages.ts`, `web/src/screens/issue/`. Test: `crates/core/tests/live_pages.rs`, `web/tests/live-page.spec.ts` (three real windows, a real server, `non` as an agent). **Interfaces, consumes:** `join`, `keep_spelling`, `write_page` (stage 7). **Produces:**
 ```rust
 pub struct LiveText { /* yrs::Doc, who said which number, the version it began from. Closed, it stays until all have said that they have nothing left */ }
 PhoneOp::LiveChanges { page: i64, turn: u32, from: Hash, update: Vec<u8> }                       // mail: what somebody has of a live text that the home slept through
@@ -212,7 +212,7 @@ In Excalidraw 0.18.1, by its source, there are `isCollaborating`, `onPointerUpda
 
 ### Task 6: The attack, the proof, the yes
 - [ ] **Step 1: The long proofs with the real programs:** `cargo test --release -p nonlinear-proof --locked -- --ignored`, with a case of this stage in it: two real servers and `non`, a page that both change, hard stops. **Then a long day** with stand-ins: 2, 5 and 25 people, 8 hours in fast motion, 3 rooms, 50 broken lines, the home asleep twice, everything stopped hard at random. The requests, seconds awake and bytes stand beside the tables. The slowest letter is printed.
-- [ ] **Step 2: A fresh agent,** then one of another model family, against copies on this Mac: change something with "Can look"; go on after being taken out; send an old message again; make a live text endless or slow; a pointer with a name of 10,000 letters; a page with a script; write as somebody else; get a made-up key out by pasting it, by typing it in pieces, or with an agent; put a mark on a move that beats all others; use up the day by sending; as the carrier: hold back, turn round, begin twice, show two people different texts.
+- [ ] **Step 2: A fresh agent,** then one of another model family, against copies on this Mac: change something with "Can look"; go on after being taken out or paused; send an old message again; make a live text endless or slow; a pointer with a name of 10,000 letters; a page with a script; write as somebody else; get a made-up key out by pasting it, by typing it in pieces, or with an agent; put a mark on a move that beats all others; use up the day by sending; as the carrier: hold back, turn round, begin twice, show two people different texts.
 - [ ] **Step 3:** Each finding gets a failing test, its repair, and the same attack again. **Step 4 (owner):** one line more on the page of 9f's Task 13, and a yes to it. Then an hour with real people in one page and one canvas. **Commit:** `git commit -m "docs: record what working at the same time proved"`
 
 ## What this plan leaves for later

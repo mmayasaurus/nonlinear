@@ -1,4 +1,4 @@
-import { useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { ListBox, ListBoxItem } from 'react-aria-components/ListBox'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
@@ -47,7 +47,8 @@ export interface PaneItem {
 
 export interface PaneGroup {
   key: string
-  title: string
+  /** Without one its lines stand alone: something above the list names them already. */
+  title?: string
   /** Behind the title: how many there are, or since when. */
   note?: ReactNode
   /** Above the title, if a larger part begins here: "While you were away". */
@@ -86,14 +87,25 @@ const headKey = (key: string) => `head ${key}`
     The titles of the groups are lines of it: a line that goes to another group stays the same
     line then, and keeps the focus. If an agent takes away the line that has the focus, the
     next one gets it, and the keys rest. */
-export function PaneList({ label, groups, open, onOpen, onPress, isOwn = nobodyHere, ref }: PaneListProps) {
+export function PaneList({ isOwn = nobodyHere, ref, ...list }: PaneListProps) {
   const around = useRef<HTMLDivElement>(null)
-  const lines = groups.flatMap((group): (PaneGroup | PaneItem)[] => [group, ...group.items])
-  const keys = groups.flatMap(({ items }) => items.map(({ key }) => key))
-  const named = keys.join('\n')
-  const shown = useMemo(() => [{ id: 'list', keys: named === '' ? [] : named.split('\n') }], [named])
-  const { focusOn } = useLines({ around, shown, isOwn })
+  const { focusOn } = usePaneLines(around, [list.groups], isOwn)
   useImperativeHandle(ref, () => ({ focusOn }))
+  return <PaneLines {...list} around={around} />
+}
+
+/** Keeps the focus for several lists that stand in one place, each a `PaneLines`: a line that
+    goes from one to another keeps it, and if a list goes, the next one has it. `lists` are the
+    groups of each, and none for one that is folded. */
+export function usePaneLines(around: RefObject<HTMLElement | null>, lists: readonly (readonly PaneGroup[])[], isOwn: (key: string) => boolean) {
+  const named = lists.map((groups) => groups.flatMap(({ items }) => items.map(({ key }) => key)).join('\n')).join('\n\n')
+  const shown = useMemo(() => named.split('\n\n').map((keys, i) => ({ id: `list ${String(i)}`, keys: keys === '' ? [] : keys.split('\n') })), [named])
+  return useLines({ around, shown, isOwn })
+}
+
+/** The list by itself, for `usePaneLines`. */
+export function PaneLines({ label, groups, open, onOpen, onPress, around }: Omit<PaneListProps, 'isOwn' | 'ref'> & { around?: Ref<HTMLDivElement> }) {
+  const lines = groups.flatMap((group): (PaneGroup | PaneItem)[] => (group.title === undefined ? [...group.items] : [group, ...group.items]))
   const lineAt = (target: EventTarget) => (target instanceof Element ? target.closest<HTMLElement>('.pane-item')?.dataset['key'] : undefined)
   return (
     <div
@@ -128,10 +140,10 @@ export function PaneList({ label, groups, open, onOpen, onPress, isOwn = nobodyH
         >
           {(line) =>
             'items' in line ? (
-              <ListBoxItem id={headKey(line.key)} isDisabled textValue={line.title} className="pane-title">
+              <ListBoxItem id={headKey(line.key)} isDisabled textValue={line.title ?? ''} className="pane-title">
                 {line.part && <span className="pane-part">{line.part}</span>}
                 <span className={line.isPart ? 'pane-part' : undefined}>
-                  <Words>{line.title}</Words>
+                  <Words>{line.title ?? ''}</Words>
                   {line.note !== undefined && <> {line.note}</>}
                 </span>
               </ListBoxItem>

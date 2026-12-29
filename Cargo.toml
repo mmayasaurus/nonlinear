@@ -18,6 +18,15 @@ rusqlite_migration = "2.9"
 # Without what the server doesn't use: forms, JSON extractors, HTTP/2, tracing.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 tokio = "1.55"
+# Comes with Tokio. The kit sets buffer sizes before a blocking connect.
+socket2 = "0.6"
+tokio-util = { version = "0.7", features = ["io"] }
+# Match the WebSocket version used by axum.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+# The kit forwards upgraded connections through its HTTP proxy.
+hyper = "1"
+hyper-util = { version = "0.1", features = ["tokio"] }
 # These two come with axum.
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
@@ -88,6 +97,9 @@ base64 = "0.22"
 # Writes our types for the window. Only ever built for that, see crates/wire.
 ts-rs = { version = "12.0", features = ["serde-json-impl", "uuid-impl"] }
 unicode-normalization = "0.1"
+unicode-segmentation = "1.14"
+# Cuts a name such as `LoginPage` into its words. It comes with Tauri too.
+heck = "0.5"
 uuid = "1.30"
 jiff = "1.1"
 # Reads the Markdown of pages. Without its command line, and without colors for code.

@@ -58,17 +58,17 @@
   /* The smallest window. */
   @media (max-height: 700px) {
     .shortcuts {
-      padding: 15px 24px 20px;
+      padding: 15px 24px 16px;
     }
     .shortcuts-sides {
       margin-top: 12px;
       row-gap: 16px;
     }
     .shortcuts-side {
-      gap: 16px;
+      gap: 14px;
     }
     .shortcuts-line {
-      min-height: 29px;
+      min-height: 26px;
     }
   }
 }

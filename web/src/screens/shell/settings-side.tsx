@@ -13,7 +13,7 @@ import {
   type SettingsGroup,
   type SettingsOther,
 } from './settings-find.ts'
-import { AgentsOnShift, Count, Edge, RovingLink } from './sidebar.tsx'
+import { AgentsOnShift, Count, Edge, RovingLink, useSmallWindow } from './sidebar.tsx'
 
 export interface WaitingFoot {
   href: string
@@ -72,6 +72,7 @@ export function SettingsSide({
   onWidth,
 }: SettingsSideProps) {
   const idPrefix = useId()
+  const isSmall = useSmallWindow()
   const [query, setQuery] = useState(initialQuery)
   const [activeHit, setActiveHit] = useState(0)
   const [focusedHref, setFocusedHref] = useState<string>()
@@ -395,6 +396,7 @@ export function SettingsSide({
           )}
           <AgentsOnShift
             agents={agents}
+            isRow={isSmall}
             returnTo={() => waitingRef.current ?? groupsRef.current?.querySelector<HTMLElement>('a[data-setting-nav][tabindex="0"]')}
           />
         </div>

@@ -61,8 +61,9 @@ export interface FromStore {
   useField: (what: What, field: Field, shown: string, draftName?: string) => Writing
   useAllDrafts: () => readonly DraftLine[]
   /** `write` of the store: keeps a draft of anything, and with `null` throws it away. For the
-      one place that shows drafts of many things. A field takes `useDrafts` or `useField`. */
-  write: (about: string, name: string, text: string | null) => void
+      one place that shows drafts of many things. A field takes `useDrafts` or `useField`.
+      `shown`: what stood in its place at the first letter. The draft keeps it as its `from`. */
+  write: (about: string, name: string, text: string | null, shown?: string) => void
   /** `edit` of the store, for what somebody picks. Several of them can be on their way. The
       store shows the new value at once and takes it back if the server says no, and the
       window says so by itself. So a screen may end it in `.catch(() => {})`. */

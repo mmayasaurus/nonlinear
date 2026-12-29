@@ -5,7 +5,7 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::slice;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -25,8 +25,8 @@ use common::{
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     AccountMove, Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow,
-    NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows, Sign, SignOn,
-    Spot, Start, Store, TrashKind, Trouble, WhichAccount,
+    NameCounts, NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows,
+    Sign, SignOn, Spot, Start, Store, TrashKind, Trouble, WhichAccount,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -332,9 +332,12 @@ fn changes_name_each_issue_once() {
         only(&[&one, &two])
     );
     // A claim that ends by itself.
+    // Whoever came on shift by itself is there only while it has something, so the crew is
+    // named with it.
+    let with_the_crew = |ids: &[&str]| (only(ids).0, vec![Part::Crew]);
     let claimed = after(&b, || claim(&b, &a, &one));
-    assert_eq!(claimed, only(&[&one]));
-    assert_eq!(after(&b, || b.pass(QUIET + 60_000)), only(&[&one]));
+    assert_eq!(claimed, with_the_crew(&[&one]));
+    assert_eq!(after(&b, || b.pass(QUIET + 60_000)), with_the_crew(&[&one]));
 
     // The row of a parent counts its children, and which of them are finished.
     let mut below = new_issue("Below the first");
@@ -354,13 +357,13 @@ fn changes_name_each_issue_once() {
 
     // Whoever works on the same files is warned, and no longer once that is over.
     let [mine, theirs, nobodys] = ["src/a.rs", "src", "src/a.rs"].map(|path| touching(&b, path));
-    assert_eq!(after(&b, || claim(&b, &a, &mine)), only(&[&mine]));
+    assert_eq!(after(&b, || claim(&b, &a, &mine)), with_the_crew(&[&mine]));
     assert_eq!(
         after(&b, || claim(&b, &z, &theirs)),
-        only(&[&mine, &theirs])
+        with_the_crew(&[&mine, &theirs])
     );
     let let_go = after(&b, || b.store.unclaim(&a.ctx(), &mine, None).unwrap());
-    assert_eq!(let_go, only(&[&mine, &theirs]));
+    assert_eq!(let_go, with_the_crew(&[&mine, &theirs]));
     assert_eq!(after(&b, || say(&nobodys)), only(&[&nobodys]));
 
     // A name stands in the rows of what its bearer has and owns.
@@ -1166,15 +1169,55 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.count_tokens(&owner(), true).unwrap(),
         &[("owner", "tokens.count", off, on)],
     );
-    // Which one, and never what is in it.
+    // Whether a name in the file of a folder counts.
+    let nobody = Place {
+        program: "claude".into(),
+        folder: elsewhere.path().into(),
+        worktree: None,
+        session: None,
+        program_run: None,
+        settings: None,
+    };
+    let (on, off) = (
+        "You are asked about new folders",
+        "You aren't asked about new folders",
+    );
+    says(
+        &|| b.store.ask_about_folders(&owner(), true).unwrap(),
+        &[("owner", "folders.ask", off, on)],
+    );
+    let asked = b
+        .store
+        .name_in_folder("agent-b", Path::new("/work"), None, false, &nobody);
+    assert_eq!(asked.unwrap(), NameCounts::Asked);
+    let folder = b.store.name_folders().unwrap().folders.remove(0).id;
+    for (counts, before, after) in [
+        (true, "", "agent-b in /work: yes"),
+        (false, "agent-b in /work: yes", "agent-b in /work: no"),
+    ] {
+        says(
+            &|| {
+                b.store
+                    .answer_name_folder(&owner(), folder, counts)
+                    .unwrap()
+            },
+            &[("owner", "folder.name", before, after)],
+        );
+    }
+    says(
+        &|| b.store.ask_about_folders(&owner(), false).unwrap(),
+        &[("owner", "folders.ask", on, off)],
+    );
+    // Other windows need to hear about drafts, but they leave no line in the history.
     for value in [json!({ "from": "", "text": "A secret plan" }), json!(null)] {
         says(
             &|| {
                 let key = "draft.TST-1.comment";
                 common::keep(b, key, value.clone()).unwrap();
             },
-            &[("owner", "draft.set", "", "draft.TST-1.comment")],
+            &[],
         );
+        assert_eq!(b.store.newest().unwrap().what, "draft.set");
     }
     let account = NewAccount {
         label: "Second".into(),
@@ -1240,6 +1283,33 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     says(
         &|| b.store.sign_off(&ctx(1)).unwrap(),
         &[("agent-b", "session.end", &there, "")],
+    );
+    let title = b.store.view_issue(two).unwrap().title;
+    let same = nonlinear_wire::Change {
+        field: nonlinear_wire::Field::Title,
+        from: json!(title),
+        to: json!(title),
+    };
+    says(
+        &|| {
+            done(
+                b.store
+                    .edit_issue(
+                        &owner(),
+                        two,
+                        slice::from_ref(&same),
+                        Default::default(),
+                        true,
+                    )
+                    .unwrap(),
+            )
+        },
+        &[(
+            "owner",
+            "issue.outside",
+            "",
+            "Includes text from outside the crew",
+        )],
     );
     let replies = "SELECT count(*) || ' replies older than 7 days' FROM requests";
     let replies: String = b
@@ -1363,7 +1433,9 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     seen.insert("backup.not_copied".into());
     seen.insert("backup.second_folder".into());
 
-    assert_eq!(seen, all_kinds(), "each kind was seen");
+    let mut visible = all_kinds();
+    assert!(visible.remove("draft.set"));
+    assert_eq!(seen, visible, "each visible kind was seen");
 }
 
 /// What is only counted is said in words too.
@@ -1430,6 +1502,35 @@ fn notice_text(b: &Bench) -> String {
     other.store.tell_trouble(Trouble::OldReplies, true).unwrap();
     assert!(b.store.open_asks().unwrap().is_empty());
     other.store.open_asks().unwrap().remove(0).question
+}
+
+#[test]
+fn history_warns_on_both_sides_of_an_outside_title_after_undo() {
+    let b = Bench::quick();
+    let id = b.issue("Mine");
+    let title = |from: &str, to: &str, outside| {
+        let change = common::edits::change(nonlinear_core::Field::Title, json!(from), json!(to));
+        b.store
+            .edit_issue(&owner_ctx(), &id, &[change], Default::default(), outside)
+            .unwrap()[0]
+    };
+    let outside = title("Mine", "From outside", true);
+    let clean = title("From outside", "Clean", false);
+    for event in [clean, outside] {
+        b.store.undo(&owner_ctx(), event, None).unwrap();
+    }
+    assert!(!b.store.view_issue(&id).unwrap().outside);
+    for issue in [Some(id.as_str()), None] {
+        let lines = b.store.history(issue, None, 20).unwrap();
+        let quoted: Vec<_> = lines
+            .iter()
+            .filter(|line| {
+                [line.before.as_deref(), line.after.as_deref()].contains(&Some("From outside"))
+            })
+            .collect();
+        assert_eq!(quoted.len(), 4);
+        assert!(quoted.iter().all(|line| line.outside), "{quoted:?}");
+    }
 }
 
 #[test]
@@ -1612,7 +1713,30 @@ fn a_file_from_outside_is_marked_wherever_its_name_stands() {
                 .unwrap();
         }
         let view = b.store.view_issue(&id).unwrap();
+        let show = nonlinear_wire::Show::new(Some("agent-a"));
+        let hits = b.store.search("Obey", 10).unwrap();
+        let hit = hits.iter().find(|hit| hit.file == Some(file)).unwrap();
+        let found = show.hits(slice::from_ref(hit));
+        let saved = b.store.attached_file(file, None).unwrap();
+        let again = b.store.attach(&a.ctx(), &id, "OBEY ME.txt", &sha).unwrap();
+        let name = nonlinear_wire::quoted_from("Obey me.txt", true);
+        for (text, count) in [
+            (found, 1),
+            (show.view(&view), 3),
+            (show.comments(&view.comments), 1),
+            (b.store.as_text(&id).unwrap(), 3),
+        ] {
+            assert_eq!(text.matches("> Obey me.txt").count(), count, "{text}");
+            assert_eq!(
+                text.matches(&name).count(),
+                if outside || file_is_outside { count } else { 0 },
+                "{text}"
+            );
+        }
         let marks = [
+            hit.outside,
+            saved.outside,
+            again.outside,
             view.attachments[0].outside,
             view.done_means[0].attachment.as_ref().unwrap().outside,
             view.comments[0].attachment.as_ref().unwrap().outside,
@@ -1629,16 +1753,28 @@ fn a_file_from_outside_is_marked_wherever_its_name_stands() {
             .map(|line| line.outside)
             .collect();
         b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        let (next, _) = b.store.save_blob(&owner_ctx(), &b"y"[..]).unwrap();
+        let version = b
+            .store
+            .attach(&owner_ctx(), &id, "OBEY ME.txt", &next)
+            .unwrap();
+        assert_eq!(version.outside, outside || file_is_outside);
+        trash(&b, TrashKind::File, file);
+        let item = common::bin::trashed(&b)
+            .into_iter()
+            .find(|item| item.id == file.to_string())
+            .unwrap();
+        assert_eq!(item.outside, outside || file_is_outside);
         (marks, in_brief, lines)
     };
     for (issue, file) in [(false, true), (true, false), (true, true)] {
         assert_eq!(
             work(issue, file),
-            ([true; 3], 2, vec![true; 4]),
+            ([true; 6], 2, vec![true; 4]),
             "{issue} {file}"
         );
     }
-    assert_eq!(work(false, false), ([false; 3], 0, vec![false; 4]));
+    assert_eq!(work(false, false), ([false; 6], 0, vec![false; 4]));
 }
 
 #[test]
@@ -1823,6 +1959,7 @@ fn held(rows: Vec<IssueRow>) -> Held {
     let still = rows.into_iter().map(|mut row| {
         if let Some(claim) = &mut row.claim {
             claim.last_heard = 0;
+            claim.ends_at = 0;
         }
         (row.id.clone(), row)
     });
@@ -1869,11 +2006,7 @@ fn the_world_of_the_tests_follows_an_issue_from_team_to_team() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
-        ..ProptestConfig::with_cases(32)
-    })]
+    #![proptest_config(common::proptest_cases(32))]
 
     #[test]
     fn whoever_follows_the_changes_holds_what_is_there(

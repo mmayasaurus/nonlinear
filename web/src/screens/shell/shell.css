@@ -666,6 +666,42 @@
       outline-offset: -2px;
     }
   }
+
+  /* The same agents as one row of faces, for a low window. More than one row only if there are more
+     than fit. A sign stands half beside its face, and there is room for it in each. */
+  .side-faces {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 7px;
+    padding: 0 8px;
+  }
+  .side-face {
+    position: relative;
+    display: block;
+    width: 32px;
+    height: 28px;
+    border-radius: 8px;
+    cursor: default;
+
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: 0;
+    }
+  }
+  .side-face-sign {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    background: var(--side);
+    --ko: var(--side);
+  }
+
   .set-side-agent-name {
     flex: 1;
     min-width: 0;

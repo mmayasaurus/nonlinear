@@ -6,9 +6,13 @@ import { groupsThere, isPaused, whatNow, whatStopped } from './there.ts'
 const now = new Date(2026, 11, 29, 14, 55).getTime()
 const HOUR = 60 * 60_000
 const member = (id: number, more: Partial<CrewMember> = {}, account = 'Codex'): CrewMember => ({
-  crew: { id, name: `agent-${String(id)}`, family: 'Claude', portrait: null, strengths: '', account, teams: [], teams_in_trash: [] },
-  on_shift: true, working: false, last_heard: now, work: { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [], all: 0 }, ...more,
+  crew: { id, name: `agent-${String(id)}`, family: 'Claude', portrait: null, strengths: '', account, teams: [], teams_in_trash: [], on_shift: true },
+  working: false, last_heard: now, work: { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [], all: 0 }, ...more,
 })
+const offShift = (id: number): CrewMember => {
+  const one = member(id)
+  return { ...one, crew: { ...one.crew, on_shift: false } }
+}
 const agent = (id: number, more: Partial<AgentNow>): AgentNow => ({
   id, name: `agent-${String(id)}`, family: 'Claude', portrait: null, shift: 'free', stuck: null, waiting_on_you: false, checks: null, leads: null, finished_at: null, used_up: null, ...more,
 })
@@ -40,7 +44,7 @@ describe('who stands in which group', () => {
   })
 
   it('goes by the crew itself as long as nothing more is known', () => {
-    expect(groupsThere([member(1, { working: true }), member(2), member(3, { on_shift: false })], [], null).map(({ id }) => id)).toEqual(['shift', 'free', 'off'])
+    expect(groupsThere([member(1, { working: true }), member(2), offShift(3)], [], null).map(({ id }) => id)).toEqual(['shift', 'free', 'off'])
   })
 
   it('has other groups when everything is stopped, and whoever joined since wasn’t working', () => {

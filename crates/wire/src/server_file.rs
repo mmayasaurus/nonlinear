@@ -24,6 +24,10 @@ pub const SERVER_FILE: &str = "server.json";
 /// The file there with the keys of the agents.
 pub const CREW_FILE: &str = "keys.json";
 
+/// In the same file, entries from crew numbers to the names above their keys.
+/// A name is always in capitals, so it can never begin with this.
+pub const CREW_NUMBER: &str = "crew:";
+
 /// The file there with the key that can only read.
 pub const READ_FILE: &str = "read.key";
 

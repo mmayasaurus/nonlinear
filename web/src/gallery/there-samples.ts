@@ -18,11 +18,13 @@ export const there: Record<keyof typeof crew, AgentNow> = {
 
 const row = (id: string, done_means: [number, number]): IssueRow => ({
   id, team: 'TST', title: 'Something', status: 1, status_kind: 'progress', priority: 0, type: null, area: null, project: null, parent: null, labels: [], owners: [], claim: null, flags: [],
-  done_means, children: [0, 0], files: 0, comments: 0, due_on: null, order: 1, outside: false, created_at: ago(9000), updated_at: ago(3), finished_at: null, pulls: [], pulls_in_all: 0,
+  done_means, children: [0, 0], files: 0, comments: 0, due_on: null, order: 1, outside: false, created_by: 'owner', created_at: ago(9000), updated_at: ago(3), finished_at: null, pulls: [], pulls_in_all: 0,
 })
 const member = (one: AgentNow, account: string, heard: number, has: IssueRow[] = []): CrewMember => ({
-  crew: { id: one.id, name: one.name, family: one.family, portrait: one.portrait, strengths: '', account, teams: [], teams_in_trash: [] },
-  on_shift: typeof one.shift === 'object' && ('working' in one.shift || 'quiet' in one.shift),
+  crew: {
+    id: one.id, name: one.name, family: one.family, portrait: one.portrait, strengths: '', account, teams: [], teams_in_trash: [],
+    on_shift: typeof one.shift === 'object' && ('working' in one.shift || 'quiet' in one.shift),
+  },
   working: has.length > 0,
   last_heard: Math.round(now - heard * MIN),
   work: { has, checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: one.waiting_on_you ? 1 : 0, held_by: [], all: has.length },
@@ -56,7 +58,7 @@ export const talk: TalkView = {
 
 let event = 500
 const did = (issue: string, what: string, before: string | null, after: string | null, minutes: number): HistoryLine => ({
-  event: ++event, step: null, at: ago(minutes), by: 'agent-a', issue, what, before, after, can_undo: true, undone: false, outside: false,
+  event: ++event, step: null, at: ago(minutes), by: 'agent-a', issue, what, before, after, together: 0, can_undo: true, undone: false, undone_by: null, why_not: null, outside: false,
 })
 const day = (number: number) => {
   const at = new Date(now)

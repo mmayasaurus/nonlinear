@@ -1,7 +1,8 @@
 import { createElement, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent } from 'react'
 import { Link } from 'react-aria-components/Link'
+import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { Icon } from '../../icons/icon.tsx'
-import { Logo, ProjectMark } from '../../icons/marks.tsx'
+import { Logo, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys } from '../../parts/hanging.ts'
@@ -36,7 +37,7 @@ function onSmallWindow(tell: () => void) {
 }
 
 export function useSmallWindow(): boolean {
-  return useSyncExternalStore(onSmallWindow, () => window.matchMedia(SMALL_WINDOW).matches)
+  return useSyncExternalStore(onSmallWindow, () => window.matchMedia(SMALL_WINDOW).matches, () => false)
 }
 
 export interface SidebarProps {
@@ -286,6 +287,9 @@ export function Edge({ width, isUsual, onWidth }: Pick<SidebarProps, 'width' | '
   )
 }
 
+/** What shows when it is pointed at is its own name, and VoiceOver has said that already. */
+const described = (domProps: { 'aria-label'?: string | undefined }) => (domProps['aria-label'] === undefined ? {} : { 'aria-describedby': undefined })
+
 /** A React Aria Link with roving tabIndex: only the current stop in a list is in the Tab order
     so Tab leaves the list while Arrow keys move across every item. */
 export function RovingLink({ tabStop, ...props }: ComponentProps<typeof Link> & { tabStop: boolean }) {
@@ -294,8 +298,8 @@ export function RovingLink({ tabStop, ...props }: ComponentProps<typeof Link> & 
       {...props}
       render={(domProps) =>
         'href' in domProps
-          ? createElement('a', { ...domProps, tabIndex: tabStop ? 0 : -1 })
-          : createElement('span', { ...domProps, tabIndex: tabStop ? 0 : -1 })
+          ? createElement('a', { ...domProps, ...described(domProps), tabIndex: tabStop ? 0 : -1 })
+          : createElement('span', { ...domProps, ...described(domProps), tabIndex: tabStop ? 0 : -1 })
       }
     />
   )
@@ -317,12 +321,17 @@ export function nextAgentAfter(
 
 /** Agents currently on shift, shown at the foot of a sidebar. All agents share one stop for Tab,
     with Up/Down/Home/End moving between them. If the focused agent goes off shift, focus moves
-    to the agent now standing in its spot, or else to `returnTo`. */
+    to the agent now standing in its spot, or else to `returnTo`.
+
+    `isRow`: only their faces, beside each other, for a window that is too low for a line each. A
+    sign says who waits for the owner and who is stuck, and each name shows when it is pointed at. */
 export function AgentsOnShift({
   agents,
+  isRow = false,
   returnTo,
 }: {
   agents: readonly OnShiftAgent[]
+  isRow?: boolean
   returnTo?: (() => HTMLElement | null | undefined) | undefined
 }) {
   const [focusedId, setFocusedId] = useState<number>()
@@ -364,9 +373,9 @@ export function AgentsOnShift({
     const at = links.findIndex((link) => link === document.activeElement)
     if (at < 0) return
     const next =
-      event.key === 'ArrowDown'
+      event.key === 'ArrowDown' || (isRow && event.key === 'ArrowRight')
         ? Math.min(links.length - 1, at + 1)
-        : event.key === 'ArrowUp'
+        : event.key === 'ArrowUp' || (isRow && event.key === 'ArrowLeft')
           ? Math.max(0, at - 1)
           : event.key === 'Home'
             ? 0
@@ -386,7 +395,7 @@ export function AgentsOnShift({
   return (
     <ul
       ref={listRef}
-      className="set-side-agents"
+      className={isRow ? 'side-faces' : 'set-side-agents'}
       aria-label="Agents on shift"
       onKeyDown={onKeyDown}
       onBlur={(event) => {
@@ -408,18 +417,20 @@ export function AgentsOnShift({
         })
       }}
     >
-      {agents.map((agent) => (
+      {agents.map((agent) => {
+        const link = {
+          href: agent.href,
+          tabStop: agent.id === tabId,
+          'data-agent-id': agent.id,
+          onFocus: () => {
+            wasInside.current = true
+            setFocusedId(agent.id)
+          },
+        }
+        if (isRow) return <li key={agent.id}><FaceOnShift agent={agent} link={link} /></li>
+        return (
         <li key={agent.id}>
-          <RovingLink
-            href={agent.href}
-            className="set-side-agent"
-            tabStop={agent.id === tabId}
-            data-agent-id={agent.id}
-            onFocus={() => {
-              wasInside.current = true
-              setFocusedId(agent.id)
-            }}
-          >
+          <RovingLink {...link} className="set-side-agent">
             <Portrait name={agent.name} face={agent.portrait} size={18} silent />
             <span className="set-side-agent-name">
               <Title lines={1}>{agent.name}</Title>
@@ -433,7 +444,24 @@ export function AgentsOnShift({
             </span>
           </RovingLink>
         </li>
-      ))}
+        )
+      })}
     </ul>
+  )
+}
+
+/** One face in the row. The signs have the shapes that they have on the board, so that the color
+    isn't alone. */
+function FaceOnShift({ agent: { name, portrait, state, color }, link }: { agent: OnShiftAgent; link: Omit<ComponentProps<typeof RovingLink>, 'children'> }) {
+  const words = `${name}: ${state}`
+  return (
+    <TooltipTrigger delay={250} closeDelay={0}>
+      <RovingLink {...link} className="side-face" aria-label={words}>
+        <Portrait name={name} face={portrait} size={22} silent />
+        {color === 'ask' && <span className="side-face-sign"><Icon name="waiting" size={15} color="ask" /></span>}
+        {color === 'stuck' && <span className="side-face-sign"><StatusMark kind="stuck" size={14} silent /></span>}
+      </RovingLink>
+      <Tooltip className="off-why" placement="top" offset={7}><Words>{words}</Words></Tooltip>
+    </TooltipTrigger>
   )
 }

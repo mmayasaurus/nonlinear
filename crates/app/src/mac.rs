@@ -1,5 +1,5 @@
 //! The few things that Tauri doesn't offer, and that the app asks of the Mac itself. Together
-//! with `trial.rs` this is the only file here that may use `unsafe`.
+//! with `notice_center.rs` and `trial.rs`, these are the only files here that may use `unsafe`.
 //!
 //! **Quitting.** AppKit asks an app whether it may end, with `applicationShouldTerminate:`. It
 //! does so at ⌘Q, at "Quit" in the Dock and when the owner logs out. tao, which runs the app
@@ -111,6 +111,17 @@ pub fn make_the_list(folder: &Path, made: impl Fn(Result<(), String>) + 'static)
 #[cfg(feature = "trial")]
 pub fn has_the_list() -> bool {
     MADE.with_borrow(Option::is_some)
+}
+
+#[cfg(feature = "trial")]
+thread_local! {
+    /// The switches that `switch_off` actually turned off for the last window.
+    static SWITCHED: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+}
+
+#[cfg(feature = "trial")]
+pub fn switched_off() -> Vec<String> {
+    SWITCHED.with_borrow(|switched| switched.iter().cloned().collect())
 }
 
 /// What WebKit does by itself, and what could carry something out of a page to another
@@ -288,7 +299,7 @@ fn if_it_answers<T: Send + 'static>(
     answer
 }
 
-fn ask_for_the_last_input() -> Duration {
+pub(crate) fn ask_for_the_last_input() -> Duration {
     // `kCGAnyInputEventType` in Apple's `CGEventTypes.h`. It has no name in the package.
     const ANY: CGEventType = CGEventType(!0);
     let real = CGEventSourceStateID::HIDSystemState;
@@ -317,7 +328,7 @@ pub fn clock_time(at: Ms) -> String {
 }
 
 /// Always, except in a try that wants to see what another wall holds alone.
-fn stands(_wall: &str) -> bool {
+pub fn stands(_wall: &str) -> bool {
     #[cfg(feature = "trial")]
     return crate::trial::has(_wall);
     #[cfg(not(feature = "trial"))]
@@ -326,6 +337,8 @@ fn stands(_wall: &str) -> bool {
 
 /// Gives back the ones that aren't there.
 fn switch_off(preferences: &WKPreferences) -> BTreeSet<&'static str> {
+    #[cfg(feature = "trial")]
+    SWITCHED.with_borrow_mut(BTreeSet::clear);
     let mut missing = BTreeSet::from(SWITCHED_OFF);
     let class = WKPreferences::class();
     let set = sel!(_setEnabled:forFeature:);
@@ -344,6 +357,10 @@ fn switch_off(preferences: &WKPreferences) -> BTreeSet<&'static str> {
             let key = key.map(|key| key.to_string()).unwrap_or_default();
             if missing.remove(&*key) {
                 let () = msg_send![preferences, _setEnabled: false, forFeature: &*switch];
+                #[cfg(feature = "trial")]
+                SWITCHED.with_borrow_mut(|switched| {
+                    switched.insert(key);
+                });
             }
         }
     }

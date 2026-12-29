@@ -30,7 +30,7 @@ const titles: Record<GroupId, string> = {
 }
 
 function groupOf({ member, now }: There): GroupId {
-  if (!now) return member.on_shift ? (member.working ? 'shift' : 'free') : 'off'
+  if (!now) return member.crew.on_shift ? (member.working ? 'shift' : 'free') : 'off'
   const { shift } = now
   if (shift === 'free' || shift === 'off') return shift
   if ('resting' in shift) return 'resting'
@@ -104,7 +104,7 @@ export function whatNow({ member, now }: There, isOnHold: boolean, at: Ms): Now 
   const says = (words: string, color: Color = 'ink', waits: readonly string[] = []): Now => ({ words, color, waits })
   const nothing = (words: string) => says(isOnHold ? 'Paused, takes nothing new' : words)
   if (!now) {
-    const { words, color } = doingNow(member.work, member.on_shift)
+    const { words, color } = doingNow(member.work, member.crew.on_shift)
     return says(words, color)
   }
   const holds = holdsOf(now.shift)
@@ -139,5 +139,5 @@ export function whatStopped({ member, now }: There, one: StoppedView['agents'][n
     return says(`Resting${has}`, until === null ? null : `Back ${atTime(until, at)}`)
   }
   if (typeof shift === 'object' && 'out_of_plan' in shift) return says('Out of plan', `Back ${atTime(shift.out_of_plan.until, at)}`)
-  return says(shift === 'off' || (!now && !member.on_shift) ? 'Not on shift' : 'Had nothing')
+  return says(shift === 'off' || (!now && !member.crew.on_shift) ? 'Not on shift' : 'Had nothing')
 }

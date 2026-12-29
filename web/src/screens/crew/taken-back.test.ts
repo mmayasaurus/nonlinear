@@ -6,7 +6,7 @@ import { goesBack, movedOn, whatStays } from './taken-back.ts'
 const now = new Date(2026, 11, 29, 14, 55).getTime()
 let event = 0
 const line = (what: string, before: string | null, after: string | null, issue = 'TST-14'): HistoryLine => ({
-  event: ++event, step: null, at: now, by: 'agent-a', issue, what, before, after, can_undo: true, undone: false, outside: false,
+  event: ++event, step: null, at: now, by: 'agent-a', issue, what, before, after, together: 0, can_undo: true, undone: false, undone_by: null, why_not: null, outside: false,
 })
 const said = (...given: Parameters<typeof line>) => {
   const { what, now: is, then } = goesBack(line(...given), '2026-12-29')

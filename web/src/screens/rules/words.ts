@@ -1,0 +1,172 @@
+import { priorityName } from '../../icons/marks.tsx'
+import type { Known } from '../issues/view.ts'
+import { whoName } from '../issues/words.tsx'
+import type { Effect, RuleBy, RuleCondition, RuleDraft, RuleValue, RuleView } from './made-of.ts'
+
+/** Words of a sentence. What somebody chose stands out in it. */
+export interface Piece {
+  text: string
+  isChosen?: boolean
+}
+
+const chosen = (text: string): Piece => ({ text, isChosen: true })
+const GONE = 'something that is gone'
+
+/** The first owner or label in what a change of one adds. */
+export function added(to: unknown): unknown {
+  return typeof to === 'object' && to !== null && 'add' in to && Array.isArray(to.add) ? to.add[0] : to
+}
+
+/** What a value of a condition is called. */
+export function valueName(by: RuleBy, value: RuleValue, known: Known): string {
+  if (value === null) return 'nothing'
+  if (by === 'label') return known.labels.find(({ id }) => id === value)?.name ?? GONE
+  if (by === 'project') return known.projects.find(({ id }) => id === value)?.name ?? GONE
+  if (by === 'priority') return typeof value === 'number' ? priorityName(value) : GONE
+  if (by !== 'filed_by') return String(value)
+  if (value === 'owner') return 'You'
+  if (value === 'agents') return 'An agent'
+  if (value === 'outside') return 'Somebody outside'
+  return String(value).replace(/^crew /, '')
+}
+
+/** What an effect sets, by which two rules can be in each other's way. A label is only added, and
+    a comment too, so those never are. */
+export type Sets = 'where' | 'type' | 'project' | 'priority' | 'owners'
+export function setsOf(effect: Effect): Sets | null {
+  if ('leave_triage' in effect || 'to_team' in effect) return 'where'
+  if ('set' in effect && effect.set.field !== 'labels') return effect.set.field
+  return null
+}
+
+/** What it is after that: "Urgent", "To do", the name of a team. */
+export function effectName(effect: Effect, known: Known): string {
+  if ('leave_triage' in effect) return effect.leave_triage.to
+  if ('to_team' in effect) return known.teams.find(({ prefix }) => prefix === effect.to_team)?.name ?? GONE
+  if ('comment' in effect) return effect.comment
+  const { field } = effect.set
+  const to = added(effect.set.to)
+  if (to === null) return 'nothing'
+  if (field === 'labels') return known.labels.find(({ id }) => id === to)?.name ?? GONE
+  if (field === 'project') return known.projects.find(({ id }) => id === to)?.name ?? GONE
+  if (field === 'priority') return typeof to === 'number' ? priorityName(to) : GONE
+  return typeof to !== 'string' ? GONE : field === 'owners' ? whoName(to) : to
+}
+
+/** Who filed it is said by what they did. */
+function filedSaid(value: RuleValue, is: boolean, known: Known): Piece[] {
+  if (value === 'owner') return [{ text: is ? 'you filed it' : 'you didn’t file it' }]
+  if (value === 'agents') return [{ text: is ? 'an agent found it' : 'no agent found it' }]
+  if (value === 'outside') return [{ text: is ? 'somebody outside sent it' : 'nobody outside sent it' }]
+  return [chosen(valueName('filed_by', value, known)), { text: is ? ' found it' : ' didn’t find it' }]
+}
+
+const between = (all: readonly Piece[][], last: string): Piece[] =>
+  all.flatMap((one, i) => (i === 0 ? one : [{ text: i === all.length - 1 ? ` ${last} ` : ', ' }, ...one]))
+
+function conditionSaid({ by, is, any }: RuleCondition, known: Known): Piece[] {
+  if (by === 'filed_by') return between(any.map((value) => filedSaid(value, is, known)), is ? 'or' : 'and')
+  return [{ text: `the ${by} ${is ? 'is' : 'isn’t'} ` }, ...between(any.map((value) => [chosen(valueName(by, value, known))]), 'or')]
+}
+
+/** "If the label is Import, it goes to Phone app with the priority High." */
+export function ruleSaid({ only_if: conditions, then: effects }: Pick<RuleView, 'only_if' | 'then'>, known: Known): Piece[] {
+  const asks = conditions.filter(({ any }) => any.length > 0).map((one) => conditionSaid(one, known))
+  const name = (effect: Effect) => chosen(effectName(effect, known))
+  const isProject = (effect: Effect) => 'set' in effect && effect.set.field === 'project'
+  const where = effects.filter((effect) => setsOf(effect) === 'where')
+  const project = effects.filter(isProject)
+  const goes = where.map((effect): Piece[] => [{ text: 'to_team' in effect ? 'the team ' : '' }, name(effect)])
+  const gets = effects.flatMap((effect): Piece[][] => {
+    if ('comment' in effect) return [[{ text: 'a comment' }]]
+    if (!('set' in effect) || isProject(effect)) return []
+    const { field } = effect.set
+    return [[{ text: `the ${field === 'labels' ? 'label' : field === 'owners' ? 'owner' : field} ` }, name(effect)]]
+  })
+  const goesTo: Piece[] =
+    goes.length > 0
+      ? [{ text: 'goes to ' }, ...between(goes, 'and'), ...project.flatMap((effect): Piece[] => [{ text: ' in ' }, name(effect)])]
+      : project.flatMap((effect): Piece[] => [{ text: 'goes to ' }, name(effect)])
+  const does: Piece[] = [
+    ...goesTo,
+    ...(gets.length > 0 ? [{ text: goesTo.length > 0 ? ' with ' : 'gets ' }, ...between(gets, 'and')] : []),
+  ]
+  return [
+    ...(asks.length === 0 ? [{ text: 'Whatever it is' }] : [{ text: 'If ' }, ...between(asks, 'and')]),
+    { text: ', it ' }, ...(does.length === 0 ? [{ text: 'stays as it is' }] : does), { text: '.' },
+  ].filter(({ text }) => text !== '')
+}
+
+export const plainly = (pieces: readonly Piece[]) => pieces.map(({ text }) => text).join('')
+
+/** The group that somebody who files belongs to: an agent by name is an agent. */
+const groupOf = (value: RuleValue) => (typeof value === 'string' && value.startsWith('crew ') ? 'agents' : value)
+
+/** Whether one issue can be meant by both. An issue has one type, one project, one priority and
+    one area, and one who filed it, but several labels. */
+function canBothHold(one: RuleView['only_if'], other: RuleView['only_if']): boolean {
+  return one.every((a) =>
+    other.every((b) => {
+      if (a.by !== b.by || a.by === 'label' || !a.is || !b.is || a.any.length === 0 || b.any.length === 0) return true
+      if (a.any.some((value) => b.any.includes(value))) return true
+      // "An agent" and one of them by name can be the same, and two names can't.
+      return a.by === 'filed_by' && (a.any.includes('agents') || b.any.includes('agents')) && a.any.some((value) => b.any.some((its) => groupOf(value) === groupOf(its)))
+    }),
+  )
+}
+
+/** Those that stand above it, in their order. */
+function above(rules: readonly RuleView[], { id, before }: Pick<RuleDraft, 'id' | 'before'>): readonly RuleView[] {
+  const others = rules.filter((rule) => rule.id !== id)
+  const at = before !== null ? others.findIndex((rule) => rule.id === before) : rules.findIndex((rule) => rule.id === id)
+  return at < 0 ? others : others.slice(0, at)
+}
+
+export interface Clash {
+  rule: RuleView
+  sets: Sets
+  /** What the other one sets, which counts, and what this one would have set. */
+  theirs: Effect
+  ours: Effect
+}
+
+/** The first rule above this one that sets the same thing to something else, and so wins. */
+export function clashOf(rules: readonly RuleView[], draft: RuleDraft): Clash | null {
+  for (const rule of above(rules, draft)) {
+    if (!rule.on || !canBothHold(rule.only_if, draft.only_if)) continue
+    for (const ours of draft.then) {
+      const sets = setsOf(ours)
+      const theirs = rule.then.find((effect) => sets !== null && setsOf(effect) === sets)
+      if (sets && theirs && JSON.stringify(theirs) !== JSON.stringify(ours)) return { rule, sets, theirs, ours }
+    }
+  }
+  return null
+}
+
+const wins: Record<Sets, string> = { where: 'says where it goes', type: 'sets the type', project: 'sets the project', priority: 'sets the priority', owners: 'sets the owner' }
+
+export function clashSaid({ rule, sets, theirs, ours }: Clash, known: Known): { what: string; why: string } {
+  return {
+    what: `“${rule.name}” ${wins[sets]}, too`,
+    why: `It stands above this one, so it wins: ${effectName(theirs, known)}, not ${effectName(ours, known)}.`,
+  }
+}
+
+const times = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
+
+/** What happened when two rules handed an issue back and forth. */
+export function circleSaid({ issue, team, rule, times: count }: { issue: string; team: string; rule: string; times: number }): string {
+  const after = times[count] === undefined || count < 1 ? `After ${String(count)} times` : `After the ${times[count] ?? ''} time`
+  return `It moved ${issue} to the team ${team}, and their rule “${rule}” moved it back. ${after} Nonlinear turned both rules off. ${issue} stayed in Triage for you.`
+}
+
+/** Whether it is there for what comes from outside, alone or with something else. */
+export const isForOutside = (only_if: readonly RuleCondition[]) =>
+  only_if.some(({ by, is, any }) => by === 'filed_by' && (is ? any.includes('outside') : any.includes('owner') && any.includes('agents')))
+
+/** "Both have to be so." Nothing for one. */
+export function allHaveToBe(count: number): string | undefined {
+  if (count === 0) return 'Without one it counts for all that comes in.'
+  return count === 1 ? undefined : count === 2 ? 'Both have to be so.' : 'All of them have to be so.'
+}
+

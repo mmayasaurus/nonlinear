@@ -14,7 +14,6 @@
 /mine
 /new
 /preferences
-/preferences/backups
 /preferences/general
 /preferences/look
 /project/1

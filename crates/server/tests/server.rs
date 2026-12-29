@@ -18,9 +18,9 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
-    AiProgram, Change, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue,
-    NewLabel, NewProject, Notice, Op, OwnerOp, Report, ShownInTrash, Sign, SignInTo, Start,
-    TrashId, TrashKind, What, WindowOp, name_key,
+    AiProgram, Change, ChatOp, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff,
+    NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Report, ShownInTrash, Sign, SignInTo,
+    Start, TrashId, TrashKind, What, WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -171,6 +171,37 @@ async fn a_companion_keeps_only_its_run_when_the_agent_comes_back() {
     s.call(&a, json!(Op::Run(Report::Ended))).await.ok();
     remove().unwrap();
     s.call(&a, running).await.refused(401);
+}
+
+#[tokio::test]
+async fn a_companion_can_end_its_run_before_the_retired_key_leaves_the_file() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    s.call(&a, json!({"sign_on": {"wrapped": true}})).await.ok();
+    // The database has changed, but the keyring still has the old list.
+    s.store.trash(&owner_ctx(), TrashKind::Crew, "1").unwrap();
+    s.call(&a, json!(Op::Run(Report::Ended))).await.ok();
+    assert_eq!(
+        s.one::<i64>("SELECT count(companion_heard) FROM sessions"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn sign_on_names_a_missing_account_folder_in_the_refusal() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    let mut place = a.place();
+    place["settings"] = json!({"folder":"/accounts/gone"});
+    let call =
+        json!({"request_id": Uuid::new_v4(), "place": place, "op": {"sign_on":{"wrapped":true}}});
+    let answer = s.post(&a.key, serde_json::to_vec(&call).unwrap()).await;
+    assert_eq!(answer.status, 400, "{}", answer.body);
+    assert_eq!(
+        answer.body["detail"]["account_folder_gone"], true,
+        "{}",
+        answer.body
+    );
 }
 
 #[tokio::test]
@@ -376,6 +407,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         }]),
         OwnerOp::CallOwner {
             name: Some("Skipper".into()),
+            from: Some(None),
         },
         OwnerOp::JoinLabels {
             from: 1,
@@ -555,6 +587,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (Op::Told { notice }, false),
         (
             Op::Comment {
+                outside: false,
                 id: id(),
                 body: text(),
             },
@@ -673,15 +706,21 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (
             Op::Retired {
                 name: "agent-b".into(),
+                crew: None,
             },
             true,
         ),
         (Op::RunsOn, true),
         (
             Op::EditIssue {
+                outside: false,
                 id: "TST-2".into(),
                 changes: Vec::new(),
                 blocked_by: vec![id()],
+                related: Vec::new(),
+                not_related: Vec::new(),
+                duplicate: Vec::new(),
+                not_duplicate: Vec::new(),
                 not_blocked_by: Vec::new(),
             },
             false,
@@ -690,6 +729,15 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (
             Op::LeftOut {
                 name: "agent-z".into(),
+            },
+            true,
+        ),
+        (
+            Op::NameInFolder {
+                name: "agent-b".into(),
+                folder: "/work/new".into(),
+                repo: Some("/work/repo/.git".into()),
+                repo_unknown: false,
             },
             true,
         ),
@@ -739,6 +787,7 @@ fn agent_place(op: &Op) -> usize {
         Op::EditIssue { .. } => 36,
         Op::Projects => 37,
         Op::LeftOut { .. } => 38,
+        Op::NameInFolder { .. } => 39,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -1393,7 +1442,8 @@ async fn nobody_ever_reads_half_a_key_file() {
             while !over.load(Ordering::SeqCst) {
                 let text = fs::read_to_string(&path).unwrap();
                 let keys: BTreeMap<String, String> = serde_json::from_str(&text).unwrap();
-                assert_eq!(keys.len(), 1);
+                assert_eq!(keys.len(), 2);
+                assert!(keys.contains_key(&keys["crew:1"]));
                 read += 1;
             }
             read
@@ -1723,7 +1773,12 @@ async fn what_the_server_cannot_read_is_refused_in_plain_words() {
         let why = s.post(&a.key, body).await.refused(400);
         assert!(why.contains("may be older than the command"), "{why}");
         // It may be the app that runs, and then another server beside it helps nobody.
-        assert!(why.contains("Stop Nonlinear, and start it again"), "{why}");
+        assert!(
+            why.contains(
+                "Ask the owner to quit Nonlinear and open it again. Carry on with your work."
+            ),
+            "{why}"
+        );
     }
     // Places that say nothing or too much.
     for body in [
@@ -2987,6 +3042,9 @@ fn with_a_window(copy: CopyKind) -> (Server, Agent, Arc<StandIn>) {
     let s = Server::on(dir, clock.clone(), clock, |settings| {
         settings.window = Some(window);
         settings.places = Some(places);
+        let chats = nonlinear_server::talk::Prepared::default();
+        chats.signed_in(nonlinear_wire::SignedIn::Unknown("For tests.".into()));
+        settings.talk_with = Some(Arc::new(chats));
     });
     let window = Agent {
         key,
@@ -3040,7 +3098,9 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::GoBack { .. } => 404,
             WindowOp::KeptInCopies | WindowOp::CloseCopy | WindowOp::AskToGoBack => 400,
             // There are no two labels to join, and the window hears that as the owner would.
-            WindowOp::BeforeJoin { .. } => 404,
+            WindowOp::BeforeJoin { .. }
+            | WindowOp::Chats(ChatOp::Open { .. })
+            | WindowOp::AnswerNameFolder { .. } => 404,
             // Nobody has seen the file that this one is about.
             WindowOp::ChangeHooks { .. } => 409,
             _ => 200,
@@ -3056,12 +3116,26 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
 /// settings of another program. A new one doesn't compile here until somebody has said so.
 fn sets_something(op: &WindowOp) -> bool {
     match op {
+        WindowOp::Chats(chat) => match chat {
+            ChatOp::Models | ChatOp::List(_) | ChatOp::Open { .. } | ChatOp::WhoWorks => false,
+            ChatOp::New { .. }
+            | ChatOp::Say { .. }
+            | ChatOp::GoOn { .. }
+            | ChatOp::AskAgain { .. }
+            | ChatOp::Stop { .. }
+            | ChatOp::Tune { .. }
+            | ChatOp::Model { .. }
+            | ChatOp::Rename { .. }
+            | ChatOp::Usual { .. } => true,
+        },
         WindowOp::SetPref { .. }
         | WindowOp::SetDraft { .. }
         | WindowOp::AddAccount(_)
         | WindowOp::RenameAccount { .. }
         | WindowOp::RemoveAccount { .. }
         | WindowOp::MoveCrew { .. }
+        | WindowOp::AskAboutFolders { .. }
+        | WindowOp::AnswerNameFolder { .. }
         | WindowOp::ChangeHooks { .. }
         | WindowOp::SignIn { .. }
         | WindowOp::AtLogin { on: Some(_) }
@@ -3082,6 +3156,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Crew
         | WindowOp::WorkOf { .. }
         | WindowOp::Accounts
+        | WindowOp::NameFolders
         | WindowOp::Hooks
         | WindowOp::HookChange { .. }
         | WindowOp::AtLogin { on: None }
@@ -3101,7 +3176,12 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::LookAtFolder { .. }
         | WindowOp::ShowBackups
         | WindowOp::ShowFromBefore { .. }
-        | WindowOp::BeforeGoingBack { .. } => false,
+        | WindowOp::BeforeGoingBack { .. }
+        | WindowOp::Alike { .. }
+        | WindowOp::TimeSpent { .. }
+        | WindowOp::AsText { .. }
+        | WindowOp::Brain { .. }
+        | WindowOp::HasEvent(_) => false,
     }
 }
 
@@ -3310,7 +3390,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         let changes = sets_something(&op);
         // Looking at what a join would do is looking, also where there are no labels.
         let expected = match op {
-            WindowOp::BeforeJoin { .. } => 404,
+            WindowOp::BeforeJoin { .. } | WindowOp::Chats(ChatOp::Open { .. }) => 404,
             _ => 200,
         };
         let answer = s.call(&window, json!({ "window": op })).await;

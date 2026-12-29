@@ -307,6 +307,7 @@ const all: readonly Line[] = [
     pages: crewPages,
     screen: MadeUpCrew,
   },
+  { address: '/trash', name: 'Trash', place: 'foot', icon: 'trash', screen: withPages('/trash', 'Trash', {}) },
   {
     address: '/preferences/:page?',
     name: 'Preferences',

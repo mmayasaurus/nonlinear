@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { draftAfter, restAfter, type Draft } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import { answerDraft } from '../parts/question.tsx'
@@ -123,7 +124,7 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
   }
 
   const onHears = useEffectEvent(() => {
-    setHeard([{ event: 1_000_000, at: Date.now(), by: 'system', issue: about, what: 'ask.told', before: null, after: 'agent-c', can_undo: false, outside: false, step: null, undone: false }])
+    setHeard([{ event: 1_000_000, at: Date.now(), by: 'system', issue: about, what: 'ask.told', before: null, after: 'agent-c', can_undo: false, outside: false, step: null, together: 0, undone: false, undone_by: null, why_not: null }])
   })
   const onPassedOn = useEffectEvent(() => {
     setIssue((now) => ({ asks: now.asks.map((ask) => ({ ...ask, answer: 'Hand it over', answered_at: Date.now(), reported_by: 'agent-b' })) }))
@@ -152,10 +153,18 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
       quiet: () => {
         setSaving((now) => Object.fromEntries(Object.entries(now).filter(([, { state }]) => state !== 'saved')))
       },
+      // These two are on the page before the test goes on. Else it can write into the page that
+      // is just going, or press Enter while the page still thinks that Nonlinear answers.
       off: (why) => {
-        setOff(why ?? undefined)
+        flushSync(() => {
+          setOff(why ?? undefined)
+        })
       },
-      show: setShow,
+      show: (sample) => {
+        flushSync(() => {
+          setShow(sample)
+        })
+      },
       two: setTwo,
       look: (theme, mode) => {
         wear({ ...look, theme, mode })
@@ -314,7 +323,7 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
     },
     onGive: (to, whose) => {
       note('give', to, whose)
-      does('claim', () => ({ claim: { crew: to, kind: 'work', since: Date.now(), last_heard: Date.now(), running_quiet: false } }))
+      does('claim', () => ({ claim: { crew: to, kind: 'work', since: Date.now(), last_heard: Date.now(), running_quiet: false, ends_at: Date.now() + 30 * 60_000 } }))
     },
     onAttach: (files) => {
       note('attach', files.map(({ name }) => name))
