@@ -1652,6 +1652,48 @@ fn half_a_list_doesnt_begin_like_the_whole() {
     joins(&page(base), &page(went), &page(&cut), &page(&both));
 }
 
+/// The first one lets the list begin at 7 and splits it; the second puts a paragraph above it
+/// and takes out the second point. The first point keeps 7 and stays above the first one's split.
+#[test]
+fn a_list_keeps_its_start_when_the_other_adds_a_paragraph_above_it() {
+    let base =
+        "## The list\r\r0. w1w\r\r   more\r1. w2w w3w w4w\r\r   more\r\r## The end\r\rThe end.\r";
+    let first = "## The list\r\r7. w1w\r\r   more\r\rMuch later:\r\r8. w2w w3w w4w\r\r   more\r\r## The end\r\rThe end.\r";
+    let second =
+        "## The list\r\r\rMuch later:\r\r0. w1w\r\r   more\r\r## The end\r\rThe very end.\r";
+    let right = "## The list\r\r\rMuch later:\r\r7. w1w\r\r   more\r\rMuch later:\r\r## The end\r\rThe very end.\r";
+    let joined = joins(base, first, second, right);
+    assert_eq!(from_second(&joined), ["Much later:", "The very end."]);
+    // Also when the taken-out point is just as short, with or without a second paragraph,
+    // and with bullets instead of numbers.
+    let short_base = base.replace("w2w w3w w4w", "w2w");
+    let short_first = first.replace("w2w w3w w4w", "w2w");
+    let joined = joins(&short_base, &short_first, second, right);
+    assert_eq!(from_second(&joined), ["Much later:", "The very end."]);
+    let plain = |text: &str| text.replace("\r\r   more", "");
+    let joined = joins(
+        &plain(&short_base),
+        &plain(&short_first),
+        &plain(second),
+        &plain(right),
+    );
+    assert_eq!(from_second(&joined), ["Much later:", "The very end."]);
+    let bullets = |text: &str| {
+        text.replace("0. ", "- ")
+            .replace("1. ", "- ")
+            .replace("7. ", "- ")
+            .replace("8. ", "- ")
+            .replace("   more", "  more")
+    };
+    let joined = joins(
+        &bullets(&short_base),
+        &bullets(&short_first),
+        &bullets(second),
+        &bullets(right),
+    );
+    assert_eq!(from_second(&joined), ["Much later:", "The very end."]);
+}
+
 /// Old Macs ended a line with a return alone.
 #[test]
 fn a_page_with_returns_alone_keeps_them() {
@@ -1697,6 +1739,17 @@ fn a_tick_and_a_number_are_no_words() {
         let joined = join(&base, &moved, &reworded);
         assert_eq!(joined.places.len(), 1, "{joined:?}");
     }
+    // A point's number is no shared word either, so two-word points across a paragraph stay apart.
+    let keep = "Close the windows and lock the front door.\n";
+    let base = format!("1. not now\n\n{keep}\nThe end.\n");
+    let first = format!("1. ask them\n\n{keep}\nThe end.\n");
+    let second = format!("{keep}\n1. not soon\n\nThe end.\n");
+    let joined = asks(
+        [&base, &first, &second],
+        &format!("1. ask them\n\n{keep}\n1. not soon\n\nThe end.\n"),
+        [Some("1. not now"), Some("1. ask them"), None],
+    );
+    assert_eq!(from_second(&joined), ["1. not soon"]);
 }
 
 #[test]
