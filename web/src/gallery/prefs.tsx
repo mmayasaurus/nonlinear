@@ -18,6 +18,7 @@ import type { Holds } from '../wire/Holds.ts'
 import type { Trash as InTrash } from '../wire/Trash.ts'
 import type { TrashItem } from '../wire/TrashItem.ts'
 import { Trash, TrashEmpty } from '../screens/trash/trash.tsx'
+import type { DraftQuestion } from '../screens/trash/thrown.ts'
 import {
   StartAgent,
   StartBackup,
@@ -369,6 +370,7 @@ const screens: Record<string, () => ReactElement> = {
   Trash: () => <Bin />,
   TrashNothing: () => <Bin nothing />,
   TrashEmpty: () => <Bin emptying />,
+  TrashDrafts: () => <Bin emptying withDrafts />,
   Start: () => <Start />,
   StartYou: () => <You {...quiet} onGo={goesOn} />,
   StartTeam: () => <Team {...quiet} onGo={goesOn} onLater={leaves} />,
@@ -765,13 +767,23 @@ function Changed({ since }: { since: ChangedSince[] }) {
   )
 }
 
-function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptying?: boolean }) {
+function Bin({ nothing = false, emptying = false, withDrafts = false }: { nothing?: boolean; emptying?: boolean; withDrafts?: boolean }) {
   const off = useAway()
   const [items, setItems] = useState(nothing ? [] : inTrash.items)
   const [isOpen, setIsOpen] = useState(emptying)
   const [puttingBack, setPuttingBack] = useState<readonly TrashItem[]>([])
   const [isRemoving, setIsRemoving] = useState(false)
+  const [drafts, setDrafts] = useState<DraftQuestion | undefined>(withDrafts ? {
+    these: inTrash.items.slice(0, 1),
+    message: 'Nothing was removed. These drafts may be the only copies of your words.\nYou had begun to write a comment on TST-16.\nRemove them for good too?',
+    shown: 'mark-1',
+    changed: false,
+  } : undefined)
   const [refused, setRefused] = useState<{ putBack?: string; remove?: string }>({})
+  const forgetQuestion = () => {
+    setDrafts(undefined)
+    if (refused.remove !== undefined) setRefused({})
+  }
   // Something that somebody throws away in another window meanwhile. A test says when:
   // `window.dispatchEvent(new Event('thrown-elsewhere'))`.
   useEffect(() => {
@@ -811,6 +823,7 @@ function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptyin
           puttingBack={puttingBack}
           refused={refused.putBack === undefined ? [] : [{ key: 1, says: refused.putBack, onDrop: () => { setRefused({}) } }]}
           onEmpty={() => {
+            forgetQuestion()
             setIsOpen(true)
           }}
           off={off}
@@ -819,12 +832,14 @@ function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptyin
       <TrashEmpty
         isOpen={isOpen}
         trash={{ ...inTrash, items }}
+        drafts={drafts}
+        onChange={forgetQuestion}
         onClose={() => {
           setIsOpen(false)
         }}
-        onRemove={(these) => {
+        onRemove={(these, question) => {
           const what = these.map(({ kind, id }) => `${kind} ${id}`).join(', ')
-          note(`remove ${what}`, these.map(({ at }) => at - now))
+          note(`remove ${what}${question ? ` anyway ${question.shown}` : ''}`, these.map(({ at }) => at - now))
           setRefused({})
           // With a no to come, the page knows at once that it has begun. Else only a moment later.
           if (asked.has('refuses')) setIsRemoving(true)

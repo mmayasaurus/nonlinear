@@ -2,6 +2,8 @@
 //! is told, and restoring.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
@@ -4000,4 +4002,60 @@ fn a_snapshot_that_cant_be_trusted_is_refused_before_anything_is_made() {
     let message = restore_into(&nowhere, &home).unwrap_err().to_string();
     assert!(message.contains("There's no backup"), "{message}");
     assert_eq!(names(place.path()), [""; 0]);
+}
+
+/// One backup was made while the clock was a year ahead. After that the clock is right again. A
+/// disk that is away for a month is told all the same.
+#[test]
+fn a_clock_that_ran_ahead_once_hides_no_second_folder_that_is_away() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let disk = chosen.path().join("disk");
+    fs::create_dir(&disk).unwrap();
+    second(&b, &disk);
+    b.store.back_up().unwrap();
+
+    b.clock.advance(365 * DAY);
+    b.store.back_up().unwrap();
+    b.clock.advance(HOUR - 365 * DAY);
+    assert_eq!(b.store.second_folder().unwrap().unwrap().last_copy, None);
+    // The disk is still there, and this copy works.
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, UNREACHABLE).len(), 0);
+
+    assert_eq!(
+        b.store.second_folder().unwrap().unwrap().last_copy,
+        Some(b.store.now())
+    );
+    fs::rename(&disk, chosen.path().join("away")).unwrap();
+    b.clock.advance(30 * DAY);
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
+}
+
+#[test]
+fn a_folder_chosen_by_a_fast_clock_doesnt_hide_the_next_choice() {
+    let b = quick();
+    let first = TempDir::new().unwrap();
+    b.clock.advance(365 * DAY);
+    second(&b, first.path());
+    b.clock.advance(-365 * DAY);
+    let chosen = TempDir::new().unwrap();
+    let disk = chosen.path().join("disk");
+    fs::create_dir(&disk).unwrap();
+    second(&b, &disk);
+    fs::rename(&disk, chosen.path().join("away")).unwrap();
+    b.store.back_up().unwrap();
+    assert!(open_notices(&b, UNREACHABLE).is_empty());
+    let heard = common::listen_to_writing(&b);
+    b.clock.advance(DAY + 1);
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
+    let queries = heard.lock().unwrap().clone();
+    let choice = queries
+        .iter()
+        .find(|sql| sql.contains("kind = 'backup.second_folder'"))
+        .unwrap();
+    let steps = common::plan(&b, choice, None).join(" ");
+    assert!(steps.contains("second_folder_events"), "{steps}");
 }

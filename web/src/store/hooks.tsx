@@ -234,6 +234,8 @@ export interface Sending {
   isSaving: boolean
   /** Why the server said no, in its own words. */
   refused: string | undefined
+  /** If the no asks a question, its answer must carry this mark. */
+  shown?: string
   /** Lets go of what was refused, when somebody closes the form without it. */
   forget: () => void
 }
@@ -270,6 +272,7 @@ export function useSend(onSent?: (answer: Promise<unknown>, op: Op) => void): Se
   return {
     isSaving: sent?.retry ? retrying : sent !== undefined && sent.refused === undefined,
     refused,
+    ...(refused !== undefined && one?.shown !== undefined && { shown: one.shown }),
     forget,
     send: (op, then, as) => {
       if (isOnItsWay.current) return

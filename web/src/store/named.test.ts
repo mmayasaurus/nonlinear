@@ -35,6 +35,7 @@ test('retiring and bringing back say whom, and an account is one', () => {
 })
 
 test('what a change is about, in words', () => {
+  expect(name({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 10 }] } })).toBe('Emptying the trash')
   expect(name({ edit: [issue('TST-1', 'priority')] })).toBe('The priority of TST-1')
   expect(name({ edit: [issue('TST-1', 'title', 'description')] })).toBe('The title and the description of TST-1')
   expect(name({ edit: [issue('TST-1', 'title', 'priority', 'estimate')] })).toBe('3 changes to TST-1')

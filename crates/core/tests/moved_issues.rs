@@ -961,3 +961,42 @@ fn a_draft_at_the_new_id_that_cant_be_read_stays_and_the_one_that_comes_stays_to
         ]
     );
 }
+
+#[test]
+fn a_label_in_the_trash_keeps_none_that_shows_from_coming_along() {
+    for matching in [true, false] {
+        let b = two_teams();
+        let id = b.issue("Elephants");
+        let red = |team: Option<&str>| {
+            let new = NewLabel {
+                team: team.map(Into::into),
+                group: None,
+                name: "Red".into(),
+                color: None,
+            };
+            b.store.add_label_to_team(&owner_ctx(), new).unwrap()
+        };
+        let own = red(Some("TST"));
+        if matching {
+            red(Some("OTH"));
+        }
+        let everywhere = red(None);
+        for label in [own, everywhere] {
+            let to = json!({ "add": [label], "remove": [] });
+            set(&b, &id, Field::Labels, json!(null), to).unwrap();
+        }
+        let label = nonlinear_core::TrashKind::Label;
+        b.store
+            .trash(&owner_ctx(), label, &everywhere.to_string())
+            .unwrap();
+        assert_eq!(view(&b, &id).labels, ["Red"]);
+
+        let moved = move_to(&b, &[&id], "OTH").unwrap().remove(0);
+        if matching {
+            assert_eq!(view(&b, &moved.to).labels, ["Red"]);
+            assert!(moved.left_labels.is_empty());
+        } else {
+            assert_eq!(moved.left_labels, ["Red"]);
+        }
+    }
+}

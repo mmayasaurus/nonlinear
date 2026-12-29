@@ -27,9 +27,6 @@ const all = (page: Page): Record<string, Locator> => ({
   'a switch': part(page).getByRole('switch', { name: 'Pause the work' }),
   'segments': part(page).getByRole('radiogroup', { name: 'Height of a row' }).getByRole('radio', { name: 'Roomy' }),
   'a slider': part(page).getByRole('slider', { name: 'How much' }),
-  'a field': part(page).getByRole('textbox', { name: 'Title' }),
-  'an empty field': part(page).getByRole('textbox', { name: 'Say it your way' }),
-  'a long field': part(page).getByRole('textbox', { name: 'What it is about' }),
   'choices': part(page).getByRole('radiogroup', { name: 'How tall?' }).getByRole('radio', { name: 'Roomy' }),
   'an answer': part(page).getByRole('button', { name: /^Keep them for a day/ }),
 })

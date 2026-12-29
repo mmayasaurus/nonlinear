@@ -95,6 +95,7 @@ const calls: Record<string, (id: string) => string> = {
   create: () => 'A new issue',
   file_issue: () => 'A new issue',
   join_labels: () => 'Joining two labels',
+  empty_trash: () => 'Emptying the trash',
   call_owner: () => 'Your name',
   handoff: (id) => `A handoff for ${id}`,
   attach: (id) => `A file for ${id}`,
