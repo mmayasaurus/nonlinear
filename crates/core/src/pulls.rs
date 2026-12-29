@@ -99,8 +99,10 @@ pub struct SeenPull {
     pub title: String,
     pub body: String,
     pub branch: String,
-    /// The branch that it goes into.
+    /// The branch directly below it.
     pub base: String,
+    /// Where the whole stack goes, if GitHub named a stack.
+    pub stack_base: Option<String>,
     pub commit: String,
     pub state: PullState,
     /// The repository that its branch is in. Nothing if that is gone.
@@ -328,6 +330,7 @@ struct Now {
     branch: String,
     state: PullState,
     into_default: bool,
+    stacked: bool,
     from_outside: bool,
     by_a_person: bool,
 }
@@ -372,18 +375,27 @@ impl Pull<'_> {
     /// It was there before, and what is shown of it isn't as it was.
     fn is_another(&self) -> bool {
         self.was.as_ref().is_some_and(|was| {
-            let now = Now {
-                into_default: was.now.into_default,
-                by_a_person: was.now.by_a_person,
-                ..self.now.clone()
-            };
-            now != was.now
+            self.state_changed()
+                || self.now.title != was.now.title
+                || self.now.branch != was.now.branch
+                || self.now.from_outside != was.now.from_outside
+        })
+    }
+
+    /// Learning where a merge went can finish the issue too.
+    fn state_changed(&self) -> bool {
+        self.was.as_ref().is_some_and(|was| {
+            self.now.state != was.now.state
+                || (self.now.state == PullState::Merged
+                    && self.now.into_default != was.now.into_default)
         })
     }
 
     fn differs(&self) -> bool {
         let same = |was: &PullRow| {
-            was.now.into_default == self.now.into_default && was.commit == self.seen.commit
+            was.now.into_default == self.now.into_default
+                && was.now.stacked == self.now.stacked
+                && was.commit == self.seen.commit
         };
         self.tells() || !self.was.as_ref().is_some_and(same)
     }
@@ -451,14 +463,20 @@ impl<'a> Look<'a> {
             true => clean(text),
             false => String::new(),
         };
-        // The main branch can get another name after the merge.
+        // The main branch can get another name after the merge. Judge a merge again
+        // only when we first learn that its base was the branch below it in a stack.
         let merged = was.as_ref().map(|was| &was.now);
         let merged = merged.filter(|was| was.state == PullState::Merged);
+        let into_default = match merged {
+            Some(was) if was.stacked || seen.stack_base.is_none() => was.into_default,
+            _ => seen.stack_base.as_ref().unwrap_or(&seen.base) == &facts.default_branch,
+        };
         let now = Now {
             title: text(&seen.title),
             branch: text(&seen.branch),
             state: seen.state,
-            into_default: merged.map_or(seen.base == facts.default_branch, |was| was.into_default),
+            into_default,
+            stacked: seen.stack_base.is_some() || merged.is_some_and(|was| was.stacked),
             from_outside,
             by_a_person: seen.by_a_person,
         };
@@ -765,11 +783,12 @@ impl Pull<'_> {
         conn.execute(
             "INSERT INTO pull_requests(repo_id, number, title, branch, state, into_default,
                  from_outside, by_a_person, commit_id, updated_at, ready_at, merged_at,
-                 github_ready, github_merged)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                 github_ready, github_merged, stacked)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT(repo_id, number) DO UPDATE SET title = excluded.title,
                  branch = excluded.branch, state = excluded.state,
-                 into_default = excluded.into_default, from_outside = excluded.from_outside,
+                 into_default = excluded.into_default, stacked = excluded.stacked,
+                 from_outside = excluded.from_outside,
                  by_a_person = excluded.by_a_person,
                  commit_id = excluded.commit_id, updated_at = excluded.updated_at,
                  ready_at = excluded.ready_at, merged_at = excluded.merged_at,
@@ -789,6 +808,7 @@ impl Pull<'_> {
                 self.times.merged.mac,
                 self.times.ready.github,
                 self.times.merged.github,
+                now.stacked,
             ],
         )?;
         let pull: i64 = conn.query_row(
@@ -895,7 +915,7 @@ impl Pull<'_> {
                 changes.push((*issue, Some(old.now.counts(tx.conn, *issue)?), None));
             }
             let finishes = stay.iter().filter(|(_, finishes)| *finishes);
-            for (issue, _) in finishes.filter(|_| old.now.state != self.now.state) {
+            for (issue, _) in finishes.filter(|_| self.state_changed()) {
                 let was = old.now.counts(tx.conn, *issue)?;
                 let is = self.now.counts(tx.conn, *issue)?;
                 changes.push((*issue, Some(was), Some(is)));
@@ -922,7 +942,8 @@ impl Pull<'_> {
                     ..Changed::default()
                 }),
             };
-            if is == ready {
+            // Learning that a merge went elsewhere didn't open it for review again.
+            if is == ready && was != Some(Counts::Merged) {
                 one.ready_at = one.ready_at.latest(self.times.ready);
             }
             if was == ready && is_away {
@@ -960,7 +981,7 @@ impl Pull<'_> {
     fn what_changed(&self) -> &'static str {
         let was = self.was.as_ref().map(|was| was.now.state);
         match (was, self.now.state) {
-            (Some(was), is) if was == is => "other words",
+            _ if !self.state_changed() => "other words",
             (Some(PullState::Draft), PullState::Open) => "ready",
             (_, PullState::Open) => "opened again",
             (_, PullState::Draft) => "a draft again",
@@ -1083,7 +1104,7 @@ fn pull_row(conn: &Connection, repo: i64, number: u32) -> Result<Option<PullRow>
     let row = conn
         .query_row(
             "SELECT id, title, branch, state, into_default, from_outside, by_a_person,
-                 commit_id, updated_at, ready_at, merged_at, github_ready, github_merged
+                 commit_id, updated_at, ready_at, merged_at, github_ready, github_merged, stacked
              FROM pull_requests WHERE repo_id = ?1 AND number = ?2",
             params![repo, number],
             |r| {
@@ -1096,6 +1117,7 @@ fn pull_row(conn: &Connection, repo: i64, number: u32) -> Result<Option<PullRow>
                         // Put right below, where an error can say what is wrong.
                         state: PullState::Draft,
                         into_default: r.get(4)?,
+                        stacked: r.get(13)?,
                         from_outside: r.get(5)?,
                         by_a_person: r.get(6)?,
                     },

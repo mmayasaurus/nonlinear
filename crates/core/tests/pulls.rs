@@ -57,6 +57,7 @@ fn pull(number: u32, branch: &str, at: Ms) -> SeenPull {
         body: String::new(),
         branch: branch.into(),
         base: "main".into(),
+        stack_base: None,
         commit: format!("commit-{number}"),
         state: Open,
         from: Some(REPO.into()),
@@ -711,6 +712,81 @@ fn merged_into_another_branch_isnt_merged() {
     two.title = format!("Everything until now, and {id}");
     look(&b, &[two]);
     assert_eq!(status(&b, &id), "review", "the first still counts as open");
+}
+
+#[test]
+fn a_merge_goes_by_the_base_of_the_stack() {
+    let b = bench();
+    for (number, base, stack, wanted) in [
+        (1, "below", "main", "done"),
+        (2, "main", "release", "review"),
+    ] {
+        let id = with_lines(&b, "chore", 0, 0);
+        let mut one = pull(number, &id, later(&b));
+        one.base = base.into();
+        one.stack_base = Some(stack.into());
+        look(&b, slice::from_ref(&one));
+        assert_eq!(status(&b, &id), "review");
+        let merged = now(&one, Merged, later(&b));
+        look(&b, slice::from_ref(&merged));
+        assert_eq!(status(&b, &id), wanted);
+        // Changing the main branch afterwards doesn't change where either merge went.
+        let release = RepoFacts {
+            default_branch: "release".into(),
+            ..facts(5, REPO)
+        };
+        let repo = seen_as(REPO, Some(release));
+        let since = newest_event(&b);
+        assert_eq!(b.store.saw_pulls(&repo, &[merged]).unwrap(), []);
+        assert_eq!(newest_event(&b), since);
+    }
+}
+
+#[test]
+fn learning_the_stack_of_an_old_merge_counts_once_and_keeps_its_time() {
+    let b = bench();
+    let first = with_lines(&b, "chore", 0, 0);
+    let second = with_lines(&b, "chore", 0, 0);
+    let mut one = pull(1, &first, 1);
+    one.title = format!("Also {second}");
+    one.base = "below".into();
+    look(&b, slice::from_ref(&one));
+    let mut merged = now(&one, Merged, 2);
+    assert_eq!(look(&b, slice::from_ref(&merged)), []);
+    assert_eq!(status(&b, &second), "review");
+    set_status(&b, &second, "progress");
+    let since = newest_event(&b);
+    merged.stack_base = Some("main".into());
+    let moved = look(&b, slice::from_ref(&merged));
+    assert_eq!(moved, [followed(&first, 1, "review", "done")]);
+    assert_eq!(status(&b, &second), "progress");
+    assert_eq!(
+        history(&b, Some(&second), since),
+        [[
+            "system",
+            "pull.change",
+            "Pull request 1 of somebody/something was merged"
+        ]]
+    );
+    let since = newest_event(&b);
+    assert_eq!(look(&b, slice::from_ref(&merged)), []);
+    merged.stack_base = None;
+    assert_eq!(look(&b, &[merged]), []);
+    assert_eq!(newest_event(&b), since);
+}
+
+#[test]
+fn learning_that_a_stack_went_elsewhere_doesnt_put_an_issue_back_in_review() {
+    let b = bench();
+    let id = with_lines(&b, "chore", 0, 0);
+    let mut merged = now(&pull(1, &id, 1), Merged, 2);
+    look(&b, slice::from_ref(&merged));
+    assert_eq!(status(&b, &id), "done");
+    set_status(&b, &id, "progress");
+    second_at(&b, 5);
+    merged.stack_base = Some("release".into());
+    assert_eq!(look_after(&b, 4, &[merged]), []);
+    assert_eq!(status(&b, &id), "progress");
 }
 
 /// What was merged stays merged into what was the main branch then.

@@ -200,9 +200,9 @@ fn a_pull_request(server: &Running, place: &Place, id: &str) {
             VALUES(1, 5, 'somebody/something', 'main');
         INSERT INTO repo_teams(team_id, repo_id, linked_at)
             SELECT id, 1, 1000 FROM teams WHERE prefix = 'TST';
-        INSERT INTO pull_requests(id, repo_id, number, title, branch, state, into_default,
+        INSERT INTO pull_requests(id, repo_id, number, title, branch, state, into_default, stacked,
                 commit_id, updated_at, ready_at)
-            VALUES(1, 1, 7, 'Say hello', 'a-branch', 'open', 1, '1234567', 3000, 2000);
+            VALUES(1, 1, 7, 'Say hello', 'a-branch', 'open', 1, 1, '1234567', 3000, 2000);
         INSERT INTO pull_commits(pull_id, after, seen_at) VALUES(1, 2000, 3000);
         COMMIT;";
     conn.execute_batch(rows).unwrap();

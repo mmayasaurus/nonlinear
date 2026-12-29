@@ -3544,6 +3544,7 @@ fn linked(p: &Place) -> (nonlinear_core::RepoSeen, nonlinear_core::SeenPull) {
         body: String::new(),
         branch: id,
         base: "main".into(),
+        stack_base: None,
         commit: "commit-1".into(),
         state: PullState::Open,
         from: Some(name.into()),
