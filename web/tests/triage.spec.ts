@@ -258,6 +258,7 @@ test('declining asks why, keeps the words when the window is closed, and tells t
   await page.keyboard.press('Escape')
   await page.clock.runFor(100)
   await expect(dialog).toHaveCount(0)
+  await page.clock.runFor(100)
   await expect(button(page, 'Go on declining…')).toBeFocused()
   await expect(sent(page)).toHaveCount(0)
   await button(page, 'Go on declining…').press('Enter')

@@ -180,6 +180,8 @@ test('a new rule names the one that is in its way, and one press puts it above t
   await expect(dialog(page)).toHaveCount(0)
   await expect(names(page)).toHaveText([chores, 'Bugs in the database', database, website, texts])
   await expect(sent(page)).toHaveCount(1)
+  // The dialog fades by the real clock, and the focus goes back in the frame after that.
+  await answered(page)
   await expect(button(page, 'Add a rule')).toBeFocused()
 })
 
