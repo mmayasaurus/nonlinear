@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { draftAfter, restAfter, type Draft } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import { answerDraft } from '../parts/question.tsx'
@@ -142,10 +143,18 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
       quiet: () => {
         setSaving((now) => Object.fromEntries(Object.entries(now).filter(([, { state }]) => state !== 'saved')))
       },
+      // These two are on the page before the test goes on. Else it can write into the page that
+      // is just going, or press Enter while the page still thinks that Nonlinear answers.
       off: (why) => {
-        setOff(why ?? undefined)
+        flushSync(() => {
+          setOff(why ?? undefined)
+        })
       },
-      show: setShow,
+      show: (sample) => {
+        flushSync(() => {
+          setShow(sample)
+        })
+      },
       two: setTwo,
       look: (theme, mode) => {
         wear({ ...look, theme, mode })

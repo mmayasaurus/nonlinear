@@ -289,7 +289,7 @@ function sinceItClosed() {
 
     Each opening has its own answer. One menu can hang on all lines of a list in turn, and open
     again before React Aria has asked. */
-export function useHasGoneOn(isOpen: boolean): () => boolean {
+function useHasGoneOn(isOpen: boolean): () => boolean {
   const [its, setIts] = useState(() => ({ isOpen: false, since: sinceItClosed() }))
   if (isOpen !== its.isOpen) setIts({ isOpen, since: isOpen ? sinceItClosed() : its.since })
   const { since } = its

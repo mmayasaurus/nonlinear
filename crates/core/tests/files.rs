@@ -165,7 +165,7 @@ fn added(b: &Bench) -> Vec<Value> {
 }
 
 fn bench() -> (Bench, String) {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     (b, id)
 }
@@ -196,7 +196,7 @@ fn outside_issue(b: &Bench) -> String {
 
 #[test]
 fn the_same_file_twice_is_stored_once() {
-    let b = Bench::new();
+    let b = Bench::quick();
     assert_eq!(
         b.store.save_blob(&owner_ctx(), &b"abc"[..]).unwrap(),
         (ABC.into(), 3)
@@ -211,7 +211,7 @@ fn the_same_file_twice_is_stored_once() {
 
 #[test]
 fn saving_the_same_content_heals_whatever_is_there() {
-    let b = Bench::new();
+    let b = Bench::quick();
     save(&b, "abc");
     let path = b.store.blob_path(ABC).unwrap();
     // Damaged, at another size and at the same one.
@@ -251,7 +251,7 @@ fn an_empty_file_is_allowed() {
 
 #[test]
 fn a_large_file_is_copied_whole_in_pieces() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let content: Vec<u8> = (0..1_000_003u32).map(|n| (n % 251) as u8).collect();
     let (sha, size) = b.store.save_blob(&owner_ctx(), &content[..]).unwrap();
     assert_eq!(size, 1_000_003);
@@ -276,7 +276,7 @@ impl Read for CutOff {
 
 #[test]
 fn a_copy_cut_off_halfway_leaves_no_file() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let message = invalid(b.store.save_blob(&owner_ctx(), CutOff { given: false }));
     assert!(message.contains("couldn't be read"), "{message}");
     assert_eq!(kept(b.dir.path()), Vec::<String>::new());
@@ -303,7 +303,7 @@ impl Read for Interrupted {
 
 #[test]
 fn a_read_that_is_only_interrupted_carries_on() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let saved = b
         .store
         .save_blob(&owner_ctx(), Interrupted { times: 0 })
@@ -313,7 +313,7 @@ fn a_read_that_is_only_interrupted_carries_on() {
 
 #[test]
 fn a_folder_that_cant_be_written_says_so() {
-    let b = Bench::new();
+    let b = Bench::quick();
     // The folder for files isn't there yet, and can't be made.
     set_mode(b.dir.path(), 0o500);
     let result = b.store.save_blob(&owner_ctx(), &b"abc"[..]);
@@ -338,7 +338,7 @@ fn a_folder_that_cant_be_written_says_so() {
 
 #[test]
 fn files_and_folders_are_only_the_owners() {
-    let b = Bench::new();
+    let b = Bench::quick();
     save(&b, "abc");
     let top = b.dir.path().join("files");
     for folder in [top.clone(), top.join("tmp"), top.join("ba")] {
@@ -355,7 +355,7 @@ fn files_and_folders_are_only_the_owners() {
 /// writes back a mode that another save is just correcting.
 #[test]
 fn a_folder_closed_to_others_is_not_changed() {
-    let b = Bench::new();
+    let b = Bench::quick();
     save(&b, "abc");
     let top = b.dir.path().join("files");
     let changed = || {
@@ -499,7 +499,7 @@ fn changes_go_through_while_a_file_is_still_arriving() {
 #[test]
 fn nothing_is_saved_through_a_link() {
     for linked in ["files", "files/tmp", "files/ba"] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let other = TempDir::new().unwrap();
         let link = b.dir.path().join(linked);
         fs::create_dir_all(link.parent().unwrap()).unwrap();
@@ -520,7 +520,7 @@ fn nothing_is_saved_through_a_link() {
 #[test]
 fn nothing_is_looked_up_through_a_link() {
     for linked in ["files", "files/ba"] {
-        let b = Bench::new();
+        let b = Bench::quick();
         save(&b, "abc");
         let folder = b.dir.path().join(linked);
         let moved = b.dir.path().join("moved");
@@ -533,7 +533,7 @@ fn nothing_is_looked_up_through_a_link() {
 
 #[test]
 fn a_file_where_a_folder_belongs_is_named() {
-    let b = Bench::new();
+    let b = Bench::quick();
     fs::write(b.dir.path().join("files"), "mine").unwrap();
     let message = invalid(b.store.save_blob(&owner_ctx(), &b"abc"[..]));
     assert!(message.contains("isn't a folder"), "{message}");
@@ -551,7 +551,7 @@ fn reopened(b: Bench) -> (Store, TempDir) {
 
 #[test]
 fn opening_removes_copies_that_were_never_finished_and_nothing_else() {
-    let b = Bench::new();
+    let b = Bench::quick();
     save(&b, "abc");
     let top = b.dir.path().join("files");
     let tmp = top.join("tmp");
@@ -589,7 +589,7 @@ fn a_copy_that_cant_be_removed_does_not_stop_the_start() {
         ("files/tmp", 0),
         ("files", 0),
     ] {
-        let b = Bench::new();
+        let b = Bench::quick();
         save(&b, "abc");
         let left = b.dir.path().join("files/tmp/save-one");
         fs::write(&left, "half").unwrap();
@@ -608,7 +608,7 @@ fn a_copy_that_cant_be_removed_does_not_stop_the_start() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_locked_copy_does_not_keep_the_others_from_being_removed() {
-    let b = Bench::new();
+    let b = Bench::quick();
     save(&b, "abc");
     let tmp = b.dir.path().join("files/tmp");
     let names: Vec<String> = (0..20).map(|n| format!("save-{n:02}")).collect();
@@ -640,7 +640,7 @@ fn a_locked_copy_does_not_keep_the_others_from_being_removed() {
 
 #[test]
 fn a_newer_version_s_copies_are_left_alone() {
-    let b = Bench::new();
+    let b = Bench::quick();
     save(&b, "abc");
     let left = b.dir.path().join("files/tmp/save-one");
     fs::write(&left, "half").unwrap();
@@ -663,7 +663,7 @@ fn a_newer_version_s_copies_are_left_alone() {
 #[test]
 fn opening_follows_no_link_to_find_unfinished_copies() {
     for linked in ["files", "files/tmp"] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let other = TempDir::new().unwrap();
         let inside = match linked {
             "files" => other.path().join("tmp"),
@@ -683,7 +683,7 @@ fn opening_follows_no_link_to_find_unfinished_copies() {
 
 #[test]
 fn blob_path_refuses_anything_but_64_hex_characters() {
-    let b = Bench::new();
+    let b = Bench::quick();
     save(&b, "abc");
     let path = b.store.blob_path(ABC).unwrap();
     assert_eq!(b.store.blob_path(&ABC.to_uppercase()).unwrap(), path);
@@ -708,7 +708,7 @@ fn blob_path_refuses_anything_but_64_hex_characters() {
 
 #[test]
 fn blob_path_gives_only_an_ordinary_file() {
-    let b = Bench::new();
+    let b = Bench::quick();
     not_found(b.store.blob_path(ABC));
     save(&b, "abc");
     let path = b.store.blob_path(ABC).unwrap();
@@ -978,7 +978,7 @@ fn listen(b: &Bench, writer: bool) -> Arc<Mutex<Vec<String>>> {
 
 #[test]
 fn only_those_who_may_attach_can_save_a_file() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let asked = |actor| Ctx {
         actor,
         session: None,
@@ -1026,7 +1026,7 @@ fn nonlinear_itself_cant_attach_either() {
 /// that it can go if nobody attaches it, and nothing else changes.
 #[test]
 fn saving_a_file_only_leaves_a_note_in_the_database() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let agent = b.agent("agent-a", "family-x");
     let before = history(&b);
     let written = listen(&b, true);
@@ -1400,7 +1400,7 @@ fn a_brief_lists_the_files_with_their_names_on_quoted_lines() {
 
 #[test]
 fn a_name_on_an_outside_issue_is_marked_as_outside_text() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = outside_issue(&b);
     let number = attach(&b, &id, "run me.txt", "one");
     let marked = format!("{OUTSIDE}\n> run me.txt");

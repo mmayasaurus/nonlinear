@@ -5,7 +5,7 @@ import { Button } from '../parts/button.tsx'
 import { useChosen } from '../parts/chosen.ts'
 import { Field } from '../parts/field.tsx'
 import { lettersAreShortcuts, useLines } from '../parts/lines.ts'
-import { Menu, MenuItem } from '../parts/menu.tsx'
+import { Menu, MenuItem, SubMenu } from '../parts/menu.tsx'
 import { Popup } from '../parts/popup.tsx'
 import { Tick } from '../parts/tick.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
@@ -30,6 +30,7 @@ export function Lines() {
   useLook({ ...usualLook, mode: 'light' })
   const [lines, setLines] = useState(all)
   const [open, setOpen] = useState<{ what: 'menu' | 'note'; id: string } | null>(null)
+  const [isAlone, setAlone] = useState(false)
   const around = useRef<HTMLDivElement>(null)
   /** What was taken away by hand here. */
   const own = useRef(new Set<string>())
@@ -49,9 +50,14 @@ export function Lines() {
         return to === null ? others : [...others, { id, where: to }]
       })
     }
+    const onAlone = () => {
+      setAlone(true)
+    }
     window.addEventListener('gallery-line', onLine)
+    window.addEventListener('gallery-alone', onAlone)
     return () => {
       window.removeEventListener('gallery-line', onLine)
+      window.removeEventListener('gallery-alone', onAlone)
     }
   }, [])
 
@@ -110,6 +116,15 @@ export function Lines() {
         >
           Change it
         </MenuItem>
+        <SubMenu label="Give it to" off={isAlone ? 'Nobody is on shift' : undefined}>
+          <MenuItem
+            onAction={() => {
+              toast({ text: `Gave ${open?.id ?? ''} away` })
+            }}
+          >
+            agent-b
+          </MenuItem>
+        </SubMenu>
       </Menu>
       <Popup {...hung} isOpen={open?.what === 'note'}>
         <div style={{ padding: 14 }}>
