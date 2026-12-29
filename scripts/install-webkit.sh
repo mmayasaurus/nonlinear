@@ -28,14 +28,16 @@ else
     archives=/var/cache/apt/archives
     mirrors=/etc/apt/apt-mirrors.txt
     cache="$RUNNER_TEMP/webkit-debs"
+    restored=0
     if [ -d "$cache" ]; then
       # APT checks partial downloads against the hashes in the signed index.
       # In the finished folder it can take a file by size alone.
       sudo mkdir -p "$archives/partial"
-      find "$cache" -maxdepth 1 -type f -name '*.deb' \
-        -exec sudo install -p -m 644 -o _apt -t "$archives/partial" {} +
+      restored=$(find "$cache" -maxdepth 1 -type f -name '*.deb' \
+        -exec sudo install -p -m 644 -o _apt -t "$archives/partial" {} + -print | wc -l)
       mv "$cache" "$cache-restored"
     fi
+    printf 'Restored %d packages for APT to check.\n' "$restored"
   fi
 fi
 
@@ -46,6 +48,8 @@ run_with_limit() {
     # Start npx with the runner's PATH and count any repair against this try.
     sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --same-dir \
       --setenv="PATH=$PATH" --setenv=CI=true --expand-environment=no \
+      ${PLAYWRIGHT_BROWSERS_PATH+"--setenv=PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH"} \
+      ${XDG_CACHE_HOME+"--setenv=XDG_CACHE_HOME=$XDG_CACHE_HOME"} \
       --property=RuntimeMaxSec="$limit" --property=TimeoutStopSec="$grace" -- /bin/bash -ec '
         if [ "$1" -gt 1 ]; then
           echo "Finishing any interrupted package installs."
@@ -99,12 +103,13 @@ while [ "$try" -le "$tries" ]; do
   if run_with_limit "${cmd[@]}"; then
     if "$hosted"; then
       mkdir -p "$cache"
-      find "$archives" -maxdepth 1 -type f -name '*.deb' -exec cp {} "$cache/" \;
+      # APT uses the server's date for If-Range when resuming a download.
+      find "$archives" -maxdepth 1 -type f -name '*.deb' -exec cp -p {} "$cache/" \;
     fi
     exit 0
   fi
   if [ "$try" -lt "$tries" ]; then
-    echo "WebKit download attempt $try of $tries failed; trying again." >&2
+    echo "WebKit installation attempt $try of $tries failed. Trying again." >&2
     [ "$pause" -gt 0 ] && sleep "$pause"
   fi
   try=$((try + 1))
@@ -115,5 +120,5 @@ if [ "$limit" -ge 60 ] && [ "$((limit % 60))" -eq 0 ]; then
 else
   span="$limit seconds"
 fi
-echo "Could not download WebKit after $tries tries ($span each). The download failed, not the tests." >&2
+echo "Could not install WebKit after $tries tries ($span each). The browser tests have not run." >&2
 exit 1
