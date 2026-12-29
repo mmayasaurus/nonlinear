@@ -670,6 +670,8 @@ halves: `npm run e2e -- --shard=1/2`, then `npx playwright test --shard=2/2`. Fo
 
 A new kind of call needs a line in `web/src/store/calls.ts`: what it answers, and whether it may
 be sent again when its answer got lost. It doesn't compile without one.
+If the server asks somebody else for the answer, such as another program, GitHub, the Mac or a
+disk, it also goes into `askOthers` there. Then nothing else in the window waits for it.
 
 **After a change to the store,** also run the random courses by hand. They break it in ways that
 nobody writes a test for: answers that come late or get lost, a server that comes back with a

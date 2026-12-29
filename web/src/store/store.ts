@@ -18,7 +18,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { kindOf, takesItsTime, type AnswerTo, type Look } from './calls.ts'
+import { asksOthers, kindOf, takesItsTime, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
 import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
@@ -123,6 +123,9 @@ interface Asked {
   asked: number
   tries: number
   retry?: ReturnType<typeof setTimeout>
+  /** One for which the server asks others: it is on its way, and once more after that. */
+  underWay?: Promise<void>
+  next?: Promise<void>
   seen: Answered<JsonValue>
   /** What `seen` was made of. To compare long texts with every letter that somebody types
       would take too long. */
@@ -135,6 +138,9 @@ const nothingMade = { basics: undefined, onTop: [], said: nothingYet }
 export interface Patience {
   /** How long an answer may take. */
   answer: number
+  /** The same if the server asks others for it. For a list of repositories it asks GitHub ten
+      times, and each of those can take 20 seconds. */
+  others: number
   /** The server gives a sign of life every 15 seconds. After this long without one, the
       connection is taken for dead. */
   silence: number
@@ -146,7 +152,7 @@ export interface Patience {
   /** After this long without an answer, the window says of a change that it isn't taken yet. */
   slow: number
 }
-const usual: Patience = { answer: 60_000, silence: 45_000, first: 250, longest: 2_000, typing: 500, slow: 5_000 }
+const usual: Patience = { answer: 60_000, others: 5 * 60_000, silence: 45_000, first: 250, longest: 2_000, typing: 500, slow: 5_000 }
 
 /** As long as the server keeps a finished issue among the current ones. */
 const LINGERS = 14 * 24 * 60 * 60_000
@@ -740,9 +746,15 @@ export class Store {
     const keys = [...this.#old.named]
     // More names than the server takes at once: then all of them.
     const drafts = this.#old.drafts || all || keys.length > AT_ONCE
-    const asked = [...this.#asked.values()].filter(({ isOld }) => isOld)
+    const old = [...this.#asked.values()].filter(({ isOld }) => isOld)
+    const asked = old.filter(({ op }) => !asksOthers(op))
     this.#old = { all: false, basics: false, drafts: false, parts: false, named: new Set(), issues: new Set() }
-    for (const one of asked) one.isOld = false
+    for (const one of old) {
+      one.isOld = false
+      if (asksOthers(one.op)) this.#askBeside(one).catch(() => {
+        // It says itself what went wrong.
+      })
+    }
     const number = ++this.#loads
     const every = all || issues.size > AT_ONCE
     const names = [...issues]
@@ -788,8 +800,9 @@ export class Store {
       this.#finishDrafts()
       this.#previous = undefined
     }
-    // A temporary fault leaves the old answer visible until that particular read succeeds.
-    const failed = [...this.#asked.values()].filter((one) => one.watchers.size > 0 && one.retry !== undefined)
+    // A temporary fault leaves the old answer visible until that particular read succeeds. So
+    // does one that takes long.
+    const failed = [...this.#asked.values()].filter((one) => one.watchers.size > 0 && (one.retry ?? one.underWay ?? one.next) !== undefined)
     this.#line.loaded(number, (op) => {
       if (failed.length === 0) return false
       const issues = issuesOf(op)
@@ -800,7 +813,8 @@ export class Store {
     })
     if (drafts || keys.length > 0) this.#takeAlong()
     this.#draw()
-    return true
+    // What was asked beside this is old again if the stream is over. Only the next one asks it.
+    return until?.aborted !== true
   }
 
   /** Puts rows in. An issue that went to another team comes under its new ID, so all that were
@@ -828,7 +842,7 @@ export class Store {
     const giveUp = () => {
       until.abort()
     }
-    const timer = takesItsTime(op) ? undefined : setTimeout(giveUp, this.#patience.answer)
+    const timer = takesItsTime(op) ? undefined : setTimeout(giveUp, asksOthers(op) ? this.#patience.others : this.#patience.answer)
     // `ends`: whoever asked doesn't want the answer after that.
     if (ends?.aborted === true) giveUp()
     ends?.addEventListener('abort', giveUp, { once: true })
@@ -886,7 +900,26 @@ export class Store {
     }
   }
 
-  async #ask(asked: Asked, until?: AbortSignal) {
+  /** What the server asks others for goes one time after the other. Each takes one of the few
+      connections that a browser has to one place, and whatever is typed needs one too. */
+  async #ask(asked: Asked, until?: AbortSignal): Promise<void> {
+    if (!asksOthers(asked.op)) return this.#askNow(asked, until)
+    if (asked.underWay) {
+      const next = () => {
+        delete asked.next
+        return this.#ask(asked)
+      }
+      return (asked.next ??= asked.underWay.then(next, next))
+    }
+    asked.underWay = this.#askNow(asked, until ?? this.#stream?.signal).finally(() => { delete asked.underWay })
+    await asked.underWay
+    if (asked.isOld) return
+    // What was saved meanwhile may have waited in the line for this answer.
+    this.#old.parts = true
+    this.#reloadSoon()
+  }
+
+  async #askNow(asked: Asked, until?: AbortSignal) {
     clearTimeout(asked.retry)
     delete asked.retry
     const number = (asked.asked = ++this.#asks)
@@ -895,23 +928,53 @@ export class Store {
       const { ok, newest } = await this.#look(asked.op, until)
       said = { ...nothingYet, answer: ok, ...(newest && { at: newest.event }) }
     } catch (why) {
-      if (!(why instanceof Refused) || why.status === 401) throw why
+      // Only this one got no answer. That says nothing about the connection.
+      const no = why instanceof Lost && asksOthers(asked.op) ? new Refused(408, { message: words.noAnswerToThis, detail: null, life: null }) : why
+      if (!(no instanceof Refused) || no.status === 401) throw no
       if (asked.asked !== number || this.#closed) return
-      if (why.status >= 500 || why.status === 408) {
-        asked.said = { ...asked.said, problem: why.message }
+      if (no !== why && until?.aborted === true) {
+        // The stream that it was asked on is over. The next one asks it with everything else.
+        asked.isOld = true
+        if (this.#stream?.signal !== until) this.#reloadSoon()
+        return
+      }
+      if (no.status >= 500 || no.status === 408) {
+        asked.said = { ...asked.said, problem: no.message }
         asked.retry = setTimeout(() => {
           asked.isOld = true
           if (this.#canSend()) this.#reloadSoon()
         }, this.#pauseAfter(asked.tries++, 60_000))
         return
       }
-      said = { answer: undefined, problem: why.message, isGone: why.status === 404 }
+      said = { answer: undefined, problem: no.message, isGone: no.status === 404 }
     }
     // Else a newer answer is here already.
     if (asked.asked === number) {
       asked.tries = 0
       asked.said = said
     }
+  }
+
+  /** Asks for one thing beside everything else that is loaded. If there is no answer, it is asked
+      again with everything else, once Nonlinear answers. */
+  async #askBeside(asked: Asked) {
+    const stream = this.#stream
+    try {
+      await this.#ask(asked, stream?.signal)
+      this.#draw()
+    } catch {
+      asked.isOld = true
+      stream?.abort()
+    }
+  }
+
+  /** Asks anew for something that a screen shows and that can be another by now without a word:
+      how a program is signed in, when somebody was last heard from. For "Ask again", and for what
+      changes with the time alone. Its last answer stays until the next one is there. It is over
+      when the server has answered, or when nobody answers. */
+  readonly askAgain = async (op: Look): Promise<void> => {
+    const asked = this.#asked.get(JSON.stringify(op))
+    if (asked) await this.#askBeside(asked)
   }
 
   /** Asks once more for all that goes by these issues, as if they had changed. For whoever

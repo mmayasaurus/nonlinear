@@ -3475,6 +3475,169 @@ test('a fault leaves the last answer in place and tries again', async () => {
   await until('the next answer', () => store.answered('ask_list').answer === 2)
 })
 
+test('what changes without a word is asked again when somebody wants that', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: 'hooks' } as const
+  let value = 1
+  server.answers['hooks'] = () => value
+  // Nobody shows it: there is nothing to ask again.
+  await store.askAgain(op)
+  expect(server.names()).not.toContain('hooks')
+  store.watch(op, { parts: ['crew'] })
+  await until('the answer', () => store.answered(op).answer === 1)
+  value = 2
+  server.byHand.add('hooks')
+  const asked = store.askAgain(op)
+  expect(store.answered(op).answer).toBe(1)
+  held(server).answer()
+  await asked
+  expect(store.answered(op).answer).toBe(2)
+  // It is over too if there is no answer, and it is asked again once Nonlinear is back.
+  const lost = store.askAgain(op)
+  held(server).lose()
+  await lost
+  expect(store.answered(op).answer).toBe(2)
+  value = 3
+  server.byHand.delete('hooks')
+  await until('it is asked again', () => store.answered(op).answer === 3)
+})
+
+test('what has to ask other programs holds nothing else up', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: 'accounts' } as const
+  server.byHand.add('accounts')
+  store.watch(op, { parts: ['crew'] })
+  held(server).answer(1)
+  await until('the first answer', () => store.answered(op).answer === 1)
+  server.changePart('crew', { owner_name: 'Sam' })
+  await until('it is asked again', () => server.held.length === 1)
+  server.change('TST-1', { title: 'Another' })
+  await until('the row is there all the same', () => store.row('TST-1')?.title === 'Another')
+  expect(store.basics()?.owner_name).toBe('Sam')
+  held(server).answer(2)
+  await until('the next answer', () => store.answered(op).answer === 2)
+})
+
+/** The streams that a window has opened since. */
+function countsStreams(server: Listed) {
+  const { changes } = server
+  let count = 0
+  server.changes = (...all) => {
+    count += 1
+    return changes(...all)
+  }
+  return () => count
+}
+
+test('a slow question that never gets an answer ends no connection, holds up nothing typed, and says so itself', async () => {
+  const server = one()
+  const store = await open(server, { others: 20 })
+  const opened = countsStreams(server)
+  const op = { window: 'accounts' } as const
+  server.byHand.add('accounts')
+  store.watch(op, { parts: ['crew'] })
+  await until('it to say so', () => store.answered(op).problem === words.noAnswerToThis)
+  await until('it to be asked again', () => server.held.length === 1)
+  // Also if it is asked with everything else.
+  server.changePart('crew', { owner_name: 'Sam' })
+  const asked = server.names().filter((name) => name === 'accounts').length
+  await until('it to be given up and asked once more', () => server.names().filter((name) => name === 'accounts').length > asked + 1)
+  expect(await outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))).toBe('kept')
+  expect(store.standing().is).toBe('here')
+  expect(opened()).toBe(0)
+  server.byHand.clear()
+  server.answers['accounts'] = () => 7
+  for (const one of server.held) one.lose()
+  await until('the answer', () => store.answered(op).answer === 7)
+  expect(store.answered(op).problem).toBeUndefined()
+})
+
+test('a slow question goes on in the next connection, and what it asks for counts', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: 'accounts' } as const
+  let value = 1
+  server.answers['accounts'] = () => value
+  store.watch(op, { parts: ['crew'] })
+  await until('the first answer', () => store.answered(op).answer === 1)
+  server.byHand.add('accounts')
+  server.changePart('crew', {})
+  await until('it to be asked again', () => server.held.length === 1)
+  value = 2
+  server.byHand.clear()
+  server.cut()
+  await until('the next answer', () => store.answered(op).answer === 2)
+  expect(store.answered(op).problem).toBeUndefined()
+})
+
+test('while Nonlinear is away, a slow question isn’t asked again and again', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: 'accounts' } as const
+  server.byHand.add('accounts')
+  store.watch(op, { parts: ['crew'] })
+  await until('it to be asked', () => server.held.length === 1)
+  // Whatever asks without end would never come to its next turn, and this test with it.
+  const { call } = server
+  let count = 0
+  server.call = (...all) => {
+    count += 1
+    if (count > 50) return new Promise(() => undefined)
+    return call(...all)
+  }
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.lookAgain([])
+  await settled()
+  expect(count).toBeLessThan(5)
+  server.byHand.clear()
+  server.answers['accounts'] = () => 3
+  server.isGone = false
+  await until('the answer', () => store.answered(op).answer === 3)
+})
+
+test('a slow question is asked one time after the other, however much changes meanwhile', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: 'accounts' } as const
+  server.byHand.add('accounts')
+  store.watch(op, { parts: ['crew'] })
+  const names = ['A', 'B', 'C']
+  for (const owner_name of names) {
+    server.changePart('crew', { owner_name })
+    await until('the name', () => store.basics()?.owner_name === owner_name)
+  }
+  // The browser has only a few connections to one place. Whatever is typed needs one of them.
+  expect(server.held).toHaveLength(1)
+  held(server).answer(1)
+  // Each answer shows, also if it is old already: or nobody would see any while agents work.
+  await until('the first answer', () => store.answered(op).answer === 1)
+  await until('it to be asked once more', () => server.held.length === 1)
+  held(server).answer(2)
+  await until('the second answer', () => store.answered(op).answer === 2)
+  await settled()
+  expect(server.names().filter((name) => name === 'accounts')).toHaveLength(2)
+})
+
+test('a new folder for the second backup counts as saved here only once the slow answer shows it', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: 'backups' } as const
+  store.watch(op, { parts: ['backups'] })
+  await until('the first answer', () => store.answered(op).answer !== undefined)
+  server.byHand.add('backups')
+  await store.call({ owner: { set_second_backup_folder: { folder: '/a' } } })
+  await until('it to be asked again', () => server.held.length === 1)
+  server.change('TST-1', { title: 'Another' })
+  await until('the row', () => store.row('TST-1')?.title === 'Another')
+  expect(opsOf(store)).toHaveLength(1)
+  held(server).answer(2)
+  await until('nothing to be left', () => opsOf(store).length === 0)
+  expect(store.answered(op).answer).toBe(2)
+})
+
 test('a view follows its new ID, its links and the names in it', async () => {
   const server = one()
   const store = await open(server)
