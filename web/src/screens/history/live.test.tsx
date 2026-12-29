@@ -47,7 +47,8 @@ vi.mock('../../store/hooks.tsx', () => ({
 }))
 vi.mock('../shell/around.ts', () => ({ useIsBuilt: () => () => true, useKept: () => [lines.length, () => undefined] }))
 vi.mock('../shell/router.tsx', () => ({ useChoice: () => ['everyone', () => undefined] }))
-vi.mock('../shell/undoing.tsx', () => ({ useUndoing: () => ({}) }))
+const undo = vi.fn()
+vi.mock('../shell/undoing.tsx', () => ({ useUndoing: () => ({ undo }) }))
 let shown: HistoryProps | undefined
 vi.mock('./history.tsx', () => ({ History: (props: HistoryProps) => { shown = props; return null } }))
 
@@ -62,6 +63,15 @@ function draw() {
   for (const start of effects.splice(0)) start()
 }
 beforeEach(() => { here = new Set() })
+
+test('Undo goes by the data that the line came from, even if the store has moved on before the press', () => {
+  lines = about(1)
+  draw()
+  const line = shown?.lines[0]
+  if (!line || !shown) throw new Error('The history has no line.')
+  shown.onUndo(line)
+  expect(undo).toHaveBeenCalledWith(line.event, 0, expect.any(Function), shown.data)
+})
 
 test('of many old issues at most as many titles are asked for in one go as the server gives', () => {
   lines = about(2_300)

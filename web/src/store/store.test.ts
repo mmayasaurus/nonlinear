@@ -3542,6 +3542,53 @@ test('a broken page waits up to a minute and starts short after an answer', asyn
   await fails(1000)
 })
 
+test('a fault after going back to a backup leaves no answer from before, even during the first read', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: { history: { issue: null, by: 'everyone', before: null, limit: 101 } } } as const
+  store.watch(op, { anyIssue: true })
+  await until('the history', () => store.answered(op).answer !== undefined)
+  expect(store.answered(op).answer).toMatchObject([{ event: 1 }])
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  server.byHand.add('history')
+  server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+  await until('the history of the other data', () => server.held.length > 0)
+  const loading = store.answered(op)
+  held(server).refuse(500, 'Try again.')
+  await until('the fault', () => store.answered(op).problem !== undefined)
+  expect(store.answered(op)).toEqual({ answer: undefined, problem: 'Try again.', isGone: false })
+  expect(store.said(op)).toEqual(store.answered(op))
+  expect(loading).toEqual({ answer: undefined, problem: undefined, isGone: false })
+  await until('asked again', () => server.held.length > 0)
+  held(server).answer()
+  await until('the new history', () => store.answered(op).at === 40)
+  expect(store.answered(op).answer).toMatchObject([{ event: 40 }])
+})
+
+test('an old answer arriving just as the data changes is forgotten too', async () => {
+  const server = one()
+  const store = await open(server)
+  const data = store.whichData()
+  server.byHand.add('trash')
+  const op = { window: 'trash' } as const
+  store.watch(op, { parts: ['trash'] })
+  const old = held(server)
+  server.held = []
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const end = store.subscribe(() => {
+    if (store.whichData() === data) return
+    end()
+    old.answer({ items: [{ id: 'TST-1' }] })
+  })
+  server.comeBack('two', { rows: [], at: 40 })
+  await until('the trash of the other data', () => server.held.length > 0)
+  held(server).refuse(500, 'Try again.')
+  await until('the fault', () => store.answered(op).problem !== undefined)
+  expect(store.answered(op).answer).toBeUndefined()
+})
+
 test('a fault leaves the last answer in place and tries again', async () => {
   const server = one()
   const store = await open(server)

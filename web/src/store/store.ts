@@ -673,6 +673,11 @@ export class Store {
       this.#line = this.#newLine()
       this.#noesBefore = undefined
       this.#otherData++
+      // A fault may keep the last answer only from the same data. Forget late answers too.
+      for (const asked of this.#asked.values()) {
+        asked.asked = 0
+        asked.said = nothingYet
+      }
       this.#draw()
       this.#newest = undefined
       // The same ID can be another issue there.

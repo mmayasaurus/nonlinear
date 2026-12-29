@@ -126,7 +126,7 @@ export function History({
   // Somebody else has taken it back meanwhile, so there is nothing left to say yes to.
   const [over, setOver] = useState<{ text: string; note?: string; wrong?: boolean } | null>(null)
   if (asking?.isOpen && asking.data !== data) {
-    // Nor in other data: there the same number is another change.
+    // In other data the same number can be another change.
     setAsking({ ...asking, issues, isOpen: false })
     setOver({ text: 'It wasn’t taken back.', note: words.notInThisData, wrong: true })
   } else if (asking?.isOpen && asked?.undone) {

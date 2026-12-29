@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
-import { useAnswer, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
+import { useAnswer, useNotNow, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import type { Unsaved } from '../../store/store.ts'
 import type { TrashId } from '../../wire/TrashId.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
@@ -30,9 +30,10 @@ export function TrashScreen() {
   const undoing = useUndoing()
   const { answer: trash, at, problem } = useAnswer({ window: 'trash' }, { parts: ['trash'] })
   const unsaved = useUnsaved()
-  const [isOpen, setIsOpen] = useState(false)
+  const data = useWhichData()
+  const [openedIn, setOpenedIn] = useState<number>()
   const removing = useSend()
-  const isBack = useUntilShown<TrashItem>(at)
+  const isBack = useUntilShown<TrashItem>(at, data)
   // The page says these, whoever sent them and whenever the answer comes. One that stood here long
   // enough to be read is over when somebody goes on. The others the window says then, and all of
   // them as long as the page has nothing to show.
@@ -76,7 +77,7 @@ export function TrashScreen() {
         onPutBack={onPutBack}
         puttingBack={[...trash.items.filter((item) => going.some((one) => isSame(one, item))), ...isBack.done]}
         onEmpty={() => {
-          setIsOpen(true)
+          setOpenedIn(data)
         }}
         refused={refused.map((one) => {
           const item = trash.items.find((other) => putBackBy(one)?.some((it) => isSame(it, other)))
@@ -91,15 +92,15 @@ export function TrashScreen() {
         off={off}
       />
       <TrashEmpty
-        isOpen={isOpen}
+        isOpen={openedIn === data}
         trash={trash}
         onClose={() => {
           removing.forget()
-          setIsOpen(false)
+          setOpenedIn(undefined)
         }}
         onRemove={(these) => {
           removing.send({ owner: { empty_trash: these } }, (done) => {
-            setIsOpen(false)
+            setOpenedIn(undefined)
             const removed = done?.removed ?? these.length
             const kept = done?.changed_copies ?? 0
             toast({

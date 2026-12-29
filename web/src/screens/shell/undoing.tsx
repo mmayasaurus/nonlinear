@@ -25,8 +25,8 @@ export interface Undoing {
   /** Takes back the call that an event belongs to. `others`: how many issues that call changed
       besides what whoever presses has before them, `together` of a line of the history. If there
       are some, it is asked first. `then` comes once the server has done it, with the event of the
-      undo itself. */
-  undo: (event: number, others?: number, then?: Then) => void
+      undo itself. `data` says where the event came from if it was kept for later. */
+  undo: (event: number, others?: number, then?: Then, data?: number) => void
 }
 
 const Undo = createContext<Undoing | undefined>(undefined)
@@ -159,7 +159,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
     return store.subscribe(letGo)
   }, [store])
 
-  // The owner has gone back to a backup. What is asked about isn't in there.
+  // In a backup the same number can belong to another change.
   const data = useWhichData()
   const [over, setOver] = useState<object>()
   if (asking?.isOpen && asking.data !== data) {

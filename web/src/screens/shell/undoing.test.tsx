@@ -2,7 +2,6 @@ import { useState, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Lost, Refused } from '../../store/carrier.ts'
-import { words } from '../../store/words.ts'
 import type { UndoChangedProps } from '../history/undo-changed.tsx'
 import { UndoingProvider, type Undoing } from './undoing.tsx'
 
@@ -214,5 +213,6 @@ test('“Undo” and “Do it again” of before take nothing back in other data
   expect(actions.map((one) => one?.name)).toEqual(['Undo', 'Do it again'])
   for (const one of actions) one?.onPress()
   expect(send).toHaveBeenCalledTimes(1)
-  expect(said).toMatchObject([1, 2].map(() => ({ text: 'It wasn’t taken back.', note: words.notInThisData })))
+  const note = 'Nonlinear works with other data now, such as from a backup. Look in the history whether that change is there.'
+  expect(said).toMatchObject([1, 2].map(() => ({ text: 'It wasn’t taken back.', note })))
 })

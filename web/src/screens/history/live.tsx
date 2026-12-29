@@ -46,10 +46,10 @@ const byOf: Record<Whose, HistoryBy> = { everyone: 'everyone', agents: 'agents',
 /** Whatever happens has a line here, so everything makes the answer an old one. */
 const anything: readonly Changing[] = ['teams', 'projects', 'labels', 'crew', 'brain', 'asks', 'inbox', 'backups', 'prefs', 'trash', 'chats']
 
-function useLines(issue: string | null, by: HistoryBy, count: number): Read {
+function useLines(issue: string | null, by: HistoryBy, count: number, data: number): Read {
   const store = useStore()
   const read = useMemo(() => reader((part) => store.answered(part) as ReturnType<Parameters<typeof reader>[0]>), [store])
-  const now = useSyncExternalStore(store.subscribe, () => read(issue, by, count))
+  const now = useSyncExternalStore(store.subscribe, () => read(issue, by, count, data))
   const asked = JSON.stringify(now.parts)
   useEffect(() => {
     const ends = (JSON.parse(asked) as Part[]).map((part) => store.watch(part, { anyIssue: true, parts: anything }))
@@ -77,12 +77,12 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
   const [whose, setWhose] = useChoice<Whose>('by', 'everyone', kinds)
   // Whoever comes back finds as many as there were, and so the same line.
   const [count, setCount] = useKept('lines', STEP)
-  const { lines, hasMore, isLoading, at, problem } = useLines(issue, byOf[whose], count)
-  const takenBack = useUntilShown<number>(at)
+  const { lines, hasMore, isLoading, at, problem } = useLines(issue, byOf[whose], count, data)
+  const takenBack = useUntilShown<number>(at, data)
   const [isMore, setIsMore] = useState(false)
   if (isMore && !isLoading) setIsMore(false)
   const isEverything = issue === null
-  const issueOf = useTitles(isEverything ? lines : [], isBuilt('/issue/:issue'))
+  const issueOf = useTitles(isEverything ? lines : [], isBuilt('/issue/:issue'), data)
   const unsaved = useUnsaved()
   const goesWith = goingBack(lines, isEverything)
   // One of each for all lines: there can be thousands of them.
@@ -108,7 +108,7 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
         // The page has asked already if it knows that others go along. The window asks else.
         undoing.undo(line.event, goesWithOthers(goesWith(line)) ? 0 : line.together, (by) => {
           takenBack.note(line.event, by)
-        })
+        }, data)
       }}
       undoing={[...unsaved.flatMap((one) => undoneBy(one) ?? []), ...takenBack.done]}
       whose={whose}
@@ -136,12 +136,12 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
 /** The titles of the issues in these lines. Those that the window doesn't have by itself, because
     they were finished long ago, are asked for. One in the trash has none. Without a page for an
     issue nothing leads there, and nothing is asked. */
-function useTitles(lines: readonly PastLine[], canOpen: boolean) {
+function useTitles(lines: readonly PastLine[], canOpen: boolean, data: number) {
   const store = useStore()
   const read = useMemo(() => titler((part) => store.answered(part) as ReturnType<Parameters<typeof titler>[0]>), [store])
   const ids = canOpen ? [...new Set(lines.flatMap(({ issue }) => issue ?? []))] : []
   const others = ids.filter((id) => store.row(id) === undefined).sort()
-  const { parts, titles } = useSyncExternalStore(store.subscribe, () => read(others))
+  const { parts, titles } = useSyncExternalStore(store.subscribe, () => read(others, data))
   const asked = JSON.stringify(parts)
   useEffect(() => {
     const ends = (JSON.parse(asked) as These[]).map((part) => store.watch(part, { issues: part.window.rows.these }))

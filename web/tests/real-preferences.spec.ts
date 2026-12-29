@@ -984,6 +984,45 @@ test.describe('the history', () => {
   }
   const otherData = (page: Page) => page.locator('.toast').filter({ hasText: 'It wasn’t taken back.' })
 
+  test('if the history can’t be read after going back to a backup, no old line offers Undo', async ({ nonlinear, openWindow }) => {
+    const [one, two] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece')]
+    const before = await nonlinear.copyData()
+    await priority(nonlinear, [one], 0, 1)
+    const page = await openWindow({ path: '/history', mayComplain: true })
+    const changes = line(page, 'You changed the priority')
+    await expect(changes.filter({ hasText: one }).getByRole('button', { name: /^Undo/ })).toBeVisible()
+    let broken = true
+    await page.route('**/v1/call', (route) => broken && inside(route).name === 'history'
+      ? route.fulfill({ ...refusal('The disk is asleep.'), status: 500 })
+      : route.fallback())
+    const now = await goBack(nonlinear, page, before, two, await newest(nonlinear))
+    await expect(page.getByText('The history can’t be shown')).toBeVisible()
+    await expect(lines(page)).toHaveCount(0)
+    await expect(page.getByText('Nothing here', { exact: true })).toHaveCount(0)
+    broken = false
+    await expect(changes.filter({ hasText: two }).first()).toBeVisible({ timeout: 30_000 })
+    await expect(changes.filter({ hasText: one })).toHaveCount(0)
+    expect((await there(nonlinear, two)).priority).toBe(now)
+  })
+
+  test('an open Undo closes even when the backup contains that very change', async ({ nonlinear, openWindow }) => {
+    const [one, two] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece')]
+    await priority(nonlinear, [one, two], 0, 1)
+    const folder = await nonlinear.copyData()
+    await file(nonlinear.call, 'Spin the yarn')
+    const page = await openWindow({ path: '/history', mayComplain: true })
+    const undo = page.getByRole('button', { name: /^Undo all 2/ })
+    await undo.press('Enter')
+    await expect(page.getByRole('alertdialog')).toBeVisible()
+    await nonlinear.stop()
+    await expect(away(page)).toBeVisible()
+    await nonlinear.startAgain({ folder })
+    await isBack(page)
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await expect(otherData(page)).toContainText('Look in the history whether that change is there.')
+    await expect(undo).toBeVisible()
+  })
+
   test('an undo is on its way while the owner goes back to a backup: it is let go with a word, and can’t be sent there', async ({ nonlinear, openWindow }) => {
     const [one, two] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece')]
     const before = await nonlinear.copyData()
@@ -1225,6 +1264,28 @@ test.describe('the trash', () => {
   const trashed = async (nonlinear: Nonlinear) => (await nonlinear.call({ window: 'trash' })).items.map(({ kind, id }) => `${kind} ${id}`)
   const throwAway = (nonlinear: Nonlinear, id: string) => nonlinear.call({ owner: { trash: [{ kind: 'issue', id }] } })
   const ask = (page: Page) => page.getByRole('dialog', { name: 'Remove these for good?' })
+
+  test('going back to a backup closes the question about emptying the trash and forgets the old list', async ({ nonlinear, openWindow }) => {
+    await throwAway(nonlinear, await file(nonlinear.call, 'Dye the wool'))
+    const folder = await nonlinear.copyData()
+    await throwAway(nonlinear, await file(nonlinear.call, 'Card the fleece'))
+    const page = await openWindow({ path: '/trash', mayComplain: true })
+    await expect(lines(page)).toHaveCount(2)
+    await page.getByRole('button', { name: 'Empty the trash' }).press('Enter')
+    await ask(page).getByRole('button', { name: 'Tick all' }).press('Enter')
+    await nonlinear.stop()
+    await expect(away(page)).toBeVisible()
+    const list = await holdFirst(page, 'trash', { reaches: false })
+    await nonlinear.startAgain({ folder })
+    await expect.poll(list.asked, { timeout: 30_000 }).toBe(1)
+    await expect(page.locator('.thrown[aria-busy=true]')).toBeVisible()
+    await expect(lines(page)).toHaveCount(0)
+    await expect(page.getByText('The trash is empty')).toHaveCount(0)
+    list.go('answer')
+    await isBack(page)
+    await expect(lines(page)).toHaveCount(1)
+    await expect(ask(page)).toHaveCount(0)
+  })
 
   test('what is thrown away comes by itself, and is put back with one press, which can be undone', async ({ nonlinear, openWindow }) => {
     const [one, two] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece')]

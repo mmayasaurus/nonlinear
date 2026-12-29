@@ -25,7 +25,7 @@ export const words = {
   otherData:
     'Nonlinear works with other data now, such as from a backup, so this wasn’t saved there. Look at what is there, then save it again or let it go.',
   /** Of an undo whose change was made before the owner went back to a backup. */
-  notInThisData: 'Nonlinear works with other data now, such as from a backup, and that change isn’t in it.',
+  notInThisData: 'Nonlinear works with other data now, such as from a backup. Look in the history whether that change is there.',
   unsureOnce: 'Nonlinear stopped answering before it said whether that worked. Look before you try again.',
   away: 'Nonlinear doesn’t answer, so nothing was done. Try again when it is back.',
   /** For the first screen, where nobody did anything, and the window goes on asking. */

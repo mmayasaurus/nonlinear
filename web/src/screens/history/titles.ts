@@ -19,8 +19,9 @@ export interface Titles {
 /** Puts the titles of issues together out of what the store has. While more of them are on their
     way, those that were there stay. As long as nothing is new it gives the same object. */
 export function titler(answered: (part: These) => Answered<RowsPage>) {
-  let last: { of: string; used: readonly unknown[]; read: Titles } | undefined
-  return (ids: readonly string[]): Titles => {
+  let last: { data: number; of: string; used: readonly unknown[]; read: Titles } | undefined
+  return (ids: readonly string[], data: number): Titles => {
+    if (last?.data !== data) last = undefined
     const parts: These[] = []
     for (let at = 0; at < ids.length; at += AT_ONCE) parts.push({ window: { rows: { these: ids.slice(at, at + AT_ONCE) } } })
     const used = parts.map((part) => answered(part).answer)
@@ -35,7 +36,7 @@ export function titler(answered: (part: These) => Answered<RowsPage>) {
         if (title !== undefined) titles.set(id, title)
       }
     })
-    last = { of, used, read: { parts, titles } }
+    last = { data, of, used, read: { parts, titles } }
     return last.read
   }
 }
