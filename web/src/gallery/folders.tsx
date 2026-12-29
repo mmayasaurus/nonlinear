@@ -142,6 +142,9 @@ export function FolderScreens() {
     'open-goes': () => {
       goes(open)
     },
+    'open-back': () => {
+      setSeen(firstSeen)
+    },
     'code-changes': () => {
       setText('Work/count-words.js', `${code}// More\n`)
     },

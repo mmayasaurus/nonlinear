@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
+import type { Drafting } from '../../parts/drafts.ts'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Refused } from '../said/refused.tsx'
 import { CodeField } from './code-field.tsx'
 import { FileFrame } from './file-frame.tsx'
@@ -25,19 +27,14 @@ export function TextFile({ name, open: { text, writing, isSaving }, onSave, onOp
   const field = useRef<HTMLTextAreaElement>(null)
   /** Whether something was written here. What the web view can take back goes no further. */
   const [hasWritten, setWritten] = useState(false)
-  if (text === undefined) return <p className="docs-waits" aria-busy="true">Opening the file…</p>
-  if (text === null) {
-    return (
-      <Gone
-        what="file"
-        writing={{
-          drafts: writing.isWritten ? { text: { from: '', text: writing.value } } : {},
-          write: (_where, words) => { writing.onChange(words) },
-          throwAway: () => { writing.reset() },
-        }}
-      />
-    )
+  const written: Pick<Drafting, 'drafts' | 'write' | 'throwAway'> = {
+    drafts: writing.isWritten ? { text: { from: '', text: writing.value } } : {},
+    write: (_where, words) => { writing.onChange(words) },
+    throwAway: () => { writing.reset() },
   }
+  const drop = useThrowAway(written)
+  if (text === undefined) return <p className="docs-waits" aria-busy="true">Opening the file…</p>
+  if (text === null) return <Gone what="file" writing={{ ...written, drop }} />
   const { state } = writing
   // A field knows only one kind of line end, and the core puts back those of the file. Else one
   // letter would be a change of every line.

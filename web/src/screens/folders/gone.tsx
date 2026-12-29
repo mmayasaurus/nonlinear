@@ -5,8 +5,9 @@ import { Quiet } from '../panes/panes.tsx'
 
 interface GoneProps {
   what: 'file' | 'note'
-  /** What somebody was writing in it. It can still be read, and copied. */
-  writing?: Pick<Drafting, 'drafts' | 'write' | 'throwAway'>
+  /** What somebody was writing in it. It can still be read, and copied. `drop`: what the `useThrowAway`
+      of whoever shows this gave. So its Undo stays when the file goes, and when it is there again. */
+  writing?: Pick<Drafting, 'drafts' | 'write' | 'throwAway'> & { drop: (name: string) => void }
 }
 
 /** Somebody took a file away, or gave it another name, while it was open. */

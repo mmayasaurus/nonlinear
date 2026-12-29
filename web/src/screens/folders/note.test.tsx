@@ -87,6 +87,7 @@ function mountNote(read: () => { value: string; isWritten: boolean; isSaving: bo
         isAboutOpen={false}
         onAbout={nothing}
         onVersions={nothing}
+        drop={nothing}
         pages={() => undefined}
         crew={[]}
         ownerName="Owner"

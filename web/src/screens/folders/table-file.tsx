@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react'
+import type { Drafting } from '../../parts/drafts.ts'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Refused } from '../said/refused.tsx'
 import { FileFrame } from './file-frame.tsx'
@@ -12,6 +14,13 @@ interface TableFileProps {
   open: OpenTable
   onOpenIn: () => void
   off?: string | undefined
+}
+
+/** Each cell that was changed, in words, with what was written there last. */
+function allOf(changes: readonly CellChange[]): Drafting['drafts'] {
+  const words = [...new Map(changes.map((one) => [`${one.row.cells.join('\u0000')} ${String(one.row.nth)}:${String(one.column)}`, one])).values()]
+    .map(({ row, column, to }) => `${row.cells[0] || 'A row'}, column ${String(column + 1)}: ${to}`)
+  return words.length > 0 ? { cells: { from: '', text: words.join('\n') } } : {}
 }
 
 /** A file with a table in it. Only the rows that somebody changes are written anew. */
@@ -39,24 +48,19 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
   const bringBack = (which: string) => {
     apply(bringBackChanges(current(), thrown.current.get(which) ?? [], table?.rows))
   }
-  if (table === undefined) return <p className="docs-waits" aria-busy="true">Opening the file…</p>
-  if (table === null) {
-    const words = [...new Map(changes.map((one) => [`${one.row.cells.join('\u0000')} ${String(one.row.nth)}:${String(one.column)}`, one])).values()]
-      .map(({ row, column, to }) => `${row.cells[0] || 'A row'}, column ${String(column + 1)}: ${to}`)
-    return (
-      <Gone
-        what="file"
-        writing={{
-          drafts: words.length > 0 ? { cells: { from: '', text: words.join('\n') } } : {},
-          write: bringBack,
-          throwAway: (which) => { throwAway(which, changes) },
-        }}
-      />
-    )
+  /** What has no place in the table any more: each cell by itself, or all of them once the file is gone. */
+  const lost = table ? placed(table.rows, changes).lost : []
+  const written = {
+    drafts: table ? Object.fromEntries(lost.map(({ id, to }) => [String(id), { from: '', text: to === '' ? 'You emptied this cell.' : to }])) : allOf(changes),
+    write: bringBack,
+    throwAway: (which: string) => { throwAway(which, table ? lost.filter((one) => String(one.id) === which) : changes) },
   }
+  // Here, and not below: its Undo stays when the file goes, and when it is there again.
+  const drop = useThrowAway(written)
+  if (table === undefined) return <p className="docs-waits" aria-busy="true">Opening the file…</p>
+  if (table === null) return <Gone what="file" writing={{ ...written, drop }} />
   const { heading, rows } = table
   const cells = unsaved(rows, changes)
-  const { lost } = placed(rows, changes)
   const lastOne = changes.findLast((one) => !lost.includes(one))
   const isInFlight = isSaving && lastOne !== undefined && (inFlight === null || inFlight.has(lastOne.id))
   return (
@@ -82,18 +86,16 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
       footRight="It holds text, and never works anything out."
     >
       {problem !== undefined && !isSaving && <div className="file-refused"><Refused what="It isn’t saved.">{problem}</Refused></div>}
-      {/* Always there: with it the way back for what was thrown away would go. */}
       <div className="file-refused">
         <YouWereWriting
-          drafts={Object.fromEntries(lost.map(({ id, to }) => [String(id), { from: '', text: to === '' ? 'You emptied this cell.' : to }]))}
+          {...written}
+          drop={drop}
           gone={(id) => {
             const its = lost.find((one) => String(one.id) === id)
             if (!its) return undefined
             const where = `in “${heading[its.column] || `Column ${String(its.column + 1)}`}” of the row “${its.row.cells[0] ?? ''}”`
             return its.onlyCopy ? `${where}, where you wrote something newer since` : `${where}, which was changed or taken away since`
           }}
-          write={bringBack}
-          throwAway={(id) => { throwAway(id, lost.filter((one) => String(one.id) === id)) }}
         />
       </div>
       <Grid name={name} heading={heading} rows={rows} changes={changes} onChanges={onChanges} off={off} />

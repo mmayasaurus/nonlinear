@@ -3,6 +3,7 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { toast } from '../../parts/toast.tsx'
 import type { OldVersions, PageChanges } from '../docs/made-of.ts'
 import { Versions } from '../docs/versions.tsx'
@@ -340,29 +341,24 @@ function OpenedNote({ entry, useNote, usePageVersions, onGone, seen, hrefOf, ...
     const its = all.find((one) => folderOf(one.path) === folderOf(path)) ?? all[0]
     return its && hrefOf(its.path)
   }
-  if (page === undefined) return <p className="docs-waits" aria-busy="true">Opening the note…</p>
-  if (page === null) {
-    const written = { ...writing.drafts, ...(text.isWritten && { text: { from: '', text: text.value } }), ...(name.isWritten && { name: { from: '', text: name.value } }) }
-    const of = (where: string) => (where === 'name' ? name : where === 'text' ? text : undefined)
-    return (
-      <Gone
-        what="note"
-        writing={{
-          drafts: written,
-          write: (where, words) => {
-            const field = of(where)
-            if (field) field.onChange(words)
-            else writing.write(where, words)
-          },
-          throwAway: (where) => {
-            const field = of(where)
-            if (field) field.reset()
-            else writing.throwAway(where)
-          },
-        }}
-      />
-    )
+  const of = (where: string) => (where === 'name' ? name : where === 'text' ? text : undefined)
+  const written = {
+    drafts: { ...writing.drafts, ...(text.isWritten && { text: { from: '', text: text.value } }), ...(name.isWritten && { name: { from: '', text: name.value } }) },
+    write: (where: string, words: string) => {
+      const field = of(where)
+      if (field) field.onChange(words)
+      else writing.write(where, words)
+    },
+    throwAway: (where: string) => {
+      const field = of(where)
+      if (field) field.reset()
+      else writing.throwAway(where)
+    },
   }
+  // Here, and not in the note: its Undo stays when another program takes the note away, or puts it back.
+  const drop = useThrowAway(written)
+  if (page === undefined) return <p className="docs-waits" aria-busy="true">Opening the note…</p>
+  if (page === null) return <Gone what="note" writing={{ ...written, drop }} />
   if (isAtVersions) {
     return (
       <Versions
@@ -388,6 +384,7 @@ function OpenedNote({ entry, useNote, usePageVersions, onGone, seen, hrefOf, ...
       file={plainName(path.slice(path.lastIndexOf('/') + 1))}
       page={page}
       open={open}
+      drop={drop}
       onVersions={() => {
         setAtVersions(true)
       }}

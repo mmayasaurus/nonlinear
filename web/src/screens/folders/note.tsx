@@ -25,6 +25,8 @@ interface NoteProps extends PageChanges {
   isAboutOpen: boolean
   onAbout: (isOpen: boolean) => void
   onVersions: () => void
+  /** What the `useThrowAway` of whoever shows this gave. */
+  drop: (name: string) => void
   pages: PageHref
   crew: readonly string[]
   ownerName: string

@@ -419,6 +419,22 @@ test.describe('a note', () => {
     await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Only mine')
   })
 
+  test('words that were thrown away can be had back when the note goes, and when it is there again', async ({ page }) => {
+    await open(page, { open: IDEAS, slow: '4000' })
+    await asText(page)
+    await page.keyboard.type('Only mine ')
+    await meanwhile(page, 'open-goes')
+    const written = page.getByRole('region', { name: 'You were writing' })
+    await expect(written).toContainText('Only mine')
+    await button(page, 'Throw mine away').click()
+    await expect(written).toHaveCount(0)
+    await meanwhile(page, 'open-back')
+    await expect(page.getByText('This note isn’t there any more')).toHaveCount(0)
+    await expect(page.locator('.folder-open')).not.toContainText('Only mine')
+    await button(page, 'Undo that').click()
+    await expect(page.locator('.folder-open')).toContainText('Only mine')
+  })
+
   test('each note keeps its own draft when another one is opened', async ({ page }) => {
     await open(page, { open: IDEAS, fails: '' })
     await asText(page)
@@ -545,6 +561,19 @@ test.describe('a file as text', () => {
     await meanwhile(page, 'code-changes')
     await expect(field(page)).toHaveValue(/have\? Mine\n/)
     await expect(button(page, 'Save')).toBeEnabled()
+  })
+
+  test('what was thrown away while it was gone can be had back when it is there again', async ({ page }) => {
+    await open(page, { open: CODE })
+    await field(page).focus()
+    await page.keyboard.type('Only mine')
+    await meanwhile(page, 'open-goes')
+    await button(page, 'Throw mine away').click()
+    await expect(page.getByRole('region', { name: 'You were writing' })).toHaveCount(0)
+    await meanwhile(page, 'open-back')
+    await expect(field(page)).not.toHaveValue(/Only mine/)
+    await button(page, 'Undo that').click()
+    await expect(field(page)).toHaveValue(/Only mine/)
   })
 
   test('if it goes meanwhile, that is said', async ({ page }) => {
@@ -996,6 +1025,27 @@ test.describe('a table', () => {
     await expect(lost(page)).toHaveCount(0)
     await button(page, 'Undo that').click()
     await expect(lost(page)).toContainText('28')
+  })
+
+  test('what was thrown away before the table went can be had back, and after it is there again', async ({ page }) => {
+    await open(page, { open: COSTS })
+    await cell(page, 1, 1).click()
+    await page.keyboard.type('99')
+    await page.keyboard.press('Enter')
+    await meanwhile(page, 'phone-goes')
+    await expect(lost(page)).toContainText('99')
+    await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+    await expect(lost(page)).toHaveCount(0)
+    await meanwhile(page, 'open-goes')
+    await expect(page.getByText('This file isn’t there any more')).toBeVisible()
+    await button(page, 'Undo that').click()
+    await expect(lost(page)).toContainText('99')
+    await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+    await expect(lost(page)).toHaveCount(0)
+    await meanwhile(page, 'open-back')
+    await expect(page.locator('.grid')).toBeVisible()
+    await button(page, 'Undo that').click()
+    await expect(lost(page)).toContainText('99')
   })
 
   test('an open field stays in its row when a save makes the row above it the same', async ({ page }) => {
