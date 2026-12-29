@@ -1736,6 +1736,8 @@ test.describe('the trash', () => {
     await expect(no).toContainText('Nonlinear ran into a fault.')
     // It was done: the thing is gone from the list.
     await expect(ask(page).getByRole('checkbox')).toHaveCount(1)
+    // The button with the focus went off with it, so the keys rest.
+    await aMoment(page)
     await ask(page).getByRole('checkbox', { name: new RegExp(`^${two}`) }).press('Space')
     await ask(page).getByRole('button', { name: 'Remove 1 thing for good' }).press('Enter')
     await expect(no).toContainText('The earlier change may already be saved. Check first, then press again to send the new one.')
