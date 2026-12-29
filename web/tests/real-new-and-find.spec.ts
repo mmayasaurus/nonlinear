@@ -649,6 +649,26 @@ test.describe('Search', () => {
     await expect(search(page)).toHaveCount(0)
   })
 
+  test('a file stands there by its own name, below it its issue and how many versions it has', async ({ nonlinear, openWindow }) => {
+    await file(nonlinear.call, 'Dye the fleece')
+    const issue = await openWindow({ path: '/issue/TST-1' })
+    const files = issue.getByRole('region', { name: 'Files' })
+    for (const [name, words, version] of [['wool.csv', 'a,b', undefined], ['wool.csv', 'c,d', 'Version 2'], ['wool-colors.txt', 'blue', undefined]] as const) {
+      await files.locator('input[type=file]').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(words) })
+      await expect(files.locator('.file-chip').filter({ hasText: name })).toContainText(version ?? name)
+    }
+    const page = await openWindow({ path: '/search?words=wool' })
+    await expect(hits(page)).toHaveCount(2)
+    const words = (name: string) => hits(page).filter({ hasText: name }).locator('.search-words > span')
+    await expect(words('wool.csv')).toHaveText(['wool.csv', 'On TST-1, Dye the fleece, 2 versions'])
+    await expect(words('wool-colors.txt')).toHaveText(['wool-colors.txt', 'On TST-1, Dye the fleece'])
+    await expect(hits(page).filter({ hasText: 'wool.csv' }).locator('mark')).toHaveText('wool')
+    // It opens the file itself.
+    await page.mouse.move(3, 3)
+    await hits(page).filter({ hasText: 'wool.csv' }).click()
+    await expect(heading(page, 'wool.csv')).toBeVisible()
+  })
+
   test('the last word is there again, also if a key led away right behind it', async ({ nonlinear, openWindow }) => {
     await words(nonlinear)
     const page = await openWindow(start)
