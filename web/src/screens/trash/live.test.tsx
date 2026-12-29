@@ -34,7 +34,7 @@ vi.mock('../../parts/toast.tsx', () => ({ toast: vi.fn() }))
 type Screen = ReactElement<{ children: [ReactElement<TrashProps>, ReactElement<TrashEmptyProps>] }>
 
 test('a late answer after a backup announces the removal but closes only its own question', () => {
-  const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]
+  const these = [{ kind: 'issue' as const, id: 'TST-1', event: 10 }]
   const done = { removed: 1, finished: true, changed_copies: 0 }
   function Window() {
     const [step, setStep] = useState(0)
@@ -65,7 +65,7 @@ test('a late answer after a backup announces the removal but closes only its own
 })
 
 test('a backup ends the question even if a press is on its way and the earlier refusal goes', () => {
-  const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]
+  const these = [{ kind: 'issue' as const, id: 'TST-1', event: 10 }]
   function Window() {
     const [step, setStep] = useState(0)
     const [trash, box] = (TrashScreen() as Screen).props.children
@@ -98,7 +98,7 @@ test('a backup ends the question even if a press is on its way and the earlier r
 })
 
 test('each yes sends the mark beside the words on the screen, even if the words sound the same', () => {
-  const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]
+  const these = [{ kind: 'issue' as const, id: 'TST-1', event: 10 }]
   const message = 'You had begun to write a comment on TST-1.'
   function Window() {
     const [step, setStep] = useState(0)

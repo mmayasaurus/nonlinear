@@ -8,7 +8,7 @@ import type { TrashItem } from "./TrashItem.ts";
 export type Trash = { items: Array<TrashItem>, 
 /**
  * Until when the backups that are there now still have what is removed for good today,
- * including messages and files in chats. `null` if there is no backup. No event tells
+ * including messages and files in chats. `null` if no backup was found. No event tells
  * that this is another day by now. A file that another chat or attachment still uses
  * stays. Copies a program keeps outside Nonlinear are not counted.
  *
@@ -22,6 +22,11 @@ export type Trash = { items: Array<TrashItem>,
  * `files_may_stay_longer` says something, files stay past this day.
  */
 in_backups_until: number | null, 
+/**
+ * A backup folder couldn't be read. The last day is unknown, even if another
+ * folder gave a day for `in_backups_until`.
+ */
+backup_folder_unreadable: boolean, 
 /**
  * How many other copies of the database there are by now, from before a start or an
  * upgrade. They have those words too, and nobody can say until when: they go by how many

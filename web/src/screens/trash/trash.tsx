@@ -316,7 +316,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
             isPending={isRemoving}
             onPressStart={begins}
             onPress={() => {
-              if (isStill()) onRemove(chosen.map(({ kind, id, at }) => ({ kind, id, at })), drafts)
+              if (isStill()) onRemove(chosen.map(({ kind, id, event }) => ({ kind, id, event })), drafts)
             }}
             off={off}
           >
@@ -381,7 +381,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
       </p>
       <p className="empty-warning">
         <strong>This can’t be undone.</strong> The history still says who did what and when, but the words are gone.{' '}
-        {keptElsewhere(until === null ? null : untilDay, copies, hasFiles)}
+        {keptElsewhere(until === null ? null : untilDay, copies, hasFiles, trash.backup_folder_unreadable)}
       </p>
     </Dialog>
   )

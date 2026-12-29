@@ -7,18 +7,19 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
-use rusqlite::Connection;
-use rusqlite_migration::M;
+use rusqlite::{Connection, Transaction};
+use rusqlite_migration::HookResult;
 use tempfile::TempDir;
 
 use super::{MIGRATIONS, Store};
+use crate::table_files::TableFile;
 use crate::testing::owner_ctx;
 use crate::{
     AiProgram, ChatFind, ChatPlace, Home, LastLog, Limits, NewChat, NewIssue, SystemClock,
     TrashKind, what_remains,
 };
 
-fn open(dir: &TempDir, steps: &[M]) -> Store {
+fn open(dir: &TempDir, steps: &[TableFile]) -> Store {
     let home = Home::open(dir.path()).unwrap();
     Store::open_with(home, Arc::new(SystemClock), Limits::default(), steps).unwrap()
 }
@@ -40,12 +41,12 @@ fn tables(file: &Path) -> (i64, i64) {
 }
 
 /// Every step that there is, and one more.
-fn one_more() -> Vec<M<'static>> {
-    with(M::up("CREATE TABLE extra(x TEXT) STRICT"))
+fn one_more() -> Vec<TableFile> {
+    with(TableFile::new("CREATE TABLE extra(x TEXT) STRICT"))
 }
 
 /// Every step that there is, and this one after them.
-fn with(step: M<'static>) -> Vec<M<'static>> {
+fn with(step: TableFile) -> Vec<TableFile> {
     let mut steps = MIGRATIONS.to_vec();
     steps.push(step);
     steps
@@ -117,6 +118,19 @@ fn cut_off() -> (TempDir, Vec<u8>, Vec<u8>) {
     (dir, database, log)
 }
 
+/// A step that does this too. Not in the database in memory that the start compares with: see
+/// `shape.rs`.
+fn in_the_folder(
+    what: impl Fn() + Clone + Send + Sync + 'static,
+) -> impl Fn(&Transaction) -> HookResult + Clone + Send + Sync + 'static {
+    move |tx| {
+        if tx.path().is_some_and(|path| !path.is_empty()) {
+            what();
+        }
+        Ok(())
+    }
+}
+
 /// Every way out once the database is open, as far as one can be brought about.
 /// Whatever is wrong, nothing goes from the log into a database that may be the wrong
 /// one. If an unfinished copy could be cleared away, opening is tried a second time.
@@ -127,37 +141,45 @@ fn a_start_that_is_refused_folds_nothing_in() {
     const LONG: &str = "CREATE TABLE extra(x TEXT) STRICT;
         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200)
         INSERT INTO extra SELECT printf('%.*c', 3000, 'x') FROM n;";
-    type Step = fn(PathBuf, PathBuf) -> M<'static>;
+    type Step = fn(PathBuf, PathBuf) -> TableFile;
     // How often it is tried, and whether the upgrade itself worked. That is in the log too
     // then, after the rest.
     let ways: [(&str, u8, bool, Step); 5] = [
         ("the copy before an upgrade", 2, false, |folder, _| {
             std::os::unix::fs::symlink("missing", folder.join(copy_of_newest())).unwrap();
-            M::up(SECOND)
+            TableFile::new(SECOND)
         }),
-        ("the upgrade", 2, false, |_, _| M::up("CREATE TABLE")),
+        ("the upgrade", 2, false, |_, _| {
+            TableFile::new("CREATE TABLE")
+        }),
         ("the readers", 1, true, |folder, aside| {
-            M::up_with_hook(SECOND, move |_: &_| {
-                fs::hard_link(folder.join("nonlinear.db"), &aside).unwrap();
-                Ok(())
-            })
+            TableFile::and(
+                SECOND,
+                in_the_folder(move || {
+                    fs::hard_link(folder.join("nonlinear.db"), &aside).unwrap();
+                }),
+            )
         }),
         (
             "the readers, after a long upgrade",
             1,
             true,
             |folder, aside| {
-                M::up_with_hook(LONG, move |_: &_| {
-                    fs::hard_link(folder.join("nonlinear.db"), &aside).unwrap();
-                    Ok(())
-                })
+                TableFile::and(
+                    LONG,
+                    in_the_folder(move || {
+                        fs::hard_link(folder.join("nonlinear.db"), &aside).unwrap();
+                    }),
+                )
             },
         ),
         ("which files they are", 1, true, |folder, aside| {
-            M::up_with_hook(SECOND, move |_: &_| {
-                fs::rename(folder.join("nonlinear.db-wal"), &aside).unwrap();
-                Ok(())
-            })
+            TableFile::and(
+                SECOND,
+                in_the_folder(move || {
+                    fs::rename(folder.join("nonlinear.db-wal"), &aside).unwrap();
+                }),
+            )
         }),
     ];
     for (what, tries, upgraded, step) in ways {
@@ -476,7 +498,7 @@ fn an_upgrade_that_a_rule_refuses_says_what_to_do() {
     let dir = TempDir::new().unwrap();
     let steps = [
         MIGRATIONS[0].clone(),
-        M::up("INSERT INTO settings(key, value) VALUES('new', '1')"),
+        TableFile::new("INSERT INTO settings(key, value) VALUES('new', '1')"),
     ];
     drop(open(&dir, &steps[..1]));
     let other = Connection::open(dir.path().join("nonlinear.db")).unwrap();
