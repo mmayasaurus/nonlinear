@@ -856,6 +856,9 @@ test('while it is paused it says who finishes, who rests and what waits', async 
   await expect(whole(page).getByRole('heading')).toHaveText(['Finishing their step', 'Next waits until you go on', 'Done'])
   await expect(whole(page).locator('[data-key=TST-33]')).toHaveText(/TST-33, half done.*Rests until 5:10 PM/)
   await expect(whole(page).locator('[data-key=TST-21]')).toHaveText(/To be merged/)
+  // It is proven, so it counts.
+  await expect(page.getByText(/^2 of 6 proven, since /)).toBeVisible()
+  await expect(page.locator('.lead-far-bar [data-done]')).toHaveCount(2)
   await expect(panel(page)).toContainText('agent-d rests until 5:10 PM.The 5 hours of its plan are used up. agent-d keeps TST-33, and goes on by itself where it was.')
 })
 
@@ -882,6 +885,22 @@ test('after a stop it says what was in the middle, what was on its way, and who 
   await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('Everything is stopped already')
   await press(page, 'Stop everything')
   expect(await did(page)).toEqual(['stop everything'])
+})
+
+test('whoever a stop hasn’t ended stays on the page, and can be stopped again', async ({ page }) => {
+  await open(page, 'stopped')
+  await page.evaluate(() => {
+    window.lead.running((now) => ({ ...now, ...(now.stopped && { stopped: { ...now.stopped, not_ours: now.stopped.not_ours.map((one) => ({ ...one, has_stopped: true })) } }) }))
+  })
+  await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('Everything is stopped already')
+  await page.evaluate(() => { window.lead.pieces((all) => all.map((one) => (one.issue === 'TST-33' ? { ...one, state: { works: { since: Date.now() - 60_000 } } } : one))) })
+  await expect(whole(page).getByRole('heading').first()).toHaveText('Still working')
+  await expect(whole(page).locator('[data-key=TST-33]')).toHaveText(/agent-d.*Working, 1 min/)
+  await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('')
+  await press(page, 'Stop everything')
+  expect(await did(page)).toEqual(['stop everything'])
+  await expect(whole(page).getByRole('heading').first()).toHaveText(/^Stopped, 2/)
+  await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('Everything is stopped already')
 })
 
 // ---------------------------------------------------------------- What changed since the yes, and a small crew
@@ -928,7 +947,9 @@ const way = (page: Page, name: string | RegExp) => asks(page).getByRole('radio',
 test('after three tries there are five answers, and none is chosen beforehand', async ({ page }) => {
   await open(page, 'failed')
   await expect(asks(page).getByRole('heading')).toHaveText('TST-21 failed three times. What now?')
-  await expect(asks(page).getByRole('list', { name: 'What was tried' }).getByRole('listitem')).toHaveText([/Only 212 of 264 issues came over\.1:21 to 1:55 PM$/, /1:56 to 2:41 PM$/, /2:43 to 3:02 PM$/])
+  await expect(asks(page).getByRole('list', { name: 'What was tried' }).getByRole('listitem')).toHaveText([/“Only 212 of 264 issues came over\.”1:21 to 1:55 PM$/, /”1:56 to 2:41 PM$/, /”2:43 to 3:02 PM$/])
+  // Every word of the orchestrator's stands in quotation marks, beside a sentence of ours too.
+  await expect(asks(page)).toContainText('“agent-a knows databases.” agent-e would do this.')
   await expect(asks(page).getByRole('radio')).toHaveCount(5)
   for (const one of await asks(page).getByRole('radio').all()) await expect(one).not.toBeChecked()
   const looks = await asks(page).locator('.choice').evaluateAll((all) => all.map((one) => { const { backgroundColor, borderColor } = getComputedStyle(one); return backgroundColor + borderColor }))
@@ -976,6 +997,106 @@ test('who gets it is picked beside its card: that chooses the card, and the arro
   await expect(asks(page)).not.toContainText('knows databases')
   await press(page, 'Do that…')
   expect(await did(page)).toEqual([['answer', { way: 'give', to: 4, hint: '' }]])
+})
+
+const give = (page: Page) => way(page, 'Give it to somebody else')
+const who1 = (page: Page) => asks(page).getByRole('button', { name: /Who gets it/ })
+
+test('it can’t be given to nobody: the button waits until somebody is chosen', async ({ page }) => {
+  await open(page, 'failed')
+  await page.evaluate(() => { window.lead.failed((now) => now && { ...now, suggest: null }) })
+  await give(page).focus()
+  await page.keyboard.press('Space')
+  await expect(give(page)).toBeChecked()
+  await expect(button(page, 'Do that…')).toHaveAccessibleDescription('Choose somebody first')
+  await press(page, 'Do that…')
+  expect(await did(page)).toEqual([])
+  // Nobody comes in by themselves afterwards.
+  await page.evaluate(() => { window.lead.failed((now) => now && { ...now, suggest: { who: 4, why: 'agent-d has time.' } }) })
+  await expect(who1(page)).toContainText('Choose somebody')
+  await press(page, 'Do that…')
+  expect(await did(page)).toEqual([])
+  await who1(page).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('option', { name: 'agent-b' }).focus()
+  await page.keyboard.press('Enter')
+  await press(page, 'Do that…')
+  expect(await did(page)).toEqual([['answer', { way: 'give', to: 2, hint: '' }]])
+})
+
+test('it goes to whoever stood there when the card was chosen, also if another one is proposed since', async ({ page }) => {
+  await open(page, 'failed')
+  await give(page).focus()
+  await page.keyboard.press('Space')
+  await page.evaluate(() => { window.lead.failed((now) => now && { ...now, suggest: { who: 4, why: 'agent-d has time.' } }) })
+  await expect(who1(page)).toContainText('agent-a')
+  await expect(asks(page)).not.toContainText('agent-d has time')
+  await press(page, 'Do that…')
+  expect(await did(page)).toEqual([['answer', { way: 'give', to: 1, hint: '' }]])
+})
+
+test('if the one who was chosen leaves the crew, the choice is taken back, and it says so', async ({ page }) => {
+  await open(page, 'failed')
+  await who1(page).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('option', { name: 'agent-d' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(give(page)).toBeChecked()
+  await page.evaluate(() => { window.lead.crew((all) => all.filter(({ id }) => id !== 4)) })
+  await expect(give(page)).not.toBeChecked()
+  await expect(asks(page).locator('.lead-several-lost')).toHaveText('Whoever you chose isn’t in the crew any more. Choose again.')
+  await expect(button(page, 'Do that…')).toBeDisabled()
+  // Another choice is one, and then nothing is left to say.
+  await give(page).focus()
+  await page.keyboard.press('Space')
+  await expect(asks(page).locator('.lead-several-lost')).toHaveText('')
+  await press(page, 'Do that…')
+  expect(await did(page)).toEqual([['answer', { way: 'give', to: 1, hint: '' }]])
+})
+
+test('an answer that the server has goes out no second time while the page still shows the question', async ({ page }) => {
+  for (const [show, choice] of [['failed', 'Leave it out'], ['main', 'Take pull request 36 back']] as const) {
+    await open(page, show, { stays: '1', wait: '1' })
+    await way(page, choice).focus()
+    await page.keyboard.press('Space')
+    await press(page, 'Do that…')
+    await answer(page)
+    await page.waitForFunction(() => (window as unknown as { did?: unknown[] }).did?.length === 1)
+    await way(page, choice).focus()
+    await page.keyboard.press('Space')
+    await press(page, 'Do that…')
+    expect(await did(page)).toHaveLength(1)
+  }
+})
+
+test('“Pause” and “Stop everything” stand in their place while something goes wrong too', async ({ page }) => {
+  for (const size of [BIG, SMALL]) {
+    await page.setViewportSize(size)
+    await open(page, 'run')
+    const places = async () => Promise.all(['Pause', 'Stop everything'].map(async (name) => { const at = await button(page, name).boundingBox(); return [at?.x, at?.y, at?.width].map((one) => Math.round(one ?? 0)) }))
+    const usual = await places()
+    for (const show of ['failed', 'main']) {
+      await open(page, show)
+      expect(await places()).toEqual(usual)
+    }
+  }
+  await page.setViewportSize(BIG)
+  for (const show of ['failed', 'main']) {
+    await open(page, show, { wait: '1' })
+    await press(page, 'Pause')
+    await answer(page, 'The database is busy.')
+    await expect(page.getByText('Not paused. The database is busy.')).toBeVisible()
+    await press(page, 'Pause')
+    await answer(page)
+    await expect(page.getByText(/^You paused this at 3:45 PM\./)).toBeVisible()
+    await expect(button(page, 'Go on…')).toBeVisible()
+    await press(page, 'Stop everything')
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await answer(page)
+    await expect(page.getByText(/^You stopped everything at 3:45 PM\./)).toBeVisible()
+    await expect(whole(page)).toContainText('Asked to stop, because you opened them yourself')
+    expect(await did(page)).toEqual(['pause', 'pause', 'stop everything'])
+  }
 })
 
 test('the question is answered somewhere else while a hint is typed: the words are still there to copy', async ({ page }) => {
@@ -1048,8 +1169,8 @@ test('the frame shows the whole plan, with who does and who checks each step', a
   await expect(frame(page)).toContainText('The 6 steps, in this order. Steps 2 to 4 side by side')
   await expect(frame(page)).toContainText('Each new copy of the code begins with npm ci')
   await expect(frame(page)).toContainText('Six steps like these used about 9% of one week’s plan.')
-  // Neither answer is pushed.
-  expect(await lookOf(button(page, 'Yes, start'))).toEqual(await lookOf(button(page, 'Not now')))
+  expect(await lookOf(button(page, 'Yes, start'))).toEqual(await lookOf(button(page, 'New issue')))
+  expect(await lookOf(button(page, 'Not now'))).not.toEqual(await lookOf(button(page, 'Yes, start')))
 })
 
 test('nothing in the frame has the keyboard at first, Enter does nothing in it, and Esc says no', async ({ page }) => {
@@ -1125,6 +1246,77 @@ test('a letter that nobody can see is written out in the frame', async ({ page }
   await open(page, 'yes')
   await page.evaluate(() => { window.lead.shown((now) => ({ ...now, ready: 'npm ci\u202e' })) })
   await expect(frame(page)).toContainText('npm ci[U+202E]')
+})
+
+test('in the frame no text hides a letter: the goal, the wishes, the steps, names, accounts and addresses', async ({ page }) => {
+  await open(page, 'yes')
+  await page.evaluate(() => {
+    const hide = (text: string) => `${text} ✅\u202e`
+    window.lead.shown((now) => ({
+      ...now,
+      ready: hide('ready'),
+      goal: { ...now.goal, text: hide('goal'), wishes: [{ said: 1, text: hide('wish'), at: 0 }] },
+      covers: { ...now.covers, addresses: [hide('address')] },
+      plan: { ...now.plan, pieces: now.plan.pieces.slice(0, 1).map((one) => ({ ...one, title: hide('title'), done_means: [hide('proof'), hide('second proof')], who: 1, checked_by: 2 })) },
+    }))
+    window.lead.crew((all) => all.map((one) => ({ ...one, name: hide(one.name), account: hide('account') })))
+  })
+  await expect(frame(page)).toContainText('goal ✅[U+202E]')
+  for (const text of ['ready', 'wish', 'address', 'title', 'proof', 'second proof', 'agent-a', 'agent-b', 'account']) await expect(frame(page)).toContainText(`${text} ✅[U+202E]`)
+  await frame(page).getByRole('button', { name: /The internet/ }).focus()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('option')).toHaveText(['address ✅[U+202E]'])
+  // Not in what only VoiceOver reads, or what a pointer brings up, either.
+  const said = await page.locator('.lead-yes, .lead-yes *, .pop-lines *').evaluateAll((all) => all.map((one) => [one.textContent, ...['aria-label', 'aria-description', 'title', 'alt'].map((name) => one.getAttribute(name))].join()).join())
+  expect(said).not.toContain('\u202e')
+})
+
+test('another plan is another question: nothing that was chosen for the last one goes along', async ({ page }) => {
+  await openYes(page)
+  const pick = async (what: RegExp, option: string | RegExp) => {
+    await frame(page).getByRole('button', { name: what }).focus()
+    await page.keyboard.press('Space')
+    await page.getByRole('option', { name: option }).first().focus()
+    await page.keyboard.press('Space')
+    if (await page.getByRole('listbox').count() > 0) await page.keyboard.press('Escape')
+  }
+  await pick(/The internet/, 'crates.io')
+  await pick(/Without asking/, /^Everything Also/)
+  await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveText('npmjs.org')
+  await page.evaluate(() => { window.lead.shown((now) => ({ ...now, seal: 'seal-2', covers: { ...now.covers, addresses: ['pypi.org'], free: 'asks_all' } })) })
+  await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveText('pypi.org')
+  await look(page)
+  await button(page, 'Yes, start').focus()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([['yes', 'seal-2', { ...usualCovers, addresses: ['pypi.org'], free: 'asks_all' }]])
+})
+
+test('while a yes is on its way Esc and “Not now” say no no, and the frame stays', async ({ page }) => {
+  await openYes(page, { wait: '1' })
+  await look(page)
+  await button(page, 'Yes, start').focus()
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Escape')
+  await expect(frame(page)).toBeVisible()
+  await expect(button(page, 'Not now')).toBeDisabled()
+  expect(await did(page)).toHaveLength(1)
+  await answer(page, 'The plan was changed a moment ago.')
+  await expect(frame(page)).toContainText('The plan was changed a moment ago.')
+  await page.keyboard.press('Escape')
+  await expect(frame(page)).toHaveCount(0)
+  expect((await did(page)).at(-1)).toBe('no')
+})
+
+test('after the frame has closed the title of the plan has the focus', async ({ page }) => {
+  const title = page.locator('.lead-top h2')
+  for (const close of ['Esc', 'Not now', 'Yes, start']) {
+    await openYes(page)
+    await look(page)
+    await button(page, close === 'Esc' ? 'Not now' : close).focus()
+    await page.keyboard.press(close === 'Esc' ? 'Escape' : 'Space')
+    await expect(frame(page)).toHaveCount(0)
+    await expect(title).toBeFocused()
+  }
 })
 
 test('right after the plan has changed a press says no yes', async ({ page }) => {

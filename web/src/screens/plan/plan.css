@@ -1148,6 +1148,11 @@
     display: flex;
     margin: 0 4px;
   }
+  .lead-several-lost:not(:empty) {
+    margin-top: 9px;
+    font-weight: 600;
+    line-height: 1.45;
+  }
   .lead-several-foot {
     display: flex;
     align-items: center;
@@ -1895,11 +1900,13 @@
     .lead-change {
       padding: 10px 14px;
     }
-    /* Its buttons go below the goal. */
+    /* Its buttons go below the goal. "Pause" and "Stop everything" are the last ones on every page, so
+       from the right they have the same place on each. */
     .lead-top:has(.lead-top-acts) {
       .lead-top-acts {
         order: 1;
         flex-basis: 100%;
+        justify-content: flex-end;
       }
     }
   }

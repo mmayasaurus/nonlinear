@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useSta
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker, type PickerChoice } from '../../parts/picker.tsx'
@@ -9,7 +10,7 @@ import { restPresses } from '../../parts/press.ts'
 import { Refused } from '../../parts/refused.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { inWords } from '../crew/words.ts'
-import { SheetHead } from './frame.tsx'
+import { SheetHead, toTheTop } from './frame.tsx'
 import type { Covers, Doer, GoalView, PieceView, PlanShown } from './made-of.ts'
 import { sideBySide, waves } from './waves.ts'
 import { FaceOf, nameOf, type Everybody } from './who.tsx'
@@ -38,6 +39,7 @@ export function BehindYes({ goal, steps, lead, face, onTalk }: BehindYesProps) {
 
 /** So long, in milliseconds, a plan has to stand there before anybody can say yes to it. */
 const A_LOOK = 600
+const untouched: Partial<Covers> = {}
 const isTooSoon = (since: number) => performance.now() - since < A_LOOK
 
 /** In the smallest window two of the choices are said shorter. */
@@ -63,8 +65,10 @@ interface YesProps extends Everybody {
     has the keyboard before somebody presses into it, Esc says no, and Enter does nothing. */
 export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesProps) {
   const { goal, plan, seal, ready, used } = shown
-  /** What the owner chose here. What they didn't touch is as the plan has it. */
-  const [chosen, setChosen] = useState<Partial<Covers>>({})
+  /** What the owner chose here, for the plan with that seal. What they didn't touch is as the plan
+      has it, and for another plan nothing is chosen. */
+  const [own, setOwn] = useState<{ seal: string; chosen: Partial<Covers> }>({ seal, chosen: untouched })
+  const chosen = own.seal === seal ? own.chosen : untouched
   const covers = { ...shown.covers, ...chosen }
   const [stepsRead, stepsBox] = useRead(seal)
   const [restRead, restBox] = useRead(seal)
@@ -89,11 +93,13 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
     if (!isRead || isBusy || off !== undefined || isTooSoon(since.current)) return
     onYes(seal, covers, () => { setTaken(true) })
   }
-  const set = (some: Partial<Covers>) => { setChosen((now) => ({ ...now, ...some })) }
+  const set = (some: Partial<Covers>) => { setOwn((now) => ({ seal, chosen: { ...(now.seal === seal ? now.chosen : untouched), ...some } })) }
   const all = waves(plan.pieces, covers.at_once)
+  const box = useGoesAway<HTMLElement>(toTheTop)
   const beside = sideBySide(all)
   return (
     <section
+      ref={box}
       role="alertdialog"
       aria-label="Nonlinear asks you"
       className="lead-yes"
@@ -150,7 +156,7 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
       <Refused what="Nothing has started.">{sending?.refused}</Refused>
       <footer className="lead-yes-foot">
         <Button size="tall" isDisabled={isBusy} onPress={onNo}>Not now</Button>
-        <Button size="tall" off={off ?? (isRead ? undefined : 'Scroll to the end first.')} isPending={isBusy} onPress={yes}>Yes, start</Button>
+        <Button look="primary" size="tall" off={off ?? (isRead ? undefined : 'Scroll to the end first.')} isPending={isBusy} onPress={yes}>Yes, start</Button>
         <span className="lead-yes-first" role="status">{!isRead && 'Scroll to the end first.'}</span>
         <span className="lead-yes-keys"><Keys press={['esc']} /> says no. <Keys press={['⏎']} /> does nothing here.</span>
       </footer>

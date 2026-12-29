@@ -20,11 +20,12 @@ import { GO_ON, PAUSE, PlanRuns, STOP } from '../screens/plan/plan-runs.tsx'
 import { LOOK, PlanWaits, whoPlace } from '../screens/plan/plan-waits.tsx'
 import { MainFails, PlanFailed } from '../screens/plan/several.tsx'
 import { ABOUT, goToLine, Talk, writeInto, type LeadChat, type TalkProps } from '../screens/plan/talk.tsx'
-import { justChanged, leadName } from '../screens/plan/words.ts'
+import { isStillAtWork, justChanged, leadName } from '../screens/plan/words.ts'
 import { BehindYes, Yes } from '../screens/plan/yes.tsx'
 import { useLook } from '../theme/look.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
 import type { ChatSaid } from '../wire/ChatSaid.ts'
+import type { CrewView } from '../wire/CrewView.ts'
 import { asked as look } from './asked.ts'
 import { accounts, models, more } from './chats-samples.ts'
 import { OneIssue } from './issue.tsx'
@@ -58,6 +59,8 @@ export interface Others {
   failed: (by: (now: FailedView | null) => FailedView | null) => void
   main: (by: (now: MainFailsView | null) => MainFailsView | null) => void
   shown: (by: (now: PlanShown) => PlanShown) => void
+  /** Who is in the crew, on the pages with a question. */
+  crew: (by: (now: CrewView[]) => CrewView[]) => void
 }
 
 /** Everything about a project's orchestrator, with made-up data: `gallery.html?only=lead&show=board`.
@@ -66,7 +69,7 @@ export interface Others {
     the frame in which the `yes` is given, what `changed` since, a plan while it `run`s, is `paused` or `stopped`,
     an issue that `failed` three times, a `main` branch that fails, the `log`,
     and a project that has `none` (`&signed=0`: no AI account is signed in). `&off=1`, `&wait=1` (nothing is answered before the event `gallery-answer`),
-    `&closed=1` (the panel is closed at first), `&unnamed=1` (the owner gave it no name). What was
+    `&stays=1` (the page shows for a while longer what has an answer), `&closed=1` (the panel is closed at first), `&unnamed=1` (the owner gave it no name). What was
     asked for is in `window.did`. */
 export function LeadScreens() {
   useLook(look())
@@ -390,7 +393,7 @@ function GoalPage() {
 
 /** One more than on the board: whoever checks what the others did. */
 const runsOn = ['Claude, account 1', 'Claude, account 2', 'Codex', 'GLM', 'Codex']
-const crew = [...known.crew, { id: 6, name: 'agent-f', family: 'model', portrait: 'skein-red', strengths: '', account: 'Codex', teams: [], teams_in_trash: [] }].map((one, i) => ({ ...one, account: runsOn[i] ?? null }))
+const crew: CrewView[] = [...known.crew, { id: 6, name: 'agent-f', family: 'model', portrait: 'skein-red', strengths: '', account: 'Codex', teams: [], teams_in_trash: [] }].map((one, i) => ({ ...one, account: runsOn[i] ?? null }))
 
 function PlanPage({ isFew = false }: { isFew?: boolean }) {
   const { talk, writing, server, off } = useLead(isFew ? leadSamples.few : leadSamples.plan)
@@ -424,33 +427,40 @@ function PlanPage({ isFew = false }: { isFew?: boolean }) {
   )
 }
 
-function RunPage({ sample, first, goal: before }: { sample: LeadSample; first: RunningPiece[]; goal?: Partial<GoalView> }) {
-  const { talk, writing, server, off } = useLead(sample)
-  const drafts = useMadeUpDrafts()
+/** What "Pause" and "Stop everything" do, wherever they stand. */
+function useRun(server: ReturnType<typeof useServer>, first: RunningPiece[], before: Partial<GoalView> = {}) {
   const [pieces, setPieces] = useState(first)
   const [goal, setGoal] = useState<GoalView>({ ...firstGoal, state: 'running', ...before })
   useOthers('pieces', setPieces)
   useOthers('running', setGoal)
+  return {
+    pieces, goal, saving: server.saving,
+    onPause: () => { did('pause'); server.send(PAUSE, () => { setGoal((now) => ({ ...now, state: 'paused', paused_at: Date.now() })) }) },
+    onGoOn: () => { did('go on'); server.send(GO_ON, () => { say('This would open the window of the Mac for your yes') }) },
+    onStop: () => {
+      did('stop everything')
+      server.send(STOP, () => {
+        setGoal((now) => ({ ...now, state: 'stopped', stopped: { ...(now.stopped ?? stopped), at: Date.now() } }))
+        setPieces((all) => all.map((one) => (isStillAtWork(one) ? { ...one, state: { stopped: { doing: null } } } : one)))
+      })
+    },
+  }
+}
+
+function RunPage({ sample, first, goal: before }: { sample: LeadSample; first: RunningPiece[]; goal?: Partial<GoalView> }) {
+  const { talk, writing, server, off } = useLead(sample)
+  const drafts = useMadeUpDrafts()
+  const run = useRun(server, first, before)
   return (
     <>
       <Head page="plan" />
       <PlanFrame writing={drafts} talk={<Talk {...talk} place={planPlace} />}>
         <PlanRuns
-          {...{ goal, pieces, crew, off, onTalk }}
+          {...{ ...run, crew, off, onTalk }}
           ownerName="Owner"
           since={began}
           lead={talk.lead}
           face={FACE}
-          saving={server.saving}
-          onPause={() => { did('pause'); server.send(PAUSE, () => { setGoal((now) => ({ ...now, state: 'paused', paused_at: Date.now() })) }) }}
-          onGoOn={() => { did('go on'); server.send(GO_ON, () => { say('This would open the window of the Mac for your yes') }) }}
-          onStop={() => {
-            did('stop everything')
-            server.send(STOP, () => {
-              setGoal((now) => ({ ...now, state: 'stopped', stopped: { ...stopped, at: Date.now() } }))
-              setPieces((all) => all.map((one) => (typeof one.state === 'object' && ('works' in one.state || 'stuck' in one.state || 'rests' in one.state) ? { ...one, state: { stopped: { doing: null } } } : one)))
-            })
-          }}
           onWrite={(words) => { did('write', words); writeInto(writing, words); goToLine(onTalk) }}
         />
       </PlanFrame>
@@ -482,15 +492,18 @@ function ChangedPage() {
 }
 
 /** What a page that asks something needs beside its question. */
-function useAsked(sample: LeadSample) {
+function useAsked(sample: LeadSample, first: RunningPiece[]) {
   const { talk, server, off } = useLead(sample)
   const writing = useMadeUpDrafts()
-  const page = { crew, ownerName: 'Owner', goal: { ...firstGoal, state: 'waits_for_you' as const }, lead: talk.lead, face: FACE, writing, sending: server.saving['ask'], off, onTalk }
+  const [its, setIts] = useState(crew)
+  useOthers('crew', setIts)
+  const run = useRun(server, first, { state: 'waits_for_you' })
+  const page = { ...run, crew: its, ownerName: 'Owner', lead: talk.lead, face: FACE, writing, sending: server.saving['ask'], off, onTalk }
   return { talk, server, writing, page }
 }
 
 function FailedPage() {
-  const { talk, server, writing, page } = useAsked(leadSamples.failed)
+  const { talk, server, writing, page } = useAsked(leadSamples.failed, failedPieces)
   const [failed, setFailed] = useState<FailedView | null>(firstFailed)
   useOthers('failed', setFailed)
   return (
@@ -498,7 +511,7 @@ function FailedPage() {
       <Head page="plan" />
       <PlanFrame writing={writing} failed={failed ?? undefined} talk={<Talk {...talk} place={planPlace} />}>
         {failed ? (
-          <PlanFailed {...page} pieces={failedPieces} failed={failed} onAnswer={(answer, then) => { did('answer', answer); server.send('ask', () => { then(); setFailed(null) }) }} />
+          <PlanFailed {...page} failed={failed} onAnswer={(answer, then) => { did('answer', answer); server.send('ask', () => { then(); if (!asked.has('stays')) setFailed(null) }) }} />
         ) : <Empty title="Nothing waits here" icon="list" />}
       </PlanFrame>
     </>
@@ -506,7 +519,7 @@ function FailedPage() {
 }
 
 function MainPage() {
-  const { talk, server, writing, page } = useAsked(leadSamples.main)
+  const { talk, server, writing, page } = useAsked(leadSamples.main, mainPieces)
   const [fails, setFails] = useState<MainFailsView | null>(mainFails)
   useOthers('main', setFails)
   return (
@@ -514,7 +527,7 @@ function MainPage() {
       <Head page="plan" />
       <PlanFrame writing={writing} talk={<Talk {...talk} place={planPlace} />}>
         {fails ? (
-          <MainFails {...page} pieces={mainPieces} fails={fails} onAnswer={(way, then) => { did('answer', way); server.send('ask', () => { then(); setFails(null) }) }} />
+          <MainFails {...page} fails={fails} onAnswer={(way, then) => { did('answer', way); server.send('ask', () => { then(); if (!asked.has('stays')) setFails(null) }) }} />
         ) : <Empty title="Nothing waits here" icon="list" />}
       </PlanFrame>
     </>
@@ -535,14 +548,17 @@ function YesPage() {
   const server = useServer()
   const [shown, setShown] = useState(firstShown)
   const [isOpen, setOpen] = useState(true)
+  const [its, setIts] = useState(crew)
   useOthers('shown', setShown)
+  useOthers('crew', setIts)
   return (
     <>
       <Head page="plan" />
       <BehindYes goal={shown.goal} steps={shown.plan.pieces.length} lead={leadName({ shown_name: LEAD })} face={FACE} onTalk={onTalk} />
       {isOpen && (
         <Yes
-          {...{ shown, crew }}
+          {...{ shown }}
+          crew={its}
           ownerName="Owner"
           sending={server.saving['yes']}
           off={asked.has('off') ? NOT_NOW : undefined}

@@ -12,16 +12,17 @@ import { Sheet, SheetHead, Tell } from './frame.tsx'
 import type { AskedToStop, GoalView, RunningPiece, StoppedView } from './made-of.ts'
 import { GroupHead, Other, Pieces } from './pieces.tsx'
 import { FaceOf, nameOf, type Everybody } from './who.tsx'
-import { atTime, groupsOf, isProven, leadsInWords, provenOf, type LeadName } from './words.ts'
+import { atTime, groupsOf, isProven, isStillAtWork, leadsInWords, provenOf, type LeadName } from './words.ts'
 
 /** Where the answer to each of these is told, in `saving`. */
 export const PAUSE = 'pause'
 export const GO_ON = 'go on'
 export const STOP = 'stop everything'
 
-interface RunButtonsProps {
-  state: GoalView['state']
-  stopped: GoalView['stopped']
+export interface RunButtonsProps {
+  goal: Pick<GoalView, 'state' | 'stopped'>
+  /** Those that somebody may work on. */
+  pieces: readonly RunningPiece[]
   saving: LeadSaving
   off: string | undefined
   /** What runs may finish its piece, and nothing new starts. */
@@ -35,7 +36,7 @@ interface RunButtonsProps {
 
 /** "Pause" and "Stop everything". They stand in the same place, whatever else shows. While
     nothing starts, "Pause" is "Go on…". */
-export function RunButtons({ state, stopped, saving, off, onPause, onGoOn, onStop }: RunButtonsProps) {
+export function RunButtons({ goal: { state, stopped }, pieces, saving, off, onPause, onGoOn, onStop }: RunButtonsProps) {
   const isHeld = state === 'paused' || state === 'stopped'
   const was = useRef(isHeld)
   useLayoutEffect(() => {
@@ -45,8 +46,8 @@ export function RunButtons({ state, stopped, saving, off, onPause, onGoOn, onSto
     restPresses()
     restKeys()
   })
-  // Whoever was only asked may still work, and can be asked again.
-  const hasStopped = state === 'stopped' && (stopped?.not_ours.every((one) => one.has_stopped) ?? true)
+  // A run may not be ended yet, and whoever was only asked may still work. Both can be asked again.
+  const hasStopped = state === 'stopped' && !pieces.some(isStillAtWork) && (stopped?.not_ours.every((one) => one.has_stopped) ?? true)
   const isOver = state === 'finished' ? 'Nobody works on it any more' : undefined
   return (
     <>
@@ -64,9 +65,8 @@ export function RunButtons({ state, stopped, saving, off, onPause, onGoOn, onSto
   )
 }
 
-interface PlanRunsProps extends Omit<RunButtonsProps, 'state' | 'stopped'>, Everybody {
+interface PlanRunsProps extends Omit<RunButtonsProps, 'goal'>, Everybody {
   goal: GoalView
-  pieces: readonly RunningPiece[]
   /** When it was started. */
   since: number
   lead: LeadName
@@ -83,7 +83,7 @@ export function PlanRuns(props: PlanRunsProps) {
 }
 
 function One({ goal, pieces, since, lead, face, crew, ownerName, saving, off, onPause, onGoOn, onStop, onWrite, onTalk }: PlanRunsProps) {
-  const { state, stopped } = goal
+  const { state } = goal
   const everybody = { crew, ownerName }
   const proven = pieces.filter(isProven).length
   const began = useClock((now) => (when(since, now, 'on') === 'today' ? when(since, now, 'time') : when(since, now, 'on')))
@@ -92,7 +92,7 @@ function One({ goal, pieces, since, lead, face, crew, ownerName, saving, off, on
       <SheetHead {...{ lead, face, onTalk }} over={<Words>{leadsInWords(lead, state)}</Words>} title={goal.text}>
         <span className="lead-top-acts">
           <Button icon="write" onPress={() => { onWrite('Change the plan: ') }}>Change it</Button>
-          <RunButtons {...{ state, stopped, saving, off, onPause, onGoOn, onStop }} />
+          <RunButtons {...{ goal, pieces, saving, off, onPause, onGoOn, onStop }} />
         </span>
       </SheetHead>
       <div className="lead-far">
@@ -101,19 +101,27 @@ function One({ goal, pieces, since, lead, face, crew, ownerName, saving, off, on
         </span>
         <span>{`${provenOf(pieces)}, since ${began}`}</span>
       </div>
-      <Refused what="Not paused.">{saving[PAUSE]?.refused}</Refused>
-      <Refused what="It didn’t open.">{saving[GO_ON]?.refused}</Refused>
-      <Refused what="Not stopped.">{saving[STOP]?.refused}</Refused>
-      <Held goal={goal} />
+      <Held {...{ goal, saving }} />
       <Pieces groups={groupsOf(pieces, state)} goal={state} all={pieces} {...everybody}>
-        {state === 'stopped' && stopped && <Besides stopped={stopped} {...everybody} />}
+        <Besides goal={goal} {...everybody} />
       </Pieces>
     </Sheet>
   )
 }
 
-/** Why nothing goes on. */
-function Held({ goal: { state, paused_at: pausedAt, stopped } }: { goal: GoalView }) {
+/** What came of "Pause", "Go on…" and "Stop everything": why one didn't work, and why nothing goes on. */
+export function Held({ goal, saving }: Pick<PlanRunsProps, 'goal' | 'saving'>) {
+  return (
+    <>
+      <Refused what="Not paused.">{saving[PAUSE]?.refused}</Refused>
+      <Refused what="It didn’t open.">{saving[GO_ON]?.refused}</Refused>
+      <Refused what="Not stopped.">{saving[STOP]?.refused}</Refused>
+      <WhyHeld goal={goal} />
+    </>
+  )
+}
+
+function WhyHeld({ goal: { state, paused_at: pausedAt, stopped } }: { goal: GoalView }) {
   const at = state === 'paused' ? pausedAt : state === 'stopped' ? stopped?.at : null
   const time = useClock((now) => (at == null ? '' : ` ${atTime(at, now)}`))
   if (state === 'paused') {
@@ -134,7 +142,11 @@ function Held({ goal: { state, paused_at: pausedAt, stopped } }: { goal: GoalVie
 }
 
 /** What a stop couldn't end: what GitHub had already, and whoever the owner opened by hand. */
-function Besides({ stopped: { sent_already: sent, not_ours: asked }, crew, ownerName }: Everybody & { stopped: StoppedView }) {
+export function Besides({ goal: { state, stopped }, ...everybody }: Everybody & { goal: GoalView }) {
+  return state === 'stopped' && stopped && <NotEnded stopped={stopped} {...everybody} />
+}
+
+function NotEnded({ stopped: { sent_already: sent, not_ours: asked }, crew, ownerName }: Everybody & { stopped: StoppedView }) {
   const times = useClock((now) => sent.map(({ at }) => atTime(at, now)).join('\n')).split('\n')
   return (
     <>
