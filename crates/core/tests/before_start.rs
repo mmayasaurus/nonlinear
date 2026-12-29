@@ -85,10 +85,11 @@ fn a_first_start_that_was_cut_off_lacks_no_log() {
     let (halfway, dir) = (TempDir::new().unwrap(), TempDir::new().unwrap());
     let conn = Connection::open(halfway.path().join(DATABASE)).unwrap();
     // So little fits into memory that some of the change is in the database already.
+    // The whole schema creation is inside the uncommitted transaction, as on a real first start.
     conn.execute_batch(
         "PRAGMA cache_size = 5;
-         CREATE TABLE a(b);
          BEGIN;
+         CREATE TABLE a(b);
          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
          INSERT INTO a SELECT printf('%.*c', 3000, 'x') FROM n;",
     )
@@ -102,11 +103,17 @@ fn a_first_start_that_was_cut_off_lacks_no_log() {
 
     let store = open(dir.path()).unwrap();
     assert_eq!(*store.found(), Found::default());
-    // SQLite has taken the change back.
-    let rows: i64 = store
-        .read(|conn| Ok(conn.query_row("SELECT count(*) FROM a", [], |row| row.get(0))?))
+    // SQLite has taken the whole uncommitted change back before Nonlinear built its tables.
+    let kept: i64 = store
+        .read(|conn| {
+            Ok(conn.query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE name = 'a'",
+                [],
+                |row| row.get(0),
+            )?)
+        })
         .unwrap();
-    assert_eq!(rows, 0);
+    assert_eq!(kept, 0);
     store.add_team(&owner_ctx(), "TST", "Test").unwrap();
 }
 

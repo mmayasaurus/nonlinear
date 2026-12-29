@@ -922,3 +922,202 @@ fn a_fact_for_a_project_in_the_trash_is_refused_in_the_same_words() {
     let said = learn();
     assert!(said.contains("is in the trash"), "{said}");
 }
+
+/// Undo confirmation for a `done_means` edit hides trashed proof filenames and never renders
+/// empty quotes for a proof file that was removed for good.
+#[test]
+fn an_undo_confirmation_hides_trashed_and_emptied_proof_files() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = with_lines(&b, "An issue", &["It is quik."]);
+    let line = b.store.view_issue(&id).unwrap().done_means[0].id;
+    let event = set(
+        &b,
+        &id,
+        Field::DoneMeans,
+        json!([{ "id": line }]),
+        json!([{ "id": line, "text": "It is quick." }]),
+    )
+    .unwrap()[0];
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let file = attach(&b, &a.ctx(), &id, "secret-name.png", b"data");
+    b.store
+        .prove(
+            &a.ctx(),
+            &id,
+            Some(1),
+            "",
+            Some(ProofFile {
+                id: file,
+                version: Some(1),
+            }),
+        )
+        .unwrap();
+
+    // While in the trash, the filename must not leak.
+    trash(&b, TrashKind::File, file);
+    let CoreError::ChangedSince { changed, .. } = undo(&b, event).unwrap_err() else {
+        panic!("expected ChangedSince while file is trashed");
+    };
+    let also = changed[0].also.as_deref().unwrap_or_default();
+    assert!(
+        !also.contains("secret-name.png"),
+        "leaked trashed name: {also}"
+    );
+    assert!(
+        also.contains("version 1 of a file that is in the trash"),
+        "unexpected trashed text: {also}"
+    );
+
+    // Once removed for good, must not render `the file ""`.
+    empty(&b, &[(TrashKind::File, &file)]);
+    let CoreError::ChangedSince { changed, .. } = undo(&b, event).unwrap_err() else {
+        panic!("expected ChangedSince after file is emptied");
+    };
+    let also = changed[0].also.as_deref().unwrap_or_default();
+    assert!(!also.contains("\"\""), "empty filename rendered: {also}");
+    assert!(
+        also.contains("version 1 of a file that was removed for good"),
+        "unexpected emptied text: {also}"
+    );
+}
+
+/// Names of removed-for-good projects and attachments never stand as empty text in history or
+/// the trash list.
+#[test]
+fn removed_names_never_stand_as_empty_text() {
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Secret Project"))
+        .unwrap();
+    let id1 = b.issue("In project");
+    set(&b, &id1, Field::Project, json!(null), json!(project)).unwrap();
+    // Trash the issue by itself, then trash and empty the project.
+    trash(&b, TrashKind::Issue, &id1);
+    trash(&b, TrashKind::Project, project);
+    empty(&b, &[(TrashKind::Project, &project)]);
+    // Put the issue back so we can read its history.
+    put_back(&b, TrashKind::Issue, &id1);
+    let lines = b.store.history(Some(&id1), None, 20).unwrap();
+    let detached = lines
+        .iter()
+        .find(|line| line.what == "issue.project" && line.after.is_none())
+        .expect("issue.project detach event");
+    assert_eq!(
+        detached.before.as_deref(),
+        Some("a project that was removed for good")
+    );
+
+    // Attachment-only proof comment whose attachment is removed for good:
+    // neither history nor trash_list may show empty text or call it merely "in the trash".
+    let id2 = b.issue("With proof file");
+    let file = attach(&b, &owner_ctx(), &id2, "evidence.png", b"bytes");
+    b.store
+        .prove(
+            &owner_ctx(),
+            &id2,
+            None,
+            "",
+            Some(ProofFile {
+                id: file,
+                version: Some(1),
+            }),
+        )
+        .unwrap();
+    let comment_id = b.store.view_issue(&id2).unwrap().comments[0].id;
+    trash(&b, TrashKind::File, file);
+    empty(&b, &[(TrashKind::File, &file)]);
+
+    let lines = b.store.history(Some(&id2), None, 20).unwrap();
+    let proof_line = lines
+        .iter()
+        .find(|line| line.what == "proof.add")
+        .expect("proof.add line");
+    assert_eq!(
+        proof_line.after.as_deref(),
+        Some("a file that was removed for good")
+    );
+
+    trash(&b, TrashKind::Comment, comment_id);
+    let binned = b.store.trashed().unwrap();
+    let item = binned
+        .items
+        .iter()
+        .find(|item| item.kind == TrashKind::Comment && item.id == comment_id.to_string())
+        .expect("trashed comment");
+    assert_eq!(item.title, "a file that was removed for good");
+}
+
+/// With 10,000 `comment.body` edits in the history, `said_until_later` must seek by target ID
+/// in `rewordings` instead of scanning every `comment.body` row for each line of a history page.
+#[test]
+fn history_rewordings_do_not_scan_all_comment_edits() {
+    let b = Bench::quick();
+    let id = b.issue("Many edits");
+    let issue_row = row_number(&b, &id);
+    // 50 comments before the 10,000 edits, like an older page of a busy issue's history.
+    let mut first_comment = 0;
+    for n in 0..50 {
+        let c = b
+            .store
+            .comment(&owner_ctx(), &id, &format!("Original {n}."))
+            .unwrap();
+        if n == 0 {
+            first_comment = c;
+        }
+    }
+    let before_edits = newest_event(&b) + 1;
+    // Seed 10,000 `comment.body` events on other comments after those `comment.add` lines.
+    b.store
+        .write(&owner_ctx(), "seed_edits", &issue_row, |tx| {
+            let mut stmt = tx.conn.prepare(
+                "INSERT INTO events(at, actor, kind, issue_id, before, after)
+                 VALUES(1, 'owner', 'comment.body', ?1, ?2, ?3)",
+            )?;
+            for n in 100..10_100_i64 {
+                let before = format!(r#"{{"comment":{n},"fields":{{"body":"old {n}"}}}}"#);
+                let after = format!(r#"{{"comment":{n},"fields":{{"body":"new {n}"}}}}"#);
+                stmt.execute(rusqlite::params![issue_row, before, after])?;
+            }
+            Ok(())
+        })
+        .unwrap();
+
+    // Check EXPLAIN QUERY PLAN on `said_until_later`'s query AND measure the real
+    // 50-line history page call (`b.store.history`), plus count VM steps via SQLite.
+    let (plan, steps): (Vec<String>, i32) = b
+        .store
+        .read(|conn| {
+            let sql = "SELECT before ->> '$.fields' ->> 'body' FROM events
+                 WHERE kind IN ('brain.text', 'comment.body') AND kind = 'comment.body'
+                   AND coalesce(before ->> 'brain', before ->> 'comment') = ?2 AND id > ?1
+                 ORDER BY id LIMIT 1";
+            let mut explain = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+            let plan = explain
+                .query_map([1_i64, first_comment], |r| r.get::<_, String>(3))?
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut stmt = conn.prepare(sql)?;
+            let _: Option<String> = {
+                use rusqlite::OptionalExtension;
+                stmt.query_row([1_i64, first_comment], |r| r.get(0))
+                    .optional()?
+            };
+            let steps = stmt.get_status(rusqlite::StatementStatus::VmStep);
+            Ok((plan, steps))
+        })
+        .unwrap();
+    let started = std::time::Instant::now();
+    let page = b.store.history(Some(&id), Some(before_edits), 50).unwrap();
+    let elapsed = started.elapsed();
+    assert_eq!(page.len(), 50);
+    let joined = plan.join(" | ");
+    assert!(
+        joined.contains("rewordings") && !joined.contains("TEMP B-TREE"),
+        "unexpected plan: {joined}"
+    );
+    assert!(
+        steps < 200,
+        "said_until_later scanned too many VM steps ({steps}) for 1 line; plan: {joined}; 50-line history took {elapsed:?}"
+    );
+}

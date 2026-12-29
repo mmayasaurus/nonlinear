@@ -1394,6 +1394,12 @@ pub(crate) fn end_everybodys(tx: &Tx) -> Result<(), CoreError> {
     for session in sessions {
         end(tx, &session, "session.end", Ending::WentBack)?;
     }
+    // Even a session that had already signed off can still hold an account open via its
+    // companion. None of those belong to a restored database.
+    tx.conn.execute(
+        "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
+        [],
+    )?;
     Ok(())
 }
 

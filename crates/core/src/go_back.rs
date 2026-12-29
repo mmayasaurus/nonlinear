@@ -50,16 +50,15 @@ use crate::backup_opened::{
     LONGEST, Made, is_plain_file, is_real_folder, take_file, take_what_nonlinear_put,
 };
 use crate::backups_along::{bring_backups, take_brought_backups};
-use crate::claims::end_all_after_going_back;
 use crate::cut_off::from_when;
 use crate::error::about_path;
 use crate::home::is_same;
-use crate::left_out::{AsItIs, NAMED, Untold, carry_over, words_for_the_owner};
+use crate::left_out::{AsItIs, NAMED, Untold, words_for_the_owner};
 use crate::made_here::Held;
-use crate::put_back::{self, Again, Replaced, words_about};
+use crate::put_back::{self, Again, Replaced, Settled, Way, words_about};
 use crate::restore::{BUILD, Extra, build_beside};
 use crate::store::{NoChanges, SYSTEM, sync_folder, word_in};
-use crate::{CoreError, Home, Ms, Snapshot, Store, crew};
+use crate::{CoreError, Home, Ms, Snapshot, Store};
 
 /// How long a requested backup waits for the disk.
 pub const WAIT_FOR_BACKUP: Duration = Duration::from_secs(25);
@@ -600,12 +599,6 @@ impl Store {
         to: Ms,
         current: &AsItIs,
     ) -> Result<(usize, Vec<Untold>, Again, bool, bool), CoreError> {
-        let note = format!(
-            "Nonlinear went back to a backup from {}, in which this claim was still open. What \
-             was done on the issue after that backup isn't here any more. Look at what is there \
-             before you go on.",
-            from_when(to, self.now())
-        );
         let home = Home::open(copy)?.only_what_is_there();
         let opened = Store::open_with_limits(home, self.clock(), self.limits())?;
         // Compare the folders too. Another account can have the same name by now.
@@ -634,49 +627,32 @@ impl Store {
             _ => true,
         };
         // As late as this, because Nonlinear's own notes still get numbers during the pause.
-        let replaced = self.read(|conn| Ok(Replaced::read(conn)));
-        let replaced = replaced.unwrap_or_default();
-        let again = opened.without_history(|tx| {
-            put_back::is_told_otherwise(tx)?;
-            replaced.numbers_go_on(tx)?;
-            replaced.back_again(tx)
+        let replaced = self
+            .read(|conn| Ok(Replaced::read(conn)))
+            .unwrap_or_default();
+        let safe_word = self.read(word_in).ok().flatten();
+        let Settled {
+            ended,
+            untold,
+            again,
+            left_folders,
+        } = opened.before_housekeeping(|tx| {
+            put_back::leave_that_day(
+                tx,
+                Way::GoBack {
+                    to,
+                    replaced: &replaced,
+                    current,
+                    safe_word,
+                },
+            )
         })?;
-        let (ended, untold) = opened.write(&SYSTEM, "go_back", &to, |tx| {
-            let ended = end_all_after_going_back(tx, &note)?;
-            crew::end_everybodys(tx)?;
-            let carried = carry_over(tx, current, to)?;
-            Ok((ended + carried.ended, carried.untold))
-        })?;
-        opened.chats_were_cut_off()?;
-        let word = self.read(word_in).ok().flatten();
-        let left_folders = opened.without_history(|tx| {
-            // Only a backup from before the word was made needs this Mac's word.
-            if word_in(tx.conn)?.is_none()
-                && let Some(word) = word
-            {
-                tx.conn
-                    .execute("INSERT INTO settings VALUES('safe.word', ?1)", [word])?;
-            }
-            // The program's conversation can go further than the backup.
-            // Keep the list of copies, but never resume one of them.
-            tx.conn.execute(
-                "UPDATE chats SET their_id = NULL WHERE their_id IS NOT NULL",
-                [],
-            )?;
-            // Even a backup made after another restore needs a fresh start for GitHub.
-            tx.conn.execute(
-                "INSERT OR REPLACE INTO settings VALUES('pulls.restore_event', -1)",
-                [],
-            )?;
-            tx.conn
-                .execute("DELETE FROM settings WHERE key = 'pulls.github'", [])?;
-            // Only the new start can leave a mark for this copy.
-            Lacking::set_pending(tx, None)?;
-            crate::accounts::leave_folders_alone(tx.conn)
-        })? || self
-            .removed_accounts()
-            .is_ok_and(|all| all.iter().any(|one| one.left.is_some()));
-        // Keep the last known time only if the same folder is still chosen.
+        let left_folders = left_folders
+            || self
+                .removed_accounts()
+                .is_ok_and(|all| all.iter().any(|one| one.left.is_some()));
+        // Only `go_back` has the replaced store to carry over the last second-copy time;
+        // keep it only if the same folder is still chosen.
         if let Ok(Some(second)) = self.second_folder()
             && let Some(at) = second.last_copy
             && let Ok(choice) = self.second_choice()
@@ -758,7 +734,7 @@ impl Store {
                     [crate::store::newest_event(tx.conn)?],
                 )? != 0 {
                     tx.conn.execute(
-                        "INSERT INTO settings VALUES('pulls.github', coalesce(?1, ''))",
+                        "INSERT OR REPLACE INTO settings VALUES('pulls.github', coalesce(?1, ''))",
                         [note.github],
                     )?;
                 }

@@ -117,7 +117,7 @@ pub(crate) fn is_as_made(
     steps: &[TableFile],
 ) -> Result<bool, CoreError> {
     let Some(wanted) = wanted(version, steps)? else {
-        return Ok(true);
+        return Ok(Shape::of(conn)?.0.is_empty());
     };
     if !Shape::of(conn)?.has_all_of(&wanted) {
         return Ok(false);

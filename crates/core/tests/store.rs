@@ -734,7 +734,12 @@ fn nothing_new_begins_where_there_was_a_database() {
         conn.execute_batch("PRAGMA page_size = 4096; VACUUM")
             .unwrap();
     };
-    for make in [None, Some(empty), Some(of_another), Some(only_begun)] {
+    for (make, foreign) in [
+        (None, false),
+        (Some(empty), false),
+        (Some(of_another), true),
+        (Some(only_begun), false),
+    ] {
         let dir = TempDir::new().unwrap();
         let folder = dir.path().join("data");
         fs::create_dir(&folder).unwrap();
@@ -743,16 +748,33 @@ fn nothing_new_begins_where_there_was_a_database() {
             make(&database);
         }
         let before = fs::read(&database).ok();
+        let expected = if foreign {
+            CantUse::OtherShape
+        } else {
+            CantUse::NothingThere
+        };
         for _ in 0..2 {
             let e = open(&folder).unwrap_err();
             assert!(
-                matches!(&e, CoreError::CantUse { why, .. } if *why == CantUse::NothingThere),
+                matches!(&e, CoreError::CantUse { why, .. } if *why == expected),
                 "{e}"
             );
             let place = fs::canonicalize(&folder).unwrap();
             stands_alone(&e.to_string(), place.to_str().unwrap());
             assert!(fs::read(&database).ok() == before);
             assert_eq!(inside(&folder).len(), 1 + usize::from(before.is_some()));
+        }
+        if foreign {
+            // A foreign database is refused even when starting fresh, untouched.
+            let e = Store::open(Home::open(&folder).unwrap(), Arc::new(SystemClock))
+                .err()
+                .expect("a foreign database is refused");
+            assert!(
+                matches!(&e, CoreError::CantUse { why, .. } if *why == CantUse::OtherShape),
+                "{e}"
+            );
+            assert!(fs::read(&database).ok() == before);
+            continue;
         }
         // Whoever may begin does.
         Store::open(Home::open(&folder).unwrap(), Arc::new(SystemClock)).unwrap();

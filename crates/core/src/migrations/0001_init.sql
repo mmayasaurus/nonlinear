@@ -187,7 +187,8 @@ CREATE INDEX trashed_issues ON issues(trashed_at) WHERE trashed_at IS NOT NULL; 
 CREATE INDEX trashed_comments ON comments(trashed_at) WHERE trashed_at IS NOT NULL;        -- without reading every text
 CREATE INDEX trashed_attachments ON attachments(trashed_at) WHERE trashed_at IS NOT NULL;
 CREATE INDEX issues_by_project ON issues(project_id) WHERE project_id IS NOT NULL;  -- what goes into the trash with one
-CREATE INDEX rewordings ON events(kind) WHERE kind IN ('brain.text', 'comment.body');  -- what a comment or a fact said before
+CREATE INDEX rewordings ON events(kind, coalesce(before ->> 'brain', before ->> 'comment'), id)
+  WHERE kind IN ('brain.text', 'comment.body');  -- what a comment or a fact said before
 CREATE INDEX renumberings ON events(kind) WHERE kind = 'board.renumber';  -- from when on a place in the history is only a number
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT, actor TEXT NOT NULL, input_hash BLOB,
   reply TEXT, at INTEGER NOT NULL) STRICT;

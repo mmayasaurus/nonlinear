@@ -28,8 +28,9 @@ type Said = (Option<String>, bool);
 /// A label's group and its name.
 type Label = (Option<String>, String);
 
-/// Stands for a file that is in the trash.
+/// Stands for a file that is in the trash or was removed for good.
 const TRASHED_FILE: &str = "a file that is in the trash";
+const REMOVED_FILE: &str = "a file that was removed for good";
 
 impl Store {
     /// What happened to an issue, or without one everything that did, the newest
@@ -498,7 +499,7 @@ fn comment(conn: &Connection, event: i64, id: Option<i64>) -> Result<Said, CoreE
     let Some((body, file, outside)) = found else {
         return Ok((None, false));
     };
-    let body = said_until_later(conn, event, ("comment", id), Field::Body)?.unwrap_or(body);
+    let body = said_until_later(conn, event, ("comment.body", id), Field::Body)?.unwrap_or(body);
     let (said, name_is_outside) = with_file(conn, Some(body), file)?;
     Ok((said, outside || name_is_outside))
 }
@@ -508,7 +509,7 @@ fn fact(conn: &Connection, event: i64, id: Option<i64>) -> Result<Option<String>
     let Some(id) = id else {
         return Ok(None);
     };
-    match said_until_later(conn, event, ("brain", Some(id)), Field::Text)? {
+    match said_until_later(conn, event, ("brain.text", Some(id)), Field::Text)? {
         Some(text) => Ok(Some(text)),
         None => one(conn, "SELECT text FROM brain WHERE id = ?1", id),
     }
@@ -521,16 +522,18 @@ fn fact(conn: &Connection, event: i64, id: Option<i64>) -> Result<Option<String>
 fn said_until_later(
     conn: &Connection,
     event: i64,
-    (of, id): (&str, Option<i64>),
+    (kind, id): (&str, Option<i64>),
     field: Field,
 ) -> Result<Option<String>, CoreError> {
-    // Both kinds in one `IN`, as the index `rewordings` has them.
+    // Both kinds in one `IN`, as the partial index `rewordings` has them, narrowed to one kind
+    // and target row so SQLite seeks straight to its first rewording after `event`.
     let said: Option<Option<String>> = conn
         .query_row(
             "SELECT before ->> '$.fields' ->> ?4 FROM events
-             WHERE kind IN ('brain.text', 'comment.body') AND id > ?1 AND before ->> ?2 = ?3
+             WHERE kind IN ('brain.text', 'comment.body') AND kind = ?2
+               AND coalesce(before ->> 'brain', before ->> 'comment') = ?3 AND id > ?1
              ORDER BY id LIMIT 1",
-            params![event, of, id, name_of_field(field)],
+            params![event, kind, id, name_of_field(field)],
             |r| r.get(0),
         )
         .optional()?;
@@ -562,9 +565,12 @@ fn with_file(
     let Some(file) = file else {
         return Ok((words, false));
     };
-    let file = self::file(conn, file)?.filter(|file| !file.trashed);
-    let outside = file.as_ref().is_some_and(|file| file.outside);
-    let name = file.map_or_else(|| TRASHED_FILE.into(), |file| file.name);
+    let file = self::file(conn, file)?;
+    let (name, outside) = match file {
+        Some(file) if !file.trashed => (file.name, file.outside),
+        Some(file) if file.emptied => (REMOVED_FILE.into(), false),
+        _ => (TRASHED_FILE.into(), false),
+    };
     let said = match words {
         Some(words) => format!("{words} ({name})"),
         None => name,
@@ -575,19 +581,22 @@ fn with_file(
 struct File {
     name: String,
     trashed: bool,
+    emptied: bool,
     outside: bool,
 }
 
 fn file(conn: &Connection, id: i64) -> Result<Option<File>, CoreError> {
     let sql = format!(
-        "SELECT name, trashed_at IS NOT NULL, {} FROM attachments WHERE id = ?1",
+        "SELECT name, trashed_at IS NOT NULL, emptied_at IS NOT NULL, {}
+         FROM attachments WHERE id = ?1",
         file_is_outside("attachments")
     );
     let file = conn.query_row(&sql, [id], |r| {
         Ok(File {
             name: r.get(0)?,
             trashed: r.get(1)?,
-            outside: r.get(2)?,
+            emptied: r.get(2)?,
+            outside: r.get(3)?,
         })
     });
     Ok(file.optional()?)

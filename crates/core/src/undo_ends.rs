@@ -5,11 +5,10 @@
 //! None of it is a field that has another value now, so what takes something back doesn't
 //! notice by itself. An edit, for example, only finds a status that fits what it was.
 
-use rusqlite::{Connection, ToSql};
+use rusqlite::{Connection, OptionalExtension, ToSql};
 use serde_json::{Value, json};
 
 use crate::edit_events::name_of;
-use crate::history::one;
 use crate::search::{cut, one_line};
 use crate::stuck::{Stuck, stuck_now};
 use crate::things::begin;
@@ -170,15 +169,32 @@ pub(crate) fn proofs_that_go(
             .map(|words| format!("\"{}\"", short(words)));
         let file = met["attachment"]
             .as_i64()
-            .map(|file| one(conn, "SELECT name FROM attachments WHERE id = ?1", file))
+            .map(|file| {
+                conn.query_row(
+                    "SELECT name, trashed_at IS NOT NULL, emptied_at IS NOT NULL
+                     FROM attachments WHERE id = ?1",
+                    [file],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, bool>(1)?,
+                            r.get::<_, bool>(2)?,
+                        ))
+                    },
+                )
+                .optional()
+            })
             .transpose()?
             .flatten()
-            .map(|name| {
-                format!(
-                    "version {} of the file \"{}\"",
-                    met["version"],
-                    short(&name)
-                )
+            .map(|(name, trashed, emptied)| {
+                let version = &met["version"];
+                if emptied {
+                    format!("version {version} of a file that was removed for good")
+                } else if trashed {
+                    format!("version {version} of a file that is in the trash")
+                } else {
+                    format!("version {version} of the file \"{}\"", short(&name))
+                }
             });
         let what: Vec<String> = words.into_iter().chain(file).collect();
         said.push(format!(
