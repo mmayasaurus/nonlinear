@@ -22,7 +22,6 @@ life?: string | null,
 /**
  * Only for the window: the newest event that the data had when this was answered. A
  * window keeps the newest one that it was ever told. When the server was started
- * anew, it asks for the history up to that number: if the event there is another
- * one, or none, this is other data than the window has shown.
+ * anew, it checks with `HasEvent` that the same event is still there.
  */
 newest?: Newest | null, };
