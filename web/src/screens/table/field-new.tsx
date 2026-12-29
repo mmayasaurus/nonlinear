@@ -129,10 +129,11 @@ function ChoiceLines({ draft, onDraft }: Pick<FieldNewProps, 'draft' | 'onDraft'
   const change = (key: string, more: Partial<FieldDraft['choices'][number]>) => {
     onDraft({ ...draft, choices: choices.map((one) => (one.key === key ? { ...one, ...more } : one)) })
   }
-  const hooks = useMoving(
-    (key) => choices.find((one) => one.key === key)?.name ?? '',
-    (keys, to, place) => { onDraft(withMovedChoices(draft, keys, to, place)) },
-  )
+  const moving = useMoving({
+    keys: choices.map(({ key }) => key),
+    nameOf: (key) => choices.find((one) => one.key === key)?.name ?? '',
+    onMove: (keys, to, place) => { onDraft(withMovedChoices(draft, keys, to, place)) },
+  })
   const another = () => {
     const next = withChoice(draft)
     setNewest(next.choices.at(-1)?.key ?? null)
@@ -142,8 +143,7 @@ function ChoiceLines({ draft, onDraft }: Pick<FieldNewProps, 'draft' | 'onDraft'
     <div>
       <p className="field-new-label" id="field-new-choices">The choices, best first</p>
       <div className="field-new-choices">
-        {/* The fields in it keep the arrows and the letters: Tab goes from one thing to the next. */}
-        <GridList aria-labelledby="field-new-choices" items={choices} dragAndDropHooks={hooks} keyboardNavigationBehavior="tab">
+        <GridList aria-labelledby="field-new-choices" items={choices} {...moving}>
           {({ key, name, color }) => {
             const called = name.trim() || 'this choice'
             return (

@@ -18,18 +18,18 @@ interface ColumnsListProps {
 
 /** In "Display": which columns the table has, and in which order. */
 export function ColumnsList({ shown, others, onColumn, onMove }: ColumnsListProps) {
-  const hooks = useMoving(
-    (key) => shown.find(({ id }) => id === key)?.name ?? '',
-    ([key], to, place) => { if (key !== undefined) onMove(key, to, place) },
-  )
+  const moving = useMoving({
+    keys: shown.map(({ id }) => id),
+    nameOf: (key) => shown.find(({ id }) => id === key)?.name ?? '',
+    onMove: ([key], to, place) => { if (key !== undefined) onMove(key, to, place) },
+  })
   const chips = useNextLine()
   return (
     <>
       <div className="issue-display-part">
         <p id="table-columns-shown">Columns, after the name of the issue</p>
-        {/* A press on a grip or on "Hide" is for that alone, and Tab goes from one to the other. */}
         <GridList
-          aria-labelledby="table-columns-shown" className="table-columns" items={shown} dragAndDropHooks={hooks} keyboardNavigationBehavior="tab"
+          aria-labelledby="table-columns-shown" className="table-columns" items={shown} {...moving}
           renderEmptyState={() => <p className="table-columns-none">Only the name of the issue shows.</p>}
         >
           {({ id, name, sign, icon }) => (
