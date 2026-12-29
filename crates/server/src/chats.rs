@@ -349,9 +349,14 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             instructions,
         } => {
             let run = store.chat_to_run(chat)?;
-            check(talks.book().model_of(&run)?, &tuning)?;
-            store.chat_tune(ctx, chat, &tuning, &instructions)?;
-            if !repeat && (run.tuning != tuning || run.instructions != instructions) {
+            check(
+                talks.book().model_of(&run)?,
+                &Tuning::default().changed(&tuning),
+            )?;
+            let new = run.tuning.changed(&tuning);
+            let text = instructions.as_deref();
+            store.chat_tune(ctx, chat, &tuning, text)?;
+            if !repeat && (run.tuning != new || text.is_some_and(|text| text != run.instructions)) {
                 changed(app, chat);
             }
             Value::Null
@@ -1781,7 +1786,7 @@ fn tuning_and_starting_ask_only_for_a_missing_model() {
         ask(ChatOp::Tune {
             chat,
             tuning: Tuning::default(),
-            instructions: "short".into(),
+            instructions: Some("short".into()),
         })
     };
     app.talks.book().looked_at = None;

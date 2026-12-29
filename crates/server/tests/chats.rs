@@ -11,7 +11,7 @@ use nonlinear_core::testing::stand_in;
 use nonlinear_server::talk::{Heard, Prepared};
 use nonlinear_server::{StandIn, Window};
 use nonlinear_wire::{AiProgram, ChatPlace, CopyKind, NewChat, NewChatFile, SaidState};
-use nonlinear_wire::{ChatOp, LimitView, Op, OwnerOp, SignedIn, WindowOp};
+use nonlinear_wire::{ChatOp, LimitView, Op, OwnerOp, SignedIn, Tuning, WindowOp};
 use serde_json::{Value, json};
 use std::fs;
 use std::sync::Arc;
@@ -335,6 +335,42 @@ async fn asking_for_the_models_sends_no_message_and_isnt_asked_again_at_once() {
     .ok();
     assert_eq!(page_of(&s, &page, chat).await["instructions"], "stay");
     assert!(fake.sent().is_empty());
+}
+
+#[tokio::test]
+async fn a_window_that_knows_less_changes_only_what_it_names() {
+    let (s, page, fake) = talking();
+    let chat = begin(&s, &page).await;
+    // Another window set these since, and one of them isn't on the model's list any more.
+    let since = Tuning([("fast".into(), json!(true))].into());
+    s.store
+        .chat_tune(&owner_ctx(), chat, &since, Some("Be short."))
+        .unwrap();
+    let tune = |change: Value| {
+        let op = json!({ "tune": { "chat": chat, "tuning": change, "instructions": null } });
+        s.call(&page, chats(op))
+    };
+    let set = || async {
+        let page = page_of(&s, &page, chat).await;
+        (page["tuning"].clone(), page["instructions"].clone())
+    };
+    tune(json!({ "effort": "high" })).await.ok();
+    let now = (
+        json!({ "effort": "high", "fast": true }),
+        json!("Be short."),
+    );
+    assert_eq!(set().await, now);
+    // Its program begins anew with that. What is so already changes nothing.
+    assert_eq!(fake.ended(), [chat]);
+    s.call(&page, chats(json!({ "go_on": { "chat": chat } })))
+        .await;
+    let ended = fake.ended().len();
+    tune(json!({ "effort": "high", "other": null })).await.ok();
+    assert_eq!((set().await, fake.ended().len()), (now, ended));
+    // What isn't on the list can still be taken away, and nothing else.
+    tune(json!({ "fast": null })).await.ok();
+    tune(json!({ "fast": false })).await.refused(400);
+    assert_eq!(set().await.0, json!({ "effort": "high" }));
 }
 
 #[tokio::test]
