@@ -62,8 +62,15 @@ impl Asked {
         self.folders.read().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn changing_accounts(&self) -> RwLockWriteGuard<'_, ()> {
-        self.folders.write().unwrap_or_else(PoisonError::into_inner)
+    pub(crate) fn changing_accounts(&self, until: Instant) -> Option<RwLockWriteGuard<'_, ()>> {
+        loop {
+            match self.folders.try_write() {
+                Ok(guard) => return Some(guard),
+                Err(TryLockError::Poisoned(error)) => return Some(error.into_inner()),
+                Err(TryLockError::WouldBlock) if Instant::now() >= until => return None,
+                Err(TryLockError::WouldBlock) => thread::sleep(AGAIN),
+            }
+        }
     }
 
     pub(crate) fn checking_sign_in(&self, id: i64) -> Checking<'_> {
@@ -84,15 +91,15 @@ impl Asked {
 
     /// Nobody asks any of them for as long as this is held, because an account goes. What they
     /// said last is forgotten.
-    pub(crate) fn alone(&self, which: WhichAccount) -> Alone<'_> {
-        let folders = self.changing_accounts();
+    pub(crate) fn alone(&self, which: WhichAccount) -> Option<Alone<'_>> {
+        let folders = self.changing_accounts(Instant::now() + crate::chats::WAIT_FOR_PROGRAM)?;
         let mut last = locked(&self.last);
         *locked(&self.going) = Some((which, last.take().map(|(_, answer)| answer)));
-        Alone {
+        Some(Alone {
             of: self,
             _last: last,
             _folders: folders,
-        }
+        })
     }
 
     /// Waits until the last one has.

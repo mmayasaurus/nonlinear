@@ -113,7 +113,7 @@ impl<'a> Leaving<'a> {
             .wait_for_sign_ins(id, self.places.patience + LAST_WORDS);
         // Nobody else is asked anything meanwhile. A program that is still at it could write
         // into the folder that has just gone, and make a new one.
-        let _alone = quiet.then(|| self.app.asked.alone(which));
+        let alone = quiet.then(|| self.app.asked.alone(which)).flatten();
         let all = match self.app.store.removed_accounts() {
             Ok(all) => all,
             Err(error) => {
@@ -134,10 +134,15 @@ impl<'a> Leaving<'a> {
             return Some(why.into());
         };
         let place = as_read(self.places, &path);
-        if !quiet {
+        if alone.is_none() {
+            let why = if quiet {
+                "The account folders are busy."
+            } else {
+                "A chat is still checking the sign-in."
+            };
             return Some(format!(
-                "A chat is still checking the sign-in. This account is off the list, but its \
-                 folder is still at {place}. Restart Nonlinear to try again."
+                "{why} This account is off the list, but its folder is still at {place}. \
+                 Restart Nonlinear to try again."
             ));
         }
         // A disk that is away for a moment has taken nothing away for good.
