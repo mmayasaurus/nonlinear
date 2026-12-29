@@ -46,6 +46,8 @@ interface Given {
   table: TableChoice
   fields: readonly OwnField[]
   off: string | null
+  /** `false`: the list, as after a press on “List”. */
+  isTable: boolean
 }
 
 /** What the tests read here and give to the screen, as `window.table`. */
@@ -72,6 +74,7 @@ export function TablePage() {
   const [table, setTable] = useState<TableChoice>(() => (from.has('all') ? { columns: [ID, TITLE, ...allColumns([...usualFields, ...moreFields]).map(({ id }) => id).filter((id) => id !== ID && id !== TITLE)].map((id) => ({ id })) } : {}))
   const [folded, setFolded] = useState<readonly string[]>([])
   const [off, setOff] = useState<string | null>(from.has('off') ? 'Not while Nonlinear doesn’t answer' : null)
+  const [isTable, setIsTable] = useState(true)
   const drafts = useMadeUpDrafts()
 
   const edit = (edits: Edit[]) => {
@@ -94,6 +97,7 @@ export function TablePage() {
     if (given.table) setTable(given.table)
     if (given.fields) setFields(given.fields)
     if (given.off !== undefined) setOff(given.off)
+    if (given.isTable !== undefined) setIsTable(given.isTable)
   })
   const another = useTable({
     view, onView: setView, table, onTable: setTable, folded, onFolded: setFolded, fields, drafts,
@@ -103,7 +107,7 @@ export function TablePage() {
     },
     switcher: (
       <Segments
-        label="How to look at the issues" size="medium" value="table" onChange={() => undefined}
+        label="How to look at the issues" size="medium" value="table" onChange={(layout) => { setIsTable(layout === 'table') }}
         choices={[{ id: 'board', name: 'Board', icon: 'board' }, { id: 'list', name: 'List', icon: 'list' }, { id: 'table', name: 'Table', icon: 'table' }]}
       />
     ),
@@ -121,7 +125,7 @@ export function TablePage() {
           view={view}
           onView={setView}
           usual={usualView}
-          another={another}
+          another={isTable ? another : undefined}
           {...(off !== null && { off })}
           empty={<Empty title="There is nothing here yet" icon="table" />}
           onSearchEverything={(typed) => {

@@ -30,8 +30,9 @@ import type { CellDrafts } from './use-table.tsx'
 
 /** What changes these issues. It is asked again right before it is sent, with what they say then. */
 export type Make = (rows: readonly IssueRow[]) => Edit[]
-/** `asked`: a question is open now, so the focus goes nowhere else. */
-export type Saved = 'sent' | 'asked'
+/** `asked`: a question is open now, so the focus goes nowhere else. `gone`: the issue isn't in the
+    table any more, so nothing was saved. */
+export type Saved = 'sent' | 'asked' | 'gone'
 interface HowSaved {
   /** Somebody else changed the value since the cell was opened. */
   isOther?: boolean
@@ -90,6 +91,7 @@ export function useSaving({ its, rows, columns, find }: SavingProps): { save: (c
   const save = (cell: Cell, make: Make, says: string, { isOther = false, then }: HowSaved = {}): Saved => {
     const column = columnOf(cell)
     const its = column ? rowsOf(cell.id, chosen, rows, column) : []
+    if (its.length === 0) return 'gone'
     const edits = make(its)
     if (edits.length === 0) {
       if (its.length > 1) toast({ text: `All ${String(its.length)} have that already.` })
@@ -281,7 +283,7 @@ interface EditorProps {
 export function Editor({ row, rows, all, column, known, today, off, find, returnTo, onSave, onClose, onAddChoice }: EditorProps) {
   const [anchor] = useState(() => anchorOf(find))
   const { change } = column
-  const how = useRef<{ way?: Way; gaveUp?: boolean; saved?: Saved; isOver?: boolean }>({})
+  const how = useRef<{ way?: Way; gaveUp?: boolean; saved?: Saved; isOver?: boolean; turned: ReadonlyMap<string, boolean> }>({ turned: new Map() })
   const [turned, setTurned] = useState<ReadonlyMap<string, boolean>>(new Map())
   const choices = useMemo(() => (change?.as === 'one' ? change.choices(rows, known, all) : change?.as === 'some' ? change.choices(rows, known) : []), [change, rows, known, all])
   /** What stood there when it was opened. */
@@ -292,6 +294,8 @@ export function Editor({ row, rows, all, column, known, today, off, find, return
     const now = how.current
     if (now.isOver) return
     now.isOver = true
+    // As it is in this moment: Enter ticks a line and closes the menu in one go.
+    const { turned } = now
     if (change?.as === 'some' && turned.size > 0 && !now.gaveUp && !isOff) {
       const says = choices.filter(({ id }) => turned.has(id)).map(({ id, name }) => `${name} ${turned.get(id) === true ? 'on' : 'off'}`).join(', ')
       now.saved = onSave((its) => change.edits(its, turned, known), says)
@@ -319,7 +323,9 @@ export function Editor({ row, rows, all, column, known, today, off, find, return
     const { key, shiftKey, metaKey, ctrlKey, altKey } = event
     if (metaKey || ctrlKey || altKey) return
     const has = document.activeElement
-    how.current = { ...how.current, ...(key === 'Enter' && { way: 'down' as const }), ...(key === 'Escape' && { gaveUp: true }) }
+    // The Enter that Tab stands for is made here, and isn't one of somebody's own.
+    if (key === 'Enter' && event.nativeEvent.isTrusted) how.current.way = 'down'
+    if (key === 'Escape') how.current.gaveUp = true
     if (key === 'Tab') {
       // In the month of a day Tab goes on as everywhere. It saves only what was typed.
       if (change.as === 'day' && !(has instanceof HTMLInputElement && has.value !== '')) return
@@ -327,7 +333,6 @@ export function Editor({ row, rows, all, column, known, today, off, find, return
       event.stopPropagation()
       how.current.way = shiftKey ? 'left' : 'right'
       for (const type of ['keydown', 'keyup']) has?.dispatchEvent(new globalThis.KeyboardEvent(type, { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
-      how.current.way = shiftKey ? 'left' : 'right'
       // No line was marked. Then there is nothing to save, and it goes on all the same.
       if (change.as !== 'day') setTimeout(close)
       return
@@ -371,10 +376,11 @@ export function Editor({ row, rows, all, column, known, today, off, find, return
             value={choices.filter(({ id }) => isOn(id)).map(({ id }) => id)}
             some={choices.filter(({ id }) => !turned.has(id) && has(id) > 0 && has(id) < rows.length).map(({ id }) => id)}
             onChange={(id, isNow) => {
-              const next = new Map(turned)
+              const next = new Map(how.current.turned)
               // Ticked and unticked again is as it was.
               if (next.has(id) && (has(id) === rows.length) === isNow && (has(id) === 0) !== isNow) next.delete(id)
               else next.set(id, isNow)
+              how.current.turned = next
               setTurned(next)
             }}
           />
@@ -473,6 +479,8 @@ export function Typed({ row, column, change, drafts, off, onSave, onClose }: Typ
       isOther: from !== there,
       then: () => drafts?.putAway(row.id, column.id, text),
     })
+    // It is said when the field goes, right after this.
+    if (saved === 'gone') return
     isOver.current = true
     onClose(saved === 'asked' ? undefined : way)
   }

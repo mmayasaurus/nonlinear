@@ -11,10 +11,10 @@ const field = (id: number, name: string, kind: OwnField['kind'], choices: NewOwn
   choices: choices.map((choice, i) => ({ ...choice, id: id * 10 + i, position: i })),
 })
 
-const [ochre, sky, plum, moss, rust] = pickedColors
+const [ochre, sky, plum, moss, rust, , stone] = pickedColors
 
 export const fields: OwnField[] = [
-  field(1, 'How much it helps', 'one_of', [{ name: 'A lot', color: moss }, { name: 'Some', color: sky }, { name: 'A little', color: null }]),
+  field(1, 'How much it helps', 'one_of', [{ name: 'A lot', color: moss }, { name: 'Some', color: sky }, { name: 'A little', color: stone }]),
   field(2, 'Hours saved', 'number'),
   field(3, 'Show me first', 'yes_no'),
 ]

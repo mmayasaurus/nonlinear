@@ -33,13 +33,28 @@ const heights = { wide: { rowHeight: 38, headingHeight: 36 }, narrow: { rowHeigh
 const LEAST = { title: 200, narrowTitle: 240, other: 56 }
 
 /** Which issue a row is stays in sight while the others scroll. React Aria has this for
-    subclasses, and says so only in its source. */
+    subclasses, and says so only in its source. What is around such a cell must not cut off what
+    stands over its edge, or the cell stays in place in there and scrolls along with it. */
 class Layout<T> extends TableLayout<T> {
+  protected override buildCollection() {
+    const all = super.buildCollection()
+    for (const { layoutInfo, children } of all) {
+      layoutInfo.allowOverflow = true
+      // The row of the headings. The rows of the table are so already.
+      if (layoutInfo.type === 'header') for (const one of children ?? []) one.layoutInfo.allowOverflow = true
+    }
+    return all
+  }
   protected override isStickyColumn(node: { colIndex?: number | null; index: number; colSpan?: number | null }): boolean {
     const key = this.collection.columns[node.colIndex ?? node.index]?.key
     return (node.colSpan ?? 1) === 1 && stays.includes(String(key))
   }
 }
+
+/** A table of React Aria goes to the row whose text begins with a typed letter, and unlike a list
+    it can't be told not to. But a letter is a shortcut of the window. No text begins with a letter
+    if this stands before it. It is no space, nobody sees it, and VoiceOver says nothing for it. */
+const SILENT = '\u2060'
 
 type Line = Group | IssueRow
 const isHead = (line: Line): line is Group => 'of' in line
@@ -273,11 +288,9 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
                       <Cell colSpan={heading.length} className="table-group-cell"><Head group={line} /></Cell>
                     </Row>
                   ) : (
-                    // Without a `textValue`: a table of React Aria goes to the row whose text
-                    // begins with a typed letter, and can't be told not to. A letter is a shortcut.
                     <Row id={line.id} className="table-row" data-issue={line.id} columns={heading}>
                       {(one) => 'name' in one ? (
-                        <Cell className="table-cell" data-column={one.id} data-side={one.side} {...(one.id === TITLE && { textValue: line.title })}>
+                        <Cell className="table-cell" data-column={one.id} data-side={one.side} {...(one.id === TITLE && { textValue: SILENT + line.title })}>
                           <Inside row={line} column={one} />
                         </Cell>
                       ) : (
@@ -302,7 +315,7 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
             find={() => find({ row: open.id, column: open.column })}
             returnTo={returnTo}
             rows={rowsOf(open.id, chosen, rows, openColumn)}
-            onSave={(make, says) => save({ id: open.id, column: open.column }, make, says)}
+            onSave={(...how) => save({ id: open.id, column: open.column }, ...how)}
             onClose={(way) => {
               if (way) setOpen({ ...open, goes: way })
               else setOpen(null)
@@ -425,7 +438,7 @@ function Inside({ row, column }: { row: IssueRow; column: ShownColumn }) {
         <KeysAreTheField />
         <Typed
           {...{ row, change, drafts, off }} column={column}
-          onSave={(make, says) => onSave({ id: row.id, column: column.id }, make, says)}
+          onSave={(...how) => onSave({ id: row.id, column: column.id }, ...how)}
           onClose={onDone}
         />
       </div>

@@ -40,7 +40,8 @@ export function StatusCell({ row }: CellProps) {
   const isStuck = row.flags.includes('stuck')
   return (
     <Marked mark={<StatusMark kind={isStuck ? 'stuck' : row.status_kind} size={16} silent />}>
-      {isStuck ? <>Stuck<span className="unseen">, {statusOf(row, known)}</span></> : <Words>{statusOf(row, known)}</Words>}
+      <Words>{isStuck ? 'Stuck' : statusOf(row, known)}</Words>
+      {isStuck && <span className="unseen">, {statusOf(row, known)}</span>}
     </Marked>
   )
 }
