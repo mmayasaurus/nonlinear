@@ -54,6 +54,20 @@ path = "LICENSE"
 license = "CC0-1.0"
 checksum = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
 
+# It names the older license of Unicode, and the text that it comes with is the newer one.
+[finl_unicode.clarify]
+license = "MIT AND Unicode-3.0"
+
+[[finl_unicode.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+
+[[finl_unicode.clarify.files]]
+path = "LICENSE-UNICODE"
+license = "Unicode-3.0"
+checksum = "361d7912957842f2ce61c774b14afba41ae91df84882982e6f7e749e01c07c91"
+
 # Its file says first that a part of it is still under MIT, and has both texts. The page shows
 # all of it.
 [rmcp.clarify]
