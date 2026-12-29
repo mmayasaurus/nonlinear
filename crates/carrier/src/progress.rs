@@ -259,17 +259,20 @@ impl Stream {
         head.began && !head.is_too_much()
     }
 
-    /// On a busy computer many can come before anybody reads what the first of them said. So
-    /// whoever was sent away as one that says nothing is looked at once more.
-    fn may_come_back(&mut self) {
+    /// Whether it was sent away and has to go. On a busy computer many can come before anybody
+    /// reads what the first of them said. So whoever was sent away as one that says nothing is
+    /// looked at once more. The question is asked only here, so nobody can be sent away between
+    /// the look and the end.
+    fn has_to_go(&self) -> bool {
         let guest = &self.progress.guest;
-        if guest.is_sent_away()
-            && self.turn() == Turn::Head
-            && self.head.bytes == 0
-            && self.has_unread_head()
-        {
-            guest.comes_back();
+        if !guest.is_sent_away() {
+            return false;
         }
+        if self.turn() == Turn::Head && self.head.bytes == 0 && self.has_unread_head() {
+            guest.comes_back();
+            return guest.is_sent_away();
+        }
+        true
     }
 
     /// Whether a request may go on. Asked at each read and each write, because hyper doesn't
@@ -277,7 +280,7 @@ impl Stream {
     fn may_go_on(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
         let guest = &self.progress.guest;
         guest.waker.register(cx.waker());
-        if guest.is_sent_away() {
+        if self.has_to_go() {
             return Err(io::ErrorKind::ConnectionAborted.into());
         }
         // After a good key only what has begun has a clock.
@@ -294,7 +297,6 @@ impl Stream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        self.may_come_back();
         self.may_go_on(cx)?;
         let turn = self.turn();
         if turn == Turn::Body && !self.progress.guest.is_stranger() {
