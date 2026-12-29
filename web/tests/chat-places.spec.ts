@@ -489,6 +489,25 @@ test('a new chat stands beside the others, and with Shift only in the tabs', asy
   await expect(page.getByRole('tab')).toHaveCount(3)
 })
 
+test('what only goes into the tabs takes the place of nothing, also not of the one that is used', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second+letter')
+  await line(page, SECOND).focus()
+  await expect(tab(page, SECOND)).toHaveAttribute('aria-current', 'true')
+  await page.getByRole('button', { name: 'New chat', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('searchbox', { name: 'Which model?' })).toBeFocused()
+  await page.keyboard.press('Shift+Enter')
+  await expect(page.getByRole('tab')).toHaveCount(4)
+  await expect(tab(page, SECOND)).toHaveAttribute('aria-current', 'true')
+  await line(page, SECOND).focus()
+  await carry(page, head(page, LETTER), page.getByRole('tablist'), { x: 0.5, y: 0.5 })
+  await page.mouse.up()
+  await expect(chat(page, LETTER)).toBeHidden()
+  await expect(tab(page, SECOND)).toHaveAttribute('aria-current', 'true')
+  await expect(line(page, SECOND)).toBeFocused()
+})
+
 test('a chat that goes to the trash leaves the page, and the focus goes to one that is there', async ({ page }) => {
   await page.setViewportSize(BIG)
   await open(page, 'many/runs,second')

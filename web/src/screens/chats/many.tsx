@@ -72,9 +72,21 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
     setUsed(isClosed ? null : chat)
     change(by)
   }
+  /** The same for one that goes. Whoever was in it goes on in the one that was used last. */
+  const goesAway = (chat: number, by: Change, isClosed: boolean) => {
+    const next = viewOf(by(page), known, least, chat === still.now ? null : still.now).now
+    act(chat, by, isClosed)
+    setUsed(next)
+    if (next !== null) leadToIfFree(next)
+  }
+  /** Only a tab: whoever is somewhere else stays there. */
+  const onlyTab = (chat: number) => {
+    setMoved({ chat, isClosed: false })
+    change(asTab(chat))
+  }
   const drop = (chat: number, lands: Lands) => {
     if (lands.at === 'float') act(chat, floatAt(chat, lands.box))
-    else if (lands.at === 'tabs') act(chat, putAway(chat))
+    else if (lands.at === 'tabs') goesAway(chat, putAway(chat), false)
     else if (lands.target.fits) act(chat, putAt(chat, lands.target))
   }
   const { carried, begin } = useCarry({ view: still, room, places: () => places.box, tabs, onDrop: drop })
@@ -95,13 +107,6 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   const press = (chat: number) => {
     act(chat, bringUp(chat, now))
     leadTo(chat)
-  }
-  const goesAway = (chat: number, by: Change, isClosed: boolean) => {
-    // Whoever pressed the cross in the chat goes on in the one that was used last.
-    const next = viewOf(by(page), known, least, chat === now ? null : now).now
-    act(chat, by, isClosed)
-    setUsed(next)
-    if (next !== null) leadToIfFree(next)
   }
   const ownWindow = (chat: number) => {
     onOwnWindow(chat, () => {
@@ -187,13 +192,14 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
         }
         arrange={now !== null && <Arrange chat={now} around={around} />}
         onOpen={({ id }, isTab) => {
-          if (isTab) act(id, asTab(id))
+          if (isTab) onlyTab(id)
           else press(id)
         }}
         onNew={(model, tuning, isTab, then) => {
           onNew(model, tuning, (chat) => {
             const target = placeForNew(view, chat, least)
-            act(chat, isTab ? asTab(chat) : target ? putAt(chat, target) : bringUp(chat, now))
+            if (isTab) onlyTab(chat)
+            else act(chat, target ? putAt(chat, target) : bringUp(chat, now))
             then()
             if (!isTab) leadToIfFree(chat)
           })
