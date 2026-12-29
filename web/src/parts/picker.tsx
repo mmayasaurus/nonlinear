@@ -48,6 +48,9 @@ interface Common<K extends string | number>
   none: string
   /** An icon while nothing is chosen. */
   icon?: IconName | ReactElement
+  /** What stands on its button, if that is more than the name of the first choice: all of them, for
+      example, where none may be hidden behind "and 1 more". */
+  says?: string | undefined
   /** `pill` in a row of others, and `field` in a form. Two have no edge: `plain` in a column
       of names and values, where its words stand in line with those above and below, and
       `beside` right behind a word, as in "New issue in Nonlinear". */
@@ -89,7 +92,7 @@ const nothingWhileClosed = { keyboardDelegate: {} } as const
 /** A value that is picked from a list. Something that isn't in the list can't be typed. Closed, it
     never changes: Enter, Space, any arrow and a press open it. */
 export function Picker<K extends string | number>(props: PickerProps<K>) {
-  const { label, showLabel = false, choices, none, icon, look = 'pill' } = props
+  const { label, showLabel = false, choices, none, icon, says, look = 'pill' } = props
   const { size = 'large', hint, error, isDisabled, isOpen, onOpenChange, returnTo, width = 230, side = 'bottom start' } = props
   const button = useRef<HTMLButtonElement>(null)
   const { isOff, whileOff, describedBy, why } = useOff(props.off)
@@ -109,6 +112,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   const unlisted = ids.filter((it) => !choices.some(({ id }) => id === it))
 
   const words = () => {
+    if (says !== undefined) return says
     if (first) return ids.length > 1 ? `${first.name} and ${String(ids.length - 1)} more` : first.name
     if (ids.length === 0) return none
     return props.several ? `${String(ids.length)} not in the list` : 'Not in the list'

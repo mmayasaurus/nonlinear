@@ -15,6 +15,9 @@ interface CardChoice<K extends string> {
   note?: ReactNode
   icon?: IconName | ReactElement
   isDisabled?: boolean
+  /** On a card, at its right: something to press that belongs to it, such as a `Picker`. It stands
+      beside what is chosen and not in it, so that Tab and VoiceOver get to it. */
+  end?: ReactElement
 }
 
 interface ChoicesProps<K extends string> extends CanBeOff {
@@ -57,13 +60,14 @@ export function Choices<K extends string>({
     >
       {!hideLabel && <Label className="choices-label"><AnyWords>{label}</AnyWords></Label>}
       <div className="choices-all">
-        {choices.map(({ id, name, note, icon, isDisabled }) => (
+        {choices.map(({ id, name, note, icon, isDisabled, end }) => (
           <RadioField
             key={id}
             value={id}
             isDisabled={isDisabled}
             aria-describedby={describedBy}
             className="choice-field"
+            data-end={end ? true : undefined}
           >
             <RadioButton className={isLines ? 'choice-line' : 'choice'}>
               {({ isSelected }) =>
@@ -91,6 +95,8 @@ export function Choices<K extends string>({
                 )
               }
             </RadioButton>
+            {/* Its keys are its own: an arrow in it doesn't choose another card. */}
+            {end && <span className="choice-end" onKeyDown={(event) => { event.stopPropagation() }}><Lead icon={end} /></span>}
           </RadioField>
         ))}
       </div>

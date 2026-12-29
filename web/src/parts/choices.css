@@ -125,6 +125,31 @@
     display: block;
   }
 
+  /* The card leaves room for it, and the mark of what is chosen stands before it. */
+  .choice-field[data-end] {
+    position: relative;
+
+    > .choice {
+      padding-right: calc(var(--choice-end, 150px) + 28px);
+    }
+  }
+  .choice-end {
+    position: absolute;
+    top: 0;
+    right: 14px;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    width: var(--choice-end, 150px);
+    pointer-events: none;
+
+    > * {
+      min-width: 0;
+      pointer-events: auto;
+    }
+  }
+
   .choice {
     position: relative;
     display: flex;

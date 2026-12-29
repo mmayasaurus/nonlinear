@@ -241,6 +241,9 @@ export const places: Record<string, Words> = {
   'Picker, what is picked': (text) => (
     <Picker label="Pick" none="None" choices={[{ id: 'one', name: text }]} value="one" onChange={nothing} />
   ),
+  'Picker, what it says instead': (text) => (
+    <Picker label="Pick" none="None" says={text} choices={[{ id: 'one', name: 'One' }]} value="one" onChange={nothing} />
+  ),
   'NotSavedList, what it is': (text) => notSaved({ what: text }),
   'NotSavedList, why': (text) => notSaved({ says: text }),
   'NotSavedList, the name of a text': (text) =>
