@@ -709,8 +709,10 @@ test.describe('teams', () => {
     await away(page)
     await ask.getByRole('button', { name: 'Put it in the trash' }).click()
     // It was the only one. The window leads to its first page, and says how to add another.
+    // The first start isn't for whoever had one: it would hide the way back.
     await expect(page.getByRole('link', { name: 'Add a team' }).first()).toBeVisible()
     await expect.poll(() => new URL(page.url()).pathname).not.toContain('/team/')
+    expect(new URL(page.url()).pathname).not.toBe('/welcome')
     await message(page, 'Wool is in the trash.').getByRole('button', { name: 'Undo' }).click()
     await expect(button(page, 'Wool, go to another team')).toBeVisible()
     expect((await basics(nonlinear)).projects).toHaveLength(1)
