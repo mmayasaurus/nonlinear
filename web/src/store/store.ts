@@ -55,6 +55,10 @@ interface AllGoesBy {
   /** Any issue, also one that isn't known yet: such as for a list of what waits. */
   anyIssue: boolean
   parts: readonly Part[]
+  /** For a page of what was finished longer than 14 days ago: any issue that was finished in that
+      time and isn't among `issues`. It can come out of the trash, or get back the time that it
+      had. `since` belongs to it and `before` doesn't. `null`: without an end on that side. */
+  finished: { since: number | null; before: number | null }
 }
 /** What an answer goes by: it is asked for again when one of these changes. At least one of
     them has to be said, or it would never be asked again. */
@@ -504,7 +508,9 @@ export class Store {
     this.#refreshed = now
     for (const row of this.#rows.values()) {
       if (row.claim) this.#isOld({ issues: [row.id] })
-      if (!isCurrent(row, now)) this.#rows.delete(row.id)
+      if (isCurrent(row, now)) continue
+      this.#rows.delete(row.id)
+      this.#isOfLongAgo(row)
     }
     this.#reloadSoon()
     this.#draw()
@@ -765,11 +771,12 @@ export class Store {
     const keys = [...this.#old.named]
     // More names than the server takes at once: then all of them.
     const drafts = this.#old.drafts || all || keys.length > AT_ONCE
-    const asked = [...this.#asked.values()].filter(({ isOld }) => isOld)
+    const every = all || issues.size > AT_ONCE
+    // With all rows those of long ago don't come, so nobody says whether one of them is new here.
+    const asked = [...this.#asked.values()].filter(({ isOld, watchers }) => isOld || (every && [...watchers].some(({ finished }) => finished)))
     this.#old = { all: false, basics: false, drafts: false, parts: false, named: new Set(), issues: new Set() }
     for (const one of asked) one.isOld = false
     const number = ++this.#loads
-    const every = all || issues.size > AT_ONCE
     const names = [...issues]
     // All of it is asked on the word of this stream. When that is over, nobody waits for the
     // answers any more: who gives them by then isn't known, and it is all asked anew.
@@ -835,11 +842,25 @@ export class Store {
     const next = new Map(names ? this.#rows : [])
     for (const id of names ?? []) next.delete(id)
     for (const row of rows) {
-      if (!isCurrent(row, now)) continue
+      if (!isCurrent(row, now)) {
+        this.#isOfLongAgo(row)
+        continue
+      }
       const old = this.#rows.get(row.id)
       next.set(row.id, old && same(old, row) ? old : row)
     }
     this.#rows = next
+  }
+
+  /** This one isn't among the current ones. So whoever shows what was finished at that time, and
+      doesn't have it, asks again. */
+  #isOfLongAgo({ id, finished_at }: IssueRow) {
+    const at = finished_at ?? 0
+    for (const asked of this.#asked.values()) {
+      asked.isOld ||= [...asked.watchers].some(
+        ({ finished, issues }) => finished !== undefined && at >= (finished.since ?? -Infinity) && at < (finished.before ?? Infinity) && issues?.includes(id) !== true,
+      )
+    }
   }
 
   /** Asks once, for something that changes nothing. */

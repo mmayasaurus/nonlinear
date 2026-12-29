@@ -458,7 +458,8 @@ stay the same, so they can go into a list of dependencies.
   ```
 - `useAnswer`: only calls marked `looks` in `calls.ts`. Say what it goes by, and it is asked again when
   that changes: `issues`, `parts`, or `anyIssue: true` for a list in which any could come up.
-  One of the three has to be there. Until the first answer `answer` is `undefined`. `problem` is
+  One of the three has to be there. A page of what was finished long ago also says of which time
+  it is, with `finished`: so an issue that comes back into it is seen, and no other asks for it. Until the first answer `answer` is `undefined`. `problem` is
   a sentence. After a temporary fault the last answer stays beside it while the store tries again.
   ```tsx
   const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })

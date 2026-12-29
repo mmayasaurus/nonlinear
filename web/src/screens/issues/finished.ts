@@ -45,11 +45,11 @@ export function finishedNow(store: Pick<Store, 'answered'>, was: Finished, limit
   return isSame(begins, was.begins) && isSame(pages, was.pages) ? was : { begins, pages, rows: [...rows.values()] }
 }
 
-/** Each page is asked for again when one of its issues changes. Gives back what
-    ends that. */
+/** Each page is asked for again when one of its issues changes, and when one comes that belongs
+    into it: out of the trash, for example. Gives back what ends that. */
 export function follow(store: Pick<Store, 'watch'>, { begins, pages }: Finished, limit = PAGE): () => void {
   const ends = begins.map((before, i) =>
-    store.watch(asks(before, limit), { issues: pages[i]?.rows.map(({ id }) => id) ?? [] }),
+    store.watch(asks(before, limit), { issues: pages[i]?.rows.map(({ id }) => id) ?? [], finished: { since: begins[i + 1] ?? null, before } }),
   )
   // Only once whoever ends this has watched the next ones: the store forgets most of what nobody
   // watches, and would ask for all of those pages anew, again and again.

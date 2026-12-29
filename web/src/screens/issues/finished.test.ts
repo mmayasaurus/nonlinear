@@ -128,3 +128,71 @@ test('a page is asked for again by itself, if nothing in it moved', async () => 
   expect(asked().slice(4)).toEqual([null])
   expect(seen).toHaveLength(before + 1)
 })
+
+// ---- What comes into a page from outside ----
+
+test('one that comes back out of the trash is there again, also if it was never seen here', async () => {
+  const { server, ids, asked } = await shown(finishedOnes(8).filter((one) => one.id !== 'TST-5'))
+  const others = upTo(8).filter((one) => one !== 'TST-5')
+  await waitFor(() => { expect(ids()).toEqual(others) })
+  const before = asked().length
+  server.change('TST-5', finished(5))
+  await waitFor(() => { expect(sorted(ids())).toEqual(upTo(8)) })
+  // The first page is as it was, so nobody asked for it.
+  expect(asked().slice(before)).not.toContain(null)
+  server.change('TST-1', null)
+  await waitFor(() => { expect(sorted(ids())).toEqual(upTo(8).slice(1)) })
+  server.change('TST-1', finished(1))
+  await waitFor(() => { expect(sorted(ids())).toEqual(upTo(8)) })
+})
+
+test('one that was opened by mistake is there again once that is taken back, with the time that it had', async () => {
+  const { server, ids } = await shown(finishedOnes(8))
+  await waitFor(() => { expect(ids()).toEqual(upTo(8)) })
+  server.change('TST-8', { status_kind: 'todo', finished_at: null })
+  await waitFor(() => { expect(ids()).toEqual(upTo(7)) })
+  server.change('TST-8', finished(8))
+  await waitFor(() => { expect(ids()).toEqual(upTo(8)) })
+})
+
+test('two weeks after it was finished it goes from the window’s own rows, and is among the others then', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  const { server, store, ids } = await shown([...finishedOnes(4), row('TST-9')])
+  await waitFor(() => { expect(ids()).toEqual(upTo(4)) })
+  server.change('TST-9', { status_kind: 'done', finished_at: Date.now() })
+  await waitFor(() => { expect(store.row('TST-9')?.status_kind).toBe('done') })
+  expect(ids()).toEqual(upTo(4))
+  vi.setSystemTime(Date.now() + 15 * 24 * 60 * 60_000)
+  vi.advanceTimersByTime(120_000)
+  await waitFor(() => { expect(store.row('TST-9')).toBeUndefined() })
+  await waitFor(() => { expect(sorted(ids())).toEqual([...upTo(4), 'TST-9']) })
+})
+
+test('one that comes back among more changes than are asked for by name is there again too', async () => {
+  const { server, store, ids } = await shown(finishedOnes(4))
+  await waitFor(() => { expect(ids()).toEqual(upTo(4)) })
+  // The window hears of all of it at once, when its connection is there again.
+  server.isSilent = true
+  server.change('TST-5', finished(5))
+  for (let i = 10; i < 1_015; i++) server.change(id(i), {})
+  server.isSilent = false
+  server.cut()
+  await waitFor(() => { expect(store.rows()).toHaveLength(1_005) })
+  await waitFor(() => { expect(sorted(ids())).toEqual(upTo(5)) })
+})
+
+test('what other issues do asks for no page', async () => {
+  const { server, store, seen, ids, asked } = await shown([...finishedOnes(8), row('TST-9'), row('TST-10')])
+  await waitFor(() => { expect(ids()).toEqual(upTo(8)) })
+  const before = [asked().length, seen.length]
+  server.change('TST-9', { title: 'Another title' })
+  server.change('TST-10', { status_kind: 'done', finished_at: Date.now() })
+  server.change('TST-11', {})
+  server.change('TST-9', null)
+  await waitFor(() => {
+    expect(store.row('TST-11')).toBeDefined()
+    expect(store.row('TST-10')?.status_kind).toBe('done')
+    expect(store.row('TST-9')).toBeUndefined()
+  })
+  expect([asked().length, seen.length]).toEqual(before)
+})
