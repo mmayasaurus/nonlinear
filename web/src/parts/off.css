@@ -13,7 +13,9 @@
   .choices[data-off] .choice-icon,
   .choices[data-off] .choice-chosen,
   .choices[data-off] .choice-ring,
-  .swatches[data-off] .swatch {
+  .swatches[data-off] .swatch,
+  .slider-around[data-off] :is(.slider-fill, .slider-dot),
+  .slider-around[data-off] .slider-thumb::before {
     opacity: 0.42;
   }
 

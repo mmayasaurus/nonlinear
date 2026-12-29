@@ -7,6 +7,7 @@ import { Menu, MenuItem, SubMenu } from '../parts/menu.tsx'
 import { Picker } from '../parts/picker.tsx'
 import { Popup } from '../parts/popup.tsx'
 import { Segments } from '../parts/segments.tsx'
+import { Slider } from '../parts/slider.tsx'
 import { Switch, Tick } from '../parts/tick.tsx'
 import { toast } from '../parts/toast.tsx'
 import { Part, Row } from './part.tsx'
@@ -27,6 +28,7 @@ export function Off() {
   const [more, setMore] = useState('')
   const [due, setDue] = useState<string | null>(null)
   const [ticked, setTicked] = useState(true)
+  const [much, setMuch] = useState(4)
   const [size, setSize] = useState<'roomy' | 'compact'>('roomy')
   useEffect(() => {
     const change = () => {
@@ -111,6 +113,11 @@ export function Off() {
         <Tick label="Shown to work" isSelected={ticked} onChange={setTicked} off={off} />
         <Switch label="Pause the work" isSelected={ticked} onChange={setTicked} off={off} />
         <Segments label="Height of a row" choices={sizes} value={size} onChange={setSize} off={off} />
+      </Row>
+      <Row name="To drag">
+        <div style={{ display: 'flex', width: 220 }}>
+          <Slider label="How much" value={much} from={0} to={10} step={1} onChange={setMuch} onChangeEnd={setMuch} off={off} />
+        </div>
       </Row>
       <div className="gallery-two">
         <Field label="Title" value={text} onChange={setText} off={off} />
