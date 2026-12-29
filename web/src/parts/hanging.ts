@@ -80,7 +80,7 @@ export const MOVES = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home',
     counts. The links in the settings and agent lists also move with the arrows.
     Elsewhere an arrow can open something, as on a button with a menu. */
 function isMove({ key, target }: KeyboardEvent): boolean {
-  return MOVES.includes(key) && target instanceof Element && target.closest('[role=grid], a[data-agent-id], a[data-setting-nav]') !== null
+  return MOVES.includes(key) && target instanceof Element && target.closest('[role=grid], [role=treegrid], a[data-agent-id], a[data-setting-nav]') !== null
 }
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or

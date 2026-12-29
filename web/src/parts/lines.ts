@@ -25,6 +25,8 @@ const SETTLES = 4
 const ALONE = ['Escape', 'Tab', 'Shift', 'Meta', 'Control', 'Alt', 'CapsLock']
 /** What hangs on a line: a menu, a small window, a question. */
 const HANGS = '.pop, [role=dialog], [role=alertdialog]'
+/** What React Aria calls a list whose lines have parts, and a tree of such lines. */
+const LIST = '[role=grid], [role=treegrid]'
 /** Nothing has the focus, or only the page as a whole. */
 function isNowhere(): boolean {
   const has = document.activeElement
@@ -259,7 +261,7 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
         // can't have seen that, however long ago it was. So for them it goes now.
         if (line?.isGone) changes.current.push({ at: performance.now(), lists: [line.list] })
       }
-      const had = { list: list.id, box: (target as Element).closest('[role=grid]'), one: target }
+      const had = { list: list.id, box: (target as Element).closest(LIST), one: target }
       at.current = { key, list: list.id, next: after(shown, key), hasFocus: true, had }
       // Nothing may move under the pointer while somebody presses.
       stayInSight(() => (target as Element).closest('[data-key]')?.hasAttribute('data-focus-visible') === true)
@@ -445,7 +447,7 @@ function scrollNear(key: string, keys: readonly string[], drawn: readonly HTMLEl
     return i < 0 ? [] : [{ one, i, box: one.getBoundingClientRect() }]
   })
   const [nearest] = [...mine].sort((a, b) => Math.abs(a.i - to) - Math.abs(b.i - to))
-  const scroller = nearest?.one.closest('[role=grid]')
+  const scroller = nearest?.one.closest(LIST)
   if (!nearest || !scroller) return
   const height = mine.reduce((sum, { box }) => sum + box.height, 0) / mine.length
   const view = scroller.getBoundingClientRect()
