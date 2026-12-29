@@ -990,6 +990,10 @@ test('a question about drafts takes no yes while the server is away', async ({ p
   await button(page, 'Remove them too').press('Enter')
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
   expect(await asked(page)).toEqual([])
+  // The first Esc takes away only the words that say why.
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
 })
