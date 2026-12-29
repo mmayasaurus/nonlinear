@@ -2542,13 +2542,9 @@ fn the_trash_says_how_many_other_copies_still_have_it() {
 
 // ---- Cut off ----
 
-/// How many times it is stopped, and how many of them run at the same time.
+/// How many times it is stopped by default, and how many run at the same time.
+/// `EMPTY_STOPS` overrides this for longer runs.
 const STOPS: usize = 200;
-/// More than this many of the stops have to hit the middle of the emptying.
-const HALFWAY: usize = STOPS / 20;
-/// On a busy computer too few of them may do that. Then it goes on stopping, around the
-/// moments that did, up to this many stops in all.
-const MOST_STOPS: usize = 1_000;
 const AT_ONCE: usize = 3;
 
 /// Stopped hard at any moment, all of it is still in the trash, or all of it is gone once
@@ -2612,18 +2608,28 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
     let next = AtomicUsize::new(0);
     // The moments of the stops that hit the middle.
     let hits: Mutex<Vec<Duration>> = Mutex::default();
-    let stops = u32::try_from(STOPS).unwrap();
+    let target_stops: usize = std::env::var("EMPTY_STOPS")
+        .ok()
+        .and_then(|many| many.parse().ok())
+        .unwrap_or(STOPS);
+    assert!(target_stops > 0, "EMPTY_STOPS must be at least 1");
+    // More than this many of the stops have to hit the middle of the emptying.
+    let halfway = target_stops / 20;
+    // On a busy computer too few of them may do that. Then it goes on stopping, around the
+    // moments that did, up to this many stops in all.
+    let most_stops = target_stops.saturating_mul(5);
+    let stops = u32::try_from(target_stops).unwrap();
     thread::scope(|scope| {
         for _ in 0..AT_ONCE {
             scope.spawn(|| {
                 loop {
                     let round = next.fetch_add(1, Ordering::SeqCst);
-                    let enough = half.load(Ordering::SeqCst) > HALFWAY;
-                    if round >= MOST_STOPS || (round >= STOPS && enough) {
+                    let enough = half.load(Ordering::SeqCst) > halfway;
+                    if round >= most_stops || (round >= target_stops && enough) {
                         return;
                     }
                     let part = u32::try_from(round).unwrap();
-                    let stop = if round < STOPS {
+                    let stop = if round < target_stops {
                         whole * part / stops
                     } else {
                         let hits = hits.lock().unwrap();
@@ -2667,7 +2673,7 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
     println!("in {whole:?}: nothing, half and all: {counts:?}");
     // Or this says nothing about what it is for.
     assert!(
-        counts[0] > 0 && counts[1] > HALFWAY,
+        counts[0] > 0 && counts[1] > halfway,
         "after {} stops, too few came before the emptying began or in its middle: nothing, \
          half and all were {counts:?}",
         counts.iter().sum::<usize>()

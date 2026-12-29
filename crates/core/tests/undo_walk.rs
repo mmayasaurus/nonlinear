@@ -1175,17 +1175,11 @@ fn that_stay(mut all: Values, now: &Values) -> Values {
 
 /// A few worlds, or as many as proptest's own variable says.
 fn worlds(usual: u32) -> ProptestConfig {
-    let mut config = ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
+    ProptestConfig {
         // Each try is a whole world, and that is what takes time.
         max_shrink_iters: 200,
-        ..ProptestConfig::default()
-    };
-    if std::env::var_os("PROPTEST_CASES").is_none() {
-        config.cases = usual;
+        ..common::proptest_cases(usual)
     }
-    config
 }
 
 proptest! {
@@ -2037,7 +2031,9 @@ fn a_question_comes_if_and_only_if_other_decisions_hold_by_now() {
         };
         questions_about(&b, &settings, &steps)
     };
-    let mut runner = TestRunner::new(worlds(100));
+    let mut config = worlds(100);
+    config.source_file = Some(file!());
+    let mut runner = TestRunner::new(config);
     let found = runner.run(&(0..3_usize, steps), walk);
     found.unwrap_or_else(|found| panic!("{found}"));
 }

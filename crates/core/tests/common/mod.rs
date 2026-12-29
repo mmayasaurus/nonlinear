@@ -25,6 +25,20 @@ use serde_json::json;
 pub const MINUTE: i64 = 60_000;
 pub const DAY: i64 = 24 * 60 * MINUTE;
 
+/// Proptest settings: `usual` cases unless `PROPTEST_CASES` is set. Keeps no
+/// regression file by default; set `PROPTEST_PERSIST=1` (as the night run does)
+/// to write failing seeds under `proptest-regressions/`.
+pub fn proptest_cases(usual: u32) -> ProptestConfig {
+    let mut config = ProptestConfig::default();
+    if std::env::var_os("PROPTEST_CASES").is_none() {
+        config.cases = usual;
+    }
+    if std::env::var_os("PROPTEST_PERSIST").is_none() {
+        config.failure_persistence = None;
+    }
+    config
+}
+
 const AGENTS: usize = 3;
 
 /// Changes the database the way a later call will, and says so in the history as

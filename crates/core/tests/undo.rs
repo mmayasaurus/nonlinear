@@ -214,11 +214,9 @@ fn event_by(b: &Bench, call: &str) -> i64 {
 
 proptest! {
     #![proptest_config(ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
         // Each try is a whole world, and that is what takes time.
         max_shrink_iters: 300,
-        ..ProptestConfig::with_cases(24)
+        ..common::proptest_cases(24)
     })]
 
     /// Whatever came before: all that a call changed goes back by any of its lines, and

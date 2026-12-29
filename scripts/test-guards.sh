@@ -1228,6 +1228,367 @@ EOF
     fail "install-webkit.sh must say in plain words that the download failed"
 fi
 
+# --- night.sh and night.yml
+
+if [ ! -x "$scripts/night.sh" ]; then
+  status=1; out="missing"
+  fail "scripts/night.sh must exist and be executable"
+else
+  # Real repository passes night.sh --check.
+  status=0
+  out="$(cd "$root" && /bin/bash scripts/night.sh --check 2>&1)" || status=$?
+  expect "real repository passes night.sh --check" 0
+
+  # Build a throwaway repository matching every crate, test file, test fn, and workflow in night.sh.
+  new_night_repo() {
+    cases=$((cases + 1))
+    repo="$tmp/case$cases/repo"
+    mkdir -p "$repo/scripts" "$repo/.github/workflows" "$repo/web/scripts/random"
+    cp "$scripts/night.sh" "$repo/scripts/"
+    cp "$root/.github/workflows/night.yml" "$repo/.github/workflows/"
+    cp "$root/.github/workflows/ci.yml" "$repo/.github/workflows/"
+    : >"$repo/web/scripts/random/run.ts"
+    local part pkg target_spec ign_spec tests kind target dir t bare
+    while IFS=$'\t' read -r part pkg target_spec ign_spec tests; do
+      [ "$pkg" = "web" ] && continue
+      kind="${target_spec%%:*}"
+      target="${target_spec#*:}"
+      dir="${pkg#nonlinear-}"
+      mkdir -p "$repo/crates/$dir"
+      printf '[package]\nname = "%s"\n' "$pkg" >"$repo/crates/$dir/Cargo.toml"
+      if [ "$kind" = "test" ]; then
+        mkdir -p "$repo/crates/$dir/tests"
+        touch "$repo/crates/$dir/tests/$target.rs"
+        if [ "$tests" != "*" ]; then
+          for t in $tests; do
+            bare="${t##*::}"
+            if [ "$t" != "$bare" ]; then
+              local prefix="${t%::*}" mod_part old_ifs="$IFS"
+              IFS=':'
+              for mod_part in $prefix; do
+                [ -n "$mod_part" ] || continue
+                printf 'mod %s;\n' "$mod_part" >>"$repo/crates/$dir/tests/$target.rs"
+              done
+              IFS="$old_ifs"
+            fi
+            {
+              echo '#[test]'
+              [ "$ign_spec" = "ignored=yes" ] && echo '#[ignore = "slow"]'
+              printf 'fn %s() {}\n' "$bare"
+            } >>"$repo/crates/$dir/tests/$target.rs"
+          done
+        fi
+      else
+        mkdir -p "$repo/crates/$dir/src"
+        touch "$repo/crates/$dir/src/lib.rs"
+        for t in $tests; do
+          bare="${t##*::}"
+          if [ "$t" != "$bare" ]; then
+            local prefix="${t%::*}" mod_part old_ifs="$IFS"
+            IFS=':'
+            for mod_part in $prefix; do
+              [ -n "$mod_part" ] || continue
+              printf 'mod %s;\n' "$mod_part" >>"$repo/crates/$dir/src/lib.rs"
+            done
+            IFS="$old_ifs"
+          fi
+          {
+            echo '#[test]'
+            [ "$ign_spec" = "ignored=yes" ] && echo '#[ignore = "slow"]'
+            printf 'fn %s() {}\n' "$bare"
+          } >>"$repo/crates/$dir/src/lib.rs"
+        done
+      fi
+    done < <(cd "$root" && /bin/bash scripts/night.sh --list)
+  }
+
+  night_check() {
+    status=0
+    out="$(cd "$repo" && /bin/bash scripts/night.sh "$@" 2>&1)" || status=$?
+  }
+
+  new_night_repo
+  night_check --check
+  expect "night.sh --check passes on a matching layout" 0
+
+  # Renaming a named test function must fail --check.
+  new_night_repo
+  sed 's/undo_brings_back_what_was_there/undo_renamed/' \
+    "$repo/crates/core/tests/undo.rs" >"$repo/crates/core/tests/undo.rs.tmp"
+  mv "$repo/crates/core/tests/undo.rs.tmp" "$repo/crates/core/tests/undo.rs"
+  night_check --check
+  [ "$status" -eq 1 ] || fail "renamed test function must fail night.sh --check (wanted exit 1)"
+
+  # Renaming a module in a qualified test path must fail --check.
+  new_night_repo
+  sed 's/mod breaks;/mod faults;/' \
+    "$repo/crates/carry-kit/tests/kit.rs" >"$repo/crates/carry-kit/tests/kit.rs.tmp"
+  mv "$repo/crates/carry-kit/tests/kit.rs.tmp" "$repo/crates/carry-kit/tests/kit.rs"
+  night_check --check
+  [ "$status" -eq 1 ] || fail "renamed test module must fail night.sh --check (wanted exit 1)"
+
+  # Removing #[ignore] from a test run with --ignored must fail --check.
+  new_night_repo
+  grep -v '#\[ignore' "$repo/crates/linear/tests/ask.rs" >"$repo/crates/linear/tests/ask.rs.tmp"
+  mv "$repo/crates/linear/tests/ask.rs.tmp" "$repo/crates/linear/tests/ask.rs"
+  night_check --check
+  [ "$status" -eq 1 ] || fail "un-ignored test under --ignored must fail night.sh --check (wanted exit 1)"
+
+  # Adding #[ignore] to a test run without --ignored must fail --check.
+  new_night_repo
+  awk '/#\[test\]/ { print; print "#[ignore]"; next } { print }' \
+    "$repo/crates/core/tests/undo.rs" >"$repo/crates/core/tests/undo.rs.tmp"
+  mv "$repo/crates/core/tests/undo.rs.tmp" "$repo/crates/core/tests/undo.rs"
+  night_check --check
+  [ "$status" -eq 1 ] || fail "ignored test without --ignored must fail night.sh --check (wanted exit 1)"
+
+  # Deleting an integration test file must fail --check.
+  new_night_repo
+  rm -f "$repo/crates/core/tests/undo_walk.rs"
+  night_check --check
+  [ "$status" -eq 1 ] || fail "missing integration test file must fail night.sh --check (wanted exit 1)"
+
+  # Dropping a part from night.yml must fail --check.
+  new_night_repo
+  grep -v 'scripts/night.sh chats' "$repo/.github/workflows/night.yml" \
+    >"$repo/.github/workflows/night.yml.tmp"
+  mv "$repo/.github/workflows/night.yml.tmp" "$repo/.github/workflows/night.yml"
+  night_check --check
+  [ "$status" -eq 1 ] || fail "night.yml missing a part must fail night.sh --check (wanted exit 1)"
+
+  # Unpinned uses: in night.yml must fail --check.
+  new_night_repo
+  sed 's/@3d3c42e5aac5ba805825da76410c181273ba90b1/@v7/' \
+    "$repo/.github/workflows/night.yml" >"$repo/.github/workflows/night.yml.tmp"
+  mv "$repo/.github/workflows/night.yml.tmp" "$repo/.github/workflows/night.yml"
+  night_check --check
+  [ "$status" -eq 1 ] || fail "unpinned action in night.yml must fail night.sh --check (wanted exit 1)"
+
+  # Removing the repository guard from one job must fail --check.
+  new_night_repo
+  awk '!done && /github\.repository == / { done = 1; next } { print }' \
+    "$repo/.github/workflows/night.yml" >"$repo/.github/workflows/night.yml.tmp"
+  mv "$repo/.github/workflows/night.yml.tmp" "$repo/.github/workflows/night.yml"
+  night_check --check
+  [ "$status" -eq 1 ] || fail "missing repository guard on a job must fail night.sh --check (wanted exit 1)"
+
+  # Removing timeout-minutes from one job must fail --check.
+  new_night_repo
+  awk '!done && /timeout-minutes:/ { done = 1; next } { print }' \
+    "$repo/.github/workflows/night.yml" >"$repo/.github/workflows/night.yml.tmp"
+  mv "$repo/.github/workflows/night.yml.tmp" "$repo/.github/workflows/night.yml"
+  night_check --check
+  [ "$status" -eq 1 ] || fail "missing timeout-minutes on a job must fail night.sh --check (wanted exit 1)"
+
+  # Granting issues: write at top level must fail --check.
+  new_night_repo
+  awk '
+    /^permissions:/ { print; getline; print; print "  issues: write"; next }
+    { print }
+  ' "$repo/.github/workflows/night.yml" >"$repo/.github/workflows/night.yml.tmp"
+  mv "$repo/.github/workflows/night.yml.tmp" "$repo/.github/workflows/night.yml"
+  night_check --check
+  [ "$status" -eq 1 ] || fail "top-level issues: write must fail night.sh --check (wanted exit 1)"
+
+  # Using an action not pinned in ci.yml must fail --check.
+  new_night_repo
+  sed 's|actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9|actions/upload-artifact@0000000000000000000000000000000000000000|' \
+    "$repo/.github/workflows/night.yml" >"$repo/.github/workflows/night.yml.tmp"
+  mv "$repo/.github/workflows/night.yml.tmp" "$repo/.github/workflows/night.yml"
+  night_check --check
+  [ "$status" -eq 1 ] || fail "action not in ci.yml must fail night.sh --check (wanted exit 1)"
+
+  # Bad part or bad count exits 2.
+  new_night_repo
+  night_check bogus 10
+  [ "$status" -eq 2 ] || fail "unknown night part must exit 2"
+  night_check walks 0
+  [ "$status" -eq 2 ] || fail "zero night count must exit 2"
+
+  # Runtime guard: cargo returning 0 with 0 tests run must fail.
+  new_night_repo
+  night_bin="$tmp/case$cases/bin"
+  mkdir -p "$night_bin"
+  cat >"$night_bin/cargo-zero" <<'EOF'
+#!/usr/bin/env bash
+echo "running 0 tests"
+echo "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s"
+EOF
+  chmod +x "$night_bin/cargo-zero"
+  status=0
+  out="$(cd "$repo" && NIGHT_CARGO="$night_bin/cargo-zero" NIGHT_OUT="$tmp/case$cases/out-zero" \
+    /bin/bash scripts/night.sh chats 5 2>&1)" || status=$?
+  [ "$status" -eq 1 ] || fail "0 tests matched must fail at runtime (wanted exit 1)"
+  grep -qF "Expected 1 test(s) to run" <<<"$out" ||
+    fail "0 tests matched must explain why it failed"
+
+  # Runtime guard: cargo running only 1 of 2 named tests must fail.
+  cat >"$night_bin/cargo-one" <<'EOF'
+#!/usr/bin/env bash
+echo "running 1 test"
+echo "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s"
+EOF
+  chmod +x "$night_bin/cargo-one"
+  status=0
+  out="$(cd "$repo" && NIGHT_CARGO="$night_bin/cargo-one" NIGHT_OUT="$tmp/case$cases/out-one" \
+    /bin/bash scripts/night.sh stops-core 5 2>&1)" || status=$?
+  [ "$status" -eq 1 ] || fail "1 of 2 named tests running must fail at runtime (wanted exit 1)"
+  grep -qF "Expected 2 test(s) to run" <<<"$out" ||
+    fail "1 of 2 named tests running must explain why it failed"
+
+  # Failure capture: saves regression file, cleans working tree, caps snippet at 60 lines.
+  cat >"$night_bin/cargo-fail" <<'EOF'
+#!/usr/bin/env bash
+mkdir -p crates/core/proptest-regressions
+printf 'cc 0123456789abcdef # shrinks to test input\n' >crates/core/proptest-regressions/walk.txt
+echo "running 1 test"
+echo "test nothing_said_in_a_chat_is_lost_or_twice_or_read_by_an_agent ... FAILED"
+echo ""
+echo "failures:"
+echo ""
+echo "---- nothing_said_in_a_chat_is_lost_or_twice_or_read_by_an_agent stdout ----"
+for i in $(seq 1 100); do
+  echo "failing line $i"
+done
+exit 101
+EOF
+  chmod +x "$night_bin/cargo-fail"
+  fail_out="$tmp/case$cases/out-fail"
+  status=0
+  out="$(cd "$repo" && NIGHT_CARGO="$night_bin/cargo-fail" NIGHT_OUT="$fail_out/chats" \
+    /bin/bash scripts/night.sh chats 5 2>&1)" || status=$?
+  [ "$status" -eq 1 ] || fail "failing test must exit 1"
+  [ -f "$fail_out/chats/proptest-regressions/crates/core/proptest-regressions/walk.txt" ] ||
+    fail "proptest-regressions file must be saved to NIGHT_OUT"
+  [ ! -e "$repo/crates/core/proptest-regressions/walk.txt" ] ||
+    fail "temporary proptest-regressions file must be cleaned from crates/"
+  [ -f "$fail_out/chats/failures/01.md" ] ||
+    fail "failure summary markdown must be written"
+  grep -qF "cc 0123456789abcdef" "$fail_out/chats/failures/01.md" ||
+    fail "failure summary must include the saved proptest seed"
+  grep -qF "failing line 50" "$fail_out/chats/failures/01.md" ||
+    fail "failure summary must include early failing lines"
+  if grep -qF "failing line 80" "$fail_out/chats/failures/01.md"; then
+    fail "failure snippet must be capped at 60 lines"
+  fi
+
+  # Report logic with a fake gh stand-in (never starts the real gh).
+  gh_state="$tmp/case$cases/gh-state"
+  mkdir -p "$gh_state"
+  cat >"$night_bin/fake-gh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >>"$GH_LOG"
+case "$1 $2" in
+  "issue list")
+    if [ -f "$GH_STATE/open" ]; then
+      cat "$GH_STATE/open"
+    fi
+    ;;
+  "label list")
+    if [ -f "$GH_STATE/labels" ]; then
+      cat "$GH_STATE/labels"
+    fi
+    ;;
+  "label create")
+    printf '%s\n' "$3" >>"$GH_STATE/labels"
+    ;;
+  "issue create")
+    echo "42" >"$GH_STATE/open"
+    while [ $# -gt 0 ]; do
+      if [ "$1" = "--body-file" ]; then
+        cp "$2" "$GH_STATE/last-body"
+      fi
+      shift
+    done
+    ;;
+  "issue comment")
+    while [ $# -gt 0 ]; do
+      if [ "$1" = "--body-file" ]; then
+        cp "$2" "$GH_STATE/last-body"
+      fi
+      shift
+    done
+    ;;
+  "issue close")
+    rm -f "$GH_STATE/open"
+    ;;
+  *)
+    echo "Unexpected fake-gh call: $*" >&2
+    exit 9
+    ;;
+esac
+EOF
+  chmod +x "$night_bin/fake-gh"
+
+  # 1) Failure with no open issue creates the label and opens one issue.
+  : >"$gh_state/log"
+  status=0
+  out="$(cd "$repo" && GH_STATE="$gh_state" GH_LOG="$gh_state/log" \
+    NIGHT_GH="$night_bin/fake-gh" NIGHT_OUT="$fail_out" \
+    NIGHT_REPO="mmayasaurus/nonlinear" NIGHT_SHA="abcdef1234567" \
+    NIGHT_RUN_URL="https://github.com/mmayasaurus/nonlinear/actions/runs/99" \
+    /bin/bash scripts/night.sh report walks=success chats=failure 2>&1)" || status=$?
+  expect "report on first failure creates one issue" 0
+  grep -q '^label create night ' "$gh_state/log" || fail "report must create missing night label"
+  grep -q '^issue create ' "$gh_state/log" || fail "report must create issue when none is open"
+  grep -qF "https://github.com/mmayasaurus/nonlinear/actions/runs/99" "$gh_state/last-body" ||
+    fail "issue body must include run link"
+  grep -qF "cc 0123456789abcdef" "$gh_state/last-body" ||
+    fail "issue body must include seed"
+
+  # 2) Second failure while issue 42 is open adds a comment, not a new issue.
+  : >"$gh_state/log"
+  status=0
+  out="$(cd "$repo" && GH_STATE="$gh_state" GH_LOG="$gh_state/log" \
+    NIGHT_GH="$night_bin/fake-gh" NIGHT_OUT="$fail_out" \
+    NIGHT_REPO="mmayasaurus/nonlinear" NIGHT_SHA="1111111222222" \
+    NIGHT_RUN_URL="https://github.com/mmayasaurus/nonlinear/actions/runs/100" \
+    /bin/bash scripts/night.sh report walks=success chats=failure 2>&1)" || status=$?
+  expect "report on repeat failure comments on existing issue" 0
+  grep -q '^issue comment 42 ' "$gh_state/log" || fail "report must comment on open issue 42"
+  if grep -q '^issue create ' "$gh_state/log"; then
+    fail "report must not create a second issue when one is already open"
+  fi
+
+  # 3) Partial green run (one skipped) must NOT close the open issue.
+  : >"$gh_state/log"
+  status=0
+  out="$(cd "$repo" && GH_STATE="$gh_state" GH_LOG="$gh_state/log" \
+    NIGHT_GH="$night_bin/fake-gh" NIGHT_OUT="$fail_out" \
+    NIGHT_REPO="mmayasaurus/nonlinear" NIGHT_SHA="2222222333333" \
+    NIGHT_RUN_URL="https://github.com/mmayasaurus/nonlinear/actions/runs/101" \
+    /bin/bash scripts/night.sh report walks=success chats=skipped 2>&1)" || status=$?
+  expect "partial green run leaves open issue open" 0
+  [ -f "$gh_state/open" ] || fail "partial green run must not close the open night issue"
+
+  # 4) Full green run comments and closes the open issue.
+  : >"$gh_state/log"
+  status=0
+  out="$(cd "$repo" && GH_STATE="$gh_state" GH_LOG="$gh_state/log" \
+    NIGHT_GH="$night_bin/fake-gh" NIGHT_OUT="$fail_out" \
+    NIGHT_REPO="mmayasaurus/nonlinear" NIGHT_SHA="3333333444444" \
+    NIGHT_RUN_URL="https://github.com/mmayasaurus/nonlinear/actions/runs/102" \
+    /bin/bash scripts/night.sh report walks=success chats=success 2>&1)" || status=$?
+  expect "full green run comments and closes open issue" 0
+  grep -q '^issue comment 42 ' "$gh_state/log" || fail "green run must comment before closing"
+  grep -q '^issue close 42 ' "$gh_state/log" || fail "green run must close open issue"
+  [ ! -f "$gh_state/open" ] || fail "issue 42 should now be closed"
+
+  # 5) Full green run with no open issue does nothing.
+  : >"$gh_state/log"
+  status=0
+  out="$(cd "$repo" && GH_STATE="$gh_state" GH_LOG="$gh_state/log" \
+    NIGHT_GH="$night_bin/fake-gh" NIGHT_OUT="$fail_out" \
+    NIGHT_REPO="mmayasaurus/nonlinear" NIGHT_SHA="4444444555555" \
+    NIGHT_RUN_URL="https://github.com/mmayasaurus/nonlinear/actions/runs/103" \
+    /bin/bash scripts/night.sh report walks=success chats=success 2>&1)" || status=$?
+  expect "green run with no open issue does nothing" 0
+  if grep -qE '^issue (create|comment|close) ' "$gh_state/log"; then
+    fail "green run with no open issue must not touch issues"
+  fi
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures guard test(s) failed."
   exit 1
