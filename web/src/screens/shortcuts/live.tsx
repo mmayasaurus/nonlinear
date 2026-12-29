@@ -20,6 +20,6 @@ const always: readonly Does[] = ['command', 'shortcuts', 'undo', 'back']
 /** The list of shortcuts, with the keys of the screens that are there. */
 export function LiveShortcuts({ isOpen, onClose, reach }: AlwaysProps) {
   const isBuilt = useIsBuilt()
-  const isThere = (does: Does) => always.includes(does) || (needs[does]?.some(isBuilt) ?? reach.some(({ line }) => line.key === does))
+  const isThere = (does: Does) => always.includes(does) || (needs[does]?.some((address) => isBuilt(address)) ?? reach.some(({ line }) => line.key === does))
   return <Shortcuts isOpen={isOpen} onClose={onClose} isThere={isThere} />
 }

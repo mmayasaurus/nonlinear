@@ -74,7 +74,7 @@ export function WaitingOnYou() {
       actions: (
         <>
           {/second backup folder/i.test(question) && <Button look="primary" off={off} isPending={isChoosing} onPress={chooseFolder}>Choose a folder…</Button>}
-          {isBuilt('/preferences/:page?') && <Button href={addressOf('/preferences/:page?', { page: 'backups' })}>Look at the backups</Button>}
+          {isBuilt('/preferences/:page?', 'backups') && <Button href={addressOf('/preferences/:page?', { page: 'backups' })}>Look at the backups</Button>}
         </>
       ),
     }
