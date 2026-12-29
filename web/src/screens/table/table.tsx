@@ -32,6 +32,10 @@ const stays: readonly string[] = [TICK, ID, TITLE]
     a row can be worked out without drawing it. */
 const heights = { wide: { rowHeight: 38, headingHeight: 36 }, narrow: { rowHeight: 35, headingHeight: 36 } }
 const LEAST = { title: 200, narrowTitle: 240, other: 56 }
+/** So much is left for the columns that scroll, however wide somebody made those that stay. */
+const ROOM = 160
+const TICK_WIDTH = 38
+const ID_WIDTH = 70
 
 /** Which issue a row is stays in sight while the others scroll. React Aria has this for
     subclasses, and says so only in its source. What is around such a cell must not cut off what
@@ -139,6 +143,11 @@ export function IssueTable({ its, props, open: given, setOpen, atRef, onFolded }
   const done = (way?: Way) => {
     if (!open) return
     const from = { row: open.id, column: open.column }
+  const room = useWidth(box) - TICK_WIDTH - ROOM
+  const least = isNarrow ? LEAST.narrowTitle : LEAST.title
+  /** The widths that somebody chose for a bigger window stay saved, and are drawn smaller here. */
+  const idWidth = isNarrow ? 0 : Math.min(columns.find(({ id }) => id === ID)?.chosen ?? ID_WIDTH, Math.max(ID_WIDTH, room - least))
+  const most: Partial<Record<string, number>> = { [ID]: Math.max(ID_WIDTH, room - least), [TITLE]: Math.max(least, room - idWidth) }
     const all = ids()
     const cell = findCell(box.current, from)
     // What was in it gives the focus back first, or nothing would have it for a moment.
@@ -300,9 +309,9 @@ export function IssueTable({ its, props, open: given, setOpen, atRef, onFolded }
                   onSort(String(column), direction === 'descending')
                 }}
               >
-                <TableHeader columns={headings} dependencies={[widths, isNarrow]}>
-                  {(one) => ('name' in one ? <Heading column={one} width={widths?.get(one.id)} isNarrow={isNarrow} /> : one.id === TICK ? (
-                    <Column id={TICK} width={38} minWidth={38} className="table-heading" data-stays>
+                <TableHeader columns={headings} dependencies={[widths, isNarrow, most[ID], most[TITLE]]}>
+                  {(one) => ('name' in one ? <Heading column={one} width={widths?.get(one.id)} most={most[one.id]} isNarrow={isNarrow} /> : one.id === TICK ? (
+                    <Column id={TICK} width={TICK_WIDTH} minWidth={TICK_WIDTH} className="table-heading" data-stays>
                       <span className="unseen">Select</span>
                       <Hands onState={(state) => { hands.current = state }} />
                     </Column>
@@ -402,7 +411,7 @@ function HowWide() {
   return <span ref={here} hidden />
 }
 
-function Heading({ column: { id, name, icon, width, narrow = width, side, chosen }, width: now, isNarrow }: { column: ShownColumn; width: ColumnSize | undefined; isNarrow: boolean }) {
+function Heading({ column: { id, name, icon, width, narrow = width, side, chosen }, width: now, most, isNarrow }: { column: ShownColumn; width: ColumnSize | undefined; most: number | undefined; isNarrow: boolean }) {
   const isTitle = id === TITLE
   return (
     <Column
@@ -422,6 +431,22 @@ function Heading({ column: { id, name, icon, width, narrow = width, side, chosen
           <span className="table-name" tabIndex={-1} title={name} data-heading={id}>
             {icon && <Icon name={icon} size={14} color="acc" />}
             <span className="table-words"><Words>{name}</Words></span>
+/** How wide it is. Before it was looked at, as wide as anything. */
+function useWidth(box: RefObject<HTMLElement | null>): number {
+  const [width, setWidth] = useState(Infinity)
+  useLayoutEffect(() => {
+    if (!box.current) return
+    const watching = new ResizeObserver(([one]) => {
+      if (one) setWidth(Math.round(one.contentRect.width))
+    })
+    watching.observe(box.current)
+    return () => {
+      watching.disconnect()
+    }
+  }, [box])
+  return width
+}
+
             {sortDirection && <span className="table-arrow" data-to={sortDirection}><Icon name="chevron" size={13} /></span>}
           </span>
           {isTitle && <HowWide key={String(isNarrow)} />}
@@ -454,6 +479,7 @@ function Head({ group }: { group: Group }) {
       </span>
       <GroupHead group={group} known={known} />
       {sums.length > 0 && <span className="table-sums"><Words>{sums.join(', ')}</Words></span>}
+      {...(most !== undefined && { maxWidth: most })}
     </div>
   )
 }
