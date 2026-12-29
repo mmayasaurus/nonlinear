@@ -150,6 +150,18 @@
   .graph-table {
     max-height: 340px;
     overflow: auto;
+
+    /* Each column is as wide as it needs to be: beside a list there is little room. */
+    .numbers {
+      table-layout: auto;
+    }
+    thead th {
+      white-space: normal;
+      vertical-align: bottom;
+    }
+    th::first-letter {
+      text-transform: uppercase;
+    }
   }
   .graph-unknown {
     color: var(--mut);

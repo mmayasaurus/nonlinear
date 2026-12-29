@@ -21,10 +21,14 @@ export async function open(page: Page, show: string, look: Record<string, string
   }
   page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  // Without its style sheet a page fails in odd ways. On a Mac that is too busy that can happen.
+  const missing: string[] = []
+  page.on('requestfailed', (request) => missing.push(request.url()))
   const query = new URLSearchParams({ only: 'planning', show, mode: 'light', ...look })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
   await expect(page.locator('main .page-head')).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
+  expect(missing, 'files that never came').toEqual([])
   return said
 }
 

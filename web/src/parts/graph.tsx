@@ -56,8 +56,8 @@ const percent = (part: number) => `${String(Math.round(part * 1e4) / 100)}%`
 /** A place on the graph, from 0 to 1, seen from all that stands around it. */
 const wide = (part: number) => `calc(var(--graph-wide) * ${String(Math.round(part * 1e4) / 1e4)})`
 const number = (n: number) => n.toLocaleString('en-US')
-const inShort = (day: string, isLong: boolean) =>
-  new Intl.DateTimeFormat('en-US', { month: 'short', ...(isLong ? { year: 'numeric' } : { day: 'numeric' }), timeZone: 'UTC' }).format(new Date(`${day}T12:00Z`))
+const inShort = (day: string, how: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat('en-US', { month: 'short', ...how, timeZone: 'UTC' }).format(new Date(`${day}T12:00Z`))
 
 /** How something stood on many days, as lines. Each says at its end in words what it is. With the
     pointer or the arrow keys every day says its numbers. The table has the same ones. */
@@ -67,6 +67,8 @@ export function Graph<K extends string>({ label, days, lines, table, asTable, he
   const today = useClock(dayAt)
   const last = days.length - 1
   const looked = at === null ? -1 : days.indexOf(at)
+  /** Over more than a year a day needs its year. */
+  const isLong = days[0] !== undefined && daysTo(until ?? days[last] ?? days[0], days[0]) > 366
   const nameOf = (day: string) => `${dayInWords(day, today, 'date')}${day === today ? ', today' : ''}`
   const says = (i: number) => table.map(({ id, name, at: numbers }) => {
     const n = numbers[i]
@@ -87,10 +89,10 @@ export function Graph<K extends string>({ label, days, lines, table, asTable, he
     return (
       <div className="graph">
         <Scroller label={label} className="graph-table">
-          <Numbers label={label} heads={[{ name: 'Day' }, ...table.map(({ name }) => ({ name: name.charAt(0).toUpperCase() + name.slice(1), isNumber: true }))]}>
+          <Numbers label={label} heads={[{ name: 'Day' }, ...table.map(({ name }) => ({ name, isNumber: true }))]}>
             {days.map((day, i) => (
               <tr key={day}>
-                <th scope="row">{day === today ? 'Today' : dayInWords(day, today, 'plain')}</th>
+                <th scope="row">{day === today ? 'Today' : inShort(day, { day: 'numeric', ...(isLong && { year: 'numeric' }) })}</th>
                 {table.map(({ id, name, at: numbers }) => {
                   const n = numbers[i]
                   return (
@@ -119,7 +121,6 @@ export function Graph<K extends string>({ label, days, lines, table, asTable, he
   const x = (i: number) => (places[i] ?? 0) * 100
   const y = (n: number) => 100 - (n / top) * 100
   const named = datesBelow(days, until)
-  const isLong = days[0] !== undefined && daysTo(until ?? days[last] ?? days[0], days[0]) > 366
   /** Each line with the one that it stands on, or the ground. */
   const bands = lines.map((line, i) => ({ ...line, floor: lines[i + 1]?.high }))
   /** The names at the end stand in the middle of what they are about, and never over each other. */
@@ -228,7 +229,7 @@ export function Graph<K extends string>({ label, days, lines, table, asTable, he
             const shift = day === until && place > end ? -100 : place > 0 ? -50 : 0
             return (
               <span key={day} style={{ left: wide(place), transform: `translateX(${String(shift)}%)` }}>
-                {day === today ? 'Today' : inShort(day, isLong)}
+                {day === today ? 'Today' : inShort(day, isLong ? { year: 'numeric' } : { day: 'numeric' })}
               </span>
             )
           })}

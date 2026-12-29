@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
+import { expectNoBarriers } from './gallery.ts'
+import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 import { button, called, enter, expectGood, looks, open, others } from './planning.ts'
 
 // The two weeks that run now, beside the next two.
@@ -127,3 +129,15 @@ test('if the numbers go for a while, the focus stays beside them', async ({ page
   await expect(now(page)).toContainText('Counting…')
   await expect(now(page)).toBeFocused()
 })
+
+for (const font of ['atkinson', 'lexend']) {
+  test(`the table fits beside the list in the smallest window too: ${font}`, async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 640 })
+    await open(page, 'CycleNow', { font })
+    await button(page, 'Show as a table').click()
+    await expect(page.getByRole('rowheader')).toHaveText(['Today', 'Dec 15', 'Dec 14', 'Dec 13', 'Dec 12', 'Dec 11', 'Dec 10', 'Dec 9', 'Dec 8', 'Dec 7'])
+    await expectNothingCutOff(page)
+    await expectBigEnough(page, '.cycle-side')
+    await expectNoBarriers(page)
+  })
+}

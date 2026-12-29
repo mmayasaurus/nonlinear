@@ -113,7 +113,7 @@ test('the table has the same numbers as the graph, and each of them opens its is
   await enter(page, 'Show as a table')
   await expect(button(page, 'Show as a graph')).toBeFocused()
   const table = page.getByRole('table', { name: 'Issues, week by week' })
-  await expect(table.getByRole('columnheader')).toHaveText(['Day', 'In all', 'Begun', 'Done', 'Not begun'])
+  await expect(table.getByRole('columnheader')).toHaveText(['Day', 'in all', 'begun', 'done', 'not begun'])
   const rows = await table.locator('tbody tr').evaluateAll((all) => all.map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent)))
   expect(rows.reverse().map(([all, begun, done, rest]) => `${all ?? ''} in all, ${begun ?? ''} begun, ${done ?? ''} done, ${rest ?? ''} not begun`)).toEqual(spoken)
   await enter(page, '20 done, Sunday, November 29: show the issues')
@@ -130,7 +130,7 @@ test('what isn’t known is marked, and never 0', async ({ page }) => {
   await page.keyboard.press('Home')
   await expect(graph(page)).toHaveAttribute('aria-valuetext', 'Monday, October 19: 28 in all, not known: begun, 0 done, not known: not begun')
   await enter(page, 'Show as a table')
-  await expect(page.getByRole('row', { name: /October 19/ })).toHaveText('October 1928Not known0Not known')
+  await expect(page.getByRole('row', { name: /Oct 19/ })).toHaveText('Oct 1928Not known0Not known')
   await expect(page.locator('.graph-key')).toHaveText('Not known before November 8: how many had begun.')
 })
 
