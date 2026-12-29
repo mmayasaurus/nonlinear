@@ -3,11 +3,12 @@ import { toast, type ToastWords } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
 import type { Store, Unsaved } from '../../store/store.ts'
 import type { Attached } from '../../wire/Attached.ts'
+import type { FileView } from '../../wire/FileView.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { Undoing } from '../shell/undoing.tsx'
 import type { Going } from '../usage-and-files.ts'
 import { againName, staysWithNext } from './files.tsx'
-import { alike, MOST, plainName, tooBig } from './kinds.ts'
+import { fileKey, MOST, plainName, tooBig } from './kinds.ts'
 import { holdPage, isGone, readNotes, thisPage, writeNotes, type Noted } from './noted.ts'
 
 // The files on their way to Nonlinear, for the whole window. They go one after the other, also
@@ -138,11 +139,12 @@ export class OnTheirWay {
   /** A file that comes back out of the trash for its next version is a change that ⌘Z takes back. */
   readonly tells = (undoing: Pick<Undoing, 'sent' | 'noted'>) => { this.#undoing = undoing }
 
-  readonly add = (files: readonly File[], goes: Goes) => {
+  readonly add = (files: readonly File[], goes: Goes, there: readonly FileView[] = []) => {
     holdPage()
     const come: One[] = []
     for (const bytes of files) {
-      const after = [...this.#all, ...come].filter((one) => (one.state === 'going' || one.state === 'next') && this.#isSameFile(one, goes, bytes.name))
+      const to = fileKey(there, bytes.name, goes.file)
+      const after = [...this.#all, ...come].filter((one) => (one.state === 'going' || one.state === 'next') && this.#isIn(one, goes.place) && fileKey(there, one.bytes.name, one.file) === to)
       come.push({
         ...goes, key: `file ${String(++this.#keys)}`, bytes, state: bytes.size > MOST ? 'too_big' : 'next', part: 0, why: '', inTrash: false, isGone: false, isBack: false, until: new AbortController(), after: after.map(({ key }) => key),
       })
@@ -154,10 +156,10 @@ export class OnTheirWay {
 
   /** The same for one file, for whoever needs to know which one it is on the issue then. If it was
       refused before, this is "Try again". */
-  readonly addOne = (bytes: File, goes: Goes): Promise<Attached> => {
+  readonly addOne = (bytes: File, goes: Goes, there: readonly FileView[] = []): Promise<Attached> => {
     if (bytes.size > MOST) return Promise.reject(new Error(tooBig(bytes.size)))
     const before = this.#all.find((one) => one.bytes === bytes && one.state === 'refused' && this.#isIn(one, goes.place))
-    const [key = ''] = before ? [before.key] : this.add([bytes], goes)
+    const [key = ''] = before ? [before.key] : this.add([bytes], goes, there)
     return new Promise((yes, no) => {
       this.#waits.set(key, { yes, no })
       if (before) this.again(key)
@@ -255,12 +257,6 @@ export class OnTheirWay {
 
   #isIn(one: Goes, place: string) {
     return this.#store.calledNow(one.place) === this.#store.calledNow(place)
-  }
-
-  /** Whether it becomes a version of the same file, as far as the window can tell: by its number,
-      or by its name. */
-  #isSameFile(one: One, { place, file }: Goes, name: string) {
-    return this.#isIn(one, place) && one.file === file && (file !== undefined || alike(one.bytes.name) === alike(name))
   }
 
   /** One before it wasn't attached, and can still be tried again. If it went first, the older one
@@ -486,7 +482,10 @@ export class OnTheirWay {
       await this.#whenHere()
       try {
         const { attachments } = await this.#store.call({ view: { id: first.place } })
-        return noted.filter(({ file, sha }) => !attachments.some(({ id, versions }) => (file === undefined || id === file) && versions.some((one) => one.sha === sha)))
+        return noted.filter(({ file, name, sha }) => {
+          const to = fileKey(attachments, name, file)
+          return !attachments.some(({ id, versions }) => id === to && versions.some((one) => one.sha === sha))
+        })
       } catch (why) {
         // The issue is gone too, or the file goes into a draft, which has it or not by itself.
         if (why instanceof Refused) return [...noted]

@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { hold as holdCall } from './real-parts.ts'
 
 // "Usage and stats" in the window that ships, on a real server with a real database. The session
 // files of the AI programs are made up, and lie beside the data folder.
@@ -563,6 +564,38 @@ test.describe('the page of a file', () => {
 
 test.describe('files on their way to an issue', () => {
   const open = async (page: Page) => { await button(page, 'The files of an issue').click() }
+
+  test('a version from the file page waits for one from the issue page that failed', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    await attach(nonlinear, id, 'a.txt', 'one')
+    const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
+    const first = await holdCall(page, '"attach"')
+    await choose(page, 'Attach', { name: 'a.txt', content: 'two' })
+    await first.isHeld()
+    await page.locator('.files-there').getByRole('link', { name: /a\.txt/ }).click()
+    await choose(page, 'Add a new version', { name: 'x.txt', content: 'three' })
+    await expect(going(page).nth(1)).toContainText('Comes next, as version 3')
+    first.go('no')
+    await expect(going(page).nth(1)).toContainText('Waits, because the version before it wasn’t attached.')
+    await button(page, 'Try again: a.txt').click()
+    await expect.poll(() => names(nonlinear, id)).toEqual(['a.txt 3'])
+    await expect(page.getByText('This is version 1. Version 3 is newer.')).toBeVisible()
+    await page.getByRole('link', { name: 'Show the newest' }).click()
+    await expect(text(page)).toContainText('three')
+  })
+
+  test('after a reload another name with the same bytes doesn’t stand for the missing file', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    await attach(nonlinear, id, 'original.txt', 'one')
+    const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
+    const held = await holdCall(page, '"attach"')
+    await choose(page, 'Attach', { name: 'copy.txt', content: 'one' })
+    await held.isHeld()
+    await page.reload()
+    held.go('lost')
+    await expect(toast(page, '“copy.txt” wasn’t attached.')).toBeVisible()
+    expect(await names(nonlinear, id)).toEqual(['original.txt 1'])
+  })
 
   test('several go one after the other, a name that is there gets a version, and every window sees them', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear, 'Dye the wool')

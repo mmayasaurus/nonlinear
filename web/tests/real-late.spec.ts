@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, test, type Nonlinear } from './nonlinear.ts'
-import { button, choose, fact, field, file, has, heading, hold, part, pathOf, row, statusNamed, there } from './real-parts.ts'
+import { breaks, button, choose, fact, field, file, has, heading, hold, part, pathOf, row, statusNamed, there } from './real-parts.ts'
 
 // What happens while somebody is in the middle of something, on the real screens: the issue goes
 // to another team, a no comes late, the window closes, the data is another.
@@ -471,6 +471,28 @@ test.describe('⌘Z', () => {
     await expect(page.locator('.toast')).toHaveCount(0)
   })
 
+  test('⌘Z waits when the issue came back from a backup but its owner history got a 500', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    const before = await nonlinear.copyData()
+    const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
+    const owner = '"by":"owner"'
+    const read = page.waitForResponse((one) => (one.request().postData() ?? '').includes(owner))
+    await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from: 'Dye the wool', to: 'Dye it twice' }] }] })
+    await (await read).finished()
+    await expect(heading(page, 'Dye it twice')).toBeVisible()
+    await nonlinear.stop()
+    // The first read breaks, the next waits. Everything else comes as usual.
+    const retry = await hold(page, owner)
+    await breaks(page, owner)
+    await nonlinear.startAgain({ folder: before })
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
+    await retry.isHeld()
+    await undo(page)
+    await expect(page.locator('.toast').filter({ hasText: 'It wasn’t taken back.' })).toContainText('There is no answer to this yet.')
+    retry.go('on')
+  })
+
   test('after going back to a backup no old number counts: what this window changed there goes first, and what isn’t on the page is asked about', async ({ nonlinear, openWindow }) => {
     const others: string[] = []
     for (let i = 0; i < 6; i++) others.push(await file(nonlinear.call, `Card fleece ${String(i)}`))
@@ -607,6 +629,40 @@ test.describe('Nonlinear stops answering while somebody types', () => {
 })
 
 test.describe('the page is loaded again before the server has answered', () => {
+  test('a second comment with the same words stays in its field until it too is saved', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    const body = 'The vat is warm.'
+    await nonlinear.call({ comment: { id, body } })
+    await expect(page.locator('.issue-said')).toContainText(body)
+    const [first] = (await there(nonlinear, id)).comments
+    if (!first) throw new Error('The first comment is missing.')
+    await page.clock.setFixedTime(new Date(first.at + 500))
+    const held = await hold(page, '"comment":{"id"')
+    await field(page, 'Comment').fill(body)
+    await expect.poll(() => drafts(nonlinear)).toHaveLength(1)
+    await page.keyboard.press('Meta+Enter')
+    await held.isHeld()
+    await page.reload()
+    held.go('lost')
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('nonlinear.sent'))).toBeNull()
+    await expect(field(page, 'Comment')).toHaveValue(body)
+    expect((await there(nonlinear, id)).comments).toHaveLength(1)
+  })
+
+  test('a comment saved before a 500 doesn’t come back as a draft', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    await breaks(page, '"comment":{"id"')
+    await field(page, 'Comment').fill('The vat is warm.')
+    await expect.poll(() => drafts(nonlinear)).toHaveLength(1)
+    await page.keyboard.press('Meta+Enter')
+    await expect(page.getByText('It broke.')).toBeVisible()
+    await page.reload()
+    await expect(page.locator('.issue-said')).toContainText('The vat is warm.')
+    await expect.poll(() => drafts(nonlinear)).toEqual([])
+    await expect(field(page, 'Comment')).toHaveValue('')
+    expect((await there(nonlinear, id)).comments).toHaveLength(1)
+  })
+
   test('a comment that is saved doesn’t stand in its field again', async ({ nonlinear, openWindow }) => {
     const { id, page } = await opened(nonlinear, openWindow)
     const held = await hold(page, '"comment":{"id"', { reach: true })

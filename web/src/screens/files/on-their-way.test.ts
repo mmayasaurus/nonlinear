@@ -65,7 +65,7 @@ function aStore({ versions = [] as string[], ...has }: { versions?: string[]; tr
     },
     call: async (op: Op) =>
       'view' in (op as object)
-        ? { attachments: (has.files ?? [1]).map((id) => ({ id, versions: versions.map((sha) => ({ sha })) })) }
+        ? { attachments: (has.files ?? [1]).map((id) => ({ id, name: 'b', versions: versions.map((sha) => ({ sha })) })) }
         : { items: ((await has.trash?.()) ?? []).map((id) => ({ kind: 'file', id: String(id) })) },
     sendFile: (file: File, { until, onProgress }: { until?: AbortSignal; onProgress?: (part: number) => void }) =>
       new Promise((resolve, reject) => {
@@ -379,6 +379,7 @@ test('one that waits says which version it becomes: of its file, or of the first
   expect(versions(withVersions([going, next('a.txt'), next('A.TXT'), next('x.txt'), next('new.txt')], [there(1, 'a.txt', 2, 1)]))).toEqual(['going', 3, 4, 2, null])
   const two = [there(5, 'a.txt', 4), there(1, 'a.txt', 1)]
   expect(versions(withVersions([next('a.txt', 5), next('a.txt'), next('other.txt', 5)], two))).toEqual([5, 2, 6])
+  expect(versions(withVersions([next('folder/ Straße  Ä.txt ')], [there(1, 'STRASSE Ä.txt', 2)]))).toEqual([3])
 })
 
 // ---- Versions of one file, with the real store ----
@@ -481,6 +482,29 @@ test('the next version waits for one that was refused, until that is tried again
   }
 })
 
+test('a version by name and one by number wait for each other, whichever came first', async () => {
+  const files = [there(5, 'a.txt', 1), there(3, 'a.txt', 1)]
+  const named = { bytes: text('A.TXT'), to: goes }
+  const numbered = { bytes: text('changed.txt'), to: third }
+  for (const [old, next] of [[named, numbered], [numbered, named]] as const) {
+    const { all, fault, waiting, saved } = await aServer()
+    all.add([old.bytes], old.to, files)
+    await waiting()
+    all.add([next.bytes], next.to, files)
+    all.add([text('a.txt')], { ...goes, file: 5 }, files)
+    await fault(false)
+    expect(all.of('TST-1')[1]).toMatchObject({ state: 'next', isHeld: true })
+    expect(states(all)[2]).toBe('a.txt going');
+    (await waiting()).answer()
+    all.again(keyOf(all));
+    (await waiting()).answer()
+    await until('the later version', () => states(all)[1]?.endsWith('going') === true);
+    (await waiting()).answer()
+    await until('both versions', () => saved.length === 3)
+    expect(saved).toEqual(['a.txt', old.bytes.name, next.bytes.name])
+  }
+})
+
 test('two of the same name are versions of one file, and one that is chosen after a no goes at once', async () => {
   const { saved, all, waiting, fault } = await aServer()
   all.add([text('a.txt'), text('A.TXT'), text('b.txt')], goes)
@@ -543,6 +567,18 @@ test('after a reload it says which ones didn’t get there, until that is read',
   expect(readNotes().map(({ name }) => name)).toEqual(['a', 'c'])
   first?.onGone?.()
   expect(readNotes().map(({ name }) => name)).toEqual(['c'])
+})
+
+test('after a reload the same bytes count only under the name the issue gives them', async () => {
+  const sha = 'sha of b'
+  writeNotes([noted('copy.txt', { sha }), noted('folder\\ B ', { sha }), noted('other.txt', { file: 1, sha })])
+  vi.useFakeTimers()
+  const all = new OnTheirWay(aStore({ versions: [sha] }).store)
+  all.saysWhatWasLost(vi.fn())
+  await vi.advanceTimersByTimeAsync(5_000)
+  vi.useRealTimers()
+  expect(told.mock.calls.map(([{ text }]) => text)).toEqual(['“copy.txt” wasn’t attached.'])
+  expect(readNotes().map(({ name }) => name)).toEqual(['copy.txt'])
 })
 
 test('a note that somebody else wrote does no harm', () => {

@@ -3,7 +3,7 @@ import { useSameIssue, useStore } from '../../store/hooks.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import type { Going } from '../usage-and-files.ts'
 import { addressOf } from '../shell/screen.ts'
-import { alike } from './kinds.ts'
+import { fileKey } from './kinds.ts'
 import { onTheirWay, type Goes } from './on-their-way.ts'
 
 // The parts for files, connected to what the window has: the same for every screen that takes
@@ -18,10 +18,6 @@ export interface Sending {
   onTakeAway: (key: string) => void
 }
 
-/** The file that gets what is attached under a name: the first one of the issue that has it. */
-const firstNamed = (files: readonly FileView[], name: string) =>
-  files.filter((one) => alike(one.name) === alike(name)).reduce<number | undefined>((first, { id }) => (first === undefined || id < first ? id : first), undefined)
-
 /** Which version each of those that wait becomes, if its name is there already. */
 export function withVersions(going: readonly Going[], files: readonly FileView[]): readonly Going[] {
   if (going.every(({ state }) => state !== 'next')) return going
@@ -29,7 +25,7 @@ export function withVersions(going: readonly Going[], files: readonly FileView[]
   const newest = new Map<number | string, number>(files.map(({ id, versions }) => [id, versions[0]?.version ?? 0]))
   return going.map((one) => {
     if (one.state !== 'next' && one.state !== 'going') return one
-    const whose = one.file ?? firstNamed(files, one.name) ?? alike(one.name)
+    const whose = fileKey(files, one.name, one.file)
     const has = newest.get(whose)
     newest.set(whose, (has ?? 0) + 1)
     return one.state === 'next' && has !== undefined ? { ...one, version: has + 1 } : one
@@ -65,7 +61,7 @@ export function useSending(goes: Goes, files: readonly FileView[] = none, shows:
   return {
     ...does,
     going: useMemo(() => withVersions(going, files).filter(shows), [going, files, shows]),
-    onAttach: (chosen) => { its.add(chosen, goes) },
+    onAttach: (chosen) => { its.add(chosen, goes, files) },
   }
 }
 
@@ -91,7 +87,7 @@ export function useIssueFiles(issue: string, files: readonly FileView[]): Sendin
 /** The next versions of one file of an issue, by its number: another one there can have the same
     name. Also those that go to it by its name, from the page of the issue. */
 export function useFileVersions(issue: string, file: number, files: readonly FileView[]): Sending {
-  const shows = useCallback((one: Going) => (one.file ?? firstNamed(files, one.name)) === file, [file, files])
+  const shows = useCallback((one: Going) => fileKey(files, one.name, one.file) === file, [file, files])
   return useSending({
     place: issue,
     address: addressOf('/issue/:issue/file/:file', { issue, file: String(file) }),

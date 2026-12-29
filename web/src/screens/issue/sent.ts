@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
+import { checkOfDraft } from '../../parts/verdict.tsx'
 import { useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { AnswerTo } from '../../store/calls.ts'
 import type { Beside, Store, Unsaved } from '../../store/store.ts'
+import type { CommentView } from '../../wire/CommentView.ts'
 import type { Op } from '../../wire/Op.ts'
 import { noteWords, takeOutSaved } from './after-load.ts'
 import type { Place, Saving } from './props.ts'
@@ -176,7 +178,7 @@ export const isOnScreen = (store: Store, issue: string) => [...pages].some((page
 
 /** What a page of an issue sends, and how far each of its places is. What it shows by itself
     doesn't stand in "Not saved" a second time, as long as the page is there. */
-export function useSendsFrom(issue: string): SendsFrom {
+export function useSendsFrom(issue: string, comments: readonly CommentView[]): SendsFrom {
   const store = useStore()
   const sent = useSyncExternalStore(subscribe, list)
   const unsaved = useUnsaved()
@@ -204,16 +206,29 @@ export function useSendsFrom(issue: string): SendsFrom {
   )
   const send = useCallback<SendsFrom['send']>((place, words, op, then) => {
     const note = noteSent(store, { issue, place, words })
-    const isOver = noteWords(issue, place, words)
+    const had = place === 'comment' || checkOfDraft(place)
+      ? comments.filter(({ body }) => body.trim() === words?.trim()).map(({ id }) => id)
+      : undefined
+    const isOver = noteWords(issue, place, words, had)
     const { key, answer } = store.send(op, (said) => {
       isOver()
       note({ is: 'saved' })
       then?.(said)
     })
     note({ is: 'sent', key })
-    answer.catch(isOver)
+    answer.catch(() => {
+      // A fault can come after the comment was saved. A later try can still give a definite no.
+      const look = () => {
+        const one = store.unsaved().find(({ first }) => first === key)
+        if (one?.mayBeDone && one.before === undefined) return
+        end()
+        if (one?.state === 'refused' || one?.state === 'changed') isOver()
+      }
+      const end = store.subscribe(look)
+      look()
+    })
     return { answer }
-  }, [store, issue])
+  }, [store, issue, comments])
   const at = (place: Place) => all.find(isAt(store, issue, place))
   return {
     saving,

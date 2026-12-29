@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test, type Asks, type Nonlinear } from './nonlinear.ts'
-import { button, file, heading, hold, pathOf } from './real-parts.ts'
+import { breaks, button, file, heading, hold, pathOf } from './real-parts.ts'
 import { selectAll, toEndOfLine } from './keys.ts'
 
 // Teams, projects, the shared brain and "Waiting on you", when things don't come in the order in
@@ -29,16 +29,6 @@ const projects = async (nonlinear: Nonlinear) => (await basics(nonlinear)).proje
 const labels = async (nonlinear: Nonlinear) => (await basics(nonlinear)).labels.map(({ name }) => name)
 const statuses = async (nonlinear: Nonlinear) => (await basics(nonlinear)).teams[0]?.statuses.map(({ name }) => name) ?? []
 
-/** The server does what the next call with these words says, and then says that it broke. */
-async function breaks(page: Page, words: string) {
-  let isDone = false
-  await page.route('**/v1/call', async (route) => {
-    if (isDone || !(route.request().postData() ?? '').includes(words)) return route.fallback()
-    isDone = true
-    await route.fetch()
-    await route.fulfill({ status: 500, json: { stand_down: null, message: 'It broke.', detail: null, notice: null } })
-  })
-}
 /** The calls that have these words, by the number of their request. */
 function calls(page: Page, words: string) {
   const all: string[] = []
@@ -547,6 +537,29 @@ test.describe('words whose place has gone', () => {
   const ask = (agent: Asks, issue: string, question: string) =>
     agent.call({ ask: { issue, question, choices: [], pick: null, reason: null, meanwhile: null } })
   const opened = (of: Page) => of.getByRole('region', { name: 'What is open' })
+
+  test('Cancel keeps a new rule even if the project inherits the same words', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const text = 'Keep it calm.'
+    await nonlinear.call({ learn: { kind: 'rule', text, project: null, source: null } })
+    const brain = await openWindow({ path: `/project/${String(id)}/brain`, mayComplain: true })
+    await expect(brain.locator('.brain-lines')).toContainText(text)
+    await button(brain, 'Add a rule').click()
+    await field(brain, 'Add a rule').fill(text)
+    await button(brain, 'Cancel').click()
+    await expect(button(brain, 'Go on writing: add a rule')).toBeVisible()
+    await isKept(nonlinear, text)
+    await brain.reload()
+    await button(brain, 'Go on writing: add a rule').click()
+    await expect(field(brain, 'Add a rule')).toHaveValue(text)
+    const held = await hold(brain, '"learn"')
+    await brain.keyboard.press('Meta+Enter')
+    await held.isHeld()
+    await brain.reload()
+    await expect(brain.locator('.brain-lines')).toContainText(text)
+    await expect(button(brain, 'Go on writing: add a rule')).toBeVisible()
+    await isKept(nonlinear, text)
+  })
 
   test('an answer and a rule that were saved don’t come back as unsaved after a reload', async ({ nonlinear, openWindow }) => {
     const agent = await nonlinear.asAgent('agent-a')

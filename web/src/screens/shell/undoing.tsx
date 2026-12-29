@@ -149,23 +149,33 @@ function madeIn(store: Store, its: readonly Mine[]): Made[] {
 }
 const takenIn = (store: Store, taken: typeof takenBack) => new Set(taken.flatMap(({ event, data }) => (data === store.whichData() ? [event] : [])))
 
-function useLastOne(): LastOne & { lines: Here } {
+type History = Here & { data: number }
+
+function useLastOne(): LastOne & { lines: History | undefined } {
   const store = useStore()
+  const data = useSyncExternalStore(store.subscribe, store.whichData)
   const its = useSyncExternalStore(onMine, mineNow)
   const over = useSyncExternalStore(onMine, takenNow)
   const [step, setStep] = useState(0)
   const limit = LINES[step] ?? LINES[0]
-  const { answer } = useAnswer({ window: { history: { issue: null, before: null, limit, by: 'owner' } } }, { anyIssue: true, parts: ['teams', 'projects', 'labels', 'crew', 'brain'] })
-  // While more of them come, those that are there stay.
-  const [kept, setKept] = useState<Here>({ lines: [], isAll: true })
-  if (answer && answer !== kept.lines) setKept({ lines: answer, isAll: answer.length < limit })
-  const { last, needsMore } = useMemo(() => decide(madeIn(store, its), kept, takenIn(store, over)), [store, its, over, kept])
+  const read = useAnswer({ window: { history: { issue: null, before: null, limit, by: 'owner' } } }, { anyIssue: true, parts: ['teams', 'projects', 'labels', 'crew', 'brain'] })
+  // While more lines come, keep only those from this data. A number in a backup can mean another change.
+  const answer = read.data === data ? read.answer : undefined
+  const [kept, setKept] = useState<History>()
+  let lines = kept?.data === data ? kept : undefined
+  if (answer && answer !== lines?.lines) {
+    lines = { lines: answer, isAll: answer.length < limit, data }
+    setKept(lines)
+  }
+  const { last, needsMore } = useMemo(() => lines
+    ? decide(madeIn(store, its), lines, takenIn(store, over))
+    : { last: null, needsMore: false }, [store, its, over, lines])
   const isEnd = needsMore && limit === LINES.at(-1)
-  const none = isEnd ? `None of your last ${limit.toLocaleString('en')} changes can go back. Look in the history.` : 'There is nothing to undo'
+  const none = !lines ? words.noAnswerToThis : isEnd ? `None of your last ${limit.toLocaleString('en')} changes can go back. Look in the history.` : 'There is nothing to undo'
   if (answer && needsMore && step < LINES.length - 1) setStep(step + 1)
   // The next change stands among the first ones again.
   else if (step > 0 && answer && last && !decide(madeIn(store, its), { lines: answer.slice(0, LINES[0]), isAll: false }, takenIn(store, over)).needsMore) setStep(0)
-  return useMemo(() => ({ last, none, lines: kept }), [last, none, kept])
+  return useMemo(() => ({ last, none, lines }), [last, none, lines])
 }
 
 /** What is taken back. `data`: which one the event is from. In any other that number is something
@@ -304,6 +314,10 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
           saysNo(store, newest)
           return true
         }
+      }
+      if (lines.current?.data !== data) {
+        toast({ text: 'It wasn’t taken back.', note: words.noAnswerToThis, wrong: true })
+        return true
       }
       const { last } = decide(madeIn(store, mine), lines.current, takenIn(store, takenBack))
       if (!last) return false

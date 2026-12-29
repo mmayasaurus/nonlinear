@@ -67,6 +67,8 @@ export type GoesBy = Partial<AllGoesBy> & (Pick<AllGoesBy, 'issues'> | Pick<AllG
 
 export interface Answered<T> {
   answer: T | undefined
+  /** Which data was read, as in whichData(). A fault can leave an earlier answer here. */
+  data?: number
   /** The newest event that the data had when this was answered. Two answers with the same
       number are of one moment. */
   at?: number
@@ -1018,10 +1020,11 @@ export class Store {
     clearTimeout(asked.retry)
     delete asked.retry
     const number = (asked.asked = ++this.#asks)
+    const data = this.whichData()
     let said: Answered<JsonValue>
     try {
       const { ok, newest } = await this.#look(asked.op, until)
-      said = { ...nothingYet, answer: ok, ...(newest && { at: newest.event }) }
+      said = { ...nothingYet, answer: ok, data, ...(newest && { at: newest.event }) }
     } catch (why) {
       // Only this one got no answer. That says nothing about the connection.
       const no = why instanceof Lost && asksOthers(asked.op) ? new Refused(408, { message: words.noAnswerToThis, detail: null, life: null }) : why

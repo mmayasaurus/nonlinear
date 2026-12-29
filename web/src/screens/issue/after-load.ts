@@ -18,7 +18,7 @@ interface Noted {
   words: string
   /** When it was sent. */
   at: number
-  /** Of a new line of "Done means": the numbers of those that said the same already. */
+  /** The comments or lines of "Done means" that said the same already. */
   had?: readonly number[]
 }
 
@@ -80,7 +80,7 @@ export function hasWords(issue: Pick<IssueView, 'title' | 'description' | 'done_
   const isIt = (text: string | null | undefined) => text?.trim() === words.trim()
   if (place === 'title' || place === 'description') return isIt(issue[place])
   // Somebody may write the same words twice on purpose, so an older one doesn't count.
-  if (place === 'comment' || checkOfDraft(place)) return issue.comments.some((one) => one.author === 'owner' && one.at >= at - 1_000 && isIt(one.body))
+  if (place === 'comment' || checkOfDraft(place)) return issue.comments.some((one) => one.author === 'owner' && one.at >= at - 1_000 && isIt(one.body) && !had.includes(one.id))
   if (newLineOf(place) !== null) return issue.done_means.some(({ id, text }) => !had.includes(id) && isIt(text))
   const ask = askOfDraft(place)
   if (ask !== null) return issue.asks.some(({ id, answer }) => id === ask && isIt(answer))

@@ -198,7 +198,9 @@ test.describe('the list and the board', () => {
     await seen(one)
     await row(one, second).focus()
     await one.keyboard.press('Enter')
-    await expect.poll(() => new URL(one.url()).pathname).toBe(`/issue/${second}`)
+    // The address can change before the issue has come. Go back only once its page is there.
+    await expect(heading(one, 'Card the fleece')).toBeVisible()
+    expect(new URL(one.url()).pathname).toBe(`/issue/${second}`)
     await one.keyboard.press('Meta+[')
     await expect(row(one, second)).toBeFocused()
     await expect(one.locator('.issue-group')).toContainText(['No priority'])

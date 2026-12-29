@@ -3,6 +3,8 @@ import type { FactView } from '../../wire/FactView.ts'
 /** What the page needs of a line of the shared brain. `lineOf` makes it of what the server says. */
 export interface BrainLine {
   id: number
+  /** Without a project it counts for a team or everywhere. */
+  project: number | null
   kind: 'rule' | 'decision' | 'learned'
   text: string
   /** Who wrote it. `null` is the owner. */

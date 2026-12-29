@@ -181,7 +181,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const [isMoving, setMoving] = useState(false)
   const uploads = useIssueFiles(id, issue.attachments)
 
-  const { saving, send, onAgain, onLeave } = useSendsFrom(id)
+  const { saving, send, onAgain, onLeave } = useSendsFrom(id, issue.comments)
   const drafts = useDrafts(id)
   const unsaved = useUnsaved()
   const writing: Writing = {
@@ -226,7 +226,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     changeTie({ edit: [{ what: { issue: child }, changes: [{ field: 'parent', from, to }] }] })
   }
   const attach = async (file: File) => {
-    const { id: number, version } = await onTheirWay(store).addOne(file, toIssue(id))
+    const { id: number, version } = await onTheirWay(store).addOne(file, toIssue(id), issue.attachments)
     return { id: number, version }
   }
 
