@@ -1,0 +1,541 @@
+/* The map of what waits for what. The colors of React Flow are its own variables: all that can be
+   seen here is set to ours. Its sheet lies in a layer below. */
+@layer screens {
+  .map-longest {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-left: 10px;
+    color: var(--mut);
+    font-size: 14px;
+  }
+
+  .map .issues-place {
+    position: relative;
+    border-top: 1px solid var(--line);
+  }
+  .map .issues-empty {
+    align-items: center;
+    padding: 0 40px 24px;
+    text-align: center;
+
+    .empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+  }
+
+  .map-ground {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: clip;
+    background: var(--well);
+    --ko: var(--well);
+
+    /* Whoever draws a line would mark all words on the way as well. */
+    user-select: none;
+
+    .react-flow {
+      --xy-background-color: transparent;
+      --xy-attribution-background-color: transparent;
+      --xy-edge-stroke: var(--mut);
+      --xy-edge-stroke-width: 1.6;
+      --xy-connectionline-stroke: var(--acc);
+      --xy-connectionline-stroke-width: 3.5;
+
+      color-scheme: inherit;
+
+      /* It is moved and never scrolled, also not by a box out of sight that gets the focus. React
+         Flow itself says `hidden`, and that can be scrolled from inside. */
+      overflow: clip !important;
+      background-image: radial-gradient(color-mix(in srgb, var(--mut) 30%, transparent) 1px, transparent 1.2px);
+      background-size: 22px 22px;
+    }
+
+    /* The map ends above the words at the foot, so that they never lie over a box. */
+    .react-flow__renderer {
+      height: calc(100% - 38px) !important;
+      overflow: clip;
+    }
+
+    &:not([data-ready]) .react-flow__viewport {
+      opacity: 0;
+    }
+
+    /* A layer for what we don't have. It would lie over the words of all boxes. */
+    .react-flow__viewport-portal:empty {
+      display: none;
+    }
+
+    .react-flow__attribution {
+      right: 18px;
+      bottom: 11px;
+      padding: 0 6px;
+      margin-right: -6px;
+      border-radius: 6px;
+      background: var(--well);
+      font-size: 13px;
+      line-height: 1.4;
+
+      a {
+        display: inline-block;
+        padding: 3px 0;
+        border-radius: 4px;
+        color: var(--mut);
+
+        &:focus-visible,
+        &[data-press-held] {
+          outline: 2px solid var(--acc);
+          outline-offset: 2px;
+        }
+      }
+    }
+  }
+
+  /* ---------- A box ---------- */
+
+  /* All of it is one end of a line, so React Flow's own look of a handle has to go. */
+  .map-box.react-flow__handle {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    width: auto;
+    height: auto;
+    padding: 9px 12px;
+    transform: none;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+    color: var(--ink);
+    font-size: 14px;
+    text-align: left;
+    pointer-events: all;
+    cursor: pointer;
+    outline: none;
+
+    &:hover {
+      border-color: var(--mut);
+    }
+    &[data-other] {
+      border-color: var(--mut);
+    }
+    &[data-chain] {
+      padding: 8px 11px;
+      border: 2px solid var(--acc);
+    }
+    &[data-hidden] {
+      background: var(--panel);
+      --ko: var(--panel);
+      color: var(--mut);
+    }
+    &[data-hidden]:not([data-chain]) {
+      border: 1.5px dashed var(--mut);
+    }
+    &:focus-visible,
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: 3px;
+    }
+
+    /* "6 more" stands there. VoiceOver still has it. */
+    &[data-instead] {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+
+  .map-box-top {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 20px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .map-box-who {
+    display: flex;
+    margin-left: auto;
+
+    /* The three dots come beside it, not over it. */
+    .react-flow__node:hover &,
+    .react-flow__node:has(.map-box-lines:focus-within) & {
+      margin-right: 22px;
+    }
+  }
+  .map-box-title {
+    min-height: 0;
+    font-weight: 600;
+    line-height: 1.22;
+  }
+  .map-box-below {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    margin-top: auto;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.2;
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  /* Only while a line is drawn, and then all of a box takes it. */
+  .map-land.react-flow__handle {
+    inset: 0;
+    z-index: 2;
+    width: auto;
+    height: auto;
+    transform: none;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+
+    &:not(.connectionindicator),
+    &[data-instead] {
+      visibility: hidden;
+    }
+    &.connectingto {
+      box-shadow: 0 0 0 3px var(--acc);
+    }
+  }
+
+  .map-step {
+    position: absolute;
+    top: -11px;
+    left: 50%;
+    z-index: 1;
+    min-width: 22px;
+    padding: 0 5px;
+    transform: translateX(-50%);
+    border-radius: 11px;
+    background: var(--acc);
+    color: var(--onacc);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 22px;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  /* There all the time for the keyboard, and to see when it is of use. */
+  .map-box-lines,
+  .map-more,
+  .map-onward {
+    /* React Flow takes the pointer from what a box is in. */
+    pointer-events: all;
+  }
+  .map-box-lines {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 1;
+    display: flex;
+    border-radius: 7px;
+    background: var(--card);
+    --ko: var(--card);
+    opacity: 0;
+
+    .react-flow__node:hover &,
+    &:focus-within {
+      opacity: 1;
+    }
+  }
+
+  .map-more {
+    position: absolute;
+    right: 12px;
+    bottom: -13px;
+    z-index: 1;
+    min-width: 72px;
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: var(--card);
+    color: var(--acc);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    outline: none;
+
+    &[data-hovered] {
+      border-color: var(--acc);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+
+  /* The longest chain goes on out of sight. */
+  .map-onward {
+    position: absolute;
+    right: 15px;
+    bottom: -15px;
+    z-index: 1;
+    height: 26px;
+    padding: 0 12px;
+    border: 2px solid var(--acc);
+    border-radius: 13px;
+    background: var(--card);
+    --ko: var(--card);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    outline: none;
+
+    /* Where the next box would begin, so the line of the chain leads to it. */
+    &[data-instead] {
+      top: 50%;
+      right: auto;
+      bottom: auto;
+      left: -2px;
+      height: 30px;
+      padding: 0 10px;
+      transform: translateY(-50%);
+      border-radius: 15px;
+    }
+    &[data-hovered] {
+      background: var(--sel);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+
+  /* ---------- A line ---------- */
+
+  .map-line {
+    --line-color: var(--mut);
+
+    .react-flow__edge-path {
+      stroke: var(--line-color);
+    }
+    .map-head {
+      fill: var(--line-color);
+    }
+    &[data-look='hidden'] .react-flow__edge-path {
+      stroke-dasharray: 5 5;
+    }
+    &[data-look='chain'],
+    &[data-look='picked'] {
+      --line-color: var(--acc);
+
+      .react-flow__edge-path {
+        stroke-width: 3.5;
+      }
+    }
+    &[data-look='usual']:hover,
+    &[data-look='hidden']:hover {
+      --line-color: var(--ink);
+    }
+  }
+
+  /* ---------- What lies over the map ---------- */
+
+  .map-note {
+    position: absolute;
+    top: 22px;
+    left: 28px;
+    z-index: 6;
+    width: 330px;
+    padding: 11px 14px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+    box-shadow: var(--shadow-menu);
+    font-size: 14px;
+
+    &:empty {
+      display: none;
+    }
+    &[data-wide] {
+      width: 372px;
+    }
+    h2 {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    p {
+      margin: 4px 0 0;
+      color: var(--mut);
+      line-height: 1.45;
+    }
+  }
+  .map-note-line {
+    flex: none;
+    width: 24px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--acc);
+  }
+  .map-note-all {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin-top: 11px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .map-zoom {
+    position: absolute;
+    right: 18px;
+    bottom: 38px;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+
+    .button {
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      font-size: 18px;
+      font-weight: 600;
+    }
+  }
+
+  .map-foot {
+    position: absolute;
+    bottom: 11px;
+    left: 28px;
+    z-index: 6;
+    max-width: calc(100% - 160px);
+    margin: 0;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.4;
+
+    /* No dots of the ground behind the words. */
+    padding: 2px 8px;
+    margin-left: -8px;
+    border-radius: 6px;
+    background: var(--well);
+  }
+
+  .map-drawing {
+    position: absolute;
+    bottom: 40px;
+    left: 50%;
+    z-index: 6;
+    width: max-content;
+    max-width: calc(100% - 160px);
+    margin: 0;
+    padding: 8px 14px;
+    transform: translateX(-50%);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: var(--shadow-menu);
+    font-size: 14px;
+    font-weight: 600;
+    pointer-events: none;
+
+    /* It stays on the page, so that VoiceOver hears what comes into it. */
+    &:empty {
+      padding: 0;
+      border: 0;
+      box-shadow: none;
+    }
+    &[data-wrong] {
+      border-color: var(--stuck);
+      color: var(--stuck);
+    }
+  }
+
+  .map-spot {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+  }
+
+  /* It only shows if it takes long. */
+  .map-wait {
+    margin: 0;
+    padding: 22px 28px;
+    color: var(--mut);
+    animation: map-wait 0s 0.6s both;
+  }
+  @keyframes map-wait {
+    from {
+      visibility: hidden;
+    }
+    to {
+      visibility: visible;
+    }
+  }
+
+  @container issues (max-width: 1000px) {
+    .map-note {
+      top: 16px;
+    }
+    .map-foot span,
+    .map-note-rest {
+      display: none;
+    }
+  }
+  /* In the smallest window it stands under "Display" only. */
+  @media (max-width: 1100px) {
+    .map-longest {
+      display: none;
+    }
+  }
+
+  /* ---------- Which issue it is ---------- */
+
+  .map-pick-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .map-pick-back {
+    display: flex;
+    transform: rotate(180deg);
+  }
+  .map-pick-note {
+    color: var(--mut);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .map-pick-one {
+    display: flex;
+    gap: 10px;
+  }
+  .map-pick-id {
+    flex: none;
+    min-width: 58px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+}
