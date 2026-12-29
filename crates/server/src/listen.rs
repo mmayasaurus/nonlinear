@@ -15,8 +15,9 @@ use axum::extract::connect_info::Connected;
 use axum::serve::{IncomingStream, Listener};
 use futures_util::task::AtomicWaker;
 use nonlinear_core::CoreError;
+use rustix::net::{RecvFlags, recv};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, Sleep, sleep, timeout};
 
@@ -47,23 +48,33 @@ const FOR_EVER: Duration = Duration::from_secs(24 * 60 * 60);
 /// How often whoever waits for room asks again.
 const AGAIN: Duration = Duration::from_millis(50);
 
+/// So many connections can wait until the server takes them. Usually it is 128. When Linux has
+/// no room for one more, it tells the sender that all went well, and can throw away what they
+/// send: of 400 at once, about 80 to 115 never came. A Mac lets them wait outside, and never has
+/// more than 128 here.
+const QUEUE: u32 = 1024;
+
 /// Listens on this Mac's own address, where no other computer can reach it.
 pub async fn listen(port: u16) -> Result<TcpListener, CoreError> {
-    TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-        .await
-        .map_err(|error| {
-            CoreError::Invalid(match error.kind() {
-                ErrorKind::AddrInUse => format!(
-                    "Port {port} is already in use on this Mac, so Nonlinear didn't start. If \
-                     another copy of it is running, stop that one first. Otherwise set \
-                     NONLINEAR_PORT to another number."
-                ),
-                _ => format!(
-                    "Nonlinear can't listen on port {port}, so it didn't start. Set \
-                     NONLINEAR_PORT to another number. Details: {error}"
-                ),
-            })
+    let bound = TcpSocket::new_v4().and_then(|socket| {
+        // As `TcpListener::bind` does, so that a new start gets the port at once.
+        socket.set_reuseaddr(true)?;
+        socket.bind((Ipv4Addr::LOCALHOST, port).into())?;
+        socket.listen(QUEUE)
+    });
+    bound.map_err(|error| {
+        CoreError::Invalid(match error.kind() {
+            ErrorKind::AddrInUse => format!(
+                "Port {port} is already in use on this Mac, so Nonlinear didn't start. If \
+                 another copy of it is running, stop that one first. Otherwise set \
+                 NONLINEAR_PORT to another number."
+            ),
+            _ => format!(
+                "Nonlinear can't listen on port {port}, so it didn't start. Set \
+                 NONLINEAR_PORT to another number. Details: {error}"
+            ),
         })
+    })
 }
 
 /// How long a connection may stay open.
@@ -190,7 +201,7 @@ struct Facts {
     came: Instant,
     /// When something was last read or written.
     moved: Instant,
-    /// When the server last found nothing to read there, so that it had to wait. What
+    /// When the server last found that nothing lay there, so that it had to wait. What
     /// comes in after that can lie there for a while before a slow server reads it. It stands
     /// still while the server works on what was said, and is then later by as long as that took,
     /// as `came` is.
@@ -235,9 +246,10 @@ impl Default for Facts {
 }
 
 impl Facts {
-    /// Whether it can go when there is no room for another one.
-    fn can_go(&self) -> bool {
-        let busy = self.answering.is_some() || self.moved.elapsed() < SILENT;
+    /// Whether it can go when there is no room for another one. `unread` says that something
+    /// lies there that the server hasn't read yet. Then it isn't the other end that is silent.
+    fn can_go(&self, unread: bool) -> bool {
+        let busy = self.answering.is_some() || unread || self.moved.elapsed() < SILENT;
         let waited = self.waited.saturating_duration_since(self.came);
         let is_young = waited < YOUNG && self.strange <= STRANGE;
         let spared = self.working.is_some() || (busy && is_young);
@@ -304,7 +316,8 @@ impl Link {
 
     fn goes_if(&self, right: impl Fn(&Facts) -> bool) -> bool {
         let mut facts = self.facts();
-        if !right(&facts) || !facts.can_go() {
+        // What lies there unread is looked for before it goes: see `goes_on`.
+        if !right(&facts) || !facts.can_go(false) {
             return false;
         }
         facts.told = true;
@@ -364,6 +377,14 @@ pub(crate) struct Watched {
 }
 
 impl Watched {
+    /// Whether something lies there that the server hasn't read yet. This asks the system. The
+    /// library that reads here says "nothing yet" until it has heard from the system that
+    /// something came, and on a busy computer that can take longer than anybody may be silent.
+    fn has_unread(&self) -> bool {
+        let look = RecvFlags::PEEK | RecvFlags::DONTWAIT;
+        matches!(recv(&self.stream, &mut [0_u8; 1], look), Ok((_, 1..)))
+    }
+
     /// Passes on what came of trying to read or write, unless this connection has
     /// to end.
     fn watch<T>(
@@ -374,7 +395,7 @@ impl Watched {
     ) -> Poll<io::Result<T>> {
         if tried.is_ready() {
             self.link.facts().moved = Instant::now();
-        } else if !writing {
+        } else if !writing && !self.has_unread() {
             let mut facts = self.link.facts();
             // While it works, it is the other end that waits.
             if facts.working.is_none() {
@@ -394,8 +415,9 @@ impl Watched {
         self.link.0.driver.register(context.waker());
         let until = {
             let mut facts = self.link.facts();
-            // Not if something has just come in after all.
-            if facts.told && facts.can_go() {
+            // Not if something has come in after all, whether or not it was read yet. Whoever
+            // doesn't take their answers gets no further by sending more.
+            if facts.told && facts.can_go(!self.writing && self.has_unread()) {
                 return Err(ErrorKind::ConnectionAborted.into());
             }
             facts.told = false;
