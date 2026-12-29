@@ -303,7 +303,10 @@ def VoteRuns(tiny=False, mode="Light"):
     none = lambda t: value(t, empty=True)
     rows = [prop("Status", value(p.st("todo") + "To do")), prop("Priority", value(p.pri("high") + "High")), prop("Owner", none("Nobody")), prop("Estimate", none("Being voted on")), prop("Step", value("Undo and checks that hold")), prop("Cycle", value("Cycle 7")), prop("Type", value("Feature")), prop("Project", value(wave("--prog", 17) + "Claims and status"))]
     if tiny: rows = rows[:4]  # the rest is further down
-    return page("A vote on an estimate that runs", p, side(p, "board", small=tiny) + main(whole(p, crumb(p, 17), left, [vote, f'<dl style="margin: 0">{"".join(rows)}</dl>'], tiny)), tiny, mode=mode)
+    beside = side(p, "board", small=tiny)
+    body = whole(p, crumb(p, 17), left, [vote, f'<dl style="margin: 0">{"".join(rows)}</dl>'], tiny)
+    if tiny: body = body.replace("padding: 20px 24px 22px", "padding: 16px 24px 18px", 1).replace("gap: 18px", "gap: 13px", 1)  # so that the whole comment fits
+    return page("A vote on an estimate that runs", p, beside + main(body), tiny, mode=mode)
 def VoteOver():
     p = Page()
     who = [("Merino", "Claude"), ("Madder", "Codex"), ("Niddy", "Gemini")]

@@ -51,9 +51,10 @@ def side(p, active, waits="7", bare=False, small=False):
     html, n = re.subn(r'(<a href="FlagsList\.dc\.html"(?:(?!</a>).)*?>All issues</span></a>)', lambda m: m[1] + "\n" + more, html, count=1, flags=re.S)
     assert n == 1, "The sidebar has changed: look where All issues stands."
     if small:
-        ring = {"Waiting on you": "; border-radius: 7px; box-shadow: 0 0 0 2px var(--side), 0 0 0 4px var(--ask)", "Stuck": "; border-radius: 7px; box-shadow: 0 0 0 2px var(--side), 0 0 0 4px var(--stuck)"}
-        crew = "".join(f'<a href="CrewWork.dc.html" aria-label="{n}: {s}" style="display: flex{ring.get(s, "")}">{p.av(n, 22)}</a>' for n, s in (("Merino", "Working"), ("Shetland", "Working"), ("Jacob", "Waiting on you"), ("Weld", "Stuck")))
-        html, n = re.subn(r'(On shift now</p>).*?(</div>\s*<div style="margin-top: auto)', lambda m: f'{m[1]}<div style="display: flex; align-items: center; gap: 12px; height: 26px; padding: 0 10px">{crew}</div>{m[2]}', html, count=1, flags=re.S)
+        sign = {"Waiting on you": p.ic("waiting", 15, "color: var(--ask)"), "Stuck": p.st("stuck", 14)}  # the same shapes as on the board, so that the color isn't alone
+        badge = lambda s: f'<span style="position: absolute; right: -10px; bottom: -6px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 9px; background: var(--side); --ko: var(--side)">{sign[s]}</span>' if s in sign else ""
+        crew = "".join(f'<a href="CrewWork.dc.html" aria-label="{n}: {s}" style="position: relative; display: flex">{p.av(n, 22)}{badge(s)}</a>' for n, s in (("Merino", "Working"), ("Shetland", "Working"), ("Jacob", "Waiting on you"), ("Weld", "Stuck")))
+        html, n = re.subn(r'(On shift now</p>).*?(</div>\s*<div style="margin-top: auto)', lambda m: f'{m[1]}<div style="display: flex; align-items: center; gap: 17px; height: 26px; padding: 0 10px">{crew}</div>{m[2]}', html, count=1, flags=re.S)
         assert n == 1, "The sidebar has changed: look where the crew stands."
     return html
 def phead(p, tab, name="", small=False):
