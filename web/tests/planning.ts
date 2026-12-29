@@ -54,6 +54,13 @@ export async function enter(page: Page, name: string | RegExp) {
   await page.keyboard.press('Enter')
 }
 
+/** Takes a line of the list or the menu that is open, and waits until that has faded away. Until then the
+    next one would stand there a second time. */
+export async function take(page: Page, name: string | RegExp, role: 'option' | 'menuitem' = 'option') {
+  await page.getByRole(role, { name, exact: true }).click()
+  await expect(page.locator('[role=listbox], [role=menu]')).toHaveCount(0)
+}
+
 const large = { width: 1440, height: 900 }
 const small = { width: 960, height: 640 }
 export const looks = [

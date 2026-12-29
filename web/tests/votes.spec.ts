@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { button, called, enter, expectGood, expectGoodInside, looks, open, others, smallLooks } from './planning.ts'
+import { button, called, enter, expectGood, expectGoodInside, looks, open, others, smallLooks, take } from './planning.ts'
 
 // How big an issue is, and the vote on it.
 
@@ -120,9 +120,9 @@ test('a list says how big each issue is, what they come to, and how many have no
 test('step and cycle are chosen like everything else, and say what stood there', async ({ page }) => {
   await open(page, 'IssueSize')
   await enter(page, /Step$/)
-  await page.getByRole('option', { name: 'The board without a mouse' }).click()
+  await take(page, 'The board without a mouse')
   await enter(page, /Cycle$/)
-  await page.getByRole('option', { name: 'None' }).click()
+  await take(page, 'None')
   await expect(page.locator('[data-fact=cycle]')).toContainText('None')
   expect(await called(page)).toEqual(['onStep 4 from 3', 'onCycle none from 7'])
 })
@@ -239,7 +239,7 @@ test('asking: some are proposed, somebody else can be added, and it says how muc
   await expect(ask).toContainText('3 agents read 1 issue.')
   await expect(ask.getByRole('radio', { name: 'Today' })).toBeChecked()
   await enter(page, 'Somebody else')
-  await page.getByRole('menuitem', { name: 'agent-d' }).click()
+  await take(page, /^agent-d/, 'menuitem')
   await expect(ask).toContainText('4 agents read 1 issue.')
   await ask.getByRole('checkbox', { name: 'agent-a votes' }).focus()
   await page.keyboard.press('Space')

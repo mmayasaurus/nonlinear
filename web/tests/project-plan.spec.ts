@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { button, called, enter, expectGood, looks, open, others, shown } from './planning.ts'
+import { button, called, enter, expectGood, looks, open, others, shown, take } from './planning.ts'
 import { pointAt } from './gallery.ts'
 
 // The overview of a project: its steps, its graph, its latest update and what is set.
@@ -323,7 +323,7 @@ test('an update keeps apart what somebody said, the words, and what was counted'
 const pick = async (page: Page, what: string, choice: string) => {
   await button(page, new RegExp(`${what}$`)).focus()
   await page.keyboard.press('Enter')
-  await page.getByRole('option', { name: choice }).click()
+  await take(page, choice)
 }
 
 test('what is set is chosen here, and says what stood there', async ({ page }) => {

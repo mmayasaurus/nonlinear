@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { button, called, enter, expectGood, expectGoodInside, looks, open, smallLooks } from './planning.ts'
+import { button, called, enter, expectGood, expectGoodInside, looks, open, smallLooks, take } from './planning.ts'
 
 // What planning adds to the settings of a team.
 
@@ -14,8 +14,7 @@ const part = (page: Page, name: string) => page.getByRole('group', { name, exact
 const pick = async (page: Page, what: RegExp, choice: string) => {
   await button(page, what).focus()
   await page.keyboard.press('Enter')
-  await page.getByRole('option', { name: choice, exact: true }).click()
-  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await take(page, choice)
 }
 /** What was saved, without what stood there before. */
 const saved = async (page: Page) =>
