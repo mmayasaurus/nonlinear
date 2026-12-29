@@ -280,6 +280,27 @@ fn two_new_ones_at_one_spot_both_stay() {
 }
 
 #[test]
+fn identical_texts_have_nothing_from_the_second_alone() {
+    let both = "We leave on Sunday.\n";
+    assert!(
+        joins("We leave on Monday.\n", both, both, both)
+            .second
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_shared_change_is_left_out_of_the_second_ones_pieces() {
+    let base = "We leave on Monday.\n\nBring the keys.\n";
+    let first = "We leave on Sunday.\n\nBring the keys.\n";
+    let second = "We leave on Sunday.\n\nBring the tickets.\n";
+    assert_eq!(
+        from_second(&joins(base, first, second, second)),
+        ["Bring the tickets."]
+    );
+}
+
+#[test]
 fn the_same_change_is_in_once() {
     let base = "a a\n\nb b\n\nc\n";
     joins(
@@ -1166,6 +1187,24 @@ fn only_the_stretch_that_cant_be_joined_is_set_aside() {
     assert_eq!(moved.second.as_deref(), Some(bread));
 }
 
+#[test]
+fn a_chain_of_moves_is_set_aside_together() {
+    let base = "a\n\n- 0\n- 1\n- 2\n- 3\n- 4\n- 5\n\n# End\n";
+    let first = base.replace("a\n", "b\n");
+    let second = "a\n\n- 1\n- 0\n- 3\n- 2\n- 5\n- 4\n\n# End\n\nMore.\n";
+    // Each even point moved over the odd one after it. Only the first stretch fails.
+    let joined = join_if(base, &first, second, |_, joined, _| {
+        if joined.text.contains("- 1\n- 0\n") {
+            vec![Wrong::OfFirst(0)]
+        } else {
+            Vec::new()
+        }
+    });
+    assert_eq!(joined.text, format!("{first}\nMore.\n"));
+    assert_eq!(joined.places.len(), 4);
+    assert_eq!(from_second(&joined), ["More."]);
+}
+
 /// If the text is still wrong with one stretch beside it, nothing is joined.
 #[test]
 fn a_stretch_set_aside_is_looked_at_too() {
@@ -1300,6 +1339,34 @@ fn short_words_at_another_spot_are_asked_about() {
     let [was, oil] = ["- milk", "- oil"].map(Some);
     asks([list, moved, other], moved, [was, was, oil]);
     asks([list, other, moved], other, [was, oil, was]);
+}
+
+#[test]
+fn who_changed_the_first_number_of_a_list() {
+    let (base, three, five) = ("1. one\n", "3. one\n", "5. one\n");
+    assert_eq!(joins(base, base, five, five).second, [0]);
+    assert!(joins(base, five, base, five).second.is_empty());
+    assert!(joins(base, five, five, five).second.is_empty());
+    let both = asks(
+        [base, three, five],
+        three,
+        [Some("1. one"), Some("3. one"), Some("5. one")],
+    );
+    assert_eq!(both.places[0].piece, Some(0));
+    assert!(both.second.is_empty());
+}
+
+#[test]
+fn only_the_first_point_gets_credit_for_a_new_start() {
+    let base = "1. one\n2. two\n\nEnd.\n";
+    let five = "5. one\n6. two\n\nEnd.\n";
+    let other = "1. one\n2. two\n\nMore.\n";
+    let both = "5. one\n6. two\n\nMore.\n";
+    assert_eq!(from_second(&joins(base, other, five, both)), ["5. one"]);
+    assert_eq!(from_second(&joins(base, five, other, both)), ["More."]);
+    let above = "1. new\n2. one\n3. two\n\nEnd.\n";
+    assert_eq!(from_second(&joins(base, base, above, above)), ["1. new"]);
+    assert!(joins(above, above, base, base).second.is_empty());
 }
 
 /// The number of a point is no word of it. But if only the second one changed it, it counts.
