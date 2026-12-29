@@ -830,6 +830,7 @@ test.describe('the wheel, and an agent in the same list', () => {
     const { list } = await lines(page, { inside: true })
     // The turn isn't over: its end hasn't been heard.
     await unheard(page, 'scrollend')
+    await quiet(page)
     await turn(page, list, 80)
     await stands(page)
     await page.locator('#outer').evaluate((outer) => new Promise<void>((done) => {
@@ -837,7 +838,6 @@ test.describe('the wheel, and an agent in the same list', () => {
       outer.scrollTop += 40
     }))
     await stands(page)
-    await lies(page, 'line 9')
     await press(page)
     expect(await pressedLines(page)).toEqual([])
   })

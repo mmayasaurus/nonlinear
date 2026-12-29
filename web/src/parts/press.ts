@@ -325,7 +325,7 @@ function writeDown(by: 'wheel' | 'page' | 'agent') {
     const isIt = before !== undefined && isSame(before.what, what)
     if (isIt && last && isIn(before.box, last)) return [one, { what, box, brought: before.brought }]
     const isInPlace = isIt && Math.abs(before.box.left - since.x - box.left) <= 1 && Math.abs(before.box.top - since.y - box.top) <= 1
-    return [one, { what, box, brought: isInPlace && by === 'agent' ? undefined : now }]
+    return [one, { what, box, brought: isInPlace ? undefined : now }]
   }))
   // WebKit may have said what lies there before the page heard of the scroll.
   const its = layOf(under)
