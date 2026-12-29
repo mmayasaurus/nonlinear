@@ -119,6 +119,10 @@ function isCut(page: Page, { target }: Node): Promise<boolean> {
 
 /** No barriers, and no words of which axe can't tell whether they can be read. */
 export async function expectNoBarriers(page: Page, inside?: string) {
+  // A page that doesn't wear the theme it is asked for would be the same one in each of them.
+  const asked = new URL(page.url()).searchParams
+  const [theme, mode] = [asked.get('theme'), asked.get('mode')]
+  if (theme !== null && (mode === 'light' || mode === 'dark')) await expect(page.locator('html')).toHaveAttribute('data-theme', `${theme}-${mode}`)
   // What fades in is hard to read for a moment.
   await page.evaluate(() =>
     Promise.all(
