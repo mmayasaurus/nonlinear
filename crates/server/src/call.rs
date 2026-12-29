@@ -8,7 +8,8 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
 use nonlinear_wire::{
-    BackedUp, Call, Newest, Op, OwnerOp, Place, Report, SettingsOf, WindowOp, is_readable_line,
+    BackedUp, Call, Newest, Op, OwnerOp, Place, Process, Report, SettingsOf, WindowOp,
+    is_readable_line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -20,7 +21,7 @@ use crate::copies::Copies;
 use crate::door::{App, blocking, without_folder};
 use crate::listen::Link;
 use crate::refusal::Refusal;
-use crate::{accounts, hooks, jobs, window};
+use crate::{accounts, hooks, jobs, still_runs, window};
 
 /// What the log calls a call that can't be read.
 pub(crate) const UNREADABLE: &str = "unreadable call";
@@ -652,9 +653,14 @@ impl Asked<'_> {
                 hooked,
                 wrapped,
                 take_over,
-            } => value(Ok(
-                self.sign_on(self.signing_on(hooked, wrapped, take_over))?
-            )),
+                process,
+            } => {
+                let session = self.sign_on(self.signing_on(hooked, wrapped, take_over))?;
+                if wrapped {
+                    self.runs_as(process);
+                }
+                value(Ok(session))
+            }
             Op::RunsOn => {
                 let places = self.app.settings.places.as_ref();
                 let crew = match self.caller {
@@ -696,6 +702,18 @@ impl Asked<'_> {
                 value(Ok(view))
             }
             Op::View { id } => value(store.view_issue(&id)),
+    /// Notes what `non run` says about its process. Signing on matters more: without this only its
+    /// companion says when it has ended.
+    fn runs_as(&self, process: Option<Process>) {
+        if let (Some(who), Some(run), Some(process)) = (
+            &self.visitor,
+            &self.place.session,
+            process.and_then(still_runs::checked),
+        ) {
+            let _ = self.app.store.runs_as(who.crew, run, &process);
+        }
+    }
+
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),

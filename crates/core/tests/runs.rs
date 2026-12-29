@@ -12,7 +12,7 @@ use nonlinear_core::{
     Actor, Change, CoreError, Ctx, Edit, Field, Had, Ms, NewCrew, NewHandoff, Part, QUIET,
     QUIET_UNSEEN, Report, Reported, Sign, SignOn, Spot, StandDownCode, Start, TrashKind, What,
 };
-use nonlinear_wire::Place;
+use nonlinear_wire::{Place, Process};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -2639,6 +2639,194 @@ fn the_first_word_of_a_companion_holds_the_account_of_a_program_named_by_command
     assert!(!held[0].1.on_shift);
     assert!(!run.known(Report::Ended));
     assert!(b.store.at_work_on().unwrap().is_empty());
+}
+
+/// A process that nobody has. What the core is told about one is all that it knows.
+fn process(pid: u32) -> Process {
+    Process {
+        pid,
+        began: "at some time".into(),
+    }
+}
+
+/// Nonlinear finds out by itself that what `non run` started isn't there any more. Then the next
+/// run starts at once and goes on with the work. Nobody was heard from, so nothing gets more time.
+#[test]
+fn a_run_whose_process_has_gone_makes_way_and_keeps_its_work() {
+    let b = Bench::quick();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    let session = run.wraps().unwrap();
+    b.store.runs_as(crew, "run-1", &process(7)).unwrap();
+    let id = b.issue("One");
+    run.claims(&id);
+    let (until, heard) = (
+        row::<Ms>(&b, "expires_at", &session),
+        row::<Ms>(&b, "last_heard", &session),
+    );
+    b.pass(MINUTE);
+    let next = Run::plain(&b, crew, &here, "run-2");
+    refusal(next.wraps());
+
+    let launched = b.store.launched().unwrap();
+    assert_eq!(launched.len(), 1);
+    assert_eq!(launched[0].process, process(7));
+    b.store.has_gone(&launched[0]).unwrap();
+    assert_eq!(b.store.launched().unwrap(), []);
+    assert_eq!(row::<Ms>(&b, "expires_at", &session), until);
+    assert_eq!(row::<Ms>(&b, "last_heard", &session), heard);
+    let ends = "SELECT count(*) FROM events WHERE actor = 'system' AND kind = 'session.run_end'";
+    assert_eq!(count(&b, ends), 1);
+    assert_eq!(next.wraps().unwrap(), session);
+    assert_eq!(holder(&b, &id), Some(session));
+}
+
+/// Between the look and the end that is noted, the companion can have said it, and the next run
+/// can be there, in the same shift. That one goes on.
+#[test]
+fn an_end_that_is_found_late_never_ends_a_newer_run() {
+    let b = Bench::quick();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    let session = run.wraps().unwrap();
+    b.store.runs_as(crew, "run-1", &process(7)).unwrap();
+    run.claims(&b.issue("One"));
+    let old = b.store.launched().unwrap().remove(0);
+    assert!(run.known(Report::Ended));
+    let next = Run::plain(&b, crew, &here, "run-2");
+    assert_eq!(next.wraps().unwrap(), session);
+    // By chance it has the same number.
+    b.store.runs_as(crew, "run-2", &process(7)).unwrap();
+    let before = count(&b, "SELECT count(*) FROM events");
+    b.store.has_gone(&old).unwrap();
+    assert_eq!(count(&b, "SELECT count(*) FROM events"), before);
+    assert_eq!(b.store.launched().unwrap().len(), 1);
+    refusal(run.wraps());
+    assert_eq!(next.wraps().unwrap(), session);
+}
+
+/// The same if the companion could still say it: nothing is left to look for. What the program
+/// left in the background, and goes on by its hooks, isn't ended by a process that has gone.
+#[test]
+fn once_the_companion_has_said_the_end_nobody_looks_for_the_process() {
+    let b = Bench::quick();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    let session = run.wraps().unwrap();
+    b.store.runs_as(crew, "run-1", &process(7)).unwrap();
+    run.claims(&b.issue("One"));
+    let inner = run.program("inner");
+    assert!(inner.known(Report::Working));
+    let old = b.store.launched().unwrap().remove(0);
+    assert!(run.known(Report::Ended));
+    assert_eq!(b.store.launched().unwrap(), []);
+    b.pass(MINUTE);
+    assert!(inner.known(Report::Working));
+    b.store.has_gone(&old).unwrap();
+    assert_eq!(
+        row::<Option<String>>(&b, "external_id", &session).as_deref(),
+        Some("run-1")
+    );
+}
+
+/// Whoever has signed off can leave the program open, and it holds the account. A second agent
+/// can be in the same run. Both hear of the end, as from the companion.
+#[test]
+fn a_process_that_has_gone_ends_the_run_for_everybody_in_it_and_frees_the_account() {
+    let b = Bench::quick();
+    let here = folder(&b, "here");
+    let crew = agent(&b, "agent-a");
+    let account = b.store.accounts().unwrap()[0].which();
+    b.store.move_crew(&owner_ctx(), &[crew], account).unwrap();
+    let run = Run::plain(&b, crew, &here, "run-1");
+    let session = run.wraps().unwrap();
+    b.store.runs_as(crew, "run-1", &process(7)).unwrap();
+    let helper = Run::plain(&b, agent(&b, "agent-b"), &here, "run-1");
+    let other = helper.signs_on(false, false).unwrap();
+    b.store.sign_off(&run.ctx(Some(session))).unwrap();
+    let holds = || {
+        let all = b.store.at_work_on().unwrap();
+        all.iter().any(|(_, who)| who.id == crew)
+    };
+    assert!(holds());
+    for one in b.store.launched().unwrap() {
+        b.store.has_gone(&one).unwrap();
+    }
+    assert!(!holds());
+    assert_eq!(row::<Option<String>>(&b, "external_id", &other), None);
+}
+
+/// With nobody else in the run, that changes no shift, and still nobody looks for it any more.
+#[test]
+fn a_process_that_has_gone_after_its_agent_signed_off_or_was_retired_is_forgotten() {
+    for retired in [false, true] {
+        let b = Bench::quick();
+        let crew = agent(&b, "agent-a");
+        let account = b.store.accounts().unwrap()[0].which();
+        b.store.move_crew(&owner_ctx(), &[crew], account).unwrap();
+        let run = Run::plain(&b, crew, &folder(&b, "here"), "run-1");
+        let session = run.wraps().unwrap();
+        b.store.runs_as(crew, "run-1", &process(7)).unwrap();
+        if retired {
+            let id = crew.to_string();
+            b.store.trash(&owner_ctx(), TrashKind::Crew, &id).unwrap();
+        } else {
+            b.store.sign_off(&run.ctx(Some(session))).unwrap();
+        }
+        assert_eq!(b.store.at_work_on().unwrap().len(), 1);
+        let gone = b.store.launched().unwrap().remove(0);
+        b.store.has_gone(&gone).unwrap();
+        assert_eq!(b.store.launched().unwrap(), []);
+        assert!(b.store.at_work_on().unwrap().is_empty());
+    }
+}
+
+/// If a helper in the same conversation says the end first, that is the end for everybody too.
+#[test]
+fn an_end_that_a_helper_says_leaves_no_process_to_look_for() {
+    let b = Bench::quick();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    run.wraps().unwrap();
+    b.store.runs_as(crew, "run-1", &process(7)).unwrap();
+    let helper = Run::plain(&b, agent(&b, "agent-b"), &here, "run-1");
+    helper.signs_on(false, false).unwrap();
+    assert!(helper.known(Report::Ended));
+    assert_eq!(b.store.launched().unwrap(), []);
+}
+
+/// Whoever is retired can have left the program open. The companion's word still counts.
+#[test]
+fn a_retired_agents_process_is_looked_for_until_its_end_is_known() {
+    let b = Bench::quick();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let key = "SELECT max(id) FROM crew_keys";
+    let run = Run::plain(&b, crew, &here, "run-1");
+    run.wraps().unwrap();
+    b.store.runs_as(crew, "run-1", &process(7)).unwrap();
+    let id = crew.to_string();
+    b.store.trash(&owner_ctx(), TrashKind::Crew, &id).unwrap();
+    assert_eq!(b.store.launched().unwrap().len(), 1);
+    let ended = b
+        .store
+        .report_after_retirement(count(&b, key), "run-1", Report::Ended);
+    assert!(ended.unwrap().known);
+    assert_eq!(b.store.launched().unwrap(), []);
+}
+
+/// Only the word of `non run` about its own run counts.
+#[test]
+fn a_process_is_noted_only_for_a_run_of_ones_own_that_has_a_companion() {
+    let b = Bench::quick();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let by_hand = Run::plain(&b, crew, &here, "run-1");
+    by_hand.signs_on(false, false).unwrap();
+    let other = Run::plain(&b, agent(&b, "agent-b"), &folder(&b, "there"), "run-2");
+    other.wraps().unwrap();
+    for run in ["run-1", "run-2", "run-3"] {
+        b.store.runs_as(crew, run, &process(7)).unwrap();
+    }
+    assert_eq!(b.store.launched().unwrap(), []);
 }
 
 /// The companion of `non run` says that the run goes on. Whoever signed on in that run

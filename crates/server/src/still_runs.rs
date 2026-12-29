@@ -1,0 +1,72 @@
+//! Whether what `non run` started is still there. Its companion says when it has ended, but
+//! nobody hears that while Nonlinear is closed, and a companion can be stopped too. Then its
+//! agent would pass for somebody at work, and couldn't start again for half an hour. So the
+//! server looks for itself: at each start, before it answers anybody, and in each round.
+
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+use nonlinear_core::{CoreError, Launched, Store};
+use nonlinear_wire::Process;
+use rustix::io::Errno;
+use rustix::process::{Pid, test_kill_process};
+
+/// How long the system may take to say what runs. A start waits for that.
+const LONGEST: Duration = Duration::from_secs(5);
+
+/// The process that somebody says it is, if that is so. In a container it can be another one
+/// by the same number, whose end would say nothing about this one's.
+pub(crate) fn checked(said: Process) -> Option<Process> {
+    let found = in_time(move || {
+        let found = Process::find(said.pid);
+        found.filter(|found| *found == said)
+    });
+    found.flatten()
+}
+
+/// At a start. The computer can have been started anew since, and then the number of one that has
+/// ended is most likely another one's. So this goes by when each began, too.
+pub(crate) fn look_at_all(store: &Store) -> Result<(), CoreError> {
+    let launched = store.launched()?;
+    if launched.is_empty() {
+        return Ok(());
+    }
+    let pids: Vec<u32> = launched.iter().map(|it| it.process.pid).collect();
+    let Some(there) = in_time(move || Process::find_all(&pids)).flatten() else {
+        // Nobody can tell. The rounds go on looking, and the time that a shift has is there too.
+        return Ok(());
+    };
+    end(store, &launched, |it| !there.contains(&it.process))
+}
+
+/// In each round, which costs next to nothing. A number that is free has no process.
+pub(crate) fn look_again(store: &Store) -> Result<(), CoreError> {
+    let launched = store.launched()?;
+    end(store, &launched, |it| {
+        let pid = i32::try_from(it.process.pid).ok().and_then(Pid::from_raw);
+        // Whoever isn't allowed to ask hears that too, and then it is there.
+        pid.is_some_and(|pid| test_kill_process(pid) == Err(Errno::SRCH))
+    })
+}
+
+fn end(
+    store: &Store,
+    launched: &[Launched],
+    is_gone: impl Fn(&Launched) -> bool,
+) -> Result<(), CoreError> {
+    let gone = launched.iter().filter(|it| is_gone(it));
+    // One that can't be saved keeps none of the others waiting.
+    let done: Vec<_> = gone.map(|it| store.has_gone(it)).collect();
+    done.into_iter().collect()
+}
+
+fn in_time<T: Send + 'static>(ask: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (say, said) = mpsc::channel();
+    let asks = thread::Builder::new().name("what runs".into());
+    asks.spawn(move || {
+        let _ = say.send(ask());
+    })
+    .ok()?;
+    said.recv_timeout(LONGEST).ok()
+}

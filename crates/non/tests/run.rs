@@ -2501,3 +2501,80 @@ fn holds_until_closed(label: &str, change: impl FnOnce(&Agent)) {
     assert!(child.0.wait().unwrap().success());
     until("the companion to let go", || !held());
 }
+
+/// Somebody at work: `cat` runs until nothing more can come on its standard input.
+fn at_work(agent: &Agent) -> Running {
+    let mut command = again(&agent.command(&["run", "--stdin", "--", "/bin/cat"]));
+    Running(command.stdin(Stdio::piped()).spawn().unwrap())
+}
+
+/// The owner closes Nonlinear while two agents work. One ends, and Nonlinear is opened again. That
+/// one starts again at once, and the other one is still at work. Here the companion can never say
+/// it, because the data folder is in another place by then.
+#[test]
+fn an_agent_that_ended_while_nonlinear_was_closed_starts_again_at_once() {
+    let server = Arc::new(Server::start());
+    let (mut ends, mut goes_on, next) = {
+        let team = Team::on(Arc::clone(&server));
+        let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+        let both = (at_work(&a), at_work(&b));
+        until("both are at work", || {
+            server.store.launched().unwrap().len() == 2
+        });
+        // At once: nobody waits for the run before to be over.
+        let next = |agent: &Agent| {
+            let agent = agent.with("NON_TEST_BEFORE", "0");
+            agent.command(&["run", "--", "/bin/echo", "ran"])
+        };
+        (both.0, both.1, [next(&a), next(&b)])
+    };
+    let old = Arc::into_inner(server).unwrap().stop();
+    drop(ends.0.stdin.take());
+    assert!(ends.0.wait().unwrap().success());
+    let new = TempDir::new().unwrap();
+    fs::rename(old.path().join("data"), new.path().join("data")).unwrap();
+
+    let server = Server::on(new);
+    let [ended, still] = next.map(|command| {
+        let mut command = again(&command);
+        command.env("NONLINEAR_HOME", &server.home);
+        run(command, None)
+    });
+    assert_eq!((ended.code, &*ended.out), (Some(0), "ran\n"), "{ended:?}");
+    assert_eq!((still.code, &*still.out), (Some(2), ""), "{still:?}");
+    assert!(goes_on.0.try_wait().unwrap().is_none());
+}
+
+/// After the Mac was started again, the number of a program that ran before is most likely
+/// another one's. That one doesn't pass for it.
+#[test]
+fn a_program_from_before_the_mac_was_started_again_is_not_at_work() {
+    let server = Arc::new(Server::start());
+    let (mut before, next) = {
+        let team = Team::on(Arc::clone(&server));
+        let a = agent(&team, "agent-a");
+        let before = at_work(&a);
+        until("it is at work", || {
+            server.store.launched().unwrap().len() == 1
+        });
+        let mut process = server.store.launched().unwrap()[0].process.clone();
+        assert_eq!(process.pid, before.0.id());
+        process.began = "before the Mac was started again".into();
+        let crew = a.ok(&["whoami"])["crew"].as_i64().unwrap();
+        let run: String = server
+            .store
+            .read(|c| {
+                let sql = "SELECT run FROM session_runs WHERE pid IS NOT NULL";
+                Ok(c.query_row(sql, [], |r| r.get(0))?)
+            })
+            .unwrap();
+        server.store.runs_as(crew, &run, &process).unwrap();
+        let a = a.with("NON_TEST_BEFORE", "0");
+        (before, a.command(&["run", "--", "/bin/echo", "ran"]))
+    };
+    let server = Server::on(Arc::into_inner(server).unwrap().stop());
+    let said = run(again(&next), None);
+    assert_eq!((said.code, &*said.out), (Some(0), "ran\n"), "{said:?}");
+    assert!(before.0.try_wait().unwrap().is_none());
+    drop(server);
+}

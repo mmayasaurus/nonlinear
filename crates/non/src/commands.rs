@@ -775,6 +775,7 @@ impl Ready {
         let name = self.name.clone().unwrap_or_default();
         let here = self.place.worktree.as_ref().unwrap_or(&self.place.folder);
         let here = quoted("", &here.to_string_lossy());
+            process: None,
         self.change(command, op, |_, _: String| {
             format!(
                 "You're on shift as \"{name}\", here:\n{here}\nUse `non` in this folder or one \

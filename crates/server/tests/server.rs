@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -19,8 +20,8 @@ use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_p
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
     AiProgram, Change, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue,
-    NewLabel, NewProject, Notice, Op, OwnerOp, Report, ShownInTrash, Sign, SignInTo, Start,
-    TrashId, TrashKind, What, WindowOp, name_key,
+    NewLabel, NewProject, Notice, Op, OwnerOp, Process, Report, ShownInTrash, Sign, SignInTo,
+    Start, TrashId, TrashKind, What, WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -185,6 +186,64 @@ async fn a_companion_can_end_its_run_before_the_retired_key_leaves_the_file() {
         s.one::<i64>("SELECT count(companion_heard) FROM sessions"),
         0
     );
+}
+
+/// A companion can be stopped together with its program. The next round notices, and only what has
+/// really ended is over.
+#[tokio::test]
+async fn a_round_ends_the_run_of_a_program_that_has_ended_without_a_word() {
+    let s = Server::new();
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    let mut runs = Vec::new();
+    for name in ["agent-a", "agent-b"] {
+        let program = Command::new("/bin/cat").stdin(Stdio::piped()).spawn();
+        let program = program.unwrap();
+        let process = Process::find(program.id()).expect("the system says what runs");
+        let agent = s.agent(name).await.run(&format!("run of {name}"));
+        let on = json!({"sign_on": {"wrapped": true, "process": process}});
+        s.call(&agent, on.clone()).await.ok();
+        runs.push((agent, program, on));
+    }
+    jobs.round();
+    for (agent, _, on) in &runs {
+        let next = agent.run("the next one");
+        assert_eq!(
+            s.call(&next, on.clone()).await.stand_down(),
+            Some("name_in_use")
+        );
+    }
+    let (a, mut ended, on) = runs.remove(0);
+    let (b, mut goes_on, _) = runs.remove(0);
+    ended.kill().unwrap();
+    ended.wait().unwrap();
+    jobs.round();
+    let on = json!({"sign_on": {"wrapped": on["sign_on"]["wrapped"]}});
+    s.call(&a.run("the next one"), on.clone()).await.ok();
+    let refused = s.call(&b.run("the next one"), on).await;
+    assert_eq!(refused.stand_down(), Some("name_in_use"));
+    goes_on.kill().unwrap();
+    goes_on.wait().unwrap();
+}
+
+/// What says it is in a container can have the number of any other process here. The end of that
+/// one says nothing about the agent.
+#[tokio::test]
+async fn a_process_that_isnt_the_one_it_is_said_to_be_is_not_followed() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    let mut other = Command::new("/bin/cat")
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let process = json!({"pid": other.id(), "began": "at another time"});
+    let on = json!({"sign_on": {"wrapped": true, "process": process}});
+    s.call(&a, on.clone()).await.ok();
+    other.kill().unwrap();
+    other.wait().unwrap();
+    Jobs::new(Arc::clone(&s.app)).round();
+    let on = json!({"sign_on": {"wrapped": true}});
+    let next = s.call(&a.run("run-2"), on).await;
+    assert_eq!(next.stand_down(), Some("name_in_use"));
 }
 
 #[tokio::test]
@@ -566,6 +625,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 hooked: false,
                 wrapped: false,
                 take_over: false,
+                process: None,
             },
             false,
         ),
@@ -3441,6 +3501,7 @@ async fn nobody_is_at_work_in_a_backup() {
         hooked,
         wrapped,
         take_over,
+        process: None,
     };
     let changes = [
         Op::Run(Report::Started(Start::New)),

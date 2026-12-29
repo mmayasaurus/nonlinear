@@ -16,6 +16,7 @@ use nonlinear_core::{CoreError, Found, LastLog, Ms, Part, Snapshot, Store, Troub
 use crate::door::{App, without_folder};
 use crate::live::Live;
 use crate::log::Log;
+use crate::still_runs;
 
 /// How long a call that asks for a backup waits for it.
 pub(crate) use nonlinear_core::WAIT_FOR_BACKUP;
@@ -24,6 +25,9 @@ const MINUTE: Ms = 60_000;
 const HOUR: Ms = 60 * MINUTE;
 const LATE: Ms = 3 * HOUR;
 const DAY: Ms = 24 * HOUR;
+
+/// What the log calls it.
+const LOOKING: &str = "looking whether the programs of the agents still run";
 
 /// The regular jobs, and what they remember between rounds.
 pub struct Jobs {
@@ -73,6 +77,7 @@ impl Jobs {
         self.job("housekeeping", Trouble::Housekeeping, |app| {
             app.store.tick()
         });
+        attempt(&self.app, LOOKING, true, still_runs::look_again);
         self.job("saving the agents' keys", Trouble::AgentKeys, |app| {
             app.keys.save_what_is_owed(&app.store)
         });
@@ -329,6 +334,15 @@ pub(crate) fn tell_what_was_found(app: &App) {
     }
     attempt(app, "telling the owner", true, |store| store.tell_cut_off());
     forget_what_was_told(app);
+}
+
+/// Ends the run of every program that has ended while Nonlinear was closed. Whatever goes wrong,
+/// the server goes on, and its rounds look again.
+pub(crate) fn end_what_has_gone(app: &App) {
+    // Nobody works in a backup that is looked into, and it stays as it was.
+    if !app.is_only_looked_at() {
+        attempt(app, LOOKING, true, still_runs::look_at_all);
+    }
 }
 
 /// For a start that comes after Nonlinear went back to a backup, or after it was stopped while

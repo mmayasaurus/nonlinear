@@ -186,6 +186,7 @@ fn sign_on() -> Op {
         hooked: false,
         wrapped: false,
         take_over: false,
+        process: None,
     }
 }
 
@@ -246,6 +247,7 @@ async fn who_and_where() {
             hooked,
             wrapped,
             take_over: false,
+            process: None,
         };
         let id: String = ask(&s, &a, on).await;
         let me: Me = ask(&s, &a, Op::Whoami).await;
@@ -292,6 +294,7 @@ async fn who_and_where() {
         hooked: false,
         wrapped: false,
         take_over: true,
+        process: None,
     };
     let taken: String = ask(&s, &other, take).await;
     let open: String = s.one("SELECT id FROM sessions WHERE ended_at IS NULL");

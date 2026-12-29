@@ -23,7 +23,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use nix::unistd::{close, setsid};
-use nonlinear_wire::{FolderId, Op, Place, Report, SettingsOf};
+use nonlinear_wire::{FolderId, Op, Place, Process, Report, SettingsOf};
 use serde::{Deserialize, Serialize};
 
 use crate::client::{Client, ClientError, RunCrew, WAIT, named_home};
@@ -47,9 +47,8 @@ const READY: Duration = Duration::from_secs(3);
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// How long it may take all in all when `non run` says itself that a run is over: finding
-/// the server, signing in, and the answer. The program waits for that. A known limit:
-/// without a companion and with a server that is slower than this just then, nobody says
-/// it, and the run can count as running for up to 30 minutes more.
+/// the server, signing in, and the answer. The program waits for that. If nobody hears it,
+/// the server notices by itself when the process is gone, as far as it knows which one it is.
 const OVER: Duration = Duration::from_secs(1);
 
 /// What it has to know.
@@ -63,6 +62,8 @@ pub(crate) struct Follow {
     pub(crate) crew: Option<RunCrew>,
     /// Where the run is, and what it is called.
     pub(crate) place: Place,
+    /// Which process the program is, if anybody could say.
+    pub(crate) process: Option<Process>,
     /// Whether `non run` could sign on. If not, this does once it can.
     pub(crate) signed_on: bool,
     /// How often it says that the program runs, in milliseconds.
@@ -76,6 +77,7 @@ impl Follow {
             key: None,
             crew: None,
             place: place.clone(),
+            process: None,
             signed_on: false,
             every: u64::try_from(EVERY.as_millis()).unwrap_or(60_000),
         }
@@ -151,6 +153,7 @@ impl Follow {
                 hooked: false,
                 wrapped: true,
                 take_over: false,
+                process: self.process.clone(),
             };
             // If another run is there, the agent is told so by whatever it asks for.
             self.signed_on = match self.say(on, Duration::ZERO) {
@@ -159,6 +162,8 @@ impl Follow {
                 Err(_) => false,
             };
         }
+        // Not for longer: the owner may have closed Nonlinear for the night. At its next start it
+        // looks by itself which programs are still there.
         let _ = self.say(Op::Run(Report::Ended), WAIT);
     }
 }
