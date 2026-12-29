@@ -19,7 +19,7 @@
 - **Something that works by itself:** it hears what happens, looks things up, changes what you allow, can hold a step back ("Not yet, because …"), and gives your agents a tool.
 - **A new AI program or service** for AI accounts.
 - **"Make me an add-on":** say what it should do, and watch it change as an agent builds it.
-- **From anywhere:** a folder, a `.nladdon` file, GitHub, a person, your organization ("Everybody gets this one", which each can turn off), or "Browse add-ons". Pieces that say so also work on the phone.
+- **From anywhere:** a folder, a `.nladdon` file, GitHub, a person, your organization ("Everybody gets this one", which each can turn off), or "Browse add-ons". On the phone you see badges, lines in `⌘K` and settings of those that say so.
 - **"Share with everybody":** Nonlinear looks for keys and private words, shows what will be public, puts it into your own repository, and proposes it for the list. A program checks each version.
 
 **It works when:**
@@ -52,8 +52,8 @@
 | `sandbox-exec` | **Seen** on macOS 26.4.1: "DEPRECATED" in its manual, and in use in our tests. **Told:** it works on 27.2.1. Apple never described its rules for others | `github.com/google-deepmind/gbench/pull/118`, `developer.apple.com/forums/thread/661939` |
 | Frames | **Seen** in our app: from a frame with `sandbox="allow-scripts"` and a policy of its own only WebRTC got out, and that is off since. `on_navigation` hears of frames too, but not which one | `docs/notes/window-trial.md` |
 | | **Read:** WebKit holds a source such as `http://127.0.0.1:4124/addon/` against the address that is loaded, not against the page's origin. So it works in a sealed frame. `'self'` failed there until about Safari 17: we don't use it | WebKit's `ContentSecurityPolicySource.cpp`, `bugs.webkit.org/show_bug.cgi?id=223848` |
-| | **Read:** fonts and module scripts are fetched by CORS. `frame-ancestors` says only who may *embed* a page, not who may go there. What `sandbox` forbids at the frame and in the policy is added up. Cookies don't go by port. **Seen** in Node: a relative path can't be read against a `blob:` address | `developer.mozilla.org`, `html.spec.whatwg.org` (navigation), RFC 6265, 8.5 |
-| | **Not found:** anything on sealed frames in Home Screen apps of the iPhone | Task 1 |
+| | **Read:** fonts and module scripts are fetched by CORS. `frame-ancestors` says only who may *embed* a page, not who may go there. What `sandbox` forbids at the frame and in the policy is added up. Cookies don't go by port. | `developer.mozilla.org`, `html.spec.whatwg.org` (navigation), RFC 6265, 8.5 |
+| | **Read:** WebKit's policy has no `webrtc` (bug 255651 is open; **seen:** `webrtc 'block'` changes nothing) and doesn't stop `dns-prefetch` or `preconnect`. Each empty frame has a new `Window`, with all that our script took out of the first. A browser's worker has no `RTCPeerConnection`, but `WebTransport` since Safari 26.4. **Not found:** anything on sealed frames in Home Screen apps | WebKit's `ContentSecurityPolicyDirectiveNames.cpp`, `LinkLoader.cpp`, `FrameLoader.cpp`, `RTCPeerConnection.idl`, `WebTransport.idl`; `webkit.org/blog/17862`; `html.spec.whatwg.org` |
 | GitHub | **Read:** a pull request from a fork gets a key that only reads, and no secrets. A `workflow_run` afterwards may write, and must not check out the stranger's code. A merge by `GITHUB_TOKEN` starts no `push` workflow; `workflow_dispatch` (`gh workflow run`) works. Daily runs stop after 60 quiet days. `GITHUB_TOKEN` has 1,000 requests an hour for a repository | `docs.github.com/en/actions`, `…/rest/using-the-rest-api/rate-limits-for-the-rest-api` |
 | | **Read:** at first, workflows of everybody's first pull request wait for a press; the loosest choice is "first-time contributors who are new to GitHub". A name at GitHub that somebody gives up can be taken by anybody, so we go by the number. Usual runners cost nothing in public repositories: 20 jobs at once, 5 of them on Macs (`macos-latest` is macOS 26) | `docs.github.com` (Actions: settings of a repository, limits, billing, runners; username changes) |
 | | **Read:** `stargazers_count` of a repository, `download_count` of a file in a release. **Seen:** such a file answers 302 and leads to `release-assets.githubusercontent.com`. Pages: 1 GB, about 100 GB a month, not for shops. Releases: no limit of traffic | `docs.github.com/en/rest` (repos, releases/assets), Pages limits, About releases |
@@ -124,7 +124,7 @@ A worker is `worker.js` (or a `worker.wasm` that reads and writes the lines belo
 | `ai.provider` | Adds an AI service or program | Confirmed by the Mac. It gets no key that is there | `OwnerOp::{SaveService, SaveProgram}` |
 | `full_access` | "It can do everything on this Mac that you can." | No fence for its worker. We hand it no key of the window and nothing from the Keychain | Its own program |
 
-From a frame the same calls go through `WindowOp::AddonCall`. A badge is set with `POST /api/1/addon/badge` (new).
+A badge is set with `POST /api/1/addon/badge` (new).
 
 **A guard never blocks for long.** The server asks before the step. "Hold" makes `non` end with 2 and "Not yet, by <add-on>: <reason>", in the form of [ways of working](2026-12-27-ways-of-working-and-rules.md), Task 52. Without an answer in 2 seconds the step goes on, and the add-on's page says so. Your own press in the window is never held. Ticking this right is the owner's yes that `AGENTS.md` asks for once that Task 52 is in.
 
@@ -246,9 +246,9 @@ An entry has `name`, `summary`, `kinds`, `phone` and `license` as in `addon.json
 1. `check-addon.yml`, on `pull_request`, with a key that only reads, starts the add-on. It builds `non` and `nonlinear-server` from Nonlinear's source at `checker` and runs `non addon check`. `nonlinear-server --window-for-tests` takes the app's place, a script opens the address that it prints in Playwright's WebKit, and every host leads to a server that counts: 0 requests to hosts that weren't named.
 2. `let-in.yml`, on `workflow_run`, runs only what is on the list's main branch and Nonlinear's own source at `checker`. It checks out nothing of the pull request and reads nothing that the first half wrote. **Its first job may only read.** From GitHub's own event it takes repository, branch and commit, finds the pull request by them, and fetches the entry at that commit and the file of the release. All of this has to hold: only `addons/<maker>/<slug>.json` and its icon changed; `maker.github_id` is the number of whoever proposes, also in the entry that is there already and in the others of that folder; `url` leads to a repository of theirs; `reviewed` is `auto`; with `open_to_all: false` it is the list's owner; the file has the size and fingerprint of the entry; `wants` is the same in both; `non addon check --files-only` passes; the first half didn't fail. **Its second job may write** and gets only that yes: `gh pr merge <n> --merge --match-head-commit <sha>`, then `gh workflow run build-site.yml`, because its merge starts nothing by itself. An add-on that wants `full_access` gets the label `needs-owner-review` and waits.
 
-So the list vouches for what stands in the files. What an add-on does while it runs is held by the fence on each Mac.
+What an add-on does while it runs is held by the fence on each Mac.
 
-**Taking one back** is a pull request that only removes: the entry and its icon. No release is asked for, no file is fetched, and the first half has nothing to start. The first job of `let-in.yml` reads the entry as it stands on the main branch, and says yes only if its `maker.github_id` is the number of whoever proposes. The second job merges as above. This also works while `open_to_all` is `false`. If anything else changes with it, it is refused. The list's owner takes any entry out with a push of their own.
+**Taking one back** is a pull request that only removes: the entry and its icon. There is no release to fetch and nothing to start. The first job of `let-in.yml` reads the entry as it stands on the main branch, and says yes only if its `maker.github_id` is the number of whoever proposes. The second job merges as above. This also works while `open_to_all` is `false`. If anything else changes with it, it is refused. The list's owner takes any entry out with a push of their own.
 
 `build-site.yml` runs on `workflow_dispatch`, after the owner's own pushes, and once a day. It makes `index.json` and the website: plain pages without scripts at GitHub Pages, each with "Open in Nonlinear". Counts take 2 requests for each add-on, so one run renews 450, the oldest first. If the daily run stops after 60 quiet days, only the counts get old, and `built_at` says so.
 
@@ -256,18 +256,27 @@ So the list vouches for what stands in the files. What an add-on does while it r
 
 **A link** is `nonlinear://addon?list=<address of the list>&id=<maker>/<slug>`, read by 9e's `from_browser.rs`. It opens `BrowseOne` and puts nothing in. If you don't have that list, it offers to add it.
 
-**"Share with everybody"** packs, looks through (also for "Never send these"), and shows in `ShareWithAll` each file that will be public. After your press and the Mac's question it runs, by stage 3's `Gh`:
+**"Share with everybody"** packs, looks through (also for "Never send these"), and shows in `ShareWithAll` each file that will be public. After your press and the Mac's question it runs, by stage 3's `Gh`. **Each step looks first (`gh api -i`) and does only what is missing,** so the same run also works a second time and after a stop anywhere. Only 404 means "not there". Any other fault stops it with a sentence.
 
 ```sh
+gh api -i "repos/maker-a/due-day-weather/releases?per_page=100"   # shows drafts, too
 gh release create v1.0.0 FILE --repo maker-a/due-day-weather --title TITLE --notes-file NOTES
 gh repo fork OWNER/LIST --clone=false --default-branch-only
 gh repo sync maker-a/LIST
-gh api --method POST repos/maker-a/LIST/git/refs --input REF.json
-gh api --method PUT repos/maker-a/LIST/contents/addons/maker-a/due-day-weather.json --input ENTRY.json    # then the icon: one after the other
+gh api -i "repos/OWNER/LIST/pulls?state=all&head=maker-a:BRANCH"
+gh api -i repos/maker-a/LIST/git/ref/heads/BRANCH                 # 404: ask for main, its object.sha goes into REF.json
+gh api -i --method POST repos/maker-a/LIST/git/refs --input REF.json
+gh api -i "repos/maker-a/LIST/contents/PATH?ref=BRANCH"           # with its PUT: first the entry, then the icon
+gh api -i --method PUT repos/maker-a/LIST/contents/PATH --input PUT.json
 gh pr create --repo OWNER/LIST --base main --head maker-a:BRANCH --title TITLE --body-file BODY
 ```
 
-(Read at `cli.github.com/manual` and `docs.github.com/en/rest`. `--head` takes no organization, so the fork is in the person's own account.) Without `gh`, "Copy the files and open GitHub". "Take it out again" goes the same way, with `DELETE` for the entry and then for the icon, and without a release.
+- **Release:** public with the same `digest`: go on. With another: ask for a new version number. A draft with our title is left from a stop: `gh release upload --clobber`, then `gh release edit --draft=false`.
+- **Fork:** a new one can take 5 minutes, so the sync is tried until then, never with `--force`.
+- **BRANCH** is `<slug>-<version>`, with `-2`, `-3` behind it once a proposal from it was merged or closed. An open one is used again.
+- **PUT.json** has `message`, `content`, `branch`, and `sha` if the file is there. Equal content isn't sent. If the list has all of it already, nothing is proposed.
+
+(Read at `cli.github.com/manual`, `docs.github.com/en/rest` and in `gh`'s source. `--head` takes no organization, so the fork is in the person's own account.) Without `gh`, "Copy the files and open GitHub". "Take it out again" goes the same way without a release, from `<slug>-out`, with `DELETE` and the file's `sha`; 404 means gone already.
 
 **When one is on the blocklist,** by name and version or by fingerprint, the app takes its frames away, ends its worker and its key, keeps its data, and shows `AddOnTurnedOff`: "<Name> was turned off because <list> says: <reason>", with "Move to trash" and "Turn it on anyway" (in the pane).
 
@@ -276,7 +285,7 @@ gh pr create --repo OWNER/LIST --base main --head maker-a:BRANCH --title TITLE -
 - **An update that wants more waits.** More is: a new right, host or folder, `full_access`, or a tool whose description changed. One that wants the same or less follows your setting.
 - **A broken one is stopped** and says why, with "Restart". **"Start without add-ons"** is in the app's menu and in `NONLINEAR_NO_ADDONS=1`. It comes by itself after two crashes within a minute. **Taking one off** asks whether its settings and data go into the trash, too.
 - **With people:** as a `.nladdon` file, or as one more `Thing` of 9f. Its data and its key never go along. In an organization, whoever may ("Offer an add-on to everybody", a new line in 9f's table of roles, the admin at first) marks one. Each person still sees `AddOnWants`, and can turn it off for good. Full access is never on by itself.
-- **On the phone** there is no second port. One still page, `piece.html`, comes with the phone's app, with the policy `sandbox allow-scripts; default-src 'none'; script-src 'self' blob:; style-src blob:; font-src blob: data:; img-src blob: data:; connect-src 'none'; frame-ancestors 'self'` (`'self'` holds in such a frame from Safari 17 on, and phones need iOS 18.4). The add-on's files come sealed, as files of an issue do (`Want`), those of `/kit/` from the phone's app. They go in by message and become `blob:` addresses. **Such an address has no folder, so `./picture.png` leads nowhere from it.** So `web/src/addons/phone-files.ts` puts them together first: each `src` and `href` in the page and each `url()` in a style gets the address of the file that it names. A script asks for a file with `kit.file('picture.png')`, on the Mac too. Scripts and styles of a piece for the phone load no other ones: `non addon check` refuses `import` and `@import` there, and says to make one file of them. A piece reads the phone's own copy. What it changes goes into the outbox, if that phone may. Workers run on the Mac only.
+- **On the phone no code of an add-on runs at first,** not even yours. Our app holds a piece on the Mac (a script in every frame, `LIST`, `SWITCHED_OFF`). A page on the Home Screen has none of that: by WebRTC or a `<link>` a piece could send what it reads to anybody, whatever its policy says. So `"phone": true` shows only data, drawn by our own parts: badges, lines in `⌘K`, settings. A press goes into the outbox, if that phone may, and the worker on the Mac does it. For the rest `AddOnWants` and `AddOnPage` say: "This part opens only on your Mac. On a phone it could send what it reads to anybody." Task 1 tries whether more is safe.
 
 ## The attacks first
 
@@ -285,7 +294,7 @@ Each line has its test in Task 11.
 | Way | What stops it | What stays possible | Test |
 |---|---|---|---|
 | A piece reads the window's key or our page | Another origin, sealed; `key_script` only in the main frame; no `ipc` | What you ticked | `frame_cannot_read_window_key_or_parent_dom` |
-| It speaks to the internet or opens a window | `connect-src 'none'`, `LIST`, `SWITCHED_OFF`, `NO_CALLS_ELSEWHERE`, the bare `sandbox` | Nothing known | `frame_cannot_escape_network_or_open_windows` |
+| It speaks to the internet or opens a window | `connect-src 'none'`, `LIST`, `SWITCHED_OFF`, `NO_CALLS_ELSEWHERE`, the bare `sandbox`. On the phone none of its code runs | Nothing known | `frame_cannot_escape_network_or_open_windows` |
 | One add-on reads another's data | No storage in frames; data goes by the add-on that the server knows, never by one that a message names; `<word>` | Nothing known | `addon_cannot_read_or_write_another_addons_data` |
 | It looks like Nonlinear and asks for a password | The bar outside the frame; no dialogs; real questions only in the pane or from the Mac | **Somebody who overlooks the bar and types a password** | `addon_cannot_forge_pane_or_password_prompt` |
 | Orders for agents in its words | All of it is outside text, unless you trust it; a tool rests when its description changes | An agent that follows marked words anyway | `addon_words_are_outside_text_for_agents` |
@@ -328,7 +337,7 @@ Rows of `SETTINGS` (stage 13). Rights are always in sight. "Never" and "For ever
 
 ## Try these first
 
-Task 1, on this Mac, with made-up data, before Tasks 4 to 10. Results go into `docs/notes/stage-14-trial.md` (new).
+Task 1, on this Mac, with made-up data, before Tasks 4 to 10. Nothing waits for the one on the iPhone. Results go into `docs/notes/stage-14-trial.md` (new).
 
 | Question | Good is | If it fails |
 |---|---|---|
@@ -336,7 +345,7 @@ Task 1, on this Mac, with made-up data, before Tasks 4 to 10. Results go into `d
 | The six points for WebAssembly, signed as stage 13 signs, first with Pulley, then with Cranelift | All six | `sandbox-exec` with QuickJS. If that doesn't hold on macOS 27 (this Mac has 26.4.1): workers only with Full access, and the page says why |
 | Does `plugin.wasm` compile and run a `worker.js` by `compile-src` and `invoke`, without Javy's own program? Does a promise come to its end? | Both | Build a plug-in of our own from `javy-plugin-api`. Without promises: only calls that wait |
 | From saving a file to the new piece, 20 times | Under 500 ms | 150 ms of quiet. Styles are exchanged without loading the frame again |
-| `piece.html` in the Home Screen app of an iPhone (iOS 18.4 and the newest): do script, style, font and picture load from `blob:` addresses in the sealed frame, do messages arrive, are keys and IndexedDB out of reach? | All | On the phone only badges, lines in `⌘K` and settings. `AddOnPage` says so |
+| On an iPhone's Home Screen (iOS 18.4 and the newest), against a server that counts: a sealed frame with only our code starts an add-on's script as a browser's worker, from `blob:`, with `connect-src 'none'`. Does anything get out (`fetch`, `WebSocket`, `EventSource`, `WebTransport`, `importScripts`, a worker of its own)? Does it see keys or IndexedDB? As a proof, a page there tries `preconnect` and WebRTC, also from an empty frame and `srcdoc` | The page is counted, the script never. Then a piece may bring such a script: it says what to draw, and our parts draw it. Tried again with each new iOS. A page of its own waits for WebKit | It stays at badges, lines in `⌘K` and settings |
 | Both workflows, on a throwaway public repository with a fork: does a pull request that changes the first one get in? Does the second find the pull request by branch and commit, merge, start the website and count? A release in a repository without a commit? | It doesn't, and the rest runs | Merging stays a press of the owner's |
 
 ## Global Constraints
@@ -371,8 +380,8 @@ crates/core/src/addons/                    mod.rs manifest.rs pack.rs check.rs s
 crates/core/skills/build-nonlinear-addon/  SKILL.md
 crates/addon-worker/                       src/main.rs  javy/plugin.wasm
 crates/server/src/addons/                  mod.rs serve.rs bridge.rs worker.rs fetch.rs folders.rs market.rs publish.rs
-crates/server/src/walks/addons.rs          crates/non/src/addon.rs          web/piece.html
-web/src/addons/                            slots.ts bridge.ts frame.tsx kit.ts phone-files.ts
+crates/server/src/walks/addons.rs          crates/non/src/addon.rs
+web/src/addons/                            slots.ts bridge.ts frame.tsx kit.ts
 web/src/screens/addons/                    AddOns.tsx Wants.tsx Make.tsx Page.tsx Browse.tsx BrowseOne.tsx Share.tsx
 addons-list-template/                      README.md, list.json, blocklist.json, workflows, scripts
 ```
@@ -409,7 +418,7 @@ In the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `T
 - [ ] **Step 2: Write `docs/security/addons.md`** from the table above. An agent of another model family names what is missing. Each point is answered there.
 - [ ] **Step 3: Make the six trials,** and write down numbers, sizes and licenses. Then this plan says which way workers go.
 - [ ] **Step 4: Draw,** light and dark, 1440 × 900 and 960 × 640. *First group:* `AddOns` (with packs, one that stopped, "Start without add-ons"), `AddOnWants` (ticks, projects, Full access), `AddOnMake` (with the bar for a new right), `AddOnPage` (with its bar; also a row with badges and `WorkStrip` with a tab). *Second group:* `Browse` (with "New", stars, search, "Add another list…"), `BrowseOne` (with both marks), `ShareWithAll`, `AddOnTurnedOff`.
-- [ ] **Step 5 (owner):** Look at them, and answer decisions 1 to 6. **Commit:** `git commit -m "docs: draw add-ons, write down their threats and what the trials showed"`
+- [ ] **Step 5 (owner):** Look at them, lend an iPhone for its trial, and answer decisions 1 to 6. **Commit:** `git commit -m "docs: draw add-ons, write down their threats and what the trials showed"`
 
 ### Task 2: Slots, and names of events that stay *(can come early)*
 **Files:** Create: `web/src/addons/slots.ts`, `crates/core/src/event_version.rs`. Modify: `all.ts`, `addresses.txt`, `shell/{screen.ts,sidebar.tsx,shell.tsx,settings-side.tsx,settings-find.ts}`, `command/commands.tsx`, `issues/row.tsx`, `issue/{issue-page,menu,facts}.tsx`, `crew/work-strip.tsx`, `files/file-page.tsx` (all in `web/src/screens/`), `web/src/keys.ts`. Test: `web/src/addons/slots.test.ts`, `crates/core/tests/event_version.rs`. **Needs:** 1b.
@@ -465,11 +474,11 @@ pub fn rights_grew(current: &GrantedRights, next: &[WantedRight], old_tools: &To
 *You can try:* open any `.nladdon`, read what it wants, untick two lines and pick one project.
 
 ### Task 5: Pieces of the window
-**Files:** Create: `crates/server/src/addons/{mod,serve,bridge}.rs`, `web/src/addons/{bridge.ts,frame.tsx,kit.ts,phone-files.ts}`, `Page.tsx`, `web/piece.html`. Modify: `crates/server/src/{lib,listen,door,pages,auth,window}.rs`, `crates/app/src/{windows,running}.rs`, `crates/app/tests/{rules,tries}.rs`, `crates/server/tests/pages.rs`, `ci.yml`, `calls.ts`, `web/vite.config.ts`, `web/src/phone/`, the headers of stage 2's Task 6. Test: `crates/server/tests/addon_serve.rs`, `web/tests/addon-window.spec.ts`, `web/tests/phone/addon.spec.ts`. **Needs:** Tasks 2 and 4; 2 for the phone, 9b for tiles, 12a for the slots in a chat: what isn't there yet is left out.
+**Files:** Create: `crates/server/src/addons/{mod,serve,bridge}.rs`, `web/src/addons/{bridge.ts,frame.tsx,kit.ts}`, `Page.tsx`. Modify: `crates/server/src/{lib,listen,door,pages,auth,window}.rs`, `crates/app/src/{windows,running}.rs`, `crates/app/tests/{rules,tries}.rs`, `crates/server/tests/pages.rs`, `ci.yml`, `calls.ts`, `web/vite.config.ts`, `web/src/phone/`. Test: `crates/server/tests/addon_serve.rs`, `web/tests/addon-window.spec.ts`, `web/tests/phone/addon.spec.ts`. **Needs:** Tasks 2 and 4; 2 for the phone, 9b for tiles, 12a for the slots in a chat: what isn't there yet is left out.
 
 **Interfaces. Consumes:** `Ours`, `Shows`, `POLICY`, `useSlot`. **Produces:** `AddonServer`; `WindowOp::{AddonCall { addon: i64, request: AddonBridgeRequest }, AddonPort}` (`Option<u16>`); `AddonMessage`; `<AddonFrame addon slot entry context />`; `/kit/kit.css` and `/kit/kit.js`, made from `web/src/theme/` and `web/src/parts/`: buttons, lists, fields, empty, badge, as in the gallery; setting `addons.storage_mb`.
 
-- [ ] **Step 1: Write the failing tests:** `addon_listener_stays_off_when_no_window_addon_is_enabled`, and `POLICY` is then what it was; `addon_server_serves_only_verified_files_and_refuses_traversal` (a changed file, `..`, a link, another `Host`, a wrong `<word>`, `Sec-Fetch-Dest: document`: all the same 404; each answer has the headers of 1); `open_windows_load_again_when_the_first_piece_is_switched_on`, and one with unsaved words waits; `addon_frame_receives_theme_and_only_granted_api_data` (a new look within 200 ms, data after a reload); `all_window_slots_work_from_one_sample_addon`; `phone_renders_piece_when_phone_true_and_skips_when_false`; `a_piece_of_many_files_is_whole_on_the_phone` (a script, two styles, a font, a picture in a style and one that the script asks for); in the app `an_addon_frame_cant_reach_the_key_or_the_internet` and `an_addon_frame_cant_navigate_the_window`.
+- [ ] **Step 1: Write the failing tests:** `addon_listener_stays_off_when_no_window_addon_is_enabled`, and `POLICY` is then what it was; `addon_server_serves_only_verified_files_and_refuses_traversal` (a changed file, `..`, a link, another `Host`, a wrong `<word>`, `Sec-Fetch-Dest: document`: all the same 404; each answer has the headers of 1); `open_windows_load_again_when_the_first_piece_is_switched_on`, and one with unsaved words waits; `addon_frame_receives_theme_and_only_granted_api_data` (a new look within 200 ms, data after a reload); `all_window_slots_work_from_one_sample_addon`; `phone_shows_only_the_data_of_an_addon_and_runs_none_of_its_code`, and nothing with `"phone": false`; in the app `an_addon_frame_cant_reach_the_key_or_the_internet` and `an_addon_frame_cant_navigate_the_window`.
 - [ ] **Step 2: Run, implement as drawn, run,** the app's tries outside of a command sandbox. **Commit:** `git commit -m "server, app, web: show pieces of add-ons in a sealed frame"`
 
 *You can try:* a small add-on with a page, a badge, a command, a viewer and settings, in each look.
@@ -501,7 +510,7 @@ pub async fn fetch(grants: &GrantedRights, req: &AddonFetch) -> Result<AddonFetc
 
 **Interfaces. Produces:** `check_dir(dir: &Path) -> Vec<CheckLine>`; `Desk::try_piece(&self, addon: &Path, granted: &GrantedRights) -> Tried`; `Op::TryAddon { dir: PathBuf }`; `non addon new <slug> [--kind pack|window|worker|provider] [--dir PATH]`, `non addon check [PATH] [--files-only]`, `non addon pack [PATH] [--out FILE] [--entry]`; `WindowOp::{StartDevAddon { slug, dir: Option<PathBuf>, kind }, PreviewDevRights { slug, grant: Vec<AddonRight> }, InstallDevAddon { slug }}`.
 
-- [ ] **Step 1: Write the failing tests:** `non_addon_new_creates_valid_starter_for_each_kind`; `non_addon_check_catches_secrets_undeclared_hosts_bad_slots_and_unticked_crash`, each with file, line and what to do, also an `import` in a piece for the phone; `non_addon_pack_refuses_failed_check_and_prints_sha256_and_entry`; `make_me_an_addon_reloads_preview_on_file_save_and_holds_new_rights`, with a stand-in for the agent.
+- [ ] **Step 1: Write the failing tests:** `non_addon_new_creates_valid_starter_for_each_kind`; `non_addon_check_catches_secrets_undeclared_hosts_bad_slots_and_unticked_crash`, each with file, line and what to do; `non_addon_pack_refuses_failed_check_and_prints_sha256_and_entry`; `make_me_an_addon_reloads_preview_on_file_save_and_holds_new_rights`, with a stand-in for the agent.
 - [ ] **Step 2: Run, implement as drawn, run,** with `scripts/check-names.sh` over the starters. **Commit:** `git commit -m "non, server, web: let an agent build an add-on beside the chat"`
 
 *You can try:* say what you want, watch it, use it.
@@ -535,7 +544,7 @@ A file of a release is fetched from `github.com`. **One redirect is followed, an
 
 **Interfaces. Produces:** table `addon_lists(id, name, url, enabled, last_checked_at, etag, is_builtin, trashed_at)` (ours gets its address once the owner has made that repository); `WindowOp::{AddonLists, AddAddonList { url }, RemoveAddonList { id }, BrowseAddons { refresh: bool }, CheckAddonUpdates, ApplyAddonUpdate { id }, ShareAddonPreview { id }, ShareAddonPublish { id, repo, list_id }, WithdrawAddon { id, list_id }}`; `enum PublishStep { Release, Fork, Sync, Branch, PutFile, DeleteFile, PullRequest }`; settings `addons.updates`, `addons.list_check`, `addons.lists`.
 
-- [ ] **Step 1: Write the failing tests:** `browse_fetches_on_open_and_daily_only_if_turned_on`, marks what is new, and puts nothing in; `update_follows_owner_setting_and_holds_when_wants_grew`; `blocklist_turns_off_matching_addon_by_id_or_sha256`, and only the pane turns it on again; `other_lists_can_be_added_and_builtin_list_can_be_removed`; `open_in_nonlinear_deep_link_opens_browse_one_and_never_auto_installs` (an unknown list, a wrong link, a hundred links); `share_with_everybody_scans_secrets_shows_public_files_and_uses_stand_in_gh`, with exactly the commands above, stopped after each and begun again, and "Take it out again"; the four screens in all `looks`.
+- [ ] **Step 1: Write the failing tests:** `browse_fetches_on_open_and_daily_only_if_turned_on`, marks what is new, and puts nothing in; `update_follows_owner_setting_and_holds_when_wants_grew`; `blocklist_turns_off_matching_addon_by_id_or_sha256`, and only the pane turns it on again; `other_lists_can_be_added_and_builtin_list_can_be_removed`; `open_in_nonlinear_deep_link_opens_browse_one_and_never_auto_installs` (an unknown list, a wrong link, a hundred links); `share_with_everybody_scans_secrets_shows_public_files_and_uses_stand_in_gh`, with exactly the commands above, stopped after each and begun again, a second version, one after a closed proposal, and "Take it out again"; the four screens in all `looks`.
 - [ ] **Step 2: Run, implement as drawn, run,** with `scripts/check-addresses.sh`. **Commit:** `git commit -m "core, server, app, web: browse, update and share add-ons through a public list"`
 
 *You can try:* a list from a folder on this Mac: browse, put in, update, turn off, and a dry run of sharing.
@@ -560,5 +569,5 @@ A file of a release is fetched from `github.com`. **One redirect is followed, an
 
 ## What this plan leaves for later
 
-- Workers on the phone. Add-ons that change the rules of the core: claims, trash, backups, history. Makers whose repository belongs to an organization: the check goes by the person who proposes.
+- Workers and pages of add-ons on the phone. Add-ons that change the rules of the core: claims, trash, backups, history. Makers whose repository belongs to an organization: the check goes by the person who proposes.
 - Not planned at all: add-ons that cost money.
