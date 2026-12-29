@@ -295,8 +295,8 @@ BOARD_DO = [
 ]
 BOARD_KEYS = [
  ("New issue", ["C"], ""),
- ("Pick up or drop a card", ["Space"], ""),
- ("Move a picked-up card", ["←", "↑", "↓", "→"], ""),
+ ("Look at a card without opening it", ["Space"], ""),
+ ("Move a card", ["⌥", "←", "→"], ""),
  ("All shortcuts", ["?"], "GuideKeys.dc.html"),
 ]
 BOARD_RELATED = [
@@ -330,8 +330,8 @@ def board_panel_body(p, small=False):
             + f'<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px">'
             + cell("New issue", ["C"])
             + cell("Shortcuts", ["?"], "GuideKeys.dc.html")
-            + cell("Pick up", ["Space"])
-            + cell("Move", ["←", "↑", "↓", "→"])
+            + cell("Look at it", ["Space"])
+            + cell("Move", ["⌥", "←", "→"])
             + '</div>'
         )
     else:
