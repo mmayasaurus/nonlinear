@@ -24,6 +24,7 @@ import { useNow } from '../rooms/use-now.ts'
 import { atTime } from '../rooms/words.ts'
 import { No } from './no.tsx'
 import { OwnTime, readOwnTime, type OwnTimeValue } from './own-time.tsx'
+import { useRestsForNewWords } from './rests.ts'
 import { untilChoices, untilSaid, type Until } from './times.ts'
 import './there.css'
 
@@ -105,6 +106,9 @@ export function PauseNew({ start = 'all', isFixed = false, saving, onPause, onCl
   const lines = untilChoices(now)
   // While it is open the evening can come, and that line goes.
   const until = lines.find(({ id }) => id === chosen) ?? lines.find(({ id }) => id === 'evening' || id === 'morning')
+  // Then the same button means another time, and nobody has read that yet. An hour that goes on by a
+  // minute is still that hour.
+  const { begins, isStill } = useRestsForNewWords(lines.map((line) => line.id).join(' '))
   const choices = choicesOf(kind, can)
   // Where there is only one, that is it.
   const id = picked[kind] ?? (choices.length === 1 ? choices[0]?.id : undefined)
@@ -133,10 +137,10 @@ export function PauseNew({ start = 'all', isFixed = false, saving, onPause, onCl
             look="primary"
             icon="pause"
             off={off}
-            again
+            onPressStart={begins}
             isPending={isSaving}
             isDisabled={!isReady}
-            onPress={() => { if (isReady) onPause(whatIs(kind, id ?? ''), at) }}
+            onPress={() => { if (isReady && isStill()) onPause(whatIs(kind, id ?? ''), at) }}
           >
             {at === undefined || at === null ? 'Pause' : `Pause until ${untilSaid(at, now)}`}
           </Button>
