@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
+import { restKeys } from '../../parts/hanging.ts'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { ChatRow } from '../../wire/ChatRow.ts'
@@ -44,6 +45,13 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
   const [width, setWidth] = useState(0)
   /** The one that Tab leads to, if an arrow went to another one than `now`. */
   const [went, setWent] = useState<number | null>(null)
+  /** The tab that the person just asked to close here. */
+  const closing = useRef<number | null>(null)
+  /** The focused tab that just left the row without being closed here. */
+  const lost = useRef<{ chat: number; el: HTMLElement } | null>(null)
+  /** What stood in the row at the previous draw, so a gone tab knows its neighbor. */
+  const prev = useRef<{ tabs: readonly TabHere[]; here: readonly TabHere[] }>({ tabs: [], here: [] })
+
   useEffect(() => {
     if (!row.current) return
     const one = row.current
@@ -57,10 +65,38 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
   if (went !== null && focused === null) setWent(null)
   const { here, more } = split(tabs, now, width, focused)
   const stop = here.find(({ chat }) => chat.id === focused) ?? here.find(({ chat }) => chat.id === now) ?? here[0]
+
+  useLayoutEffect(() => {
+    const was = prev.current
+    prev.current = { tabs, here }
+    if (closing.current !== null && !here.some(({ chat }) => chat.id === closing.current)) closing.current = null
+    const gone = lost.current
+    lost.current = null
+    if (!gone || gone.el.isConnected) return
+    const has = document.activeElement
+    if (has && has !== document.body) return
+    restKeys()
+    const wasAt = was.here.findIndex(({ chat }) => chat.id === gone.chat)
+    const next = nextTab(was.tabs, gone.chat, here, wasAt < 0 ? 0 : wasAt)
+    const to = next !== undefined
+      ? row.current?.querySelector<HTMLElement>(`[data-tab="${String(next)}"]`)
+      : (row.current?.closest('.chats-head')?.querySelector<HTMLElement>('.button-primary') ?? row.current?.closest<HTMLElement>('main'))
+    to?.focus()
+    if (next !== undefined && to) {
+      queueMicrotask(() => {
+        if (to.isConnected && document.activeElement === to) setWent(next)
+      })
+    }
+  })
+
   const focusOn = (chat: number | undefined) => {
     if (chat === undefined) return
     setWent(chat)
     row.current?.querySelector<HTMLElement>(`[data-tab="${String(chat)}"]`)?.focus()
+  }
+  const close = (chat: number) => {
+    closing.current = chat
+    onClose(chat)
   }
   const onKeyDown = (event: KeyboardEvent, chat: number) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -71,7 +107,7 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
     else if (event.key === 'Delete' || event.key === 'Backspace') {
       // The focus goes to the tab beside it, before this one goes.
       focusOn((here[at + 1] ?? here[at - 1])?.chat.id)
-      onClose(chat)
+      close(chat)
     } else return
     event.preventDefault()
   }
@@ -80,43 +116,26 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
       <div ref={row} className="chat-tabs-row">
         {here.length > 0 && (
           <div role="tablist" aria-label="Open chats" aria-multiselectable="true">
-            {here.map(({ chat, runs, says: what, isShown, hasWindow }) => (
-              <div
-                key={chat.id}
-                role="tab"
-                aria-selected={isShown}
-                aria-current={chat.id === now || undefined}
-                aria-keyshortcuts="Delete"
-                tabIndex={chat === stop?.chat ? 0 : -1}
-                className="chat-tab"
-                data-tab={chat.id}
-                data-carried={chat.id === carried || undefined}
-                onFocus={() => { setWent(chat.id) }}
+            {here.map((one) => (
+              <Tab
+                key={one.chat.id}
+                tab={one}
+                isNow={one.chat.id === now}
+                isStop={one.chat === stop?.chat}
+                isCarried={one.chat.id === carried}
+                onFocus={() => {
+                  if (closing.current !== null && closing.current !== one.chat.id) closing.current = null
+                  setWent(one.chat.id)
+                }}
                 onBlur={() => { setWent(null) }}
-                onKeyDown={(event) => { onKeyDown(event, chat.id) }}
-                onPointerDown={(event) => { onHold(chat.id, event) }}
-                onMouseDown={(event) => { event.preventDefault() }}
-                onClick={() => { onPress(chat.id) }}
-              >
-                <Icon {...placeIcon(chat.place, runs)} size={16} />
-                <Title lines={1}>{chatName(chat)}</Title>
-                {hasWindow && <Icon name="window" size={14} color="mut" label="In a window of its own" />}
-                <Mark says={what} />
-                {/* Delete does the same, and "Arrange" has a line for it: a button in a tab is
-                    one that VoiceOver can't reach. */}
-                <span
-                  aria-hidden="true"
-                  className="chat-tab-close"
-                  data-takes-press
-                  onPointerDown={(event) => { event.stopPropagation() }}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    onClose(chat.id)
-                  }}
-                >
-                  <Icon name="close" size={12} />
-                </span>
-              </div>
+                onKeyDown={(event) => { onKeyDown(event, one.chat.id) }}
+                onHold={(event) => { onHold(one.chat.id, event) }}
+                onPress={() => { onPress(one.chat.id) }}
+                onClose={() => { close(one.chat.id) }}
+                onGone={(el) => {
+                  if (closing.current !== one.chat.id) lost.current = { chat: one.chat.id, el }
+                }}
+              />
             ))}
           </div>
         )}
@@ -141,6 +160,87 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
       </div>
     </div>
   )
+}
+
+interface TabProps {
+  tab: TabHere
+  isNow: boolean
+  isStop: boolean
+  isCarried: boolean
+  onFocus: () => void
+  onBlur: () => void
+  onKeyDown: (event: KeyboardEvent) => void
+  onHold: (event: PointerEvent) => void
+  onPress: () => void
+  onClose: () => void
+  onGone: (el: HTMLDivElement) => void
+}
+
+function Tab({ tab: { chat, runs, says: what, isShown, hasWindow }, isNow, isStop, isCarried, onFocus, onBlur, onKeyDown, onHold, onPress, onClose, onGone }: TabProps) {
+  const el = useRef<HTMLDivElement>(null)
+  const gone = useEffectEvent(onGone)
+  useLayoutEffect(() => {
+    const it = el.current
+    return () => {
+      if (it?.contains(document.activeElement)) gone(it)
+    }
+  }, [])
+  return (
+    <div
+      ref={el}
+      role="tab"
+      aria-selected={isShown}
+      aria-current={isNow || undefined}
+      aria-keyshortcuts="Delete"
+      tabIndex={isStop ? 0 : -1}
+      className="chat-tab"
+      data-tab={chat.id}
+      data-carried={isCarried || undefined}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      onKeyDown={onKeyDown}
+      onPointerDown={onHold}
+      onMouseDown={(event) => { event.preventDefault() }}
+      onClick={onPress}
+    >
+      <Icon {...placeIcon(chat.place, runs)} size={16} />
+      <Title lines={1}>{chatName(chat)}</Title>
+      {hasWindow && <Icon name="window" size={14} color="mut" label="In a window of its own" />}
+      <Mark says={what} />
+      {/* Delete does the same, and "Arrange" has a line for it: a button in a tab is
+          one that VoiceOver can't reach. */}
+      <span
+        aria-hidden="true"
+        className="chat-tab-close"
+        data-takes-press
+        onPointerDown={(event) => { event.stopPropagation() }}
+        onClick={(event) => {
+          event.stopPropagation()
+          onClose()
+        }}
+      >
+        <Icon name="close" size={12} />
+      </span>
+    </div>
+  )
+}
+
+/** Which tab gets the keyboard after `gone` left the row: the next one in order that stands in
+    the row now, else the nearest one before it, else whatever stands at its place. */
+export function nextTab(
+  was: readonly TabHere[],
+  gone: number,
+  here: readonly TabHere[],
+  wasAt: number,
+): number | undefined {
+  const inRow = new Set(here.map(({ chat }) => chat.id))
+  const i = was.findIndex(({ chat }) => chat.id === gone)
+  if (i !== -1) {
+    const order = [...was.slice(i + 1), ...was.slice(0, i).reverse()]
+    const found = order.find(({ chat }) => inRow.has(chat.id))
+    if (found) return found.chat.id
+  }
+  return (here[wasAt] ?? here.at(-1))?.chat.id
 }
 
 /** Those that have room, in their order. A tab with the focus stays as long as it has it; then

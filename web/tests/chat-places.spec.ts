@@ -823,6 +823,72 @@ test('a tab with the focus stays in an overflowing row until focus leaves it', a
   await expect(tab(page, LETTER)).toHaveCount(0)
 })
 
+test('when the focused tab’s chat goes to the trash, focus goes to the tab that stands there now or New chat and keys rest', async ({ page }) => {
+  await page.clock.install()
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/runs,second/letter')
+  await page.clock.pauseAt(Date.now() + 60_000)
+
+  // Middle tab goes to the trash: focus moves to the next tab, and action keys rest first.
+  await tab(page, SECOND).focus()
+  await expect(tab(page, SECOND)).toBeFocused()
+  await tell(page, 'gallery-chat-goes', '1')
+  await expect(tab(page, SECOND)).toHaveCount(0)
+  await expect(tab(page, LETTER)).toBeFocused()
+  await page.keyboard.press('Delete')
+  await page.clock.runFor(200)
+  await expect(tab(page, LETTER)).toBeVisible()
+  await expect(tab(page, LETTER)).toBeFocused()
+  await page.clock.runFor(500)
+
+  // Last tab goes to the trash: focus moves to the last remaining tab, and keys rest first.
+  await tell(page, 'gallery-chat-goes', '6')
+  await expect(tab(page, LETTER)).toHaveCount(0)
+  await expect(tab(page, RUNS)).toBeFocused()
+  await page.keyboard.press('Delete')
+  await page.clock.runFor(200)
+  await expect(tab(page, RUNS)).toBeVisible()
+  await expect(tab(page, RUNS)).toBeFocused()
+  await page.clock.runFor(500)
+
+  // Only remaining tab goes to the trash: focus moves to New chat, and keys rest first.
+  await tell(page, 'gallery-chat-goes', '5')
+  await expect(tab(page, RUNS)).toHaveCount(0)
+  const newChat = page.getByRole('button', { name: 'New chat', exact: true })
+  await expect(newChat).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(200)
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toHaveCount(0)
+  await page.clock.runFor(500)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toBeVisible()
+  expect(said).toEqual([])
+})
+
+test('closing a tab yourself moves focus right away without resting keys', async ({ page }) => {
+  await page.clock.install()
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/runs,second/letter')
+  await page.clock.pauseAt(Date.now() + 60_000)
+
+  await tab(page, SECOND).focus()
+  await page.keyboard.press('Delete')
+  await expect(tab(page, SECOND)).toHaveCount(0)
+  await expect(tab(page, LETTER)).toBeFocused()
+  // No wait before closing the next tab with Delete.
+  await page.keyboard.press('Delete')
+  await expect(tab(page, LETTER)).toHaveCount(0)
+  await expect(tab(page, RUNS)).toBeFocused()
+  // Closing the last tab yourself still focuses New chat without resting keys.
+  await page.keyboard.press('Delete')
+  await expect(tab(page, RUNS)).toHaveCount(0)
+  await page.clock.runFor(50)
+  await expect(page.getByRole('button', { name: 'New chat', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toBeVisible()
+  expect(said).toEqual([])
+})
+
 test('the line between two chats is dragged, and moved by the arrow keys in steps of 5 percent', async ({ page }) => {
   await page.setViewportSize(BIG)
   const said = await open(page, 'many/runs,second+letter')
@@ -1166,6 +1232,55 @@ test('the keyboard stays somewhere when another window takes away the line that 
   await putAway(SECOND)
   await expect(one.getByRole('separator')).toHaveCount(0)
   await expect(line(one, RUNS)).toBeFocused()
+})
+
+test('when another window closes the focused tab, focus moves to the next or last tab or New chat and keys rest', async ({ page }) => {
+  await page.clock.install()
+  await page.setViewportSize({ width: 1_300, height: 1_500 })
+  const said = await open(page, 'two/runs,second/letter')
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const [one, other] = [page.getByRole('main', { name: 'Window 1' }), page.getByRole('main', { name: 'Window 2' })]
+  const closeInOther = (name: string) =>
+    tab(other, name).locator('.chat-tab-close').evaluate((button: HTMLElement) => { button.click() })
+
+  // Middle tab closed by the other window: focus moves to the next tab, and keys rest first.
+  await tab(one, SECOND).focus()
+  await expect(tab(one, SECOND)).toBeFocused()
+  await closeInOther(SECOND)
+  await expect(tab(one, SECOND)).toHaveCount(0)
+  await expect(tab(one, LETTER)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(200)
+  await expect(chat(one, LETTER)).toHaveCount(0)
+  await expect(tab(one, LETTER)).toBeFocused()
+  await page.clock.runFor(500)
+  await page.keyboard.press('Enter')
+  await expect(chat(one, LETTER)).toBeVisible()
+
+  // Last tab closed by the other window: focus moves to the last remaining tab, and keys rest first.
+  await tab(one, LETTER).focus()
+  await expect(tab(one, LETTER)).toBeFocused()
+  await closeInOther(LETTER)
+  await expect(tab(one, LETTER)).toHaveCount(0)
+  await expect(tab(one, RUNS)).toBeFocused()
+  await page.keyboard.press('Delete')
+  await page.clock.runFor(200)
+  await expect(tab(one, RUNS)).toBeVisible()
+  await expect(tab(one, RUNS)).toBeFocused()
+  await page.clock.runFor(500)
+
+  // Only remaining tab closed by the other window: focus moves to this window’s New chat button, and keys rest first.
+  await closeInOther(RUNS)
+  await expect(tab(one, RUNS)).toHaveCount(0)
+  const newChat = one.getByRole('button', { name: 'New chat', exact: true })
+  await expect(newChat).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(200)
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toHaveCount(0)
+  await page.clock.runFor(500)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toBeVisible()
+  expect(said).toEqual([])
 })
 
 test('a chat in a window of its own stands there only', async ({ page }) => {
