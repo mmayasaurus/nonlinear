@@ -34,7 +34,7 @@ fn shown(words: &[&str]) -> String {
 fn text_of(words: &[&str]) -> (String, String, bool) {
     let read = reads(words);
     let (id, text) = match read.cli.command {
-        Command::Comment { id, text }
+        Command::Comment { id, text, .. }
         | Command::Resolve { id, text }
         | Command::Done { id, text } => (id, text),
         Command::Unclaim { id, reason } => (id, reason),
@@ -131,6 +131,8 @@ fn a_word_that_could_be_an_option_is_never_guessed() {
             assert_eq!(text, expected.trim_start_matches("-- "));
         }
     }
+    let why = wrong(&["comment", "TST-1", "--outside", "words"]);
+    assert!(why.contains("--outside"), "{why}");
     let why = wrong(&["stuck", "TST-1", "--clear", "now"]);
     assert!(why.contains("--clear"), "{why}");
     wrong(&["stuck", "TST-1", "now", "--clear"]);

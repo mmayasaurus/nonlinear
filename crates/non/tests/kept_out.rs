@@ -307,6 +307,26 @@ fn an_agent_inside_non_run_reads_that_it_can_be_either_way_round() {
     );
 }
 
+#[test]
+fn a_start_after_a_quiet_claim_lists_only_work_still_held() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue_with(json!({"title":"Old report","outside":true}));
+    a.does(&["claim", &id]);
+    later(&a, &["expires_at"], 121);
+    assert_eq!(who_has(&a, &id), Value::Null);
+    let session = codex("run-1");
+    let text = hook(&a, session, &session.starts(&a.folder, "startup")).unwrap();
+    assert!(text.contains("You have no issue."), "{text}");
+    assert!(!text.contains("Old report"), "{text}");
+    let said = a.does(&["comment", "--outside", &id, "More"]);
+    assert!(
+        said.contains(&format!("Your claim on {id} ended")),
+        "{said}"
+    );
+    assert!(said.contains("claim it again"), "{said}");
+}
+
 /// An agent whose commands name no run starts a helper that has hooks and isn't Claude
 /// Code. Nothing tells the helper from the agent, so the helper has the place, and its end
 /// is taken for the agent's. The agent works on, and half an hour later its claim is gone.
