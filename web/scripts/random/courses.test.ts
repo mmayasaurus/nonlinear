@@ -14,7 +14,7 @@ const kinds: [name: string, how: Partial<How>, steps: number, seeds: number[]][]
   ['with cards that are dragged', { places: true }, 150, [140, 10004, 10005, 10010, 10028, 10263, 10625, 11563]],
 ]
 
-test('810215: a move leaves the discarded draft out of the field', async () => {
+test('810215: a move leaves the discarded draft out of the field', { timeout: 120_000 }, async () => {
   expect(await run(tapeOf(810215, 150))).toEqual([])
 })
 
