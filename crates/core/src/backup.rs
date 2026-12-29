@@ -478,12 +478,6 @@ impl Store {
         self.let_go_in(BackupFolder::Second, top, known, meddle)
     }
 
-    /// Makes the first copy and tells what came of it. Gives it back with its
-    /// number, which is higher than that of any earlier one.
-    ///
-    /// Both while no other backup may, so that what is told last is about the
-    /// last one. Telling waits for the store's writer. Nobody who has that waits
-    /// for this lock, so it can't take for ever.
     /// Notes a damaged file so the next backup reads it whole regardless of its turn.
     pub(crate) fn note_doubted(&self, sha: &str) {
         lock(&self.running.doubted).insert(sha.to_owned());
@@ -524,6 +518,12 @@ impl Store {
         let _ = self.without_history(|tx| forget_doubted(tx, checked));
     }
 
+    /// Makes the first copy and tells what came of it. Gives it back with its
+    /// number, which is higher than that of any earlier one.
+    ///
+    /// Both while no other backup may, so that what is told last is about the
+    /// last one. Telling waits for the store's writer. Nobody who has that waits
+    /// for this lock, so it can't take for ever.
     fn first_step(&self, now: Ms, written: &dyn Fn(&Path)) -> Result<(Made, u64), CoreError> {
         let mut made = match self.first_copy(now, written) {
             Ok(made) => made,
