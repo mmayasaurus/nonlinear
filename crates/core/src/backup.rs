@@ -610,14 +610,13 @@ impl Store {
             return Ok(());
         }
         if let Second::Copied(made) = &second {
+            // First of all, and in one change. If Nonlinear is stopped after that, the next
+            // start knows that the copy is there. A partial copy keeps the mark until its
+            // notice is saved.
+            let finished = number.is_none() && made.missing.is_empty();
             if self.may_go_on() {
-                let read_parts = made.read_parts.clone();
-                let _ = self.without_history(|tx| {
-                    if kept_choice(tx.conn)? == choice.kept {
-                        ReadParts::record(tx, true, &read_parts, now)?;
-                    }
-                    Ok(())
-                });
+                let _ =
+                    self.note_second_copy(&choice, made.snapshot.at, finished, &made.read_parts);
             }
             if !first.missing.is_empty() {
                 // A failed copy can reveal damage even when the length was right.
@@ -625,11 +624,6 @@ impl Store {
                     .mend
                     .extend(first.missing.difference(&made.missing).cloned());
                 self.mend_files(first, top, true);
-            }
-            // A partial copy keeps the mark until its notice is saved.
-            let finished = number.is_none() && made.missing.is_empty();
-            if self.may_go_on() {
-                let _ = self.note_second_copy(&choice, made.snapshot.at, finished);
             }
         }
         if let Some(place) = &place {
@@ -665,6 +659,7 @@ impl Store {
         choice: &Choice,
         at: Ms,
         finished: bool,
+        read_parts: &[u8],
     ) -> Result<(), CoreError> {
         self.without_history(|tx| {
             if finished {
@@ -679,7 +674,7 @@ impl Store {
                  WHERE CAST(settings.value AS INTEGER) < CAST(excluded.value AS INTEGER)",
                 params![SECOND_COPIED, at.to_string()],
             )?;
-            Ok(())
+            ReadParts::record(tx, true, read_parts, tx.now)
         })
     }
 

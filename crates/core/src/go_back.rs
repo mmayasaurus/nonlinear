@@ -658,7 +658,7 @@ impl Store {
             && let Ok(choice) = self.second_choice()
             && choice.folder.as_ref() == Some(&second.own)
         {
-            opened.note_second_copy(&choice, at, false)?;
+            opened.note_second_copy(&choice, at, false, &[])?;
         }
         opened.start_worked()?;
         opened.fold_in_the_log()?;
