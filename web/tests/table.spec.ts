@@ -1577,9 +1577,13 @@ test('a field with choices is made with the keys alone, and it is a column at on
   await page.keyboard.press('ArrowUp')
   await page.keyboard.press('Enter')
   await expect.poll(() => named(page)).toEqual(['Big', 'Small'])
-  await add.focus()
-  await page.keyboard.press('Enter')
-  await expect(dialog(page)).toHaveCount(0)
+  // React Aria gives the focus to the list once more, a twentieth of a second after the move. No hand
+  // is at the button by then, but a test is.
+  await expect(async () => {
+    await add.focus()
+    await page.keyboard.press('Enter')
+    await expect(dialog(page)).toHaveCount(0, { timeout: 500 })
+  }).toPass()
   await expect(heading(page, 'Size')).toHaveCount(1)
   await cell(page, 'TST-14', 'own 4').click()
   await expect(menu(page).getByRole('menuitemradio')).toHaveText([/^Big/, /^Small/])
