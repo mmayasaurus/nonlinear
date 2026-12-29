@@ -7,6 +7,7 @@
 #[cfg(test)]
 #[path = "carry_tests.rs"]
 mod carry_tests;
+mod line;
 mod over_http;
 mod pace;
 mod used;
@@ -19,7 +20,7 @@ use std::time::Duration;
 
 use nonlinear_wire::Ms;
 use nonlinear_wire::carry::{
-    About, DoorKey, Down, Frame, Frames, Mark, PlaceId, PlaceNow, Taken, Up,
+    About, AtDoor, DoorKey, Down, Frame, Frames, Mark, News, PlaceId, PlaceNow, Say, Taken, Up,
 };
 use tokio::sync::{Semaphore, oneshot};
 
@@ -30,11 +31,13 @@ pub use used::Used;
 /// What a home needs from a carrier, and a Nonlinear that takes part. Each call can be made
 /// again when its answer got lost.
 pub trait Carrier: Send + Sync {
+    /// The keys go in the first message, once the other side has answered the upgrade.
+    fn line(&self, doors: &[AtDoor], origin: Option<&str>) -> Result<Box<dyn Line>, CarryError>;
     fn about(&self, key: &DoorKey) -> Result<About, CarryError>;
     /// Opens a place, or makes one that is there exactly like this.
     fn place(&self, home: &DoorKey, place: &PlaceId, as_it_is: &PlaceNow)
     -> Result<(), CarryError>;
-    /// Closes a place. All that it still gives is this last frame.
+    /// Keep the first closing frame. With `None`, remove even a closed place.
     fn empty(
         &self,
         home: &DoorKey,
@@ -50,6 +53,15 @@ pub trait Carrier: Send + Sync {
         how: &Asking,
     ) -> Result<Frames, CarryError>;
     fn put(&self, key: &DoorKey, place: &PlaceId, frame: &Frame) -> Result<Taken, CarryError>;
+}
+
+/// Like the other carrier calls these run off the async workers. A quiet line
+/// returns None. An ended one gives an error, so the caller can catch up by mark.
+pub trait Line: Send {
+    /// Call from another thread to interrupt even a blocked send or receive.
+    fn ender(&self) -> Arc<dyn Fn() + Send + Sync>;
+    fn send(&mut self, what: &Say, frame: Option<&Frame>) -> Result<(), CarryError>;
+    fn receive(&mut self, wait: Duration) -> Result<Option<(News, Vec<Frame>)>, CarryError>;
 }
 
 /// How somebody at a door asks.
@@ -116,6 +128,7 @@ pub struct Reached {
     carrier: Arc<dyn Carrier>,
     short: Calls,
     long: Calls,
+    lines: Calls,
 }
 
 impl Reached {
@@ -124,6 +137,7 @@ impl Reached {
             carrier,
             short: Calls::new(),
             long: Calls::new(),
+            lines: Calls::new(),
         }
     }
 
@@ -133,6 +147,14 @@ impl Reached {
         what: impl FnOnce(&dyn Carrier) -> Result<T, CarryError> + Send + 'static,
     ) -> Result<T, CarryError> {
         self.short.ask(&self.carrier, what).await
+    }
+
+    /// Keep the line on its own thread so it cannot hold up either kind of call.
+    pub async fn line<T: Send + 'static>(
+        &self,
+        what: impl FnOnce(&dyn Carrier) -> Result<T, CarryError> + Send + 'static,
+    ) -> Result<T, CarryError> {
+        self.lines.ask(&self.carrier, what).await
     }
 
     /// A long wait never holds up a short call.
