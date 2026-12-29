@@ -796,3 +796,23 @@ fn a_slow_reader_has_ten_minutes_for_each_step_and_the_page_says_so() {
     let page = std::fs::read_to_string(page).unwrap();
     assert!(page.contains("\n| `CARRIER_ANSWER` | 600 |"));
 }
+
+/// With a body, hyper may already hold what comes after it. Then it reads no more, and only the
+/// write that is stuck can notice that the place was taken away.
+#[test]
+fn an_unread_file_gives_way_also_if_more_came_with_its_body() {
+    let ours = with_big_file(|s| {
+        s.answer = None;
+        s.patience = None;
+        s.strangers = Some(3);
+    });
+    let mut unread = plain(&ours);
+    unread
+        .write_all(
+            b"GET /big.js HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\n\r\naGET / HTTP/1.1\r\n",
+        )
+        .unwrap();
+    assert!(head(&mut unread).0.starts_with("http/1.1 200 ok"));
+    let _others: Vec<_> = (0..3).map(|_| connect(&ours)).collect();
+    assert!(ends_unread(&mut unread));
+}

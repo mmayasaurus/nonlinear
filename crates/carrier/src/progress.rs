@@ -241,8 +241,8 @@ impl Stream {
         *self.progress.turn.borrow()
     }
 
-    /// Whether a request may go on. Hyper doesn't always read, and it doesn't always write, so
-    /// this is asked each time it does anything. A line looks after itself.
+    /// Whether a request may go on. Asked at each read and each write, because hyper doesn't
+    /// always do both. A line looks after itself.
     fn may_go_on(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
         let guest = &self.progress.guest;
         guest.waker.register(cx.waker());
@@ -439,6 +439,7 @@ impl AsyncWrite for Stream {
         cx: &mut Context<'_>,
         bufs: &[IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
+        // Hyper reads no more if it already holds what comes after a body.
         if !self.is_line() {
             self.may_go_on(cx)?;
         }
@@ -446,9 +447,6 @@ impl AsyncWrite for Stream {
         self.has_sent(cx, result)
     }
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        if !self.is_line() {
-            self.may_go_on(cx)?;
-        }
         ready!(Pin::new(&mut self.tcp).poll_flush(cx))?;
         // Hyper passes this on only when nothing is left to write, and our answers are in one
         // piece. So the answer has gone out whole, and the time for the next request begins.
