@@ -301,7 +301,7 @@ Task 1 is one builder for a few days, and nobody else touches `parts/`, `prefs.r
 
 ### Task 1: One table for all settings, easy first, and the little "i"
 
-*(The guide, 2026-12-29: this task goes first, and [the guide](2026-12-29-the-guide.md) waits for it. Its articles name a setting by its `id` and take its name, its sentence and its page from this table, and a word from `web/src/words/about.ts`. So an `id` and a word stay for ever, and `GONE` says what an old one is called now. The guide's Task 2 adds a mark to that list, "used in the guide only", and such a word needs no "i" on a page. The "i" keeps its one sentence. How to do something is the article's.)*
+*(The guide, 2026-12-29: this task goes first, and [the guide](2026-12-29-the-guide.md) waits for it. Its articles name a setting by its `id` and take its name, its sentence and its page from this table, and a word from `web/src/words/about.ts`. So an `id` and a word stay for ever. `GONE` says what an old `id` is called now. In `about.ts` a word that is called something else now keeps the old one in `was: string[]`, and `no_word_disappears` compares with the list of the last version, as the test for `GONE` does. The guide's Task 2 adds a mark to that list, "used in the guide only", and such a word needs no "i" on a page. The "i" keeps its one sentence. How to do something is the article's.)*
 
 **Waits for:** 1b's Tasks 9 to 18b, because it changes pages that are being built. **Has to be in before** 1b's Task 20: from then on names of settings are in a real database.
 
@@ -535,7 +535,7 @@ the_workflow_has_no_secret              # reads release.yml: only contents: read
 
 ### Task 5: New versions
 
-*(The guide, 2026-12-29: as drawn in `GuideNew`, each line of "What is new" leads to an article of [the guide](2026-12-29-the-guide.md) by its ID, and its head to the book in Docs. The articles come with each version, so they always fit the one that runs.)*
+*(The guide, 2026-12-29: as drawn in `GuideNew`, each line of "What is new" leads to an article of [the guide](2026-12-29-the-guide.md) by its ID, and its head to the book in Docs. In the signed `news` a line ends with `[Read more](guide:claims)`, the form that the articles have for a link, and the script that writes the news from the notes refuses an ID that no article of this version has. A line without one, or with one that this Mac doesn't know, is shown as plain words. The same holds for the head as long as Docs isn't built. The articles come with each version, so they always fit the one that runs.)*
 
 **Waits for:** Task 4, which has made the second key and signed a file for updates with it, and 1b's going back to a backup.
 
