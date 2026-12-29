@@ -99,6 +99,7 @@ fn ask(places: &mut Vec<DraftPlace>, place: DraftPlace) {
 }
 
 struct DraftPlace {
+    parts: [Vec<usize>; 2],
     node: Option<usize>,
     was: Option<String>,
     first: Option<String>,
@@ -134,6 +135,7 @@ impl<'a, 't> Work<'a, 't> {
                 was: spoken(&self.sides.base, &clash.base),
                 first: spoken(&self.sides.first, &first),
                 second: spoken(&self.sides.second, &second),
+                parts: [first, second],
             });
         }
         let of_second = self.do_changes(&mut chain, left_out, &mut places);
@@ -196,6 +198,7 @@ impl<'a, 't> Work<'a, 't> {
                     was: spoken(sides[0], base.as_slice()),
                     first: spoken(sides[1], first.as_slice()),
                     second: spoken(sides[2], second.as_slice()),
+                    parts: [first, second].map(|part| part.into_iter().collect()),
                 });
             }
         }
@@ -325,6 +328,7 @@ impl<'a, 't> Work<'a, 't> {
                             was: spoken(&self.sides.base, &change.was),
                             first: spoken(&self.sides.first, &first),
                             second: spoken(&self.sides.second, &change.now),
+                            parts: [first, change.now.clone()],
                         },
                     );
                 }
@@ -463,6 +467,13 @@ impl<'a, 't> Work<'a, 't> {
                                     first: other
                                         .map(|at| chain.nodes[at].words.clone().into_owned()),
                                     second: Some(part.words.to_owned()),
+                                    parts: [
+                                        other
+                                            .and_then(|at| chain.nodes[at].first)
+                                            .into_iter()
+                                            .collect(),
+                                        vec![now],
+                                    ],
                                 },
                             );
                             continue;
@@ -973,6 +984,7 @@ impl Draft<'_> {
                     was: place.was.clone(),
                     first: place.first.clone(),
                     second: place.second.clone(),
+                    parts: place.parts.clone(),
                 })
                 .collect(),
             second: self

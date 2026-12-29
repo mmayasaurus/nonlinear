@@ -871,7 +871,7 @@ fn two_that_change_places_arent_taken_for_each_other() {
 }
 
 /// The second one's ticked box at the top can be the one that was at the end, or another one. The
-/// first one ticked the one at the end. So somebody has to look, and both boxes are there.
+/// first one ticked the one at the end. Show both versions without adding a third copy.
 #[test]
 fn a_short_box_that_is_ticked_elsewhere_is_asked_about() {
     let long = "- [ ] close the windows\n";
@@ -879,11 +879,17 @@ fn a_short_box_that_is_ticked_elsewhere_is_asked_about() {
     let base = format!("{long}{boxes}- [ ] done\n");
     let first = format!("{long}{boxes}- [x] done\n");
     let second = format!("{long}- [x] done\n{boxes}");
+    let draft = super::join::proposal(&base, &first, &second);
+    assert_eq!(draft.text.matches("- [x] done").count(), 2);
     let joined = join(&base, &first, &second);
-    assert_eq!(joined.text.matches("- [x] done").count(), 2, "{joined:?}");
-    assert_eq!(joined.places.len(), 1, "{joined:?}");
+    assert_eq!(joined.text, first);
+    assert_eq!(joined.places.len(), 1);
+    let place = &joined.places[0];
+    assert_eq!(place.first.as_deref(), Some(first[long.len()..].trim()));
+    assert_eq!(place.second.as_deref(), Some(second[long.len()..].trim()));
     let joined = join(&base, &second, &first);
-    assert_eq!(joined.places.len(), 1, "{joined:?}");
+    assert_eq!(joined.text, second);
+    assert_eq!(joined.places.len(), 1);
 }
 
 /// The second one moved a short line and wrote something else where it stood. Nobody else
@@ -1991,10 +1997,13 @@ fn one_ticks_while_the_other_rewords() {
     let text = ticked.replace("door", "window");
     joins(long, &ticked, &reworded, &text);
     joins(long, &reworded, &ticked, &text);
-    // Both changed the words, and one of them ticked it: the words are a place, the tick isn't.
+    // Both changed the words. The draft gave the first label a tick
+    // nobody gave it. Show each writer's own words and tick together.
+    let draft = super::join::proposal(base, "- [ ] one 1\n", "- [x] one 2\n");
+    assert_eq!(draft.text, "- [x] one 1\n");
     asks(
         [base, "- [ ] one 1\n", "- [x] one 2\n"],
-        "- [x] one 1\n",
+        "- [ ] one 1\n",
         [
             Some("- [ ] one two"),
             Some("- [ ] one 1"),
@@ -2180,6 +2189,7 @@ fn a_failed_check_keeps_the_second_text_whole() {
     assert_eq!(
         joined.places,
         [Place {
+            parts: [vec![0, 1], vec![0, 1]],
             piece: Some(0),
             was: Some(base.to_owned()),
             first: Some(first.to_owned()),
@@ -3373,5 +3383,158 @@ fn a_change_to_the_same_checked_point_still_needs_a_choice() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn code_in_a_question_cannot_account_for_a_moved_tick() {
+    let base = "# A\n- [x] deploy the app\n\n# B\nNote:\n\n    - [ ] code\n";
+    let a = "# A\n- [ ] deploy the app\n\n# B\nNote:\n\n    - [ ] code a\n";
+    let b = "# A\n\n# B\n- [x] deploy the app\n\nNote:\n\n    - [x] deploy the app\n";
+    for joined in [join(base, a, b), join(base, b, a)] {
+        assert!(
+            joined.places.iter().any(|p| [&p.first, &p.second]
+                .into_iter()
+                .flatten()
+                .any(|text| text.lines().any(|line| line == "- [x] deploy the app"))),
+            "{joined:?}"
+        );
+    }
+}
+
+#[test]
+fn shared_removals_count_once() {
+    let base = "# A\n- [x] deploy\n- [x] deploy\n\n# B\n- [ ] test\n";
+    let mut failed = Vec::new();
+    for edit in ["- [ ] deploy\n", ""] {
+        let a = base.replacen("- [x] deploy\n", edit, 1);
+        let b = a.replace("[ ] test", "[x] test");
+        for joined in [join(base, &a, &b), join(base, &b, &a)] {
+            if joined.text != b || !joined.places.is_empty() {
+                failed.push(joined);
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+#[test]
+fn two_identical_ticks_under_different_headings() {
+    let base = "# A\n- [ ] review\n\n# Middle\nText.\n\n# B\n- [x] review\n- [ ] other\n";
+    let b = base
+        .replacen("[ ] review", "[x] review", 1)
+        .replace("Text.", "Text edited.");
+    let mut failed = Vec::new();
+    for edit in ["- [ ] rewrite\n", ""] {
+        let a = base.replacen("- [ ] review\n", edit, 1);
+        for joined in [join(base, &a, &b), join(base, &b, &a)] {
+            if !joined.text.contains("Text edited.")
+                || joined.places.len() != 1
+                || joined.places[0]
+                    .was
+                    .as_deref()
+                    .is_none_or(|was| was.contains("Middle"))
+            {
+                failed.push(joined);
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+#[test]
+fn one_question_for_all_parts_inside_the_stretch() {
+    let base = "# Keep\n- [ ] alpha item\n- [ ] beta item\n- [ ] check the server\n\n# End\nEnd paragraph.\n";
+    let a = "# Keep\n- [x] check the server\n\n# End\nEnd paragraph.\n";
+    let b = "# Keep\n- [ ] one new thing\n- [ ] two new things\n- [ ] three new things\n- [ ] check the production server\n- [ ] extra task\n\n# End\nEnd paragraph.\n";
+    for joined in [join(base, a, b), join(base, b, a)] {
+        let [place] = joined.places.as_slice() else {
+            panic!("{joined:?}")
+        };
+        assert!(
+            !place.was.as_deref().unwrap().contains("# End"),
+            "{joined:?}"
+        );
+        assert!(
+            [&place.first, &place.second]
+                .into_iter()
+                .flatten()
+                .any(|s| s.contains("one new thing")
+                    && s.contains("three new things")
+                    && s.contains("extra task")),
+            "{joined:?}"
+        );
+    }
+}
+
+#[test]
+fn a_deep_box_beside_a_paragraph_stays_a_box() {
+    let base = "# Intro\n\nFirst sentence here.\n\n- p\n  - c\n    - [ ] deep nested task\n\nOld paragraph text.\n\n# End\n\nLast sentence here.\n";
+    let a = "# Intro\n\nFirst sentence here.\n\n- p\n  - c\n    - [ ] completely different work\n\n# End\n\nLast sentence edited.\n";
+    let b = "# Intro\n\nFirst sentence edited.\n\n- p\n  - c\n    - [x] deep nested task\n\nNew paragraph text.\n\n# End\n\nLast sentence here.\n";
+    for joined in [join(base, a, b), join(base, b, a)] {
+        assert!(
+            joined.text.contains("First sentence edited.")
+                && joined.text.contains("Last sentence edited."),
+            "{joined:?}"
+        );
+        assert_eq!(joined.places.len(), 1);
+    }
+}
+
+#[test]
+fn small_comparisons_can_find_the_last_box_of_a_long_list() {
+    let mut lines = String::new();
+    for (task, n) in [
+        ("check alpha beta", 17),
+        ("the gamma delta", 17),
+        ("server epsilon zeta", 17),
+        ("task", 14),
+    ] {
+        for i in 0..n {
+            lines += &format!("- [ ] {task} {i}\n");
+        }
+    }
+    let base = format!("{lines}- [ ] check the server special\n");
+    let a = format!("{lines}- [ ] check the server\n- [ ] read special notes\n");
+    let b = format!("{lines}- [ ] check the server\n- [ ] write special notes\n");
+    for joined in [join(&base, &a, &b), join(&base, &b, &a)] {
+        assert!(
+            joined.places.is_empty()
+                && joined.text.contains("write special notes")
+                && joined.text.contains("read special notes"),
+            "{joined:?}"
+        );
+    }
+}
+
+#[test]
+fn a_box_followed_by_a_line_break_keeps_its_label() {
+    let page = Side::of("- [ ]\nbuy milk");
+    let part = &page.parts[0];
+    assert!(
+        matches!(
+            part.kind,
+            PieceKind::Item {
+                tick: Some(false),
+                ..
+            }
+        ),
+        "{part:?}"
+    );
+    assert_eq!(super::places::words(part), "buy milk");
+}
+
+#[test]
+fn a_heading_only_one_wrote_does_not_hide_the_other_answer() {
+    let base = "- [ ] read the report\n";
+    let first = "## Today\n";
+    let second = "- [x] read the report again\n";
+    for (a, b) in [(first, second), (second, first)] {
+        asks(
+            [base, a, b],
+            a,
+            [Some(base.trim()), Some(a.trim()), Some(b.trim())],
+        );
     }
 }

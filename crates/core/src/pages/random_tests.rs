@@ -1563,16 +1563,19 @@ fn points_agree([base, first, second]: [&str; 3], joined: &Joined) -> bool {
         let [was, x, y, here] =
             [&old, &a, &b, &now].map(|map| map.get(&key).copied().unwrap_or_default());
         let (_, word) = key;
-        let added = |count: usize| count.saturating_sub(was.0);
-        let most = x.0.max(y.0) + added(x.0.min(y.0));
-        let ticks = (x.1 + y.1).saturating_sub(was.1);
+        let (few, most) = super::places::bounds(was.0, x.0, y.0);
+        let (on, ticks) = super::places::bounds(was.1, x.1, y.1);
         let asked = named(0, word, false) + named(1, word, false);
-        if here.0 > x.0 + y.0 || here.0 > most + asked || here.1 > ticks + asked {
+        if here.0 > x.0 + y.0 - was.0.min(x.0).min(y.0)
+            || here.1 > x.1 + y.1 - was.1.min(x.1).min(y.1)
+            || here.0 > most + asked
+            || here.1 > ticks + asked
+        {
             return false;
         }
         for (i, (side, other)) in [(x, y), (y, x)].into_iter().enumerate() {
-            if side.1 > here.1 + was.1.saturating_sub(other.1) + named(i, word, true)
-                || side.0 > here.0 + was.0.saturating_sub(other.0) + named(i, word, false)
+            if on.min(side.1) > here.1 + named(i, word, true)
+                || few.min(side.0) > here.0 + named(i, word, false)
             {
                 return false;
             }
@@ -1707,6 +1710,7 @@ fn the_oracle_needs_a_question_about_the_tick_that_came_back() {
     let joined = Joined {
         text: edit.to_owned(),
         places: vec![super::join::Place {
+            parts: Default::default(),
             piece: None,
             was: None,
             first: None,
@@ -1777,4 +1781,40 @@ fn counts_distinguish_unchanged_points_and_ticks_from_edits() {
             assert!(!points_agree(inputs, &joined), "{inputs:?} -> {text:?}");
         }
     }
+}
+
+#[test]
+fn named_copy_cannot_excuse_doubling_and_a_deletion_stays_deleted() {
+    let line = "- [ ] deploy\n";
+    let twice = line.repeat(2);
+    let mut failed = vec![];
+    for (a, b, now) in [
+        ("", line, line),
+        (line, "", line),
+        (line, line, twice.as_str()),
+    ] {
+        let mut joined = Joined {
+            text: now.into(),
+            places: vec![],
+            second: vec![],
+        };
+        if now == twice {
+            joined.places.push(super::join::Place {
+                parts: [vec![0], vec![]],
+                was: Some(line.trim().into()),
+                first: Some(line.trim().into()),
+                second: None,
+                piece: Some(0),
+            });
+        }
+        let pages = [line, a, b, now].map(super::compare::Side::of);
+        let passes = [
+            super::places::unanswered(pages.each_ref(), &joined.places).is_empty(),
+            points_agree([line, a, b], &joined),
+        ];
+        if passes != [false, false] {
+            failed.push((a, b, now, passes));
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
 }

@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use super::compare::{Part, Side, label, plain_ends, same_box, says, says_enough, tick};
+use super::compare::{Part, Side, label, same_box, says, says_enough, tick};
 use super::join::{Joined, LONG};
 use super::pieces::PieceKind;
 use super::words::words_of;
@@ -174,11 +174,7 @@ impl<'s, 't> Four<'s, 't> {
                 wrong.extend(at[FIRST].iter().map(|&at| Wrong::OfFirst(at)));
             }
             // What one of them took out or wrote anew is gone. At a place it can still be there.
-            let most = if first <= base && second <= base {
-                first.min(second)
-            } else {
-                both
-            };
+            let (_, most) = super::places::bounds(base, first, second);
             if base + first + second > 0 && now > most + named.first[key] {
                 wrong.extend(at[NOW].iter().map(|&at| Wrong::There(at)));
             }
@@ -217,12 +213,8 @@ impl<'s, 't> Four<'s, 't> {
         let settled: HashMap<_, _> = joined
             .places
             .iter()
-            .filter_map(|p| {
-                Some((
-                    p.was.as_deref()?,
-                    (p.first.as_deref()?, p.second.as_deref()?),
-                ))
-            })
+            .filter(|p| p.first.is_some() && p.second.is_some())
+            .filter_map(|p| Some((p.was.as_deref()?, &p.parts)))
             .collect();
         let mut doubts = HashMap::<_, Vec<_>>::new();
         for (word, positions) in self.points() {
@@ -254,10 +246,10 @@ impl<'s, 't> Four<'s, 't> {
         }
         for was in parts {
             let old = &self.sides[BASE].parts[was];
-            if let Some(&(a, b)) = settled.get(old.words) {
-                for words in [a, b] {
-                    let text = super::compare::question(words);
-                    if let [part] = Side::of(&text).parts.as_slice()
+            if let Some(sources) = settled.get(old.words) {
+                for (parts, side) in sources.iter().zip([FIRST, SECOND]) {
+                    if let [at] = parts.as_slice()
+                        && let part = &self.sides[side].parts[*at]
                         && matches!(part.kind, PieceKind::Item { .. })
                         && same_box(old, part)
                     {
@@ -559,49 +551,14 @@ impl<'a> Named<'a> {
                 .filter_map(|place| place.was.as_deref())
                 .collect(),
         };
-        if joined.places.is_empty() {
-            return named;
-        }
-        for (text, counts) in [(FIRST, &mut named.first), (SECOND, &mut named.second)] {
-            // What a place says is made of whole parts of that side, so each is found by its
-            // first line.
-            let mut by_line: HashMap<String, Vec<(Cow<str>, usize)>> = HashMap::new();
-            for (key, at) in four.places.iter().enumerate() {
-                for &at in &at[text] {
-                    let words = plain_ends(four.sides[text].parts[at].words);
-                    let line = words.lines().next().unwrap_or_default().to_owned();
-                    let known = by_line.entry(line).or_default();
-                    if known.iter().all(|(other, _)| *other != words) {
-                        known.push((words, key));
-                    }
-                }
-            }
-            for known in by_line.values_mut() {
-                known.sort_by_key(|(words, _)| std::cmp::Reverse(words.len()));
-            }
-            for place in &joined.places {
-                let said = if text == FIRST {
-                    &place.first
-                } else {
-                    &place.second
-                };
-                let said = said.as_deref().map(plain_ends).unwrap_or_default();
-                let mut rest = said.as_ref();
-                while !rest.is_empty() {
-                    let line = rest.lines().next().unwrap_or_default();
-                    let known = by_line.get(line).into_iter().flatten();
-                    let found = known.into_iter().find(|(words, _)| {
-                        rest.strip_prefix(words.as_ref())
-                            .is_some_and(|behind| behind.is_empty() || behind.starts_with('\n'))
-                    });
-                    let len = match found {
-                        Some((words, key)) => {
-                            counts[*key] += 1;
-                            words.len()
-                        }
-                        None => line.len(),
-                    };
-                    rest = rest[len..].strip_prefix('\n').unwrap_or_default();
+        for place in &joined.places {
+            for (parts, (side, counts)) in place
+                .parts
+                .iter()
+                .zip([(FIRST, &mut named.first), (SECOND, &mut named.second)])
+            {
+                for &at in parts {
+                    counts[four.parts[side][at]] += 1;
                 }
             }
         }

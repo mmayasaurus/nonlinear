@@ -18,9 +18,16 @@ fn is_wrong([base, first, second]: [&str; 3], text: &str, places: &[Place]) -> b
     !look([base, first, second], &joined, &Side::of(text)).is_empty()
 }
 
-fn place(was: &str, first: &str, second: &str) -> Place {
+fn place(was: &str, first: &str, second: &str, at: [usize; 2]) -> Place {
     let some = |words: &str| (!words.is_empty()).then(|| words.to_owned());
     Place {
+        parts: [0, 1].map(|i| {
+            if [first, second][i].is_empty() {
+                vec![]
+            } else {
+                vec![at[i]]
+            }
+        }),
         piece: None,
         was: some(was),
         first: some(first),
@@ -113,7 +120,7 @@ fn old_words_beside_the_new_ones_are_noticed() {
     );
     // Two that came in the stead of the same one, and no place.
     let sides = ["a\n\nold\n\nz\n", "a\n\nmine\n\nz\n", "a\n\nyours\n\nz\n"];
-    let clash = place("old", "mine", "yours");
+    let clash = place("old", "mine", "yours", [1, 1]);
     assert!(!is_wrong(sides, "a\n\nmine\n\nz\n", &[clash]));
     assert!(is_wrong(sides, "a\n\nmine\n\nz\n", &[]));
     assert!(is_wrong(sides, "a\n\nmine\n\nyours\n\nz\n", &[]));
@@ -126,8 +133,8 @@ fn a_question_about_a_removal_counts_only_for_that_paragraph() {
         "Changed.\n\nSecond.\n\nChanged.\n",
         "Second changed.\n\n- new\n\nDifferent.\n",
     ];
-    let removed = place("First.", "Changed.", "");
-    let third = place("Third.", "Changed.", "Different.");
+    let removed = place("First.", "Changed.", "", [0, 0]);
+    let third = place("Third.", "Changed.", "Different.", [2, 2]);
     let right = "Changed.\n\nSecond changed.\n\n- new\n\nChanged.\n";
     let wrong = format!("{right}\nDifferent.\n");
     assert!(is_wrong(sides, &wrong, std::slice::from_ref(&removed)));
@@ -172,14 +179,23 @@ fn a_place_has_to_name_the_whole_piece() {
         "I quit today.\n\nend\n",
         "I quit soon.\n\nend\n\nit\n",
     ];
-    let clash = place("I quit now.", "I quit today.", "I quit soon.");
+    let clash = place("I quit now.", "I quit today.", "I quit soon.", [0, 0]);
     let text = "I quit today.\n\nend\n";
     assert!(is_wrong(sides, text, std::slice::from_ref(&clash)));
-    assert!(!is_wrong(sides, text, &[clash, place("", "", "it")]));
+    assert!(!is_wrong(
+        sides,
+        text,
+        &[clash, place("", "", "it", [0, 2])]
+    ));
     assert!(!is_wrong(
         sides,
         "I quit today.\n\nend\n\nit\n",
-        &[place("I quit now.", "I quit today.", "I quit soon.",)]
+        &[place(
+            "I quit now.",
+            "I quit today.",
+            "I quit soon.",
+            [0, 0]
+        )]
     ));
 }
 

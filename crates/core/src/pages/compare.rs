@@ -15,6 +15,9 @@ use super::words::{is_half, number_of, words_of};
 pub(super) struct Part<'t> {
     pub words: &'t str,
     pub kind: PieceKind,
+    /// Where this stood before lists were put in order, without and with gaps.
+    pub original: usize,
+    pub piece: u32,
 }
 
 /// A text as its parts and what stands between them.
@@ -37,45 +40,23 @@ impl<'t> Side<'t> {
             gaps: Vec::new(),
         };
         let mut from = 0;
-        for piece in pieces.iter().filter(|piece| piece.kind != PieceKind::Gap) {
+        for (number, piece) in (0u32..).zip(pieces) {
+            if piece.kind == PieceKind::Gap {
+                continue;
+            }
             let words = without_line_end(&text[piece.from..piece.to]);
             side.gaps.push(&text[from..piece.from]);
             side.parts.push(Part {
                 words,
                 kind: piece.kind,
+                original: side.parts.len(),
+                piece: number,
             });
             from = piece.from + words.len();
         }
         side.gaps.push(&text[from..]);
         side
     }
-}
-
-/// A question can start with a child of a list point. Without its
-/// parents the same indentation would make the child a code block.
-pub(super) fn question(text: &str) -> Cow<'_, str> {
-    let indent = &text[..text.len() - text.trim_start_matches([' ', '\t']).len()];
-    if indent.is_empty() {
-        return Cow::Borrowed(text);
-    }
-    let ends = plain_ends(text);
-    let lines = ends.lines().filter(|line| !line.trim().is_empty());
-    let common = lines.fold(indent.len(), |n, line| {
-        line.bytes()
-            .zip(indent.bytes())
-            .take(n)
-            .take_while(|(a, b)| a == b)
-            .count()
-    });
-    if common == 0 {
-        return Cow::Borrowed(text);
-    }
-    Cow::Owned(
-        ends.lines()
-            .map(|line| line.strip_prefix(&indent[..common]).unwrap_or(line))
-            .collect::<Vec<_>>()
-            .join("\n"),
-    )
 }
 
 fn without_line_end(line: &str) -> &str {
@@ -159,6 +140,7 @@ pub(super) fn label(words: &str) -> &str {
     label
         .strip_prefix("[ ] ")
         .or_else(|| label.strip_prefix("[ ]\t"))
+        .or_else(|| label.strip_prefix("[ ]\n"))
         .unwrap_or(label)
 }
 
@@ -627,6 +609,17 @@ pub(super) fn matching_points(base: &Side, was: &[usize], now: &Side) -> Vec<(us
         .filter(|(_, p)| matches!(p.kind, PieceKind::Item { .. }))
         .map(|(i, p)| Look::of(p, i, 0))
         .collect();
+    if old.len().saturating_mul(new.len()) <= CELLS {
+        let mut pairs = Vec::new();
+        for a in &old {
+            for b in &new {
+                if same_words(a, b) {
+                    pairs.push((a.part, b.part));
+                }
+            }
+        }
+        return pairs;
+    }
     candidates(&old, &new)
         .into_iter()
         .filter_map(|pair| {

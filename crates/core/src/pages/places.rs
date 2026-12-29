@@ -35,15 +35,6 @@ struct Count {
     ticks: usize,
 }
 
-struct Doubt<'t> {
-    words: String,
-    heading: [Heading<'t>; 2],
-    // How many copies each writer must be asked about.
-    missing: [Count; 2],
-    unwritten: bool,
-    extra: usize,
-}
-
 struct Point<'t> {
     heading: Heading<'t>,
     words: String,
@@ -137,9 +128,16 @@ fn transfers<'a>(pages: &'a [Vec<Point>; 4]) -> (HashSet<&'a str>, HashSet<&'a s
     (clear, restored)
 }
 
+/// Count separate changes first. Both writers can have added the same
+/// copy, or both can have taken out the same one.
+pub(super) fn bounds(old: usize, a: usize, b: usize) -> (usize, usize) {
+    let separate = (a + b).saturating_sub(old);
+    (separate.min(a.max(b)), separate.max(a.min(b)))
+}
+
 /// Compare the words on the pages themselves. Each writer can rename
 /// one heading in an otherwise unchanged sequence of headings.
-fn check<'t>(pages: [&Side<'t>; 4]) -> Vec<Doubt<'t>> {
+pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<String> {
     let titles = pages.map(|page| {
         page.parts
             .iter()
@@ -172,6 +170,7 @@ fn check<'t>(pages: [&Side<'t>; 4]) -> Vec<Doubt<'t>> {
             .iter()
             .zip(&titles[3])
             .all(|(&from, &to)| from == to || renamed[1..3].contains(&Some((from, to))));
+    let mut homes = [const { Vec::new() }; 4];
     for (text, page) in pages.iter().enumerate() {
         let names = if renamed[text].is_some() || text == 0 && both {
             &titles[3]
@@ -192,6 +191,9 @@ fn check<'t>(pages: [&Side<'t>; 4]) -> Vec<Doubt<'t>> {
                 }
                 _ => {}
             }
+            if !questions.is_empty() {
+                homes[text].push(heading);
+            }
         }
     }
     let mut points = HashMap::new();
@@ -204,6 +206,41 @@ fn check<'t>(pages: [&Side<'t>; 4]) -> Vec<Doubt<'t>> {
             counts[text].ticks += usize::from(point.ticked);
         }
     }
+    // The piece locates a question among repeated labels. If that writer
+    // had no such point there, use the heading of the quoted part.
+    let mut named = [HashMap::new(), HashMap::new()];
+    for question in questions {
+        let anchor = question.piece.and_then(|piece| {
+            let at = pages[3]
+                .parts
+                .binary_search_by_key(&piece, |p| p.piece)
+                .ok()?;
+            Some(homes[3][at])
+        });
+        for (i, parts) in question.parts.iter().enumerate() {
+            let mut heading = anchor;
+            for &at in parts {
+                let part = &pages[i + 1].parts[at];
+                match part.kind {
+                    PieceKind::Heading(_) => heading = Some(homes[i + 1][at]),
+                    PieceKind::Item { tick, .. } => {
+                        let label = words(part);
+                        let home = heading
+                            .filter(|&h| {
+                                points
+                                    .get(&(h, label.as_str()))
+                                    .is_some_and(|counts| counts[i + 1].points > 0)
+                            })
+                            .unwrap_or(homes[i + 1][at]);
+                        let n = named[i].entry((home, label)).or_insert(Count::default());
+                        n.points += 1;
+                        n.ticks += usize::from(tick == Some(true));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
     // If both took the same words out from under one heading, putting
     // them back in different places (or only on one side) needs a choice.
     let both_took: HashSet<_> = points
@@ -214,47 +251,45 @@ fn check<'t>(pages: [&Side<'t>; 4]) -> Vec<Doubt<'t>> {
         })
         .collect();
     let (clear, restored) = transfers(&lines);
-    let mut wrong = Vec::new();
+    let mut wrong = HashSet::new();
     for ((heading, words), [old, a, b, now]) in points {
         if clear.contains(words) {
             continue;
         }
+        let (few, most) = bounds(old.points, a.points, b.points);
+        let (on, ticks) = bounds(old.ticks, a.ticks, b.ticks);
         let missing = [(a, b), (b, a)].map(|(one, other)| {
-            // A writer can take away a copy or tick the other left alone.
-            let removed = old.points.saturating_sub(other.points);
-            let cleared = old.ticks.saturating_sub(other.ticks);
-            let mut need = one.points.saturating_sub(removed + now.points);
+            let mut need = few.min(one.points).saturating_sub(now.points);
             if both_took.contains(words) {
                 need = need.max(one.points.saturating_sub(other.points.max(old.points)));
             }
             Count {
                 points: need,
-                ticks: one.ticks.saturating_sub(cleared + now.ticks),
+                ticks: on.min(one.ticks).saturating_sub(now.ticks),
             }
         });
-        // Copies both inherited only count once.
-        let unwritten = now.points > a.points + b.points;
-        let shared = old.points.min(a.points).min(b.points);
-        let extra_points = now.points.saturating_sub(a.points + b.points - shared);
+        // Even a question can't supply an extra copy of a shared line.
+        let unwritten = now.points > a.points + b.points - old.points.min(a.points).min(b.points)
+            || now.ticks > a.ticks + b.ticks - old.ticks.min(a.ticks).min(b.ticks);
+        let extra_points = now.points.saturating_sub(most);
         let extra_ticks = if restored.contains(words) {
             now.ticks
         } else {
-            now.ticks
-                .saturating_sub((a.ticks + b.ticks).saturating_sub(old.ticks))
+            now.ticks.saturating_sub(ticks)
         };
-        let extra = extra_points.max(extra_ticks);
-        if unwritten || extra > 0 || missing.iter().any(|n| n.points > 0 || n.ticks > 0) {
-            let heading = [1, 2].map(|i| match renamed[i] {
-                Some((from, to)) if Some(to) == heading => Some(from),
-                _ => heading,
-            });
-            wrong.push(Doubt {
-                words: words.to_owned(),
-                heading,
-                missing,
-                unwritten,
-                extra,
-            });
+        let mut extra = extra_points.max(extra_ticks);
+        if !unwritten && extra == 0 && missing.iter().all(|n| n.points == 0 && n.ticks == 0) {
+            continue;
+        }
+        let key = (heading, words.to_owned());
+        let mut short = unwritten;
+        for (i, need) in missing.iter().enumerate() {
+            let said = named[i].get(&key).copied().unwrap_or_default();
+            short |= said.ticks < need.ticks || said.points < need.points;
+            extra = extra.saturating_sub(said.points);
+        }
+        if short || extra > 0 {
+            wrong.insert(key.1);
         }
     }
     wrong
@@ -339,84 +374,38 @@ pub(super) fn doubled(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
     (!found.is_empty()).then_some(spans)
 }
 
-/// Questions are evidence only for the words actually named on that side.
-/// One occurrence in a question can account for only one missing point.
-pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<String> {
-    let doubts = check(pages);
-    if doubts.is_empty() {
-        return HashSet::new();
-    }
-    // A question can start in the middle of a list. Infer the missing
-    // heading only if all copies with that tick are under the same one.
-    let homes = [pages[1], pages[2]].map(|page| {
-        let mut homes = HashMap::new();
-        let mut heading = None;
-        for part in &page.parts {
-            match part.kind {
-                PieceKind::Heading(_) => heading = Some(title(part.words)),
-                PieceKind::Item { tick, .. } => {
-                    let home = homes.entry((words(part), tick)).or_insert(Some(heading));
-                    if *home != Some(heading) {
-                        *home = None;
-                    }
-                }
-                _ => {}
-            }
-        }
-        homes
-    });
-    let mut named = [HashMap::new(), HashMap::new()];
-    for question in questions {
-        for (i, text) in [&question.first, &question.second].into_iter().enumerate() {
-            let Some(text) = text else { continue };
-            let mut heading = None;
-            let fragment = super::compare::question(text);
-            for part in Side::of(&fragment).parts {
-                match part.kind {
-                    PieceKind::Heading(_) => heading = Some(title(part.words)),
-                    PieceKind::Item { tick, .. } => {
-                        let label = words(&part);
-                        let home = match heading {
-                            Some(name) => Some(name),
-                            None => match homes[i].get(&(label.clone(), tick)) {
-                                Some(Some(home)) => *home,
-                                _ => continue,
-                            },
-                        };
-                        let n = named[i]
-                            .entry((home.map(str::to_owned), label))
-                            .or_insert(Count::default());
-                        n.points += 1;
-                        n.ticks += usize::from(tick == Some(true));
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-    let mut wrong = HashSet::new();
-    for doubt in doubts {
-        let mut short = doubt.unwritten;
-        let mut extra = doubt.extra;
-        for (i, names) in named.iter().enumerate() {
-            let need = doubt.missing[i];
-            let said = names
-                .get(&(doubt.heading[i].map(str::to_owned), doubt.words.clone()))
-                .copied()
-                .unwrap_or_default();
-            short |= said.ticks < need.ticks || said.points < need.points;
-            extra = extra.saturating_sub(said.points);
-        }
-        if short || extra > 0 {
-            wrong.insert(doubt.words);
-        }
-    }
-    wrong
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn check(pages: [&Side; 4]) -> HashSet<String> {
+        unanswered(pages, &[])
+    }
+
+    #[test]
+    fn counts_allow_shared_or_separate_changes() {
+        for old in 0usize..=3 {
+            for a in 0usize..=3 {
+                for b in 0usize..=3 {
+                    let removed = |n| old.saturating_sub(n);
+                    let added = |n: usize| n.saturating_sub(old);
+                    // The fewest if removals are separate and additions overlap.
+                    // The most if removals overlap and additions are separate.
+                    let few = old.saturating_sub(removed(a) + removed(b)) + added(a).max(added(b));
+                    let many = old - removed(a).max(removed(b)) + added(a) + added(b);
+                    assert_eq!(bounds(old, a, b), (few, many), "{old} {a} {b}");
+                    for now in 0..=6 {
+                        let rows = [old, a, b, now].map(|n| "- [x] same\n".repeat(n));
+                        assert_eq!(
+                            check(rows.each_ref().map(|s| Side::of(s)).each_ref()).is_empty(),
+                            (few..=many).contains(&now),
+                            "{old} {a} {b} -> {now}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     fn rejects([base, a, b]: [&str; 3], page: &str) {
         for (first, second) in [(a, b), (b, a)] {
@@ -584,6 +573,7 @@ mod tests {
         let pages = [base, &both, base, &kept].map(Side::of);
         let place = Place {
             piece: Some(1),
+            parts: [vec![1], vec![]],
             was: None,
             first: Some("- [x] same".into()),
             second: None,
@@ -599,6 +589,7 @@ mod tests {
         let pages = [base, &both, base, kept].map(Side::of);
         let place = Place {
             piece: Some(2),
+            parts: [vec![2], vec![]],
             was: None,
             first: Some("- [x] same".into()),
             second: None,

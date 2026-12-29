@@ -331,64 +331,33 @@ impl<'s, 't> Stretches<'s, 't> {
                 None
             }
         };
-        // Index the lines once. Two questions may quote the same old
-        // line when a list was split in two. Each smaller question
-        // may extend past its first piece, even across the cut.
-        let lines = [&first, &second].map(|text| {
-            let mut lines = HashMap::<_, Vec<_>>::new();
-            if let Some(text) = text {
-                for (at, line) in text.split(['\r', '\n']).enumerate() {
-                    if !line.is_empty() {
-                        lines.entry(line).or_default().push(at);
+        let mut places = Vec::new();
+        for place in &joined.places {
+            // A smaller question must lie entirely inside or entirely outside.
+            let mut inside = false;
+            let mut outside = false;
+            for (parts, i) in place.parts.iter().zip([FIRST, SECOND]) {
+                for at in parts {
+                    if (start[i]..end[i]).contains(at) {
+                        inside = true;
+                    } else {
+                        outside = true;
                     }
                 }
             }
-            lines
-        });
-        // With no piece to locate it, only swallow a question if its
-        // entire second part occurs exclusively inside this stretch.
-        let mut inside = HashMap::new();
-        for part in &pages[SECOND].parts[start[SECOND]..end[SECOND]] {
-            *inside.entry(part.words).or_insert(0usize) += 1;
-        }
-        for part in pages[SECOND].parts[..start[SECOND]]
-            .iter()
-            .chain(&pages[SECOND].parts[end[SECOND]..])
-        {
-            inside.remove(part.words);
-        }
-        let mut places = Vec::new();
-        for place in &joined.places {
-            if let Some(piece) = place.piece {
-                if let Some(at) = remap(piece) {
-                    let mut kept = place.clone();
-                    kept.piece = Some(at);
-                    places.push(kept);
-                    continue;
-                }
-            } else if !place
-                .second
-                .as_deref()
-                .is_some_and(|text| inside.contains_key(text))
-            {
-                places.push(place.clone());
-                continue;
+            if inside && outside {
+                return None;
             }
-            if let Some(text) = &place.second
-                && let Some(count) = inside.get_mut(text.as_str())
-            {
-                *count = count.checked_sub(1)?;
-            }
-            for (side, before) in lines.iter().zip([&place.first, &place.second]) {
-                let Some(before) = before else { continue };
-                let mut from = 0;
-                for line in before.split(['\r', '\n']).filter(|line| !line.is_empty()) {
-                    let at = side.get(line)?;
-                    from = at.get(at.partition_point(|&i| i < from))? + 1;
+            if !inside {
+                let mut kept = place.clone();
+                if let Some(piece) = place.piece {
+                    kept.piece = Some(remap(piece)?);
                 }
+                places.push(kept);
             }
         }
         places.push(Place {
+            parts: [FIRST, SECOND].map(|i| (start[i]..end[i]).collect()),
             piece: first.as_ref().and_then(|_| numbers.get(start[3]).copied()),
             was: said(BASE),
             first,
@@ -407,10 +376,11 @@ impl<'s, 't> Stretches<'s, 't> {
         &self,
         stretches: BTreeSet<usize>,
         compared: [&Compared; 2],
-    ) -> (String, Vec<Aside>) {
+    ) -> super::join::Without {
         let stretches = self.with_moved(stretches, compared);
         let mut text = String::new();
         let mut all = Vec::new();
+        let mut original = Vec::new();
         for stretch in 0..=self.posts.len() {
             let is_aside = stretches.contains(&stretch);
             let from = if is_aside { BASE } else { SECOND };
@@ -418,10 +388,13 @@ impl<'s, 't> Stretches<'s, 't> {
             for at in self.range(from, stretch) {
                 text.push_str(side.gaps[at]);
                 text.push_str(side.parts[at].words);
+                original.push((from == SECOND).then_some(side.parts[at].original));
             }
             if let Some(post) = self.posts.get(stretch) {
                 text.push_str(side.gaps[post[from]]);
-                text.push_str(self.sides.second.parts[post[SECOND]].words);
+                let part = &self.sides.second.parts[post[SECOND]];
+                text.push_str(part.words);
+                original.push(Some(part.original));
             } else {
                 text.push_str(side.gaps.last().copied().unwrap_or_default());
             }
@@ -442,6 +415,11 @@ impl<'s, 't> Stretches<'s, 't> {
                     is_in_first: first.is_some(),
                     place: Place {
                         piece: None,
+                        parts: [FIRST, SECOND].map(|i| {
+                            self.range(i, stretch)
+                                .map(|at| self.side(i).parts[at].original)
+                                .collect()
+                        }),
                         was: said(BASE),
                         first,
                         second,
@@ -449,7 +427,7 @@ impl<'s, 't> Stretches<'s, 't> {
                 });
             }
         }
-        (text, all)
+        (text, all, original)
     }
 }
 

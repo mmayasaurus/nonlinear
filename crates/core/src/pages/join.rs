@@ -34,6 +34,8 @@ pub struct Place {
     /// The first piece of `Joined::text` that this is about. `None` if the first one took it
     /// out, or if only the second one wrote something here.
     pub piece: Option<u32>,
+    /// The parts quoted from each page. Their meaning can depend on what came before.
+    pub(super) parts: [Vec<usize>; 2],
     pub was: Option<String>,
     pub first: Option<String>,
     pub second: Option<String>,
@@ -94,13 +96,22 @@ pub(super) fn join_if(
     check: impl Fn([&Side; 3], &Joined, &Side) -> Vec<Wrong>,
 ) -> Joined {
     // If a stretch can't be joined, only that one isn't. The longer they are, the surer it is.
-    for posts in [Posts::Any, Posts::Headings] {
-        let (rest, all_aside) = match try_to_join([base, first, second], posts, &check) {
+    'retry: for posts in [Posts::Any, Posts::Headings] {
+        let (rest, all_aside, original) = match try_to_join([base, first, second], posts, &check) {
             Ok(joined) => return joined,
             Err(Some(without)) => without,
             Err(None) => continue,
         };
         if let Ok(mut joined) = try_to_join([base, first, &rest], posts, &check) {
+            // Parts put back from the base have no place on the second page.
+            for place in &mut joined.places {
+                for at in &mut place.parts[1] {
+                    let Some(&Some(source)) = original.get(*at) else {
+                        continue 'retry;
+                    };
+                    *at = source;
+                }
+            }
             aside::name(&mut joined, all_aside);
             let [base, first, second] = &cut_all([base, first, second]);
             let now = Side::of(&joined.text);
@@ -113,7 +124,7 @@ pub(super) fn join_if(
 }
 
 /// The second text without what can't be joined, and that.
-type Without = (String, Vec<Aside>);
+pub(super) type Without = (String, Vec<Aside>, Vec<Option<usize>>);
 
 /// If something stays wrong, gives back what to try instead, if there is something.
 fn try_to_join(
@@ -152,9 +163,16 @@ fn try_to_join(
             None => work.said_twice(&draft, &left_out, texts),
         };
         if wrong.is_empty() && first_wrong.is_none() {
-            let made = draft.finish(&cut);
+            let mut made = draft.finish(&cut);
             found = check([&sides.base, &sides.first, &sides.second], &made, &again);
             if found.is_empty() {
+                for place in &mut made.places {
+                    for (parts, side) in place.parts.iter_mut().zip([&sides.first, &sides.second]) {
+                        for at in parts {
+                            *at = side.parts[*at].original;
+                        }
+                    }
+                }
                 return Ok(made);
             }
             let deeds = found.iter().filter_map(|wrong| match *wrong {
@@ -196,10 +214,12 @@ fn try_to_join(
 /// Nothing is joined: the first text stays, and the second one lies beside it, all of it.
 fn whole(base: &str, first: &str, second: &str) -> Joined {
     let some = |text: &str| (!text.is_empty()).then(|| text.to_owned());
+    let pages = [first, second].map(Side::of);
     Joined {
         text: first.to_owned(),
         places: vec![Place {
-            piece: numbers_of(&pieces(first)).first().copied(),
+            piece: pages[0].parts.first().map(|p| p.piece),
+            parts: pages.map(|page| (0..page.parts.len()).collect()),
             was: some(base),
             first: some(first),
             second: some(second),
