@@ -5649,3 +5649,44 @@ test('after going back a field shows the draft of the backup, and the words from
     { op: { window: { set_draft: { key, value: { text: 'Only here' } } } }, state: 'only_here', says: words.otherData },
   ])
 })
+
+for (const when of ['before the press', 'while the window looks what is there'] as const) {
+  test(`Undo of a text that was put away never writes it into a backup that came ${when}`, async () => {
+    const server = new Listed([row('TST-1', { title: 'As it was' })])
+    const store = await open(server)
+    // The row has gone: so Undo has to ask what the title is now.
+    server.answers['view'] = () => ({ id: 'TST-1', title: 'Theirs' })
+    const said = putAwayIn(store)
+    ;(await asksAboutTheTitle(server, store)).answer('theirs', 'Theirs')
+    expect(said).toMatchObject([{ text: 'Mine' }])
+    await until('all of it to be saved', () => !store.hasUnsaved() && !server.drafts.has('draft.TST-1.title'))
+    server.change('TST-1', null)
+    await until('the row to go', () => store.row('TST-1') === undefined)
+    if (when !== 'before the press') {
+      server.byHand.add('view')
+      said[0]?.undo()
+      await until('it to look', () => server.held.some(({ name }) => name === 'view'))
+    }
+    // The answer is still on its way when the connection breaks, and comes from the old data.
+    const [late] = server.held.splice(0)
+    server.goAway()
+    await until('the window to notice', () => store.standing().is === 'away')
+    server.byHand.clear()
+    server.comeBack('two', { rows: [row('TST-1', { title: 'Another issue' })], at: 40 })
+    await until('the other data', () => store.standing().is === 'here' && store.row('TST-1')?.title === 'Another issue')
+    const before = server.sent.length
+    if (when === 'before the press') said[0]?.undo()
+    else late?.answer()
+    // The words are still there, and wait for a decision.
+    await until('the words', () => store.unsaved().some(({ op }) => textOf(prefOf(op)?.value) === 'Mine'))
+    expect(store.unsaved()).toMatchObject([{ says: words.otherData, needsYou: true }])
+    store.saveDrafts()
+    await settled()
+    expect(JSON.stringify(server.sent.slice(before))).not.toContain('Mine')
+    expect(store.drafts('TST-1').drafts['title']).toBeUndefined()
+    // If somebody takes them along, they still say what they were written over. So the window
+    // asks before they go over the other issue's title.
+    store.unsaved()[0]?.again()
+    expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Theirs', text: 'Mine' })
+  })
+}

@@ -1160,10 +1160,19 @@ export class Store {
   }
 
   readonly #putAside = (what: What, field: Field, asked: string, shown: string, name: string = field) => {
+    const line = this.#line
     const undo = () => {
       this.#thereNow(what, field, shown).then(
         (now) => {
-          this.#keepDraft(draftAbout(what), name, { from: now, text: asked })
+          if (line === this.#line) {
+            this.#keepDraft(draftAbout(what), name, { from: now, text: asked })
+            return
+          }
+          // The same ID can be another issue in other data. So the words wait until somebody
+          // decides, with everything else that belongs to the data from before.
+          line.add(keeps(`${DRAFT}${draftAbout(what)}.${name}`, { from: shown, text: asked }, null)).answer.catch(() => {
+            // They are in the list of what isn't saved, with the reason.
+          })
         },
         () => undefined,
       )
