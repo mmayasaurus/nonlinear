@@ -56,12 +56,13 @@ export function apart(wanted: readonly number[], gap: number, most: number): num
     .map((one, i) => one - i * gap)
 }
 
-/** On which line a press at the number `n` is: the lowest one that isn't below it. */
+/** On which line a press at the number `n` is: the lowest one that isn't below it. `lines` stand from
+    the top to the bottom, so of two at the same height the later one is the lower one. */
 export function bandAt(lines: readonly { id: string; high: readonly (number | null)[] }[], at: number, n: number): string | undefined {
-  const known = lines.flatMap(({ id, high }) => {
+  const known = lines.flatMap(({ id, high }, place) => {
     const one = high[at]
-    return one === null || one === undefined ? [] : [{ id, high: one }]
+    return one === null || one === undefined ? [] : [{ id, high: one, place }]
   })
-  const over = known.filter(({ high }) => high >= n).sort((one, other) => one.high - other.high)
+  const over = known.filter(({ high }) => high >= n).sort((one, other) => one.high - other.high || other.place - one.place)
   return (over[0] ?? known.sort((one, other) => other.high - one.high)[0])?.id
 }

@@ -58,4 +58,13 @@ test('a press goes to the lowest line that isn’t below it', () => {
   expect([5, 27, 30, 40, 48].map((n) => bandAt(lines, 0, n))).toEqual(['done', 'done', 'begun', 'all', 'all'])
   // What isn't known can't be pressed.
   expect(bandAt([{ id: 'all', high: [44] }, { id: 'begun', high: [null] }, { id: 'done', high: [27] }], 0, 30)).toBe('all')
+  // Nothing is begun on that day, so its line lies on the one for what is done. The press is on what is done.
+  const same = [
+    { id: 'all', high: [10] },
+    { id: 'begun', high: [5] },
+    { id: 'done', high: [5] },
+  ]
+  expect([2, 5, 7, 12].map((n) => bandAt(same, 0, n))).toEqual(['done', 'done', 'all', 'all'])
+  const over = same.map(({ id }) => ({ id, high: [10] }))
+  expect([4, 10].map((n) => bandAt(over, 0, n))).toEqual(['done', 'done'])
 })
