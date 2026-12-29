@@ -11,7 +11,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 - Every number and every length of time also has **No limit** or **Never** (or plain words like **For good** or **Until it is there**).
 - Rights and money are always in sight, whether on or off.
 - A company's rule appears only where an account can be closed, limited or suspended for that choice, and only when the risky choice is picked: one sentence and a link, then quiet behind the little "i".
-- **Every screen has its article in the guide, and explains nothing in the open** *(added on 2026-12-29)*. The one sign for it is a quiet "?" at the right end of the screen's head, which opens Help beside the screen and never by itself. Whoever gives a screen its line in `all.ts` brings the article in the same pull request, and a test makes sure. The last task of each stage has its articles tried by a helper who hasn't seen the code, and read by another for words that a newcomer doesn't know. An article names a key, a setting and a screen by their IDs and never types them. [The guide](2026-12-29-the-guide.md) says how, under "The rule for every later plan".
+- **Every screen has its article in the guide, and explains nothing in the open** *(added on 2026-12-29)*. The one sign for it is a quiet "?" at the right end of the sidebar's top band, which opens Help beside the screen and never by itself. From the day the guide's Task 6 is merged, whoever gives a screen its line in `all.ts` brings the article in the same pull request, and a test makes sure. The last task of each stage has its articles tried by a helper who hasn't seen the code, and read by another for words that a newcomer doesn't know. An article names a key, a setting and a screen by their IDs and never types them. [The guide](2026-12-29-the-guide.md) says how, under "The rule for every later plan".
 
 ## Decisions that hold across all plans
 
@@ -505,7 +505,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Band (top to bottom) | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| 1. Top bar | Workspace / copy switcher & search | Workspace name (or `Practice copy` / shared home switcher, 1c, 9f) · `Find` (`⌘K`) · `New issue` | 1b (9), 1c (7), 9f (10c), Finding things (7) | In sight |
+| 1. Top bar | Workspace / copy switcher & search | Workspace name (or `Practice copy` / shared home switcher, 1c, 9f) · `Find` (`⌘K`) · `New issue` · last, a quiet `?` for Help *(added on 2026-12-29)* | 1b (9), 1c (7), 9f (10c), Finding things (7), the guide (3) | In sight |
 | 2. Personal & news | Core daily places | `Waiting on you` (count) · `Inbox` (unread dot) · `My issues` · `Chats` (unread badge, 12a) · `Rooms` (unread dot, 5) | 1b (9), 5 (11), 12a (6) | In sight |
 | 3. Favorites & views | Pinned shortcuts | `Favorites` (4) · `Views` (saved views, 4) | 4 (9) | In sight once user adds any |
 | 4. Work | Teams, projects & workspace areas | `All issues`, and under it `Triage` (with the number that waits), `Cycles` and `Roadmap`, each only where it is on (9a) · Teams · `Projects` (with active goal dot, 6) · `Pages & files` (7) · `Requests` (9d) · last a group `Add-ons`, only if one of yours has a page (14) | 1b (9), 6 (22), 7 (9), 9a (7, 17), 9d (7), 14 (2) | In sight (only active sections shown) |
