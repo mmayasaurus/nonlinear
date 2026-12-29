@@ -275,6 +275,66 @@ fn of_the_owner(s: &Open, op: &str, these: &[(&str, String)]) -> Value {
 }
 
 #[test]
+fn removing_unsent_words_needs_a_yes_to_the_same_drafts() {
+    let s = open();
+    let id = s.issue("One");
+    of_the_owner(&s, "trash", &[("issue", id.clone())]);
+    let these = shown(
+        &s.store,
+        &[TrashId {
+            kind: TrashKind::Issue,
+            id: id.clone(),
+        }],
+    );
+    let key = format!("draft.{id}.comment");
+    let write = |key: &str, there, text| {
+        s.store
+            .set_draft(
+                &owner_ctx(),
+                key,
+                there,
+                json!({"from":"", "text":text}),
+                None,
+            )
+            .unwrap()
+    };
+    write(&key, None, "One");
+    let ask = |op: Value| {
+        let answer = s.window(&json!({"owner":{"empty_trash":op}}));
+        let message = answer.refused(409);
+        assert!(!message.contains("draft."), "{message}");
+        (
+            message,
+            answer.json()["detail"]["shown"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        )
+    };
+    let (message, mark) = ask(json!(these));
+    assert!(
+        message.contains(&format!("You had begun to write a comment on {id}.")),
+        "{message}"
+    );
+    let confirm = |mark: &str| json!({"these":these,"anyway":mark});
+    write(&key, Some("One"), "Two");
+    let (_, second) = ask(confirm(&mark));
+    assert_ne!(mark, second);
+    for n in 1..=12 {
+        write(&format!("draft.{id}.line {n}"), None, "A line");
+    }
+    let (message, last) = ask(confirm(&second));
+    assert_eq!(message.matches("You had begun").count(), 10, "{message}");
+    assert!(message.contains("and 3 more"), "{message}");
+    assert_ne!(second, last);
+    let ok = s
+        .window(&json!({"owner":{"empty_trash":confirm(&last)}}))
+        .ok();
+    assert_eq!(ok, json!({"removed":1,"finished":true,"changed_copies":0}));
+    assert!(s.store.drafts().unwrap().is_empty());
+}
+
+#[test]
 fn the_copies_of_a_file_go_when_it_is_removed_for_good() {
     let s = open();
     let words = format!("{WORD}\n");
@@ -634,4 +694,78 @@ async fn a_notice_about_an_emptying_goes_although_a_file_stays() {
             assert!(!s.store.has_traces().unwrap(), "{case}");
         }
     }
+}
+
+#[tokio::test]
+async fn five_thousand_folders_can_be_counted_and_taken_away_also_at_a_start() {
+    use nonlinear_server::{StandIn, Window};
+    use nonlinear_wire::{ChatPlace, CopyKind, NewChat};
+    use rustix::fs::{Mode, OFlags, mkdirat, open, openat};
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let key = window.key.clone();
+    let s = Server::with(|given| given.window = Some(window));
+    let page = Agent { key, ..s.owner() };
+    let chat = s
+        .store
+        .chat_new(
+            &owner_ctx(),
+            &NewChat {
+                place: ChatPlace::Account {
+                    program: nonlinear_wire::AiProgram::Claude,
+                    account: None,
+                },
+                model: "1".into(),
+            },
+        )
+        .unwrap();
+    let id = chat.to_string();
+    let folder = s.file(&format!("chats/{id}"));
+    fs::create_dir_all(&folder).unwrap();
+    s.store.trash(&owner_ctx(), TrashKind::Chat, &id).unwrap();
+    let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let mut here = open(&folder, flags, Mode::empty()).unwrap();
+    for _ in 0..5000 {
+        mkdirat(&here, "d", Mode::RWXU).unwrap();
+        here = openat(&here, "d", flags, Mode::empty()).unwrap();
+    }
+    drop(
+        openat(
+            &here,
+            "file",
+            OFlags::CREATE | OFlags::WRONLY,
+            Mode::RUSR | Mode::WUSR,
+        )
+        .unwrap(),
+    );
+
+    drop(here);
+    let trash = s.call(&page, json!({"window":"trash"})).await.ok();
+    assert_eq!(trash["items"][0]["holds"]["folder"]["files"], 1);
+
+    // The server ended between emptying the database and taking the folder away.
+    let these = [TrashId {
+        kind: TrashKind::Chat,
+        id,
+    }];
+    s.store
+        .empty_trash(&owner_ctx(), &shown(&s.store, &these))
+        .unwrap();
+    let _again = s.again();
+    assert!(!folder.exists());
+}
+
+#[tokio::test]
+async fn a_pause_before_taking_away_copies_is_quiet() {
+    let s = Server::new();
+    let id = Uuid::new_v4();
+    let empty = json!({"owner":{"empty_trash":[]}});
+    s.repeat(&s.owner(), id, empty.clone()).await.ok();
+    // A repeated request can reach the copies even during a pause.
+    s.app.stop_chats().unwrap();
+    s.repeat(&s.owner(), id, empty).await.ok();
+    let lines = s.lines.all();
+    assert!(
+        !lines.iter().any(|line| line.contains("taking away copies")),
+        "{lines:?}"
+    );
 }

@@ -145,19 +145,28 @@ fn many_changes_in_a_moment_are_few_messages() {
     let s = open();
     let mut following = s.follow(0);
     following.changes();
-    let since = Instant::now();
-    let made: Vec<String> = (0..200).map(|n| s.issue(&format!("number {n}"))).collect();
-    let took = since.elapsed();
-    let mut messages = 0;
-    let mut named = BTreeSet::new();
-    while !named.contains(&made[199]) {
-        named.extend(names(&following.changes(), "issues"));
-        messages += 1;
+    let first = Instant::now();
+    loop {
+        let since = Instant::now();
+        let made: Vec<String> = (0..200).map(|n| s.issue(&format!("number {n}"))).collect();
+        let mut messages = 0;
+        let mut named = BTreeSet::new();
+        while !named.contains(&made[199]) {
+            named.extend(names(&following.changes(), "issues"));
+            messages += 1;
+        }
+        // Until the last one was here. On a busy Mac they come long after the changes.
+        let took = since.elapsed();
+        assert_eq!(named.len(), 200);
+        // At most one in 50 ms, and one more at each end.
+        let most = took.as_millis() / 50 + 2;
+        assert!(messages <= most, "{messages} messages in {took:?}");
+        // If it took so long that one for each change would have been few enough, it says nothing.
+        if most < 200 {
+            return;
+        }
+        assert!(first.elapsed() < 2 * LONG, "200 changes take {took:?}");
     }
-    assert_eq!(named.len(), 200);
-    // At most one in 50 ms, and one more at each end.
-    let most = took.as_millis() / 50 + 2;
-    assert!(messages <= most, "{messages} messages in {took:?}");
 }
 
 #[test]
@@ -238,7 +247,7 @@ fn there_is_room_for_forty_pages_and_the_next_one_hears_why() {
     let s = open();
     let mut pages: Vec<_> = (0..40).map(|_| s.follow(0)).collect();
     let why = s.try_to_follow(0).head.refused(503);
-    assert!(why.contains("40 windows are open"), "{why}");
+    assert!(why.contains("40 connections"), "{why}");
     // Nobody else notices.
     s.asks(&json!("basics")).ok();
     s.call(&s.crew_key(), &json!("whoami")).ok();

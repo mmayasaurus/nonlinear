@@ -236,6 +236,8 @@ fn the_history_says_which_labels_were_joined_and_on_what() {
     // Each issue has its own line in its own history.
     let own = b.store.history(Some("TST-1"), None, 10).unwrap();
     assert_eq!(own[0].what, "issue.label");
+    assert_eq!(own[0].together, 2);
+    assert_eq!(lines[0].together, 3);
 }
 
 #[test]
@@ -943,6 +945,25 @@ fn a_label_on_a_thousand_issues_is_joined_in_one_step() {
 }
 
 #[test]
+fn only_the_latest_join_offers_to_take_back_the_issues_it_changed() {
+    let b = Bench::quick();
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let id = issue(&b, "First", &[old]);
+    let first = join(&b, old, new).unwrap()[0];
+    let back = undo(&b, first).unwrap().events[0];
+    let other = issue(&b, "Second", &[old]);
+    let latest = undo_anyway(&b, back).unwrap().events[0];
+    let lines = b.store.history(Some(&id), None, 50).unwrap();
+    let line = |step| lines.iter().find(|line| line.step == Some(step)).unwrap();
+    assert!(line(latest).can_undo);
+    assert_eq!(line(latest).together, 1);
+    assert!(!line(first).can_undo, "{:?}", line(first));
+    assert!(line(first).why_not.is_some());
+    undo(&b, line(latest).event).unwrap();
+    assert_eq!(worn(&b, &other), set_of(&[old]));
+}
+
+#[test]
 fn joining_again_finds_out_who_still_has_both_labels() {
     let w = World::new();
     let (b, old, new) = (&w.b, w.old, w.new);
@@ -1085,6 +1106,61 @@ fn putting_a_label_back_by_hand_doesnt_take_back_its_join() {
     undo(&b, second).unwrap();
     undo(&b, first).unwrap();
     assert_eq!(worn(&b, &id), set_of(&[a]));
+}
+
+#[test]
+fn joins_replayed_in_order_still_go_back_in_reverse_order() {
+    let b = Bench::quick();
+    let blue = label(&b, "blue");
+    let small = label_of(&b, Some("TST"), Some("Size"), "small");
+    let everywhere = label_of(&b, None, None, "Everywhere");
+    let id = issue(&b, "One", &[blue]);
+    let first = join(&b, blue, small).unwrap()[0];
+    let second = join(&b, small, everywhere).unwrap()[0];
+    let back = undo(&b, second).unwrap().events[0];
+    let earlier = undo(&b, first).unwrap().events[0];
+    let first_again = undo(&b, earlier).unwrap().events[0];
+    assert_eq!(worn(&b, &id), set_of(&[small]));
+    let second_again = undo(&b, back).unwrap().events[0];
+    let at = newest_event(&b);
+    assert_eq!(
+        invalid(undo(&b, first_again)),
+        "The label \"Size › small\" was joined into \"Everywhere\" since then. Take that back first, then this."
+    );
+    assert_eq!(
+        (worn(&b, &id), newest_event(&b)),
+        (set_of(&[everywhere]), at)
+    );
+    undo(&b, second_again).unwrap();
+    undo(&b, first_again).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[blue]));
+}
+
+#[test]
+fn rejoining_a_label_keeps_the_new_group_rule_even_when_it_comes_back_again() {
+    let b = Bench::quick();
+    let everywhere = label_of(&b, None, None, "Everywhere");
+    let good = label_of(&b, None, Some("Mood"), "Good");
+    let bad = label_of(&b, Some("TST"), Some("Mood"), "Bad");
+    let joined = join(&b, bad, everywhere).unwrap()[0];
+    common::edits::change_it(
+        &b,
+        What::Label(good),
+        Field::PickOne,
+        json!(true),
+        json!(false),
+    )
+    .unwrap();
+    let together = common::asked::all(&b);
+    let apart = undo(&b, joined).unwrap().events[0];
+    let both = basics(&b).labels;
+    for id in [good, bad] {
+        assert!(both.iter().any(|label| label.id == id && !label.pick_one));
+    }
+    let again = undo(&b, apart).unwrap().events[0];
+    assert_eq!(common::asked::all(&b), together);
+    undo(&b, again).unwrap();
+    assert_eq!(basics(&b).labels, both);
 }
 
 #[test]

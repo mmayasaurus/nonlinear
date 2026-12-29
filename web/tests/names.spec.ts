@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
+import { isOnlySlow } from './said.ts'
 
 // The gallery shows one page alone by its name: `gallery.html?only=crew`. A name that nobody
 // knows must not look like the gallery itself.
 
 async function open(page: Page, query: string): Promise<string[]> {
   const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html${query}`)
   // Some show nothing until a test tells them what.

@@ -12,9 +12,12 @@ Read these before you change anything. The project owner is "the owner".
   the team prefix `TST`. `scripts/check-names.sh` checks for the sample names
   used in the mockups.
 - **Never block an agent.** Hooks finish within 2 seconds and always exit 0.
-  When the server can't be reached, `non` retries for 5 seconds, then exits 1
-  with exactly this message:
+  If the sandbox denies a connection to the server in `server.json`, `non` says so and
+  suggests the tools of `non mcp`. If nobody listens, `non` retries for 5 seconds,
+  then exits 1 with this message:
   `Nonlinear isn't running. Carry on with your work and try again later.`
+  If somebody listens but doesn't answer the first check in time, `non` exits 1 with
+  `Nonlinear doesn't answer. Carry on with your work and try again later.`
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
   owner empties the trash. By itself the program takes away only copies that it
   made (old backups, copies of attached files that nobody changed, and those in
@@ -60,8 +63,8 @@ Read these before you change anything. The project owner is "the owner".
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
   an issue after going back, the word for names in the Keychain if a database
-  has none, that it took a message of a chat to send it, and what an AI
-  program calls its own copy of a chat), and
+  has none, that it took a message of a chat to send it, what an AI
+  program calls its own copy of a chat, and which model answers there), and
   the words of an answer in a chat as they come, at most twice a second for all
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
@@ -112,6 +115,13 @@ A script that a test or the server starts, such as one in the place of git, is w
 `check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
 
+To try the kit against 26 ways a carrier can go wrong, run this in a build folder of your own.
+It builds a temporary copy and tries one fault at a time.
+
+```sh
+cargo test -p nonlinear-carry-kit -j 4 --locked --test kit the_kit_notices_each_break_on_a_line -- --ignored
+```
+
 On GitHub, pull requests run the guards, licenses, holes, web checks, the seven Linux Rust
 parts (`scripts/rust-part.sh`), and all browser tests in eight Linux shards. On Macs, pull
 requests run workspace clippy, `nonlinear-app`, and the Mac-specific tests (`mac`), the app
@@ -131,6 +141,13 @@ release copy of `non`, and the page files before compression.
 Both `calls_nobody` test files need the Mac's `sandbox-exec`. They still have a place in
 the seven parts, but compile to no tests on Linux. On a Mac, `mac` runs them on pull
 requests and `checks` runs them with the whole workspace on `main`.
+
+Every night at 08:23 UTC on `main`, `.github/workflows/night.yml` runs long random walks,
+hard stops, store courses and slow tests on Linux. To choose a count, start `Night` in Actions.
+Each failed part keeps its log for 14 days. The first line from the script gives the command to
+repeat that part with the same seed on a Mac. The exact moments of hard stops can differ.
+For a short run, try `scripts/night.sh walks 20`. The other parts are `more-walks`, `chats`,
+`stops-server`, `stops-core`, `long` and `store`.
 
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:
@@ -181,6 +198,22 @@ for three minutes and then fails.
 For the types alone use `npm run types`. `npx tsc` looks at nothing here, and
 says nothing about that.
 
+If you changed something under `online/`, also run these there. `npm ci` comes first.
+`online/.node-version` says which Node.
+
+```sh
+npm run style
+npm run types
+npm test
+npm run licenses
+```
+
+`npm test` starts `workerd` on `127.0.0.1`, so run it outside a command sandbox. It sets
+`CLOUDFLARE_CF_FETCH_ENABLED=false` so nothing contacts Cloudflare. `npm run licenses`
+uses `web/scripts/licenses.ts` and expects `web/node_modules` installed. To run
+`carry-kit` against local `wrangler dev` on this Mac, run `online/test/kit.sh` from the
+repository root (outside a command sandbox too). Nothing asks for a Cloudflare account.
+
 The server hands out the page from `web/dist` only if it was built with it:
 `npm run build` in `web/` first, then `cargo build -p nonlinear-server --features pages`.
 Without that feature the page's address says so. To see the page in a browser, start
@@ -229,16 +262,21 @@ nowhere else: in no file, database, log, answer or message.
 - What such a program prints can have an e-mail address or a part of a key in it. So nothing
   of it leaves `crates/server/src/programs.rs` but one of a few answers and a version. What
   nobody can tell is `Unknown`, never `Plan`.
-- Whoever starts one takes the names in `crates/wire/src/paid.rs` out of its environment: those
-  in `PAID` always, and those of `before_the_folder` if the account has a folder of its own. It is
-  asked through `ask` in `programs.rs`, or it could outlive the server.
+- `non run` and the server use `take_out_paid` in `crates/wire/src/paid.rs`. They take out what
+  is in `PAID`, and point every program at an empty folder for Anthropic profiles. Any of
+  them can start Claude Code. It could use a profile before the plan or when the sign-in
+  ends, and each request could cost money. Signing in to Claude Code in Terminal uses
+  the same empty folder.
+  Only `non run --keep-env` keeps what it names. For an account with a folder of its own, take
+  out the names of `before_the_folder` too. The server asks through `ask` in `programs.rs`, or
+  the program could outlive it.
 - The crew points to an account by its name. So whatever renames one or takes one out changes the
   crew in the same step, those who are retired too, and the history of somebody's account has the
   account's number as well: taking something back leads to the account, whatever it is called by
   now. Compare names with `name_key`, never in SQL. A number never comes a second time.
-- A program stays on the account that it was started on, whatever its agent is given meanwhile. So a
-  session notes the account when its run begins (`sessions.account`), and an account can't be
-  removed while a run is on it.
+- Giving an agent another account doesn't change the folder of a program that is running.
+  A session notes the account it started on (`sessions.account`), and that account can't be
+  removed while the run is on it. That doesn't tell us which sign-in the program uses.
 - The folder of an account has its sign-in and its old conversations. It is never deleted.
   `crates/server/src/removed.rs` is the only code that takes one away: first the list changes, then
   the program itself signs out in that folder, then the Mac puts it into its Trash. The store
@@ -283,6 +321,13 @@ CARGO_TARGET_DIR=target/tries cargo test -p nonlinear-app --features trial,pages
 The tries have a build folder of their own. A build without `trial` takes no orders, so its
 window would stand on the screen until somebody closes it. Each try looks at what is there before
 it starts it, and refuses anything else.
+
+How long a start takes with 5,000 issues is only measured if you ask for it. Do that after a
+change to the start. Add this at the end of the line above:
+
+```sh
+--ignored --nocapture how_long_a_start_takes_with_5000_issues
+```
 
 A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
 didn't let the app have the keys. CI runs only the tries about what a page can reach, by
@@ -393,10 +438,10 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
   in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
   `?inline`. `licenses` refuses both, because it can't see what comes in that way.
 - A known hole in a package fails the job `holes` in `.github/workflows/ci.yml`. For the window
-  that is `npm run holes`, which asks npm's registry. Take a version without the hole. If there is
-  none yet and it can't hurt us, let it through by its number, with the reason and a day after
-  which it counts again: in `web/known-holes.json` as
-  `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
+  and for `online/` that is `npm run holes`, which asks npm's registry. Take a version without the
+  hole. If there is none yet and it can't hurt us, let it through by its number, with the reason
+  and a day after which it counts again: in `web/known-holes.json` or `online/known-holes.json`
+  as `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
 - `licenses` can't see what was copied into `web/` by hand. Look at its license
   yourself. If you copied something into a file of ours, such as numbers from a list, put
   the license into a folder of its own, as in `web/unicode/LICENSE.txt`, and name it like
@@ -462,7 +507,7 @@ stay the same, so they can go into a list of dependencies.
   a sentence. After a temporary fault the last answer stays beside it while the store tries again.
   ```tsx
   const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })
-  const { answer: lines } = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
+  const { answer: lines } = useAnswer({ window: { history: { by: 'everyone', issue: id, before: null, limit: 50 } } }, { issues: [id] })
   ```
 - `useBasics`: teams with their statuses, projects, labels, crew, and which copy this is.
   ```tsx
@@ -721,6 +766,20 @@ What the window does for a screen, and what the screen does itself:
   beside an entry** is its `useCount`.
 - Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
 
+## A guided way
+
+Whatever gets connected has one part that leads there: `web/src/walk/`, `<Walk>` for the way itself,
+`<ConnectHere>` where something is missing, and `<TakeAway>`. Its words are data, in
+`crates/wire/src/walk.rs`, which says how they are written. `gallery.html?only=walk` shows all of it.
+A walk opens on the Mac only, for now: on a phone there is no room for its steps yet.
+
+- **A secret is never in the page.** Where a step asks for one, the app draws its own box, and the page
+  gets one of four words about it. Give it nothing else, not even how long it is.
+- **Green is only what was really looked at.** What the person says is gray. Whoever keeps the answers
+  takes back what was checked with an older one: the two rules are at `Answers` in `props.ts`.
+- **What a company sends** goes into `theirs`, whole, or comes through `named_there` if it is a name in
+  a sentence of ours. Never put it into a text of ours in another way.
+
 ## The look of the window
 
 - The parts that every screen is made of are in `web/src/parts/`, the icons, marks
@@ -939,6 +998,13 @@ When you build a screen:
   picture or two after somebody closed a menu, nothing has the focus. A key in that
   moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
   focus, as after the page opens: a key is for the whole window then.
+- **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
+  a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
+  then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what
+  not, and which test to look at when one of them gets a new version.
+- **Work beside the page:** `web/src/screens/map/use-map.ts` is the one file that may start a
+  worker. What runs in there has no `document`. So it takes nothing from `web/src/icons/` or
+  `web/src/parts/` that draws, not even through another file: `finishes.ts` stands alone for that.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that

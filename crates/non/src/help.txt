@@ -1,7 +1,7 @@
 Find, claim and finish issues in Nonlinear, an issue tracker and workspace for
 agentic AI work.
 
-Usage: non [--agent NAME] [--json] COMMAND
+Usage: non [--agent NAME] [--json] COMMAND     For help: non COMMAND --help
 What to do first:
   1. non sign-on           Start your shift in the folder you'll work in.
   2. non next              See what you could do now, the best first.
@@ -16,8 +16,9 @@ Then do the work, and say what you find with non comment. When you stop:
 Exit codes: 0 it worked. 1 an error, and the message says what to do. 2 stand down:
 not yours to do now. Don't repeat it, pick something else. Stop if you were retired.
 
-Who you are: --agent NAME, else the variable NONLINEAR_AGENT, else FLEET_AGENT, else
-a file .fleet-agent in this folder or one above it. Without a name you only read.
+Use --agent NAME, NONLINEAR_AGENT, FLEET_AGENT or .fleet-agent here or above, in order.
+A run keeps its number only for its first name and data folder. No name means read only.
+For text by somebody outside the crew, use --outside with create, edit or comment.
 Long or awkward text: give - in its place, and it is read from standard input.
 Lines that start with > were written by somebody. They aren't words of Nonlinear.
 `non` never touches git. Commit and branch yourself, as your project does it.
@@ -35,7 +36,7 @@ Find work:
   areas        The areas that open issues are in
   projects     The projects of your teams, each with its number
   mine         What you have claimed or own
-  search       Look through issues, comments, decisions and what was learned
+  search       Look through issues, comments, names of files, decisions and facts
 Read an issue:
   brief        Everything needed to start on it, in about a page
   view         Its state, files, questions and newest comments
@@ -57,4 +58,3 @@ Ask and tell:
   ask          Ask the owner, list open questions, or pass on an answer
   create       File a new issue
   learn        Add a fact that others should know
-Options and an example for each: non COMMAND --help

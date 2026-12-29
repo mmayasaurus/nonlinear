@@ -11,13 +11,14 @@ use nonlinear_wire::carry::{
     Way, WhyNot,
 };
 
-use crate::limits::{FILL_MOST, available, of_size};
+use crate::boxes::Waited;
+use crate::limits::{FILL_MOST, of_size};
 use crate::{Kit, Opened, Seen, Stop, as_it_is, frame, not_looked_at, same, wrong};
 
 // The ordinary test frames have 300 sealed bytes and a head of less than 212.
 // These checks need to see several marks together, before taking any of them.
 pub(crate) fn room(kit: &Kit, mail: u64, steps: u64) -> Result<CarrierLimits, Stop> {
-    let limits = available(kit)?;
+    let limits = kit.carrier.about(&kit.home)?.limits;
     if limits.piece.is_some_and(|n| n < 512)
         || limits.waiting.is_some_and(|n| n < mail * 512)
         || limits.stored.is_some_and(|n| n < (mail + steps) * 512)
@@ -240,7 +241,7 @@ pub(crate) fn a_place_keeps_its_marks_until_it_is_closed(kit: &Kit) -> Seen {
 }
 
 pub(crate) fn a_full_place_still_knows_what_it_has(kit: &Kit) -> Seen {
-    let limits = available(kit)?;
+    let limits = kit.carrier.about(&kit.home)?.limits;
     let Some(waiting) = limits.waiting else {
         return not_looked_at("it names no limit for waiting mail");
     };
@@ -276,7 +277,7 @@ pub(crate) fn many_small_frames_all_come(kit: &Kit) -> Seen {
     // Cross a page of 100 even when a carrier keeps its boxes in a file.
     const COUNT: u64 = 101;
     const SIZE: u64 = 200;
-    let limits = available(kit)?;
+    let limits = kit.carrier.about(&kit.home)?.limits;
     if limits.piece.is_some_and(|n| n < SIZE)
         || limits.waiting.is_some_and(|n| n < COUNT * SIZE)
         || limits.stored.is_some_and(|n| n < 2 * COUNT * SIZE)
@@ -333,7 +334,6 @@ pub(crate) fn everybody_who_waits_hears_of_a_frame(kit: &Kit) -> Seen {
     kit.carrier.place(&kit.home, &one.name, &both)?;
     let step = one.step(1, 1)?;
     thread::scope(|scope| {
-        let started = Instant::now();
         let wait = 25;
         let waiting = [&one.key, &next, &one.key].map(|key| {
             scope.spawn(move || {
@@ -341,26 +341,35 @@ pub(crate) fn everybody_who_waits_hears_of_a_frame(kit: &Kit) -> Seen {
                     looking: false,
                     wait,
                 };
+                let started = Instant::now();
                 let got = kit.carrier.after(key, &one.name, Mark::default(), &how);
-                (got, Instant::now())
+                (got, started, Instant::now())
             })
         });
         // Nothing says from outside that they wait. If they are late, they get it at once.
         thread::sleep(Duration::from_millis(700));
         kit.send(vec![step.clone()])?;
         let sent = Instant::now();
+        let mut waited = Waited::default();
+        let mut missed = false;
         for one in waiting {
-            let (got, ended) = one
+            let (got, started, ended) = one
                 .join()
                 .map_err(|_| Stop::Wrong("The kit itself broke off.".into()))?;
             let frames = got?.frames;
-            if frames.is_empty() && sent.duration_since(started) >= Duration::from_secs(wait) {
-                return not_looked_at("the send took so long that the wait may have ended first");
+            if frames.is_empty()
+                && sent.min(ended).duration_since(started) >= Duration::from_secs(wait)
+            {
+                missed = true;
+                continue;
             }
             same("what each of three got", &frames, &vec![step.clone()])?;
-            if ended.duration_since(sent) > Duration::from_secs(15) {
-                return wrong("one of three that waited wasn't told of the frame");
-            }
+            waited.after_change = waited.after_change.max(ended.duration_since(sent));
+            waited.full |= ended.duration_since(started) >= Duration::from_secs(wait);
+        }
+        waited.check(15, "one of three that waited wasn't told of the frame")?;
+        if missed {
+            return not_looked_at("the send took so long that the wait may have ended first");
         }
         Ok(())
     })
@@ -368,7 +377,7 @@ pub(crate) fn everybody_who_waits_hears_of_a_frame(kit: &Kit) -> Seen {
 
 pub(crate) fn half_a_frame_is_never_kept(kit: &Kit) -> Seen {
     let web = kit.web()?;
-    let limits = available(kit)?;
+    let limits = kit.carrier.about(&kit.home)?.limits;
     let size = [limits.piece, limits.waiting, limits.stored]
         .into_iter()
         .flatten()

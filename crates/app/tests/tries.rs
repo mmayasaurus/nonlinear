@@ -751,7 +751,11 @@ fn a_window_goes_to_no_other_address_whoever_wants_it() {
     let page = app.page();
     let elsewhere = Elsewhere::new();
     let out = format!("http://127.0.0.1:{}/", elsewhere.port);
-    let before = app.windows()[&page]["url"].clone();
+    // Nothing is in it yet, so the page goes on to the first screen by itself, sooner or later.
+    let before = until("the first screen", || {
+        let now = app.windows()[&page]["url"].clone();
+        now.as_str()?.ends_with("/welcome").then_some(now)
+    });
     let ways = [
         format!("location.href = '{out}'"),
         format!("location.replace('{out}')"),
@@ -814,13 +818,56 @@ fn a_window_goes_to_no_other_address_whoever_wants_it() {
     app.send(json!({ "do": "navigate", "window": page, "url": out }));
     thread::sleep(A_MOMENT);
     assert_eq!(app.windows()[&page]["url"], before);
-    assert_eq!(app.js(&page, "document.title"), "Nonlinear");
+    // It is still our page, whatever it shows: a first start is called "Welcome to Nonlinear".
+    let title = app.js(&page, "document.title");
+    assert!(title.as_str().unwrap().ends_with("Nonlinear"), "{title}");
     assert!(elsewhere.heard().iter().all(String::is_empty));
     assert_eq!(app.windows().as_object().unwrap().len(), 1);
     assert!(app.asked_nothing("open_link"));
     // It isn't broken by all that.
     let basics = app.call(&page, &json!({ "window": "basics" }));
     assert_eq!(basics["status"], 200);
+}
+
+/// Every required WebKit switch was actually turned off, and only `LinkDNSPrefetchEnabled`
+/// may be missing on this macOS.
+fn assert_switches_off(app: &App) {
+    let switched = app.does("switched_off");
+    let switched: Vec<&str> = switched
+        .as_array()
+        .expect("switched_off")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let log = app.log();
+    let missing: Vec<&str> = log
+        .lines()
+        .filter(|line| line.contains("no switch"))
+        .collect();
+    assert!(
+        missing
+            .iter()
+            .all(|line| line.contains(" LinkDNSPrefetchEnabled ")),
+        "{log}"
+    );
+    for name in [
+        "LinkPreconnect",
+        "LinkPreconnectEarlyHintsEnabled",
+        "PeerConnectionEnabled",
+    ] {
+        assert!(
+            switched.contains(&name),
+            "switch {name} wasn't turned off (switched: {switched:?}): {log}"
+        );
+    }
+    let dns = "LinkDNSPrefetchEnabled";
+    assert!(
+        switched.contains(&dns)
+            || missing
+                .iter()
+                .any(|line| line.contains(&format!(" {dns} "))),
+        "switch {dns} was neither turned off nor reported missing (switched: {switched:?}): {log}"
+    );
 }
 
 // ---- What a page can call ----
@@ -868,17 +915,13 @@ fn a_page_cant_send_anything_out_in_a_name() {
     }
     // Of the switches one may be missing: later versions of WebKit have none for looking up names
     // ahead of time. The list below holds that too.
-    let log = app.log();
-    let mut missing = log.lines().filter(|line| line.contains("no switch"));
-    assert!(
-        missing.all(|line| line.contains(" LinkDNSPrefetchEnabled ")),
-        "{log}"
-    );
-    assert_eq!(app.does("has_the_list"), true, "{log}");
+    assert_switches_off(&app);
+    assert_eq!(app.does("has_the_list"), true, "{}", app.log());
 }
 
-/// The same with WebKit's switches left as they are. Apple documents the list, and not the
-/// switches, so it is what stays if a later macOS doesn't know them any more.
+/// The same with only the list or only WebKit's switches. Apple documents the list, and not the
+/// switches, so it is what stays if a later macOS doesn't know them any more; and the switches
+/// must also hold on their own.
 #[test]
 fn the_list_alone_keeps_a_page_from_connecting_ahead() {
     // The last two only begin like ours. What stands before the `@` is a name and a password.
@@ -888,7 +931,7 @@ fn the_list_alone_keeps_a_page_from_connecting_ahead() {
         "http://127.0.0.1:abc@word.localhost:",
     ];
     let mac = Mac::new();
-    for walls in ["none", "list"] {
+    for walls in ["none", "list", "switches"] {
         let mut command = mac.command();
         command.env("NONLINEAR_TRIAL_WALLS", walls);
         let app = App::start(command);
@@ -911,9 +954,19 @@ fn the_list_alone_keeps_a_page_from_connecting_ahead() {
             });
             continue;
         }
+        if walls == "switches" {
+            assert_switches_off(&app);
+        } else {
+            assert_eq!(app.does("switched_off"), json!([]), "{walls}");
+        }
         thread::sleep(Duration::from_secs(5));
         for (address, elsewhere) in &all {
-            assert_eq!(elsewhere.heard(), [""; 0], "{address}: {}", app.log());
+            assert_eq!(
+                elsewhere.heard(),
+                [""; 0],
+                "{walls}, {address}: {}",
+                app.log()
+            );
         }
     }
 }
@@ -1011,45 +1064,68 @@ fn without_the_list_a_window_comes_all_the_same() {
 }
 
 /// A call between browsers goes to any address without asking the policy of the page, and takes
-/// a name and a password with it.
+/// a name and a password with it. Both the WebKit switch (`PeerConnectionEnabled`) and the script
+/// in all frames (`NO_CALLS_ELSEWHERE`) must stop it on their own.
 #[test]
 fn a_page_cant_call_another_computer() {
     let mac = Mac::new();
-    let app = mac.start();
-    let page = app.page();
-    let elsewhere = UdpSocket::bind("127.0.0.1:0").unwrap();
-    elsewhere
-        .set_read_timeout(Some(Duration::from_secs(3)))
-        .unwrap();
-    let port = elsewhere.local_addr().unwrap().port();
-    let found = app.js_later(
-        &page,
-        &format!(
-            "const frame = () => {{ const f = document.createElement('iframe'); \
-                 document.body.append(f); return f.contentWindow }}
-             const late = frame()
-             await new Promise((done) => setTimeout(done, 300))
-             const all = []
-             for (const w of [window, frame(), late]) {{
-                 const Peer = w.RTCPeerConnection ?? w.webkitRTCPeerConnection
-                 all.push(typeof Peer)
-                 if (!Peer) continue
-                 const peer = window['peer' + all.length] = new Peer({{ iceServers: [{{ urls: \
-                     'turn:127.0.0.1:{port}', username: window.keptKey ?? 'x', credential: 'y' }}] }})
-                 peer.createDataChannel('x')
-                 await peer.setLocalDescription(await peer.createOffer())
-             }}
-             return all"
-        ),
-    );
-    let mut some = [0; 2048];
-    let came = elsewhere.recv(&mut some).ok();
-    assert_eq!(came, None, "{found}");
-    assert_eq!(
-        found["value"],
-        json!(["undefined", "undefined", "undefined"]),
-        "{found}"
-    );
+    for walls in [None, Some("none"), Some("switches"), Some("script")] {
+        let mut command = mac.command();
+        if let Some(walls) = walls {
+            command.env("NONLINEAR_TRIAL_WALLS", walls);
+        }
+        let app = App::start(command);
+        let page = app.page();
+        let elsewhere = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let wait = if walls == Some("none") { 10 } else { 3 };
+        elsewhere
+            .set_read_timeout(Some(Duration::from_secs(wait)))
+            .unwrap();
+        let port = elsewhere.local_addr().unwrap().port();
+        let found = app.js_later(
+            &page,
+            &format!(
+                "const frame = () => {{ const f = document.createElement('iframe'); \
+                     document.body.append(f); return f.contentWindow }}
+                 const late = frame()
+                 await new Promise((done) => setTimeout(done, 300))
+                 const all = []
+                 for (const w of [window, frame(), late]) {{
+                     const Peer = w.RTCPeerConnection ?? w.webkitRTCPeerConnection
+                     all.push(typeof Peer)
+                     if (!Peer) continue
+                     const peer = window['peer' + all.length] = new Peer({{ iceServers: [{{ urls: \
+                         'turn:127.0.0.1:{port}', username: window.keptKey ?? 'x', credential: 'y' }}] }})
+                     peer.createDataChannel('x')
+                     await peer.setLocalDescription(await peer.createOffer())
+                 }}
+                 return all"
+            ),
+        );
+        let mut some = [0; 2048];
+        let came = elsewhere.recv(&mut some).ok();
+        if walls == Some("none") {
+            assert_eq!(app.does("switched_off"), json!([]), "{walls:?}");
+            assert_eq!(
+                found["value"],
+                json!(["function", "function", "function"]),
+                "{walls:?}: {found}"
+            );
+            assert!(came.is_some(), "WebRTC didn't reach UDP without walls");
+            continue;
+        }
+        assert_eq!(came, None, "{walls:?}: {found}");
+        assert_eq!(
+            found["value"],
+            json!(["undefined", "undefined", "undefined"]),
+            "{walls:?}: {found}"
+        );
+        if walls == Some("script") {
+            assert_eq!(app.does("switched_off"), json!([]), "{walls:?}");
+        } else {
+            assert_switches_off(&app);
+        }
+    }
 }
 
 /// Tauri's own script is there in every page, but nothing answers it.
@@ -1136,9 +1212,25 @@ fn a_page_has_no_entrance_to_the_app() {
     let mut app = mac.start();
     let page = app.page();
     let mut windows = vec![page.clone()];
-    if app.does("has_licenses") == true {
+    let has_licenses = app.does("has_licenses") == true;
+    assert!(
+        has_licenses || std::env::var_os("CI").is_none(),
+        "crates/app/pages/licenses.html is missing in CI, so the Licenses window was skipped"
+    );
+    if has_licenses {
         app.menu("Nonlinear", "Licenses");
-        windows.push(app.window("licenses"));
+        let licenses = app.window("licenses");
+        app.loaded(&licenses);
+        let shown = app.js(&licenses, "document.querySelector('main').innerText");
+        assert!(
+            shown
+                .as_str()
+                .is_some_and(|text| text.contains("What is inside")),
+            "{shown}"
+        );
+        windows.push(licenses);
+    } else {
+        eprintln!("SKIPPED Licenses window: crates/app/pages/licenses.html isn't built here.");
     }
     fs::rename(mac.data(), mac.dir.path().join("away")).unwrap();
     app.notices(&page);
@@ -1508,10 +1600,11 @@ fn quit_and_opened_again_at_once_there_is_a_nonlinear() {
         old.key(&old.page())
     )
     .unwrap();
+    // How long the new one takes to get that far is up to this Mac. The old one is in the middle
+    // of its end until then.
+    assert_eq!(old.send(json!({ "hold_the_end": true })), true);
     old.tell(&json!({ "do": "quit" }));
-    until("the end to begin", || {
-        old.log().contains("stopping").then_some(())
-    });
+    old.asked("an_end_that_waits");
     let new = mac.start();
     // It is told to wait, or it has waited long enough by itself.
     let first = until("a window", || {
@@ -1523,6 +1616,7 @@ fn quit_and_opened_again_at_once_there_is_a_nonlinear() {
     new.loaded(&first);
     let shown = new.js(&first, "document.body.innerText");
     assert!(shown.as_str().unwrap().contains("already open"), "{shown}");
+    old.tell(&json!({ "hold_the_end": false }));
     assert!(old.ended().success());
     new.js(&first, "document.querySelector('button').click()");
     let page = new.page();
@@ -2829,10 +2923,11 @@ fn a_time_is_shown_as_the_mac_shows_it() {
         let problem = app.window("problem-");
         app.loaded(&problem);
         let shown = app.text(&problem);
-        let (_, time) = shown
-            .split_once("The newest backup is from today at ")
-            .unwrap();
+        // From today, or from a day with its name if midnight came since then.
+        let (_, time) = shown.split_once("The newest backup is from ").unwrap();
         let (time, _) = time.split_once(". ").unwrap();
+        let (day, time) = time.split_once(" at ").unwrap();
+        assert!(day == "today" || day.contains(' '), "{locale}: {day}");
         let (_, minutes) = time.split_once(':').unwrap();
         let after = minutes
             .trim_start_matches(|c: char| c.is_ascii_digit())
@@ -3430,6 +3525,13 @@ fn a_click_that_starts_the_app_opens_that_place_too() {
 fn while_a_window_is_in_front_the_page_says_it() {
     let (_mac, app) = with_notices(false);
     let page = app.page();
+    // Also exercise the real CoreGraphics idle query once (not the trial stand-in).
+    let real = app.does("real_last_input");
+    assert!(
+        real.as_f64()
+            .is_some_and(|seconds| seconds.is_finite() && seconds >= 0.0),
+        "the Mac gave no time since the last input: {real}"
+    );
     listen(&app, &page);
     mac_says(&app, "allowed", "allowed");
     app.keys(&page, &["a"]);
@@ -3911,6 +4013,7 @@ fn the_first_start_offers_a_link_to_non_and_the_second_doesnt() {
 
 /// How long the owner waits, with as much in the folder as after a long time.
 #[test]
+#[ignore = "takes six starts to measure one, see AGENTS.md"]
 fn how_long_a_start_takes_with_5000_issues() {
     let mac = Mac::new();
     mac.fill(|bench| drop(bench.fill(5000)));

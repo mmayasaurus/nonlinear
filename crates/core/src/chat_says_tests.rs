@@ -68,7 +68,7 @@ fn plan(b: &Bench, sql: &str) -> String {
 #[test]
 fn the_answers_that_are_coming_are_found_by_an_index() {
     let b = Bench::quick();
-    let plan = plan(&b, super::COMING);
+    let plan = plan(&b, &super::COMING.replace("?1", "50"));
     assert!(plan.contains("INDEX chat_said_coming"), "{plan}");
     assert!(!plan.contains("SCAN chat_said\n"), "{plan}");
     assert!(!plan.ends_with("SCAN chat_said"), "{plan}");

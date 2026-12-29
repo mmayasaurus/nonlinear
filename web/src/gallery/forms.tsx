@@ -5,8 +5,11 @@ import { Button } from '../parts/button.tsx'
 import { Answer, Choices, Swatches } from '../parts/choices.tsx'
 import { Field } from '../parts/field.tsx'
 import { Segments } from '../parts/segments.tsx'
+import { Slider } from '../parts/slider.tsx'
 import { Chip, Switch, Tick } from '../parts/tick.tsx'
 import { Part, Row } from './part.tsx'
+
+const efforts = ['Low', 'Medium', 'High', 'All it has']
 
 export function Forms() {
   const [view, setView] = useState<'board' | 'list'>('board')
@@ -15,6 +18,8 @@ export function Forms() {
   const [face, setFace] = useState<FaceName | null>('sheep-white')
   const [shows, setShows] = useState<string[]>(['Number', 'Priority'])
   const [checks, setChecks] = useState('crew')
+  const [effort, setEffort] = useState(2)
+  const [idea, setIdea] = useState(1.2)
   const [place, setPlace] = useState<'cloud' | 'folder' | 'none' | null>('cloud')
   return (
     <>
@@ -81,6 +86,14 @@ export function Forms() {
           <Chip isOn off="Not while Nonlinear doesn’t answer" onChange={() => undefined}>
             Due
           </Chip>
+        </Row>
+        <Row name="To drag">
+          <div style={{ display: 'flex', width: 240 }}>
+            <Slider label="Effort" value={effort} says={efforts[effort] ?? ''} from={0} to={3} step={1} dots onChange={setEffort} onChangeEnd={setEffort} />
+          </div>
+          <div style={{ display: 'flex', width: 240 }}>
+            <Slider label="Imagination" value={idea} from={0} to={2} step={0.02} onChange={setIdea} onChangeEnd={setIdea} />
+          </div>
         </Row>
         <Row name="Side by side">
           <Segments

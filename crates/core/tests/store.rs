@@ -98,7 +98,8 @@ fn a_folder_that_is_let_go_in_a_moment_is_opened() {
     let dir = TempDir::new().unwrap();
     drop(Home::open(dir.path()).unwrap());
     let lock = File::open(dir.path().join("nonlinear.lock")).unwrap();
-    lock.try_lock().unwrap();
+    // Another test may just start a program, and that holds a copy of the first one for a moment.
+    lock.lock().unwrap();
     thread::scope(|threads| {
         threads.spawn(|| {
             thread::sleep(Duration::from_millis(200));
@@ -580,7 +581,7 @@ fn nothing_is_saved_any_more_once_that_is_said() {
         assert!(matches!(refused, CoreError::Stopping), "{what}: {refused}");
         let said = refused.to_string();
         assert!(said.contains("is stopping"), "{what}: {said}");
-        assert!(said.contains("nothing was saved"), "{what}: {said}");
+        assert!(!said.contains("nothing was saved"), "{what}: {said}");
     }
     // A backup is a file of its own. It counts, and only says nothing in here.
     let made = b.store.back_up().unwrap();
@@ -1625,4 +1626,68 @@ fn history_cannot_be_replaced_even_with_recursive_triggers_off() {
         .unwrap();
     assert_eq!(first, "brain.add");
     assert_eq!(count(&b, "events"), 3);
+}
+
+/// The answer was saved by a version that said less in it. The request was carried out all the
+/// same, and whoever repeats it hears that.
+#[test]
+fn an_answer_of_an_older_form_isnt_called_a_failure() {
+    #[derive(Debug, serde::Serialize, serde::Deserialize)]
+    struct Newer {
+        id: i64,
+        said_since: String,
+    }
+    let b = Bench::empty();
+    let ctx = owner_ctx();
+    b.store
+        .write(&ctx, "note", &(), |tx| Ok(json!({ "id": add_note(tx)? })))
+        .unwrap();
+    let again = b.store.write(&ctx, "note", &(), |tx| {
+        Ok(Newer {
+            id: add_note(tx)?,
+            said_since: String::new(),
+        })
+    });
+    assert_eq!(count(&b, "brain"), 1);
+    let e = again.unwrap_err();
+    assert!(matches!(e, CoreError::AlreadyDone(_)), "{e}");
+    assert!(!e.to_string().contains("nothing was saved"));
+    let earlier: Value = b
+        .store
+        .write(&ctx, "note", &(), |_| panic!("repeated"))
+        .unwrap();
+    assert_eq!(earlier["id"], 1);
+}
+
+#[test]
+fn a_repeat_can_fail_before_the_first_answer_is_looked_up() {
+    let b = Bench::empty();
+    let ctx = owner_ctx();
+    b.store.write(&ctx, "note", &(), add_note).unwrap();
+    b.store
+        .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
+        .unwrap();
+    let e = b.store.write(&ctx, "note", &(), add_note).unwrap_err();
+    assert!(!e.to_string().contains("nothing was saved"), "{e}");
+    assert_eq!(count(&b, "brain"), 1);
+}
+
+#[test]
+fn a_reply_that_cant_be_looked_up_says_nothing_about_the_save() {
+    let b = Bench::empty();
+    let ctx = owner_ctx();
+    b.store.write(&ctx, "note", &(), add_note).unwrap();
+    b.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn.execute(
+                "UPDATE requests SET reply = CAST(x'80' AS TEXT) WHERE op = 'note'",
+                [],
+            )?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    let e = b.store.write(&ctx, "note", &(), add_note).unwrap_err();
+    assert!(!e.to_string().contains("nothing was saved"), "{e}");
+    assert!(matches!(e, CoreError::AlreadyDone(_)), "{e}");
+    assert_eq!(count(&b, "brain"), 1);
 }

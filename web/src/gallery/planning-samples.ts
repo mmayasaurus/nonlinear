@@ -109,7 +109,7 @@ export const waiting: PlannedProject = {
 }
 
 export const crew: CrewView[] = ([['agent-a', 'sheep-white'], ['agent-b', 'sheep-gray'], ['agent-c', 'skein-yellow'], ['agent-d', 'sheep-brown'], ['agent-e', 'spindle-blue']] as const).map(
-  ([name, portrait], i) => ({ id: i + 1, name, family: 'model', portrait, strengths: '', account: null, teams: [], teams_in_trash: [] }),
+  ([name, portrait], i) => ({ id: i + 1, name, family: 'model', portrait, strengths: '', account: null, teams: [], teams_in_trash: [], on_shift: true }),
 )
 
 const DAILY = [[17, 3, 1], [17, 4, 2], [17, 4, 4], [18, 4, 5], [18, 5, 6], [18, 5, 6], [18, 5, 6], [19, 6, 8], [20, 6, 10], [20, 5, 12]] as const

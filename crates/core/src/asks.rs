@@ -13,6 +13,7 @@ use crate::access::find_to_change;
 use crate::brain;
 use crate::error::given_back;
 use crate::issues::{Found, issue_name, optional, quoted, touch};
+use crate::name_folders;
 use crate::notices::open_again;
 use crate::sizes::{ATTACH, CHOICES, LINE, LONG, NAME, SHORTER, at_most, at_most_if_any};
 use crate::store::SYSTEM;
@@ -155,6 +156,11 @@ impl Store {
                  the answer on, and it's kept as your report."
                     .into(),
             ));
+        }
+        // Which question is about a folder never changes, so it can be looked up before.
+        let folder = self.read(|conn| name_folders::answered(conn, ask, answer))?;
+        if let Some((folder, counts)) = folder {
+            return self.answer_name_folder(ctx, folder, counts);
         }
         self.write(ctx, "answer", &(ask, answer), |tx| {
             at_most(LONG, answer, "An answer", SHORTER)?;
@@ -501,6 +507,7 @@ fn views(
             answered_at: r.get(10)?,
             reported_by: r.get(11)?,
             reopened_at: r.get(12)?,
+            folder: None,
         };
         Ok((view, r.get::<_, String>(4)?, r.get::<_, bool>(13)?))
     })?;
@@ -509,6 +516,18 @@ fn views(
         let (mut view, choices, open) = row?;
         view.choices = serde_json::from_str(&choices)?;
         views.push((view, open));
+    }
+    // Nobody asked these, and they have choices.
+    let by_nobody = |view: &AskView| view.issue.is_none() && view.crew.is_none();
+    let of_folders = |(view, _): &&mut (AskView, bool)| by_nobody(view) && !view.choices.is_empty();
+    let about: Vec<_> = views.iter_mut().filter(of_folders).collect();
+    if !about.is_empty() {
+        let asks: Vec<i64> = about.iter().map(|(view, _)| view.id).collect();
+        let mut folders = name_folders::of_asks(conn, &asks)?;
+        for (view, _) in about {
+            let its = folders.iter().position(|folder| folder.ask == view.id);
+            view.folder = its.map(|at| folders.swap_remove(at));
+        }
     }
     Ok(views)
 }
@@ -655,9 +674,16 @@ fn save_decision(tx: &Tx, question: &Question, answer: &str) -> Result<Option<i6
 /// The answer first, then what was asked with every line marked, so that
 /// nothing an agent wrote can read as the answer.
 fn decision_text(question: &Question, answer: &str) -> String {
-    let mut text = format!("{answer}\n\nThe question was:");
-    let choices = question.choices.iter().map(|choice| ("- ", choice));
-    for (first, line) in [("", &question.question)].into_iter().chain(choices) {
+    format!(
+        "{answer}{}",
+        question_end(&question.question, &question.choices)
+    )
+}
+
+pub(crate) fn question_end(question: &str, choices: &[String]) -> String {
+    let mut text = String::from("\n\nThe question was:");
+    let choices = choices.iter().map(|choice| ("- ", choice.as_str()));
+    for (first, line) in [("", question)].into_iter().chain(choices) {
         text.push('\n');
         text.push_str(&quoted(first, line));
     }

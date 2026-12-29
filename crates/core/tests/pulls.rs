@@ -57,6 +57,7 @@ fn pull(number: u32, branch: &str, at: Ms) -> SeenPull {
         body: String::new(),
         branch: branch.into(),
         base: "main".into(),
+        stack_base: None,
         commit: format!("commit-{number}"),
         state: Open,
         from: Some(REPO.into()),
@@ -713,6 +714,129 @@ fn merged_into_another_branch_isnt_merged() {
     assert_eq!(status(&b, &id), "review", "the first still counts as open");
 }
 
+#[test]
+fn a_merge_goes_by_the_base_of_the_stack() {
+    let b = bench();
+    for (number, base, stack, wanted) in [
+        (1, "below", "main", "done"),
+        (2, "main", "release", "review"),
+    ] {
+        let id = with_lines(&b, "chore", 0, 0);
+        let mut one = pull(number, &id, later(&b));
+        one.base = base.into();
+        one.stack_base = Some(stack.into());
+        look(&b, slice::from_ref(&one));
+        assert_eq!(status(&b, &id), "review");
+        let merged = now(&one, Merged, later(&b));
+        look(&b, slice::from_ref(&merged));
+        assert_eq!(status(&b, &id), wanted);
+        // Changing the main branch afterwards doesn't change where either merge went.
+        let release = RepoFacts {
+            default_branch: "release".into(),
+            ..facts(5, REPO)
+        };
+        let repo = seen_as(REPO, Some(release));
+        let since = newest_event(&b);
+        assert_eq!(b.store.saw_pulls(&repo, &[merged]).unwrap(), []);
+        assert_eq!(newest_event(&b), since);
+    }
+}
+
+#[test]
+fn a_merge_can_leave_out_the_stack_that_was_there_while_open() {
+    let b = bench();
+    for (number, stack, base, wanted) in [
+        (1, "main", "below", "done"),
+        (2, "release", "main", "done"),
+        (3, "release", "below", "review"),
+    ] {
+        let id = with_lines(&b, "chore", 0, 0);
+        let mut one = pull(number, &id, later(&b));
+        one.base = "below".into();
+        one.stack_base = Some(stack.into());
+        look(&b, slice::from_ref(&one));
+        let mut merged = now(&one, Merged, later(&b));
+        merged.base = base.into();
+        merged.stack_base = None;
+        look(&b, slice::from_ref(&merged));
+        assert_eq!(status(&b, &id), wanted);
+        let since = newest_event(&b);
+        assert_eq!(look(&b, slice::from_ref(&merged)), []);
+        assert_eq!(newest_event(&b), since);
+        // The answer after that can still say that the stack went to the main branch.
+        merged.stack_base = Some("main".into());
+        look(&b, &[merged]);
+        assert_eq!(status(&b, &id), "done");
+    }
+}
+
+/// What was remembered from the open one gives way to what GitHub says of the merge itself.
+#[test]
+fn a_later_word_about_the_stack_goes_before_what_was_remembered() {
+    let b = bench();
+    let id = with_lines(&b, "chore", 0, 0);
+    let mut one = pull(1, &id, 1);
+    one.base = "below".into();
+    one.stack_base = Some("main".into());
+    look(&b, slice::from_ref(&one));
+    let mut merged = now(&one, Merged, 2);
+    merged.stack_base = None;
+    look(&b, slice::from_ref(&merged));
+    assert_eq!(status(&b, &id), "done");
+    merged.stack_base = Some("release".into());
+    // What is finished stays so, but the history says that it was merged elsewhere.
+    assert_eq!(look(&b, slice::from_ref(&merged)), []);
+    assert_eq!(status(&b, &id), "done");
+    assert_eq!(count(&b, "SELECT into_default FROM pull_requests"), 0);
+}
+
+#[test]
+fn learning_the_stack_of_an_old_merge_counts_once_and_keeps_its_time() {
+    let b = bench();
+    let first = with_lines(&b, "chore", 0, 0);
+    let second = with_lines(&b, "chore", 0, 0);
+    let mut one = pull(1, &first, 1);
+    one.title = format!("Also {second}");
+    one.base = "below".into();
+    look(&b, slice::from_ref(&one));
+    let mut merged = now(&one, Merged, 2);
+    assert_eq!(look(&b, slice::from_ref(&merged)), []);
+    assert_eq!(status(&b, &second), "review");
+    set_status(&b, &second, "progress");
+    let since = newest_event(&b);
+    merged.stack_base = Some("main".into());
+    let moved = look(&b, slice::from_ref(&merged));
+    assert_eq!(moved, [followed(&first, 1, "review", "done")]);
+    assert_eq!(status(&b, &second), "progress");
+    assert_eq!(
+        history(&b, Some(&second), since),
+        [[
+            "system",
+            "pull.change",
+            "Pull request 1 of somebody/something was merged"
+        ]]
+    );
+    let since = newest_event(&b);
+    assert_eq!(look(&b, slice::from_ref(&merged)), []);
+    merged.stack_base = None;
+    assert_eq!(look(&b, &[merged]), []);
+    assert_eq!(newest_event(&b), since);
+}
+
+#[test]
+fn learning_that_a_stack_went_elsewhere_doesnt_put_an_issue_back_in_review() {
+    let b = bench();
+    let id = with_lines(&b, "chore", 0, 0);
+    let mut merged = now(&pull(1, &id, 1), Merged, 2);
+    look(&b, slice::from_ref(&merged));
+    assert_eq!(status(&b, &id), "done");
+    set_status(&b, &id, "progress");
+    second_at(&b, 5);
+    merged.stack_base = Some("release".into());
+    assert_eq!(look_after(&b, 4, &[merged]), []);
+    assert_eq!(status(&b, &id), "progress");
+}
+
 /// What was merged stays merged into what was the main branch then.
 #[test]
 fn another_name_for_the_main_branch_changes_nothing_that_was_merged() {
@@ -731,6 +855,10 @@ fn another_name_for_the_main_branch_changes_nothing_that_was_merged() {
     two.base = "trunk".into();
     let both = [now(&one, Merged, 3), now(&two, Open, 3)];
     assert_eq!(b.store.saw_pulls(&trunk, &both).unwrap(), []);
+    // Learning that it was at the bottom of a stack adds no new destination.
+    let mut bottom = now(&one, Merged, 3);
+    bottom.stack_base = Some(bottom.base.clone());
+    assert_eq!(b.store.saw_pulls(&trunk, &[bottom]).unwrap(), []);
     assert_eq!(newest_event(&b), since);
     assert_eq!(status(&b, &id), "review");
     let moved = b.store.saw_pulls(&trunk, &[now(&two, Merged, 4)]).unwrap();
@@ -745,6 +873,7 @@ fn another_name_for_the_main_branch_changes_nothing_that_was_merged() {
         ..facts(5, REPO)
     };
     let next = seen_as(REPO, Some(next));
+    three.stack_base = Some(three.base.clone());
     b.store.saw_pulls(&next, &[now(&three, Merged, 6)]).unwrap();
     let four = pull(4, &id, 7);
     b.store.saw_pulls(&next, &[now(&four, Draft, 7)]).unwrap();

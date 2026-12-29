@@ -6,7 +6,7 @@ import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -30,6 +30,8 @@ export interface Unsaved {
   before?: number
   state: 'said' | 'saving' | 'only_here' | 'refused' | 'changed'
   says: string
+  /** The mark of a question in the server's refusal. */
+  shown?: string
   /** It doesn't go by itself any more. Somebody has to decide what becomes of it. */
   needsYou: boolean
   /** `about`: an issue's ID, or what the thing is and its name, for a sentence. `what`: the
@@ -82,6 +84,7 @@ interface Waiting {
   unsure: boolean
   tries: number
   says: string
+  shown?: string
   /** What is there instead, once it is `changed`, and of which thing of the call. */
   clash?: { about: string; what?: What; field: Field; now: JsonValue }
   /** It isn't sent by itself any more, and why. */
@@ -128,6 +131,8 @@ export interface Around {
   isOver: (why: Refused) => void
   /** What the server said last about a field, if this window knows it. */
   valueNow: (what: What, field: Field) => JsonValue | undefined
+  /** What the owner is called on the server, if this window knows it. */
+  ownerNow: () => string | null | undefined
   /** The same of a list of lines, which has to be asked for. Nothing if it isn't one. */
   listNow: (what: What, field: Field) => Promise<JsonValue> | undefined
   keepDraft: (about: string, name: string, draft: { from: string; text: string }, now?: boolean) => void
@@ -174,7 +179,7 @@ const choicesOf = ({ op, choice = choiceOf(op) }: { op: Op; choice?: string }) =
 // A single pick can replace the whole request. Keep typed edits and anything else it changes.
 function singleChoice(op: Op) {
   const choice = choiceOf(op)
-  if (choice !== undefined || changesBlockers(op)) return choice
+  if (choice !== undefined || changesLinks(op)) return choice
   const [one, more] = changesOf(op)
   if (one && !more && !isWritten(one.change.field) && !inPieces(one.change.field)) return JSON.stringify([one.what, one.change.field])
   return undefined
@@ -183,7 +188,7 @@ function singleChoice(op: Op) {
 export class Line {
   readonly #around: Around
   #all: Waiting[] = []
-  readonly #data: number
+  readonly data: number
   #before: Before[] | undefined
   // A newer save can rule out an Undo even after the save has left the line.
   readonly #dropped = new Map<string, Set<number>>()
@@ -192,7 +197,7 @@ export class Line {
 
   constructor(around: Around) {
     this.#around = around
-    this.#data = around.nextKey()
+    this.data = around.nextKey()
   }
 
   /** Puts a change in line. `answer` comes once the server has it, or with the first no.
@@ -202,7 +207,7 @@ export class Line {
     const at = Date.now()
     if (this.#before) {
       // The window still shows the old board while the new one loads.
-      this.#remember(this.#before, { key, data: this.#data, before: at, op, mayBeDone: false })
+      this.#remember(this.#before, { key, data: this.data, before: at, op, mayBeDone: false })
       this.#around.draw()
       return { key, answer: Promise.reject(new Lost(words.otherData)) }
     }
@@ -369,7 +374,7 @@ export class Line {
       (why: unknown) => {
         if (this.#before) return
         if (why instanceof Refused && why.status === 401) this.#around.isOver(why)
-        // It is stopping, or its folder has moved. Nothing was done.
+        // A 503 can come before the server looks up the earlier try.
         else if (why instanceof Refused && why.status !== 503) this.#isRefused(one, why)
         else this.#isUnknown(one)
       },
@@ -383,9 +388,10 @@ export class Line {
     if (sent.length === 0) return
     this.#later = setTimeout(() => {
       this.#later = undefined
-      this.#around.draw()
+      // Before it is drawn. If the time were up only after that, nobody would draw it again.
       this.#lookLater()
-      // Never longer than the patience itself, whatever the clock says by now.
+      this.#around.draw()
+    // Never longer than the patience itself, whatever the clock says by now.
     }, Math.min(this.#around.slow, Math.max(1, Math.min(...sent) + this.#around.slow - Date.now())))
   }
 
@@ -451,8 +457,8 @@ export class Line {
   }
 
   #isRefused(one: Waiting, why: Refused) {
-    const { field, now, what, draft, changed, done } = (why.detail ?? {}) as {
-      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean
+    const { field, now, what, draft, changed, done, shown } = (why.detail ?? {}) as {
+      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean; shown?: unknown
     }
     if (done === true) {
       this.#isKept(one, why)
@@ -485,6 +491,7 @@ export class Line {
     else if (why.status >= 500 || one.unsure) one.mayBeDone = true
     one.unsure = false
     one.says = why.message
+    one.shown = why.status === 409 && typeof shown === 'string' && shown !== '' ? shown : undefined
     this.#noes += 1
     one.state = 'refused'
     if (why.status === 409 && field !== undefined && now !== undefined) {
@@ -523,7 +530,7 @@ export class Line {
         changesOf(op).some((other) => other.change.field === change.field && same(other.what, what) && follows(other.change, change)),
       ),
     }))
-    const isPassed = !changesBlockers(one.op) && heirs.length > 0 && heirs.every(({ next }) => next)
+    const isPassed = !changesLinks(one.op) && heirs.length > 0 && heirs.every(({ next }) => next)
     if (how === 'all or nothing' && !isPassed) return false
     for (const { what, change, next } of heirs) {
       if (!next) continue
@@ -568,7 +575,7 @@ export class Line {
       for (const { broken } of one.tell.splice(0)) broken(new Lost(words.otherData))
       const pref = prefOf(one.op)
       if (pref && isDraftKey(pref.key)) drafts.set(pref.key, one)
-      else this.#remember(before, this.#snapshot(one))
+      else this.#remember(before, this.#snapshot(one), one.shown)
     }
     for (const one of drafts.values()) this.#remember(before, this.#snapshot(one))
   }
@@ -578,7 +585,7 @@ export class Line {
     const mayBeDone = one.unsure || one.state === 'sending' || !!one.mayBeDone
     // Choices and edits have to face what is there now, even if they once succeeded.
     const repeat = mayBeDone && one.choice === undefined && !withExpectations.has(callName(op))
-    return { key, data: this.#data, before: at, op, mayBeDone, ...(repeat && { repeat: one.id }) }
+    return { key, data: this.data, before: at, op, mayBeDone, ...(repeat && { repeat: one.id }) }
   }
 
   restore(before: Before[], entry: Before) {
@@ -587,9 +594,21 @@ export class Line {
     return why
   }
 
-  #remember(before: Before[], entry: Before): string | undefined {
+  #remember(before: Before[], entry: Before, shown?: string): string | undefined {
+    const { op } = entry
+    if (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object'
+      && 'empty_trash' in op.owner) {
+      // Leave unanswered questions behind. Keep a confirmed removal, but ask again on the new data.
+      if (shown !== undefined) return
+      const empty = op.owner.empty_trash
+      if (!Array.isArray(empty)) {
+        entry.op = { owner: { empty_trash: empty.these } }
+        // It is another request than the one that may be done, so it gets a number of its own.
+        delete entry.repeat
+      }
+    }
     // A submitted text can still have a draft while it waits for its answer.
-    const pref = prefOf(entry.op)
+    const pref = prefOf(op)
     // A removal has no words to keep. The same key can name another draft now.
     if (pref && isDraftKey(pref.key) && pref.value === null) return
     if (pref && isDraftKey(pref.key) && before.some(({ data, op }) => {
@@ -777,6 +796,7 @@ export class Line {
   #take(one: Waiting, next?: Waiting) {
     if (next && one.state !== 'said') {
       this.#keepReason(one, next.op)
+      next.op = nameAfter(next.op, one.op)
       if ((one.held === words.overUnsure || one.held === words.overOlder) && next.held === words.over) next.held = words.overOlder
     }
     this.#all = this.#all.filter((other) => other !== one)
@@ -876,7 +896,7 @@ export class Line {
     if (one.state === 'said') return { state: 'said', says: words.savedThere }
     if (one.state === 'refused' || one.state === 'changed') return { state: one.state, says: one.says }
     if (one.held !== undefined) return { state: 'only_here', says: one.held }
-    if (!this.#around.isHere()) return { state: 'only_here', says: words.onlyHere }
+    if (!one.unsure && !this.#around.isHere()) return { state: 'only_here', says: words.onlyHere }
     return this.#isSlow(one) ? { state: 'only_here', says: words.notTakenYet } : { state: 'saving', says: words.saving }
   }
 
@@ -897,11 +917,16 @@ export class Line {
     // an issue the question loads that by itself, together with who it was.
     // Basics has the group setting, but only the refusal says how many would lose a label.
     const losses = clash && (clash.field === 'group' || clash.field === 'pick_one') && typeof clash.now === 'object' && clash.now !== null
-    const now = clash?.what && !('issue' in clash.what) && !losses && one.untilLoad === 0 ? this.#around.valueNow(clash.what, clash.field) : undefined
+    const beside = clash?.what && !('issue' in clash.what) && !losses ? clash.what : undefined
+    const now =
+      !clash || one.untilLoad !== 0 ? undefined
+      : ownerName(op) !== undefined ? this.#around.ownerNow()
+      : beside && this.#around.valueNow(beside, clash.field)
     return {
       key,
       op,
       ...this.#stateOf(one),
+      ...(one.state === 'refused' && one.shown !== undefined && { shown: one.shown }),
       needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,
       canDrop: this.#canDrop(one),
       mayBeDone: one.state !== 'said' && (one.unsure || one.mayBeDone === true),

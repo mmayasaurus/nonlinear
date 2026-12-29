@@ -105,7 +105,7 @@ function Inside(props: OverviewProps) {
                   Steps are the parts of a project that are finished one after the other. Your agents do the present one first.
                 </Empty>
               )
-              : <ol className="steps" ref={lines}>{steps.map((step) => <Step key={step.id} step={step} today={today} isHere={step.id === here} onShow={onShow} off={off} />)}</ol>}
+              : <ol className="plan-steps" ref={lines}>{steps.map((step) => <Step key={step.id} step={step} today={today} isHere={step.id === here} onShow={onShow} off={off} />)}</ol>}
             {isPlanned && waits.length > 0 && (
               <p className="overview-agents plan-quiet">
                 Until <Words>{listed(waits)}</Words> {waits.length === 1 ? 'is' : 'are'} finished, your agents get these issues last, and each of them says: “Waits for the {waits.length === 1 ? 'project' : 'projects'} <Words>{listed(waits)}</Words>.” Whoever wants to can begin on one all the same.
