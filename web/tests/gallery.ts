@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { themes } from '../src/theme/palettes.ts'
+import { isOnlySlow } from './said.ts'
 
 /** The Macs of GitHub have three cores, and share them with others. */
 export const isCI = process.env['CI'] !== undefined
@@ -52,7 +53,7 @@ export async function openGallery(page: Page, look: Record<string, string> = {})
   const said: string[] = []
   await sayHeld(page)
   page.on('console', (message) => {
-    said.push(`${message.type()}: ${message.text()}`)
+    if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`)
     // Where held presses are what is tried, nobody has to read each one.
     if (message.text().startsWith(HELD) && look['only'] !== 'press') console.log(`    ${message.text()}`)
   })
@@ -132,8 +133,13 @@ function isCut(page: Page, { target }: Node): Promise<boolean> {
   })
 }
 
-/** No barriers, and no words of which axe can't tell whether they can be read. */
-export async function expectNoBarriers(page: Page, inside?: string) {
+/** All that axe looks at whose answer goes by the colors: words on their ground, and links in a
+    line of text that nothing but their color tells apart. */
+const COLOR_RULES = ['color-contrast', 'link-in-text-block']
+
+/** No barriers, and nothing of which axe can't tell whether its colors will do. With `onlyColors`
+    it asks only what goes by the colors: for a page that was looked at whole in another theme. */
+export async function expectNoBarriers(page: Page, inside?: string, { onlyColors = false } = {}) {
   // A page that doesn't wear the theme it is asked for would be the same one in each of them.
   const asked = new URL(page.url()).searchParams
   const [theme, mode] = [asked.get('theme'), asked.get('mode')]
@@ -160,6 +166,7 @@ export async function expectNoBarriers(page: Page, inside?: string) {
       }
     }, what)
   const axe = new AxeBuilder({ page })
+  if (onlyColors) axe.withRules(COLOR_RULES)
   if (inside) {
     axe.include(inside)
     await showOnly(inside)
@@ -174,8 +181,8 @@ export async function expectNoBarriers(page: Page, inside?: string) {
   // Of a single letter, an arrow or a ⌘ axe can't tell whether it is text. The colors that
   // those have are in themes.test.ts.
   const unsure: string[] = []
-  for (const node of incomplete.find(({ id }) => id === 'color-contrast')?.nodes ?? []) {
-    if (!isShort(node) && !(await isCut(page, node))) unsure.push(node.html)
+  for (const { id, nodes } of incomplete.filter(({ id }) => COLOR_RULES.includes(id))) {
+    for (const node of nodes) if (!isShort(node) && !(await isCut(page, node))) unsure.push(`${id}: ${node.html}`)
   }
   expect(unsure).toEqual([])
 }
