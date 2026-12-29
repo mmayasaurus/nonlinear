@@ -285,8 +285,6 @@ function roll(list: Element | Document) {
   its.drawing = requestAnimationFrame(() => {
     its.drawing = requestAnimationFrame(() => {
       its.drawing = undefined
-      // WebKit has said already, while it rolled, what lies there now.
-      if (layOf(under)) forget()
     })
   })
   isRolling = true
@@ -304,11 +302,6 @@ function isIn({ left, right, top, bottom }: DOMRect, { x, y }: Place): boolean {
   return x >= left && x <= right && y >= top && y <= bottom
 }
 
-/** Also as wide and as high: a card with a longer title grows over what lies below. */
-function isSamePlace(a: DOMRect, b: DOMRect): boolean {
-  return (['left', 'top', 'width', 'height'] as const).every((side) => Math.abs(a[side] - b[side]) <= 1)
-}
-
 /** Writes down anew what lies where, after the wheel or the page has scrolled the list, or after an
     agent has changed it. What comes under the pointer by that was brought by them. But nobody
     brought what lay there before and still does, also if WebKit had to scroll the list for that. */
@@ -318,11 +311,8 @@ function writeDown(by: 'wheel' | 'page' | 'agent') {
   const now = by === 'wheel' || !last ? undefined : { at: performance.now(), during: drawing === undefined ? SEEN : LOOKED, place: last }
   note.lay = new Map([...list.querySelectorAll(TAKES)].map((one) => {
     const [what, before] = [whatTakes(one), lay.get(one)]
-    const box = one.getBoundingClientRect()
-    const isIt = before !== undefined && isSame(before.what, what)
-    if (isIt && last && isIn(before.box, last)) return [one, { what, box, brought: before.brought }]
-    const isInPlace = isIt && isSamePlace(before.box, box)
-    return [one, { what, box, brought: isInPlace ? undefined : now }]
+    const wasThere = before && last && isSame(before.what, what) && isIn(before.box, last)
+    return [one, { what, box: one.getBoundingClientRect(), brought: wasThere ? before.brought : now }]
   }))
   // WebKit may have said what lies there before the page heard of the scroll.
   if (layOf(under)) comeUp(under)

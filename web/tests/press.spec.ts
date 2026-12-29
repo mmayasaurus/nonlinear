@@ -1033,6 +1033,10 @@ test.describe('the wheel, and an agent in the same list', () => {
     return took
   }
   const now = (page: Page) => page.evaluate(() => performance.now())
+  /** For a while the lines let the pointer through to the ground, as those of React Aria do. */
+  const lets = (list: Locator, through: boolean) => list.evaluate((list, through) => {
+    for (const one of list.children) (one as HTMLElement).style.pointerEvents = through ? 'none' : ''
+  }, through)
   /** Something in the list changes, and no line moves by it. */
   const changesBelow = (list: Locator) => list.evaluate((list) => { list.append(document.createElement('button')) })
   /** The same buttons mean something else from now on, as the gallery says with "Go on". */
@@ -1061,26 +1065,26 @@ test.describe('the wheel, and an agent in the same list', () => {
         for (const [i, one] of [...list.children].entries()) {
           one.setAttribute('role', 'row')
           one.setAttribute('data-key', String(i))
-          ;(one as HTMLElement).style.pointerEvents = 'none'
         }
       })
+      await lets(list, true)
       await turn(page, list, 80)
       await page.waitForTimeout(150)
       const from = await now(page)
-      await list.evaluate((list) => {
-        ;(list.children[6] as HTMLElement).style.height = '120px'
-        for (const one of list.children) (one as HTMLElement).style.pointerEvents = ''
-      })
+      await list.evaluate((list) => { (list.children[6] as HTMLElement).style.height = '120px' })
+      await lets(list, false)
       return from
     })).toEqual([])
   })
 
+  // Words take no press, and here WebKit hasn't said yet what lies below them.
   for (const isButton of [true, false]) {
     test(`by the real clock: a line that comes to light when ${isButton ? 'a button' : 'words'} over it went by itself waits`, async ({ page }) => {
       expect(await pressedSoon(page, async ({ list, x, y }) => {
+        if (!isButton) await lets(list, true)
         await turn(page, list, 80)
-        await lies(page, 'line 8')
-        await page.waitForTimeout(350)
+        if (isButton) await lies(page, 'line 8')
+        await page.waitForTimeout(100)
         await page.evaluate(({ x, y, isButton }) => {
           const over = document.body.appendChild(document.createElement(isButton ? 'button' : 'p'))
           over.id = 'over'
@@ -1088,12 +1092,27 @@ test.describe('the wheel, and an agent in the same list', () => {
           over.style.cssText = `position: fixed; left: ${String(x - 60)}px; top: ${String(y - 30)}px; width: 120px; height: 60px; margin: 0; z-index: 2000; background: white`
         }, { x, y, isButton })
         await expect(page.locator('#over:hover')).toHaveCount(1)
+        await page.waitForTimeout(300)
+        if (!isButton) await lets(list, false)
         const from = await now(page)
         await page.evaluate(() => { document.getElementById('over')?.remove() })
         return from
       })).toEqual([])
     })
   }
+
+  test('by the real clock: a press that is aimed anew counts, also if WebKit hasn’t said yet what lies there', async ({ page }) => {
+    expect(await pressedSoon(page, async ({ list, x, y }) => {
+      await lets(list, true)
+      await turn(page, list, 80)
+      await page.waitForTimeout(100)
+      const from = await now(page)
+      await agentAdds(page)
+      await page.mouse.move(x, y + 80)
+      await lets(list, false)
+      return from
+    })).toEqual(['line 9'])
+  })
 
   test('by the real clock: a wait that a screen asks for isn’t cut short by what an agent brought before', async ({ page }) => {
     expect(await pressedSoon(page, async ({ list }) => {
