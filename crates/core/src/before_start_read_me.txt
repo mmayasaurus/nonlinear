@@ -100,18 +100,24 @@ If you took nonlinear.db from a backup, a notice in Nonlinear says from when
 the last thing in it is. No agent has an issue any more then, and each one
 signs on again before it goes on.
 
-If an attached file is missing after that, look into the folder "backups": the folder "files" in there has the
-attached files. It has the files of chats too. If you took it from a second
-backup folder, the folder "files" is beside the backups there too, in the
-folder whose name begins with nonlinear-backup-. Stop Nonlinear. Move the
-folder "files" out of the data folder, if it is there, and keep it: what was
-attached after that backup may be only in there. Copy the one from "backups",
-or from the second folder, into its place, and start Nonlinear again.
+If an attached file is missing after that, look into the folder "backups": the
+folder "files" in there has the attached files. It has the files of chats too.
+If you took it from a second backup folder, the folder "files" is beside the
+backups there too, in the folder whose name begins with nonlinear-backup-. Stop
+Nonlinear. Move the folder "files" out of the data folder, if it is there, and
+keep it: what was attached after that backup may be only in there. Copy the one
+from "backups", or from the second folder, into its place, and start Nonlinear
+again.
 
 If you took nonlinear.db from a folder in here, do that only if the folder
 "files" is gone from the data folder, or empty. If it isn't, leave it where it
 is: it may have newer files that no backup has. What is missing then may still
 be in "backups". Leave that there too: Nonlinear can't put the two together yet.
+
+With a nonlinear.db from a folder in here, Nonlinear goes on without a notice as
+if nothing had happened since then: agents that you have retired can be back,
+what you removed for good can be there again, and a new issue can get an ID that
+another one had.
 
 Don't empty the trash in Nonlinear until you know that you stay with what you
 see there now. The attached files are all in the one folder "files", whichever

@@ -840,6 +840,11 @@ fn attached_files_that_are_gone_are_beside_the_backups() {
     );
     copy_folder(&place.data.join("backups/files"), &place.data.join("files"));
     assert_eq!(content(&place.data.join("files")), files);
+    says(
+        "With a nonlinear.db from a folder in here, Nonlinear goes on without a notice as if \
+         nothing had happened since then: agents that you have retired can be back, what you \
+         removed for good can be there again, and a new issue can get an ID that another one had.",
+    );
     // A copy from before a start can be newer than every backup, and so can the files that are there.
     says(
         "If you took nonlinear.db from a folder in here, do that only if the folder \"files\" is gone \

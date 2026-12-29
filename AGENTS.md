@@ -53,9 +53,11 @@ Read these before you change anything. The project owner is "the owner".
   for a moment, the data folder from before has such a name. After a change
   there, run `GO_BACK_STOPS=300 cargo test -p nonlinear-core --test go_back`,
   which stops a real process hard that often.
-- **A backup is from another day.** A database that is put back, in Nonlinear or by hand,
-  starts without open claims and sessions and without a key that works, and the owner hears it:
-  `crates/core/src/put_back.rs`. Whoever keeps something else in the database that is only true
+- **A backup is from another day.** A database that Nonlinear goes back to, or that somebody
+  puts there by hand fresh from a backup, starts without open claims and sessions and without a
+  key that works, and the owner hears it: `crates/core/src/put_back.rs`. A copy that has a log
+  of its own isn't noticed: one from `before-start`, or one out of Time Machine. The text beside
+  the copies says what can come again then. Whoever keeps something else in the database that is only true
   on the day it was saved ends it there too. When Nonlinear itself goes back, the numbers go on
   above those that were given out, so a new table whose numbers stand in other places has
   `AUTOINCREMENT`.
@@ -68,8 +70,9 @@ Read these before you change anything. The project owner is "the owner".
   going back, which files were sent, that its database was put back from a
   backup until the owner is told, and that no key from before opens anything
   then, that the numbers in the copy of a backup go on above those given out
-  (one line in the history says that all the same), which table files built it, how far the emptying of the trash has
-  come, that the name of a folder goes with that once its agent has left,
+  (one line in the history says that all the same), from which number on a
+  team goes on that a backup doesn't have, which table files built it, how far
+  the emptying of the trash has come, that the name of a folder goes with that once its agent has left,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move

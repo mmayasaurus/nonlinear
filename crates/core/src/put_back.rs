@@ -8,7 +8,9 @@
 //! How it is recognised: a backup is written with `VACUUM INTO`, which makes a database without
 //! a log of its own. The first start switches it to one, and it stays so for good, also when its
 //! folder is moved or copied (sqlite.org: wal.html, 3.3). So a database with a history and
-//! without that switch has never been started since it was written as a backup.
+//! without that switch has never been started since it was written as a backup. A copy of a
+//! database that was started has the switch, and isn't noticed: one from `before-start`, or one
+//! out of Time Machine.
 
 use std::collections::{BTreeMap, BTreeSet};
 
