@@ -11,6 +11,7 @@ import { useGoesAway, type Anchor } from '../../parts/hanging.ts'
 import { useLines } from '../../parts/lines.ts'
 import { few } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { AllOff } from '../../parts/off.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -66,7 +67,7 @@ export interface CalendarProps extends Omit<RowsLook, 'show' | 'words' | 'return
   onTrash: (ids: string[]) => void
   onMove?: ((ids: string[]) => void) | undefined
   onCopy?: ((ids: string[]) => void) | undefined
-  /** Instead of the month, if the place has no issue at all: an `Empty`. */
+  /** Instead of the month, if the place has no issue and no project with dates: an `Empty`. */
   empty: ReactNode
 }
 
@@ -88,6 +89,8 @@ interface Held {
   rows: readonly PlannedRow[]
   /** The one whose day decides. */
   held: PlannedRow
+  /** Taken from what was chosen, rather than one issue by itself. */
+  isChosen: boolean
 }
 
 /** Somebody picks a day for these, by the key D. */
@@ -125,9 +128,11 @@ export function Calendar(props: CalendarProps) {
   const hasSide = !isWeek || !isNarrow || isSideOpen
   /** Somebody saw the days once: from then on they stay, also if the last date goes. */
   const [isBegun, setIsBegun] = useState(false)
-  const hasDates = useMemo(() => rows.some(({ due_on }) => due_on !== null) || projects.some(({ starts_on, due_on }) => (due_on ?? starts_on) !== null), [rows, projects])
+  const hasProjectDates = useMemo(() => projects.some(({ starts_on, due_on }) => (due_on ?? starts_on) !== null), [projects])
+  const hasDates = useMemo(() => hasProjectDates || rows.some(({ due_on }) => due_on !== null), [hasProjectDates, rows])
   if (!isBegun && hasDates) setIsBegun(true)
-  const isEmpty = rows.length === 0 || (!isBegun && !hasDates)
+  const isNothing = rows.length === 0 && !hasProjectDates
+  const isEmpty = isNothing || (!isBegun && !hasDates)
   const height = Math.floor(useSize(weeksBox, !isEmpty && !isWeek, USUAL).height / (SHOWN / 7))
 
   // ---------- What shows ----------
@@ -182,10 +187,12 @@ export function Calendar(props: CalendarProps) {
     const far = (day: string) => Math.abs(daysTo(day, list)) - (day > list ? 0.5 : 0)
     return [...days.map(({ day }) => day).sort((one, other) => far(one) - far(other)), 'late', 'loose']
   }
+  const inViewIds = useMemo(() => new Set(inView.map(({ id }) => id)), [inView])
   const shown = useMemo(() => {
     const ids = new Set(seen[0]?.keys)
     return inView.filter(({ id }) => ids.has(id))
   }, [seen, inView])
+  const shownIds = useMemo(() => new Set(shown.map(({ id }) => id)), [shown])
 
   // ---------- Whose doing it was ----------
 
@@ -256,9 +263,10 @@ export function Calendar(props: CalendarProps) {
     // Whoever can't see that nothing happened to some of them reads it.
     if (move.out.length > 0) toast({ text: moveSaid(move, today) })
   }
-  /** Whether they are still as they were when somebody took them. If not, it says why. */
-  const isAsBefore = (before: readonly PlannedRow[]) => {
-    const why = changedMeanwhile(before, rows)
+  /** Whether they are still as they were when somebody took them, and still in the view (and in
+      the selection if they were taken from it). If not, it says why. */
+  const isAsBefore = (what: Held) => {
+    const why = changedMeanwhile(what.rows, rows, what.isChosen ? { inView: shownIds, chosen } : { inView: inViewIds })
     if (why !== null) toast({ text: why, wrong: true })
     return why === null
   }
@@ -268,12 +276,18 @@ export function Calendar(props: CalendarProps) {
       toast({ text: off })
       return false
     }
-    if (!isAsBefore(what.rows)) return false
+    if (!isAsBefore(what)) return false
     const move = toDay(what.rows, what.held, day)
     if (move.early.length > 0) setAsking({ ...what, move })
     else go(move.edits, move)
     return move.early.length > 0
   }
+  /** After an async drop resolves, check the latest rows, view, selection and connection state. */
+  const putNow = useRef<typeof put | null>(null)
+  useLayoutEffect(() => {
+    putNow.current = put
+    return () => { putNow.current = null }
+  })
   /** What was put down last. While something is dragged, React Aria keeps every change of the
       focus to itself, and leaves it at the day in the end. So the issue gets it afterwards. */
   const [landed, setLanded] = useState<{ id: string } | null>(null)
@@ -298,7 +312,7 @@ export function Calendar(props: CalendarProps) {
   const sayUnplaced = useEffectEvent(() => {
     if (!unplaced) return
     const { held } = unplaced
-    if (isAsBefore(unplaced.rows)) {
+    if (isAsBefore(unplaced)) {
       if (lines.some(({ keys }) => keys.some((key) => idOfKey(key) === held.id))) return
       toast({ text: `${held.id} isn’t in sight any more, so nothing was moved.` })
     }
@@ -311,7 +325,8 @@ export function Calendar(props: CalendarProps) {
   const together = (id: string): Held | null => {
     const held = rows.find((row) => row.id === id)
     if (!held) return null
-    return { held, rows: chosen.has(id) ? rows.filter((row) => picked.some((one) => one.id === row.id)) : [held] }
+    const isChosen = picked.some((one) => one.id === id)
+    return { held, rows: isChosen ? rows.filter((row) => picked.some((one) => one.id === row.id)) : [held], isChosen }
   }
   const dragging: Dragging = {
     onTake: ([id]) => {
@@ -341,11 +356,12 @@ export function Calendar(props: CalendarProps) {
     if (!current) return
     ids.then(
       (dropped) => {
+        const apply = putNow.current
         // An issue of another window of Nonlinear can come down here too. That isn't what was taken.
-        if (dropped.includes(current.held.id) && !put(current, day)) setLanded({ id: current.held.id })
+        if (apply && dropped.includes(current.held.id) && !apply(current, day)) setLanded({ id: current.held.id })
       },
       () => {
-        toast({ text: `${current.held.id} couldn’t be put down here, so nothing was moved. Try it again.`, wrong: true })
+        if (putNow.current) toast({ text: `${current.held.id} couldn’t be put down here, so nothing was moved. Try it again.`, wrong: true })
       },
     )
   }
@@ -467,7 +483,7 @@ export function Calendar(props: CalendarProps) {
             >
               {isEmpty ? (
                 <div className="issues-empty">
-                  {rows.length === 0 ? empty : (
+                  {isNothing ? empty : (
                     <NoDates
                       count={loose.length}
                       onShow={() => {
@@ -585,22 +601,24 @@ export function Calendar(props: CalendarProps) {
           <ChangeMenu what={open.what} rows={[single]} {...{ known, off, returnTo }} anchor={line} isOpen onOpenChange={() => { setOpen(null) }} />
         )}
         {dating && (
-          <DayPick
-            label={dating.rows.length === 1 ? `Due date of ${dating.held.id}` : `Due date of ${counted(dating.rows.length)}`}
-            value={dating.held.due_on}
-            today={today}
-            anchor={datingOn}
-            isOpen
-            side="bottom start"
-            returnTo={afterDating}
-            onOpenChange={(isOpen) => {
-              if (isOpen) return
-              setDating(null)
-              // It closes by itself only if the issue is gone. Whoever was typing hears why.
-              if (!rows.some(({ id }) => id === dating.held.id)) isAsBefore(dating.rows)
-            }}
-            onChange={(day) => { put(dating, day) }}
-          />
+          <AllOff value={off}>
+            <DayPick
+              label={dating.rows.length === 1 ? `Due date of ${dating.held.id}` : `Due date of ${counted(dating.rows.length)}`}
+              value={dating.held.due_on}
+              today={today}
+              anchor={datingOn}
+              isOpen
+              side="bottom start"
+              returnTo={afterDating}
+              onOpenChange={(isOpen) => {
+                if (isOpen) return
+                setDating(null)
+                // It closes by itself if Nonlinear goes away or the issue is gone. If the issue is gone, whoever was typing hears why.
+                if (!rows.some(({ id }) => id === dating.held.id)) isAsBefore(dating)
+              }}
+              onChange={(day) => { put(dating, day) }}
+            />
+          </AllOff>
         )}
         {asking && (
           <EarlyAsk
@@ -612,13 +630,13 @@ export function Calendar(props: CalendarProps) {
             onAnswer={(isYes) => {
               setAsking(null)
               setLanded({ id: asking.held.id })
-              if (isYes && isAsBefore(asking.rows)) go(asking.move.withStarts, asking.move)
+              if (isYes && isAsBefore(asking)) go(asking.move.withStarts, asking.move)
             }}
             onClose={() => {
               setAsking(null)
               setLanded({ id: asking.held.id })
               // Somebody closed it, or what it hangs on went. Then the page says why.
-              if (isAsBefore(asking.rows) && asksOn.current === null) toast({ text: `${asking.held.id} isn’t in sight any more, so nothing was moved.` })
+              if (isAsBefore(asking) && asksOn.current === null) toast({ text: `${asking.held.id} isn’t in sight any more, so nothing was moved.` })
             }}
           />
         )}

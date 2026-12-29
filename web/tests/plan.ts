@@ -29,6 +29,7 @@ declare global {
     opened: string[]
     trashed: string[][]
     rows: readonly PlannedRow[]
+    projects: readonly ProjectView[]
     give: (given: { rows?: readonly PlannedRow[]; projects?: readonly ProjectView[]; view?: Partial<View>; off?: string | null }) => void
   }
 }

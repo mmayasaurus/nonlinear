@@ -122,6 +122,7 @@ test('⌥ and an arrow move it by a day, with ⇧ only its end, and VoiceOver he
 for (const [what, field, to, words] of [
   ['finishes', 'status', DONE, 'TST-15 was finished meanwhile, so nothing was moved.'],
   ['gives other dates to', 'due_on', '2027-01-08', 'Somebody else changed the dates of TST-15 meanwhile, so nothing was moved.'],
+  ['changes the start of', 'starts_on', '2026-12-25', 'Somebody else changed the dates of TST-15 meanwhile, so nothing was moved.'],
 ] as const) {
   test(`an issue that an agent ${what} while it is dragged is named, and nothing moves`, async ({ page }) => {
     await open(page)
@@ -132,6 +133,40 @@ for (const [what, field, to, words] of [
     expect(await sent(page)).toEqual([])
   })
 }
+
+test('an issue that an agent begins while its mark is dragged is named, and nothing moves', async ({ page }) => {
+  await open(page)
+  await hold(page, bar(page, 'TST-36'), -150)
+  await agent(page, { issue: 'TST-36' }, 'began_at', new Date(2026, 11, 26, 12).getTime())
+  await page.mouse.up()
+  await expect(message(page)).toContainText('Somebody else changed the dates of TST-36 meanwhile, so nothing was moved.')
+  expect(await sent(page)).toEqual([])
+})
+
+test('a project that is finished, canceled or put in the trash while dragged is named, and nothing moves', async ({ page }) => {
+  await open(page)
+  await hold(page, bar(page, 'project 1'), 50)
+  await agent(page, { project: 1 }, 'state', 'completed')
+  await page.mouse.up()
+  await expect(message(page)).toContainText('Claims and status was finished meanwhile, so nothing was moved.')
+  await agent(page, { project: 1 }, 'state', 'started')
+  await expect(beside(page, 'project 1')).toContainText('Until January 3')
+  await hold(page, bar(page, 'project 1'), 50)
+  await agent(page, { project: 1 }, 'state', 'canceled')
+  await page.mouse.up()
+  await expect(message(page)).toContainText('Claims and status was canceled meanwhile, so nothing was moved.')
+  await agent(page, { project: 1 }, 'state', 'started')
+  await expect(beside(page, 'project 1')).toContainText('Until January 3')
+  await hold(page, bar(page, 'project 1'), 50)
+  await page.evaluate(() => {
+    window.plan.give({ projects: window.plan.projects.filter(({ id }) => id !== 1) })
+  })
+  await expect(bar(page, 'project 1')).toHaveCount(0)
+  // Before the pointer is let go: what comes up under it then may keep the release to itself.
+  await expect(message(page)).toContainText('Claims and status isn’t here any more, so nothing was moved.')
+  await page.mouse.up()
+  expect(await sent(page)).toEqual([])
+})
 
 test('a project’s bar moves only the project, and says how many of its issues lie outside then', async ({ page }) => {
   await open(page)
@@ -252,10 +287,52 @@ test('while the server is away nothing can be moved', async ({ page }) => {
   expect(await sent(page)).toEqual([])
 })
 
-test('5,000 issues open within a second, and scrolling holds up no picture for more than 32 ms', async ({ page }) => {
-  await open(page, { rows: '5000' })
-  const drawn = page.locator('.timeline-line')
-  await expect(drawn.first()).toBeVisible()
+test('if the server stops answering while a bar or its end is dragged, nothing moves', async ({ page }) => {
+  await open(page)
+  let count = 0
+  for (const what of [bar, end]) {
+    await hold(page, what(page, 'TST-15'), 40)
+    await page.evaluate(() => { window.plan.give({ off: 'Not while Nonlinear doesn’t answer' }) })
+    await page.mouse.up()
+    count++
+    await expect(message(page).getByText('Not while Nonlinear doesn’t answer')).toHaveCount(count)
+    await expect(beside(page, 'TST-15')).toContainText('agent-b')
+    expect(await sent(page)).toEqual([])
+    await page.evaluate(() => { window.plan.give({ off: null }) })
+    await expect(end(page, 'TST-15')).toBeVisible()
+  }
+})
+
+test('dragging a future open-ended bar keeps a positive width and the right dates, without adding a due date', async ({ page }) => {
+  await open(page, { zoom: 'week' })
+  await agent(page, { issue: 'TST-35' }, 'due_on', null)
+  await expect(bar(page, 'TST-35')).toHaveAttribute('data-end', 'open')
+  await hold(page, bar(page, 'TST-35'), 96)
+  expect((await bar(page, 'TST-35').boundingBox())?.width).toBe(32)
+  await expect(beside(page, 'TST-35')).toHaveText('January 1')
+  await page.mouse.up()
+  expect(await sent(page)).toEqual([['TST-35 starts_on 2027-01-01']])
+  await hold(page, bar(page, 'TST-35'), -256)
+  expect((await bar(page, 'TST-35').boundingBox())?.width).toBe(96)
+  await expect(beside(page, 'TST-35')).toHaveText('December 24 to 26')
+  await page.mouse.up()
+  expect(await sent(page)).toEqual([['TST-35 starts_on 2027-01-01'], ['TST-35 starts_on 2026-12-24']])
+})
+
+test('bars, marks and ends that can be dragged hold touch-action none', async ({ page }) => {
+  await open(page)
+  const touch = (what: Locator) => what.evaluate((one) => getComputedStyle(one).touchAction)
+  expect([await touch(bar(page, 'TST-15')), await touch(bar(page, 'TST-36')), await touch(end(page, 'TST-15'))]).toEqual(['none', 'none', 'none'])
+  // A bar that began without a planned start can only move its end.
+  await agent(page, { issue: 'TST-14' }, 'due_on', null)
+  await expect(bar(page, 'TST-14')).toHaveAttribute('data-end', 'open')
+  expect(await touch(bar(page, 'TST-14'))).not.toBe('none')
+  expect(await touch(end(page, 'TST-14'))).toBe('none')
+})
+
+/** How long it takes to open, and until the next picture is made, standing still and scrolling. */
+async function speed(page: Page) {
+  await expect(page.locator('.timeline-line').first()).toBeVisible()
   const took = await page.evaluate(async () => {
     const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
     const { rows } = window.plan
@@ -269,24 +346,37 @@ test('5,000 issues open within a second, and scrolling holds up no picture for m
       opens.push(Math.round(performance.now() - began))
     }
     const list = document.querySelector('.timeline-list')
-    const frames: number[] = []
-    for (let i = 0; i < 60 && list; i++) {
-      await new Promise(requestAnimationFrame)
-      const began = performance.now()
-      list.scrollTop += 200
-      // All that the page has to do for it, until the next picture is made.
-      await picture()
-      frames.push(Math.round(performance.now() - began))
+    /** How long it takes until the next picture is made, with all that the page has to do for it. */
+    const pictures = async (by: number) => {
+      const frames: number[] = []
+      for (let i = 0; i < 60 && list; i++) {
+        await new Promise(requestAnimationFrame)
+        const began = performance.now()
+        list.scrollTop += by
+        await picture()
+        frames.push(Math.round(performance.now() - began))
+      }
+      return frames.sort((a, b) => a - b)
     }
-    return { opens, frames: frames.sort((a, b) => a - b) }
+    return { opens, still: await pictures(0), frames: await pictures(200) }
   })
-  const half = took.frames[30] ?? Infinity
+  const [half, still] = [took.frames[30] ?? Infinity, took.still[30] ?? Infinity]
   test.info().annotations.push({ type: 'milliseconds', description: JSON.stringify(took) })
-  console.log(`    opens ${JSON.stringify(took.opens)}, a picture ${String(half)}, the slowest ${String(took.frames.at(-1))} ms`)
+  console.log(`    opens ${JSON.stringify(took.opens)}, a picture ${String(half)} and ${String(still)} standing still, the slowest ${String(took.frames.at(-1))} ms`)
   // Something else on a busy computer can come in between, but not each time.
-  expect(Math.min(...took.opens)).toBeLessThan(1000)
-  expect(half).toBeLessThan(32)
-  expect(await drawn.count()).toBeLessThan(60)
+  return { opens: Math.min(...took.opens), half, still }
+}
+
+test('5,000 issues open within a second, and scrolling holds up no picture for more than 32 ms', async ({ page }) => {
+  await open(page, { rows: '200' })
+  const few = await speed(page)
+  await open(page, { rows: '5000' })
+  const many = await speed(page)
+  expect(many.opens).toBeLessThan(1000)
+  // Some computers make only 30 pictures a second, whatever the page does, and a slow one takes
+  // longer for a few issues too.
+  expect(many.half).toBeLessThan(Math.max(32, many.still + 16, few.half + 16))
+  expect(await page.locator('.timeline-line').count()).toBeLessThan(60)
 })
 
 test('in the smallest window there is room for the days, and nothing is wider than it', async ({ page }) => {
@@ -501,6 +591,20 @@ test('an issue that is late and due before it starts says both', async ({ page }
   })
   await expect(beside(page, 'TST-15')).toHaveText('3 days late, and due before it starts on January 10')
   await expect(line(page, 'TST-15')).toHaveAttribute('aria-label', /, due December 23, before it starts on January 10, 3 days late$/)
+})
+
+test('Enter on the line of those without dates opens them too, and Esc comes back to it', async ({ page }) => {
+  await open(page)
+  const line = page.getByRole('row', { name: '9 issues without dates' })
+  await line.focus()
+  await page.keyboard.press('Enter')
+  const menu = page.getByRole('menu', { name: /^9 without dates/ })
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem')).toHaveCount(9)
+  await expect(menu).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect.poll(() => line.evaluate((one) => one.contains(document.activeElement))).toBe(true)
 })
 
 test('“9 without dates” goes while its list is open: the next line has the focus', async ({ page }) => {

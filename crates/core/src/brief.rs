@@ -1,14 +1,130 @@
 //! A brief: everything needed to start on an issue, in about a page. This is
 //! how it is put together and kept short. `brief_parts.rs` says what is in it.
 
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
 use nonlinear_wire::hidden_in;
+use rusqlite::Connection;
 
 use crate::brief_parts;
 use crate::claims::quiet_before;
 use crate::issues::{breaks_line, find_issue};
 use crate::sizes::{NAME, at_most_if_any};
 use crate::views::issue_view;
-use crate::{CoreError, Ctx, Store};
+use crate::{Actor, CoreError, Ctx, Store};
+
+/// Only event numbers, never copies of what was read. A restart can mean having to
+/// read an edited issue again. A claim, a list or another session's look says nothing
+/// about which words this agent read.
+type Reader = (i64, Option<String>);
+type Readings = Arc<Mutex<BTreeMap<i64, Seen>>>;
+
+pub(crate) enum Shift {
+    Began(i64, String),
+    Ended(String),
+}
+
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Seen {
+    pub issue: i64,
+    pub lines: i64,
+}
+
+impl Seen {
+    fn note(&mut self, at: i64, part: Option<&str>) {
+        if part != Some("done-means") {
+            self.issue = self.issue.max(at);
+        }
+        if part != Some("issue") {
+            self.lines = self.lines.max(at);
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Read(Mutex<BTreeMap<Reader, Readings>>);
+
+impl Read {
+    pub(crate) fn at(&self, crew: i64, ctx: &Ctx, issue: i64) -> Seen {
+        let read = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        read.get(&(crew, ctx.session.clone()))
+            .and_then(|lines| {
+                lines
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get(&issue)
+                    .copied()
+            })
+            .unwrap_or_default()
+    }
+
+    // Take the session's own list before reading. If a slow reader finishes
+    // after sign-off, it can only write to the list that was put away.
+    pub(crate) fn begin(
+        &self,
+        conn: &Connection,
+        ctx: &Ctx,
+    ) -> Result<Option<Readings>, CoreError> {
+        let Actor::Crew(crew) = ctx.actor else {
+            return Ok(None);
+        };
+        let mut readers = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = (crew, ctx.session.clone());
+        if let Some(read) = readers.get(&key) {
+            return Ok(Some(read.clone()));
+        }
+        if let Some(session) = &ctx.session && !conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1 AND crew_id = ?2 AND ended_at IS NULL)",
+            rusqlite::params![session, crew], |row| row.get::<_, bool>(0),
+        )? {
+            return Ok(None);
+        }
+        Ok(Some(readers.entry(key).or_default().clone()))
+    }
+
+    pub(crate) fn note(
+        conn: &Connection,
+        read: Option<Readings>,
+        issue: i64,
+        part: Option<&str>,
+    ) -> Result<(), CoreError> {
+        if let Some(read) = read {
+            let at = crate::store::newest_event(conn)?;
+            read.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(issue)
+                .or_default()
+                .note(at, part);
+        }
+        Ok(())
+    }
+
+    /// No reader can see a new session and start a separate list in the
+    /// moment between saving it and handing it the earlier readings.
+    pub(crate) fn save(
+        &self,
+        shifts: Vec<Shift>,
+        commit: impl FnOnce() -> rusqlite::Result<()>,
+    ) -> rusqlite::Result<()> {
+        if shifts.is_empty() {
+            return commit();
+        }
+        let mut readers = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        commit()?;
+        for shift in shifts {
+            match shift {
+                Shift::Began(crew, session) => {
+                    if let Some(read) = readers.remove(&(crew, None)) {
+                        readers.insert((crew, Some(session)), read);
+                    }
+                }
+                Shift::Ended(session) => readers.retain(|(_, id), _| id.as_ref() != Some(&session)),
+            }
+        }
+        Ok(())
+    }
+}
 
 /// A brief stays under this many words, as far as it may be shortened.
 const WORD_LIMIT: usize = 1500;
@@ -80,22 +196,30 @@ impl Store {
             "Leave it out to get the whole brief.",
         )?;
         self.read(|conn| {
+            let read = self.read.begin(conn, ctx)?;
             let issue = find_issue(conn, id)?;
             let quiet_before = quiet_before(conn, self.now(), self.limits())?;
             let view = issue_view(conn, issue.id, quiet_before)?;
             let gap = self.limits().gap;
             let parts = brief_parts::parts(conn, ctx, self.now(), gap, &issue, &view)?;
-            let Some(name) = part else {
-                return Ok(shown_safely(&shortened(&parts, &issue.name)));
+            let text = if let Some(name) = part {
+                let Some(one) = parts.iter().find(|part| part.name == name) else {
+                    let names: Vec<&str> = parts.iter().map(|part| part.name).collect();
+                    return Err(CoreError::Invalid(format!(
+                        "A brief has no part called \"{name}\". Choose one of: {}.",
+                        names.join(", ")
+                    )));
+                };
+                written(one, &vec![true; one.entries.len()])
+            } else {
+                shortened(&parts, &issue.name)
             };
-            let Some(one) = parts.iter().find(|part| part.name == name) else {
-                let names: Vec<&str> = parts.iter().map(|part| part.name).collect();
-                return Err(CoreError::Invalid(format!(
-                    "A brief has no part called \"{name}\". Choose one of: {}.",
-                    names.join(", ")
-                )));
-            };
-            Ok(shown_safely(&written(one, &vec![true; one.entries.len()])))
+            // Neither of these two parts is ever shortened. Take their marks from
+            // this very read, before any newer edit can count.
+            if matches!(part, None | Some("issue" | "done-means")) {
+                Read::note(conn, read, issue.id, part)?;
+            }
+            Ok(shown_safely(&text))
         })
     }
 }
@@ -232,4 +356,35 @@ fn written(part: &Part, taken: &[bool]) -> String {
         LEFT_OUT.into()
     };
     format!("## {}\n{body}", part.heading)
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::*;
+    use crate::testing::Bench;
+
+    #[test]
+    fn two_readers_can_finish_in_the_other_order() {
+        let mut seen = Seen::default();
+        seen.note(12, Some("issue"));
+        seen.note(11, Some("done-means"));
+        seen.note(10, None);
+        assert_eq!((seen.issue, seen.lines), (12, 11));
+    }
+
+    #[test]
+    fn the_readings_end_with_the_session() -> Result<(), CoreError> {
+        let b = Bench::quick();
+        let a = b.agent("agent-a", "one");
+        let id = b.issue("One");
+        let row = b.store.read(|c| Ok(find_issue(c, &id)?.id))?;
+        b.store.brief(&a.ctx(), &id, None)?;
+        assert!(b.store.read.at(a.id, &a.ctx(), row).lines > 0);
+        let late = b.store.read(|conn| b.store.read.begin(conn, &a.ctx()))?;
+        b.store.sign_off(&a.ctx())?;
+        b.store.read(|conn| Read::note(conn, late, row, None))?;
+        b.store.brief(&a.ctx(), &id, None)?;
+        assert_eq!(b.store.read.at(a.id, &a.ctx(), row).lines, 0);
+        Ok(())
+    }
 }

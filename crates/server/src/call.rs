@@ -8,8 +8,8 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
 use nonlinear_wire::{
-    BackedUp, Call, NameCounts, Newest, Op, OwnerOp, Place, Report, SettingsOf, WindowOp,
-    is_readable_line,
+    BackedUp, Call, EmptyTrash, NameCounts, Newest, Op, OwnerOp, Place, Report, SettingsOf,
+    WindowOp, is_readable_line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -743,7 +743,7 @@ impl Asked<'_> {
                 *newest = at;
                 value(Ok(view))
             }
-            Op::View { id } => value(store.view_issue(&id)),
+            Op::View { id } => value(store.view_issue_for(ctx, &id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),
@@ -914,7 +914,7 @@ impl Asked<'_> {
                 value(Ok(events))
             }
             OwnerOp::PutBack(these) => value(keys.put_back(store, ctx, &these)),
-            OwnerOp::EmptyTrash(these) => {
+            OwnerOp::EmptyTrash(asked) => {
                 let check = store.before_pause();
                 let copies = Copies::of_what_is_attached(store)?;
                 if let Err(why) = check()
@@ -922,12 +922,13 @@ impl Asked<'_> {
                 {
                     return Err(why.into());
                 }
-                let mut emptied = store.empty_trash(ctx, &these)?;
+                let mut emptied = store.empty_trash_as_shown(ctx, &asked)?;
+                let (EmptyTrash::These(these) | EmptyTrash::Confirmed { these, .. }) = &asked;
                 if these
                     .iter()
                     .any(|one| one.kind == nonlinear_wire::TrashKind::Chat)
                 {
-                    emptied.finished &= self.app.talks.clear_folders(self.app, &these);
+                    emptied.finished &= self.app.talks.clear_folders(self.app, these);
                 }
                 // It is done, whatever comes of these. What stays goes when the server stops.
                 match self.app.copies.take_away_removed(store, &copies) {

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { Dialog as Box, Heading } from 'react-aria-components/Dialog'
 import { Modal, ModalOverlay } from 'react-aria-components/Modal'
 import { Text } from 'react-aria-components/Text'
@@ -10,6 +10,7 @@ import { Scroller } from './scroller.tsx'
 import './dialog.css'
 
 type DialogProps = {
+  ref?: Ref<HTMLElement>
   children: ReactNode
   isOpen: boolean
   /** By Esc, a press beside it, or the button at the top right. */
@@ -55,6 +56,7 @@ type DialogProps = {
 
 /** A small window over the whole screen. Nothing else can be used until it is closed. */
 export function Dialog({
+  ref,
   children,
   isOpen,
   onClose,
@@ -82,6 +84,7 @@ export function Dialog({
     >
       <Modal className="dialog-frame" style={{ width }}>
         <Box
+          ref={ref}
           className={actions ? 'dialog dialog-with-foot' : 'dialog'}
           role={role}
           aria-label={label}
