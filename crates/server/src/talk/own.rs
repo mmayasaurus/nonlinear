@@ -143,7 +143,7 @@ impl Own {
             .filter_map(|model| {
                 let engine = self.engine(&model.engine)?;
                 let run = self.runs.of(model.id);
-                let (model, needs_restart) = as_it_runs(model, run.as_deref());
+                let (model, needs_restart, _) = as_it_runs(model, run.as_deref());
                 if self.can(&**engine, &model).can_chat() == Some(false) {
                     return None;
                 }
@@ -305,15 +305,18 @@ impl Own {
 }
 
 /// What is set for the next start can differ from what is running now.
-pub(crate) fn as_it_runs(mut model: MacModel, run: Option<&Run>) -> (MacModel, bool) {
+pub(crate) fn as_it_runs(mut model: MacModel, run: Option<&Run>) -> (MacModel, bool, Is) {
+    // Read the state once so the page describes the same moment as the settings.
+    let is = run.map_or(Is::Ended, Run::is);
     // A request to stop can take a while. Until then it still has the same access.
-    if let Some(run) = run.filter(|run| !run.is().is_over())
+    if let Some(run) = run
+        && !is.is_over()
         && (&run.with.0, &run.with.1) != (&model.start, &model.helper)
     {
         (model.start, model.helper) = run.with.clone();
-        return (model, true);
+        return (model, true, is);
     }
-    (model, false)
+    (model, false, is)
 }
 
 /// Where a model runs, as the page says it.
@@ -473,7 +476,7 @@ impl Answer {
         let model = self.app()?.store.mac_model(self.model)?;
         let engine = self.own.engine(&model.engine).ok_or(Ended::BrokeOff)?;
         let reach = self.reach(engine, &model).await?;
-        let (model, _) = as_it_runs(model, self.own.runs.of(self.model).as_deref());
+        let (model, _, _) = as_it_runs(model, self.own.runs.of(self.model).as_deref());
         let can = engine.can(&model);
         let place = line::ask(
             &self.own.line,

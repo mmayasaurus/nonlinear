@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::{ENGINES, MacModel, Ms, new_key};
 use nonlinear_wire::{Part, Process, Tuning};
-use rustix::process::{Pid, Signal, kill_process, kill_process_group};
+use rustix::process::{Pid, Signal, kill_process_group};
 use tempfile::TempDir;
 use tokio::net::TcpSocket;
 use tokio::sync::watch;
@@ -168,8 +168,15 @@ impl Runs {
         if self.is_over.load(Ordering::SeqCst) {
             return Err("Nonlinear is just ending. Open it again, then start the model.".into());
         }
-        if all.get(&model.id).is_some_and(|run| run.is_up()) {
-            return Ok(());
+        if let Some(run) = all.get(&model.id) {
+            if run.is_up() {
+                return Ok(());
+            }
+            if !run.is().is_over() {
+                return Err(
+                    "This model is still stopping. Wait for it to stop, then try again.".into(),
+                );
+            }
         }
         let ours = engine
             .ours()
@@ -189,9 +196,7 @@ impl Runs {
             is: watch::Sender::new(Is::Starting),
             stop: AtomicBool::new(false),
         });
-        let mut before = in_the_way(&all, model.id, at_once);
-        // Also one of this model that is still ending: it has the memory until it is gone.
-        before.extend(all.get(&model.id).cloned());
+        let before = in_the_way(&all, model.id, at_once);
         for other in &before {
             other.ask_to_end();
         }
@@ -315,11 +320,19 @@ impl Keeper {
         if self.is_to_end() {
             return Is::Ended;
         }
-        let Ok((note, input)) = Note::begin(&self.dir, self.run.model, self.folder.path()) else {
-            return Is::failed(
-                "Nonlinear couldn't note this start in its data folder. Look whether the disk is \
-                 full, then try again.",
-            );
+        let (note, input) = match Note::begin(&self.dir, self.run.model, self.folder.path()) {
+            Ok(both) => both,
+            Err(error) if error.kind() == ErrorKind::ResourceBusy => {
+                return Is::failed(
+                    "A program for this model is still running. End it in Activity Monitor, then try again.",
+                );
+            }
+            Err(_) => {
+                return Is::failed(
+                    "Nonlinear couldn't note this start in its data folder. Look whether the disk is \
+                     full, then try again.",
+                );
+            }
         };
         if let Door::Here(at) = &self.run.reach.door
             && let Err(why) = is_free(*at)
@@ -765,7 +778,7 @@ pub(crate) fn end_leftovers(dir: &Path, log: &Log) {
         if !note.file_name().to_str().is_some_and(is_ours) {
             continue;
         }
-        if end_leftover(&note.path()).is_err() {
+        if end_leftover(&note.path(), Process::find_all).is_err() {
             log.line(
                 "A program for one of your own models may still run from before. If the Mac is \
                  short of memory, end it in Activity Monitor.",
@@ -774,7 +787,10 @@ pub(crate) fn end_leftovers(dir: &Path, log: &Log) {
     }
 }
 
-fn end_leftover(path: &Path) -> io::Result<()> {
+fn end_leftover(
+    path: &Path,
+    mut find: impl FnMut(&[u32]) -> Option<Vec<Process>>,
+) -> io::Result<()> {
     let mut file = open(path, false)?;
     let mut text = String::new();
     Read::by_ref(&mut file)
@@ -788,19 +804,24 @@ fn end_leftover(path: &Path) -> io::Result<()> {
         let began = lines.next();
         // A shell that never got the word to start lets go as the pipe closes.
         if let (Some(pid), Some(began), None) = (pid, began, lines.next()) {
-            let ours = || {
-                Process::find(pid.as_raw_pid().cast_unsigned()).is_some_and(|p| p.began == began)
-            };
-            if !ours() {
-                return Err(ErrorKind::InvalidData.into());
-            }
-            let _ = kill_process(pid, Signal::TERM);
-            if !is_free_soon(&file)? {
-                // The program itself may have gone while a child kept the note.
-                if !ours() {
-                    return Err(ErrorKind::InvalidData.into());
+            // A group keeps its number until its last member goes. Once we have
+            // found ours, the leader can go before the rest without losing them.
+            // If it was gone before we looked, a child in a different group could
+            // have kept the lock while this number went to somebody else.
+            let mut send = |signal| -> io::Result<()> {
+                let number = pid.as_raw_pid().cast_unsigned();
+                match find(&[number]).as_deref() {
+                    Some([leader]) if leader.began == began => {}
+                    Some([]) if signal == Signal::KILL || super::who::group_has_note(pid, path) => {
+                    }
+                    _ => return Err(ErrorKind::InvalidData.into()),
                 }
-                let _ = kill_process_group(pid, Signal::KILL);
+                let _ = kill_process_group(pid, signal);
+                Ok(())
+            };
+            send(Signal::TERM)?;
+            if !is_free_soon(&file)? {
+                send(Signal::KILL)?;
                 if !is_free_soon(&file)? {
                     return Err(ErrorKind::TimedOut.into());
                 }

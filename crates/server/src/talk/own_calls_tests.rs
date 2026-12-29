@@ -67,8 +67,19 @@ fn a_yes_counts_only_for_exactly_what_was_shown() {
     let (one, two) = (asks(&long("a")), asks(&long("b")));
     assert_eq!(one.shown, two.shown);
     assert!(set(&app, &owner_ctx(), long("b"), Some(&one)).is_err());
+    // Neither a start finishing nor a change to new chats changes what will start.
+    store.mac_model_started(model, 7).unwrap();
+    let here = nonlinear_wire::ChatPlace::Mac { model };
+    let usual = serde_json::from_value(json!({"temperature": 0.5})).unwrap();
+    store
+        .set_tuning_usual(&owner_ctx(), &here, "model-a", &usual)
+        .unwrap();
     let ctx = owner_ctx();
     set(&app, &ctx, long("b"), Some(&two)).unwrap();
+    assert_eq!(store.mac_model(model).unwrap().usual, usual);
+    // The retry got its question before the first write, but reaches the store after it.
+    set(&app, &ctx, long("b"), Some(&two)).unwrap();
+    assert!(set(&app, &ctx, long("a"), Some(&one)).is_err());
     // The first answer was lost. The same request needs no new approval.
     assert!(question(&app, &ctx, &long("b")).unwrap().is_none());
     set(&app, &ctx, long("b"), None).unwrap();

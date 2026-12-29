@@ -3701,8 +3701,26 @@ test('what changes without a word is asked again when somebody wants that', asyn
   await until('it is asked again', () => store.answered(op).answer === 3)
 })
 
-for (const chats of ['mac_models', 'mac_engines'] as const) {
-  test(`a slow answer to ${chats} leaves the window up and says what is missing`, async () => {
+for (const chats of [
+  { mac_pick: { engine: 1, what: 'folder' } },
+  { mac_add: { picked: 1 } },
+  { mac_change: { model: 1, change: { start: { internet: true } } } },
+] as const) {
+  test(`${Object.keys(chats).join()} waits for the owner to finish the dialog`, async () => {
+    const server = one()
+    const store = await open(server, { answer: 20 })
+    server.byHand.add('chats')
+    vi.useFakeTimers()
+    const done = outcome(store.call({ window: { chats } }))
+    await vi.advanceTimersByTimeAsync(100)
+    expect(server.names().filter((name) => name === 'chats')).toHaveLength(1)
+    held(server).answer(null)
+    expect(await done).toBe('kept')
+  })
+}
+
+for (const chats of ['mac_models', 'mac_engines', { mac_before: { model: 1 } }] as const) {
+  test(`a slow answer to ${typeof chats === 'string' ? chats : 'mac_before'} leaves the window up and says what is missing`, async () => {
     const server = one()
     const store = await open(server, { others: 20 })
     const op = { window: { chats } }

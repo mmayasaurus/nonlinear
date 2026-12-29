@@ -4,6 +4,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{self, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use super::Process;
 
@@ -27,8 +28,13 @@ fn a_process_that_becomes_another_program_stays_the_same_one() {
     // It has ended, and nobody has asked how yet. So its number isn't free, but it runs no more.
     drop(to);
     assert!(says.next().is_none());
+    let until = Instant::now() + Duration::from_secs(5);
     while Process::find(shell.id()).is_some() {
-        std::thread::yield_now();
+        assert!(
+            Instant::now() < until,
+            "the process still counts as running"
+        );
+        std::thread::sleep(Duration::from_millis(10));
     }
     shell.wait().unwrap();
     assert_eq!(Process::find_all(&[before.pid]), Some(Vec::new()));

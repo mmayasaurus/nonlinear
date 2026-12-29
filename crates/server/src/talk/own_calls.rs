@@ -225,6 +225,9 @@ pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Quest
         } => {
             let mut model = app.store.mac_model(*model)?;
             let was = std::mem::replace(&mut model.start, start.clone());
+            // A start finishing or a change to new chats leaves this question the same.
+            model.last_start_secs = None;
+            model.usual = Tuning::default();
             (model, was)
         }
         _ => return Ok(None),
@@ -435,7 +438,9 @@ pub(crate) fn set(
         .setting
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    if question(app, ctx, &op)?.as_ref() != approved {
+    // A retry can have got its question before the first copy was saved.
+    // The store checks the request and its contents before giving back the reply.
+    if question(app, ctx, &op)?.as_ref() != approved && !app.store.has_answered(ctx)? {
         return Err(Refusal::invalid(
             "This model changed. Check its settings and try again.",
         ));
@@ -599,10 +604,10 @@ fn view(app: &App, model: MacModel) -> MacModelView {
     let run = app.own.runs.of(model.id);
     let start = model.start.clone();
     let quicker_by = model.helper.as_deref().map(short_name);
-    let (model, needs_restart) = as_it_runs(model, run.as_deref());
+    let (model, needs_restart, is) = as_it_runs(model, run.as_deref());
     let state = run.map_or(MacState::NotRunning, |run| {
         let doing = |status: &Value| ours.map(|ours| ours.doing(status)).unwrap_or_default();
-        state(&run, ours.map_or("/", |ours| ours.status()), doing)
+        state(&run, is, ours.map_or("/", |ours| ours.status()), doing)
     });
     let can = engine.map(|engine| app.own.can(&**engine, &model));
     MacModelView {
@@ -633,12 +638,11 @@ fn view(app: &App, model: MacModel) -> MacModelView {
     }
 }
 
-fn state(run: &Run, status: &str, doing: impl Fn(&Value) -> Doing) -> MacState {
+fn state(run: &Run, is: Is, status: &str, doing: impl Fn(&Value) -> Doing) -> MacState {
     let since = run.since;
-    match run.is() {
+    match is {
         Is::Ended => MacState::NotRunning,
         Is::Failed { says, lines } => MacState::Failed { says, lines },
-        _ if !run.is_up() => MacState::NotRunning,
         Is::Starting => MacState::Starting { since },
         Is::Ready => {
             let said = reach::look(&run.reach, status, PATIENCE);

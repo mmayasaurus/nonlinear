@@ -6,10 +6,12 @@ use nonlinear_core::{ModelAt, NewMacModel};
 use nonlinear_wire::ChatOp;
 use serde_json::json;
 
-#[test]
-fn a_new_setting_counts_only_from_the_next_start() {
+fn with_model() -> (TempDir, Arc<App>, i64) {
     let b = Bench::new();
     let store = Arc::new(b.store);
+    let bin = store.dir().join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    nonlinear_core::testing::stand_in(&bin.join("splash"), "exit 1");
     let settings = crate::Settings {
         places: Some(crate::Places::under(store.dir())),
         ..crate::Settings::default()
@@ -28,6 +30,29 @@ fn a_new_setting_counts_only_from_the_next_start() {
             },
         )
         .unwrap();
+    (b.dir, app, model)
+}
+
+#[test]
+fn a_held_note_says_what_to_end() {
+    let (_dir, app, model) = with_model();
+    let (_note, _input) =
+        Note::begin(&app.store.dir().join(ENGINES), model, app.store.dir()).unwrap();
+    app.own
+        .launch(&app, &app.store.mac_model(model).unwrap())
+        .unwrap();
+    let run = app.own.runs.of(model).unwrap();
+    run.wait();
+    let Is::Failed { says, .. } = run.is() else {
+        panic!("the note is still held");
+    };
+    assert!(says.contains("Activity Monitor"), "{says}");
+}
+
+#[test]
+fn a_new_setting_counts_only_from_the_next_start() {
+    let (_dir, app, model) = with_model();
+    let store = &app.store;
     let run = Arc::new(Run {
         model,
         since: store.now(),
@@ -56,6 +81,8 @@ fn a_new_setting_counts_only_from_the_next_start() {
     let offered = picker();
     run.ask_to_end();
     let stopping = view();
+    let again = app.own.launch(&app, &store.mac_model(model).unwrap());
+    let still = app.own.runs.of(model).unwrap();
     set(&Arc::downgrade(&app), &run, Is::Ended);
     assert_eq!(running["start"], json!({}));
     assert_eq!(running["needs_restart"], true);
@@ -67,7 +94,69 @@ fn a_new_setting_counts_only_from_the_next_start() {
     assert_eq!(offered, running["line"]);
     assert_eq!(picker(), "Stays on this Mac.");
     assert_eq!(stopping["opened"], running["opened"]);
+    assert!(again.is_err() && Arc::ptr_eq(&run, &still));
+    assert_eq!(stopping["state"], running["state"]);
     assert_eq!(view()["line"], "Stays on this Mac.");
+}
+
+#[test]
+fn a_child_keeps_the_group_and_the_note_after_the_leader_ends() {
+    use std::os::unix::process::CommandExt;
+    for (gone, detached) in [(false, false), (true, false), (true, true)] {
+        let dir = TempDir::new().unwrap();
+        let (note, input) = Note::begin(dir.path(), 1, dir.path()).unwrap();
+        let mut leader = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pid = leader.id();
+        writeln!(&note.file, "{pid}\nthen").unwrap();
+        let path = note.path.clone();
+        drop(note);
+        // This one needs the second signal. Both are ours to wait for.
+        // If the only holder left the group, its old number could now be
+        // another group's. Keep the note here to stand for that holder.
+        let stdin = if detached {
+            Stdio::null()
+        } else {
+            Stdio::from(input.try_clone().unwrap())
+        };
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "trap '' TERM; echo x; exec /bin/sleep 30"])
+            .process_group(pid.cast_signed())
+            .stdin(stdin)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _held = detached.then_some(input);
+        child.stdout.take().unwrap().read_exact(&mut [0]).unwrap();
+        if gone {
+            leader.kill().unwrap();
+            leader.wait().unwrap();
+        }
+        let result = end_leftover(&path, |_| {
+            let mut found = Vec::new();
+            if leader.try_wait().unwrap().is_none() {
+                found.push(Process {
+                    pid,
+                    began: "then".into(),
+                });
+            }
+            Some(found)
+        });
+        let survived = child.try_wait().unwrap().is_none();
+        for program in [&mut leader, &mut child] {
+            let _ = program.kill();
+            program.wait().unwrap();
+        }
+        if detached {
+            assert!(survived && result.is_err() && path.exists());
+        } else {
+            result.unwrap();
+            assert!(!path.exists());
+        }
+    }
 }
 
 #[test]
@@ -78,7 +167,7 @@ fn a_held_note_does_not_make_a_reused_number_ours() {
     writeln!(&note.file, "{}\na different beginning", other.id()).unwrap();
     let path = note.path.clone();
     drop(note);
-    let result = end_leftover(&path);
+    let result = end_leftover(&path, Process::find_all);
     let ended = other.try_wait().unwrap().is_some();
     if !ended {
         other.kill().unwrap();
@@ -139,7 +228,7 @@ fn the_program_gets_the_lock_and_its_arguments_unchanged() {
     assert_eq!(lines.last(), ["$1 & 'two'", "error"]);
     assert!(is_held(&open(&path, false).unwrap()).unwrap());
     drop(child);
-    end_leftover(&path).unwrap();
+    end_leftover(&path, Process::find_all).unwrap();
 }
 
 /// Stop just after spawn, before Note::has. The child must never reach the model.
@@ -168,6 +257,6 @@ fn a_hard_stop_before_the_note_is_whole() {
     assert!(status.success());
     let path = dir.path().join("1");
     assert!(is_free_soon(&open(&path, false).unwrap()).unwrap());
-    end_leftover(&path).unwrap();
+    end_leftover(&path, Process::find_all).unwrap();
     assert!(!marker.exists());
 }

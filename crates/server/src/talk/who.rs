@@ -1,4 +1,4 @@
-//! Which program has the other end of a connection inside this Mac.
+//! Which program has a file or the other end of a connection inside this Mac.
 //!
 //! A port belongs to whoever takes it first, and one that listens at a single address gets
 //! what another one would get that listens at all of them. So before a word goes out, this
@@ -15,10 +15,46 @@ use std::process::Command;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+use rustix::process::{Pid, getpgid};
+
 use crate::programs::ask;
 
 /// A busy Mac can take seconds for it.
 const PATIENCE: Duration = Duration::from_secs(10);
+
+/// A child can keep the note open after its group's leader has gone.
+pub(super) fn group_has_note(group: Pid, path: &Path) -> bool {
+    if cfg!(target_os = "linux") {
+        use std::os::unix::fs::MetadataExt;
+        let (Ok(all), Ok(note)) = (fs::read_dir("/proc"), path.metadata()) else {
+            return false;
+        };
+        return all.flatten().any(|one| {
+            let pid = one
+                .file_name()
+                .to_str()
+                .and_then(|name| name.parse().ok())
+                .and_then(Pid::from_raw);
+            pid.is_some()
+                && getpgid(pid) == Ok(group)
+                && one
+                    .path()
+                    .join("fd/0")
+                    .metadata()
+                    .is_ok_and(|input| (input.dev(), input.ino()) == (note.dev(), note.ino()))
+        });
+    }
+    // lsof -a asks for both the group and the file. Only the numbers come back.
+    let mut command = Command::new("/usr/sbin/lsof");
+    command
+        .args(["-nP", "-w", "-a", "-Fp"])
+        .arg(format!("-g{}", group.as_raw_pid()))
+        .arg("--")
+        .arg(path)
+        .env_clear();
+    ask(command, PATIENCE, &AtomicBool::new(false))
+        .is_ok_and(|said| said.code == Some(0) && said.out.starts_with('p'))
+}
 
 /// A process that has it open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
