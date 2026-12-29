@@ -12,8 +12,10 @@ use axum::body::{Body, to_bytes};
 use axum::extract::{ConnectInfo, Request};
 use axum::serve::Listener;
 use nonlinear_core::testing::Bench;
+use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Semaphore;
+use tokio::sync::mpsc::unbounded_channel;
 use tokio::time::{Instant, sleep, timeout};
 use tower::ServiceExt;
 
@@ -291,10 +293,21 @@ async fn what_came_while_the_server_stood_still_is_read() {
         let mut other_end = TcpStream::connect(address).unwrap();
         let (mut here, _) = few.accept().await;
         assert!(timeout(SILENT / 10, read(&mut here)).await.is_err());
+        {
+            // A busy computer can take more than a second for that. Then it would be the other
+            // end that let the server wait too long, and it would rightly go.
+            let mut facts = here.link.facts();
+            facts.came = facts.waited;
+        }
         other_end.write_all(b"GET").unwrap();
         drop(other_end);
         // Everything here runs on one thread. So nobody hears from the system meanwhile.
         std::thread::sleep(still);
+        let since = Instant::now();
+        while !here.has_unread() {
+            assert!(since.elapsed() < PATIENCE.silence, "it never came");
+            std::thread::sleep(Duration::from_millis(1));
+        }
         assert!(here.link.makes_way());
         assert_eq!(read(&mut here).await.unwrap(), 3, "still for {still:?}");
     }
@@ -332,42 +345,59 @@ async fn whoever_takes_no_answer_goes_although_they_have_said_more() {
 #[tokio::test(flavor = "multi_thread")]
 async fn whoever_got_in_is_heard_however_many_came_at_once() {
     const MANY: usize = 400;
+    may_open_more_files(2 * MANY as u64);
     let listener = listen(0).await.unwrap();
     let address = listener.local_addr().unwrap();
     let ready = Arc::new(Barrier::new(MANY));
-    let senders: Vec<_> = (0..MANY)
-        .map(|_| {
-            let ready = Arc::clone(&ready);
-            std::thread::spawn(move || {
-                ready.wait();
-                TcpStream::connect(address)?.write_all(b"GET")
-            })
-        })
-        .collect();
-    // Until all of them have hung up, or no more get in.
-    let since = Instant::now();
-    while !senders.iter().all(std::thread::JoinHandle::is_finished) && since.elapsed() < YOUNG {
-        sleep(Duration::from_millis(5)).await;
+    let (tell, mut told) = unbounded_channel();
+    for _ in 0..MANY {
+        let (ready, tell) = (Arc::clone(&ready), tell.clone());
+        std::thread::spawn(move || {
+            ready.wait();
+            let sent = TcpStream::connect(address).and_then(|mut to| to.write_all(b"GET"));
+            let _ = tell.send(sent);
+        });
     }
-    for heard in 0..MANY {
-        let next = timeout(PATIENCE.silence, listener.accept()).await;
-        let (stream, _) = next
-            .unwrap_or_else(|_| panic!("only {heard} came"))
-            .unwrap();
-        let mut bytes = [0; 3];
-        let mut read = 0;
-        while read < bytes.len() {
-            stream.readable().await.unwrap();
-            match stream.try_read(&mut bytes[read..]) {
-                Ok(0) => panic!("number {heard} was cut off"),
-                Ok(more) => read += more,
-                Err(error) => assert_eq!(error.kind(), ErrorKind::WouldBlock),
-            }
+    drop(tell);
+    let mut all_sent = async || {
+        while let Some(sent) = told.recv().await {
+            sent.expect("a sender got through");
         }
-        assert_eq!(&bytes, b"GET");
-    }
-    for sender in senders {
-        sender.join().unwrap().unwrap();
+    };
+    // Until all of them have hung up, or no more get in.
+    let _ = timeout(YOUNG, all_sent()).await;
+    let all_heard = async {
+        for heard in 0..MANY {
+            let next = timeout(PATIENCE.silence, listener.accept()).await;
+            let (stream, _) = next
+                .unwrap_or_else(|_| panic!("only {heard} came"))
+                .unwrap();
+            let mut bytes = [0; 3];
+            let mut read = 0;
+            while read < bytes.len() {
+                stream.readable().await.unwrap();
+                match stream.try_read(&mut bytes[read..]) {
+                    Ok(0) => panic!("number {heard} was cut off"),
+                    Ok(more) => read += more,
+                    Err(error) => assert_eq!(error.kind(), ErrorKind::WouldBlock),
+                }
+            }
+            assert_eq!(&bytes, b"GET");
+        }
+    };
+    // Both at once, so that a sender that failed says why, and nobody waits for it here.
+    tokio::join!(all_sent(), all_heard);
+}
+
+/// A Mac lets a program have 256 files open, and all the tests here share them.
+fn may_open_more_files(enough: u64) {
+    let limit = getrlimit(Resource::Nofile);
+    if limit.current.is_some_and(|now| now < enough) {
+        let more = Rlimit {
+            current: Some(enough),
+            ..limit
+        };
+        setrlimit(Resource::Nofile, more).unwrap();
     }
 }
 
