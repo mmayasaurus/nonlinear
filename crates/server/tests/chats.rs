@@ -2053,6 +2053,63 @@ fn no_program_outlives_the_server_while_another_sign_in_waits() {
 }
 
 #[test]
+fn a_slow_sign_in_lets_its_account_go_and_another_chat_start() {
+    let slow = Arc::new(Slow::default());
+    let dir = tempfile::TempDir::new().unwrap();
+    let places = common::ai::places(dir.path());
+    let s = Open::on(dir, CopyKind::Test, |given| {
+        given.talk_with = Some(slow.clone());
+        given.places = Some(places);
+    });
+    let program = AiProgram::Claude;
+    // The other account has its own key, so only the first chat asks about a sign-in.
+    let id = common::ai::add(&s, "second", program.word(), true);
+    slow.account.store(id, Ordering::SeqCst);
+    let new = |account, model: &str| {
+        s.store
+            .chat_new(
+                &owner_ctx(),
+                &NewChat {
+                    place: ChatPlace::Account { program, account },
+                    model: model.into(),
+                },
+            )
+            .unwrap()
+    };
+    let first = new(None, "2");
+    let second = new(Some(id), "1");
+    slow.wait.store(true, Ordering::SeqCst);
+    let pending = send_without_waiting(&s, &say(first, "one"));
+    common::open::until("asking", || slow.asking.load(Ordering::SeqCst));
+    let since = Instant::now();
+    let take_off = send_without_waiting(
+        &s,
+        &json!({"window":{"remove_account":{"account":{"program":program,"id":null},"moves":[]}}}),
+    );
+    s.window(&say(second, "two")).ok();
+    let sent = since.elapsed();
+    let left = common::open::got(&mut std::io::BufReader::new(take_off)).0;
+    let took = since.elapsed();
+    let messages = slow.inner.sent();
+    slow.wait.store(false, Ordering::SeqCst);
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    assert!(
+        took < Duration::from_secs(2),
+        "send took {sent:?}, both took {took:?}"
+    );
+    left.ok();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].words, "two");
+    assert_eq!(slow.inner.begun(), [second]);
+    assert_eq!(
+        s.store.chat(first, None).unwrap().said[0].state,
+        SaidState::Waits
+    );
+}
+
+#[test]
 fn starting_a_chat_is_no_removal_on_the_accounts_page() {
     let slow = Arc::new(Slow::default());
     let dir = tempfile::TempDir::new().unwrap();
@@ -2068,16 +2125,16 @@ fn starting_a_chat_is_no_removal_on_the_accounts_page() {
     let chat = start_one(&s);
     s.asks(&json!({"chats":{"stop":{"chat":chat}}})).ok();
     slow.inner.prepare(vec![]);
-    slow.wait.store(true, Ordering::SeqCst);
+    slow.hold_start.store(true, Ordering::SeqCst);
     let pending = send_without_waiting(&s, &say(chat, "one"));
-    common::open::until("asking", || slow.asking.load(Ordering::SeqCst));
+    common::open::until("a start", || slow.inner.begun().len() == 2);
     let accounts = s.asks(&json!("accounts")).ok();
     // Taking the same account off must wait for the start, then see the answer.
     let take_off = send_without_waiting(
         &s,
         &json!({"window":{"remove_account":{"account":{"program":"claude","id":id},"moves":[]}}}),
     );
-    slow.wait.store(false, Ordering::SeqCst);
+    slow.hold_start.store(false, Ordering::SeqCst);
     assert_eq!(accounts["going"], Value::Null);
     common::open::got(&mut std::io::BufReader::new(pending))
         .0

@@ -723,9 +723,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         end_program(app, run);
     }
     let new = !talks.book().running.contains_key(&chat);
-    // A running program already has its folder. Only a start has to keep
-    // an account from going between the check and the launch.
-    let _folder = new.then(|| app.asked.using_folder());
+    let mut using_folder = None;
     let mut launching = None;
     let prepared = (|| {
         clock?;
@@ -750,17 +748,22 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         let account = match run.place {
             ChatPlace::Mac { .. } => None,
             ChatPlace::Account { program, account } => {
-                let found = app
-                    .store
-                    .accounts()
-                    .map_err(|_| problem())?
-                    .into_iter()
-                    .find(|a| a.program == program && a.id == account)
-                    .ok_or(ChatWait::SignIn)?;
+                let find = || {
+                    app.store
+                        .accounts()
+                        .map_err(|_| problem())?
+                        .into_iter()
+                        .find(|a| a.program == program && a.id == account)
+                        .ok_or(ChatWait::SignIn)
+                };
+                let found = find()?;
                 if !found.own_key && provider.sign_in(&found, &app.asked.stop) != SignedIn::Plan {
                     return Err(ChatWait::SignIn);
                 }
-                Some(found)
+                // The account may have gone during sign-in. Keep it from
+                // going between this last look and listing the new program.
+                using_folder = Some(app.asked.using_folder());
+                Some(find()?)
             }
         };
         launching = Some(
@@ -816,6 +819,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             book.running.insert(chat, started);
         }
         drop(book);
+        drop(using_folder);
         if !app.store.chat_to_run(chat).is_ok_and(|now| now == run) {
             return Err(problem());
         }
