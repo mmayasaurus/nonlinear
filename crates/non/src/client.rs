@@ -167,11 +167,11 @@ pub(crate) fn needs_a_named_home() -> bool {
 /// The copy that comes with the app talks to the app.
 #[cfg(all(feature = "everyday", not(debug_assertions)))]
 fn usual_home() -> Result<PathBuf, String> {
-    let user = env::home_dir().ok_or(
+    nonlinear_wire::everyday_folder().ok_or_else(|| {
         "`non` can't find your home folder, so it doesn't know where Nonlinear's data is. Set \
-         NONLINEAR_HOME to the data folder, then try again.",
-    )?;
-    Ok(user.join(PathBuf::from_iter(nonlinear_wire::EVERYDAY_FOLDER)))
+         NONLINEAR_HOME to the data folder, then try again."
+            .into()
+    })
 }
 
 /// Every other copy is for tests, and has to be told.
