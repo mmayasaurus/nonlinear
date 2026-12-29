@@ -123,21 +123,47 @@ fn late_box_steps_are_delivered_once() {
 fn a_second_device_can_obey_its_own_pace() {
     let ours = Ours::new();
     let c = over_http(&ours.address);
-    let door = place(&c, &ours.home, PlaceKind::Room, May::Take);
-    let mut a = c.line(std::slice::from_ref(&door), None).unwrap();
-    let mut b = c.line(std::slice::from_ref(&door), None).unwrap();
-    let look = frame(&door.place, Way::ToAll, 1, 1, 10);
-    a.send(&Say::Look, Some(&look)).unwrap();
-    assert!(matches!(next(&mut *a).0, News::Pace { accepted: true, .. }));
-    next(&mut *b);
-    b.send(&Say::Look, Some(&look)).unwrap();
-    assert!(matches!(
-        next(&mut *b).0,
-        News::Pace {
-            accepted: false,
-            ..
+    for ms in [1000, 4000, 16_000] {
+        let live = LiveLimits {
+            look_ms: Some(ms),
+            ..Default::default()
+        };
+        c.exchange(
+            &ours.home,
+            &Up {
+                live: Some(live),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let door = place(&c, &ours.home, PlaceKind::Room, May::Take);
+        let mut a = c.line(std::slice::from_ref(&door), None).unwrap();
+        let mut b = c.line(std::slice::from_ref(&door), None).unwrap();
+        let look = frame(&door.place, Way::ToAll, 1, 1, 10);
+        let start = Instant::now();
+        a.send(&Say::Look, Some(&look)).unwrap();
+        assert!(matches!(next(&mut *a).0, News::Pace { accepted: true, .. }));
+        next(&mut *b);
+        b.send(&Say::Look, Some(&look)).unwrap();
+        let got = next(&mut *b).0;
+        if matches!(got, News::Pace { accepted: true, .. })
+            && start.elapsed() >= Duration::from_millis(ms)
+        {
+            continue;
         }
-    ));
+        assert!(
+            matches!(
+                got,
+                News::Pace {
+                    accepted: false,
+                    ..
+                }
+            ),
+            "{got:?}"
+        );
+        return;
+    }
+    panic!("The second look never came in time to try this.");
 }
 
 #[test]
@@ -469,25 +495,32 @@ fn a_successful_upgrade_can_speak_another_version() {
 
 #[test]
 fn a_quiet_line_stops_looking() {
-    let ours = Ours::with_limits(None, |s| s.quiet = Some(Duration::from_millis(200)));
-    let c = over_http(&ours.address);
-    let mut door = place(&c, &ours.home, PlaceKind::Box, May::Take);
-    door.looking = true;
-    let mut line = c.line(std::slice::from_ref(&door), None).unwrap();
-    assert_eq!(
-        c.exchange(&ours.home, &Up::default()).unwrap().looking,
-        [door.place]
-    );
-    assert_eq!(
-        line.receive(Duration::from_secs(1)),
-        Err(CarryError::NotThere)
-    );
-    assert!(
-        c.exchange(&ours.home, &Up::default())
-            .unwrap()
-            .looking
-            .is_empty()
-    );
+    for ms in [200, 800, 3200] {
+        let quiet = Duration::from_millis(ms);
+        let ours = Ours::with_limits(None, |s| s.quiet = Some(quiet));
+        let c = over_http(&ours.address);
+        let mut door = place(&c, &ours.home, PlaceKind::Box, May::Take);
+        door.looking = true;
+        let start = Instant::now();
+        let mut line = c.line(std::slice::from_ref(&door), None).unwrap();
+        let looking = c.exchange(&ours.home, &Up::default()).unwrap().looking;
+        if looking.is_empty() && start.elapsed() >= quiet {
+            continue;
+        }
+        assert_eq!(looking, [door.place]);
+        assert_eq!(
+            line.receive(quiet + Duration::from_secs(1)),
+            Err(CarryError::NotThere)
+        );
+        assert!(
+            c.exchange(&ours.home, &Up::default())
+                .unwrap()
+                .looking
+                .is_empty()
+        );
+        return;
+    }
+    panic!("The line never stayed open long enough to see who was looking.");
 }
 
 #[test]

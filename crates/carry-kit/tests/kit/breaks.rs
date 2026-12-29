@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use super::*;
-use nonlinear_server::carry::{Asking, CarryError};
+use nonlinear_server::carry::{Asking, CarryError, Line};
 use nonlinear_wire::carry::{
-    About, Down, Frame, Frames, MailMark, Mark, PlaceId, PlaceNow, Taken, Up,
+    About, Down, Frame, Frames, MailMark, Mark, News, PlaceId, PlaceNow, Say, Taken, Up,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,6 +38,13 @@ enum Fault {
     NoRefusal,
     SlowSend,
     LateSend,
+    SlowClose,
+    SlowChange(u64),
+    SlowLine,
+    RefuseLine,
+    KeepLine,
+    SlowPace(bool),
+    SlowWait,
     WakeOne,
     LeakCount,
     TooManyAllowances,
@@ -52,12 +59,52 @@ struct Broken {
     cut: Option<std::net::TcpListener>,
 }
 
+struct SlowAnswer(Box<dyn Line>, Fault);
+
+impl Line for SlowAnswer {
+    fn ender(&self) -> Arc<dyn Fn() + Send + Sync> {
+        self.0.ender()
+    }
+
+    fn send(&mut self, what: &Say, frame: Option<&Frame>) -> Result<(), CarryError> {
+        self.0.send(what, frame)
+    }
+
+    fn receive(&mut self, wait: Duration) -> Result<Option<(News, Vec<Frame>)>, CarryError> {
+        let Some((news, frames)) = self.0.receive(wait)? else {
+            return Ok(None);
+        };
+        // The next turn has already come by the time the kit sees this answer.
+        let delay = match (self.1, &news) {
+            (Fault::SlowPace(yes), News::Pace { ms, accepted }) if *accepted == yes => Some(ms),
+            (Fault::SlowWait, News::Wait { ms, .. }) => Some(ms),
+            _ => None,
+        };
+        if let Some(ms) = delay {
+            thread::sleep(Duration::from_millis(ms + 100));
+        }
+        Ok(Some((news, frames)))
+    }
+}
+
 impl Carrier for Broken {
     fn line(
         &self,
         doors: &[nonlinear_wire::carry::AtDoor],
         origin: Option<&str>,
-    ) -> Result<Box<dyn nonlinear_server::carry::Line>, CarryError> {
+    ) -> Result<Box<dyn Line>, CarryError> {
+        if matches!(self.fault, Fault::SlowPace(_) | Fault::SlowWait) {
+            return Ok(Box::new(SlowAnswer(
+                self.carrier.line(doors, origin)?,
+                self.fault,
+            )));
+        }
+        if self.fault == Fault::SlowLine {
+            thread::sleep(Duration::from_millis(600));
+        }
+        if self.fault == Fault::RefuseLine {
+            return Err(CarryError::NotOurs);
+        }
         if self.fault == Fault::SlowMissing
             && doors.iter().any(|door| {
                 !self
@@ -94,6 +141,11 @@ impl Carrier for Broken {
     }
 
     fn place(&self, home: &DoorKey, place: &PlaceId, now: &PlaceNow) -> Result<(), CarryError> {
+        if self.fault == Fault::KeepLine {
+            let mut forever = now.clone();
+            forever.until = None;
+            return self.carrier.place(home, place, &forever);
+        }
         if self.fault == Fault::SlowMissing {
             self.marks.lock().unwrap().push(MailMark {
                 place: place.clone(),
@@ -110,6 +162,11 @@ impl Carrier for Broken {
         last: Option<&Frame>,
     ) -> Result<(), CarryError> {
         if self.fault == Fault::ForgetClose {
+            return Ok(());
+        }
+        if self.fault == Fault::SlowClose && last.is_some() {
+            self.carrier.empty(home, place, last)?;
+            thread::sleep(Duration::from_secs(7));
             return Ok(());
         }
         if matches!(
@@ -171,6 +228,11 @@ impl Carrier for Broken {
             _ => (),
         }
         let mut got = self.carrier.exchange(home, &up)?;
+        if let SlowChange(seconds) = self.fault
+            && !got.looking.is_empty()
+        {
+            thread::sleep(Duration::from_secs(seconds));
+        }
         if self.fault == HideRefusedLines {
             got.strangers = 0;
         }
@@ -369,6 +431,7 @@ fn the_kit_checks_the_expiry_of_a_closed_box() {
 }
 
 const WAIT: &str = "everybody_who_waits_hears_of_a_frame";
+const FIRST: &str = "a_request_that_waits_ends_with_the_first_frame";
 const MARK: &str = "a_mark_is_its_series_and_its_number";
 const RELEASE: &str = "only_the_named_marks_are_let_go";
 const MANY: &str = "many_small_frames_all_come";
@@ -416,8 +479,85 @@ fn the_kit_notices_each_break_in_the_mail() {
 }
 
 #[test]
+#[ignore = "waits for the next turn in each room"]
+fn the_next_turn_can_come_before_the_kit_sends_again() {
+    let mut missed = vec![];
+    let two = "two_doors_of_one_person_share_the_pace_and_the_wait";
+    for (fault, name) in [
+        (Fault::SlowPace(true), two),
+        (Fault::SlowPace(false), two),
+        (Fault::SlowWait, two),
+        (
+            Fault::SlowPace(true),
+            "all_rooms_share_one_second_and_each_person_keeps_their_day",
+        ),
+        (
+            Fault::SlowPace(true),
+            "a_room_keeps_reading_after_a_large_or_early_look",
+        ),
+    ] {
+        let seen = try_fault(fault, name);
+        if !matches!(seen, Err(Stop::NotLookedAt(_))) {
+            missed.push((fault, name, seen));
+        }
+    }
+    assert!(missed.is_empty(), "{missed:?}");
+}
+
+#[test]
+fn the_kit_tries_again_if_the_door_expired_before_the_line_opened() {
+    let name = "an_expiring_door_ends_a_sleeping_line";
+    assert_eq!(try_fault(Fault::SlowLine, name), Ok(()));
+    assert_eq!(
+        try_fault(Fault::RefuseLine, name),
+        Err(Stop::from(CarryError::NotOurs))
+    );
+    assert!(matches!(
+        try_fault(Fault::KeepLine, name),
+        Err(Stop::Wrong(_))
+    ));
+}
+
+#[test]
+#[ignore = "waits for a slow close"]
+fn a_slow_reply_to_the_close_is_not_a_slow_reader() {
+    assert_eq!(
+        try_fault(Fault::SlowClose, "a_closed_place_gives_only_its_last_frame"),
+        Ok(())
+    );
+}
+
+#[test]
+#[ignore = "waits for a slow change to a door"]
+fn waiting_ends_after_the_door_changes() {
+    let name = "the_doors_as_they_are_now_shut_out_whoever_isnt_among_them";
+    assert_eq!(try_fault(Fault::SlowChange(16), name), Ok(()));
+}
+
+#[test]
+#[ignore = "waits for the reader to give up before the change"]
+fn an_empty_answer_can_come_before_a_late_change() {
+    let closed = try_fault(
+        Fault::SlowChange(16),
+        "a_closed_place_gives_only_its_last_frame",
+    );
+    let changed = try_fault(
+        Fault::SlowChange(26),
+        "the_doors_as_they_are_now_shut_out_whoever_isnt_among_them",
+    );
+    let sent = try_fault(Fault::LateSend, FIRST);
+    let all = [closed, changed, sent];
+    assert!(
+        all.iter()
+            .all(|seen| matches!(seen, Err(Stop::NotLookedAt(_)))),
+        "{all:?}"
+    );
+}
+
+#[test]
 #[ignore = "waits for a slow exchange and for the end of a wait"]
 fn waiting_ends_after_the_send_even_when_the_send_takes_time() {
+    assert_eq!(try_fault(Fault::SlowSend, FIRST), Ok(()));
     assert_eq!(try_fault(Fault::SlowSend, WAIT), Ok(()));
     assert!(matches!(
         try_fault(Fault::LateSend, WAIT),

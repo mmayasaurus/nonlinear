@@ -61,6 +61,11 @@ With `--again` it stops the carrier once with mail waiting and once with a box
 closed, before the home takes it away.
 
 The kit samples delays like 50 ms. It can't rule out smaller differences.
+If the carrier's clock says a door may have expired before the line opened,
+the kit tries again with more time. It leaves the line asleep until expiry.
+It counts how long a reader kept waiting from the end of the call that
+should wake it. If a wait or a turn may already have ended, the kit can
+say "not looked at". Try again when the connection is quicker.
 It checks that closing twice keeps the first frame, that it stays for over
 five seconds, and that the home or an agreed end can remove it. Keeping it
 for 30 days and beyond is the carrier's promise. The kit can't wait for weeks.
