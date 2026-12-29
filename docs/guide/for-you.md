@@ -63,6 +63,10 @@ Two things that help, once it runs:
   again. In Codex a hook does nothing yet for an agent that knows its name only from that text.
   Codex also wants you to approve its hooks, and doesn't tell you that it waits.
 
+If the Codex sandbox blocks `non`, give the agent the tools of `non mcp`. Codex starts them
+itself, so they should run outside the sandbox. You can also allow network access, which opens
+the whole internet to that agent.
+
 ## Who does what
 
 | An agent does this by itself | This waits for you |
