@@ -470,6 +470,94 @@ fn a_tabbed_point_can_stay_without_giving_its_form_to_a_new_one() {
     keeps("-\ta\n- b\n", "* a\n* new\n* b\n", "-\ta\n- new\n- b\n");
 }
 
+#[test]
+fn a_list_under_a_number_keeps_its_own_indent() {
+    keeps(
+        "- a\n  - x\n- b\n\n1. c\n   - d\n   - e\n",
+        "* a\n    * x\n* b\n\n1. c\n    * new\n    * d\n    * e\n",
+        "- a\n  - x\n- b\n\n1. c\n   - new\n   - d\n   - e\n",
+    );
+}
+
+#[test]
+fn a_list_under_a_wider_number_keeps_its_own_indent() {
+    keeps(
+        "1. a\n   - x\n10. b\n    - d\n    - e\n",
+        "1. a\n    * x\n10. b\n    * new\n    * d\n    * e\n",
+        "1. a\n   - x\n10. b\n    - new\n    - d\n    - e\n",
+    );
+}
+
+#[test]
+fn bullets_on_either_side_of_a_numbered_list_keep_their_own_marks() {
+    keeps(
+        "* a\n* b\n\n1. x\n\n- c\n- d\n",
+        "* a\n* b\n\n1. x\n\n* new\n* c\n* d\n",
+        "* a\n* b\n\n1. x\n\n- new\n- c\n- d\n",
+    );
+}
+
+#[test]
+fn a_new_point_after_a_footnote_stays_outside_it() {
+    keeps(
+        "[^1]:\n    - a\n    - b\n\n- c\n- d\n",
+        "[^1]:\n    * a\n    * b\n\n* new\n* c\n* d\n",
+        "[^1]:\n    - a\n    - b\n\n- new\n- c\n- d\n",
+    );
+}
+
+#[test]
+fn a_new_point_in_a_footnote_stays_in_it() {
+    keeps(
+        "- a\n- b\n\n[^1]: - c\n    - d\n    - e\n",
+        "* a\n* b\n\n[^1]: * c\n    * new\n    * d\n    * e\n",
+        "- a\n- b\n\n[^1]: - c\n    - new\n    - d\n    - e\n",
+    );
+}
+
+#[test]
+fn a_list_in_a_quote_keeps_its_indent_after_a_quote_in_a_list() {
+    keeps(
+        "- a\n  > - x\n- b\n\n> - c\n>   - d\n>   - e\n",
+        "* a\n  > * x\n* b\n\n> * c\n>     * new\n>     * d\n>     * e\n",
+        "- a\n  > - x\n- b\n\n> - c\n>   - new\n>   - d\n>   - e\n",
+    );
+}
+
+#[test]
+fn a_point_can_look_back_past_a_paragraph_after_a_nested_list() {
+    keeps(
+        "- one\n  - below\n\n  after\n",
+        "* one\n    * below\n\n  after\n* new\n",
+        "- one\n  - below\n\n  after\n- new\n",
+    );
+}
+
+#[test]
+fn a_new_point_with_no_words_keeps_its_trailing_blanks() {
+    keeps(
+        "- one\n  - below\n\n  after\n",
+        "* one\n    * below\n\n  after\n\n*   \n",
+        "- one\n  - below\n\n  after\n\n-   \n",
+    );
+}
+
+#[test]
+fn a_point_with_its_words_below_keeps_blanks_after_the_mark() {
+    keeps("- \n  one\n", "*   \n  one\n", "-   \n  one\n");
+    keeps("-   \n  one\n", "* \n  one\n", "- \n  one\n");
+    keeps("- \n  one\n", "-\t  \n  one\n", "-\t  \n  one\n");
+}
+
+#[test]
+fn a_point_can_look_ahead_past_a_table() {
+    keeps(
+        "- last\n",
+        "* new\n\n  |a|\n  |-|\n  |x|\n\n* last\n",
+        "- new\n\n  |a|\n  |-|\n  |x|\n\n- last\n",
+    );
+}
+
 fn keeps_blanks_after_a_backslash(old: &str) {
     for blanks in ["  ", "\t  "] {
         let new = old.replacen("\\\n", &format!("\\{blanks}\n"), 1);
@@ -502,7 +590,11 @@ fn a_backslash_in_an_inline_link_is_no_break() {
 
 #[test]
 fn a_tab_before_a_hard_break_is_an_edit() {
-    keeps("one\\\ntwo\n", "one\t  \ntwo\n", "one\t  \ntwo\n");
+    let slash = "one\\\ntwo\n";
+    let tab = "one\t  \ntwo\n";
+    assert_eq!(means(slash), means(tab));
+    keeps(slash, tab, tab);
+    keeps(tab, slash, slash);
 }
 
 #[test]

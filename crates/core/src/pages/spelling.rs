@@ -124,6 +124,8 @@ struct Read<'t> {
 #[derive(Default)]
 struct Meaning {
     text: String,
+    /// The address of the list node, used only within this reading of the page.
+    list: Option<usize>,
     /// Blanks that Markdown trims, by where the block starts in the XML
     /// and the line within it. A fence on an earlier block can shift the source lines.
     ends: Vec<(usize, usize, String)>,
@@ -132,17 +134,26 @@ struct Meaning {
 impl Meaning {
     fn line_ends(&mut self, node: Node, lines: &[&str]) {
         let data = node.data();
+        let first = data.sourcepos.start.line.saturating_sub(1);
+        let mut end = data.sourcepos.end.line.min(lines.len());
         let fence = match &data.value {
             NodeValue::Paragraph
             | NodeValue::Heading(_)
             | NodeValue::ThematicBreak(_)
             | NodeValue::LinkReferenceDefinition(_) => false,
             NodeValue::CodeBlock(code) if code.fenced => true,
+            // When the words start below the mark, no block counts its trailing blanks.
+            NodeValue::Item(_) | NodeValue::TaskItem(_)
+                if node
+                    .first_child()
+                    .is_some_and(|child| child.data().sourcepos.start.line > first + 1) =>
+            {
+                end = first + 1;
+                false
+            }
             // Code already includes its blanks. A table can be lined up anew.
             _ => return,
         };
-        let first = data.sourcepos.start.line.saturating_sub(1);
-        let end = data.sourcepos.end.line.min(lines.len());
         let Some(block) = lines.get(first..end) else {
             return;
         };
@@ -199,6 +210,11 @@ impl<'t> Read<'t> {
         let pieces = cut(text, page, |piece, node| {
             let meaning = of_piece.entry(piece).or_default();
             meaning.line_ends(node, &lines);
+            if let NodeValue::Item(_) | NodeValue::TaskItem(_) = node.data().value {
+                meaning.list = node.parent().map(|list| std::ptr::from_ref(list).addr());
+                // The blocks inside the point give us its words.
+                return;
+            }
             let says = &mut meaning.text;
             // What a block lies in isn't in the block.
             for around in node.ancestors().skip(1) {
@@ -272,7 +288,7 @@ impl<'a, 't> Respelled<'a, 't> {
                 _ => None,
             })
             .collect();
-        let formed = models(&old.side, &new.side, compared)
+        let formed = models(&old.side, new, compared)
             .into_iter()
             .enumerate()
             .map(|(now, model)| {
@@ -435,9 +451,7 @@ impl Taken {
 }
 
 /// Depth, number of quotes and the sign after a number. All bullets go together.
-type ListKind<'t> = (u8, usize, Option<&'t str>);
-
-fn list_kind<'t>(part: &Part<'t>) -> Option<ListKind<'t>> {
+fn mark_kind<'t>(part: &Part<'t>) -> Option<(u8, usize, Option<&'t str>)> {
     let PieceKind::Item { depth, .. } = part.kind else {
         return None;
     };
@@ -446,9 +460,8 @@ fn list_kind<'t>(part: &Part<'t>) -> Option<ListKind<'t>> {
     Some((depth, quotes(mark.indent), sign))
 }
 
-/// Each point takes its old form, else that of the last point of its kind,
-/// else that of the first one ahead. Don't search the list again for each point.
-fn models(old: &Side, new: &Side, compared: &Compared) -> Vec<Option<usize>> {
+/// Look back, then ahead, within the same list on the new page.
+fn models(old: &Side, new: &Read, compared: &Compared) -> Vec<Option<usize>> {
     let mut models: Vec<_> = compared
         .origins
         .iter()
@@ -463,32 +476,24 @@ fn models(old: &Side, new: &Side, compared: &Compared) -> Vec<Option<usize>> {
         }
     }
 
-    let mut last = HashMap::new();
-    let mut waiting: HashMap<ListKind<'_>, Vec<usize>> = HashMap::new();
-    for (now, part) in new.parts.iter().enumerate() {
-        let Some(kind) = list_kind(part) else {
-            if !matches!(part.kind, PieceKind::Item { .. }) {
-                last.clear();
-                waiting.clear();
-            }
+    let mut lists = HashMap::new();
+    for (now, part) in new.side.parts.iter().enumerate() {
+        let (Some(list), Some(kind)) = (new.meanings[now].list, mark_kind(part)) else {
             models[now] = None;
             continue;
         };
+        let (last, waiting) = lists.entry(list).or_insert((None, Vec::new()));
         if let Some(was) = models[now]
-            && list_kind(&old.parts[was]) == Some(kind)
+            && mark_kind(&old.parts[was]) == Some(kind)
         {
-            last.insert(kind, was);
-            if let Some(points) = waiting.remove(&kind) {
-                for point in points {
-                    models[point] = Some(was);
-                }
+            *last = Some(was);
+            for point in waiting.drain(..) {
+                models[point] = *last;
             }
-        } else {
-            models[now] = last.get(&kind).copied();
-            if models[now].is_none() {
-                waiting.entry(kind).or_default().push(now);
-            }
+        } else if last.is_none() {
+            waiting.push(now);
         }
+        models[now] = *last;
     }
     models
 }
@@ -497,12 +502,16 @@ fn models(old: &Side, new: &Side, compared: &Compared) -> Vec<Option<usize>> {
 /// number and its words are its own.
 fn in_form_of(model: &str, words: &str) -> Option<String> {
     let (theirs, ours) = (Mark::of(model)?, Mark::of(words)?);
-    let lead = format!(
-        "{}{}{}{}",
-        theirs.indent, ours.digits, theirs.sign, theirs.blanks
-    );
+    let body = &words[ours.len()..];
+    // Only the space between a mark and its words follows the model.
+    let blanks = if body.is_empty() || body.starts_with(['\n', '\r', '\t']) {
+        ours.blanks
+    } else {
+        theirs.blanks
+    };
+    let lead = format!("{}{}{}{}", theirs.indent, ours.digits, theirs.sign, blanks);
     let mut text = lead.clone();
-    let mut lines = words[ours.len()..].split_inclusive(['\n', '\r']);
+    let mut lines = body.split_inclusive(['\n', '\r']);
     text.push_str(lines.next().unwrap_or_default());
     for line in lines {
         let blanks = line.len() - line.trim_start_matches(' ').len();

@@ -994,9 +994,15 @@ fn an_editor_changes_the_spelling_and_somebody_changes_the_words() {
             "end",
             "last",
         );
-        // The first new point has to find a model past a different kind of list.
-        let (before, after, mark, other) = match dice.below(6) {
-            0 => ("1. a\n2. b\n\n", "1. a\n2. b\n\n", "- ", "* "),
+        // A new point has to find its own list, even when another looks the same.
+        let case = dice.below(13);
+        let (before, after, mark, other) = match case {
+            0 => (
+                "- a\n  - x\n\n  after\n",
+                "* a\n    * x\n\n  after\n",
+                "- ",
+                "* ",
+            ),
             1 => ("> - a\n> - b\n\n", "> * a\n> * b\n\n", "-  ", "* "),
             2 => ("- a\n- b\n\n", "* a\n* b\n\n", "> - ", "> * "),
             3 => (
@@ -1006,15 +1012,50 @@ fn an_editor_changes_the_spelling_and_somebody_changes_the_words() {
                 "    * ",
             ),
             4 => ("-\ta\n", "* a\n", "- ", "* "),
-            _ => ("1) a\n2) b\n\n", "1) a\n2) b\n\n", "1.  ", "1. "),
+            5 => ("1) a\n2) b\n\n", "1) a\n2) b\n\n", "1.  ", "1. "),
+            6 => ("1. a\n2. b\n\n", "1. a\n2. b\n\n", "- ", "* "),
+            7 => (
+                "- a\n  - x\n- b\n\n1. y\n",
+                "* a\n    * x\n* b\n\n1. y\n",
+                "   - ",
+                "    * ",
+            ),
+            8 => (
+                "1. a\n   - x\n10. b\n",
+                "1. a\n    * x\n10. b\n",
+                "    - ",
+                "    * ",
+            ),
+            9 => ("* a\n* b\n\n1. x\n\n", "* a\n* b\n\n1. x\n\n", "- ", "* "),
+            10 => (
+                "[^1]:\n    - a\n    - b\n\n",
+                "[^1]:\n    * a\n    * b\n\n",
+                "- ",
+                "* ",
+            ),
+            11 => (
+                "- a\n- b\n\n[^1]: - x\n",
+                "* a\n* b\n\n[^1]: * x\n",
+                "    - ",
+                "    * ",
+            ),
+            _ => (
+                "- a\n  > - x\n- b\n\n> - y\n",
+                "* a\n  > * x\n* b\n\n> * y\n",
+                ">   - ",
+                ">     * ",
+            ),
         };
         let list = |lead: &str, sign: &str, insert: bool| {
-            let first = if insert {
-                format!("{sign}new{i}\n")
-            } else {
-                String::new()
-            };
-            format!("\n{lead}{first}{sign}c\n{sign}d\n")
+            let mut text = format!("\n{lead}");
+            if insert {
+                text += &format!("{sign}new{i}\n");
+            }
+            // After the paragraph the new point comes last, so it has to look back.
+            if case != 0 {
+                text += &format!("{sign}c\n{sign}d\n");
+            }
+            text
         };
         old += &list(before, mark, false);
         lined += &list(after, other, false);
