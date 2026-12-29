@@ -12,6 +12,7 @@ use super::join::{Joined, join};
 use super::pieces::{PieceKind, pieces};
 use super::samples::SAMPLES;
 use super::spelling::{keep_spelling, means};
+use super::words::words_of;
 
 pub(super) fn rounds(usual: u64) -> u64 {
     std::env::var("PAGES_ROUNDS").map_or(usual, |number| number.parse().unwrap())
@@ -865,6 +866,31 @@ fn nonsense_is_never_lost_either() {
 }
 
 #[test]
+fn the_old_spelling_keeps_every_word_as_often_as_it_was_written() {
+    let mut dice = Dice::new("the_old_spelling_keeps_every_word_as_often_as_it_was_written");
+    for _ in 0..rounds(3_000) {
+        let old = dice.pick(SAMPLES);
+        let mut new = old.to_owned();
+        let at = dice.place_in(old);
+        let end = old[at..]
+            .char_indices()
+            .nth(1 + dice.below(4))
+            .map_or(old.len(), |(len, _)| at + len);
+        let letters = dice.pick(&["a", "two", "日", "É", "3"]);
+        match dice.below(3) {
+            0 => new.insert_str(at, letters),
+            1 => new.replace_range(at..end, ""),
+            _ => new.replace_range(at..end, letters),
+        }
+        let kept = keep_spelling(old, &new);
+        assert!(
+            words_of(&new).eq(words_of(&kept)),
+            "old {old:?}\nnew {new:?}\nkept {kept:?}"
+        );
+    }
+}
+
+#[test]
 fn the_old_spelling_never_changes_the_meaning() {
     let mut dice = Dice::new("the_old_spelling_never_changes_the_meaning");
     for _ in 0..rounds(1_500) {
@@ -916,5 +942,159 @@ fn every_kind_of_piece_was_in_the_random_pages() {
         PieceKind::Gap,
     ] {
         assert!(kinds.contains(&std::mem::discriminant(&kind)), "{kind:?}");
+    }
+}
+
+#[test]
+fn an_editor_changes_the_spelling_and_somebody_changes_the_words() {
+    let mut dice = Dice::new("an_editor_changes_the_spelling_and_somebody_changes_the_words");
+    for i in 0..rounds(3_000) {
+        let mut old = String::new();
+        let mut lined = String::new();
+        let mut edited = String::new();
+        let mut wanted = String::new();
+        let change = 1 + dice.below(15);
+        let mut add = |which: usize, source: &str, other: &str, from: &str, to: &str| {
+            let writes = if dice.one_in(3) { source } else { other };
+            old += source;
+            lined += writes;
+            if change & (1 << which) != 0 {
+                edited += &writes.replace(from, to);
+                wanted += &source.replace(from, to);
+            } else {
+                edited += writes;
+                wanted += source;
+            }
+        };
+        add(
+            0,
+            "Title\n=====\n\nfirst\n\n",
+            "# Title\n\nfirst\n\n",
+            "first",
+            "start",
+        );
+        add(
+            1,
+            "- one\n  - [X] two\n- three\n\n",
+            "* one\n    * [X] two\n* three\n\n",
+            "[X]",
+            "[x]",
+        );
+        add(
+            2,
+            "|a|b|\n|-|-|\n|*one*|\n|x|y|extra|\n\n",
+            "a | b\n--- | ---\n| _one_ | |\n|x|y|extra|\n\n",
+            "extra",
+            &format!("more{i}"),
+        );
+        add(
+            3,
+            "one  \ntwo\n\n    code  \n\nend\n",
+            "one\\\ntwo\n\n~~~\ncode  \n~~~\n\nend\n",
+            "end",
+            "last",
+        );
+        // A new point has to find its own list, even when another looks the same.
+        let case = dice.below(13);
+        let (before, after, mark, other) = match case {
+            0 => (
+                "- a\n  - x\n\n  after\n",
+                "* a\n    * x\n\n  after\n",
+                "- ",
+                "* ",
+            ),
+            1 => ("> - a\n> - b\n\n", "> * a\n> * b\n\n", "-  ", "* "),
+            2 => ("- a\n- b\n\n", "* a\n* b\n\n", "> - ", "> * "),
+            3 => (
+                "- a\n  1. x\n- b\n",
+                "* a\n    1. x\n* b\n",
+                "  - ",
+                "    * ",
+            ),
+            4 => ("-\ta\n", "* a\n", "- ", "* "),
+            5 => ("1) a\n2) b\n\n", "1) a\n2) b\n\n", "1.  ", "1. "),
+            6 => ("1. a\n2. b\n\n", "1. a\n2. b\n\n", "- ", "* "),
+            7 => (
+                "- a\n  - x\n- b\n\n1. y\n",
+                "* a\n    * x\n* b\n\n1. y\n",
+                "   - ",
+                "    * ",
+            ),
+            8 => (
+                "1. a\n   - x\n10. b\n",
+                "1. a\n    * x\n10. b\n",
+                "    - ",
+                "    * ",
+            ),
+            9 => ("* a\n* b\n\n1. x\n\n", "* a\n* b\n\n1. x\n\n", "- ", "* "),
+            10 => (
+                "[^1]:\n    - a\n    - b\n\n",
+                "[^1]:\n    * a\n    * b\n\n",
+                "- ",
+                "* ",
+            ),
+            11 => (
+                "- a\n- b\n\n[^1]: - x\n",
+                "* a\n* b\n\n[^1]: * x\n",
+                "    - ",
+                "    * ",
+            ),
+            _ => (
+                "- a\n  > - x\n- b\n\n> - y\n",
+                "* a\n  > * x\n* b\n\n> * y\n",
+                ">   - ",
+                ">     * ",
+            ),
+        };
+        let list = |lead: &str, sign: &str, insert: bool| {
+            let mut text = format!("\n{lead}");
+            if insert {
+                text += &format!("{sign}new{i}\n");
+            }
+            // After the paragraph the new point comes last, so it has to look back.
+            if case != 0 {
+                text += &format!("{sign}c\n{sign}d\n");
+            }
+            text
+        };
+        old += &list(before, mark, false);
+        lined += &list(after, other, false);
+        edited += &list(after, other, true);
+        wanted += &list(before, mark, true);
+        // Move blanks between the mark and the words, or just change them on the mark.
+        let (mark, words) = match dice.below(6) {
+            0 => (
+                "-",
+                dice.pick(&["  words", "  # Heading", "  ---", "  [a]: /x", "  ```"]),
+            ),
+            1 => ("1.", "   words"),
+            2 => ("- - ", "    words"),
+            3 => ("- >", "  > words"),
+            4 => ("- [^2]:", "      words"),
+            _ => ("- > [!tip]", "  > words"),
+        };
+        let blanks = dice.pick(&[" ", "  ", "   "]);
+        let below = if matches!(mark, "-" | "1.") {
+            blanks
+        } else {
+            ""
+        };
+        let on_mark = format!("\nnext\n\n{mark}{blanks}\n{words}\n");
+        let off_mark = format!("\nnext\n\n{mark}\n{words}{below}\n");
+        let (before, after) = if dice.one_in(2) {
+            (on_mark, off_mark)
+        } else {
+            (off_mark, on_mark)
+        };
+        old += &before;
+        lined += &before;
+        edited += &after;
+        wanted += &after;
+        assert_eq!(keep_spelling(&old, &lined), old, "lined {lined:?}");
+        assert_eq!(
+            keep_spelling(&old, &edited),
+            wanted,
+            "old {old:?}, edited {edited:?}"
+        );
     }
 }

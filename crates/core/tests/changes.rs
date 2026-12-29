@@ -1404,7 +1404,11 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     );
     let high: nonlinear_core::Tuning = serde_json::from_value(json!({ "effort": "high" })).unwrap();
     says(
-        &|| b.store.chat_tune(&owner(), 1, &high, "Be short.").unwrap(),
+        &|| {
+            b.store
+                .chat_tune(&owner(), 1, &high, Some("Be short."))
+                .unwrap()
+        },
         &[("owner", "chat.tune", "", it)],
     );
     says(

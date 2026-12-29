@@ -31,6 +31,9 @@ function isNowhere(): boolean {
   return !has || has === document.body || has.tagName === 'MAIN'
 }
 
+/** The list itself has the focus, and none of its lines. */
+export const isWholeList = (at: EventTarget | null) => at instanceof Element && at.getAttribute('role') === 'listbox'
+
 /** For every list of React Aria that stands on a page: `<GridList {...lettersAreShortcuts}>`. A
     letter without ⌘ is a shortcut of the window, such as C for a new issue. By itself such a list
     goes to the next line that begins with that letter, and nobody else hears the key. A `ListBox`
@@ -78,13 +81,21 @@ export function useVirtualLines(list: string, keys: readonly string[], isAnswere
       if (before?.to === list && !keys.includes(before.key)) changes.current.push({ at, lists: [list] })
       marked.current = { key, at, from: before?.to ?? null, to: list }
     },
-    onKeyDownCapture: ({ target, nativeEvent }: ReactKeyboardEvent) => {
+    onKeyDownCapture: (event: ReactKeyboardEvent) => {
+      const { target, nativeEvent } = event
       const line = marked.current
       if (nativeEvent.key !== 'Enter' || line?.to !== list) return
       const inField = target instanceof HTMLInputElement && target.type === 'search'
-      if (!inField && !(target instanceof Element && lineOf(target) === line.key)) return
+      // Tab leads to the list as a whole, and there Enter means the marked line, too.
+      if (!inField && !(target instanceof Element && (lineOf(target) === line.key || isWholeList(target)))) return
       const before = changes.current.filter(({ at }) => at <= line.at)
-      if (isUnseen(performance.now(), line, before, [list])) keepBack(nativeEvent)
+      if (!isUnseen(performance.now(), line, before, [list])) return
+      keepBack(nativeEvent)
+      // React made its own event of it before, and doesn't look again. Without this whoever goes
+      // by React's one, and what lies further in, would still do what the key says.
+      if (!nativeEvent.defaultPrevented) return
+      event.preventDefault()
+      event.stopPropagation()
     },
   }
 }

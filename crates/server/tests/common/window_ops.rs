@@ -188,7 +188,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Chats(ChatOp::Tune {
             chat: 1,
             tuning: Tuning::default(),
-            instructions: word.into(),
+            instructions: Some(word.into()),
         }),
         WindowOp::Chats(ChatOp::Model { chat: 1, model: 1 }),
         WindowOp::Chats(ChatOp::Rename {
