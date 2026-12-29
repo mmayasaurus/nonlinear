@@ -1,4 +1,7 @@
 import type { ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { MayBeOff } from '../../parts/button.tsx'
+import type { Drafting } from '../../parts/drafts.ts'
 import { useClock, when } from '../../parts/ago.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { IconName } from '../../icons/icons.ts'
@@ -6,6 +9,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { whoName } from '../issues/words.tsx'
 import type { Health, HealthSaid, Scope, Which } from './made-of.ts'
 import { healthName } from './words.ts'
+import '../team/step.css'
 import '../usage/usage.css'
 import './planning.css'
 
@@ -80,4 +84,24 @@ export function Ways<K extends string>({ label, ways, way, onWay }: WaysProps<K>
 /** Instead of numbers that aren't here: they come, or why they can't. */
 export function Counting({ off }: { off: string | undefined }) {
   return <p className="plan-quiet">{off === undefined ? 'Counting…' : 'Nonlinear doesn’t answer, so these numbers can’t come now. They come once it does.'}</p>
+}
+
+/** The drafts of something, with a way to say what stood there: `writeOver(name, text, shown)`, as
+    the store's `write(about, name, text, from)`. Then it can be told if somebody else changed it. */
+export interface DraftsOver extends Drafting {
+  writeOver: (name: string, text: string, shown: string) => void
+}
+
+/** Looks like `MoreOptions` while it is folded. What it leads to is set in a place of its own. */
+export function MoreLine({ count, about, onPress, off }: { count: number; about: string; onPress: () => void; off?: string | undefined }) {
+  return (
+    <div className="more-options plan-more">
+      <MayBeOff className="more-options-button" aria-haspopup="dialog" off={off} onPress={onPress}>
+        <span className="more-options-caret"><Icon name="chevron" size={14} color="mut" /></span>
+        <strong>More options</strong>
+        <span>{count}</span>
+        <span>{about}</span>
+      </MayBeOff>
+    </div>
+  )
 }

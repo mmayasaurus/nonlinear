@@ -1,5 +1,5 @@
 import { dayAt, later } from '../parts/days.ts'
-import type { Came, Cycle, Facts, Flow, HealthSaid, Initiative, Milestone, Pace, PlannedProject, ProjectUpdate } from '../screens/planning/made-of.ts'
+import type { Came, Cycle, Facts, Flow, HealthSaid, Initiative, Milestone, Pace, PlannedProject, ProjectUpdate, UpdateDraft } from '../screens/planning/made-of.ts'
 import { madeUp } from './made-up.ts'
 import type { CrewView } from '../wire/CrewView.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
@@ -73,12 +73,39 @@ const issues = (...numbers: number[]) => numbers.map((n) => `TST-${String(n)}`)
 /** So many, one after the other. */
 const from = (count: number, first: number) => issues(...Array.from({ length: count }, (_, i) => first + i))
 export { from as issues }
+const HOUR = 3_600_000
 const facts: Facts = {
-  from: at(-9), to: at(-3), done: issues(30, 31, 32), added: issues(41, 42), canceled: [], sent_back: issues(12), stuck: issues(21), waits_for_owner: [],
+  from: at(-9), to: at(-3), done: issues(30, 31, 32), added: issues(41, 42), canceled: [], sent_back: issues(12), stuck: issues(21), waits_for_owner: [], worked: 22 * HOUR,
 }
 export const update: ProjectUpdate = {
   id: 1, health: 'at_risk', drafted_by: 'agent-e', published_by: 'owner', at: at(-2), facts,
   text: 'The import stops after the first page, so the second step will take until next week. Everything that is finished holds.',
+}
+
+
+/** The next update, as an agent has written it. A step is late meanwhile, and two issues were finished since. */
+export const draft: UpdateDraft = {
+  id: 2, health: 'on_track', drafted_by: 'agent-e', at: now - 2 * HOUR, done_since: issues(33, 34),
+  text: 'The old issues are here, and both sides have the same number. agent-c got the import past the first page on Thursday.\n\nWhat is left are the pictures in old issues and one last review. Both are expected by Wednesday. After that the undo is next, and it can begin without waiting for anything.',
+}
+export const since: Facts = {
+  from: at(-2), to: now, done: issues(21, 33, 34, 24, 25), added: issues(53), canceled: [], sent_back: issues(21, 12), stuck: issues(35), waits_for_owner: issues(15, 6), worked: 31 * HOUR,
+}
+export const out: ProjectUpdate[] = [update, { ...update, id: 0, health: 'on_track', at: at(-9) }, { ...update, id: -1, health: 'on_track', at: at(-16) }]
+export const late: PlannedProject = {
+  ...claims, steps: steps.map((one) => (one.id === 2 ? { ...one, due_on: dayFrom(-3), done: 12, begun: 4 } : one)),
+}
+
+/** Two whole weeks old, so nobody can say yet when it is finished. */
+export const young: Flow = { points: [point(-16, [12, 0, 0]), point(-10, [14, 3, 1]), point(-3, [15, 4, 4]), point(0, [15, 5, 5])], begun_known_from: null, emptied: 0 }
+const GROWS = [[10, 0, 0], [13, 2, 0], [17, 3, 1], [19, 3, 3], [22, 4, 4], [26, 4, 6], [28, 5, 8], [31, 5, 10], [34, 6, 12]] as const
+export const growing: Flow = { points: [...GROWS.map((one, i) => point(i === 0 ? -58 : i * 7 - 59, one)), point(0, [34, 6, 12])], begun_known_from: null, emptied: 0 }
+
+/** It is only planned, and would begin before the one that it waits for ends. */
+export const waiting: PlannedProject = {
+  ...phone,
+  project: { ...phone.project, state: 'planned', starts_on: dayFrom(33) },
+  steps: [step(21, 'Answer from anywhere', 51, 'day', 7, 0, 2), step(22, 'Your look on the phone, too', 74, 'month', 5, 0, 0), step(23, 'Quiet while you sleep', 105, 'month', 4, 0, 0)],
 }
 
 export const crew: CrewView[] = ([['agent-a', 'sheep-white'], ['agent-b', 'sheep-gray'], ['agent-c', 'skein-yellow'], ['agent-d', 'sheep-brown'], ['agent-e', 'spindle-blue']] as const).map(

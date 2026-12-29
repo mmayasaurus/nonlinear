@@ -1,0 +1,111 @@
+import { useState } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { ProjectMark } from '../../icons/marks.tsx'
+import { dayInWords } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import { daysTo, later } from '../../parts/days.ts'
+import { useGoesAway } from '../../parts/hanging.ts'
+import { TextLink } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { number } from '../../parts/number.ts'
+import type { PlannedProject } from '../planning/made-of.ts'
+import { monthOf, whenIn } from '../planning/words.ts'
+import { monthsIn, type Overlap } from './overlap.ts'
+import './waits.css'
+
+interface WaitsNoteProps {
+  planned: PlannedProject
+  overlap: Overlap
+  today: string
+  /** Moves both days of this project, and nothing else. */
+  onShift: (days: number) => Promise<unknown>
+  onWaitsFor: (project: number, on: boolean) => Promise<unknown>
+  /** Where the focus goes once it is settled. */
+  returnTo: () => HTMLElement | null
+  off: string | undefined
+}
+
+/** It would begin before the one that it waits for ends. Both ways out stand beside it. */
+export function WaitsNote({ planned: { project }, overlap: { other, starts, ends, days }, today, onShift, onWaitsFor, returnTo, off }: WaitsNoteProps) {
+  const box = useGoesAway<HTMLElement>(returnTo)
+  const [going, setGoing] = useState<'move' | 'free' | null>(null)
+  const send = (how: 'move' | 'free', by: () => Promise<unknown>) => () => {
+    if (going !== null) return
+    setGoing(how)
+    const over = () => { setGoing(null) }
+    by().then(over, over)
+  }
+  const long = `${number(days)} ${days === 1 ? 'day' : 'days'}`
+  return (
+    <section ref={box} role="status" aria-label="It begins too early" className="waits-note">
+      <Icon name="blocked" size={21} color="prog" />
+      <div>
+        <h2>It begins {long} before <Words>{other.project.name}</Words> ends</h2>
+        <p><Words>{project.name}</Words> waits for <Words>{other.project.name}</Words>. It is to begin on {dayInWords(starts, today, 'plain')}, but the other one ends {whenIn(ends, other.due_by, today)}.</p>
+        <div className="waits-note-ways">
+          <Button off={off} isPending={going === 'move'} onPress={send('move', () => onShift(days))}>Move it by {long}</Button>
+          <Button off={off} isPending={going === 'free'} onPress={send('free', () => onWaitsFor(other.project.id, false))}>It doesn’t have to wait</Button>
+          <span className="plan-quiet">Nothing else moves along.</span>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+interface OnTheTimelineProps {
+  planned: PlannedProject
+  overlap: Overlap
+  today: string
+  /** The whole timeline. Without it there is no link. */
+  timelineHref: string | undefined
+}
+
+const percent = (part: number) => `${String(Math.round(part * 1e4) / 100)}%`
+
+/** The two projects as bars below each other, and the days on which both would run. */
+export function OnTheTimeline({ planned, overlap: { other, starts, ends, days }, today, timelineHref }: OnTheTimelineProps) {
+  const { project } = planned
+  const first = starts < today ? starts : today
+  const end = project.due_on !== null && project.due_on > starts ? project.due_on : later(starts, { days: 60 })
+  const last = later(end > ends ? end : ends, { days: 10 })
+  const x = (day: string) => Math.max(0, Math.min(1, daysTo(day, first) / daysTo(last, first)))
+  const begun = other.project.starts_on !== null && other.project.starts_on > first ? other.project.starts_on : first
+  const long = `${number(days)} ${days === 1 ? 'day' : 'days'} at the same time`
+  /** Before its bar, if there is room for a name. */
+  const isBefore = x(starts) > 0.24
+  const months = monthsIn(first, last)
+  return (
+    <section aria-label="On the timeline">
+      <div className="course-head">
+        <h2>On the timeline</h2>
+        {timelineHref !== undefined && <TextLink href={timelineHref} look="words">Open the timeline</TextLink>}
+      </div>
+      <div className="waits-time" role="img" aria-label={`${other.project.name} ends on ${dayInWords(ends, today, 'plain')}, ${project.name} begins on ${dayInWords(starts, today, 'plain')}: ${long}.`}>
+        <div className="waits-months">
+          {/* One that begins right behind the one before has no room for its name. */}
+          {months.filter((day, i) => i === 0 ? x(months[1] ?? last) > 0.09 : x(day) < 0.94).map((day) => <span key={day} style={{ left: percent(x(day)) }}>{monthOf(day)}</span>)}
+        </div>
+        <div className="waits-bars">
+          <span className="waits-both" style={{ left: percent(x(starts)), width: percent(x(ends) - x(starts)) }} />
+          <div className="waits-line">
+            <Bar color={other.project.color} from={x(begun)} to={x(ends)} done={other.all > 0 ? other.done / other.all : 0} />
+            <span className="waits-name" style={{ left: `calc(${percent(x(begun))} + 12px)`, maxWidth: `calc(${percent(x(ends) - x(begun))} - 20px)` }}><ProjectMark color={other.project.color} /><Words>{other.project.name}</Words></span>
+            <span className="waits-long" style={x(ends) < 0.78 ? { left: `calc(${percent(x(ends))} + 10px)` } : { right: 0, top: 'auto', bottom: -20 }}>{long}</span>
+          </div>
+          <div className="waits-line">
+            <Bar color={project.color} from={x(starts)} to={x(end)} done={planned.all > 0 ? planned.done / planned.all : 0} />
+            <span className="waits-name" style={isBefore ? { right: `calc(${percent(1 - x(starts))} + 12px)`, maxWidth: `calc(${percent(x(starts))} - 12px)` } : { left: `calc(${percent(x(starts))} + 12px)`, maxWidth: `calc(${percent(x(end) - x(starts))} - 20px)` }}><ProjectMark color={project.color} /><Words>{project.name}</Words></span>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function Bar({ color, from, to, done }: { color: string | null; from: number; to: number; done: number }) {
+  return (
+    <span className="waits-bar" data-color={color ?? 'mut'} style={{ left: percent(from), width: percent(to - from) }}>
+      {done > 0 && <span style={{ width: percent(done) }} />}
+    </span>
+  )
+}

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { DueBy, Facts, HealthSaid, Milestone } from './made-of.ts'
-import { counted, daysLeft, dueWords, ordinal, range, stepWords, howUsual, withHealth } from './words.ts'
+import { counted, daysLeft, dueWords, everyWords, hours, howUsual, lateSteps, lateWords, ordinal, range, stepWords, withHealth } from './words.ts'
 
 const today = '2026-12-16'
 
@@ -78,8 +78,30 @@ test('what was said about projects is counted, and those of which nobody said an
 })
 
 test('done and added always stand in what was counted, and the others only if there is one', () => {
-  const none: Facts = { from: 0, to: 0, done: [], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: [] }
+  const none: Facts = { from: 0, to: 0, done: [], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: [], worked: 0 }
   expect(counted(none).map(({ what }) => what)).toEqual(['done', 'added'])
   expect(counted({ ...none, stuck: ['TST-1'], waits_for_owner: ['TST-2'] }).map(({ what }) => what)).toEqual(['done', 'added', 'stuck', 'waits for you'])
   expect(counted({ ...none, waits_for_owner: ['TST-1', 'TST-2'] }).at(-1)).toEqual({ issues: ['TST-1', 'TST-2'], what: 'wait for you' })
+})
+
+test('a step whose day has gone by says since when, and how much of it is open', () => {
+  const late = { all: 16, done: 12, due_on: '2026-12-14' } as const
+  expect(lateWords(step(late), today)).toBe('was due on Monday, and 4 of its 16 issues are still open.')
+  expect(lateWords(step({ ...late, due_on: '2026-12-15', done: 15 }), today)).toBe('was due yesterday, and 1 of its 16 issues is still open.')
+  expect(lateWords(step({ ...late, due_on: '2026-11-30', due_by: 'month' }), today)).toBe('was due in November, and 4 of its 16 issues are still open.')
+  // For another day it is always the date.
+  expect(lateWords(step(late), today, 'date')).toMatch(/^was due on December 14,/)
+  expect(lateWords(step({ ...late, all: 0, done: 0 }), today)).toBe('was due on Monday, and no issue is in it yet.')
+  const of = (more: Partial<Milestone>) => lateSteps([step(more)], today).length
+  expect([of(late), of({ ...late, done: 16 }), of({ ...late, due_on: today }), of({ ...late, due_on: null })]).toEqual([1, 0, 0, 0])
+})
+
+test('how long was worked is whole hours, and nothing if nobody worked', () => {
+  expect([0, 60_000, 3_600_000, 31.9 * 3_600_000].map(hours)).toEqual(['', 'Less than an hour of work', '1 hour of work', '31 hours of work'])
+})
+
+test('how often an update is asked for', () => {
+  expect(everyWords({ weeks: 1, weekday: 1 })).toBe('An update is asked for every Monday.')
+  expect(everyWords({ weeks: 2, weekday: 5 })).toBe('An update is asked for every second Friday.')
+  expect(everyWords({ weeks: null, weekday: 1 })).toBe('No update is asked for.')
 })

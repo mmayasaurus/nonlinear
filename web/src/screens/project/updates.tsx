@@ -1,0 +1,252 @@
+import { useRef, useState } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { Ago, dayInWords } from '../../parts/ago.tsx'
+import { BothValues } from '../../parts/both-values.tsx'
+import { Boxes } from '../../parts/boxes.tsx'
+import { Button } from '../../parts/button.tsx'
+import { dayAt } from '../../parts/days.ts'
+import { textOf } from '../../parts/drafts.ts'
+import { Field } from '../../parts/field.tsx'
+import { few } from '../../parts/listed.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { number } from '../../parts/number.ts'
+import { Opens } from '../../parts/numbers.tsx'
+import type { CrewView } from '../../wire/CrewView.ts'
+import { OWNER, whoName } from '../issues/words.tsx'
+import type { Facts, Health, PlannedProject, ProjectUpdate, UpdateDraft, UpdateEvery } from '../planning/made-of.ts'
+import { HealthWord, MoreLine, SMALL, type DraftsOver, type OnShowIssues } from '../planning/pieces.tsx'
+import { capital, counted, everyWords, healthName, hours, lateSteps, lateWords } from '../planning/words.ts'
+import { useNarrow } from '../usage/narrow.ts'
+import { asMarkdown } from './as-markdown.ts'
+import { PlanWays, type PlanWay } from './ways.tsx'
+import './overview.css'
+import './updates.css'
+
+/** What is sent: the health that was chosen, and the words. `draft`: the one that it began with. */
+export interface WrittenUpdate {
+  draft: number | null
+  health: Health
+  text: string
+}
+
+export interface UpdatesProps {
+  planned: PlannedProject
+  crew: readonly CrewView[]
+  /** Like "2026-12-26": the day that it is for the whole workspace, and not that of the Mac. */
+  today: string
+  ways: readonly PlanWay[]
+  onWay: (way: PlanWay) => void
+  /** What an agent or the owner has written so far, and isn't out. */
+  draft: UpdateDraft | null
+  /** What was counted since the last one that is out. Nothing while the numbers come. */
+  since: Facts | null
+  /** Those that are out, the newest first. */
+  earlier: readonly ProjectUpdate[]
+  every: UpdateEvery
+  /** What the owner is writing here, under `update` and `update health`. */
+  writing: DraftsOver
+  /** Both give back what ends with the server's answer, with a yes or a no. */
+  onPublish: (update: WrittenUpdate) => Promise<unknown>
+  onKeep: (update: WrittenUpdate) => Promise<unknown>
+  /** Puts it where ⌘V finds it, and says so. */
+  onCopy: (markdown: string) => void
+  /** Opens where it is set how often an update is asked for. */
+  onEvery: () => void
+  onShowIssues: OnShowIssues
+  off?: string | undefined
+}
+
+const healths: readonly Health[] = ['on_track', 'at_risk', 'off_track']
+const WORDS = 'update'
+const HEALTH = 'update health'
+
+/** The view `Updates` of a project's `Plan`: the next update, being written beside what Nonlinear
+    counted, and those that are out. */
+export function Updates(props: UpdatesProps) {
+  // Another project begins anew.
+  return <Inside key={props.planned.project.id} {...props} />
+}
+
+function Inside(props: UpdatesProps) {
+  const { planned: { project, steps }, crew, today, ways, onWay, draft, since, earlier, every, writing, onCopy, onEvery, onShowIssues, off } = props
+  const [isNarrow, watch] = useNarrow(SMALL)
+  const [last] = earlier
+  const behind = lateSteps(steps, today)
+  const lastDay = last ? dayAt(last.at) : null
+  const field = useRef<HTMLTextAreaElement>(null)
+  const publish = useRef<HTMLButtonElement>(null)
+  const [going, setGoing] = useState<'publish' | 'keep' | null>(null)
+  const shown = draft?.text ?? ''
+  const text = textOf(writing, WORDS, shown)
+  const written = writing.drafts[HEALTH]?.text
+  /** Chosen here, or by whoever wrote the draft. Never by Nonlinear. */
+  const health = healths.find((one) => one === written) ?? draft?.health ?? null
+  const isReady = health !== null && text.trim() !== ''
+
+  const send = (how: 'publish' | 'keep') => {
+    if (health === null || going !== null || !isReady) return
+    setGoing(how)
+    const over = () => { setGoing(null) }
+    props[how === 'publish' ? 'onPublish' : 'onKeep']({ draft: draft?.id ?? null, health, text }).then(() => {
+      // Its fields are empty then, and the button turns itself off.
+      if (how === 'publish' && document.activeElement === publish.current) field.current?.focus()
+      writing.putAway(WORDS, text)
+      writing.putAway(HEALTH, health)
+      over()
+    }, over)
+  }
+  const copy = () => {
+    if (since) onCopy(asMarkdown({ project: project.name, day: today, since: lastDay, health, behind: health === 'on_track' ? behind : [], text, facts: since }))
+  }
+  const counts = since && <Counted facts={since} lastDay={lastDay} today={today} isShort={isNarrow} onShowIssues={onShowIssues} />
+
+  return (
+    <>
+      <PlanWays way="updates" ways={ways} onWay={onWay} />
+      <div ref={watch} className="overview updates" data-alone={ways.every((way) => way === 'updates') || undefined}>
+        <div className="overview-main">
+          <section aria-label="The next update">
+            <h2>Update of {dayInWords(today, today, 'plain')}</h2>
+            {draft && <WrittenBy draft={draft} crew={crew} onShowIssues={onShowIssues} />}
+          </section>
+          <section aria-label="How is it going?">
+            <h3>How is it going?</h3>
+            <Boxes
+              label="How is it going?"
+              look="wide"
+              off={off}
+              choices={healths.map((id) => ({ id, name: healthName(id), show: <HealthWord health={id} size={15} /> }))}
+              value={health}
+              onChange={(to) => { writing.writeOver(HEALTH, to, draft?.health ?? '') }}
+            />
+            {/* Both stand there. Neither what somebody says nor what was counted changes the other. */}
+            <div role="status">
+              {health === 'on_track' && behind.map((step) => (
+                <p key={step.id} className="update-late">
+                  <Icon name="calendar" size={17} color="prog" />
+                  <span>The step <strong><Words>{step.name}</Words></strong> {lateWords(step, today)} Both will stand in the update.</span>
+                </p>
+              ))}
+            </div>
+          </section>
+          <section aria-label="In words">
+            <h3>In words</h3>
+            <Field
+              label="In words"
+              hideLabel
+              lines={isNarrow ? 4 : 7}
+              value={text}
+              off={off}
+              inputRef={field}
+              onChange={(now) => { writing.writeOver(WORDS, now, shown) }}
+            />
+            {draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} returnTo={() => field.current} />}
+          </section>
+          {isNarrow && counts}
+          <div className="update-ways">
+            <Button ref={publish} look="primary" size="tall" off={off} isPending={going === 'publish'} isDisabled={!isReady && going === null} onPress={() => { send('publish') }}>Publish</Button>
+            <Button size="tall" off={off} isPending={going === 'keep'} isDisabled={!isReady && going === null} onPress={() => { send('keep') }}>Keep it as a draft</Button>
+            <Button look="quiet" icon="docs" isDisabled={text.trim() === '' || since === null} onPress={copy}>Copy as Markdown</Button>
+          </div>
+          <MoreLine count={1} about={`${everyWords(every)} You don’t need this.`} off={off} onPress={onEvery} />
+        </div>
+        <aside aria-label="Beside the update" className="overview-side">
+          {!isNarrow && counts}
+          {earlier.length > 0 && (
+            <section aria-label="Earlier updates" className="update-earlier">
+              <h3>Earlier updates</h3>
+              <ul>
+                {earlier.map(({ id, health: said, at }) => (
+                  <li key={id}><HealthWord health={said} /><span className="plan-quiet">{dayInWords(dayAt(at), today, 'plain')}</span></li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </aside>
+      </div>
+    </>
+  )
+}
+
+function Who({ name, crew, size }: { name: string; crew: readonly CrewView[]; size: number }) {
+  return <Portrait name={whoName(name)} face={crew.find((one) => one.name === name)?.portrait} owner={name === OWNER} size={size} silent />
+}
+
+function WrittenBy({ draft: { drafted_by, at, done_since }, crew, onShowIssues }: { draft: UpdateDraft; crew: readonly CrewView[]; onShowIssues: OnShowIssues }) {
+  const count = done_since.length
+  const more = `${number(count)} more ${count === 1 ? 'issue' : 'issues'}`
+  return (
+    <p className="update-who">
+      <Who name={drafted_by} crew={crew} size={20} />
+      <span>
+        <Words>{whoName(drafted_by)}</Words> wrote this draft <Ago at={at} />.
+        {count > 0 && <> <Opens label={`${more} finished since: show the issues`} onPress={() => { onShowIssues(done_since, 'Finished since the draft was written') }}>{more}</Opens> {count === 1 ? 'was' : 'were'} finished since.</>}
+      </span>
+    </p>
+  )
+}
+
+/** Whoever wrote the draft has changed it while the owner was writing here. The owner's words stay
+    in the field, and both can be looked at. */
+function Changed({ draft, crew, writing, shown, returnTo }: { draft: UpdateDraft; crew: readonly CrewView[]; writing: DraftsOver; shown: string; returnTo: () => HTMLElement | null }) {
+  const [isOpen, setOpen] = useState(false)
+  const mine = writing.drafts[WORDS]
+  const isOther = mine !== undefined && mine.from !== shown && mine.text !== shown
+  if (!isOther) return null
+  const pick = (by: () => void) => () => {
+    by()
+    setOpen(false)
+  }
+  const who = capital(whoName(draft.drafted_by))
+  return (
+    <div role="status" className="update-changed">
+      <p><Words>{`${who} changed the draft while you were writing. Yours is still here.`}</Words></p>
+      <Button look="text" onPress={() => { setOpen(true) }}>Look at both</Button>
+      <BothValues
+        title={`${who} changed the draft while you were writing`}
+        isOpen={isOpen}
+        onClose={() => { setOpen(false) }}
+        returnTo={returnTo}
+        texts={[
+          { title: 'There now', face: <Who name={draft.drafted_by} crew={crew} size={32} />, note: <>{who}, <Ago at={draft.at} /></>, text: draft.text, press: 'Keep this one', onPress: pick(() => { writing.throwAway(WORDS) }) },
+          { title: 'Yours', face: <Who name={OWNER} crew={crew} size={32} />, note: 'Not saved yet', text: mine.text, press: 'Use mine', onPress: pick(() => { writing.writeOver(WORDS, mine.text, shown) }) },
+        ]}
+      />
+    </div>
+  )
+}
+
+interface CountedProps {
+  facts: Facts
+  lastDay: string | null
+  today: string
+  /** In one line, without the issues by name. */
+  isShort: boolean
+  onShowIssues: OnShowIssues
+}
+
+/** What Nonlinear counted. It goes along as it is. */
+function Counted({ facts, lastDay, today, isShort, onShowIssues }: CountedProps) {
+  const since = lastDay === null ? 'Since the project began' : `Since the last update, on ${dayInWords(lastDay, today, 'plain')}`
+  const worked = hours(facts.worked)
+  return (
+    <section aria-label="Counted by Nonlinear" className="update-counts" data-short={isShort || undefined}>
+      <h3>Counted by Nonlinear</h3>
+      {!isShort && <p className="plan-quiet">{since}</p>}
+      <ul>
+        {counted(facts).map(({ issues, what }) => (
+          <li key={what}>
+            {issues.length === 0 ? <span className="update-none"><strong>0</strong> {what}</span> : (
+              <Opens label={`${number(issues.length)} ${what}, ${since.charAt(0).toLowerCase()}${since.slice(1)}: show the issues`} onPress={() => { onShowIssues(issues, `${capital(what)}, since the last update`) }}>
+                <strong>{number(issues.length)}</strong> <span>{what}</span>
+              </Opens>
+            )}
+            {!isShort && issues.length > 0 && <span className="update-which"><Words>{few(issues)}</Words></span>}
+          </li>
+        ))}
+      </ul>
+      {!isShort && <p className="plan-quiet update-stays">{worked !== '' && `${worked}. `}This goes along as it is, and nobody can change it.</p>}
+    </section>
+  )
+}

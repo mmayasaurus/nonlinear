@@ -59,6 +59,36 @@
     }
   }
 
+  .plan-more {
+    padding-top: 4px;
+    border-top: 1px solid var(--line);
+  }
+  .say-after {
+    padding: 2px 0 4px;
+
+    p {
+      margin-top: 7px;
+    }
+    .field {
+      margin: 0;
+    }
+  }
+  .say-after-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+
+    strong {
+      font-weight: 600;
+    }
+  }
+  .course-more {
+    margin-top: 20px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+
   /* The graph with what stands above it. */
   .course-head {
     display: flex;

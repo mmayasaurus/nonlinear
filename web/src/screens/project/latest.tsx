@@ -15,6 +15,8 @@ import { capital, counted, range } from '../planning/words.ts'
 
 interface UpdateProps {
   today: string
+  /** The project hasn't begun, so nobody asks for one. */
+  isPlanned: boolean
   update: ProjectUpdate | null
   crew: readonly CrewView[]
   onShowIssues: OnShowIssues
@@ -23,7 +25,15 @@ interface UpdateProps {
 }
 
 /** The three parts never mix: what somebody said about it, the words, and what was counted. */
-export function Update({ ref, today, update, crew, onShowIssues, onWrite, off }: UpdateProps & { ref?: Ref<HTMLElement> }) {
+export function Update({ ref, today, isPlanned, update, crew, onShowIssues, onWrite, off }: UpdateProps & { ref?: Ref<HTMLElement> }) {
+  if (isPlanned && !update) {
+    return (
+      <section ref={ref} tabIndex={-1} aria-label="Latest update" className="update">
+        <h2>No update yet</h2>
+        <p className="update-later">Updates are asked for once the project runs.</p>
+      </section>
+    )
+  }
   return (
     <section ref={ref} tabIndex={-1} aria-label="Latest update" className="update">
       <div className="update-head"><h2>Latest update</h2>{update && <span className="plan-quiet"><When at={update.at} form="day" /></span>}</div>
@@ -36,7 +46,7 @@ export function Update({ ref, today, update, crew, onShowIssues, onWrite, off }:
   )
 }
 
-function Said({ today, update, crew, onShowIssues }: Omit<UpdateProps, 'update' | 'onWrite' | 'off'> & { update: ProjectUpdate }) {
+function Said({ today, update, crew, onShowIssues }: Omit<UpdateProps, 'update' | 'isPlanned' | 'onWrite' | 'off'> & { update: ProjectUpdate }) {
   const { health, text, facts, drafted_by, published_by } = update
   const isOwn = drafted_by === published_by
   const who = isOwn ? `Written by ${inside(drafted_by)}` : `Written by ${inside(drafted_by)}, published by ${inside(published_by)}`

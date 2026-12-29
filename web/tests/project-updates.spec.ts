@@ -1,0 +1,226 @@
+import { expect, test, type Page } from '@playwright/test'
+import { button, called, enter, expectGood, looks, open, others, shown } from './planning.ts'
+
+// The next update of a project, the graph when there is no day to say, and a project that waits.
+
+for (const look of looks) {
+  test(`${look.theme}, ${look.mode}, ${String(look.size.width)} wide: every state can be read, and fits`, async ({ page }) => {
+    test.slow()
+    await expectGood(page, look, ['UpdateWrite', 'UpdateNew', 'ProjectYoung', 'ProjectGrows', 'ProjectWaits'])
+  })
+}
+
+const words = (page: Page) => page.getByRole('textbox', { name: 'In words' })
+const health = (page: Page, name: string) => page.getByRole('radio', { name })
+const counts = (page: Page) => page.getByRole('region', { name: 'Counted by Nonlinear' })
+const drafts = (page: Page) => page.evaluate(() => (window as unknown as { drafts: Record<string, { from: string; text: string }> }).drafts)
+
+test('a draft says by whom and since when, and what was counted stands beside it', async ({ page }) => {
+  await open(page, 'UpdateWrite')
+  await expect(page.getByRole('heading', { name: 'Update of December 16' })).toBeVisible()
+  await expect(page.locator('.update-who')).toHaveText('agent-e wrote this draft 2 hours ago. 2 more issues were finished since.')
+  await expect(health(page, 'On track')).toBeChecked()
+  await expect(words(page)).toHaveValue(/^The old issues are here/)
+  await expect(counts(page).getByRole('listitem')).toHaveText([
+    '5 doneTST-21, TST-33, TST-34 and 2 more', '1 addedTST-53', '2 sent backTST-21 and TST-12', '1 stuckTST-35', '2 wait for youTST-15 and TST-6',
+  ])
+  await expect(counts(page)).toContainText('31 hours of work. This goes along as it is, and nobody can change it.')
+  await expect(page.getByRole('region', { name: 'Earlier updates' }).getByRole('listitem')).toHaveText(['At riskDecember 14', 'On trackDecember 7', 'On trackNovember 30'])
+  await enter(page, '2 more issues finished since: show the issues')
+  await enter(page, '5 done, since the last update, on December 14: show the issues')
+  expect(await called(page)).toEqual(['onShowIssues Finished since the draft was written: TST-33, TST-34', 'onShowIssues Done, since the last update: TST-21, TST-33, TST-34, TST-24, TST-25'])
+})
+
+test('"On track" beside a late step: both stand there, and neither changes the other', async ({ page }) => {
+  await open(page, 'UpdateWrite')
+  const late = page.locator('.update-late')
+  await expect(late).toHaveText('The step Everything out of the other tracker was due yesterday, and 4 of its 16 issues are still open. Both will stand in the update.'.replace('yesterday', 'on Sunday'))
+  await health(page, 'At risk').click()
+  await expect(late).toHaveCount(0)
+  await expect(health(page, 'At risk')).toBeChecked()
+  // The arrow keys only go along. Nothing is chosen before Enter or Space.
+  await page.keyboard.press('ArrowRight')
+  await expect(health(page, 'Off track')).toBeFocused()
+  await expect(health(page, 'At risk')).toBeChecked()
+  await page.keyboard.press('Space')
+  await expect(health(page, 'Off track')).toBeChecked()
+})
+
+test('Publish sends what stands there, once, and then the field has the focus', async ({ page }) => {
+  await open(page, 'UpdateWrite')
+  await words(page).fill('It is all here.')
+  await health(page, 'At risk').click()
+  await button(page, 'Publish').focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(words(page)).toHaveValue('')
+  expect(await called(page)).toEqual(['onPublish 2 at_risk: It is all here.'])
+  await expect(words(page)).toBeFocused()
+  expect(await drafts(page)).toEqual({})
+  await expect(page.getByRole('region', { name: 'Earlier updates' }).getByRole('listitem').first()).toHaveText('At riskDecember 16')
+})
+
+test('after a no, or without an answer, nothing that was written is gone', async ({ page }) => {
+  for (const answers of ['no', 'never']) {
+    await open(page, 'UpdateWrite', { answers })
+    await words(page).fill('It is all here.')
+    await enter(page, 'Publish')
+    await expect.poll(() => called(page)).toHaveLength(1)
+    // Whoever writes on meanwhile isn't held up.
+    await words(page).pressSequentially(' And more.')
+    await expect(words(page)).toHaveValue('It is all here. And more.')
+    expect((await drafts(page))['update']?.text).toBe('It is all here. And more.')
+  }
+})
+
+test('without a draft nothing is chosen, and nothing can be sent before somebody did', async ({ page }) => {
+  await open(page, 'UpdateNew')
+  for (const name of ['On track', 'At risk', 'Off track']) await expect(health(page, name)).not.toBeChecked()
+  await expect(button(page, 'Publish')).toBeDisabled()
+  await words(page).fill('It begins.')
+  await expect(button(page, 'Publish')).toBeDisabled()
+  await health(page, 'On track').click()
+  await expect(button(page, 'Publish')).toBeEnabled()
+  await enter(page, 'Keep it as a draft')
+  expect(await called(page)).toEqual(['onKeep new on_track: It begins.'])
+  await expect(page.locator('.update-who')).toContainText('You wrote this draft')
+  await expect(button(page, /^More options/)).toHaveText(/An update is asked for every second Friday/)
+  await enter(page, /^More options/)
+  expect((await called(page)).at(-1)).toBe('onEvery')
+})
+
+test('if an agent changes its draft while the owner writes, neither text is lost', async ({ page }) => {
+  const theirs = { id: 2, health: 'on_track', drafted_by: 'agent-e', at: Date.UTC(2026, 11, 16, 12), done_since: [], text: 'Another text of the agent.' }
+  await open(page, 'UpdateWrite')
+  await words(page).fill('My own words.')
+  await others(page, { draft: theirs })
+  await expect(words(page)).toHaveValue('My own words.')
+  const said = page.getByText('agent-e changed the draft while you were writing. Yours is still here.')
+  await expect(said).toBeVisible()
+  await enter(page, 'Look at both')
+  await expect(page.getByRole('alertdialog')).toContainText('Another text of the agent.')
+  await enter(page, 'Use mine')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(words(page)).toHaveValue('My own words.')
+  await expect(said).toHaveCount(0)
+
+  await others(page, { draft: { ...theirs, text: 'A third one.' } })
+  await enter(page, 'Look at both')
+  await enter(page, 'Keep this one')
+  await expect(words(page)).toHaveValue('A third one.')
+  await expect(said).toHaveCount(0)
+  // Who isn't writing just sees the new one.
+  await others(page, { draft: { ...theirs, text: 'A fourth one.' } })
+  await expect(words(page)).toHaveValue('A fourth one.')
+})
+
+test('it copies as Markdown', async ({ page }) => {
+  await open(page, 'UpdateWrite')
+  await enter(page, 'Copy as Markdown')
+  const [markdown = ''] = await called(page)
+  expect(markdown).toContain('## Claims and status: update of December 16')
+  expect(markdown).toContain('The step Everything out of the other tracker was due on December 13, and 4 of its 16 issues are still open.')
+  expect(markdown).toContain('- 2 sent back: TST-21, TST-12')
+})
+
+test('while Nonlinear doesn’t answer, nothing is sent, and what was counted still opens', async ({ page }) => {
+  await open(page, 'UpdateWrite', { off: '1' })
+  await enter(page, 'Publish')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await enter(page, 'Keep it as a draft')
+  await enter(page, '1 stuck, since the last update, on December 14: show the issues')
+  expect(await called(page)).toEqual(['onShowIssues Stuck, since the last update: TST-35'])
+})
+
+test('in the smallest window what was counted is one line under the words', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, 'UpdateWrite')
+  await expect(counts(page)).toHaveText('Counted by Nonlinear5 done1 added2 sent back1 stuck2 wait for you')
+  expect((await counts(page).boundingBox())?.y).toBeGreaterThan((await words(page).boundingBox())?.y ?? 0)
+  await expect(button(page, 'Publish')).toBeInViewport()
+})
+
+const says = (page: Page) => page.locator('.course-says')
+
+test('too young: it says when it can be read, and after how many weeks can be set', async ({ page }) => {
+  await open(page, 'ProjectYoung')
+  await expect(says(page)).toHaveText('It is too early to say when it will be finished. That takes 3 whole weeks, and there are 2 so far. From Monday on you read it here.')
+  await expect(says(page).locator('strong')).toHaveText('It is too early to say when it will be finished.')
+  const more = button(page, /^More options/)
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  await more.click()
+  const after = page.getByRole('radiogroup', { name: 'Say a day after' })
+  await expect(after.getByRole('radio', { name: '3 weeks' })).toBeChecked()
+  await expect(page.getByText('A guess from one or two weeks is often wrong.')).toBeVisible()
+  const press = async (name: string) => {
+    await after.getByRole('radio', { name }).focus()
+    await page.keyboard.press('Enter')
+  }
+  await press('Never')
+  await expect(says(page)).toHaveCount(0)
+  // The way back stays.
+  await press('Other…')
+  await page.keyboard.type('x')
+  await expect(page.getByText('A whole number from 1 on.')).toBeVisible()
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type('5')
+  await page.keyboard.press('Enter')
+  await expect(after.getByRole('radio', { name: '5 weeks' })).toBeChecked()
+  await expect(says(page)).toContainText('That takes 5 whole weeks')
+  expect(await called(page)).toEqual(['onSayAfter never', 'onSayAfter 5'])
+})
+
+test('it grows: the numbers are said, and those that were added open', async ({ page }) => {
+  await open(page, 'ProjectGrows')
+  await expect(says(page)).toHaveText('More comes than goes. In the last 8 weeks 24 issues were added and 12 were finished. If it goes on like this, there is no end.')
+  await expect(button(page, /^More options/)).toHaveCount(0)
+  await enter(page, 'Show the 24 that were added')
+  expect((await called(page))[0]).toMatch(/^onShowIssues Added in these weeks: (TST-\d+, ){23}TST-\d+$/)
+})
+
+test('a project that would begin too early says so, with both ways out', async ({ page }) => {
+  await open(page, 'ProjectWaits')
+  const note = page.getByRole('heading', { name: 'It begins 11 days before Claims and status ends' })
+  await expect(note).toBeVisible()
+  await expect(page.getByText('Phone app waits for Claims and status. It is to begin on January 18, but the other one ends on January 29.')).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Claims and status ends on January 29, Phone app begins on January 18: 11 days at the same time.' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open the timeline' })).toHaveAttribute('href', '#timeline')
+  // It hasn't begun: no step is the present one, and nobody asks for an update.
+  await expect(page.getByText('Now', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Latest update' })).toHaveText('No update yetUpdates are asked for once the project runs.')
+  await expect(page.getByRole('region', { name: 'Steps' })).toContainText('Until Claims and status is finished, your agents get these issues last, and each of them says: “Waits for the project Claims and status.”')
+  await expect(page.getByRole('slider')).toHaveCount(0)
+
+  await button(page, 'Move it by 11 days').focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(note).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Steps' })).toBeFocused()
+  expect(await called(page)).toEqual(['onShift 11'])
+  await expect(button(page, 'From: January 29')).toBeVisible()
+})
+
+test('it doesn’t have to wait, and one that ends earlier isn’t in its way', async ({ page }) => {
+  await open(page, 'ProjectWaits')
+  await enter(page, 'It doesn’t have to wait')
+  await expect(page.getByRole('heading', { name: /^It begins/ })).toHaveCount(0)
+  expect(await called(page)).toEqual(['onWaitsFor 1 off'])
+  await expect(page.getByRole('region', { name: 'Steps' })).not.toContainText('your agents get these issues last')
+
+  await open(page, 'ProjectWaits')
+  const other = await shown(page)
+  await others(page, { others: [{ ...other, waits_for: [], project: { ...other.project, id: 1, name: 'Claims and status', state: 'started', due_on: '2027-01-10' } }] })
+  await expect(page.getByRole('heading', { name: /^It begins/ })).toHaveCount(0)
+  // It still waits, and says so.
+  await expect(page.getByRole('region', { name: 'Steps' })).toContainText('your agents get these issues last')
+})
+
+test('after a no the note stays, and can be pressed again', async ({ page }) => {
+  await open(page, 'ProjectWaits', { answers: 'no' })
+  await enter(page, 'Move it by 11 days')
+  await expect.poll(async () => {
+    await page.keyboard.press('Enter')
+    return (await called(page)).length
+  }).toBeGreaterThan(1)
+  await expect(page.getByRole('heading', { name: /^It begins 11 days/ })).toBeVisible()
+})

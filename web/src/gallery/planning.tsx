@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { later } from '../parts/days.ts'
 import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { Toasts } from '../parts/toast.tsx'
@@ -7,12 +8,15 @@ import { Roadmap } from '../screens/initiatives/roadmap.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
 import type { PlannedProject, Scope } from '../screens/planning/made-of.ts'
 import { Overview } from '../screens/project/overview.tsx'
+import { Updates } from '../screens/project/updates.tsx'
+import { draftAfter, type Draft } from '../parts/drafts.ts'
+import type { DraftsOver } from '../screens/planning/pieces.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import { called } from './called.ts'
 import { known, today } from './made-up.ts'
 import { NamesPage } from './part.tsx'
-import { after, came, claims, code, crew, cycleFlow, firstDay, inCycle, initiatives, issues as some, looks, more, partlyKnown, phone, projectFlow, projectPace, running, update } from './planning-samples.ts'
+import { after, came, claims, code, crew, cycleFlow, draft, firstDay, growing, inCycle, initiatives, issues as some, late, looks, more, out, partlyKnown, phone, projectFlow, projectPace, running, since, update, waiting, young } from './planning-samples.ts'
 import './usage.css'
 
 // A project's overview, a cycle and the roadmap, with made-up planning.
@@ -24,6 +28,8 @@ declare global {
     /** The same for the goals of the roadmap. */
     roadmap?: RoadProps['initiatives']
     roadProjects?: RoadProps['projects']
+    /** What is being written on the page. */
+    drafts?: Readonly<Record<string, Draft>>
   }
 }
 
@@ -32,6 +38,26 @@ const off = from.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined
 const scope = (of: Scope) => Object.entries(of).map(([what, id]) => `${what} ${String(id)}`).join()
 const onShow = (of: Scope, which: string, day: string | null) => { called('onShow', scope(of), which, day ?? 'now') }
 const onShowIssues = (issues: string[], title: string) => { called('onShowIssues', `${title}: ${issues.join(', ')}`) }
+
+/** The drafts of one thing, as the store keeps them. A test reads them in `window.drafts`. */
+function useDraftsHere(first: Record<string, Draft> = {}): DraftsOver {
+  const [drafts, setDrafts] = useState(first)
+  useEffect(() => { window.drafts = drafts }, [drafts])
+  const put = (name: string, by: (now: Draft | undefined) => Draft | null) => {
+    setDrafts((all) => {
+      const next = by(all[name])
+      const rest = Object.fromEntries(Object.entries(all).filter(([key]) => key !== name))
+      return next ? { ...rest, [name]: next } : rest
+    })
+  }
+  return {
+    drafts,
+    write: (name, text) => { put(name, (now) => ({ from: now?.from ?? '', text })) },
+    writeOver: (name, text, shown) => { put(name, (now) => (text === shown ? null : { from: now && now.text !== text ? now.from : shown, text })) },
+    putAway: (name, sent) => { put(name, (now) => draftAfter(now, sent)) },
+    throwAway: (name) => { put(name, () => null) },
+  }
+}
 
 /** What a test says that somebody else did, as `gallery-others` with some of the props. */
 function useOthers<T extends object>(first: T): [T, (more: Partial<T>) => void] {
@@ -63,6 +89,20 @@ const days = ({ starts_on, due_on }: Parameters<Props['onDays']>[0]) => `${start
 
 type ProjectGiven = Pick<Props, 'today' | 'planned' | 'course' | 'sayAfter' | 'update' | 'ways' | 'others'>
 
+/** The head of a project with its tabs, around one view of its plan. */
+function Around({ of, children }: { of: PlannedProject; children: ReactNode }) {
+  const soon = (what: string) => () => { called(what) }
+  return (
+    <ProjectScreen
+      project={of.project} tab="plan" issuesHref="#issues" planHref="#plan" brainHref="#brain" settingsHref="#settings"
+      onTrash={soon('onTrash')} crew={of.project.state === 'planned' ? [] : crew} onNew={soon('onNew')} off={off}
+    >
+      {children}
+    </ProjectScreen>
+  )
+}
+const onWay = (way: string) => { called('onWay', way) }
+
 function OneProject(first: Partial<ProjectGiven>) {
   const [given, change] = useOthers<ProjectGiven>({
     today, sayAfter: 3, planned: claims, course: { flow: projectFlow, pace: projectPace }, update, ways: ['overview', 'goal', 'updates'], others: [phone, looks, code], ...first,
@@ -72,27 +112,53 @@ function OneProject(first: Partial<ProjectGiven>) {
   const set = (more: Partial<typeof planned.project>) => { change({ planned: { ...planned, project: { ...planned.project, ...more } } }) }
   const soon = (what: string) => () => { called(what) }
   return (
-    <ProjectScreen
-      project={planned.project} tab="plan" issuesHref="#issues" planHref="#plan" brainHref="#brain" settingsHref="#settings"
-      onTrash={soon('onTrash')} crew={crew} onNew={soon('onNew')} off={off}
-    >
+    <Around of={planned}>
       <Overview
         {...given}
-        crew={crew}
-        onWay={(way) => { called('onWay', way) }}
+        {...{ crew, onWay, onShow, onShowIssues, off }}
         projectHref={(id) => `#project-${String(id)}`}
-        {...{ onShow, onShowIssues, off }}
+        timelineHref="#timeline"
         onAddStep={soon('onAddStep')}
         onWriteUpdate={soon('onWriteUpdate')}
+        onSayAfter={(weeks) => { called('onSayAfter', weeks ?? 'never'); change({ sayAfter: weeks }) }}
         onState={(to, was) => { called('onState', to, 'from', was); return answer(() => { set({ state: to }) }) }}
         onLead={(to, was) => { called('onLead', to ?? 'nobody', 'from', was ?? 'nobody'); return answer(() => { set({ lead: to }) }) }}
         onDays={(to, was) => { called('onDays', days(to), 'from', days(was)); return answer(() => { set(to) }) }}
+        onShift={(count) => {
+          called('onShift', count)
+          const by = (day: string | null) => (day === null ? null : later(day, { days: count }))
+          return answer(() => { set({ starts_on: by(planned.project.starts_on), due_on: by(planned.project.due_on) }) })
+        }}
         onWaitsFor={(id, on) => {
           called('onWaitsFor', id, on ? 'on' : 'off')
           return answer(() => { change({ planned: { ...planned, waits_for: on ? [...planned.waits_for, id] : planned.waits_for.filter((one) => one !== id) } }) })
         }}
       />
-    </ProjectScreen>
+    </Around>
+  )
+}
+
+type UpdatesGiven = Pick<Parameters<typeof Updates>[0], 'today' | 'planned' | 'draft' | 'since' | 'earlier' | 'every'>
+
+function OneUpdate(first: Partial<UpdatesGiven>) {
+  const [given, change] = useOthers<UpdatesGiven>({ today, planned: late, draft, since, earlier: out, every: { weeks: 1, weekday: 1 }, ...first })
+  const writing = useDraftsHere()
+  const said = ({ draft: of, health, text }: { draft: number | null; health: string; text: string }) => `${String(of ?? 'new')} ${health}: ${text}`
+  return (
+    <Around of={given.planned}>
+      <Updates
+        {...given}
+        {...{ crew, onWay, onShowIssues, writing, off }}
+        ways={['overview', 'goal', 'updates']}
+        onPublish={(one) => {
+          called('onPublish', said(one))
+          return answer(() => { change({ draft: null, earlier: [{ ...update, id: 9, health: one.health, text: one.text, at: Date.now() }, ...given.earlier] }) })
+        }}
+        onKeep={(one) => { called('onKeep', said(one)); return answer(() => { change({ draft: { id: 3, health: one.health, text: one.text, drafted_by: 'owner', at: Date.now(), done_since: [] } }) }) }}
+        onCopy={(markdown) => { called('onCopy', markdown) }}
+        onEvery={() => { called('onEvery') }}
+      />
+    </Around>
   )
 }
 
@@ -156,6 +222,11 @@ const states: Record<string, () => ReactNode> = {
   ProjectPlanPartly: () => <OneProject course={{ flow: partlyKnown, pace: { more_comes_than_goes: { weeks: 8, added: some(24, 100), done: some(12, 200) } } }} ways={['overview']} />,
   ProjectPlanNew: () => <OneProject planned={bare} course={{ flow: { points: [], begun_known_from: null, emptied: 0 }, pace: 'nothing_left' }} update={null} />,
   ProjectPlanComes: () => <OneProject course={null} />,
+  ProjectYoung: () => <OneProject planned={looks} others={[claims]} update={null} course={{ flow: young, pace: { too_short: { weeks: 2 } } }} />,
+  ProjectGrows: () => <OneProject planned={looks} others={[claims]} update={null} course={{ flow: growing, pace: { more_comes_than_goes: { weeks: 8, added: some(24, 100), done: some(12, 200) } } }} />,
+  ProjectWaits: () => <OneProject planned={waiting} others={[claims, looks, code]} update={null} course={null} />,
+  UpdateWrite: () => <OneUpdate />,
+  UpdateNew: () => <OneUpdate draft={null} earlier={[]} planned={claims} every={{ weeks: 2, weekday: 5 }} />,
   CycleNow: () => <OneCycle />,
   // On its last day, without a name, and nobody knows yet what is usual.
   CycleNowLast: () => <OneCycle alone cycle={{ ...running, name: null, ends_on: today }} usual={null} next={{ cycle: after, planned: 0 }} came={{ ...came, later: [] }} />,

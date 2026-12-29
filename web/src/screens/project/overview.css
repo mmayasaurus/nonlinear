@@ -92,6 +92,12 @@
     }
   }
 
+  .overview-agents {
+    max-width: 72ch;
+    margin-top: 16px;
+    line-height: 1.55;
+  }
+
   /* ---------- The latest update ---------- */
 
   .update {
@@ -161,6 +167,12 @@
     .opens[data-hovered] strong {
       color: var(--ink);
     }
+  }
+
+  .update .update-later {
+    margin-top: 4px;
+    color: var(--mut);
+    line-height: 1.5;
   }
 
   /* In a small window it is one line. */

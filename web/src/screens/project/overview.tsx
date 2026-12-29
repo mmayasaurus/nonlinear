@@ -2,26 +2,25 @@ import { useRef, useState } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useNextLine } from '../../parts/lines.ts'
+import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { Course, TableButton, WhenFinished } from '../planning/course.tsx'
+import { SayAfter } from '../planning/say-after.tsx'
 import type { Flow, Milestone, NoPace, Pace, PlannedProject, ProjectUpdate } from '../planning/made-of.ts'
-import { Counting, Progress, SMALL, Ways, type OnShow, type OnShowIssues, type Way } from '../planning/pieces.tsx'
+import { Counting, Progress, SMALL, type OnShow, type OnShowIssues } from '../planning/pieces.tsx'
 import { isFinished, stepWords } from '../planning/words.ts'
+import { MoreOptions } from '../team/step.tsx'
 import { useNarrow } from '../usage/narrow.ts'
 import { About } from './about.tsx'
 import { Update, UpdateInShort } from './latest.tsx'
+import { OnTheTimeline, WaitsNote } from './waits.tsx'
+import { overlap, waitsFor } from './overlap.ts'
+import { PlanWays, type PlanWay } from './ways.tsx'
 import './overview.css'
-
-export type PlanWay = 'overview' | 'goal' | 'updates'
-const everyWay: readonly Way<PlanWay>[] = [
-  { id: 'overview', name: 'Overview', icon: 'stats' },
-  { id: 'goal', name: 'Goal', icon: 'goal' },
-  { id: 'updates', name: 'Updates', icon: 'text' },
-]
 
 export type ProjectDays = Pick<PlannedProject['project'], 'starts_on' | 'due_on'>
 
@@ -36,6 +35,7 @@ export interface OverviewProps {
   course: { flow: Flow; pace: Pace | NoPace } | null
   /** So many whole weeks it takes before a day is named. `null`: never. */
   sayAfter: number | null
+  onSayAfter: (weeks: number | null) => void
   /** The last one that is out. */
   update: ProjectUpdate | null
   /** The views of `Plan` that are there. The overview always is. */
@@ -56,6 +56,10 @@ export interface OverviewProps {
   /** Both days in one change: a beginning after the end takes the end away. */
   onDays: (to: ProjectDays, from: ProjectDays) => Promise<unknown>
   onWaitsFor: (project: number, on: boolean) => Promise<unknown>
+  /** Moves both days of this project by so many, and no other project. */
+  onShift: (days: number) => Promise<unknown>
+  /** The timeline of all projects. Without it there is no link to it. */
+  timelineHref?: string | undefined
   off?: string | undefined
 }
 
@@ -66,52 +70,82 @@ export function Overview(props: OverviewProps) {
 }
 
 function Inside(props: OverviewProps) {
-  const { planned: { project, steps }, today, course, sayAfter, update, ways, onWay, onShow, onShowIssues, onAddStep, onWriteUpdate, off } = props
-  const [asTable, setAsTable] = useState(false)
-  const finished = steps.filter(isFinished).length
+  const { planned, others, today, update, ways, onWay, onShow, onShowIssues, onAddStep, onWriteUpdate, onShift, onWaitsFor, timelineHref, off } = props
+  const { project, steps } = planned
+  /** Nothing has begun yet: no step is the present one, there is no graph, and nobody asks for an update. */
+  const isPlanned = project.state === 'planned'
   /** The present step is the first one that isn't finished. */
-  const here = steps.find((step) => !isFinished(step))?.id
+  const here = isPlanned ? undefined : steps.find((step) => !isFinished(step))?.id
   const lines = useNextLine()
   const [isNarrow, watch] = useNarrow(SMALL)
   const whole = useRef<HTMLElement>(null)
+  const list = useRef<HTMLElement>(null)
+  const early = overlap(planned, others)
+  const waits = waitsFor(planned, others).map((one) => one.project.name)
   return (
     <>
-      <Ways label="Ways to look at the plan" ways={everyWay.filter(({ id }) => id === 'overview' || ways.includes(id))} way="overview" onWay={onWay} />
+      <PlanWays way="overview" ways={ways} onWay={onWay} />
       <div ref={watch} className="overview" data-alone={ways.every((way) => way === 'overview') || undefined}>
         <div className="overview-main">
+          {early && <WaitsNote key={early.other.project.id} {...{ planned, today, onShift, onWaitsFor, off }} overlap={early} returnTo={() => list.current} />}
           {project.goal !== '' && <p className="overview-goal"><Words>{project.goal}</Words></p>}
+          {early && <OnTheTimeline {...{ planned, today, timelineHref }} overlap={early} />}
           {isNarrow && update && <UpdateInShort update={update} onRead={() => { whole.current?.focus() }} />}
-          <section aria-label="Steps">
+          <section ref={list} tabIndex={-1} aria-label="Steps">
             <div className="course-head">
               <h2>Steps</h2>
-              {steps.length > 0 && <span className="plan-quiet">{number(finished)} of {number(steps.length)} finished</span>}
+              {steps.length > 0 && <span className="plan-quiet">{number(steps.filter(isFinished).length)} of {number(steps.length)} finished</span>}
               <Button look="quiet" size="small" icon="plus" off={off} onPress={onAddStep}>Add a step</Button>
             </div>
             {steps.length === 0
               ? <p className="plan-quiet">No steps yet. A step is a part of the project that can be finished by itself.</p>
               : <ol className="steps" ref={lines}>{steps.map((step) => <Step key={step.id} step={step} today={today} isHere={step.id === here} onShow={onShow} off={off} />)}</ol>}
-          </section>
-          <section aria-label="Issues, week by week">
-            <div className="course-head">
-              <h2>Issues, week by week</h2>
-              {course && course.flow.points.length > 0 && <TableButton asTable={asTable} onChange={setAsTable} />}
-            </div>
-            {!course ? <Counting off={off} /> : course.flow.points.at(-1)?.all.issues === undefined || course.flow.points.every(({ all }) => all.issues === 0) ? (
-              <p className="plan-quiet">Nothing is in this project yet. As soon as an issue is, it shows here week by week.</p>
-            ) : (
-              <>
-                {sayAfter !== null && <WhenFinished pace={course.pace} today={today} first={course.flow.points[0]?.day ?? today} needs={sayAfter} all={course.flow.points.at(-1)?.all.issues ?? 0} />}
-                <Course label="Issues, week by week" today={today} flow={course.flow} asTable={asTable} height={isNarrow ? 104 : 288} onPick={(day, which) => { onShow({ project: project.id }, which, day) }} off={off} />
-              </>
+            {isPlanned && waits.length > 0 && (
+              <p className="overview-agents plan-quiet">
+                Until <Words>{listed(waits)}</Words> {waits.length === 1 ? 'is' : 'are'} finished, your agents get these issues last, and each of them says: “Waits for the {waits.length === 1 ? 'project' : 'projects'} <Words>{listed(waits)}</Words>.” Whoever wants to can begin on one all the same.
+              </p>
             )}
           </section>
+          {!isPlanned && <WeekByWeek {...props} isNarrow={isNarrow} />}
         </div>
         <aside aria-label="About the project" className="overview-side">
-          <Update ref={whole} today={today} update={update} crew={props.crew} onShowIssues={onShowIssues} onWrite={onWriteUpdate} off={off} />
+          <Update ref={whole} today={today} update={update} isPlanned={isPlanned} crew={props.crew} onShowIssues={onShowIssues} onWrite={onWriteUpdate} off={off} />
           <About {...props} />
         </aside>
       </div>
     </>
+  )
+}
+
+/** The graph, when it is finished if it goes on like this, and what can be set or opened there. */
+function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter, onShow, onShowIssues, isNarrow, off }: OverviewProps & { isNarrow: boolean }) {
+  const [asTable, setAsTable] = useState(false)
+  const points = course?.flow.points ?? []
+  const all = points.at(-1)?.all.issues ?? 0
+  const pace = course?.pace
+  /** Those that came in the weeks in which more came than went. */
+  const added = typeof pace === 'object' && 'more_comes_than_goes' in pace && sayAfter !== null ? pace.more_comes_than_goes.added : []
+  // What is as usual needs no place here. But whoever has set something else has to find the way back.
+  const isSet = sayAfter !== 3 || (typeof pace === 'object' && 'too_short' in pace)
+  return (
+    <section aria-label="Issues, week by week">
+      <div className="course-head">
+        <h2>Issues, week by week</h2>
+        {points.length > 0 && <TableButton asTable={asTable} onChange={setAsTable} />}
+      </div>
+      {!course ? <Counting off={off} /> : points.every((point) => point.all.issues === 0) ? (
+        <p className="plan-quiet">Nothing is in this project yet. As soon as an issue is, it shows here week by week.</p>
+      ) : (
+        <>
+          {sayAfter !== null && <WhenFinished pace={course.pace} today={today} first={points[0]?.day ?? today} needs={sayAfter} all={all} />}
+          <Course label="Issues, week by week" today={today} flow={course.flow} asTable={asTable} height={isNarrow ? 104 : 288} onPick={(day, which) => { onShow({ project: project.id }, which, day) }} off={off} />
+          {added.length > 0 && (
+            <div className="course-more"><Button onPress={() => { onShowIssues(added, 'Added in these weeks') }}>{added.length === 1 ? 'Show the one that was added' : `Show the ${number(added.length)} that were added`}</Button></div>
+          )}
+          {isSet && <div className="course-more"><MoreOptions count={1} about="You don’t need this."><SayAfter value={sayAfter} off={off} onChange={onSayAfter} /></MoreOptions></div>}
+        </>
+      )}
+    </section>
   )
 }
 

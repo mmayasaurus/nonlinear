@@ -273,7 +273,7 @@ test('the graph, a day of its table and a number of the update leave the focus i
   await expect(course).toBeFocused()
 
   await button(page, '1 stuck, December 7 to 13: show the issues').focus()
-  await others(page, { update: { id: 2, health: 'on_track', text: 'It goes on.', drafted_by: 'owner', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), facts: { from: Date.UTC(2026, 11, 7, 12), to: Date.UTC(2026, 11, 13, 12), done: ['TST-1'], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: [] } } })
+  await others(page, { update: { id: 2, health: 'on_track', text: 'It goes on.', drafted_by: 'owner', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), facts: { from: Date.UTC(2026, 11, 7, 12), to: Date.UTC(2026, 11, 13, 12), done: ['TST-1'], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: [], worked: 0 } } })
   await expect(page.getByRole('region', { name: 'Latest update', exact: true }).getByRole('list')).toBeFocused()
 })
 
@@ -294,7 +294,7 @@ test('the table’s button and a project that no longer waits leave the focus ne
 test('the first update takes the place of none, and its button keeps the focus', async ({ page }) => {
   await open(page, 'ProjectPlanNew')
   await button(page, 'Write the first one…').focus()
-  await others(page, { update: { id: 1, health: 'off_track', text: 'It waits.', drafted_by: 'owner', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), facts: { from: 0, to: 0, done: [], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: ['TST-1'] } } })
+  await others(page, { update: { id: 1, health: 'off_track', text: 'It waits.', drafted_by: 'owner', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), facts: { from: 0, to: 0, done: [], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: ['TST-1'], worked: 0 } } })
   const update = page.getByRole('region', { name: 'Latest update', exact: true })
   await expect(update).toContainText('Off track')
   await expect(update).toContainText('Written by you')

@@ -1,0 +1,129 @@
+@layer screens {
+  .waits-note {
+    display: flex;
+    gap: 14px;
+    padding: 16px 18px 17px;
+    border: 1px solid var(--prog);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+    line-height: 1.5;
+
+    > .mark,
+    > svg {
+      flex: none;
+      margin-top: 1px;
+    }
+    h2 {
+      font-size: 16px;
+      line-height: 1.35;
+    }
+    p {
+      max-width: 64ch;
+      margin: 3px 0 12px;
+    }
+  }
+  .waits-note-ways {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+
+    .plan-quiet {
+      margin-left: 6px;
+    }
+  }
+
+  .overview .course-head > .link {
+    margin-left: auto;
+    font-size: 13px;
+  }
+
+  .waits-months {
+    position: relative;
+    height: 20px;
+    margin-top: 8px;
+    color: var(--mut);
+    font-size: 13px;
+
+    span {
+      position: absolute;
+    }
+  }
+  .waits-bars {
+    position: relative;
+    border-bottom: 1px solid var(--line);
+  }
+  /* The days on which both would run. The dashed edges say it without the color. */
+  .waits-both {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border: 0 dashed var(--prog);
+    border-width: 0 1.5px;
+    background: color-mix(in srgb, var(--prog) 14%, var(--panel));
+  }
+  .waits-line {
+    position: relative;
+    height: 43px;
+    border-top: 1px solid var(--line);
+  }
+  .waits-bar {
+    --bar: var(--mut);
+    position: absolute;
+    top: 10px;
+    height: 22px;
+    border: 1.5px solid var(--bar);
+    border-radius: 7px;
+    background: var(--panel);
+    overflow: hidden;
+
+    /* What is done. A name can be read on so much of each color: theme/rules.ts holds that. */
+    > span {
+      display: block;
+      height: 100%;
+      background: color-mix(in srgb, var(--bar) 16%, var(--panel));
+    }
+    &[data-color='prog'] {
+      --bar: var(--prog);
+    }
+    &[data-color='rev'] {
+      --bar: var(--rev);
+    }
+    &[data-color='check'] {
+      --bar: var(--check);
+    }
+    &[data-color='done'] {
+      --bar: var(--done);
+    }
+    &[data-color='stuck'] {
+      --bar: var(--stuck);
+    }
+    &[data-color='acc'] {
+      --bar: var(--acc);
+    }
+  }
+  .waits-name,
+  .waits-long {
+    position: absolute;
+    top: 11px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+    white-space: nowrap;
+  }
+  .waits-name {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    > .mark {
+      flex: none;
+    }
+  }
+  .waits-long {
+    color: var(--prog);
+  }
+}

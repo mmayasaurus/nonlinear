@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Flag, ProjectMark } from '../icons/marks.tsx'
 import { BothValues } from '../parts/both-values.tsx'
+import { Boxes } from '../parts/boxes.tsx'
 import { Button } from '../parts/button.tsx'
 import { Answer, Choices, Swatches } from '../parts/choices.tsx'
 import { Dialog } from '../parts/dialog.tsx'
@@ -194,6 +195,7 @@ const graph = (more: { name?: string; column?: string; what?: string; asTable?: 
 )
 
 export const places: Record<string, Words> = {
+  'Boxes, a choice': (text) => <Boxes label="Boxes" choices={[{ id: 'a', name: text }]} value={null} onChange={nothing} />,
   'Button': (text) => <Button>{text}</Button>,
   'Button, in pieces': (text) => <Button>Show {text} again</Button>,
   'Button, that leads somewhere': (text) => <Button href="/issue/TST-1">{text}</Button>,

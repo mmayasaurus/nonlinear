@@ -80,6 +80,27 @@ export interface Facts {
   sent_back: string[]
   stuck: string[]
   waits_for_owner: string[]
+  /** How long was worked on it, in milliseconds. */
+  worked: number
+}
+
+/** An update that isn't out. The plan has it as a row with `state: 'draft'`. */
+export interface UpdateDraft {
+  id: number
+  /** `null`: whoever wrote it hasn't said yet. */
+  health: Health | null
+  text: string
+  /** A name of the crew, or `owner`. */
+  drafted_by: string
+  at: number
+  /** The issues that were finished since it was written. */
+  done_since: string[]
+}
+
+/** How often an update is asked for. `weeks: null`: never. A weekday from 0, Sunday, to 6. */
+export interface UpdateEvery {
+  weeks: number | null
+  weekday: number
 }
 
 /** An update that is out. */

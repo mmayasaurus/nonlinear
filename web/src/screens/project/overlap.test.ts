@@ -1,0 +1,39 @@
+import { expect, test } from 'vitest'
+import type { PlannedProject } from '../planning/made-of.ts'
+import { monthsIn, overlap, waitsFor } from './overlap.ts'
+
+const project = (id: number, starts_on: string | null, due_on: string | null, state = 'started', waits_for: number[] = []) => ({ project: { id, starts_on, due_on, state }, waits_for }) as unknown as PlannedProject
+const mine = (starts: string | null, ...waits: number[]) => project(1, starts, null, 'planned', waits)
+
+test('a project that would begin before the other one ends says by how many days', () => {
+  const other = project(2, null, '2027-01-29')
+  expect(overlap(mine('2027-01-18', 2), [other])).toMatchObject({ days: 11, starts: '2027-01-18', ends: '2027-01-29' })
+  // On the day on which the other one ends it can begin, and after it anyway.
+  expect(overlap(mine('2027-01-29', 2), [other])).toBeNull()
+  expect(overlap(mine('2027-02-01', 2), [other])).toBeNull()
+  // One that it doesn't wait for is none of its business.
+  expect(overlap(mine('2027-01-18'), [other])).toBeNull()
+})
+
+test('without days nobody can tell', () => {
+  expect(overlap(mine(null, 2), [project(2, null, '2027-01-29')])).toBeNull()
+  expect(overlap(mine('2027-01-18', 2), [project(2, '2026-12-01', null)])).toBeNull()
+})
+
+test('a project that is over holds nobody back', () => {
+  for (const state of ['completed', 'canceled']) {
+    expect(overlap(mine('2027-01-18', 2), [project(2, null, '2027-01-29', state)])).toBeNull()
+    expect(waitsFor(mine('2027-01-18', 2), [project(2, null, '2027-01-29', state)])).toEqual([])
+  }
+  expect(waitsFor(mine('2027-01-18', 2), [project(2, null, '2027-01-29', 'paused')])).toHaveLength(1)
+})
+
+test('of several it is the one that ends last', () => {
+  const all = [project(2, null, '2027-01-20'), project(3, null, '2027-02-10'), project(4, null, '2027-01-29')]
+  expect(overlap(mine('2027-01-18', 2, 3, 4), all)).toMatchObject({ days: 23, other: { project: { id: 3 } } })
+})
+
+test('each month is named where it begins', () => {
+  expect(monthsIn('2026-12-14', '2027-03-22')).toEqual(['2026-12-14', '2027-01-01', '2027-02-01', '2027-03-01'])
+  expect(monthsIn('2026-12-01', '2026-12-31')).toEqual(['2026-12-01'])
+})

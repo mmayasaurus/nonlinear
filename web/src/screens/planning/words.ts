@@ -1,7 +1,7 @@
 import { dayInWords } from '../../parts/ago.tsx'
 import { away, daysTo } from '../../parts/days.ts'
 import { number } from '../../parts/number.ts'
-import type { DueBy, Facts, Health, HealthSaid, Milestone } from './made-of.ts'
+import type { DueBy, Facts, Health, HealthSaid, Milestone, UpdateEvery } from './made-of.ts'
 
 // What the pages of planning say about days and numbers.
 
@@ -18,7 +18,7 @@ function within(on: string, by: DueBy, today: string): { little: string; words: 
   const at = Number(month) - 1
   switch (by) {
     case 'day': return { little: 'on', words: plain }
-    case 'month': return { little: 'in', words: `${months.format(new Date(`${on}T12:00Z`))}${plain.endsWith(year) ? ` ${year}` : ''}` }
+    case 'month': return { little: 'in', words: `${monthOf(on)}${plain.endsWith(year) ? ` ${year}` : ''}` }
     case 'quarter': return { little: 'in the', words: `${parts[Math.floor(at / 3)] ?? ''} quarter of ${year}` }
     case 'half': return { little: 'in the', words: `${at < 6 ? 'first' : 'second'} half of ${year}` }
     case 'year': return { little: 'some time in', words: year }
@@ -70,6 +70,46 @@ export function range(from: string, to: string, today: string): string {
 export function daysLeft(days: number): string {
   if (days < 0) return 'over'
   return days === 0 ? 'ends today' : `${String(days)} ${days === 1 ? 'day' : 'days'} left`
+}
+
+/** The month of a day by its name: "January". */
+export const monthOf = (day: string) => months.format(new Date(`${day}T12:00Z`))
+
+/** "on January 29", "in March", "in the first quarter of 2027" */
+export function whenIn(on: string, by: DueBy, today: string): string {
+  const one = within(on, by, today)
+  return one ? `${one.little} ${one.words}` : ''
+}
+
+/** The steps whose day has gone by, and that aren't finished. */
+export function lateSteps(steps: readonly Milestone[], today: string): Milestone[] {
+  return steps.filter((step) => !isFinished(step) && step.due_on !== null && daysTo(step.due_on, today) < 0)
+}
+
+/** What stands behind the name of such a step: "was due on Friday, and 4 of its 16 issues are still
+    open." `date`: for a text that is read on another day. */
+export function lateWords({ due_on, due_by, all, done }: Milestone, today: string, form: 'near' | 'date' = 'near'): string {
+  const day = dayInWords(due_on ?? '', today, 'on')
+  const soon = day === 'yesterday' ? day : `on ${day}`
+  const due = due_by === 'day' && form === 'near' ? soon : whenIn(due_on ?? '', due_by, today)
+  const open = all - done
+  return `was due ${due}, and ${all === 0 ? 'no issue is in it yet' : `${number(open)} of its ${number(all)} ${all === 1 ? 'issue' : 'issues'} ${open === 1 ? 'is' : 'are'} still open`}.`
+}
+
+/** "31 hours of work". Nothing if nobody worked. */
+export function hours(worked: number): string {
+  if (worked <= 0) return ''
+  const count = Math.floor(worked / 3_600_000)
+  return count === 0 ? 'Less than an hour of work' : `${number(count)} ${count === 1 ? 'hour' : 'hours'} of work`
+}
+
+const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+export const weekdayName = (weekday: number) => weekdayNames[weekday] ?? ''
+
+/** "An update is asked for every Monday." */
+export function everyWords({ weeks, weekday }: UpdateEvery): string {
+  if (weeks === null) return 'No update is asked for.'
+  return `An update is asked for every ${weeks === 1 ? '' : `${ordinal(weeks)} `}${weekdayName(weekday)}.`
 }
 
 const nth = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
