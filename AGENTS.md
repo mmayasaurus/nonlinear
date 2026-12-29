@@ -92,6 +92,9 @@ Read these before you change anything. The project owner is "the owner".
   documentation. The pinned versions are in `Cargo.toml` and `web/package.json`.
   Don't move `rusqlite` past 0.43 until `rusqlite_migration` accepts the newer
   version.
+- Until the first release, a change to the tables goes into `0001_init.sql` or
+  `0002_chats.sql` itself. Nobody has a database yet that was made with an older
+  one. From the first release on, each change is a new file.
 
 ## Checks to run
 
