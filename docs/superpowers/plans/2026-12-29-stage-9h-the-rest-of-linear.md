@@ -34,7 +34,7 @@ The first choice is in bold. What a number below fills in can be any other numbe
 |---|---|---|---|
 | Agents may make labels | **Yes** / No, they get the list | "Labels multiply." | Team, Labels. 2 |
 | A named issue becomes related | **No** / Yes | "Each brief gets longer." | Team, General, folded. 10 |
-| Send a comment or a message with | **`⌘Enter`** / `Enter` | | Preferences, General. 9 |
+| Send with | **`⌘Enter`** / `Enter` | | Preferences, General. 9 |
 | Notices of a view you follow | **On the Mac** / also on the phone | "A wide view tells you fifty times a day." | At the view. 13 |
 | Sum up long talks | **When I press** / By itself from 30 messages / Never | "Each one uses your plan." | Team, General. 17 |
 | When I open an issue in another tool | **Nothing changes** / It goes to In progress | "It says so although nobody has begun." | Issue menu, folded. 19 |
@@ -104,15 +104,17 @@ docs/notes/stage-9h-results.md
 
 ## What can run side by side
 
+In brackets stand the stages that a task waits for, and with "our" a task of this plan.
+
 ```
 now              2 labels · 3 pasted list · 4 links · 5 the form of a view · 8 time in a status · 10 named in · 11 a team like another
-after 1b's 9-17  the pages of those ▸ 6 board and list (after 5) · 7 Space · 9 small things
+after 1b's 9-17  the pages of those ▸ 6 board and list (our 5) · 7 Space · 9 small things
 after 4          12 reminders · 13 follow a view (and 2) · 14 a look as a line · 15 emoji
 after 5          16 rooms (an initiative's: 9a) · 17 settled, and summaries (12a, 6c)
 after 7, 8, 11a  18 comments on words
 agents           22 (3, 12a) and 23 (3), both before 6b's first real goal · 19 (3; tools of one's own: 11b) · 20 (12a, 12b) ▸ 21 (2, 6a, 11a, 12b)
                  24 (11b) · 25 (6a, 11a, Finding things) · 26 (12a, Tools and skills)
-last             27 and 28 (9a) · 29 and 30 (9b) · 31 (4, 9c) · 32 (9c, 11d) · 33 (5, 6a) · 34 (9d) · 35 (7a, 9e) · 36 (9e, 6a) · 37 (9e, 9f) ▸ 38
+last             27 and 28 (9a) · 29 and 30 (9b) · 31 (3, 9c; our 4) · 32 (9c, 11d) · 33 (6a; our 5) · 34 (9d) · 35 (7a, 9e) · 36 (9e, 6a) · 37 (9e, 9f) ▸ 38
 ```
 
 2, 8, 10 and 11 change the tables or the rows, so they go one after another. **5 goes in before stage 4's Task 5,** which copies the form of `view.ts` as it finds it, **and 4 before 9b's Task 4,** which reads commits with the same words. Never more than four builders at once, with all stages.
@@ -202,7 +204,7 @@ interface Group { …; inside: readonly Group[]; parts: number }
 
 ### Task 8: How long in this status
 
-**Files:** Create: `NNNN_status_since.sql`. Modify: `crates/core/src/{teams,moved_issues,edit_issue,issues,rows}.rs`, `crates/wire/src/{rows,window}.rs`, `view.ts`, `arrange.ts`, `row.tsx`; later stage 4's `columns.ts` and 9b's measures. Test: `crates/core/tests/in_status.rs`, `arrange.test.ts`. **Waits for:** nothing; the column for stage 4's Task 10, the measure for 9b's Task 9
+**Files:** Create: `NNNN_status_since.sql`. Modify: `crates/core/src/{teams,moved_issues,edit_issue,issues,rows}.rs`, `crates/wire/src/{rows,window}.rs`, `view.ts`, `arrange.ts`, `row.tsx`; later stage 4's `columns.ts` and 9b's measures. Test: `crates/core/tests/in_status.rs`, `arrange.test.ts`. **Waits for:** nothing; its part in a view for Task 5, the column for stage 4's Task 10, the measure for 9b's Task 9
 
 **Interfaces. Produces:** `issues.status_since`, which every row brings along. `put_in` sets it, and a move to a team where the issue gets another kind of status. Their events note the time from before beside the status, so taking one back gives it back. An event from before this has no such note: then it is read once from the history, as is every issue when the column comes. `WindowOp::InStatuses { id } -> Vec<(i64, Ms)>`, from the history of that one issue, without what was taken back; in a view `FilterBy` and `SortBy` get `in_status` (more than so many days; longest first), and `Show` too.
 
@@ -271,7 +273,7 @@ interface Group { …; inside: readonly Group[]; parts: number }
 
 **Interfaces. Produces:** `own_emoji(id, name, sha, size, trashed_at, emptied_at)`, a name only once among those that aren't in the trash, with the index `own_emoji_by_sha`; `FileTable::OwnEmoji`, `TrashKind::Emoji`, and `emoji.trash` in the index `trashings`; `reactions.own` names one; `:name:` in texts; `OwnerOp::{AddEmoji { name, sha }, RenameEmoji}`.
 
-- [ ] **Step 1: Write the failing tests:** PNG, JPG and GIF up to 1 MB, a bigger one after a press; a file that isn't a picture is refused; its file is in every backup, `backup_let_go` leaves it there as long as one copy names it, and an emptied one holds nothing back; one in the trash shows its name, which a new one may take; a name that nobody knows, from Linear or GitHub, stays as it was written; with "less motion" nothing moves; it works as a reaction, in a text and as a mark of a team, a project and a view; those of the practice copy are listed, and their pictures fetched after a press, as long as Linear still has them.
+- [ ] **Step 1: Write the failing tests:** PNG, JPG and GIF up to 1 MB, a bigger one after a press; a file that isn't a picture is refused; its file is in every backup, `backup_let_go` leaves it there as long as one copy names it, an emptied one holds nothing back, and a backup from before this table can still be read; one in the trash shows its name, which a new one may take; a name that nobody knows, from Linear or GitHub, stays as it was written; with "less motion" nothing moves; it works as a reaction, in a text and as a mark of a team, a project and a view; those of the practice copy are listed, and their pictures fetched after a press, as long as Linear still has them.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: add emoji of one's own"`
 
 ### Task 16: An initiative's room, and announcements
@@ -332,7 +334,7 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 
 **Files:** Create: `NNNN_phone_chats.sql` (`repos.chats_on_phone`). Modify: `crates/wire/src/phone.rs`, `phone_copy.rs`, `phone_mail.rs`, `web/src/phone/`, `docs/security/`. Test: `crates/server/tests/phone_chats.rs`, `web/tests/phone-chats.spec.ts`. **Waits for:** stage 2, 6a's Task 8, 12b's Tasks 15 and 16, 11a's Task 8, Task 20
 
-**Interfaces. Produces:** the choice "Chats on the phone" at a repository, beside the one for its code (stage 11, decision 3); `Want::Chat { chat, before: Option<SaidId> }`, beside stage 11's `Want::Changes`; `PhoneOp::{SayInChat { chat, words, later: bool }, GiveAndStart { issue, crew }}`. Both need `AlsoStart`, because an agent begins to work. `SayInChat` is also that of 9f's Task 13c, where a person's right to write counts and no level: whichever comes first makes it.
+**Interfaces. Produces:** the choice "Chats on the phone" at a repository, beside the one for its code (stage 11, decision 3); `Want::Chat { chat, before: Option<SaidId> }`, beside stage 11's `Want::Changes`, and it needs no other level than they do; `PhoneOp::{SayInChat { chat, words, later: bool }, GiveAndStart { issue, crew }}`. These two need `AlsoStart`, because an agent begins to work. `SayInChat` is also that of 9f's Task 13c, where a person's right to write counts and no level: whichever comes first makes it.
 
 - [ ] **Step 1: The threat model gets its lines first.** A phone that may allow something can then also read what it allows.
 - [ ] **Step 2: Write the failing tests:** `a_chat_that_works_or_waits_comes_with_its_newest_messages`, twenty at first, and a press brings earlier ones up to the first; sealed, whole and not word by word; `without_the_choice_there_is_only_that_somebody_waits`; `a_key_in_a_command_is_blacked_out_before_it_leaves`; `a_message_from_yesterday_says_so_and_isnt_taken_as_new`; `asleep_it_says_so_and_goes_later`; `below_the_third_level_a_chat_is_only_read`; `give_and_start_only_at_the_third_level`, for an issue that exists, with branch and folder named before the press, and once.
@@ -399,9 +401,9 @@ Many agents have a tool that drives a browser. What is missing is the address, a
 
 ### Task 28: Suggestions: show, do or hide
 
-**Files:** Create: `crates/core/src/suggest_how.rs`, `NNNN_suggest_how.sql`. Modify: 9a's `suggest.rs`, `triage.rs`, `store.rs` (`housekeeping`), `screens/triage/`. Test: `crates/core/tests/suggest_how.rs`. **Waits for:** 9a's Tasks 4 to 7
+**Files:** Create: `crates/core/src/suggest_how.rs`, `NNNN_suggest_how.sql`. Modify: 9a's `suggest.rs`, `triage.rs`, `crates/server/src/jobs.rs`, `screens/triage/`. Test: `crates/core/tests/suggest_how.rs`. **Waits for:** 9a's Tasks 4 to 7
 
-**Interfaces. Produces:** `suggest_how(team_id, field, value, how)`; `enum How { Show, DoIt, Hide }`; `sure(why: &Why) -> bool`. `DoIt` is done by the housekeeping, within half a minute, and only for a team that has such a line. So nobody waits for it while filing (9a, Task 6), and the rules have gone first. It fills only what is still empty.
+**Interfaces. Produces:** `suggest_how(team_id, field, value, how)`; `enum How { Show, DoIt, Hide }`; `sure(why: &Why) -> bool`. `DoIt` is a job of its own in `jobs.rs`, within half a minute, for issues that came since it last looked in a team that has such a line. It isn't in the core's `housekeeping`, which runs before every change: so nobody waits for it while filing (9a, Task 6), and the rules have gone first. It fills only what is still empty.
 
 - [ ] **Step 1: Write the failing tests:** `each_kind_has_its_choice_and_one_value_can_differ` (only the label "Bug" by itself); `by_itself_only_if_five_are_alike_and_four_of_five_agree`; `never_for_what_came_from_outside`; `it_says_that_it_was_done_by_itself_and_why`, with one undo; `a_rule_goes_first`; `what_somebody_chose_meanwhile_stays`; `hidden_ones_are_never_worked_out`; `taken_ten_times_it_offers_a_rule`, once.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: choose what happens with each kind of suggestion"`

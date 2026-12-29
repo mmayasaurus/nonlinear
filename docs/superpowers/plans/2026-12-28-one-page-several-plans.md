@@ -70,7 +70,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|
 | Start at login | `Start Nonlinear when this Mac starts` | 1b (17), 13 (1) | In sight |
-| The key that sends | `Send a comment or a message with` (`⌘Enter` / `Enter`) | 9h (9) | In sight |
+| The key that sends | `Send with` (`⌘Enter` / `Enter`), for comments, answers and messages | 9h (9) | In sight |
 | Quick-Add shortcut | `Quick-Add shortcut` (change or `None`) | 4 (16) | In sight |
 | Practice copy from Linear | `Bring a practice copy from Linear` · `Start a practice copy...` (or open/remove copy) | 1c (7) | In sight |
 | Settings page style | `Settings pages`: `Keep them short` / `Show everything in sight` | 13 (1) | In sight |

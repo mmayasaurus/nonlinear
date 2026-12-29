@@ -229,9 +229,9 @@ pub struct Trial { pub would: Vec<Would>, pub looked_at: u32, pub from: Ms, pub 
 impl Store { pub fn try_on_the_past(&self, rule: &Rule, days: u16) -> Result<Trial, CoreError>;
              pub fn try_on(&self, rule: &Rule, id: &str) -> Result<Would, CoreError>; }               // runs it, and rolls it back
 OwnerOp::{RunNow { rule, ids: Vec<String> }, SwitchRule { rule, on: bool }};  Op::Rules { team }     // agents may read them
-Op::RunCalled { name: String, body: Option<String> } -> i64                                           // the number in `rule_runs`. Refused for everybody without a tick for that name, and before 9e nobody has one. The body is only words for `Comment`, `Tell` and `File`; the filter says which issues it goes for
+Op::RunCalled { name: String, body: Option<String> } -> i64                                           // the number in `rule_runs`: its scope is always 'all', so one call is one run. Refused for everybody without a tick for that name, and before 9e nobody has one. The body is only words for `Comment`, `Tell` and `File`; the filter says which issues it goes for
 // rules: next_at, scope TEXT ('issue', 'project', 'all').   'all': one run for everything that fits, not one for each.   Recipes are data in `recipes.rs`, never rows
-// `FilterBy` (9h, Task 5) gets `unchanged_for`, whose value is a number of days: nobody wrote, changed or attached anything at the issue or one of its parts. What a rule, an import or the clock did doesn't count. And "starts later". Its cases go into `cases.json`, which Rust and TypeScript both read
+// `FilterBy` (9h, Task 5) gets `unchanged_for`, whose value is a number of days: nobody wrote, changed or attached anything at the issue or one of its parts. What a rule, an import or the clock did doesn't count. And "starts later". A view's `v` goes up by one for them. Their cases go into `cases.json`, which Rust and TypeScript both read
 ```
 `TargetNear`, `TargetMissed`, `ReleaseOut`, `TakenBack` and `Called` are in the list from the start and are set off once Tasks 7, 15, 4 and 9e's 4 are in; until then the page doesn't offer them.
 - [ ] **Step 1: Write the failing tests:**
