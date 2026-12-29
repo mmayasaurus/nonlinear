@@ -16,6 +16,23 @@ use crate::{CoreError, Ms, Store};
 /// Where the newest second copy's time is kept, for when its disk is away.
 pub(crate) const SECOND_COPIED: &str = "backup.second_copied";
 
+/// A clock that was once far ahead says nothing about how recent a copy is.
+pub(crate) fn last_second_copy(
+    conn: &rusqlite::Connection,
+    now: Ms,
+) -> Result<Option<Ms>, CoreError> {
+    let copied: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [SECOND_COPIED],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(copied
+        .and_then(|at| at.parse::<Ms>().ok())
+        .filter(|at| at.saturating_sub(now) <= crate::backup_notices::DAY))
+}
+
 /// The folder that was chosen for the second copy of every backup, as the database knows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecondFolder {
@@ -86,13 +103,7 @@ impl Store {
         };
         let chosen = own.parent().unwrap_or(&own).to_owned();
         self.read(|conn| {
-            let last_copy = conn
-                .query_row(
-                    "SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?1",
-                    [SECOND_COPIED],
-                    |row| row.get(0),
-                )
-                .optional()?;
+            let last_copy = last_second_copy(conn, self.now())?;
             Ok(Some(SecondFolder {
                 chosen,
                 own,
