@@ -23,6 +23,16 @@ use running::{DATABASE, INDEX, LOG, Place, Running, content, copy_folder};
 
 const TEXT: &str = include_str!("../../core/src/before_start_read_me.txt");
 
+/// Creation time of a file or folder, falling back to modified time on Linux disks without
+/// birth time (such as tmpfs).
+fn created_of(about: &fs::Metadata) -> SystemTime {
+    match about.created() {
+        Ok(time) => time,
+        Err(error) if error.kind() == std::io::ErrorKind::Unsupported => about.modified().unwrap(),
+        Err(error) => panic!("reading creation time failed: {error}"),
+    }
+}
+
 /// What a test follows has to be in the text, wherever its lines end.
 fn says(words: &str) {
     let text = TEXT.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -277,7 +287,7 @@ impl Swapped {
         let folders = found.filter_map(|entry| {
             let entry = entry.unwrap();
             let number = entry.file_name().to_str().unwrap().parse().ok()?;
-            Some((number, entry.metadata().unwrap().created().unwrap()))
+            Some((number, created_of(&entry.metadata().unwrap())))
         });
         folders.collect()
     }
@@ -296,7 +306,7 @@ impl Swapped {
         let backups = fs::read_dir(self.place.data.join("backups")).unwrap();
         let backups = backups.map(|entry| {
             let entry = entry.unwrap();
-            (entry.metadata().unwrap().created().unwrap(), entry.path())
+            (created_of(&entry.metadata().unwrap()), entry.path())
         });
         // The attached files of all backups lie beside them.
         let backups = backups.filter(|(_, path)| !path.ends_with("files"));
@@ -685,7 +695,7 @@ fn if_the_database_was_written_over_a_folder_can_have_more_than_a_backup() {
     swapped.place.takes_away(DATABASE);
     fs::copy(older.join(DATABASE), swapped.place.data.join(DATABASE)).unwrap();
     let (newest, created) = swapped.folders().pop_last().unwrap();
-    assert!(created > fs::metadata(&older).unwrap().created().unwrap());
+    assert!(created > created_of(&fs::metadata(&older).unwrap()));
 
     let has = |swapped: &mut Swapped| {
         swapped.server.take().unwrap().stops();
@@ -796,7 +806,7 @@ fn whoever_is_refused_gets_on_with_the_words_of_the_refusal() {
         assert_eq!(in_each, [[true, false, false], [true, true, false]]);
         let backup = fs::metadata(swapped.newest_backup()).unwrap();
         let (newest, created) = swapped.folders().pop_last().unwrap();
-        assert!(created > backup.created().unwrap(), "{said}");
+        assert!(created > created_of(&backup), "{said}");
         let folder = From::Folder(newest);
         assert!(swapped.does_as_told(folder, Some(folder)), "{said}");
         swapped.server.take().unwrap().stops();

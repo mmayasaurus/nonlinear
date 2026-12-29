@@ -15,12 +15,20 @@ use std::collections::BTreeMap;
 use std::env;
 use std::fmt;
 use std::path::Path;
+#[cfg(any(target_os = "macos", test))]
+use std::sync::Condvar;
+#[cfg(target_os = "macos")]
+use std::sync::OnceLock;
+#[cfg(any(target_os = "macos", test))]
 use std::sync::mpsc::{TryRecvError, channel};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+#[cfg(any(target_os = "macos", test))]
 use std::thread;
+#[cfg(any(target_os = "macos", test))]
 use std::time::{Duration, Instant};
 
 use nonlinear_core::{CoreError, Store};
+#[cfg(target_os = "macos")]
 use security_framework::passwords::{
     PasswordOptions, delete_generic_password_options, generic_password,
     set_generic_password_options,
@@ -31,14 +39,18 @@ use crate::log::Log;
 use crate::programs::{home_by_account, is_same};
 
 /// How long the Mac has for one call, and its owner if it asks them something.
+#[cfg(target_os = "macos")]
 const PATIENCE: Duration = Duration::from_secs(10);
 /// How many can wait for their turn. Each one keeps a thread busy that others need too.
+#[cfg(any(target_os = "macos", test))]
 const MOST: usize = 32;
 /// What the items are called for the owner, also when the Mac asks.
+#[cfg(target_os = "macos")]
 const SERVICE: &str = "Nonlinear";
 
 /// What the Mac answers with (`SecBase.h`).
 type OSStatus = i32;
+#[cfg(target_os = "macos")]
 const NOT_FOUND: OSStatus = -25300;
 
 /// A place for keys. Every call can take up to 10 seconds, so make it where that holds nobody
@@ -76,14 +88,33 @@ pub trait Safe: fmt::Debug + Send + Sync {
 ///
 /// `Safe` has no way yet to tell the first page that takes a key whether it stays only in memory.
 pub fn safe_for(store: &Store, log: &Log) -> Result<Arc<dyn Safe>, CoreError> {
-    let word = || store.word_for_names();
-    Ok(match real(store.is_everyday(), log, word)? {
-        Some(keychain) => Arc::new(keychain),
-        None => Arc::new(InMemory::default()),
-    })
+    #[cfg(target_os = "macos")]
+    {
+        let word = || store.word_for_names();
+        if let Some(keychain) = real(store.is_everyday(), log, word)? {
+            return Ok(Arc::new(keychain));
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    if store.is_everyday() {
+        note_no_keychain(log, at_home());
+    }
+    Ok(Arc::new(InMemory::default()))
+}
+
+/// Logs honestly when an everyday folder cannot keep keys in a Keychain.
+fn note_no_keychain(log: &Log, home: Result<(), &'static str>) {
+    let why = match home {
+        Err(why) => why,
+        Ok(()) => "this system has no Keychain",
+    };
+    log.line(format!(
+        "keys are only kept in memory, and gone when Nonlinear stops: {why}"
+    ));
 }
 
 /// The real one, and only for the owner's own data in the owner's own home.
+#[cfg(any(target_os = "macos", test))]
 fn real(
     is_everyday: bool,
     log: &Log,
@@ -93,19 +124,26 @@ fn real(
         return Ok(None);
     }
     if let Err(why) = at_home() {
-        log.line(format!(
-            "keys are only kept in memory, and gone when Nonlinear stops: {why}"
-        ));
+        note_no_keychain(log, Err(why));
         return Ok(None);
     }
-    // A call can still be waiting for the owner after its safe is gone.
-    static TURN: OnceLock<Arc<Turn>> = OnceLock::new();
-    Ok(Some(Keychain {
-        word: word()?,
-        items: Arc::new(Mac),
-        turn: Arc::clone(TURN.get_or_init(Arc::default)),
-        patience: PATIENCE,
-    }))
+    #[cfg(target_os = "macos")]
+    {
+        // A call can still be waiting for the owner after its safe is gone.
+        static TURN: OnceLock<Arc<Turn>> = OnceLock::new();
+        Ok(Some(Keychain {
+            word: word()?,
+            items: Arc::new(Mac),
+            turn: Arc::clone(TURN.get_or_init(Arc::default)),
+            patience: PATIENCE,
+        }))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = word;
+        note_no_keychain(log, Ok(()));
+        Ok(None)
+    }
 }
 
 fn at_home() -> Result<(), &'static str> {
@@ -242,6 +280,7 @@ impl fmt::Display for NoSafe {
 impl std::error::Error for NoSafe {}
 
 /// What the numbers of `SecBase.h` mean for the owner.
+#[cfg(any(target_os = "macos", test))]
 fn why(code: OSStatus) -> NoSafe {
     match code {
         // errSecUserCanceled, errSecAuthFailed
@@ -266,6 +305,7 @@ fn why(code: OSStatus) -> NoSafe {
 /// Mac can't be broken off, so it goes on waiting in a thread of its own after that. Whoever asked
 /// gets `Silent`. Until it ends, every other call gets `NotDone` at once. A key that it brings then
 /// is overwritten.
+#[cfg(any(target_os = "macos", test))]
 struct Keychain {
     /// Each name begins with it. So another data folder, which has another one, finds nothing.
     word: String,
@@ -275,12 +315,14 @@ struct Keychain {
 }
 
 /// One call at a time.
+#[cfg(any(target_os = "macos", test))]
 #[derive(Default)]
 struct Turn {
     line: Mutex<Line>,
     changed: Condvar,
 }
 
+#[cfg(any(target_os = "macos", test))]
 #[derive(Default)]
 struct Line {
     now: Now,
@@ -288,6 +330,7 @@ struct Line {
     waiting: usize,
 }
 
+#[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 enum Now {
     #[default]
@@ -298,8 +341,10 @@ enum Now {
 }
 
 /// Gives the turn back when it goes, also after a crash.
+#[cfg(any(target_os = "macos", test))]
 struct Done(Arc<Turn>);
 
+#[cfg(any(target_os = "macos", test))]
 impl Drop for Done {
     fn drop(&mut self) {
         lock(&self.0.line).now = Now::Free;
@@ -307,6 +352,7 @@ impl Drop for Done {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 impl Keychain {
     fn ask<T: Send + 'static>(
         &self,
@@ -363,6 +409,7 @@ impl Keychain {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 impl Safe for Keychain {
     fn get(&self, name: &str) -> Result<Option<Secret>, NoSafe> {
         self.ask(name, |items, name| items.get(name))
@@ -378,6 +425,7 @@ impl Safe for Keychain {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 impl fmt::Debug for Keychain {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("Keychain")
@@ -386,13 +434,16 @@ impl fmt::Debug for Keychain {
 
 /// The Mac's own calls. Each one can wait for the owner without an end. The copies of a key
 /// that the Mac makes on the way are out of our reach.
+#[cfg(target_os = "macos")]
 #[derive(Debug)]
 struct Mac;
 
+#[cfg(target_os = "macos")]
 fn item(name: &str) -> PasswordOptions {
     PasswordOptions::new_generic_password(SERVICE, name)
 }
 
+#[cfg(target_os = "macos")]
 impl Safe for Mac {
     fn get(&self, name: &str) -> Result<Option<Secret>, NoSafe> {
         match generic_password(item(name)) {
