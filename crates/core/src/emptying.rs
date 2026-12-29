@@ -1514,6 +1514,30 @@ fn keep_record(
             (&text, kind, id),
         )?;
     }
+    // A customer's request stays as long as its issue does, whatever else it names. One
+    // without an issue belongs to its project.
+    if kind == "customer needs" {
+        let has_issue = v["issue"]["id"].is_string();
+        let its_project_went = about("project", &v["project"]["id"]);
+        if about("issue", &v["issue"]["id"]) || its_project_went && !has_issue {
+            return Ok(false);
+        }
+        if its_project_went {
+            v["project"] = Value::Null;
+        }
+        if about("comment", &v["comment"]["id"]) {
+            v["comment"] = Value::Null;
+        }
+        if about("link", &v["attachment"]["id"]) {
+            // `body` was typed by hand. Without it the words came from the link.
+            if v["body"].as_str().is_none_or(|body| body.trim().is_empty()) {
+                return Ok(false);
+            }
+            v["attachment"] = Value::Null;
+            v["url"] = Value::Null;
+            v["content"] = v["body"].clone();
+        }
+    }
     conn.prepare_cached("DELETE FROM linear_refs WHERE kind=?1 AND id=?2")?
         .execute((kind, id))?;
     let mut add = conn.prepare_cached("INSERT INTO linear_refs VALUES(?1,?2,?3)")?;

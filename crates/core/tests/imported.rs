@@ -4580,7 +4580,7 @@ fn emptying_clears_cycle_and_nested_documents_project_labels_and_hanging_raw() {
     );
     assert_eq!(s.keep_raw(&owner_ctx(), &pl_page).unwrap(), 1);
 
-    // Emptying a single comment or link removes customer needs hanging off it.
+    // Emptying a single comment or link takes only what points there out of a customer's request.
     trash(&b, TrashKind::Comment, comment_id);
     trash(&b, TrashKind::Link, link_id);
     empty(
@@ -4590,12 +4590,15 @@ fn emptying_clears_cycle_and_nested_documents_project_labels_and_hanging_raw() {
             (TrashKind::Link, &link_id),
         ],
     );
-    assert!(
-        s.raw("customer needs").unwrap().is_empty(),
-        "customer needs stayed in linear_raw"
-    );
-    assert_eq!(s.keep_raw(&owner_ctx(), &need_comment).unwrap(), 1);
-    assert_eq!(s.keep_raw(&owner_ctx(), &need_link).unwrap(), 1);
+    let points = |key: &str| {
+        let needs = s.raw("customer needs").unwrap();
+        assert_eq!(needs.len(), 2, "a request that somebody typed went");
+        needs.iter().any(|(_, need)| need[key]["id"].is_string())
+    };
+    assert!(!points("comment") && !points("attachment"));
+    assert_eq!(s.keep_raw(&owner_ctx(), &need_comment).unwrap(), 0);
+    assert_eq!(s.keep_raw(&owner_ctx(), &need_link).unwrap(), 0);
+    assert!(!points("comment") && !points("attachment"));
 
     // Emptying the project drops its milestone and project relations pointing to that milestone.
     let project_id = s.view_issue(ID).unwrap().project.unwrap();
@@ -5470,4 +5473,81 @@ fn comments_on_the_text_of_a_milestone_go_with_its_project() {
         assert!(s.raw("comments").unwrap().is_empty());
         assert_eq!(s.keep_raw(&owner_ctx(), &comments).unwrap(), 1);
     }
+}
+
+#[test]
+fn a_customers_request_stays_as_long_as_its_issue() {
+    // What goes, whether somebody typed the request, and whether it stays.
+    for (what, body, stays) in [
+        ("project", json!("Typed"), true),
+        ("comment", json!("Typed"), true),
+        ("link", json!("Typed"), true),
+        ("link", json!(null), false),
+        ("link", json!(" "), false),
+        ("issue", json!("Typed"), false),
+    ] {
+        let b = Bench::empty();
+        let s = &b.store;
+        s.import(&owner_ctx(), with_project()).unwrap();
+        let v = s.view_issue(ID).unwrap();
+        let need = json!({"id":"n","issue":{"id":"i"},"project":{"id":"p"},"comment":{"id":"c"},
+            "attachment":{"id":"a"},"body":body,"content":"Words of the link","url":"https://example.org/link"});
+        let p = page("customer needs", vec![("n", need)]);
+        s.keep_raw(&owner_ctx(), &p).unwrap();
+        match what {
+            "project" => {
+                let project = v.project.unwrap();
+                set(&b, ID, Field::Project, json!(project), json!(null)).unwrap();
+                trash(&b, TrashKind::Project, project);
+                empty(&b, &[(TrashKind::Project, &project)]);
+            }
+            "comment" => {
+                trash(&b, TrashKind::Comment, v.comments[0].id);
+                empty(&b, &[(TrashKind::Comment, &v.comments[0].id)]);
+            }
+            "link" => {
+                let link = s.links(ID).unwrap()[0].id;
+                trash(&b, TrashKind::Link, link);
+                empty(&b, &[(TrashKind::Link, &link)]);
+            }
+            _ => {
+                trash(&b, TrashKind::Issue, ID);
+                empty(&b, &[(TrashKind::Issue, &ID)]);
+            }
+        }
+        // The same when Linear sends it once more.
+        for again in [false, true] {
+            if again {
+                let left = s.keep_raw(&owner_ctx(), &p).unwrap();
+                assert_eq!(left, usize::from(!stays), "{what} {body}");
+            }
+            let kept = s.raw("customer needs").unwrap();
+            assert_eq!(kept.len(), usize::from(stays), "{what} {body}");
+            let Some((_, need)) = kept.first() else {
+                continue;
+            };
+            assert_eq!(need["issue"]["id"], "i");
+            assert_eq!(need["project"].is_null(), what == "project");
+            assert_eq!(need["comment"].is_null(), what == "comment");
+            assert_eq!(need["attachment"].is_null(), what == "link");
+            assert_eq!(need["url"].is_null(), what == "link");
+            let content = if what == "link" {
+                "Typed"
+            } else {
+                "Words of the link"
+            };
+            assert_eq!(need["content"], content);
+        }
+    }
+    // Without an issue it belongs to its project.
+    let b = Bench::empty();
+    let s = &b.store;
+    s.import(&owner_ctx(), with_project()).unwrap();
+    let need = json!({"id":"n","issue":null,"project":{"id":"p"},"body":"Typed"});
+    let p = page("customer needs", vec![("n", need)]);
+    s.keep_raw(&owner_ctx(), &p).unwrap();
+    let project = s.view_issue(ID).unwrap().project.unwrap();
+    trash(&b, TrashKind::Project, project);
+    empty(&b, &[(TrashKind::Project, &project)]);
+    assert!(s.raw("customer needs").unwrap().is_empty());
 }
