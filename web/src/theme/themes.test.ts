@@ -38,7 +38,7 @@ const isWords = ({ needs }: Rule) => needs === 4.5
 
 test('no rule is gone, and none stands there twice', () => {
   const count = (which: (rule: Rule) => boolean) => rules.filter(which).length
-  expect(count((rule) => !isMixed(rule) && isWords(rule))).toBe(42)
+  expect(count((rule) => !isMixed(rule) && isWords(rule))).toBe(43)
   expect(count((rule) => !isMixed(rule) && !isWords(rule))).toBe(24)
   expect(count((rule) => isMixed(rule) && isWords(rule))).toBe(7)
   expect(count((rule) => isMixed(rule) && !isWords(rule))).toBe(18)

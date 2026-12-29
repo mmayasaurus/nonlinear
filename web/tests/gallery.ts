@@ -63,6 +63,9 @@ export async function openGallery(page: Page, look: Record<string, string> = {})
     `http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`,
   )
   await expect(page.getByRole('heading', { name: 'Gallery' })).toBeVisible()
+  // A page that doesn't wear the theme it is asked for would be the same one in each of them.
+  const { theme, mode = 'light' } = look
+  if (theme !== undefined && mode !== 'mac') await expect(page.locator('html')).toHaveAttribute('data-theme', `${theme}-${mode}`)
   await page.evaluate(() => document.fonts.ready)
   return said
 }
