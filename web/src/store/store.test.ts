@@ -5803,7 +5803,7 @@ test('whoever goes on typing is told too that nothing is saved: the time counts 
   expect(store.unshown()).toMatchObject([{ state: 'only_here', says: words.notTakenYet }])
 })
 
-test('what Undo brings back is a draft at once, and goes out with the last letters if the window closes', async () => {
+async function undoDescription() {
   const server = one()
   const store = await open(server)
   const said = putAwayIn(store)
@@ -5814,8 +5814,13 @@ test('what Undo brings back is a draft at once, and goes out with the last lette
   await until('the question', () => store.unsaved()[0]?.state === 'changed')
   store.unsaved()[0]?.answer('theirs', 'Theirs')
   await until('all of it to be saved', () => !store.hasUnsaved() && !server.drafts.has('draft.TST-1.description'))
-  // No row has a description, so the window has to ask what is there now. That doesn't come.
+  // No row has a description, so the window has to ask what is there now.
   said[0]?.undo()
+  return { server, store }
+}
+
+test('what Undo brings back is a draft at once, and goes out with the last letters if the window closes', async () => {
+  const { server, store } = await undoDescription()
   expect(store.drafts('TST-1').drafts['description']).toEqual({ from: 'Theirs', text: 'My long text' })
   expect(store.leave('begin')).toBe('saving')
   await until('the words on the server', () => draftOn(server, 'draft.TST-1.description') === 'My long text')
@@ -5824,6 +5829,19 @@ test('what Undo brings back is a draft at once, and goes out with the last lette
   held(server).answer({ id: 'TST-1', description: 'Changed again' })
   await until('the answer', () => store.drafts('TST-1').drafts['description']?.from === 'Changed again')
   expect(store.drafts('TST-1').drafts['description']?.text).toBe('My long text')
+})
+
+test('leaving the description saves what was typed after Undo while the answer was on its way', async () => {
+  const { server, store } = await undoDescription()
+  store.write('TST-1', 'description', 'My long text and more', 'Theirs')
+  held(server).answer({ id: 'TST-1', description: 'Changed again' })
+  await until('the answer', () => store.drafts('TST-1').drafts['description']?.from === 'Changed again')
+  const what = { issue: 'TST-1' }
+  const saved = store.saveField(what, 'description', 'typed')
+  expect(server.held.map(({ call }) => call.op)).toEqual([change('description', 'Changed again', 'My long text and more')])
+  held(server).answer([2])
+  await saved
+  expect(store.saveField(what, 'description', 'typed')).toBeUndefined()
 })
 
 test('Undo after a backup puts the words into the list at once, and asks nothing', async () => {
@@ -5893,6 +5911,29 @@ test('a page that is left and opened again in one breath gets its answer', async
   await until('the answer', () => store.answered(op).answer === 7)
 })
 
+test('a page opened again while its question is ending keeps the last answer until the next one', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: 'accounts' } as const
+  server.byHand.add('accounts')
+  const leave = store.watch(op, { parts: ['crew'] })
+  held(server).answer(1)
+  await until('the first answer', () => store.answered(op).answer === 1)
+  const again = store.askAgain(op)
+  expect(held(server).name).toBe('accounts')
+  leave()
+  // A change comes in while the old question is ending.
+  server.byHand.add('rows')
+  server.change('TST-1', { priority: 1 })
+  await until('the rows', () => server.held[0]?.name === 'rows')
+  store.watch(op, { parts: ['crew'] })
+  expect(store.answered(op).answer).toBe(1)
+  held(server).answer()
+  await again
+  held(server).answer(2)
+  await until('the next answer', () => store.answered(op).answer === 2)
+})
+
 test('many slow questions at once leave a connection for what somebody types, and each gets its turn', async () => {
   const server = one()
   const store = await open(server)
@@ -5912,6 +5953,28 @@ test('many slow questions at once leave a connection for what somebody types, an
   }
   expect(await Promise.all(called)).toEqual(Array.from({ length: 5 }, () => 'kept'))
   await until('all of them', () => folders.every((folder) => store.answered(op(folder)).answer === 1))
+})
+
+test('each watched question gets its full turn even when the one before it hangs', async () => {
+  const server = one()
+  const store = await open(server, { others: 100 })
+  const backups = { window: 'backups' } as const
+  const accounts = { window: 'accounts' } as const
+  server.byHand.add('backups').add('accounts')
+  vi.useFakeTimers()
+  store.watch(backups, { parts: ['backups'] })
+  store.watch(accounts, { parts: ['crew'] })
+  await vi.advanceTimersByTimeAsync(100)
+  expect(store.answered(backups).problem).toBe(words.noAnswerToThis)
+  expect(held(server).name).toBe('accounts')
+  // The first one wants to try again. The second still has time to answer.
+  await vi.advanceTimersByTimeAsync(99)
+  expect(store.answered(accounts).problem).toBeUndefined()
+  expect(held(server).name).toBe('accounts')
+  held(server).answer(7)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(store.answered(accounts).answer).toBe(7)
+  expect(held(server).name).toBe('backups')
 })
 
 test('whoever asks something slow once hears after the usual time, and not after the long one', async () => {
@@ -5961,7 +6024,7 @@ test('a slow question that ends only after the next connection has begun is aske
   expect(store.answered(op).problem).toBeUndefined()
 })
 
-test('whoever goes back to an earlier text while a later one waits to be saved keeps it in the field', async () => {
+async function twoTitlesOnTheirWay() {
   const server = new Listed([row('TST-1', { title: 'Old' })])
   const store = await open(server)
   const what = { issue: 'TST-1' }
@@ -5970,6 +6033,11 @@ test('whoever goes back to an earlier text while a later one waits to be saved k
   store.saveField(what, 'title', 'shown')?.catch(() => undefined)
   store.write('TST-1', 'title', 'B', 'Old')
   store.saveField(what, 'title', 'shown')?.catch(() => undefined)
+  return { server, store, what }
+}
+
+test('whoever goes back to an earlier text while a later one waits to be saved keeps it in the field', async () => {
+  const { server, store, what } = await twoTitlesOnTheirWay()
   // They change their mind, and haven't left the field yet.
   store.write('TST-1', 'title', 'A', 'Old')
   held(server).answer()
@@ -5983,6 +6051,20 @@ test('whoever goes back to an earlier text while a later one waits to be saved k
   await store.saveField(what, 'title', 'typed')
   expect(server.rows.get('TST-1')?.title).toBe('A')
   await until('the draft to go', () => store.drafts('TST-1').drafts['title'] === undefined)
+})
+
+test('after a reset and a refusal, leaving the field never sends the first title twice', async () => {
+  const { server, store, what } = await twoTitlesOnTheirWay()
+  // Escape puts the draft away. The field shows the second title, and they type the first again.
+  store.write('TST-1', 'title', null)
+  expect(store.row('TST-1')?.title).toBe('B')
+  store.write('TST-1', 'title', 'A', 'B')
+  held(server).answer()
+  await until('the second title', () => server.held.length === 1)
+  held(server).refuse(400, 'That title is too long.')
+  await until('the refusal', () => store.unsaved().some(({ state }) => state === 'refused'))
+  expect(store.saveField(what, 'title', 'typed')).toBeUndefined()
+  expect(server.names().filter((name) => name === 'edit')).toHaveLength(2)
 })
 
 test.each(['drafts_named', 'drafts'])('an older answer to %s never brings back what stood in a draft before another window wrote there', async (asks) => {

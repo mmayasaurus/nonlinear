@@ -858,8 +858,9 @@ export class Store {
       until.abort()
     }
     const isSlow = asksOthers(op)
-    // Whoever watches something slow ends it when they go (`ends`). Whoever asks once waits for it.
-    const timer = takesItsTime(op) ? undefined : setTimeout(giveUp, isSlow && ends ? this.#patience.others : this.#patience.answer)
+    const watched = isSlow && ends !== undefined
+    // A one-time call counts the wait too. A watched question gets its whole turn.
+    let timer = takesItsTime(op) || watched ? undefined : setTimeout(giveUp, this.#patience.answer)
     // `ends`: whoever asked doesn't want the answer after that.
     if (ends?.aborted === true) giveUp()
     ends?.addEventListener('abort', giveUp, { once: true })
@@ -870,6 +871,7 @@ export class Store {
         throw why
       })
     }
+    if (watched) timer = setTimeout(giveUp, this.#patience.others)
     // What an answer says about the ID of an issue is no older than its call. Only a move that
     // was sent before can have been answered long ago: then nobody knows how old it is.
     const asked = this.#moves.has(id) ? undefined : ++this.#moments
@@ -1224,7 +1226,7 @@ export class Store {
       this.#thereNow(what, field, shown).then(
         (now) => {
           const [key, draft] = [keyNow(), this.#draftNow(keyNow())]
-          if (line === this.#line && draft?.from === shown && now !== shown) this.#setDraft(key, { from: now, text: draft.text })
+          if (line === this.#line && draft?.from === shown && now !== shown) this.#changeFrom(key, { from: now, text: draft.text })
         },
         () => undefined,
       )
@@ -1279,11 +1281,13 @@ export class Store {
     const isPassed = this.#line.hasOnItsWay((op) => changesOf(op).some((one) =>
       one.change.field === field && one.change.to !== to && this.#calledNow(draftAbout(one.what)) === this.#calledNow(draftAbout(what))))
     if (draft?.text === to && !isPassed) this.#putAway(key)
-    else if (draft && (draft.from === from || draft.text === to)) {
-      const next = { from: to, text: draft.text }
-      if (this.#typedHere.has(key)) this.#typedHere.set(key, next)
-      this.#setDraft(key, next)
-    }
+    else if (draft && (draft.from === from || draft.text === to)) this.#changeFrom(key, { from: to, text: draft.text })
+  }
+
+  /** The starting text changed, but what was typed here is still ours to send on leaving. */
+  #changeFrom(key: string, draft: Draft) {
+    if (this.#typedHere.has(key)) this.#typedHere.set(key, draft)
+    this.#setDraft(key, draft)
   }
 
   // ---- An issue that has another ID by now ----
