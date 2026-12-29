@@ -457,6 +457,33 @@ test('words typed while saving an agent go on from what was saved, even after an
   await expect(page.getByRole('alertdialog')).toContainText('It was “Quiet work” when you began.')
 })
 
+test('a form that went with its page takes nobody back who has opened another one since', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'crew', { wait: '1' })
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const name = dialog(page).getByRole('textbox', { name: 'Name' })
+  const change = async (agent: string) => {
+    await press(page, `More about ${agent}`)
+    await page.getByRole('menuitem', { name: 'Change it' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(name).toHaveValue(agent)
+  }
+  await change('agent-a')
+  await until(page, () => expect(name).toBeFocused({ timeout: 100 }))
+  await page.clock.runFor(50)
+  // From here no picture comes, as on a Mac that is very busy. React Aria gives the focus back only
+  // with the next one, and that is for both forms at once then.
+  await page.evaluate(() => { window.location.hash = 'accounts' })
+  await expect(line(page, 'Codex')).toBeVisible()
+  await page.goBack()
+  await change('agent-b')
+  await page.keyboard.press('Escape')
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(page.locator('.pop')).toHaveCount(0)
+  await page.clock.runFor(100)
+  await expect(button(page, 'More about agent-b')).toBeFocused()
+})
+
 test('changing an agent asks only for what was changed here, and says so if somebody else was faster', async ({ page }) => {
   await page.clock.install()
   // A page that doesn't drop the last answer when its window closes or sends again. The form has to know by itself
