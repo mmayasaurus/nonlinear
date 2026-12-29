@@ -22,6 +22,7 @@ export interface KeptThing {
 /** The form that a draft is a part of. Nothing if it stands for itself. */
 function formOf({ about, name }: Kept): string | undefined {
   if (isIssue(about)) return undefined
+  if (about === 'welcome' && name === 'prefix') return 'team'
   if (name.startsWith('new project ')) return 'new project'
   if (name.startsWith('account ')) return 'account'
   const agent = agentOfDraft(name)
@@ -71,6 +72,9 @@ const ofIssue: [RegExp, string][] = [
 ]
 const fields: readonly string[] = ['title', 'description', 'area', 'touches', 'done_means', 'name', 'goal', 'agreement', 'strengths', 'text', 'body', 'family', 'account', 'shown_name'] satisfies Field[]
 
+/** What each step of the first start keeps, by the title of that step. */
+const ofStart: Readonly<Record<string, string>> = { team: 'Your first team', prefix: 'Your first team', folder: 'A second backup folder', agent: 'Your first agent' }
+
 /** What `draftAbout` of the store made a name of. */
 function whatOf(about: string): What | undefined {
   if (isIssue(about)) return { issue: about }
@@ -106,6 +110,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   const words = first?.text.trim() ?? ''
   if (about === 'owner') return { title: 'Your name', words, at: { screen: '/preferences/:page?' } }
+  if (about === 'welcome') return { title: ofStart[name] ?? 'Something about your first start', words: all(['team', 'prefix', 'folder', 'agent']), at: { screen: '/welcome' } }
   if (/^ask-\d+$/.test(about)) return { title: 'An answer to something that Nonlinear told you', words, at: { screen: '/waiting' } }
   const what = whatOf(about)
   if (!what) return { title: 'Something that you wrote', words }

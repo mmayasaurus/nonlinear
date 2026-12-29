@@ -13,9 +13,8 @@ import { typeName } from '../said/said.ts'
 import type { Change } from '../../wire/Change.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import type { LabelView } from '../../wire/LabelView.ts'
 import { useAsked } from '../issues/claim-question.tsx'
-import { onAndOff, pickedLabels } from '../issues/edits.ts'
+import { labelInFull, onAndOff, pickedLabels } from '../issues/edits.ts'
 import { Face, type People } from './pieces.tsx'
 import { isOnItsWay, sentFrom, type Choices, type Place, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
@@ -38,7 +37,6 @@ const NONE = ' none'
 const levels = { checks: 'The checks', agent: 'Another agent', owner: 'You' } as const
 const levelName = (level: string) => (Object.hasOwn(levels, level) ? levels[level as keyof typeof levels] : level)
 
-const inGroup = ({ group, name }: LabelView) => (group === null ? name : `${group} › ${name}`)
 
 /** A value as it was when its choices opened. An agent can change it while they are open, and
     then the change still says what the owner saw, so that the server can ask about it. Also if
@@ -62,7 +60,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
   const { statuses, labels, projects } = choices
   const status = statuses.find(({ name }) => name === issue.status)
   const shown = statuses.filter((one) => !one.hidden || one === status)
-  const own = labels.filter((label) => issue.labels.includes(inGroup(label))).map(({ id }) => id)
+  const own = labels.filter((label) => issue.labels.includes(labelInFull(label))).map(({ id }) => id)
   /** Before a status ends the claim of whoever has it, that is asked: as the list does it. */
   const ask = useAsked()
   const statusAt = useRef<HTMLDivElement>(null)

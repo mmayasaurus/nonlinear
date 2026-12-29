@@ -1,6 +1,5 @@
 import { Fragment, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
-import type { IconName } from '../../icons/icons.ts'
 import { Flag, flagKind, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { daysOver, Lasting, Overdue, useClock, When, when } from '../../parts/ago.tsx'
@@ -18,6 +17,7 @@ import type { PullMark } from '../../wire/PullMark.ts'
 import { counted } from '../said/said.ts'
 import { HeardAt } from './heard.tsx'
 import type { CrewLinks, PullSaid } from './types.ts'
+import { checkWords, commentWords } from './pull-words.ts'
 import { doingNow } from './words.ts'
 import './work-strip.css'
 
@@ -235,7 +235,7 @@ const states = {
 
 function Pull({ pull: { number, state }, href, said: { checks, comments = 0 } = {}, isOver }: { pull: PullMark; href: string; said: PullSaid | undefined; isOver: boolean }) {
   const { name, color } = states[state]
-  const says = [checks && checkWords(checks), comments > 0 && commentWords(comments)].filter((one) => one !== false && one !== undefined)
+  const says = [checks && checkWords(checks), commentWords(comments)].filter((one) => one !== undefined)
   // What is over takes one quiet line, unless something about it is still open.
   if (isOver && says.length === 0) {
     return (
@@ -261,23 +261,3 @@ function Pull({ pull: { number, state }, href, said: { checks, comments = 0 } = 
     </Leads>
   )
 }
-
-interface Says {
-  icon: IconName
-  words: string
-  loud?: Color
-}
-
-function checkWords({ passed, failed, running }: NonNullable<PullSaid['checks']>): Says | undefined {
-  const all = passed + failed + running
-  if (all === 0) return undefined
-  if (failed > 0) return { icon: 'close', words: `${String(failed)} of ${String(all)} checks failed`, loud: 'stuck' }
-  const still = running === 0 ? '' : `, ${String(running)} ${running === 1 ? 'is' : 'are'} running`
-  return { icon: 'check', words: `${String(passed)} of ${String(all)} checks passed${still}` }
-}
-
-const commentWords = (count: number): Says => ({
-  icon: 'comment',
-  words: `${String(count)} ${count === 1 ? 'comment' : 'comments'} to answer`,
-  loud: 'prog',
-})

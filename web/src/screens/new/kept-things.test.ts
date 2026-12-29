@@ -42,3 +42,11 @@ test('what belongs to something that is gone says so, and keeps its words', () =
     { title: 'The goal of a project', words: 'Soft', isGone: true }, { words: 'x', isGone: true }, { words: 'Older', isGone: true }, { title: 'Something that you wrote', words: 'Words' },
   ])
 })
+
+test('what was written in the first start says in which step, and leads back there', () => {
+  expect(keptThings([draft('welcome', 'prefix', 'WOO'), draft('welcome', 'team', 'Wool'), draft('welcome', 'agent', 'agent-x')]).map(({ id }) => id)).toEqual(['welcome team', 'welcome agent'])
+  const at = { screen: '/welcome' }
+  expect(said(draft('welcome', 'prefix', 'WOO'), draft('welcome', 'team', 'Wool'), draft('welcome', 'folder', '/Volumes/Old'), draft('welcome', 'agent', 'agent-x'))).toEqual([
+    { title: 'Your first team', words: 'Wool\nWOO', at }, { title: 'A second backup folder', words: '/Volumes/Old', at }, { title: 'Your first agent', words: 'agent-x', at },
+  ])
+})
