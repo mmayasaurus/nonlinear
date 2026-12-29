@@ -18,6 +18,38 @@ const away = (page: Page) => page.mouse.move(3, 3)
 const message = (page: Page, text: string | RegExp) => page.locator('.toast').filter({ hasText: text })
 
 test.describe('My issues', () => {
+  for (const late of [true, false]) {
+    const when = late ? 'while the answer is on its way' : 'after the message goes'
+    test(`⌘Z puts the flag back ${when}`, async ({ nonlinear, openWindow }) => {
+      const agent = await nonlinear.asAgent('agent-a')
+      // Three flags put "Take it off" in the list behind "+1".
+      const id = await file(agent.call, 'Dye the wool', { due_on: '2020-01-01' })
+      await agent.call({ ask: { issue: id, question: 'Which dye?', choices: [], pick: null, reason: null, meanwhile: null } })
+      await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'flagged', from: false, to: true }] }] })
+      const page = await openWindow({ path: '/mine', mayComplain: !late })
+      if (!late) {
+        await page.clock.install()
+        await page.reload()
+      }
+      const row = page.locator(`[data-issue="${id}"]`)
+      await row.getByRole('button', { name: /more, show all/ }).click()
+      const release = late ? await holdAnswer(page, '"field":"flagged"') : undefined
+      await button(page, 'Take it off').press('Enter')
+      await expect(row).toHaveCount(0)
+      await expect(page.locator('.pop')).toHaveCount(0)
+      if (!late) {
+        await expect(button(page, 'Undo')).toBeVisible()
+        await page.clock.runFor(13_000)
+        await expect(button(page, 'Undo')).toHaveCount(0)
+      }
+      await page.locator('main').focus()
+      await page.keyboard.press('Meta+z')
+      release?.()
+      await expect(row).toBeVisible()
+      await expect(message(page, 'Took back')).toBeVisible()
+    })
+  }
+
   test('what the owner owns, flagged and filed, each once, and an agent’s work shows by itself', async ({ nonlinear, openWindow }) => {
     const agent = await nonlinear.asAgent('agent-a')
     const own = await file(agent.call, 'Dye the wool')
@@ -652,6 +684,9 @@ test.describe('Waiting on you', () => {
     await button(page, 'Close it for now').click()
     await expect(page.getByText('Nothing waits for you')).toBeVisible()
     expect(await nonlinear.call('ask_list')).toEqual([])
+    await page.locator('main').focus()
+    await page.keyboard.press('Meta+z')
+    await expect(message(page, 'It wasn’t taken back.')).toContainText('You closed a notice last.')
   })
 
   test('a question is answered by a press and by keys, and the number goes down in every window', async ({ nonlinear, openWindow }) => {

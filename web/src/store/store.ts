@@ -1357,7 +1357,7 @@ export class Store {
       const saved = asDraft(this.#saidDraft(to))
       const took = this.#tookAlong.get(key)
       // Unless the ID of now has nothing, and nobody here did that: then this is the only copy.
-      if (took?.texts.has(draft.text) && (saved || took.isOver || this.#typing.has(to) || this.#line.newestOf(to))) {
+      if (took?.texts.has(draft.text) && ((saved ?? took.isOver) || this.#typing.has(to) || this.#line.newestOf(to))) {
         // Its words went along already, and somebody may have written on, or sent them.
         // The old one stays until the new one is safe, and that needn't wait for a pause.
         this.#saveDraft(to)

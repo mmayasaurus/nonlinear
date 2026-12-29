@@ -107,7 +107,6 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
   useScreenKeys(
     () => (document.activeElement?.matches('[data-issue]') === true ? 'list' : 'page'),
     (does) => {
-      if (does === 'undo') return undoing.undoLast()
       if (does !== 'up' && does !== 'down') return false
       // J and K go where the arrows go. The arrows themselves are the list's own.
       document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: does === 'up' ? 'ArrowUp' : 'ArrowDown', bubbles: true, cancelable: true }))

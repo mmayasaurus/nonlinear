@@ -71,7 +71,10 @@ function useFacts(project: number | null | undefined): Pages {
     // The names of the crew and of issues are in it too.
     const ends = (JSON.parse(begins) as (number | null)[]).map((before) => store.watch(asks(project, before), { parts: ['brain', 'asks', 'crew'] }))
     return () => {
-      for (const end of ends) end()
+      // Watch the next pages first, or the store can forget pages we still need.
+      queueMicrotask(() => {
+        for (const end of ends) end()
+      })
     }
   }, [store, project, begins])
   return seen

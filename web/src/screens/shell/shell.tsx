@@ -22,7 +22,7 @@ import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, teamOf, 
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
 import { NARROWEST, Sidebar, useSmallWindow, WIDEST } from './sidebar.tsx'
-import { UndoingProvider } from './undoing.tsx'
+import { UndoingProvider, useUndoing } from './undoing.tsx'
 import './shell.css'
 
 // The window around every screen: the bars, the sidebar, the screen that the address names,
@@ -39,7 +39,9 @@ export function Shell(props: ShellProps) {
   return (
     <Broke as="window" name="Nonlinear">
       <Router>
-        <Window {...props} />
+        <UndoingProvider>
+          <Window {...props} />
+        </UndoingProvider>
       </Router>
     </Broke>
   )
@@ -261,6 +263,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // ---- Keys ----
 
   const keys = useRef<ScreenKeys>(undefined)
+  const undoing = useUndoing()
   const [open, setOpen] = useState<string>()
   const newWindow = useCallback((to: string) => store.call({ window: { new_window: { address: to } } }), [store])
   useOwnKeys({ ...go, newWindow })
@@ -268,6 +271,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     () => keys.current?.where() ?? 'page',
     (does) => {
       if (keys.current?.act(does) === true) return true
+      // The message may have gone, or the change may still be on its way.
+      if (does === 'undo' && shown.to === 'screen' && !isOver && !isAlone) {
+        return undoing.undoLast(shown.at.issue)
+      }
       if (does === 'back' && isSettings && !isOver && !isAlone) {
         const active = document.activeElement
         if (active instanceof Element && main.current?.contains(active) === true && active.closest(WRITING) !== null) {
@@ -335,7 +342,6 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   return (
     <LinksProvider openLink={openLink} issue={issue}>
-      <UndoingProvider>
       <Around value={around}>
         <div className="window">
           <div className="unseen skip">
@@ -406,7 +412,6 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           )
         })}
       </Around>
-      </UndoingProvider>
       <NameChanged />
       <Toasts>
         <NotSaved />
