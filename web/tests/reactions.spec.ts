@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
-import { expectSent, openYours, others, sent, ZONE } from './yours.ts'
+import { expectKeysInIt, expectSent, openYours, others, sent, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE })
 
@@ -41,6 +41,7 @@ test('all others are found by a word, by keyboard alone', async ({ page }) => {
 test('Enter takes the first that was found, and a word that nothing has says so', async ({ page }) => {
   await openYours(page, 'issue')
   await add(page).click()
+  await expectKeysInIt(page)
   await page.keyboard.type('xyz')
   await expect(picks(page)).toContainText('Nothing has this name.')
   await page.keyboard.press('Enter')
