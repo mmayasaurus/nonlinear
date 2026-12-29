@@ -78,6 +78,13 @@ export function FolderScreens() {
       setText(IDEAS, ideasOut)
       change(IDEAS, { left_out: { by: 'outside', at: Date.now(), version: 4, pieces: out.texts.map((text) => ({ line: out.line, text, written_at: Date.now() - 4 * 60_000 })) } })
     },
+    // The server keeps its answers to itself, and gives them.
+    holds: () => {
+      store.hold(true)
+    },
+    answers: () => {
+      store.hold(false)
+    },
     'open-goes': () => {
       goes(open)
     },

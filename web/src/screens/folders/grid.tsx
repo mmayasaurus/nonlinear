@@ -2,7 +2,6 @@ import { use, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, ty
 import { Input } from 'react-aria-components/Input'
 import { Cell, Column, Row, Table, TableBody, TableHeader, TableStateContext } from 'react-aria-components/Table'
 import { TableLayout, Virtualizer } from 'react-aria-components/Virtualizer'
-import { isComposing } from '../../parts/composing.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { CellChange } from './made-of.ts'
@@ -228,7 +227,7 @@ function Writes({ label, begins, onText, onEnd }: WritesProps): ReactNode {
           return
         }
         event.stopPropagation()
-        if (isComposing(event)) return
+        // The Enter of an input method never gets here: web/src/parts/composing.ts.
         const back = event.shiftKey ? -1 : 1
         const goes = new Map<string, Goes>([['Enter', [back, 0]], ['Tab', [0, back]], ['Escape', [0, 0]]]).get(event.key)
         if (!goes) return
