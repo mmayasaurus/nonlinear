@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useStore } from '../../store/hooks.tsx'
 import { Refused } from '../../store/carrier.ts'
 import type { Store } from '../../store/store.ts'
@@ -13,6 +13,7 @@ import type { Going } from '../usage-and-files.ts'
 // order in which they came.
 
 interface OnItsWay {
+  /** The ID that it had when the file was chosen. It can go to another team meanwhile. */
   issue: string
   file: File
   now: Going
@@ -27,7 +28,8 @@ interface OnItsWay {
 let last = 0
 let all: readonly OnItsWay[] = []
 const listeners = new Set<() => void>()
-const busy = new Set<string>()
+/** The issues whose files are being sent right now, by the IDs that they had when that began. */
+let busy: readonly { issue: string }[] = []
 
 function set(next: readonly OnItsWay[]) {
   all = next
@@ -40,6 +42,11 @@ const subscribe = (tell: () => void) => {
   }
 }
 const list = () => all
+/** An issue can have another ID by now than when a file was chosen for it. */
+const isOf = (store: Pick<Store, 'calledNow'>, issue: string) => {
+  const now = store.calledNow(issue)
+  return (one: { issue: string }) => store.calledNow(one.issue) === now
+}
 const byKey = (key: string) => all.find((one) => one.now.key === key)
 const put = (key: string, more: Omit<Partial<OnItsWay>, 'now'>, state?: { state: Going['state'] } & Record<string, unknown>) => {
   set(all.map((one) => (one.now.key === key ? { ...one, ...more, now: state ? ({ key, name: one.now.name, size: one.now.size, ...state } as Going) : one.now } : one)))
@@ -50,7 +57,7 @@ export async function attachFile(store: Store, issue: string, file: File, how: {
   const { until, onProgress, onCall } = how
   const { sha } = await store.sendFile(file, { ...(until && { until }), ...(onProgress && { onProgress }) })
   until?.throwIfAborted()
-  const { key, answer } = store.send({ attach: { issue, name: file.name, sha } })
+  const { key, answer } = store.send({ attach: { issue: store.calledNow(issue), name: file.name, sha } })
   onCall?.(key)
   return answer
 }
@@ -100,18 +107,22 @@ function again(store: Store, key: string, version: number | null = null) {
 }
 
 function start(store: Store, issue: string) {
-  goOn(store, issue).catch(() => {
-    // Each file says by itself what became of it.
-    busy.delete(issue)
-  })
+  if (busy.some(isOf(store, issue))) return
+  const mine = { issue }
+  busy = [...busy, mine]
+  const isOver = () => {
+    busy = busy.filter((one) => one !== mine)
+  }
+  // Each file says by itself what became of it.
+  goOn(store, issue, isOver).catch(isOver)
 }
 
-/** Sends what waits for this issue, one after the other. */
-async function goOn(store: Store, issue: string) {
-  if (busy.has(issue)) return
-  busy.add(issue)
+/** Sends what waits for this issue, one after the other. `isOver` in the moment when nothing waits
+    any more: what comes after that begins anew. */
+async function goOn(store: Store, issue: string, isOver: () => void) {
   for (;;) {
-    const next = all.find((one) => one.issue === issue && one.now.state === 'next')
+    const isIts = isOf(store, issue)
+    const next = all.find((one) => isIts(one) && one.now.state === 'next')
     if (!next) break
     const { file, now: { key, size } } = next
     const stop = new AbortController()
@@ -139,7 +150,7 @@ async function goOn(store: Store, issue: string) {
       }
     }
   }
-  busy.delete(issue)
+  isOver()
 }
 
 type Attaching = Pick<FilesProps, 'going' | 'onAttach' | 'onStop' | 'onStopAll' | 'onAgain' | 'onTakeAway'>
@@ -147,12 +158,14 @@ type Attaching = Pick<FilesProps, 'going' | 'onAttach' | 'onStop' | 'onStopAll' 
 const isGoing = ({ now }: OnItsWay) => now.state === 'going' || now.state === 'next'
 
 /** What is on its way to an issue, or was. */
-export const goingOf = (issue: string): readonly Going[] => all.flatMap((one) => (one.issue === issue ? [one.now] : []))
+export const goingOf = (store: Pick<Store, 'calledNow'>, issue: string): readonly Going[] => all.filter(isOf(store, issue)).map(({ now }) => now)
 
 /** What can be done about the files of an issue. `files`: those that it has. */
 export function attaching(store: Store, issue: string, files: readonly FileView[]): Omit<Attaching, 'going'> {
+  /** Asked at the press: it can have moved since the page was drawn. */
+  const its = () => all.filter(isOf(store, issue))
   const stop = (which: (one: OnItsWay) => boolean) => {
-    for (const { now: { key }, stop: ends, call } of all.filter((one) => one.issue === issue && isGoing(one) && which(one))) {
+    for (const { now: { key }, stop: ends, call } of its().filter((one) => isGoing(one) && which(one))) {
       // Once the last call is sent, nothing stops it any more: it is on the issue then.
       if (call !== undefined) continue
       ends?.abort()
@@ -161,7 +174,7 @@ export function attaching(store: Store, issue: string, files: readonly FileView[
   }
   /** The version that a file of this name becomes, after those that are on their way. */
   const versionOf = (name: string, before: readonly File[] = []) => {
-    const waits = all.filter((one) => one.issue === issue && one.file.name === name && isGoing(one)).length + before.filter((one) => one.name === name).length
+    const waits = its().filter((one) => one.file.name === name && isGoing(one)).length + before.filter((one) => one.name === name).length
     const there = files.find((one) => one.name === name)?.versions[0]?.version ?? 0
     return there + waits > 0 ? there + waits + 1 : null
   }
@@ -171,7 +184,8 @@ export function attaching(store: Store, issue: string, files: readonly FileView[
         const one = { key: `file ${String(++last)}`, name: file.name, size: file.size }
         return { issue, file, now: file.size > MOST ? { ...one, state: 'too_big' } : { ...one, state: 'next', version: versionOf(file.name, chosen.slice(0, i)) } }
       })
-      set([...all.filter((one) => one.issue !== issue || staysWithNext(one.now)), ...come])
+      const goes = its().filter((one) => !staysWithNext(one.now))
+      set([...all.filter((one) => !goes.includes(one)), ...come])
       start(store, issue)
     },
     onStop: (key) => {
@@ -191,12 +205,15 @@ export function attaching(store: Store, issue: string, files: readonly FileView[
 export function useAttaching(issue: string, files: readonly FileView[]): Attaching {
   const store = useStore()
   const here = useSyncExternalStore(subscribe, list)
-  const going = useMemo(() => here.flatMap((one) => (one.issue === issue ? [one.now] : [])), [here, issue])
+  const going = useMemo(() => here.filter(isOf(store, issue)).map(({ now }) => now), [store, here, issue])
   // Its own line says what became of it.
-  useLayoutEffect(() => store.showsItself(({ first }) => all.some((one) => one.issue === issue && (one.call === first || one.beside?.key === first))), [store, issue])
-  // Whoever comes back later doesn't have to hear again what is over.
+  useLayoutEffect(() => store.showsItself(({ first }) => all.filter(isOf(store, issue)).some((one) => (one.call === first || one.beside?.key === first))), [store, issue])
+  // Whoever comes back later doesn't have to hear again what is over. The page of an issue goes on
+  // when that gets another ID, so it goes by the one that it began with.
+  const [first] = useState(issue)
   useEffect(() => () => {
-    set(all.filter((one) => one.issue !== issue || staysWithNext(one.now)))
-  }, [issue])
+    const isIts = isOf(store, first)
+    set(all.filter((one) => !isIts(one) || staysWithNext(one.now)))
+  }, [store, first])
   return { going, ...attaching(store, issue, files) }
 }

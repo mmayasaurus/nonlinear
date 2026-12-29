@@ -43,6 +43,23 @@ test.describe('the issue goes to another team', () => {
   /** What was typed is there once, under the ID of now. */
   const nothingIsLeft = (nonlinear: Nonlinear) => expect.poll(() => drafts(nonlinear)).toEqual([])
 
+  test('while a file is on its way: its line stays, and it is attached once, to the ID of now', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    const files = page.getByRole('region', { name: 'Files', exact: true })
+    const attaches = await hold(page, '"attach"')
+    await files.locator('input[type=file]').setInputFiles([{ name: 'one.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b') }, { name: 'two.csv', mimeType: 'text/csv', buffer: Buffer.from('c,d') }])
+    await attaches.isHeld()
+    await expect(files).toContainText('two.csv')
+    await move(nonlinear, id)
+    await expect.poll(() => pathOf(page)).toBe('/issue/WEB-1')
+    await expect(files).toContainText('one.csv')
+    await expect(files).toContainText('two.csv')
+    await expect(files).toContainText('0 of 2 attached')
+    attaches.go('on')
+    await expect.poll(async () => (await there(nonlinear, 'WEB-1')).attachments.map(({ name, versions }) => [name, versions.length]).sort()).toEqual([['one.csv', 1], ['two.csv', 1]])
+    await expect(files).toContainText('2 of 2 attached')
+  })
+
   test('while the title is typed', async ({ nonlinear, openWindow }) => {
     const its = await opened(nonlinear, openWindow)
     await button(its.page, 'Dye the wool').click()
