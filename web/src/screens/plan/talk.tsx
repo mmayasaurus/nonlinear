@@ -13,7 +13,7 @@ import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
-import { inSmallWindow, sayNoFolder, taken } from '../files/drop.tsx'
+import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import {
   Fine, isBusy, issueFrom, modelOf, More, NOT_KEPT, OtherModel, paidSays, plainSetting, plainWords, Said, settingOfDraft, Trouble, Tune, useFollowing, useTuner, useWish, whyHeld, whyNoSending, WORDS, Write,
   type ChatProps, type ChatWriting, type GoingAlong,
@@ -149,8 +149,7 @@ function One({ lead, face, project, chat: { page, models, accounts, more = {}, m
         // What hangs on this chat, as a small window does, isn't the chat.
         if (inSmallWindow(event.target)) return
         const { files: dropped, folders } = taken(event.dataTransfer)
-        if (folders > 0) sayNoFolder()
-        if (off === undefined && dropped.length > 0) does.onAddFiles(dropped)
+        if (mayAttach(dropped, folders, off)) does.onAddFiles(dropped)
       }}
     >
       <header className={place.is === 'plan' ? 'lead-head lead-head-plan' : 'lead-head'}>

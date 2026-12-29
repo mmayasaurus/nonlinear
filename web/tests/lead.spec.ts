@@ -1770,6 +1770,21 @@ test('a plan that needs no address says so, and offers no empty list', async ({ 
   await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveCount(0)
 })
 
+test('a file that is let go over the panel goes along, and while Nonlinear is away it says why it doesn’t', async ({ page }) => {
+  const letGo = () => page.evaluate(() => {
+    const data = new DataTransfer()
+    data.items.add(new File(['x'], 'plan.txt', { type: 'text/plain' }))
+    document.querySelector('.lead-talk')?.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }))
+  })
+  await open(page, 'issue')
+  await letGo()
+  await expect(panel(page).getByRole('list', { name: 'Goes along' })).toContainText('plan.txt')
+  await open(page, 'issue', { off: '1' })
+  await letGo()
+  await expect(page.getByText('The file wasn’t added')).toHaveCount(1)
+  await expect(panel(page).getByRole('list', { name: 'Goes along' })).toHaveCount(0)
+})
+
 // ---------------------------------------------------------------- A project that nobody leads
 
 const who = (page: Page) => page.getByRole('dialog', { name: 'Who leads Claims and status?' })
