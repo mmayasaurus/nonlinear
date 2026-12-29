@@ -2,8 +2,6 @@ import { useLayoutEffect, useRef } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock, when } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
-import { restKeys } from '../../parts/hanging.ts'
-import { restPresses } from '../../parts/press.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { LeadSaving } from './changed.tsx'
@@ -34,18 +32,20 @@ export interface RunButtonsProps {
   onStop: () => void
 }
 
+/** So long, in milliseconds, a press can be the second half of the one before. */
+const A_MOMENT = 400
+
 /** "Pause" and "Stop everything". They stand in the same place, whatever else shows. While
     nothing starts, "Pause" is "Go on…". */
 export function RunButtons({ goal: { state, stopped }, pieces, saving, off, onPause, onGoOn, onStop }: RunButtonsProps) {
   const isHeld = state === 'paused' || state === 'stopped'
-  const was = useRef(isHeld)
+  // "Pause" means the opposite then, and the second half of a double press isn't for that. Only that
+  // button rests, and not all keys: "Stop everything" beside it counts at any moment, once.
+  const turned = useRef({ state, at: -Infinity })
   useLayoutEffect(() => {
-    if (was.current === isHeld) return
-    was.current = isHeld
-    // The same button means the opposite now. The second half of a double press isn't for that.
-    restPresses()
-    restKeys()
+    if (turned.current.state !== state) turned.current = { state, at: performance.now() }
   })
+  const isTooSoon = () => performance.now() - turned.current.at < A_MOMENT
   // A run may not be ended yet, and whoever was only asked may still work. Both can be asked again.
   const hasStopped = state === 'stopped' && !pieces.some(isStillAtWork) && (stopped?.not_ours.every((one) => one.has_stopped) ?? true)
   const isOver = state === 'finished' ? 'Nobody works on it any more' : undefined
@@ -56,11 +56,15 @@ export function RunButtons({ goal: { state, stopped }, pieces, saving, off, onPa
         look={isHeld ? 'primary' : 'secondary'}
         isPending={saving[isHeld ? GO_ON : PAUSE]?.isSaving ?? false}
         off={off ?? isOver}
-        onPress={isHeld ? onGoOn : onPause}
+        onPress={() => {
+          if (isTooSoon()) return
+          if (isHeld) onGoOn()
+          else onPause()
+        }}
       >
         {isHeld ? 'Go on…' : 'Pause'}
       </Button>
-      <Button icon={<Stop />} isPending={saving[STOP]?.isSaving ?? false} off={off ?? isOver ?? (hasStopped ? 'Everything is stopped already' : undefined)} onPress={onStop}>Stop everything</Button>
+      <Button icon={<Stop />} isPending={saving[STOP]?.isSaving ?? false} off={off ?? isOver ?? (hasStopped ? 'Everything is stopped already' : undefined)} onPress={() => { if (state !== 'stopped' || !isTooSoon()) onStop() }}>Stop everything</Button>
     </>
   )
 }

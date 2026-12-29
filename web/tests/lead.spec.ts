@@ -850,6 +850,19 @@ test('“Pause” can be refused. After a yes it is “Go on…”, which a doub
   await expect(page.getByText(/^You paused this at 3:4\d PM\.$/)).toBeVisible()
 })
 
+test('“Stop everything” acts at one press, also right after “Pause”', async ({ page }) => {
+  await open(page, 'run', { wait: '1' }, true)
+  await press(page, 'Pause')
+  await standStill(page)
+  await answer(page)
+  await expect(button(page, 'Go on…')).toBeFocused()
+  // No time goes by between the two.
+  await page.keyboard.press('Tab')
+  await expect(button(page, 'Stop everything')).toBeFocused()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual(['pause', 'stop everything'])
+})
+
 test('while it is paused it says who finishes, who rests and what waits', async ({ page }) => {
   await open(page, 'paused')
   await expect(page.getByText('You paused this at 3:20 PM. Whoever works now finishes their step. Nothing new starts, and nothing is merged.')).toBeVisible()
