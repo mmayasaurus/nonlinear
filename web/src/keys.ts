@@ -71,21 +71,6 @@ const all = [
     ],
   },
   {
-    title: 'In Triage',
-    side: 'left',
-    lines: [
-      {
-        words: 'Take, decline, duplicate, put away',
-        does: [
-          { id: 'take', area: 'triage', keys: ['1'] },
-          { id: 'decline', area: 'triage', keys: ['2'] },
-          { id: 'duplicate', area: 'triage', keys: ['3'] },
-          { id: 'put-away', area: 'triage', keys: ['H'] },
-        ],
-      },
-    ],
-  },
-  {
     title: 'In a list and on the board',
     side: 'right',
     lines: [
@@ -120,6 +105,21 @@ const all = [
       { words: 'Label', does: [{ id: 'label', area: 'issue', keys: ['L'] }] },
       { words: 'Owner', does: [{ id: 'owner', area: 'issue', keys: ['A'] }] },
       { words: 'Send, or create', does: [{ id: 'send', area: 'issue', keys: ['⌘Enter'], typing: true }] },
+    ],
+  },
+  {
+    title: 'In Triage',
+    side: 'right',
+    lines: [
+      {
+        words: 'Take, decline, duplicate, put away',
+        does: [
+          { id: 'take', area: 'triage', keys: ['1'] },
+          { id: 'decline', area: 'triage', keys: ['2'] },
+          { id: 'duplicate', area: 'triage', keys: ['3'] },
+          { id: 'put-away', area: 'triage', keys: ['H'] },
+        ],
+      },
     ],
   },
 ] as const satisfies readonly Group<string>[]

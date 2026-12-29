@@ -179,10 +179,10 @@ test('for something that comes back, only a day after today can be picked, typed
     await expect(page.locator('.day-odd')).toContainText('That isn’t after today.')
     await expect(page.getByRole('dialog')).toBeVisible()
   }
-  await line(page).fill('monday')
+  await line(page).fill('tuesday')
   await keys(page, 'Enter')
-  await expect(part(page).getByRole('button', { name: '2026-12-28' })).toBeFocused()
-  await open(page, '2026-12-28')
+  await expect(part(page).getByRole('button', { name: '2026-12-29' })).toBeFocused()
+  await open(page, '2026-12-29')
   await keys(page, 'u', 'Enter')
   await expect(part(page).getByRole('button', { name: 'It comes back' })).toBeFocused()
 })
