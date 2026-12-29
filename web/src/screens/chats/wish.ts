@@ -17,7 +17,8 @@ export interface ChatChange {
 
 /** How a change of one kind of thing works. */
 interface Kind<T, C extends object> {
-  isSame: (one: T, other: T) => boolean
+  /** Only what this change named. Another window can change the rest meanwhile. */
+  waits: (has: T, had: T, change: C) => boolean
   /** What there is with this change. */
   after: (has: T, change: C) => T
   /** Both, one after the other. */
@@ -33,7 +34,13 @@ export const isSameTuning = (one: Tuning, other: Tuning) => Object.keys({ ...one
 
 /** The settings of a chat, and with them its instructions. */
 export const settings: Kind<ChatSet, ChatChange> = {
-  isSame: (one, other) => one.instructions === other.instructions && isSameTuning(one.tuning, other.tuning),
+  waits: (has, had, change) => {
+    // The fields can arrive one at a time. A third value means somebody changed it again.
+    const fields = Object.entries(change.tuning).map(([name, value]) => [has.tuning[name], had.tuning[name], value ?? undefined])
+    if (change.instructions !== undefined) fields.push([has.instructions, had.instructions, change.instructions])
+    const missing = fields.filter(([now, , wanted]) => now !== wanted)
+    return missing.length > 0 && missing.every(([now, before]) => now === before)
+  },
   after: (has, change) => ({ tuning: changed(has.tuning, change.tuning), instructions: change.instructions ?? has.instructions }),
   both: (first, then) => ({ ...first, ...then, tuning: { ...first.tuning, ...then.tuning } }),
 }
@@ -68,7 +75,7 @@ export function useWish<T, C extends object>(kind: Kind<T, C>, has: T, of: strin
   }
   const isSaving = saving?.isSaving ?? false
   const { taken, sent, next } = wish
-  if (taken && (!kind.isSame(has, taken.had) || kind.isSame(kind.after(has, taken.it), has))) setWish({ sent, next })
+  if (taken && !kind.waits(has, taken.had, taken.it)) setWish({ sent, next })
   else if (sent && !isSaving) {
     // A no, or somebody let go of it in the list of what isn't saved. Then no answer ever comes.
     if (saving?.refused !== undefined) setNo({ says: saving.refused, about: sent.it })
@@ -91,6 +98,13 @@ export function useWish<T, C extends object>(kind: Kind<T, C>, has: T, of: strin
     // Right after this turn, and also if the chat is gone by then: what was set is sent.
     if (isWaiting) queueMicrotask(goOut)
   }, [isWaiting])
+
+  // With the chat gone there is no next draw to send what was waiting. The store keeps
+  // changes of this chat in order. A change already due goes by the microtask above.
+  const leave = useEffectEvent(() => {
+    if (next !== undefined && !isWaiting) send(next, () => undefined)
+  })
+  useEffect(() => () => { leave() }, [])
 
   const open = [taken?.it, sent?.it, next].filter((one) => one !== undefined)
   return {

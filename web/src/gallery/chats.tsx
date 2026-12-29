@@ -32,7 +32,7 @@ function did(what: string, given?: unknown) {
   there.did = [...(there.did ?? []), given === undefined ? what : [what, given]]
 }
 
-interface Answers { yes: () => void; no: (why: string) => void; letGo?: () => void }
+interface Answers { key?: string; yes: () => void; no: (why: string) => void; letGo?: () => void }
 const waiting: Answers[] = []
 /** A server that isn't there. It says yes at once. With `&wait=1` it says nothing until it is told
     to: `gallery-answer` without words is a yes, and with words those are its no. `gallery-answer-last`
@@ -49,7 +49,12 @@ window.addEventListener('gallery-answer', (event) => {
   else one?.no(no)
 })
 
-window.addEventListener('gallery-answer-last', () => { waiting.pop()?.yes() })
+window.addEventListener('gallery-answer-last', () => {
+  const key = waiting.at(-1)?.key
+  // Even when the last call answers first, it can't pass an earlier one of the same thing.
+  const at = key === undefined ? -1 : waiting.findIndex((one) => one.key === key)
+  waiting.splice(at, 1)[0]?.yes()
+})
 window.addEventListener('gallery-let-go', () => { waiting.shift()?.letGo?.() })
 
 /** With `&late=1` the yes comes first, and the chat as it is then only a moment later. */
@@ -173,28 +178,24 @@ function All({ place }: { place: string }) {
     return () => { listening.abort() }
   }, [])
 
-  /** What waits for its answer: `useSend` of the store does nothing with a second one either. */
-  const onItsWay = useRef(new Set<string>())
+  /** A form uses `useSend`, but settings and models go straight to the store's line. */
   const sendsIn = (window: 'saving' | 'second', id: number, place: ChatPlaceOfNo, then: () => void) => {
     const key = `${window} ${String(id)} ${place}`
-    if (onItsWay.current.has(key)) return
-    onItsWay.current.add(key)
+    const waits = () => waiting.some((one) => one.key === key)
+    if (place !== 'tune' && place !== 'model' && waits()) return
     const tell = (now: Sending) => { change(id, (it) => ({ ...it, [window]: { ...it[window], [place]: now } })) }
     tell({ isSaving: true, refused: undefined })
     ask({
+      key,
       yes: () => {
-        // As in the store: what comes after a yes comes before the next one can go out.
         then()
-        onItsWay.current.delete(key)
-        tell(quiet)
+        if (!waits()) tell(quiet)
       },
       no: (refused) => {
-        onItsWay.current.delete(key)
-        tell({ isSaving: false, refused })
+        if (!waits()) tell({ isSaving: false, refused })
       },
       letGo: () => {
-        onItsWay.current.delete(key)
-        tell(quiet)
+        if (!waits()) tell(quiet)
       },
     })
   }

@@ -239,6 +239,9 @@ test('Enter sends the words, Shift and Enter makes a line, and the draft goes on
   await page.keyboard.type('One')
   await page.keyboard.press('Shift+Enter')
   await page.keyboard.type('Two')
+  await field(page).dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+  await field(page).dispatchEvent('keydown', { key: 'Enter', keyCode: 229 })
+  expect(await did(page)).toEqual([])
   await page.keyboard.press('Enter')
   await expect(field(page)).toHaveValue('One\nTwo')
   // A second Enter is no second message.
@@ -1194,6 +1197,20 @@ test('of two models picked one after the other the last one counts', async ({ pa
   await answer(page)
   await expect(button(page, /^Model: Gemma 27B/)).toBeVisible()
   expect(await did(page)).toHaveLength(2)
+})
+
+test('a second model follows the first even after leaving the chat', async ({ page }) => {
+  await open(page, 'chats/code', { wait: '1' })
+  await goOnWith(page, 'Astra')
+  await goOnWith(page, 'Gemma')
+  await button(page, 'New chat').focus()
+  await page.evaluate(() => { window.location.hash = 'chats/runs' })
+  await expect(chat(page, 'How a claim runs out')).toBeVisible()
+  await answer(page)
+  await expect.poll(() => did(page)).toEqual([['model', 5], ['model', 6]])
+  await answer(page)
+  await page.evaluate(() => { window.location.hash = 'chats/code' })
+  await expect(button(page, /^Model: Gemma 27B/)).toBeVisible()
 })
 
 test('the model that a chat had can be picked again while another one is on its way', async ({ page }) => {

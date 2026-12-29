@@ -38,6 +38,22 @@ async function open(server: Carrier, patience: Partial<Patience> = {}) {
 
 const one = () => new Listed([row('TST-1'), row('TST-2')])
 
+test('settings and models of one chat reach the server in order, even after leaving the chat', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('chats')
+  const tune = (effort: string) => ({ window: { chats: { tune: { chat: 1, tuning: { effort }, instructions: null } } } })
+  const model = (id: number) => ({ window: { chats: { model: { chat: 1, model: id } } } })
+  const changes = [tune('high'), tune('low'), model(2), model(3)]
+  const saved = changes.map((op) => store.send(op).answer)
+  for (const op of changes) {
+    await until('a change of the chat', () => server.held.length > 0)
+    expect(server.held.map(({ call }) => call.op)).toEqual([op])
+    held(server).answer(null)
+  }
+  await Promise.all(saved)
+})
+
 /** One window's own way to the server. It can be cut for this window alone, and its stream can
     be held up, as when the news of a change is still on its way to it. */
 function wayOf(server: Listed) {

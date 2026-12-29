@@ -7,9 +7,9 @@ const NEAR = 32
     at the end, and stays where it is once they look at something further up. What comes in at
     the top moves nothing either.
 
-    `first`: the oldest message that is there. `sent`: the newest one of the owner's. Whoever has
+    `first` and `last`: the messages at the ends. `sent`: the newest one of the owner's. Whoever has
     just written something is at the end again. */
-export function useFollowing(first: number | undefined, sent: number | undefined) {
+export function useFollowing(first: number | undefined, lastId: number | undefined, sent: number | undefined) {
   const box = useRef<HTMLDivElement>(null)
   const isAtEnd = useRef(true)
   /** Where it was scrolled to last, by a hand or from here, and how high all of it was then. */
@@ -51,19 +51,19 @@ export function useFollowing(first: number | undefined, sent: number | undefined
     }
   }, [])
 
-  const was = useRef({ first, sent })
+  const was = useRef({ first, lastId })
   useLayoutEffect(() => {
     const at = box.current
     const before = was.current
-    was.current = { first, sent }
+    was.current = { first, lastId }
     if (!at) return
-    if (before.sent !== sent) {
+    if (sent !== undefined && (before.lastId === undefined || sent > before.lastId)) {
       isAtEnd.current = true
       goTo(at, at.scrollHeight)
     } else if (before.first !== first) {
       look(at)
       if (!isAtEnd.current) goTo(at, at.scrollTop + at.scrollHeight - last.current.height)
     }
-  }, [first, sent])
+  }, [first, lastId, sent])
   return box
 }

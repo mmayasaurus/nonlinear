@@ -7,6 +7,7 @@ import { Icon } from '../../icons/icon.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
+import { isComposing } from '../../parts/composing.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
@@ -237,7 +238,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
       }}
       onKeyDownCapture={(event) => {
         // What hangs on something in here, such as a list of choices, has keys of its own.
-        if (!event.currentTarget.contains(event.target as Node)) return
+        if (!event.currentTarget.contains(event.target as Node) || isComposing(event)) return
         virtual.onKeyDownCapture(event)
         const { key, shiftKey, target } = event
         const isAtLines = target instanceof HTMLInputElement ? target.type === 'search' : isWholeList(target) || (target instanceof Element && target.closest('[role=option]') !== null)

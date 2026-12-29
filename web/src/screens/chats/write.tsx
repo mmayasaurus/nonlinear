@@ -3,6 +3,7 @@ import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { InputContext } from 'react-aria-components/Input'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { isComposing } from '../../parts/composing.ts'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useNextLine } from '../../parts/lines.ts'
@@ -103,7 +104,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
       <div
         onKeyDown={(event) => {
           // Shift and Enter make a new line, as everywhere where one talks.
-          if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.target !== field.current) return
+          if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.target !== field.current || isComposing(event)) return
           event.preventDefault()
           send()
         }}

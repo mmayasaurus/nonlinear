@@ -392,6 +392,23 @@ test('a setting that was let go goes back, and the next one is sent', async ({ p
   await expect(slider(page, 'Effort')).toHaveAttribute('aria-valuetext', 'Medium')
 })
 
+test('the last step of a slider counts even after leaving the chat', async ({ page }) => {
+  await open(page, 'chats/second', { wait: '1' })
+  await press(page, /^Model: GPT/)
+  await slider(page, 'Effort').focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Escape')
+  await button(page, 'New chat').focus()
+  await page.evaluate(() => { window.location.hash = 'chats/runs' })
+  await expect.poll(() => did(page)).toEqual([tuned({ effort: 'high' }), tuned({ effort: 'medium' })])
+  await answer(page)
+  await answer(page)
+  await page.evaluate(() => { window.location.hash = 'chats/second' })
+  await press(page, /^Model: GPT/)
+  await expect(slider(page, 'Effort')).toHaveAttribute('aria-valuetext', 'Medium')
+})
+
 test('what was set after one that was let go still goes out', async ({ page }) => {
   await open(page, 'chats/second', { wait: '1' })
   await press(page, /^Model: GPT/)

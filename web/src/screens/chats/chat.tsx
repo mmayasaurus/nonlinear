@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { IconButton } from '../../parts/button.tsx'
+import { isComposing } from '../../parts/composing.ts'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
@@ -34,7 +35,7 @@ import './chat.css'
 
 /** Of several models the last one counts. */
 const aModel = {
-  isSame: (one: ModelView | undefined, other: ModelView | undefined) => one?.id === other?.id,
+  waits: (has: ModelView | undefined, had: ModelView | undefined, to: ModelView) => has?.id === had?.id && has?.id !== to.id,
   after: (_: ModelView | undefined, to: ModelView): ModelView | undefined => to,
   both: (_: ModelView, last: ModelView) => last,
 }
@@ -56,7 +57,8 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   /** Esc ended the naming, and with it this no of the server. */
   const [endedNo, setEndedNo] = useState<string>()
   const renameNo = saving.rename?.refused === endedNo ? undefined : saving.rename?.refused
-  const box = useFollowing(said[0]?.id, said.findLast(({ by }) => by === 'owner')?.id)
+  const last = said.at(-1)
+  const box = useFollowing(said[0]?.id, last?.id, said.findLast(({ by }) => by === 'owner')?.id)
   // To the trash, for example: then the page has the focus.
   const section = useGoesAway<HTMLElement>(undefined, () => saving.trash?.isSaving ?? false)
   const menu = useRef<HTMLButtonElement>(null)
@@ -65,7 +67,6 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const naming = useAfterMenu(() => { setNaming(true) }, (letters) => { writing.write(NAME, begun.current + letters) }, menu)
   const place = 'mac' in chat.place || about?.runs ? placeName(chat.place, accounts, about?.runs) : undefined
   const isAway = about?.runs?.is === 'on_computer' && about.runs.away !== undefined
-  const last = said.at(-1)
   const words = textOf(writing, WORDS)
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
   const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
@@ -413,6 +414,7 @@ function Name({ name, writing, isSaving, refused, off, returnTo, onRename, onDon
         }}
         onBlur={() => { save(false) }}
         onKeyDown={(event) => {
+          if (isComposing(event)) return
           if (event.key === 'Enter') {
             event.preventDefault()
             save(true)

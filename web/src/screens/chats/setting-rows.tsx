@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
+import { isComposing } from '../../parts/composing.ts'
 import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
@@ -303,6 +304,7 @@ function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<
           }}
           onBlur={take}
           onKeyDown={(event) => {
+            if (isComposing(event)) return
             if (event.key === 'Escape') {
               // The first one says the limits. The next one lets go of what was typed.
               if (trouble === undefined || isTold) {
@@ -367,6 +369,7 @@ function WordsRow({ setting, tuning, onChange, lines }: Of<'words'> & Pick<RowPr
             take(false)
           }}
           onKeyDown={(event) => {
+            if (isComposing(event)) return
             if (event.key === 'Enter') {
               event.preventDefault()
               take(true)
