@@ -4,6 +4,7 @@ import { Button } from '../parts/button.tsx'
 import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { PageHead } from '../parts/page-head.tsx'
+import { useThrowAway } from '../parts/thrown-away.ts'
 import { toast, Toasts } from '../parts/toast.tsx'
 import type { ChatDoes, GoingAlong } from '../screens/chats/props.ts'
 import { changed as withTuning } from '../screens/chats/wish.ts'
@@ -40,6 +41,8 @@ import './lead.css'
 
 const asked = new URLSearchParams(window.location.search)
 const say = (text: string) => { toast({ text }) }
+/** What the owner calls it: `&unnamed=1` has no name, and `&lead=…` another one. */
+const NAMED = asked.has('unnamed') ? null : (asked.get('lead') ?? LEAD)
 const NOT_NOW = 'Not while Nonlinear doesn’t answer'
 
 /** What the tests do to what is there, as somebody else would: `window.lead`. */
@@ -60,6 +63,8 @@ export interface Others {
   failed: (by: (now: FailedView | null) => FailedView | null) => void
   main: (by: (now: MainFailsView | null) => MainFailsView | null) => void
   shown: (by: (now: PlanShown) => PlanShown) => void
+  /** Lets go of a no, by its place: only for a goal that is being written. */
+  forget: (place: string) => void
   /** Who is in the crew, on the pages with a question. */
   crew: (by: (now: CrewView[]) => CrewView[]) => void
 }
@@ -180,14 +185,14 @@ export function useLead(sample: LeadSample, first: Readonly<Record<string, strin
     onUsual: nothing('usual'),
     onMoney: nothing('money'),
     onOtherModel: (model, then) => { did('model', model.name); server.send('model', () => { then(); setPage((now) => ({ ...now, tuning: {}, chat: { ...now.chat, model: model.name, place: model.place } })) }) },
-    onAskToo: nothing('ask too'),
+    onAskToo: (model, given, then) => { did('ask too', model.name, given?.words); server.send('ask_too', then) },
     onMakeIssue: (issue) => { did('issue', issue); say('This would open a new issue') },
     onTrash: nothing('trash'),
     onSignIn: nothing('sign in'),
   }
   const chat: LeadChat = { page, models, accounts, more, writing, files, saving: server.saving, does, off }
   const talk: Omit<TalkProps, 'place'> = {
-    lead: leadName({ shown_name: asked.has('unnamed') ? null : LEAD }),
+    lead: leadName({ shown_name: NAMED }),
     face: FACE,
     project: PROJECT,
     chat,
@@ -203,7 +208,7 @@ export function useLead(sample: LeadSample, first: Readonly<Record<string, strin
     changed,
     onKeep: () => { did('keep'); setChanged(undefined) },
     onTakeOffer: (id, then) => { did('take', id); server.send(`take ${String(id)}`, () => { then(); offer(id, 'taken') }) },
-    onLeaveOffer: (id, then) => { did('leave', id); server.send(`leave ${String(id)}`, () => { then(); offer(id, 'left') }) },
+    onLeaveOffer: (id, then) => { did('leave', id); server.send(`leave ${String(id)}`, () => { then(); if (!asked.has('stays')) offer(id, 'left') }) },
     onAnswer: (id, answer, then) => {
       did('answer', id, answer)
       server.send(`answer ${String(id)}`, () => {
@@ -341,8 +346,10 @@ function NotesPage() {
 function GoalPage() {
   const { talk, server, off } = useLead(leadSamples.goal)
   const writing = useMadeUpDrafts()
+  const drop = useThrowAway({ drafts: writing.drafts, throwAway: writing.throwAway, write: writing.begin })
   const [goal, setGoal] = useState(firstGoal)
   useOthers('goal', setGoal)
+  useOthers('forget', server.forget)
   const next = useRef(100)
   /** As `useField` of the store. */
   const field: UseGoalField = (name, shown) => {
@@ -372,9 +379,9 @@ function GoalPage() {
   return (
     <>
       <Head page="plan" />
-      <PlanFrame writing={writing} goal={goal} talk={<Talk {...talk} place={planPlace} />}>
+      <PlanFrame {...{ writing, goal, drop }} talk={<Talk {...talk} place={planPlace} />}>
         <GoalNew
-          {...{ goal, writing, off, onTalk }}
+          {...{ goal, writing, drop, off, onTalk }}
           lead={talk.lead}
           face={FACE}
           project={PROJECT}
@@ -542,7 +549,7 @@ function LogPage() {
   return (
     <>
       <Head page="plan" />
-      <Log lines={log} lead={leadName({ shown_name: asked.has('unnamed') ? null : LEAD })} face={FACE} ownerName="Owner" planHref="#plan" />
+      <Log lines={log} lead={leadName({ shown_name: NAMED })} face={FACE} ownerName="Owner" planHref="#plan" />
     </>
   )
 }
@@ -566,7 +573,7 @@ function YesPage() {
           ownerName="Owner"
           sending={server.saving['yes']}
           off={asked.has('off') ? NOT_NOW : undefined}
-          onYes={(seal, covers, then) => { did('yes', seal, covers); server.send('yes', () => { then(); setOpen(false) }) }}
+          onYes={(seal, covers, then) => { did('yes', seal, covers); server.send('yes', () => { then(); if (!asked.has('stays')) setOpen(false) }) }}
           onNo={() => { did('no'); setOpen(false) }}
         />
       )}
@@ -580,7 +587,8 @@ function NonePage() {
   const [isOpen, setOpen] = useState(false)
   const [isGiven, setGiven] = useState(false)
   const isSigned = asked.get('signed') !== '0'
-  const off = asked.has('off') ? NOT_NOW : undefined
+  const [off, setOff] = useState<string | undefined>(asked.has('off') ? NOT_NOW : undefined)
+  useOthers('off', setOff)
   return (
     <>
       <Head page="plan" isLed={isGiven} />

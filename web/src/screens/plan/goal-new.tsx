@@ -32,6 +32,9 @@ interface GoalNewProps {
   useField: UseGoalField
   /** All drafts of the goal. The lines that aren't there yet are among them. */
   writing: Drafting
+  /** Throws a draft away, with an Undo: the page's `useThrowAway`, which its `PlanFrame` gets too. It
+      has to write a text back with what stood there when it was typed. */
+  drop: (name: string) => void
   saving: LeadSaving
   /** Whether the server has all of it. */
   saved: 'saved' | 'saving' | 'only_here'
@@ -55,8 +58,9 @@ export function GoalNew(props: GoalNewProps) {
   return <One key={props.goal.id} {...props} />
 }
 
-function One({ goal, lead, face, project, useField, writing, saving, saved, off, onAddLine, onTakeLine, onTakeWish, onAsk, onNotNow, onTalk }: GoalNewProps) {
-  const text = useField(goalDraft(goal.id, 'text'), goal.text)
+function One({ goal, lead, face, project, useField, writing, drop, saving, saved, off, onAddLine, onTakeLine, onTakeWish, onAsk, onNotNow, onTalk }: GoalNewProps) {
+  const wanted = goalDraft(goal.id, 'text')
+  const text = useField(wanted, goal.text)
   const wishes = useNextLine()
   const asking = saving[ASK_FOR_PLAN]
   // What is only written here isn't what the plan would be made for.
@@ -84,11 +88,11 @@ function One({ goal, lead, face, project, useField, writing, saving, saved, off,
       </SheetHead>
       <section>
         <h3>What you want in the end</h3>
-        <div className="lead-want" onKeyDown={keysOf(text)}>
-          <Field label="What you want in the end" hideLabel lines={1} off={off} value={text.value} onChange={(now) => { text.onChange(oneLine(now)) }} onBlur={leaving(text)} />
+        <div className="lead-want" onKeyDown={keysOf(text, goal.text, off, () => { drop(wanted) })}>
+          <Field label="What you want in the end" hideLabel lines={1} off={off} value={text.value} onChange={(now) => { text.onChange(oneLine(now)) }} onBlur={leaving(text, off)} />
         </div>
       </section>
-      <Means {...{ goal, useField, writing, saving, off, onAddLine, onTakeLine }} />
+      <Means {...{ goal, useField, writing, drop, saving, off, onAddLine, onTakeLine }} />
       {goal.wishes.length > 0 && (
         <section>
           <h3>Your words <small>Everybody who works on it gets them just as you wrote them.</small></h3>
@@ -116,34 +120,37 @@ function One({ goal, lead, face, project, useField, writing, saving, saved, off,
   )
 }
 
-/** Enter saves what stands there, and Esc shows again what was there. */
-const keysOf = (field: Writing, after: () => void = () => undefined) => (event: KeyboardEvent) => {
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    if (field.value.trim() !== '') field.saveShown()
-    after()
-  }
-  if (event.key === 'Escape') field.reset()
+/** Enter saves what stands there, and Esc shows again what was there (`shown`). Words that were typed
+    can still come back then. While nothing can be saved, all of it stays as it is. */
+const keysOf = (field: Writing, shown: string, off: string | undefined, drop: () => void) => (event: KeyboardEvent) => {
+  if (event.key === 'Enter') event.preventDefault()
+  if (off !== undefined) return
+  if (event.key === 'Enter' && field.value.trim() !== '') field.saveShown()
+  if (event.key !== 'Escape' || !field.isWritten) return
+  if (field.value.trim() === shown.trim()) field.reset()
+  else drop()
 }
 /** One that was emptied has nothing to save: what was there stands there again. */
-const leaving = (field: Writing) => () => {
+const leaving = (field: Writing, off: string | undefined) => () => {
+  if (off !== undefined) return
   if (field.value.trim() === '') field.reset()
   else field.saveTyped()
 }
 
-type MeansProps = Pick<GoalNewProps, 'goal' | 'useField' | 'writing' | 'saving' | 'off' | 'onAddLine' | 'onTakeLine'>
+type MeansProps = Pick<GoalNewProps, 'goal' | 'useField' | 'writing' | 'drop' | 'saving' | 'off' | 'onAddLine' | 'onTakeLine'>
 
 /** How one sees that it is reached, line by line. */
-function Means({ goal, useField, writing, saving, off, onAddLine, onTakeLine }: MeansProps) {
+function Means({ goal, useField, writing, drop, saving, off, onAddLine, onTakeLine }: MeansProps) {
   const lines = useNextLine()
   const adds = useRef<HTMLButtonElement>(null)
   /** The new line whose field was opened here. */
   const [entry, setEntry] = useState<string | null>(null)
-  /** Those that were sent from here, until the goal has them or the server says no. */
-  const [sent, setSent] = useState<readonly string[]>([])
+  /** What was sent last from each. Whoever only leaves a line that was refused doesn't ask for it
+      again: Enter does, or other words. */
+  const sent = useRef(new Map<string, string>())
   const kept = Object.keys(writing.drafts).filter((name) => newLineOf(name, goal.id) !== null)
   const names = [...new Set([...kept, ...(entry === null ? [] : [entry])])].sort((a, b) => (newLineOf(a, goal.id) ?? 0) - (newLineOf(b, goal.id) ?? 0))
-  const isGoing = (name: string) => sent.includes(name) && saving[name]?.refused === undefined && writing.drafts[name] !== undefined
+  const isGoing = (name: string) => (saving[name]?.isSaving ?? false) && writing.drafts[name] !== undefined
   const free = () => {
     for (let i = 1; ; i++) {
       const name = goalDraft(goal.id, 'new', i)
@@ -154,10 +161,10 @@ function Means({ goal, useField, writing, saving, off, onAddLine, onTakeLine }: 
   const add = (name: string) => {
     const text = writing.drafts[name]?.text ?? ''
     if (text.trim() === '' || off !== undefined) return false
-    setSent((all) => [...all.filter((one) => one !== name), name])
+    sent.current.set(name, text)
     onAddLine(text.trim(), name, () => {
+      sent.current.delete(name)
       writing.putAway(name, text)
-      setSent((all) => all.filter((one) => one !== name))
     })
     return true
   }
@@ -172,7 +179,7 @@ function Means({ goal, useField, writing, saving, off, onAddLine, onTakeLine }: 
       <h3>Done means <small>At the end you see each line with its proof.</small></h3>
       <ul ref={lines} className="lead-lines" aria-label="Done means">
         {goal.done_means.map(({ id, text }) => (
-          <Line key={id} {...{ id, text, useField, off }} name={goalDraft(goal.id, 'line', id)} taking={saving[takeLinePlace(id)]} onTake={() => { onTakeLine(id) }} />
+          <Line key={id} {...{ id, text, useField, drop, off }} name={goalDraft(goal.id, 'line', id)} taking={saving[takeLinePlace(id)]} onTake={() => { onTakeLine(id) }} />
         ))}
         {names.map((name) => {
           const text = writing.drafts[name]?.text ?? ''
@@ -210,7 +217,7 @@ function Means({ goal, useField, writing, saving, off, onAddLine, onTakeLine }: 
                     onChange={(now) => { writing.write(name, oneLine(now)) }}
                     onBlur={() => {
                       if (isClosing.current) return
-                      if (!add(name)) close(name)
+                      if (sent.current.get(name) === text || !add(name)) close(name)
                       else setEntry((now) => (now === name ? null : now))
                     }}
                   />
@@ -228,7 +235,7 @@ function Means({ goal, useField, writing, saving, off, onAddLine, onTakeLine }: 
   )
 }
 
-interface LineProps extends Pick<GoalNewProps, 'useField' | 'off'> {
+interface LineProps extends Pick<GoalNewProps, 'useField' | 'drop' | 'off'> {
   id: number
   text: string
   name: string
@@ -236,13 +243,13 @@ interface LineProps extends Pick<GoalNewProps, 'useField' | 'off'> {
   onTake: () => void
 }
 
-function Line({ id, text, name, useField, taking, off, onTake }: LineProps) {
+function Line({ id, text, name, useField, drop, taking, off, onTake }: LineProps) {
   const field = useField(name, text)
   return (
     <li data-key={id}>
       <StatusMark kind="todo" size={18} silent />
-      <div className="lead-line-words" onKeyDown={keysOf(field)}>
-        <Field label="A line of Done means" hideLabel look="bare" lines={1} off={off} value={field.value} onChange={(now) => { field.onChange(oneLine(now)) }} onBlur={leaving(field)} />
+      <div className="lead-line-words" onKeyDown={keysOf(field, text, off, () => { drop(name) })}>
+        <Field label="A line of Done means" hideLabel look="bare" lines={1} off={off} value={field.value} onChange={(now) => { field.onChange(oneLine(now)) }} onBlur={leaving(field, off)} />
         <Refused what="Not taken away.">{taking?.refused}</Refused>
       </div>
       <IconButton icon="close" iconSize={14} label={`Take this line away: ${text}`} size={28} off={off} isPending={taking?.isSaving ?? false} onPress={onTake} />

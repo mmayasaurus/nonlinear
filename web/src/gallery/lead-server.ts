@@ -50,7 +50,9 @@ export function useServer() {
     if (asked.has('wait')) waiting.push(answers)
     else answers.yes()
   }, [])
-  return { saving, send }
+  /** Its no is no longer there: somebody let go of it in the list of what isn't saved. */
+  const forget = useCallback((place: string) => { setSaving((all) => ({ ...all, [place]: quiet })) }, [])
+  return { saving, send, forget }
 }
 
 /** Drafts as the store of the window keeps them, for as long as the page is open. */

@@ -21,14 +21,16 @@ interface PlanFrameProps {
   goal?: GoalView | undefined
   /** The question that shows now, after several tries. */
   failed?: FailedView | undefined
+  /** What the page's `useThrowAway` gave, if something else on it throws words away too. */
+  drop?: (name: string) => void
 }
 
 /** The page of the plan: whatever it shows, with the chat beside it. */
-export function PlanFrame({ children, talk, writing, notes, goal, failed }: PlanFrameProps) {
+export function PlanFrame({ children, talk, writing, notes, goal, failed, drop }: PlanFrameProps) {
   return (
     <div className="lead-beside lead-plan">
       <div className="lead-page">
-        <YouWereWriting drafts={writing.drafts} write={writing.write} throwAway={writing.throwAway} gone={(name) => goneFrom(name, notes, goal, failed)} />
+        <YouWereWriting drafts={writing.drafts} write={writing.write} throwAway={writing.throwAway} gone={(name) => goneFrom(name, notes, goal, failed)} {...(drop && { drop })} />
         {children}
       </div>
       {talk}
@@ -47,8 +49,8 @@ export function Sheet({ children, bar }: { children: ReactNode; bar?: ReactNode 
 }
 
 /** Where the focus goes when what had it goes with the page around it: to the title of the page
-    that is there then. */
-export const toTheTop = () => document.querySelector<HTMLElement>('.lead-top h2')
+    that is there then. What isn't drawn can't have it. */
+export const toTheTop = () => [...document.querySelectorAll<HTMLElement>('.lead-top h2')].find((one) => one.getClientRects().length > 0) ?? null
 
 /** `no`: a `Refused`. It stands above the bar, because red words can't be read well on its ground. */
 export function Bar({ children, actions, no }: { children: ReactNode; actions: ReactNode; no: ReactNode }) {
