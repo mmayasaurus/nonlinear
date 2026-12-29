@@ -267,7 +267,7 @@ The owner hasn't said yes to these yet. They are the rest of the same stage.
 - **Map:** with more than 500 issues in one piece, only the longest chain and two steps around it are drawn. "31 more" at a box draws what hangs on it. An issue of another team says which team.
 - **Snooze** has four times and "No date". What happens on the issue wakes it early. Its status stays what it was.
 - **Reactions** are the owner's only, for now, so they have no number.
-- **Own fields** stand by themselves on an issue, below what every issue has. A value that an agent filled in says whose it is.
+- **Own fields** stand between two lines on an issue, after its project and before who checks it, as in the plan "One page, several plans". A value that an agent filled in says whose it is.
 - **Not drawn:** two people or agents who change the same cell (it is `BothShort`), and the question whether the beginning moves too when an issue is dragged before it.
 
 ### Stages 5 and 6: rooms and the orchestrator

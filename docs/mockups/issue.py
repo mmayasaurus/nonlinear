@@ -197,7 +197,7 @@ def crewpick(p, n):
 
 # ------------------------------------------------ An issue that nobody has
 def issue17(p, small=False, give=False, over="", bar="", talk=(), more=(), says=(), below=""):
-    """The issue that nobody has. `over`: its menu, or what hangs in its place. `bar`: what stands under its title. `talk`: what happened since. `more`: more of what it is set to, after "Due". `says`: other words about who can claim it. `below`: a part of its own under what it is set to."""
+    """The issue that nobody has. `over`: its menu, or what hangs in its place. `bar`: what stands under its title. `talk`: what happened since. `more`: more of what it is set to, after "Project". `says`: other words about who can claim it. `below`: a part of its own right after that."""
     flags = f'<div style="display: flex; align-items: center; gap: 12px">{flag(p, "yours")}<button style="padding: 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--acc)">Take it off</button></div>'
     text = "If an agent says nothing for 30 minutes, its claim ends and the issue is free again. What it wrote down stays with the issue, so that the next one doesn’t start from nothing."
     quiet = lambda t: f'<p style="margin: 2px 0 0; line-height: 1.5; {MUT}">{t}</p>'
@@ -208,9 +208,9 @@ def issue17(p, small=False, give=False, over="", bar="", talk=(), more=(), says=
     face = f'<span style="width: 44px; height: 44px; display: grid; place-items: center; border-radius: 13px; background: var(--panel); --ko: var(--panel)">{p.ic("nobody", 26, MUT)}</span>'
     card = has(p, small, face, "Nobody has it", *(says or ("An agent can claim it", "Agents find it when they ask what they could do. Only one of them can have it.")), act("Give it to…", give), crewpick(p, 17) if give else "")
     none = lambda t: value(t, empty=True)
-    rows = [prop("Status", value(p.st("todo") + "To do")), prop("Priority", value(p.pri("high") + "High")), prop("Owner", none("Nobody")), prop("Labels", none("None")), prop("Due", none("No date")), *more, prop("Type", value("Feature")), prop("Area", value("Claims")),
-            prop("Project", value(wave("--prog", 17) + "Claims and status")), prop("Checked by", value("Another agent")), prop("It changes", none("No files named"))]
-    body = whole(p, crumb(p, 17, over=over), left, [card, f'<dl style="margin: 0">{"".join(rows)}</dl>', *([below] if below else [])], small)
+    rows = [prop("Status", value(p.st("todo") + "To do")), prop("Priority", value(p.pri("high") + "High")), prop("Owner", none("Nobody")), prop("Labels", none("None")), prop("Due", none("No date")), prop("Type", value("Feature")), prop("Area", value("Claims")),
+            prop("Project", value(wave("--prog", 17) + "Claims and status")), *more, prop("Checked by", value("Another agent")), prop("It changes", none("No files named"))]
+    body = whole(p, crumb(p, 17, over=over), left, [card, *([f'<dl style="margin: 0">{"".join(rows[:-2])}</dl>', below, f'<dl style="margin: 0">{"".join(rows[-2:])}</dl>'] if below else [f'<dl style="margin: 0">{"".join(rows)}</dl>'])], small)
     return sidebar(p, "board", small) + main(body)
 def IssueFree(give=False, small=False):
     p = Page()

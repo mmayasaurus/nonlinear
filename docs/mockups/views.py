@@ -12,6 +12,7 @@ from day import choices
 from issue import act, activity, facts, happened, issue14, issue17, means, merino, prop, pull, small_, subs, ties, top_, value, whole, crumb, files
 from needs_you import desktop
 from rest import saved
+from routing import INFO, named, told
 from screens import MUT
 from settings_list import general_body, settings_frame
 from teams import GRIP, adding, dot, more, row
@@ -122,7 +123,7 @@ def TimelineSmall():
     """The month in the smallest window. The names keep their room, and there are fewer days."""
     p = Page()
     issues = [(21, 2, 9, {"late": "2 days late"}), (14, 5, 13), (15, 7, 13), (12, 8, 13, {"soft": True, "says": "began December 14"}), (28, 9, 14), (36, None, 17.5, {"says": "Due December 23"})]
-    lines = [(*WEEKS[0][:6], "Until Dec 24", issues, 11)] + [(*l[:5], False, *l[6:]) for l in WEEKS[1:4]]
+    lines = [(*WEEKS[0][:6], "Until Dec 24", issues, 9)] + [(*l[:5], False, *l[6:]) for l in WEEKS[1:4]]
     grid = timegrid(p, lines, 11, 334, 10.5, 16, [("December 2026", 0), ("January", 26)], [(0, 6), (7, 13), (14, 20), (21, 27), (28, 3)], (7, 14, 21, 28), 35.7)
     return screen("Timeline, smallest window", p, sidebar(p, "list", True) + main(allhead(p) + views(p, "timeline", True) + timebar(p, "December 2026", "Month", "") + grid), True)
 
@@ -261,7 +262,7 @@ def TeamFields():
         what = kind + (f": {of}" if of else "")
         return row(f'{GRIP}{p.ic(ic, 18, "color: var(--acc)")}<span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-weight: 600">{t}</span><br><span style="{SMALL}; {MUT}">{what}</span></span><a href="FlagsList.dc.html" style="width: 76px; {SMALL}; text-align: right; {MUT}">{n} issues</a><span style="width: 128px; display: flex; justify-content: center">{flip_}</span>{more(p)}', 58, i == 0)
     head = f'<div style="display: flex; justify-content: flex-end; padding: 0 57px 6px 0; {SMALL}; {MUT}"><span style="width: 128px; text-align: center">Agents may fill it in</span></div>'
-    body = settings("Fields that you add yourself. Every issue of Nonlinear gets them, and they show in filters and in the table.", [one(i, *x) for i, x in enumerate(FIELDS)] + [adding(p, "Add a field")], "An agent never writes over something that you filled in. A field keeps its kind: if you want another kind, add a new field.", False)
+    body = settings("Fields that you add yourself.<br>Every issue of Nonlinear gets them, and they show in filters and in the table.", [one(i, *x) for i, x in enumerate(FIELDS)] + [adding(p, "Add a field")], "An agent never writes over something that you filled in.<br>A field keeps its kind: if you want another kind, add a new field.", False)
     body = body.replace('<ul style="list-style: none; margin: 0; padding: 0; border: 1px', head + '<ul style="list-style: none; margin: 0; padding: 0; border: 1px', 1)
     return page("A team’s own fields", p, sidebar(p, "team") + main(pagehead("Settings of Nonlinear", "fields", tabs) + body))
 def IssueFields(mode="Light"):
@@ -273,7 +274,7 @@ def IssueFields(mode="Light"):
     q = lambda t, v, over="": prop(t, v, over, 126)
     empty = lambda t: value(t, empty=True)
     rows = [q("How much it helps", value("Pick one", True, True), pop), q("Hours saved", value("4" + by)), q("Show me first", f'<span style="display: flex; align-items: center; min-height: 28px">{tick(p, True)}</span>'), q("Where to read more", value('<span style="text-decoration: underline">How claims work</span>')), q("Who asked for it", empty("Empty"))]
-    own = f'<section style="padding-top: 16px; border-top: 1px solid var(--line)"><h2 style="margin: 0 0 5px; font-size: 14px; font-weight: 700">Own fields</h2><dl style="margin: 0">{"".join(rows)}</dl></section>'
+    own = f'<section style="padding: 15px 0 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line)"><h2 style="margin: 0 0 5px; font-size: 14px; font-weight: 700">Own fields</h2><dl style="margin: 0">{"".join(rows)}</dl></section>'
     starts = prop("Starts on", value(p.ic("calendar", 16) + "December 21"))
     return page("An issue with fields of your own", p, issue17(p, more=[starts], below=own), mode=mode)
 
@@ -314,17 +315,27 @@ def KeysChoose():
 <div style="display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line)"><button style="{SEC}">Choose other keys…</button><span style="flex: 1"></span><button style="{SEC}">Cancel</button><button style="{SEC}">Leave it off</button></div>'''
     body = settings_frame(p, "prefs", "general", "General", general_body(p), right=saved(p))
     return page("Choosing the keys for a new issue", p, body + veil(dialog("Quick-Add shortcut", 520, inner), 190))
+KEYS_INFO = {"VoiceOver": "The part of the Mac that reads out loud what is on the screen, for people who can’t see it well. You turn it on in the Mac’s own settings."}
+assert all(len(t) <= 240 for t in KEYS_INFO.values())
+def _told(draw):
+    """The text is there only while the drawing is made. An i is numbered by its place, and the other drawings keep theirs."""
+    def run():
+        INFO.update(KEYS_INFO)
+        try: return draw()
+        finally:
+            for t in KEYS_INFO: del INFO[t]
+    return told(run)
 def KeysAnswers():
     """What it can say to the keys that somebody presses."""
     p = Page()
     def card(keys_, mark, head, t, *acts):
-        return f'<li style="flex: 1; display: flex; align-items: center; gap: 22px; padding: 0 28px{"; border-top: 1px solid var(--line)" if head != "It works" else ""}"><span style="flex: none; width: 240px">{bigkeys(*keys_)}</span><div style="flex: 1; min-width: 0"><h2 style="margin: 0; display: flex; align-items: center; gap: 9px; font-size: 17px; font-weight: 700">{mark}{head}</h2><p style="margin: 3px 0 0 29px; max-width: 62ch; font-size: 15px; line-height: 1.5; text-wrap: pretty">{t}</p></div><div style="flex: none; display: flex; gap: 8px">{"".join(acts)}</div></li>'
+        return f'<li style="flex: 1; display: flex; align-items: center; gap: 22px; padding: 0 28px{"; border-top: 1px solid var(--line)" if head != "It works" else ""}"><span style="flex: none; width: 240px">{bigkeys(*keys_)}</span><div style="flex: 1; min-width: 0"><h2 style="margin: 0; display: flex; align-items: center; gap: 9px; font-size: 17px; font-weight: 700">{mark}{head}</h2><p style="margin: 3px 0 0 29px; max-width: 52ch; font-size: 15px; line-height: 1.5; text-wrap: pretty">{t}</p></div><div style="flex: none; display: flex; gap: 8px">{"".join(acts)}</div></li>'
     b = lambda t, first=False: f'<button style="{PRIM if first else SEC}">{t}</button>'
     no, hm = p.ic("blocked", 20, MUT), p.ic("away", 20, "color: var(--prog)")
     cards = [card(QUICK, p.st("done", 20), "It works", "From now on it opens the small window, whichever app is in front.", b("Done", True)),
              card(QUICK, hm, "It didn’t arrive", "15 seconds are over. Another app may be using these keys.", b("Try again"), b("Choose other keys…")),
              card(("⌘", "Space"), no, "These keys are taken", "The Mac or another app has them already.", b("Choose other keys…")),
-             card(("⌃", "⌥", "N"), hm, "VoiceOver uses these keys", "VoiceOver is the part of the Mac that reads the screen out loud. If you never use it, you can take these keys.", b("Choose other keys…"), b("Use them anyway")),
+             card(("⌃", "⌥", "N"), hm, named("VoiceOver uses these keys", "VoiceOver"), "If you never use VoiceOver, you can take them all the same.", b("Choose other keys…"), b("Use them anyway")),
              card(("⇧", "N"), no, "One key is missing", "Add ⌘ or ⌃. Without one of them you could no longer type this letter.", b("Choose other keys…")),
              card(("⏯",), no, "Not with a key for sound", "To listen for it, Nonlinear would need a strong permission of the Mac. It never asks for that.", b("Choose other keys…"))]
     rows = f'<ul style="list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); --ko: var(--card); display: flex; flex-direction: column">{"".join(cards)}</ul>'
@@ -340,5 +351,5 @@ VW = [
  [("Snooze", "Snoozing an issue: until when", Snooze, False), ("Snoozed", "An issue that is snoozed", Snoozed, False), ("SnoozedList", "All that is snoozed", SnoozedList, False), ("SnoozeDark", "Snoozing an issue, dark", lambda: Snooze("Dark"), False), ("SnoozeSmall", "Snoozing an issue that an agent has, smallest window", SnoozeSmall, True)],
  [("Reactions", "Reactions: six at once, all others by name", Reactions, False), ("FavoriteFolder", "Favorites: one goes into another folder", FavoriteFolder, False), ("TabsSmall", "Tabs, two of them pinned, smallest window", TabsSmall, True)],
  [("TeamFields", "A team’s own fields", TeamFields, False), ("IssueFields", "Own fields on an issue", IssueFields, False), ("IssueFieldsDark", "Own fields on an issue, dark", lambda: IssueFields("Dark"), False)],
- [("QuickStates", "The small window from any app: empty, finding, added, not saved", QuickStates, False), ("KeysChoose", "Choosing the keys for the small window", KeysChoose, False), ("KeysAnswers", "What it says to the keys", KeysAnswers, False), ("QuickStatesDark", "The small window from any app, dark", lambda: QuickStates("Dark"), False)],
+ [("QuickStates", "The small window from any app: empty, finding, added, not saved", QuickStates, False), ("KeysChoose", "Choosing the keys for the small window", KeysChoose, False), ("KeysAnswers", "What it says to the keys", _told(KeysAnswers), False), ("QuickStatesDark", "The small window from any app, dark", lambda: QuickStates("Dark"), False)],
 ]

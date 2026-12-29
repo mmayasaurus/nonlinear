@@ -538,7 +538,7 @@ def LookDarkSide():
     grid, pal, least = owncolors(p, "own-d")
     pick_ = picker(pal["acc"], "#4300FF", 37, 6, 71, f"Easy to read: {least:.1f} to 1", True)
     mine = section_("Your own colors", "You change the dark side of Rainy Sunday. Your window stays light.", seg(p, "Dark side", "Light side", "Dark side"), f'<div style="display: flex; gap: 12px">{grid}{pick_}</div>{FINE(p)}')
-    theme_ = section_("Theme", STARS, seg(p, "Light", "Light", "Dark", "Match this Mac"), tiles_(p))
+    theme_ = section_("Theme", STARS, seg(p, "Light", "Light", "Dark", "Match this Mac"), tiles_(p, [LOOKS[1][:2]]))
     show = preview(p).replace('aria-label="How it looks" style="', 'aria-label="How the dark side looks" class="t-own-d" style="color: var(--ink); ', 1)
     right = f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 9px"><p style="margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 600">{p.ic("moon", 17)}This is the dark side</p><div style="display: flex">{show}</div></div>'
     inner = f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; gap: 30px; padding: 18px 26px 0"><div style="flex: none; width: 640px; display: flex; flex-direction: column; gap: 22px">{theme_}{mine}</div>{right}</div>'
@@ -607,7 +607,7 @@ def LookFontsMac():
     return fontpage(p, "Appearance: the font of the whole app, and a file that can’t be used", fontlines(p, "Whole app"), menu + bad + note)
 def LookColorsSmall():
     p = Page()
-    return lookscolors(p, "", small=True, name="Appearance: colors, smallest window")
+    return lookscolors(p, "", small=True, name="Appearance: colors, smallest window", more_=[LOOKS[1][:2]])
 def LookFontsSmall():
     """The list hangs at its button, and there is one button for a font file."""
     p = Page()
