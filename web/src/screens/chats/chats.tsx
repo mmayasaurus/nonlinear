@@ -40,7 +40,8 @@ export interface ChatsProps {
   /** The tabs of the open chats, and how they stand. For whoever puts several beside each other. */
   tabs?: ReactNode
   arrange?: ReactNode
-  /** The open chats. Without one the page offers to begin one. */
+  /** The open chats. If none of them shows, the page offers to begin one, and these are still there,
+      out of sight. */
   children?: ReactNode
 }
 
@@ -74,16 +75,18 @@ export function Chats(props: ChatsProps) {
         </Button>
       </header>
       {shows !== 'new' && <div className="chats-no"><Refused what="Not started.">{starting.refused}</Refused></div>}
-      {isNone ? (
-        <FirstChat
-          {...{ models, accounts, more, last, off }}
-          isPending={starting.isSaving}
-          onStart={(model) => { start(model, null, false) }}
-          onEvery={() => { setShows('new') }}
-        />
-      ) : (
-        <div className="chats-open">{children}</div>
-      )}
+      {/* What was put away stays as it was left, also if nothing shows. */}
+      <div className="chats-open" data-none={isNone || undefined}>
+        {children}
+        {isNone && (
+          <FirstChat
+            {...{ models, accounts, more, last, off }}
+            isPending={starting.isSaving}
+            onStart={(model) => { start(model, null, false) }}
+            onEvery={() => { setShows('new') }}
+          />
+        )}
+      </div>
       {shows === 'new' && (
         <NewChat
           {...{ models, accounts, more, last, off, hasTabs, onSignIn }}

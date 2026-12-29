@@ -371,6 +371,65 @@ test('a chat that is moved isn’t built anew: words, focus, the place in it and
   expect(said).toEqual([])
 })
 
+test('the last chat on the page keeps everything when it is put away, as every other one does', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/writes')
+  const box = chat(page, WRITES).getByRole('group', { name: 'What was said' })
+  // A long message of one's own is folded, and somebody unfolds it.
+  await tell(page, 'gallery-end')
+  await line(page, WRITES).fill(Array.from({ length: 120 }, (_, i) => `My line ${String(i)}. ${'It has many words. '.repeat(12)}`).join('\n\n'))
+  await page.keyboard.press('Enter')
+  await chat(page, WRITES).getByRole('button', { name: 'Show all of it' }).click()
+  await expect(box).toContainText('My line 119.')
+  await tell(page, 'gallery-words', `${Array.from({ length: 90 }, (_, i) => `Line ${String(i)}.`).join('\n\n')}\n\n`)
+  await expect(box).toContainText('Line 89.')
+  await line(page, WRITES).focus()
+  await page.keyboard.type('Half a sent')
+  await line(page, WRITES).evaluate((one: HTMLTextAreaElement) => { one.setSelectionRange(4, 6) })
+  await box.evaluate((one) => { one.scrollTop = 400 })
+  await expect.poll(() => box.evaluate((one) => Math.round(one.scrollTop))).toBe(400)
+  await mark(page, WRITES)
+  const all = page.locator('.chat')
+  for (const way of ['its cross', 'another window'] as const) {
+    const before = await kept(page) as { last: string[] }
+    if (way === 'its cross') await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).click()
+    else await tell(page, 'gallery-kept', JSON.stringify({ ...before, places: null, now: null, last: [...before.last, 'put away'] }))
+    await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
+    await expect(chat(page, WRITES)).toBeHidden()
+    await expect(way === 'its cross' ? page.getByRole('button', { name: 'New chat', exact: true }) : page.getByRole('main')).toBeFocused()
+    // Tab goes past it, and the answer goes on meanwhile.
+    for (let i = 0; i < 15; i++) {
+      await page.keyboard.press('Tab')
+      expect(await page.evaluate(() => document.activeElement?.closest('.chat') !== null)).toBe(false)
+    }
+    await tell(page, 'gallery-words', `Word of ${way}. `)
+    await tab(page, WRITES).click()
+    await expect(line(page, WRITES)).toBeFocused()
+    await expect(page.getByRole('heading', { name: 'Start a chat' })).toHaveCount(0)
+    await expect(box, way).toContainText(`Word of ${way}.`)
+    expect(await isTheSame(page, WRITES), way).toBe(true)
+    await expect.poll(() => box.evaluate((one) => Math.round(one.scrollTop)), way).toBe(400)
+    await expect(box, way).toContainText('My line 119.')
+    expect(await line(page, WRITES).evaluate((one: HTMLTextAreaElement) => [one.value, one.selectionStart, one.selectionEnd]), way).toEqual(['Half a sent', 4, 6])
+  }
+  await page.keyboard.press(undo)
+  await expect(line(page, WRITES)).toHaveValue('')
+  // Once its tab is gone, or it stands in a window of its own, it isn't there any more.
+  await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).click()
+  await expect(all).toHaveCount(1)
+  const now = await kept(page) as { last: string[] }
+  await tell(page, 'gallery-kept', JSON.stringify({ ...now, windows: [2], last: [...now.last, 'in a window'] }))
+  await expect(all).toHaveCount(0)
+  await tab(page, WRITES).click()
+  await expect(all).toHaveCount(1)
+  await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).click()
+  await tab(page, WRITES).focus()
+  await page.keyboard.press('Delete')
+  await expect(page.getByRole('tab')).toHaveCount(0)
+  await expect(all).toHaveCount(0)
+  expect(said).toEqual([])
+})
+
 test('a chat that got another width while nobody saw it is still read at the same place', async ({ page }) => {
   await page.setViewportSize(BIG)
   await open(page, 'many/writes,second+letter')

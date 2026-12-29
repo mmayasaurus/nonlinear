@@ -26,14 +26,15 @@ function Stand({ params }: IDockviewPanelProps<{ chat: number }>) {
 }
 
 // The same objects each time, or Dockview would make everything anew.
-const components = { chat: Stand }
+const components = { chat: Stand, nothing: () => null }
 const theme = { name: 'chats', className: 'chats-dock', gap: GAP }
 
 const group = (chat: number, others: readonly number[] = []) => ({
   id: `place ${String(chat)}`, views: [chat, ...others].map(String), activeView: String(chat), hideHeader: true,
 })
 
-/** The page as Dockview reads it. Those in the tabs lie behind the first chat that shows. */
+/** The page as Dockview reads it. Those in the tabs lie behind the first chat that shows, or behind
+    nothing: one that has no place at all would be thrown away. */
 function asDockview(view: View, room: Room, hidden: readonly number[]) {
   const { page, rects, above } = view
   const shown = page.fills ?? page.places
@@ -53,13 +54,17 @@ function asDockview(view: View, room: Room, hidden: readonly number[]) {
   }
   const isDown = shown !== null && typeof shown !== 'number' && shown.along === 'down'
   const across = isDown ? room.width : room.height
-  const data = shown === null ? [] : typeof shown === 'number' ? [node(shown, room.width)] : (node(shown, across).data as Node[])
+  const nothing = { id: 'nothing', views: ['nothing', ...hidden.map(String)], activeView: 'nothing', hideHeader: true }
+  const data = shown === null ? [{ type: 'leaf' as const, size: room.width, data: nothing }] : typeof shown === 'number' ? [node(shown, room.width)] : (node(shown, across).data as Node[])
   // The last one lies on top: see `bringUp`.
   const floats = above.flatMap((chat) => { const position = rects.get(chat); return position ? [{ data: group(chat), position }] : [] })
   const all = [...rects.keys(), ...hidden]
   return {
     grid: { root: { type: 'branch' as const, size: across, data }, ...room, orientation: (isDown ? 'VERTICAL' : 'HORIZONTAL') as never },
-    panels: Object.fromEntries(all.map((chat) => [String(chat), { id: String(chat), contentComponent: 'chat', renderer: 'always' as const, params: { chat }, title: '' }])),
+    panels: {
+      ...Object.fromEntries(all.map((chat) => [String(chat), { id: String(chat), contentComponent: 'chat', renderer: 'always' as const, params: { chat }, title: '' }])),
+      ...(shown === null && { nothing: { id: 'nothing', contentComponent: 'nothing', title: '' } }),
+    },
     ...(first !== undefined && { activeGroup: group(first).id }),
     floatingGroups: floats,
   }
