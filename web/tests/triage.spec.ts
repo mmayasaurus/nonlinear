@@ -58,6 +58,25 @@ const hasFocus = (page: Page) => page.evaluate(() => document.activeElement !== 
 const first = 'Pictures in old issues don’t come over'
 const second = 'A claim ends when the Mac goes to sleep'
 
+test('a page whose letters come while its colors are looked at is looked at again', async ({ page }) => {
+  await open(page, 'TriageOutside')
+  // Wider letters, as a slow computer has them until ours are there: the last title is cut in two.
+  await page.evaluate(() => {
+    const wide = new CSSStyleSheet()
+    wide.replaceSync('.pane-list .title { letter-spacing: 1px }')
+    document.adoptedStyleSheets = [wide]
+  })
+  const last = page.locator('.pane-item .title').last()
+  const bottom = () => last.evaluate((one) => one.getBoundingClientRect().bottom)
+  await expect.poll(bottom).toBeGreaterThan(700)
+  // axe opens a page of its own for the end of its look. The page here is another one by then.
+  page.context().once('page', () => {
+    void page.evaluate(() => { document.adoptedStyleSheets = [] }).catch(() => { /* the test has ended */ })
+  })
+  await expectNoBarriers(page)
+  expect(await bottom()).toBeLessThan(700)
+})
+
 for (const { theme, mode } of palettes) {
   const isUsual = theme === palettes[0]?.theme
   test(`${theme}, ${mode}: Triage can be read, and has nothing to complain about`, async ({ page }) => {
