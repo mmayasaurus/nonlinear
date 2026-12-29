@@ -932,7 +932,7 @@ impl Ready {
                     new.labels.clear();
                 }
                 let depth = above.map_or(0, |i| shown[i].0 + 1);
-                shown.push((depth, quoted("", &new.title)));
+                shown.push((depth, new.title.clone()));
                 issues.push(new);
                 under.push(above);
             }
@@ -958,7 +958,7 @@ impl Ready {
                 }
                 for (id, (depth, title)) in ids.iter().zip(shown) {
                     let indent = "  ".repeat(depth);
-                    text.push_str(&format!("\n{indent}{id}\n{indent}{title}"));
+                    text.push_str(&format!("\n{indent}{id}\n{}", quoted(&indent, &title)));
                 }
                 text
             });

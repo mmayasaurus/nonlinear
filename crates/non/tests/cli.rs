@@ -549,7 +549,7 @@ fn create_from_a_pipe_names_parts_and_refuses_the_whole_list_on_a_duplicate() {
         made.out.contains("TST-3")
             && made.out.contains("> First")
             && made.out.contains("\n  TST-4")
-            && made.out.contains("> Part")
+            && made.out.contains("\n>   Part")
             && made.out.contains("TST-5")
             && !made.out.contains("Skip"),
         "{made:?}"

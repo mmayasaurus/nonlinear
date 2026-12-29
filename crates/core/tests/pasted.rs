@@ -119,6 +119,12 @@ fn all_or_none_and_one_undo() {
         Some(&ids[0])
     );
     b.store.comment(&owner_ctx(), &ids[1], "New words").unwrap();
+    let history = lines_after(&b, before);
+    let redone = history
+        .iter()
+        .find(|line| line.event == again.events[0])
+        .unwrap();
+    assert!(!redone.can_undo, "{redone:?}");
     assert!(undo(&b, again.events[0]).is_err());
     for id in &ids {
         assert!(b.store.view_issue(id).is_ok());
@@ -432,4 +438,467 @@ fn an_unmarked_heading_before_several_bullets_is_kept() {
     let list = read("Whole\n  - A part\n  - Another");
     assert_eq!(list.len(), 3);
     assert_eq!(list[1].under, Some(0));
+}
+
+#[test]
+#[ignore = "measure a paste on an empty team"]
+fn time_to_preview_and_file_a_list() {
+    use std::time::Instant;
+    for count in [200, 2000] {
+        let b = Bench::quick();
+        let titles: Vec<_> = (0..count).map(|i| format!("Repair gate {i}")).collect();
+        let text = titles.join("\n");
+        let issues = titles.iter().map(|s| new_issue(s)).collect();
+        let start = Instant::now();
+        let preview = b.store.read_list("TST", &text);
+        let elapsed = start.elapsed();
+        let start = Instant::now();
+        let made = b
+            .store
+            .create_many(&owner_ctx(), issues, vec![None; count], false);
+        eprintln!(
+            "{count} lines, preview {elapsed:?}, file {:?}",
+            start.elapsed()
+        );
+        assert_eq!(
+            preview.map(|p| p.len()).ok(),
+            (count <= 1000).then_some(count)
+        );
+        assert_eq!(made.ok().map(|m| m.len()), (count <= 1000).then_some(count));
+    }
+}
+
+#[test]
+fn copied_lines_make_readable_titles() {
+    let b = Bench::quick();
+    let lines = read(
+        "\u{feff}- First\tword\u{200b}\r\n\u{200b}\r- Second\u{b}Third\u{c}Fourth\u{85}Fifth\u{2028}Sixth\u{2029}Seventh\n- [ ](https://example.org)\n- \u{200b}\n- A\u{0}B\u{202e}C\n\u{200d}",
+    );
+    let titles: Vec<_> = lines.iter().map(|l| l.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "First word",
+            "Second",
+            "Third",
+            "Fourth",
+            "Fifth",
+            "Sixth",
+            "Seventh",
+            "Link",
+            "ABC"
+        ]
+    );
+    assert_eq!(lines[7].text, "https://example.org");
+    b.store
+        .create_many(
+            &owner_ctx(),
+            titles.iter().map(|s| new_issue(s)).collect(),
+            vec![None; titles.len()],
+            true,
+        )
+        .unwrap();
+}
+
+#[test]
+fn the_rest_of_a_title_starts_with_a_whole_letter_or_emoji() {
+    let b = Bench::quick();
+    let prefix = "a".repeat(499);
+    for cluster in [
+        "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}",
+        "a\u{301}",
+        "👩‍💻",
+        "🇦🇹",
+        "♥️",
+    ] {
+        let list = read(&format!("{prefix}{cluster}"));
+        assert_eq!(list[0].title, prefix);
+        assert_eq!(list[0].text, cluster);
+        b.store
+            .create_many(
+                &owner_ctx(),
+                vec![new_issue(&list[0].title)],
+                vec![None],
+                true,
+            )
+            .unwrap();
+    }
+    let long = format!("e{}", "\u{301}".repeat(510));
+    let list = read(&long);
+    assert_eq!(list[0].text, long);
+    assert!(!list[0].title.is_empty());
+}
+
+#[test]
+fn a_heading_goes_with_the_first_line_that_will_be_filed() {
+    let lines = read("## Work\n- [x] Done\n- Open");
+    assert_eq!(lines[1].text, "## Work");
+    assert!(lines[0].text.is_empty());
+    assert_eq!(read("## Work\n- [x] Done")[0].text, "## Work");
+}
+
+#[test]
+fn a_box_alone_is_no_issue() {
+    for mark in ["[ ]", "[x]", "[X]", "☐", "☑"] {
+        assert!(
+            read(&format!("{mark}\n- {mark} \n1. {mark}")).is_empty(),
+            "{mark}"
+        );
+    }
+    assert_eq!(read("[x]ray")[0].title, "[x]ray");
+}
+
+#[test]
+fn inline_code_leaves_the_following_lines_alone() {
+    let code = "```non create``` fails";
+    for first in [code.to_owned(), format!("- Try\n  {code}")] {
+        let lines = read(&format!("{first}\n- Next"));
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].title == code || lines[0].text == code);
+    }
+}
+
+#[test]
+fn a_fence_counts_even_above_a_table_or_without_an_end() {
+    for block in [
+        "```a | b\n--- | ---\n- Code\n```",
+        "```text\n- Code\n\nMore",
+    ] {
+        let lines = read(&format!("- Example\n{block}"));
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text, block);
+    }
+}
+
+#[test]
+fn explicit_choices_survive_both_kinds_of_parent() {
+    let b = Bench::quick();
+    let first = b
+        .store
+        .add_project(&owner_ctx(), new_project("First"))
+        .unwrap();
+    let second = b
+        .store
+        .add_project(&owner_ctx(), new_project("Second"))
+        .unwrap();
+    let parent = create(
+        &b,
+        NewIssue {
+            project: Some(first),
+            priority: 3,
+            ..new_issue("Whole")
+        },
+    );
+    let issues = vec![
+        NewIssue {
+            parent: Some(parent),
+            project: Some(second),
+            priority: 1,
+            ..new_issue("Part")
+        },
+        NewIssue {
+            project: Some(first),
+            priority: 2,
+            ..new_issue("Smaller")
+        },
+        new_issue("Last"),
+    ];
+    let ids = b
+        .store
+        .create_many(&owner_ctx(), issues, vec![None, Some(0), Some(1)], false)
+        .unwrap();
+    for (id, expected) in ids.iter().zip([(second, 1), (first, 2), (first, 2)]) {
+        let issue = b.store.view_issue(id).unwrap();
+        assert_eq!((issue.project.unwrap(), issue.priority), expected);
+    }
+}
+
+#[test]
+fn a_parent_does_not_hide_an_unknown_or_incompatible_choice() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let mut project = new_project("Other");
+    project.team = "OTH".into();
+    let other = b.store.add_project(&owner_ctx(), project).unwrap();
+    let parent = b.issue("Whole");
+    let before = newest_event(&b);
+    for (team, project, why) in [
+        ("BAD", None, "no team"),
+        ("OTH", None, "another team"),
+        ("TST", Some(999), "project"),
+        ("TST", Some(other), "another team"),
+    ] {
+        for inside in [false, true] {
+            let child = NewIssue {
+                team: Some(team.into()),
+                project,
+                parent: (!inside).then(|| parent.clone()),
+                ..new_issue("Part")
+            };
+            let error = b
+                .store
+                .create_many(
+                    &owner_ctx(),
+                    vec![new_issue("First"), child],
+                    vec![None, inside.then_some(0)],
+                    true,
+                )
+                .unwrap_err()
+                .to_string();
+            assert!(error.to_lowercase().contains(why), "{error}");
+        }
+    }
+    assert_eq!(newest_event(&b), before);
+}
+
+#[test]
+fn history_checks_the_whole_list_once_and_explains_why_undo_stopped() {
+    use nonlinear_core::{Field, TrashKind, What};
+    use serde_json::json;
+    for change in ["comment", "claim", "title", "part", "trash"] {
+        let b = Bench::quick();
+        let before = newest_event(&b);
+        let ids = b
+            .store
+            .create_many(
+                &owner_ctx(),
+                vec![new_issue("Whole"), new_issue("Part")],
+                vec![None, Some(0)],
+                false,
+            )
+            .unwrap();
+        let heard = common::listen_to_reading(&b);
+        let history = lines_after(&b, before);
+        assert!(history.iter().all(|l| l.can_undo));
+        let id = &ids[1];
+        match change {
+            "comment" => {
+                b.store.comment(&owner_ctx(), id, "Words").unwrap();
+            }
+            "claim" => {
+                b.store
+                    .claim(&b.agent("agent-a", "one").ctx(), id, false, &[])
+                    .unwrap();
+            }
+            "title" => {
+                b.store
+                    .edit(
+                        &owner_ctx(),
+                        &[common::edits::edit(
+                            What::Issue(id.clone()),
+                            Field::Title,
+                            json!("Part"),
+                            json!("Changed"),
+                        )],
+                    )
+                    .unwrap();
+            }
+            "part" => {
+                create(
+                    &b,
+                    NewIssue {
+                        parent: Some(id.clone()),
+                        ..new_issue("Later")
+                    },
+                );
+            }
+            _ => common::bin::trash(&b, TrashKind::Issue, id),
+        }
+        let step = history[0].step;
+        for line in lines_after(&b, before).iter().filter(|l| l.step == step) {
+            assert!(
+                !line.can_undo && line.why_not.as_deref().is_some_and(|s| s.contains("trash")),
+                "{change} {line:?}"
+            );
+        }
+        assert!(undo(&b, history[0].event).is_err());
+        let reads = heard.lock().unwrap();
+        assert_eq!(
+            reads
+                .iter()
+                .filter(|s| s.contains("back_and_forth"))
+                .count(),
+            2
+        );
+    }
+}
+
+#[test]
+fn preview_and_filing_have_the_usual_bulk_limits() {
+    let b = Bench::quick();
+    let before = newest_event(&b);
+    let preview = b.store.read_list("TST", &"- Work\n".repeat(1001));
+    let many = b.store.create_many(
+        &owner_ctx(),
+        vec![new_issue("Work"); 1001],
+        vec![None; 1001],
+        true,
+    );
+    let long = b
+        .store
+        .read_list("TST", &" ".repeat(nonlinear_wire::MAX_TEXT + 1));
+    assert!(matches!(preview, Err(CoreError::Invalid(_))));
+    assert!(matches!(many, Err(CoreError::Invalid(_))));
+    assert!(matches!(long, Err(CoreError::Invalid(_))));
+    assert_eq!(newest_event(&b), before);
+}
+
+#[test]
+fn a_list_looks_for_existing_titles_together_and_already_has_their_ids() {
+    let b = Bench::quick();
+    b.issue("Repair gate");
+    let reads = common::listen_to_reading(&b);
+    let preview = b
+        .store
+        .read_list("TST", "Repair gate\nRepair hinge")
+        .unwrap();
+    assert_eq!(preview[0].duplicates, ["TST-1"]);
+    let filing = common::listen_to_reading(&b);
+    b.store
+        .create_many(
+            &owner_ctx(),
+            vec![new_issue("Repair gate"), new_issue("Repair hinge")],
+            vec![None; 2],
+            false,
+        )
+        .unwrap_err();
+    for heard in [reads, filing] {
+        let queries = heard.lock().unwrap();
+        assert_eq!(
+            queries
+                .iter()
+                .filter(|s| s.contains("search MATCH"))
+                .count(),
+            1
+        );
+        assert!(
+            !queries
+                .iter()
+                .any(|s| s.contains("teams.prefix || '-' || issues.number"))
+        );
+    }
+}
+
+#[test]
+fn a_shared_parent_and_team_are_looked_up_once() {
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Work"))
+        .unwrap();
+    let parent = create(
+        &b,
+        NewIssue {
+            project: Some(project),
+            ..new_issue("Whole")
+        },
+    );
+    let part = |name| NewIssue {
+        parent: Some(parent.clone()),
+        ..new_issue(name)
+    };
+    let heard = common::listen_to_reading(&b);
+    let written = common::listen_to_writing(&b);
+    b.store
+        .create_many(
+            &owner_ctx(),
+            vec![part("Part"), part("Other")],
+            vec![None; 2],
+            false,
+        )
+        .unwrap();
+    let sql = heard.lock().unwrap();
+    let writes = written.lock().unwrap();
+    assert_eq!(
+        sql.iter()
+            .chain(writes.iter())
+            .filter(
+                |s| s.contains("FROM projects JOIN teams") && s.contains("WHERE projects.id = ?1")
+            )
+            .count(),
+        1
+    );
+    assert_eq!(
+        sql.iter()
+            .filter(|s| s.contains("SELECT project_id, priority FROM issues"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        sql.iter()
+            .filter(|s| s.contains("FROM teams") && s.contains("WHERE prefix = ?1"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn only_repeats_in_the_same_team_count() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let here = new_issue("Paint");
+    let there = NewIssue {
+        team: Some("OTH".into()),
+        ..new_issue("Paint")
+    };
+    let why = b
+        .store
+        .create_many(
+            &owner_ctx(),
+            vec![here.clone(), there.clone(), there.clone()],
+            vec![None; 3],
+            false,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("Lines 2 and 3"), "{why}");
+    assert_eq!(
+        b.store
+            .create_many(&owner_ctx(), vec![here, there], vec![None; 2], false)
+            .unwrap(),
+        ["TST-1", "OTH-1"]
+    );
+}
+
+#[test]
+fn comparing_many_similar_saved_titles_does_not_hold_the_writer() {
+    let b = Bench::quick();
+    let issues: Vec<_> = (0..20)
+        .map(|i| new_issue(&format!("Repair gate {i}")))
+        .collect();
+    b.store
+        .create_many(&owner_ctx(), issues.clone(), vec![None; 20], true)
+        .unwrap();
+    let writes = common::listen_to_writing(&b);
+    let error = b
+        .store
+        .create_many(&owner_ctx(), issues, vec![None; 20], false)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        CoreError::StandDown {
+            code: StandDownCode::LikelyDuplicate,
+            ..
+        }
+    ));
+    let queries = writes.lock().unwrap();
+    assert!(!queries.iter().any(|s| s.contains("search MATCH")));
+}
+
+#[test]
+fn removing_a_control_or_cutting_a_title_does_not_leave_a_hidden_word() {
+    let b = Bench::quick();
+    let joined = format!("{}a\u{200d}پ", "a".repeat(498));
+    for title in ["A\u{202e}\u{fe0f}B", &joined, "é\u{200d}"] {
+        let list = read(title);
+        assert!(!list[0].title.ends_with('\u{200d}'));
+        b.store
+            .create_many(
+                &owner_ctx(),
+                vec![new_issue(&list[0].title)],
+                vec![None],
+                true,
+            )
+            .unwrap();
+    }
 }

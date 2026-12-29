@@ -1,6 +1,7 @@
 //! Issues and their comments. Their labels are in `labels.rs`, and how they are tied to
 //! each other is in `relations.rs`.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use nonlinear_wire::pasted::TITLE_LIMIT;
@@ -22,7 +23,9 @@ use crate::relations::set_relations;
 use crate::search;
 use crate::sizes::{
     ATTACH, DONE_MEANS, FILES, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any,
+    changed_at_once,
 };
+use crate::store::newest_event;
 use crate::teams::{Way, first_status, only_team, shows, starting_status, team_id};
 use crate::{Actor, Change, CoreError, Ctx, Edit, Field, Filed, NewIssue, Store, Tx, What};
 
@@ -98,11 +101,8 @@ impl Store {
         under: Vec<Option<usize>>,
         anyway: bool,
     ) -> Result<Vec<String>, CoreError> {
-        let given = issues
-            .iter()
-            .map(|new| Ok(Given::read(new)?.with(self.brought(ctx, &new.files))))
-            .collect::<Result<Vec<_>, CoreError>>();
-        self.write(ctx, "create_many", &(&issues, &under, anyway), |tx| {
+        let prepare = || {
+            changed_at_once(issues.len())?;
             if issues.is_empty() {
                 return Err(CoreError::Invalid(
                     "Choose at least one issue to file.".into(),
@@ -113,56 +113,52 @@ impl Store {
                     "Give each issue a parent or leave its place empty.".into(),
                 ));
             }
-            let given = given?;
-            // Resolve existing parents before assigning any numbers. A guessed future
-            // number must never turn into a parent by accident.
-            let mut places: Vec<Destination> = Vec::new();
-            let mut titles = Vec::new();
-            for ((new, line), &above) in issues.iter().zip(&given).zip(&under) {
-                let place = if let Some(i) = above {
-                    let Some(&place) = places.get(i).filter(|_| new.parent.is_none()) else {
-                        return Err(CoreError::Invalid(
-                            "Choose one parent from earlier in the list.".into(),
-                        ));
-                    };
-                    Destination {
-                        parent: None,
-                        ..place
-                    }
-                } else if let Some(id) = &new.parent {
-                    let parent = find_issue(tx.conn, id)?;
-                    tx.conn.query_row(
-                        "SELECT project_id, priority FROM issues WHERE id = ?1",
-                        [parent.id],
-                        |r| {
-                            Ok(Destination {
-                                team: parent.team,
-                                project: r.get(0)?,
-                                priority: r.get(1)?,
-                                parent: Some(parent.id),
-                            })
-                        },
-                    )?
-                } else {
-                    Destination::of(tx, new)?
-                };
-                titles.push((place.team, line.title, place.parent));
-                places.push(place);
-            }
-            if !anyway {
-                crate::duplicates::check_list(tx, &titles, &under)?;
-            }
-            let mut made: Vec<Found> = Vec::new();
-            for (i, (line, mut place)) in given.into_iter().zip(places).enumerate() {
-                if let Some(above) = under[i] {
-                    place.parent = Some(made[above].id);
+            let given = issues
+                .iter()
+                .map(|new| Ok(Given::read(new)?.with(self.brought(ctx, &new.files))))
+                .collect::<Result<Vec<_>, CoreError>>()?;
+            self.read(|conn| {
+                let at = newest_event(conn)?;
+                let places = destinations(conn, ctx, &issues, &under)?;
+                if !anyway {
+                    let titles: Vec<_> = places
+                        .iter()
+                        .zip(&given)
+                        .map(|(place, line)| (place.team, line.title, place.parent))
+                        .collect();
+                    crate::duplicates::check_list(conn, self.now(), &titles, &under)?;
                 }
-                let (issue, _) = insert_issue(tx, &issues[i], line, place, true)?;
-                made.push(issue);
+                Ok((at, given, places))
+            })
+        };
+        loop {
+            // Compare even a list full of similar titles without holding the writer.
+            // If somebody filed or moved an issue meanwhile, look again before saving.
+            let checked = prepare();
+            let mut changed = false;
+            let result = self.write(ctx, "create_many", &(&issues, &under, anyway), |tx| {
+                let (at, given, places) = checked?;
+                if newest_event(tx.conn)? != at {
+                    changed = true;
+                    return Err(CoreError::Invalid(
+                        "The list has changed. Try again.".into(),
+                    ));
+                }
+                let mut made: Vec<Found> = Vec::new();
+                for (i, (line, mut place)) in given.into_iter().zip(places).enumerate() {
+                    if let Some(above) = under[i] {
+                        place.parent = Some(made[above].id);
+                    }
+                    let (issue, _) = insert_issue(tx, &issues[i], line, place, true)?;
+                    made.push(issue);
+                }
+                let ids = made.into_iter().map(|issue| issue.name).collect();
+                Ok(ids)
+            });
+            if !changed {
+                return result;
             }
-            let ids = made.into_iter().map(|issue| issue.name).collect();
-            Ok(ids)
-        })
+        }
     }
 
     /// Adds a comment, kept exactly as written, and gives back its id.
@@ -471,12 +467,101 @@ struct Destination {
     parent: Option<i64>,
 }
 
+fn destinations(
+    conn: &Connection,
+    ctx: &Ctx,
+    issues: &[NewIssue],
+    under: &[Option<usize>],
+) -> Result<Vec<Destination>, CoreError> {
+    // Resolve existing parents before assigning any numbers. A guessed future
+    // number must never turn into a parent by accident.
+    let mut places: Vec<Destination> = Vec::new();
+    let mut parents = HashMap::new();
+    let mut teams = HashMap::new();
+    let mut projects = HashSet::new();
+    for (new, &above) in issues.iter().zip(under) {
+        let parent = if let Some(i) = above {
+            let Some(&place) = places.get(i).filter(|_| new.parent.is_none()) else {
+                return Err(CoreError::Invalid(
+                    "Choose one parent from earlier in the list.".into(),
+                ));
+            };
+            Some(Destination {
+                parent: None,
+                ..place
+            })
+        } else if let Some(id) = &new.parent {
+            if let Some(&place) = parents.get(id) {
+                Some(place)
+            } else {
+                let parent = find_issue(conn, id)?;
+                let place = conn.query_row(
+                    "SELECT project_id, priority FROM issues WHERE id = ?1",
+                    [parent.id],
+                    |r| {
+                        Ok(Destination {
+                            team: parent.team,
+                            project: r.get(0)?,
+                            priority: r.get(1)?,
+                            parent: Some(parent.id),
+                        })
+                    },
+                )?;
+                parents.insert(id, place);
+                Some(place)
+            }
+        } else {
+            None
+        };
+        let team = if let Some(place) = parent
+            && new.team.is_none()
+        {
+            place.team
+        } else if let Some(&team) = teams.get(&new.team) {
+            team
+        } else {
+            let team = team_for(conn, ctx.actor, new)?;
+            teams.insert(&new.team, team);
+            team
+        };
+        if parent.is_some_and(|p| p.team != team) {
+            return Err(CoreError::NotFound(
+                "The parent belongs to another team than this issue.".into(),
+            ));
+        }
+        let place = Destination {
+            team,
+            project: new.project.or_else(|| parent.and_then(|p| p.project)),
+            priority: if new.priority != 0 {
+                new.priority
+            } else {
+                parent.map_or(0, |p| p.priority)
+            },
+            parent: parent.and_then(|p| p.parent),
+        };
+        if let Some(project) = place.project
+            && projects.insert((project, team))
+        {
+            in_this_team(conn, project, Some(team), "this issue")?;
+        }
+        places.push(place);
+    }
+    Ok(places)
+}
+
+fn team_for(conn: &Connection, actor: Actor, new: &NewIssue) -> Result<i64, CoreError> {
+    match &new.team {
+        Some(prefix) => team_id(conn, prefix),
+        None => only_team(conn, actor),
+    }
+}
+
 impl Destination {
     fn of(tx: &Tx, new: &NewIssue) -> Result<Self, CoreError> {
-        let team = match &new.team {
-            Some(prefix) => team_id(tx.conn, prefix)?,
-            None => only_team(tx)?,
-        };
+        let team = team_for(tx.conn, tx.ctx.actor, new)?;
+        if let Some(project) = new.project {
+            in_this_team(tx.conn, project, Some(team), "this issue")?;
+        }
         let parent = new
             .parent
             .as_deref()
@@ -525,9 +610,6 @@ fn insert_issue(
         if let Some(written) = area {
             area = Some(outside_area(tx.conn, team, &written)?);
         }
-    }
-    if let Some(project) = project {
-        in_this_team(tx.conn, project, Some(team), "this issue")?;
     }
     // After every other check, and before a number is used up.
     if !anyway {

@@ -234,10 +234,8 @@ fn create_takes_either_a_title_or_a_list() {
     let create = tool("create");
     assert_eq!(create.takes()["properties"]["from"]["type"], "string");
     assert!(create.takes().get("required").is_none());
-    assert_eq!(
-        create.takes()["oneOf"],
-        json!([{"required":["title"]},{"required":["from"]}])
-    );
+    assert!(!create.takes().contains_key("oneOf"));
+    assert!(create.says.contains("a title or a list"));
     for args in [
         json!({}),
         json!({"title":"One","from":"Two"}),

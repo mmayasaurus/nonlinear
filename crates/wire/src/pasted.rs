@@ -1,6 +1,9 @@
 //! The list as both the window and the command read it.
 
 use serde::{Deserialize, Serialize};
+use unicode_segmentation::UnicodeSegmentation;
+
+use crate::{breaks_line, hidden_in, is_hidden, is_invisible};
 
 /// One possible issue. A tick is shown, but left out when filing by default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,10 +33,11 @@ pub const TITLE_LIMIT: usize = 500;
 pub fn read(text: &str) -> Vec<Listed> {
     let mut list: Vec<Listed> = Vec::new();
     let mut parents = Vec::new();
-    let mut lines = text.lines().peekable();
+    let text = text.replace("\r\n", "\n");
+    let mut lines = text.split(breaks_line).peekable();
     let mut heading = None;
     while let Some(raw) = lines.next() {
-        let line = raw.trim();
+        let line = trimmed(raw);
         if line.is_empty() {
             continue;
         }
@@ -41,9 +45,10 @@ pub fn read(text: &str) -> Vec<Listed> {
         // A fence or a table is an example, even when it contains list markers.
         let fence = ['`', '~'].into_iter().find_map(|mark| {
             let width = line.len() - line.trim_start_matches(mark).len();
-            (width >= 3).then_some((mark, width))
+            (width >= 3 && (mark != '`' || !line[width..].contains('`'))).then_some((mark, width))
         });
-        let table = line.contains('|')
+        let table = fence.is_none()
+            && line.contains('|')
             && (line.starts_with('|')
                 || lines.peek().is_some_and(|row| {
                     row.contains('|')
@@ -61,7 +66,7 @@ pub fn read(text: &str) -> Vec<Listed> {
                 block.push('\n');
                 block.push_str(next);
                 let end = fence.is_some_and(|(mark, width)| {
-                    let end = next.trim();
+                    let end = trimmed(next);
                     end.len() >= width && end.trim_matches(mark).is_empty()
                 });
                 lines.next();
@@ -81,16 +86,20 @@ pub fn read(text: &str) -> Vec<Listed> {
         }
         let (words, ticked) = item(line);
         let marked = words != line;
+        let words = trimmed(words);
+        if words.is_empty() {
+            continue;
+        }
         if list.is_empty() && heading.is_none() && !marked {
-            let mut following = lines.clone().filter(|s| !s.trim().is_empty());
-            let bullet = |s: &str| item(s.trim()).0 != s.trim();
+            let mut following = lines.clone().filter(|s| !trimmed(s).is_empty());
+            let bullet = |s: &str| item(trimmed(s)).0 != trimmed(s);
             // An unmarked line above indented bullets can itself be their parent.
             if let Some(first) = following.next()
                 && bullet(first)
                 && (line.starts_with('#')
                     || line.ends_with(':')
                     || (indentation(first) == indent
-                        && (lines.peek().is_some_and(|s| s.trim().is_empty())
+                        && (lines.peek().is_some_and(|s| trimmed(s).is_empty())
                             || following.next().is_some_and(bullet))))
             {
                 heading = Some(line);
@@ -106,26 +115,34 @@ pub fn read(text: &str) -> Vec<Listed> {
             continue;
         }
         let mut next = Listed::new(words, under, ticked);
-        if let Some(title) = heading.take() {
+        if !ticked && let Some(title) = heading.take() {
             next.append(title);
         }
         parents.push((indent, list.len()));
         list.push(next);
     }
+    if let (Some(title), Some(first)) = (heading, list.first_mut()) {
+        first.append(title);
+    }
     list
 }
 
+// A variation selector or the last tag of a flag belongs to the letter before it.
+fn trimmed(line: &str) -> &str {
+    line.trim_start_matches(|c: char| c.is_whitespace() || is_invisible(c) || c.is_control())
+        .trim_end_matches(|c: char| c.is_whitespace() || is_hidden(c) || c.is_control())
+}
+
 fn indentation(raw: &str) -> usize {
-    raw.chars()
+    raw.trim_start_matches(is_invisible)
+        .chars()
         .take_while(|c| c.is_whitespace())
         .fold(0, |n, c| if c == '\t' { n + 4 - n % 4 } else { n + 1 })
 }
 
-/// Only a separate marker counts. Keep "1.5", "-word" and empty markers intact.
+/// Only a separate marker counts. Keep "1.5", "-word" and the like intact.
 fn item(line: &str) -> (&str, bool) {
-    let Some((first, rest)) = line.split_once(char::is_whitespace) else {
-        return (line, false);
-    };
+    let (first, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     let numbered = first.strip_suffix(['.', ')']).is_some_and(|n| {
         !n.is_empty()
             && (n.bytes().all(|c| c.is_ascii_digit())
@@ -138,7 +155,7 @@ fn item(line: &str) -> (&str, bool) {
     };
     for mark in ["[ ]", "[x]", "[X]", "☐", "☑"] {
         if let Some(after) = words.strip_prefix(mark)
-            && after.starts_with(char::is_whitespace)
+            && (after.is_empty() || after.starts_with(char::is_whitespace))
         {
             return (after.trim_start(), !matches!(mark, "[ ]" | "☐"));
         }
@@ -191,12 +208,32 @@ impl Listed {
             }
             line.title = kept.join(" ");
         }
-        if line.title.is_empty() {
-            line.title = "Link".into();
-        }
-        if let Some((end, _)) = line.title.char_indices().nth(TITLE_LIMIT) {
+        line.title = trimmed(&line.title).replace('\t', " ");
+        if let Some((limit, _)) = line.title.char_indices().nth(TITLE_LIMIT) {
+            // The filing limit counts characters, but a cut must keep a whole emoji together.
+            let end = line
+                .title
+                .grapheme_indices(true)
+                .take_while(|(at, _)| *at <= limit)
+                .last()
+                .map_or(0, |(at, _)| at);
             let rest = line.title.split_off(end);
             line.append(&rest);
+        }
+        // A cut can leave a joiner without its next letter. Removing a control can
+        // also leave a selector next to a letter where it no longer belongs.
+        while !line.title.is_ascii() || line.title.chars().any(char::is_control) {
+            let before = line.title.len();
+            line.title = hidden_in(line.title.trim_end_matches(['\u{200c}', '\u{200d}']))
+                .into_iter()
+                .filter_map(|(c, why)| why.is_none().then_some(c))
+                .collect();
+            if line.title.len() == before {
+                break;
+            }
+        }
+        if line.title.is_empty() {
+            line.title = if is_link(&line.text) { "Link" } else { "Issue" }.into();
         }
         line
     }

@@ -720,6 +720,13 @@ fn the_trash_and_an_undo_look_like_this() {
 
 #[test]
 fn a_list_is_a_separate_call_and_old_filings_still_read() {
+    for bad in [
+        json!({"create":{"issue":{}}}),
+        json!({"create":{"issue":{"title":"One"},"from":"Two"}}),
+        json!({"create_many":{"issues":[],"under":[],"title":"One"}}),
+    ] {
+        assert!(from_value::<Op>(bad).is_err());
+    }
     let single = json!({"create":{"issue":{"title":"Old"}}});
     assert!(matches!(from_value::<Op>(single), Ok(Op::Create { .. })));
     let many =

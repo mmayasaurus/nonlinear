@@ -344,7 +344,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "TEXT")]
         meanwhile: Option<String>,
     },
-    /// File by title or from a list
+    /// Give a title or a list with --from
     #[command(
         after_help = IN_QUOTES.to_owned()
             + "Example:\n  non create \"The microphone stays on after a call\" \

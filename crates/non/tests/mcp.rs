@@ -1541,7 +1541,7 @@ fn create_from_text_uses_the_same_list_and_warning() {
     let mut args = json!({"folder":here(&a),"from":"- One\n  - Two\n☑ Skip","outside":true});
     let made = mcp.does("create", args.clone());
     assert!(
-        made.contains("TST-1") && made.contains("\n  TST-2") && !made.contains("Skip"),
+        made.contains("TST-1") && made.contains("\n  TST-2\n>   Two") && !made.contains("Skip"),
         "{made}"
     );
     let why = mcp.fails("create", args.clone());
