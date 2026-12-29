@@ -496,7 +496,10 @@ fn set_owners(
         }
         if !there.contains(&person) {
             // Retirement took them off the list, but the gift still stands until this undo.
-            if !person.retired || !matches!(purpose, Purpose::TakeBack { .. }) {
+            if !person.retired
+                || !matches!(purpose, Purpose::TakeBack { .. })
+                || !crate::retired::left_with_it(tx.conn, issue.id, person.crew)?
+            {
                 continue;
             }
             away.push(person.kept());
@@ -513,8 +516,8 @@ fn set_owners(
                 // Nobody chooses anybody here.
                 Purpose::TakeBack { .. } if person.retired => {
                     return Err(CoreError::Invalid(format!(
-                        "\"{}\" isn't in the crew any more, so {} can't go back to it. Bring it \
-                         back first.",
+                        "\"{}\" isn't in the crew any more. {} can't go back to it, so nothing \
+                         was changed. Bring it back first, or choose the owners yourself.",
                         person.name, issue.name
                     )));
                 }

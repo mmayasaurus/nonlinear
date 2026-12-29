@@ -6,6 +6,7 @@
 //! whoever asks has seen that.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::slice;
 
 use nonlinear_wire::hex;
@@ -118,6 +119,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let marks = Marks::of(tx.conn, &step)?;
     let since = RefCell::default();
     let mut said = Told::default();
+    let mut away: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let (mut went_too, mut came_back) = (Vec::new(), Vec::new());
     let mut join_mark = None;
     for (id, way) in &verdict.ways {
@@ -162,8 +164,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                             people(tx.conn, &Event::read(tx.conn, after)?.after["away"])?
                     {
                         let what = if step.len() == 1 { "It" } else { id };
-                        let words = format!("{what} won't go back to {who} when they return.");
-                        said.also.push((None, words));
+                        away.entry(who).or_default().push(what.to_owned());
                     }
                 }
             }
@@ -242,6 +243,16 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         if let (Way::Untie | Way::Tie, side) = (way, [&event.before, &event.after]) {
             said.tied(side, *way == Way::Tie);
         }
+    }
+    if !away.is_empty() {
+        let mut gifts = Vec::new();
+        for (who, mut issues) in away {
+            // The undo visited the issues last one first.
+            issues.reverse();
+            gifts.push(format!("{} won't go back to {who}", issues.join(", ")));
+        }
+        let words = format!("{} when they return.", gifts.join(" and "));
+        said.also.push((None, words));
     }
     said.ended.reverse();
     let mut over = said.moving_over(tx.conn, at)?;

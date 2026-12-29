@@ -79,12 +79,12 @@ fn walk(order: [usize; 3], leave: usize, finish: bool, turns: &[(usize, usize)])
                 let result = undo(&b, choice.line);
                 if on && away[who] && !done {
                     assert!(
-                        matches!(result, Err(CoreError::Invalid(ref why)) if why.ends_with("Bring it back first."))
+                        matches!(result, Err(CoreError::Invalid(ref why)) if why.ends_with("Bring it back first, or choose the owners yourself."))
                     );
                     continue;
                 }
                 let taken = result.unwrap();
-                if visible[who] == on && !away[who] {
+                if visible[who] == on && (!away[who] || on || !would_own[who]) {
                     assert!(taken.events.is_empty());
                     continue;
                 }
@@ -112,11 +112,23 @@ fn walk(order: [usize; 3], leave: usize, finish: bool, turns: &[(usize, usize)])
             }
             8 if !returns.is_empty() => {
                 let (who, event, lost) = returns.remove(which % returns.len());
-                undo(&b, event).unwrap();
+                came[who] = undo(&b, event).unwrap().events[0];
                 away[who] = false;
                 if lost && would_own[who] && !choices.iter().any(|c| c.omitted[who] && !c.undone) {
                     visible[who] = true;
                 }
+            }
+            // Somebody who is here leaves, also for the second time.
+            9 if !away[which % 3] => {
+                let who = which % 3;
+                let retired = match undo(&b, came[who]) {
+                    Err(CoreError::ChangedSince { .. }) => undo_anyway(&b, came[who]),
+                    other => other,
+                };
+                returns.push((who, retired.unwrap().events[0], visible[who] && !done));
+                choices.iter_mut().for_each(|c| c.omitted[who] = false);
+                away[who] = true;
+                visible[who] &= done;
             }
             _ => continue,
         }
@@ -134,13 +146,31 @@ fn undoing_the_owners_own_choice_leaves_the_agents_share() {
     walk([0, 1, 2], 1, false, &[(4, 3)]);
 }
 
+#[test]
+fn a_hand_edit_before_leaving_can_make_an_undo_empty() {
+    // Take the first agent off, retire it, then undo the original gift.
+    walk([1, 0, 2], 1, false, &[(0, 0), (9, 0), (4, 0)]);
+}
+
+#[test]
+fn an_older_gift_is_done_again_during_a_second_absence() {
+    // The first agent comes back. Take the second off, put it back and undo
+    // that gift. The first leaves again before the gift is repeated.
+    walk(
+        [0, 1, 2],
+        1,
+        false,
+        &[(8, 0), (1, 0), (1, 0), (4, 5), (9, 0), (4, 5)],
+    );
+}
+
 proptest! {
     #![proptest_config(worlds(6))]
     #[test]
     fn who_owns_it_after_several_returns(
         order in Just([0, 1, 2]).prop_shuffle(),
         leave in 1..=3usize, finish in any::<bool>(),
-        turns in prop::collection::vec((0..9usize, 0..20usize), 4..20),
+        turns in prop::collection::vec((0..10usize, 0..20usize), 4..24),
     ) {
         walk(order, leave, finish, &turns);
     }

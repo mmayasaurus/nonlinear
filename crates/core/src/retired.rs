@@ -229,8 +229,52 @@ pub(crate) fn bring_back_again(
     Ok(said)
 }
 
-/// A new choice of owners stands even if it left the issue with nobody. Taking back
-/// an older choice matters only if that choice gave this agent the issue.
+/// Whether the last change about this agent on this issue took it off because it left.
+/// Before the mark, the retirement itself was recorded later in the same step.
+pub(crate) fn left_with_it(
+    conn: &Connection,
+    issue: i64,
+    crew: Option<i64>,
+) -> Result<bool, CoreError> {
+    let sql = format!(
+        "SELECT EXISTS(
+             SELECT 1 FROM (
+                 SELECT id, step, issue_id, after FROM events
+                 WHERE issue_id = ?1 AND kind = 'issue.owners'
+                   AND EXISTS(SELECT 1 FROM json_tree(after, '$.fields.owners') WHERE atom = ?2)
+                 ORDER BY id DESC LIMIT 1
+             ) it
+             WHERE EXISTS(SELECT 1 FROM json_each(it.after, '$.fields.owners.remove') WHERE value = ?2)
+               AND ({} OR EXISTS(
+                   SELECT 1 FROM events WHERE id > it.id AND step = it.step
+                     AND kind = 'crew.retire' AND after ->> 'crew' = ?2)))",
+        automatic_removal(),
+    );
+    Ok(conn.query_row(&sql, params![issue, crew], |r| r.get(0))?)
+}
+
+/// Older lines have no mark. Opening an issue took off only retired agents,
+/// immediately before the status changed. A hand edit can be in the same step.
+fn automatic_removal() -> String {
+    format!(
+        "it.after ->> 'automatic' IS NOT NULL OR EXISTS (
+             SELECT 1 FROM events n WHERE n.id = it.id + 1 AND n.step = it.step
+               AND n.issue_id = it.issue_id AND n.kind = 'issue.status'
+               AND NOT ({}) AND {}
+               AND json_array_length(it.after, '$.fields.owners.add') = 0
+               AND NOT EXISTS (
+                   SELECT 1 FROM json_each(it.after, '$.fields.owners.remove') off
+                   WHERE (SELECT kind FROM events WHERE id < it.id
+                          AND kind IN ('crew.retire', 'crew.bring_back')
+                          AND after ->> 'crew' = off.value ORDER BY id DESC LIMIT 1)
+                         IS NOT 'crew.retire'))",
+        open_condition("(n.before ->> 'kind')"),
+        open_condition("(n.after ->> 'kind')"),
+    )
+}
+
+/// A new choice of owners stands even if it left the issue with nobody. A choice
+/// from before the agent left can change only this agent's own part of the list.
 fn owners_chosen_since(
     conn: &Connection,
     issue: i64,
@@ -238,34 +282,26 @@ fn owners_chosen_since(
     then: i64,
     last: i64,
 ) -> Result<bool, CoreError> {
-    // Older lines have no mark. Opening an issue took off only retired agents,
-    // immediately before the status changed. A hand edit can be in the same step.
     let sql = format!(
         "SELECT it.step, max(EXISTS(SELECT 1 FROM json_each(it.after, '$.fields.owners.add')
+                                    WHERE value = ?2)),
+                         max(EXISTS(SELECT 1 FROM json_each(it.after, '$.fields.owners.remove')
                                     WHERE value = ?2))
          FROM events it WHERE it.issue_id = ?1 AND it.kind = 'issue.owners' AND it.op = 'edit'
-           AND it.after ->> 'automatic' IS NULL
-           AND NOT EXISTS (
-               SELECT 1 FROM events n WHERE n.id = it.id + 1 AND n.step = it.step
-                 AND n.issue_id = it.issue_id AND n.kind = 'issue.status'
-                 AND NOT ({}) AND {}
-                 AND json_array_length(it.after, '$.fields.owners.add') = 0
-                 AND NOT EXISTS (
-                     SELECT 1 FROM json_each(it.after, '$.fields.owners.remove') off
-                     WHERE (SELECT kind FROM events WHERE id < it.id
-                            AND kind IN ('crew.retire', 'crew.bring_back')
-                            AND after ->> 'crew' = off.value ORDER BY id DESC LIMIT 1)
-                           IS NOT 'crew.retire'))
-         GROUP BY it.step",
-        open_condition("(n.before ->> 'kind')"),
-        open_condition("(n.after ->> 'kind')"),
+           AND NOT ({}) GROUP BY it.step",
+        automatic_removal(),
     );
     let mut statement = conn.prepare(&sql)?;
     let mut rows = statement.query([issue, crew])?;
     while let Some(row) = rows.next()? {
-        let (choice, gave_it): (i64, bool) = (row.get(0)?, row.get(1)?);
+        let (choice, gave_it, took_it): (i64, bool, bool) = (row.get(0)?, row.get(1)?, row.get(2)?);
         let holds = held_after(conn, choice, last)?;
-        if (holds || gave_it) && holds != held_after(conn, choice, then)? {
+        let counts = if holds {
+            choice > then || took_it
+        } else {
+            gave_it
+        };
+        if counts && holds != held_after(conn, choice, then)? {
             return Ok(true);
         }
     }
