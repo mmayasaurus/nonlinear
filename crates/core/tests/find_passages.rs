@@ -1,0 +1,526 @@
+//! Where words are found, and which hits get a place in each list.
+#![allow(clippy::unwrap_used, clippy::print_stdout)]
+
+use std::time::{Duration, Instant};
+
+use nonlinear_core::find::{
+    Counted, Found, Kind, Passage, Ref, Size, Why, WordHit, by_words, for_numbers, join, passages,
+};
+use rand::{RngExt, SeedableRng, rngs::StdRng};
+use sha2::{Digest, Sha256};
+
+#[path = "../src/pages/samples.rs"]
+mod samples;
+
+fn cut(text: &str, words: usize) -> Vec<Passage> {
+    passages(Kind::Page, 4, 2, "Book", text, words)
+}
+
+fn whole(text: &str, words: usize) {
+    let mut end = 0;
+    for p in cut(text, words) {
+        assert_eq!(p.at.from as usize, end);
+        end = p.at.to as usize;
+        assert!(!p.text.is_empty());
+        assert_eq!(p.text, text[p.at.from as usize..end]);
+        assert_eq!(p.print[..], Sha256::digest(for_numbers("Book", &p))[..]);
+    }
+    assert_eq!(end, text.len());
+}
+
+#[test]
+fn a_passage_ends_at_a_heading() {
+    let text = "Start\n\n# One\ntext\n## Two ###\nmore\n# Three\nend";
+    let p = cut(text, 300);
+    assert_eq!(p.len(), 4);
+    assert_eq!(p[0].text, "Start\n\n");
+    assert_eq!(p[2].heading, ["One", "Two"]);
+    assert_eq!(p[3].heading, ["Three"]);
+    assert_eq!(cut("Name\n====\n\nbody", 300)[0].heading, ["Name"]);
+    let table = "| a | b |\n|---|---|\n| one two three | four five |\n";
+    let code = "```\none two three\n# not a heading\n```\n";
+    let p = cut(&format!("{table}\n{code}"), 2);
+    for part in ["| one two three | four five |", code] {
+        assert!(p.iter().any(|p| p.text.contains(part)));
+    }
+    assert!(p.iter().all(|p| p.heading.is_empty()));
+}
+
+#[test]
+fn a_paragraph_stays_whole_up_to_300_words() {
+    let full = "one ".repeat(300);
+    let p = cut(&format!("before\n\n{full}\n\nafter"), 300);
+    assert_eq!(p.len(), 3);
+    assert_eq!(p[1].text.trim(), full.trim());
+    let p = cut("One two. Three four five. Six.", 4);
+    assert_eq!(
+        p.iter().map(|p| p.text.trim()).collect::<Vec<_>>(),
+        ["One two.", "Three four five. Six."]
+    );
+    let p = cut(&"one ".repeat(1_000), 300);
+    assert_eq!(p.len(), 4);
+    assert_eq!(p[3].text.split_whitespace().count(), 100);
+    let p = cut(&"文字".repeat(1_000), 300);
+    assert_eq!(p.len(), 4);
+    assert_eq!(p[0].text.chars().count(), 600);
+    assert_eq!(cut("一二。三四五六。", 2)[0].text, "一二。");
+}
+
+#[test]
+fn all_passages_together_are_the_text() {
+    let mut dice = StdRng::seed_from_u64(42);
+    for &text in samples::SAMPLES {
+        whole(text, 3);
+    }
+    for _ in 0..1_000 {
+        let mut text = String::new();
+        for _ in 0..dice.random_range(1..15) {
+            let sample = samples::SAMPLES[dice.random_range(0..samples::SAMPLES.len())];
+            text.extend(sample.chars().take(dice.random_range(0..100)));
+        }
+        whole(&text, dice.random_range(0..20));
+    }
+}
+
+#[test]
+fn one_changed_word_changes_one_passage() {
+    let text = "one two\n\nthree four\n\nfive six";
+    let old = cut(text, 2);
+    let new = cut(&text.replace("four", "sixteen"), 2);
+    assert_eq!(old.len(), 3);
+    assert_eq!(old[0].print, new[0].print);
+    assert_ne!(old[1].print, new[1].print);
+    assert_eq!(old[2].print, new[2].print);
+}
+
+#[test]
+fn another_name_or_heading_changes_what_stands_below_it() {
+    let text = "# First\ntext\n\nmore\n# Last\nend";
+    let a = cut(text, 1);
+    let b = cut(&text.replace("First", "Other"), 1);
+    let c = passages(Kind::Page, 4, 2, "Other", text, 1);
+    assert_eq!(a.len(), 3);
+    assert_ne!(a[1].print, b[1].print);
+    assert_eq!(a[2].print, b[2].print);
+    assert!(a.iter().zip(c).all(|(a, c)| a.print != c.print));
+    assert_eq!(
+        for_numbers("Book", &a[1]),
+        "title: Book First | text: more\n"
+    );
+}
+
+#[test]
+fn two_equal_paragraphs_are_two_places() {
+    let p = cut("same\n\nsame\n\n", 1);
+    assert_eq!(p.len(), 2);
+    assert_ne!(p[0].at, p[1].at);
+    assert_eq!(p[0].print, p[1].print);
+}
+
+#[test]
+fn a_place_of_an_old_version_says_so() {
+    let a = cut("text", 1);
+    let b = passages(Kind::Page, 4, 3, "Book", "text", 1);
+    assert_eq!(a[0].at.version, 2);
+    assert_eq!(
+        b[0].at,
+        Ref {
+            version: 3,
+            ..a[0].at
+        }
+    );
+    assert_eq!(a[0].print, b[0].print);
+}
+
+fn place(id: i64) -> Ref {
+    Ref {
+        kind: Kind::Page,
+        id,
+        version: 1,
+        from: 0,
+        to: 8,
+    }
+}
+
+fn row(id: i64, times: &[u32]) -> Counted {
+    Counted {
+        at: place(id),
+        length: 10,
+        times: times.to_vec(),
+        meaning_ready: false,
+    }
+}
+
+fn hit(id: i64, all: bool, meaning_ready: bool) -> WordHit {
+    WordHit {
+        at: place(id),
+        all,
+        meaning_ready,
+    }
+}
+
+#[test]
+fn any_word_is_enough_only_at_or_above_the_share() {
+    // With 373 passages, a word in 113 and another in 152, the first
+    // one's share rounds to exactly 0.69. Vary only the other word.
+    let ask = "Rare rare, usual";
+    let mut seen = (0..373)
+        .map(|id| {
+            row(
+                id,
+                &[u32::from(id < 113), u32::from((113..264).contains(&id))],
+            )
+        })
+        .collect::<Vec<_>>();
+    assert!(by_words(ask, &seen, 0.69).is_empty());
+    assert_eq!(by_words(ask, &seen, 0.68).len(), 113);
+    seen[264].times[1] = 1;
+    assert_eq!(by_words(ask, &seen, 0.69).len(), 113);
+    assert!(by_words(ask, &seen, 0.690001).is_empty());
+    seen[265].times[1] = 1;
+    assert_eq!(by_words(ask, &seen, 0.690001).len(), 113);
+    assert_eq!(by_words(ask, &seen, 0.0).len(), 266);
+    assert!(by_words("?! \u{301}", &seen, 0.0).is_empty());
+    assert!(by_words(ask, &[], 0.0).is_empty());
+    // Some combining marks are also alphabetic. Alone they still form no word.
+    assert!(by_words("\u{345}", &seen, 0.0).is_empty());
+}
+
+#[test]
+fn a_typed_phrase_and_its_separate_words_are_different_votes() {
+    // The third count is for the whole typed piece. It must be together, in order.
+    let seen = [row(1, &[1, 1, 0]), row(2, &[1, 1, 1])];
+    let hits = by_words("two-part", &seen, 1.0);
+    assert_eq!(hits, [hit(1, false, false), hit(2, true, false)]);
+}
+
+#[test]
+fn all_the_typed_words_can_fit_before_the_last_separate_word() {
+    // The old search takes the first 32 words of the phrase. The separate
+    // words are just "one" and "two", since repeats count once.
+    let asked = format!("{}two", "one-".repeat(32));
+    let seen = [row(1, &[32, 0, 1])];
+    assert_eq!(by_words(&asked, &seen, 1.0), [hit(1, true, false)]);
+}
+
+#[test]
+fn empty_passages_count_in_the_average_length() {
+    let mut seen = (0..10).map(|id| row(id, &[0])).collect::<Vec<_>>();
+    for r in &mut seen {
+        r.length = 0;
+    }
+    seen[1].length = 5;
+    seen[1].times[0] = 4;
+    seen[2].length = 1;
+    seen[2].times[0] = 1;
+    assert_eq!(by_words("one", &seen, 0.69)[0].at, place(2));
+}
+
+#[test]
+fn a_sentence_stop_stays_with_the_words_before_it() {
+    let p = cut("一二三四。五六七八。", 2);
+    assert_eq!(
+        p.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(),
+        ["一二三四。", "五六七八。"]
+    );
+}
+
+#[test]
+fn the_order_by_words_knows_only_what_was_given() {
+    let mut seen = vec![row(1, &[1, 0]), row(2, &[0, 2]), row(3, &[0, 5])];
+    seen.extend((4..=12).map(|id| row(id, &[0, 0])));
+    let order = |seen: &[Counted]| {
+        by_words("first second", seen, 0.0)
+            .into_iter()
+            .map(|h| h.at.id)
+            .collect::<Vec<_>>()
+    };
+    // One in a title counts five times. Two more rows can turn the order around.
+    let before = order(&seen);
+    assert_eq!(before, [3, 1, 2]);
+    seen.extend([row(13, &[0, 1]), row(14, &[0, 1])]);
+    assert_eq!(order(&seen)[0], 1);
+    assert_eq!(order(&seen[..12]), before);
+    seen[2].length = 500;
+    assert_eq!(order(&seen[..12])[0], 1);
+}
+
+fn list(words: &[WordHit], meaning: &[(Ref, f32)], depth: Size) -> Vec<(i64, Why)> {
+    join(&[], words, meaning, 0.696330, depth, 60)
+        .into_iter()
+        .map(|f| (f.at.id, f.why))
+        .collect()
+}
+
+#[test]
+fn all_words_stay_even_below_both_limits() {
+    for ready in [false, true] {
+        let mut row = row(2, &[1, 1]);
+        row.meaning_ready = ready;
+        let words = by_words("first second", &[row], 1.0);
+        assert_eq!(words, [hit(2, true, ready)]);
+        assert_eq!(
+            list(&words, &[(place(2), 0.2)], Size::First(0)),
+            [(2, Why::Words)]
+        );
+        assert_eq!(
+            join(&[place(2)], &words, &[], 1.0, Size::All, 60),
+            [Found {
+                at: place(2),
+                why: Why::Words
+            }]
+        );
+    }
+}
+
+#[test]
+fn a_partial_hit_survives_getting_numbers() {
+    for ready in [false, true] {
+        assert_eq!(
+            list(&[hit(638, false, ready)], &[(place(638), 0.674)], Size::All),
+            [(638, Why::SomeWords)]
+        );
+    }
+}
+
+#[test]
+fn a_partial_hit_can_move_up_by_meaning() {
+    let words = [hit(1, false, true), hit(2, true, true), hit(3, false, true)];
+    let meaning = [(place(4), 0.8), (place(1), 0.696330)];
+    let all = list(&words, &meaning, Size::All);
+    assert_eq!(
+        all,
+        [
+            (2, Why::Words),
+            (4, Why::Meaning),
+            (1, Why::Meaning),
+            (3, Why::SomeWords)
+        ]
+    );
+    let two_pages = list(&words, &meaning, Size::First(1));
+    assert_eq!(&two_pages[..2], &all[..2]);
+    assert_eq!(&two_pages[2..], [(1, Why::SomeWords), (3, Why::SomeWords)]);
+}
+
+#[test]
+fn waiting_passages_use_any_word_in_the_same_search() {
+    let words = [
+        hit(1, false, true),
+        hit(2, false, false),
+        hit(3, true, true),
+    ];
+    assert_eq!(
+        list(&words, &[(place(3), 0.9)], Size::All),
+        [(3, Why::Both), (2, Why::SomeWords), (1, Why::SomeWords)]
+    );
+}
+
+#[test]
+fn no_question_numbers_put_every_passage_on_words_alone() {
+    let words = [
+        hit(1, false, false),
+        hit(2, true, false),
+        hit(3, false, false),
+    ];
+    assert_eq!(
+        list(&words, &[], Size::First(1)),
+        [(1, Why::SomeWords), (2, Why::Words), (3, Why::SomeWords)]
+    );
+}
+
+#[test]
+fn exact_ones_stand_first_whatever_meaning_says() {
+    let words = [hit(1, true, true), hit(2, false, true)];
+    let hits = join(
+        &[place(2), place(2), place(3)],
+        &words,
+        &[(place(1), 1.0), (place(2), 0.9)],
+        0.5,
+        Size::All,
+        60,
+    );
+    assert_eq!(hits.iter().map(|f| f.at.id).collect::<Vec<_>>(), [2, 3, 1]);
+}
+
+#[test]
+fn places_are_joined_as_the_formula_says() {
+    let words = (1..=51).map(|id| hit(id, true, true)).collect::<Vec<_>>();
+    let meaning = [(place(52), 1.0), (place(2), 0.9), (place(51), 0.8)];
+    let first = list(&words, &meaning, Size::First(50));
+    assert_eq!(
+        &first[..5],
+        [
+            (2, Why::Both),
+            (1, Why::Words),
+            (52, Why::Meaning),
+            (3, Why::Words),
+            (51, Why::Meaning)
+        ]
+    );
+    assert_eq!(first.len(), 52);
+    let more = list(&words, &meaning, Size::First(51));
+    assert_eq!(more[1], (51, Why::Both));
+    // At zero, two second places tie the first word place.
+    assert_eq!(
+        join(&[], &words, &meaning, 0.5, Size::All, 0)[0].at,
+        place(1)
+    );
+}
+
+#[test]
+fn below_the_bar_only_a_word_hit_stays() {
+    let meaning = [(place(2), 0.6), (place(1), 0.5)];
+    assert_eq!(
+        list(&[hit(1, true, true)], &meaning, Size::All),
+        [(1, Why::Words)]
+    );
+    assert!(list(&[], &meaning, Size::All).is_empty());
+    assert_eq!(join(&[], &[], &meaning, 0.5, Size::All, 60).len(), 2);
+}
+
+#[test]
+fn two_equal_ones_keep_their_order() {
+    let seen = [row(2, &[1]), row(1, &[1])];
+    let words = by_words("one", &seen, 0.69);
+    assert_eq!(words, [hit(1, true, false), hit(2, true, false)]);
+    for _ in 0..10 {
+        assert_eq!(
+            list(&words, &[(place(2), 1.0), (place(1), 0.9)], Size::All),
+            [(1, Why::Both), (2, Why::Both)]
+        );
+    }
+}
+
+// The original library is in Git history, which a shallow checkout needn't have.
+// Use just the word counter from the trial. Its other half needs a model and NumPy.
+#[test]
+#[ignore = "needs Git history back to 6f20fc5a and Python with SQLite FTS5"]
+fn words_alone_find_19_instead_of_15() {
+    let judge = include_str!("../../../docs/notes/finding-trial/judge.py");
+    let counter = &judge[judge.find("# ---------- by words").unwrap()
+        ..judge.find("# ---------- by meaning").unwrap()];
+    let script = [
+        "import collections, json, re, sqlite3, cut\n",
+        counter,
+        r#"
+pages = cut.library("../../..")
+assert len(pages) == 2517
+w = Words(pages, lambda p: " ".join([p["name"], *p["heads"]]))
+for q in cut.questions("questions.jsonl"):
+    counts = []
+    for term in w.typed(q["ask"], False):
+        stem, = w.stems(term)
+        counts.append({i: sum(5 if c == "title" else 1 for c, _ in places)
+                       for i, places in w.at[stem].items()})
+    for part in w.typed(q["ask"], True):
+        if len(w.stems(part)) > 1:
+            counts.append(dict.fromkeys(w.fts(part, True), 1))
+    right = [p["id"] for p in pages if any(cut.is_right(p, r) for r in q["right"])]
+    rows = [[w.long[i], [c.get(i, 0) for c in counts]] for i in range(w.n)]
+    print(json.dumps([q["id"], q["ask"], right, rows]))
+"#,
+    ]
+    .concat();
+    let output = std::process::Command::new("python3")
+        .current_dir("../../docs/notes/finding-trial")
+        .args(["-B", "-c", &script])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let data = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(data.lines().count(), 60);
+    let (mut all, mut any, mut none) = (0, 0, 0);
+    for line in data.lines() {
+        let (id, ask, right, counts): (String, String, Vec<i64>, Vec<_>) =
+            serde_json::from_str(line).unwrap();
+        let seen = counts
+            .into_iter()
+            .enumerate()
+            .map(|(i, (length, times))| Counted {
+                at: place(i as i64),
+                length,
+                times,
+                meaning_ready: false,
+            })
+            .collect::<Vec<_>>();
+        let mut hits = by_words(&ask, &seen, 0.69);
+        if id == "a14" {
+            let passage = hits.iter_mut().find(|h| h.at == place(638)).unwrap();
+            assert!(!passage.all);
+            passage.meaning_ready = true;
+            let joined = list(&hits, &[(place(638), 0.674)], Size::First(50));
+            assert_eq!(joined.last(), Some(&(638, Why::SomeWords)));
+            assert_eq!(joined.len(), hits.len());
+        }
+        let good = |h: &WordHit| right.contains(&h.at.id);
+        all += usize::from(hits.iter().filter(|h| h.all).take(5).any(good));
+        any += usize::from(hits.iter().take(5).any(good));
+        none += usize::from(right.is_empty() && hits.is_empty());
+    }
+    println!("All words {all}, any word {any}, nothing fits {none}");
+    assert_eq!((all, any), (15, 19));
+    assert!(none >= 9);
+}
+
+#[test]
+fn a_long_text_and_a_long_list_dont_take_a_second() {
+    let slower = if cfg!(debug_assertions) { 40 } else { 1 };
+    let text = "Here are some words. ".repeat(150_000);
+    let start = Instant::now();
+    let p = cut(&text, 300);
+    let cutting = start.elapsed();
+    assert_eq!(p.last().unwrap().at.to as usize, text.len());
+    let seen = (0..200_000)
+        .map(|i| row(i, &[1, (i % 7) as u32, (i % 5) as u32]))
+        .collect::<Vec<_>>();
+    let meaning = (0..200_000)
+        .rev()
+        .map(|i| (place(i), 0.8))
+        .collect::<Vec<_>>();
+    let start = Instant::now();
+    let words = by_words("one two three", &seen, 0.0);
+    let ordering = start.elapsed();
+    let hits = join(&[], &words, &meaning, 0.696330, Size::First(50), 60);
+    let both = start.elapsed();
+    println!(
+        "{} bytes in {cutting:?}, {} rows in {both:?} including {ordering:?} by words",
+        text.len(),
+        seen.len()
+    );
+    assert_eq!(hits.len(), seen.len());
+    assert!(cutting < Duration::from_secs(slower));
+    assert!(both < Duration::from_secs(slower));
+}
+
+#[test]
+fn passages_of_difficult_texts_dont_take_long() {
+    let slower = if cfg!(debug_assertions) { 40 } else { 1 };
+    let nested = format!(
+        "{}cell{}",
+        "<table><tr><td>".repeat(20_000),
+        "</td></tr></table>".repeat(20_000)
+    );
+    let tables =
+        "> | a | b |\n> |---|---|\n> | a | b |\n>\n> > | a | b |\n> > |---|---|\n> > | c | d |\n\n";
+    for (what, text) in [
+        ("one word", "a".repeat(10 * 1024 * 1024)),
+        ("accents", "\u{301}".repeat(1_000_000)),
+        ("tables in quotes", tables.repeat(5_000)),
+        ("nested tables", nested),
+        ("headings", "# h\n".repeat(1_000_000)),
+    ] {
+        let start = Instant::now();
+        let p = cut(&text, 300);
+        let time = start.elapsed();
+        println!("{what}: {} passages in {time:?}", p.len());
+        assert_eq!(p.iter().map(|p| p.text.len()).sum::<usize>(), text.len());
+        if what == "headings" {
+            assert_eq!(p.len(), 1_000_000);
+        }
+        assert!(time < Duration::from_secs(10 * slower));
+    }
+}
