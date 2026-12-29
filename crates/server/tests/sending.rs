@@ -983,8 +983,19 @@ fn an_agent_that_hangs_up_a_lot_holds_up_nobody_else() {
     let (clock, mut s, first) = held(|settings| settings.grace = LONG);
     // One after another they wait for their turn, and their senders are gone.
     let comment = json!({ "comment": { "id": "TST-1", "body": "Good bye." } });
-    for _ in 0..1500 {
-        s.write_on(&mut s.connect(), &s.key, &s.call_as_json(&comment));
+    // Never more at once than there is room for. If there were none, whoever is silent for a
+    // moment before they write would have to go, and a busy computer makes anybody silent.
+    for _ in 0..30 {
+        let gone = [(); 50].map(|()| {
+            let mut stream = s.connect();
+            s.write_on(&mut stream, &s.key, &s.call_as_json(&comment));
+            stream.shutdown(Shutdown::Write).unwrap();
+            stream
+        });
+        // The server lets go of them at once, although none of their calls is done.
+        for mut stream in gone {
+            assert_eq!(stream.read(&mut [0; 1]).unwrap(), 0);
+        }
     }
     // Not one of them ends before the clock goes on. So whoever gets an answer now
     // has waited for none of them.
