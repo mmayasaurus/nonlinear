@@ -3593,11 +3593,11 @@ test('what has to ask other programs holds nothing else up', async () => {
   store.watch(op, { parts: ['crew'] })
   held(server).answer(1)
   await until('the first answer', () => store.answered(op).answer === 1)
-  server.changePart('crew', { owner_name: 'Sam' })
+  server.changePart('crew', { owner_name: 'A new name' })
   await until('it is asked again', () => server.held.length === 1)
   server.change('TST-1', { title: 'Another' })
   await until('the row is there all the same', () => store.row('TST-1')?.title === 'Another')
-  expect(store.basics()?.owner_name).toBe('Sam')
+  expect(store.basics()?.owner_name).toBe('A new name')
   held(server).answer(2)
   await until('the next answer', () => store.answered(op).answer === 2)
 })
@@ -3623,7 +3623,7 @@ test('a slow question that never gets an answer ends no connection, holds up not
   await until('it to say so', () => store.answered(op).problem === words.noAnswerToThis)
   await until('it to be asked again', () => server.held.length === 1)
   // Also if it is asked with everything else.
-  server.changePart('crew', { owner_name: 'Sam' })
+  server.changePart('crew', { owner_name: 'A new name' })
   const asked = server.names().filter((name) => name === 'accounts').length
   await until('it to be given up and asked once more', () => server.names().filter((name) => name === 'accounts').length > asked + 1)
   expect(await outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))).toBe('kept')
@@ -6013,9 +6013,9 @@ test.each([
   await until('it to be asked', () => server.held.length === 1)
   // Now it is asked with everything else.
   held(server).answer(1)
-  server.changePart('crew', { owner_name: 'Sam' })
+  server.changePart('crew', { owner_name: 'A new name' })
   await until('it to be asked again', () => server.held.length === 1)
-  await until('the name', () => store.basics()?.owner_name === 'Sam')
+  await until('the name', () => store.basics()?.owner_name === 'A new name')
 })
 
 test('a slow question that ends only after the next connection has begun is asked there', async () => {
