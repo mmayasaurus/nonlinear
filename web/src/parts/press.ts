@@ -143,10 +143,11 @@ function onWheel() {
 }
 
 /** One turn of the wheel can roll on over many pictures. As long as it does, it is the hand.
-    WebKit says once when it has come to its end. What scrolls after that is the page. */
+    WebKit says once when it has come to its end. What scrolls after that is the page. In the
+    first two pictures such an end can still be that of a scroll from before the turn. */
 function onRolled({ type }: Event) {
-  if (type === 'scrollend') isRolling = false
-  else if (isRolling && isByWheel()) wheeled = performance.now()
+  if (type === 'scroll' && isRolling && isByWheel()) wheeled = performance.now()
+  if (type === 'scrollend' && turning === undefined) isRolling = false
 }
 
 /** After a key, the page scrolls by the key. While the window is hidden nothing is drawn, so the

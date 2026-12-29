@@ -332,6 +332,19 @@ test.describe('after the wheel', () => {
   }
   const turns = (page: Page) => page.evaluate(() => document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true })))
   const held = ['came up: That’s not what I saidThe question is open again.']
+  /** Something that scrolls, away from the pointer. It counts what it says. */
+  async function rolls(page: Page) {
+    await page.evaluate(() => {
+      const box = document.body.appendChild(document.createElement('div'))
+      box.id = 'rolls'
+      box.style.cssText = 'position: fixed; right: 0; bottom: 0; width: 100px; height: 100px; overflow: auto'
+      box.appendChild(document.createElement('div')).style.height = '2000px'
+      let [scrolls, ends] = [0, 0]
+      box.addEventListener('scroll', () => { box.dataset['scrolls'] = String(++scrolls) })
+      box.addEventListener('scrollend', () => { box.dataset['ends'] = String(++ends) })
+    })
+    return page.locator('#rolls')
+  }
 
   test('a key ends the turn, however long the page scrolls by keys after it', async ({ page }) => {
     const said = await openStill(page, { only: 'press' })
@@ -349,15 +362,7 @@ test.describe('after the wheel', () => {
 
   test('a turn is over when its scroll has come to its end, however often the page scrolls by itself after it', async ({ page }) => {
     const said = await openStill(page, { only: 'press' })
-    await page.evaluate(() => {
-      const box = document.body.appendChild(document.createElement('div'))
-      box.id = 'rolls'
-      box.style.cssText = 'position: fixed; right: 0; bottom: 0; width: 100px; height: 100px; overflow: auto'
-      box.appendChild(document.createElement('div')).style.height = '2000px'
-      let ends = 0
-      box.addEventListener('scrollend', () => { box.dataset['ends'] = String(++ends) })
-    })
-    const box = page.locator('#rolls')
+    const box = await rolls(page)
     await pointAt(page, box)
     await page.mouse.wheel(0, 50)
     await expect(box).toHaveAttribute('data-ends', '1')
@@ -370,6 +375,33 @@ test.describe('after the wheel', () => {
     await pressWhatComesUp(page)
     await expect(pressed(page)).toHaveCount(0)
     expect(heldIn(said)).toEqual(held)
+  })
+
+  test('a turn goes on although a scroll from before it comes to its end only now', async ({ page }) => {
+    // One turn says once that it has come to its end, after its last scroll. Here each step would,
+    // so only the first end is heard: the one of the scroll before the turn.
+    await page.addInitScript(() => {
+      let ends = 0
+      window.addEventListener('scrollend', (event) => {
+        if ((event.target as Element).id === 'rolls' && ++ends > 1) event.stopImmediatePropagation()
+      }, true)
+    })
+    const said = await openStill(page, { only: 'press' })
+    const box = await rolls(page)
+    await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
+    await box.evaluate((box) => {
+      box.scrollTop += 17
+      box.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+    })
+    await expect(box).toHaveAttribute('data-ends', '1')
+    for (let i = 0; i < 6; i++) {
+      await page.clock.runFor(100)
+      await box.evaluate((box) => { box.scrollTop += 17 })
+      await expect(box).toHaveAttribute('data-scrolls', String(i + 2))
+    }
+    await pressWhatComesUp(page)
+    await expect(pressed(page)).toHaveText(['that is not what I said'])
+    expect(heldIn(said)).toEqual([])
   })
 
   test('a turn that was cut off by hiding the window is over when it is shown again', async ({ page }) => {
