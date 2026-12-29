@@ -1,12 +1,8 @@
 import { flagKind, flagKinds, type FlagKind } from '../../icons/marks.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { finishes } from './finishes.ts'
 
-/** The kinds of status that finish an issue, as the core has them. */
-const finishing = ['done', 'canceled', 'duplicate']
-
-export function finishes(kind: string): boolean {
-  return finishing.includes(kind)
-}
+export { finishes }
 
 /** `today` is like "2026-12-26". The day itself isn't over yet. */
 export function isOverdue({ due_on, status_kind }: IssueRow, today: string): boolean {

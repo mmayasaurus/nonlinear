@@ -54,11 +54,11 @@ const onlyNoStorage = {
   'no-restricted-globals': ['error', ...noStorage.globals],
   'no-restricted-properties': ['error', ...noStorage.properties],
 }
-/** @type {import('eslint').Linter.RulesRecord} */
-const noNetwork = {
+/** @param {string[]} names @returns {import('eslint').Linter.RulesRecord} */
+const noneOf = (names) => ({
   'no-restricted-globals': [
     'error',
-    ...network.map((name) => ({ name, message: throughTheCarrier })),
+    ...names.map((name) => ({ name, message: throughTheCarrier })),
     // The window above this one, which has the same things.
     ...['parent', 'top', 'frames', 'opener'].map((name) => ({ name, message: throughTheCarrier })),
     ...noStorage.globals,
@@ -74,7 +74,8 @@ const noNetwork = {
     { property: 'sendBeacon', message: throughTheCarrier },
     ...noStorage.properties,
   ],
-}
+})
+const noNetwork = noneOf(network)
 
 // A text shows what it asked the window about: the title of an issue, for one. All of that is
 // asked in one place and counted there, so that no text can show much more than was written.
@@ -120,6 +121,12 @@ export default defineConfig(
   {
     files: ['src/store/carrier.ts'],
     rules: onlyNoStorage,
+  },
+  {
+    // The map is worked out beside the page, in a worker of ours that asks nobody for anything.
+    // This is the one file that starts it. What runs in there keeps to the rules above.
+    files: ['src/screens/map/use-map.ts'],
+    rules: noneOf(network.filter((name) => name !== 'Worker')),
   },
   {
     // One file knows the router, so that another one can take its place without any screen

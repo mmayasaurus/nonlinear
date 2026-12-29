@@ -20,7 +20,7 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { Begins } from '../calendar/by-day.ts'
 import { IssuesMenu, markOf } from '../calendar/day.tsx'
-import { changedMeanwhile, type PlannedRow } from '../calendar/moves.ts'
+import type { PlannedRow } from '../calendar/moves.ts'
 import { Turner } from '../calendar/turner.tsx'
 import { arrange } from '../issues/arrange.ts'
 import { ChangeMenu } from '../issues/change-menu.tsx'
@@ -33,7 +33,7 @@ import { useRows, type Changing } from '../issues/rows.ts'
 import type { Known, View } from '../issues/view.ts'
 import { Face, issues as counted, rowSaid, statusOf, whoName } from '../issues/words.tsx'
 import '../issues/issues.css'
-import { bars, isUpsideDown, movable, NO_PROJECT, outside, shifted, shiftedSpan, spanOf, spanSaid, unfolded, whyNot, type Bar, type Span, type Which } from './bars.ts'
+import { barChanged, bars, isUpsideDown, movable, NO_PROJECT, outside, shifted, shiftedSpan, spanOf, spanSaid, unfolded, whyNot, type Bar, type Span, type Which } from './bars.ts'
 import { barColors, colorOf, ISSUE, over, PALE, PART } from './looks.ts'
 import { cutsIn, headingsIn, leftOf, middleAt, monthsSaid, numbersIn, PIXELS, turned, type Scale, type Zoom } from './scale.ts'
 import './timeline.css'
@@ -99,6 +99,8 @@ interface Around {
   isFolded: (project: ProjectView | null) => boolean
   onOpen: (id: string) => void
   onMoved: (before: PlannedRow | ProjectView, days: number, which: Which) => void
+  /** The bar left the page while the pointer still held it. */
+  onLostHold: (before: PlannedRow | ProjectView) => void
 }
 const Shared = createContext<Around | null>(null)
 function useShared(): Around {
@@ -183,16 +185,33 @@ export function Timeline(props: TimelineProps) {
   // ---------- Moving ----------
 
   const [said, setSaid] = useState({ text: '', at: 0 })
+  const visible = useMemo(() => new Set(shown.map(({ id }) => id)), [shown])
   const send = (edits: Edit[]) => {
     own.noteSent(edits)
     props.onEdit(edits)
   }
-  const move = (before: PlannedRow | ProjectView, days: number, which: Which) => {
+  const whyCantMove = (before: PlannedRow | ProjectView): { text: string; wrong?: boolean } | null => {
+    if (off !== undefined) return { text: off }
     const isIssue = 'title' in before
     const now = isIssue ? rows.find(({ id }) => id === before.id) : projects.find(({ id }) => id === before.id)
-    const why = isIssue ? changedMeanwhile([before], rows) : isSamePlan(before, now) ? null : `Somebody else changed the dates of ${before.name} meanwhile, so nothing was moved.`
-    if (why !== null) {
-      toast({ text: why, wrong: true })
+    const why = barChanged(before, now, isIssue ? visible : undefined)
+    return why === null ? null : { text: why, wrong: true }
+  }
+  const whyNow = useRef<typeof whyCantMove | null>(null)
+  useLayoutEffect(() => {
+    whyNow.current = whyCantMove
+    return () => { whyNow.current = null }
+  })
+  /** Said at once. The release may come up over something else, and then nobody here hears it. */
+  const onLostHold = (before: PlannedRow | ProjectView) => {
+    const problem = whyNow.current?.(before)
+    if (problem) toast(problem)
+  }
+  const move = (before: PlannedRow | ProjectView, days: number, which: Which) => {
+    const isIssue = 'title' in before
+    const problem = whyCantMove(before)
+    if (problem) {
+      toast(problem)
       return
     }
     const edit = shifted(before, days, which, today)
@@ -242,7 +261,7 @@ export function Timeline(props: TimelineProps) {
     onChange: (what, row) => { setOpen({ what, on: row.id }) },
   })
   const filtering = { view, onView: setView, rows, known, today, showsProject }
-  const shared: Around = { scale, isNarrow: width < NARROW, known, today, off, done, isFolded: (project) => folded.includes(project?.id ?? NO_PROJECT), onOpen, onMoved: move }
+  const shared: Around = { scale, isNarrow: width < NARROW, known, today, off, done, isFolded: (project) => folded.includes(project?.id ?? NO_PROJECT), onOpen, onMoved: move, onLostHold }
   return (
     <ClaimQuestion {...{ rows, shown, known, returnTo, off }} onEdit={send}>
       <div className="issues timeline">
@@ -287,6 +306,8 @@ export function Timeline(props: TimelineProps) {
                         const bar = lines.find(({ id }) => id === key)
                         if (bar?.kind === 'issue') onOpen(bar.id)
                         else if (bar?.kind === 'project') fold(bar.project?.id ?? NO_PROJECT)
+                        // The line does what its button does, so that Enter does something on each line.
+                        else if (bar?.kind === 'loose') document.activeElement?.closest('.timeline-line')?.querySelector('button')?.click()
                       }}
                     >
                       {(bar) => (
@@ -329,9 +350,6 @@ function NoBars({ off, onDates }: { off: string | undefined; onDates: (() => voi
       </Empty>
     </div>
   )
-}
-function isSamePlan(before: ProjectView, now: PlannedRow | ProjectView | undefined): boolean {
-  return now !== undefined && before.starts_on === now.starts_on && before.due_on === now.due_on
 }
 
 // ---------- In words ----------
@@ -411,7 +429,7 @@ function Line({ bar }: { bar: Bar }) {
 }
 
 function Drawn({ bar }: { bar: Extract<Bar, { kind: 'project' | 'issue' }> }) {
-  const { scale, today, off, done, onOpen, onMoved } = useShared()
+  const { scale, today, off, done, onOpen, onMoved, onLostHold } = useShared()
   const what = bar.kind === 'issue' ? bar.row : bar.project
   const can = movable(bar.span)
   /** How far it is dragged now, and what it was like when that began. */
@@ -421,12 +439,12 @@ function Drawn({ bar }: { bar: Extract<Bar, { kind: 'project' | 'issue' }> }) {
       nothing. It is forgotten when the drag is over, however it ended. */
   const isDrag = useRef(false)
   const noteDrag = (is: boolean) => { isDrag.current = is }
-  const whole = useHolding('all', what, setHeld, onMoved, scale, noteDrag)
-  const end = useHolding('end', what, setHeld, onMoved, scale, noteDrag)
+  const whole = useHolding('all', what, setHeld, onMoved, onLostHold, scale, noteDrag)
+  const end = useHolding('end', what, setHeld, onMoved, onLostHold, scale, noteDrag)
   const onPressed = () => {
     if (bar.kind === 'issue' && !isDrag.current) onOpen(bar.id)
   }
-  const span = held ? shiftedSpan(bar.span, days, held.which) : bar.span
+  const span = held ? shiftedSpan(bar.span, days, held.which, today) : bar.span
   const { from, to } = span
   if (to === null || !what) return null
   const right = leftOf(later(to, { days: 1 }), scale)
@@ -494,13 +512,21 @@ function useHolding(
   what: PlannedRow | ProjectView | null,
   setHeld: (held: { which: Which; pixels: number } | null) => void,
   onMoved: Around['onMoved'],
+  onLostHold: Around['onLostHold'],
   scale: Scale,
   noteDrag: (isDrag: boolean) => void,
 ) {
   /** `isLetGo`: the pointer is still down, but nothing is held any more. */
   const state = useRef<{ before: PlannedRow | ProjectView | null; pixels: number; isLetGo: boolean }>({ before: null, pixels: 0, isLetGo: false })
   const listening = useRef<AbortController>(null)
-  useEffect(() => () => { listening.current?.abort() }, [])
+  const lost = useEffectEvent(() => {
+    const { before, pixels, isLetGo } = state.current
+    if (before && !isLetGo && Math.abs(pixels) >= PRESS) onLostHold(before)
+  })
+  useEffect(() => () => {
+    listening.current?.abort()
+    lost()
+  }, [])
   const letGo = () => {
     state.current.isLetGo = true
     noteDrag(true)
@@ -534,6 +560,7 @@ function useHolding(
       // The browser sends the press in the same turn, right after the pointer was let go.
       setTimeout(() => { noteDrag(false) })
       const { before, pixels, isLetGo } = state.current
+      state.current.before = null
       if (before && !isLetGo && Math.abs(pixels) >= PRESS) onMoved(before, Math.round(pixels / scale.pixels), which)
     },
   })

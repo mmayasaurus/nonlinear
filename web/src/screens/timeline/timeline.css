@@ -186,6 +186,7 @@
   .timeline-bar[data-can],
   .timeline-mark[data-can] {
     cursor: grab;
+    touch-action: none;
   }
   .timeline-bar[data-held] {
     cursor: grabbing;
@@ -200,6 +201,7 @@
     /* As wide as there is room for, so that a short bar can still be taken as a whole. */
     inset: -4px -5px -4px auto;
     cursor: ew-resize;
+    touch-action: none;
   }
   .timeline-mark {
     position: absolute;
