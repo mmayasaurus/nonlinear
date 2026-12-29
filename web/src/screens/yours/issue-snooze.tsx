@@ -1,5 +1,4 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { when } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import type { Anchor } from '../../parts/hanging.ts'
@@ -8,6 +7,7 @@ import { Face, issueMenu, useOwnDoing, type People } from '../issue/pieces.tsx'
 import { isOnItsWay, type Writing } from '../issue/props.ts'
 import { SavingNote } from '../issue/saving.tsx'
 import type { Snoozed, SnoozeOp } from './made-of.ts'
+import { againFrom } from './snooze-times.ts'
 import type { IssueYours } from './of-issue.ts'
 import { useOwnKey } from './own-key.ts'
 import { SnoozeAt, SnoozeBar, useUntil } from './snooze.tsx'
@@ -130,13 +130,6 @@ export function useIssueSnooze({ issue, people, writing, snooze, off }: Given): 
 export function Until({ until, form = 'short' }: Snoozed & { form?: 'long' | 'short' }) {
   const words = useUntil(until, form)
   return words.charAt(0).toUpperCase() + words.slice(1)
-}
-
-function againFrom(until: number | null, now: number): string {
-  if (until === null) return 'Once you wake it, agents find it again when they ask what they could do.'
-  const day = when(until, now, 'day')
-  const from = day === 'Today' ? `From ${when(until, now, 'time')}` : day === 'Tomorrow' ? 'From tomorrow' : `From ${when(until, now, 'date').split(',')[0] ?? day}`
-  return `${from} on, agents find it again when they ask what they could do.`
 }
 
 /** What VoiceOver hears when it was put away or woke. The place is always there. */

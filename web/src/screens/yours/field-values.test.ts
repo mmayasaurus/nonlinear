@@ -54,4 +54,6 @@ test('a field goes before another one, or to the end', () => {
   expect(moved(all, 1, null).map(({ id }) => id)).toEqual([2, 3, 1])
   expect(moved(all, 2, 2)).toBe(all)
   expect(moved(all, 1, 2)).toBe(all)
+  // The other one has gone meanwhile.
+  expect(moved(all, 1, 9).map(({ id }) => id)).toEqual([2, 3, 1])
 })

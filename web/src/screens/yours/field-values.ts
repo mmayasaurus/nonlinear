@@ -41,12 +41,12 @@ export const kindNames: Record<FieldKind, string> = {
 }
 
 /** The fields in their new order, if `id` goes before another one or, with `null`, to the end.
-    The very same list if nothing changes. */
+    There it goes too if the other one has gone meanwhile. The very same list if nothing changes. */
 export function moved<F extends { id: number }>(all: readonly F[], id: number, before: number | null): readonly F[] {
   const it = all.find((one) => one.id === id)
   if (!it || id === before) return all
   const others = all.filter((one) => one !== it)
-  const at = before === null ? others.length : others.findIndex((one) => one.id === before)
-  const now = [...others.slice(0, at), it, ...others.slice(at)]
+  const at = others.findIndex((one) => one.id === before)
+  const now = at < 0 ? [...others, it] : [...others.slice(0, at), it, ...others.slice(at)]
   return now.every((one, i) => one === all[i]) ? all : now
 }

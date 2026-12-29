@@ -7,8 +7,14 @@ export type CheckNow = number | null
 
 /** Where a draft was written, if that place isn't on the page any more. Nothing for a draft
     whose place is still there. The words go on from "You were writing", as `YouWereWriting`
-    of the parts wants them. */
-export function goneFrom(issue: Pick<IssueView, 'done_means' | 'comments' | 'asks'>, check: CheckNow, name: string): string | null {
+    of the parts wants them. `fields`: those that somebody added. As long as nobody knows which ones
+    there are, none of them counts as gone. */
+export function goneFrom(
+  issue: Pick<IssueView, 'done_means' | 'comments' | 'asks'>,
+  check: CheckNow,
+  name: string,
+  fields?: readonly { id: number }[],
+): string | null {
   const ask = askOfDraft(name)
   if (ask !== null) return issue.asks.some(({ id, answer }) => id === ask && answer === null) ? null : 'an answer to a question that is answered now'
   const checked = checkOfDraft(name)
@@ -16,8 +22,10 @@ export function goneFrom(issue: Pick<IssueView, 'done_means' | 'comments' | 'ask
     if (checked.finishedAt === check) return null
     return checked.kind === 'check' ? 'what you saw, about a check that is over' : 'what is missing, about a check that is over'
   }
-  const [, kind, number] = /^(line|tick|comment) (\d+)$/.exec(name) ?? []
+  const [, kind, number] = /^(line|tick|comment|own) (\d+)$/.exec(name) ?? []
   if (kind === undefined) return null
+  // The field can be in the trash, or the issue is in another team now, which has other fields.
+  if (kind === 'own') return !fields || fields.some(({ id }) => id === Number(number)) ? null : 'in a field that this issue doesn’t have any more'
   if (kind === 'comment') return issue.comments.some(({ id }) => id === Number(number)) ? null : 'in a comment that was put in the trash since'
   const line = issue.done_means.find(({ id }) => id === Number(number))
   if (kind === 'line') return line ? null : 'in a line of Done means that was taken away since'

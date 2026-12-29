@@ -99,10 +99,15 @@ export function placeOf(
 function unlessThere(favorites: readonly Favorite[], folders: readonly FavoriteFolder[], { what, into, before }: FavoriteMove): FavoriteMove | null {
   const key = keyOf(what)
   const its = siblings(favorites, folders, into)
-  const others = its.filter((one) => one !== key)
-  const at = before === null ? others.length : others.indexOf(keyOf(before))
-  const now = [...others.slice(0, at), key, ...others.slice(at)]
+  const now = inFront(its, key, before)
   return now.length === its.length && now.every((one, i) => one === its[i]) ? null : { what, into, before }
+}
+
+/** `key` in front of another one. That one can have gone meanwhile: then it goes to the end, as without one. */
+function inFront(all: readonly string[], key: string, before: What | null): string[] {
+  const others = all.filter((one) => one !== key)
+  const at = before === null ? -1 : others.indexOf(keyOf(before))
+  return at < 0 ? [...others, key] : [...others.slice(0, at), key, ...others.slice(at)]
 }
 
 const nextOf = (key: string | undefined) => (key === undefined ? null : whatOf(key))
@@ -117,9 +122,7 @@ function siblings(favorites: readonly Favorite[], folders: readonly FavoriteFold
     it. All places are given anew. */
 export function afterMove(favorites: readonly Favorite[], folders: readonly FavoriteFolder[], { what, into, before }: FavoriteMove) {
   const key = keyOf(what)
-  const others = siblings(favorites, folders, into).filter((one) => one !== key)
-  const at = before === null ? others.length : others.indexOf(keyOf(before))
-  const now = [...others.slice(0, at), key, ...others.slice(at)]
+  const now = inFront(siblings(favorites, folders, into), key, before)
   const placed = <T extends { id: number; position: number }>(one: T, its: string): T => (now.includes(its) ? { ...one, position: now.indexOf(its) + 1 } : one)
   return {
     favorites: favorites.map((one) => {

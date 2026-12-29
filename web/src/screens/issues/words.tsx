@@ -6,6 +6,8 @@ import { dayInWords, Lasting, Overdue } from '../../parts/ago.tsx'
 import { flagOthers, flagWords } from '../../parts/flag-words.ts'
 import { listed } from '../../parts/listed.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { Snoozed } from '../yours/made-of.ts'
+import { untilWords } from '../yours/snooze-times.ts'
 import type { GroupOf } from './arrange.ts'
 import { flagsOf } from './flags.ts'
 import type { Known } from './view.ts'
@@ -106,12 +108,13 @@ export function statusOf({ team, status, status_kind }: IssueRow, { teams }: Kno
   return teams.find(({ prefix }) => prefix === team)?.statuses.find(({ id }) => id === status)?.name ?? statusName(status_kind)
 }
 
-/** What VoiceOver says of a whole row or card. */
-export function rowSaid(row: IssueRow, known: Known, today: string): string {
+/** What VoiceOver says of a whole row or card. `snoozed`: that it is put away, where that shows. */
+export function rowSaid(row: IssueRow, known: Known, today: string, snoozed?: Snoozed): string {
   const status = statusOf(row, known)
   const flags = flagsOf(row, today)
   return [
     row.id, row.title, status,
+    snoozed && `snoozed ${untilWords(snoozed.until, new Date(`${today}T12:00`).getTime()).long}`,
     row.priority > 0 ? `${priorityName(row.priority)} priority` : null,
     ...flags.map((kind) => flagSaid(kind, row)),
     row.claim && `${whoName(row.claim.crew)} ${row.claim.kind === 'check' ? 'checks it' : 'has it'}`,

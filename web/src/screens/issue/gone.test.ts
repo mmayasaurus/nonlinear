@@ -32,3 +32,10 @@ test('words about one check never stand at the next, and not when nothing is che
   expect(goneFrom(issue, 901, 'send back 900')).toBe('what is missing, about a check that is over')
   expect(goneFrom(issue, null, 'check 900')).toBe('what you saw, about a check that is over')
 })
+
+test('the place of a field that somebody added is gone once the issue has no such field', () => {
+  expect(goneFrom(issue, 900, 'own 5', [{ id: 4 }, { id: 5 }])).toBeNull()
+  expect(goneFrom(issue, 900, 'own 5', [{ id: 4 }])).toBe('in a field that this issue doesn’t have any more')
+  // Nobody knows yet which fields there are.
+  expect(goneFrom(issue, 900, 'own 5')).toBeNull()
+})

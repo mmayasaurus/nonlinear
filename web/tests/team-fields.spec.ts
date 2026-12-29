@@ -193,3 +193,68 @@ test('somebody else gave it another name meanwhile: that is said, and goes along
   await input.press('Enter')
   await expectSent(page, ['name', 2, 'Hours it saves', 'Time saved'])
 })
+
+const grips = async (page: Page, from: string, to: number) => {
+  const [a, b] = [await page.getByRole('button', { name: `Move ${from}` }).boundingBox(), await line(page, to).boundingBox()]
+  if (!a || !b) throw new Error('It is not on the page.')
+  await page.mouse.move(a.x + 12, a.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(a.x + 14, a.y + 4, { steps: 3 })
+  await page.mouse.move(b.x + 40, b.y + 4, { steps: 8 })
+  await page.mouse.move(b.x + 42, b.y + 4)
+  await page.mouse.up()
+}
+
+test('the first press after a drag counts', async ({ page }) => {
+  await openYours(page, 'fields')
+  await grips(page, 'Who asked for it', 1)
+  await expect.poll(() => keys(page)).toEqual([5, 1, 2, 3, 4])
+  await expect(list(page).locator('[data-dragging]')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add a field' }).click()
+  await expectSent(page, ['move', 5, 1], ['add'])
+})
+
+test('a field that goes while the keys hold it leaves the keys free', async ({ page }) => {
+  await openYours(page, 'fields')
+  await line(page, 3).focus()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Move Show me first' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.field-between[data-drop-target]')).toHaveCount(1)
+  await others(page, 'drop', 3)
+  await expect(line(page, 3)).toHaveCount(0)
+  await expect(page.locator('[data-drop-target]')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add a field' }).focus()
+  await page.keyboard.press('Enter')
+  await expectSent(page, ['add'])
+})
+
+test('a name that is being written when the server goes away isn’t sent, and stays', async ({ page }) => {
+  await openYours(page, 'fields')
+  await more(page, 'Hours saved', 'Change its name')
+  const input = page.getByRole('textbox')
+  await input.fill('Hours it saves')
+  await others(page, 'away', true)
+  await input.press('Enter')
+  await expect(input).toHaveValue('Hours it saves')
+  await page.getByText('Fields that you add yourself.').click()
+  await expect(input).toHaveValue('Hours it saves')
+  await expectSent(page)
+  await others(page, 'away', false)
+  await input.press('Enter')
+  await expectSent(page, ['name', 2, 'Hours it saves', 'Hours saved'])
+})
+
+test('what is held when the server goes away isn’t moved', async ({ page }) => {
+  await openYours(page, 'fields')
+  await line(page, 5).focus()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.field-between[data-drop-target]')).toHaveCount(1)
+  await page.keyboard.press('Home')
+  await others(page, 'away', true)
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-drop-target]')).toHaveCount(0)
+  await expectSent(page)
+})

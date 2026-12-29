@@ -5,7 +5,7 @@ import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { useDragAndDrop, type DragAndDrop } from 'react-aria-components/useDragAndDrop'
 import { Grip, StatusMark } from '../../icons/marks.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
-import '../../parts/after-drag.ts'
+import { endsLostDrag } from '../../parts/after-drag.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
@@ -55,11 +55,7 @@ export function useDragging(rows: readonly IssueRow[], { onTake, onEnd, countOf,
       onTake(idsOf(keys))
     },
     onDragEnd: () => {
-      // The line that the keyboard holds went away. React Aria tells of an end then, but goes on by
-      // itself: it takes every key, and most of the page is locked, until somebody presses Esc. It
-      // has no other way to end it. Its real end comes here at once, and that one counts.
-      if (dragAndDropHooks.isVirtualDragging?.()) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-      else onEnd()
+      if (!endsLostDrag(dragAndDropHooks)) onEnd()
     },
   })
   return dragAndDropHooks

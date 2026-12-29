@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { hasEnd, keyOf, linesOf, placeOf } from './favorites.ts'
+import { afterMove, hasEnd, keyOf, linesOf, placeOf } from './favorites.ts'
 import type { Favorite, FavoriteFolder } from './made-of.ts'
 
 const folders: FavoriteFolder[] = [{ id: 1, name: 'Every morning', position: 1 }, { id: 2, name: 'Ideas for later', position: 3 }]
@@ -64,4 +64,9 @@ test('where it stands already is no move', () => {
 test('nothing goes onto something that is no folder', () => {
   expect(place('favorite 11', 'favorite 20', 'on')).toBeNull()
   expect(keyOf({ folder: 3 })).toBe('folder 3')
+})
+
+test('in front of one that has gone meanwhile is at the end, and not in front of the last one', () => {
+  const now = afterMove(favorites, folders, { what: { favorite: 21 }, into: 1, before: { favorite: 99 } })
+  expect(linesOf(now.favorites, now.folders, new Set()).map(({ key }) => key)).toEqual(['folder 1', 'favorite 11', 'favorite 12', 'favorite 21', 'favorite 20', 'folder 2'])
 })

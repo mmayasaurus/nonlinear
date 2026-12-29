@@ -41,16 +41,17 @@ type Step = { is: 'when' } | { is: 'day' } | { is: 'claim'; until: Ms | null; cr
     opened it, one thing after the other. */
 export function SnoozeAt({ isOpen, off, ...props }: SnoozeAtProps) {
   // Whoever opens it again begins at the beginning.
-  return isOpen && off === undefined ? <Steps {...props} /> : null
+  return isOpen ? <Steps {...props} isOff={off !== undefined} /> : null
 }
 
-function Steps({ id, claim, isFinished, anchor, onClose, onSnooze, returnTo, side = 'bottom end' }: Omit<SnoozeAtProps, 'isOpen' | 'off'>) {
+function Steps({ id, claim, isFinished, isOff, anchor, onClose, onSnooze, returnTo, side = 'bottom end' }: Omit<SnoozeAtProps, 'isOpen' | 'off'> & { isOff: boolean }) {
   const [step, setStep] = useState<Step>({ is: 'when' })
   // What each line says is worked out once: "Later today" mustn't go from under the pointer.
   const [choices] = useState(() => snoozeChoices(clockNow(), zoneNow()))
   // It was asked about one claim. If somebody else has the issue by now, or nobody, the question
-  // goes: a press would end another one's claim, or none. All of it goes if somebody finished it.
-  const isOver = isFinished || (step.is === 'claim' && step.crew !== claim?.crew)
+  // goes: a press would end another one's claim, or none. All of it goes if somebody finished it, or
+  // if the server is away. Whoever opened it hears that, or it would come back by itself later.
+  const isOver = isFinished || isOff || (step.is === 'claim' && step.crew !== claim?.crew)
   useLayoutEffect(() => {
     if (!isOver) return
     restKeys()

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { asked, backOn, morningOf, snoozeChoices, untilWords, zoneNow } from './snooze-times.ts'
+import { againFrom, asked, backOn, morningOf, snoozeChoices, untilWords, zoneNow } from './snooze-times.ts'
 
 const VIENNA = 'Europe/Vienna'
 const NEW_YORK = 'America/New_York'
@@ -74,4 +74,20 @@ test('a day that somebody picks: eight in the morning, today still the evening, 
   expect(backOn('2026-12-16', at('07:20'), VIENNA)).toBe(at('08:00'))
   expect(backOn('2026-12-16', at('17:20'), VIENNA)).toBeNull()
   expect(backOn('2026-12-15', at('14:20'), VIENNA)).toBeNull()
+})
+
+test('a weekday alone means the next one, and never the one after a week', () => {
+  const now = (hour: number) => new Date(2026, 11, 14, hour).getTime()
+  const on = (day: number) => new Date(2026, 11, day, 8).getTime()
+  for (const hour of [9, 21]) {
+    expect(asked('TST-14', on(20), now(hour))).toBe('Snooze TST-14 until Sunday?')
+    // It is a Monday, and so is the day in question.
+    expect(asked('TST-14', on(21), now(hour))).toBe('Snooze TST-14 until December 21?')
+    expect(againFrom(on(18), now(hour))).toMatch(/^From Friday on, agents/)
+    expect(againFrom(on(21), now(hour))).toMatch(/^From December 21 on, agents/)
+  }
+  expect(againFrom(new Date(2027, 5, 14, 8).getTime(), now(9))).toMatch(/^From June 14 on, agents/)
+  expect(againFrom(on(15), now(9))).toMatch(/^From tomorrow on, agents/)
+  expect(againFrom(new Date(2026, 11, 14, 17).getTime(), now(9))).toMatch(/^From 5:00 PM on, agents/)
+  expect(againFrom(null, now(9))).toMatch(/^Once you wake it, agents/)
 })

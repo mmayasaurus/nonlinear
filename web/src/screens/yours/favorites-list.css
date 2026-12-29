@@ -156,6 +156,11 @@
     }
   }
 
+  /* Only there to hold the focus when the line goes. */
+  .on-shift-box {
+    display: contents;
+  }
+
   .on-shift {
     flex: 1;
     display: flex;
