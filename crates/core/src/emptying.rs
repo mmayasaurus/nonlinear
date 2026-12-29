@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use rusqlite::types::FromSql;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{CachedStatement, Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
@@ -170,9 +170,9 @@ impl Store {
                     if project.teams.iter().all(|t| teams.contains_key(t))
                         && project.teams.iter().any(|t| !teams[t].contains(project))
                     {
-                        let title = crate::given_back(&search::one_line(&project.title));
                         return Err(CoreError::Invalid(format!(
-                            "Nothing was removed. The list has changed for project {title:?}. Look at the trash again, then choose what goes."
+                            "Nothing was removed. The list has changed for project number {}. Look at the trash again, then choose what goes.",
+                            project.id
                         )));
                     }
                 }
@@ -651,7 +651,9 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
 const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::Issue,
-        "DELETE FROM imported_history WHERE issue_id IN (SELECT value FROM json_each(:these))",
+        "UPDATE imported_history SET who = '', what = '', before = NULL, after = NULL, theirs = '',
+             emptied_at = :now
+         WHERE issue_id IN (SELECT value FROM json_each(:these)) AND emptied_at IS NULL",
     ),
     (
         TrashKind::Link,
@@ -1227,7 +1229,7 @@ fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
     let mut gone = Removed::new();
     // A separate history record can identify the issue only through its translation.
     let history = conn.prepare(
-        "SELECT theirs FROM imported_history WHERE issue_id IN (SELECT value FROM json_each(?1))",
+        "SELECT theirs FROM imported_history WHERE issue_id IN (SELECT value FROM json_each(?1)) AND emptied_at IS NULL",
     )?.query_map([going.list(TrashKind::Issue)], |r| r.get::<_, String>(0))?
         .collect::<Result<HashSet<_>, _>>()?;
     if !history.is_empty() {
@@ -1249,6 +1251,14 @@ fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
         let ids = statement
             .query_map((of, going.list(kind)), |r| r.get::<_, String>(0))?
             .collect::<Result<HashSet<_>, _>>()?;
+        // Two teams can have a label from the same record. It goes with the last of them.
+        let mut last = HashSet::new();
+        for id in ids {
+            if kind != TrashKind::Label || !other_copy(conn, None, of, &id, &going.list(kind))? {
+                last.insert(id);
+            }
+        }
+        let ids = last;
         if !ids.is_empty() {
             // Going already includes the issues and projects that go with a team.
             conn.execute(
@@ -1309,26 +1319,46 @@ pub(crate) fn has_copy(
     kind: &str,
     id: &str,
 ) -> Result<bool, CoreError> {
+    other_copy(conn, source, kind, id, "[]")
+}
+
+/// The same, besides those that go right now: a list of our own numbers as JSON.
+fn other_copy(
+    conn: &Connection,
+    source: Option<&str>,
+    kind: &str,
+    id: &str,
+    going: &str,
+) -> Result<bool, CoreError> {
     let table = match kind {
         "issue" => "issues",
         "project" => "projects",
+        "label" => "labels",
         _ => return Ok(false),
     };
     let sql = format!(
         "SELECT EXISTS(SELECT 1 FROM imported_ids m JOIN {table} it ON it.id=m.ours
-        WHERE m.kind=?1 AND m.theirs=?2 AND (?3 IS NULL OR m.source=?3) AND it.emptied_at IS NULL)"
+        WHERE m.kind=?1 AND m.theirs=?2 AND (?3 IS NULL OR m.source=?3) AND it.emptied_at IS NULL
+          AND it.id NOT IN (SELECT value FROM json_each(?4)))"
     );
     Ok(conn
         .prepare_cached(&sql)?
-        .query_row((kind, id, source), |r| r.get(0))?)
+        .query_row((kind, id, source, going), |r| r.get(0))?)
+}
+
+fn raw_of(kind: &str) -> &str {
+    match kind {
+        "project labels" => "label",
+        other => other.trim_end_matches('s'),
+    }
 }
 
 // Comments can name the content, which has its own ID.
 fn dropped(kind: &str, id: &str, value: &Value) -> Vec<(String, String)> {
-    let mut ids = vec![(kind.trim_end_matches('s').to_owned(), id.to_owned())];
+    let mut ids = vec![(raw_of(kind).to_owned(), id.to_owned())];
     let content = match kind {
         "documents" => value["documentContentId"].as_str(),
-        "issues" | "projects" => value["documentContent"]["id"].as_str(),
+        "issues" | "projects" | "milestones" => value["documentContent"]["id"].as_str(),
         _ => None,
     };
     if let Some(content) = content {
@@ -1348,6 +1378,12 @@ pub(crate) fn forget_raw(
         "SELECT kind,id,json FROM linear_raw WHERE (kind,id) IN
            (SELECT kind,id FROM linear_refs WHERE parent=?1)",
     )?;
+    // These can speak of a project without naming it in a field of its own.
+    let mut speaks = conn.prepare_cached(
+        "SELECT kind,id,json FROM linear_raw
+         WHERE kind IN ('initiatives','initiative updates','projects')
+           AND (kind<>'projects' OR instr(json,?1)>0)",
+    )?;
     while !pending.is_empty() {
         let mut changed = BTreeMap::new();
         for (of, id) in std::mem::take(&mut pending) {
@@ -1356,18 +1392,25 @@ pub(crate) fn forget_raw(
             }
             conn.prepare_cached("INSERT OR IGNORE INTO linear_removed VALUES(?1,?2)")?
                 .execute((&of, &id))?;
-            let mut rows = find.query([id])?;
-            while let Some(row) = rows.next()? {
-                changed.insert(
-                    (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
-                    row.get::<_, String>(2)?,
-                );
+            let mut look = |statement: &mut CachedStatement| -> Result<(), CoreError> {
+                let mut rows = statement.query([&id])?;
+                while let Some(row) = rows.next()? {
+                    changed.insert(
+                        (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
+                        row.get::<_, String>(2)?,
+                    );
+                }
+                Ok(())
+            };
+            look(&mut find)?;
+            if of == "project" {
+                look(&mut speaks)?;
             }
         }
         for ((kind, id), text) in changed {
             let mut value = serde_json::from_str(&text)?;
             if !keep_record(conn, &kind, &id, &mut value, gone, None)? {
-                let of = kind.trim_end_matches('s');
+                let of = raw_of(&kind);
                 if gone.get(of).is_some_and(|ids| ids.contains(&id))
                     || !has_copy(conn, None, of, &id)?
                 {
@@ -1391,7 +1434,7 @@ pub(crate) fn keep_fetched(
     if keep_record(conn, kind, id, &mut value.clone(), gone, Some(at))? {
         return Ok(true);
     }
-    if !has_copy(conn, None, kind.trim_end_matches('s'), id)? {
+    if !has_copy(conn, None, raw_of(kind), id)? {
         forget_raw(conn, gone, dropped(kind, id, value))?;
     }
     Ok(false)
@@ -1409,6 +1452,45 @@ pub(crate) fn removed_records(conn: &Connection) -> Result<Removed, CoreError> {
     Ok(gone)
 }
 
+/// What Linear wrote about a change can name a project that was removed for good, and its schema
+/// doesn't say where. An initiative's changes are about its projects, so none of them stays.
+/// Those of another project only go if they name the ID.
+fn without_words_on(kind: &str, v: &mut Value, projects: Option<&HashSet<String>>) {
+    let Some(projects) = projects.filter(|projects| !projects.is_empty()) else {
+        return;
+    };
+    if kind == "initiative updates" {
+        for key in ["diff", "diffMarkdown"] {
+            if let Some(words) = v.get_mut(key) {
+                *words = Value::Null;
+            }
+        }
+    }
+    if matches!(kind, "initiatives" | "projects")
+        && let Some(nodes) = v
+            .get_mut("history")
+            .and_then(|list| list.get_mut("nodes"))
+            .and_then(Value::as_array_mut)
+    {
+        for entries in nodes.iter_mut().filter_map(|node| node.get_mut("entries")) {
+            if kind == "initiatives" || names_one_of(entries, projects) {
+                *entries = Value::Null;
+            }
+        }
+    }
+}
+
+fn names_one_of(value: &Value, ids: &HashSet<String>) -> bool {
+    match value {
+        Value::String(text) => ids.contains(text),
+        Value::Array(all) => all.iter().any(|one| names_one_of(one, ids)),
+        Value::Object(all) => all
+            .iter()
+            .any(|(key, one)| ids.contains(key) || names_one_of(one, ids)),
+        _ => false,
+    }
+}
+
 // Record each reference where we check it. Otherwise emptying and a later
 // page can disagree about which words go with an issue.
 fn keep_record(
@@ -1424,7 +1506,7 @@ fn keep_record(
         refs.insert(id.to_owned());
         gone.get(of).is_some_and(|ids| ids.contains(id))
     };
-    if has(kind.trim_end_matches('s'), id) {
+    if has(raw_of(kind), id) {
         return Ok(false);
     }
     // A project still belongs to the teams that remain.
@@ -1448,6 +1530,31 @@ fn keep_record(
     {
         return Ok(false);
     }
+    // A customer's request stays as long as its issue does, whatever else it names. One
+    // without an issue belongs to its project.
+    if kind == "customer needs" {
+        let has_issue = v["issue"]["id"].is_string();
+        let its_project_went = about("project", &v["project"]["id"]);
+        if about("issue", &v["issue"]["id"]) || its_project_went && !has_issue {
+            return Ok(false);
+        }
+        if its_project_went {
+            v["project"] = Value::Null;
+        }
+        if about("comment", &v["comment"]["id"]) {
+            v["comment"] = Value::Null;
+        }
+        if about("link", &v["attachment"]["id"]) {
+            // `body` was typed by hand. Without it the words came from the link.
+            if v["body"].as_str().is_none_or(|body| body.trim().is_empty()) {
+                return Ok(false);
+            }
+            v["attachment"] = Value::Null;
+            v["url"] = Value::Null;
+            v["content"] = v["body"].clone();
+        }
+    }
+    without_words_on(kind, v, gone.get("project"));
     let mut hangs = |v: &Value| {
         [&v["issueId"], &v["issue"]["id"], &v["relatedIssue"]["id"]]
             .iter()
@@ -1459,15 +1566,30 @@ fn keep_record(
             ]
             .iter()
             .any(|id| about("project", id))
+            || [
+                &v["projectMilestone"]["id"],
+                &v["relatedProjectMilestone"]["id"],
+            ]
+            .iter()
+            .any(|id| about("milestone", id))
             || about("team", &v["team"]["id"])
             || about("team", &v["teamId"])
+            || about("cycle", &v["cycle"]["id"])
+            || about("document", &v["parentDocument"]["id"])
+            || about("link", &v["attachment"]["id"])
+            || about("comment", &v["comment"]["id"])
     };
     if !matches!(kind, "issues" | "projects") && hangs(v) {
         return Ok(false);
     }
+    let rel = if kind == "projects" {
+        "project relation"
+    } else {
+        "relation"
+    };
     for (key, of) in [
-        ("relations", "relation"),
-        ("inverseRelations", "relation"),
+        ("relations", rel),
+        ("inverseRelations", rel),
         ("attachments", "link"),
         ("history", "history"),
     ] {

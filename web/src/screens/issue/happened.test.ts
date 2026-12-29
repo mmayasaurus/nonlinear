@@ -10,7 +10,7 @@ const noon = new Date(2026, 11, 26, 12).getTime()
 const MINUTE = 60_000
 let event = 0
 const line = (what: string, more: Partial<HistoryLine> = {}): HistoryLine => ({
-  event: ++event, imported: false, at: noon, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, can_undo: false, outside: false, step: null, together: 0, undone: false, undone_by: null, why_not: null, ...more,
+  event: ++event, imported: false, at: noon, by: 'agent-a', by_person: false, issue: 'TST-14', what, before: null, after: null, can_undo: false, outside: false, step: null, together: 0, undone: false, undone_by: null, why_not: null, ...more,
 })
 const comment = (more: Partial<CommentView> = {}): CommentView => ({
   id: 1, author_is_person: false, check_mark: null, author: 'agent-a', kind: 'comment', body: 'Halfway there', outside: false, at: noon, attachment: null, gone_file: null, ...more,
@@ -141,4 +141,9 @@ it('a file that came with a comment isn’t said twice, also when it is gone', (
   const said = (one: CommentView) => whatHappened({ comments: [one], asks: [], handoffs: [] }, [added]).flatMap(({ all }) => all.map(({ is }) => is))
   expect(said(comment({ gone_file: { id: 1, removed: false } }))).toEqual(['comment'])
   expect(said(comment())).toEqual(['change', 'comment'])
+})
+
+it('an imported assignment line has clear words', () => {
+  const assigned = line('assigned', { by: 'system', after: '“person-a” (from outside)', imported: true, outside: true })
+  expect(sentence(assigned)).toBe('Assigned to “person-a” (from outside) before the import')
 })

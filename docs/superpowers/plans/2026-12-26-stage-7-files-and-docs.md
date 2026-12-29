@@ -241,7 +241,7 @@ One *core builder* (3, 4, 5, 10, 14, 15, 19), one *editor builder* (7, 8, 11, 12
 | Do our rules for Milkdown keep `[[…]]`, callouts, `^marks`, `%%…%%`, `==…==` in a block that was changed, for all 60 notes? | That kind of block is edited as text |
 | VoiceOver in the Mac's web view: headings, lists, tables, the slash menu, "agent-a changed this" | The cure on Tiptap's page; else `crepe`; else "Show as text", and the owner is told |
 | Keyboard alone: into the page, out of it, every block, moving a block, a table's rows | A menu for each |
-| 1 MB and 20,000 pieces: open under 500 ms, a key press under 32 ms, a join under 50 ms? | A lower limit |
+| 1 MB and 20,000 pieces: open under 500 ms, a key press under 32 ms, a join under 50 ms? (Task 3 measured the join: 40 to 63 ms in a release build on a busy Mac, 92 to 129 ms if one side wrote everything anew.) | A lower limit |
 | Selecting text over several blocks, dictation, the Mac's spelling help | Named in the notes, and the owner decides |
 | Mermaid in a frame without our key, drawn as a picture | Diagrams stay text |
 | How much work is a menu for tables with `kit`? Half a day of building tells | `crepe` with our colors, and Vue |
@@ -256,7 +256,7 @@ One *core builder* (3, 4, 5, 10, 14, 15, 19), one *editor builder* (7, 8, 11, 12
 - [ ] **Step 4: Commit.** `git commit -m "docs: draw pages, folders and files"`
 
 ### Task 3: Core: pieces, and the join
-**Files:** Create: `crates/core/src/pages/{mod,pieces,join,spelling}.rs`. Test: `pages/{pieces,join,spelling}_tests.rs`
+**Files:** Create: `crates/core/src/pages/{mod,pieces,words,compare,join,draft,numbers,aside,check,spelling}.rs`. Test: `pages/{pieces,join,check,spelling,random,sections}_tests.rs`, `pages/samples.rs`
 **Interfaces — Produces,** all pure:
 ```rust
 pub enum PieceKind { Property, Heading(u8), Text, Item { depth: u8, tick: Option<bool> }, Row, Code, Html, Rule, Gap }
@@ -268,14 +268,14 @@ pub fn join(base: &str, first: &str, second: &str) -> Joined;                  /
 pub fn keep_spelling(old: &str, new: &str) -> String;
 ```
 
-**Pieces.** A paragraph, a heading, a code block, one point of a list without the points under it, one row of a table, one property, each block inside a quote or callout. Blank lines are pieces of their own (`Gap`) and never clash.
+**Pieces.** A paragraph, a heading, a code block, one point of a list with its paragraphs and code but without the points under it, one row of a table (the first one has the line of dashes with it), one property, each block inside a quote or callout. Blank lines are pieces of their own (`Gap`) and never clash.
 
-**Joining.** Each side is compared with the base, piece by piece (`similar`, over the pieces as wholes). A piece that went and one that came at the same spot are *one changed piece* if they are at least half alike, or if it is just one for one. (Without the second half, a sentence written anew counted as a new one, and both stood in the page.) New pieces that came where others went stay tied to those: if the other side changed them, they belong to the place, not into the page. Then, for each piece of the base: only one side touched it, theirs counts; both did the same, once; both differently, or one took it out and the other changed it, a *place*. New pieces hang on the piece before them, so a new one beside a changed one is no clash; of two at one spot both stay, the first one's in front. For a box to tick, the tick and the words are joined apart. A piece that one side moved goes with its new spot and the other side's words; if both moved it, the first one's spot counts. **At the end the function checks itself:** every new or changed piece of both is in `text` or in `places`, and none is in twice that wasn't before. If that fails, nothing is joined, and the whole second text is one place. This isn't for show: the rough version would have needed it in up to 6 of 30,000 rounds.
+**Joining.** Each side is compared with the base, piece by piece (`similar`, over the pieces as wholes). A piece that went and one that came at the same spot are *one changed piece* if they are at least half alike, or if as many went as came: then they are paired by their order. (Without the second half, a sentence written anew counted as a new one, and both stood in the page.) A piece with the same words is the same piece, also if it became another kind: a point that was made a paragraph, a row that now stands among words. If each of the two has a far better match, they changed places and are no pair. New pieces that came where others went stay tied to those: if the other side changed them, they belong to the place, not into the page. Then, for each piece of the base: only one side touched it, theirs counts; both did the same to the same piece, once (two *different* pieces that each side set to the same words, such as "done", stay two); both differently, or one took it out and the other changed it, a *place*. New pieces hang on the piece before them, so a new one beside a changed one is no clash; of two at one spot both stay, the first one's in front, unless the second one's belongs closer to what stands before it: a new row stays with its table, a point with its list, words with the heading above them, properties at the top. If the other side took away the heading above new words and the piece before them, they are a place. The same new piece from both is in once if both put it at the same spot, or, from 60 bytes on, anywhere; the same short row or answer at two spots stays two. A paragraph cut in two, or two made one, is one change. For a box to tick, the tick and the words are joined apart. A piece that one side moved goes with its new spot and the other side's words; if both moved it, the first one's spot counts. If one moved a piece and the other took it out, it is out, without a question: moving isn't changing. Words of one or two ("no", "to do") are no proof that a piece is the same one: if one side moved them and the other wrote them anew, or one ticked such a box and it stands ticked somewhere else in the other, or another box stands where it was, it is a place. If one side only sorted a list of short lines (at least two boxes or three other lines stand elsewhere, and each is there once), each line is itself, so ticks and new words of the other side find it. **Numbers of a list** aren't compared, because Markdown counts by itself. Only the first one says something: where the list begins. If one side changed it, it goes in, and if both did, differently, it is a place at the first point that both have. If one side put a paragraph into the middle, there are two lists, and what the other says about the beginning counts for the upper one. **At the end the function checks itself:** it gets the three texts and the result, and knows nothing of how the joining was done. It looks for a piece that is gone without a place (counted: three equal rows are three), old words beside the new ones of the same piece, something taken out that is back, and an order that neither side had. If it finds one, first only the change next to the fault is left out and named as a place, up to 24 times. If that doesn't help, only the stretch with the fault isn't joined: between two pieces that stand unchanged in all three texts, and then between two headings, the first one's words stay and the second one's are one place, together with the stretches that something was moved to from there. The rest is joined. Only if that is wrong too, nothing is joined, and the whole second text is one place. This isn't for show: the rough version would have needed it in up to 6 of 30,000 rounds.
 
-**`keep_spelling`.** The editor may write a list or a table in its own way. Each piece that means the same as before (comrak makes the same HTML of it) gets its old bytes back, as long as the whole still means what `new` means.
+**`keep_spelling`.** The editor may write a list or a table in its own way. Each piece that means the same as before (comrak makes the same XML of it; its HTML leaves out properties, targets of links and unused footnotes, so a change there would be taken back unseen) gets its old bytes back, as long as the whole still means what `new` means. A text with quotes more than 100 levels deep comes back as it is.
 - [ ] **Step 1: Write the failing tests:**
 ```rust
-the_pieces_are_the_whole_text()                      // the 60 notes, and 5,000 random texts: put together again, byte for byte
+the_pieces_are_the_whole_text()                      // 55 samples written for this (the 60 notes come with Task 1 and go through it then), and random texts: byte for byte
 different_pieces_both_go_in()                        // table of 40: first, second, what comes out, which places
 a_new_paragraph_beside_a_changed_one_is_no_clash()   two_new_ones_at_one_spot_both_stay()   the_same_change_is_in_once()
 the_same_sentence_is_a_place_and_never_a_mixture()   // the three examples from the design: "silen45t", "4545", "[xx]" can't come out
@@ -283,15 +283,23 @@ a_sentence_written_anew_is_a_place_and_not_two_sentences()   taken_out_here_and_
 a_moved_piece_takes_the_others_words_along()         a_piece_that_both_moved_is_in_once()
 one_ticks_while_the_other_rewords()                  two_rows_of_one_table()   two_properties()
 a_rewrite_of_everything_keeps_what_was_added()       // the owner's new paragraph is in, their changed one is a place
-nothing_is_ever_lost_or_doubled()                    // 10,000 random rounds, new ones at each run, the seed is printed
+two_pieces_that_come_to_say_the_same_stay_two()      // rows, points, paragraphs, equal boxes that each side ticks
+nothing_is_ever_lost_or_doubled()                    // random pages, new ones at each run, the seed is printed; each line has a word of its own
+each_works_in_other_sections()                       // random pages with headings that nobody touches, so the right page is known exactly
+a_list_that_both_work_on_doesnt_give_up_the_page()   // one sorts a list of boxes, the other ticks it, and there are changes around it
+short_lines_that_say_the_same_stay_apart()           // random pages of few short words and equal lines; the right page is known line by line
+every_page_without_a_place_has_a_story()             // the same kind, also moved: some way to do both changes has to lead to the page
+a_piece_that_is_gone_is_noticed()   equal_pieces_are_counted()   old_words_beside_the_new_ones_are_noticed()
+a_piece_that_is_back_is_noticed()   an_order_that_nobody_had_is_noticed()   // wrong pages, given to the check by hand
 a_failed_check_keeps_the_second_text_whole()         // the check is made to fail by hand; and in the random rounds it fails in at most 1 of 1,000
-joining_with_no_change_changes_nothing()   order_matters_only_at_places()
+joining_with_no_change_changes_nothing()             // but for line ends: a page with Windows line ends keeps them
+order_matters_only_at_places()
 a_code_block_with_blank_lines_is_one_piece()         // also an unclosed one, and `---` inside it
 windows_line_ends_stay()   a_text_without_a_last_line_end_stays_so()
 an_indent_and_a_list_mark_get_their_old_form_back()  // `keep_spelling`; and it changes nothing if that would change the meaning
-a_text_of_1_mb_is_joined_in_under_50_ms()
+a_text_of_1_mb_is_joined_in_no_time()                // 250 ms, 1 s if one side wrote everything anew; 40 times that in a debug build
 ```
-- [ ] **Step 2: Run them.** `cargo test -p nonlinear-core pages`. Expected: they don't compile. **Step 3: Implement. Step 4: Run them.** Expected: 23 passed. **Step 5: Commit.** `git commit -m "core: join two texts of a page piece by piece"`
+- [ ] **Step 2: Run them.** `cargo test -p nonlinear-core pages`. Expected: they don't compile. **Step 3: Implement. Step 4: Run them.** Expected: 114 passed. **Step 5: Commit.** `git commit -m "core: join two texts of a page piece by piece"`
 
 ### Task 4: Core: writing a page, with nothing lost
 **Files:** Create: `crates/core/src/pages/{write,versions}.rs`, `crates/wire/src/pages.rs`, `NNNN_pages.sql`. Modify: `crates/wire/src/{call,edit}.rs`, `lib.rs`. Test: `crates/core/tests/page_writing.rs`
@@ -310,6 +318,8 @@ pub enum Wrote { Done { version: Option<u32>, sha: String, text: Option<String>,
   Moved { version: u32, places: Vec<Place> }, LeavesOut { pieces: Vec<String>, of_the_owner: u32, share: u8 } }
 impl Store { pub fn write_page(&self, ctx: &Ctx, w: &WritePage) -> Result<Wrote, CoreError>;  pub fn page(&self, ctx: &Ctx, page: i64, version: Option<u32>) -> Result<PageView, CoreError>; }
 Op::WritePage(WritePage)                                                // for the owner and for agents; who writes comes from the key
+// `Done.text` is also given back if only the line ends differ. `Place.piece` is None if the first one took the piece out: a place then
+// also says which piece stood before it, so that the window knows where to show it.
 OwnerOp::{SettleBeside { id: i64, how: Take | Both | Leave }, PutBackPage { page: i64, version: u32 }, TakeBackPieces { page: i64, version: u32 }}
 ```
 - [ ] **Step 1: Write the failing tests:**

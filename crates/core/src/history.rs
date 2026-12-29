@@ -116,7 +116,11 @@ impl Store {
                 // Even after undo clears the warning, later lines can quote the old words.
                 // The first text of the edit can precede its warning in the same step.
                 let (columns, step, visible) = if past {
-                    ("who,what,before,after,imported_history.outside", "NULL", "")
+                    (
+                        "who,what,before,after,imported_history.outside",
+                        "NULL",
+                        "AND imported_history.emptied_at IS NULL",
+                    )
                 } else {
                     (
                         "actor,kind,before,after,coalesce(i.outside,0) OR EXISTS(
@@ -193,12 +197,15 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(8)?);
         if event < 0 {
             let side = |value: Option<String>| value.map(|v| given_back(&v));
+            let actor: String = row.get(2)?;
+            let by_person = actor.starts_with("person:");
             lines.push(HistoryLine {
                 imported: true,
                 event,
                 step: None,
                 at: row.get(1)?,
-                by: author(row.get(2)?)?,
+                by: author(actor)?,
+                by_person,
                 issue: row.get(7)?,
                 what,
                 before: side(row.get(4)?),
@@ -247,12 +254,15 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
                 words(conn, &what, &after, issue_is_outside)?,
             ],
         };
+        let actor: String = row.get(2)?;
+        let by_person = actor.starts_with("person:");
         lines.push(HistoryLine {
             imported: false,
             event,
             step,
             at: row.get(1)?,
-            by: author(row.get(2)?)?,
+            by: author(actor)?,
+            by_person,
             issue: row.get(7)?,
             outside: was_outside || is_outside || named,
             what,

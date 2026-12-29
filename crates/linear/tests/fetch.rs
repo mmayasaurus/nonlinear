@@ -487,6 +487,7 @@ fn the_team_and_workspace_fields_are_kept() {
     w.data["projects"][0]["health"] = json!("onTrack");
     w.data["cycles"][0]["progress"] = json!(0.5);
     w.data["initiatives"][0]["startedAt"] = json!("then");
+    w.data["projectMilestones"][0]["documentContent"] = json!({"id":"text"});
     let server = w.serve().unwrap();
     let raw = Memory::default();
     copy(&server.linear(), &raw).unwrap();
@@ -505,6 +506,13 @@ fn the_team_and_workspace_fields_are_kept() {
         (Kind::Cycle, "TST", "progress", json!(0.5)),
         (Kind::Initiative, "initiative", "startedAt", json!("then")),
         (Kind::Team, "TST", "issueCount", json!(2)),
+        // Comments on its text name only this.
+        (
+            Kind::Milestone,
+            "projectMilestones",
+            "documentContent",
+            json!({"id":"text"}),
+        ),
     ] {
         assert_eq!(rows[&(kind, id.into())][field], value);
     }

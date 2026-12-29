@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { goesWithOthers, goingBack, hasValues, inDays, inSteps, isAllHere, isLong, isOf, pastInWords, takenBackBy, whichIssues, whyNotUndone, type PastLine } from './past.ts'
 
 const line = (what: string, more: Partial<PastLine> = {}): PastLine => ({
-  event: 1, at: 0, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, step: null, can_undo: false, undone: false,
+  event: 1, at: 0, by: 'agent-a', by_person: false, issue: 'TST-14', what, before: null, after: null, step: null, can_undo: false, undone: false,
   outside: false, together: 0, undone_by: null, why_not: null, imported: false, ...more,
 })
 const says = (what: string, more?: Partial<PastLine>) => pastInWords(line(what, more))
@@ -69,6 +69,29 @@ test('Nonlinear itself is no agent', () => {
   expect(whose('agents')).toEqual([false, true, false])
   expect(whose('you')).toEqual([true, false, false])
   expect(whose('everyone')).toEqual([true, true, true])
+})
+
+test('an external person is no agent, imported lines have words, and import cannot be undone', () => {
+  const outside = line('title', { by: '“person-a” (from outside)', by_person: true, imported: true, outside: true })
+  expect(isOf('agents', outside)).toBe(false)
+  expect(isOf('everyone', outside)).toBe(true)
+  expect(isOf('you', outside)).toBe(false)
+  expect(pastInWords(outside)).toBe('“person-a” (from outside) changed the title')
+  expect(pastInWords(line('assigned', { by: 'system', after: '“person-a” (from outside)', imported: true, outside: true }))).toBe('Assigned before the import')
+  expect(pastInWords(line('archived', { by: '“person-a” (from outside)', by_person: true, imported: true, outside: true }))).toBe('“person-a” (from outside): archived')
+  expect(whyNotUndone([line('import.batch'), line('import.page'), outside])).toEqual([
+    'An import can’t be undone. Check the original and make another copy.',
+  ])
+})
+
+test('a check that came with an import is said as one, and other imported lines keep their own words', () => {
+  const imported = (what: string, more: Partial<PastLine> = {}) => pastInWords(line(what, { imported: true, ...more }))
+  expect(imported('check.pass', { by: 'owner' })).toBe('The import records a check by you')
+  expect(imported('check.pass')).toBe('The import records a check by agent-a')
+  expect(imported('assigned')).toBe('agent-a assigned it')
+  expect(imported('status')).toBe('agent-a changed the status')
+  // The same kind of check that was done here has the words of one that was.
+  expect(pastInWords(line('check.pass'))).not.toContain('import')
 })
 
 test('a description stands below its line, and a title in it', () => {

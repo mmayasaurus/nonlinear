@@ -108,7 +108,7 @@ const past = (
   more: Partial<PastLine> = {},
 ): PastLine => ({
   event: 100_000 - minutesAgo, at: minusMinutes(minutesAgo), by, issue: 'TST-14', what, before, after, can_undo,
-  step: null, undone: false, outside: false, together: 0, undone_by: null, why_not: null, imported: false, ...more,
+  by_person: false, step: null, undone: false, outside: false, together: 0, undone_by: null, why_not: null, imported: false, ...more,
 })
 const wrote = 'Two agents can take the same issue at the same moment. Make it one step: the first agent gets the issue and the second is told who has it.'
 const history: PastLine[] = [

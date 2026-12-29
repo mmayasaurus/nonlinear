@@ -113,7 +113,7 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
   }
 
   const onHears = useEffectEvent(() => {
-    setHeard([{ event: 1_000_000, at: Date.now(), by: 'system', issue: about, what: 'ask.told', before: null, after: 'agent-c', can_undo: false, outside: false, step: null, together: 0, undone: false, undone_by: null, why_not: null, imported: false }])
+    setHeard([{ event: 1_000_000, at: Date.now(), by: 'system', by_person: false, issue: about, what: 'ask.told', before: null, after: 'agent-c', can_undo: false, outside: false, step: null, together: 0, undone: false, undone_by: null, why_not: null, imported: false }])
   })
   const onPassedOn = useEffectEvent(() => {
     setIssue((now) => ({ asks: now.asks.map((ask) => ({ ...ask, answer: 'Hand it over', answered_at: Date.now(), reported_by: 'agent-b' })) }))

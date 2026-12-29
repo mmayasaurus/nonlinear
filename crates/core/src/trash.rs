@@ -299,6 +299,17 @@ impl Binned {
             && crate::imported::from_outside(conn, word(kind), id)?
         {
             found.name = format!("the {} number {id}", word(kind));
+        } else if kind == TrashKind::File
+            && conn.query_row(
+                &format!(
+                    "SELECT {} FROM attachments WHERE id = ?1",
+                    crate::views::file_is_outside("attachments")
+                ),
+                [id],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            found.name = format!("the file number {id}");
         } else if kind == TrashKind::Label {
             let sql = "SELECT grp, name FROM labels WHERE id = ?1";
             let (group, name): (Option<String>, String) =

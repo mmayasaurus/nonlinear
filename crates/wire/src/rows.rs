@@ -352,6 +352,9 @@ pub struct HistoryLine {
     pub at: Ms,
     /// `owner`, `system` or a crew member's name of today.
     pub by: String,
+    /// `by` is a person from outside, not a member of the crew.
+    #[serde(default)]
+    pub by_person: bool,
     /// The ID that its issue has today, also if that is in the trash. None if it is
     /// about no issue.
     pub issue: Option<String>,

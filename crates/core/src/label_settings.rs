@@ -377,16 +377,20 @@ fn losing(
     for (on, sql) in [
         (
             On::Issue as Of,
-            "SELECT issue_id, team_id, label_id FROM issue_labels worn
+            "SELECT issue_id, it.team_id, label_id FROM issue_labels worn
              JOIN issues it ON it.id = issue_id JOIN teams ON teams.id = it.team_id
-             WHERE label_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR team_id = ?2)
+             JOIN labels l ON l.id = worn.label_id
+             WHERE label_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR it.team_id = ?2)
+               AND (l.team_id IS NULL OR l.team_id = it.team_id)
                AND it.trashed_at IS NULL AND teams.trashed_at IS NULL ORDER BY worn.id",
         ),
         (
             On::Project as Of,
-            "SELECT project_id, team_id, label_id FROM project_labels worn
+            "SELECT project_id, it.team_id, label_id FROM project_labels worn
              JOIN projects it ON it.id = project_id JOIN teams ON teams.id = it.team_id
-             WHERE label_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR team_id = ?2)
+             JOIN labels l ON l.id = worn.label_id
+             WHERE label_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR it.team_id = ?2)
+               AND (l.team_id IS NULL OR l.team_id = it.team_id)
                AND it.trashed_at IS NULL AND teams.trashed_at IS NULL ORDER BY worn.id",
         ),
     ] {
@@ -470,8 +474,22 @@ pub(crate) fn comes_back(
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         })?;
     let known = Known::read(tx.conn, team)?;
+    let outside = crate::imported::from_outside(tx.conn, "label", id)?;
     let written = in_group(group.as_deref(), &name);
     if known.refuse_same(group.as_deref(), &name, None).is_err() {
+        let same_outside = outside
+            || known.all.iter().any(|l| {
+                l.outside
+                    && (l.team.is_none() || l.team == team)
+                    && l.group.as_deref().map(name_key) == group.as_deref().map(name_key)
+                    && name_key(&l.name) == name_key(&name)
+            });
+        if same_outside {
+            return Err(CoreError::Invalid(format!(
+                "There is another label with that name by now, so label number {id} can't come \
+                 back. Give that one another name first, or put it into the trash."
+            )));
+        }
         return Err(CoreError::Invalid(format!(
             "There is another label \"{written}\" by now, so this one can't come back. Give that \
              one another name first, or put it into the trash."
@@ -487,7 +505,11 @@ pub(crate) fn comes_back(
         kind: Kind::Label,
         id,
         team,
-        name: format!("the label \"{written}\""),
+        name: if outside {
+            format!("the label number {id}")
+        } else {
+            format!("the label \"{written}\"")
+        },
         issue: None,
     };
     let others = allowed_when_it_went(tx.conn, id)?;
@@ -503,8 +525,13 @@ pub(crate) fn comes_back(
             0 => format!("{first} has another label"),
             more => format!("{first} and {more} more have another label"),
         };
+        let in_group = if outside || known.all.iter().any(|l| l.outside && l.is_in(&group)) {
+            "that group".to_owned()
+        } else {
+            format!("the group \"{group}\"")
+        };
         return Err(CoreError::Invalid(format!(
-            "{who} of the group \"{group}\" by now, and that allows only one, so nothing was \
+            "{who} of {in_group} by now, and that allows only one, so nothing was \
              put back. Let the group allow more than one first, or take the other label off."
         )));
     }
@@ -560,6 +587,25 @@ fn allowed_when_it_went(conn: &Connection, id: i64) -> Result<Option<bool>, Core
         .flatten())
 }
 
+/// Whether any non-emptied label of this group (in this team, or in any team when `team` is None)
+/// came from outside.
+fn group_is_outside(conn: &Connection, team: Option<i64>, group: &str) -> Result<bool, CoreError> {
+    let key = name_key(group);
+    let mut statement = conn.prepare_cached(
+        "SELECT l.grp FROM labels l JOIN imported_ids m ON m.kind = 'label' AND m.ours = l.id
+         WHERE l.grp IS NOT NULL AND l.emptied_at IS NULL
+           AND (?1 IS NULL OR l.team_id IS NULL OR l.team_id = ?1)",
+    )?;
+    let mut rows = statement.query([team])?;
+    while let Some(row) = rows.next()? {
+        let grp: String = row.get(0)?;
+        if name_key(&grp) == key {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Refuses that something of a team comes out of the trash if it has more than one label of a
 /// group that allows no more by now. It would lose one, and nobody has said which.
 pub(crate) fn one_of_each_group(conn: &Connection, team: i64, on: On) -> Result<(), CoreError> {
@@ -570,6 +616,13 @@ pub(crate) fn one_of_each_group(conn: &Connection, team: i64, on: On) -> Result<
     let Some(group) = no_room.first().and_then(|label| labels.group_of(*label)) else {
         return Ok(());
     };
+    if group_is_outside(conn, Some(team), group)? {
+        return Err(CoreError::Invalid(format!(
+            "{} has more than one label of a group that by now allows only one, \
+             so nothing was put back. Let the group allow more than one first.",
+            on.called(conn)?
+        )));
+    }
     Err(CoreError::Invalid(format!(
         "{} has more than one label of the group \"{group}\", and by now that allows only one, \
          so nothing was put back. Let the group allow more than one first.",
@@ -693,8 +746,8 @@ fn set_pick_one(
     let group = label.column(tx.conn, "grp")?;
     let Some(group) = group.as_str() else {
         return Err(CoreError::Invalid(format!(
-            "The label \"{}\" is in no group, so there is nothing to choose from.",
-            label.column(tx.conn, "name")?.as_str().unwrap_or_default()
+            "{} is in no group, so there is nothing to choose from.",
+            begin(&label.name)
         )));
     };
     let known = Known::read(tx.conn, label.team)?;
@@ -706,6 +759,13 @@ fn set_pick_one(
             .iter()
             .find(|one| one.team.is_none() && one.is_in(group) && one.pick_one)
     {
+        if for_all.outside || known.all.iter().any(|one| one.outside && one.is_in(group)) {
+            return Err(CoreError::Invalid(
+                "That group is also one for every team, and there it allows one label at most. \
+                 Change it there first."
+                    .into(),
+            ));
+        }
         return Err(CoreError::Invalid(format!(
             "The group \"{}\" is also one for every team, and there it allows one label at most. \
              Change it there first.",
@@ -767,18 +827,30 @@ pub(crate) fn is_in_that_group(
     if now.as_str().map(name_key) == Some(name_key(&then)) {
         return Ok(());
     }
+    let outside = crate::imported::from_outside(conn, "label", label.id)?
+        || group_is_outside(conn, label.team, &then)?;
     let known = Known::read(conn, label.team)?;
     if !known.own().any(|one| one.is_in(&then)) {
         if self::now(conn, label, Field::PickOne)? == *to {
             return Ok(());
         }
+        let called = if outside {
+            "That group".to_owned()
+        } else {
+            format!("The group \"{then}\"")
+        };
         return Err(CoreError::Invalid(format!(
-            "The group \"{then}\" has no labels any more, so this can't be taken back. What \
+            "{called} has no labels any more, so this can't be taken back. What \
              another group allows is set at any label that is in it."
         )));
     }
+    let called = if outside {
+        "that group".to_owned()
+    } else {
+        format!("the group \"{then}\"")
+    };
     Err(CoreError::Invalid(format!(
-        "{} isn't in the group \"{then}\" any more, so this can't be taken back. What that group \
+        "{} isn't in {called} any more, so this can't be taken back. What that group \
          allows is set at any label that is in it.",
         begin(&label.name)
     )))

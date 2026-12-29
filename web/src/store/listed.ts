@@ -335,7 +335,7 @@ export class Listed implements Carrier {
     while (this.#events[event - 1]?.draft !== undefined) event--
     const line: HistoryLine = {
       event, at: this.#events[event - 1]?.when ?? 0, by: 'owner', issue: null, what: 'issue.title', before: null, after: null,
-      imported: false, can_undo: false, undone: false, undone_by: null, together: 0, step: null, outside: false, why_not: 'This can’t be taken back.',
+      by_person: false, imported: false, can_undo: false, undone: false, undone_by: null, together: 0, step: null, outside: false, why_not: 'This can’t be taken back.',
     }
     return event < 1 ? [] : [line]
   }

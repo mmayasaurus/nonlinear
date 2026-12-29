@@ -277,7 +277,8 @@ fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashI
         ),
         TrashKind::Fact => (
             "NULL, it.author, it.kind,
-                 (SELECT name FROM projects WHERE projects.id = it.project_id), 0",
+                 (SELECT name FROM projects WHERE projects.id = it.project_id),
+                 EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=it.project_id)",
             "",
         ),
         _ => ("NULL, NULL, NULL, NULL, 0", ""),
@@ -301,11 +302,24 @@ fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashI
         // Nobody can tell for what an older version of Nonlinear put there.
         let who = by.get(&(kind, one.id)).cloned();
         let id = shown_id(conn, &binned)?;
-        let shared_projects = shared
+        let shared_projects: Vec<SharedProject> = shared
             .iter()
             .filter(|p| p.teams.contains(&id))
             .cloned()
             .collect();
+        let mut outside = one.outside
+            || (matches!(
+                kind,
+                TrashKind::Label | TrashKind::Project | TrashKind::Team
+            ) && crate::imported::from_outside(conn, crate::trash::word(kind), one.id)?);
+        if !outside {
+            for project in &shared_projects {
+                if crate::imported::from_outside(conn, "project", project.id)? {
+                    outside = true;
+                    break;
+                }
+            }
+        }
         items.push(TrashItem {
             kind,
             id,
@@ -318,9 +332,7 @@ fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashI
             author: one.author.map(|who| shown(conn, who)).transpose()?,
             fact: one.fact,
             project: one.project,
-            outside: one.outside
-                || (matches!(kind, TrashKind::Label | TrashKind::Project)
-                    && crate::imported::from_outside(conn, crate::trash::word(kind), one.id)?),
+            outside,
             copy_with: its_copy(conn, kind, one.id)?,
         });
     }
@@ -396,9 +408,11 @@ fn holds(
         ],
         TrashKind::Label => [
             "(SELECT count(*) FROM project_labels JOIN projects ON projects.id = project_id
+                 JOIN labels ON labels.id = label_id
                  LEFT JOIN teams ON teams.id = projects.team_id
                  WHERE label_id = ?1 AND projects.trashed_at IS NULL
-                     AND teams.trashed_at IS NULL)"
+                     AND teams.trashed_at IS NULL
+                     AND (labels.team_id IS NULL OR labels.team_id = projects.team_id))"
                 .into(),
             none(),
             none(),
