@@ -291,6 +291,11 @@ impl Client {
         self.again(wait, |_, open, _| Ok(Some(open.signed_in)))
     }
 
+    /// Nonlinear's data folder.
+    pub(crate) fn home(&self) -> &Path {
+        &self.home
+    }
+
     /// The name under which this run found its key after a rename.
     pub(crate) fn current_name(&self, given: String) -> String {
         self.current
@@ -617,6 +622,10 @@ impl Client {
         let there = match ServerFile::find(&self.home, ask) {
             Ok(there) => there,
             Err(NoServer::NotRunning) => {
+                // A stop leaves the lock in place. A new folder may have no server yet.
+                if self.folder.is_some() {
+                    self.checked_folder()?;
+                }
                 return match why {
                     Some(why) => Err(ClientError::Words(why.into())),
                     None => Ok(None),

@@ -83,6 +83,12 @@ the whole internet to that agent.
 - If an agent passes on something that you never said, press "That's not what I said" in "Waiting
   on you". The question is open again.
 - Agents have no command that deletes anything in Nonlinear.
+- A folder can have a file called `.fleet-agent` with the name of an agent in it. Such a file can
+  come along with somebody else's project. If you have turned it on, Nonlinear asks you once for
+  each new folder and name, in "Waiting on you", whether that is one of your agents. Until you say
+  yes, nothing is done there under that name. Your answer also counts for every worktree of the
+  same project, and in every folder below that has no such file of its own. While it is off, a name
+  in such a file counts at once, except where you have said no.
 
 ## If something looks wrong
 

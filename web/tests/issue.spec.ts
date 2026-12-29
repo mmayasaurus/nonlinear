@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes, paste, pointAt } from './gallery.ts'
+import { expectNoBarriers, palettes, paste, pointAt, typeBehind } from './gallery.ts'
 import { selectAll } from './keys.ts'
 
 // The page of an issue, with made-up issues and without a server. What it asks for stands in
@@ -1021,8 +1021,10 @@ test.describe('Done means', () => {
     await expect(field(page, 'A new line of Done means')).toHaveValue('')
     await page.keyboard.type('And for 400')
 
-    // While the server is away, neither Enter nor leaving the field sends anything.
+    // While the server is away, neither Enter nor leaving the field sends anything. The page
+    // knows it once it says so. Before that, Enter rightly sends.
     await away(page)
+    await expect(button(page, 'End claim')).toBeDisabled()
     await page.keyboard.press('Enter')
     await part(page, 'Activity').getByRole('heading', { name: 'Activity' }).click()
     await expect.poll(() => calls(page), SOON).toHaveLength(1)
@@ -1319,12 +1321,12 @@ test.describe('what it needs from you', () => {
   })
 
   test('a question that is answered elsewhere takes no words along', async ({ page }) => {
+    await page.clock.install()
     await open(page, 'stuck')
     await field(page, 'Or say it your way').fill('Ask by da')
     await noteKeys(page)
-    await page.evaluate(() => window.dispatchEvent(new Event('gallery-answer-passed-on')))
-    await page.keyboard.type('te')
-    await expect(part(page, 'agent-c is asking')).toHaveCount(0)
+    const passedOn = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-answer-passed-on')))
+    await typeBehind(page, passedOn, () => expect(part(page, 'agent-c is asking')).toHaveCount(0, { timeout: 100 }), 'te')
     await expect(page.getByRole('main')).toBeFocused()
     expect(await reached(page)).toEqual([])
     const lost = part(page, 'You were writing')
@@ -1740,15 +1742,14 @@ const noteKeys = (page: Page) =>
 const reached = (page: Page) => page.evaluate(() => (window as unknown as { reached: string[] }).reached.splice(0))
 
 test('another issue takes nothing along: not an open field, not what is typed, not a question', async ({ page }) => {
+  await page.clock.install()
   await open(page)
   await button(page, old).click()
   await page.keyboard.type(' twice')
   await noteKeys(page)
-  await shows(page, 'free')
   // Whoever types on changes nothing of the other issue: the field is closed, and the keys rest.
-  await page.keyboard.type('cd')
-  await page.keyboard.press('Enter')
-  await expect(page.getByRole('heading', { name: 'Claims expire when an agent goes quiet' })).toBeVisible()
+  const other = page.getByRole('heading', { name: 'Claims expire when an agent goes quiet' })
+  await typeBehind(page, () => shows(page, 'free'), () => expect(other).toBeVisible({ timeout: 100 }), 'cd\n')
   await expect(field(page, 'Title')).toHaveCount(0)
   expect(await reached(page)).toEqual([])
   await expectCalls(page)
@@ -1960,16 +1961,16 @@ test.describe('words whose place goes away', () => {
   const lost = (page: Page) => part(page, 'You were writing')
 
   test('a line and a comment that go while somebody writes in them leave the words, and the keys rest', async ({ page }) => {
+    await page.clock.install()
     await open(page)
     // What you saw, and an agent shows the line meanwhile: the small window closes.
     await button(page, 'Line 3 isn’t shown yet. Tick it').click()
     await page.keyboard.type('One each')
     await noteKeys(page)
-    await page.evaluate(() => {
+    const isShown = () => page.evaluate(() => {
       window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.map((line) => (line.id === 3 ? { ...line, met_at: Date.now(), by: 'agent-a' } : line)) }))
     })
-    await page.keyboard.type('cd')
-    await expect(lost(page)).toContainText('what you saw, for a line of Done means that was shown since')
+    await typeBehind(page, isShown, () => expect(lost(page)).toContainText('what you saw, for a line of Done means that was shown since', { timeout: 100 }), 'cd')
     await expect(lost(page)).toContainText('One each')
     expect(await reached(page)).toEqual([])
 
@@ -1978,11 +1979,10 @@ test.describe('words whose place goes away', () => {
     await button(page, words).click()
     await page.keyboard.type(' more')
     await reached(page)
-    await page.evaluate(() => {
+    const isTakenAway = () => page.evaluate(() => {
       window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.filter((line) => line.id !== 3) }))
     })
-    await page.keyboard.type('cd')
-    await expect(lost(page)).toContainText('in a line of Done means that was taken away since')
+    await typeBehind(page, isTakenAway, () => expect(lost(page)).toContainText('in a line of Done means that was taken away since', { timeout: 100 }), 'cd')
     await expect(lost(page)).toContainText(`${words} more`)
     await expect(lost(page)).toContainText('what you saw, for a line of Done means that was taken away since')
     expect(await reached(page)).toEqual([])
@@ -1995,11 +1995,10 @@ test.describe('words whose place goes away', () => {
     await expect(field(page, 'Your comment')).toBeFocused()
     await page.keyboard.type(' Thanks.')
     await reached(page)
-    await page.evaluate(() => {
+    const isInTheTrash = () => page.evaluate(() => {
       window.madeUp.change(({ comments }) => ({ comments: comments.filter(({ id }) => id !== 2) }))
     })
-    await page.keyboard.type('cd')
-    await expect(lost(page)).toContainText('in a comment that was put in the trash since')
+    await typeBehind(page, isInTheTrash, () => expect(lost(page)).toContainText('in a comment that was put in the trash since', { timeout: 100 }), 'cd')
     await expect(lost(page)).toContainText('before you finish. Thanks.')
     expect(await reached(page)).toEqual([])
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false)
@@ -2014,6 +2013,7 @@ test.describe('words whose place goes away', () => {
   })
 
   test('what was said about finished work stays when the check is over, and Cancel keeps it', async ({ page }) => {
+    await page.clock.install()
     await open(page, 'check')
     await field(page, 'What you saw').fill('Looks right')
     await button(page, 'Send back…').click()
@@ -2023,11 +2023,10 @@ test.describe('words whose place goes away', () => {
     await page.keyboard.press('Enter')
     await expect(field(page, 'What is missing?')).toHaveValue('The card still shows it')
     await noteKeys(page)
-    await page.evaluate(() => {
+    const isOver = () => page.evaluate(() => {
       window.madeUp.change(() => ({ status: 'Done', status_kind: 'done' }))
     })
-    await page.keyboard.type('cd')
-    await expect(lost(page)).toContainText('what you saw, about a check that is over')
+    await typeBehind(page, isOver, () => expect(lost(page)).toContainText('what you saw, about a check that is over', { timeout: 100 }), 'cd')
     await expect(lost(page)).toContainText('Looks right')
     await expect(lost(page)).toContainText('what is missing, about a check that is over')
     await expect(lost(page)).toContainText('The card still shows it')

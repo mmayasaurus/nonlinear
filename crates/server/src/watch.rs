@@ -406,10 +406,12 @@ impl Watch {
     /// One whose folder was missing can begin soon after that is back. Anything else
     /// takes a while, and trying costs something. But no try comes right after another:
     /// one that fails sets off a round, and that would never end. Nor does one come before
-    /// the last sign was passed on, because the new watch knows nothing of it.
+    /// the last sign was passed on, because the new watch knows nothing of it. And one that
+    /// ended after this round had asked why stays for the next one: its thread is still there
+    /// then, and only `has_ended` takes that away. Otherwise nobody would ever hear why.
     fn can_begin_again(&self, how: &Watching) -> bool {
         let is_time = |(at, why): (Instant, Why)| at.elapsed() >= self.pause(how, why);
-        self.is_over() && !self.owes_a_sign() && self.ended.is_none_or(is_time)
+        self.thread.is_none() && !self.owes_a_sign() && self.ended.is_none_or(is_time)
     }
 
     fn pause(&self, how: &Watching, why: Why) -> Duration {

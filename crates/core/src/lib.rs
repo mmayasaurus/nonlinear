@@ -65,6 +65,7 @@ mod lines;
 mod made_here;
 mod moved;
 mod moved_issues;
+mod name_folders;
 mod next;
 mod notices;
 mod overlaps;
@@ -150,12 +151,12 @@ pub use nonlinear_wire::{
     Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewMember, CrewName, CrewView,
     DecisionStays, DoneMeans, DraftView, Edit, Emptied, Field, FileView, FilesThatStay, Flag,
     GoneFile, HadIt, Handoff, HeldIssue, HistoryLine, Hit, Holds, IssueRow, IssueView, LabelView,
-    Lately, Link, ListFilter, MAX_FILE, Me, Ms, NewAccount, NewAsk, NewCrew, NewHandoff, NewIssue,
-    NewLabel, NewProject, Newest, NextItem, NextKind, Notice, NoticeAsk, NoticeMove, Outcome,
-    Overlap, Part, ProjectLine, ProjectView, ProofFile, PullMark, PullState, PullView, Report,
-    Reported, RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start,
-    StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, UsualSignIn,
-    VersionView, What, WhichAccount,
+    Lately, Link, ListFilter, MAX_FILE, Me, Ms, NameCounts, NameFolder, NameFolders, NewAccount,
+    NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind,
+    Notice, NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile,
+    PullMark, PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage, Shift,
+    ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem,
+    TrashKind, Undone, UsualSignIn, VersionView, What, WhichAccount,
 };
 pub use nonlinear_wire::{
     AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts, HowLong, IssueTokens,

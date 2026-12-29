@@ -89,6 +89,21 @@ export async function until(page: Page, isSo: () => Promise<unknown>) {
   expect(took, 'so many milliseconds for the page').toBeLessThan(300)
 }
 
+/** Something happens while somebody types, and takes away what they type in. These letters come
+    right behind it, and `\n` is Enter. Then they come after the page has drawn it, which
+    `isDrawn` looks for: until then the field is still there, and rightly takes them. And they come
+    while the keys rest, for 0.4 seconds after that. The page's clock stands still for all of it,
+    so a slow computer types neither before the one nor after the other. Only with
+    `page.clock.install()`. */
+export async function typeBehind(page: Page, happens: () => Promise<unknown>, isDrawn: () => Promise<unknown>, letters: string) {
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000))
+  await happens()
+  await until(page, isDrawn)
+  await page.keyboard.type(letters)
+  await page.clock.runFor(450)
+  await page.clock.resume()
+}
+
 /** Goes to a button and presses it, as somebody with a keyboard does. */
 export async function enter(page: Page, name: string) {
   await page.getByRole('button', { name, exact: true }).focus()
