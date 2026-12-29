@@ -289,10 +289,32 @@ test('everything goes by the keyboard too, and says where the chat stands now', 
   await expect(line(page, SECOND)).toBeFocused()
   await arrange(page, 'Put it away, it stays in the tabs')
   await expect(chat(page, SECOND)).toBeHidden()
+  // The button is still there, so nobody is taken away from it.
+  await expect(page.getByRole('button', { name: 'Arrange' })).toBeFocused()
   await arrange(page, 'Close its tab')
   await expect(page.getByRole('tab')).toHaveCount(2)
   await expect(now).toContainText('is closed. It is still in All chats.')
   expect(said).toEqual([])
+})
+
+test('Tab leads to the tabs, to the chats and to the lines between them', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs,second/letter')
+  await expect(page.getByRole('separator')).toHaveCount(1)
+  await page.getByRole('main').focus()
+  const passed: string[] = []
+  // Never more than there is to press on this page.
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab')
+    passed.push(await page.evaluate(() => {
+      const at = document.activeElement
+      return at?.getAttribute('role') ?? (at?.matches('.chat-write textarea') ? 'write' : at?.getAttribute('aria-label') ?? at?.tagName ?? '')
+    }))
+  }
+  // One stop in the row of tabs, and none in what Dockview has for itself.
+  expect(passed.filter((one) => one === 'tab').length).toBeLessThanOrEqual(2)
+  expect(passed).toEqual(expect.arrayContaining(['tab', 'Arrange', 'separator', 'write', 'Put away, it stays in the tabs']))
+  expect(passed.filter((one) => one === 'tabpanel' || one === 'tablist')).toEqual([])
 })
 
 test('the command menu finds the places by what somebody types', async ({ page }) => {
@@ -451,6 +473,7 @@ test('at 960 by 640 two stand beside each other and the rest are tabs; six fit a
   // The rest can be reached: in the row, or behind the button at its end.
   const more = page.getByRole('button', { name: /more chats?$/ })
   await more.click()
+  await expect(page.getByRole('menuitem').first()).toBeVisible()
   const [shown, hidden] = [await page.locator('.chat-tab').count(), await page.getByRole('menuitem').count()]
   expect(shown + hidden).toBe(6)
   await page.keyboard.press('Escape')
@@ -588,9 +611,13 @@ test('the keyboard stays somewhere when another window takes away the line that 
 test('a chat in a window of its own stands there only', async ({ page }) => {
   await page.setViewportSize(BIG)
   await open(page, 'many/runs,second/letter')
-  await line(page, SECOND).focus()
-  await arrange(page, 'Open in a window of its own')
+  await chat(page, SECOND).getByRole('button', { name: /^More about/ }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'Open in a window of its own' }).focus()
+  await page.keyboard.press('Enter')
   await expect(chat(page, SECOND)).toHaveCount(0)
+  // Its menu went with it, so the keyboard goes on in the other chat.
+  await expect(line(page, RUNS)).toBeFocused()
   await expect(page.getByRole('tab', { name: `${SECOND} In a window of its own` })).toHaveAttribute('aria-selected', 'false')
   expect((await did(page)).flat()).toContain('/chat/1')
   const there = JSON.stringify(await kept(page))

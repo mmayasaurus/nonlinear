@@ -10,6 +10,9 @@ const REMEMBERED = 60
 
 const aWord = () => crypto.randomUUID().slice(0, 8)
 
+/** Whether the same would be kept, apart from the words of the last changes. */
+const isSame = (one: Page, other: Page) => one === other || JSON.stringify(saves({ ...one, last: [] })) === JSON.stringify(saves({ ...other, last: [] }))
+
 interface Keeping {
   /** Keeps the page: `setPref` of the store. */
   keep: (page: JsonValue) => void
@@ -41,7 +44,8 @@ export class Keeper {
 
   change(change: Change) {
     const next = change(this.#page)
-    if (next === this.#page) return
+    // A press on the chat that is used, or a line that is at its end already.
+    if (isSame(next, this.#page)) return
     const word = aWord()
     this.#mine.push({ word, change, at: this.#to.now() })
     this.#write(next, [word])

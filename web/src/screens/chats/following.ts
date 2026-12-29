@@ -27,7 +27,8 @@ function readsAt(box: HTMLElement, inside: Element): Reads {
 /** For a list of messages that grows at its end: it goes along with that as long as somebody is
     at the end, and stays where it is once they look at something further up. What comes in at
     the top moves nothing either. If it gets wider or narrower, the words break elsewhere, and the
-    same ones stay in sight. WebKit does that by itself, but not for a chat that is hidden.
+    same ones stay in sight. WebKit mostly does that by itself. It misses it if the width changes
+    twice before it has drawn anything, as when a chat begins to float on a busy Mac.
 
     `first`: the oldest message that is there. `sent`: the newest one of the owner's. Whoever has
     just written something is at the end again. */

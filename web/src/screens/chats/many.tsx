@@ -59,7 +59,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   const [used, setUsed] = useState<number | null>(null)
   /** The one that was moved last, to say where it stands now. */
   const [moved, setMoved] = useState<{ chat: number; isClosed: boolean } | null>(null)
-  const { leadTo, leadToIfFree } = useLeadsTo()
+  const { leadTo, leadFromTop, leadIfLost } = useLeadsTo()
 
   const rows = useMemo(() => new Map(list.chats.map((chat) => [chat.id, chat])), [list.chats])
   const known = useMemo(() => new Set(rows.keys()), [rows])
@@ -77,7 +77,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
     const next = viewOf(by(page), known, least, chat === still.now ? null : still.now).now
     act(chat, by, isClosed)
     setUsed(next)
-    if (next !== null) leadToIfFree(next)
+    if (next !== null) leadIfLost(next)
   }
   /** Only a tab: whoever is somewhere else stays there. */
   const onlyTab = (chat: number) => {
@@ -109,10 +109,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
     leadTo(chat)
   }
   const ownWindow = (chat: number) => {
-    onOwnWindow(chat, () => {
-      act(chat, intoWindow(chat))
-      setUsed(null)
-    })
+    onOwnWindow(chat, () => { goesAway(chat, intoWindow(chat), false) })
   }
   const around: Around = { view, room: least, nameOf, act, away: goesAway, goTo: (chat) => { setUsed(chat); leadTo(chat) }, onOwnWindow: ownWindow, off }
   useImperativeHandle(ref, () => ({ commands: () => (now === null ? undefined : onChat(now, around)) }))
@@ -201,7 +198,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
             if (isTab) onlyTab(chat)
             else act(chat, target ? putAt(chat, target) : bringUp(chat, now))
             then()
-            if (!isTab) leadToIfFree(chat)
+            if (!isTab) leadFromTop(chat)
           })
         }}
       >

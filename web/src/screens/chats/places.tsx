@@ -94,9 +94,9 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
   const shape = shapeOf(view, hidden)
   const shown = useRef('')
   const { leadTo } = useLeadsTo()
-  /** Lets one that has just begun to float get smaller again by a hand. */
-  const release = useRef(0)
-  useEffect(() => () => { window.clearTimeout(release.current) }, [])
+  /** Waits until Dockview has given each floating chat its size. */
+  const waiting = useRef<ResizeObserver>(null)
+  useEffect(() => () => { waiting.current?.disconnect() }, [])
 
   const lay = useEffectEvent(() => {
     if (!api || !box.current) return
@@ -107,7 +107,6 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
       setSizes(api, view)
     } else {
       shown.current = shape
-      window.clearTimeout(release.current)
       api.fromJSON(page, { reuseExistingPanels: true })
       api.layout(room.width, room.height, true)
       setSizes(api, view)
@@ -116,8 +115,15 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
       for (const { chat, width, height } of view.page.floats) {
         api.getPanel(String(chat))?.group.api.setConstraints({ minimumWidth: width, minimumHeight: height })
       }
-      release.current = window.setTimeout(() => { setLeast(api, 'floating') }, 100)
       beQuiet(api)
+      // After that a hand can make it smaller again. Dockview began to look at these boxes before
+      // this does, so it hears of their size first.
+      waiting.current?.disconnect()
+      waiting.current = new ResizeObserver((_, one) => {
+        one.disconnect()
+        requestAnimationFrame(() => { setLeast(api, 'floating') })
+      })
+      for (const one of box.current.querySelectorAll('.dv-resize-container > .dv-grid-view')) waiting.current.observe(one)
 
     }
     drawLines(box.current, view, nameOf)

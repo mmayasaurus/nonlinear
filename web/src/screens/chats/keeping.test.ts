@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { Keeper } from './keeping.ts'
-import { asTab, beside, bringUp, closeTab, leaves, readPage, saves, type Change } from './layout.ts'
+import { asTab, beside, bringUp, closeTab, leaves, readPage, saves, setLine, type Change } from './layout.ts'
 
 /** A server with one preference, as the store shows it: each window sees its own change at once,
     until the server has taken it, and then what the server has. Nothing goes on by itself. */
@@ -136,5 +136,8 @@ test('a change that changes nothing isn’t written', () => {
   const all = server(saves(three))
   const one = all.open()
   one.does(asTab(2))
+  // Each of these makes a page of its own that says the same.
+  one.does(bringUp(three.now ?? 0, null))
+  one.does(setLine([1], [2, 3], 0.5))
   expect(one.saves()).toBe(0)
 })
