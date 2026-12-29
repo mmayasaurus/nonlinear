@@ -1,13 +1,15 @@
 //! Handoffs, proof, checks, done and stuck: when work really counts as done.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, CoreError, Ctx, Handoff, IssueView, NewAsk, NewCrew, NewHandoff, NewIssue, Outcome,
-    ProofFile, QUIET, Report, SignOn, Spot, StandDownCode, Start,
+    Actor, Change, CoreError, Ctx, Edit, Field, Handoff, IssueView, NewAsk, NewCrew, NewHandoff,
+    NewIssue, Outcome, ProofFile, QUIET, Report, SignOn, Spot, StandDownCode, Start, What,
 };
 use nonlinear_wire::Place;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const MINUTE: i64 = 60_000;
 
@@ -101,7 +103,7 @@ fn issue_of(b: &Bench, kind: &str, done_means: &[&str]) -> String {
 
 /// A bench with a feature, and two agents of two families on shift.
 fn two() -> (Bench, String, Agent, Agent) {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let a = b.agent("agent-a", "family-x");
     let z = b.agent("agent-b", "family-y");
@@ -112,6 +114,52 @@ fn two() -> (Bench, String, Agent, Agent) {
 fn work(b: &Bench, id: &str, a: &Agent) -> Outcome {
     b.store.claim(&a.ctx(), id, false, &[]).unwrap();
     b.store.done(&a.ctx(), id, "Built it.").unwrap()
+}
+
+fn change_requirements(b: &Bench, id: &str, field: Field, from: Value, to: Value) {
+    let edit = Edit {
+        what: What::Issue(id.into()),
+        changes: vec![Change { field, from, to }],
+    };
+    b.store.edit(&owner_ctx(), &[edit]).unwrap();
+}
+
+#[test]
+fn a_check_waits_for_the_checker_to_read_what_changed() {
+    let (b, _, a, z) = two();
+    let id = issue_of(&b, "feature", &["It opens."]);
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.brief(&z.ctx(), &id, None).unwrap();
+    let line = view(&b, &id).done_means[0].id;
+    change_requirements(
+        &b,
+        &id,
+        Field::DoneMeans,
+        json!([{"id": line}]),
+        json!([{"id": line}, {"text": "It closes."}]),
+    );
+    // Another reader, and a look at another part, say nothing about these lines.
+    b.store.brief(&a.ctx(), &id, None).unwrap();
+    b.store.brief(&z.ctx(), &id, Some("how")).unwrap();
+    let heard = common::listen_to_writing(&b);
+    let verdict = b.store.check(&z.ctx(), &id, true, "It opens.");
+    assert_eq!(view(&b, &id).done_means[1].met_at, None);
+    assert_eq!(status(&b, &id), "needs_check");
+    assert!(invalid(verdict).contains("brief"));
+    let queries = heard.lock().unwrap().clone();
+    let check = queries
+        .iter()
+        .find(|sql| sql.contains("'issue.description'") && sql.contains("'issue.done_means'"))
+        .unwrap();
+    let steps = common::plan(&b, check, Some(1)).join(" ");
+    assert!(steps.contains("issue_id=? AND rowid>?"), "{steps}");
+    b.store.brief(&z.ctx(), &id, None).unwrap();
+    change_requirements(&b, &id, Field::Description, json!(""), json!("Both ways."));
+    invalid(b.store.check(&z.ctx(), &id, true, "It closes."));
+    b.store.brief(&z.ctx(), &id, None).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Both ways.").unwrap();
+    assert_eq!(status(&b, &id), "done");
 }
 
 fn set_status(b: &Bench, id: &str, kind: &str) {
@@ -182,7 +230,7 @@ fn an_agent_cannot_check_its_own_work() {
     set_status(&b, &id, "needs_check");
     own_work(b.store.claim(&a.ctx(), &id, false, &[]));
     // Also with nobody else there, so that the family rule isn't what refuses.
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let alone = b.agent("agent-a", "family-x");
     work(&b, &id, &alone);
@@ -268,7 +316,7 @@ fn an_agent_that_only_said_something_does_not_make_others_wait() {
 
 #[test]
 fn the_same_family_may_check_if_nobody_else_is_there() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let a = b.agent("agent-a", "family-x");
     let same = b.agent("agent-b", "family-x");
@@ -572,6 +620,45 @@ fn a_check_that_ends_without_a_verdict_changes_nothing_else() {
         assert_eq!(v.status_kind, "needs_check");
         assert_eq!(count(&b, "handoffs"), 1);
     }
+}
+
+#[test]
+fn a_proof_waits_if_the_line_moved_or_its_words_changed() {
+    let (b, _, a, _) = two();
+    let id = issue_of(&b, "feature", &["It opens.", "It closes."]);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.brief(&a.ctx(), &id, None).unwrap();
+    let lines = view(&b, &id).done_means;
+    let first = json!({"id": lines[0].id});
+    let second = json!({"id": lines[1].id});
+    change_requirements(
+        &b,
+        &id,
+        Field::DoneMeans,
+        json!([first, second]),
+        json!([{"text": "It locks."}, first, second]),
+    );
+    let proof = |n| b.store.prove(&a.ctx(), &id, Some(n), "I closed it.", None);
+    let result = proof(2);
+    assert_eq!(view(&b, &id).done_means[1].met_at, None);
+    assert!(invalid(result).contains("brief"));
+    b.store.brief(&a.ctx(), &id, None).unwrap();
+    let top = json!({"id": view(&b, &id).done_means[0].id});
+    change_requirements(
+        &b,
+        &id,
+        Field::DoneMeans,
+        json!([top, first, second]),
+        json!([top, first, {"id": lines[1].id, "text": "It closes quietly."}]),
+    );
+    invalid(proof(3));
+    assert_eq!(view(&b, &id).done_means[2].met_at, None);
+    // The second line is still the one that was read.
+    proof(2).unwrap();
+    assert!(view(&b, &id).done_means[1].met_at.is_some());
+    b.store.brief(&a.ctx(), &id, Some("done-means")).unwrap();
+    proof(3).unwrap();
+    assert!(view(&b, &id).done_means[2].met_at.is_some());
 }
 
 #[test]
@@ -939,7 +1026,7 @@ fn run_ends(b: &Bench, agent: &Agent) {
 /// Whether an agent of the worker's family may check, given what is done with
 /// the only agent of another family before it asks.
 fn same_family_may(other: impl FnOnce(&Bench, &str)) {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let a = b.agent("agent-a", "family-x");
     let same = b.agent("agent-b", "Family-X");
@@ -1195,7 +1282,7 @@ fn a_chore_that_failed_a_check_is_not_finished_by_its_worker_alone() {
 
 #[test]
 fn leaving_a_handoff_counts_as_having_worked_on_it() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = issue_of(&b, "feature", &["only"]);
     let a = b.agent("agent-a", "family-x");
     let z = b.agent("agent-b", "family-x");
@@ -1304,7 +1391,7 @@ fn comments_with_no_words_take_no_place_in_a_handoff() {
 
 #[test]
 fn an_agent_outside_the_team_cannot_change_its_issues() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = issue_of(&b, "chore", &[]);
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let away = in_team(&b, "agent-a", "family-x", "OTH");

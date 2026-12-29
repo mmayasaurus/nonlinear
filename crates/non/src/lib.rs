@@ -6,6 +6,9 @@ mod client;
 mod commands;
 mod edit;
 mod ending;
+#[cfg(test)]
+#[path = "../tests/common/fake.rs"]
+mod fake;
 mod follow;
 mod from_where;
 mod hook;
@@ -16,13 +19,12 @@ mod mcp;
 mod mend;
 #[cfg(test)]
 mod mentions_tests;
+mod new_folder;
 mod once;
 mod output;
 mod place;
 mod run;
 mod save;
-mod show;
-mod time;
 mod tools;
 mod word;
 mod words;
@@ -40,7 +42,9 @@ pub fn run() -> ExitCode {
     // These two aren't typed by anybody. They have rules of their own about what they
     // may print and how they end, so they come before everything that could print.
     let code = match given.split_first() {
-        Some((first, rest)) if first == hook::NAME && !hook::asks_for_help(rest) => hook::run(rest),
+        Some((first, rest)) if first == hook::NAME && !hook::asks_for_help(rest) => {
+            hook::run(&given)
+        }
         Some((first, rest)) if first == follow::NAME => follow::run(rest),
         _ => run_with(&given, args::wants_json),
     };

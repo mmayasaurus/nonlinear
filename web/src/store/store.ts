@@ -7,7 +7,6 @@ import type { DraftView } from '../wire/DraftView.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Had } from '../wire/Had.ts'
-import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { MovedToTeam } from '../wire/MovedToTeam.ts'
@@ -316,6 +315,7 @@ export class Store {
           this.#isOver(message)
         },
         valueNow: this.#valueNow,
+        ownerNow: () => this.#basics && (this.#basics.owner_name ?? null),
         listNow: this.#listNow,
         keepDraft: this.#keepDraft,
         isAnswered: this.#isAnswered,
@@ -685,12 +685,11 @@ export class Store {
     return undefined
   }
 
-  /** Whether the newest line of the history up to that event is that event. */
+  /** Even a draft save, which has no line in the history, can be the last event we saw. */
   async #isStillThere(seen: Newest): Promise<boolean> {
     if (seen.event === 0) return true
-    const { ok } = await this.#look({ window: { history: { issue: null, before: seen.event + 1, limit: 1 } } })
-    const [line] = ok as unknown as HistoryLine[]
-    return line?.event === seen.event && line.at === seen.at && line.what === seen.what
+    const { ok } = await this.#look({ window: { has_event: seen } })
+    return ok === true
   }
 
   /** Notes the newest event that an answer of this server names. One of another start doesn't
@@ -1511,6 +1510,9 @@ export class Store {
   }
   readonly row = (id: string): IssueRow | undefined => this.#seen.rows.get(id)
   readonly basics = (): SharedBasics | undefined => this.#seen.basics
+  /** Changes when we go back to other data, even if the same things are in its trash. */
+  readonly data = (): number => this.#line.data
+
   /** Also what the server has just saved, until the screen has loaded it. */
   readonly unsaved = (): readonly Unsaved[] => this.#seen.unsaved
 

@@ -453,7 +453,12 @@ fn take_labels(tx: &Tx, issue: &Found, team: i64) -> Result<Taken, CoreError> {
             false if worn.shows && worn.is_own_look() => Some(theirs.own_look(tx, team)?),
             false => theirs.known.get(&worn.key).copied().filter(|_| worn.shows),
         };
-        if comes.iter().any(|(_, other)| other.key == worn.key) {
+        // A label in the trash takes no visible label's place, in either order.
+        if worn.shows
+            && comes
+                .iter()
+                .any(|(_, other)| other.shows && other.key == worn.key)
+        {
             continue;
         }
         let mut others = comes.iter().filter(|(_, other)| other.shows);

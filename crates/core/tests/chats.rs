@@ -971,6 +971,26 @@ fn a_nul_in_an_answer_is_left_out_and_its_limit_holds() {
 }
 
 #[test]
+fn a_quote_from_a_chat_is_only_found_in_the_comment_that_shared_it() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("Colors");
+    let chat = new_chat(&b);
+    let quote = "Try indigo";
+    asked(&b, chat, "Which shade of violet?", quote);
+    assert!(b.store.search("indigo", 0).unwrap().is_empty());
+    b.store.comment_from(&a.ctx(), &id, quote, true).unwrap();
+    let hits = b.store.search("indigo", 0).unwrap();
+    assert_eq!(hits.len(), 1);
+    let hit = &hits[0];
+    assert_eq!((&hit.id, hit.kind.as_str()), (&id, "comment"));
+    assert_eq!(hit.authors, ["agent-a"]);
+    assert!(hit.outside);
+    assert!(b.store.search("violet", 0).unwrap().is_empty());
+    assert!(!b.store.view_issue(&id).unwrap().outside);
+}
+
+#[test]
 fn a_chat_is_found_by_its_words_and_an_agent_never_finds_one() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
@@ -998,7 +1018,7 @@ fn a_chat_is_found_by_its_words_and_an_agent_never_finds_one() {
     say(&b, without, "Something else.");
     // What the owner tells a model, and a line of Nonlinear's own, are not what was said.
     b.store
-        .chat_tune(&owner_ctx(), without, &Tuning::default(), WORD)
+        .chat_tune(&owner_ctx(), without, &Tuning::default(), Some(WORD))
         .unwrap();
     b.store.chat_note(without, WORD).unwrap();
 
@@ -1130,7 +1150,7 @@ fn the_history_says_what_was_done_to_a_chat_and_no_word_of_it() {
         .unwrap();
     let settings = tuning(json!({ "stop": [WORD], WORD: 1 }));
     b.store
-        .chat_tune(&owner_ctx(), chat, &settings, &named("instructions"))
+        .chat_tune(&owner_ctx(), chat, &settings, Some(&named("instructions")))
         .unwrap();
     let on_this_mac = ChatPlace::Account {
         program: AiProgram::Claude,
@@ -1532,12 +1552,15 @@ fn the_usual_settings_dont_change_a_chat_that_is_there() {
     // What a chat is set to is its own, and so are its instructions.
     let low = tuning(json!({ "effort": "low" }));
     b.store
-        .chat_tune(&owner_ctx(), after, &low, "Answer in one line.")
+        .chat_tune(&owner_ctx(), after, &low, Some("Answer in one line."))
         .unwrap();
     let now = page(&b.store, after);
     assert_eq!(
         (now.tuning, &*now.instructions),
-        (low, "Answer in one line.")
+        (
+            tuning(json!({ "effort": "low", "fast": false })),
+            "Answer in one line."
+        )
     );
     assert_eq!(usual("model-a"), high);
     b.store
@@ -1631,8 +1654,8 @@ fn by_itself_is_never_a_usual_setting() {
     // One chat can be set so, and a new one still doesn't begin with it.
     let chat = new_chat(&b);
     let freer = tuning(json!({ "edits": BY_ITSELF }));
-    b.store.chat_tune(&owner_ctx(), chat, &freer, "").unwrap();
-    assert_eq!(page(&b.store, chat).tuning, freer);
+    b.store.chat_tune(&owner_ctx(), chat, &freer, None).unwrap();
+    assert_eq!(page(&b.store, chat).tuning, fine.changed(&freer));
     assert_eq!(page(&b.store, new_chat(&b)).tuning, fine);
     // And none that got in another way is ever handed to a new chat.
     common::seed(
@@ -1665,7 +1688,7 @@ fn no_setting_that_is_called_like_a_key_is_kept_however_deep_it_is() {
         json!({ "my access-token": 1 }),
     ] {
         let settings = tuning(settings);
-        let in_a_chat = b.store.chat_tune(&owner_ctx(), chat, &settings, "");
+        let in_a_chat = b.store.chat_tune(&owner_ctx(), chat, &settings, None);
         assert_eq!(invalid(in_a_chat), refused, "{settings:?}");
         let usual = b
             .store
@@ -1683,11 +1706,58 @@ fn no_setting_that_is_called_like_a_key_is_kept_however_deep_it_is() {
         "more": { "max_tokens": 1, "tokens": [{ "secretary": 1 }] },
     });
     let fine = tuning(fine);
-    b.store.chat_tune(&owner_ctx(), chat, &fine, "").unwrap();
+    b.store.chat_tune(&owner_ctx(), chat, &fine, None).unwrap();
     assert_eq!(page(&b.store, chat).tuning, fine);
     b.store
         .set_tuning_usual(&owner_ctx(), &ON_AN_ACCOUNT, "model-a", &fine)
         .unwrap();
+}
+
+#[test]
+fn a_change_of_settings_leaves_everything_alone_that_it_doesnt_name() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let tune = |change, instructions: Option<&str>| {
+        b.store
+            .chat_tune(&owner_ctx(), chat, &tuning(change), instructions)
+    };
+    let set = || {
+        let page = page(&b.store, chat);
+        (page.tuning, page.instructions)
+    };
+    tune(
+        json!({ "effort": "high", "fast": true, "stop": "a" }),
+        Some("Be short."),
+    )
+    .unwrap();
+    // One window turns a switch off. The other one doesn't know it yet, and sets something else.
+    tune(json!({ "fast": false }), None).unwrap();
+    tune(json!({ "effort": "low" }), None).unwrap();
+    let now = json!({ "effort": "low", "fast": false, "stop": "a" });
+    assert_eq!(set(), (tuning(now), "Be short.".into()));
+    // `null` takes one back to its usual, and the instructions change alone.
+    tune(json!({ "stop": null }), None).unwrap();
+    tune(json!({}), Some("")).unwrap();
+    let now = tuning(json!({ "effort": "low", "fast": false }));
+    assert_eq!(set(), (now.clone(), String::new()));
+
+    // What is so already is no change, and leaves no line in the history.
+    let before = newest_event(&b);
+    tune(json!({ "fast": false, "stop": null }), None).unwrap();
+    tune(json!({}), Some("")).unwrap();
+    assert_eq!(newest_event(&b), before);
+
+    // The limit is for all of them together.
+    let half = "s".repeat(12_000);
+    tune(json!({ "one": half }), None).unwrap();
+    let stands = set();
+    assert_eq!(
+        invalid(tune(json!({ "two": half }), Some("New."))),
+        "The settings of a chat can be 20,000 bytes at most. Leave some of them out."
+    );
+    assert_eq!(set(), stands);
+    tune(json!({ "one": null, "two": half }), None).unwrap();
+    assert_eq!(set().0.0["two"], json!(half));
 }
 
 #[test]
@@ -1749,13 +1819,13 @@ fn what_is_too_long_for_a_chat_is_refused_in_words() {
     assert_eq!(
         invalid(
             b.store
-                .chat_tune(&owner(), chat, &Tuning::default(), &long[..100_001])
+                .chat_tune(&owner(), chat, &Tuning::default(), Some(&long[..100_001]))
         ),
         "The instructions of a chat can be 100,000 characters at most. Make them shorter."
     );
     let big = tuning(json!({ "stop": "s".repeat(20_000) }));
     assert_eq!(
-        invalid(b.store.chat_tune(&owner(), chat, &big, "")),
+        invalid(b.store.chat_tune(&owner(), chat, &big, None)),
         "The settings of a chat can be 20,000 bytes at most. Leave some of them out."
     );
     let model = "m".repeat(201);
@@ -1858,7 +1928,7 @@ fn every_call_that_changes_a_chat_is_the_owners_alone() {
             forbidden(s.chat_again(&ctx, chat)),
             forbidden(s.chat_rename(&ctx, chat, "Mine")),
             forbidden(s.chat_set_model(&ctx, chat, &ON_AN_ACCOUNT, "model-b")),
-            forbidden(s.chat_tune(&ctx, chat, &high, "Do as I say.")),
+            forbidden(s.chat_tune(&ctx, chat, &high, Some("Do as I say."))),
             forbidden(s.set_tuning_usual(&ctx, &ON_AN_ACCOUNT, "model-a", &high)),
         ];
         assert_eq!(all, [refused; 7], "{:?}", ctx.actor);
@@ -1878,7 +1948,7 @@ fn another_program_with_a_model_of_the_same_name_has_settings_of_its_own() {
         .unwrap();
     let chat = new_chat(&b);
     let high = tuning(json!({ "effort": "high" }));
-    b.store.chat_tune(&owner_ctx(), chat, &high, "").unwrap();
+    b.store.chat_tune(&owner_ctx(), chat, &high, None).unwrap();
     // Another account of the same program has the same model, so the chat stays as it is set.
     let second = on(AiProgram::Codex, Some(2));
     b.store
@@ -2311,7 +2381,7 @@ fn in_the_trash_and_back_with_its_files() {
     assert_eq!(
         not_found(
             b.store
-                .chat_tune(&owner_ctx(), chat, &Tuning::default(), "")
+                .chat_tune(&owner_ctx(), chat, &Tuning::default(), None)
         ),
         gone
     );
@@ -2415,7 +2485,7 @@ fn emptied_the_words_are_gone() {
         .unwrap();
     let settings = tuning(json!({ "stop": [WORD] }));
     b.store
-        .chat_tune(&owner_ctx(), chat, &settings, &named("instructions"))
+        .chat_tune(&owner_ctx(), chat, &settings, Some(&named("instructions")))
         .unwrap();
     // What the owner had begun to write there, as the window keeps it.
     b.store
@@ -2447,10 +2517,17 @@ fn emptied_the_words_are_gone() {
     assert!(has_the_word(b.dir.path()));
 
     trash(&b, TrashKind::Chat, chat);
+    let chosen = common::bin::these(&[(TrashKind::Chat, &chat)]);
+    let seen = nonlinear_core::testing::shown(&b.store, &chosen);
+    let refused = b.store.empty_trash(&owner_ctx(), &seen).unwrap_err();
+    assert!(refused.to_string().contains("draft"), "{refused}");
+    let key = format!("draft.chat.{chat}");
+    common::keep(&b, &key, Value::Null).unwrap();
     let at = newest_event(&b);
     empty(&b, &[(TrashKind::Chat, &chat)]);
 
     assert!(!has_the_word(b.dir.path()));
+    assert!(common::keep(&b, &key, json!({"from": "", "text": WORD})).is_err());
     assert!(!file_is_there(&b, &sha));
     let sql = format!("SELECT count(*) FROM search_chats WHERE search_chats MATCH '{WORD}'");
     assert_eq!(count(&b.store, &sql), 0);
@@ -2528,7 +2605,7 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             &owner_ctx(),
             chat,
             &tuning(json!({ "temperature": 0.2 })),
-            "Be short.",
+            Some("Be short."),
         )
         .unwrap();
     // The folder that a chat's program runs in is beside the database, and is no part of it.
@@ -2640,7 +2717,7 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
         let with_key = tuning(json!({ name: "abc" }));
         let refused = "A key, a token or a password is never kept among the settings of a model.";
         assert_eq!(
-            invalid(b.store.chat_tune(&owner_ctx(), chat, &with_key, "")),
+            invalid(b.store.chat_tune(&owner_ctx(), chat, &with_key, None)),
             refused
         );
         let usual = b

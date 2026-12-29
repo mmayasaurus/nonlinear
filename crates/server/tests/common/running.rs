@@ -54,6 +54,8 @@ impl Running {
             .env("HOME", top)
             .env("NONLINEAR_HOME", top.join("data"))
             .env("NONLINEAR_PORT", port.to_string())
+            // Or it would write its times in another time zone than whoever has set one here.
+            .envs(std::env::var_os("TZ").map(|zone| ("TZ", zone)))
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();

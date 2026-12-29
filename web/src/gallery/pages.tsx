@@ -4,6 +4,7 @@ import { AnyBoth } from './any-both.tsx'
 import { AnyParts } from './any-parts.tsx'
 import { AnyTexts } from './any-texts.tsx'
 import { asked } from './asked.ts'
+import { ChatScreens } from './chats.tsx'
 import { CrewScreens } from './crew.tsx'
 import { DocsScreens } from './docs.tsx'
 import { FolderScreens } from './folders.tsx'
@@ -14,12 +15,14 @@ import { Issues } from './issues.tsx'
 import { Lines } from './lines.tsx'
 import { NewAndFindAlone } from './new-and-find.tsx'
 import { NamesPage } from './part.tsx'
+import { PhoneScreens } from './phone.tsx'
 import { PrefsScreens } from './prefs.tsx'
 import { Presses } from './presses.tsx'
 import { OneScreen, screens, WaitingList } from './screens-waiting.tsx'
 import { SettingsSideGallery } from './settings-side.tsx'
 import { Shared } from './shared.tsx'
 import { Screens as UsageAndFiles } from './usage.tsx'
+import { WalkGallery } from './walk.tsx'
 
 /** Everything that the gallery can show alone, by its name: `gallery.html?only=crew`. This is the
     one list of them. Whoever adds a page adds its name here. */
@@ -29,11 +32,14 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
   docs: { about: 'The pages of a project, one page with what an agent changed, and Docs', show: () => <DocsScreens /> },
   folders: { about: 'A folder of the Mac in Docs, its files, adding one, and the way back', show: () => <FolderScreens /> },
+  chats: { about: 'Chats: one or several, a new one, finding one, and how a model is set', show: () => <ChatScreens /> },
   settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
+  walk: { about: 'The guided way to whatever gets connected', show: () => <WalkGallery /> },
   waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },
   ...Object.fromEntries(Object.keys(screens).map((name) => [name, { about: 'One of “waiting”', show: () => <OneScreen name={name} /> }])),
+  phone: { about: 'The phone’s pages, each in a frame as big as an iPhone', show: () => <PhoneScreens /> },
   new: { about: 'New issue, the command menu, Search and the shortcuts', show: () => <NewAndFindAlone /> },
   icons: { about: 'Every icon in every set', show: () => <IconSets /> },
   shared: { about: 'What all screens share', show: () => <Shared /> },

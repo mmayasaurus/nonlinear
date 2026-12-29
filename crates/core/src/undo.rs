@@ -6,6 +6,7 @@
 //! whoever asks has seen that.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::slice;
 
 use nonlinear_wire::hex;
@@ -23,7 +24,7 @@ use crate::edit_issue::{set_proof_level, stays_for_the_owner};
 use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
-use crate::history_fields::field_words;
+use crate::history_fields::{field_words, people};
 use crate::issues::{is_there, issue_name};
 use crate::label_join::{current_join, held_up_by, lies_in_the_trash, turned_around, worn_again};
 use crate::label_names::OWNER_CHECKS;
@@ -108,9 +109,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             verdict = for_event(latest)?;
         }
     }
-    let step = verdict.ways.first().map(|(first, _)| *first);
+    let taking_back = verdict.ways.first().map(|(first, _)| *first);
     let call = tx.call.map(|call| Call {
-        undoes: step,
+        undoes: taking_back,
         ..call
     });
     let tx = &Tx { call, ..*tx };
@@ -118,8 +119,10 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let marks = Marks::of(tx.conn, &step)?;
     let since = RefCell::default();
     let mut said = Told::default();
+    let mut away: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let (mut went_too, mut came_back) = (Vec::new(), Vec::new());
-    let mut join_mark = None;
+    let mut warnings = BTreeMap::new();
+    let mut extra_marks = Vec::new();
     for (id, way) in &verdict.ways {
         if *way == Way::Trash {
             let_go_first(tx, &Event::read(tx.conn, *id)?)?;
@@ -127,6 +130,11 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     }
     for (id, way) in verdict.ways.iter().rev() {
         let event = Event::read(tx.conn, *id)?;
+        if matches!(event.kind.as_str(), "issue.title" | "issue.description")
+            && let Some(issue) = event.issue
+        {
+            warnings.entry(issue).or_insert(None);
+        }
         let purpose = Purpose::TakeBack {
             event: *id,
             since: Some(&since),
@@ -153,9 +161,29 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 let before = newest_event(tx.conn)?;
                 edit_in(tx, slice::from_ref(&back), purpose)?;
                 // One that was as wanted already isn't spoken of.
-                if newest_event(tx.conn)? > before {
+                let after = newest_event(tx.conn)?;
+                if after > before {
                     said.edited(&back, &event);
+                    if event.kind == "issue.owners"
+                        && let What::Issue(id) = &back.what
+                        && let Some(who) =
+                            people(tx.conn, &Event::read(tx.conn, after)?.after["away"])?
+                    {
+                        let what = if step.len() == 1 { "It" } else { id };
+                        away.entry(who).or_default().push(what.to_owned());
+                    }
                 }
+            }
+            Way::Outside => {
+                warnings.insert(
+                    event.issue.unwrap_or_default(),
+                    Some(event.before["outside"] == true),
+                );
+            }
+            // A confirmation has no line of its own. The edit it confirmed
+            // may already have been taken back.
+            Way::None if event.kind == "issue.outside" => {
+                warnings.insert(event.issue.unwrap_or_default(), Some(false));
             }
             // A repeat join works out all the changes together, just like a new join.
             Way::Worn(_) if joining_again => {}
@@ -173,7 +201,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             Way::Joined => {
                 let (so, mark) = turned_around(tx, &event, &step, &mut went_too)?;
                 said.also.push((None, so));
-                join_mark = mark;
+                extra_marks.extend(mark);
             }
             Way::Called => {
                 let (so, more) = called_again(tx, &event, at)?;
@@ -233,11 +261,42 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             said.tied(side, *way == Way::Tie);
         }
     }
+    if !away.is_empty() {
+        let mut gifts = Vec::new();
+        for (who, mut issues) in away {
+            // The undo visited the issues last one first.
+            issues.reverse();
+            gifts.push(format!("{} won't go back to {who}", issues.join(", ")));
+        }
+        let words = format!("{} when they return.", gifts.join(" and "));
+        said.also.push((None, words));
+    }
+    // Wait for both fields. An undo can bring outside words back even when
+    // the step being undone was an edit by hand.
+    for (issue, change) in warnings {
+        let mark = match change {
+            _ if standing_warning(tx.conn, issue, taking_back)? => true,
+            _ if holds_outside_words(tx.conn, issue, taking_back)? => true,
+            Some(before) => before,
+            None => continue,
+        };
+        if crate::edit_one::set_outside(tx, issue, mark, &[])? {
+            let name = issue_name(tx.conn, issue)?;
+            let what = if mark { "Restored" } else { "Removed" };
+            said.also.push((
+                None,
+                format!("{what} the warning about outside text on {name}."),
+            ));
+        } else if change.is_some() && newest_event(tx.conn)? > at {
+            // Redo must check the warning even if it was already on or off.
+            crate::edit_one::confirm_outside(tx, issue, mark, &[])?;
+        }
+    }
     said.ended.reverse();
     let mut over = said.moving_over(tx.conn, at)?;
     over.extend(went_too);
     for one in since.into_inner() {
-        over.push(changed_since(tx.conn, one, at)?);
+        over.push(changed_since(tx.conn, one, at, &mut extra_marks)?);
     }
     without_places(&mut over);
     let called = |issue| said.called(tx.conn, issue);
@@ -247,7 +306,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         over.push(one.said);
         said.ended.push((one.issue, one.crew));
     }
-    let shown = mark_of(&over, step.first().copied(), join_mark);
+    let shown = mark_of(&over, step.first().copied(), extra_marks);
     if !over.is_empty() && anyway != Some(shown.as_str()) {
         return Err(CoreError::ChangedSince {
             changed: over,
@@ -274,6 +333,82 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             .map(|moving| moving.moved.clone())
             .collect(),
     })
+}
+
+// A redo can put an earlier edit back without changing the warning.
+fn standing_warning(
+    conn: &Connection,
+    issue: i64,
+    taking_back: Option<i64>,
+) -> Result<bool, CoreError> {
+    let mut edits = conn.prepare(
+        "SELECT step FROM events WHERE issue_id=?1
+         AND kind='issue.outside' AND op='edit'",
+    )?;
+    for step in edits.query_map([issue], |row| row.get(0))? {
+        if crate::undo_rules::last_about(conn, step?, i64::MAX, taking_back)?
+            .is_some_and(|(_, holds)| holds)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn holds_outside_words(
+    conn: &Connection,
+    issue: i64,
+    taking_back: Option<i64>,
+) -> Result<bool, CoreError> {
+    if conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM events e JOIN issues i ON i.id = e.issue_id
+           WHERE e.issue_id = ?1 AND e.op = 'edit'
+             AND ((e.kind = 'issue.title' AND e.after -> 'fields' ->> 'title' = i.title)
+               OR (e.kind = 'issue.description'
+                   AND e.after -> 'fields' ->> 'description' = i.description))
+             AND EXISTS(SELECT 1 FROM events m WHERE m.step = e.step AND m.issue_id = e.issue_id
+                   AND m.kind = 'issue.outside' AND m.after ->> 'outside' = 1))",
+        [issue],
+        |row| row.get(0),
+    )? {
+        return Ok(true);
+    }
+    // The first replacement says which words were marked in place. A mark
+    // taken back while those words were still there doesn't travel with them.
+    let mut marks = conn.prepare(
+        "SELECT m.step, r.id FROM events m JOIN issues i ON i.id = m.issue_id
+         JOIN events r ON r.id IN (
+             (SELECT min(id) FROM events WHERE issue_id = ?1 AND id > m.id
+              AND kind = 'issue.title' AND m.after ->> 'title' = 1),
+             (SELECT min(id) FROM events WHERE issue_id = ?1 AND id > m.id
+              AND kind = 'issue.description' AND m.after ->> 'description' = 1))
+         WHERE m.issue_id = ?1 AND m.kind = 'issue.outside' AND m.op = 'edit'
+           AND ((r.kind = 'issue.title' AND r.before -> 'fields' ->> 'title' = i.title)
+             OR (r.kind = 'issue.description'
+                 AND r.before -> 'fields' ->> 'description' = i.description))",
+    )?;
+    let mut rows = marks.query([issue])?;
+    while let Some(row) = rows.next()? {
+        let Some((last, holds)) =
+            crate::undo_rules::last_about(conn, row.get(0)?, i64::MAX, taking_back)?
+        else {
+            continue;
+        };
+        // The next change shows which words were there at the last undo.
+        // With no later change, or for this undo, they are the words here now.
+        let there = Some(last) == taking_back
+            || conn.query_row(
+                "SELECT coalesce((SELECT e.before -> 'fields' = r.before -> 'fields'
+                     FROM events r JOIN events e ON e.issue_id = r.issue_id AND e.kind = r.kind
+                     WHERE r.id = ?1 AND e.id > ?2 ORDER BY e.id LIMIT 1), 1)",
+                [row.get::<_, i64>(1)?, last],
+                |row| row.get::<_, bool>(0),
+            )?;
+        if holds || !there {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 // ---- The way back ----
@@ -340,7 +475,12 @@ const ONLY_THE_LAST: &str = "By now some of these labels are in a group that all
 
 /// What was there and what is there again, once all has gone back. `at` is the newest event
 /// from before that.
-fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSince, CoreError> {
+fn changed_since(
+    conn: &Connection,
+    since: Since,
+    at: i64,
+    extra: &mut Vec<String>,
+) -> Result<ChangedSince, CoreError> {
     let Since {
         event,
         thing,
@@ -357,6 +497,31 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
     let also = match field {
         // Nobody has put another one on or taken one off, so it is about their groups.
         Field::Labels if by.is_none() => Some(format!("{ONLY_THE_LAST} would be on.")),
+        Field::DoneMeans => {
+            // The words shown can be cut short. Only what actually changes needs
+            // a yes, even if another agent proves an untouched line meanwhile.
+            let different = |a: &Value, b: &Value| {
+                let others = b.as_array().map_or(&[][..], Vec::as_slice);
+                a.as_array()
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                    .filter(|(i, line)| b.get(*i) != Some(*line))
+                    // As in set_lines, a line that only moves keeps its proof.
+                    .map(|(i, line)| {
+                        if others.contains(line) {
+                            json!([i, line["id"]])
+                        } else {
+                            json!([i, line])
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            };
+            extra.push(
+                json!([thing.id, different(&was, &back), different(&back, &was)]).to_string(),
+            );
+            proofs_that_go(&was, &back)
+        }
         _ => losing_words(&was),
     };
     Ok(ChangedSince {
@@ -371,6 +536,37 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
     })
 }
 
+/// Only the proofs or ticks that taking this step back would remove or replace.
+fn proofs_that_go(was: &Value, back: &Value) -> Option<String> {
+    let back = back.as_array()?;
+    let mut lost = Vec::new();
+    for line in was.as_array()? {
+        let met = &line["met"];
+        if met.is_null()
+            || back
+                .iter()
+                .any(|other| other["id"] == line["id"] && other["met"] == *met)
+        {
+            continue;
+        }
+        let text = given_back(line["text"].as_str()?);
+        let mut words = format!("\"{text}\"");
+        if let Some(proof) = met["proof"].as_str() {
+            words.push_str(&format!(" ({})", given_back(proof)));
+        }
+        if let (Some(file), Some(version)) = (met["attachment"].as_i64(), met["version"].as_u64()) {
+            words.push_str(&format!(" (file {file}, version {version})"));
+        }
+        lost.push(words);
+    }
+    (!lost.is_empty()).then(|| {
+        format!(
+            "Taking this back would remove the current ticks and any proof on these lines: {}.",
+            lost.join(", ")
+        )
+    })
+}
+
 /// A short mark of what somebody is asked about, so that a yes says what it is a yes to: this
 /// list, before this step is taken back. `step` is the first event of that step, because two
 /// steps can lead to the same list.
@@ -382,7 +578,7 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
 /// did that at another time.
 ///
 /// Where an issue stands by now is shown and isn't part of the mark. Where it would go is.
-fn mark_of(over: &[ChangedSince], step: Option<i64>, join: Option<String>) -> String {
+fn mark_of(over: &[ChangedSince], step: Option<i64>, extra: Vec<String>) -> String {
     let one = |one: &ChangedSince| {
         let ChangedSince {
             what,
@@ -401,8 +597,14 @@ fn mark_of(over: &[ChangedSince], step: Option<i64>, join: Option<String>) -> St
         let now = now.as_ref().filter(|_| *field != Some(Field::Order));
         json!([what, field, called, now, back, by, also, at]).to_string()
     };
-    let mut all: Vec<String> = over.iter().map(one).collect();
-    all.extend(join);
+    // Done means has its own mark above. The last person to touch the list
+    // may have proved a line that stays exactly as it is.
+    let mut all: Vec<String> = over
+        .iter()
+        .filter(|change| change.field != Some(Field::DoneMeans))
+        .map(one)
+        .collect();
+    all.extend(extra);
     all.sort_unstable();
     hex(&Sha256::digest(json!([step, all]).to_string())[..8])
 }

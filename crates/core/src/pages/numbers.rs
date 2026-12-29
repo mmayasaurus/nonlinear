@@ -27,7 +27,7 @@ pub(super) struct Beginning {
 }
 
 /// For each part that is a point with a number, the first point of its list.
-pub(super) fn firsts<'w>(parts: impl Iterator<Item = (&'w str, PieceKind)>) -> Vec<Option<usize>> {
+fn firsts<'w>(parts: impl Iterator<Item = (&'w str, PieceKind)>) -> Vec<Option<usize>> {
     // For each depth the list that goes on there: its first point, and what its marks look like.
     let mut open: Vec<Option<(usize, _)>> = Vec::new();
     let all = parts.enumerate().map(|(at, (words, kind))| {
@@ -53,6 +53,37 @@ pub(super) fn firsts<'w>(parts: impl Iterator<Item = (&'w str, PieceKind)>) -> V
     all.collect()
 }
 
+impl Side<'_> {
+    pub fn list_starts(&self) -> Vec<Option<usize>> {
+        firsts(self.parts.iter().map(|part| (part.words, part.kind)))
+    }
+
+    /// The number of a point, without zeros in front.
+    fn number(&self, at: usize) -> &str {
+        let words = self.parts[at].words;
+        let digits = number_at(words).map_or("", |digits| &words[digits]);
+        digits.trim_start_matches('0')
+    }
+}
+
+/// If the first point kept its own number, only those before it were taken out.
+pub(super) fn changed_start(
+    base: &Side,
+    side: &Side,
+    compared: &Compared,
+    points: [Option<usize>; 2],
+) -> bool {
+    let [Some(start), Some(now)] = points else {
+        return false;
+    };
+    let number = side.number(now);
+    let had_it = match compared.origins[now] {
+        Origin::Same(was) | Origin::Moved(was) => number == base.number(was),
+        Origin::Changed(_) | Origin::New => false,
+    };
+    number != base.number(start) && !had_it
+}
+
 /// The points of each list, by its first one, for each of the three texts.
 type Members = [HashMap<usize, Vec<usize>>; 3];
 
@@ -70,13 +101,6 @@ pub(super) struct Lists<'s, 't> {
 }
 
 impl Lists<'_, '_> {
-    /// The number of a point, without zeros in front.
-    fn number(&self, text: usize, at: usize) -> &str {
-        let words = self.sides[text].parts[at].words;
-        let digits = number_at(words).map_or("", |digits| &words[digits]);
-        digits.trim_start_matches('0')
-    }
-
     /// Which part of the base a part of the first or second text was.
     fn was(&self, text: usize, now: usize) -> Option<usize> {
         let compared = self.compared[text - 1];
@@ -120,20 +144,6 @@ impl Lists<'_, '_> {
             })
         };
         Some([base, begin(1, first)?, begin(2, second)?])
-    }
-
-    /// Whether this side says that its list begins somewhere else. If it begins with a point that
-    /// is as it was, with its number, only those before it were taken out.
-    fn is_changed(&self, text: usize, points: [Option<usize>; 2]) -> bool {
-        let [Some(base), Some(now)] = points else {
-            return false;
-        };
-        let number = self.number(text, now);
-        let had_it = match self.compared[text - 1].origins[now] {
-            Origin::Same(was) | Origin::Moved(was) => number == self.number(0, was),
-            Origin::Changed(_) | Origin::New => false,
-        };
-        number != self.number(0, base) && !had_it
     }
 
     /// Which part of each text a point is. The joined text doesn't say all of it: what both changed
@@ -202,10 +212,11 @@ impl Lists<'_, '_> {
                 _ => [self.was(text, begin), Some(begin)],
             };
             let (first, second) = (said(1, first), said(2, second));
-            let number = |text: usize, [_, now]: [Option<usize>; 2]| Some(self.number(text, now?));
-            let (ours, theirs) = (number(1, first), number(2, second));
-            let is_ours = self.is_changed(1, first);
-            let is_theirs = self.is_changed(2, second);
+            let [old, one, two] = self.sides;
+            let ours = first[1].map(|at| one.number(at));
+            let theirs = second[1].map(|at| two.number(at));
+            let is_ours = changed_start(old, one, self.compared[0], first);
+            let is_theirs = changed_start(old, two, self.compared[1], second);
             let is_same = ours == theirs;
             if !is_same && !is_ours && !is_theirs {
                 continue;
@@ -215,10 +226,12 @@ impl Lists<'_, '_> {
                 continue;
             };
             let words = with_number(points, at, points[at].words, number);
-            if let Ok(words) = &words
+            if let Ok(words) = words
                 && (is_same || !is_ours || !is_theirs)
             {
-                all.extend(words.clone().map(|words| Beginning {
+                // words_of_first may already have copied the second one's number.
+                let words = words.or_else(|| is_second.then(|| points[at].words.to_owned()));
+                all.extend(words.map(|words| Beginning {
                     words: vec![(at, words, is_second)],
                     clash: None,
                 }));
@@ -231,8 +244,8 @@ impl Lists<'_, '_> {
             let shared = shared.get(&at).copied();
             let mut number = if is_firsts { ours } else { theirs };
             if let Some((point, was, [first, second])) = shared {
-                let same = self.number(1, first);
-                if same != self.number(2, second) {
+                let same = one.number(first);
+                if same != two.number(second) {
                     // At a place, the text has the first one's words.
                     let words = self.sides[1].parts[first].words;
                     let is_top = point == at && is_ours;

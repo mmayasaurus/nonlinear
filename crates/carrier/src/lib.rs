@@ -5,6 +5,9 @@
 mod boxes;
 mod door;
 mod files;
+mod logs;
+mod progress;
+mod rooms;
 
 use std::future::Future;
 use std::io;
@@ -20,6 +23,16 @@ pub struct Settings {
     /// The fingerprints of the homes that may use it. Nobody becomes one later.
     pub homes: Vec<KeyHash>,
     pub limits: CarrierLimits,
+    /// Room messages waiting to go out on one socket. A full queue ends that line.
+    pub queue: usize,
+    /// Time to show a key, or to resume an unfinished message.
+    pub patience: Option<std::time::Duration>,
+    /// A trickle of bytes cannot keep a half message forever.
+    pub message: Option<std::time::Duration>,
+    /// How long a write may go without progress.
+    pub slow: Option<std::time::Duration>,
+    /// How long to wait for a sign of life.
+    pub quiet: Option<std::time::Duration>,
     /// How many requests with a good key a day has. `None`: no end.
     pub requests_a_day: Option<u64>,
     /// The phone's app, if it is handed out here.
@@ -31,15 +44,23 @@ impl Settings {
         Settings {
             homes,
             limits: CarrierLimits {
-                piece: Some(600 * 1024),
+                piece: Some(nonlinear_wire::carry::PIECE_BYTES),
                 waiting: Some(6 * 1024 * 1024),
                 frames: Some(nonlinear_wire::carry::FRAMES_MOST),
                 places: Some(1000),
                 lines: None,
+                door_lines: Some(8),
                 // It is all in memory.
                 stored: Some(256 * 1024 * 1024),
                 allowance: Vec::new(),
             },
+            queue: 32,
+            patience: Some(std::time::Duration::from_secs(10)),
+            message: Some(std::time::Duration::from_secs(
+                nonlinear_wire::carry::MESSAGE_SECONDS,
+            )),
+            slow: Some(std::time::Duration::from_secs(10)),
+            quiet: Some(std::time::Duration::from_secs(90)),
             requests_a_day: None,
             app: None,
         }
@@ -52,10 +73,47 @@ pub async fn serve(
     settings: Settings,
     stop: impl Future<Output = ()>,
 ) -> io::Result<()> {
-    let app = Arc::new(door::App::new(settings));
-    let router = Router::new().fallback(door::door).with_state(app);
-    tokio::select! {
-        ended = async { axum::serve(listener, router).await } => ended,
-        () = stop => Ok(()),
+    if settings.limits.allowance.len() + usize::from(settings.requests_a_day.is_some())
+        > nonlinear_wire::carry::ALLOWANCES_MOST
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Give at most 100 allowances, including the daily request limit.",
+        ));
     }
+    if settings.queue == 0 || settings.queue > tokio::sync::Semaphore::MAX_PERMITS {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Choose a queue size that fits in memory.",
+        ));
+    }
+    let app = Arc::new(door::App::new(settings));
+    let router = Router::new().fallback(door::door).with_state(app.clone());
+    let result = tokio::select! {
+        ended = async { axum::serve(progress::Listening(listener), router.into_make_service_with_connect_info::<progress::Progress>()).await } => ended,
+        () = stop => Ok(()),
+    };
+    // An upgraded connection lives outside the HTTP server.
+    app.stopped.send_replace(true);
+    result
+}
+
+#[tokio::test]
+async fn a_daily_request_limit_counts_towards_the_hundred_allowances() -> io::Result<()> {
+    use nonlinear_wire::carry::{Allowance, Of};
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let mut settings = Settings::new(vec![]);
+    settings.requests_a_day = Some(1);
+    settings.limits.allowance = vec![
+        Allowance {
+            of: Of::Requests,
+            most: 10,
+            used: None,
+            ends_at: 1,
+        };
+        100
+    ];
+    let result = serve(listener, settings, async {}).await;
+    assert!(result.is_err_and(|e| e.kind() == io::ErrorKind::InvalidInput));
+    Ok(())
 }

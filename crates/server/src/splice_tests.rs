@@ -161,6 +161,57 @@ fn what_somebody_put_into_the_same_group_stays() {
 }
 
 #[test]
+fn a_hook_with_two_timeouts_stays_private() {
+    let text = add(None, CLAUDE, &groups())
+        .unwrap()
+        .text
+        .replace(r#""timeout":5"#, r#""timeout":999,"timeout":5"#);
+    assert!(text.contains("999"));
+    let why = take_away(&text, CLAUDE).unwrap_err().0;
+    assert!(
+        !why.contains("999") && why.contains("non hooks show"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_custom_hook_stays_private() {
+    let old = hook_groups(CLAUDE, "/old/non", None);
+    let text = add(None, CLAUDE, &old).unwrap().text;
+    for field in ["matcher", "extra", "beside", "timeout"] {
+        let mut file: Value = serde_json::from_str(&text).unwrap();
+        let group = &mut file["hooks"]["PreToolUse"][0];
+        if field == "timeout" {
+            file["hooks"]["Stop"][0]["hooks"][0]["timeout"] = 3.into();
+        } else if field == "beside" {
+            group["hooks"][0][field] = "private".into();
+        } else {
+            group[field] = "private".into();
+        }
+        let text = file.to_string();
+        for result in [
+            look(&text, CLAUDE, &groups()).map(drop),
+            add(Some(&text), CLAUDE, &groups()).map(drop),
+            take_away(&text, CLAUDE).map(drop),
+        ] {
+            let why = result.unwrap_err().0;
+            assert!(!why.contains("private"));
+            let event = if field == "timeout" {
+                "Stop"
+            } else {
+                "PreToolUse"
+            };
+            assert!(
+                why.contains(event)
+                    && why.contains("non hooks show")
+                    && why.contains("take it out"),
+                "{why}"
+            );
+        }
+    }
+}
+
+#[test]
 fn hooks_of_another_nonlinear_are_seen_as_such() {
     let old = hook_groups(CLAUDE, "/old/non", Some("/some data"));
     let text = add(Some("{}"), CLAUDE, &old).unwrap().text;

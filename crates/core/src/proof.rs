@@ -26,7 +26,8 @@ use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
 use crate::undo_rules::events_of_step;
 use crate::views::shown;
 use crate::{
-    Actor, CoreError, Ctx, Field, Had, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
+    Actor, CoreError, Ctx, Field, Had, Limits, Ms, NewHandoff, Outcome, ProofFile, Spent,
+    StandDownCode, Store, Tx,
 };
 
 /// How many versions a refusal lists.
@@ -105,7 +106,33 @@ impl Store {
                 .map(|wanted| usable(tx, &issue, wanted))
                 .transpose()?;
             let (before, after) = match line {
-                Some(line) => prove_line(tx, &issue, line, words, file)?,
+                Some(line) => {
+                    if let Actor::Crew(crew) = ctx.actor
+                        && line > 0
+                    {
+                        let seen = self.read.at(crew, ctx, issue.id);
+                        // A line can keep its number but have different words, or
+                        // keep its words while another takes its place. An edit
+                        // elsewhere on the list needn't hold this proof up.
+                        let path = format!("$.fields.done_means[{}]", line - 1);
+                        let changed: bool = tx.conn.query_row(
+                            "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id = ?1 AND id > ?2
+                             AND kind = 'issue.done_means' AND (before -> 'removed' IS NOT NULL
+                                OR before -> ?3 ->> 'id' IS NOT after -> ?3 ->> 'id'
+                                OR before -> ?3 ->> 'text' IS NOT after -> ?3 ->> 'text'))",
+                            params![issue.id, seen.lines, path],
+                            |r| r.get(0),
+                        )?;
+                        if changed {
+                            return Err(CoreError::Invalid(format!(
+                                "Line {line} of {0} has changed. Read non brief {0} again, \
+                                 then give the proof for the line you mean.",
+                                issue.name
+                            )));
+                        }
+                    }
+                    prove_line(tx, &issue, line, words, file)?
+                }
                 None => {
                     let comment = add_comment(tx, issue.id, "proof", text, file)?;
                     let after = json!({
@@ -267,6 +294,23 @@ impl Store {
                 claims::was_shown(tx.conn, &claim, had)?;
             }
             if pass {
+                if let Some(claim) = &mine {
+                    let read = self.read.at(claim.crew, tx.ctx, issue.id);
+                    let changed: bool = tx.conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id = ?1 AND id > min(?2, ?3) AND
+                         ((id > ?2 AND kind IN ('issue.description', 'issue.title'))
+                           OR (id > ?3 AND kind = 'issue.done_means')))",
+                        [issue.id, read.issue, read.lines],
+                        |row| row.get(0),
+                    )?;
+                    if changed {
+                        return Err(CoreError::Invalid(format!(
+                            "What {0} asks for has changed. Read it again with non brief {0}, \
+                             then check the new words before passing it.",
+                            issue.name
+                        )));
+                    }
+                }
                 accept(tx, &issue, text)?;
                 Ok(Outcome::Done)
             } else {
@@ -326,36 +370,48 @@ impl Store {
     /// two minutes (`Limits::gap`) isn't recorded, so the time can be off by
     /// that much.
     pub fn time_spent(&self, id: &str) -> Result<Ms, CoreError> {
-        self.read(|conn| {
-            let issue = find_issue(conn, id)?;
-            let now = awake_until(conn, self.now(), self.limits())?;
-            let mut statement = conn.prepare(
-                "SELECT started_at, ended_at, after_event, ended_event FROM claims
-                 WHERE issue_id = ?1 AND kind = 'work'",
-            )?;
-            let claims: Vec<stats_times::Held> = statement
-                .query_map([issue.id], |r| {
-                    Ok(stats_times::Held {
-                        time: (r.get(0)?, r.get::<_, Option<Ms>>(1)?.unwrap_or(now)),
-                        after_event: r.get(2)?,
-                        ended_event: r.get(3)?,
-                    })
-                })?
-                .collect::<Result<_, _>>()?;
-            // Only what was recorded while somebody worked on it.
-            let ends = |claim: &stats_times::Held| claim.ended_event.unwrap_or(i64::MAX);
-            let first = claims.iter().map(|claim| claim.after_event).min();
-            let last = claims.iter().map(ends).max();
-            let jumps = Jumps::of(conn, first.unwrap_or(0), last.unwrap_or(0))?;
-            let mut spent = 0;
-            for claim in &claims {
-                let stretches = jumps.between(claim).into_iter();
-                let long: Ms = stretches.map(|one| one.time.1 - one.time.0).sum();
-                spent += long.max(0);
-            }
-            Ok(spent)
-        })
+        self.read(|conn| Ok(spent_on(conn, id, self.now(), self.limits())?.ms))
     }
+}
+
+/// The same, and whether a claim to work on it is live, so that the time still grows.
+pub(crate) fn spent_on(
+    conn: &Connection,
+    id: &str,
+    now: Ms,
+    limits: Limits,
+) -> Result<Spent, CoreError> {
+    let issue = find_issue(conn, id)?;
+    let now = awake_until(conn, now, limits)?;
+    let mut statement = conn.prepare(
+        "SELECT started_at, ended_at, after_event, ended_event FROM claims
+         WHERE issue_id = ?1 AND kind = 'work'",
+    )?;
+    let claims: Vec<stats_times::Held> = statement
+        .query_map([issue.id], |r| {
+            Ok(stats_times::Held {
+                time: (r.get(0)?, r.get::<_, Option<Ms>>(1)?.unwrap_or(now)),
+                after_event: r.get(2)?,
+                ended_event: r.get(3)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    // Only what was recorded while somebody worked on it.
+    let ends = |claim: &stats_times::Held| claim.ended_event.unwrap_or(i64::MAX);
+    let first = claims.iter().map(|claim| claim.after_event).min();
+    let last = claims.iter().map(ends).max();
+    let jumps = Jumps::of(conn, first.unwrap_or(0), last.unwrap_or(0))?;
+    let mut spent = Spent {
+        ms: 0,
+        counting: false,
+    };
+    for claim in &claims {
+        let stretches = jumps.between(claim).into_iter();
+        let long: Ms = stretches.map(|one| one.time.1 - one.time.0).sum();
+        spent.ms += long.max(0);
+        spent.counting |= claim.ended_event.is_none();
+    }
+    Ok(spent)
 }
 
 /// The issue, if whoever asks may act on it as the one who works on it.

@@ -384,6 +384,24 @@ impl Work {
         }
     }
 
+    /// Waits until somebody whose answer got lost has it after all. It is only over before that if
+    /// somebody ended early. Then the run fails anyway, and says why.
+    fn waits_for_a_lost_answer(&self) {
+        let has_one = |known: &Known| {
+            let sent = self.passing.sent.lock().unwrap();
+            let lost = |one: &&Sent| matches!(one.first, Way::Lost(..));
+            let lost: BTreeSet<_> = sent.values().filter(lost).map(|one| one.number).collect();
+            let mut told = known.changes.iter();
+            told.any(|one| matches!(one.came, Came::Yes(_)) && lost.contains(&one.number))
+        };
+        let none = |known: &mut Known| !has_one(known) && !self.over.load(Ordering::SeqCst);
+        let waited = self.moved.wait_timeout_while(self.known(), LONG, none);
+        assert!(
+            !waited.unwrap().1.timed_out(),
+            "an answer got lost, and nobody got it by asking again"
+        );
+    }
+
     /// Which changes somebody has asked for and has no answer to.
     fn still_open(&self, known: &Known) -> String {
         let answered: BTreeSet<_> = known.changes.iter().map(|one| one.number).collect();
@@ -625,7 +643,13 @@ impl Worker<'_> {
             Came::Yes(claim) => {
                 // It would be, if the same request had been done twice.
                 assert_eq!(claim["already_yours"], false, "{issue}: {claim}");
-                self.takes(&issue, claim["kind"] == "check");
+                if claim["kind"] == "check" {
+                    // A checker reads what was asked for, including an edit by the owner.
+                    // This also checks that the claim is still ours after a restart.
+                    self.looks(&issue);
+                } else {
+                    self.takes(&issue, false);
+                }
             }
             Came::No => {}
             Came::Unsure => self.looks(&issue),
@@ -1008,8 +1032,19 @@ fn run(name: &'static str, goal: usize, stops: usize, longest: Duration) {
             if work.over.load(Ordering::SeqCst) {
                 break;
             }
-            // The first one is of this kind each time, or a small run could be without one.
-            if stop == 0 || dice.random_bool(0.5) {
+            // The first one is of this kind each time, or a small run could be without one. Its
+            // `non` hears that the answer got lost once there is a server again. Otherwise it
+            // depends on how fast this Mac starts one whether anybody gets that answer: `non`
+            // waits for 5 seconds.
+            if stop == 0 {
+                work.passing.loses_one(|| {
+                    work.stops_hard(&mut server);
+                    server = work.starts();
+                });
+                work.waits_for_a_lost_answer();
+                continue;
+            }
+            if dice.random_bool(0.5) {
                 work.passing.loses_one(|| work.stops_hard(&mut server));
             } else {
                 thread::sleep(dice.random_range(Duration::ZERO..ANY_MOMENT));

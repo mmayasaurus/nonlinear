@@ -38,6 +38,22 @@ async function open(server: Carrier, patience: Partial<Patience> = {}) {
 
 const one = () => new Listed([row('TST-1'), row('TST-2')])
 
+test('settings and models of one chat reach the server in order, even after leaving the chat', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('chats')
+  const tune = (effort: string) => ({ window: { chats: { tune: { chat: 1, tuning: { effort }, instructions: null } } } })
+  const model = (id: number) => ({ window: { chats: { model: { chat: 1, model: id } } } })
+  const changes = [tune('high'), tune('low'), model(2), model(3)]
+  const saved = changes.map((op) => store.send(op).answer)
+  for (const op of changes) {
+    await until('a change of the chat', () => server.held.length > 0)
+    expect(server.held.map(({ call }) => call.op)).toEqual([op])
+    held(server).answer(null)
+  }
+  await Promise.all(saved)
+})
+
 /** One window's own way to the server. It can be cut for this window alone, and its stream can
     be held up, as when the news of a change is still on its way to it. */
 function wayOf(server: Listed) {
@@ -367,7 +383,7 @@ test('of two edits to one field the last one counts, also if the first is slow o
   }
 })
 
-test.each(['blocked_by', 'not_blocked_by'] as const)('a later title leaves a refused change to %s in the list', async (which) => {
+test.each(['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate', 'not_duplicate'] as const)('a later title leaves a refused change to %s in the list', async (which) => {
   const server = one()
   const store = await open(server)
   server.byHand.add('edit_issue')
@@ -427,7 +443,7 @@ test('an answer that got lost: it is sent again as the same request, and done on
     held(server).lose({ done })
     server.goAway()
     await until('the window to notice', () => store.standing().is === 'away')
-    expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.onlyHere }])
+    expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.notTakenYet, mayBeDone: true }])
     server.byHand.clear()
     server.comeBack('two')
     expect(await saved).toBe(1)
@@ -485,6 +501,59 @@ test('the owner’s name shows at once, stays through the answer and goes back o
   await until('the saved name', () => name() === 'A')
 })
 
+const called = (name: string | null, from?: string | null): Op => ({ owner: { call_owner: { name, ...(from !== undefined && { from }) } } })
+
+test('a name for the owner that is another one by now is asked about, and a yes is for what was shown', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('call_owner')
+  const saved = outcome(store.call(called('A', null)))
+  for (const now of ['B', 'C']) {
+    server.changePart('crew', { owner_name: now })
+    held(server).refuse(409, 'The owner has another name by now.', { what: 'the owner', field: 'name', now, changed: null })
+    await until('the question', () => store.unsaved()[0]?.state === 'changed')
+    const [asked] = store.unsaved()
+    expect(asked?.both).toMatchObject({ field: 'name', now })
+    asked?.answer('mine', now)
+    expect(held(server).call.op).toEqual(called('A', now))
+  }
+  held(server).answer([1])
+  await until('saved', () => !store.hasUnsaved())
+  await saved
+})
+
+test('the question about the owner’s name shows the one that is there now, also after a third one', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('call_owner')
+  const saved = outcome(store.call(called('A', null)))
+  server.changePart('crew', { owner_name: 'B' })
+  held(server).refuse(409, 'The owner has another name by now.', { what: 'the owner', field: 'name', now: 'B', changed: null })
+  await until('the question', () => store.unsaved()[0]?.both?.now === 'B')
+  server.changePart('crew', { owner_name: 'C' })
+  await until('the third name', () => store.unsaved()[0]?.both?.now === 'C')
+  // Somebody took the name away again.
+  server.changePart('crew', { owner_name: null })
+  await until('no name', () => store.unsaved()[0]?.both?.now === null)
+  store.unsaved()[0]?.answer('mine', null)
+  expect(held(server).call.op).toEqual(called('A', null))
+  held(server).answer([1])
+  await saved
+})
+
+test('a second name for the owner expects what the first one did, if that never got there', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('call_owner')
+  const all = [store.call(called('A', null)), store.call(called('B', 'A')), store.call(called('C', 'B'))].map(outcome)
+  held(server).refuse(400, 'Somebody of the crew has that name.')
+  await until('the next one', () => server.held.length > 0)
+  // The one in the middle was never sent.
+  expect(held(server).call.op).toEqual(called('C', null))
+  held(server).answer([1])
+  await Promise.all(all)
+})
+
 test('what opens something on the Mac is never asked for twice', async () => {
   const server = one()
   const store = await open(server)
@@ -513,6 +582,20 @@ test('while the server is away everything stays, and it comes back by itself', a
   await until('it to be back', () => store.standing().is === 'here')
   expect(store.row('TST-1')?.title).toBe('Meanwhile')
   expect(store.notNow()).toBeUndefined()
+})
+
+test('a draft as the last event still identifies the same data after a restart', async () => {
+  const server = one()
+  const store = await open(server)
+  store.write('TST-1', 'comment', 'Half a sentence')
+  await until('the draft', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  server.change('TST-2', { priority: 1 })
+  server.comeBack('two')
+  expect(await saved).toBe('kept')
+  expect(server.rows.get('TST-1')?.title).toBe('Mine')
 })
 
 test('what was typed while the server was away is saved as soon as it is back', async () => {
@@ -730,7 +813,7 @@ test('a server that stops just after this window has heard of something is the s
   const server = one()
   const store = await open(server)
   // It hears of an event, and is cut off before anything that it asks because of it is answered.
-  server.byHand.add('rows').add('history')
+  server.byHand.add('rows').add('has_event')
   server.change('TST-2', { priority: 1 })
   await until('the rows to be asked for', () => server.held.some(({ name }) => name === 'rows'))
   server.goAway()
@@ -884,15 +967,24 @@ test('a window whose stream has ended doesn’t wait for what it had asked befor
   expect(store.row('TST-2')?.priority).toBe(1)
 })
 
-test('a server that is just stopping says no to nothing: it is saved by the next one', async () => {
+test.each([false, true])('stopping leaves the answer open, even after a lost reply (saved before: %s)', async (done) => {
   const server = one()
   server.byHand.add('edit')
   const store = await open(server)
   const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
-  held(server).refuse(503, 'Nonlinear is stopping, so nothing was saved.')
+  const request = held(server).call.request_id
+  if (done) {
+    held(server).lose({ done })
+    await until('the repeat', () => server.held.length === 1)
+    expect(server.rows.get('TST-1')?.title).toBe('Mine')
+  }
+  held(server).refuse(503, 'Nonlinear is stopping. Check what was saved once it runs again.')
   await until('the next try', () => server.held.length === 1)
-  // It goes by itself, and the window says that it isn't there yet.
-  expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.notTakenYet, needsYou: false }])
+  expect(held(server).call.request_id).toBe(request)
+  expect(store.unsaved()).toMatchObject([{
+    state: 'only_here', needsYou: false, mayBeDone: true,
+    says: 'Nonlinear hasn’t said whether this was saved. This window keeps it and tries again.',
+  }])
   held(server).answer()
   expect(await saved).toBe('kept')
 })
@@ -1037,7 +1129,7 @@ test('a connection that has died without a word is noticed by the clock', async 
 
 test('when an agent was last heard comes without an event, once a minute', async () => {
   const pass = onAClock()
-  const claim = { crew: 'agent-a', kind: 'work', since: 0, last_heard: 1, running_quiet: false }
+  const claim = { crew: 'agent-a', kind: 'work', since: 0, last_heard: 1, ends_at: 100, running_quiet: false }
   const server = new Listed([row('TST-1', { claim }), row('TST-2')])
   const store = await open(server)
   server.rows.set('TST-1', row('TST-1', { claim: { ...claim, last_heard: 2 } }))
@@ -1259,7 +1351,7 @@ const move = (from: number, status: number) => ({ id: 'TST-1', from, status, aft
 
 const taken = { crew: 'agent-a', since: 7 }
 const takenAgain = { ...taken, since: 8 }
-const claimed = { ...taken, kind: 'work', last_heard: 9, running_quiet: false }
+const claimed = { ...taken, kind: 'work', last_heard: 9, ends_at: 100, running_quiet: false }
 
 for (const drag of [true, false]) {
   const id = 'TST-1'
@@ -1880,11 +1972,11 @@ test('nothing is sent while it isn’t known whether the server has other data',
   server.byHand.add('comment')
   const saved = outcome(store.call({ comment: { id: 'TST-1', body: 'Some words' } }))
   // The server is another one within a moment, and the window hears of that late.
-  server.byHand.add('history')
+  server.byHand.add('has_event')
   held(server).lose()
   server.comeBack('two', { rows: [row('TST-1')], at: 40 })
   server.cut()
-  await until('the window to look', () => server.held.some(({ name }) => name === 'history'))
+  await until('the window to look', () => server.held.some(({ name }) => name === 'has_event'))
   await settled()
   expect(server.names().filter((name) => name === 'comment')).toHaveLength(1)
   server.byHand.clear()
@@ -2085,7 +2177,7 @@ test('when the window goes, nothing is sent to a server that may have other data
     const store = await open(server)
     server.goAway()
     store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')).catch(() => undefined)
-    server.byHand.add('history').add('basics')
+    server.byHand.add('has_event').add('basics')
     server.comeBack('two', { rows: [row('TST-1')], at: 40 })
     await until('the window to look', () => server.held.length > 0)
     if (isKnown) {
@@ -2214,6 +2306,23 @@ test('a change that is on its way for long is said too, and so is what waits beh
   held(server).answer()
   await until('both to be here', () => store.unsaved().length === 0)
   expect(server.rows.get('TST-1')).toMatchObject({ title: 'Mine', priority: 1 })
+})
+
+test('that is said also if the clock only gets there while the page is drawn', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server, { slow: 20 })
+  server.byHand.add('edit')
+  vi.useFakeTimers()
+  store.edit(edit('TST-1', 'title', 'As it was', 'Mine')).catch(() => undefined)
+  // A timer can be early by a part of a millisecond, and by the clock that is a whole one.
+  vi.setSystemTime(Date.now() - 1)
+  const seen: string[] = []
+  store.subscribe(() => {
+    seen.push(...store.unsaved().map(({ state }) => state))
+    if (seen.length === 1) vi.setSystemTime(Date.now() + 1)
+  })
+  await vi.advanceTimersByTimeAsync(25)
+  expect(seen.at(-1)).toBe('only_here')
 })
 
 const heldEdits = (server: Listed): Held[] => server.held.filter(({ name }) => name === 'edit')
@@ -3482,7 +3591,7 @@ test('a waiting edit shows in basics at once', async () => {
       lead: null, starts_on: null, due_on: null, health: null, agreement: '', orchestrator: null, shown_name: null,
     }],
     labels: [{ id: 1, team: 'TST', name: 'Old', color: null, group: null, pick_one: false }],
-    crew: [{ id: 1, name: 'agent-a', family: 'one', portrait: null, strengths: '', account: null, teams: [], teams_in_trash: [] }],
+    crew: [{ id: 1, name: 'agent-a', family: 'one', portrait: null, strengths: '', account: null, teams: [], teams_in_trash: [], on_shift: true }],
   })
   const store = await open(server)
   server.byHand.add('edit')
@@ -5232,6 +5341,76 @@ test('a comment with a lost reply keeps its number through two backups and an ex
   held(server).refuse(409, 'Saved last week.', { done: true })
   await until('no more to save', () => !store.hasUnsaved())
   expect(store.takeDone()).toEqual(['Saved last week.'])
+})
+
+test('only a question from the server keeps its mark beside the refusal, even after a retry', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('empty_trash')
+  const op = { owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 10 }] } } as const satisfies Op
+  const result = outcome(store.call(op))
+  held(server).refuse(500, 'Try again.', { shown: 'not a question' })
+  await result
+  expect(store.unsaved()[0]?.shown).toBeUndefined()
+  store.unsaved()[0]?.again()
+  held(server).refuse(409, 'Remove these too?', { shown: 'first' })
+  await until('the question', () => store.unsaved()[0]?.needsYou === true)
+  expect(store.unsaved()[0]).toMatchObject({ op, says: 'Remove these too?', shown: 'first' })
+})
+
+test('a question can stay through a restart with the same data but not a return to a backup', async () => {
+  const server = one()
+  const store = await open(server)
+  const data = store.data()
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  server.comeBack('again')
+  await until('back', () => store.standing().is === 'here')
+  expect(store.data()).toBe(data)
+  await loadBackup(server, store)
+  expect(store.data()).not.toBe(data)
+})
+
+test.each(['first', 'second'])('an unanswered %s question about drafts stays with the data it was for', async (shown) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('empty_trash')
+  const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]
+  const empty_trash = shown === 'first' ? these : { these, anyway: 'first' }
+  const answer = outcome(store.call({ owner: { empty_trash } }))
+  held(server).refuse(409, 'Remove these too?', { shown })
+  await answer
+  expect(store.unsaved()[0]?.shown).toBe(shown)
+  await loadBackup(server, store)
+  expect(store.unsaved()).toEqual([])
+  expect(store.unshown()).toEqual([])
+})
+
+test.each(['sending', 'waiting', 'undo', 400, 409, 500])('a backup keeps a confirmed emptying without the earlier yes (%s)', async (how) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('empty_trash')
+  const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]
+  if (how === 'waiting' || how === 'undo') {
+    server.goAway()
+    await until('away', () => store.standing().is === 'away')
+  }
+  const answer = outcome(store.call({ owner: { empty_trash: { these, anyway: 'first' } } }))
+  if (typeof how === 'number') {
+    held(server).refuse(how, 'Try again.')
+    await answer
+  }
+  const undo = how === 'undo' ? store.unsaved()[0]?.drop() : undefined
+  await loadBackup(server, store)
+  await answer
+  undo?.()
+  const op = { owner: { empty_trash: these } }
+  expect(store.unshown()).toMatchObject([{ op, says: words.otherData, mayBeDone: how === 'sending' || how === 500 }])
+  store.unshown()[0]?.again()
+  const retry = held(server)
+  expect(retry.call.op).toEqual(op)
+  retry.refuse(409, 'Remove these too?', { shown: 'new' })
+  await until('a new question', () => store.unsaved()[0]?.shown === 'new')
 })
 
 const withExpectations: [string, Op][] = [

@@ -14,7 +14,7 @@ export const crew: CrewView[] = (
   [
     ['agent-a', 'sheep-white'], ['agent-b', 'sheep-four-horns'], ['agent-c', 'skein-yellow'], ['agent-d', 'sheep-brown'], ['agent-e', 'spindle-blue'],
   ] as const
-).map(([name, portrait], id) => ({ id, name, portrait, family: 'claude', strengths: '', account: null, teams: [], teams_in_trash: [] }))
+).map(([name, portrait], id) => ({ id, name, portrait, family: 'claude', strengths: '', account: null, teams: [], teams_in_trash: [], on_shift: true }))
 
 const project = (id: number, name: string, goal: string, color: string): ProjectView => ({
   id, team: 'TST', name, goal, color, state: 'started', priority: 0, labels: [], lead: 'agent-a', starts_on: null, due_on: null,

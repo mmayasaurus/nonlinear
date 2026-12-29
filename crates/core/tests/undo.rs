@@ -45,6 +45,59 @@ fn since(result: Result<Undone, CoreError>) -> Vec<ChangedSince> {
     }
 }
 
+#[test]
+fn the_list_of_calls_includes_both_ways_to_save_a_preference() {
+    let calls = all_calls();
+    assert!(calls.contains("set_pref"));
+    assert!(calls.contains("set_draft"));
+}
+
+#[test]
+fn saving_a_draft_says_why_it_cannot_be_taken_back() {
+    let b = Bench::quick();
+    common::keep(
+        &b,
+        "draft.TST-1.comment",
+        json!({"from":"","text":"Still writing"}),
+    )
+    .unwrap();
+    let draft = b.store.newest().unwrap();
+    assert_eq!(draft.what, "draft.set");
+    let why = "A draft can't be taken back. Edit the draft instead.";
+    assert_eq!(invalid(undo(&b, draft.event)), why);
+}
+
+#[test]
+fn one_line_of_one_issue_says_what_else_goes_back_and_who_took_it_back() {
+    let b = Bench::quick();
+    let first = b.issue("First");
+    let other = b.issue("Other");
+    let priority = |id| edit(issue(id), Field::Priority, json!(0), json!(2));
+    let mut second = priority(&other);
+    second
+        .changes
+        .push(change(Field::Title, json!("Other"), json!("Second")));
+    let events = b
+        .store
+        .edit(&owner_ctx(), &[priority(&first), second])
+        .unwrap();
+    let line = || {
+        let lines = b
+            .store
+            .history(Some(&first), Some(events[0] + 1), 1)
+            .unwrap();
+        assert_eq!(lines[0].event, events[0]);
+        lines.into_iter().next().unwrap()
+    };
+    assert_eq!(line().together, 1);
+    assert_eq!(line().undone_by, None);
+    let back = undo(&b, events[0]).unwrap();
+    assert_eq!(line().undone_by.as_deref(), Some("owner"));
+    assert_eq!(line().together, 1);
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(line().undone_by, None);
+}
+
 // ---- Everything that can be changed ----
 
 /// Each field of each thing once, a move to another team, and what goes by several of
@@ -91,6 +144,15 @@ fn every_kind_of_edit_goes_back_and_there_again() {
     the_rest_is_edited(&b, agents[0].id, &mut says);
     an_issue_goes_to_another_team(&b, [&one, &other], &mut says);
     let (first, second) = (b.issue("One"), b.issue("Two"));
+    says(
+        &|| {
+            let same = change(Field::Title, json!("One"), json!("One"));
+            b.store
+                .edit_issue(&owner_ctx(), &first, &[same], Default::default(), true)
+                .unwrap();
+        },
+        &[],
+    );
     let relate = || b.store.relate(&owner_ctx(), &first, "blocks", &second);
     says(&|| drop(relate().unwrap()), &[]);
     let unrelate = || b.store.unrelate(&owner_ctx(), &first, "blocks", &second);
@@ -127,7 +189,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
-    issue.label issue.order issue.owners issue.parent issue.priority issue.project
+    issue.label issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
     label.pick_one label.unjoin owner.name project.agreement project.color project.due_on project.goal project.health project.labels
@@ -149,7 +211,7 @@ const NOT_OFFERED: &str = "issue.create";
 const STAY: &str = "account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
     backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
-    crew.key draft.set handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add
+    crew.key draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add
     proof.add pull.change pull.new repo.name
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
@@ -182,8 +244,12 @@ fn every_kind_and_every_call_is_thought_of() {
                 tx.event(kind, None, json!({}), json!({}))
             })
             .unwrap();
-        let line = &lines_after(&b, at)[0];
-        assert_eq!(line.can_undo, can_go_back(kind), "{kind}");
+        let lines = lines_after(&b, at);
+        if kind == "draft.set" {
+            assert!(lines.is_empty());
+        } else {
+            assert_eq!(lines[0].can_undo, can_go_back(kind), "{kind}");
+        }
     }
     // And each call that can't says why, in words of its own.
     for call in all_calls() {
@@ -203,6 +269,70 @@ fn every_kind_and_every_call_is_thought_of() {
     assert_eq!(invalid(undo(&b, unknown)), "This can't be taken back.");
 }
 
+/// The history shows the sentence beside a line, so nobody has to try it to read it.
+#[test]
+fn a_line_says_why_it_cant_be_taken_back_in_the_words_of_the_refusal() {
+    let b = Bench::quick();
+    let id = b.issue("An issue");
+    let at = newest_event(&b);
+    // By every call, by a kind that can't go back, and by nobody's call.
+    for call in all_calls() {
+        b.store
+            .write(&owner_ctx(), &call, &(), |tx| {
+                tx.event("issue.title", None, json!({}), json!({}))
+            })
+            .unwrap();
+    }
+    b.store
+        .write(&owner_ctx(), "edit", &(), |tx| {
+            tx.event("claim.start", None, json!({}), json!({}))
+        })
+        .unwrap();
+    // What the housekeeping does by itself: somebody wasn't heard from for too long.
+    let (c, quiet) = (b.agent("agent-c", "one"), b.issue("Another"));
+    b.store.claim(&c.ctx(), &quiet, false, &[]).unwrap();
+    b.pass(31 * 60_000);
+    // One that only came along, and one that was taken back.
+    let a = b.agent("agent-a", "one");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+    let event = set(&b, &id, Field::Priority, json!(0), json!(2)).unwrap()[0];
+    undo(&b, event).unwrap();
+
+    let lines = lines_after(&b, at);
+    let mut sentences = BTreeSet::new();
+    for line in &lines {
+        assert_eq!(line.can_undo, line.why_not.is_none(), "{line:?}");
+        let Some(why) = &line.why_not else {
+            continue;
+        };
+        // Only the filing confirmation offers Undo. The history points to the trash
+        // even before anything else has happened to the issue.
+        if line.what == "issue.create" {
+            assert_eq!(why, "To remove this issue, put it in the trash.");
+        } else {
+            assert_eq!(&invalid(undo(&b, line.event)), why, "{line:?}");
+        }
+        sentences.insert(why.clone());
+    }
+    for said in [
+        "This can't be taken back.",
+        "This can't be taken back, because it wasn't a change to anything of yours.",
+        "This was taken back already, so nothing changed.",
+        "This only came with another change. Take that one back, and this goes with it.",
+        "Something new can't be taken back. Put it in the trash instead.",
+    ] {
+        assert!(sentences.contains(said), "{said}: {sentences:?}");
+    }
+    assert!(lines.iter().any(|line| line.can_undo));
+    let by_itself: Vec<&HistoryLine> = lines.iter().filter(|line| line.step.is_none()).collect();
+    assert_ne!(by_itself, [&lines[0]; 0]);
+    for line in by_itself {
+        let own = "This can't be taken back, because it wasn't a change to anything of yours.";
+        assert_eq!(line.why_not.as_deref(), Some(own), "{line:?}");
+    }
+}
+
 fn event_by(b: &Bench, call: &str) -> i64 {
     b.store
         .write(&owner_ctx(), call, &(), |tx| {
@@ -214,11 +344,9 @@ fn event_by(b: &Bench, call: &str) -> i64 {
 
 proptest! {
     #![proptest_config(ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
         // Each try is a whole world, and that is what takes time.
         max_shrink_iters: 300,
-        ..ProptestConfig::with_cases(24)
+        ..common::proptest_cases(24)
     })]
 
     /// Whatever came before: all that a call changed goes back by any of its lines, and
@@ -953,4 +1081,100 @@ fn several_fields_of_one_thing_are_said_in_one_sentence() {
     });
     let says = undo(&b, owners).unwrap().message;
     assert_eq!(says, "Took back the change to the list of owners of TST-1.");
+}
+
+/// The words of the lines are the same with a proof and without one.
+#[test]
+fn a_proof_that_would_go_is_part_of_the_question() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let mut new = new_issue("An issue");
+    new.done_means = vec![
+        "It works.".into(),
+        "It is fast.".into(),
+        "It opens.".into(),
+        "It closes.".into(),
+    ];
+    let id = create(&b, new);
+    let there = b.store.view_issue(&id).unwrap().done_means;
+    let (first, second) = (there[0].id, there[1].id);
+    let changed = event_of(&b, || {
+        let from =
+            json!([{ "id": first }, { "id": second }, {"id": there[2].id}, {"id": there[3].id}]);
+        let to = json!([
+            { "id": first, "text": "It works here." },
+            { "id": second, "text": "It is quick." },
+            { "id": there[2].id },
+            { "text": "Another line." },
+            { "id": there[3].id }
+        ]);
+        set(&b, &id, Field::DoneMeans, from, to).unwrap()
+    });
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.brief(&a.ctx(), &id, None).unwrap();
+    let prove = |line: u32, words: &str| {
+        b.store
+            .prove(&a.ctx(), &id, Some(line), words, None)
+            .unwrap();
+    };
+    prove(1, "Saw it work.");
+    let Err(CoreError::ChangedSince {
+        changed: asked,
+        shown,
+    }) = undo(&b, changed)
+    else {
+        panic!("nobody was asked");
+    };
+
+    // Even an edit beyond the part shown, at the same clock time, needs a fresh yes.
+    let long = "a".repeat(320);
+    prove(1, &format!("{long}b"));
+    let Err(CoreError::ChangedSince {
+        shown: first_mark, ..
+    }) = undo(&b, changed)
+    else {
+        panic!("no question");
+    };
+    prove(1, &format!("{long}c"));
+    let Err(CoreError::ChangedSince {
+        shown: next_mark, ..
+    }) = b.store.undo(&owner_ctx(), changed, Some(&first_mark))
+    else {
+        panic!("a different proof was lost");
+    };
+    assert_ne!(first_mark, next_mark);
+    assert_ne!(shown, next_mark);
+    // The owner reads this, and meanwhile the agent goes on.
+    prove(2, "It took 2 ms.");
+    let answer = b.store.undo(&owner_ctx(), changed, Some(&next_mark));
+    assert!(
+        matches!(answer, Err(CoreError::ChangedSince { .. })),
+        "{answer:?}"
+    );
+    let lines = b.store.view_issue(&id).unwrap().done_means;
+    assert_eq!(lines[1].proof.as_deref(), Some("It took 2 ms."));
+    let Err(CoreError::ChangedSince {
+        shown: final_mark, ..
+    }) = answer
+    else {
+        panic!("no question about the second proof");
+    };
+    prove(3, "I opened it.");
+    prove(5, "I closed it.");
+    b.store
+        .undo(&owner_ctx(), changed, Some(&final_mark))
+        .unwrap();
+    let lines = b.store.view_issue(&id).unwrap().done_means;
+    assert_eq!(lines[0].text, "It works.");
+    assert_eq!(lines[1].text, "It is fast.");
+    assert_eq!(lines[2].proof.as_deref(), Some("I opened it."));
+    assert_eq!(lines[3].proof.as_deref(), Some("I closed it."));
+    assert!(
+        asked[0]
+            .also
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Saw it work."),
+        "{asked:?}"
+    );
 }
