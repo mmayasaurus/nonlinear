@@ -44,6 +44,18 @@ const scrolls = (page: Page) => page.locator('.room-scrolls')
 /** How far it is from the end, in pixels. */
 const fromEnd = (page: Page) => scrolls(page).evaluate((box) => Math.round(box.scrollHeight - box.scrollTop - box.clientHeight))
 
+/** Until a room that has just opened stands still at its end. Its texts take their shape in turns,
+    and somebody who scrolls in the very moment in which one grows is taken along once more. */
+const settled = async (page: Page) => {
+  let before = ''
+  await expect.poll(async () => {
+    const now = await scrolls(page).evaluate((box) => new Promise<string>((done) => setTimeout(() => { done(`${String(box.scrollHeight)} ${String(box.scrollTop + box.clientHeight >= box.scrollHeight - 1)}`) }, 150)))
+    const isSame = now === before && now.endsWith('true')
+    before = now
+    return isSame
+  }).toBe(true)
+}
+
 const rooms = ['room-everyone', 'room-project-1', 'room-project-2', 'TST-21', 'TST-34', 'TST-14', 'room-pair-1-5']
 // One light and one dark palette. `PALETTES=all` looks at every one.
 const looked = process.env['PALETTES'] === 'all' ? palettes : palettes.filter(({ theme, mode }) => ['fleece light', 'black-sheep dark'].includes(`${theme} ${mode}`))
@@ -726,6 +738,7 @@ test('whoever is at the end goes along, and whoever has scrolled up stays there'
   await expect(news(page).last()).toHaveText('agent-b wrote something')
 
   // Up, by a hand's worth.
+  await settled(page)
   await scrolls(page).evaluate((box) => { box.scrollTop = 300 })
   const seen = lines(page).filter({ hasText: 'Message 199.' })
   const top = async () => Math.round((await seen.boundingBox())?.y ?? -1)
@@ -757,7 +770,7 @@ const holding = [['the web view holds the place itself', 'auto'], ['the web view
 for (const [name, anchor] of holding) {
   test(`whoever reads further up stays there while older messages come: ${name}`, async ({ page }) => {
     await open(page, 'room-everyone', { many: '200', slow: '1' })
-    await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+    await settled(page)
     await scrolls(page).evaluate((box, how) => { box.style.setProperty('overflow-anchor', how) }, anchor)
     await enter(page, 'Show earlier messages')
     // They take their time, and somebody reads on meanwhile.
@@ -773,7 +786,7 @@ for (const [name, anchor] of holding) {
     // The server gives the newest 50, and so each new one takes the oldest one away.
     await open(page, 'room-everyone', { many: '200' })
     await scrolls(page).evaluate((box, how) => { box.style.setProperty('overflow-anchor', how) }, anchor)
-    await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+    await settled(page)
     await scrolls(page).evaluate((box) => { box.scrollTop -= 250 })
     await expect.poll(() => fromEnd(page)).toBe(250)
     const read = 'Message 192.'
@@ -788,8 +801,7 @@ for (const [name, anchor] of holding) {
 
 test('whoever scrolls up in the moment in which a message comes stays there', async ({ page }) => {
   await open(page, 'room-everyone', { many: '200' })
-  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
-  await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+  await settled(page)
   // It comes before the browser has said that somebody scrolled.
   await scrolls(page).evaluate((box) => {
     window.addEventListener('scroll', (event) => { event.stopPropagation() }, true)
@@ -806,6 +818,7 @@ const seen = (page: Page) => page.evaluate(() => (window as unknown as { seen?: 
 test('only what was on the screen is reported as seen', async ({ page }) => {
   await open(page, 'room-everyone', { many: '200' })
   await expect.poll(() => seen(page)).toContain('room-everyone m100199')
+  await settled(page)
   await scrolls(page).evaluate((box) => { box.scrollTop = 300 })
   await expect.poll(() => fromEnd(page)).toBeGreaterThan(500)
   await meanwhile(page, 'agent-writes')
