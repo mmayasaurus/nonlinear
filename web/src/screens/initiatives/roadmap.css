@@ -145,22 +145,26 @@
     white-space: nowrap;
   }
 
-  /* In a small window the numbers stay, and the bars go. */
+  /* In a small window each column is narrower, and says only what is most important. */
   @container screen (max-width: 1000px) {
     .road-columns {
-      grid-template-columns: minmax(0, 1fr) 176px 66px 104px;
-      gap: 14px;
-      padding-right: 14px;
-    }
-    .road-much > .plan-bar {
-      display: none;
+      grid-template-columns: minmax(0, 1fr) 100px 118px 134px;
+      gap: 12px;
+      padding-inline: 14px;
     }
     .road-what {
-      --in: 14px;
+      --in: 20px;
       padding-left: calc(min(var(--deep), 6) * var(--in));
 
       [data-kind='project'] > & {
         padding-left: calc(min(var(--deep), 6) * var(--in) + 25px);
+      }
+    }
+    .road-line {
+      min-height: 47px;
+
+      &[data-kind='project'] {
+        min-height: 46px;
       }
     }
   }

@@ -1,6 +1,9 @@
 import { dayInWords } from '../../parts/ago.tsx'
+import { daysTo, later } from '../../parts/days.ts'
 import type { GraphColumn, GraphLine } from '../../parts/graph.tsx'
+import { number } from '../../parts/number.ts'
 import type { Flow, NoPace, Pace, Sum, Which } from './made-of.ts'
+import { both } from './words.ts'
 
 /** In what the work is counted. */
 export type Measure = 'issues' | 'points'
@@ -32,22 +35,48 @@ export function columns({ points }: Flow, measure: Measure): GraphColumn<Which>[
   ]
 }
 
-const weeks = (count: number) => `${count === 0 ? 'not one' : `only ${String(count)}`} whole ${count > 1 ? 'weeks have' : 'week has'} gone by`
-const round = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 1 })
+/** What the sentence about the end goes by. */
+export interface Around {
+  today: string
+  /** The first day of what is counted. */
+  first: string
+  /** So many whole weeks it takes before a day is named. */
+  needs: number
+  /** So many issues are in it now. */
+  all: number
+}
 
-/** The sentence about when it is finished. Only `day` names a day. It is empty if there is none
-    to name, and then the sentence says why. */
-export function whenFinished(pace: Pace | NoPace, today: string): { before: string; day: string; after: string } {
-  const none = (before: string) => ({ before, day: '', after: '' })
-  if (pace === 'nothing_left') return none('Everything in it is done.')
-  if ('too_short' in pace) return none(`It is too early to say when it is finished: ${weeks(pace.too_short.weeks)}.`)
-  if ('more_comes_than_goes' in pace) {
-    const { in_, out } = pace.more_comes_than_goes
-    return none(`More is added than gets done: ${round(in_)} ${in_ === 1 ? 'issue a week comes' : 'issues a week come'} in, and ${round(out)} ${out === 1 ? 'is' : 'are'} finished. So nobody can say when it ends.`)
+/** The first day on which enough whole weeks have gone by, if none of them is left out from now
+    on. The week that runs now is the next one that counts. */
+export function readOn({ first, needs, today }: Pick<Around, 'first' | 'needs' | 'today'>, weeks: number): string {
+  const begun = Math.floor(daysTo(today, first) / 7)
+  return later(first, { weeks: begun + Math.max(1, needs - weeks) })
+}
+
+const were = (count: number) => `${number(count)} ${count === 1 ? 'was' : 'were'}`
+const weeksOf = (count: number) => (count === 1 ? 'week' : `${number(count)} weeks`)
+
+/** The sentence about when it is finished, or why nobody can say. `strong` is the answer, and
+    stands out. A day on which it ends is only ever in there. */
+export function whenFinished(pace: Pace | NoPace, around: Around): { before: string; strong: string; after: string } {
+  const { today, needs, all } = around
+  const none = (strong: string, after = '') => ({ before: '', strong, after })
+  if (pace === 'nothing_left') return all === 0 ? none('Nothing is in it any more.') : none('Everything in it is done.')
+  if ('too_short' in pace) {
+    const { weeks } = pace.too_short
+    const from = readOn(around, weeks)
+    const away = daysTo(from, today)
+    const day = away === 1 ? 'tomorrow' : dayInWords(from, today, away < 7 ? 'date' : 'plain').replace(away < 7 ? /,.*/ : '', '')
+    return none('It is too early to say when it will be finished.', ` That takes ${number(needs)} whole ${needs === 1 ? 'week' : 'weeks'}, and there ${weeks === 1 ? 'is 1' : `are ${weeks === 0 ? 'none' : number(weeks)}`} so far. From ${day} on you read it here.`)
   }
-  const before = `If it goes on like the last ${String(pace.weeks)} weeks, it is finished `
-  const early = dayInWords(pace.early, today, 'plain')
-  if (pace.late === null) return { before, day: `on ${early} at the earliest`, after: '. In the slowest two of them nothing got done, so there is no latest day.' }
-  if (pace.late === pace.early) return { before, day: `around ${early}`, after: '.' }
-  return { before, day: `between ${early} and ${dayInWords(pace.late, today, 'plain')}`, after: '.' }
+  if ('more_comes_than_goes' in pace) {
+    const { weeks, added, done } = pace.more_comes_than_goes
+    const said = `In the last ${weeksOf(weeks)} ${number(added.length)} ${added.length === 1 ? 'issue was' : 'issues were'} added and ${were(done.length)} finished.`
+    return none(added.length === done.length ? 'As much comes as goes.' : 'More comes than goes.', ` ${said} If it goes on like this, there is no end.`)
+  }
+  const before = `If it goes on like the last ${weeksOf(pace.weeks)}, it is finished `
+  if (pace.late === null) return { before, strong: `on ${dayInWords(pace.early, today, 'plain')} at the earliest`, after: '. At its slowest nothing got done, so there is no latest day.' }
+  const [early, late] = both(pace.early, pace.late, today)
+  if (pace.late === pace.early) return { before, strong: `around ${early}`, after: '.' }
+  return { before, strong: `between ${early} and ${late}`, after: '.' }
 }

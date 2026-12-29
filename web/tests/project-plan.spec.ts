@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { button, called, enter, expectGood, looks, open, others, shown } from './planning.ts'
 import { pointAt } from './gallery.ts'
 
@@ -84,6 +84,80 @@ test('every day says its four numbers, with the pointer and with the keys, and E
   await expect(says(page)).toContainText('Monday, October 19')
 })
 
+test('a press without a pointer, as VoiceOver sends it, opens the day that was just said', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  await graph(page).focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(graph(page)).toHaveAttribute('aria-valuetext', /^Sunday, December 13:/)
+  await graph(page).evaluate((plot) => { (plot as HTMLElement).click() })
+  // WebKit says the middle of the thing as the place of such a press.
+  await graph(page).evaluate((plot) => {
+    const { left, top, width, height } = plot.getBoundingClientRect()
+    plot.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: left + width / 2, clientY: top + height / 2 }))
+  })
+  expect(await called(page)).toEqual(['onShow project 1 all 2026-12-13', 'onShow project 1 all 2026-12-13'])
+})
+
+test('a pointer that only passes by leaves the keys at their day', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  await graph(page).focus()
+  const box = await graph(page).boundingBox()
+  if (!box) throw new Error('There is no graph.')
+  // October 25 is six days of the 58 from its left edge.
+  const x = box.x + (box.width * 6) / 58
+  await page.mouse.move(x, box.y - 30)
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  await expect(says(page)).toContainText('Sunday, December 6')
+  await page.mouse.move(x, box.y + 40)
+  await expect(says(page)).toContainText('Sunday, October 25')
+  await page.mouse.move(x, box.y - 30)
+  await expect(says(page)).toContainText('Sunday, December 6')
+  // And from where the pointer is, the arrows go on.
+  await page.mouse.move(x, box.y + 40)
+  await page.keyboard.press('ArrowRight')
+  await expect(says(page)).toContainText('Sunday, November 1')
+})
+
+test('a key that is held down, and a double press, open the issues once', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  await graph(page).focus()
+  await page.keyboard.down('Enter')
+  await page.keyboard.down('Enter')
+  await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  expect(await called(page)).toEqual(['onShow project 1 all 2026-12-16'])
+  await pointAt(page, graph(page))
+  await page.mouse.click(...await middle(graph(page)), { clickCount: 2 })
+  expect(await called(page)).toHaveLength(2)
+  const number = button(page, '9 of 16 done in Everything out of the other tracker: show the issues')
+  await pointAt(page, number)
+  await page.mouse.click(...await middle(number), { clickCount: 2 })
+  expect((await called(page)).slice(2)).toEqual(['onShow milestone 2 all now'])
+})
+
+const middle = async (one: Locator): Promise<[number, number]> => {
+  const box = await one.boundingBox()
+  if (!box) throw new Error('It is not on the page.')
+  return [box.x + box.width / 2, box.y + box.height / 2]
+}
+
+test('the line of what has begun can be told from the page', async ({ page }) => {
+  for (const mode of ['light', 'dark']) {
+    await open(page, 'ProjectPlan', { mode })
+    const [line, rev] = await page.locator('.graph-line[data-line=begun]').evaluate((one) => {
+      const probe = document.createElement('i')
+      probe.style.color = 'var(--rev)'
+      one.closest('.graph')?.append(probe)
+      const all = [getComputedStyle(one).stroke, getComputedStyle(probe).color]
+      probe.remove()
+      return all
+    })
+    // A rule in theme/rules.ts holds that color on the page, in every theme.
+    expect(line).toBe(rev)
+  }
+})
+
 test('somebody who is at a day stays at it when another day comes', async ({ page }) => {
   await open(page, 'ProjectPlan')
   await graph(page).focus()
@@ -93,12 +167,12 @@ test('somebody who is at a day stays at it when another day comes', async ({ pag
   const sum = (issues: number) => ({ issues, points: issues, without: 0 })
   const point = (day: string, all: number, begun: number, done: number) => ({ day, all: sum(all), begun: sum(begun), done: sum(done) })
   await others(page, { course: { pace: { too_short: { weeks: 2 } }, flow: { begun_known_from: null, emptied: 0, points: [
-    point('2026-12-06', 40, 2, 20), point('2026-12-13', 40, 2, 22), point('2026-12-15', 40, 2, 23), point('2026-12-16', 41, 2, 24),
+    point('2026-11-26', 40, 2, 19), point('2026-12-06', 40, 2, 20), point('2026-12-13', 40, 2, 22), point('2026-12-15', 40, 2, 23), point('2026-12-16', 41, 2, 24),
   ] } } })
   await expect(page.locator('.graph-name')).toHaveText(['41 in all', '2 begun', '24 done'])
   await expect(says(page)).toContainText('Sunday, December 6')
   await expect(graph(page)).toBeFocused()
-  await expect(page.locator('.course-says')).toHaveText('It is too early to say when it is finished: only 2 whole weeks have gone by.')
+  await expect(page.locator('.course-says')).toHaveText('It is too early to say when it will be finished. That takes 3 whole weeks, and there are 2 so far. From tomorrow on you read it here.')
 })
 
 test('the table has the same numbers as the graph, and each of them opens its issues', async ({ page }) => {
@@ -125,7 +199,7 @@ test('what isn’t known is marked, and never 0', async ({ page }) => {
   await expect(page.locator('.graph-key')).toHaveText('Not known before November 8: how many had begun.')
   await expect(page.locator('.graph-from')).toHaveCount(1)
   await expect(page.getByText('2 issues were emptied from the trash and aren’t counted here.')).toBeVisible()
-  await expect(page.locator('.course-says')).toHaveText('More is added than gets done: 5.2 issues a week come in, and 3 are finished. So nobody can say when it ends.')
+  await expect(page.locator('.course-says')).toHaveText('More comes than goes. In the last 8 weeks 24 issues were added and 12 were finished. If it goes on like this, there is no end.')
   await graph(page).focus()
   await page.keyboard.press('Home')
   await expect(graph(page)).toHaveAttribute('aria-valuetext', 'Monday, October 19: 28 in all, not known: begun, 0 done, not known: not begun')
@@ -180,6 +254,29 @@ test('a number that somebody else brings to nothing leaves the focus where it st
   await expect(page.getByRole('row', { name: /^Today/ })).toBeFocused()
 })
 
+test('the graph, a day of its table and a number of the update leave the focus in their place', async ({ page }) => {
+  const course = page.getByRole('region', { name: 'Issues, week by week' })
+  await open(page, 'ProjectPlan')
+  await graph(page).focus()
+  await others(page, { course: null })
+  await expect(course).toBeFocused()
+
+  await open(page, 'ProjectPlan')
+  await enter(page, 'Show as a table')
+  await button(page, '20 done, Sunday, November 29: show the issues').focus()
+  const sum = (issues: number) => ({ issues, points: issues, without: 0 })
+  await others(page, { course: { pace: 'nothing_left', flow: { begun_known_from: null, emptied: 0, points: [{ day: '2026-12-16', all: sum(44), begun: sum(0), done: sum(44) }] } } })
+  await expect(page.getByRole('table')).toBeFocused()
+
+  await button(page, '44 done, Wednesday, December 16, today: show the issues').focus()
+  await others(page, { course: null })
+  await expect(course).toBeFocused()
+
+  await button(page, '1 stuck, December 7 to 13: show the issues').focus()
+  await others(page, { update: { id: 2, health: 'on_track', text: 'It goes on.', drafted_by: 'owner', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), facts: { from: Date.UTC(2026, 11, 7, 12), to: Date.UTC(2026, 11, 13, 12), done: ['TST-1'], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: [] } } })
+  await expect(page.getByRole('region', { name: 'Latest update', exact: true }).getByRole('list')).toBeFocused()
+})
+
 test('the table’s button and a project that no longer waits leave the focus near them', async ({ page }) => {
   await open(page, 'ProjectPlan')
   await button(page, 'Show as a table').focus()
@@ -198,16 +295,16 @@ test('the first update takes the place of none, and its button keeps the focus',
   await open(page, 'ProjectPlanNew')
   await button(page, 'Write the first one…').focus()
   await others(page, { update: { id: 1, health: 'off_track', text: 'It waits.', drafted_by: 'owner', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), facts: { from: 0, to: 0, done: [], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: ['TST-1'] } } })
-  const update = page.getByRole('region', { name: 'Latest update' })
+  const update = page.getByRole('region', { name: 'Latest update', exact: true })
   await expect(update).toContainText('Off track')
   await expect(update).toContainText('Written by you')
-  await expect(update.getByRole('listitem')).toHaveText(['0 done', '0 added', '1 waiting on you'])
+  await expect(update.getByRole('listitem')).toHaveText(['0 done', '0 added', '1 waits for you'])
   await expect(button(page, 'Write the next one…')).toBeFocused()
 })
 
 test('an update keeps apart what somebody said, the words, and what was counted', async ({ page }) => {
   await open(page, 'ProjectPlan')
-  const update = page.getByRole('region', { name: 'Latest update' })
+  const update = page.getByRole('region', { name: 'Latest update', exact: true })
   await expect(update).toContainText('Monday')
   await expect(update.locator('.health')).toHaveText('At risk')
   await expect(update).toContainText('Written by agent-e, published by you')
@@ -239,8 +336,38 @@ test('what is set is chosen here, and says what stood there', async ({ page }) =
   await enter(page, 'From: October 19')
   await page.keyboard.type('Oct 26 2026')
   await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
   await expect(button(page, 'From: October 26')).toBeFocused()
-  expect(await called(page)).toEqual(['onState paused from started', 'onLead nobody from agent-e', 'onDay starts_on 2026-10-26 from 2026-10-19'])
+  expect(await called(page)).toEqual(['onState paused from started', 'onLead nobody from agent-e', 'onDays 2026-10-26 to 2027-01-29 from 2026-10-19 to 2027-01-29'])
+})
+
+test('a beginning after the end takes the end away, and both go in one change', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  await enter(page, 'From: October 19')
+  await page.keyboard.type('Feb 20 2027')
+  await page.keyboard.press('Enter')
+  expect(await called(page)).toEqual(['onDays 2027-02-20 to none from 2026-10-19 to 2027-01-29'])
+  await page.keyboard.press('Escape')
+  await expect(button(page, 'To: No date')).toBeVisible()
+  // And no end is taken that comes before the beginning.
+  await enter(page, 'To: No date')
+  await page.keyboard.type('Jan 5 2027')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('That’s before it begins.')).toBeVisible()
+  expect(await called(page)).toHaveLength(1)
+})
+
+test('a day that is only a month is one until another day is picked', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  const planned = await shown(page)
+  await others(page, { planned: { ...planned, due_by: 'month', project: { ...planned.project, due_on: '2027-03-31' } } })
+  await expect(button(page, 'To: In March')).toBeVisible()
+  await enter(page, 'From: October 19')
+  await page.keyboard.type('Oct 26 2026')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(button(page, 'From: October 26')).toBeVisible()
+  await expect(button(page, 'To: In March')).toBeVisible()
 })
 
 test('two choices right after each other: the second goes on from the first', async ({ page }) => {
@@ -281,6 +408,7 @@ test('a project can’t wait for one that waits for it', async ({ page }) => {
 
 test('while Nonlinear doesn’t answer nothing changes, and each thing says why', async ({ page }) => {
   await open(page, 'ProjectPlan', { off: '1' })
+  await enter(page, '6 begun in Everything out of the other tracker: show the issues')
   await enter(page, 'Add a step')
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
   await enter(page, 'Write the next one…')
@@ -298,4 +426,17 @@ test('while Nonlinear doesn’t answer nothing changes, and each thing says why'
   expect(await called(page)).toEqual(['onShowIssues Stuck, December 7 to 13: TST-21'])
   await enter(page, 'Show as a table')
   await expect(page.getByRole('table')).toBeVisible()
+})
+
+test('in the smallest window the latest update is one line, and leads to all of it', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, 'ProjectPlan')
+  const short = page.getByRole('region', { name: 'Latest update, in short' })
+  await expect(short).toHaveText('At riskYou, on MondayRead the update')
+  expect((await short.boundingBox())?.y).toBeLessThan((await steps(page).boundingBox())?.y ?? 0)
+  expect((await page.locator('.graph-area').boundingBox())?.height).toBe(104)
+  await enter(page, 'Read the update')
+  const whole = page.getByRole('region', { name: 'Latest update', exact: true })
+  await expect(whole).toBeFocused()
+  await expect(whole.getByText('Written by agent-e, published by you')).toBeInViewport()
 })

@@ -1,0 +1,118 @@
+import { useState, type ReactNode } from 'react'
+import { ProjectMark } from '../../icons/marks.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { Button } from '../../parts/button.tsx'
+import { DayRange } from '../../parts/day-pick.tsx'
+import { Leads } from '../../parts/link.tsx'
+import { useNextLine } from '../../parts/lines.ts'
+import { Picker } from '../../parts/picker.tsx'
+import { Title } from '../../parts/title.tsx'
+import { useGoesOn } from '../panes/goes-on.ts'
+import { dueWords } from '../planning/words.ts'
+import type { OverviewProps } from './overview.tsx'
+import { states } from './settings.tsx'
+
+/** Something that is chosen here and saved at once. `now` is what counts, also while it is on its
+    way. The change says what stood there when its choices opened. */
+function useChoice<V>(shown: V, isSame?: (a: V, b: V) => boolean) {
+  const { now, sent } = useGoesOn(shown, isSame)
+  const [seen, setSeen] = useState<{ value: V } | null>(null)
+  return {
+    now,
+    onOpenChange: (isOpen: boolean) => { setSeen(isOpen ? { value: now } : null) },
+    choose: (to: V, send: (from: V) => Promise<unknown>) => {
+      if ((isSame ?? Object.is)(to, now)) return
+      const over = sent(to)
+      send(seen ? seen.value : now).then(over, over)
+    },
+  }
+}
+
+const sameList = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((one) => b.includes(one))
+const NOBODY = ' nobody'
+
+interface Range {
+  starts_on: string | null
+  due_on: string | null
+}
+const sameDays = (a: Range, b: Range) => a.starts_on === b.starts_on && a.due_on === b.due_on
+
+export type AboutProps = Pick<OverviewProps, 'planned' | 'others' | 'crew' | 'today' | 'projectHref' | 'onState' | 'onLead' | 'onDays' | 'onWaitsFor' | 'off'>
+
+/** What is set for a project, and what it waits for. */
+export function About({ planned: { project, due_by, waits_for }, others, crew, today, projectHref, onState, onLead, onDays, onWaitsFor, off }: AboutProps) {
+  const state = useChoice(project.state)
+  const lead = useChoice(project.lead)
+  /** They belong together: a beginning after the end takes the end away, and both go in one change. */
+  const days = useChoice<Range>({ starts_on: project.starts_on, due_on: project.due_on }, sameDays)
+  const waits = useChoice<readonly number[]>(waits_for, sameList)
+  const list = useNextLine()
+  const waiting = others.filter((one) => one.waits_for.includes(project.id))
+  /** Its choices open beside the column, so that its lines stay in sight. */
+  const side = 'left top'
+  const day = (label: string, which: 'from' | 'to', words: string) => (
+    <DayRange
+      label="From, to"
+      begin={which}
+      from={days.now.starts_on}
+      to={days.now.due_on}
+      today={today}
+      side={side}
+      onOpenChange={days.onOpenChange}
+      onChange={({ from, to }) => { days.choose({ starts_on: from, due_on: to }, (was) => onDays({ starts_on: from, due_on: to }, was)) }}
+      button={<Button look="plain" size="small" off={off}><span className="unseen">{label}: </span>{words}</Button>}
+    />
+  )
+  const plain = (on: string | null) => (on === null ? 'No date' : dueWords(on, 'day', today))
+  return (
+    <dl className="project-facts">
+      <Fact name="State">
+        <Picker label="State" look="plain" none={project.state} side={side} off={off} choices={states} value={states.find(({ id }) => id === state.now)?.id ?? null}
+          onOpenChange={state.onOpenChange} onChange={(to) => { state.choose(to, (from) => onState(to, from)) }} />
+      </Fact>
+      <Fact name="Lead">
+        <Picker label="Lead" look="plain" none={lead.now ?? 'Nobody'} side={side} off={off} search={crew.length > 8 ? 'Find somebody' : undefined}
+          choices={[
+            { id: NOBODY, name: 'Nobody', icon: 'nobody' },
+            ...crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> })),
+          ]}
+          // Whoever has left isn't among the choices any more, and still leads it.
+          value={lead.now === null ? NOBODY : crew.some(({ name }) => name === lead.now) ? lead.now : null}
+          onOpenChange={lead.onOpenChange}
+          onChange={(name) => {
+            const to = name === NOBODY ? null : name
+            lead.choose(to, (from) => onLead(to, from))
+          }} />
+      </Fact>
+      <Fact name="From">{day('From', 'from', plain(days.now.starts_on))}</Fact>
+      {/* A day that was picked here is just that day, until the server says more. */}
+      <Fact name="To">{day('To', 'to', days.now.due_on === null || days.now.due_on !== project.due_on ? plain(days.now.due_on) : dueWords(days.now.due_on, due_by, today))}</Fact>
+      <Fact name="Waits for">
+        <Picker several label="Waits for" look="plain" none="No other project" side={side} off={off} search={others.length > 8 ? 'Find a project' : undefined}
+          choices={others.map((one) => {
+            const isCircle = one.waits_for.includes(project.id)
+            return { id: one.project.id, name: one.project.name, icon: <ProjectMark color={one.project.color} />, ...(isCircle && { isDisabled: true, note: 'It waits for this one' }) }
+          })}
+          value={waits.now}
+          onOpenChange={waits.onOpenChange}
+          onChange={(to) => {
+            const changed = [...to.filter((id) => !waits.now.includes(id)), ...waits.now.filter((id) => !to.includes(id))]
+            waits.choose(to, () => Promise.all(changed.map((id) => onWaitsFor(id, to.includes(id)))))
+          }} />
+      </Fact>
+      <Fact name="Waits for this">
+        {waiting.length === 0 ? <span className="project-facts-none">No other project</span> : (
+          <ul ref={list}>
+            {waiting.map(({ project: { id, name, color } }) => (
+              <li key={id} data-key={id}><Leads href={projectHref(id)} className="project-facts-other"><ProjectMark color={color} /><Title lines={1}>{name}</Title></Leads></li>
+            ))}
+          </ul>
+        )}
+      </Fact>
+    </dl>
+  )
+}
+
+function Fact({ name, children }: { name: string; children: ReactNode }) {
+  return <div><dt>{name}</dt><dd>{children}</dd></div>
+}

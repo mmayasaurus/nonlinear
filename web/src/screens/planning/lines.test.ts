@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { columns, lines, whenFinished } from './lines.ts'
+import { columns, lines, readOn, whenFinished } from './lines.ts'
 import type { Flow, FlowPoint, NoPace, Pace } from './made-of.ts'
 
 const sum = (issues: number, points = issues * 2, without = 0) => ({ issues, points, without })
@@ -41,29 +41,60 @@ test('without a single day there are lines and no numbers', () => {
 })
 
 const today = '2026-12-16'
-const said = (pace: Pace | NoPace) => {
-  const { before, day, after } = whenFinished(pace, today)
-  return `${before}${day}${after}`
+const usual = { today, first: '2026-11-30', needs: 3, all: 15 }
+const said = (pace: Pace | NoPace, more: Partial<typeof usual> = {}) => {
+  const { before, strong, after } = whenFinished(pace, { ...usual, ...more })
+  return `${before}${strong}${after}`
 }
+const some_ = (count: number) => Array.from({ length: count }, (_, i) => `TST-${String(i + 1)}`)
+const grows = (weeks: number, added: number, done: number): NoPace => ({ more_comes_than_goes: { weeks, added: some_(added), done: some_(done) } })
 
 test('when it is finished is said with two days, and with what they are worked out from', () => {
   expect(said({ weeks: 8, early: '2027-01-12', late: '2027-02-14' })).toBe('If it goes on like the last 8 weeks, it is finished between January 12 and February 14.')
   expect(said({ weeks: 3, early: '2027-01-12', late: '2027-01-12' })).toBe('If it goes on like the last 3 weeks, it is finished around January 12.')
-  // Far away the year is said too.
-  expect(said({ weeks: 8, early: '2027-01-12', late: '2027-11-02' })).toBe('If it goes on like the last 8 weeks, it is finished between January 12 and November 2, 2027.')
-  expect(said({ weeks: 8, early: '2027-01-12', late: null })).toBe('If it goes on like the last 8 weeks, it is finished on January 12 at the earliest. In the slowest two of them nothing got done, so there is no latest day.')
+  // Far away the year is said too, and then with both.
+  expect(said({ weeks: 8, early: '2027-03-01', late: '2028-02-01' })).toBe('If it goes on like the last 8 weeks, it is finished between March 1, 2027 and February 1, 2028.')
+  // One week or two can be chosen, and then nothing is said of the two slowest ones.
+  expect(said({ weeks: 1, early: '2027-01-12', late: null })).toBe('If it goes on like the last week, it is finished on January 12 at the earliest. At its slowest nothing got done, so there is no latest day.')
+  expect(said({ weeks: 2, early: '2027-01-12', late: '2027-01-20' })).toMatch(/^If it goes on like the last 2 weeks,/)
 })
 
-test('each reason why there is no day has a sentence of its own, and none of them names a day', () => {
-  const none: NoPace[] = ['nothing_left', { too_short: { weeks: 0 } }, { too_short: { weeks: 1 } }, { too_short: { weeks: 2 } }, { more_comes_than_goes: { in_: 5.25, out: 3 } }]
-  const all = none.map(said)
-  expect(all).toEqual([
-    'Everything in it is done.',
-    'It is too early to say when it is finished: not one whole week has gone by.',
-    'It is too early to say when it is finished: only 1 whole week has gone by.',
-    'It is too early to say when it is finished: only 2 whole weeks have gone by.',
-    'More is added than gets done: 5.3 issues a week come in, and 3 are finished. So nobody can say when it ends.',
-  ])
-  for (const one of all) expect(one).not.toMatch(/January|February|December|\d{4}/)
-  expect(none.map((one) => whenFinished(one, today).day)).toEqual(['', '', '', '', ''])
+test('too early to say: how many weeks it takes, how many there are, and when it can be read', () => {
+  const young = (weeks: number, more: Partial<typeof usual> = {}) => said({ too_short: { weeks } }, more)
+  expect(young(2)).toBe('It is too early to say when it will be finished. That takes 3 whole weeks, and there are 2 so far. From Monday on you read it here.')
+  expect(young(1, { first: '2026-12-08' })).toBe('It is too early to say when it will be finished. That takes 3 whole weeks, and there is 1 so far. From December 29 on you read it here.')
+  expect(young(0, { first: today, needs: 1 })).toBe('It is too early to say when it will be finished. That takes 1 whole week, and there are none so far. From December 23 on you read it here.')
+  expect(young(2, { first: '2026-11-26' })).toContain('From tomorrow on')
+})
+
+test('the day from which on it can be read goes by whole weeks from the first day', () => {
+  const on = (first: string, weeks: number, needs = 3, now = today) => readOn({ first, needs, today: now }, weeks)
+  expect(on('2026-11-30', 2)).toBe('2026-12-21')
+  // A week that was left out makes it a week later.
+  expect(on('2026-11-30', 1)).toBe('2026-12-28')
+  // On the first day of a new week that one has just begun.
+  expect(on('2026-11-30', 2, 3, '2026-12-14')).toBe('2026-12-21')
+  // Over a change of the clock and over New Year too.
+  expect(on('2026-10-19', 1, 3, '2026-10-26')).toBe('2026-11-09')
+  expect(on('2026-12-16', 0)).toBe('2027-01-06')
+})
+
+test('more comes than goes: the two numbers are counted, and one of a thing is one', () => {
+  expect(said(grows(8, 24, 12))).toBe('More comes than goes. In the last 8 weeks 24 issues were added and 12 were finished. If it goes on like this, there is no end.')
+  expect(said(grows(1, 1, 0))).toBe('More comes than goes. In the last week 1 issue was added and 0 were finished. If it goes on like this, there is no end.')
+  expect(said(grows(3, 2, 1))).toContain('2 issues were added and 1 was finished')
+  expect(said(grows(3, 5, 5))).toMatch(/^As much comes as goes\. /)
+  expect(said(grows(8, 1200, 1100))).toContain('1,200 issues were added and 1,100 were finished')
+})
+
+test('nothing left is something else than nothing in it', () => {
+  expect(said('nothing_left')).toBe('Everything in it is done.')
+  expect(said('nothing_left', { all: 0 })).toBe('Nothing is in it any more.')
+})
+
+test('without a day to say, none is named as the end', () => {
+  for (const none of ['nothing_left', { too_short: { weeks: 1 } }, grows(8, 24, 12)] satisfies NoPace[]) {
+    const { before, strong } = whenFinished(none, usual)
+    expect(before + strong).not.toMatch(/\d/)
+  }
 })

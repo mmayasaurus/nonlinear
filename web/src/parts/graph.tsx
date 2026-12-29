@@ -1,10 +1,12 @@
-import { useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { AnyWords } from './any-words.tsx'
-import { dayInWords, useClock } from './ago.tsx'
-import { dayAt, daysTo } from './days.ts'
+import { dayInWords } from './ago.tsx'
+import { daysTo } from './days.ts'
 import { apart, bandAt, datesBelow, placeOf, steps } from './graph-room.ts'
+import { number } from './number.ts'
 import { Numbers, Opens } from './numbers.tsx'
 import { Scroller } from './scroller.tsx'
+import { useGoesToItsLine } from './to-its-line.ts'
 import './graph.css'
 
 /** A line of the graph, with a number for each day. What lies between two lines is filled. */
@@ -28,6 +30,8 @@ export interface GraphColumn<K extends string = string> {
 interface GraphProps<K extends string> {
   /** What it shows, for VoiceOver: "Issues, week by week". */
   label: string
+  /** Like "2026-12-26": what the page calls today. */
+  today: string
   /** The oldest first. They needn't be equally far apart. */
   days: readonly string[]
   /** The highest first. */
@@ -55,16 +59,17 @@ const LOW = 8
 const percent = (part: number) => `${String(Math.round(part * 1e4) / 100)}%`
 /** A place on the graph, from 0 to 1, seen from all that stands around it. */
 const wide = (part: number) => `calc(var(--graph-wide) * ${String(Math.round(part * 1e4) / 1e4)})`
-const number = (n: number) => n.toLocaleString('en-US')
 const inShort = (day: string, how: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('en-US', { month: 'short', ...how, timeZone: 'UTC' }).format(new Date(`${day}T12:00Z`))
 
 /** How something stood on many days, as lines. Each says at its end in words what it is. With the
     pointer or the arrow keys every day says its numbers. The table has the same ones. */
-export function Graph<K extends string>({ label, days, lines, table, asTable, height, until, unknown, onPick, off }: GraphProps<K>) {
-  /** The day that somebody is at. By its name: days can come and go meanwhile. */
-  const [at, setAt] = useState<string | null>(null)
-  const today = useClock(dayAt)
+export function Graph<K extends string>({ label, today, days, lines, table, asTable, height, until, unknown, onPick, off }: GraphProps<K>) {
+  /** The day that the keys are at, and the one that the pointer is on. That one goes with the
+      pointer, and then the keys are where they were. By their names: days can come and go. */
+  const [keyed, setKeyed] = useState<string | null>(null)
+  const [pointed, setPointed] = useState<string | null>(null)
+  const at = pointed ?? keyed
   const last = days.length - 1
   const looked = at === null ? -1 : days.indexOf(at)
   /** Over more than a year a day needs its year. */
@@ -136,16 +141,22 @@ export function Graph<K extends string>({ label, days, lines, table, asTable, he
     return places.reduce((best, one, i) => (Math.abs(one - to) < Math.abs((places[best] ?? 0) - to) ? i : best), 0)
   }
   const point = ({ currentTarget, clientX }: PointerEvent) => {
-    setAt(days[nearest(clientX, currentTarget.getBoundingClientRect())] ?? null)
+    setPointed(days[nearest(clientX, currentTarget.getBoundingClientRect())] ?? null)
+  }
+  const goTo = (day: string | null) => {
+    setPointed(null)
+    setKeyed(day)
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
     const now = looked < 0 ? last : looked
     const to = { ArrowLeft: now - 1, ArrowDown: now - 1, ArrowRight: now + 1, ArrowUp: now + 1, Home: 0, End: last }[event.key]
     const day = days[now]
-    if (event.key === 'Escape' && at !== null) setAt(null)
-    else if (event.key === 'Enter' && day !== undefined && lines[0] && off === undefined) onPick(day, lines[0].id)
-    else if (to !== undefined) setAt(days[Math.max(0, Math.min(last, to))] ?? null)
+    if (event.key === 'Escape' && at !== null) goTo(null)
+    else if (event.key === 'Enter' && day !== undefined && lines[0] && off === undefined) {
+      // A key that is held down opens them once, as at a button.
+      if (!event.repeat) onPick(day, lines[0].id)
+    } else if (to !== undefined) goTo(days[Math.max(0, Math.min(last, to))] ?? null)
     else return
     event.preventDefault()
   }
@@ -164,7 +175,7 @@ export function Graph<K extends string>({ label, days, lines, table, asTable, he
             ))}
           </svg>
           {/* A slider is what VoiceOver knows for "go along here, and hear what is there". */}
-          <div
+          <Plot
             className="graph-plot"
             role="slider"
             tabIndex={0}
@@ -179,15 +190,21 @@ export function Graph<K extends string>({ label, days, lines, table, asTable, he
             aria-valuetext={words(looked < 0 ? last : looked)}
             onKeyDown={onKeyDown}
             onFocus={({ currentTarget }) => {
-              if (currentTarget.matches(':focus-visible')) setAt((now) => now ?? days[last] ?? null)
+              if (currentTarget.matches(':focus-visible')) setKeyed((now) => now ?? days[last] ?? null)
             }}
-            onBlur={() => { setAt(null) }}
+            onBlur={() => { goTo(null) }}
             onPointerMove={point}
             onPointerDown={point}
-            onPointerLeave={() => { setAt(null) }}
+            onPointerLeave={() => { setPointed(null) }}
             onClick={({ currentTarget, clientX, clientY, detail }) => {
               // The second half of a double press. `data-again` lets it through.
               if (detail > 1 || off !== undefined) return
+              // VoiceOver presses without a pointer, and says no place: it means the day that it just said.
+              const said = days[looked < 0 ? last : looked]
+              if (detail === 0) {
+                if (said !== undefined && lines[0]) onPick(said, lines[0].id)
+                return
+              }
               const box = currentTarget.getBoundingClientRect()
               const i = nearest(clientX, box)
               const which = lines.find(({ id }) => id === bandAt(lines, i, (1 - (clientY - box.top) / box.height) * top))
@@ -215,7 +232,7 @@ export function Graph<K extends string>({ label, days, lines, table, asTable, he
                 </div>
               </>
             )}
-          </div>
+          </Plot>
           {lines.map(({ id, name, says: n }, i) => (
             <span key={id} className="graph-name" aria-hidden="true" style={{ left: `calc(${wide(end)} + 5px)`, bottom: Math.round((beside[i] ?? 0) + LOW - NAME / 2) }}>
               {n === null ? 'Not known:' : <strong>{number(n)}</strong>} <AnyWords>{name}</AnyWords>
@@ -238,6 +255,13 @@ export function Graph<K extends string>({ label, days, lines, table, asTable, he
       {notKnown}
     </div>
   )
+}
+
+/** Where the lines are. If the numbers go while somebody is at one of its days, the focus stays in the
+    part of the page that it stood in. */
+function Plot(props: ComponentProps<'div'>) {
+  const plot = useGoesToItsLine<HTMLDivElement>()
+  return <div ref={plot} {...props} />
 }
 
 /** The pieces of a line between days that aren't known, each day with its number. */

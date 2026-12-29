@@ -1,6 +1,4 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers } from './gallery.ts'
-import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 import { button, called, enter, expectGood, looks, open, others } from './planning.ts'
 
 // The two weeks that run now, beside the next two.
@@ -8,7 +6,7 @@ import { button, called, enter, expectGood, looks, open, others } from './planni
 for (const look of looks) {
   test(`${look.theme}, ${look.mode}, ${String(look.size.width)} wide: every state can be read, and fits`, async ({ page }) => {
     test.slow()
-    await expectGood(page, look, ['CycleNow', 'CycleNowLast', 'CycleNowEmpty', 'CycleNowComes'])
+    await expectGood(page, look, ['CycleNow', 'CycleNowFirst', 'CycleNowLast', 'CycleNowEmpty', 'CycleNowComes'])
   })
 }
 
@@ -50,7 +48,45 @@ test('it says how it is going, and every number opens its issues', async ({ page
   await enter(page, '5 begun: show the issues')
   await enter(page, '17 were in it at the start: show the issues')
   await enter(page, '3 came later: show the issues')
-  expect(await called(page)).toEqual(['onShow cycle 7 all now', 'onShow cycle 7 begun now', 'onShow cycle 7 all 2026-12-07', 'onShowIssues Came into this cycle later: TST-17, TST-35, TST-36'])
+  const calls = await called(page)
+  expect(calls.slice(0, 2)).toEqual(['onShow cycle 7 all now', 'onShow cycle 7 begun now'])
+  expect(calls[2]).toMatch(/^onShowIssues In this cycle at the start: (TST-\d+, ){16}TST-\d+$/)
+  expect(calls[3]).toBe('onShowIssues Came into this cycle later: TST-17, TST-35, TST-36')
+})
+
+test('on its first day no issue is counted twice', async ({ page }) => {
+  await open(page, 'CycleNowFirst')
+  await expect(now(page).locator('.cycle-sum p')).toHaveText('0 of 10 done')
+  await expect(now(page)).toContainText('Nothing was in it at the start, and 10 came later.')
+})
+
+test('a cycle that somebody empties says that nothing is in it any more', async ({ page }) => {
+  await open(page, 'CycleNow')
+  const sum = (issues: number) => ({ issues, points: issues, without: 0 })
+  await others(page, { flow: { begun_known_from: null, emptied: 0, points: [
+    { day: '2026-12-15', all: sum(3), begun: sum(0), done: sum(0) }, { day: '2026-12-16', all: sum(0), begun: sum(0), done: sum(0) },
+  ] } })
+  await expect(now(page)).toContainText('Nothing is in it any more.')
+  await open(page, 'CycleNowEmpty')
+  await expect(now(page)).toContainText('Nothing is in it yet.')
+})
+
+test('today is the day of the workspace, and not that of the Mac', async ({ page }) => {
+  await open(page, 'CycleNowLast')
+  // The Mac has flown to the other end of the world, where it is Thursday already.
+  await page.clock.setFixedTime(new Date(2026, 11, 17, 9))
+  await others(page, { usual: [9, 14] })
+  await expect(now(page)).toContainText('December 7 to 16, ends today')
+  await expect(page.locator('.graph-dates')).toContainText('Today')
+  await others(page, { today: '2026-12-15' })
+  await expect(now(page)).toContainText('December 7 to 16, 1 day left')
+  await expect(next(page)).toContainText('What isn’t done on Wednesday moves on')
+})
+
+test('what ends in many weeks says its date and not only a weekday', async ({ page }) => {
+  await open(page, 'CycleNow')
+  await others(page, { cycle: { ...later, id: 7, number: 7, starts_on: '2026-12-07', ends_on: '2027-01-31', state: 'running' } })
+  await expect(next(page)).toContainText('What isn’t done on January 31 moves on to it by itself.')
 })
 
 test('the graph has room until its last day, and its names stand in that room', async ({ page }) => {
@@ -114,6 +150,42 @@ test('what a cycle is stands behind the little i', async ({ page }) => {
   await expect(button(page, 'What a cycle is')).toBeFocused()
 })
 
+const later = { id: 8, team: 'TST', number: 8, name: null, note: '', starts_on: '2026-12-21', ends_on: '2027-01-03', state: 'next' }
+
+for (const [what, focus, change, to] of [
+  ['the graph, and the numbers go', (page: Page) => page.getByRole('slider'), { flow: null }, now],
+  ['"5 begun", and there is nothing begun', (page: Page) => button(page, '5 begun: show the issues'), { flow: null }, now],
+  ['"Look at cycle 8", and there is no next one', (page: Page) => page.getByRole('link', { name: 'Look at cycle 8' }), { next: null }, (page: Page) => page.getByRole('group', { name: 'About the cycles' })],
+  ['what is planned, and there is no next one', (page: Page) => button(page, '16 are planned: show the issues'), { next: null }, (page: Page) => page.getByRole('group', { name: 'About the cycles' })],
+  ['an issue, and the next cycle begins', (page: Page) => row(page, 'TST-14'), { cycle: { ...later, state: 'running' } }, (page: Page) => page.locator('main')],
+  ['a number beside it, and the next cycle begins', (page: Page) => button(page, '5 begun: show the issues'), { cycle: { ...later, state: 'running' } }, (page: Page) => page.locator('main')],
+] as const) {
+  test(`the focus never falls out of the page: on ${what}`, async ({ page }) => {
+    await open(page, 'CycleNow')
+    await focus(page).focus()
+    await others(page, change)
+    await expect(to(page)).toBeFocused()
+  })
+}
+
+test('in the smallest window the numbers stand above the list, in two halves', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, 'CycleNow')
+  await expect(now(page)).toHaveText('The old issues are here4 days left12 of 20 done, 5 begun')
+  await expect(next(page)).toHaveText('Next: cycle 8From December 2116 are planned. You usually finish 9 to 14.Look at cycle 8')
+  await expect(page.getByRole('slider')).toHaveCount(0)
+  const [left, right, list] = [await now(page).boundingBox(), await next(page).boundingBox(), await page.getByRole('grid').boundingBox()]
+  expect(left?.y).toBe(right?.y)
+  const edge = await next(page).evaluate((one) => { const { borderLeftWidth, borderLeftStyle, borderLeftColor } = getComputedStyle(one); return [borderLeftWidth, borderLeftStyle, borderLeftColor, getComputedStyle(one.closest('.issues-strip') ?? one).borderBottomColor] })
+  expect(edge.slice(0, 2)).toEqual(['1px', 'solid'])
+  expect(edge[2]).toBe(edge[3])
+  expect((left?.x ?? 0) + (left?.width ?? 0)).toBeLessThanOrEqual(right?.x ?? 0)
+  expect(list?.y).toBeGreaterThanOrEqual((left?.y ?? 0) + (left?.height ?? 0))
+  expect(list?.width).toBeGreaterThan(700)
+  await enter(page, '12 of 20 done: show the issues')
+  expect(await called(page)).toEqual(['onShow cycle 7 all now'])
+})
+
 test('numbers that change by themselves leave the focus where it is', async ({ page }) => {
   await open(page, 'CycleNow')
   await button(page, '16 are planned: show the issues').focus()
@@ -129,15 +201,3 @@ test('if the numbers go for a while, the focus stays beside them', async ({ page
   await expect(now(page)).toContainText('Counting…')
   await expect(now(page)).toBeFocused()
 })
-
-for (const font of ['atkinson', 'lexend']) {
-  test(`the table fits beside the list in the smallest window too: ${font}`, async ({ page }) => {
-    await page.setViewportSize({ width: 960, height: 640 })
-    await open(page, 'CycleNow', { font })
-    await button(page, 'Show as a table').click()
-    await expect(page.getByRole('rowheader')).toHaveText(['Today', 'Dec 15', 'Dec 14', 'Dec 13', 'Dec 12', 'Dec 11', 'Dec 10', 'Dec 9', 'Dec 8', 'Dec 7'])
-    await expectNothingCutOff(page)
-    await expectBigEnough(page, '.cycle-side')
-    await expectNoBarriers(page)
-  })
-}

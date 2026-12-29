@@ -5,10 +5,75 @@
   .cycle .issues-strip {
     flex-basis: 372px;
     position: relative;
+  }
+  .cycle-one {
+    display: contents;
+  }
+  .cycle-room {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
 
-    @container screen (max-width: 1000px) {
-      flex-basis: 292px;
+    > .issues {
+      flex: 1;
     }
+  }
+
+  /* No room beside the list: how it is going stands above it, in two halves. */
+  .cycle-room[data-above] {
+    .issues-beside {
+      flex-direction: column-reverse;
+    }
+    .issues-place {
+      min-height: 0;
+    }
+    .issues-strip {
+      flex: none;
+      max-height: 60%;
+      border-bottom: 1px solid var(--line);
+      border-left: 0;
+    }
+    .cycle-side {
+      flex-direction: row;
+      gap: 0;
+      padding: 0;
+
+      > section {
+        flex: 1;
+        min-width: 0;
+        padding: 12px 18px 13px;
+
+        & + section {
+          border-left: 1px solid var(--line);
+        }
+      }
+      h2 {
+        margin: 0;
+        font-size: 15px;
+      }
+      /* Far enough from the number above it that each can be pressed. */
+      .link {
+        display: inline-block;
+        margin-top: 4px;
+        font-size: 13px;
+      }
+    }
+  }
+  .cycle-short-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 3px;
+
+    .plan-quiet {
+      flex: none;
+    }
+  }
+  .cycle-short-bar {
+    display: flex;
+    margin-top: 9px;
   }
 
   /* Everything in the list is of these two weeks, so it doesn't say when something changed. That
@@ -49,9 +114,6 @@
     > section:first-child h2 {
       font-size: 19px;
     }
-    @container screen (max-width: 1000px) {
-      padding: 16px 16px 20px;
-    }
   }
   .cycle-next {
     padding-top: 20px;
@@ -83,11 +145,6 @@
   }
   .cycle .plan-quiet.cycle-says {
     font-size: 14px;
-
-    /* Its two numbers can stand below each other here, each with its place to press. */
-    @container screen (max-width: 1000px) {
-      line-height: 27px;
-    }
   }
 
   .usual {

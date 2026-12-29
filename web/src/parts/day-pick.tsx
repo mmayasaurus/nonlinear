@@ -100,15 +100,17 @@ type DayRangeProps = Common & {
   to: string | null
   /** It comes after each of the two. A beginning after the end takes the end away. */
   onChange: (range: { from: string | null; to: string | null }) => void
+  /** Which of the two is chosen first. Without it: the end, if there is a beginning. */
+  begin?: End
 }
 
 /** Two days that belong together: when something begins, and when it ends. It hangs on its
     button, and closes when the end is picked. */
-export function DayRange({ label, from, to, onChange, today, ...hung }: DayRangeProps) {
+export function DayRange({ label, from, to, onChange, today, begin, ...hung }: DayRangeProps) {
   return (
     <Popup side="right top" {...hung} label={label} width={300}>
       {(close) => (
-        <TwoDays from={known(from)} to={known(to)} today={today} onChange={onChange} onEnd={close} />
+        <TwoDays from={known(from)} to={known(to)} today={today} begin={begin} onChange={onChange} onEnd={close} />
       )}
     </Popup>
   )
@@ -116,12 +118,13 @@ export function DayRange({ label, from, to, onChange, today, ...hung }: DayRange
 
 interface TwoDaysProps extends Pick<DayRangeProps, 'from' | 'to' | 'onChange'> {
   today: string | undefined
+  begin: End | undefined
   onEnd: () => void
 }
 
 type End = 'from' | 'to'
 
-function TwoDays({ from, to, today: given, onChange, onEnd }: TwoDaysProps) {
+function TwoDays({ from, to, today: given, begin, onChange, onEnd }: TwoDaysProps) {
   const today = useToday(given)
   const region = useLocale().locale
   const order = orderIn(region)
@@ -130,7 +133,7 @@ function TwoDays({ from, to, today: given, onChange, onEnd }: TwoDaysProps) {
   const wrong = useId()
   const press = usePress()
   /** The one that is being chosen. */
-  const [end, setEnd] = useState<End>(from === null ? 'from' : 'to')
+  const [end, setEnd] = useState<End>(begin ?? (from === null ? 'from' : 'to'))
   const value = end === 'to' ? to : from
 
   const isLate = (day: string | null | undefined) => typeof day !== 'string' || from === null || day >= from

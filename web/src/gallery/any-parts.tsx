@@ -182,6 +182,7 @@ const settings = (line: ReactNode, more: { intro?: string; foot?: string } = {})
 const graph = (more: { name?: string; column?: string; what?: string; asTable?: boolean }) => (
   <Graph
     label="A graph"
+    today="2026-12-02"
     days={['2026-12-01', '2026-12-02']}
     lines={[{ id: 'all', name: more.name ?? 'in all', high: [3, 4], says: 4 }]}
     table={[{ id: 'all', name: more.column ?? 'in all', at: [3, 4] }]}

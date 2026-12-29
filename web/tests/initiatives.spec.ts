@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import type { Initiative } from '../src/screens/planning/made-of.ts'
+import type { Initiative, PlannedProject } from '../src/screens/planning/made-of.ts'
 import { button, called, enter, expectGood, looks, open, others } from './planning.ts'
 
 // The big goals, and the projects that lead there.
@@ -113,4 +113,38 @@ test('without an initiative it says what one is, and the way to look at it has n
   await expect(page.getByRole('radio')).toHaveCount(0)
   await enter(page, 'What an initiative is')
   await expect(page.getByRole('dialog', { name: 'What an initiative is' })).toContainText('A project can be part of two.')
+})
+
+test('a project that is finished holds nobody back any more', async ({ page }) => {
+  await open(page, 'Roadmap')
+  await expect(line(page, 'Phone app')).toContainText('Waits for Claims and status')
+  const projects = await page.evaluate(() => (window as unknown as { roadProjects: PlannedProject[] }).roadProjects)
+  await others(page, { projects: projects.map((one) => (one.project.id === 1 ? { ...one, project: { ...one.project, state: 'completed' } } : one)) })
+  await expect(line(page, 'Claims and status')).toContainText('Finished')
+  await expect(line(page, 'Phone app')).not.toContainText('Waits for')
+})
+
+test('who said it stands on the same line as what was said', async ({ page }) => {
+  await open(page, 'Roadmap')
+  const said = line(page, 'Look and feel').locator('.road-said')
+  const base = await said.evaluate((one) => [one.querySelector('.health')?.lastChild, one.querySelector('.plan-quiet')?.firstChild].map((words) => {
+    const range = document.createRange()
+    if (words) range.selectNodeContents(words)
+    const { bottom, height } = range.getBoundingClientRect()
+    return { bottom, height }
+  }))
+  // Both are of the same font, so a letter of 14 pixels ends less than a pixel lower than one of 13.
+  expect(Math.abs((base[0]?.bottom ?? 0) - (base[1]?.bottom ?? 0))).toBeLessThan(1)
+})
+
+test('in the smallest window the bars stay, and only what is most important stands beside them', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, 'Roadmap')
+  const top = line(page, 'The other tracker isn’t needed any more')
+  await expect(top.locator('.plan-bar')).toBeVisible()
+  await expect(top).toContainText('At risk')
+  await expect(top).not.toContainText('You, on Monday')
+  await expect(top).not.toContainText('1 finished')
+  await expect(line(page, 'Claims and status')).toContainText('Step 2 of 4')
+  await expect(line(page, 'Claims and status')).not.toContainText('Everything out of')
 })

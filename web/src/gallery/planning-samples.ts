@@ -1,5 +1,5 @@
 import { dayAt, later } from '../parts/days.ts'
-import type { Cycle, Facts, Flow, HealthSaid, Initiative, Milestone, Pace, PlannedProject, ProjectUpdate } from '../screens/planning/made-of.ts'
+import type { Came, Cycle, Facts, Flow, HealthSaid, Initiative, Milestone, Pace, PlannedProject, ProjectUpdate } from '../screens/planning/made-of.ts'
 import { madeUp } from './made-up.ts'
 import type { CrewView } from '../wire/CrewView.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
@@ -70,6 +70,9 @@ export const code = planned(project(4, 'Pull requests', 'done', { state: 'comple
 export const more = planned(project(5, 'Two of us', 'stuck'), 9, 0, 0)
 
 const issues = (...numbers: number[]) => numbers.map((n) => `TST-${String(n)}`)
+/** So many, one after the other. */
+const from = (count: number, first: number) => issues(...Array.from({ length: count }, (_, i) => first + i))
+export { from as issues }
 const facts: Facts = {
   from: at(-9), to: at(-3), done: issues(30, 31, 32), added: issues(41, 42), canceled: [], sent_back: issues(12), stuck: issues(21), waits_for_owner: [],
 }
@@ -86,7 +89,8 @@ const DAILY = [[17, 3, 1], [17, 4, 2], [17, 4, 4], [18, 4, 5], [18, 5, 6], [18, 
 export const cycleFlow: Flow = { points: DAILY.map((one, i) => point(i - 9, one)), begun_known_from: null, emptied: 0 }
 export const running: Cycle = { id: 7, team: 'TST', number: 7, name: 'The old issues are here', note: '', starts_on: dayFrom(-9), ends_on: dayFrom(4), state: 'running' }
 export const after: Cycle = { id: 8, team: 'TST', number: 8, name: null, note: '', starts_on: dayFrom(5), ends_on: dayFrom(18), state: 'next' }
-export const cameLater = issues(17, 35, 36)
+export const came: Came = { at_start: from(17, 60), later: issues(17, 35, 36), in_the_break: [] }
+export const firstDay: Flow = { points: [point(0, [10, 0, 0])], begun_known_from: null, emptied: 0 }
 
 const IN_IT = [21, 14, 15, 12, 6, 17, 35, 36]
 const done = madeUp.filter(({ status_kind }) => status_kind === 'done')

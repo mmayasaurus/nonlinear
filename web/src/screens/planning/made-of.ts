@@ -43,8 +43,9 @@ export interface Pace {
   late: string | null
 }
 
-/** Why no day can be said. The two numbers are issues in a week. */
-export type NoPace = 'nothing_left' | { too_short: { weeks: number } } | { more_comes_than_goes: { in_: number; out: number } }
+/** Why no day can be said. The core's plan has two rates for `more_comes_than_goes`. The page says
+    how many there were in those weeks, and opens those that were added, so it needs them by name. */
+export type NoPace = 'nothing_left' | { too_short: { weeks: number } } | { more_comes_than_goes: { weeks: number; added: string[]; done: string[] } }
 
 /** How sure a day is. `due_on` is always the last day of the time that is meant. */
 export type DueBy = 'day' | 'month' | 'quarter' | 'half' | 'year'
@@ -125,6 +126,13 @@ export interface Cycle {
   starts_on: string
   ends_on: string
   state: CycleState
+}
+
+/** What was in a cycle, by when it came. `in_the_break`: done in the break after it. */
+export interface Came {
+  at_start: string[]
+  later: string[]
+  in_the_break: string[]
 }
 
 export type InitiativeState = 'idea' | 'planned' | 'running' | 'done' | 'canceled'

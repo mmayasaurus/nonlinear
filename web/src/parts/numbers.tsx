@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { AnyWords } from './any-words.tsx'
 import { MayBeOff } from './button.tsx'
 import { useGoesToItsLine } from './to-its-line.ts'
@@ -41,8 +41,21 @@ interface OpensProps {
     at it. If its number changes by itself it still opens the same, so it can be pressed at once. If it goes, the focus stays in its line. */
 export function Opens({ label, onPress, off, children }: OpensProps) {
   const button = useGoesToItsLine<HTMLButtonElement>()
+  /** `again` lets a press through right after the number changed, and with it the second half of a
+      double press. That one opened the same issues already. */
+  const isSecond = useRef(false)
   return (
-    <MayBeOff ref={button} again className="opens" aria-label={label} off={off} onPress={onPress}>
+    <MayBeOff
+      ref={button}
+      again
+      className="opens"
+      aria-label={label}
+      off={off}
+      onPointerDownCapture={({ detail }) => { isSecond.current = detail > 1 }}
+      onPress={({ pointerType }) => {
+        if (pointerType !== 'mouse' || !isSecond.current) onPress()
+      }}
+    >
       <AnyWords>{children}</AnyWords>
     </MayBeOff>
   )

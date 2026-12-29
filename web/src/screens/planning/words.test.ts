@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import type { DueBy, HealthSaid, Milestone } from './made-of.ts'
-import { daysLeft, dueWords, ordinal, range, stepWords, howUsual, withHealth } from './words.ts'
+import type { DueBy, Facts, HealthSaid, Milestone } from './made-of.ts'
+import { counted, daysLeft, dueWords, ordinal, range, stepWords, howUsual, withHealth } from './words.ts'
 
 const today = '2026-12-16'
 
@@ -46,6 +46,9 @@ test('two days in the same month name it once', () => {
   expect(range('2026-12-07', '2026-12-20', today)).toBe('December 7 to 20')
   expect(range('2026-12-21', '2027-01-03', today)).toBe('December 21 to January 3')
   expect(range('2026-12-07', '2026-12-07', today)).toBe('December 7')
+  // If one of them says its year, the other does too.
+  expect(range('2027-06-01', '2028-02-01', today)).toBe('June 1, 2027 to February 1, 2028')
+  expect(range('2027-07-07', '2027-07-20', today)).toBe('July 7 to 20, 2027')
   expect([4, 1, 0, -2].map((n) => daysLeft(n))).toEqual(['4 days left', '1 day left', 'ends today', 'over'])
 })
 
@@ -72,4 +75,11 @@ test('what was said about projects is counted, and those of which nobody said an
   expect(withHealth([of('started', null), of('started', said('at_risk')), of('completed', said('on_track'))])).toBe('1 at risk, 1 finished, 1 without an update')
   expect(withHealth([of('started', said('off_track')), of('started', said('on_track')), of('started', said('on_track'))])).toBe('1 off track, 2 on track')
   expect(withHealth([])).toBe('')
+})
+
+test('done and added always stand in what was counted, and the others only if there is one', () => {
+  const none: Facts = { from: 0, to: 0, done: [], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: [] }
+  expect(counted(none).map(({ what }) => what)).toEqual(['done', 'added'])
+  expect(counted({ ...none, stuck: ['TST-1'], waits_for_owner: ['TST-2'] }).map(({ what }) => what)).toEqual(['done', 'added', 'stuck', 'waits for you'])
+  expect(counted({ ...none, waits_for_owner: ['TST-1', 'TST-2'] }).at(-1)).toEqual({ issues: ['TST-1', 'TST-2'], what: 'wait for you' })
 })

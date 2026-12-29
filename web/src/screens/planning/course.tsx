@@ -1,9 +1,8 @@
-import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
-import { dayAt } from '../../parts/days.ts'
 import { Graph } from '../../parts/graph.tsx'
+import { number } from '../../parts/number.ts'
 import { useGoesToItsLine } from '../../parts/to-its-line.ts'
-import { columns, lines, whenFinished } from './lines.ts'
+import { columns, lines, whenFinished, type Around } from './lines.ts'
 import type { Flow, NoPace, Pace, Which } from './made-of.ts'
 
 /** Shows the graph or its table. It stays the same button, so it keeps the focus. If the numbers go
@@ -15,6 +14,7 @@ export function TableButton({ asTable, onChange }: { asTable: boolean; onChange:
 
 interface CourseProps {
   label: string
+  today: string
   flow: Flow
   asTable: boolean
   height: number
@@ -24,11 +24,12 @@ interface CourseProps {
 }
 
 /** How many issues there were on each day, how many had begun, and how many were done. */
-export function Course({ label, flow, asTable, height, until, onPick, off }: CourseProps) {
+export function Course({ label, today, flow, asTable, height, until, onPick, off }: CourseProps) {
   return (
     <>
       <Graph
         label={label}
+        today={today}
         days={flow.points.map(({ day }) => day)}
         lines={lines(flow, 'issues')}
         table={columns(flow, 'issues')}
@@ -40,15 +41,14 @@ export function Course({ label, flow, asTable, height, until, onPick, off }: Cou
         off={off}
       />
       {flow.emptied > 0 && (
-        <p className="plan-quiet">{flow.emptied === 1 ? '1 issue was' : `${flow.emptied.toLocaleString('en-US')} issues were`} emptied from the trash and {flow.emptied === 1 ? 'isn’t' : 'aren’t'} counted here.</p>
+        <p className="plan-quiet">{flow.emptied === 1 ? '1 issue was' : `${number(flow.emptied)} issues were`} emptied from the trash and {flow.emptied === 1 ? 'isn’t' : 'aren’t'} counted here.</p>
       )}
     </>
   )
 }
 
 /** When it is finished if it goes on like this, or why nobody can say. */
-export function WhenFinished({ pace }: { pace: Pace | NoPace }) {
-  const today = useClock(dayAt)
-  const { before, day, after } = whenFinished(pace, today)
-  return <p className="course-says">{before}{day !== '' && <strong>{day}</strong>}{after}</p>
+export function WhenFinished({ pace, ...around }: Around & { pace: Pace | NoPace }) {
+  const { before, strong, after } = whenFinished(pace, around)
+  return <p className="course-says">{before}<strong>{strong}</strong>{after}</p>
 }

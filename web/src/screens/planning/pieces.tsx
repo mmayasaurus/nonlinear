@@ -9,6 +9,9 @@ import { healthName } from './words.ts'
 import '../usage/usage.css'
 import './planning.css'
 
+/** Narrower than this, in pixels, a page of planning has one column. The style sheets say it too. */
+export const SMALL = 1001
+
 /** Opens the issues behind a number. `day`: as it stood at the end of that day, and `null` is now. */
 export type OnShow = (of: Scope, which: Which, day: string | null) => void
 /** Opens a list with these issues. `title` says what they have in common. */
@@ -21,10 +24,10 @@ const shapes: Record<Health, ReactNode> = {
 }
 
 /** How it is going, as somebody said it. Its shape says it too, and never the color alone. */
-export function HealthWord({ health, large = false }: { health: Health; large?: boolean }) {
+export function HealthWord({ health, size = 14 }: { health: Health; size?: 14 | 15 | 17 }) {
   return (
-    <span className="health" data-health={health} data-large={large || undefined}>
-      <svg viewBox="0 0 12 12" width={large ? 15 : 12} height={large ? 15 : 12} fill="currentColor" aria-hidden="true">{shapes[health]}</svg>
+    <span className="health" data-health={health} data-size={size}>
+      <svg viewBox="0 0 12 12" width={size - 2} height={size - 2} fill="currentColor" aria-hidden="true">{shapes[health]}</svg>
       {healthName(health)}
     </span>
   )

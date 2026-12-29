@@ -1,16 +1,21 @@
-import { useState, type ComponentProps } from 'react'
-import { dayInWords, useClock } from '../../parts/ago.tsx'
+import { useState, type ComponentProps, type ReactNode } from 'react'
+import { dayInWords } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
-import { dayAt, daysTo } from '../../parts/days.ts'
+import { daysTo } from '../../parts/days.ts'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
-import { PageHead } from '../../parts/page-head.tsx'
+import { TextLink } from '../../parts/link.tsx'
+import { PageHead, type PageTab } from '../../parts/page-head.tsx'
+import { useGoesToItsLine } from '../../parts/to-its-line.ts'
 import { Issues } from '../issues/issues.tsx'
 import { Course, TableButton } from '../planning/course.tsx'
-import type { Cycle, Flow } from '../planning/made-of.ts'
-import { Counting, type OnShow, type OnShowIssues } from '../planning/pieces.tsx'
+import type { Came, Cycle, Flow } from '../planning/made-of.ts'
+import { Counting, Progress, SMALL, type OnShow, type OnShowIssues } from '../planning/pieces.tsx'
 import { between, daysLeft, howUsual, range } from '../planning/words.ts'
 import { Explained } from '../usage/explained.tsx'
+import { useNarrow } from '../usage/narrow.ts'
 import '../panes/panes.css'
 import './cycles.css'
 
@@ -19,8 +24,8 @@ export interface CycleNowProps {
   cycle: Cycle
   /** Day by day, from its first day until now. Nothing while the numbers come. */
   flow: Flow | null
-  /** The issues that came into it since it began: `added` of its `Facts`. */
-  added: string[]
+  /** Which issues were in it at the start, and which came later. Nothing while the numbers come. */
+  came: Came | null
   /** The one after it, and how many issues are planned for it. */
   next: { cycle: Cycle; planned: number } | null
   /** The least and the most that were done in one of the last three. `null`: not known yet. */
@@ -30,7 +35,9 @@ export interface CycleNowProps {
   nextHref?: string | undefined
   finishedHref?: string | undefined
   /** The list, as it stands everywhere else, with the issues of this cycle. */
-  issues: Omit<ComponentProps<typeof Issues>, 'beside' | 'off'>
+  issues: Omit<ComponentProps<typeof Issues>, 'beside' | 'off' | 'today'>
+  /** Like "2026-12-26": the day that it is for the whole workspace, and not that of the Mac. */
+  today: string
   onShow: OnShow
   onShowIssues: OnShowIssues
   off?: string | undefined
@@ -38,19 +45,30 @@ export interface CycleNowProps {
 
 /** The two weeks that run now: their issues, how it is going, and what comes after them. */
 export function CycleNow(props: CycleNowProps) {
-  const { cycle, next, nowHref, nextHref, finishedHref, issues, off } = props
-  const tabs = [
-    { id: 'now', name: `Cycle ${String(cycle.number)}, now`, href: nowHref },
-    ...(next && nextHref !== undefined ? [{ id: 'next', name: `Cycle ${String(next.cycle.number)}, next`, href: nextHref }] : []),
-    ...(finishedHref === undefined ? [] : [{ id: 'over', name: 'Finished', href: finishedHref }]),
-  ]
+  const { cycle, next, nowHref, nextHref, finishedHref } = props
+  return (
+    <CycleFrame
+      page="now"
+      tabs={[
+        { id: 'now', name: `Cycle ${String(cycle.number)}, now`, href: nowHref },
+        ...(next && nextHref !== undefined ? [{ id: 'next', name: `Cycle ${String(next.cycle.number)}, next`, href: nextHref }] : []),
+        ...(finishedHref === undefined ? [] : [{ id: 'over', name: 'Finished', href: finishedHref }]),
+      ]}
+    >
+      <Inside key={cycle.id} {...props} />
+    </CycleFrame>
+  )
+}
+
+/** What the running cycle, the next one and the finished ones have around them. */
+export function CycleFrame({ tabs, page, children }: { tabs: readonly PageTab[]; page: string; children: ReactNode }) {
   return (
     <div className="screen cycle">
       <div className="screen-inside">
         <PageHead
           label="Cycles"
           tabs={tabs}
-          page="now"
+          page={page}
           title={
             <>
               Cycles{' '}
@@ -60,88 +78,167 @@ export function CycleNow(props: CycleNowProps) {
             </>
           }
         />
-        <Issues key={cycle.id} {...issues} {...(off !== undefined && { off })} beside={<Beside {...props} />} />
+        {children}
       </div>
     </div>
   )
 }
 
-function Beside({ cycle, flow, added, next, usual, nextHref, onShow, onShowIssues, off }: CycleNowProps) {
+/** Around all that is about one cycle. When another one comes by itself, all of it goes, and then the
+    page has the focus and the keys rest. */
+export function OneCycle({ children }: { children: ReactNode }) {
+  const all = useGoesAway<HTMLDivElement>()
+  return <div ref={all} className="cycle-one">{children}</div>
+}
+
+function Inside(props: CycleNowProps) {
+  const { next, issues, today, off } = props
+  const [isNarrow, watch] = useNarrow(SMALL)
   return (
-    <div className="cycle-side">
-      <Now key={cycle.id} {...{ cycle, flow, added, onShow, onShowIssues, off }} />
-      {next && <Next {...{ cycle, next, usual, nextHref, onShow, off }} />}
-    </div>
+    <OneCycle>
+      <div ref={watch} className="cycle-room" data-above={isNarrow || undefined}>
+        <Issues
+          {...issues}
+          today={today}
+          {...(off !== undefined && { off })}
+          beside={
+            // Together they can be come back to, if one of them goes.
+            <div className="cycle-side" role="group" aria-label="About the cycles">
+              {isNarrow ? <NowInShort {...props} /> : <Now {...props} />}
+              {next && <Next {...props} next={next} isShort={isNarrow} />}
+            </div>
+          }
+        />
+      </div>
+    </OneCycle>
   )
 }
 
-function Now({ cycle, flow, added, onShow, onShowIssues, off }: Pick<CycleNowProps, 'cycle' | 'flow' | 'added' | 'onShow' | 'onShowIssues' | 'off'>) {
-  const today = useClock(dayAt)
-  const [asTable, setAsTable] = useState(false)
-  const { name, number, starts_on, ends_on } = cycle
+/** "12 of 20 done, 5 begun". Each number opens its issues. */
+function HowMany({ cycle, flow, onShow, off }: Pick<CycleNowProps, 'cycle' | 'flow' | 'onShow' | 'off'>) {
+  const last = flow?.points.at(-1)
+  if (!last) return null
   const of = { cycle: cycle.id }
-  const [first, last] = [flow?.points[0], flow?.points.at(-1)]
-  const begun = last?.begun?.issues ?? 0
+  const [done, all, begun] = [number(last.done.issues), number(last.all.issues), last.begun?.issues ?? 0]
+  return (
+    <p>
+      <span className="plan-whole"><Opens label={`${done} of ${all} done: show the issues`} off={off} onPress={() => { onShow(of, 'all', null) }}><strong>{done} of {all} done</strong></Opens>{begun > 0 && ','}</span>
+      {begun > 0 && <> <Opens label={`${number(begun)} begun: show the issues`} off={off} onPress={() => { onShow(of, 'begun', null) }}>{number(begun)} begun</Opens></>}
+    </p>
+  )
+}
+
+/** Whether there is something to count, and what it says instead. */
+function insteadOf(flow: Flow | null, off: string | undefined): ReactNode {
+  if (!flow) return <Counting off={off} />
+  if (flow.points.at(-1)?.all.issues) return null
+  const was = flow.points.some(({ all }) => all.issues > 0)
+  return <p className="cycle-says">{was ? 'Nothing is in it any more.' : 'Nothing is in it yet. Give an issue this cycle, and it shows here day by day.'}</p>
+}
+
+const nameOf = ({ name, number: n }: Cycle) => name ?? `Cycle ${String(n)}`
+
+function Now({ cycle, flow, came, today, onShow, onShowIssues, off }: CycleNowProps) {
+  const [asTable, setAsTable] = useState(false)
+  const { id, starts_on, ends_on } = cycle
+  const instead = insteadOf(flow, off)
   return (
     <section aria-label="How it is going">
       <p className="plan-quiet">{range(starts_on, ends_on, today)}, {daysLeft(daysTo(ends_on, today))}</p>
-      <h2><Words>{name ?? `Cycle ${String(number)}`}</Words></h2>
-      {!flow ? <Counting off={off} /> : !first || !last || last.all.issues === 0 ? (
-        <p className="cycle-says">Nothing is in it yet. Give an issue this cycle, and it shows here day by day.</p>
-      ) : (
+      <h2><Words>{nameOf(cycle)}</Words></h2>
+      {instead ?? (flow && (
         <>
           <div className="cycle-sum">
-            <p>
-              <span className="plan-whole"><Opens label={`${String(last.done.issues)} of ${String(last.all.issues)} done: show the issues`} off={off} onPress={() => { onShow(of, 'all', null) }}><strong>{last.done.issues} of {last.all.issues} done</strong></Opens>{begun > 0 && ','}</span>
-              {begun > 0 && <> <Opens label={`${String(begun)} begun: show the issues`} off={off} onPress={() => { onShow(of, 'begun', null) }}>{begun} begun</Opens></>}
-            </p>
+            <HowMany {...{ cycle, flow, onShow, off }} />
             <TableButton asTable={asTable} onChange={setAsTable} />
           </div>
-          <Course label="Issues of this cycle, day by day" flow={flow} asTable={asTable} height={168} until={ends_on} onPick={(day, which) => { onShow(of, which, day) }} off={off} />
-          <p className="cycle-says plan-quiet">
-            {first.all.issues === 0 ? 'Nothing was' : <Opens label={`${String(first.all.issues)} ${first.all.issues === 1 ? 'was' : 'were'} in it at the start: show the issues`} off={off} onPress={() => { onShow(of, 'all', first.day) }}>{first.all.issues} {first.all.issues === 1 ? 'was' : 'were'} in it</Opens>} {first.all.issues === 0 && 'in it '}at the start
-            {added.length > 0 && <>, and <span className="plan-whole"><Opens label={`${String(added.length)} came later: show the issues`} onPress={() => { onShowIssues(added, 'Came into this cycle later') }}>{added.length} came later</Opens>.</span></>}
-            {added.length === 0 && '.'}
-          </p>
+          <Course label="Issues of this cycle, day by day" today={today} flow={flow} asTable={asTable} height={168} until={ends_on} onPick={(day, which) => { onShow({ cycle: id }, which, day) }} off={off} />
+          {came && <WhenTheyCame came={came} onShowIssues={onShowIssues} />}
+        </>
+      ))}
+    </section>
+  )
+}
+
+/** The two are lists of their own, so no issue is in both. */
+function WhenTheyCame({ came: { at_start, later }, onShowIssues }: { came: Came; onShowIssues: OnShowIssues }) {
+  const were = `${number(at_start.length)} ${at_start.length === 1 ? 'was' : 'were'} in it`
+  return (
+    <p className="cycle-says plan-quiet">
+      {at_start.length === 0 ? 'Nothing was in it' : <Opens label={`${were} at the start: show the issues`} onPress={() => { onShowIssues(at_start, 'In this cycle at the start') }}>{were}</Opens>} at the start
+      {later.length === 0 ? '.' : <>, and <span className="plan-whole"><Opens label={`${number(later.length)} came later: show the issues`} onPress={() => { onShowIssues(later, 'Came into this cycle later') }}>{number(later.length)} came later</Opens>.</span></>}
+    </p>
+  )
+}
+
+/** Above the list, where there is no room beside it: a bar in the place of the graph. */
+function NowInShort({ cycle, flow, today, onShow, off }: CycleNowProps) {
+  const last = flow?.points.at(-1)
+  return (
+    <section aria-label="How it is going">
+      <div className="cycle-short-head">
+        <h2><Words>{nameOf(cycle)}</Words></h2>
+        <p className="plan-quiet">{daysLeft(daysTo(cycle.ends_on, today))}</p>
+      </div>
+      {insteadOf(flow, off) ?? (
+        <>
+          <HowMany {...{ cycle, flow, onShow, off }} />
+          {last && <div className="cycle-short-bar"><Progress done={last.done.issues} all={last.all.issues} /></div>}
         </>
       )}
     </section>
   )
 }
 
-function Next({ cycle, next: { cycle: next, planned }, usual, nextHref, onShow, off }: Pick<CycleNowProps, 'cycle' | 'usual' | 'nextHref' | 'onShow' | 'off'> & { next: NonNullable<CycleNowProps['next']> }) {
-  const today = useClock(dayAt)
+function Next({ cycle, next: { cycle: next, planned }, isShort, today, usual, nextHref, onShow, off }: Pick<CycleNowProps, 'cycle' | 'today' | 'usual' | 'nextHref' | 'onShow' | 'off'> & { next: NonNullable<CycleNowProps['next']>; isShort: boolean }) {
+  const it = useGoesToItsLine<HTMLElement>()
   const { before, strong, more } = howUsual(planned, usual)
-  const last = daysTo(cycle.ends_on, today) === 0 ? 'today' : `on ${dayInWords(cycle.ends_on, today, 'date').replace(/,.*/, '')}`
+  const words = <strong>{strong}{(isShort || more === '') && '.'}</strong>
+  const much = <span className="plan-whole">{planned === 0 ? words : <Opens label={`${strong}: show the issues`} off={off} onPress={() => { onShow({ cycle: next.id }, 'all', null) }}>{words}</Opens>}{!isShort && more !== '' && <strong>,</strong>}</span>
+  if (isShort) {
+    return (
+      <section ref={it} aria-label="The next cycle">
+        <div className="cycle-short-head">
+          <h2>Next: cycle {next.number}</h2>
+          <p className="plan-quiet">From {dayInWords(next.starts_on, today, 'plain')}</p>
+        </div>
+        <p>{much} {before}</p>
+        {nextHref !== undefined && <TextLink href={nextHref} look="words">Look at cycle {String(next.number)}</TextLink>}
+      </section>
+    )
+  }
   return (
-    <section aria-label="The next cycle" className="cycle-next">
+    <section ref={it} aria-label="The next cycle" className="cycle-next">
       <p className="plan-quiet">{range(next.starts_on, next.ends_on, today)}</p>
       <h2>Next: cycle {next.number}</h2>
       <p className="cycle-says">
-        {before}{' '}
-        <span className="plan-whole">
-          {planned === 0 ? <strong>{strong}</strong> : <Opens label={`${strong}: show the issues`} off={off} onPress={() => { onShow({ cycle: next.id }, 'all', null) }}><strong>{strong}</strong></Opens>}
-          <strong>{more === '' ? '.' : ','}</strong>
-        </span>
+        {before} {much}
         {more !== '' && <strong> {more}.</strong>}
       </p>
       {usual !== null && <Usual planned={planned} usual={usual} />}
-      <p className="cycle-says plan-quiet">What isn’t done {last} moves on to it by itself.</p>
+      <p className="cycle-says plan-quiet">What isn’t done {whenItEnds(cycle, today)} moves on to it by itself.</p>
       {nextHref !== undefined && <Button href={nextHref}>Look at cycle {next.number}</Button>}
     </section>
   )
 }
 
+/** "today", "on Sunday", and from a week on "on February 14" */
+export function whenItEnds({ ends_on }: Pick<Cycle, 'ends_on'>, today: string): string {
+  const days = daysTo(ends_on, today)
+  if (days === 0) return 'today'
+  return `on ${days > 0 && days < 7 ? dayInWords(ends_on, today, 'date').replace(/,.*/, '') : dayInWords(ends_on, today, 'plain')}`
+}
+
 /** What is planned, against what was really finished in the last three. The words above say it too. */
-function Usual({ planned, usual }: { planned: number; usual: readonly [number, number] }) {
+export function Usual({ planned, usual }: { planned: number; usual: readonly [number, number] }) {
   const [low, high] = usual
   const most = Math.max(planned, high, 1) * 1.25
   const at = (n: number) => `${String((n / most) * 100)}%`
   /** Its words never go over the edge. */
   const inside = (n: number) => `clamp(46px, ${at(n)}, calc(100% - 46px))`
   return (
-    <div className="usual" role="img" aria-label={`${String(planned)} planned. Usually ${between(usual)} are finished.`}>
-      <span className="usual-planned" style={{ left: inside(planned) }}>{planned} planned</span>
+    <div className="usual" role="img" aria-label={`${number(planned)} planned. Usually ${between(usual)} are finished.`}>
+      <span className="usual-planned" style={{ left: inside(planned) }}>{number(planned)} planned</span>
       <span className="usual-track" />
       <span className="usual-range" style={{ left: at(low), width: `max(8px, ${at(high - low)})` }} />
       <span className="usual-mark" style={{ left: at(planned) }} />

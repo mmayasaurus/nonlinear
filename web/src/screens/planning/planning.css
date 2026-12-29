@@ -30,15 +30,21 @@
 
   .health {
     display: inline-flex;
-    align-items: center;
     gap: 7px;
     font-weight: 700;
     white-space: nowrap;
 
+    align-items: baseline;
+
+    /* What stands beside it goes by the line of the words, and not by the mark. */
     svg {
       flex: none;
+      align-self: center;
     }
-    &[data-large] {
+    &[data-size='15'] {
+      font-size: 15px;
+    }
+    &[data-size='17'] {
       gap: 9px;
       font-size: 17px;
     }

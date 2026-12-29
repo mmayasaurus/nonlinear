@@ -157,6 +157,26 @@
     .opens strong {
       color: var(--acc);
     }
+    /* On the ground that it has under the pointer, the accent is too faint. */
+    .opens[data-hovered] strong {
+      color: var(--ink);
+    }
+  }
+
+  /* In a small window it is one line. */
+  .update-short {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    padding: 5px 8px 5px 14px;
+    border-radius: 9px;
+    background: var(--well);
+    --ko: var(--well);
+
+    .button {
+      margin-left: auto;
+    }
   }
 
   /* ---------- What is set ---------- */
@@ -223,14 +243,22 @@
     .overview {
       flex-direction: column;
       gap: 24px;
+      padding-top: 4px;
 
       > * {
         flex: none;
         width: 100%;
       }
     }
-    .step > .plan-bar {
-      flex-basis: 110px;
+    .overview-main {
+      gap: 14px;
+    }
+    .overview-goal {
+      font-size: 15px;
+    }
+    .step {
+      min-height: 45px;
+      padding: 2px 0;
     }
   }
 }
