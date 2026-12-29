@@ -5897,7 +5897,7 @@ test('many slow questions at once leave a connection for what somebody types, an
   server.byHand.add('look_at_folder').add('github')
   for (const folder of folders) store.watch(op(folder), { parts: ['backups'] })
   const called = Array.from({ length: 5 }, () => outcome(store.call({ window: 'github' })))
-  // The browser has six connections for all windows together, and each window needs one for its news.
+  // A window has six connections, and one of them is for its news.
   await until('the first ones', () => server.held.length === 3)
   await settled()
   expect(server.held.map(({ name }) => name).sort()).toEqual(['github', 'github', 'look_at_folder'])

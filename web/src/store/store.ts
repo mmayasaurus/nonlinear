@@ -256,8 +256,8 @@ export class Store {
   readonly #asked = new Map<string, Asked>()
   #asks = 0
   /** The turns of what the server asks others for: what screens watch, and what somebody asks
-      once. WebKit has six connections to one address for all windows together, and each window
-      needs one for its news and one for what is typed. */
+      once. A window has six connections to the server (see `incognito` in the app's windows.rs).
+      One is for its news, and what is typed and loaded needs the rest. */
   readonly #watched = new Turns(1)
   readonly #called = new Turns(2)
   /** Drafts that are being typed right now. */
