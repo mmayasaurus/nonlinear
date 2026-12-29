@@ -472,6 +472,9 @@ test('what hangs on a line closes when that line goes out of sight, and the keys
   await rests(page, 'LIN-61')
   await page.keyboard.press('Escape')
   await until(page, () => expect(pop(page)).toHaveCount(0, { timeout: 100 }))
+  // The menu gives the keyboard back with the next picture, and here the clock of the page stands
+  // still in between. Whoever goes on before that can lose the next line to this one.
+  await comes(page, 'LIN-61')
 
   // An agent moves it below everything else in its list. It has the focus there, in sight.
   await open('LIN-2')
