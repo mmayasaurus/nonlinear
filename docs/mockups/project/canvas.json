@@ -9288,9 +9288,107 @@
    "page": "later",
    "expand": "fill"
   },
+  "PhonesPrefs.dc.html": {
+   "x": 0,
+   "y": 158660,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences: Phones, with four levels and folded More options",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesPrefsMore.dc.html": {
+   "x": 1520,
+   "y": 158660,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences: Phones, with More options open",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesOnlineMismatch.dc.html": {
+   "x": 3040,
+   "y": 158660,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences: Phones, files online aren\u2019t ours",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesPrefsSmall.dc.html": {
+   "x": 4560,
+   "y": 158660,
+   "w": 960,
+   "h": 640,
+   "title": "Preferences: Phones, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesPrefsDark.dc.html": {
+   "x": 5600,
+   "y": 158660,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences: Phones, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ProjectBell.dc.html": {
+   "x": 0,
+   "y": 159790,
+   "w": 1440,
+   "h": 900,
+   "title": "One project: how much you hear of it",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FileDamaged.dc.html": {
+   "x": 1520,
+   "y": 159790,
+   "w": 1440,
+   "h": 900,
+   "title": "A damaged file: what is known and three choices",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FileDamagedDark.dc.html": {
+   "x": 3040,
+   "y": 159790,
+   "w": 1440,
+   "h": 900,
+   "title": "A damaged file, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "AccountProfiles.dc.html": {
+   "x": 4560,
+   "y": 159790,
+   "w": 1440,
+   "h": 900,
+   "title": "AI account settings: Also my Anthropic profiles on this Mac",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountGeminiOut.dc.html": {
+   "x": 6080,
+   "y": 159790,
+   "w": 1440,
+   "h": 900,
+   "title": "Gemini when it isn\u2019t signed in: gray line and what to press",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "CanvasAll.dc.html": {
    "x": 0,
-   "y": 158890,
+   "y": 161150,
    "w": 1440,
    "h": 900,
    "title": "All canvases of a project",
@@ -9300,7 +9398,7 @@
   },
   "CanvasEmpty.dc.html": {
    "x": 1520,
-   "y": 158890,
+   "y": 161150,
    "w": 1440,
    "h": 900,
    "title": "An empty canvas, and how one begins",
@@ -9310,7 +9408,7 @@
   },
   "CanvasSketch.dc.html": {
    "x": 3040,
-   "y": 158890,
+   "y": 161150,
    "w": 1440,
    "h": 900,
    "title": "A sketch by hand, and the screen made from it",
@@ -9320,7 +9418,7 @@
   },
   "CanvasMark.dc.html": {
    "x": 0,
-   "y": 160020,
+   "y": 162280,
    "w": 1440,
    "h": 900,
    "title": "Marking a spot, an area and a part, and writing the note",
@@ -9330,7 +9428,7 @@
   },
   "CanvasThread.dc.html": {
    "x": 1520,
-   "y": 160020,
+   "y": 162280,
    "w": 1440,
    "h": 900,
    "title": "The answer to a note, while the screen changes",
@@ -9340,7 +9438,7 @@
   },
   "CanvasMarkDark.dc.html": {
    "x": 3040,
-   "y": 160020,
+   "y": 162280,
    "w": 1440,
    "h": 900,
    "title": "Marking, dark",
@@ -9349,7 +9447,7 @@
   },
   "CanvasWait.dc.html": {
    "x": 4560,
-   "y": 160020,
+   "y": 162280,
    "w": 960,
    "h": 640,
    "title": "An agent waits for the next note, smallest window",
@@ -9359,7 +9457,7 @@
   },
   "CanvasTalk.dc.html": {
    "x": 0,
-   "y": 161150,
+   "y": 163410,
    "w": 1440,
    "h": 900,
    "title": "Talking beside the canvas, with the agent\u2019s work",
@@ -9369,7 +9467,7 @@
   },
   "CanvasTwo.dc.html": {
    "x": 1520,
-   "y": 161150,
+   "y": 163410,
    "w": 1440,
    "h": 900,
    "title": "Two agents at once",
@@ -9379,7 +9477,7 @@
   },
   "CanvasTalkSmall.dc.html": {
    "x": 3040,
-   "y": 161150,
+   "y": 163410,
    "w": 960,
    "h": 640,
    "title": "Talking beside the canvas, smallest window",
@@ -9389,7 +9487,7 @@
   },
   "CanvasVersions.dc.html": {
    "x": 0,
-   "y": 162280,
+   "y": 164540,
    "w": 1440,
    "h": 900,
    "title": "Several versions, and picking one",
@@ -9399,7 +9497,7 @@
   },
   "CanvasChanged.dc.html": {
    "x": 1520,
-   "y": 162280,
+   "y": 164540,
    "w": 1440,
    "h": 900,
    "title": "What changed between two versions",
@@ -9409,7 +9507,7 @@
   },
   "CanvasIssues.dc.html": {
    "x": 3040,
-   "y": 162280,
+   "y": 164540,
    "w": 1440,
    "h": 900,
    "title": "Turn into issues",
@@ -9419,7 +9517,7 @@
   },
   "CanvasTry.dc.html": {
    "x": 4560,
-   "y": 162280,
+   "y": 164540,
    "w": 1440,
    "h": 900,
    "title": "Try it, in a window of its own",
@@ -9429,7 +9527,7 @@
   },
   "CanvasVersionsDark.dc.html": {
    "x": 6080,
-   "y": 162280,
+   "y": 164540,
    "w": 1440,
    "h": 900,
    "title": "Several versions, dark",
@@ -9438,7 +9536,7 @@
   },
   "CanvasGuess.dc.html": {
    "x": 0,
-   "y": 163410,
+   "y": 165670,
    "w": 1440,
    "h": 900,
    "title": "A note that isn\u2019t sure of its place",
@@ -9448,7 +9546,7 @@
   },
   "CanvasLost.dc.html": {
    "x": 1520,
-   "y": 163410,
+   "y": 165670,
    "w": 1440,
    "h": 900,
    "title": "A note that lost its place",
@@ -9458,7 +9556,7 @@
   },
   "CanvasPlace.dc.html": {
    "x": 3040,
-   "y": 163410,
+   "y": 165670,
    "w": 960,
    "h": 640,
    "title": "Putting a note elsewhere, smallest window",
@@ -9468,7 +9566,7 @@
   },
   "CanvasList.dc.html": {
    "x": 0,
-   "y": 164540,
+   "y": 166800,
    "w": 1440,
    "h": 900,
    "title": "The list of all things, for the keyboard and VoiceOver",
@@ -9478,7 +9576,7 @@
   },
   "CanvasIssue.dc.html": {
    "x": 1520,
-   "y": 164540,
+   "y": 166800,
    "w": 1440,
    "h": 900,
    "title": "A canvas on the page of an issue",
@@ -9488,7 +9586,7 @@
   },
   "CanvasListSmall.dc.html": {
    "x": 3040,
-   "y": 164540,
+   "y": 166800,
    "w": 960,
    "h": 640,
    "title": "The list of all things, smallest window",
@@ -9498,7 +9596,7 @@
   },
   "CanvasNoAnswer.dc.html": {
    "x": 0,
-   "y": 165670,
+   "y": 167930,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer",
@@ -9508,7 +9606,7 @@
   },
   "CanvasNoAnswerDark.dc.html": {
    "x": 1520,
-   "y": 165670,
+   "y": 167930,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer, dark",
@@ -9517,7 +9615,7 @@
   },
   "CanvasNoAnswerClose.dc.html": {
    "x": 3040,
-   "y": 165670,
+   "y": 167930,
    "w": 960,
    "h": 640,
    "title": "Closing the window before it is saved, smallest window",
@@ -9527,7 +9625,7 @@
   },
   "Code.dc.html": {
    "x": 0,
-   "y": 167030,
+   "y": 169290,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, live while an agent works",
@@ -9537,7 +9635,7 @@
   },
   "CodeBeside.dc.html": {
    "x": 1520,
-   "y": 167030,
+   "y": 169290,
    "w": 1440,
    "h": 900,
    "title": "One changed file: old and new beside each other",
@@ -9547,7 +9645,7 @@
   },
   "CodeBelow.dc.html": {
    "x": 3040,
-   "y": 167030,
+   "y": 169290,
    "w": 1440,
    "h": 900,
    "title": "One changed file: one below the other",
@@ -9557,7 +9655,7 @@
   },
   "CodeDark.dc.html": {
    "x": 4560,
-   "y": 167030,
+   "y": 169290,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, dark",
@@ -9566,7 +9664,7 @@
   },
   "CodeSmall.dc.html": {
    "x": 6080,
-   "y": 167030,
+   "y": 169290,
    "w": 960,
    "h": 640,
    "title": "The code of an issue, smallest window",
@@ -9576,7 +9674,7 @@
   },
   "CodeNote.dc.html": {
    "x": 0,
-   "y": 168160,
+   "y": 170420,
    "w": 1440,
    "h": 900,
    "title": "Marking lines and writing a note",
@@ -9586,7 +9684,7 @@
   },
   "CodeNotes.dc.html": {
    "x": 1520,
-   "y": 168160,
+   "y": 170420,
    "w": 1440,
    "h": 900,
    "title": "The agent\u2019s answer, right at the lines",
@@ -9596,7 +9694,7 @@
   },
   "CodeAgents.dc.html": {
    "x": 3040,
-   "y": 168160,
+   "y": 170420,
    "w": 1440,
    "h": 900,
    "title": "Several agents at work, beside each other",
@@ -9606,7 +9704,7 @@
   },
   "CodeChat.dc.html": {
    "x": 4560,
-   "y": 168160,
+   "y": 170420,
    "w": 1440,
    "h": 900,
    "title": "A chat beside the code, with the agent\u2019s issues and pull requests",
@@ -9616,7 +9714,7 @@
   },
   "CodeEdit.dc.html": {
    "x": 0,
-   "y": 169290,
+   "y": 171550,
    "w": 1440,
    "h": 900,
    "title": "Writing by hand, while an agent writes in the same file",
@@ -9626,7 +9724,7 @@
   },
   "CodeBoth.dc.html": {
    "x": 1520,
-   "y": 169290,
+   "y": 171550,
    "w": 1440,
    "h": 900,
    "title": "You both changed the same lines",
@@ -9636,7 +9734,7 @@
   },
   "CodeGone.dc.html": {
    "x": 3040,
-   "y": 169290,
+   "y": 171550,
    "w": 1440,
    "h": 900,
    "title": "An agent\u2019s write took your lines out",
@@ -9646,7 +9744,7 @@
   },
   "CodeFind.dc.html": {
    "x": 0,
-   "y": 170420,
+   "y": 172680,
    "w": 1440,
    "h": 900,
    "title": "Finding a file or a word",
@@ -9656,7 +9754,7 @@
   },
   "CodeError.dc.html": {
    "x": 1520,
-   "y": 170420,
+   "y": 172680,
    "w": 1440,
    "h": 900,
    "title": "An error, with its explanation",
@@ -9666,7 +9764,7 @@
   },
   "CodeTerminal.dc.html": {
    "x": 0,
-   "y": 171550,
+   "y": 173810,
    "w": 1440,
    "h": 900,
    "title": "The terminal below",
@@ -9676,7 +9774,7 @@
   },
   "CodeApp.dc.html": {
    "x": 1520,
-   "y": 171550,
+   "y": 173810,
    "w": 1440,
    "h": 900,
    "title": "The running app beside the code",
@@ -9686,7 +9784,7 @@
   },
   "CodeTests.dc.html": {
    "x": 3040,
-   "y": 171550,
+   "y": 173810,
    "w": 1440,
    "h": 900,
    "title": "Tests that ran, in plain words",
@@ -9696,7 +9794,7 @@
   },
   "ShowMe.dc.html": {
    "x": 0,
-   "y": 172680,
+   "y": 174940,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed: in words and pictures",
@@ -9706,7 +9804,7 @@
   },
   "ShowMeDark.dc.html": {
    "x": 1520,
-   "y": 172680,
+   "y": 174940,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed, dark",
@@ -9715,7 +9813,7 @@
   },
   "ShowMeSmall.dc.html": {
    "x": 3040,
-   "y": 172680,
+   "y": 174940,
    "w": 960,
    "h": 640,
    "title": "Show me what changed, smallest window",
@@ -9725,7 +9823,7 @@
   },
   "AskLook.dc.html": {
    "x": 0,
-   "y": 173810,
+   "y": 176070,
    "w": 1440,
    "h": 900,
    "title": "Before a command that only reads",
@@ -9735,7 +9833,7 @@
   },
   "AskSend.dc.html": {
    "x": 1520,
-   "y": 173810,
+   "y": 176070,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out",
@@ -9745,7 +9843,7 @@
   },
   "AskUnknown.dc.html": {
    "x": 3040,
-   "y": 173810,
+   "y": 176070,
    "w": 1440,
    "h": 900,
    "title": "Before a command that Nonlinear can\u2019t explain",
@@ -9755,7 +9853,7 @@
   },
   "AskChanged.dc.html": {
    "x": 4560,
-   "y": 173810,
+   "y": 176070,
    "w": 1440,
    "h": 900,
    "title": "A command that isn\u2019t what it was",
@@ -9765,7 +9863,7 @@
   },
   "AskSendDark.dc.html": {
    "x": 6080,
-   "y": 173810,
+   "y": 176070,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out, dark",
@@ -9774,7 +9872,7 @@
   },
   "AskSendSmall.dc.html": {
    "x": 7600,
-   "y": 173810,
+   "y": 176070,
    "w": 960,
    "h": 640,
    "title": "The part that sends is ticked, smallest window",
@@ -9784,7 +9882,7 @@
   },
   "CodeMain.dc.html": {
    "x": 0,
-   "y": 174940,
+   "y": 177200,
    "w": 1440,
    "h": 900,
    "title": "The main copy, which can only be read",
@@ -9794,7 +9892,7 @@
   },
   "CodeReview.dc.html": {
    "x": 1520,
-   "y": 174940,
+   "y": 177200,
    "w": 1440,
    "h": 900,
    "title": "Reviewing a pull request, with the talks from GitHub",
@@ -9804,7 +9902,7 @@
   },
   "CodeReviewSend.dc.html": {
    "x": 3040,
-   "y": 174940,
+   "y": 177200,
    "w": 1440,
    "h": 900,
    "title": "Before a review is sent",
@@ -10302,9 +10400,116 @@
    "title": "One room, dark",
    "page": "phone"
   },
-  "PhoneCode.dc.html": {
+  "PhoneLooking.dc.html": {
    "x": 0,
    "y": 14864,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: looking for your Mac",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneUnknown.dc.html": {
+   "x": 470,
+   "y": 14864,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: your Mac doesn\u2019t know this phone",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneCameraRefused.dc.html": {
+   "x": 940,
+   "y": 14864,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: camera refused while pairing",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneDoItAgain.dc.html": {
+   "x": 1410,
+   "y": 14864,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: do it again after taking back",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneAllDone.dc.html": {
+   "x": 1880,
+   "y": 14864,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: after the last thing of Go through all",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneMacFile.dc.html": {
+   "x": 2350,
+   "y": 14864,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: a file only on the Mac, and text cut at 4 KB",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneNightHours.dc.html": {
+   "x": 0,
+   "y": 15994,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: changing the hours of the night, and answer wait",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneCheckNote.dc.html": {
+   "x": 470,
+   "y": 15994,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: editable line above Accept",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneLookingSmall.dc.html": {
+   "x": 940,
+   "y": 15994,
+   "w": 320,
+   "h": 568,
+   "title": "Phone: looking for your Mac, smallest phone",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneNightHoursSmall.dc.html": {
+   "x": 1340,
+   "y": 15994,
+   "w": 320,
+   "h": 568,
+   "title": "Phone: changing the hours of the night, smallest phone",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneCheckNoteSmall.dc.html": {
+   "x": 1740,
+   "y": 15994,
+   "w": 320,
+   "h": 568,
+   "title": "Phone: editable line above Accept, smallest phone",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneCheckNoteDark.dc.html": {
+   "x": 2140,
+   "y": 15994,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: editable line above Accept, dark",
+   "page": "phone"
+  },
+  "PhoneCode.dc.html": {
+   "x": 0,
+   "y": 17124,
    "w": 390,
    "h": 844,
    "title": "Phone: what changed, in words",
@@ -10313,7 +10518,7 @@
   },
   "PhoneFile.dc.html": {
    "x": 470,
-   "y": 14864,
+   "y": 17124,
    "w": 390,
    "h": 844,
    "title": "Phone: one changed file, with a note",
@@ -10322,7 +10527,7 @@
   },
   "PhoneNote.dc.html": {
    "x": 940,
-   "y": 14864,
+   "y": 17124,
    "w": 390,
    "h": 844,
    "title": "Phone: writing a note on lines",
@@ -10331,7 +10536,7 @@
   },
   "PhoneCodeOff.dc.html": {
    "x": 1410,
-   "y": 14864,
+   "y": 17124,
    "w": 390,
    "h": 844,
    "title": "Phone: the code stays on the Mac",
@@ -10340,7 +10545,7 @@
   },
   "PhoneCodeDark.dc.html": {
    "x": 1880,
-   "y": 14864,
+   "y": 17124,
    "w": 390,
    "h": 844,
    "title": "Phone: what changed, dark",
@@ -11290,6 +11495,16 @@
   "DocsFolderStates.dc.html",
   "DocsListSmall.dc.html",
   "DocsFileBothDark.dc.html",
+  "PhonesPrefs.dc.html",
+  "PhonesPrefsMore.dc.html",
+  "PhonesOnlineMismatch.dc.html",
+  "PhonesPrefsSmall.dc.html",
+  "PhonesPrefsDark.dc.html",
+  "ProjectBell.dc.html",
+  "FileDamaged.dc.html",
+  "FileDamagedDark.dc.html",
+  "AccountProfiles.dc.html",
+  "AccountGeminiOut.dc.html",
   "CanvasAll.dc.html",
   "CanvasEmpty.dc.html",
   "CanvasSketch.dc.html",
@@ -11397,6 +11612,18 @@
   "PhoneRoomAt.dc.html",
   "PhoneRoomsDark.dc.html",
   "PhoneRoomOneDark.dc.html",
+  "PhoneLooking.dc.html",
+  "PhoneUnknown.dc.html",
+  "PhoneCameraRefused.dc.html",
+  "PhoneDoItAgain.dc.html",
+  "PhoneAllDone.dc.html",
+  "PhoneMacFile.dc.html",
+  "PhoneNightHours.dc.html",
+  "PhoneCheckNote.dc.html",
+  "PhoneLookingSmall.dc.html",
+  "PhoneNightHoursSmall.dc.html",
+  "PhoneCheckNoteSmall.dc.html",
+  "PhoneCheckNoteDark.dc.html",
   "PhoneCode.dc.html",
   "PhoneFile.dc.html",
   "PhoneNote.dc.html",
