@@ -120,3 +120,64 @@ test('⌘Z without an Undo message waits for the last change even on a page with
     vi.unstubAllGlobals()
   }
 })
+
+/** A window with a history that says nothing of an undo yet, as in the moment after it. */
+async function withHistory(events: readonly number[]) {
+  const server = new Listed([])
+  const store = new Store(server, { first: 5, longest: 10 })
+  server.answers['history'] = () => events.map((event) => ({ event, by: 'owner', issue: 'TST-1', what: 'issue.priority', can_undo: true, together: 0, step: null }))
+  let undoing: Undoing | undefined
+  function Screen() {
+    undoing = useUndoing()
+    const { last, none } = useLastChange()
+    return last ? String(last.event) : none
+  }
+  const draw = () => renderToStaticMarkup(
+    <StoreProvider store={store} starting={() => null}><UndoingProvider><Screen /></UndoingProvider></StoreProvider>,
+  )
+  store.start()
+  await vi.waitFor(() => { expect(store.standing().is).toBe('here') })
+  store.watch(history, { anyIssue: true })
+  await vi.waitFor(() => { expect(store.answered(history).answer).toBeDefined() })
+  draw()
+  if (!undoing) throw new Error('The screen did not open.')
+  return { server, store, undoing, draw }
+}
+
+test('an undo that waits for Nonlinear and is let go took nothing back, so ⌘Z is about that change again', async () => {
+  const { server, store, undoing, draw } = await withHistory([22, 21])
+  try {
+    undoing.noted([21], ['TST-1'])
+    undoing.noted([22], ['TST-1'])
+    server.byHand.add('undo')
+    expect(undoing.undoLast()).toBe(true)
+    await vi.waitFor(() => { expect(server.held).toHaveLength(1) })
+    expect(draw()).toBe('21')
+    server.goAway()
+    await vi.waitFor(() => { expect(store.unsaved()[0]?.canDrop).toBe(true) })
+    store.unsaved()[0]?.drop()
+    await vi.waitFor(() => { expect(draw()).toBe('22') })
+  } finally {
+    store.close()
+  }
+})
+
+test('“Do it again” while Nonlinear is away changes nothing, also not what ⌘Z is about', async () => {
+  const { server, store, undoing, draw } = await withHistory([32, 31])
+  try {
+    const undo = vi.fn(() => ({ events: [33], message: 'It is as before.', needs_account: [] }))
+    server.answers['undo'] = undo
+    expect(draw()).toBe('32')
+    undoing.undo(32)
+    const again = () => vi.mocked(toast).mock.calls.map(([one]) => one).findLast(({ text }) => text === 'It is as before.')?.action
+    await vi.waitFor(() => { expect(again()?.name).toBe('Do it again') })
+    server.goAway()
+    await vi.waitFor(() => { expect(store.notNow()).toBeDefined() })
+    again()?.onPress()
+    expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'It wasn’t taken back.', note: words.notWhileAway }))
+    expect(undo).toHaveBeenCalledTimes(1)
+    expect(draw()).toBe('31')
+  } finally {
+    store.close()
+  }
+})

@@ -124,6 +124,11 @@ const forget = (which: (one: Mine) => boolean) => {
   mine = mine.filter((one) => !which(one))
   tellAll()
 }
+/** The change is there still: ⌘Z is about it again, in its old place. */
+const putBack = (one: Mine) => {
+  mine = [...mine, one].sort((some, other) => some.at - other.at).slice(-MOST)
+  tellAll()
+}
 function setTaken(event: number, data: number, isTaken: boolean) {
   takenBack = [...takenBack.filter((one) => one.event !== event || one.data !== data), ...(isTaken ? [{ event, data }] : [])]
   tellAll()
@@ -261,6 +266,9 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, { e
       // either.
       if (!(why instanceof Refused)) {
         waited.delete(key)
+        // Somebody may have let it go. If Nonlinear did it all the same, the history says so.
+        setTaken(event, data, false)
+        if (one && !isAgain) putBack(one)
         if (asked) setSince(answered(asked))
         return
       }
