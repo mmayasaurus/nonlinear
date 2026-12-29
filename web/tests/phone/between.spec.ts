@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { heldIn, pointAt, press as pressHere } from '../gallery.ts'
+import { heldIn, middle, pointAt, press as pressHere } from '../gallery.ts'
 import { asked, expectMadeForAPhone, looks, meanwhile, open, press, readSheet, tap } from './phone.ts'
 
 // What stands between the phone and the Mac: asleep, no internet, used up, both values, gone.
@@ -150,6 +150,29 @@ test('a press beside a sheet that has just come up by itself doesn’t close it'
     await page.mouse.move(2, 2)
   }
   expect(heldIn(said)).toHaveLength(3)
+})
+
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true })
+
+  test('a second tap where the sheet’s ground has come up doesn’t close it, a later one does', async ({ page }) => {
+    await page.clock.install()
+    const said = await open(page, 'PhoneList')
+    await page.clock.pauseAt(Date.now() + 60_000)
+    const at = await middle(button(page, 'Filter'))
+    const sheet = page.getByRole('dialog', { name: 'Filter' })
+    await page.touchscreen.tap(at.x, at.y)
+    await expect(sheet).toBeVisible()
+    // Too late for a double tap, and too early to have seen what lies there now.
+    await page.clock.runFor(800)
+    await page.touchscreen.tap(at.x, at.y)
+    await page.clock.runFor(100)
+    await expect(sheet).toBeVisible()
+    expect(heldIn(said)).toHaveLength(1)
+    await page.clock.runFor(1500)
+    await page.touchscreen.tap(at.x, at.y)
+    await expect(sheet).toHaveCount(0)
+  })
 })
 
 test('what waits keeps the focus on its line when it can’t be taken back any more', async ({ page }) => {

@@ -279,6 +279,8 @@ function MadeUpPhone({ show }: { show: Show }) {
     takes: () => { setWaits([]) },
     /** The answer to the question on this page waits on the phone, and no send was tried yet. */
     'waits here': () => { setWaits((now) => [...now, takesBack({ ...answered, thing: name })]) },
+    /** The Mac takes nothing of what waits. */
+    refuses: () => { setWaits((now) => now.map((one) => isRefused({ ...one, takeBack: undefined }))) },
     /** All that waits is being sent now, so nothing of it can be taken back or let go. */
     'goes out': () => { setWaits((now) => now.map((one) => ({ ...one, refused: undefined, takeBack: undefined, again: undefined, letGo: undefined }))) },
     /** Everything that waits for the owner is answered on the Mac. */

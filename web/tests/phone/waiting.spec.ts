@@ -457,18 +457,20 @@ test('what you began to write on the Mac about the work is shown, and goes along
   await expect(wereWriting(page)).toHaveCount(0)
 })
 
-for (const [what, show, at] of [
-  ['a question', 'PhoneWaits', 'thing/ask-15'],
-  ['what an agent passed on without its words', 'PhoneSaidNothing', 'thing/ask-7'],
+for (const [what, show, at, isRefused] of [
+  ['the answer to a question is taken back', 'PhoneWaits', 'thing/ask-15', false],
+  ['the Mac refused it and it is let go', 'PhoneWaits', 'thing/ask-15', true],
+  ['the answer to what an agent passed on without its words is taken back', 'PhoneSaidNothing', 'thing/ask-7', false],
 ] as const) {
-  test(`words that were thrown away can be had back once the answer to ${what} is taken back`, async ({ page }) => {
+  test(`words that were thrown away can be had back once ${what}`, async ({ page }) => {
     await open(page, show, {}, {}, at)
     await page.getByRole('textbox').fill('Only on weekdays')
     await meanwhile(page, 'waits here')
+    if (isRefused) await meanwhile(page, 'refuses')
     await expect(wereWriting(page)).toContainText('Only on weekdays')
     await tap(page, button(page, 'Throw mine away'))
     await expect(wereWriting(page)).toHaveCount(0)
-    await tap(page, button(page, 'Take back'))
+    await tap(page, button(page, isRefused ? 'Let it go' : 'Take back'))
     // The field is there again, and empty.
     await expect(page.getByRole('textbox')).toHaveValue('')
     await tap(page, button(page, 'Undo that'))
@@ -544,15 +546,18 @@ test('the focus goes to the page when the film that has it is put in the trash',
   await expectOnPage(page)
 })
 
-test('a film that has just come up under the pointer isn’t stopped by the same hand', async ({ page }) => {
+test('a film that has just come up under the pointer isn’t started by the second of two presses', async ({ page }) => {
   await page.clock.install()
   const said = await open(page, 'PhoneCheck')
   await page.clock.pauseAt(Date.now() + 60_000)
   await pointAt(page, button(page, /^Play undo-on-the-board.mov/))
   await pressHere(page)
   await page.clock.runFor(400)
-  await expect(page.locator('video')).toBeVisible()
+  const film = page.locator('video')
+  await expect(film).toBeVisible()
   await pressHere(page)
+  await page.clock.runFor(100)
+  expect(await film.evaluate((one: HTMLVideoElement) => one.paused)).toBe(true)
   expect(heldIn(said)).toHaveLength(1)
   // Whoever has seen it means it, also twice.
   await page.clock.runFor(1500)
