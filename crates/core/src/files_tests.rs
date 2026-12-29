@@ -352,6 +352,49 @@ fn a_failed_last_sync_takes_back_both_ways_of_setting_a_file_aside() {
     }
 }
 
+#[test]
+fn a_hash_in_large_letters_puts_the_file_back_under_its_usual_name() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+    b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    let live = b.store.blob_path(&sha).unwrap();
+    let upper = sha.to_ascii_uppercase();
+    let copy = super::checked_copy(b.dir.path(), b.dir.path(), &upper, &|| Ok(()))
+        .unwrap()
+        .unwrap();
+    fs::write(&live, b"bad").unwrap();
+    assert_eq!(
+        b.store.put_file_back(copy, &upper),
+        Ok(super::PutBack::Replaced)
+    );
+    assert_eq!(fs::read(live).unwrap(), b"right");
+    assert!(super::damaged_copies(b.dir.path()).unwrap().contains(&sha));
+}
+
+#[test]
+fn only_the_macs_file_beside_the_removed_copy_goes_with_it() {
+    let b = Bench::quick();
+    let aside = b.dir.path().join("files/damaged");
+    fs::create_dir_all(&aside).unwrap();
+    let sha = "a".repeat(64);
+    let old = aside.join(format!("{sha}-12345678"));
+    let own = aside.join(format!("._{sha}-12345678"));
+    let other = aside.join(format!("._{sha}-87654321"));
+    for path in [&old, &own, &other] {
+        fs::write(path, b"kept").unwrap();
+    }
+    super::take_away_damaged(
+        &b.store,
+        [sha.as_str()].into_iter(),
+        &b.store.before_pause(),
+    )
+    .unwrap();
+    assert!(!old.exists());
+    assert!(!own.exists());
+    assert!(other.exists());
+}
+
 /// Minor 7 check 3: `put_file_back` itself refuses a paused or swapped data folder.
 #[test]
 fn put_file_back_refuses_a_swapped_or_paused_folder() {
@@ -368,7 +411,7 @@ fn put_file_back_refuses_a_swapped_or_paused_folder() {
     fs::write(&live, b"bad").unwrap();
 
     // Paused for going back.
-    let copy = super::checked_copy(good.path(), b.dir.path(), &sha)
+    let copy = super::checked_copy(good.path(), b.dir.path(), &sha, &|| Ok(()))
         .unwrap()
         .unwrap();
     let (paused, _) = b.store.take_no_changes().unwrap();
@@ -378,7 +421,7 @@ fn put_file_back_refuses_a_swapped_or_paused_folder() {
     drop(paused);
 
     // Swapped folder.
-    let copy = super::checked_copy(good.path(), b.dir.path(), &sha)
+    let copy = super::checked_copy(good.path(), b.dir.path(), &sha, &|| Ok(()))
         .unwrap()
         .unwrap();
     let aside = TempDir::new().unwrap();

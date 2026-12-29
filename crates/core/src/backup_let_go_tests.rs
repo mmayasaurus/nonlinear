@@ -80,29 +80,39 @@ fn where_the_disk_cant_promise_it_a_look_comes_before_the_move() {
         let dir = TempDir::new().unwrap();
         let (from, to) = (dir.path().join("from"), dir.path().join("to"));
         fs::write(&from, "what moves").unwrap();
-        assert!(matches!(move_to(&from, &to, meddle), Moved::Done));
+        assert!(matches!(move_to(&from, &to, meddle, &|| true), Moved::Done));
         assert_eq!(fs::read(&to).unwrap(), b"what moves");
         assert!(!from.exists());
 
         fs::write(&from, "another").unwrap();
-        assert!(matches!(move_to(&from, &to, meddle), Moved::Taken));
+        assert!(matches!(
+            move_to(&from, &to, meddle, &|| true),
+            Moved::Taken
+        ));
         assert_eq!(fs::read(&to).unwrap(), b"what moves");
         assert_eq!(fs::read(&from).unwrap(), b"another");
 
         let nowhere = dir.path().join("a link");
         symlink(dir.path().join("nothing"), &nowhere).unwrap();
-        assert!(matches!(move_to(&from, &nowhere, meddle), Moved::Taken));
+        assert!(matches!(
+            move_to(&from, &nowhere, meddle, &|| true),
+            Moved::Taken
+        ));
         assert!(nowhere.is_symlink());
         let folder = dir.path().join("a folder");
         fs::create_dir(&folder).unwrap();
-        assert!(matches!(move_to(&from, &folder, meddle), Moved::Taken));
+        assert!(matches!(
+            move_to(&from, &folder, meddle, &|| true),
+            Moved::Taken
+        ));
         assert_eq!(fs::read(&from).unwrap(), b"another");
 
         assert!(matches!(
             move_to(
                 &dir.path().join("not there"),
                 &dir.path().join("new"),
-                meddle
+                meddle,
+                &|| true
             ),
             Moved::Failed
         ));

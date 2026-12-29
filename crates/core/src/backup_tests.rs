@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -231,6 +231,36 @@ fn an_older_backup_says_nothing_of_the_files_once_a_newer_one_counts() {
         });
         assert_eq!(told(&b).len(), usize::from(!newer), "{:?}", told(&b));
     }
+}
+
+#[test]
+fn a_newer_report_wins_even_between_the_notice_and_the_note() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+    b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    let store = Arc::new(b.store);
+    // Only the live file needs mending, so neither backup changes the counts.
+    let mut first = made(&[]);
+    first.mend.insert(sha);
+    let weak = Arc::downgrade(&store);
+    let (sent, reported) = mpsc::channel();
+    store.when_changed(Box::new(move |_| {
+        let store = weak.upgrade().unwrap();
+        if store.running.made.load(Ordering::SeqCst) == 0 {
+            sent.send(store.back_up()).unwrap();
+        }
+    }));
+    store
+        .tell(&first, Some(0), store.now(), None, Second::NotChosen)
+        .unwrap();
+    reported.try_recv().unwrap().unwrap();
+    assert_eq!(store.read(Lacking::of).unwrap(), Lacking::default());
+    let open = store.open_asks().unwrap();
+    assert!(
+        !open.iter().any(|ask| ask.question.contains("a.txt")),
+        "{open:?}"
+    );
 }
 
 /// The same for a choice.

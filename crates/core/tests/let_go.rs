@@ -1517,6 +1517,27 @@ fn a_second_folder_that_is_away_is_left_alone_and_tried_again() {
 }
 
 #[test]
+fn a_disk_that_answers_after_the_store_let_go_loses_no_file() {
+    let b = Bench::new();
+    let (_keep, second) = second_folder(&b);
+    let content = b"no longer needed";
+    let path = kept(&second, &hash(content));
+    plant(&path, content);
+    let before = all_in(&second);
+    let stopped = std::cell::Cell::new(false);
+    b.store.let_go_with(&Meddle {
+        before: &|folder, step| {
+            if folder == BackupFolder::Second && step == LetGoStep::Read {
+                stopped.set(b.store.end_without_waiting());
+            }
+        },
+        ..Meddle::NOT
+    });
+    assert!(stopped.get());
+    assert_eq!(all_in(&second), before);
+}
+
+#[test]
 fn a_folder_that_is_swapped_in_the_middle_stops_it() {
     for which in [BackupFolder::First, BackupFolder::Second] {
         let b = Bench::new();

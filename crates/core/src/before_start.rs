@@ -262,7 +262,7 @@ fn keep(home: &Home, untold: &[ToTell], at: &dyn Fn(Step)) -> Result<u64, Box<dy
     make_folder(&home.dir, &copies)?;
     // Its name is only safe from a power cut once the folder it is in is synced.
     sync_folder(&home.dir)?;
-    take_away_unfinished(&copies, true);
+    take_away_unfinished(&copies, true, &|| true);
     let (highest, mut numbers) = numbered(&copies, is_only_ours)?;
     if let Some(newest) = numbers.iter().max() {
         // A start that is refused later, as when its port is taken, leaves both files as
@@ -357,13 +357,17 @@ fn clear_what_was_left(home: &Home) {
     let copies = home.dir.join(COPIES);
     // No link is followed.
     if fs::symlink_metadata(&copies).is_ok_and(|found| found.is_dir()) {
-        take_away_unfinished(&copies, true);
+        take_away_unfinished(&copies, true, &|| true);
     }
 }
 
 /// Only in before-start can an unfinished copy have such a name. In the second backup
 /// folder only the text can, and a folder with that name may be a backup kept by hand.
-pub(crate) fn take_away_unfinished(folder: &Path, also_copies: bool) {
+pub(crate) fn take_away_unfinished(
+    folder: &Path,
+    also_copies: bool,
+    keep_going: &dyn Fn() -> bool,
+) {
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         if !entry.file_name().to_str().is_some_and(is_unfinished) {
             continue;
@@ -372,7 +376,7 @@ pub(crate) fn take_away_unfinished(folder: &Path, also_copies: bool) {
         // about a failure but to leave it.
         let _ = match entry.file_type() {
             Ok(kind) if also_copies && kind.is_dir() => take_away_copy(&entry.path()),
-            Ok(kind) if kind.is_file() => fs::remove_file(entry.path()),
+            Ok(kind) if kind.is_file() && keep_going() => fs::remove_file(entry.path()),
             _ => Ok(()),
         };
     }

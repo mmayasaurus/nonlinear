@@ -594,11 +594,11 @@ fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
         let (dir, aside) = (b.dir.path(), top.path().join("aside"));
         let other = another(top.path());
         let before = all_of(&other);
-        let swapped = RefCell::new(false);
+        let swapped = RefCell::new(None);
         let swap = || {
             fs::rename(dir, &aside).unwrap();
             fs::rename(&other, dir).unwrap();
-            swapped.replace(true);
+            swapped.replace(Some(all_of(&own)));
         };
         let made = match when {
             "before it starts" => {
@@ -612,7 +612,8 @@ fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
                 }
             }),
         };
-        assert!(swapped.take(), "{when}: the folder was never swapped");
+        // Even clearing an unfinished copy must wait for the next backup.
+        assert!(all_of(&own) == swapped.take().unwrap(), "{when}");
         fs::rename(dir, &other).unwrap();
         fs::rename(&aside, dir).unwrap();
 
@@ -627,7 +628,10 @@ fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
             stands_alone(&said, b.store.dir().to_str().unwrap());
         }
         assert!(all_of(&other) == before, "{when}");
-        assert_eq!(folders(&own), Vec::<String>::new(), "{when}");
+        assert!(
+            folders(&own).iter().all(|name| name.ends_with(".partial")),
+            "{when}"
+        );
         // The disk is fine, so nobody is told to look after it.
         assert_eq!(b.store.open_asks().unwrap().len(), 0, "{when}");
 
@@ -639,6 +643,33 @@ fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
         assert_eq!(there, if when == "at the second copy" { 2 } else { 1 });
         assert_eq!(folders(&own).len(), 1, "{when}");
     }
+}
+
+#[test]
+fn a_second_folder_swapped_while_copying_gets_nothing_more() {
+    let b = quick();
+    let id = b.issue("one");
+    attach(&b, &id, "a.txt", "right");
+    let disk = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, disk.path())).unwrap();
+    let before = RefCell::new(None);
+    b.store
+        .back_up_with(|copy| {
+            if let Ok(name) = copy.strip_prefix(&own) {
+                let away = disk.path().join("away");
+                fs::rename(&own, &away).unwrap();
+                // Another backup can have the very same name.
+                fs::create_dir_all(copy).unwrap();
+                fs::copy(
+                    away.join(name).join("nonlinear.db"),
+                    copy.join("nonlinear.db"),
+                )
+                .unwrap();
+                before.replace(Some(all_of(&own)));
+            }
+        })
+        .unwrap();
+    assert!(all_of(&own) == before.into_inner().unwrap());
 }
 
 /// Give a folder on an ExFAT disk in BACKUP_EXFAT. Only a new folder inside it is used.
@@ -1401,6 +1432,34 @@ fn a_good_backup_is_reported_if_the_bad_file_cannot_be_kept_aside() {
         assert_eq!(told.len(), 1);
         assert!(told[0].1.contains("a.txt"));
     }
+}
+
+#[test]
+fn a_file_waits_until_the_note_about_putting_it_back_can_be_saved() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    fs::write(&live, "bad").unwrap();
+    // The first change notes what was read. Only the next one, about mending, fails.
+    let saved = AtomicUsize::new(0);
+    nothing_is_saved_once(&b, move || saved.fetch_add(1, Ordering::SeqCst) == 1);
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read(&live).unwrap(), b"bad");
+    assert!(!b.dir.path().join("files/damaged").exists());
+    assert_eq!(open_notices(&b, "Nonlinear put back"), []);
+    let told = open_notices(&b, "Nonlinear couldn't put back");
+    assert_eq!(told.len(), 1);
+    assert!(
+        told[0].1.contains("a.txt") && told[0].1.contains("database"),
+        "{told:?}"
+    );
+
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read(live).unwrap(), b"right");
+    assert_eq!(open_notices(&b, "Nonlinear couldn't put back"), []);
+    assert_eq!(open_notices(&b, "Nonlinear put back").len(), 1);
 }
 
 #[test]
@@ -2453,6 +2512,7 @@ fn a_folder_on_a_disk_that_never_answers_cant_be_chosen_and_nothing_is_left_ther
 fn the_next_start_gets_the_folder_although_a_disk_still_holds_up_a_backup() {
     let b = quick();
     let id = b.issue("one");
+    attach(&b, &id, "a.txt", "right");
     let chosen = TempDir::new().unwrap();
     let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
     let (hangs, is_hanging) = mpsc::channel();
@@ -2460,6 +2520,7 @@ fn the_next_start_gets_the_folder_although_a_disk_still_holds_up_a_backup() {
     let (store, dir) = (Arc::new(b.store), b.dir);
     let stuck = {
         let store = Arc::clone(&store);
+        let own = own.clone();
         thread::spawn(move || {
             let _ = store.back_up_with(|copy| {
                 if copy.starts_with(&own) {
@@ -2482,8 +2543,12 @@ fn the_next_start_gets_the_folder_although_a_disk_still_holds_up_a_backup() {
     next.create_issue(&owner_ctx(), new_issue("two"), true)
         .unwrap();
     // The one before does nothing more there, also if its disk wakes up.
+    let before = all_of(&own);
+    let here = all_of(dir.path());
     go_on.send(()).unwrap();
     stuck.join().unwrap();
+    assert!(all_of(&own) == before, "the second folder changed");
+    assert!(all_of(dir.path()) == here, "the data folder changed");
     assert!(
         store
             .create_issue(&owner_ctx(), new_issue("three"), true)

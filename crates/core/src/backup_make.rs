@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs::{self, DirBuilder, File};
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -17,7 +17,7 @@ use crate::backup_keep::{PARTIAL, name_of, take_away_partial, take_away_unfinish
 use crate::disk::wait_for_the_disk;
 use crate::files::{PutBackWhy, StoredFile, files_in_use, look, remove_unfinished, write_failed};
 use crate::guarded;
-use crate::store::rename_in;
+use crate::store::{BeforePause, rename_in};
 use crate::{CoreError, Ms, Snapshot};
 
 pub(crate) const DATABASE: &str = "nonlinear.db";
@@ -43,7 +43,7 @@ pub(crate) struct Order<'a> {
     pub read_parts: &'a [Option<Ms>; 256],
     /// Whether this backup still has time budget left to read more periodic parts.
     pub within_budget: &'a dyn Fn() -> bool,
-    /// Asked right before it counts. If this refuses, it never does.
+    /// Asked before writing, including right before the snapshot gets its name.
     pub may_count: &'a dyn Fn() -> Result<(), CoreError>,
 }
 
@@ -74,16 +74,20 @@ pub(crate) fn make(
     order: &Order,
     write: impl FnOnce(&Path) -> Result<(), CoreError>,
     written: &dyn Fn(&Path),
+    may_clear: &dyn Fn() -> bool,
 ) -> Result<Made, CoreError> {
     let top = order.top;
     // What a crash left.
-    take_away_unfinished(top);
-    remove_unfinished(top);
+    let keep_going = || (order.may_count)().is_ok();
+    (order.may_count)()?;
+    take_away_unfinished(top, &keep_going);
+    remove_unfinished(top, &keep_going);
 
     let at = order.now.div_euclid(1000).saturating_mul(1000);
     let (dir, partial) = free_place(top, at)?;
     // Never with the folders above it. If those are gone, a disk isn't
     // connected, and it must not turn into a folder on this one.
+    (order.may_count)()?;
     DirBuilder::new()
         .mode(0o700)
         .create(&partial)
@@ -94,9 +98,9 @@ pub(crate) fn make(
         rename_in(top, &partial, &dir).map_err(|error| write_failed(top, error))?;
         Ok(made)
     });
-    if made.is_err() {
-        // What can't be removed now goes when the next backup starts.
-        let _ = take_away_partial(&partial);
+    if made.is_err() && may_clear() {
+        // Losing the log rules out a backup, but the unfinished copy is still ours.
+        let _ = take_away_partial(&partial, may_clear);
     }
     let (bytes, missing, read_parts) = made?;
     Ok(Made {
@@ -123,9 +127,12 @@ fn fill(
 ) -> Result<(u64, BTreeSet<String>, Vec<u8>), CoreError> {
     let failed = |error| write_failed(order.top, error);
     let db = partial.join(DATABASE);
+    (order.may_count)()?;
     new_file(&db).map_err(failed)?;
+    (order.may_count)()?;
     write(&db)?;
     written(partial);
+    (order.may_count)()?;
     let copy = Checked::open(&db)
         .filter(|copy| copy.version == order.version)
         .ok_or_else(damaged)?;
@@ -185,13 +192,23 @@ pub(crate) fn new_file(path: &Path) -> io::Result<File> {
 
 /// Fills a new, empty file with what is in another, and waits until it is on the
 /// disk. `dir` is the folder to name if that fails.
-pub(crate) fn copy_file(from: &Path, to: &Path, dir: &Path) -> Result<(), CoreError> {
-    let copy = || {
-        let mut to = File::options().write(true).open(to)?;
-        io::copy(&mut File::open(from)?, &mut to)?;
-        wait_for_the_disk(&to)
-    };
-    copy().map_err(|error| write_failed(dir, error))
+pub(crate) fn copy_file(
+    from: &Path,
+    to: &Path,
+    dir: &Path,
+    check: BeforePause<'_>,
+) -> Result<(), CoreError> {
+    let failed = |error| write_failed(dir, error);
+    let mut to = File::options().write(true).open(to).map_err(failed)?;
+    let mut from = File::open(from).map_err(failed)?;
+    // A write can wait for the disk long after the store has let go.
+    loop {
+        check()?;
+        if io::copy(&mut (&mut from).take(1024 * 1024), &mut to).map_err(failed)? == 0 {
+            break;
+        }
+    }
+    wait_for_the_disk(&to).map_err(failed)
 }
 
 /// A copy of the database that passed its check. Looking at it changes neither

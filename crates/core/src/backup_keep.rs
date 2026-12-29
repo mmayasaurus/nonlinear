@@ -283,11 +283,16 @@ pub(crate) fn snapshots_in(top: &Path) -> Result<Vec<Snapshot>, CoreError> {
 
 /// Takes away the snapshots of these times, but never the newest one or the one
 /// just made, whatever the times say. `all` is newest first.
-pub(crate) fn take_away_old(all: &[Snapshot], made: &Path, gone: &[Ms]) {
+pub(crate) fn take_away_old(
+    all: &[Snapshot],
+    made: &Path,
+    gone: &[Ms],
+    keep_going: &dyn Fn() -> bool,
+) {
     for snapshot in all.iter().skip(1) {
         if gone.contains(&snapshot.at) && snapshot.dir != made {
             // Nothing to do about a failure but to leave it.
-            let _ = take_away(&snapshot.dir, &[DATABASE]);
+            let _ = take_away(&snapshot.dir, &[DATABASE], keep_going);
         }
     }
 }
@@ -295,7 +300,7 @@ pub(crate) fn take_away_old(all: &[Snapshot], made: &Path, gone: &[Ms]) {
 /// Takes away the folders that a crash left when it came between an old
 /// snapshot's file and its folder: named as a snapshot, with nothing in them any
 /// more. Never one from the future, or the one just made.
-pub(crate) fn take_away_emptied(top: &Path, now: Ms, made: &Path) {
+pub(crate) fn take_away_emptied(top: &Path, now: Ms, made: &Path, keep_going: &dyn Fn() -> bool) {
     let Ok(entries) = fs::read_dir(top) else {
         return;
     };
@@ -303,7 +308,7 @@ pub(crate) fn take_away_emptied(top: &Path, now: Ms, made: &Path) {
         let named = entry.file_name().to_str().and_then(read_name);
         if named.is_some_and(|(at, _)| at <= now) && entry.path() != made {
             // Nothing to do about a failure but to leave it.
-            let _ = take_away(&entry.path(), &[]);
+            let _ = take_away(&entry.path(), &[], keep_going);
         }
     }
 }
@@ -333,7 +338,7 @@ pub(crate) fn take_away_brought(top: &Path, made: &crate::backup_opened::Made) {
 
 /// Takes away the copies that a crash left unfinished in a backup folder. Only
 /// for while nothing is being written there.
-pub(crate) fn take_away_unfinished(top: &Path) {
+pub(crate) fn take_away_unfinished(top: &Path, keep_going: &dyn Fn() -> bool) {
     let Ok(entries) = fs::read_dir(top) else {
         return;
     };
@@ -342,20 +347,20 @@ pub(crate) fn take_away_unfinished(top: &Path) {
         let of = name.to_str().and_then(|name| name.strip_suffix(PARTIAL));
         if of.and_then(read_name).is_some() {
             // Nothing to do about a failure but to leave it.
-            let _ = take_away_partial(&entry.path());
+            let _ = take_away_partial(&entry.path(), keep_going);
         }
     }
 }
 
 /// Takes away one unfinished copy.
-pub(crate) fn take_away_partial(dir: &Path) -> io::Result<()> {
-    take_away(dir, &UNFINISHED)
+pub(crate) fn take_away_partial(dir: &Path, keep_going: &dyn Fn() -> bool) -> io::Result<()> {
+    take_away(dir, &UNFINISHED, keep_going)
 }
 
 /// The same for a copy from before a start, which also says who made it.
 pub(crate) fn take_away_copy(dir: &Path) -> io::Result<()> {
     let names: Vec<_> = UNFINISHED.into_iter().chain([MADE_HERE]).collect();
-    take_away(dir, &names)
+    take_away(dir, &names, &|| true)
 }
 
 /// Whether there is nothing in a folder but plain files with these names, and what the Mac
@@ -368,7 +373,7 @@ pub(crate) fn holds_only(dir: &Path, names: &[&str]) -> io::Result<bool> {
 /// what the Mac itself put there. If it is a link, or there is anything else in
 /// it, all of it stays. This never removes a folder with whatever is in it:
 /// should something arrive meanwhile, the last step fails.
-fn take_away(dir: &Path, only: &[&str]) -> io::Result<()> {
+fn take_away(dir: &Path, only: &[&str], keep_going: &dyn Fn() -> bool) -> io::Result<()> {
     // In the order in which they go. What a crash leaves of it is then either
     // whole or counts as empty.
     let names = with_the_macs(only);
@@ -376,9 +381,15 @@ fn take_away(dir: &Path, only: &[&str]) -> io::Result<()> {
         return Ok(());
     };
     for name in names.iter().filter(|name| found.contains(name)) {
+        if !keep_going() {
+            return Ok(());
+        }
         take_file(&dir.join(name))?;
     }
-    fs::remove_dir(dir)
+    if keep_going() {
+        fs::remove_dir(dir)?;
+    }
+    Ok(())
 }
 
 fn with_the_macs<'a>(names: &[&'a str]) -> Vec<&'a str> {

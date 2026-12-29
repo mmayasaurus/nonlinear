@@ -186,21 +186,27 @@ fn read_choice(kept: Option<&str>) -> Result<Option<Chosen>, CoreError> {
 /// Puts the steps for beginning again beside the backups: whoever has lost the Mac has nothing
 /// but this folder. If there is anything with that name it stays, because somebody may have
 /// written into it.
-pub(crate) fn explain(folder: &Path) -> io::Result<()> {
+pub(crate) fn explain(folder: &Path, keep_going: &dyn Fn() -> bool) -> io::Result<()> {
     let text = folder.join(TEXT_NAME);
     match fs::symlink_metadata(&text) {
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         there => return there.map(|_| ()),
     }
     // What a crash left of it.
-    take_away_unfinished(folder, false);
+    take_away_unfinished(folder, false, keep_going);
+    if !keep_going() {
+        return Ok(());
+    }
     let (_, section) = TEXT.split_once(SECTION).unwrap_or(("", TEXT));
     let steps = format!("How to begin again from one of these backups\n\n{section}");
     // Not in the way that never writes over anything. Some of the disks that people keep
     // backups on can't do that, and nobody else makes this name.
-    unfinished(folder, steps.as_bytes())?
-        .persist(&text)
-        .map_err(|error| error.error)?;
+    let mut copy = unfinished(folder, steps.as_bytes())?;
+    if !keep_going() {
+        copy.disable_cleanup(true);
+        return Ok(());
+    }
+    copy.persist(&text).map_err(|error| error.error)?;
     sync_folder(folder)
 }
 

@@ -24,7 +24,12 @@ fn a_backup_folder_that_is_gone_is_never_made() {
         within_budget: &|| true,
         may_count: &|| Ok(()),
     };
-    let made = make(&order, |_| panic!("nothing to write into"), &|_| ());
+    let made = make(
+        &order,
+        |_| panic!("nothing to write into"),
+        &|_| (),
+        &|| true,
+    );
     assert!(made.is_err());
     assert_eq!(disk.path().read_dir().unwrap().count(), 0);
 }

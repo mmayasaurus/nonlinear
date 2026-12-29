@@ -487,13 +487,16 @@ fn is_still(whole: &Whole) -> bool {
 
 /// Notes on a file that it is set aside from now on, or needed until now. Its day counts
 /// from there.
-fn begin_its_day(path: &Path, now: Ms) -> io::Result<()> {
+fn begin_its_day(path: &Path, now: Ms, keep_going: &dyn Fn() -> bool) -> io::Result<()> {
     let now = u64::try_from(now).map_err(|_| ErrorKind::InvalidInput)?;
     let nofollow = i32::try_from(OFlags::NOFOLLOW.bits()).unwrap_or(0);
     let file = File::options()
         .write(true)
         .custom_flags(nofollow)
         .open(path)?;
+    if !keep_going() {
+        return Err(ErrorKind::Interrupted.into());
+    }
     file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_millis(now))?;
     // Before the file is moved. A power cut could otherwise leave it set aside with the
     // time that it had before, which can be long ago, and then its day would be over at once.
@@ -516,7 +519,7 @@ enum Moved {
 /// other backup of it comes between then. The name is the hash of a content that was read to
 /// its end just before, so all that could be written over in that moment is what another
 /// program puts under that very name.
-fn move_to(from: &Path, to: &Path, meddle: &Meddle) -> Moved {
+fn move_to(from: &Path, to: &Path, meddle: &Meddle, keep_going: &dyn Fn() -> bool) -> Moved {
     let moved = if meddle.as_on_another_disk {
         Err(Errno::NOTSUP)
     } else {
@@ -525,19 +528,21 @@ fn move_to(from: &Path, to: &Path, meddle: &Meddle) -> Moved {
     match moved {
         Ok(()) => Moved::Done,
         Err(Errno::EXIST) => Moved::Taken,
-        Err(Errno::NOTSUP | Errno::NOSYS | Errno::INVAL) => look_then_move(from, to),
+        Err(Errno::NOTSUP | Errno::NOSYS | Errno::INVAL) => look_then_move(from, to, keep_going),
         Err(_) => Moved::Failed,
     }
 }
 
-fn look_then_move(from: &Path, to: &Path) -> Moved {
+fn look_then_move(from: &Path, to: &Path, keep_going: &dyn Fn() -> bool) -> Moved {
     match fs::symlink_metadata(to) {
         // Whatever it is, a link that leads nowhere too.
         Ok(_) => Moved::Taken,
-        Err(error) if error.kind() == ErrorKind::NotFound => match fs::rename(from, to) {
-            Ok(()) => Moved::Done,
-            Err(_) => Moved::Failed,
-        },
+        Err(error) if error.kind() == ErrorKind::NotFound && keep_going() => {
+            match fs::rename(from, to) {
+                Ok(()) => Moved::Done,
+                Err(_) => Moved::Failed,
+            }
+        }
         Err(_) => Moved::Failed,
     }
 }
@@ -549,12 +554,12 @@ const OF_THE_MAC: &str = "._";
 /// Takes away what the Mac put beside a file that has just left its place: a plain file
 /// with that file's name after `._`. It is nobody's work, and the Mac makes it anew where
 /// the file is now. Nothing to do about a failure but to leave it.
-fn take_the_macs_own(left: &Path) {
+pub(crate) fn take_the_macs_own(left: &Path, keep_going: &dyn Fn() -> bool) {
     let Some(name) = left.file_name() else {
         return;
     };
     let own = left.with_file_name(format!("{OF_THE_MAC}{}", name.to_string_lossy()));
-    if fs::symlink_metadata(&own).is_ok_and(|found| found.is_file()) {
+    if fs::symlink_metadata(&own).is_ok_and(|found| found.is_file()) && keep_going() {
         let _ = fs::remove_file(own);
     }
 }
@@ -568,7 +573,7 @@ fn belongs(place: &Path, name: &str) -> (PathBuf, PathBuf) {
 
 /// Makes the folder in a place that the file with this name belongs in. Each of them is a
 /// real folder then, and no link.
-fn make_room(top: &Path, place: &Path, name: &str) -> bool {
+fn make_room(top: &Path, place: &Path, name: &str, keep_going: &dyn Fn() -> bool) -> bool {
     let (folder, _) = belongs(place, name);
     let files = place.join("files");
     let mut all = vec![files.as_path(), folder.as_path()];
@@ -576,7 +581,7 @@ fn make_room(top: &Path, place: &Path, name: &str) -> bool {
         all.insert(0, place);
     }
     all.into_iter()
-        .all(|folder| make_folder(top, folder).is_ok())
+        .all(|folder| keep_going() && make_folder(top, folder).is_ok())
 }
 
 /// One look at the files of a backup folder.
@@ -639,18 +644,21 @@ impl Round<'_> {
             Looked::Failed => return self.out.failed += 1,
         };
         let (_, to) = belongs(self.top, &named.name);
-        if !make_room(self.top, self.top, &named.name) || !is_still(&whole) {
+        if !make_room(self.top, self.top, &named.name, self.in_place)
+            || !is_still(&whole)
+            || !(self.in_place)()
+        {
             return self.out.failed += 1;
         }
-        match move_to(&whole.path, &to, self.meddle) {
+        match move_to(&whole.path, &to, self.meddle, self.in_place) {
             Moved::Done => {
-                take_the_macs_own(&whole.path);
+                take_the_macs_own(&whole.path, self.in_place);
                 self.touch([&whole.path, &to]);
                 self.out.brought_back += 1;
             }
             // It stays set aside for as long as somebody needs it, and for a day after.
             Moved::Taken => {
-                let _ = begin_its_day(&whole.path, self.now);
+                let _ = begin_its_day(&whole.path, self.now, self.in_place);
                 self.out.waiting += 1;
             }
             Moved::Failed => self.out.failed += 1,
@@ -686,7 +694,7 @@ impl Round<'_> {
         }
         match fs::remove_file(&whole.path) {
             Ok(()) => {
-                take_the_macs_own(&whole.path);
+                take_the_macs_own(&whole.path, self.in_place);
                 self.touch([&whole.path, &whole.path]);
                 self.out.gone += 1;
             }
@@ -716,17 +724,17 @@ impl Round<'_> {
                 }
             };
             let (_, to) = belongs(&self.aside, &named.name);
-            let ready = make_room(self.top, &self.aside, &named.name)
+            let ready = make_room(self.top, &self.aside, &named.name, self.in_place)
                 && is_still(&whole)
-                && begin_its_day(&whole.path, self.now).is_ok()
+                && begin_its_day(&whole.path, self.now, self.in_place).is_ok()
                 && (self.in_place)();
             if !ready {
                 self.out.failed += 1;
                 continue;
             }
-            match move_to(&whole.path, &to, self.meddle) {
+            match move_to(&whole.path, &to, self.meddle, self.in_place) {
                 Moved::Done => {
-                    take_the_macs_own(&whole.path);
+                    take_the_macs_own(&whole.path, self.in_place);
                     self.touch([&whole.path, &to]);
                     self.out.set_aside += 1;
                 }
@@ -741,6 +749,9 @@ impl Round<'_> {
     /// Waits until the names are on the disk, or a power cut could bring one back.
     fn finish(mut self) -> LetGo {
         for folder in &self.touched {
+            if !(self.in_place)() {
+                break;
+            }
             if sync_folder(folder).is_err() {
                 self.out.failed += 1;
             }
@@ -779,7 +790,7 @@ impl Store {
         known: &Known,
         meddle: &Meddle,
     ) -> Option<LetGo> {
-        if self.is_going_back() || !(meddle.keep_going)() {
+        if !self.may_go_on() || self.is_going_back() || !(meddle.keep_going)() {
             return None;
         }
         let mut out = LetGo::of(folder);
@@ -790,8 +801,7 @@ impl Store {
         };
         let in_place = || {
             let still = fs::symlink_metadata(top);
-            self.is_in_place()
-                && still.is_ok_and(|now| now.is_dir() && number(&now) == number(&this))
+            self.may_go_on() && still.is_ok_and(|now| now.is_dir() && number(&now) == number(&this))
         };
         if !in_place() {
             out.stopped_by(Doubt::Moved.into());
@@ -854,7 +864,12 @@ impl Store {
 /// Brings one file back from what is set aside in a backup folder, for a backup that needs it
 /// and can't get it anywhere else. Only if it is whole, and never over another. Only for while
 /// no other backup is written in that folder.
-pub(crate) fn take_back(top: &Path, sha: &str, known: &Known) -> bool {
+pub(crate) fn take_back(
+    top: &Path,
+    sha: &str,
+    known: &Known,
+    keep_going: &dyn Fn() -> bool,
+) -> bool {
     let Some(hash) = hash_named(sha) else {
         return false;
     };
@@ -871,12 +886,15 @@ pub(crate) fn take_back(top: &Path, sha: &str, known: &Known) -> bool {
         return false;
     };
     let (folder, to) = belongs(top, sha);
-    if !make_room(top, top, sha) || !is_still(&whole) {
+    if !make_room(top, top, sha, keep_going) || !is_still(&whole) || !keep_going() {
         return false;
     }
-    let moved = matches!(move_to(&whole.path, &to, &Meddle::NOT), Moved::Done);
-    if moved {
-        take_the_macs_own(&whole.path);
+    let moved = matches!(
+        move_to(&whole.path, &to, &Meddle::NOT, keep_going),
+        Moved::Done
+    );
+    if moved && keep_going() {
+        take_the_macs_own(&whole.path, keep_going);
         let _ = sync_folder(&folder);
         let _ = whole.path.parent().map(sync_folder);
     }

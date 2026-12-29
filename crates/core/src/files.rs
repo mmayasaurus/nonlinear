@@ -62,6 +62,7 @@ pub(crate) enum PutBackWhy {
     DiskFull,
     SecondUnavailable,
     FirstUnavailable,
+    Note,
     CantWrite,
     Stopped,
 }
@@ -111,6 +112,10 @@ impl PutBackWhy {
             PutBackWhy::FirstUnavailable => {
                 "Keep the backup. Check that you're allowed to read the folder \"backups\", then \
                  back up again."
+            }
+            PutBackWhy::Note => {
+                "Keep the backup. Nonlinear couldn't save a note in the database. Check that \
+                 there's room on the disk, then back up again."
             }
             PutBackWhy::CantWrite | PutBackWhy::Stopped => {
                 crate::backup_notices::NOT_PUT_BACK.advice
@@ -447,7 +452,7 @@ struct Saved {
 impl Saved {
     fn actual_sha(&self, dir: &Path) -> Result<(String, u64), CoreError> {
         let file = File::open(&self.path).map_err(|_| cant_look(dir))?;
-        copy_and_hash(dir, file, &mut io::sink(), u64::MAX)
+        copy_and_hash(dir, file, &mut io::sink(), u64::MAX, &|| Ok(()))
     }
 
     fn checked_size(&self, dir: &Path) -> Result<Option<u64>, CoreError> {
@@ -587,7 +592,7 @@ fn save(
     naming: &Mutex<()>,
     note: impl FnOnce(&str, i64) -> Result<Option<SystemTime>, CoreError>,
 ) -> Result<(String, u64), CoreError> {
-    let (copy, sha, size) = unfinished(dir, from, limit)?;
+    let (copy, sha, size) = unfinished(dir, from, limit, &|| Ok(()))?;
     // A crash in an earlier one left nothing in here to be wrong.
     let _one_at_a_time = naming.lock().unwrap_or_else(PoisonError::into_inner);
     is_later_than_the_one_there(copy.path(), dir, &sha)?;
@@ -595,7 +600,7 @@ fn save(
     if let Some(time) = note(&sha, written(&found.map_err(|e| write_failed(dir, e))?))? {
         set_time(copy.path(), time).map_err(|e| write_failed(dir, e))?;
     }
-    finish(dir, copy, &sha)?;
+    finish(dir, copy, &sha, &|| Ok(()))?;
     Ok((sha, size))
 }
 
@@ -604,10 +609,19 @@ fn save(
 /// comes from. If the folder there can't be looked into, or is a link, that goes
 /// for all of its files.
 pub(crate) fn copy_kept(from: &Path, to: &Path, sha: &str) -> Result<bool, CoreError> {
-    let Some(copy) = checked_copy(from, to, sha)? else {
+    copy_kept_while(from, to, sha, &|| Ok(()))
+}
+
+pub(crate) fn copy_kept_while(
+    from: &Path,
+    to: &Path,
+    sha: &str,
+    check: BeforePause<'_>,
+) -> Result<bool, CoreError> {
+    let Some(copy) = checked_copy(from, to, sha, check)? else {
         return Ok(false);
     };
-    finish(to, copy, &sha.to_ascii_lowercase())?;
+    finish(to, copy, &sha.to_ascii_lowercase(), check)?;
     Ok(true)
 }
 
@@ -616,6 +630,7 @@ pub(crate) fn checked_copy(
     from: &Path,
     to: &Path,
     sha: &str,
+    check: BeforePause<'_>,
 ) -> Result<Option<NamedTempFile>, CoreError> {
     let Ok(source) = saved(from, sha) else {
         return Ok(None);
@@ -623,7 +638,7 @@ pub(crate) fn checked_copy(
     let Ok(file) = File::open(&source.path) else {
         return Ok(None);
     };
-    let (copy, found, _) = unfinished(to, UntilTrouble(file), u64::MAX)?;
+    let (copy, found, _) = unfinished(to, UntilTrouble(file), u64::MAX, check)?;
     if found != source.sha {
         return Ok(None);
     }
@@ -640,6 +655,8 @@ impl Store {
         sha: &str,
     ) -> Result<PutBack, PutBackWhy> {
         let dir = self.dir();
+        let sha = sha.to_ascii_lowercase();
+        let sha = sha.as_str();
         let _alone = self.naming.lock().unwrap_or_else(PoisonError::into_inner);
         let outcome = self.while_nobody_writes(|conn| {
             if !self.is_in_place() || self.is_going_back() {
@@ -680,7 +697,7 @@ impl Store {
                     Err(why) => return Ok(Err(why)),
                 }
             }
-            if let Err(error) = finish(dir, copy, sha) {
+            if let Err(error) = finish(dir, copy, sha, &|| Ok(())) {
                 if let Some((aside, dest)) = set_aside {
                     back_from_aside(&path, &dest);
                     let _ = sync_folder(&folder);
@@ -841,7 +858,10 @@ pub(crate) fn take_away_damaged<'a>(
                 break;
             }
             match fs::remove_file(entry.path()) {
-                Ok(()) => removed = true,
+                Ok(()) => {
+                    removed = true;
+                    crate::backup_let_go::take_the_macs_own(&entry.path(), &|| store.may_go_on());
+                }
                 Err(error) => done = done.and(Err(failed(error))),
             }
         }
@@ -891,31 +911,56 @@ fn unfinished(
     dir: &Path,
     from: impl Read,
     limit: u64,
+    check: BeforePause<'_>,
 ) -> Result<(NamedTempFile, String, u64), CoreError> {
     let failed = |error| write_failed(dir, error);
     let files = dir.join("files");
     let tmp = files.join("tmp");
+    check()?;
     make_folder(dir, &files)?;
+    check()?;
     make_folder(dir, &tmp)?;
+    check()?;
     let mut copy = Builder::new()
         .prefix(UNFINISHED)
         .tempfile_in(&tmp)
         .map_err(failed)?;
+    // The next backup clears unfinished files. This path may belong to somebody else now.
+    let still_ours = |copy: &mut NamedTempFile| {
+        let result = check();
+        copy.disable_cleanup(result.is_err());
+        result
+    };
+    still_ours(&mut copy)?;
     // Set here because the umask has a say in what a new file gets.
     copy.as_file()
         .set_permissions(Permissions::from_mode(0o600))
         .map_err(failed)?;
-    let (sha, size) = copy_and_hash(dir, from, copy.as_file_mut(), limit)?;
-    wait_for_the_disk(copy.as_file()).map_err(failed)?;
+    let copied = copy_and_hash(dir, from, copy.as_file_mut(), limit, check);
+    still_ours(&mut copy)?;
+    let (sha, size) = copied?;
+    let waited = wait_for_the_disk(copy.as_file());
+    still_ours(&mut copy)?;
+    waited.map_err(failed)?;
     Ok((copy, sha, size))
 }
 
 /// Gives a copy the name that its hash makes.
-fn finish(dir: &Path, copy: NamedTempFile, sha: &str) -> Result<(), CoreError> {
+fn finish(
+    dir: &Path,
+    mut copy: NamedTempFile,
+    sha: &str,
+    check: BeforePause<'_>,
+) -> Result<(), CoreError> {
     let failed = |error| write_failed(dir, error);
     let files = dir.join("files");
     let (folder, path) = place(dir, sha);
-    make_folder(dir, &folder)?;
+    let made = make_folder(dir, &folder);
+    if let Err(why) = check() {
+        copy.disable_cleanup(true);
+        return Err(why);
+    }
+    made?;
     // Also over a file that is there already: by its hash the content is the
     // same, so this heals one that was damaged or had its mode changed.
     copy.persist(&path).map_err(|error| failed(error.error))?;
@@ -935,6 +980,7 @@ fn copy_and_hash(
     from: impl Read,
     to: &mut impl Write,
     limit: u64,
+    check: BeforePause<'_>,
 ) -> Result<(String, u64), CoreError> {
     let mut from = from.take(limit.saturating_add(1));
     let mut piece = vec![0; PIECE];
@@ -960,6 +1006,7 @@ fn copy_and_hash(
             )));
         }
         hash.update(&piece[..read]);
+        check()?;
         to.write_all(&piece[..read])
             .map_err(|error| write_failed(dir, error))?;
     }
@@ -1007,11 +1054,11 @@ pub(crate) fn opened_after_clearing<T>(
     mut open: impl FnMut() -> Result<T, CoreError>,
 ) -> Result<T, CoreError> {
     let mut opened = open();
-    if matches!(opened, Err(CoreError::Internal(_))) && remove_unfinished(dir) {
+    if matches!(opened, Err(CoreError::Internal(_))) && remove_unfinished(dir, &|| true) {
         opened = open();
     }
     let opened = opened?;
-    remove_unfinished(dir);
+    remove_unfinished(dir, &|| true);
     Ok(opened)
 }
 
@@ -1020,17 +1067,17 @@ pub(crate) fn opened_after_clearing<T>(
 /// lock, and in a backup folder while a backup starts, because one runs at a
 /// time. What can't be removed stays: a save into a folder that is closed says
 /// so itself. Says whether anything was removed.
-pub(crate) fn remove_unfinished(dir: &Path) -> bool {
+pub(crate) fn remove_unfinished(dir: &Path, keep_going: &dyn Fn() -> bool) -> bool {
     let files = dir.join("files");
     let tmp = files.join("tmp");
     // A link isn't followed.
     let real = |path: &Path| fs::symlink_metadata(path).is_ok_and(|found| found.is_dir());
-    real(&files) && real(&tmp) && remove_named(&tmp, UNFINISHED)
+    real(&files) && real(&tmp) && remove_named(&tmp, UNFINISHED, keep_going)
 }
 
 /// Removes the files in a folder whose names start like this. Says whether anything was
 /// removed.
-pub(crate) fn remove_named(folder: &Path, start: &str) -> bool {
+pub(crate) fn remove_named(folder: &Path, start: &str, keep_going: &dyn Fn() -> bool) -> bool {
     let Ok(entries) = fs::read_dir(folder) else {
         return false;
     };
@@ -1043,6 +1090,9 @@ pub(crate) fn remove_named(folder: &Path, start: &str) -> bool {
         // Says what the entry itself is, so a link isn't taken for a file.
         if ours && entry.file_type().is_ok_and(|kind| kind.is_file()) {
             // Nothing to do about a failure but to leave it.
+            if !keep_going() {
+                break;
+            }
             removed |= fs::remove_file(entry.path()).is_ok();
         }
     }

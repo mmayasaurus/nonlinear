@@ -18,7 +18,7 @@ use crate::backup_notices::{
 };
 use crate::brief::shown_safely;
 use crate::files::{
-    PutBack, PutBackWhy, StoredFile, checked_copy, copy_kept, damaged_copies, file_of_chat,
+    PutBack, PutBackWhy, StoredFile, checked_copy, copy_kept_while, damaged_copies, file_of_chat,
     is_kept, is_whole,
 };
 use crate::issues::{quoted, quoted_from};
@@ -573,30 +573,36 @@ impl Store {
     /// Trouble saving the notice never fails the backup: what was mended is remembered
     /// until a notice about it is saved.
     pub(crate) fn mend_files(&self, first: &mut Made, from: &Path, second: bool) {
+        if first.mend_why == Some(PutBackWhy::Note) {
+            return;
+        }
         let these = first
             .mend
             .iter()
             .filter(|sha| first.missing.contains(*sha) == second);
         let these: BTreeSet<String> = these.cloned().collect();
-        if these.is_empty() || !self.is_in_place() || self.is_going_back() {
+        if these.is_empty() || !self.may_go_on() || self.is_going_back() {
             return;
         }
         // Before the first one. If Nonlinear ends in the middle, the next start tells of those
         // that are back.
-        let _busy = self.begin_mending(&these);
+        let Ok(_busy) = self.begin_mending(&these) else {
+            first.mend_why = Some(PutBackWhy::Note);
+            return;
+        };
         let mut gone = BTreeSet::new();
         let mut damaged = BTreeSet::new();
         let mut why = None;
         let is_usable = first.is_usable;
         first.mend.retain(|sha| {
-            if !these.contains(sha) || !self.is_in_place() || self.is_going_back() {
+            if !these.contains(sha) || !self.may_go_on() || self.is_going_back() {
                 return true;
             }
             // Then it is the same for all of them.
             if !is_usable && why.is_some() {
                 return true;
             }
-            let copy = match checked_copy(from, self.dir(), sha) {
+            let mut copy = match checked_copy(from, self.dir(), sha, &|| self.still_in_place()) {
                 Ok(Some(copy)) => copy,
                 Ok(None) => {
                     why.get_or_insert(if second {
@@ -613,7 +619,11 @@ impl Store {
             };
             let mut still_bad = true;
             let put_back = || {
-                if !self.is_in_place() || self.is_going_back() {
+                if !self.may_go_on() {
+                    copy.disable_cleanup(true);
+                    return;
+                }
+                if self.is_going_back() {
                     return;
                 }
                 if !is_whole(self.dir(), sha) {
@@ -639,7 +649,10 @@ impl Store {
                 }
                 // Somebody may have put it back while the second disk was busy.
                 still_bad = false;
-                if second && copy_kept(self.dir(), &self.backups(), sha).unwrap_or(false) {
+                if second
+                    && copy_kept_while(self.dir(), &self.backups(), sha, &|| self.still_in_place())
+                        .unwrap_or(false)
+                {
                     first.missing.remove(sha);
                 }
             };
@@ -663,7 +676,7 @@ impl Store {
             .into_iter()
             .filter(|sha| !gone.contains(sha) && !damaged.contains(sha))
             .collect();
-        if self.is_in_place() {
+        if self.may_go_on() {
             let _ = self.without_history(|tx| {
                 change_hashes(tx, MENDING_SETTING, &not_by_us, &BTreeSet::new())?;
                 note_doubted(tx, &right, &BTreeSet::new())
@@ -735,25 +748,32 @@ impl Store {
 
     /// Notes which files are about to be put back, until what this gives back is dropped and
     /// the owner was told.
-    fn begin_mending(&self, these: &BTreeSet<String>) -> Mending<'_> {
+    fn begin_mending(&self, these: &BTreeSet<String>) -> Result<Mending<'_>, CoreError> {
         let mending = self.now_mending(these);
         let note = |tx: &Tx| change_hashes(tx, MENDING_SETTING, &BTreeSet::new(), these);
-        let _ = self.without_history(note);
-        mending
+        self.without_history(note)?;
+        Ok(mending)
     }
 
     /// Brings one file to the second backup folder, from the first one, or from
     /// the live files if it went bad there. These mend the first one too.
-    pub(crate) fn fetch_for_second(&self, top: &Path, sha: &str) -> Result<bool, CoreError> {
+    pub(crate) fn fetch_for_second(
+        &self,
+        top: &Path,
+        sha: &str,
+        check: crate::store::BeforePause<'_>,
+    ) -> Result<bool, CoreError> {
         let backups = self.backups();
-        if copy_kept(&backups, top, sha)? {
+        if copy_kept_while(&backups, top, sha, check)? {
             return Ok(true);
         }
+        check()?;
         self.while_no_first_copy(|| {
             // The first folder's own trouble is found and told by the next backup.
-            let _ = copy_kept(self.dir(), &backups, sha);
+            let _ = copy_kept_while(self.dir(), &backups, sha, &|| self.still_in_place());
         });
-        copy_kept(self.dir(), top, sha)
+        check()?;
+        copy_kept_while(self.dir(), top, sha, check)
     }
 }
 
