@@ -807,8 +807,19 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             _ => assert_eq!(after, before, "{op:?}"),
         }
     }
-    assert_eq!(starts, [58, 59, 60, 61]);
-    assert_eq!(asks, [55]);
+    let at = |op: ChatOp| common::window_ops::window_place(&WindowOp::Chats(op));
+    let begins = [
+        at(ChatOp::New { model: 1 }),
+        at(ChatOp::Say {
+            chat: 1,
+            words: String::new(),
+            files: Vec::new(),
+        }),
+        at(ChatOp::GoOn { chat: 1 }),
+        at(ChatOp::AskAgain { chat: 1 }),
+    ];
+    assert_eq!(starts, begins);
+    assert_eq!(asks, [at(ChatOp::Models)]);
 }
 
 async fn stream(s: &Server, page: &Agent, path: &str) -> Body {
@@ -1170,6 +1181,9 @@ fn whoever_is_started_gets_a_clean_environment_and_a_folder_of_its_own() {
         IFS= read -r line || exit 1
         [ "$#" = 0 ] || exit 2
         [ "$line" = '"private words"' ] || exit 3
+        # An empty folder in the place of the usual one, so that no paid profile is found.
+        [ "$ANTHROPIC_CONFIG_DIR" = /var/empty ] || exit 4
+        unset ANTHROPIC_CONFIG_DIR
         pwd -P > "$HOME/here"
         env | cut -d= -f1 > "$HOME/names"
         echo $$ > "$HOME/pid"
