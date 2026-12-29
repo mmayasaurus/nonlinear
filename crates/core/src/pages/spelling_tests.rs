@@ -379,8 +379,8 @@ fn indented_code_keeps_its_form_with_blanks_at_the_ends_of_lines() {
 #[test]
 fn a_megabyte_of_new_points_takes_its_form_from_the_last_one() {
     use std::time::{Duration, Instant};
-    let old = "- last\n";
-    let new = "* another new point\n".repeat(50_000) + "* last\n";
+    let old = "1. a\n\n- last\n";
+    let new = format!("1. a\n\n{}* last\n", "* another new point\n".repeat(50_000));
     assert!(new.len() >= 1_000_000);
     let start = Instant::now();
     let kept = keep_spelling(old, &new);
@@ -388,7 +388,7 @@ fn a_megabyte_of_new_points_takes_its_form_from_the_last_one() {
     let slower = if cfg!(debug_assertions) { 40 } else { 1 };
     assert!(start.elapsed() < Duration::from_secs(5 * slower));
     assert_eq!(kept.matches("- another new point\n").count(), 50_000);
-    assert!(kept.ends_with(old));
+    assert!(kept.ends_with("- last\n"));
 }
 
 #[test]
@@ -418,4 +418,108 @@ fn a_table_on_a_point_can_have_padding_after_the_last_bar() {
     let old = "- |a|b|\n  |-|-|\n  |1|2|\n";
     let new = "* | a | b |  \n  | --- | --- |  \n  | 1 | 2 |  \n";
     keeps(old, new, old);
+}
+
+#[test]
+fn a_new_bullet_after_a_number_looks_ahead() {
+    keeps(
+        "1. a\n2. b\n\n- c\n- d\n",
+        "1. a\n2. b\n\n* new\n* c\n* d\n",
+        "1. a\n2. b\n\n- new\n- c\n- d\n",
+    );
+}
+
+#[test]
+fn a_new_bullet_under_a_point_looks_for_another_bullet() {
+    keeps(
+        "- a\n  1. x\n- b\n  - c\n  - d\n",
+        "* a\n    1. x\n* b\n    * new\n    * c\n    * d\n",
+        "- a\n  1. x\n- b\n  - new\n  - c\n  - d\n",
+    );
+}
+
+#[test]
+fn a_point_outside_a_quote_stays_outside() {
+    keeps(
+        "> - a\n> - b\n\n- c\n- d\n",
+        "> * a\n> * b\n\n* new\n* c\n* d\n",
+        "> - a\n> - b\n\n- new\n- c\n- d\n",
+    );
+}
+
+#[test]
+fn a_point_in_a_quote_keeps_the_quote() {
+    keeps(
+        "- a\n- b\n\n> - c\n> - d\n",
+        "* a\n* b\n\n> * new\n> * c\n> * d\n",
+        "- a\n- b\n\n> - new\n> - c\n> - d\n",
+    );
+}
+
+#[test]
+fn a_number_takes_its_spacing_from_one_with_the_same_sign() {
+    keeps(
+        "1) a\n2) b\n\n1.  c\n2.  d\n",
+        "1) a\n2) b\n\n1. new\n2. c\n3. d\n",
+        "1) a\n2) b\n\n1.  new\n2.  c\n3.  d\n",
+    );
+}
+
+#[test]
+fn a_tabbed_point_can_stay_without_giving_its_form_to_a_new_one() {
+    keeps("-\ta\n- b\n", "* a\n* new\n* b\n", "-\ta\n- new\n- b\n");
+}
+
+fn keeps_blanks_after_a_backslash(old: &str) {
+    for blanks in ["  ", "\t  "] {
+        let new = old.replacen("\\\n", &format!("\\{blanks}\n"), 1);
+        keeps(old, &new, &new);
+        keeps(&new, old, old);
+    }
+}
+
+#[test]
+fn a_backslash_before_an_underline_is_no_break() {
+    keeps_blanks_after_a_backslash("Title\\\n=====\n");
+    keeps_blanks_after_a_backslash("first  \nTitle\\\n=====\n");
+}
+
+#[test]
+fn a_backslash_after_a_link_address_is_no_break() {
+    keeps_blanks_after_a_backslash("[a]: /x\\\n't'\n");
+}
+
+#[test]
+fn a_backslash_in_a_link_label_is_no_break() {
+    keeps_blanks_after_a_backslash("[a\\\n]: /x\n");
+}
+
+#[test]
+fn a_backslash_in_an_inline_link_is_no_break() {
+    keeps_blanks_after_a_backslash("[x](/a\\\n't')\n");
+    keeps_blanks_after_a_backslash("first  \n[x](/a\\\n't')\nlast\n");
+}
+
+#[test]
+fn a_tab_before_a_hard_break_is_an_edit() {
+    keeps("one\\\ntwo\n", "one\t  \ntwo\n", "one\t  \ntwo\n");
+}
+
+#[test]
+fn a_pair_of_backslashes_lets_the_bar_end_the_cell() {
+    let old = "|a|b|\n|-|-|\n|x\\\\|*y*|z|\n";
+    let lined = "| a | b |\n| - | - |\n| x\\\\ | _y_ | z |\n";
+    assert!(means(old).contains(">y</text>"));
+    keeps(old, lined, old);
+    let new = old.replace('z', "more");
+    assert_ne!(means(old), means(&new));
+    keeps(old, &new, &new);
+}
+
+#[test]
+fn a_callout_title_in_a_point_keeps_its_trailing_blanks() {
+    let old = "- > [!tip] Title\n  > words\n";
+    let new = "- > [!tip] Title  \n  > words\n";
+    keeps(old, new, new);
+    keeps(new, old, old);
 }

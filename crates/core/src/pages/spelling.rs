@@ -11,7 +11,7 @@ use comrak::nodes::NodeValue;
 use comrak::{Arena, Node, format_xml, parse_document};
 
 use super::compare::{
-    Compared, Names, Origin, Side, compare, only_line_end, plain_ends, with_ends,
+    Compared, Names, Origin, Part, Side, compare, only_line_end, plain_ends, quotes, with_ends,
 };
 use super::pieces::{PieceKind, cut, options};
 use super::words::words_of;
@@ -146,12 +146,23 @@ impl Meaning {
         let Some(block) = lines.get(first..end) else {
             return;
         };
+        // A backslash can also be part of a link or the last word above an underline.
+        let mut breaks = node
+            .descendants()
+            .filter_map(|child| {
+                let data = child.data();
+                matches!(data.value, NodeValue::LineBreak).then_some(data.sourcepos.start.line)
+            })
+            .peekable();
         for (i, line) in block.iter().enumerate() {
             if fence && i != 0 && i + 1 != block.len() {
                 continue;
             }
             let blanks = &line[line.trim_end_matches([' ', '\t']).len()..];
-            let suffix = if !fence && i + 1 < block.len() && line.ends_with('\\') {
+            let suffix = if i + 1 < block.len()
+                && breaks.next_if_eq(&(first + i + 1)).is_some()
+                && line.ends_with('\\')
+            {
                 "\\"
             } else {
                 blanks
@@ -165,6 +176,7 @@ impl Meaning {
     /// The XML already agrees about where the hard breaks are. A backslash
     /// can spell one too, but a change in the number of blanks alone stays.
     fn same_ends(&self, other: &Self) -> bool {
+        let spaces = |s: &str| s.len() >= 2 && s.bytes().all(|b| b == b' ');
         self.ends.len() == other.ends.len()
             && self
                 .ends
@@ -173,9 +185,7 @@ impl Meaning {
                 .all(|((block, line, a), (there, at, b))| {
                     block == there
                         && line == at
-                        && (a == b
-                            || (a == "\\" && b.ends_with("  "))
-                            || (b == "\\" && a.ends_with("  ")))
+                        && (a == b || (a == "\\" && spaces(b)) || (b == "\\" && spaces(a)))
                 })
     }
 }
@@ -424,7 +434,19 @@ impl Taken {
     }
 }
 
-/// Each point takes its old form, else that of the last point at its depth,
+/// Depth, number of quotes and the sign after a number. All bullets go together.
+type ListKind<'t> = (u8, usize, Option<&'t str>);
+
+fn list_kind<'t>(part: &Part<'t>) -> Option<ListKind<'t>> {
+    let PieceKind::Item { depth, .. } = part.kind else {
+        return None;
+    };
+    let mark = Mark::of(part.words)?;
+    let sign = (!mark.digits.is_empty()).then_some(mark.sign);
+    Some((depth, quotes(mark.indent), sign))
+}
+
+/// Each point takes its old form, else that of the last point of its kind,
 /// else that of the first one ahead. Don't search the list again for each point.
 fn models(old: &Side, new: &Side, compared: &Compared) -> Vec<Option<usize>> {
     let mut models: Vec<_> = compared
@@ -442,27 +464,29 @@ fn models(old: &Side, new: &Side, compared: &Compared) -> Vec<Option<usize>> {
     }
 
     let mut last = HashMap::new();
-    let mut waiting: HashMap<u8, Vec<usize>> = HashMap::new();
+    let mut waiting: HashMap<ListKind<'_>, Vec<usize>> = HashMap::new();
     for (now, part) in new.parts.iter().enumerate() {
-        let PieceKind::Item { depth, .. } = part.kind else {
-            last.clear();
-            waiting.clear();
+        let Some(kind) = list_kind(part) else {
+            if !matches!(part.kind, PieceKind::Item { .. }) {
+                last.clear();
+                waiting.clear();
+            }
             models[now] = None;
             continue;
         };
         if let Some(was) = models[now]
-            && matches!(old.parts[was].kind, PieceKind::Item { depth: own, .. } if own == depth)
+            && list_kind(&old.parts[was]) == Some(kind)
         {
-            last.insert(depth, was);
-            if let Some(points) = waiting.remove(&depth) {
+            last.insert(kind, was);
+            if let Some(points) = waiting.remove(&kind) {
                 for point in points {
                     models[point] = Some(was);
                 }
             }
         } else {
-            models[now] = last.get(&depth).copied();
+            models[now] = last.get(&kind).copied();
             if models[now].is_none() {
-                waiting.entry(depth).or_default().push(now);
+                waiting.entry(kind).or_default().push(now);
             }
         }
     }
@@ -473,9 +497,6 @@ fn models(old: &Side, new: &Side, compared: &Compared) -> Vec<Option<usize>> {
 /// number and its words are its own.
 fn in_form_of(model: &str, words: &str) -> Option<String> {
     let (theirs, ours) = (Mark::of(model)?, Mark::of(words)?);
-    if theirs.digits.is_empty() != ours.digits.is_empty() {
-        return None;
-    }
     let lead = format!(
         "{}{}{}{}",
         theirs.indent, ours.digits, theirs.sign, theirs.blanks

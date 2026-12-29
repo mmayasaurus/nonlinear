@@ -994,6 +994,32 @@ fn an_editor_changes_the_spelling_and_somebody_changes_the_words() {
             "end",
             "last",
         );
+        // The first new point has to find a model past a different kind of list.
+        let (before, after, mark, other) = match dice.below(6) {
+            0 => ("1. a\n2. b\n\n", "1. a\n2. b\n\n", "- ", "* "),
+            1 => ("> - a\n> - b\n\n", "> * a\n> * b\n\n", "-  ", "* "),
+            2 => ("- a\n- b\n\n", "* a\n* b\n\n", "> - ", "> * "),
+            3 => (
+                "- a\n  1. x\n- b\n",
+                "* a\n    1. x\n* b\n",
+                "  - ",
+                "    * ",
+            ),
+            4 => ("-\ta\n", "* a\n", "- ", "* "),
+            _ => ("1) a\n2) b\n\n", "1) a\n2) b\n\n", "1.  ", "1. "),
+        };
+        let list = |lead: &str, sign: &str, insert: bool| {
+            let first = if insert {
+                format!("{sign}new{i}\n")
+            } else {
+                String::new()
+            };
+            format!("\n{lead}{first}{sign}c\n{sign}d\n")
+        };
+        old += &list(before, mark, false);
+        lined += &list(after, other, false);
+        edited += &list(after, other, true);
+        wanted += &list(before, mark, true);
         assert_eq!(keep_spelling(&old, &lined), old, "lined {lined:?}");
         assert_eq!(
             keep_spelling(&old, &edited),
