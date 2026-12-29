@@ -211,7 +211,7 @@ const NOT_OFFERED: &str = "issue.create";
 const STAY: &str = "account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
     backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
-    crew.key draft.set handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add
+    crew.key draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add
     proof.add pull.change pull.new repo.name
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
