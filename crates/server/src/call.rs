@@ -1,8 +1,9 @@
 //! Calls: what each one is, who may make it, which session it comes from, and
 //! which part of the core does it.
 
-use std::path::Path;
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -13,6 +14,7 @@ use nonlinear_wire::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -444,6 +446,48 @@ fn work_on(
     })
 }
 
+/// How many look-ups of one folder may wait for its disk at once, and how many of all folders
+/// together. Each keeps a thread until the disk answers, which may be never, and there are 512
+/// for everything that the server does. Whoever is behind them waits without one.
+const AT_ONE_FOLDER: usize = 8;
+const AT_ALL_FOLDERS: usize = 256;
+
+/// A folder that a request comes from, and its worktree.
+type ComesFrom = (PathBuf, Option<PathBuf>);
+
+/// The folders that are being looked up.
+pub(crate) struct LookingUp {
+    each: Mutex<BTreeMap<ComesFrom, Arc<Semaphore>>>,
+    all: Arc<Semaphore>,
+}
+
+impl Default for LookingUp {
+    fn default() -> LookingUp {
+        LookingUp {
+            each: Mutex::default(),
+            all: Arc::new(Semaphore::new(AT_ALL_FOLDERS)),
+        }
+    }
+}
+
+impl LookingUp {
+    /// Waits for a turn at this folder, and only then for one of all, so that a folder on a bad
+    /// disk takes no more of those than it may use.
+    async fn turn(&self, place: &Place) -> Option<[OwnedSemaphorePermit; 2]> {
+        let here = {
+            let mut each = self.each.lock().unwrap_or_else(PoisonError::into_inner);
+            // Nobody has one of the others in hand or waits for it.
+            each.retain(|_, turns| Arc::strong_count(turns) > 1);
+            let from = (place.folder.clone(), place.worktree.clone());
+            let turns = each.entry(from);
+            Arc::clone(turns.or_insert_with(|| Arc::new(Semaphore::new(AT_ONE_FOLDER))))
+        };
+        let here = here.acquire_owned().await.ok()?;
+        let all = Arc::clone(&self.all).acquire_owned().await.ok()?;
+        Some([here, all])
+    }
+}
+
 /// An agent that asks for something, and where it is.
 pub(crate) struct Visitor {
     crew: i64,
@@ -465,8 +509,18 @@ pub(crate) async fn visitor(
     if app.is_only_looked_at() {
         return Ok(None);
     }
-    let (look_up, place) = (app.settings.look_up, place.clone());
-    match timeout(LOOK_UP, blocking(move || look_up(&place))).await {
+    let (look_up, from) = (app.settings.look_up, place.clone());
+    let looked = async {
+        let turn = app.looking_up.turn(place).await;
+        blocking(move || {
+            let spot = look_up(&from);
+            // Not before the disk has answered, also if nobody waits for it any more.
+            drop(turn);
+            spot
+        })
+        .await
+    };
+    match timeout(LOOK_UP, looked).await {
         Ok(spot) => Ok(Some(Visitor { crew, spot: spot?? })),
         Err(_) => Err(Refusal::invalid(
             "The folder that this comes from doesn't answer, so nothing was done. The disk it is \
@@ -643,6 +697,18 @@ impl Asked<'_> {
         }
     }
 
+    /// Notes what `non run` says about its process. Signing on matters more: without this only its
+    /// companion says when it has ended.
+    fn runs_as(&self, process: Option<Process>) {
+        if let (Some(who), Some(run), Some(process)) = (
+            &self.visitor,
+            &self.place.session,
+            process.and_then(still_runs::checked),
+        ) {
+            let _ = self.app.store.runs_as(who.crew, run, &process);
+        }
+    }
+
     fn carry_out(&self, op: Op, newest: &mut Option<Newest>) -> Result<Value, Refusal> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
@@ -702,18 +768,6 @@ impl Asked<'_> {
                 value(Ok(view))
             }
             Op::View { id } => value(store.view_issue(&id)),
-    /// Notes what `non run` says about its process. Signing on matters more: without this only its
-    /// companion says when it has ended.
-    fn runs_as(&self, process: Option<Process>) {
-        if let (Some(who), Some(run), Some(process)) = (
-            &self.visitor,
-            &self.place.session,
-            process.and_then(still_runs::checked),
-        ) {
-            let _ = self.app.store.runs_as(who.crew, run, &process);
-        }
-    }
-
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),

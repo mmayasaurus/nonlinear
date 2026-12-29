@@ -9,7 +9,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -1386,4 +1386,56 @@ fn it_leaves_the_place_of_another_server_alone() {
     fs::write(&place, &other).unwrap();
     s.stop().unwrap();
     assert_eq!(fs::read_to_string(&place).unwrap(), other);
+}
+
+/// The same for the folders in here, and how many threads wait for them.
+static ANSWERS_AT_LAST: AtomicBool = AtomicBool::new(false);
+static WAITING: AtomicUsize = AtomicUsize::new(0);
+
+fn look_up_on_a_disk_that_hangs(place: &Place) -> Result<Spot, CoreError> {
+    let hangs = place.folder.to_string_lossy().contains("hangs");
+    if hangs {
+        WAITING.fetch_add(1, Ordering::SeqCst);
+        while !ANSWERS_AT_LAST.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        WAITING.fetch_sub(1, Ordering::SeqCst);
+    }
+    Spot::look_up(place)
+}
+
+/// A disk may never answer, and a thread that asks it can't be called back. There are 512 for
+/// everybody. So neither one folder nor many of them on such a disk can use them all up.
+#[test]
+fn folders_that_never_answer_leave_threads_for_everybody_else() {
+    let mut s = running(|settings| settings.look_up = look_up_on_a_disk_that_hangs);
+    let ask_from = |folder: &str| {
+        let place = json!({ "program": "test", "folder": s.dir.path().join(folder) });
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": "whoami" });
+        let call = serde_json::to_vec(&call).unwrap();
+        s.write_on(&mut s.connect(), &s.key, &call);
+    };
+    let whoami = s.call_as_json(&json!("whoami"));
+    let others_are_answered = || {
+        let mut other = s.connect();
+        other
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        assert_eq!(s.ask_on(&mut other, &s.reader, &whoami), 200);
+    };
+    for _ in 0..600 {
+        ask_from("hangs");
+    }
+    others_are_answered();
+    let of_one = WAITING.load(Ordering::SeqCst);
+    assert!((1..=8).contains(&of_one), "{of_one}");
+    for number in 0..600 {
+        ask_from(&format!("hangs {number}"));
+    }
+    others_are_answered();
+    let of_all = WAITING.load(Ordering::SeqCst);
+    assert!(of_all <= 256, "{of_all}");
+    // It stops as well, while the disk still says nothing.
+    s.stop().unwrap();
+    ANSWERS_AT_LAST.store(true, Ordering::SeqCst);
 }

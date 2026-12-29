@@ -30,7 +30,7 @@ use tokio::time::timeout;
 
 use crate::accounts::Asked;
 use crate::auth::{self, Address, Caller, No, Source, judge};
-use crate::call::{Arrived, allowed, can_change};
+use crate::call::{Arrived, LookingUp, allowed, can_change};
 use crate::copies::{Copies, When};
 use crate::desk::Busy;
 use crate::github::{Asking, GitHub};
@@ -149,6 +149,8 @@ pub struct App {
     pub(crate) github: GitHub,
     /// What the AI programs said last.
     pub(crate) asked: Asked,
+    /// Where requests come from, while that is looked up.
+    pub(crate) looking_up: LookingUp,
 }
 
 /// What the line in the log says about a request.
@@ -199,6 +201,7 @@ impl App {
             copies: Copies::default(),
             inside: Inside::default(),
             asked: Asked::default(),
+            looking_up: LookingUp::default(),
         })
     }
 

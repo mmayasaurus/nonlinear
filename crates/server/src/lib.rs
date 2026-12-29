@@ -237,8 +237,8 @@ pub async fn serve_until(
     if timeout(grace, finished).await.is_err() {
         log.line("stopped without waiting any longer for what was still running");
     }
-    // It gives up by itself.
-    let _ = closing.await;
+    // It gives up by itself, unless no thread was left for it.
+    let _ = timeout(2 * CLOSING, closing).await;
     // A program that was asked something ends within a moment.
     let asked = Arc::clone(&app);
     let asking = task::spawn_blocking(move || asked.asked.wait());
