@@ -13,7 +13,7 @@ import { crewPages } from '../crew/settings-search.ts'
 import { Opened } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { AsNamed, FolderFacts } from '../said/folder-name.tsx'
-import { askingOnItsWay, folderOnItsWay, lastOf, NO, sayElsewhere, useSaidElsewhere, WAYS, YES, type Stands } from '../said/folders.ts'
+import { folderOnItsWay, lastOf, NO, sayElsewhere, standsOnItsWay, useSaidElsewhere, WAYS, YES, type Stands } from '../said/folders.ts'
 import './folder.css'
 
 /** What is asked. The server's own text says it too, with the name and the folder below it. Here
@@ -49,9 +49,7 @@ export function FolderAsk(props: FolderAskProps) {
   const stands: Stands = isOpen ? 'open' : folder.counts
   const unsaved = props.useUnsaved()
   const going = folderOnItsWay(unsaved, folder)
-  // Turned off on the page with all folders a moment ago, it closes because of this window.
-  const isTurnedOff = askingOnItsWay(unsaved) === false
-  const elsewhere = sayElsewhere(useSaidElsewhere<Stands>(stands, going ?? (isTurnedOff ? null : undefined)), stands)
+  const elsewhere = sayElsewhere(useSaidElsewhere(stands, standsOnItsWay(unsaved, folder)), stands)
   const again = useRef<HTMLButtonElement>(null)
   return (
     <Opened face={face} who={isOpen ? 'Nonlinear asks you something' : 'Nonlinear asked you this'}>
@@ -116,7 +114,9 @@ function Ways({ ask, off, returnTo, setAgain, isAgain, useSend, useUnsaved }: Fo
   const sentIt = useSentIt(isGoing)
   const box = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
   const before = isAgain && ask.folder.counts !== null ? (ask.folder.counts ? YES : NO) : null
-  const answers = (ask.choices.length > 0 ? ask.choices : WAYS).map(choiceOf)
+  // The page's own words. Those that came with the question can be from an older Nonlinear, and
+  // nothing may be taken for a no that isn't one.
+  const answers = WAYS.map(choiceOf)
   return (
     <div ref={box} className="folder-ways-around">
       <div className="question-ways folder-ways" role="group" aria-label="Your answer">

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import type { Op } from '../../wire/Op.ts'
-import { asOneLine, askingOnItsWay, folderOnItsWay, lastOf, NO, partsOf, savedFolders, sayElsewhere, sayFolders, sayTurnedElsewhere, seenNext, WAYS, YES } from './folders.ts'
+import { asOneLine, askingOnItsWay, folderOnItsWay, lastOf, NO, partsOf, savedFolders, sayElsewhere, sayFolders, sayTurnedElsewhere, seenNext, standsOnItsWay, WAYS, YES } from './folders.ts'
 
 const unsaved = (...ops: Op[]) => ops.map((op) => ({ op, needsYou: false }))
 const refused = (...ops: Op[]) => ops.map((op) => ({ op, needsYou: true }))
@@ -52,6 +52,16 @@ test('an answer is on its way from wherever it was given, and one that was refus
   // The number of a folder is another one than that of its question.
   expect(folderOnItsWay(unsaved(answer(3, YES), inTheList(40, true), 'whoami', turned(false)), its)).toBeUndefined()
   expect(folderOnItsWay(refused(answer(40, YES), inTheList(3, true)), its)).toBeUndefined()
+})
+
+test('a question that this window turned off a moment ago is closed by this window', () => {
+  const its = { id: 3, ask: 40 }
+  expect(standsOnItsWay([], its)).toBeUndefined()
+  expect(standsOnItsWay(unsaved(turned(false)), its)).toBe(null)
+  // Turned on, it closes nothing. And an answer says more than that.
+  expect(standsOnItsWay(unsaved(turned(true)), its)).toBeUndefined()
+  expect(standsOnItsWay(unsaved(inTheList(3, true), turned(false)), its)).toBe(true)
+  expect(standsOnItsWay(refused(turned(false)), its)).toBeUndefined()
 })
 
 test('the switch is on its way too, and all of it together is saved, or isn’t', () => {

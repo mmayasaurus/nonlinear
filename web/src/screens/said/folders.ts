@@ -115,6 +115,11 @@ export function useSaidElsewhere<T>(now: T, going: T | undefined): T | undefined
     closed without an answer, because the owner turned the question off. */
 export type Stands = boolean | null | 'open'
 
+/** How it will stand because of this window, if anything of that is on its way: an answer, or that
+    the question about new folders was turned off, on the page with all folders. */
+export const standsOnItsWay = (unsaved: readonly UnsavedOp[], folder: Which): Stands | undefined =>
+  folderOnItsWay(unsaved, folder) ?? (askingOnItsWay(unsaved) === false ? null : undefined)
+
 /** What is said then. `other` is what the other window said, and `now` what counts. Nothing where
     that wouldn't be sure. */
 export function sayElsewhere(other: Stands | undefined, now: Stands): string | undefined {

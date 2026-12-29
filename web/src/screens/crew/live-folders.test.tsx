@@ -27,6 +27,9 @@ const another: AskView = { ...ask(folder(9)), id: 5, issue: 'TST-5', crew: 'agen
 
 /** What the server has said, by the name of what was asked. */
 let said: Record<string, { answer?: unknown; at?: number | undefined; problem?: string }>
+/** What it says after that, one look after the other: a component that notes something in the
+    middle of a draw is drawn once more in the same one. */
+let later: (typeof said)[]
 const asked: [string, unknown][] = []
 const unsaved: [] = []
 const send = { send: vi.fn(), isSaving: false, refused: undefined, forget: () => undefined }
@@ -34,7 +37,10 @@ vi.mock('../../store/hooks.tsx', () => ({
   useAnswer: (op: string | { window: string }, goesBy: unknown) => {
     const name = typeof op === 'string' ? op : op.window
     asked.push([name, goesBy])
-    return { answer: undefined, problem: undefined, isGone: false, ...said[name] }
+    const now = said[name]
+    // The questions are the second of the two that are asked for.
+    if (name === 'ask_list') said = later.shift() ?? said
+    return { answer: undefined, problem: undefined, isGone: false, ...now }
   },
   useBasics: () => ({ crew: [{ name: 'agent-a', portrait: 'sheep-white' }], retired: [{ name: 'agent-z', portrait: 'skein-red' }] }),
   useNotNow: () => undefined,
@@ -51,6 +57,7 @@ vi.mock('./folders-page.tsx', () => ({
 
 beforeEach(() => {
   said = {}
+  later = []
   asked.length = 0
   page.mockClear()
 })
@@ -186,6 +193,18 @@ test('the folders know how a question ended if they are no older than the questi
     said = { name_folders: { answer: now, at: folders }, ask_list: { answer: [ask(open)], at: asks } }
     expect(over()).toEqual([])
     expect(knowsHowTheyEnded({ at: asks }, { at: folders }), `${String(asks)} ${String(folders)}`).toBe(asks !== undefined && folders !== undefined && folders >= asks)
+  }
+})
+
+test('“Waiting on you” sees that a question closed by the times of the two answers', () => {
+  const its = folder(1)
+  const now: NameFolders = { ask: true, folders: [its] }
+  const Over = () => <>{JSON.stringify(useFoldersOver().map(({ answered_at }) => answered_at))}</>
+  for (const [folders, closed] of [[9, NOW], [8, null]] as const) {
+    said = { name_folders: { answer: now, at: 7 }, ask_list: { answer: [ask(its)], at: 7 } }
+    later = [{ name_folders: { answer: now, at: folders }, ask_list: { answer: [], at: 9 } }]
+    // `null`: it stands as it did, until the folders are as new as the questions.
+    expect(renderToStaticMarkup(<Over />), String(folders)).toBe(JSON.stringify([closed]))
   }
 })
 
