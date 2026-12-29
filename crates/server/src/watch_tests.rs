@@ -622,6 +622,15 @@ fn git(tree: &Path, args: &[&str]) {
     assert!(command.output().unwrap().status.success(), "{args:?}");
 }
 
+/// Waits until something is so, without a round of the watches.
+fn waits(what: &str, so: &dyn Fn() -> bool) {
+    let since = Instant::now();
+    while !so() {
+        assert!(since.elapsed() < LONG, "waited too long for: {what}");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// It can come while the sign before it was passed on only just now. Then this one has to
 /// wait, and meanwhile the watch is tried again.
 #[test]
@@ -633,13 +642,6 @@ fn a_sign_from_just_before_the_watch_ended_still_counts() {
     b.clock.advance(1);
     let now = b.clock.now();
     b.changed(["src/other.rs".into()]);
-    let waits = |what: &str, so: &dyn Fn() -> bool| {
-        let since = Instant::now();
-        while !so() {
-            assert!(since.elapsed() < LONG, "waited too long for: {what}");
-            thread::sleep(Duration::from_millis(1));
-        }
-    };
     waits("it to be looked at", &|| b.shared().state().sign);
     fs::rename(&b.tree, b.tree.with_file_name("aside")).unwrap();
     waits("the watch to end", &|| b.watches.all[&b.tree].is_over());
@@ -941,7 +943,8 @@ fn running_out_of_system_watches_ends_the_watch_and_logs_without_crashing() {
         assert!(!b.is_watched());
         assert_eq!(b.limit(), QUIET_UNSEEN);
         // Then the watch lets go by itself, and that isn't said a second time.
-        b.rounds_until("the watch to let go", |b| b.watches.all[&b.tree].is_over());
+        // No round meanwhile, or another watch could have begun by then.
+        waits("the watch to let go", &|| b.watches.all[&b.tree].is_over());
         assert!(b.watches.round());
         let lines = b.lines.lock().unwrap();
         let said = lines.iter().filter(|line| line.contains(setting));
