@@ -53,12 +53,107 @@ fn links_of_a_notes_program_get_their_old_form_back() {
     keeps(old, new, &old.replace("other", "other 2"));
 }
 
-/// These say something that a page doesn't show. comrak's HTML of both is the same.
+#[test]
+fn a_change_beyond_the_head_of_a_table_stays() {
+    let old = "|a|b|\n|-|:-:|\n|one|two|three|\n|one|two|five|\n";
+    let lined = "a | b\n--- | :---:\none | two | three\none | two | five\n";
+    keeps(old, lined, old);
+    for cell in ["four", "three | four", ""] {
+        keeps(
+            old,
+            &lined.replace("three", cell),
+            &old.replace("|one|two|three|", &format!("one | two | {cell}")),
+        );
+    }
+    let short = old.replace("three|", "");
+    keeps(old, &short, &short);
+    keeps(&short, old, old);
+    let swapped = lined.replace("three", "four").replace("five", "three");
+    keeps(
+        old,
+        &swapped,
+        "|a|b|\n|-|:-:|\none | two | four\n|one|two|three|\n",
+    );
+}
+
+#[test]
+fn the_whole_page_counts_the_cells_in_each_row() {
+    let old = "> |a|b|\r\n> |-|:-:|\r\n> |x\\|y|z|first|\r\n> |x\\|y|z|last|\r\n";
+    let lined = "> | a | b |\n> | --- | :--: |\n> | x\\|y | z | first\n> | x\\|y | z | last\n";
+    assert_eq!(means(old), means(lined));
+    keeps(old, lined, old);
+    for cell in ["other", "first|more", "first|", "first\\|", "first !"] {
+        let new = old.replace("first", cell);
+        assert_ne!(means(old), means(&new), "{new:?}");
+        keeps(old, &new, &new);
+    }
+    let moved = old.replace("first|", "").replace("last|", "first|last|");
+    assert_ne!(means(old), means(&moved));
+}
+
+#[test]
+fn a_link_or_image_can_point_to_another_definition_with_the_same_address() {
+    for mark in ["", "!"] {
+        let old = format!("{mark}[see][a-1]\n\n[a-1]: /here\n[a.1]: /here\n");
+        let new = old.replace("[see][a-1]", "[see][a.1]");
+        keeps(&old, &new, &new);
+        assert_ne!(means(&old), means(&new));
+    }
+}
+
+#[test]
+fn a_later_number_can_change_too() {
+    keeps("1. one\n2. two\n", "1. one\n9. two\n", "1. one\n9. two\n");
+}
+
+#[test]
+fn the_case_of_a_footnote_reference_stays() {
+    let old = "See [^here].\n\n[^here]: A note.\n";
+    let new = old.replace("here].", "Here].");
+    keeps(old, &new, &new);
+}
+
+#[test]
+fn the_case_of_a_callout_in_a_list_stays() {
+    let old = "- > [!tip] Title\n  > words\n";
+    let new = old.replace("tip", "Tip");
+    keeps(old, &new, &new);
+}
+
+#[test]
+fn the_words_of_an_entity_stay() {
+    keeps("a &amp; b\n", "a &#38; b\n", "a &#38; b\n");
+}
+
+#[test]
+fn the_letter_in_a_box_stays() {
+    keeps("- [x] done\n", "- [X] done\n", "- [X] done\n");
+}
+
+#[test]
+fn blanks_at_the_end_of_a_line_stay() {
+    for new in ["one \ntwo\n", "one\ntwo  \n", "one\t\ntwo\n"] {
+        keeps("one\ntwo\n", new, new);
+        keeps(new, "one\ntwo\n", "one\ntwo\n");
+    }
+}
+
+/// Some changes show only in the source.
 #[test]
 fn a_change_that_nobody_sees_is_a_change() {
     for (old, new) in [
         ("---\na: 1\n---\n\nz\n", "---\na: 2\n---\n\nz\n"),
         ("z\n\n[b]: /one\n", "z\n\n[b]: /two\n"),
+        ("[a]: /one\n[a]: /two\n", "[a]: /one\n[a]: /three\n"),
+        ("[a](/x 'one')\n", "[a](/x 'two')\n"),
+        ("[a]: /x 'one'\n", "[a]: /x 'two'\n"),
+        ("[^a]: one\n[^a]: two\n", "[^a]: one\n[^a]: three\n"),
+        ("> [!tip] Title\n> Body\n", "> [!note] Title\n> Body\n"),
+        ("> [!tip]+ Title\n", "> [!tip]- Title\n"),
+        ("> [!tip|one] A\n", "> [!tip|two] A\n"),
+        ("<!-- one -->\n", "<!-- two -->\n"),
+        ("a <!-- one --> b\n", "a <!-- two --> b\n"),
+        ("~~~unknown\nx\n~~~\n", "~~~other\nx\n~~~\n"),
         ("z\n\n[^1]: one\n", "z\n\n[^1]: two\n"),
         ("z\n\n[^1]: one\n", "z\n\n[^2]: one\n"),
         ("<script>1</script>\n", "<script>2</script>\n"),
@@ -180,7 +275,9 @@ fn a_list_begins_where_the_new_text_says() {
     let old = "1.  one\n2.  two\n\nThe end.\n";
     keeps(
         old,
-        "5. one\n6. two\n\nThe end.\n",
+        "5. one\n2. two\n\nThe end.\n",
         "5. one\n2.  two\n\nThe end.\n",
     );
+    let new = "5. one\n6. two\n\nThe end.\n";
+    keeps(old, new, new);
 }

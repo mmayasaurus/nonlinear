@@ -11,9 +11,10 @@ use comrak::nodes::NodeValue;
 use comrak::{Arena, Node, format_xml, parse_document};
 
 use super::compare::{
-    Change, Compared, Names, Origin, Side, compare, only_line_end, plain_ends, with_ends,
+    Change, Compared, Names, Origin, Part, Side, compare, only_line_end, plain_ends, with_ends,
 };
 use super::pieces::{PieceKind, cut, options};
+use super::words::words_of;
 
 /// `new` with the old spelling wherever it says the same as `old`. The whole always means what
 /// `new` means. If that can't be had, a piece stays as it is in `new`.
@@ -66,16 +67,50 @@ fn meaning(text: &str) -> String {
     let arena = Arena::new();
     let text = plain_ends(text);
     let page = parse_document(&arena, &text, &options());
-    xml(page)
+    xml(page, &text.lines().collect::<Vec<_>>())
 }
 
-/// comrak's XML names all that is in a text. Its HTML leaves some of that out, such as
-/// properties and the targets of links, and a change there would be taken back unseen.
-fn xml(node: Node) -> String {
+/// Use the same additions to the XML for a single piece and for the whole page.
+fn xml(node: Node, lines: &[&str]) -> String {
     let mut text = String::new();
     // Writing into a string can't fail.
     let _ = format_xml(node, &options(), &mut text);
+    for child in node.descendants() {
+        let data = child.data();
+        match &data.value {
+            NodeValue::TableRow(_) => {
+                if let Some(line) = lines.get(data.sourcepos.start.line.saturating_sub(1)) {
+                    row(&mut text, line);
+                }
+            }
+            // Two definitions can have the same address and title today.
+            NodeValue::Link(link) | NodeValue::Image(link) => {
+                let _ = writeln!(text, "link {:?}", link.reference);
+            }
+            _ => {}
+        }
+    }
     text
+}
+
+/// Comrak stops at the width of the head. Keep every cell, even an empty one,
+/// but let the editor line them up. The XML already gives the alignment of the dashes.
+fn row(text: &mut String, line: &str) {
+    let line = line
+        .trim_start_matches([' ', '\t', '>'])
+        .trim_end_matches([' ', '\t']);
+    let line = line.strip_prefix('|').unwrap_or(line);
+    let mut escaped = false;
+    let bar = |c| {
+        let ends = c == '|' && !escaped;
+        escaped = c == '\\' && !escaped;
+        ends
+    };
+    text.push_str("row");
+    for cell in line.split_terminator(bar) {
+        let _ = write!(text, " {:?}", cell.trim_matches([' ', '\t']));
+    }
+    text.push('\n');
 }
 
 struct Read<'t> {
@@ -88,7 +123,9 @@ struct Read<'t> {
 
 impl<'t> Read<'t> {
     fn of<'a>(arena: &'a Arena<'a>, text: &'t str) -> Self {
-        let page = parse_document(arena, text, &options());
+        let plain = plain_ends(text);
+        let page = parse_document(arena, &plain, &options());
+        let lines: Vec<_> = plain.lines().collect();
         let mut of_piece: HashMap<usize, String> = HashMap::new();
         let pieces = cut(text, page, |piece, node| {
             let says = of_piece.entry(piece).or_default();
@@ -102,7 +139,7 @@ impl<'t> Read<'t> {
                     _ => {}
                 }
             }
-            says.push_str(&plain_ends(&xml(node)));
+            says.push_str(&xml(node, &lines));
         });
         let side = Side::from_pieces(text, &pieces);
         let numbered = pieces.iter().enumerate();
@@ -122,7 +159,7 @@ impl<'t> Read<'t> {
             text,
             side,
             meanings,
-            meaning: meaning(text),
+            meaning: xml(page, &lines),
         }
     }
 }
@@ -146,8 +183,11 @@ impl<'a, 't> Respelled<'a, 't> {
         let same: Vec<Option<usize>> = compared
             .origins
             .iter()
-            .map(|origin| match origin {
-                Origin::Same(was) | Origin::Moved(was) => Some(*was),
+            .zip(&new.side.parts)
+            .map(|(origin, part)| match origin {
+                Origin::Same(was) | Origin::Moved(was) => {
+                    same_words(&old.side.parts[*was], part).then_some(*was)
+                }
                 _ => None,
             })
             .collect();
@@ -275,6 +315,23 @@ impl<'a, 't> Respelled<'a, 't> {
     fn push(&self, text: &mut String, words: &str) {
         text.push_str(&with_ends(words, self.line_end));
     }
+}
+
+/// Reading Markdown can change words, for instance the case of a footnote label,
+/// or leave them out, as with later numbers in a list. It also trims line ends.
+fn same_words(old: &Part, new: &Part) -> bool {
+    fn blanks(words: &str) -> impl Iterator<Item = (usize, &str)> {
+        words.lines().enumerate().filter_map(|(at, line)| {
+            let end = line.trim_end_matches([' ', '\t']).len();
+            (end < line.len()).then_some((at, &line[end..]))
+        })
+    }
+    if old.words == new.words {
+        return true;
+    }
+    let (before, after) = (plain_ends(old.words), plain_ends(new.words));
+    words_of(&before).eq(words_of(&after))
+        && (new.kind == PieceKind::Row || blanks(&before).eq(blanks(&after)))
 }
 
 /// Two halves of these, the first one last. None if there is only one.

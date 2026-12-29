@@ -12,6 +12,7 @@ use super::join::{Joined, join};
 use super::pieces::{PieceKind, pieces};
 use super::samples::SAMPLES;
 use super::spelling::{keep_spelling, means};
+use super::words::words_of;
 
 pub(super) fn rounds(usual: u64) -> u64 {
     std::env::var("PAGES_ROUNDS").map_or(usual, |number| number.parse().unwrap())
@@ -861,6 +862,31 @@ fn nonsense_is_never_lost_either() {
                 "{line:?} is lost\nbase {base:?}\nfirst {first:?}\nsecond {second:?}\n{joined:?}"
             );
         }
+    }
+}
+
+#[test]
+fn the_old_spelling_keeps_every_word_as_often_as_it_was_written() {
+    let mut dice = Dice::new("the_old_spelling_keeps_every_word_as_often_as_it_was_written");
+    for _ in 0..rounds(3_000) {
+        let old = dice.pick(SAMPLES);
+        let mut new = old.to_owned();
+        let at = dice.place_in(old);
+        let end = old[at..]
+            .char_indices()
+            .nth(1 + dice.below(4))
+            .map_or(old.len(), |(len, _)| at + len);
+        let letters = dice.pick(&["a", "two", "日", "É", "3"]);
+        match dice.below(3) {
+            0 => new.insert_str(at, letters),
+            1 => new.replace_range(at..end, ""),
+            _ => new.replace_range(at..end, letters),
+        }
+        let kept = keep_spelling(old, &new);
+        assert!(
+            words_of(&new).eq(words_of(&kept)),
+            "old {old:?}\nnew {new:?}\nkept {kept:?}"
+        );
     }
 }
 
