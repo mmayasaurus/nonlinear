@@ -382,7 +382,7 @@ Commands: `non search "…" [--words] [--limit 20]`; `non map [NAME] [--all]`. A
 
 ### Task 7: The screens
 
-*(The guide, 2026-12-29: the search and `⌘K` show the articles that fit as their last group: [the guide](2026-12-29-the-guide.md), Task 9.)*
+*(The guide, 2026-12-29: the search screen shows the articles that fit as its last group, "From the guide", as `⌘K` does by words from the guide's Task 5 on: [the guide](2026-12-29-the-guide.md), Task 9.)*
 
 **Files:** Create: `web/src/screens/finding/Finding.tsx`, `web/src/screens/docs/Map.tsx`. Modify: the search and `⌘K` of 1b, stage 13's table (`SETTINGS`, `Chapter::Finding`), `stories/`. Test: `web/tests/finding.spec.ts`
 *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): `Finding` sits under **This Mac** in Preferences' grouped left list once Preferences passes six sections, waiting for the owner; the repository switches sit on A repository's page.)*
@@ -456,7 +456,6 @@ off_again_removes_its_numbers()   ten_worktrees_cost_little_more_than_one()
 
 - [ ] **Step 1: The attack:** a hostile repository (names with line breaks, 1 MB lines, links out of the folder, files made to crash the parser), and a map that tries to give orders.
 - [ ] **Step 2: Measure** with 50,000 files and ten worktrees: time, memory, the file's size.
-- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 3: Write it into `docs/notes/finding-results.md`, commit.** It says plainly what wasn't tried: whether agents *finish* more with this. `git commit -m "docs: record what the map of the code brings"`
 
 # What this plan leaves for later

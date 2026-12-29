@@ -444,7 +444,6 @@ Three pages under "Appearance", as drawn: Theme and colors; Fonts; Icons and row
 - [ ] **Step 3:** Every screen of 1b and of this stage with three looks: stamp icons with a different font for each job; yarn icons with the widest font; the ugliest colors that `fix` can make. No text cut off, nothing unreadable.
 - [ ] **Step 4:** On a fresh Mac user: everything here is used once, and what the Mac asked is written down. Expected: nothing beyond 1b's notices.
 - [ ] **Step 5 (owner):** Without a manual: make a look of your own and save it; plan a week on the calendar; add a field; find the longest chain; write an issue from another app. Each stop is a finding.
-- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 6:** Back up, put back into a scratch folder, compare: looks, fonts, views, fields. **Commit.** `git commit -m "docs: record what stage 4 proved"`
 
 ## Settled with 1b on 2026-12-26

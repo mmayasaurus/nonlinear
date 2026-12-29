@@ -458,7 +458,6 @@ a_release_name_from_outside_is_text();  it_stays_within_githubs_share();  nothin
 - [ ] **Step 3:** A fresh agent tries to set something off from outside: by an issue, a comment, a commit, a branch, a release name, a page, a call from a program.
 - [ ] **Step 4:** A real repository of this project, read only: its releases and what is in them, compared by hand with GitHub's own list.
 - [ ] **Step 5 (owner):** Without a manual: make an automation and say beforehand what it will do; ask how long bugs take, and open the slowest; read last week's report; say what is done and not out yet. Each stop is a finding.
-- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 6:** Set the rows in `docs/linear-parity.md` to done with their pull requests. **Commit.** `git commit -m "docs: record what stage 9b proved"`
 
 ### Task 21: Last, for more than one person

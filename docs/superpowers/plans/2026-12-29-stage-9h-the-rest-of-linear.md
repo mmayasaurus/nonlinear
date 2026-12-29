@@ -513,7 +513,6 @@ This grows with each part and is run again after each.
 - [ ] **Step 2:** 200 hard stops while something waits: reminders, waiting messages, imports, words of a film. Nothing is lost or done twice.
 - [ ] **Step 3:** A fresh agent tries to move something from outside: by a pull request, a Slack message, a film, an imported page, a theme line.
 - [ ] **Step 4 (owner):** Without a manual: look through twenty finished issues with the space bar, find what has been in review the longest, paste a list, and type the next message while an agent works. Each stop is a finding.
-- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 5:** Set the rows in `docs/linear-parity.md` to done. **Commit.** `git commit -m "docs: record what stage 9h proved"`
 
 ## The rows of `docs/linear-parity.md` for this stage

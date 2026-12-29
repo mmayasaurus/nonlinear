@@ -423,7 +423,6 @@ Nothing here starts without the owner's yes on that day.
 - [ ] **Step 2: The rehearsal,** the whole way in and back, with the real choices, each step timed. One agent of that team works in it for an hour through the old command: what does it stumble over?
 - [ ] **Step 3 (owner): Close the other ways into Linear** for this team: its connection in each agent's program, and Linear's own GitHub link for these repositories. The switch can't see those. Then **the yes,** and the move, with an agent watching the log.
 - [ ] **Step 4: In the first hour:** each live claim is heard from; one issue is claimed, finished and merged; nothing new appears in Linear.
-- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 5 (owner): A week later:** stay, or go back. No other team moves before that. **Commit** numbers only. `git commit -m "docs: record the first move from Linear"`
 
 ## The rows of `docs/linear-parity.md` for this stage

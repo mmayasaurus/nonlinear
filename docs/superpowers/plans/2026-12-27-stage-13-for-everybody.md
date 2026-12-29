@@ -301,7 +301,7 @@ Task 1 is one builder for a few days, and nobody else touches `parts/`, `prefs.r
 
 ### Task 1: One table for all settings, easy first, and the little "i"
 
-*(The guide, 2026-12-29: the articles of [the guide](2026-12-29-the-guide.md) name a setting by its `id` and take its name and its page from this table, and a word from `web/src/words/about.ts`. So an `id` and a word stay for ever, and `GONE` says what an old one is called now. The "i" keeps its one sentence. How to do something is the article's.)*
+*(The guide, 2026-12-29: this task goes first, and [the guide](2026-12-29-the-guide.md) waits for it. Its articles name a setting by its `id` and take its name, its sentence and its page from this table, and a word from `web/src/words/about.ts`. So an `id` and a word stay for ever, and `GONE` says what an old one is called now. The guide's Task 2 adds a mark to that list, "used in the guide only", and such a word needs no "i" on a page. The "i" keeps its one sentence. How to do something is the article's.)*
 
 **Waits for:** 1b's Tasks 9 to 18b, because it changes pages that are being built. **Has to be in before** 1b's Task 20: from then on names of settings are in a real database.
 
@@ -535,7 +535,7 @@ the_workflow_has_no_secret              # reads release.yml: only contents: read
 
 ### Task 5: New versions
 
-*(The guide, 2026-12-29: a line of "What is new" can lead to an article of [the guide](2026-12-29-the-guide.md) by its ID. The articles come with each version, so they always fit the one that runs.)*
+*(The guide, 2026-12-29: as drawn in `GuideNew`, each line of "What is new" leads to an article of [the guide](2026-12-29-the-guide.md) by its ID, and its head to the book in Docs. The articles come with each version, so they always fit the one that runs.)*
 
 **Waits for:** Task 4, which has made the second key and signed a file for updates with it, and 1b's going back to a backup.
 
@@ -691,7 +691,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 ### Task 11: The practice project
 
-*(The guide, 2026-12-29: once this is there, it is where a helper who hasn't seen the code tries what an article of [the guide](2026-12-29-the-guide.md) says.)*
+*(The guide, 2026-12-29: once this is there, it is where "Show me" in [the guide](2026-12-29-the-guide.md) runs, and where a helper who hasn't seen the code tries what an article says.)*
 
 **Files:** Create: `crates/core/src/practice.rs`. Modify: `NNNN_setup.sql` (`teams.practice_since`), `settings.rs` (`practice.agents`, at first no), `next.rs`, `search.rs`, `stats.rs`, `inbox.rs`, `overlaps.rs`, `duplicates.rs`, the phone's bundles. Test: `crates/core/tests/practice.rs`. **Interfaces, produces:** `Store::add_practice(&self, ctx: &Ctx) -> Result<i64, CoreError>`; `Store::put_practice_away(&self, ctx: &Ctx, move_out: &[String]) -> Result<Vec<i64>, CoreError>`; `practice::next_act(so_far: &[Seen]) -> Option<Act>`, pure: what "Agent one" does next, from a list in the code (`Takes`, `Asks`, `WantsToRun { text }`, `HandsIn`, `Mends`); `practice::small_copy(&self, to: &Path) -> Result<PathBuf, CoreError>`, a folder with the practice project alone and two backups.
 
@@ -810,7 +810,6 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 ### Task 16: The attack, and the yes
 
 - [ ] **Step 1: A fresh agent, and one of another model family:** a second Mac that isn't the owner's; a made-up agent's command that runs; a connection that is cut and still says "Works"; a file, a text or an agent that turns on something that the owner didn't give away, or gives itself more; a first setting or a limit that the owner can't change; a file that brings an instruction in without its being read; a practice project that reaches a real agent; a setup that writes over something changed meanwhile, or into another team than the line says; a name or a path in a saved example. Each finding gets a failing test, its repair, and the same attack again.
-- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 2 (owner):** Read one page: what was tried, what was mended, what stays open, and where people stopped that is still so. **Only your yes puts the setup in place of the four windows,** and only you decide whether anybody is told about Nonlinear. **Commit:** `git commit -m "docs: record what stage 13 proved"`
 
 ---

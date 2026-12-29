@@ -11,7 +11,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 - Every number and every length of time also has **No limit** or **Never** (or plain words like **For good** or **Until it is there**).
 - Rights and money are always in sight, whether on or off.
 - A company's rule appears only where an account can be closed, limited or suspended for that choice, and only when the risky choice is picked: one sentence and a link, then quiet behind the little "i".
-- **Every screen has its article in the guide, and explains nothing in the open** *(added on 2026-12-29)*. The one sign for it is a quiet "?" at the right end of the sidebar's top band, which opens Help beside the screen and never by itself. From the day the guide's Task 6 is merged, whoever gives a screen its line in `all.ts` brings the article in the same pull request, and a test makes sure. The last task of each stage has its articles tried by a helper who hasn't seen the code, and read by another for words that a newcomer doesn't know. An article names a key, a setting and a screen by their IDs and never types them. [The guide](2026-12-29-the-guide.md) says how, under "The rule for every later plan".
+- **Every screen has a quiet "?" at the right end of its top bar and an article in [the guide](2026-12-29-the-guide.md), and explains nothing in the open** *(added on 2026-12-29)*. The guide is there only after a press, and whoever builds a screen brings its article (rule 9 of the [plans' README](README.md)).
 
 ## Decisions that hold across all plans
 
@@ -505,7 +505,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Band (top to bottom) | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| 1. Top bar | Workspace / copy switcher & search | Workspace name (or `Practice copy` / shared home switcher, 1c, 9f) · `Find` (`⌘K`) · `New issue` · last, a quiet `?` for Help *(added on 2026-12-29)* | 1b (9), 1c (7), 9f (10c), Finding things (7), the guide (3) | In sight |
+| 1. Top bar | Workspace / copy switcher & search | Workspace name (or `Practice copy` / shared home switcher, 1c, 9f) · `Find` (`⌘K`) · `New issue` | 1b (9), 1c (7), 9f (10c), Finding things (7) | In sight |
 | 2. Personal & news | Core daily places | `Waiting on you` (count) · `Inbox` (unread dot) · `My issues` · `Chats` (unread badge, 12a) · `Rooms` (unread dot, 5) | 1b (9), 5 (11), 12a (6) | In sight |
 | 3. Favorites & views | Pinned shortcuts | `Favorites` (4) · `Views` (saved views, 4) | 4 (9) | In sight once user adds any |
 | 4. Work | Teams, projects & workspace areas | `All issues`, and under it `Triage` (with the number that waits), `Cycles` and `Roadmap`, each only where it is on (9a) · Teams · `Projects` (with active goal dot, 6) · `Pages & files` (7) · `Requests` (9d) · last a group `Add-ons`, only if one of yours has a page (14) | 1b (9), 6 (22), 7 (9), 9a (7, 17), 9d (7), 14 (2) | In sight (only active sections shown) |
@@ -528,7 +528,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | 4 | Pages, files, canvases, rooms, chats | Matching docs/pages (7), canvases (8), rooms (5), chats (12a), requests (9d) | 5 (11), 7 (5, 9), 8 (7), 9d (7), 12a (7) | In sight |
 | 5 | Code & symbols | `Made in` / `Used in` (from code map, capped with `Show N more places`, Finding things / 11) | 11 (6), Finding things (9, 10) | In sight when query matches code |
 | 6 | Settings | Matching settings with plain path (`Preferences > Phones > Notices at night`, 13) | 13 (1) | In sight |
-| 6b | Help *(added on 2026-12-29)* | Among the commands: `Help for this screen` and `Search Help`. Later a group of its own, last before the footer: the articles of the guide that fit, each with its first sentence | The guide (5, 9) | In sight when the words fit |
+| 6b | From the guide *(added on 2026-12-29, drawn in `GuidePalette`)* | The articles of the guide that fit, each with one line, marked `Opens in guide` · among the commands `Open the guide for this screen` · in the footer `⌘?` `Guide` | The guide (5) | In sight when the words fit |
 | 7 | Full search footer | `Not there? Search everything for "[query]"` (opens hybrid search) · Footer hints (`↑↓ Choose`, `Enter Open`, `? All shortcuts`) | 1b (11), Finding things (7) | In sight |
 
 ---

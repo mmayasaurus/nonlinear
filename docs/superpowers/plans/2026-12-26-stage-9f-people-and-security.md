@@ -997,7 +997,6 @@ Not planned in detail, on purpose. It needs an address that answers in readable 
 
 ### Task 17: The attack, and the yes
 - [ ] **Step 1:** As Task 12, with the company's service as the enemy, and with a person whose account was taken over.
-- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 2 (owner): Say yes to one page,** as in Task 13. Then one real group, for a week. Set the rows marked 9f in `docs/linear-parity.md`. **Commit:** `git commit -m "docs: record what the company sign-in does and what the attack found"`
 
 ## What this plan leaves for later

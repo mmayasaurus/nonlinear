@@ -691,7 +691,7 @@ From here on there is work in the database that must not be lost.
   - From then on the issue is what counts for the state of a task, and the plan for how it is done. `README.md` in that folder says so.
 - [ ] **Step 6: Put a backup back** into another folder on the same day, and compare.
 - [ ] **Step 7: `AGENTS.md`:** how an agent finds its work with `non`, and that the real folder is only ever touched through it.
-- [ ] **The guide:** the articles for the screens of this stage are Task 6 of [the guide](2026-12-29-the-guide.md). They are written from Task 19 on, so that the "?" has something to say on every screen at the first real use, or right after it. From then on a screen brings its article when it is built.
+- [ ] **The guide:** the articles for the screens of this stage are Task 6 of [the guide](2026-12-29-the-guide.md). They are written from Task 19 on, so that the "?" in each screen's top bar has something to say at the first real use, or right after it. From then on a screen brings its article when it is built.
 - [ ] **Step 8: Commit.** `git commit -m "core, docs: close the first version of the tables and use Nonlinear for its own work"`
 
 ---

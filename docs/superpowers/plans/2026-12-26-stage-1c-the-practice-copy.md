@@ -316,7 +316,6 @@ no_text_is_changed_but_links_and_mentions()          // proptest: everything els
 - [ ] **Step 5 (owner): Compare 20.** Each "Wrong" becomes an issue, is fixed in the translation, and the translation runs again from the raw records, without asking Linear.
 - [ ] **Step 6: Try one agent** with `non --practice list` and `brief` on it: is a brief from imported text any good? What would have to be tidied before the real move?
 - [ ] **Step 7: Write the results,** numbers only: equal counts for each kind, how long it took, how many requests, what is kept only, what was wrong.
-- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 8: Commit.** `git commit -m "web, docs: add the practice copy and what the first run showed"`
 
 **It works when** the report shows equal numbers for each kind in the chosen team, or names every difference, and 20 issues picked by chance match by eye.

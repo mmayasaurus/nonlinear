@@ -611,7 +611,6 @@ As 9f has it, with one more line before they join: "This board is on a server th
 
 ### Task 20: The attack, and the yes
 
-- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] As Task 9, with Task 14's table. **(owner)** The yes, first with a test copy for a week. **Commit** in each task, last: `git commit -m "docs: record what a home on a server showed"`
 
 ---
