@@ -10,6 +10,7 @@ import { Markdown } from '../../../parts/markdown.tsx'
 import { answerDraft, askKey, askOfDraft, choiceOf, questionOf, quoted } from '../../../parts/question.tsx'
 import { Refused } from '../../../parts/refused.tsx'
 import { checkDrafts, checkKey, linesLeft } from '../../../parts/verdict.tsx'
+import { useThrowAway } from '../../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../../parts/you-were-writing.tsx'
 import { goneFrom } from '../../../screens/issue/gone.ts'
 import { finished, noticeOf, saidNothing, whoWrote, type WaitingThing } from '../../../screens/waiting/sort.ts'
@@ -96,7 +97,7 @@ export function WaitingOne(props: OneProps) {
       {/* VoiceOver only reads words that come into something that it knows already, and the page
           below may be another one with them. */}
       <p className="unseen" role="status">{whatHappened(props)}</p>
-      <TheOne {...props} />
+      <TheOne key={props.thing.key} {...props} />
     </>
   )
 }
@@ -119,8 +120,14 @@ const notYours = (who: string) => `${who} is told that you didn’t say that.`
 const anew = (who: string) => `${who} finished it again after you had looked. This is what is there now.`
 const goesTo = ({ to, seconds }: Going) => `Goes to ${to} in ${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}`
 
-function TheOne(props: OneProps) {
-  const { thing } = props
+/** `drop`: throws words away, see `TheOne`. */
+type Inside = OneProps & { drop: (name: string) => void }
+
+function TheOne(outer: OneProps) {
+  const { thing } = outer
+  // The way back to words that were thrown away stays for as long as somebody is at this thing,
+  // also if its page becomes another one: an answer was taken back, or the Mac has it.
+  const props: Inside = { ...outer, drop: useThrowAway(outer.writing) }
   // Another one, or the same one asked anew, begins anew: nothing is carried over.
   switch (thing.kind) {
     case 'notice': return <Notice key={thing.key} {...props} ask={thing.ask} />
@@ -189,8 +196,8 @@ function faceOf({ crew }: OneProps, name: string) {
 
 // ---------- A question ----------
 
-function Question(props: OneProps & { ask: AskView }) {
-  const { around, through, going, ask, writing, sending, onAnswer, isNotMine = false } = props
+function Question(props: Inside & { ask: AskView }) {
+  const { around, through, going, ask, writing, drop, sending, onAnswer, isNotMine = false } = props
   const who = ask.crew ?? 'An agent'
   const name = answerDraft(ask.id)
   const text = textOf(writing, name)
@@ -245,16 +252,16 @@ function Question(props: OneProps & { ask: AskView }) {
         {isNotMine
           ? <Small><Words>{`${who} hears it at its next step. What it did in between is in the history.`}</Words></Small>
           : ask.meanwhile && <Small>Meanwhile: <Words>{quoted(ask.meanwhile)}</Words></Small>}
-        {waits && <Unsent ask={ask} writing={writing} />}
+        <Unsent ask={ask} writing={writing} drop={drop} hasField={waits === undefined} />
       </div>
     </Screen>
   )
 }
 
 /** Own words for an answer that has no field here any more: a choice was pressed instead, or
-    somebody else has answered. */
-function Unsent({ ask, writing }: { ask: AskView; writing: Drafting }) {
-  return <YouWereWriting {...writing} gone={(name) => (askOfDraft(name) === ask.id ? 'an answer that wasn’t sent' : null)} />
+    somebody else has answered. As long as they have their field it shows nothing. */
+function Unsent({ ask, writing, drop, hasField = false }: Pick<Inside, 'writing' | 'drop'> & { ask: AskView; hasField?: boolean }) {
+  return <YouWereWriting {...writing} drop={drop} gone={(name) => (!hasField && askOfDraft(name) === ask.id ? 'an answer that wasn’t sent' : null)} />
 }
 
 /** What was said here already, and that the Mac doesn't have it yet. */
@@ -273,8 +280,8 @@ function Taken({ waits, around }: { waits: Waits; around: Around }) {
 
 // ---------- A check, with its proof ----------
 
-function Check(props: OneProps & { issue: IssueView }) {
-  const { around, through, going, issue, writing, sending, onCheck, proof, onFetch, onOpen, late } = props
+function Check(props: Inside & { issue: IssueView }) {
+  const { around, through, going, issue, writing, drop, sending, onCheck, proof, onFetch, onOpen, late } = props
   const { by, said, at, finishedAt, outside } = finished(issue)
   const who = by ?? 'Somebody'
   const { saw, missing } = checkDrafts(finishedAt)
@@ -348,7 +355,7 @@ function Check(props: OneProps & { issue: IssueView }) {
             </section>
           )}
           {others.map(shows)}
-          <YouWereWriting {...writing} gone={(name) => goneFrom(issue, waits ? null : finishedAt, name)} />
+          <YouWereWriting {...writing} drop={drop} gone={(name) => goneFrom(issue, waits ? null : finishedAt, name)} />
         </div>
       </Screen>
       <Sheet
@@ -403,8 +410,8 @@ export function MeansLine({ line, first, writtenBy, when: at }: { line: DoneMean
 
 // ---------- An answer that an agent passed on ----------
 
-function Said(props: OneProps & { ask: AskView }) {
-  const { around, through, ask, writing, sending, onMine, onNotMine, onAnswer } = props
+function Said(props: Inside & { ask: AskView }) {
+  const { around, through, ask, writing, drop, sending, onMine, onNotMine, onAnswer } = props
   const who = ask.reported_by ?? 'An agent'
   const { asked, more } = questionOf(ask.question)
   const name = answerDraft(ask.id)
@@ -453,7 +460,7 @@ function Said(props: OneProps & { ask: AskView }) {
             <Small><Words>{`If that is right, you don’t have to do anything: ${who} goes on with it.`}</Words></Small>
           </>
         )}
-        {(waits ?? !isUnsaid) && <Unsent ask={ask} writing={writing} />}
+        <Unsent ask={ask} writing={writing} drop={drop} hasField={waits === undefined && isUnsaid} />
       </div>
     </Screen>
   )
@@ -480,8 +487,8 @@ function Notice({ around, through, going, ask, sending, onClose }: OneProps & { 
 }
 
 /** Somebody answered it meanwhile, on the Mac for example. */
-function Over(props: OneProps & { ask: AskView }) {
-  const { around, through, going, ask, writing } = props
+function Over(props: Inside & { ask: AskView }) {
+  const { around, through, going, ask, writing, drop } = props
   const who = ask.crew ?? 'An agent'
   const at = useClock((now) => (ask.answered_at === null ? '' : ` ${atTime(ask.answered_at, now)}`))
   return (
@@ -497,7 +504,7 @@ function Over(props: OneProps & { ask: AskView }) {
             <p className="well-words"><Words>{`“${ask.answer}”`}</Words></p>
           </div>
         )}
-        <Unsent ask={ask} writing={writing} />
+        <Unsent ask={ask} writing={writing} drop={drop} />
       </div>
     </Screen>
   )

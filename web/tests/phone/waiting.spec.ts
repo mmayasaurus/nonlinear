@@ -455,3 +455,47 @@ test('what you began to write on the Mac about the work is shown, and goes along
   await tap(page, page.getByRole('link', { name: 'Waiting', exact: true }))
   await expect(wereWriting(page)).toHaveCount(0)
 })
+
+for (const [what, show, at] of [
+  ['a question', 'PhoneWaits', 'thing/ask-15'],
+  ['what an agent passed on without its words', 'PhoneSaidNothing', 'thing/ask-7'],
+] as const) {
+  test(`words that were thrown away can be had back once the answer to ${what} is taken back`, async ({ page }) => {
+    await open(page, show, {}, {}, at)
+    await page.getByRole('textbox').fill('Only on weekdays')
+    await meanwhile(page, 'waits here')
+    await expect(wereWriting(page)).toContainText('Only on weekdays')
+    await tap(page, button(page, 'Throw mine away'))
+    await expect(wereWriting(page)).toHaveCount(0)
+    await tap(page, button(page, 'Take back'))
+    // The field is there again, and empty.
+    await expect(page.getByRole('textbox')).toHaveValue('')
+    await tap(page, button(page, 'Undo that'))
+    await expect(page.getByRole('textbox')).toHaveValue('Only on weekdays')
+    await expect(wereWriting(page)).toHaveCount(0)
+  })
+}
+
+test('they can be had back too when the page of the question becomes another one', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'PhoneWaits', {}, {}, 'thing/ask-15')
+  await page.getByRole('textbox').fill('Only on weekdays')
+  await tap(page, button(page, 'Remove them right away'))
+  await expect(page.getByRole('main').getByText('This doesn’t wait for you any more.')).toBeVisible()
+  await tap(page, button(page, 'Throw mine away'))
+  await tap(page, button(page, 'Take back: Remove them right away'))
+  await expect(page.getByRole('textbox')).toHaveValue('')
+  await tap(page, button(page, 'Undo that'))
+  await expect(page.getByRole('textbox')).toHaveValue('Only on weekdays')
+})
+
+test('at another question nothing offers to bring them back', async ({ page }) => {
+  await open(page, 'PhoneWaits', {}, {}, 'thing/ask-15')
+  await page.getByRole('textbox').fill('Only on weekdays')
+  await meanwhile(page, 'waits here')
+  await tap(page, button(page, 'Throw mine away'))
+  await expect(button(page, 'Undo that')).toBeVisible()
+  await page.evaluate(() => { window.location.hash = 'thing/ask-21' })
+  await expect(heading(page, IMPORT)).toBeVisible()
+  await expect(button(page, 'Undo that')).toHaveCount(0)
+})
