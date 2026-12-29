@@ -354,7 +354,7 @@ def TakeInvitation():
         f'<span style="{MUT}">Invitation from Nora · Claims and status (Can comment)</span></div>'
         f'<h1 style="margin: 0; font-size: 23px; line-height: 1.2; font-weight: 700">Check who you join, and what Nora sees</h1>'
         f'<p style="margin: 4px 0 0; font-size: 14px; line-height: 1.45; max-width: 70ch; {MUT}; text-wrap: pretty">'
-        f'Nothing connects before you press. Nora’s Mac learns your internet address and when Nonlinear is on, and sees what you write in her shared things.</p>'
+        f'Nothing connects before you press. Nora’s Mac learns your internet address and when Nonlinear is on, and sees what you write in their shared things.</p>'
         f'</div>'
         f'<button style="{SEC}; flex: none; margin-top: 14px">I know how this works</button></div>'
     )
@@ -415,7 +415,7 @@ def TakeInvitation():
         f'<div style="flex: 1; min-width: 0; line-height: 1.4">'
         f'<strong style="font-size: 14px">Next (steps 4 and 5): compare these six digits with Nora by voice</strong>'
         f'<span style="display: flex; align-items: center; gap: 7px; margin-top: 3px; {SMALL}; {MUT}">{SPIN}'
-        f'<span>Then wait for Nora’s yes on her Mac. If the numbers differ, press Stop here.</span></span></div>'
+        f'<span>Then wait for Nora’s yes on their Mac. If the numbers differ, press Stop here.</span></span></div>'
         f'<button style="{SEC}; height: 30px; padding: 0 11px; {SMALL}; color: var(--stuck)">Stop here</button></section>'
     )
 
@@ -500,7 +500,7 @@ def LeaveWalk():
     steps_next = (
         f'<div style="margin-top: 14px">'
         + card([
-            next_row(True, 2, "Give back 2 issues and 1 check", "NON-14, NON-24 and the pending check go back to Tomas when his Mac wakes."),
+            next_row(True, 2, "Give back 2 issues and 1 check", "NON-14, NON-24 and the pending check go back to Tomas when their Mac wakes."),
             next_row(False, 3, "Keep a copy as it is today", "Tomas allowed keeping a copy of Claims and status. Pages without that tick can’t be kept.",
                      f'<button style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">Keep a copy…</button>'),
             next_row(False, 4, "Tell Tomas’s home and stop syncing", "Works even without internet: nothing is sent or taken from that press on."),
@@ -515,7 +515,7 @@ def LeaveWalk():
         f'border-radius: 10px; background: var(--well); --ko: var(--well); display: flex; align-items: center; gap: 12px">'
         f'{p.ic("check", 18, "color: var(--done)")}'
         f'<div style="flex: 1; min-width: 0; {SMALL}; line-height: 1.44">'
-        f'<strong>If Tomas ends sharing first:</strong> his copy clears automatically at next contact, and Nonlinear opens steps 3 and 5 so you can keep an allowed copy. '
+        f'<strong>If Tomas ends sharing first:</strong> their copy clears automatically at next contact, and Nonlinear opens steps 3 and 5 so you can keep an allowed copy. '
         f'<strong>Your 4 comments and 2 page edits stay in your own history.</strong></div>'
         f'<button style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">See my words</button></section>'
     )
@@ -1389,7 +1389,7 @@ def BudgetAndTool(mode="Light"):
             f'<div style="line-height: 1.32"><h3 style="margin: 0; font-size: 16px; font-weight: 700">Give Nora a budget on Anthropic, work?</h3>'
             f'<span style="{SMALL}; {MUT}">Up to $5 a day and $25 a month · Until: No end</span></div></div>'
             f'<ul style="{UL}; padding: 10px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--well); --ko: var(--well); {SMALL}; line-height: 1.48; display: flex; flex-direction: column; gap: 5px">'
-            f'<li><strong>It costs you what Nora’s agents use,</strong> counted against both her limits and your key’s limits.</li>'
+            f'<li><strong>It costs you what Nora’s agents use,</strong> counted against both their limits and your key’s limits.</li>'
             f'<li><strong>Your API key never leaves this Mac.</strong> Nora’s words go through here to Anthropic and aren’t logged here.</li>'
             f'<li><strong>Stop ends it within a second,</strong> even in the middle of a request, and stays closed after an old backup.</li>'
             f'</ul>'

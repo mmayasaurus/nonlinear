@@ -619,7 +619,7 @@ def ShareOne(small=False, mode="Light"):
         f'<div style="padding: {well_pad}; border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well); {SMALL}; line-height: 1.44; display: flex; flex-direction: column; gap: {3 if small else 4}px">'
         f'<span><strong>Goes along:</strong> NON-14, its 2 sub-issues, comments, reactions, “Done means” and 3 files.</span>'
         f'<span><strong>Never goes along:</strong> the rest of Claims and status, chats, handoffs, agent names, hours, accounts and usage.</span>'
-        f'<span><strong>Keep in mind:</strong> What somebody has read or copied can’t be called back. If Nora lets her agents read this, it goes to her AI company.</span>'
+        f'<span><strong>Keep in mind:</strong> What somebody has read or copied can’t be called back. If Nora lets their agents read this, it goes to their AI company.</span>'
         f'</div>'
     )
 
@@ -834,8 +834,8 @@ def ShareChat():
         f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px">'
         f'<span style="{B}">What Yuki may do</span>'
         f'{rad(p, "What Yuki may do", "Can look", "Can look", "Can write in it, too", pad=11)}</div>'
-        f'<p style="margin: 6px 0 0; {SMALL}; line-height: 1.44; {MUT}">With <strong>Can look</strong>, Yuki can read this and start her own copy on her own account with “Go on from here”. '
-        f'With <strong>Can write in it, too</strong>, what she writes is an order for your agent and uses your plan.</p>'
+        f'<p style="margin: 6px 0 0; {SMALL}; line-height: 1.44; {MUT}">With <strong>Can look</strong>, Yuki can read this and start their own copy on their own account with “Go on from here”. '
+        f'With <strong>Can write in it, too</strong>, what they write is an order for your agent and uses your plan.</p>'
         f'</div>'
     )
 
