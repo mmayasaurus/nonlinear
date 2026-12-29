@@ -27,7 +27,7 @@
 
 ### The way back for files
 
-Decided by the owner on 2026-12-29, after a reader lost work in five ways with the first form of this part, which kept states in the repository's own git. Tried again that day without git, in a throwaway folder, with the reader's cases: a file that grew over the limit, one written after "now" with an old time, a folder that became a file, a change of capitals only, a `.env` closed to others. Nothing was lost. Not tried: a full disk, a disk that can't clone, two chats in the same second, the hook of an agent that the owner opens. In the case of the capitals the trial's code named the file as left alone, which Task 3's test has to get right.
+Decided on 2026-12-29, after a reader lost work in five ways with the first form of this part, which kept states in the repository's own git. Tried again that day without git, in a throwaway folder, with the reader's cases: a file that grew over the limit, one written after "now" with an old time, a folder that became a file, a change of capitals only, a `.env` closed to others. Nothing was lost. Not tried: a full disk, a disk that can't clone, two chats in the same second, the hook of an agent that the owner opens. In the case of the capitals the trial's code named the file as left alone, which Task 3's test has to get right.
 
 1. **It never writes over or takes away anything that it hasn't saved a moment before, byte for byte.** Every other point serves this one.
 2. **Where.** In Nonlinear's own data folder, `states/`. Not in the clone, a worktree or a submodule, so it outlives all of them, and no `gc`, no `fetch --prune` and no removed `.git` folder reaches it. The folder is for the owner alone, as `files/` is. No call of an agent reads from it or lists it.
