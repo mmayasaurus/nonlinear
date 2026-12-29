@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { usualLook } from '../src/theme/look.ts'
-import { expectNoBarriers, heldIn, palettes, pointAt, press, sayHeld, twice } from './gallery.ts'
+import { expectNoBarriers, heldIn, palettes, pointAt, press, sayHeld, twice, openGallery } from './gallery.ts'
 
 /** Opens one of the screens in `src/gallery/prefs.tsx`, and gives back what the page
     complains about. A press that was held back is printed, so that nobody looks for long why
@@ -546,16 +546,16 @@ test('the history has an Undo only for what can be taken back, says why not for 
 
 test('an undo that takes back more than its line says so, and asks first with the issues that it is about', async ({ page }) => {
   await openStill(page, 'History', { wait: '100' })
-  const line = page.locator('.past-line').filter({ hasText: 'with 19 others' })
+  const line = page.locator('.past-line').filter({ hasText: 'with 19 other issues' })
   const key = (await line.getAttribute('data-key')) ?? ''
-  const all = line.getByRole('button', { name: 'Undo all 20: You changed the priority, with 19 others' })
-  await expect(all).toHaveText('Undo all 20')
+  const all = line.getByRole('button', { name: 'Undo all: You changed the priority, with 19 other issues' })
+  await expect(all).toHaveText('Undo all')
   await all.focus()
   await page.keyboard.press('Enter')
-  const ask = page.getByRole('alertdialog', { name: 'Undo all 20 changes?' })
+  const ask = page.getByRole('alertdialog', { name: 'Undo all of these changes?' })
   // Until it is known which issues they are, nobody can say yes.
   await expect(ask).toContainText('Looking up which issues they are about…')
-  await expect(ask.getByRole('button', { name: 'Undo all 20' })).toBeDisabled()
+  await expect(ask.getByRole('button', { name: 'Undo all' })).toBeDisabled()
   await page.keyboard.press('Enter')
   await page.clock.runFor(110)
   await expect(ask).toContainText('They are about 20 issues:')
@@ -576,12 +576,12 @@ test('an undo that takes back more than its line says so, and asks first with th
   await expect(all).toBeFocused()
 
   await page.keyboard.press('Enter')
-  await ask.getByRole('button', { name: 'Undo all 20' }).focus()
+  await ask.getByRole('button', { name: 'Undo all' }).focus()
   await page.keyboard.press('Enter')
   await expect(ask).toHaveCount(0)
   expect(await asked(page)).toEqual([`undo ${key}`])
   await page.clock.runFor(110)
-  // What takes it back is a line of its own, and says "with 19 others" too.
+  // What takes it back is a line of its own, and says "with 19 other issues" too.
   const taken = page.locator(`.past-line[data-key="${key}"]`)
   await expect(taken).toContainText('Taken back')
   await expect(taken).toBeFocused()
@@ -592,7 +592,7 @@ test('an undo that takes back more than its line says so, and asks first with th
   await openStill(page, 'History')
   await all.focus()
   await page.keyboard.press('Enter')
-  await ask.getByRole('button', { name: 'Undo all 20' }).focus()
+  await ask.getByRole('button', { name: 'Undo all' }).focus()
   await page.evaluate(() => window.dispatchEvent(new Event('undone-elsewhere')))
   await expect(ask).toHaveCount(0)
   // The keys rest: what somebody was about to press was meant for the question.
@@ -600,7 +600,7 @@ test('an undo that takes back more than its line says so, and asks first with th
   expect(isHeld).toBe(true)
   await page.keyboard.press('Enter')
   await page.clock.runFor(50)
-  await expect(page.getByText('agent-a took these 20 changes back already.')).toBeVisible()
+  await expect(page.getByText('agent-a took these changes back already.')).toBeVisible()
   await expect(taken).toBeFocused()
   expect(await asked(page)).toEqual([])
 
@@ -610,7 +610,7 @@ test('an undo that takes back more than its line says so, and asks first with th
   await page.keyboard.press('Enter')
   await expect(ask).toBeVisible()
   await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
-  await ask.getByRole('button', { name: 'Undo all 20' }).focus()
+  await ask.getByRole('button', { name: 'Undo all' }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
   expect(await asked(page)).toEqual([])
@@ -677,7 +677,7 @@ test('in the history of one issue, the question before an undo says that other i
   await expect(page.locator('.past-line')).toHaveCount(7)
   // The first change of the one call is here, and that of the other isn't. Either can have
   // changed other issues, whose lines are never on this page.
-  for (const name of ['Undo all: agent-a changed the priority, with others', 'Undo all: You moved it to another project, with others']) {
+  for (const name of ['Undo all: agent-a changed the priority, with 1 other issue', 'Undo all: You moved it to another project, with others']) {
     await button(page, name).focus()
     await page.keyboard.press('Enter')
     const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })
@@ -1043,7 +1043,7 @@ test('the first start goes on by Enter once, loses no letter, and only the first
   await page.keyboard.press('Enter')
   await page.clock.runFor(210)
   await expect(heading(page, 'A second backup folder')).toBeVisible()
-  await expect(page.getByRole('main')).toBeFocused()
+  await expect(page.locator('.start-page')).toBeFocused()
 
   // "Do this later" keeps the focus while it is saved, and after a no.
   await openStill(page, 'Start', { step: '2', wait: '200', refuses: '' })
@@ -1343,4 +1343,14 @@ test('a second press closes no question again, sends nothing twice, and ticks no
   await twice(page, 30)
   await page.clock.runFor(250)
   expect(await asked(page)).toEqual([`remove file 3 [${String(-208 * 60_000)}]`])
+})
+
+test('a compact row in the list of issues is a quarter lower, so a third more of them have room', async ({ page }) => {
+  await openGallery(page, { only: 'issues' })
+  // What the window writes into <html> once "Compact" is picked: src/theme/chosen-look.ts.
+  const heights = () => page.locator('.issue-row').evaluateAll((all) => all.slice(0, 8).map((one) => one.getBoundingClientRect().height))
+  await expect(page.locator('.issue-row').first()).toBeVisible()
+  const roomy = Math.min(...(await heights()))
+  await page.evaluate(() => { document.documentElement.dataset['rows'] = 'compact' })
+  await expect.poll(async () => Math.min(...(await heights()))).toBeLessThanOrEqual(roomy * 0.8)
 })

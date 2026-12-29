@@ -14,5 +14,6 @@ id: number,
 version: number, 
 /**
  * The name as it is stored, which is how it was first spelled.
+ * `outside` says whether this name came from outside.
  */
-name: string, };
+name: string, outside: boolean, };

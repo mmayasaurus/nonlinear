@@ -2,15 +2,12 @@ import { hasWords } from '../../parts/plain.ts'
 import type { Hit } from '../../wire/Hit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 
-/** What was found, and what the window knows about it besides. `file` is a kind too, with the
-    file's name as its `title`. The server doesn't find files yet. */
+/** What was found, and what the window knows about it besides. */
 export interface SearchHit extends Hit {
-  /** Where in the issue it was found: "Description", "Done means". */
+  /** Where in the issue it was found: "Description", "Done means". The server says it as `place`. */
   where?: string | undefined
   /** The issue itself, for its status, its flag and who has it. */
   row?: IssueRow | undefined
-  /** When it was written. */
-  at?: number | undefined
 }
 
 export type HitGroup = 'issues' | 'comments' | 'files' | 'brain'
