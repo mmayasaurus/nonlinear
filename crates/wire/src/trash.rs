@@ -5,7 +5,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AiProgram, Had, HeldIssue, Ms};
+use crate::{AiProgram, CrewName, Had, HeldIssue, Ms};
 
 /// What can go into the trash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -148,17 +148,27 @@ pub struct TrashItem {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Trash {
     pub items: Vec<TrashItem>,
-    /// Until when some backup that is there now still has what is removed for good today.
-    /// `null` if there is no backup. No event tells that this is another day by now.
+    /// Until when the backups that are there now still have what is removed for good today,
+    /// including messages and files in chats. `null` if there is no backup. No event tells
+    /// that this is another day by now. A file that another chat or attachment still uses
+    /// stays. Copies a program keeps outside Nonlinear are not counted.
     ///
-    /// That goes for words. The contents of files stay in a backup folder for as long as
-    /// the folder is there.
+    /// The words go with the last backup that has them. What was in a file is set aside in
+    /// the backup folder then, for a day, and that day is counted in here. It goes with the
+    /// next backup after that. In a second backup folder whose disk isn't connected, all of
+    /// it stays until it is.
+    ///
+    /// Not counted: a backup that somebody keeps in a backup folder under a name of their
+    /// own. It never goes by itself, and neither do the files that it names. And while
+    /// `files_may_stay_longer` says something, files stay past this day.
     pub in_backups_until: Option<Ms>,
     /// How many other copies of the database there are by now, from before a start or an
     /// upgrade. They have those words too, and nobody can say until when: they go by how many
-    /// there are and not by the day. The first ones are in `before-start` in the data folder,
-    /// beside a text that says what they are for. The others are beside the database, and are
-    /// called `before-upgrade-1.db` and so on.
+    /// there are and not by the day. A file that one of them names stays in the backup
+    /// folders for as long as that copy is there, whatever `in_backups_until` says. The first
+    /// ones are in `before-start` in the data folder, beside a text that says what they are
+    /// for. The others are beside the database, and are called `before-upgrade-1.db` and so
+    /// on.
     pub other_copies: u32,
     /// Something was removed for good, and traces of it can still be in Nonlinear's files,
     /// because something else was reading them, or because a file stays. It is tried again by
@@ -168,6 +178,14 @@ pub struct Trash {
     pub unfinished: bool,
     /// The files of it that are still there, although nothing that is left has them.
     pub files_that_stay: FilesThatStay,
+    /// Why files may stay in the backups past `in_backups_until`: each is what stood in the
+    /// way when a backup last looked at one of the two backup folders, by its name there, and
+    /// what to do about it. Or, if nothing stood in the way, which files stayed all the same:
+    /// those that are on the Mac only by name, those that couldn't be moved, and those that
+    /// aren't what their names say. It goes after "Files may stay longer:". Empty if nothing
+    /// of that is so, and after a start until the first backup has looked. A name in it can
+    /// be the owner's own words.
+    pub files_may_stay_longer: Vec<String>,
 }
 
 /// How many files of what was removed for good are still there, by what keeps them. One that
@@ -263,6 +281,17 @@ pub struct RetiredView {
     pub since: Ms,
     /// How many issues it finished in the last 30 days.
     pub finished: u32,
+}
+
+/// What `OwnerOp::PutBack` answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CameBack {
+    /// The numbers of the events that can be taken back.
+    pub events: Vec<i64>,
+    /// Those who are back in the crew and have no AI account. The owner has to choose one: until
+    /// then their programs start on the usual sign-in.
+    pub needs_account: Vec<CrewName>,
 }
 
 /// A file that a proof or a comment came with and that isn't there to look at.

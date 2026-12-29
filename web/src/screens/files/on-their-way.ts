@@ -1,0 +1,483 @@
+import { few } from '../../parts/listed.ts'
+import { toast, type ToastWords } from '../../parts/toast.tsx'
+import { Refused } from '../../store/carrier.ts'
+import type { Store, Unsaved } from '../../store/store.ts'
+import type { Attached } from '../../wire/Attached.ts'
+import type { Op } from '../../wire/Op.ts'
+import type { Going } from '../usage-and-files.ts'
+import { againName, staysWithNext } from './files.tsx'
+import { MOST, plainName, tooBig } from './kinds.ts'
+import { holdPage, isGone, readNotes, thisPage, writeNotes, type Noted } from './noted.ts'
+
+// The files on their way to Nonlinear, for the whole window. They go one after the other, also
+// when the page that they were dropped on is left. Files are no text that a draft could keep, so
+// they are only here, and a window that has some doesn't close without a word. If its page is
+// loaded again, nobody asks before: then it says afterwards which ones didn't get there.
+
+/** What becomes of a file once the server has its bytes: it goes on an issue, or into the draft of
+    a new one. Kept with the file, so it has to work without the page that gave it. */
+export type Takes = (file: { name: string; sha: string }) => Op | undefined
+
+/** Where files go. */
+export interface Goes {
+  /** The ID that the issue has now, or a name for a draft. */
+  place: string
+  /** The page that shows them, for whoever is somewhere else when one of them fails. */
+  address: string
+  /** The number of the file whose next version they become. */
+  file?: number | undefined
+  takes: Takes
+}
+
+interface One extends Goes {
+  key: string
+  bytes: File
+  state: Going['state']
+  /** How much of it is there, from 0 to 1. */
+  part: number
+  why: string
+  /** The one whose next version it is lies in the trash. */
+  inTrash: boolean
+  /** That one was removed for good. */
+  isGone: boolean
+  /** That one was put back for this, and then somebody stopped it. */
+  isBack: boolean
+  until: AbortController
+  /** By this the server names it, once all of it is there. */
+  sha?: string | undefined
+  /** The call that puts it where it goes, once all of it is there. */
+  call?: number | undefined
+}
+
+interface Waits {
+  yes: (attached: Attached) => void
+  no: (why: Error) => void
+}
+
+const count = (n: number) => (n === 1 ? '1 file' : `${n.toLocaleString('en-US')} files`)
+const says = (why: unknown) => (why instanceof Error ? why.message : String(why))
+/** In milliseconds. The last call of a page that goes can still be on its way to the server while
+    the next page asks what is there. */
+const LAST_CALL = 2_000
+
+export class OnTheirWay {
+  readonly #store: Store
+  #all: readonly One[] = []
+  #keys = 0
+  readonly #listeners = new Set<() => void>()
+  /** The pages that show files now, and which. */
+  readonly #shown = new Set<{ place: string; shows: (one: Going) => boolean }>()
+  #seen = new Map<string, readonly Going[]>()
+  /** Who else wants to know what becomes of a file, by its key. */
+  readonly #waits = new Map<string, Waits>()
+  /** From before the page was loaded again, until somebody has read about them. */
+  #before: readonly Noted[] = readNotes()
+  #isLooking = false
+  /** Whoever closes the window has been told what holds it. */
+  #hasSaid = false
+  /** Takes away what was said the last time. */
+  #unsay: () => void = () => undefined
+
+  constructor(store: Store) {
+    this.#store = store
+    // A no to one of the calls that attach a file is said at the file.
+    store.showsItself(({ first, needsYou }) => needsYou && this.#all.some(({ call }) => call === first))
+    // After the store, which listens since before: what it says of itself stands there already.
+    window.addEventListener('nonlinear:leaving', this.#onLeaving)
+  }
+
+  readonly subscribe = (tell: () => void) => {
+    this.#listeners.add(tell)
+    return () => {
+      this.#listeners.delete(tell)
+    }
+  }
+
+  /** Those of a place, in the order in which they came. The same list as long as nothing changed. */
+  readonly of = (place: string): readonly Going[] => {
+    const now = this.#store.calledNow(place)
+    const known = this.#seen.get(now)
+    if (known) return known
+    const made = this.#all.filter((one) => this.#store.calledNow(one.place) === now).map(asGoing)
+    this.#seen.set(now, made)
+    return made
+  }
+
+  /** A page shows files of a place, until what this gives back is called. `shows`: which of them,
+      if not all. What fails and shows nowhere is said at the edge. */
+  readonly shows = (place: string, shows: (one: Going) => boolean = () => true) => {
+    const mine = { place, shows }
+    this.#shown.add(mine)
+    return () => {
+      this.#shown.delete(mine)
+      // Whoever comes back later sees the files themselves. That all of them got there is no news then.
+      const its = this.of(place).filter(shows)
+      if (its.every(({ state }) => state === 'attached')) {
+        const over = new Set(its.map(({ key }) => key))
+        if (over.size > 0) this.#set((all) => all.filter(({ key }) => !over.has(key)))
+      }
+    }
+  }
+
+  readonly add = (files: readonly File[], goes: Goes) => {
+    holdPage()
+    const come = files.map((bytes): One => ({
+      ...goes, key: `file ${String(++this.#keys)}`, bytes, state: bytes.size > MOST ? 'too_big' : 'next', part: 0, why: '', inTrash: false, isGone: false, isBack: false, until: new AbortController(),
+    }))
+    this.#set((all) => [...all.filter((one) => !this.#isIn(one, goes.place) || staysWithNext(one)), ...come])
+    this.#goOn()
+    return come.map(({ key }) => key)
+  }
+
+  /** The same for one file, for whoever needs to know which one it is on the issue then. If it was
+      refused before, this is "Try again". */
+  readonly addOne = (bytes: File, goes: Goes): Promise<Attached> => {
+    if (bytes.size > MOST) return Promise.reject(new Error(tooBig(bytes.size)))
+    const before = this.#all.find((one) => one.bytes === bytes && one.state === 'refused' && this.#isIn(one, goes.place))
+    const [key = ''] = before ? [before.key] : this.add([bytes], goes)
+    return new Promise((yes, no) => {
+      this.#waits.set(key, { yes, no })
+      if (before) this.again(key)
+    })
+  }
+
+  /** Stops one. Once Nonlinear is asked to attach it, that can only be stopped if it surely
+      hasn't heard of it: nothing says "stopped" and is attached all the same. */
+  readonly stop = (key: string) => {
+    this.#stop((one) => one.key === key)
+  }
+
+  readonly stopAll = (place: string) => {
+    this.#stop((one) => this.#isIn(one, place))
+  }
+
+  readonly again = (key: string) => {
+    const one = this.#find(key)
+    if (one?.state !== 'refused') return
+    const call = this.#callOf(one)
+    if (call?.mayBeDone) {
+      // Nobody knows whether it is there. The very same call finds out, and does nothing twice.
+      this.#change(key, { state: 'going', part: 1, why: '' }, 'refused')
+      call.again()
+      this.#follow(key)
+      return
+    }
+    call?.drop()
+    this.#change(key, { state: 'next', part: 0, why: '', call: undefined, until: new AbortController() }, 'refused')
+    this.#goOn()
+  }
+
+  readonly takeAway = (key: string) => {
+    this.#letGo((one) => one.key === key && one.state !== 'next' && one.state !== 'going')
+  }
+
+  #letGo(which: (one: One) => boolean) {
+    const gone = this.#all.filter(which)
+    this.#set((all) => all.filter((one) => !gone.includes(one)))
+    for (const one of gone) this.#callOf(one)?.drop()
+  }
+
+  #find(key: string) {
+    return this.#all.find((one) => one.key === key)
+  }
+
+  #isIn(one: Goes, place: string) {
+    return this.#store.calledNow(one.place) === this.#store.calledNow(place)
+  }
+
+  /** The call that attaches it, as long as the store has it and it isn't saved. */
+  #callOf({ call }: One): Unsaved | undefined {
+    return call === undefined ? undefined : this.#store.unsaved().find(({ first }) => first === call)
+  }
+
+  #stop(which: (one: One) => boolean) {
+    const waits = (one: One) => {
+      const call = this.#callOf(one)
+      return call?.canDrop && !call.mayBeDone ? call : undefined
+    }
+    const stopped = this.#all.filter((one) => which(one) && (one.state === 'next' || (one.state === 'going' && (one.part < 1 || waits(one)))))
+    const calls = stopped.map(waits)
+    this.#set((all) => all.map((one) => (stopped.includes(one) ? { ...one, state: 'stopped' } : one)))
+    for (const one of stopped) {
+      one.until.abort()
+      this.#tell(one.key)?.no(new Error('It was stopped, so it isn’t attached.'))
+    }
+    for (const call of calls) call?.drop()
+    this.#goOn()
+  }
+
+  /** Changes a file, if it is still in this state: it can have been stopped meanwhile. */
+  #change(key: string, to: Partial<One>, from: One['state'] = 'going'): boolean {
+    const isIt = (one: One) => one.key === key && one.state === from
+    if (!this.#all.some(isIt)) return false
+    this.#set((all) => all.map((one) => (isIt(one) ? { ...one, ...to } : one)))
+    return true
+  }
+
+  #set(change: (all: readonly One[]) => readonly One[]) {
+    this.#all = change(this.#all)
+    this.#seen = new Map()
+    this.#note()
+    for (const tell of this.#listeners) tell()
+  }
+
+  /** What isn't attached and wasn't let go would be lost by a reload, so it is noted. */
+  #note() {
+    const mine = this.#all.filter(staysWithNext).map(({ bytes: { name, size }, place, file, address, sha }): Noted => ({
+      name, size, place, address, page: thisPage, ...(file !== undefined && { file }), ...(sha !== undefined && { sha }),
+    }))
+    writeNotes([...this.#before, ...mine])
+  }
+
+  /** Whoever else waits for a file, once. */
+  #tell(key: string): Waits | undefined {
+    const waits = this.#waits.get(key)
+    this.#waits.delete(key)
+    return waits
+  }
+
+  /** Sends the next one, if none is being sent. One after the other, so that two versions of a
+      file get there in their order. */
+  #goOn() {
+    if (this.#all.some(({ state, part }) => state === 'going' && part < 1)) return
+    const next = this.#all.find(({ state }) => state === 'next')
+    if (!next) return
+    this.#change(next.key, { state: 'going' }, 'next')
+    this.#send(next).catch(() => undefined)
+  }
+
+  async #send({ key, bytes, file, inTrash, until, takes }: One) {
+    try {
+      // Not quite 1 before the server has said yes: until then it can be stopped.
+      const onProgress = (part: number) => { this.#change(key, { part: Math.min(part, 0.999) }) }
+      const { sha } = await this.#store.sendFile(bytes, { onProgress, until: until.signal })
+      if (inTrash && file !== undefined && (await this.#putBack(file, until.signal))) {
+        // It was stopped too late for that. Nobody should wonder where the file comes from.
+        this.#change(key, { isBack: true }, 'stopped')
+      }
+      // Stopped in the last moment: it is on the disk, and nobody attaches it.
+      if (!this.#change(key, { part: 1, sha, inTrash: false })) return
+      const op = takes({ name: bytes.name, sha })
+      if (!op) {
+        this.#isThere(key, undefined)
+        return
+      }
+      const { key: call, answer } = this.#store.send(op, (attached: unknown) => { this.#isThere(key, attached as Attached | undefined) })
+      this.#change(key, { call })
+      // The next one can go meanwhile.
+      this.#goOn()
+      await answer
+    } catch (why) {
+      await this.#refused(key, says(why), why instanceof Refused)
+    } finally {
+      this.#goOn()
+    }
+  }
+
+  #isThere(key: string, attached: Attached | undefined) {
+    if (!this.#change(key, { state: 'attached', call: undefined })) this.#change(key, { state: 'attached', call: undefined }, 'refused')
+    const waits = this.#tell(key)
+    if (attached) waits?.yes(attached)
+    else waits?.no(new Error('It is attached, but nobody said as what. Try again.'))
+  }
+
+  /** What becomes of a call that was sent once more: who sent it has heard a no long ago. */
+  #follow(key: string) {
+    const look = () => {
+      const one = this.#find(key)
+      const call = one && this.#callOf(one)
+      if (one?.state === 'going' && !call?.needsYou) return
+      end()
+      if (one?.state === 'going' && call) this.#refused(key, call.says, true).catch(() => undefined)
+    }
+    const end = this.#store.subscribe(look)
+    look()
+  }
+
+  async #isInTrash(file: number): Promise<boolean> {
+    const { items } = await this.#store.call({ window: 'trash' })
+    return items.some(({ kind, id }) => kind === 'file' && id === String(file))
+  }
+
+  /** Says whether it did. */
+  async #putBack(file: number, until: AbortSignal): Promise<boolean> {
+    // Somebody else can have done so, or whoever wanted it has stopped it.
+    const isThere = await this.#isInTrash(file)
+    if (!isThere || until.aborted) return false
+    const { key, answer } = this.#store.send({ owner: { put_back: [{ kind: 'file', id: String(file) }] } })
+    try {
+      await answer
+      return true
+    } catch (why) {
+      // It is said at the file that was to go there.
+      this.#store.unsaved().find(({ first, needsYou }) => first === key && needsYou)?.drop()
+      throw why
+    }
+  }
+
+  /** Whether a file isn't on its issue any more, though the issue is there. */
+  async #isRemoved({ place, file }: One): Promise<boolean> {
+    const { attachments } = await this.#store.call({ view: { id: place } })
+    return attachments.every(({ id }) => id !== file)
+  }
+
+  /** `isNo`: the server said so. */
+  async #refused(key: string, why: string, isNo: boolean) {
+    const one = this.#find(key)
+    // Whoever stopped it knows.
+    if (one?.state !== 'going') return
+    const call = this.#callOf(one)
+    if (call?.needsYou && !call.mayBeDone) call.drop()
+    // Nothing if nobody could look. Then nobody says that it is gone either.
+    const found = isNo && one.file !== undefined ? await this.#isInTrash(one.file).catch(() => undefined) : undefined
+    const inTrash = found === true
+    const isGone = found === false && (await this.#isRemoved(one).catch(() => false))
+    if (!this.#change(key, { state: 'refused', why, inTrash, isGone })) return
+    this.#tell(key)?.no(new Error(why))
+    const now = this.#find(key)
+    if (!now || [...this.#shown].some(({ place, shows }) => this.#isIn(now, place) && shows(asGoing(now)))) return
+    // Nobody is on a page that shows it, so nothing else would say it.
+    toast({
+      text: `“${plainName(one.bytes.name)}” wasn’t attached.`, note: why, wrong: true, stays: true,
+      action: isGone ? { name: 'Let it go', onPress: () => { this.takeAway(key) } } : { name: againName(inTrash), onPress: () => { this.again(key) } },
+    })
+  }
+
+  /** Says which files a reload of the page has lost, once for each page. `goTo` leads to one. */
+  readonly saysWhatWasLost = (goTo: (address: string) => void) => {
+    if (this.#isLooking) return
+    this.#isLooking = true
+    const all = new Map<string, Noted[]>()
+    for (const one of this.#before) all.set(one.address, [...(all.get(one.address) ?? []), one])
+    for (const [address, noted] of all) this.#look(address, noted, goTo).catch(() => undefined)
+  }
+
+  async #look(address: string, all: readonly Noted[], goTo: (address: string) => void) {
+    // A window that was opened twice has the notes of the other one. That one still sends its
+    // files, and speaks for itself.
+    const gone = new Map<string, boolean>()
+    for (const { page } of all) if (!gone.has(page)) gone.set(page, await isGone(page))
+    const noted = all.filter(({ page }) => gone.get(page))
+    this.#forget(all.filter((one) => !noted.includes(one)))
+    let lost = noted.filter(({ sha }) => sha === undefined)
+    const sent = noted.filter(({ sha }) => sha !== undefined)
+    if (sent.length > 0) {
+      let left = await this.#notThere(sent)
+      if (left.length > 0) {
+        await new Promise((resolve) => setTimeout(resolve, LAST_CALL))
+        left = await this.#notThere(left)
+      }
+      lost = noted.filter((one) => lost.includes(one) || left.includes(one))
+    }
+    this.#forget(noted.filter((one) => !lost.includes(one)))
+    if (lost.length === 0) return
+    const names = lost.map(({ name }) => `“${plainName(name)}”`)
+    toast({
+      text: `${lost.length > 3 ? count(lost.length) : few(names)} ${lost.length === 1 ? 'wasn’t' : 'weren’t'} attached.`,
+      note: `This page was loaded again before ${lost.length === 1 ? 'it was there. Choose it' : 'they were there. Choose them'} again.${lost.length > 3 ? ` ${names.join(', ')}` : ''}`,
+      wrong: true,
+      stays: true,
+      onGone: () => { this.#forget(lost) },
+      // Whoever is on that page needs no way to it.
+      ...(window.location.pathname !== address && { action: { name: 'Go to its page', onPress: () => { goTo(address) } } }),
+    })
+  }
+
+  #forget(these: readonly Noted[]) {
+    if (these.length === 0) return
+    this.#before = this.#before.filter((one) => !these.includes(one))
+    this.#note()
+  }
+
+  /** Those of one page that aren't on their issue. */
+  async #notThere(noted: readonly Noted[]): Promise<Noted[]> {
+    const [first] = noted
+    if (!first) return []
+    for (;;) {
+      await this.#whenHere()
+      try {
+        const { attachments } = await this.#store.call({ view: { id: first.place } })
+        return noted.filter(({ file, sha }) => !attachments.some(({ id, versions }) => (file === undefined || id === file) && versions.some((one) => one.sha === sha)))
+      } catch (why) {
+        // The issue is gone too, or the file goes into a draft, which has it or not by itself.
+        if (why instanceof Refused) return [...noted]
+        await new Promise((resolve) => setTimeout(resolve, LAST_CALL))
+      }
+    }
+  }
+
+  /** Waits until Nonlinear answers. */
+  #whenHere(): Promise<void> {
+    return new Promise((resolve) => {
+      const look = () => {
+        if (this.#store.notNow() !== undefined) return
+        end()
+        resolve()
+      }
+      const end = this.#store.subscribe(look)
+      look()
+    })
+  }
+
+  /** Before a window closes, the app asks its page. The store keeps the window for a file that is
+      being sent. That it does, and what for, is said here. A file that was refused is nowhere else
+      either: it was pasted, or dropped from a mail. So a window doesn't close over one. */
+  readonly #onLeaving = (event: Event) => {
+    const { detail } = event as CustomEvent<unknown>
+    if (typeof detail !== 'object' || detail === null) return
+    const asked = detail as { how?: unknown; state?: unknown }
+    if (asked.how === 'last') return
+    if (asked.how !== 'ask' && asked.how !== 'stayed') this.#hasSaid = false
+    const refused = this.#all.filter(({ state }) => state === 'refused')
+    const going = this.#all.filter(({ state }) => state === 'going' || state === 'next')
+    if (refused.length > 0 && asked.state === 'done') asked.state = 'needs_you'
+    // The new one takes the place of the one before: each try to close would add another.
+    const say = (words: ToastWords) => {
+      this.#unsay()
+      this.#unsay = toast(words)
+    }
+    if (asked.how === 'stayed' && going.length > 0) {
+      say({
+        text: `This window stays, because ${count(going.length)} ${going.length === 1 ? 'is' : 'are'} still on ${going.length === 1 ? 'its' : 'their'} way.`,
+        note: 'Close it once they are there.',
+        icon: 'clip',
+        action: { name: going.length === 1 ? 'Stop it' : 'Stop all of them', onPress: () => { this.#stop(() => true) } },
+      })
+    } else if (asked.state === 'needs_you' && refused.length > 0 && !this.#hasSaid) {
+      // Whenever that turns out: while another file was still going, nobody could say it yet.
+      this.#hasSaid = true
+      const names = refused.slice(0, 3).map(({ bytes }) => plainName(bytes.name)).join(', ')
+      const them = refused.length === 1 ? 'it' : 'them'
+      say({
+        text: `This window stays, because ${count(refused.length)} ${refused.length === 1 ? 'wasn’t' : 'weren’t'} attached.`,
+        note: `${names}${refused.length > 3 ? ' and more' : ''}. ${refused.every(({ isGone }) => isGone) ? `Let ${them} go` : `Try again, or let ${them} go`}.`,
+        wrong: true,
+        action: { name: refused.length === 1 ? 'Let it go' : 'Let them go', onPress: () => { this.#letGo(({ state }) => state === 'refused') } },
+      })
+    }
+  }
+}
+
+function asGoing({ key, bytes: { name, size }, file, state, part, why, inTrash, isGone, isBack }: One): Going {
+  const one = { key, name, size, ...(file !== undefined && { file }) }
+  switch (state) {
+    case 'going':
+      return { ...one, state, sent: Math.round(part * size) }
+    case 'next':
+      return { ...one, state, version: null }
+    case 'refused':
+      return { ...one, state, why, ...(inTrash && { inTrash }), ...(isGone && { isGone }) }
+    case 'stopped':
+      return { ...one, state, ...(isBack && { isBack }) }
+    default:
+      return { ...one, state }
+  }
+}
+
+/** One for each window. */
+const everywhere = new WeakMap<Store, OnTheirWay>()
+export function onTheirWay(store: Store): OnTheirWay {
+  const there = everywhere.get(store) ?? new OnTheirWay(store)
+  everywhere.set(store, there)
+  return there
+}

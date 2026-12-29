@@ -72,7 +72,8 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
   expires_at INTEGER NOT NULL, ended_at INTEGER,
   by_itself INTEGER NOT NULL DEFAULT 0, program_run TEXT, program_heard INTEGER, cleared_at INTEGER, cleared_in TEXT,
   run_by_hook INTEGER,
-  run_ended_at INTEGER, run_before TEXT, took_over INTEGER NOT NULL DEFAULT 0) STRICT;
+  run_ended_at INTEGER, run_before TEXT, took_over INTEGER NOT NULL DEFAULT 0,
+  account TEXT, companion_heard INTEGER, companion_key INTEGER REFERENCES crew_keys) STRICT;
 -- by_itself: nobody signed on, so it ends with its last claim.
 -- program_run: in a wrapper, whose name for the run is external_id, the program's own.
 -- program_heard: when a hook of that program last said something, or of the one whose run this is. Empty once it has
@@ -87,6 +88,11 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
 -- hooks give. It gets the place back once nobody else is at work here any more.
 -- took_over: it began when a command that named no run took over, and no run has taken it on since. Whoever typed
 -- that may have hooks, and the first one that comes from there counts.
+-- account: the AI account that its agent had when the run began, such as claude or claude/7. The agent can have been
+-- given another one since, and its program is still on this one.
+-- companion_key: the number of the key in use when non run signed on. Only its companion can still report after retirement.
+-- companion_heard: when non run last said that the program which it started runs. Empty once that has ended, and for
+-- what it didn't start. It goes on after the session has ended: whoever signs off can leave the program open.
 CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,
@@ -99,7 +105,9 @@ CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
 -- What every write, tick and sign looks up. Without what has ended, it stays quick as that piles up.
 CREATE INDEX live_claims_by_session ON claims(session_id) WHERE ended_at IS NULL;
 CREATE INDEX live_claims_by_expiry ON claims(expires_at) WHERE ended_at IS NULL;
+CREATE INDEX sessions_by_run ON sessions(external_id) WHERE external_id IS NOT NULL;
 CREATE INDEX live_sessions_by_crew ON sessions(crew_id) WHERE ended_at IS NULL;
+CREATE INDEX open_companions ON sessions(companion_heard) WHERE companion_heard IS NOT NULL;
 CREATE INDEX claims_by_issue ON claims(issue_id);             -- how an agent's last claim on an issue ended
 CREATE TABLE comments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'comment' CHECK(kind IN ('comment','resolution','proof')), body TEXT NOT NULL,
@@ -204,6 +212,7 @@ CREATE TABLE pull_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER
   commit_id TEXT NOT NULL, updated_at INTEGER NOT NULL,       -- by GitHub's clock
   -- Both by the Mac's clock, for what came first. It wasn't ready before the first of them. Empty if nobody can tell.
   ready_at INTEGER, merged_at INTEGER,
+  github_ready INTEGER, github_merged INTEGER,                -- by GitHub's clock, for moves after going back to a backup
   UNIQUE(repo_id, number)) STRICT;
 CREATE TABLE issue_pulls(issue_id INTEGER NOT NULL REFERENCES issues, pull_id INTEGER NOT NULL REFERENCES pull_requests,
   -- Only one that finishes the issue moves it. With 'not' somebody has said that it isn't about the issue at all.

@@ -171,6 +171,8 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 let trash = b.store.trashed().unwrap();
                 format!("{:?} {}", trash.items, trash.unfinished)
             }
+            // What was counted and what the plans say are readings, and no event tells of them.
+            Part::Usage => format!("{}", b.store.counts_tokens().unwrap()),
             // Which there are and how they are set. The words of an answer come another way.
             Part::Chats => {
                 let list = b.store.chats(&ChatFind::default()).unwrap();

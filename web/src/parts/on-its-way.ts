@@ -42,8 +42,25 @@ export function checkOnItsWay(unsaved: readonly UnsavedOp[], issue: string): Che
   return undefined
 }
 
-/** Whether this very thing is on its way: the same comment, or the same rule. */
+/** The field takes more letters while the first comment waits for an answer. */
+export function commentOnItsWay(unsaved: readonly UnsavedOp[], issue: string): boolean {
+  return isOnItsWay(unsaved, { comment: { id: issue, body: '' } })
+}
+
+/** Which field something new was written in. The field takes letters while it is on its way, so
+    the words can be others by the time that somebody comes back to it. */
+function fieldOf(op: Op): string {
+  if (typeof op === 'object') {
+    if ('comment' in op) return `comment ${op.comment.id}`
+    if ('learn' in op) return `${op.learn.kind} ${String(op.learn.project)}`
+    if ('owner' in op && typeof op.owner === 'object' && 'add_project' in op.owner) return `project ${op.owner.add_project.team}`
+  }
+  return JSON.stringify(op)
+}
+
+/** Whether something from the same field is on its way: a comment, a rule, a new project. For a
+    call that comes from no such field, whether this very call is. */
 export function isOnItsWay(unsaved: readonly UnsavedOp[], op: Op): boolean {
-  const named = JSON.stringify(op)
-  return going(unsaved).some((one) => JSON.stringify(one) === named)
+  const field = fieldOf(op)
+  return going(unsaved).some((one) => fieldOf(one) === field)
 }

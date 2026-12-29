@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { draftAfter, type Draft, type Drafting } from '../parts/drafts.ts'
+import { draftAfter, restAfter, type Draft, type Drafting } from '../parts/drafts.ts'
 import { aboutOf, type DraftLine, type FromStore, type Send, type Unsaved, type Writing } from '../screens/panes/store.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Edit } from '../wire/Edit.ts'
@@ -170,7 +170,7 @@ export function madeUp(): MadeUp {
           keep(about, name, (now) => ({ from: now?.from ?? '', text }))
         },
         putAway: (name, was) => {
-          keep(about, name, (now) => draftAfter(now, was))
+          keep(about, name, (now) => name === 'comment' ? restAfter(now, was) : draftAfter(now, was))
         },
         throwAway: (name) => {
           keep(about, name, () => null)
@@ -180,17 +180,19 @@ export function madeUp(): MadeUp {
     )
   }
 
-  function useField(what: What, field: Field, shown: string): Writing {
+  function useField(what: What, field: Field, shown: string, draftName: string = field): Writing {
     const about = aboutOf(what)
     const named = JSON.stringify(what)
-    const draft = useSyncExternalStore(listen, () => drafts[about]?.[field])
+    const of = useSyncExternalStore(listen, () => drafts[about] ?? none)
+    const name = of[field] ? field : draftName
+    const draft = of[name]
     return useMemo(() => {
       const save = () => {
-        const now = drafts[about]?.[field]
-        const key = `${about}.${field}`
+        const now = drafts[about]?.[name]
+        const key = `${about}.${name}`
         if (!now || saving.has(key)) return
         if (now.text === now.from) {
-          keep(about, field, () => null)
+          keep(about, name, () => null)
           return
         }
         saving.add(key)
@@ -198,7 +200,7 @@ export function madeUp(): MadeUp {
         edit([{ what: JSON.parse(named) as What, changes: [change] }]).then(
           () => {
             saving.delete(key)
-            keep(about, field, (later) => draftAfter(later, now.text))
+            keep(about, name, (later) => draftAfter(later, now.text))
           },
           () => {
             // The window says so. What was written stays a draft.
@@ -211,15 +213,15 @@ export function madeUp(): MadeUp {
         isWritten: draft !== undefined,
         state: undefined,
         onChange: (text) => {
-          keep(about, field, (now) => ({ from: now?.from ?? shown, text }))
+          keep(about, name, (now) => ({ from: now?.from ?? shown, text }))
         },
         saveTyped: save,
         saveShown: save,
         reset: () => {
-          keep(about, field, () => null)
+          keep(about, name, () => null)
         },
       }
-    }, [about, named, field, shown, draft])
+    }, [about, named, field, name, shown, draft])
   }
 
   function useUnsaved(about?: What): readonly Unsaved[] {

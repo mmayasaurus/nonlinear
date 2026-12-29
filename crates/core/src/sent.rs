@@ -46,6 +46,9 @@ impl Store {
             return Ok(());
         }
         let taken = self.while_nobody_writes(|conn| {
+            if self.is_going_back() {
+                return Ok(());
+            }
             // Asked again, now that nobody can attach one or send it anew.
             let old = sent_before(conn, now - UNATTACHED)?;
             let needed = needed(conn, now)?;
@@ -53,6 +56,9 @@ impl Store {
             take_away(self, files.map(|(sha, written)| (sha.as_str(), *written)))
         });
         self.without_history(|tx| {
+            if self.is_going_back() {
+                return Ok(());
+            }
             // A note stays as long as its file, or nobody would ever take that away.
             for (sha, written) in &old {
                 let gone = written_at(self.dir(), sha) != Some(*written);

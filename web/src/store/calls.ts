@@ -1,11 +1,16 @@
+import type { AccountLimits } from '../wire/AccountLimits.ts'
+import type { AccountRemoved } from '../wire/AccountRemoved.ts'
 import type { Accounts } from '../wire/Accounts.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { Attached } from '../wire/Attached.ts'
 import type { AttachedFile } from '../wire/AttachedFile.ts'
 import type { BackedUp } from '../wire/BackedUp.ts'
+import type { BackupsView } from '../wire/BackupsView.ts'
 import type { Basics } from '../wire/Basics.ts'
+import type { BeforeGoingBack } from '../wire/BeforeGoingBack.ts'
 import type { BeforeTrash } from '../wire/BeforeTrash.ts'
 import type { BrainPage } from '../wire/BrainPage.ts'
+import type { CameBack } from '../wire/CameBack.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
 import type { CommentView } from '../wire/CommentView.ts'
@@ -13,6 +18,7 @@ import type { CrewMember } from '../wire/CrewMember.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Emptied } from '../wire/Emptied.ts'
 import type { Filed } from '../wire/Filed.ts'
+import type { GitHubNow } from '../wire/GitHubNow.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
 import type { HookChange } from '../wire/HookChange.ts'
@@ -20,21 +26,27 @@ import type { HookPlace } from '../wire/HookPlace.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
-import type { Me } from '../wire/Me.ts'
+import type { KeptCopies } from '../wire/KeptCopies.ts'
 import type { MacShows } from '../wire/MacShows.ts'
+import type { Me } from '../wire/Me.ts'
 import type { MovedToTeam } from '../wire/MovedToTeam.ts'
 import type { NextItem } from '../wire/NextItem.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Outcome } from '../wire/Outcome.ts'
 import type { OwnerOp } from '../wire/OwnerOp.ts'
 import type { ProjectLine } from '../wire/ProjectLine.ts'
+import type { RepoChoice } from '../wire/RepoChoice.ts'
 import type { Reported } from '../wire/Reported.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
+import type { SecondPlace } from '../wire/SecondPlace.ts'
+import type { SessionFolder } from '../wire/SessionFolder.ts'
 import type { Spent } from '../wire/Spent.ts'
+import type { Tokens } from '../wire/Tokens.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
+import type { WorkStats } from '../wire/WorkStats.ts'
 
 /** The name of a call: the whole of a short one, or the one key of the others. */
 type Name<O> = O extends string ? O : O extends object ? keyof O : never
@@ -44,10 +56,11 @@ type Name<O> = O extends string ? O : O extends object ? keyof O : never
 
 interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown> {
   whoami: Me
+  left_out: string | null
+  retired: string | null
+  whose_run: string | string[] | null
   /** Only an agent's program asks this. */
   runs_on: RunsOn
-  whose_run: string | string[] | null
-  retired: string | null
   sign_on: string
   sign_off: null
   next: NextItem[]
@@ -101,7 +114,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   mark_done: Outcome
   undo: Undone
   trash: number[]
-  put_back: number[]
+  put_back: CameBack
   empty_trash: Emptied
   file_issue: Filed
   join_labels: number[]
@@ -130,7 +143,10 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   crew: CrewMember[]
   work_of: CrewMember
   accounts: Accounts
-  add_account: number
+  add_account: number | null
+  rename_account: number[]
+  move_crew: number[]
+  remove_account: AccountRemoved
   hooks: HookPlace[]
   hook_change: HookChange
   change_hooks: null
@@ -141,10 +157,28 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   show_in_finder: null
   new_window: null
   sign_in: null
+  limits: AccountLimits[]
+  tokens: Tokens
+  session_folders: SessionFolder[]
+  count_tokens: null
+  work_stats: WorkStats
   at_login: boolean
+  github: GitHubNow
+  repos_to_choose: RepoChoice[]
   mac_shows: MacShows
   ask_for_notices: MacShows
   open_notice_settings: null
+  look_inside: null
+  kept_in_copies: KeptCopies
+  close_copy: null
+  ask_to_go_back: null
+  backups: BackupsView
+  look_at_folder: SecondPlace
+  show_backups: null
+  show_from_before: null
+  take_away_leftover: number
+  before_going_back: BeforeGoingBack
+  go_back: null
 }
 
 /** What a call answers. */
@@ -164,9 +198,10 @@ export type Kind = 'looks' | 'changes' | 'once'
 
 const kinds = {
   whoami: 'looks',
-  runs_on: 'looks',
-  whose_run: 'looks',
+  left_out: 'looks',
   retired: 'looks',
+  whose_run: 'looks',
+  runs_on: 'looks',
   sign_on: 'changes',
   sign_off: 'changes',
   next: 'looks',
@@ -248,6 +283,9 @@ const windowKinds = {
   work_of: 'looks',
   accounts: 'looks',
   add_account: 'changes',
+  rename_account: 'changes',
+  move_crew: 'changes',
+  remove_account: 'changes',
   hooks: 'looks',
   hook_change: 'looks',
   // A second one finds the lines as they should be, and that counts as done.
@@ -259,6 +297,11 @@ const windowKinds = {
   show_in_finder: 'once',
   new_window: 'once',
   sign_in: 'once',
+  limits: 'looks',
+  tokens: 'looks',
+  session_folders: 'looks',
+  count_tokens: 'changes',
+  work_stats: 'looks',
   at_login: 'once',
   github: 'looks',
   repos_to_choose: 'looks',
@@ -266,6 +309,17 @@ const windowKinds = {
   // The Mac asks the owner, and opens its settings: a second one would do that twice.
   ask_for_notices: 'once',
   open_notice_settings: 'once',
+  look_inside: 'once',
+  kept_in_copies: 'looks',
+  close_copy: 'once',
+  ask_to_go_back: 'once',
+  backups: 'looks',
+  look_at_folder: 'looks',
+  show_backups: 'once',
+  show_from_before: 'once',
+  take_away_leftover: 'once',
+  before_going_back: 'looks',
+  go_back: 'once',
 } as const satisfies Record<Name<WindowOp>, Kind>
 
 type Looks<O, Table> = O extends unknown ? Table[Name<O> & keyof Table] extends 'looks' ? O : never : never

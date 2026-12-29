@@ -147,6 +147,10 @@ interface Tried {
   many?: number
   /** The last thing that Search finds is one that an agent passed on. */
   reported?: boolean
+  /** Search finds the same in this order now. */
+  order?: readonly number[]
+  /** The next files that are attached have the contents of the last one, and this name. */
+  twin?: string
 }
 
 function useTried(): Tried {
@@ -164,10 +168,11 @@ function useTried(): Tried {
 }
 
 /** What Search finds for these words. */
-function foundFor(words: string, { many, reported = false }: Tried): SearchHit[] {
+function foundFor(words: string, { many, reported = false, order }: Tried): SearchHit[] {
   const fit = hits.filter((hit) => hasWords(`${titleOf(hit)} ${hit.snippet}`, words))
   const all = many === undefined ? fit : Array.from({ length: many }, (_, i) => ({ ...hits[0], kind: 'issue', id: `TST-${String(100 + i)}`, title: 'A long title of many words. '.repeat(18), by: 'somebody-with-a-very-long-name', row: undefined }) as SearchHit)
-  return all.map((hit, i) => (i === all.length - 1 ? { ...hit, reported } : hit))
+  const now = order?.flatMap((i) => all[i] ?? []) ?? all
+  return now.map((hit, i) => (i === now.length - 1 ? { ...hit, reported } : hit))
 }
 
 /** New issue, the command menu, search, and the list of shortcuts, with made-up issues. */
@@ -326,8 +331,10 @@ export function NewAndFind() {
         onAnother={setAnother}
         onCreate={create}
         creating={creating}
-        onAttach={(files) => {
-          drafts.change({ ...drafts.draft, files: [...drafts.draft.files, ...files.map(({ name }) => ({ sha: crypto.randomUUID(), name }))] })
+        onAttach={(chosen) => {
+          const { files } = drafts.draft
+          const sent = chosen.map(({ name }) => ({ sha: tried.twin === undefined ? crypto.randomUUID() : (files.at(-1)?.sha ?? ''), name: tried.twin ?? name }))
+          drafts.change({ ...drafts.draft, files: [...files, ...sent] })
         }}
         more={<MenuItem icon="shape">Type</MenuItem>}
         off={off}

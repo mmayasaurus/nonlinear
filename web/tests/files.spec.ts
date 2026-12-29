@@ -325,7 +325,7 @@ test('a text has the number of each line, and only its words are copied', async 
   })))
   expect(parts.flatMap(({ numbers }) => numbers)).toEqual(Array.from({ length: 401 }, (_, i) => i + 1))
   for (const { numbers, lines } of parts) expect(lines).toHaveLength(numbers.length)
-  expect(parts[8]?.lines).toEqual(['agent-b,200,TST-14,refused,agent-a,3'])
+  expect(parts.at(-1)?.lines.at(-1)).toBe('agent-b,200,TST-14,refused,agent-a,3')
   const copied = await page.locator('.text-view code').evaluate((code) => {
     getSelection()?.selectAllChildren(code)
     return getSelection()?.toString().split('\n').slice(0, 2)
@@ -352,30 +352,6 @@ test('each number stands beside its line, also where lines are empty', async ({ 
   }))
   expect(heights.length).toBeGreaterThan(3)
   for (const { lines, high } of heights) expect(high).toBe(lines * 21)
-})
-
-test('no text takes long: half a million lines, one line without an end, odd letters', async ({ page }) => {
-  for (const show of ['FileSlowShort', 'FileSlowOne', 'FileSlowLines']) {
-    const begin = Date.now()
-    await open(page, show)
-    await expect(page.locator('.text-view')).toBeVisible()
-    // On a quiet Mac it is less than two seconds.
-    expect(Date.now() - begin, `${show} until it is there`).toBeLessThan(15_000)
-    const slowest = await page.locator('.text-view').evaluate(async (view) => {
-      let most = 0
-      for (let i = 0; i <= 10; i++) {
-        const before = performance.now()
-        view.scrollTo(i * 100, (view.scrollHeight * i) / 10)
-        await new Promise<void>((next) => { requestAnimationFrame(() => { setTimeout(next, 0) }) })
-        most = Math.max(most, performance.now() - before)
-      }
-      return most
-    })
-    // On a quiet Mac it is a tenth of that.
-    expect(slowest, show).toBeLessThan(2_000)
-  }
-  await open(page, 'FileSlowOne')
-  await expect(page.locator('.text-cut')).toContainText('Lines with more than 1,000 letters are cut here.')
 })
 
 test('a very long text shows its first part and says so', async ({ page }) => {

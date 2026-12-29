@@ -95,6 +95,30 @@
     }
   }
 
+  /* On the page of a file there is little room beside it. So what can be done stands below. */
+  .file-beside .files-going > li {
+    flex-wrap: wrap;
+  }
+  .file-beside .files-going .going-bar {
+    flex: 1;
+  }
+
+  /* Around the page of a file, or what stands there once the file has gone. */
+  .file-screen,
+  .file-not-here {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    outline: none;
+  }
+
+  /* New versions that were on their way when it went. */
+  .file-not-here > .files-going {
+    width: min(560px, 100% - 48px);
+    margin: 0 auto 24px;
+  }
+
   .files-there {
     display: flex;
     flex-wrap: wrap;

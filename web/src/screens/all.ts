@@ -1,4 +1,5 @@
 import { LiveCommandMenu } from './command/live.tsx'
+import { FileScreen } from './files/live-file.tsx'
 import { LiveSearch } from './find/live.tsx'
 import { IssueScreen } from './issue/screen.tsx'
 import { ProjectIssues, TeamIssues } from './issues/screen.tsx'
@@ -6,6 +7,7 @@ import { LiveDrafts } from './new/live-drafts.tsx'
 import { LiveNewIssue, SaysFiled } from './new/live.tsx'
 import type { Line } from './shell/screen.ts'
 import { LiveShortcuts } from './shortcuts/live.tsx'
+import { UsageScreen } from './usage/live.tsx'
 
 // Every screen of the window, in one list: its address, its name, where its entry stands in the
 // sidebar, the key that leads to it, and the screen itself.
@@ -48,10 +50,10 @@ export const screens: readonly Line[] = [
   // One issue.
   { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')), screen: IssueScreen },
   { address: '/issue/:issue/history', name: ({ issue }) => `History of ${issue ?? 'an issue'}` },
-  { address: '/issue/:issue/file/:file', name: ({ issue }) => `A file of ${issue ?? 'an issue'}` },
+  { address: '/issue/:issue/file/:file', name: ({ issue }) => `A file of ${issue ?? 'an issue'}`, screen: FileScreen },
 
   // At the bottom.
-  { address: '/usage/:page?', name: 'Usage and stats', place: 'foot', icon: 'stats', pages: { plans: 'AI plans', work: 'Work' } },
+  { address: '/usage/:page?', name: 'Usage and stats', place: 'foot', icon: 'stats', pages: { plans: 'AI plans', work: 'Work' }, screen: UsageScreen },
   {
     address: '/crew/:page?',
     name: 'Crew and accounts',

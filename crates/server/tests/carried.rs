@@ -17,14 +17,17 @@ use common::{Agent, Server, request};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
-    Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, BrainPage,
-    Change, ChangedSince, Changes, ClaimReply, CommentView, CopyKind, CrewMember, DraftView, Edit,
-    Emptied, Field, Filed, GhState, GitHubNow, Had, HeldIssue, HistoryBy, HistoryLine, Hit,
-    HookChange, HookDoes, HookPlace, IssueRow, IssueView, Joining, ListFilter, MacShows, Me,
-    MovedToTeam, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject,
-    Newest, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProjectLine, ProofFile,
-    RepoChoice, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, ShownInTrash, Sign,
-    SignInTo, Spent, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    AccountLimits, AccountMove, AccountRemoved, Accounts, AiProgram, AskView, Attached,
+    AttachedFile, BackedUp, BackupsView, Basics, BeforeGoingBack, BeforeTrash, BrainPage, Change,
+    ChangedSince, Changes, ClaimReply, Cloud, CommentView, CopyKind, CrewMember, DraftView, Edit,
+    Emptied, Field, Filed, GO_BACK_PAGE, GhState, GitHubNow, Had, HeldIssue, HistoryBy,
+    HistoryLine, Hit, HookChange, HookDoes, HookPlace, IssueRow, IssueView, Joining, KeptCopies,
+    ListFilter, MacShows, Me, MovedToTeam, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff,
+    NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
+    PlaceKind, PlaceState, ProjectLine, ProofFile, RepoChoice, Report, Reported, Role, Rows,
+    RowsPage, RunsOn, Saved, SecondPlace, SessionFolder, ShownInTrash, Sign, SignInTo, Since,
+    Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem, TrashKind, Undone, What,
+    WhichAccount, WindowOp, WorkStats,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -36,7 +39,9 @@ use uuid::Uuid;
 /// it has one.
 fn seen_by(op: &Op) -> fn() {
     match op {
-        Op::Whoami | Op::SignOn { .. } | Op::SignOff | Op::Heard { .. } => who_and_where,
+        Op::Whoami | Op::SignOn { .. } | Op::SignOff | Op::Heard { .. } | Op::LeftOut { .. } => {
+            who_and_where
+        }
         Op::RunsOn => which_account_and_which_hooks,
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
@@ -94,6 +99,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::WorkOf { .. }
             | WindowOp::Accounts
             | WindowOp::AddAccount(_)
+            | WindowOp::RenameAccount { .. }
+            | WindowOp::RemoveAccount { .. }
+            | WindowOp::MoveCrew { .. }
             | WindowOp::Hooks
             | WindowOp::HookChange { .. }
             | WindowOp::ChangeHooks { .. } => which_account_and_which_hooks,
@@ -104,6 +112,11 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::AsText { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
             WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
+            WindowOp::Limits
+            | WindowOp::Tokens { .. }
+            | WindowOp::SessionFolders
+            | WindowOp::CountTokens { .. }
+            | WindowOp::WorkStats { .. } => what_was_used_and_what_was_done,
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -115,6 +128,17 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::MacShows
             | WindowOp::AskForNotices
             | WindowOp::OpenNoticeSettings => what_the_window_asks_of_the_mac,
+            WindowOp::LookInside { .. }
+            | WindowOp::KeptInCopies
+            | WindowOp::CloseCopy
+            | WindowOp::AskToGoBack => a_backup_that_is_looked_into,
+            WindowOp::Backups
+            | WindowOp::LookAtFolder { .. }
+            | WindowOp::ShowBackups
+            | WindowOp::ShowFromBefore { .. }
+            | WindowOp::TakeAwayLeftover
+            | WindowOp::BeforeGoingBack { .. }
+            | WindowOp::GoBack { .. } => the_backups_and_going_back_to_one,
         },
     }
 }
@@ -306,6 +330,14 @@ async fn who_and_where() {
     assert_eq!(me.role, Role::Owner);
     let me: Me = ask(&s, &s.reader(), Op::Whoami).await;
     assert_eq!(me.role, Role::ReadOnly);
+    // Somebody whose name the crew doesn't have asks with the key that only reads. Nonlinear
+    // never went back to a backup here, so there is nothing to hear. What is heard after it
+    // did is in the core's and `non`'s tests of going back.
+    for name in ["agent-z", "agent-a"] {
+        let left_out = Op::LeftOut { name: name.into() };
+        let line: Option<String> = ask(&s, &s.reader(), left_out).await;
+        assert_eq!(line, None);
+    }
 }
 
 #[tokio::test]
@@ -744,6 +776,7 @@ async fn a_file_from_sending_it_to_showing_it() {
             issue: id.clone(),
             name: "lamp.png".into(),
             sha: sha.clone(),
+            file: None,
             from: None,
         };
         let attached: Attached = ask(&s, &a, attach).await;
@@ -800,6 +833,28 @@ async fn a_file_from_sending_it_to_showing_it() {
         (last.kind.as_str(), last.body.as_str()),
         ("proof", "And it is quiet")
     );
+}
+
+#[tokio::test]
+async fn a_new_version_for_the_file_whose_number_is_given() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let attach = async |bytes, name: &str, file| -> Attached {
+        let sha = send_file(&s, &a, bytes).await.sha;
+        let op = Op::Attach {
+            issue: id.clone(),
+            name: name.into(),
+            sha,
+            file,
+            from: None,
+        };
+        ask(&s, &a, op).await
+    };
+    attach("one", "a.txt", None).await;
+    attach("two", "b.txt", None).await;
+    let made = attach("three", "a.txt", Some(2)).await;
+    assert_eq!((made.id, made.version, &*made.name), (2, 2, "b.txt"));
 }
 
 /// The key that only looks is enough to ask, and only the run says whose it is.
@@ -862,7 +917,7 @@ async fn who_was_retired() {
     assert_eq!(asks("AGENT-A").await.as_deref(), Some("agent-a"));
     assert_eq!(asks("agent-b").await, None);
     assert_eq!(asks("agent-x").await, None);
-    let _: Vec<i64> = owner(&s, OwnerOp::PutBack(vec![it])).await;
+    let _: nonlinear_wire::CameBack = owner(&s, OwnerOp::PutBack(vec![it])).await;
     assert_eq!(asks("agent-a").await, None);
 }
 
@@ -1467,7 +1522,7 @@ async fn who_works_here() {
         family: "one".into(),
         portrait: Some("a cat".into()),
         strengths: "Seeing in the dark".into(),
-        account_label: Some("first".into()),
+        account_label: Some("Claude".into()),
         teams: vec!["OTH".into()],
     };
     let number: i64 = owner(&s, OwnerOp::AddCrew(new)).await;
@@ -1476,7 +1531,7 @@ async fn who_works_here() {
     assert_eq!(text("family"), "one");
     assert_eq!(text("portrait"), "a cat");
     assert_eq!(text("strengths"), "Seeing in the dark");
-    assert_eq!(text("account_label"), "first");
+    assert_eq!(text("account_label"), "Claude");
     let agent = |key: String| Agent { key, ..s.owner() };
     let me: Me = ask(&s, &agent(s.key_of("agent-a")), Op::Whoami).await;
     assert_eq!(me.family.as_deref(), Some("one"));
@@ -1651,8 +1706,10 @@ async fn what_goes_away() {
     };
     let next = s.call(&a, serde_json::to_value(next).unwrap()).await;
     assert_eq!((next.status, next.stand_down()), (409, Some("claim_ended")));
-    let events: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::PutBack(these(&[one])))).await;
-    assert_eq!(events.len(), 1);
+    let back: nonlinear_wire::CameBack =
+        ask(&s, &window, Op::Owner(OwnerOp::PutBack(these(&[one])))).await;
+    assert_eq!(back.events.len(), 1);
+    assert!(back.needs_account.is_empty());
     assert_eq!(there().await, [two]);
     // Exactly as the list has it.
     let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
@@ -2075,6 +2132,161 @@ async fn what_the_screens_read() {
     }
 }
 
+/// On a real port, because the copy of the backup is shown by a server of its own.
+#[test]
+fn a_backup_that_is_looked_into() {
+    use common::open::{Sender, open, until};
+    let s = open();
+    let id = s.issue("one");
+    s.attach(&id, "a.txt", b"in a file");
+    s.clock.advance(61_000);
+    let snapshot = s.store.back_up().unwrap();
+    let asks = |sender: &Sender, op: WindowOp| {
+        let op = serde_json::to_value(Op::Window(op)).unwrap();
+        sender.call(&op).ok()
+    };
+    let everyday = Sender {
+        port: s.port,
+        key: &s.key,
+        is_page: true,
+    };
+
+    let backup = snapshot.dir.clone();
+    let opened = asks(&everyday, WindowOp::LookInside { backup });
+    assert_eq!(opened, Value::Null);
+    let copy = s.desk.windows_of_copies().pop().unwrap();
+    let (port, of) = (copy.port, snapshot.at);
+    assert_eq!(s.desk.asked(), [AskedOfMac::LookInside { port, of }]);
+
+    let page = Sender::page_of(&copy);
+    let folder = {
+        let above = s.store.dir().parent().unwrap();
+        let mut beside = fs::read_dir(above).unwrap();
+        let folder = beside.find(|entry| entry.as_ref().unwrap().path() != s.store.dir());
+        folder.unwrap().unwrap().path()
+    };
+    fs::create_dir(folder.join("copies")).unwrap();
+    fs::write(folder.join("copies/mine.txt"), "the owner's").unwrap();
+    let kept: KeptCopies = serde_json::from_value(asks(&page, WindowOp::KeptInCopies)).unwrap();
+    let expected = KeptCopies {
+        folder: folder.join("copies"),
+        files: 1,
+        others: 0,
+    };
+    assert_eq!(kept, expected);
+
+    assert_eq!(asks(&page, WindowOp::AskToGoBack), Value::Null);
+    let address = format!("{GO_BACK_PAGE}{of}");
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::NewWindow { address })
+    );
+
+    assert_eq!(asks(&page, WindowOp::CloseCopy), Value::Null);
+    until("the Mac to be asked", || {
+        s.desk.asked().pop() == Some(AskedOfMac::CloseCopy { port })
+    });
+    until("the copy to go", || !folder.join("nonlinear.db").exists());
+    assert_eq!(
+        fs::read(folder.join("copies/mine.txt")).unwrap(),
+        b"the owner's"
+    );
+}
+
+/// On a real port, as above, so that both are sent in the same way.
+#[test]
+fn the_backups_and_going_back_to_one() {
+    use common::open::{Sender, open};
+    let s = open();
+    s.issue("one");
+    s.clock.advance(61_000);
+    let snapshot = s.store.back_up().unwrap();
+    s.issue("two");
+    let everyday = Sender {
+        port: s.port,
+        key: &s.key,
+        is_page: true,
+    };
+    let asks = |op: WindowOp| {
+        let op = serde_json::to_value(Op::Window(op)).unwrap();
+        everyday.call(&op).ok()
+    };
+
+    let view: BackupsView = serde_json::from_value(asks(WindowOp::Backups)).unwrap();
+    assert!(view.snapshots.contains(&snapshot), "{view:?}");
+    assert!(view.bytes >= snapshot.bytes);
+    assert_eq!(
+        (&view.failed, &view.second, &view.leftover),
+        (&None, &None, &None)
+    );
+    assert_eq!(view.cloud, Cloud::Unknown);
+    assert!(!view.is_running && !view.is_looked_into);
+
+    let folder = s.store.dir().parent().unwrap().join("second");
+    fs::create_dir(&folder).unwrap();
+    let look = WindowOp::LookAtFolder {
+        folder: folder.clone(),
+    };
+    let place: SecondPlace = serde_json::from_value(asks(look)).unwrap();
+    let expected = SecondPlace {
+        kind: PlaceKind::Folder,
+        name: "second".into(),
+        folder,
+        last_copy: None,
+        state: PlaceState::SameDisk,
+        why: None,
+    };
+    assert_eq!(place, expected);
+
+    assert_eq!(asks(WindowOp::ShowBackups), Value::Null);
+    let path = s.store.dir().join("backups");
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::ShowInFinder { path })
+    );
+
+    let backup = snapshot.dir.clone();
+    let before = asks(WindowOp::BeforeGoingBack { backup });
+    let before: BeforeGoingBack = serde_json::from_value(before).unwrap();
+    assert_eq!(before.to, snapshot.at);
+    let since = Since::Counted {
+        issues: 1,
+        comments: 0,
+        others: 0,
+    };
+    assert_eq!((before.since, before.working), (since, 0));
+    assert!(
+        before.kept_as.starts_with("Nonlinear before "),
+        "{before:?}"
+    );
+
+    // What a hard stop leaves when everything was ready.
+    drop(s.store.get_ready_to_go_back(&snapshot.dir).unwrap());
+    let view: BackupsView = serde_json::from_value(asks(WindowOp::Backups)).unwrap();
+    let left = view.leftover.expect("what was prepared");
+    assert!(
+        left.bytes >= snapshot.bytes && left.at >= snapshot.at,
+        "{left:?}"
+    );
+    assert_eq!(left.many, 1);
+    // Nonlinear never went back here, so there is no folder from before, and none is shown.
+    assert_eq!(view.before, []);
+    let name = "Nonlinear before".to_owned();
+    let show = serde_json::to_value(Op::Window(WindowOp::ShowFromBefore { name })).unwrap();
+    let none = everyday.call(&show).refused(404);
+    assert!(none.starts_with("That isn't one of the folders"), "{none}");
+    assert_eq!(asks(WindowOp::TakeAwayLeftover), json!(0));
+
+    let backup = snapshot.dir.clone();
+    assert_eq!(asks(WindowOp::GoBack { backup }), Value::Null);
+    let (to, kept_as) = (snapshot.at, before.kept_as);
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::GoBack { to, kept_as })
+    );
+    s.desk.ready_to_go_back().expect("it is ready").give_up();
+}
+
 /// With a program that is asked: `github.rs`. Here nobody asks one.
 #[tokio::test]
 async fn what_is_linked_to_github() {
@@ -2096,6 +2308,76 @@ async fn what_is_linked_to_github() {
     assert_eq!(choices, []);
 }
 
+/// What is in these is tried in `tests/counting.rs`.
+#[tokio::test]
+async fn what_was_used_and_what_was_done() {
+    let desk = Arc::new(StandIn::default());
+    let window = Window::new(desk, CopyKind::Test).unwrap();
+    let key = window.key.clone();
+    let (dir, clock) = (TempDir::new().unwrap(), Arc::new(TestClock::new()));
+    let home = dir.path().join("home");
+    let places = places(&home);
+    // Only folders that are there are named.
+    fs::create_dir_all(home.join(".claude/projects")).unwrap();
+    let s = Server::on(dir, clock.clone(), clock, |settings| {
+        settings.window = Some(window);
+        settings.places = Some(places);
+    });
+    let window = Agent { key, ..s.owner() };
+    let agent = s.agent("agent-a").await;
+    let id = create(&s, plain("Dye the wool")).await;
+
+    let plans: Vec<AccountLimits> = ask(&s, &window, Op::Window(WindowOp::Limits)).await;
+    let accounts: Accounts = ask(&s, &window, Op::Window(WindowOp::Accounts)).await;
+    let ids: Vec<_> = accounts
+        .accounts
+        .iter()
+        .map(|one| (one.id, one.program))
+        .collect();
+    let same: Vec<_> = plans.iter().map(|one| (one.account, one.program)).collect();
+    assert_eq!(same, ids);
+    assert!(plans.iter().all(|one| one.known.is_none()));
+
+    let folders: Vec<SessionFolder> = ask(&s, &window, Op::Window(WindowOp::SessionFolders)).await;
+    assert_eq!(folders[0].program, "Claude");
+    assert_eq!(folders[0].folder, "~/.claude/projects");
+
+    let tokens = async |days: Option<u32>| -> Tokens {
+        ask(&s, &window, Op::Window(WindowOp::Tokens { days })).await
+    };
+    for on in [true, false] {
+        let () = ask(&s, &window, Op::Window(WindowOp::CountTokens { on })).await;
+        assert_eq!(tokens(None).await.is_counting, on);
+    }
+    assert_eq!(tokens(Some(7)).await.days.len(), 7);
+    assert_eq!(tokens(Some(30)).await.days.len(), 30);
+
+    let work = async |days: Option<u32>| -> WorkStats {
+        ask(&s, &window, Op::Window(WindowOp::WorkStats { days })).await
+    };
+    let week = work(Some(7)).await;
+    assert_eq!((week.days.len(), &week.opened.issues), (7, &vec![id]));
+    assert_eq!(work(None).await.days.len(), 1);
+
+    // Nobody but the window may ask any of these: not an agent, and not a key that only looks.
+    let only_the_windows = [
+        WindowOp::Limits,
+        WindowOp::Tokens { days: Some(7) },
+        WindowOp::SessionFolders,
+        WindowOp::CountTokens { on: true },
+        WindowOp::WorkStats { days: Some(7) },
+    ];
+    for op in only_the_windows {
+        let op = serde_json::to_value(Op::Window(op)).unwrap();
+        for who in [&agent, &s.reader()] {
+            let why = s.call(who, op.clone()).await.refused(403);
+            let only = "Only Nonlinear's own window can do that.";
+            assert!(why.starts_with(only), "{op}: {why}");
+        }
+    }
+    assert!(!s.store.counts_tokens().unwrap());
+}
+
 /// What is in these is tried in `tests/programs.rs` and `tests/hooks.rs`.
 #[tokio::test]
 async fn which_account_and_which_hooks() {
@@ -2114,6 +2396,7 @@ async fn which_account_and_which_hooks() {
         label: "Second".into(),
         program: AiProgram::Claude,
         own_key: true,
+        usual: false,
     };
     let id: i64 = ask(&s, &window, Op::Window(WindowOp::AddAccount(new))).await;
     let accounts: Accounts = ask(&s, &window, Op::Window(WindowOp::Accounts)).await;
@@ -2164,6 +2447,38 @@ async fn which_account_and_which_hooks() {
     let list: Vec<HookPlace> = ask(&s, &window, Op::Window(WindowOp::Hooks)).await;
     assert!(!list[0].added && list[1].added);
     assert!(!home.join(".claude/settings.json").exists());
+
+    // Another name, another account for the agent, and then it goes.
+    let second = WhichAccount {
+        program: AiProgram::Claude,
+        id: Some(id),
+    };
+    let rename = WindowOp::RenameAccount {
+        account: second,
+        label: "Another".into(),
+    };
+    let events: Vec<i64> = ask(&s, &window, Op::Window(rename)).await;
+    assert_eq!(events.len(), 1);
+    let usual = WhichAccount { id: None, ..second };
+    let to = |account| WindowOp::MoveCrew {
+        crew: vec![crew],
+        account,
+    };
+    let events: Vec<i64> = ask(&s, &window, Op::Window(to(usual))).await;
+    assert_eq!(events.len(), 1);
+    let _: Vec<i64> = ask(&s, &window, Op::Window(to(second))).await;
+    let remove = WindowOp::RemoveAccount {
+        account: second,
+        moves: vec![AccountMove {
+            crew,
+            account: usual,
+        }],
+    };
+    // It works with a key, so its program isn't asked. And this Mac has no Trash.
+    let removed: AccountRemoved = ask(&s, &window, Op::Window(remove)).await;
+    assert!(removed.left.unwrap().contains("the Mac's Trash"));
+    let runs_on: RunsOn = ask(&s, &a, Op::RunsOn).await;
+    assert_eq!(runs_on.label.as_deref(), Some("Claude"));
 }
 
 #[tokio::test]

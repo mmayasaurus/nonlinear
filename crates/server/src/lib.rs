@@ -3,6 +3,7 @@
 
 mod accounts;
 mod auth;
+mod backups;
 mod blobs;
 mod call;
 pub mod carry;
@@ -14,6 +15,7 @@ mod gh;
 mod git;
 mod github;
 mod hooks;
+mod inside;
 mod jobs;
 mod keyring;
 mod kinds;
@@ -26,6 +28,7 @@ mod pages;
 mod program;
 mod programs;
 mod refusal;
+mod removed;
 mod safe;
 mod settings_file;
 mod splice;
@@ -51,10 +54,13 @@ use tokio::sync::oneshot;
 use tokio::task;
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
-pub use desk::{Answers, AskedOfMac, Desk, MacNotice, NoticeKind, StandIn, Told};
+pub use desk::{Answers, AskedOfMac, Desk, MacNotice, NoticeKind, Opened, StandIn, Told};
 pub use door::{App, Settings};
 pub use downloaded::mark_as_downloaded;
 pub use github::Asking;
+// A second server in this program, for a copy that is only looked into. The practice copy
+// will use the same.
+pub use inside::{Looked, open as look_into};
 pub use jobs::{Folder, Jobs};
 pub use listen::{STRANGE, listen};
 pub use log::{Log, quiet_crashes};
@@ -67,7 +73,7 @@ pub use window::Window;
 
 use copies::When;
 use door::without_folder;
-use jobs::{save_a_sign_of_life, tell_what_was_found};
+use jobs::{save_a_sign_of_life, say_if_it_went_back, tell_what_was_found};
 use listen::{Few, Link, Patience};
 
 /// For the log, if the next start will take this run for one that was cut off.
@@ -79,6 +85,9 @@ const FOLDING: Duration = Duration::from_secs(10);
 /// How long it may take at the end to look at the copies of attachments. The next start goes
 /// on with those.
 const CLEARING: Duration = Duration::from_secs(2);
+/// How long is waited at the end for a backup that is looked into to close. What is left
+/// then goes on by itself, or at the next start.
+const CLOSING: Duration = Duration::from_secs(5);
 /// For the log, if only the database's own log was gone.
 const SAVED: &str = "nonlinear.db-wal was moved or replaced, and everything is saved in \
                      nonlinear.db itself now. Don't put the old one back";
@@ -125,11 +134,15 @@ pub async fn serve_until(
         let begun = away(move || {
             let app = App::new(store, port, settings)?;
             save_a_sign_of_life(&app);
-            // Last, when whoever finds it can use it.
-            keyring::say_where(&app.store, &app.here)?;
+            // Last, when whoever finds it can use it. Nobody is to find a backup that is
+            // looked into: it is for its own window alone.
+            if !app.is_only_looked_at() {
+                keyring::say_where(&app.store, &app.here)?;
+            }
             // Nothing else can refuse the start any more.
             app.store.start_worked()?;
             tell_what_was_found(&app);
+            say_if_it_went_back(&app);
             Ok(app)
         });
         begun.await.map_err(|error| error.at_the_start(&dir))?
@@ -159,11 +172,20 @@ pub async fn serve_until(
     // the backup itself.
     let clearing = {
         let app = Arc::clone(&app);
-        task::spawn_blocking(move || app.clear_copies(When::Start))
+        task::spawn_blocking(move || {
+            inside::take_away_what_was_left(&app);
+            app.clear_copies(When::Start);
+        })
+    };
+    // A program that is told to sign out can take its time, and nobody waits for that.
+    let leaving = {
+        let app = Arc::clone(&app);
+        task::spawn_blocking(move || removed::once_more(&app))
     };
     let watching = task::spawn(watch_files(Arc::clone(&app), every));
     // Never waited for: whatever it has begun is GitHub's program, and that is left alone.
     let asking = task::spawn(github::follow(Arc::clone(&app)));
+    let counting = task::spawn(usage::follow(Arc::clone(&app)));
     let mut working = task::spawn(work(Arc::clone(&app), every));
 
     let ended = tokio::select! {
@@ -179,7 +201,17 @@ pub async fn serve_until(
     // The streams never end by themselves, and neither does a dialog that is still open.
     live.end();
     app.asked.stop();
+    app.counting.stop();
     app.copies.give_way();
+    // A backup that is looked into goes with the server that opened it.
+    let closing = {
+        let app = Arc::clone(&app);
+        task::spawn_blocking(move || {
+            let desk = app.settings.window.as_ref().map(|window| &window.desk);
+            app.inside
+                .end_with_the_server(desk, &app.settings.log, CLOSING);
+        })
+    };
     working.abort();
     watching.abort();
     asking.abort();
@@ -203,10 +235,15 @@ pub async fn serve_until(
     if timeout(grace, finished).await.is_err() {
         log.line("stopped without waiting any longer for what was still running");
     }
+    // It gives up by itself.
+    let _ = closing.await;
     // A program that was asked something ends within a moment.
     let asked = Arc::clone(&app);
     let asking = task::spawn_blocking(move || asked.asked.wait());
     let _ = timeout(CLEARING, asking).await;
+    // A look at the session files ends within a moment too, and saves what it has.
+    let _ = timeout(CLEARING, counting).await;
+    let _ = timeout(CLEARING, leaving).await;
     // It gives way at once, unless the disk doesn't answer.
     let _ = timeout(CLEARING, clearing).await;
     let until = Instant::now() + CLEARING;

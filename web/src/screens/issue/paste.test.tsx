@@ -1,31 +1,43 @@
-import { afterEach, expect, test, vi } from 'vitest'
-import { isTextPaste, pastedFiles } from '../files/drop.tsx'
+import type { ComponentProps } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, expect, test, vi } from 'vitest'
+import { choices, crew, samples } from '../../gallery/issue-samples.ts'
+import type { DropFiles } from '../files/drop.tsx'
+import { IssuePage } from './issue-page.tsx'
+import type { IssuePageProps } from './props.ts'
 
-// The page of an issue takes what is pasted through `DropFiles`, and that goes by these two.
+// How a paste is told apart from words, and a file from a folder: ../files/paste.test.ts. This is
+// about what the page of an issue gives to the part that does it.
+let given: ComponentProps<typeof DropFiles> | undefined
+vi.mock('../files/drop.tsx', async (original) => ({
+  ...await original<typeof import('../files/drop.tsx')>(),
+  DropFiles(props: ComponentProps<typeof DropFiles>) {
+    given = props
+    return null
+  },
+}))
 
-afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.useRealTimers()
+beforeEach(() => {
+  given = undefined
 })
 
-test('a field on the issue keeps a paste of words and a picture', () => {
-  class Field extends EventTarget {
-    closest(selector: string) {
-      return selector.split(', ').includes('textarea') ? this : null
-    }
-  }
-  vi.stubGlobal('Element', Field)
-  const data = (types: string[]) => ({ types }) as unknown as DataTransfer
-  expect(isTextPaste(new Field(), data(['Files', 'text/plain']))).toBe(true)
-  expect(isTextPaste(new Field(), data(['Files']))).toBe(false)
-  expect(isTextPaste(null, data(['Files', 'text/plain']))).toBe(false)
-})
+const draw = (off?: string) => {
+  const onAttach = vi.fn<(files: File[]) => void>()
+  const uploads = { onAttach }
+  const props = { ...samples['page'], choices, crew, writing: { saving: {}, unsaved: [] }, to: {}, uploads, off } as unknown as IssuePageProps
+  renderToStaticMarkup(<IssuePage {...props} />)
+  return onAttach
+}
 
-test('a pasted picture gets a name of its own, also with others in the same second', () => {
-  vi.useFakeTimers()
-  vi.setSystemTime(new Date(2026, 11, 26, 14, 46, 5))
+test('what is pasted or dropped anywhere on the page of an issue goes on that issue', () => {
+  const onAttach = draw()
   const picture = new File(['x'], 'image.png', { type: 'image/png' })
-  const names = (files: File[]) => pastedFiles(files).map(({ name }) => name)
-  expect(names([picture, picture, new File(['1'], 'notes.txt')])).toEqual(['Pasted 2026-12-26 at 14.46.05.png', 'Pasted 2026-12-26 at 14.46.05 (2).png', 'notes.txt'])
-  expect(names([picture])).toEqual(['Pasted 2026-12-26 at 14.46.05 (3).png'])
+  given?.onAttach([picture])
+  expect(onAttach.mock.calls).toEqual([[[picture]]])
+  expect(given).toMatchObject({ issue: samples['page']?.issue.id, off: undefined })
+})
+
+test('while nothing can be changed, the page says why nothing can be attached', () => {
+  draw('Nonlinear is away')
+  expect(given?.off).toBe('Nonlinear is away')
 })

@@ -774,7 +774,7 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
         family: "one".into(),
         portrait: Some("cat".into()),
         strengths: "Tests".into(),
-        account_label: Some("work".into()),
+        account_label: Some("Claude".into()),
         teams: teams.iter().map(|team| (*team).into()).collect(),
     };
     let crew = [
@@ -891,7 +891,7 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
         member,
         json!({
             "id": crew[0], "name": "agent-b", "family": "one", "portrait": "cat",
-            "strengths": "Tests", "account": "work", "teams": ["OTH", "TST"],
+            "strengths": "Tests", "account": "Claude", "teams": ["OTH", "TST"],
             "teams_in_trash": ["BIN"],
             "on_shift": false,
         })

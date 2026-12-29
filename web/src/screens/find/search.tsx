@@ -57,7 +57,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   // the mark is theirs, and nothing moves it.
   const [comesBack] = useState(marked)
   const isBack = useRef(false)
-  const lines = useVirtualLines(`${choice}\n${words}`, (key) => groups.some((group) => group.hits.some((one) => one.key === key)))
+  const lines = useVirtualLines(`${choice}\n${words}`, groups.flatMap((group) => group.hits.map(({ key }) => key)), !isSearching)
   return (
     <div
       className="search"

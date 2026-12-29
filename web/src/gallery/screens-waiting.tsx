@@ -375,7 +375,29 @@ function InboxNow({ from }: { from: InboxLine[] }) {
   )
 }
 
-const mine = groupMine(rows, { you: OWNER, isFiled: () => true, now })
+function MineNow() {
+  const [all, setAll] = useState(rows)
+  useAgent({
+    'mine-gone': () => {
+      setAll((before) => before.filter(({ id }) => id !== 'TST-18'))
+    },
+  })
+  return (
+    <MyIssues
+      {...groupMine(all, { you: OWNER, isFiled: (id) => id !== 'TST-21', now })}
+      known={known}
+      today={today}
+      hrefOf={(id) => `#${id}`}
+      onNew={soon('New issue')}
+      onEdit={(edits) => {
+        // As the server does it: without the flag, TST-21 isn't one of the owner's any more.
+        const without = edits.flatMap(({ what, changes }) => ('issue' in what && changes.some(({ field, to }) => field === 'flagged' && to === false) ? [what.issue] : []))
+        setAll((before) => before.map((row) => (without.includes(row.id) ? { ...row, flags: row.flags.filter((flag) => flag !== 'flagged') } : row)))
+      }}
+      off={awayAtFirst}
+    />
+  )
+}
 const soon = (what: string) => () => {
   toast({ text: `This would open: ${what}` })
 }
@@ -492,6 +514,9 @@ function SettingsNow() {
     return undefined
   })
   useAgent({
+    'lead-gone': () => {
+      setOne((before) => ({ ...before, lead: null }))
+    },
     'other-project': () => {
       setOne({ ...claims, starts_on: '2026-11-02', due_on: '2026-11-20' })
     },
@@ -570,7 +595,7 @@ export const screens: Record<string, () => ReactNode> = {
   WaitingEmpty: () => <WaitingNow from={[]} open={null} />,
   Inbox: () => <InboxNow from={asked.has('many') ? [...happened, ...many(Number(asked.get('many')))] : happened} />,
   InboxEmpty: () => <InboxNow from={[]} />,
-  MyIssues: () => <MyIssues {...mine} known={known} today={today} hrefOf={(id) => `#${id}`} onNew={soon('New issue')} onEdit={(edits) => { toast({ text: JSON.stringify(edits) }) }} off={awayAtFirst} />,
+  MyIssues: () => <MineNow />,
   BrainPage: () => <BrainNow />,
   TeamSwitch: () => <h1 className="one-screen-alone">The team is at the top left</h1>,
   ProjectNew: () => <NewNow />,

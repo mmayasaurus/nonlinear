@@ -65,13 +65,13 @@ pub struct Place {
     /// tells the two apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program_run: Option<String>,
-    /// Which settings the program read that ran a hook. Only a hook says this. It shows
-    /// which of the owner's files works, and is kept nowhere.
+    /// A hook says which settings worked. A companion signing on late says that
+    /// the program started on its usual sign-in. The path is kept nowhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<SettingsOf>,
 }
 
-/// The folder in which a program finds its settings, as its hooks say it.
+/// The folder in which a program finds its settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
@@ -104,6 +104,12 @@ pub fn names_its_run(program: &str) -> bool {
 pub enum Op {
     /// Answers `Me`.
     Whoami,
+    /// For somebody whose name the crew doesn't have. Answers the line that they have to
+    /// hear if that is because Nonlinear went back to a backup from before they were added,
+    /// and nothing otherwise.
+    LeftOut {
+        name: String,
+    },
     /// Starts a session in the call's place, or carries on the one there.
     /// Answers its id.
     SignOn {
@@ -191,11 +197,15 @@ pub enum Op {
         handoff: NewHandoff,
     },
     /// Puts a file that was sent before on an issue. `from` is the path that it had, if that
-    /// wasn't in the folder where the agent works. Answers `Attached`.
+    /// wasn't in the folder where the agent works. With `file` it becomes the newest version of
+    /// the one on that issue with this number, whatever `name` says, and is refused if that one
+    /// is in the trash or gone. Without it, the first one of this name gets it. Answers `Attached`.
     Attach {
         issue: String,
         name: String,
         sha: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<String>,
     },
@@ -412,7 +422,7 @@ pub enum OwnerOp {
     /// of the events that can be taken back.
     Trash(Vec<ToTrash>),
     /// Puts all of these back where they were, or none. A crew member that comes back gets a
-    /// new key. Answers what `Trash` does.
+    /// new key. Answers `CameBack`.
     PutBack(Vec<TrashId>),
     /// Removes exactly these from the trash for good, or none if one of them went there again
     /// since it was shown. Answers `Emptied`.

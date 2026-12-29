@@ -62,6 +62,8 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
   const [went, setWent] = useState(false)
   /** Whether what gets marked now is somebody's doing: an arrow, or a pointer that moves. */
   const isLed = useRef(false)
+  /** And that was the pointer. Who points at a line has seen it. */
+  const isPointed = useRef(false)
   /** Where the pointer is. */
   const pointer = useRef<{ x: number; y: number }>(undefined)
   /** Where it was when the lines moved. Until it is away from there, it went nowhere: a hand
@@ -97,6 +99,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
       setInteractionModality(hasMoved ? 'pointer' : 'keyboard')
       if (!hasMoved || !(target instanceof Node) || !box.current?.contains(target)) return
       setWent(true)
+      isPointed.current = true
       // React Aria marks a line only when the pointer comes to it, and not for a move within
       // it. So this does then what React Aria does.
       const line = lineAt(target)
@@ -144,7 +147,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
         ]
   const sections = arrange(stillTrue(opened ?? [], groups), issues, words, more)
   const lineOf = (id: string) => sections.flatMap(({ lines }) => lines).find((line) => line.id === id)
-  const marks = useVirtualLines(typed, (key) => lineOf(key) !== undefined)
+  const marks = useVirtualLines(typed, sections.flatMap(({ lines }) => lines.map(({ id }) => id)), found.words.trim() === words)
   // Until somebody goes somewhere, the first line is the one that Enter does, also when the
   // issues come a moment later and another line is the first. After that the mark stays
   // where it was put.
@@ -190,9 +193,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
       className="command"
       {...around}
       onKeyDownCapture={(event) => {
-        // Only the automatic mark follows a new first line. A chosen line that goes
-        // leaves no mark until somebody chooses again.
-        if (!went) marks.onKeyDownCapture(event)
+        if (!isPointed.current) marks.onKeyDownCapture(event)
         const { key, target } = event
         // Where one types they are for the words. React Aria would go to the first or the last
         // line. If the keys are in the list itself, they lead there.
@@ -202,6 +203,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
         }
         if (!MOVES.includes(key)) return
         isLed.current = true
+        isPointed.current = false
         // It leads away from the line under the pointer. A hand that only shakes stays there.
         slidAt.current = pointer.current
         setWent(true)
@@ -231,6 +233,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
           setTyped(now)
           setWent(false)
           isLed.current = false
+          isPointed.current = false
           chosen.current = undefined
           onSearch(now)
         }}

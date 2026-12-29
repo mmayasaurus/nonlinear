@@ -12,7 +12,7 @@ use jiff::tz::TimeZone;
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, AiProgram, Answer, Clock, CoreError, Counts, Ctx, FilePart, Mark, Ms, NewAccount,
-    SignOn, TokenFolder, Tokens, TrashKind, Used, is_a_models_name, is_a_runs_name,
+    NoIssueTokens, SignOn, TokenFolder, Tokens, TrashKind, Used, is_a_models_name, is_a_runs_name,
 };
 
 const HOUR: Ms = 60 * MINUTE;
@@ -196,6 +196,8 @@ fn nothing_is_counted_until_the_owner_turns_it_on() {
     save().unwrap();
     let on = tokens(&b);
     assert!(on.is_counting && on.is_reading);
+    // How far that is, only whoever reads the files can say.
+    assert_eq!((on.files, b.store.session_files_read().unwrap()), (None, 1));
     assert_eq!(all(&b), 11);
     // Off again, and what was counted stays.
     b.store.count_tokens(&owner_ctx(), false).unwrap();
@@ -569,7 +571,8 @@ fn an_answer_goes_to_the_agent_and_the_issue_of_its_run_at_that_moment() {
             (&*second, 11, 1, vec!["agent-a"])
         ]
     );
-    assert_eq!(all.no_issue, Some(counts(30, 3, 0, 2)));
+    let no_issue = |tokens, sessions| Some(NoIssueTokens { tokens, sessions });
+    assert_eq!(all.no_issue, no_issue(33, 2));
     adds_up(&all);
 }
 
@@ -583,7 +586,7 @@ fn adds_up(all: &Tokens) {
     let agents: i64 = agents.chain(&all.no_agent).map(much).sum();
     let issues: i64 = all.issues.iter().map(|one| one.tokens).sum();
     let others = all.other_issues.map_or(0, |one| one.tokens);
-    let issues = issues + others + all.no_issue.as_ref().map_or(0, much);
+    let issues = issues + others + all.no_issue.map_or(0, |one| one.tokens);
     assert_eq!([programs, models, agents, issues], [sum; 4]);
     for one in &all.programs {
         let mut accounts = Counts::default();
@@ -636,7 +639,11 @@ fn an_answer_in_the_very_moment_that_a_claim_ends_isnt_for_that_issue() {
     );
     let all = tokens(&b);
     assert_eq!(all.issues[0].tokens, 22);
-    assert_eq!(all.no_issue, Some(counts(20, 2, 0, 1)));
+    let left = NoIssueTokens {
+        tokens: 22,
+        sessions: 1,
+    };
+    assert_eq!(all.no_issue, Some(left));
 }
 
 #[test]
@@ -781,9 +788,13 @@ fn account(b: &Bench, program: AiProgram, label: &str) -> i64 {
     let new = NewAccount {
         label: label.into(),
         program,
+        usual: false,
         own_key: false,
     };
-    b.store.add_account(&owner_ctx(), &new, label).unwrap()
+    b.store
+        .add_account(&owner_ctx(), &new, label)
+        .unwrap()
+        .unwrap()
 }
 
 /// Saves what stands in a file of this folder. Gives back how many came too late.

@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import type { AskView } from '../../wire/AskView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
+import { checkedSince } from '../issue/issue-page.tsx'
 import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote } from './sort.ts'
 
 const ask = (id: number, more: Partial<AskView> = {}): AskView => ({
@@ -70,6 +71,11 @@ test('after an answer the next one that waits comes: the one below, else the nea
   // An answered one is among those that are over by then, at the end.
   expect(nextWaiting(order, 'ask-4')).toBe('check-TST-6')
   expect(nextWaiting(sorted.over, 'ask-4')).toBeUndefined()
+})
+
+test('a check begun by hand has the same draft on its issue and under Waiting on you', () => {
+  const manual = { ...issue('TST-6', []), created_at: 10 }
+  expect(checkedSince(manual)).toBe(finished(manual).finishedAt)
 })
 
 test('a check whose issue says nothing about its finish keeps one name, whatever else changes on the issue', () => {

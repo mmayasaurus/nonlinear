@@ -342,7 +342,8 @@ function Writing({
         {draft.files.length > 0 && (
           <ul ref={files} className="new-issue-files" aria-label="Files">
             {draft.files.map(({ sha, name }) => (
-              <li key={sha} data-key={sha} tabIndex={-1} aria-label={name}>
+              // The same contents can go along under two names.
+              <li key={`${sha} ${name}`} data-key={`${sha} ${name}`} tabIndex={-1} aria-label={name}>
                 <Icon name="clip" size={16} />
                 <span>
                   <Words>{name}</Words>
@@ -356,7 +357,7 @@ function Writing({
                     // With the last one the list goes too. Then the keyboard goes on where
                     // the next file would come from.
                     if (draft.files.length === 1) attach.current?.querySelector('button')?.focus()
-                    set({ files: draft.files.filter((one) => one.sha !== sha) })
+                    set({ files: draft.files.filter((one) => one.sha !== sha || one.name !== name) })
                   }}
                 />
               </li>

@@ -36,11 +36,14 @@ export interface FilesProps {
   off?: string | undefined
 }
 
+/** What "Try again" does first if the file whose version it is lies in the trash. */
+export const againName = (inTrash: boolean) => (inTrash ? 'Put it back and try again' : 'Try again')
+
 const notAttached = new Set<Going['state']>(['too_big', 'refused', 'stopped'])
 
 /** What stays when the next files come: what is on its way, and what was refused. That can be
     tried again, and a pasted picture is nowhere else. The other lines are over, and go. */
-export const staysWithNext = ({ state }: Going) => state === 'going' || state === 'next' || state === 'refused'
+export const staysWithNext = ({ state }: Pick<Going, 'state'>) => state === 'going' || state === 'next' || state === 'refused'
 
 /** "3 of 4 attached, 1 wasn’t". Nothing while nothing was sent. */
 export function howMany(going: readonly Going[]): string {
@@ -55,7 +58,6 @@ export function howMany(going: readonly Going[]): string {
 export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onAgain, onTakeAway, off }: FilesProps) {
   const isGoing = going.some(({ state }) => state === 'going' || state === 'next')
   const chooser = useRef<HTMLInputElement>(null)
-  const lines = useNextLine()
   // The button at the top is one button with two meanings. When it gets the other one, a key that
   // was meant for the first is on its way. So the keys rest, and a press that has begun does nothing.
   const top = useRef<HTMLButtonElement>(null)
@@ -95,11 +97,7 @@ export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onA
         </Button>
         <FileTrigger ref={chooser} allowsMultiple onSelect={(chosen) => { if (chosen && chosen.length > 0) onAttach([...chosen]) }} />
       </div>
-      {going.length > 0 && (
-        <ul className="files-going" ref={lines}>
-          {going.map((one) => <OnItsWay key={one.key} file={one} onStop={onStop} onAgain={onAgain} onTakeAway={onTakeAway} off={off} />)}
-        </ul>
-      )}
+      <GoingFiles going={going} onStop={onStop} onAgain={onAgain} onTakeAway={onTakeAway} off={off} />
       {files.length > 0 && (
         <ul className="files-there">
           {files.map((file) => <li key={file.id}><FileChip file={file} href={fileHref(file)} /></li>)}
@@ -130,6 +128,17 @@ export function FileChip({ file, href }: { file: FileView; href: string }) {
   )
 }
 
+/** Those that are on their way, or didn't get there, a line for each. */
+export function GoingFiles({ going, ...does }: Pick<FilesProps, 'going' | 'onStop' | 'onAgain' | 'onTakeAway' | 'off'>) {
+  const lines = useNextLine()
+  if (going.length === 0) return null
+  return (
+    <ul className="files-going" ref={lines}>
+      {going.map((one) => <OnItsWay key={one.key} file={one} {...does} />)}
+    </ul>
+  )
+}
+
 interface OnItsWayProps extends Pick<FilesProps, 'onStop' | 'onAgain' | 'onTakeAway' | 'off'> {
   file: Going
 }
@@ -156,7 +165,11 @@ function OnItsWay({ file, onStop, onAgain, onTakeAway, off }: OnItsWayProps) {
         // Other buttons once it is over. The line has the focus when they change. While it is on
         // its way, "Stop" stays the same button, also when its turn comes.
         <Goes key={isLeft ? state : 'on its way'} to={line} className="going-does">
-          {state === 'refused' && <Button size="small" off={off} label={`Try again: ${name}`} onPress={() => { onAgain(key) }}>Try again</Button>}
+          {file.state === 'refused' && !file.isGone && (
+            <Button size="small" off={off} label={`${againName(file.inTrash === true)}: ${name}`} onPress={() => { onAgain(key) }}>
+              {againName(file.inTrash === true)}
+            </Button>
+          )}
           {isLeft
             ? <IconButton icon="close" iconSize={15} size={28} label={`Take away the line about ${name}`} onPress={() => { onTakeAway(key) }} />
             : <Button size="small" label={`Stop ${name}`} onPress={() => { onStop(key) }}>Stop</Button>}
@@ -179,6 +192,6 @@ function saysOf(file: Going): string {
     case 'refused':
       return file.why
     case 'stopped':
-      return 'Stopped, so it isn’t attached'
+      return `Stopped, so it isn’t attached${file.isBack ? '. The file itself is back from the trash' : ''}`
   }
 }

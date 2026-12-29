@@ -74,11 +74,11 @@ test.describe('the list and the board', () => {
     expect(new URL(page.url()).search).toBe('?view=board')
   })
 
-  test('without a team there is a sentence that says why', async ({ nonlinear, openWindow }) => {
+  test('without a team the window begins with a screen that needs none', async ({ nonlinear, openWindow }) => {
     await nonlinear.call({ owner: { trash: [{ kind: 'team', id: 'TST' }] } })
     const page = await openWindow()
-    await expect(heading(page, 'Nonlinear')).toBeVisible()
-    await expect(page.getByText('There is no team yet')).toBeVisible()
+    await expect(heading(page, 'Usage and stats')).toBeVisible()
+    await expect(page.locator('.issue-row')).toHaveCount(0)
   })
 
   test('status, priority, owner and labels change by keys and by mouse, and one press takes each back', async ({ nonlinear, openWindow }) => {
@@ -528,21 +528,12 @@ test.describe('the page of an issue', () => {
     })
     await page.locator('.issue-page').dispatchEvent('drop', { dataTransfer: data })
     await expect(files.locator('.file-chip').filter({ hasText: 'one.csv' })).toContainText('Version 2')
-    // As long as a file has no screen, its link opens it on the Mac. That call never gets there, so
-    // that no test starts an app.
-    const asked: unknown[] = []
-    await page.route('**/v1/call', async (route) => {
-      const { op } = route.request().postDataJSON() as { op: { window?: { open_file?: unknown } } }
-      if (!op.window?.open_file) return route.fallback()
-      asked.push(op.window.open_file)
-      await route.fulfill({ status: 500, json: { message: 'Nothing on this Mac opens that.' } })
-    })
+    const { attachments } = await there(nonlinear, id)
     await page.mouse.move(3, 3)
     await files.getByRole('link', { name: /one\.csv/ }).click()
-    await expect(page.locator('.toast', { hasText: 'The file wasn’t opened.' })).toBeVisible()
-    expect(asked).toEqual([{ id: (await there(nonlinear, id)).attachments.find(({ name }) => name === 'one.csv')?.id, version: null }])
-    expect(new URL(page.url()).pathname).toBe(`/issue/${id}`)
-    expect((await there(nonlinear, id)).attachments.map(({ name, versions }) => [name, versions.length]).sort()).toEqual([['one.csv', 2], ['two.txt', 1]])
+    await expect(heading(page, 'one.csv')).toBeVisible()
+    expect(new URL(page.url()).pathname).toBe(`/issue/${id}/file/${String(attachments.find(({ name }) => name === 'one.csv')?.id)}`)
+    expect(attachments.map(({ name, versions }) => [name, versions.length]).sort()).toEqual([['one.csv', 2], ['two.txt', 1]])
   })
 
   test('a question is answered, work is accepted or sent back, and what is stuck goes on', async ({ nonlinear, openWindow }) => {

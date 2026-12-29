@@ -291,6 +291,8 @@
   /* A number that can be pressed looks like the others, until somebody is at it. The place to
      press is larger than the number. */
   .count {
+    /* Above the words beside it, or they would take the press where the two meet. */
+    position: relative;
     min-height: 24px;
     margin: 0 -8px;
     padding: 0 8px;
@@ -310,6 +312,12 @@
   .fact p .count {
     margin: 0;
     padding: 0;
+  }
+
+  /* In a cell it grows to the left only: to the right the cell ends, and with it the table. */
+  .numbers .count {
+    margin: 0 0 0 -17px;
+    padding: 0 0 0 17px;
   }
 
   .numbers [data-number]:has(.count) {
@@ -379,6 +387,45 @@
     }
     &:focus-visible {
       outline-offset: -2px;
+    }
+  }
+
+  /* The issues behind a number, in a small window. */
+  .behind li {
+    padding: 5px 0;
+
+    + li {
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  .behind-issue {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-height: 24px;
+    border-radius: 5px;
+
+    > :first-child {
+      align-self: center;
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  .behind-id {
+    flex: none;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .behind-says {
+    color: var(--mut);
+    font-size: 13px;
+
+    .behind + & {
+      margin-top: 10px;
     }
   }
 
@@ -482,13 +529,16 @@
 
   .pile-sums {
     flex: none;
-    width: 96px;
+    width: 104px;
     display: flex;
     flex-direction: column;
     line-height: 1.3;
 
     > p:nth-child(2) {
       margin-top: auto;
+    }
+    .count {
+      margin-right: 0;
     }
     > .button {
       align-self: flex-start;
@@ -596,6 +646,8 @@
 
   .check-line {
     gap: 8px;
+    /* As high as the number in it that can be pressed, or it would lie over the next one. */
+    min-height: 24px;
   }
 
   .overdue {

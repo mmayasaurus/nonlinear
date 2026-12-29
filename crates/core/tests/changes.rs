@@ -24,9 +24,9 @@ use common::{
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, AiProgram, Change, Changes, CoreError, Ctx, Edit, Field, HistoryLine, Home, IssueRow,
-    NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows, Sign, SignOn,
-    Spot, Start, Store, TrashKind, Trouble, What,
+    AccountMove, Actor, AiProgram, Change, Changes, CoreError, Ctx, Edit, Field, HistoryLine, Home,
+    IssueRow, NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows,
+    Sign, SignOn, Spot, Start, Store, TrashKind, Trouble, What, WhichAccount,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -465,7 +465,7 @@ fn changes_name_each_part_once() {
     let pref = parts(&|| b.store.set_pref(&owner_ctx(), "theme", json!(1)).unwrap());
     assert_eq!(pref, part(&[Part::Prefs]));
     let counting = parts(&|| b.store.count_tokens(&owner_ctx(), true).unwrap());
-    assert_eq!(counting, part(&[Part::Prefs]));
+    assert_eq!(counting, part(&[Part::Usage]));
     // Whoever types saves a draft at each pause. Nobody has to load anything else for that.
     let draft = |value| common::keep(&b, "draft.TST-1.comment", value);
     let written = parts(&|| draft(json!({ "from": "", "text": "Hm" })).unwrap());
@@ -1184,10 +1184,34 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         label: "Second".into(),
         program: AiProgram::Claude,
         own_key: false,
+        usual: false,
     };
     says(
         &|| done(b.store.add_account(&owner(), &account, "x").unwrap()),
         &[("owner", "account.add", "", "Second")],
+    );
+    let second = WhichAccount {
+        program: AiProgram::Claude,
+        id: Some(1),
+    };
+    says(
+        &|| done(b.store.move_crew(&owner(), &[id(1)], second).unwrap()),
+        &[("owner", "crew.account", "", "Second")],
+    );
+    says(
+        &|| done(b.store.rename_account(&owner(), second, "Third").unwrap()),
+        &[("owner", "account.rename", "Second", "Third")],
+    );
+    let moves = [AccountMove {
+        crew: id(1),
+        account: WhichAccount { id: None, ..second },
+    }];
+    says(
+        &|| b.store.remove_account(&owner(), second, &moves).unwrap(),
+        &[
+            ("owner", "crew.account", "Third", "Claude"),
+            ("owner", "account.remove", "Third", ""),
+        ],
     );
     let hooks = |added| b.store.note_hooks(&owner(), "claude", "Claude", added);
     says(

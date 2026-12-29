@@ -306,7 +306,7 @@ impl Store {
             // The time tells which that is.
             let mut untold = Vec::new();
             for missing in &found.to_tell {
-                if !is_told(tx, &MAY_BE_MISSING, missing.at)? {
+                if !is_told(tx, MAY_BE_MISSING.what, missing.at)? {
                     untold.push(missing);
                 }
             }

@@ -100,6 +100,7 @@ const calls: Record<string, (id: string) => string> = {
   end_claim: (id) => `The end of the work on ${id}`,
   mark_done: (id) => `The word that ${id} is done`,
   set_second_backup_folder: () => 'The second folder for backups',
+  count_tokens: () => 'Whether tokens are counted',
 }
 
 /** The parts of a new issue that isn't filed yet, by the names of their drafts. */
