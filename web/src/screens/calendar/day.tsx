@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties } from 'react'
+import { useRef, type CSSProperties, type ReactElement } from 'react'
 import { useDrop } from 'react-aria/useDrop'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
@@ -183,20 +183,31 @@ export function markOf({ status_kind, flags }: IssueRow): string {
 const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 function More({ name, more, isStop, known, onOpen, all }: Pick<DayProps, 'isStop' | 'known' | 'onOpen' | 'all'> & { name: string; more: number }) {
-  const its = all()
   return (
-    <Menu
-      label={`${name}, ${counted(its.length)}`}
-      side="bottom start"
-      width={320}
-      head={name}
+    <IssuesMenu
+      title={name}
+      rows={all()}
+      {...{ known, onOpen }}
       button={
         <Button look="text" size="small" label={`${String(more)} more on ${name}, show all`} excludeFromTabOrder={!isStop}>
           {more} more
         </Button>
       }
-    >
-      {its.map((row) => (
+    />
+  )
+}
+
+/** Issues that have no room where they belong: a press on a button shows them all. */
+export function IssuesMenu({ title, rows, known, onOpen, button }: {
+  title: string
+  rows: readonly IssueRow[]
+  known: Known
+  onOpen: (id: string) => void
+  button: ReactElement
+}) {
+  return (
+    <Menu label={`${title}, ${counted(rows.length)}`} side="bottom start" width={320} head={title} button={button}>
+      {rows.map((row) => (
         <MenuItem
           key={row.id}
           text={row.title}

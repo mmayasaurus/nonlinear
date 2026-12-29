@@ -1,0 +1,245 @@
+/* Projects and their issues as bars. The height of a line is in timeline.tsx too. */
+@layer screens {
+  .timeline {
+    --names: 334px;
+  }
+  .timeline-hint {
+    overflow: hidden;
+    margin-left: auto;
+    color: var(--mut);
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .timeline-place {
+    min-height: 0;
+  }
+  .timeline-width {
+    position: absolute;
+    inset: 0 0 auto var(--names);
+    height: 0;
+  }
+
+  /* ---------- The days ---------- */
+
+  .timeline-head {
+    flex: none;
+    position: relative;
+    height: 52px;
+    border-block: 1px solid var(--line);
+  }
+  .timeline-head-days {
+    position: absolute;
+    inset: 0 0 0 var(--names);
+    overflow: hidden;
+
+    > * {
+      position: absolute;
+      bottom: 5px;
+      color: var(--mut);
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    > strong {
+      top: 6px;
+      bottom: auto;
+      color: var(--ink);
+      font-size: 14px;
+    }
+    > .timeline-now {
+      bottom: 4px;
+      padding: 0 8px;
+      border-radius: 10px;
+      background: var(--acc);
+      color: var(--onacc);
+      font-weight: 700;
+      line-height: 20px;
+      translate: -50% 0;
+    }
+  }
+  .timeline-rules {
+    position: absolute;
+    inset: 52px 0 0 var(--names);
+    overflow: hidden;
+    pointer-events: none;
+
+    > span {
+      position: absolute;
+      inset-block: 0;
+      border-left: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+    }
+    > .timeline-now-line {
+      border-left: 2px solid var(--acc);
+    }
+  }
+
+  /* ---------- The lines ---------- */
+
+  .timeline-lines {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .timeline-list {
+    height: 100%;
+    overflow: hidden auto;
+    outline: none;
+  }
+  .timeline-line {
+    position: relative;
+    height: 37px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+    cursor: default;
+    user-select: none;
+    outline: none;
+
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    &[data-hovered] .timeline-name {
+      background: var(--well);
+      --ko: var(--well);
+    }
+  }
+  .timeline-name {
+    position: absolute;
+    inset: 0 auto 0 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: var(--names);
+    padding: 0 12px 0 38px;
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+    --ko: var(--panel);
+
+    [data-kind='project'] > div > & {
+      padding-left: 12px;
+    }
+    > strong {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .title {
+      min-width: 0;
+      word-break: break-all;
+    }
+    .button {
+      margin-left: -8px;
+    }
+  }
+  /* The ring of the focus is around the whole line, and the name has a ground of its own. */
+  .timeline-line:is([data-focus-visible], [data-press-held]) .timeline-name {
+    inset: 2px auto 2px 2px;
+    width: calc(var(--names) - 2px);
+    padding-left: 36px;
+
+    [data-kind='project'] > div > & {
+      padding-left: 10px;
+    }
+  }
+  .timeline-fold {
+    display: flex;
+
+    &[data-open] {
+      rotate: 90deg;
+    }
+  }
+  .timeline-days {
+    position: absolute;
+    inset: 0 0 0 var(--names);
+    overflow: hidden;
+  }
+
+  /* ---------- The bars ---------- */
+
+  .timeline-bar {
+    position: absolute;
+    top: 11px;
+    height: 15px;
+    border: 1px solid;
+    border-radius: 5px;
+
+    &[data-kind='project'] {
+      top: 8px;
+      height: 22px;
+      border-width: 1.5px;
+      border-radius: 7px;
+    }
+    /* Somebody began then, and nobody planned it. */
+    &[data-begin='began'] {
+      border-left-style: dashed;
+    }
+    /* It goes on. */
+    &[data-end='open'] {
+      border-right: 0;
+      border-start-end-radius: 0;
+      border-end-end-radius: 0;
+    }
+  }
+  .timeline-bar[data-can],
+  .timeline-mark[data-can] {
+    cursor: grab;
+  }
+  .timeline-bar[data-held] {
+    cursor: grabbing;
+  }
+  .timeline-part {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: 5px 0 0 5px;
+  }
+  .timeline-end {
+    position: absolute;
+    inset: -4px -5px -4px auto;
+    width: 12px;
+    cursor: ew-resize;
+  }
+  .timeline-mark {
+    position: absolute;
+    top: 13px;
+    width: 11px;
+    height: 11px;
+    border: 2px solid;
+    border-radius: 2px;
+    background: var(--panel);
+    rotate: 45deg;
+  }
+  .timeline-late {
+    position: absolute;
+    top: 18px;
+    border-top: 2px dashed var(--prog);
+  }
+  .timeline-beside {
+    position: absolute;
+    top: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding-right: 5px;
+    background: var(--panel);
+    color: var(--mut);
+    font-size: 13px;
+    white-space: nowrap;
+    pointer-events: none;
+    --ko: var(--panel);
+
+    &[data-late] {
+      color: var(--prog);
+      font-weight: 600;
+    }
+  }
+
+  @media (width <= 1000px) {
+    .timeline {
+      --names: 230px;
+    }
+    .timeline-hint {
+      display: none;
+    }
+  }
+}

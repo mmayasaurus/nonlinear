@@ -1,21 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import type { View } from '../src/screens/issues/view.ts'
-import type { PlannedRow } from '../src/screens/calendar/moves.ts'
-import type { Edit } from '../src/wire/Edit.ts'
-import type { ProjectView } from '../src/wire/ProjectView.ts'
 import { selectAll } from './keys.ts'
 import { expectNoBarriers, openGallery, openStill, palettes, until } from './gallery.ts'
-
-/** What the gallery page of the calendar keeps for the tests, see `src/gallery/plan.tsx`. */
-declare global {
-  var plan: {
-    sent: Edit[][]
-    opened: string[]
-    trashed: string[][]
-    rows: readonly PlannedRow[]
-    give: (given: { rows?: readonly PlannedRow[]; projects?: readonly ProjectView[]; view?: Partial<View>; off?: string | null }) => void
-  }
-}
+import './plan.ts'
 
 // The room that the window leaves beside its sidebar at 1440 by 900.
 test.use({ viewport: { width: 1194, height: 826 } })
@@ -237,20 +223,25 @@ test('an issue that somebody else changes while a day is picked for it stays as 
   expect(await sent(page)).toEqual([])
 })
 
+/** Which day would take what is held. Not the day that something in it stands on. */
+const over = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('data-day') ?? null)
+/** Picks up the issue that has the focus, and waits until its own day would take it. */
+async function pickUp(page: Page, own: string) {
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: /^Drag TST-/ }).and(page.locator(':focus'))).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => over(page)).toBe(own)
+}
+
 test('by the keyboard alone an issue is picked up, put on another day, and has the focus there', async ({ page }) => {
   const said = await open(page)
   await inMonth(page, 'TST-36').focus()
-  await page.keyboard.press('Tab')
-  const take = page.getByRole('button', { name: /^Drag TST-36/ })
-  await expect(take).toBeFocused()
-  await page.keyboard.press('Enter')
-  const over = () => page.evaluate(() => document.activeElement?.closest('[data-day]')?.getAttribute('data-day') ?? null)
   // The days and those without a date take it, and nothing else. It begins at its own day.
-  await expect.poll(over).toBe('2027-01-04')
+  await pickUp(page, '2027-01-04')
   await page.keyboard.press('Tab')
-  await expect.poll(over).toBe('2027-01-05')
+  await expect.poll(() => over(page)).toBe('2027-01-05')
   await page.keyboard.press('Tab')
-  await expect.poll(over).toBe('2027-01-06')
+  await expect.poll(() => over(page)).toBe('2027-01-06')
   await page.keyboard.press('Enter')
   await expect(day(page, '2027-01-06').locator('[data-issue="TST-36"]')).toBeFocused()
   expect(await sent(page)).toEqual([['TST-36 due_on 2027-01-06']])
@@ -261,8 +252,7 @@ test('by the keyboard alone an issue is picked up, put on another day, and has t
 test('a question that comes when an issue is put down by the keyboard gives the focus back to it', async ({ page }) => {
   await open(page)
   await inMonth(page, 'TST-17').focus()
-  await page.keyboard.press('Tab')
-  await page.keyboard.press('Enter')
+  await pickUp(page, '2027-01-05')
   // Backwards one first comes past the issue itself.
   for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Enter')
@@ -276,8 +266,7 @@ test('a question that comes when an issue is put down by the keyboard gives the 
 test('Esc puts down what was picked up, and it stays where it was', async ({ page }) => {
   await open(page)
   await inMonth(page, 'TST-36').focus()
-  await page.keyboard.press('Tab')
-  await page.keyboard.press('Enter')
+  await pickUp(page, '2027-01-04')
   await page.keyboard.press('Tab')
   await page.keyboard.press('Escape')
   await expect(page.locator('.calendar[data-dragging]')).toHaveCount(0)

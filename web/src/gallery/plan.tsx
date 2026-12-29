@@ -4,6 +4,7 @@ import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Calendar } from '../screens/calendar/calendar.tsx'
+import { Timeline } from '../screens/timeline/timeline.tsx'
 import type { PlannedRow } from '../screens/calendar/moves.ts'
 import { usualView, type Known, type View } from '../screens/issues/view.ts'
 import { useLook } from '../theme/look.ts'
@@ -14,7 +15,7 @@ import { known as usuallyKnown, manyPlanned, planned, projects as someProjects, 
 import './issues.css'
 
 /** What the tests read here and give to the screen, as `window.plan`. */
-interface Plan {
+interface Tests {
   /** What the screen sent, one entry for each time. */
   sent: Edit[][]
   opened: string[]
@@ -39,21 +40,36 @@ function changed(row: PlannedRow, edits: readonly Edit[]): PlannedRow {
   }, row)
 }
 
+function changedProject(project: ProjectView, edits: readonly Edit[]): ProjectView {
+  return edits.filter(({ what }) => 'project' in what && what.project === project.id).flatMap(({ changes }) => changes)
+    .reduce<ProjectView>((now, { field, to }) => ({ ...now, [field]: to }), project)
+}
+
 /** The calendar as big as the window: `gallery.html?only=calendar`. `rows=5000` has so many
     issues, `region=en-AT` a week that begins on Monday, and `finished=none` shows nothing that is
     finished. `project=1` is the place of one project. With `off` the server is away, and with
     `slow` nothing answers, so what is changed by hand is only sent. The tests make changes of
     agents with the event `gallery-edit`. */
 export function PlanCalendar() {
+  return <Plan what="calendar" />
+}
+
+/** The timeline in the same way: `gallery.html?only=timeline`. */
+export function PlanTimeline() {
+  return <Plan what="timeline" />
+}
+
+function Plan({ what }: { what: 'calendar' | 'timeline' }) {
   const from = new URLSearchParams(window.location.search)
   useLook(asked())
   const count = howMany(from.get('rows'))
   const only = Number(from.get('project'))
   const [rows, setRows] = useState<readonly PlannedRow[]>(() => (from.has('empty') ? [] : count > 0 ? manyPlanned(count) : planned))
-  const [projects, setProjects] = useState<readonly ProjectView[]>(() => someProjects.filter(({ id }) => (only > 0 ? id === only : id <= 2)))
+  const [projects, setProjects] = useState<readonly ProjectView[]>(() => someProjects.filter(({ id }) => (only > 0 ? id === only : what === 'timeline' || id <= 2)))
   const [view, setView] = useState<View>({ ...usualView, finished: from.get('finished') === 'none' ? 'none' : 'all' })
   const [off, setOff] = useState<string | null>(from.has('off') ? 'Not while Nonlinear doesn’t answer' : null)
-  const known: Known = usuallyKnown
+  const [folded, setFolded] = useState<readonly number[]>(what === 'timeline' ? [4, 5] : [])
+  const known: Known = { ...usuallyKnown, projects: usuallyKnown.projects.map((one) => projects.find(({ id }) => id === one.id) ?? one) }
   const tests = useForTests(rows, projects, (given) => {
     if (given.rows) setRows(given.rows)
     if (given.projects) setProjects(given.projects)
@@ -62,34 +78,43 @@ export function PlanCalendar() {
   })
   useEditsOfOthers((edits) => {
     setRows((now) => now.map((row) => changed(row, edits)))
+    setProjects((now) => now.map((one) => changedProject(one, edits)))
   })
   const say = (text: string) => {
     toast({ text })
+  }
+  const shared = {
+    kept: 'Kept for this project',
+    rows, projects, known, today, view, onView: setView, usual: usualView, showsProject: true,
+    ...(off !== null && { off }),
+    empty: <Empty title="There is nothing here yet" icon="calendar" />,
+    onOpen: (id: string) => {
+      tests.opened.push(id)
+      say(`This would open ${id}`)
+    },
+    onEdit: (edits: Edit[]) => {
+      tests.sent.push(edits)
+      if (from.has('slow')) return
+      setRows((now) => now.map((row) => changed(row, edits)))
+      setProjects((now) => now.map((one) => changedProject(one, edits)))
+    },
   }
   return (
     <I18nProvider locale={from.get('region') ?? 'en-US'}>
       <LinksProvider openLink={() => undefined} issue={() => undefined}>
         <main className="gallery-issues" tabIndex={-1}>
-          <h1 className="unseen">Gallery: calendar</h1>
-          <Calendar
-            kept="Kept for this project"
-            {...{ rows, projects, known, today, view, onView: setView, usual: usualView, showsProject: true }}
-            {...(off !== null && { off })}
-            empty={<Empty title="There is nothing here yet" icon="calendar" />}
-            onOpen={(id) => {
-              tests.opened.push(id)
-              say(`This would open ${id}`)
-            }}
-            onEdit={(edits) => {
-              tests.sent.push(edits)
-              if (from.has('slow')) return
-              setRows((now) => now.map((row) => changed(row, edits)))
-            }}
-            onTrash={(ids) => {
-              tests.trashed.push(ids)
-              setRows((now) => now.filter(({ id }) => !ids.includes(id)))
-            }}
-          />
+          <h1 className="unseen">Gallery: {what}</h1>
+          {what === 'calendar' ? (
+            <Calendar
+              {...shared}
+              onTrash={(ids) => {
+                tests.trashed.push(ids)
+                setRows((now) => now.filter(({ id }) => !ids.includes(id)))
+              }}
+            />
+          ) : (
+            <Timeline {...shared} folded={folded} onFolded={setFolded} />
+          )}
         </main>
         <Toasts />
       </LinksProvider>
@@ -110,9 +135,9 @@ function useEditsOfOthers(onEdits: (edits: Edit[]) => void) {
   }, [])
 }
 
-function useForTests(rows: readonly PlannedRow[], projects: readonly ProjectView[], onGiven: (given: Partial<Given>) => void): Plan {
+function useForTests(rows: readonly PlannedRow[], projects: readonly ProjectView[], onGiven: (given: Partial<Given>) => void): Tests {
   const give = useEffectEvent(onGiven)
-  const [tests] = useState<Plan>(() => ({ sent: [], opened: [], trashed: [], rows, projects, give: () => undefined }))
+  const [tests] = useState<Tests>(() => ({ sent: [], opened: [], trashed: [], rows, projects, give: () => undefined }))
   useEffect(() => {
     Object.assign(window, { plan: Object.assign(tests, { rows, projects, give: (given: Partial<Given>) => { give(given) } }) })
   }, [tests, rows, projects])

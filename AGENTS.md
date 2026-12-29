@@ -777,7 +777,7 @@ When you build a screen:
   - Once a key was held back, what follows is held back too, until there is a pause of 0.4
     seconds.
   - **These always go through:** the arrows, Home, End and the page keys inside a list,
-    with Shift too; Tab and Esc; keys with ⌘ or Control; Shift, Alt and Caps Lock by
+    with Shift too, but not with ⌥, which moves a bar of the timeline; Tab and Esc; keys with ⌘ or Control; Shift, Alt and Caps Lock by
     themselves; a key that an input method takes; and what is typed into a field. Enter in a field of one line is the
     exception: it chooses a line of a menu, or leads to a card, so it waits. `keepBack`
     in `web/src/parts/hanging.ts` is the one place that says which keys these are.
@@ -832,6 +832,13 @@ When you build a screen:
     `page.mouse.move`, or let `page.clock.runFor(1500)` go by. Every press that was held
     back is printed, so look for "A press was held back". `pointAt`, `press` and `twice` in
     `web/tests/gallery.ts` press as a hand does.
+- **Dragging:** `useDragging` and `useTaking` in `web/src/screens/calendar/day.tsx` show how. Three
+  things are easy to miss. The first press after a drag comes without its `pointerdown` in WebKit, so
+  whatever can be dragged imports `web/src/parts/after-drag.ts`. A list of React Aria that takes
+  something chooses it, and there is no way to say no to that, so the place that takes it is a
+  `useDrop`. And while something is picked up by the keyboard, nobody else hears where the focus is, so
+  the screen gives it to the issue afterwards. What was dragged is compared with how it is when it is
+  let go: if an agent finished it meanwhile, it is named, and nothing moves.
 - **Keys that an input method takes,** such as the Enter that takes a Japanese word,
   never reach a part or a screen. There is nothing to do. Only what listens at the window
   before everything else asks `isComposing(event)` from `web/src/parts/composing.ts`.

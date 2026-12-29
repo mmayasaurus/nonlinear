@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, 
 import { useLocale } from 'react-aria-components/I18nProvider'
 import { ProjectMark, pickedColors } from '../../icons/marks.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
-import { Button, IconButton } from '../../parts/button.tsx'
+import { Button } from '../../parts/button.tsx'
 import { useChosen } from '../../parts/chosen.ts'
 import { DayPick } from '../../parts/day-pick.tsx'
 import { later, weekBegins } from '../../parts/days.ts'
@@ -33,6 +33,7 @@ import { byDay, monthShown, SHOWN, type Begins } from './by-day.ts'
 import { Day, type Dragging } from './day.tsx'
 import { changedMeanwhile, moveSaid, toDay, type Move, type PlannedRow } from './moves.ts'
 import { FEW, idOfKey, lateKey, Side, useLoose } from './side.tsx'
+import { Turner } from './turner.tsx'
 import './calendar.css'
 
 export interface CalendarProps extends Omit<RowsLook, 'show' | 'words' | 'returnTo' | 'onWho' | 'whoIsOpen' | 'why'> {
@@ -62,7 +63,7 @@ export interface CalendarProps extends Omit<RowsLook, 'show' | 'words' | 'return
 
 /** In pixels, as calendar.css has them: the line with the number of a day, a project's line, and
     an issue in one line and in two. */
-const [HEAD, LANE, LOW, HIGH] = [28, 20, 22, 33]
+const [HEAD, LANE, LOW, HIGH] = [28, 20, 22, 34]
 /** More than this don't show on a day, however high it is. */
 const MOST = 3
 
@@ -270,9 +271,6 @@ export function Calendar(props: CalendarProps) {
   const [stop, setStop] = useState<string | null>(null)
   const full = days.filter(({ issues }) => issues.length > 0)
   const stopDay = full.some(({ day }) => day === stop) ? stop : ((full.find(({ day }) => day >= today && day.startsWith(month.slice(0, 7))) ?? full[0])?.day ?? null)
-  const turn = (by: number) => {
-    setMonth(later(month, { months: by }))
-  }
   const monthSaid = monthName(month)
   const filtering = { view, onView: setView, rows, known, today, showsProject }
   const heldAt = asking?.held.id
@@ -293,12 +291,11 @@ export function Calendar(props: CalendarProps) {
         </div>
         <FilterBar {...filtering} found={inView.length} of={inPlace} />
         {rows.length > 0 && (
-            <div className="calendar-turner">
-              <span className="calendar-back"><IconButton icon="chevron" label="The month before" size={28} again onPress={() => { turn(-1) }} /></span>
-              <IconButton icon="chevron" label="The month after" size={28} again onPress={() => { turn(1) }} />
-              <h2 className="calendar-title" aria-live="polite">{monthSaid}</h2>
-              <Button size="small" onPress={() => { setMonth(`${today.slice(0, 7)}-01`) }}>Today</Button>
-            </div>
+          <Turner
+            name={monthSaid}
+            onTurn={(by) => { setMonth(later(month, { months: by })) }}
+            onToday={() => { setMonth(`${today.slice(0, 7)}-01`) }}
+          />
         )}
             <div className="calendar-place issues-place" ref={place} onKeyDown={onDate}>
               {rows.length === 0 ? <div className="issues-empty">{empty}</div> : (

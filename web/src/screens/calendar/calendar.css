@@ -138,7 +138,7 @@
     border-radius: 5px;
     font-size: 13px;
     font-weight: 500;
-    line-height: 1.18;
+    line-height: 1.22;
     cursor: default;
     user-select: none;
     outline: none;
@@ -147,7 +147,7 @@
       align-items: flex-start;
       height: auto;
       min-height: 22px;
-      max-height: 33px;
+      max-height: 34px;
       padding: 1px 2px 1px 5px;
     }
     .title {
