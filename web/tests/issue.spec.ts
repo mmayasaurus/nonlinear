@@ -2074,6 +2074,14 @@ test('a picture that is pasted in the small window of a line is proof for the li
   await button(page, 'Attach another one instead').focus()
   expect(await paste(page, ['image.png'], ':focus')).toBe(false)
   await expect(small).toContainText('Pasted 2026-12-26 at 14.48.05.png')
+  // While the page is off, a paste says why and leaves the first picture in place.
+  await away(page)
+  await expect(button(page, 'Attach another one instead')).toBeDisabled()
+  expect(await paste(page, ['another.png'], ':focus')).toBe(false)
+  await expect(page.locator('.toast').filter({ hasText: 'The file wasn’t added' })).toContainText(AWAY)
+  await expect(small).toContainText('Pasted 2026-12-26 at 14.48.05.png')
+  await away(page, null)
+  await expect(button(page, 'Tick it')).toBeEnabled()
   // A file that is let go there isn't for the issue behind it. And it shows that before.
   const { effect, isTaken } = await small.evaluate((small) => {
     const data = new DataTransfer()

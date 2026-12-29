@@ -85,7 +85,7 @@ export interface PutAway {
   what: What
   field: Field
   text: string
-  /** Puts it back into the field, written over what is there by then. If something else was
+  /** Puts it back into the field, still written over what was shown. If something else was
       written there meanwhile, it comes below that. */
   undo: () => void
 }
@@ -1218,30 +1218,7 @@ export class Store {
         })
         return
       }
-      const keyNow = () => `${DRAFT}${this.#calledNow(about)}.${name}`
-      const there = this.#draftNow(keyNow())
-      // At once, like any other draft: the window can close before the answer below.
       this.#keepDraft(about, name, mine)
-      if (there && there.text.trim() !== '') return
-      // Follow further typing, but stop at Escape or another window's draft. Even the
-      // very same words can be typed anew before the answer comes.
-      let text: string | null = asked
-      const stop = this.subscribe(() => {
-        const key = keyNow()
-        const next = textOf(this.pref(key))
-        if (next === text) return
-        text = this.#typedHere.has(key) ? next : null
-        if (text === null) stop()
-      })
-      this.#thereNow(what, field, shown).then(
-        (now) => {
-          stop()
-          const key = keyNow()
-          const draft = this.#draftNow(key)
-          if (line === this.#line && draft?.from === shown && draft.text === text && now !== shown) this.#changeFrom(key, { from: now, text })
-        },
-        stop,
-      )
     }
     this.#tellPutAway({ what, field, text: asked, undo })
   }
@@ -1265,22 +1242,6 @@ export class Store {
     }
   }
 
-  /** What a field says on the server at this moment, as far as the window can find out: by its
-      row, or else by the page of its issue. If neither has it, `or`. */
-  async #thereNow(what: What, field: Field, or: string): Promise<string> {
-    // Where nothing is, a field shows an empty text.
-    const shows = (value: JsonValue | undefined) => (value === null ? '' : typeof value === 'string' ? value : undefined)
-    const ofRow = shows(this.#valueNow(what, field))
-    if (ofRow !== undefined) return ofRow
-    if (!('issue' in what)) return or
-    try {
-      const { ok } = await this.#look({ view: { id: what.issue } })
-      return shows(typeof ok === 'object' && ok !== null && !Array.isArray(ok) ? ok[field] : undefined) ?? or
-    } catch {
-      return or
-    }
-  }
-
   /** The server has an edit. If the draft of that field says the same, it has done its work. If
       somebody has gone on writing, they write on top of what was saved from now on. */
   readonly #fieldSaved = (what: What, { field, from, to }: Change) => {
@@ -1293,13 +1254,11 @@ export class Store {
     const isPassed = this.#line.hasOnItsWay((op) => changesOf(op).some((one) =>
       one.change.field === field && one.change.to !== to && this.#calledNow(draftAbout(one.what)) === this.#calledNow(draftAbout(what))))
     if (draft?.text === to && !isPassed) this.#putAway(key)
-    else if (draft && (draft.from === from || draft.text === to)) this.#changeFrom(key, { from: to, text: draft.text })
-  }
-
-  /** The starting text changed, but what was typed here is still ours to send on leaving. */
-  #changeFrom(key: string, draft: Draft) {
-    if (this.#typedHere.has(key)) this.#typedHere.set(key, draft)
-    this.#setDraft(key, draft)
+    else if (draft && (draft.from === from || draft.text === to)) {
+      const next = { from: to, text: draft.text }
+      if (this.#typedHere.has(key)) this.#typedHere.set(key, next)
+      this.#setDraft(key, next)
+    }
   }
 
   // ---- An issue that has another ID by now ----

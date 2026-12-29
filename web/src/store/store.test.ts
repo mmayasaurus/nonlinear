@@ -2810,7 +2810,7 @@ for (const field of ['title', 'area'] as const) {
   }
 }
 
-test('a short text that was put away comes back over what is there, also where nothing was, and Enter saves it', async () => {
+test('Undo remembers the area the question showed, even if it was cleared since', async () => {
   const server = new Listed([row('TST-1', { area: null })])
   const store = await open(server)
   const said = putAwayIn(store)
@@ -2832,12 +2832,12 @@ test('a short text that was put away comes back over what is there, also where n
   server.change('TST-1', { area: null })
   await until('no area', () => store.row('TST-1')?.area === null)
   said[0]?.undo()
-  await until('the text to be back', () => store.drafts('TST-1').drafts['area'] !== undefined)
-  expect(store.drafts('TST-1').drafts['area']).toEqual({ from: '', text: 'Mine' })
+  await until('the area draft', () => store.drafts('TST-1').states['area']?.state === 'saved')
+  expect(store.drafts('TST-1').drafts['area']).toEqual({ from: 'Theirs', text: 'Mine' })
   expect(store.saveField(what, 'area', 'typed')).toBeUndefined()
-  await store.saveField(what, 'area', 'shown')
-  expect(server.rows.get('TST-1')?.area).toBe('Mine')
-  expect(store.unsaved()).toEqual([])
+  await store.saveField(what, 'area', 'shown')?.catch(() => undefined)
+  expect(server.rows.get('TST-1')?.area).toBeNull()
+  expect(store.unsaved()).toMatchObject([{ state: 'changed', both: { now: null, mine: 'Mine' } }])
 })
 
 test('the name of something without a row is put away as well when what is there is kept', async () => {
@@ -2863,7 +2863,7 @@ test('the name of something without a row is put away as well when what is there
   expect(store.drafts('project-7').drafts).toEqual({ name: { from: 'Theirs', text: 'Mine' } })
 })
 
-test('a text that was put away comes back over what is there by then, and is sent when somebody says so', async () => {
+test.each(['Enter', 'leaving'])('Undo keeps the title the question showed and asks about a newer one on %s', async (how) => {
   const server = new Listed([row('TST-1', { title: 'As it was' })])
   const store = await open(server)
   const said = putAwayIn(store)
@@ -2873,44 +2873,28 @@ test('a text that was put away comes back over what is there by then, and is sen
   server.change('TST-1', { title: 'Theirs, and newer' })
   await until('the newer title', () => store.row('TST-1')?.title === 'Theirs, and newer')
   said[0]?.undo()
-  await until('the text to be back', () => store.drafts('TST-1').drafts['title'] !== undefined)
-  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Theirs, and newer', text: 'Mine' })
-  // Leaving the field sends nothing: nothing was typed. Enter sends it, and nobody is asked
-  // again, because whoever took it back wants it after all.
-  expect(store.saveField(what, 'title', 'typed')).toBeUndefined()
-  await store.saveField(what, 'title', 'shown')
-  expect(server.rows.get('TST-1')?.title).toBe('Mine')
-  expect(store.unsaved()).toEqual([])
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Theirs', text: 'Mine' })
+  await until('the restored draft', () => store.drafts('TST-1').states['title']?.state === 'saved')
+  const mine = how === 'Enter' ? 'Mine' : 'Mine and more'
+  if (how === 'leaving') store.write('TST-1', 'title', mine, 'Theirs, and newer')
+  await store.saveField(what, 'title', how === 'Enter' ? 'shown' : 'typed')?.catch(() => undefined)
+  expect(server.rows.get('TST-1')?.title).toBe('Theirs, and newer')
+  expect(store.unsaved()).toMatchObject([{ state: 'changed', both: { now: 'Theirs, and newer', mine } }])
 })
 
-test('a description that was put away comes back over what the page of its issue says by then', async () => {
+test('Undo of a description needs no look at the issue, even while Nonlinear is away', async () => {
   const server = one()
-  let there = 'Theirs'
-  server.answers['view'] = () => ({ id: 'TST-1', title: 'The issue TST-1', description: there })
   const store = await open(server)
   const said = putAwayIn(store)
-  const refused = async () => {
-    server.byHand.add('edit')
-    const saved = outcome(store.edit(edit('TST-1', 'description', 'As it was', 'Mine')))
-    held(server).refuse(409, 'Another one by now.', { what: 'TST-1', field: 'description', now: 'Theirs' })
-    await saved
-    server.byHand.clear()
-    store.unsaved()[0]?.answer('theirs', 'Theirs')
-  }
-  await refused()
-  // A row has no description, so the window looks.
-  there = 'Theirs, and newer'
-  said[0]?.undo()
-  await until('the answer', () => store.drafts('TST-1').drafts['description']?.from !== 'Theirs')
-  expect(store.drafts('TST-1').drafts['description']).toEqual({ from: 'Theirs, and newer', text: 'Mine' })
-  // If Nonlinear doesn't answer, it is what the question showed. Then saving it asks again
-  // if that is another one by now.
-  store.write('TST-1', 'description', null)
-  await refused()
+  server.byHand.add('edit')
+  const saved = outcome(store.edit(edit('TST-1', 'description', 'As it was', 'Mine')))
+  held(server).refuse(409, 'Another one by now.', { what: 'TST-1', field: 'description', now: 'Theirs' })
+  await saved
+  store.unsaved()[0]?.answer('theirs', 'Theirs')
   server.goAway()
-  said[1]?.undo()
-  await until('the text to be back', () => store.drafts('TST-1').drafts['description'] !== undefined)
+  said[0]?.undo()
   expect(store.drafts('TST-1').drafts['description']).toEqual({ from: 'Theirs', text: 'Mine' })
+  expect(server.names()).not.toContain('view')
 })
 
 test('keeping their title also puts away the two drafts the windows just joined', async () => {
@@ -5717,12 +5701,10 @@ test('after going back a field shows the draft of the backup, and the words from
   ])
 })
 
-for (const when of ['before the press', 'while the window looks what is there'] as const) {
+for (const when of ['before the press', 'while the draft was being saved'] as const) {
   test(`Undo of a text that was put away never writes it into a backup that came ${when}`, async () => {
     const server = new Listed([row('TST-1', { title: 'As it was' })])
     const store = await open(server)
-    // The row has gone: so Undo has to ask what the title is now.
-    server.answers['view'] = () => ({ id: 'TST-1', title: 'Theirs' })
     const said = putAwayIn(store)
     ;(await asksAboutTheTitle(server, store)).answer('theirs', 'Theirs')
     expect(said).toMatchObject([{ text: 'Mine' }])
@@ -5730,12 +5712,11 @@ for (const when of ['before the press', 'while the window looks what is there'] 
     server.change('TST-1', null)
     await until('the row to go', () => store.row('TST-1') === undefined)
     if (when !== 'before the press') {
-      server.byHand.add('view')
+      server.byHand.add('set_draft')
       said[0]?.undo()
-      await until('it to look', () => server.held.some(({ name }) => name === 'view'))
+      store.saveDrafts()
+      expect(held(server).name).toBe('set_draft')
     }
-    // The answer is still on its way when the connection breaks, and comes from the old data.
-    const [late] = server.held.splice(0)
     server.goAway()
     await until('the window to notice', () => store.standing().is === 'away')
     server.byHand.clear()
@@ -5743,7 +5724,6 @@ for (const when of ['before the press', 'while the window looks what is there'] 
     await until('the other data', () => store.standing().is === 'here' && store.row('TST-1')?.title === 'Another issue')
     const before = server.sent.length
     if (when === 'before the press') said[0]?.undo()
-    else late?.answer()
     // The words are still there, and wait for a decision.
     await until('the words', () => store.unsaved().some(({ op }) => textOf(prefOf(op)?.value) === 'Mine'))
     expect(store.unsaved()).toMatchObject([{ says: words.otherData, needsYou: true }])
@@ -5808,13 +5788,13 @@ async function undoDescription() {
   const store = await open(server)
   const said = putAwayIn(store)
   store.write('TST-1', 'description', 'My long text', 'As it was')
-  server.byHand.add('edit').add('view')
+  server.byHand.add('edit')
   store.saveField({ issue: 'TST-1' }, 'description', 'shown')?.catch(() => undefined)
   held(server).refuse(409, 'It is something else now.', { what: 'TST-1', field: 'description', now: 'Theirs', changed: { issue: 'TST-1' } })
   await until('the question', () => store.unsaved()[0]?.state === 'changed')
   store.unsaved()[0]?.answer('theirs', 'Theirs')
   await until('all of it to be saved', () => !store.hasUnsaved() && !server.drafts.has('draft.TST-1.description'))
-  // No row has a description, so the window has to ask what is there now.
+  server.byHand.clear()
   said[0]?.undo()
   return { server, store }
 }
@@ -5824,41 +5804,35 @@ test('what Undo brings back is a draft at once, and goes out with the last lette
   expect(store.drafts('TST-1').drafts['description']).toEqual({ from: 'Theirs', text: 'My long text' })
   expect(store.leave('begin')).toBe('saving')
   await until('the words on the server', () => draftOn(server, 'draft.TST-1.description') === 'My long text')
-  expect(server.held.map(({ name }) => name)).toEqual(['view'])
-  // Once it comes, they are written over what is there by then.
-  held(server).answer({ id: 'TST-1', description: 'Changed again' })
-  await until('the answer', () => store.drafts('TST-1').drafts['description']?.from === 'Changed again')
-  expect(store.drafts('TST-1').drafts['description']?.text).toBe('My long text')
+  expect(server.names()).not.toContain('view')
+  expect(server.drafts.get('draft.TST-1.description')?.value).toEqual({ from: 'Theirs', text: 'My long text' })
 })
 
-test('leaving the description saves what was typed after Undo while the answer was on its way', async () => {
+test('leaving the description sends what was typed after Undo once, over what the question showed', async () => {
   const { server, store } = await undoDescription()
-  store.write('TST-1', 'description', 'My long text and more', 'Theirs')
-  held(server).answer({ id: 'TST-1', description: 'Changed again' })
-  await until('the answer', () => store.drafts('TST-1').drafts['description']?.from === 'Changed again')
+  server.byHand.add('edit')
+  store.write('TST-1', 'description', 'My long text and more', 'Changed again')
   const what = { issue: 'TST-1' }
   const saved = store.saveField(what, 'description', 'typed')
-  expect(server.held.map(({ call }) => call.op)).toEqual([change('description', 'Changed again', 'My long text and more')])
+  expect(server.held.map(({ call }) => call.op)).toEqual([change('description', 'Theirs', 'My long text and more')])
   held(server).answer([2])
   await saved
   expect(store.saveField(what, 'description', 'typed')).toBeUndefined()
 })
 
-test.each(['Fresh idea', 'My long text'])('after Escape the late answer to Undo cannot let a fresh draft overwrite somebody else’s words: %s', async (text) => {
+test.each(['Fresh idea', 'My long text'])('Escape after Undo starts a new draft over what the field shows: %s', async (text) => {
   const { server, store } = await undoDescription()
-  const now = { ...row('TST-1'), description: 'Changed again' }
+  const now = { ...row('TST-1'), description: 'Newer still' }
   server.rows.set(now.id, now)
   store.write(now.id, 'description', null)
-  store.write(now.id, 'description', text, 'Theirs')
-  held(server).answer({ id: now.id, description: now.description })
-  await settled()
-  server.byHand.delete('edit')
+  store.write(now.id, 'description', text, 'Changed again')
+  expect(store.drafts(now.id).drafts['description']).toEqual({ from: 'Changed again', text })
   await store.saveField({ issue: now.id }, 'description', 'typed')?.catch(() => undefined)
   expect(server.rows.get(now.id)).toMatchObject({ description: now.description })
   expect(store.unsaved()).toMatchObject([{ state: 'changed', both: { now: now.description, mine: text } }])
 })
 
-test('the late answer to Undo leaves a draft from another window alone', async () => {
+test('after Undo, a newer draft from another window stays in the field when it is left', async () => {
   const { server, store } = await undoDescription()
   const key = 'draft.TST-1.description'
   await until('the restored draft', () => store.drafts('TST-1').states['description']?.state === 'saved')
@@ -5866,8 +5840,7 @@ test('the late answer to Undo leaves a draft from another window alone', async (
   server.drafts.set(key, { key, value: other, at: 9 })
   server.changePart('drafts', {})
   await until('the other draft', () => store.drafts('TST-1').drafts['description']?.text === other.text)
-  held(server).answer({ id: 'TST-1', description: 'Changed again' })
-  await settled()
+  expect(store.saveField({ issue: 'TST-1' }, 'description', 'typed')).toBeUndefined()
   expect(store.drafts('TST-1').drafts['description']).toEqual(other)
 })
 
