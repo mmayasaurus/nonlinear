@@ -427,10 +427,13 @@ test('whoever only goes to another chat in a small window changes nothing there'
 test('a tab that is pressed in a small window comes up for the one that was used last', () => {
   const view = see(six, SMALL)
   const [one = 0, other = 0] = view.rects.keys()
-  const hidden = inTabs(view)[1] ?? 0
-  // It has a place on the page already, only no room.
-  const next = viewOf(bringUp(hidden, other)(six), undefined, SMALL, staying(view, [hidden], other))
-  expect(new Set(next.rects.keys())).toEqual(new Set([one, hidden]))
+  // It has a place on the page already, only no room. Beside each of the two it would have some.
+  const hidden = 2
+  expect(inTabs(view)).toContain(hidden)
+  for (const [goes, stays] of [[one, other], [other, one]] as const) {
+    const next = viewOf(bringUp(hidden, goes)(six), undefined, SMALL, staying(view, [hidden], goes))
+    expect(new Set(next.rects.keys())).toEqual(new Set([stays, hidden]))
+  }
 })
 
 // ---------------------------------------------------------------- How much is kept

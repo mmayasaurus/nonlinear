@@ -378,36 +378,38 @@ export const setLine = ({ along, row, first }: Pick<Line, 'along' | 'row' | 'fir
 
 // ---------------------------------------------------------------- What a window shows of it
 
-function leastOf(place: Place): Room {
-  if (!isSplit(place)) return LEAST
-  const all = place.parts.map(({ is }) => leastOf(is))
-  const gaps = GAP * (all.length - 1)
-  const [sum, most] = [(of: number[]) => of.reduce((a, b) => a + b, gaps), (of: number[]) => Math.max(...of)]
-  const [widths, heights] = [all.map(({ width }) => width), all.map(({ height }) => height)]
-  return place.along === 'across' ? { width: sum(widths), height: most(heights) } : { width: most(widths), height: sum(heights) }
+/** How little room a part of the page needs, with all that stands in it or only with some. */
+function leastOf(place: Place, isIn: (chat: number) => boolean = () => true): Room | undefined {
+  if (!isSplit(place)) return isIn(place) ? LEAST : undefined
+  const isAcross = place.along === 'across'
+  let all: Room | undefined
+  for (const { is } of place.parts) {
+    const one = leastOf(is, isIn)
+    if (!one) continue
+    all = !all ? one
+      : isAcross ? { width: all.width + GAP + one.width, height: Math.max(all.height, one.height) }
+        : { width: Math.max(all.width, one.width), height: all.height + GAP + one.height }
+  }
+  return all
 }
 
-/** How far it doesn't fit, both ways together. */
-const over = (place: Place, room: Room) => {
-  const { width, height } = leastOf(place)
-  return Math.max(width - room.width, 0) + Math.max(height - room.height, 0)
+const fits = (place: Place, room: Room, isIn?: (chat: number) => boolean) => {
+  const { width, height } = leastOf(place, isIn) ?? { width: 0, height: 0 }
+  return width <= room.width && height <= room.height
 }
 
 /** As many as have room: first those in `first`, one after the other, and then the others as one
     reads. The very first one always stays. None that is left out would have room as well, so
     whoever goes from one chat that shows to another one changes nothing. */
 function thatFits(all: Place | null, room: Room, first: readonly number[]): Place | null {
-  if (all === null || over(all, room) <= 0) return all
-  const there = leaves(all)
+  if (all === null || fits(all, room)) return all
+  const there = new Set(leaves(all))
   const stay = new Set<number>()
-  let place: Place | null = null
-  for (const chat of new Set([...first.filter((one) => there.includes(one)), ...there])) {
+  for (const chat of new Set([...first.filter((one) => there.has(one)), ...there])) {
     stay.add(chat)
-    const next = without(all, (one) => !stay.has(one))
-    if (place === null || next === null || over(next, room) <= 0) place = next
-    else stay.delete(chat)
+    if (stay.size > 1 && !fits(all, room, (one) => stay.has(one))) stay.delete(chat)
   }
-  return place
+  return without(all, (one) => !stay.has(one))
 }
 
 /** So much each part gets: its share, but never less than it needs. */
@@ -467,7 +469,7 @@ export function viewOf(kept: Page, chats: ReadonlySet<number> | undefined, room:
       return
     }
     const isAcross = place.along === 'across'
-    const all = place.parts.map(({ is }) => ({ is, chats: leaves(is), least: leastOf(is)[isAcross ? 'width' : 'height'] }))
+    const all = place.parts.map(({ is }) => ({ is, chats: leaves(is), least: (leastOf(is) ?? LEAST)[isAcross ? 'width' : 'height'] }))
     const sizes = sizesOf(place.parts.map(({ share }) => share), all.map(({ least }) => least), isAcross ? box.width : box.height)
     const row = all.map(({ chats: of }, i) => ({ of, size: sizes[i] ?? 0 }))
     let at = isAcross ? box.left : box.top
@@ -499,7 +501,7 @@ export function nextOf({ rects }: View, chat: number | null, by: 1 | -1): number
 }
 
 /** Whether a page has room for all that stands beside each other. */
-const fitsIn = (page: Page, room: Room) => page.places === null || over(page.places, room) <= 0
+const fitsIn = (page: Page, room: Room) => page.places === null || fits(page.places, room)
 
 /** Where one step to a side leads. Nothing if it is at the edge already. */
 export function directly({ page }: View, chat: number, side: Side): Target | undefined {
