@@ -296,6 +296,17 @@ body{{margin:0}}
 """
 
 APP = "box-sizing: border-box; min-height: 100vh; display: flex; flex-wrap: wrap"
+# The frame of the drawings since 2026-12-29. The sidebar has both Chats and Rooms, and in the smallest window the crew is one line of faces.
+# A project has the tabs Issues, Plan, Room, Pages, Settings. The older drawings keep the frame that they were approved with.
+NEWEST = False
+def newest(draw):
+    """This drawing gets the newest frame. Every new file puts its drawings through here, at its end."""
+    def drawn():
+        global NEWEST
+        before, NEWEST = NEWEST, True
+        try: return draw()
+        finally: NEWEST = before
+    return drawn
 PROJ = [("Claims and status", "--prog"), ("Phone app", "--rev"), ("Look and feel", "--merg"), ("GitHub", "--done")]
 
 def sidebar(p, active, small=False, teams="", bare=False, chats=None):
@@ -313,11 +324,18 @@ def sidebar(p, active, small=False, teams="", bare=False, chats=None):
     live = [("Merino", "Working"), ("Shetland", "Working"), ("Jacob", "Waiting on you"), ("Weld", "Stuck")]
     crew = "".join(f'<a href="CrewWork.dc.html" style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px">{p.av(n,20)}<span style="flex: 1">{n}</span><span style="font-size: 13px; color: var({ {"Working":"--mut","Waiting on you":"--ask","Stuck":"--stuck"}[s] }); {"" if s=="Working" else "font-weight: 600"}">{s}</span></a>' for n, s in live)
     lab = "margin: 0; padding: 0 10px 6px; font-size: 13px; font-weight: 500; color: var(--mut)"
+    if NEWEST and small:  # what each one is doing is said by the same marks as on the board, so that the color isn't alone
+        marks = {"Waiting on you": p.ic("waiting", 15, "color: var(--ask)"), "Stuck": p.st("stuck", 14)}
+        mark = lambda s: f'<span style="position: absolute; right: -10px; bottom: -6px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 9px; background: var(--side); --ko: var(--side)">{marks[s]}</span>' if s in marks else ""
+        crew = f'<div style="display: flex; align-items: center; gap: 17px; height: 26px; padding: 0 10px">{"".join(f"<a href={chr(34)}CrewWork.dc.html{chr(34)} aria-label={chr(34)}{n}: {s}{chr(34)} style={chr(34)}position: relative; display: flex{chr(34)}>{p.av(n, 22)}{mark(s)}</a>" for n, s in live)}</div>'
     if bare:
         count, new = "", lambda n: ""
         projs = f'<button style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border: 0; border-radius: 7px; background: none; text-align: left; font-weight: 500">{p.ic("plus")}Add a project</button>'
         crew = f'<p style="margin: 0; padding: 0 10px; line-height: {row}; color: var(--mut)">Nobody yet</p>'
     space, left, right = ("1px", "-2px", "2px") if small else ("4px", "-6px", "5px")
+    if NEWEST: talks = lambda: nav("chats", "comment", "Chats", "Chats.dc.html", new("1")) + "\n" + nav("rooms", "rooms", "Rooms", "RoomAll.dc.html", new("5"))
+    elif chats is not None: talks = lambda: nav("chats", "comment", "Chats", "Chats.dc.html", new(chats) if chats else "")
+    else: talks = lambda: nav("rooms", "rooms", "Rooms", "Rooms.dc.html", new("5"))
     team = f'<span style="position: relative; flex: 1; display: flex"><button aria-haspopup="menu" aria-expanded="{"true" if teams else "false"}" style="display: flex; align-items: center; gap: {space}; height: 30px; margin-left: {left}; padding: 0 {right} 0 6px; border: 0; border-radius: 7px; background: {"var(--sel)" if teams else "none"}; font-size: 16px; font-weight: 700">Nonlinear<span style="display: flex; transform: rotate(90deg); color: var(--mut)">{p.ic("chevron", 13)}</span></button>{teams}</span>'
     return f"""<nav aria-label="Main" style="--ko: var(--side); flex: 1 1 {wide}; box-sizing: border-box; padding: 14px 10px; display: flex; flex-direction: column; gap: {gap}">
 <div style="display: flex; align-items: center; gap: {"4px" if small else "8px"}; padding: 0 4px 0 10px">{MARK}{team}
@@ -329,7 +347,7 @@ def sidebar(p, active, small=False, teams="", bare=False, chats=None):
 {nav("my","person","My issues","MyIssues.dc.html")}
 {nav("list","mine","All issues","FlagsList.dc.html")}
 {nav("alldocs","docs","Docs","AllDocs.dc.html")}
-{nav("chats","comment","Chats","Chats.dc.html",new(chats) if chats else "") if chats is not None else nav("rooms","rooms","Rooms","Rooms.dc.html",new("5"))}
+{talks()}
 </div>
 <div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">Projects</p>{projs}</div>
 <div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">On shift now</p>{crew}</div>
@@ -369,9 +387,10 @@ def projhead(p, tab, small=False, menu=""):
         return f'<a href="{href}" {"aria-current=\"page\"" if on else ""} style="display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if on else "color: var(--mut); font-weight: 500"}">{label}</a>'
     name = f'<span style="position: relative; display: block"><button aria-haspopup="menu" aria-expanded="{"true" if menu else "false"}" style="display: flex; align-items: center; gap: 4px; height: 30px; margin: 0 -5px 0 -7px; padding: 0 5px 0 7px; border: 0; border-radius: 7px; background: {"var(--sel)" if menu else "none"}; font-size: 17px; font-weight: 700">Claims and status<span style="display: flex; transform: rotate(90deg); color: var(--mut)">{p.ic("chevron", 13)}</span></button>{menu}</span>'
     faces = "" if small else f'<div style="display: flex; gap: 4px">{lead}{p.av("Merino",24)}{p.av("Jacob",24)}{p.av("Weld",24)}{p.av("Shetland",24)}</div>'
+    tabs = [("issues","Issues","FlagsBoard.dc.html"), ("plan","Plan","Plan.dc.html"), ("room","Room","Rooms.dc.html"), ("docs","Pages","PageWrite.dc.html"), ("settings","Settings","ProjectSettings.dc.html")] if NEWEST else [("issues","Issues","FlagsBoard.dc.html"), ("plan","Plan","Plan.dc.html"), ("brain","Shared brain","BrainPage.dc.html"), ("docs","Docs","Docs.dc.html"), ("room","Room","Rooms.dc.html")]
     return f"""<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 12px 18px; border-bottom: 1px solid var(--line)">
 <h1 style="margin: 0; font-size: 17px; font-weight: 700">{name}</h1>
-<div style="display: flex; gap: 2px">{tb("issues","Issues","FlagsBoard.dc.html")}{tb("plan","Plan","Plan.dc.html")}{tb("brain","Shared brain","BrainPage.dc.html")}{tb("docs","Docs","Docs.dc.html")}{tb("room","Room","Rooms.dc.html")}</div>
+<div style="display: flex; gap: 2px">{"".join(tb(*t) for t in tabs)}</div>
 <div style="margin-left: auto; display: flex; align-items: center; gap: 12px">{faces}
 <button style="{PRIM}">{p.ic("plus",16)}New issue</button></div></header>"""
 

@@ -38,7 +38,7 @@ export function Search({ to, cancel, typed, onType, found, crew, days }: SearchP
   const field = useRef<HTMLInputElement>(null)
   useEffect(() => { field.current?.focus() }, [])
   // Only for its keys, which stay the same when other hits come and go: the phone has one list.
-  const newest = inGroups(hits, 'all').flatMap((group) => group.hits).toSorted((a, b) => (atOf(b.hit) ?? 0) - (atOf(a.hit) ?? 0))
+  const newest = inGroups(hits, 'all').flatMap((group) => group.hits).toSorted((a, b) => b.hit.at - a.hit.at)
   const words = typed.trim()
   return (
     <Screen
@@ -70,12 +70,10 @@ export function Search({ to, cancel, typed, onType, found, crew, days }: SearchP
   )
 }
 
-const atOf = ({ at, row }: SearchHit) => at ?? row?.updated_at
-
 function Hit({ hit, words, crew, href }: { hit: SearchHit; words: string; crew: Faces; href: string }) {
   const { kind, id, title, snippet, by, at, row, outside } = hit
   const flag = row?.flags.find((one) => one !== 'flagged')
-  const day = useClock((now) => (at === undefined ? '' : `, ${when(at, now, 'on')}`))
+  const day = useClock((now) => `, ${when(at, now, 'on')}`)
   const isIssue = kind === 'issue'
   return (
     <Leads href={href} className="row">
