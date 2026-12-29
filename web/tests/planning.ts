@@ -1,0 +1,69 @@
+import { expect, type Page } from '@playwright/test'
+import type { PlannedProject } from '../src/screens/planning/made-of.ts'
+import { expectNoBarriers, HELD, sayHeld } from './gallery.ts'
+import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+
+// What the tests of a project's overview, a cycle and the roadmap share. It is always Wednesday,
+// December 16, 2026 in them, a quarter to three: the day of the drawings.
+
+const listening = new WeakSet<Page>()
+
+/** Opens one page of the gallery's planning, and gives back what it complains about. */
+export async function open(page: Page, show: string, look: Record<string, string> = {}): Promise<string[]> {
+  const said: string[] = []
+  await page.clock.setFixedTime(new Date(2026, 11, 16, 14, 46))
+  if (!listening.has(page)) {
+    listening.add(page)
+    await sayHeld(page)
+    page.on('console', (message) => {
+      if (message.text().startsWith(HELD)) console.log(`    ${message.text()}`)
+    })
+  }
+  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  const query = new URLSearchParams({ only: 'planning', show, mode: 'light', ...look })
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
+  await expect(page.locator('main .page-head')).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  return said
+}
+
+/** Which functions the page has called so far, as the gallery writes them: `onState paused`. */
+export const called = (page: Page) => page.evaluate(() => (window as unknown as { called?: string[] }).called ?? [])
+
+/** The project that the overview shows now. */
+export const shown = (page: Page) => page.evaluate(() => (window as unknown as { planning: PlannedProject }).planning)
+
+/** Somebody else changes something: some of the props, as the gallery has them. */
+export const others = (page: Page, more: object) =>
+  page.evaluate((detail) => { window.dispatchEvent(new CustomEvent('gallery-others', { detail })) }, more)
+
+export const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
+
+/** By the keyboard, which no guard holds back. */
+export async function enter(page: Page, name: string | RegExp) {
+  await button(page, name).focus()
+  await page.keyboard.press('Enter')
+}
+
+const large = { width: 1440, height: 900 }
+const small = { width: 960, height: 640 }
+export const looks = [
+  { theme: 'fleece', mode: 'light', size: large },
+  { theme: 'black-sheep', mode: 'dark', size: large },
+  { theme: 'fleece', mode: 'dark', size: small },
+  // The font that needs the most room, in the smallest window.
+  { theme: 'black-sheep', mode: 'light', font: 'lexend', size: small },
+] as const
+
+/** Each of these can be read, fits, and has nothing to complain about. */
+export async function expectGood(page: Page, { size, ...look }: (typeof looks)[number], shows: readonly string[]) {
+  await page.setViewportSize(size)
+  for (const show of shows) {
+    const said = await open(page, show, look)
+    await expectNoBarriers(page)
+    await expectNothingCutOff(page, show)
+    await expectBigEnough(page, 'main')
+    expect(said, show).toEqual([])
+  }
+}

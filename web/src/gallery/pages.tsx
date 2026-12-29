@@ -12,6 +12,7 @@ import { Issues } from './issues.tsx'
 import { Lines } from './lines.tsx'
 import { NewAndFindAlone } from './new-and-find.tsx'
 import { NamesPage } from './part.tsx'
+import { Planning } from './planning.tsx'
 import { PrefsScreens } from './prefs.tsx'
 import { Presses } from './presses.tsx'
 import { OneScreen, screens, WaitingList } from './screens-waiting.tsx'
@@ -27,6 +28,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
   settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
+  planning: { about: 'A project’s overview, a cycle and the roadmap', show: () => <Planning /> },
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
   waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },
   ...Object.fromEntries(Object.keys(screens).map((name) => [name, { about: 'One of “waiting”', show: () => <OneScreen name={name} /> }])),

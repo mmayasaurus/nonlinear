@@ -12,8 +12,10 @@ import './project.css'
 
 export interface ProjectScreenProps {
   project: ProjectView
-  tab: 'issues' | 'brain'
+  tab: 'issues' | 'plan' | 'brain'
   issuesHref: string
+  /** Without one there is no such tab. */
+  planHref?: string | undefined
   brainHref: string
   settingsHref: string
   /** Asks first. */
@@ -27,9 +29,10 @@ export interface ProjectScreenProps {
 
 /** A project's page with its head: the name with its menu, the tabs, and who works in it. */
 export function ProjectScreen(props: ProjectScreenProps) {
-  const { project, tab, issuesHref, brainHref, settingsHref, onTrash, crew, onNew, off, children } = props
+  const { project, tab, issuesHref, planHref, brainHref, settingsHref, onTrash, crew, onNew, off, children } = props
   const tabs = [
     { id: 'issues', name: 'Issues', href: issuesHref },
+    ...(planHref === undefined ? [] : [{ id: 'plan', name: 'Plan', href: planHref } as const]),
     { id: 'brain', name: 'Shared brain', href: brainHref },
   ] as const
   return (

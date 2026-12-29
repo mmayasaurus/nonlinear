@@ -1,0 +1,71 @@
+/* What a project's overview, a cycle and the roadmap have in common. */
+@layer screens {
+  .plan-quiet {
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .graph + .plan-quiet {
+    margin-top: 4px;
+  }
+
+  .plan-ways {
+    flex: none;
+    padding: 10px 18px;
+  }
+
+  .plan-bar {
+    flex: 1;
+    min-width: 0;
+    height: 6px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--rev) 18%, var(--panel));
+    fill: var(--rev);
+  }
+
+  .health {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 700;
+    white-space: nowrap;
+
+    svg {
+      flex: none;
+    }
+    &[data-large] {
+      gap: 9px;
+      font-size: 17px;
+    }
+    &[data-health='on_track'] {
+      color: var(--done);
+    }
+    &[data-health='at_risk'] {
+      color: var(--prog);
+    }
+    &[data-health='off_track'] {
+      color: var(--stuck);
+    }
+  }
+
+  /* The graph with what stands above it. */
+  .course-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 28px;
+
+    h2 {
+      font-size: 15px;
+    }
+    .button {
+      margin-left: auto;
+    }
+  }
+  .course-says {
+    margin: 3px 0 16px;
+    font-size: 15px;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+}

@@ -1,0 +1,80 @@
+import type { ReactNode } from 'react'
+import { useClock, when } from '../../parts/ago.tsx'
+import { Segments } from '../../parts/segments.tsx'
+import type { IconName } from '../../icons/icons.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { whoName } from '../issues/words.tsx'
+import type { Health, HealthSaid, Scope, Which } from './made-of.ts'
+import { healthName } from './words.ts'
+import '../usage/usage.css'
+import './planning.css'
+
+/** Opens the issues behind a number. `day`: as it stood at the end of that day, and `null` is now. */
+export type OnShow = (of: Scope, which: Which, day: string | null) => void
+/** Opens a list with these issues. `title` says what they have in common. */
+export type OnShowIssues = (issues: string[], title: string) => void
+
+const shapes: Record<Health, ReactNode> = {
+  on_track: <circle cx="6" cy="6" r="5" />,
+  at_risk: <path d="M6 .8 11.6 11H.4z" />,
+  off_track: <path d="M6 0l6 6-6 6-6-6z" />,
+}
+
+/** How it is going, as somebody said it. Its shape says it too, and never the color alone. */
+export function HealthWord({ health, large = false }: { health: Health; large?: boolean }) {
+  return (
+    <span className="health" data-health={health} data-large={large || undefined}>
+      <svg viewBox="0 0 12 12" width={large ? 15 : 12} height={large ? 15 : 12} fill="currentColor" aria-hidden="true">{shapes[health]}</svg>
+      {healthName(health)}
+    </span>
+  )
+}
+
+/** "You, on Monday" */
+export function SaidBy({ said: { by, at } }: { said: HealthSaid }) {
+  const day = useClock((now) => {
+    const words = when(at, now, 'on')
+    return words === 'today' || words === 'yesterday' ? words : `on ${words}`
+  })
+  return <span className="plan-quiet"><Words>{`${whoName(by)}, ${day}`}</Words></span>
+}
+
+/** How much is done, as a thin bar. The numbers always stand beside it. */
+export function Progress({ done, all }: { done: number; all: number }) {
+  const width = `${String(all > 0 ? Math.min(100, (done / all) * 100) : 0)}%`
+  return (
+    <svg className="plan-bar" aria-hidden="true">
+      {done > 0 && <rect width={width} height="6" rx="3" />}
+    </svg>
+  )
+}
+
+export interface Way<K extends string> {
+  id: K
+  name: string
+  icon: IconName
+}
+
+interface WaysProps<K extends string> {
+  /** What they are ways to look at, for VoiceOver. */
+  label: string
+  /** Those that are there. With one alone there is nothing to choose, and nothing shows. */
+  ways: readonly Way<K>[]
+  way: K
+  onWay: (way: K) => void
+}
+
+/** A few ways to look at the same thing, below the head of a page. */
+export function Ways<K extends string>({ label, ways, way, onWay }: WaysProps<K>) {
+  if (ways.length < 2) return null
+  return (
+    <div className="plan-ways">
+      <Segments label={label} size="medium" choices={ways} value={way} onChange={onWay} />
+    </div>
+  )
+}
+
+/** Instead of numbers that aren't here: they come, or why they can't. */
+export function Counting({ off }: { off: string | undefined }) {
+  return <p className="plan-quiet">{off === undefined ? 'Counting…' : 'Nonlinear doesn’t answer, so these numbers can’t come now. They come once it does.'}</p>
+}

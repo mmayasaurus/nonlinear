@@ -1,0 +1,81 @@
+import { dayAt, later } from '../parts/days.ts'
+import type { Facts, Flow, HealthSaid, Milestone, Pace, PlannedProject, ProjectUpdate } from '../screens/planning/made-of.ts'
+import type { CrewView } from '../wire/CrewView.ts'
+import type { ProjectView } from '../wire/ProjectView.ts'
+
+// Made-up planning, for the gallery only. The numbers are those of the drawings, and their days
+// too on December 16, 2026: every day here is counted from today.
+
+const now = Date.now()
+const today = dayAt(now)
+export const dayFrom = (days: number) => later(today, { days })
+/** At noon, so many days from today. */
+const at = (days: number) => {
+  const noon = new Date(now)
+  noon.setDate(noon.getDate() + days)
+  return noon.setHours(12, 0, 0, 0)
+}
+
+const sum = (issues: number) => ({ issues, points: issues * 2, without: 0 })
+/** In all, begun, done. */
+const point = (days: number, [all, begun, done]: readonly [number, number | null, number]) => ({
+  day: dayFrom(days), all: sum(all), begun: begun === null ? null : sum(begun), done: sum(done),
+})
+const WEEKS = [[28, 0, 0], [31, 4, 1], [34, 5, 4], [36, 6, 8], [38, 7, 11], [40, 7, 15], [42, 7, 20], [42, 8, 23], [44, 6, 26]] as const
+export const projectFlow: Flow = {
+  points: [...WEEKS.map((one, i) => point(i === 0 ? -58 : i * 7 - 59, one)), point(0, [44, 6, 27])],
+  begun_known_from: null,
+  emptied: 0,
+}
+/** As it is for a project whose first weeks came from somewhere else. */
+export const partlyKnown: Flow = {
+  points: projectFlow.points.map((one, i) => (i < 3 ? { ...one, begun: null } : one)),
+  begun_known_from: dayFrom(-38),
+  emptied: 2,
+}
+export const projectPace: Pace = { weeks: 8, early: dayFrom(27), late: dayFrom(60) }
+
+const step = (id: number, name: string, days: number, by: Milestone['due_by'], all: number, begun: number, done: number, finished: number | null = null): Milestone => ({
+  id, project: 1, name, note: '', due_on: dayFrom(days), due_by: by, position: id, all, begun, done, finished_on: finished === null ? null : dayFrom(finished),
+})
+export const steps: Milestone[] = [
+  step(1, 'One agent for each issue', -10, 'day', 14, 0, 14, -12),
+  step(2, 'Everything out of the other tracker', 2, 'day', 16, 6, 9),
+  step(3, 'Undo and checks that hold', 23, 'day', 9, 0, 3),
+  step(4, 'The board without a mouse', 46, 'month', 5, 0, 1),
+]
+
+const project = (id: number, name: string, color: string, more: Partial<ProjectView> = {}): ProjectView => ({
+  id, team: 'TST', name, goal: '', color, state: 'started', priority: 0, labels: [], lead: null, starts_on: null, due_on: null,
+  health: null, agreement: '', orchestrator: null, shown_name: null, ...more,
+})
+const said = (health: HealthSaid['health']): HealthSaid => ({ health, by: 'owner', at: at(-2) })
+const planned = (its: ProjectView, all: number, begun: number, done: number, more: Partial<PlannedProject> = {}): PlannedProject => ({
+  project: its, due_by: 'day', steps: [], all, begun, done, said: null, waits_for: [], ...more,
+})
+const someSteps = (names: readonly string[], finished: number): Milestone[] =>
+  names.map((name, i) => step(10 + i, name, 20, 'day', 4, 0, i < finished ? 4 : 1, i < finished ? -5 : null))
+
+export const claims = planned(
+  project(1, 'Claims and status', 'prog', { goal: 'Every issue has one agent at most, and you always see who has what.', lead: 'agent-e', starts_on: dayFrom(-58), due_on: dayFrom(44) }),
+  44, 6, 27, { steps, said: said('at_risk') },
+)
+export const phone = planned(project(2, 'Phone app', 'rev', { due_on: dayFrom(105) }), 16, 1, 2, { due_by: 'month', waits_for: [1] })
+export const looks = planned(project(3, 'Look and feel', 'check', { due_on: dayFrom(40) }), 22, 3, 14, {
+  said: said('on_track'), steps: someSteps(['Every icon', 'Dark, as good as light', 'Large words'], 1),
+})
+export const code = planned(project(4, 'Pull requests', 'done', { state: 'completed', due_on: dayFrom(-5) }), 21, 0, 21, { steps: someSteps(['Read', 'Link', 'Check'], 3) })
+export const rooms = planned(project(5, 'Rooms', 'stuck'), 9, 0, 0)
+
+const issues = (...numbers: number[]) => numbers.map((n) => `TST-${String(n)}`)
+const facts: Facts = {
+  from: at(-9), to: at(-3), done: issues(30, 31, 32), added: issues(41, 42), canceled: [], sent_back: issues(12), stuck: issues(21), waits_for_owner: [],
+}
+export const update: ProjectUpdate = {
+  id: 1, health: 'at_risk', drafted_by: 'agent-e', published_by: 'owner', at: at(-2), facts,
+  text: 'The import stops after the first page, so the second step will take until next week. Everything that is finished holds.',
+}
+
+export const crew: CrewView[] = ([['agent-a', 'sheep-white'], ['agent-b', 'sheep-gray'], ['agent-c', 'skein-yellow'], ['agent-d', 'sheep-brown'], ['agent-e', 'spindle-blue']] as const).map(
+  ([name, portrait], i) => ({ id: i + 1, name, family: 'model', portrait, strengths: '', account: null, teams: [], teams_in_trash: [] }),
+)

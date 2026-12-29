@@ -37,7 +37,7 @@ interface Range {
   to: string | null
 }
 
-const states = [
+export const states = [
   { id: 'planned', name: 'Planned' },
   { id: 'started', name: 'Started' },
   { id: 'paused', name: 'Paused' },
