@@ -28,6 +28,10 @@ export async function open(page: Page, show: string, look: Record<string, string
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
   await expect(page.locator('main :is(.page-head, .issue-head)').first()).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
+  // The list of issues only finds out how wide it is once it stands there, and changes its rows then.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 3; i++) await new Promise((go) => { requestAnimationFrame(() => { setTimeout(go) }) })
+  })
   expect(missing, 'files that never came').toEqual([])
   return said
 }

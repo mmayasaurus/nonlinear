@@ -191,6 +191,14 @@ test('when all say the same, the press on "Take 5" sets it, and nothing does bef
   await expect(estimate(page)).toHaveText('Estimate: None')
 })
 
+test('while one answer is on its way, the other one can’t be given as well', async ({ page }) => {
+  await open(page, 'VoteSame', { answers: 'never' })
+  await enter(page, 'Take 5')
+  await enter(page, 'Leave it open')
+  await expect(over(page)).toBeVisible()
+  expect(await called(page)).toEqual(['onTake 5'])
+})
+
 test('when they don’t agree, both reasons stand beside each other, and no average', async ({ page }) => {
   await open(page, 'VoteApart')
   await expect(over(page).getByRole('heading')).toHaveText('They don’t agree')

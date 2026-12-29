@@ -52,6 +52,15 @@ test('its two days are one change, and it never begins before the other one ends
   expect((await called(page))[1]).toBe('onDays 2027-01-18 to 2027-02-07 from 2026-12-21 to 2027-01-10')
 })
 
+test('a day that stands there already is no change', async ({ page }) => {
+  await open(page, 'CycleNext')
+  await enter(page, 'Last day: January 3')
+  await page.keyboard.type('Jan 3')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await called(page)).toEqual([])
+})
+
 test('when nothing runs, only what is planned stands there', async ({ page }) => {
   await open(page, 'CycleNextAlone')
   await expect(planned(page)).toContainText('Nothing is planned yet. How many you usually finish isn’t known yet.')

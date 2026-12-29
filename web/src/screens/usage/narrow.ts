@@ -12,7 +12,11 @@ export function useNarrow(under = NARROW): [boolean, (box: HTMLElement | null) =
   const [isNarrow, setNarrow] = useState(false)
   const watch = useCallback((box: HTMLElement | null) => {
     if (!box) return
-    const size = new ResizeObserver(() => { setNarrow(box.clientWidth < under) })
+    const look = () => { setNarrow(box.clientWidth < under) }
+    // At once, before anything is painted. The observer only tells later, and a small window would show
+    // the wide page for a moment.
+    look()
+    const size = new ResizeObserver(look)
     size.observe(box)
     return () => { size.disconnect() }
   }, [under])

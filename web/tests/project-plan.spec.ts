@@ -430,6 +430,22 @@ test('while Nonlinear doesn’t answer nothing changes, and each thing says why'
   await expect(page.getByRole('table')).toBeVisible()
 })
 
+test('in the smallest window the page is never drawn in its wide form first', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  // Each frame until the page stands there: whether what only the narrow page has is missing in it.
+  await page.addInitScript(() => {
+    const seen: boolean[] = []
+    Object.assign(window, { seen })
+    const look = () => {
+      if (document.querySelector('.overview')) seen.push(document.querySelector('.update-short') !== null)
+      if (seen.length < 5) requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  await open(page, 'ProjectPlan')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { seen: boolean[] }).seen)).toEqual([true, true, true, true, true])
+})
+
 test('in the smallest window the latest update is one line, and leads to all of it', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 640 })
   await open(page, 'ProjectPlan')
