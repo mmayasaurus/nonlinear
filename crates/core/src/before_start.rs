@@ -620,8 +620,27 @@ impl Left {
     /// Whether another program may still go by a log that isn't there any more. If it was
     /// only emptied, the index counts nothing.
     fn somebody_may_go_by_the_old_log(&self) -> bool {
-        let counts = self.counted.is_some_and(|counted| counted.in_log > 0);
-        self.has_an_index && (self.log.is_none() || counts)
+        self.has_an_index && (self.log.is_none() || self.counts_entries())
+    }
+
+    fn counts_entries(&self) -> bool {
+        self.counted.is_some_and(|counted| counted.in_log > 0)
+    }
+}
+
+/// What is said when the database couldn't be read at all: `why`, unless somebody else has the
+/// one open that was there before. SQLite takes the size of the database from the index, so a
+/// bigger file in its place looks damaged, and it may be quite in order.
+///
+/// Only for while this program has no connection to the database. Whoever is the last to close
+/// one takes the index away. If it is there and counts entries of a log that isn't, it
+/// belongs to somebody else.
+pub(crate) fn or_open_elsewhere(why: CoreError, home: &Home) -> CoreError {
+    match Left::by_the_last_run(home) {
+        Ok(left) if left.log.is_none_or(|size| size == 0) && left.counts_entries() => {
+            somebody_has_it_open(home)
+        }
+        _ => why,
     }
 }
 

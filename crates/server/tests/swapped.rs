@@ -538,17 +538,33 @@ fn a_start_waits_a_little_for_whoever_goes_by_the_old_log() {
 /// what it knows about the old log.
 #[test]
 fn a_new_database_beside_somebody_who_has_the_old_one_open_is_refused() {
-    for a_backup in [false, true] {
+    for which in ["the same", "a backup", "a bigger one"] {
         let top = TempDir::new().unwrap();
         let top = fs::canonicalize(top.path()).unwrap();
         let other = stopped_beside(&top, true, &[]);
         let data = top.join("data");
         let (db, new) = (data.join("nonlinear.db"), top.join("new"));
-        let from = if a_backup {
-            let made = fs::read_dir(data.join("backups")).unwrap().next().unwrap();
-            made.unwrap().path().join("nonlinear.db")
-        } else {
-            db.clone()
+        let from = match which {
+            "a backup" => {
+                let made = fs::read_dir(data.join("backups")).unwrap().next().unwrap();
+                made.unwrap().path().join("nonlinear.db")
+            }
+            // The old index says that a database has fewer pages than this one.
+            "a bigger one" => {
+                let elsewhere = top.join("elsewhere");
+                fs::create_dir(&elsewhere).unwrap();
+                fs::create_dir(elsewhere.join("data")).unwrap();
+                fs::copy(&db, elsewhere.join("data/nonlinear.db")).unwrap();
+                let server = Running::start(&elsewhere);
+                let make = json!({ "create": { "issue": { "title": "one" } } });
+                let (status, made) = server.ask(make);
+                assert_eq!(status, 200, "{made}");
+                server.say(made["ok"].as_str().unwrap(), "long", 90_000);
+                server.ask_to_stop();
+                assert_eq!(server.ends().0, Some(0));
+                elsewhere.join("data/nonlinear.db")
+            }
+            _ => db.clone(),
         };
         copy_folder(&from, &new);
         fs::rename(&db, top.join("old")).unwrap();
@@ -557,17 +573,17 @@ fn a_new_database_beside_somebody_who_has_the_old_one_open_is_refused() {
 
         for _ in 0..3 {
             let (code, said) = Running::begin(&top).ends();
-            assert_eq!(code, Some(1), "{a_backup}: {said}");
+            assert_eq!(code, Some(1), "{which}: {said}");
             assert!(said.contains("Another program still has the"), "{said}");
             assert!(said.contains("Close that program, then start"), "{said}");
         }
         drop(other);
         let server = Running::start(&top);
-        assert_eq!(server.add_team("ONE").0, 200, "{a_backup}");
+        assert_eq!(server.add_team("ONE").0, 200, "{which}");
         // A hard stop.
         drop(server);
         let server = Running::start(&top);
-        assert_eq!(server.add_team("ONE").0, 400, "{a_backup}: ONE is gone");
+        assert_eq!(server.add_team("ONE").0, 400, "{which}: ONE is gone");
     }
 }
 
