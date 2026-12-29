@@ -4139,6 +4139,38 @@ fn a_window_whose_page_said_nothing_once_is_asked_again_at_the_next_try() {
     });
 }
 
+/// Nonlinear has stopped, and the old window has something that isn't saved. While the next start
+/// is under way, that window is asked before it goes, as at any other time.
+#[test]
+fn an_old_window_is_asked_too_while_nonlinear_starts_again() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let away = mac.dir.path().join("away");
+    fs::rename(mac.data(), &away).unwrap();
+    app.notices(&page);
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    fs::rename(&away, mac.data()).unwrap();
+    // Something in the old window isn't saved, and its server is gone.
+    answers(&app, &page, "needs_you");
+    // The next start takes a while.
+    app.send(json!({ "do": "slow_disk", "ms": 8000 }));
+    app.click(&problem, "Try again");
+    assert_eq!(app.asked("the_disk"), 8000);
+    app.red(&page);
+    until("the page to be asked, or its window to be gone", || {
+        (app.windows().get(&page).is_none() || hows(&app, &page) == "begin").then_some(())
+    });
+    thread::sleep(A_MOMENT);
+    assert!(
+        app.windows().get(&page).is_some(),
+        "the old window was thrown away without its page being asked"
+    );
+    assert_eq!(hows(&app, &page), "begin");
+    app.send(json!({ "do": "slow_disk", "ms": 0 }));
+}
+
 #[test]
 fn going_back_asks_every_window_before_preparing_and_again_before_stopping() {
     let (mac, backup) = with_a_backup();

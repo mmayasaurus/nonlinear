@@ -1087,16 +1087,17 @@ impl Nonlinear {
     /// The red button and ⌘W hide what belongs to the app, and close every other window. A
     /// window with our page is asked first, and it only goes when nothing in it is unsaved.
     fn close_requested(self: &Arc<Self>, label: &str, api: &CloseRequestApi) {
-        let first = {
+        let hides = {
             let life = self.life();
             let number = life.number;
             match life.now {
-                Now::Running(_) => format!("{PAGE}{number}"),
-                Now::Stopped(_) => format!("{PROBLEM}{number}"),
-                Now::NotYet | Now::Starting { .. } => return,
+                Now::Running(_) => label == format!("{PAGE}{number}"),
+                Now::Stopped(_) => label == format!("{PROBLEM}{number}"),
+                // No window belongs to the app now. But one of the server before can still be
+                // there, and have something in it that is nowhere else.
+                Now::NotYet | Now::Starting { .. } => false,
             }
         };
-        let hides = label == first;
         if !hides && !is_page(label) {
             return;
         }
