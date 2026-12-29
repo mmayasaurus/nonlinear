@@ -253,11 +253,17 @@ pub struct GoingBack {
     data: PathBuf,
     ending: String,
     /// Until this is gone, the store that it came from takes no changes.
-    _no_changes: NoChanges,
+    no_changes: NoChanges,
     github: Arc<Mutex<Option<crate::pulls::GitHubTime>>>,
 }
 
 impl GoingBack {
+    /// The Mac may still call this off after the server has answered.
+    /// Wake anything waiting on this store only once it can save again.
+    pub fn when_changes_resume(&mut self, resume: impl FnOnce() + Send + Sync + 'static) {
+        self.no_changes.resume = Some(Box::new(resume));
+    }
+
     /// Takes away what was prepared, because nothing comes of it. The data folder is as it
     /// was, and changes go on.
     pub fn give_up(self) {
@@ -551,7 +557,7 @@ impl Store {
             copy,
             data: self.dir().to_owned(),
             ending,
-            _no_changes: no_changes,
+            no_changes,
             github: Arc::clone(&self.github_time),
         })
     }
@@ -658,7 +664,7 @@ impl Store {
             && let Ok(choice) = self.second_choice()
             && choice.folder.as_ref() == Some(&second.own)
         {
-            opened.note_second_copy(&choice, at, false, &[])?;
+            opened.note_second_copy(&choice, at, false, None)?;
         }
         opened.start_worked()?;
         opened.fold_in_the_log()?;
@@ -687,9 +693,10 @@ impl Store {
         // has, and the next start tries again.
         let is_named = matches!(finished, Some((_, true)));
         let mut went = finished.map(|(went, _)| went);
-        let left = self.left_by_going_back();
+        let left = self.left_by_going_back_checked();
         let unheard: Vec<_> = left
             .iter()
+            .flatten()
             .filter_map(|copy| {
                 let note = own_note(&copy.folder)?;
                 (!note.heard).then_some((&copy.folder, note))
@@ -741,7 +748,7 @@ impl Store {
             }
             if !unheard.is_empty() {
                 raise(tx, &NOT_GONE_BACK, &NOT_GONE_BACK.text())
-            } else if left.is_empty() {
+            } else if left.as_ref().is_some_and(Vec::is_empty) {
                 no_longer_applies(tx, &NOT_GONE_BACK)
             } else {
                 Ok(())
@@ -831,20 +838,19 @@ impl Store {
         }
     }
 
-    /// The copies that going back had prepared for this data folder when it was cut off,
-    /// before anything was changed. Each can be taken away.
-    pub fn left_by_going_back(&self) -> Vec<Leftover> {
+    /// Like `left_by_going_back`, but returns `None` when going back is under way or the folder
+    /// above the data folder can't be read, so callers don't mistake an error for "nothing left".
+    fn left_by_going_back_checked(&self) -> Option<Vec<Leftover>> {
         // What is beside the data folder at this moment is being made, or about to be used.
         if self.is_going_back() {
-            return Vec::new();
+            return None;
         }
-        let Some(above) = self.dir().parent() else {
-            return Vec::new();
-        };
+        let above = self.dir().parent()?;
+        let entries = fs::read_dir(above).ok()?;
         // The folder from before, if it still has the name from the moment of the change.
         let from_before = note_in(self.dir()).map(|note| note.ending);
-        let entries = fs::read_dir(above).into_iter().flatten().flatten();
         let mut found: Vec<Leftover> = entries
+            .flatten()
             .filter_map(|entry| {
                 let folder = entry.path();
                 let note = own_note(&folder)?;
@@ -859,7 +865,13 @@ impl Store {
             })
             .collect();
         found.sort_by(|one, other| one.folder.cmp(&other.folder));
-        found
+        Some(found)
+    }
+
+    /// The copies that going back had prepared for this data folder when it was cut off,
+    /// before anything was changed. Each can be taken away.
+    pub fn left_by_going_back(&self) -> Vec<Leftover> {
+        self.left_by_going_back_checked().unwrap_or_default()
     }
 
     /// Takes away what going back had prepared when it was cut off, and closes the notice
@@ -867,8 +879,16 @@ impl Store {
     pub fn take_away_what_going_back_left(&self) -> Result<Vec<PathBuf>, CoreError> {
         self.takes_changes()?;
         self.sweep();
+        let Some(all_left) = self.left_by_going_back_checked() else {
+            let above = self.dir().parent().unwrap_or(self.dir());
+            return Err(CoreError::Internal(about_path(
+                "The folder beside Nonlinear's data folder couldn't be read, so nothing was taken \
+                 away. Check your permissions on it, then try again.",
+                above,
+            )));
+        };
         let mut stay = Vec::new();
-        for left in self.left_by_going_back() {
+        for left in all_left {
             if !take_away_leftover(&left.folder)? {
                 stay.push(left.folder);
             }
@@ -1324,8 +1344,7 @@ const MISSING_BEFORE: &str = "The folder with everything from before isn't where
 
 fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
     let accounts = if note.check_accounts {
-        " The backup brought back the list of AI accounts and who uses them. It didn't bring back \
-         sign-ins or account folders. Check each agent's account before starting a program."
+        put_back::ACCOUNTS_NOTICE
     } else {
         ""
     };
@@ -1485,6 +1504,8 @@ pub struct NotInIt {
     pub issues: u32,
     /// Comments that were written since and aren't in the trash now, on such issues.
     pub comments: u32,
+    /// Messages the owner sent in chats that aren't in the trash now.
+    pub chat_messages: u32,
     /// Everything else in the history.
     pub others: u32,
 }
@@ -1534,16 +1555,23 @@ impl Store {
                               JOIN teams t ON t.id = i.team_id
                             WHERE c.id = events.after ->> '$.comment' AND c.trashed_at IS NULL
                               AND i.trashed_at IS NULL AND t.trashed_at IS NULL)),
+                        count(*) FILTER (WHERE kind = 'chat.say' AND EXISTS(
+                            SELECT 1 FROM chats c WHERE c.id = events.after ->> '$.chat'
+                              AND c.trashed_at IS NULL AND c.emptied_at IS NULL)),
                         count(*)
                  FROM events WHERE id > ?1 AND actor <> 'system'",
                 [after],
                 |row| {
-                    let (issues, comments, all): (u32, u32, u32) =
-                        (row.get(0)?, row.get(1)?, row.get(2)?);
+                    let (issues, comments, chat_messages, all): (u32, u32, u32, u32) =
+                        (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
                     Ok(NotInIt {
                         issues,
                         comments,
-                        others: all.saturating_sub(issues).saturating_sub(comments),
+                        chat_messages,
+                        others: all
+                            .saturating_sub(issues)
+                            .saturating_sub(comments)
+                            .saturating_sub(chat_messages),
                     })
                 },
             )?;

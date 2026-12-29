@@ -8,7 +8,8 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
 use nonlinear_wire::{
-    BackedUp, Call, Newest, Op, OwnerOp, Place, Report, SettingsOf, WindowOp, is_readable_line,
+    BackedUp, Call, NameCounts, Newest, Op, OwnerOp, Place, Report, SettingsOf, WindowOp,
+    is_readable_line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -65,6 +66,7 @@ impl Needs {
 /// one doesn't compile until somebody has decided this for it.
 fn rule(op: &Op) -> (&'static str, Needs) {
     use Needs::{Looks, Owner, Sets, Shift, Shows, Stores, Works};
+    use nonlinear_wire::ChatOp;
     match op {
         Op::Whoami => ("whoami", Looks),
         Op::LeftOut { .. } => ("left_out", Looks),
@@ -82,6 +84,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::AskList => ("ask list", Looks),
         Op::WhoseRun => ("whose run", Looks),
         Op::Retired { .. } => ("retired", Looks),
+        // For whoever asks it only says something. The question is Nonlinear's own.
+        Op::NameInFolder { .. } => ("name in folder", Looks),
         Op::SignOn { .. } => ("sign on", Shift),
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
@@ -126,10 +130,31 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::CallOwner { .. }) => ("call owner", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
+        Op::Window(WindowOp::Chats(chat)) => match chat {
+            ChatOp::Models => ("chat models", Shows),
+            ChatOp::Open { .. } => ("open chat", Shows),
+            ChatOp::List(_) => ("list chats", Shows),
+            ChatOp::WhoWorks => ("chat programs", Shows),
+            ChatOp::New { .. } => ("new chat", Sets),
+            ChatOp::Say { .. } => ("send message", Sets),
+            ChatOp::GoOn { .. } => ("go on", Sets),
+            ChatOp::AskAgain { .. } => ("ask again", Sets),
+            ChatOp::Stop { .. } => ("stop chat", Sets),
+            ChatOp::Rename { .. } => ("rename chat", Sets),
+            ChatOp::Model { .. } => ("choose model", Sets),
+            ChatOp::Tune { .. } => ("tune chat", Sets),
+            ChatOp::Usual { .. } => ("usual tuning", Sets),
+        },
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
+        Op::Window(WindowOp::HasEvent(_)) => ("has event", Shows),
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
+        // ---- What the screens read beside the rows ----
+        Op::Window(WindowOp::Brain { .. }) => ("brain", Shows),
+        Op::Window(WindowOp::Alike { .. }) => ("alike", Shows),
+        Op::Window(WindowOp::TimeSpent { .. }) => ("time spent", Shows),
+        Op::Window(WindowOp::AsText { .. }) => ("as text", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
@@ -146,6 +171,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::RenameAccount { .. }) => ("rename account", Stores),
         Op::Window(WindowOp::RemoveAccount { .. }) => ("remove account", Sets),
         Op::Window(WindowOp::MoveCrew { .. }) => ("move crew", Stores),
+        Op::Window(WindowOp::NameFolders) => ("name folders", Shows),
+        Op::Window(WindowOp::AskAboutFolders { .. }) => ("ask about folders", Stores),
+        Op::Window(WindowOp::AnswerNameFolder { .. }) => ("answer name folder", Stores),
         Op::Window(WindowOp::Hooks) => ("hooks", Shows),
         Op::Window(WindowOp::HookChange { .. }) => ("hook change", Shows),
         Op::Window(WindowOp::ChangeHooks { .. }) => ("change hooks", Sets),
@@ -569,8 +597,12 @@ impl Asked<'_> {
             // Signing on finds its session itself, and may take one over. What is
             // said about a run may be about none that is known, and then it is no
             // sign of life for the one that is here. Which account an agent runs on is asked
-            // before its program is there, and is about no session at all.
-            (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_) | Op::RunsOn), _) => Ok(None),
+            // before its program is there, and is about no session at all. Nor is whether a name
+            // counts, before anybody has it.
+            (_, None)
+            | (Ok(Op::SignOn { .. } | Op::Run(_) | Op::RunsOn | Op::NameInFolder { .. }), _) => {
+                Ok(None)
+            }
             // Check that another run isn't answering for this one. The command or hook
             // that printed the notice already counted. Its receipt says nothing more.
             (Ok(Op::Told { .. }), Some(who)) => Ok(store.session_to_look(who.crew, &who.spot)?),
@@ -648,6 +680,22 @@ impl Asked<'_> {
             Op::Whoami => value(store.whoami(ctx)),
             Op::LeftOut { name } => value(store.left_out_by_going_back(&name)),
             Op::Retired { name, crew } => value(store.retired_name(&name, crew)),
+            // Nothing can be saved in a backup that is only looked into, so nobody is asked.
+            Op::NameInFolder { .. } if self.app.is_only_looked_at() => {
+                value(Ok(NameCounts::NotNow))
+            }
+            Op::NameInFolder {
+                name,
+                folder,
+                repo,
+                repo_unknown,
+            } => value(store.name_in_folder(
+                &name,
+                &folder,
+                repo.as_deref(),
+                repo_unknown,
+                self.place,
+            )),
             Op::SignOn {
                 hooked,
                 wrapped,
@@ -695,7 +743,7 @@ impl Asked<'_> {
                 *newest = at;
                 value(Ok(view))
             }
-            Op::View { id } => value(store.view_issue(&id)),
+            Op::View { id } => value(store.view_issue_for(ctx, &id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),
@@ -711,7 +759,12 @@ impl Asked<'_> {
                 name,
                 sha,
                 from,
-            } => value(store.attach_from(ctx, &issue, &name, &sha, from.as_deref())),
+            } => {
+                if self.caller != Caller::Window {
+                    store.outside_chats(&sha, Some(ctx.actor))?;
+                }
+                value(store.attach_from(ctx, &issue, &name, &sha, from.as_deref()))
+            }
             Op::Prove {
                 id,
                 line,
@@ -734,7 +787,14 @@ impl Asked<'_> {
                 issue,
                 anyway,
                 blocked_by,
-            } => value(store.file_issue(ctx, issue, anyway, &blocked_by)),
+            } => {
+                if self.caller != Caller::Window {
+                    for file in &issue.files {
+                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                    }
+                }
+                value(store.file_issue(ctx, issue, anyway, &blocked_by))
+            }
             Op::Edit(edits) => value(self.app.keys.edit(store, ctx, &edits)),
             Op::EditIssue {
                 id,
@@ -838,16 +898,36 @@ impl Asked<'_> {
                 value(store.mark_done(ctx, &id, &text, had.as_ref()))
             }
             OwnerOp::Undo { event, anyway } => {
-                value(keys.undo(store, ctx, event, anyway.as_deref()))
+                let undone = keys.undo(store, ctx, event, anyway.as_deref())?;
+                self.app.talks.after_undo(self.app);
+                value(Ok(undone))
             }
-            OwnerOp::Trash(these) => value(keys.trash(store, ctx, &these)),
+            OwnerOp::Trash(these) => {
+                let events = keys.trash(store, ctx, &these)?;
+                for one in these {
+                    if one.kind == nonlinear_wire::TrashKind::Chat
+                        && let Ok(id) = one.id.parse()
+                    {
+                        self.app.talks.trashed(self.app, id);
+                    }
+                }
+                value(Ok(events))
+            }
             OwnerOp::PutBack(these) => value(keys.put_back(store, ctx, &these)),
-            OwnerOp::EmptyTrash(these) => {
+            OwnerOp::EmptyTrash(asked) => {
+                let check = store.before_pause();
                 let copies = Copies::of_what_is_attached(store)?;
-                let mut emptied = store.empty_trash(ctx, &these)?;
+                if let Err(why) = check()
+                    && !store.has_answered(ctx)?
+                {
+                    return Err(why.into());
+                }
+                let mut emptied = store
+                    .empty_trash_with(ctx, &asked, || self.app.talks.clear_folders(self.app))?;
                 // It is done, whatever comes of these. What stays goes when the server stops.
                 match self.app.copies.take_away_removed(store, &copies) {
                     Ok(changed) => emptied.changed_copies = changed,
+                    Err(CoreError::GoingBack | CoreError::Stopping) => {}
                     Err(error) => {
                         let why = without_folder(store, &error.to_string());
                         let log = &self.app.settings.log;
@@ -863,8 +943,18 @@ impl Asked<'_> {
                 issue,
                 anyway,
                 blocked_by,
-            } => value(store.file(ctx, issue, anyway, &blocked_by)),
-            OwnerOp::CallOwner { name } => value(store.call_owner(ctx, name.as_deref())),
+            } => {
+                if self.caller != Caller::Window {
+                    for file in &issue.files {
+                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                    }
+                }
+                value(store.file(ctx, issue, anyway, &blocked_by))
+            }
+            OwnerOp::CallOwner { name, from } => {
+                let from = from.as_ref().map(Option::as_deref);
+                value(store.call_owner(ctx, name.as_deref(), from))
+            }
             OwnerOp::SetSecondBackupFolder { folder } => {
                 value(store.set_second_backup_folder(ctx, folder.as_deref()))
             }

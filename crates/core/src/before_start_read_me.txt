@@ -83,13 +83,19 @@ what you lost, leave everything as it is.
    If you find neither, restart the Mac. Look for both again a few minutes
    later: if Nonlinear has come back by itself, quit it as above before you go
    on.
+   If Nonlinear says work may be missing, check the last messages in your
+   chats too.
    If the last words of a chat couldn't be saved, these copies won't have them
    either.
+   Close any other program that has the database open, even if the file has
+   since been replaced.
 2. If you need a folder from here, copy all of before-start to another place and
    take it from there. In here, each start can take the oldest one away.
 3. Make a new folder outside the data folder. Move nonlinear.db,
    nonlinear.db-wal and nonlinear.db-shm out of the data folder into it, as far
-   as they are there.
+   as they are there. Leave the folder "chats" where it is. A new chat never
+   takes a folder it finds there. A fresh backup leaves chat folders alone,
+   even if the trash was being emptied.
 4. Copy what belongs together into the data folder. The names have to be
    nonlinear.db and nonlinear.db-wal.
 5. Start Nonlinear. It may say that the newest work may be missing. Look whether

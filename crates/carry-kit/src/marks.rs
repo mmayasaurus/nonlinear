@@ -11,6 +11,7 @@ use nonlinear_wire::carry::{
     Way, WhyNot,
 };
 
+use crate::boxes::Waited;
 use crate::limits::{FILL_MOST, of_size};
 use crate::{Kit, Opened, Seen, Stop, as_it_is, frame, not_looked_at, same, wrong};
 
@@ -333,7 +334,6 @@ pub(crate) fn everybody_who_waits_hears_of_a_frame(kit: &Kit) -> Seen {
     kit.carrier.place(&kit.home, &one.name, &both)?;
     let step = one.step(1, 1)?;
     thread::scope(|scope| {
-        let started = Instant::now();
         let wait = 25;
         let waiting = [&one.key, &next, &one.key].map(|key| {
             scope.spawn(move || {
@@ -341,26 +341,35 @@ pub(crate) fn everybody_who_waits_hears_of_a_frame(kit: &Kit) -> Seen {
                     looking: false,
                     wait,
                 };
+                let started = Instant::now();
                 let got = kit.carrier.after(key, &one.name, Mark::default(), &how);
-                (got, Instant::now())
+                (got, started, Instant::now())
             })
         });
         // Nothing says from outside that they wait. If they are late, they get it at once.
         thread::sleep(Duration::from_millis(700));
         kit.send(vec![step.clone()])?;
         let sent = Instant::now();
+        let mut waited = Waited::default();
+        let mut missed = false;
         for one in waiting {
-            let (got, ended) = one
+            let (got, started, ended) = one
                 .join()
                 .map_err(|_| Stop::Wrong("The kit itself broke off.".into()))?;
             let frames = got?.frames;
-            if frames.is_empty() && sent.duration_since(started) >= Duration::from_secs(wait) {
-                return not_looked_at("the send took so long that the wait may have ended first");
+            if frames.is_empty()
+                && sent.min(ended).duration_since(started) >= Duration::from_secs(wait)
+            {
+                missed = true;
+                continue;
             }
             same("what each of three got", &frames, &vec![step.clone()])?;
-            if ended.duration_since(sent) > Duration::from_secs(15) {
-                return wrong("one of three that waited wasn't told of the frame");
-            }
+            waited.after_change = waited.after_change.max(ended.duration_since(sent));
+            waited.full |= ended.duration_since(started) >= Duration::from_secs(wait);
+        }
+        waited.check(15, "one of three that waited wasn't told of the frame")?;
+        if missed {
+            return not_looked_at("the send took so long that the wait may have ended first");
         }
         Ok(())
     })
@@ -381,11 +390,9 @@ pub(crate) fn half_a_frame_is_never_kept(kit: &Kit) -> Seen {
     let mail = of_size(&head, size)?;
     let cut = (size + frame(&head, 0)?.len()) / 2;
     let failed = |error: std::io::Error| Stop::Wrong(format!("half a put failed: {error}"));
-    let at = if web.host.contains(':') {
-        web.host.to_owned()
-    } else {
-        format!("{}:80", web.host)
-    };
+    let at = web
+        .target()
+        .ok_or_else(|| Stop::Wrong("half a put failed: bad address".into()))?;
     let mut stream = TcpStream::connect(at).map_err(failed)?;
     let request = format!(
         "POST /v1/place/{} HTTP/1.1\r\nhost: {}\r\nauthorization: Bearer {}\r\ncontent-type: application/octet-stream\r\ncontent-length: {}\r\n\r\n",

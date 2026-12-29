@@ -393,7 +393,7 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     change_each(b, &What::Comment(comment), vec![body], says);
 
     // What the agents call the owner.
-    let call = || drop(b.store.call_owner(&owner(), Some("Skipper")).unwrap());
+    let call = || drop(b.store.call_owner(&owner(), Some("Skipper"), None).unwrap());
     says(&call, &[("owner", "owner.name", "", "Skipper")]);
     // Two labels become one, and are two again.
     let label = |name: &str| {

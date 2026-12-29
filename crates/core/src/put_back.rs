@@ -13,20 +13,30 @@
 //! out of Time Machine.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
 
+use nonlinear_wire::{CREW_FILE, CREW_HIGHEST, CREW_NUMBER};
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::backup_files::{Lacking, ReadParts};
+use crate::backup_keep::BACKUPS;
+use crate::backup_make::{DATABASE, open_as_it_is};
 use crate::backup_notices::{About, raise};
+use crate::before_start::COPIES;
 use crate::claims::{self, end_all_after_going_back};
 use crate::cut_off::from_when;
 use crate::left_out::{AsItIs, Untold, carry_over};
+use crate::remains::BEFORE_UPGRADE;
 use crate::store::{Call, newest_event, word_in};
 use crate::trash::table;
 use crate::{Actor, CoreError, Ms, TrashKind, Tx, chat_says, crew};
 
-/// Where such a database says so until the owner was told. The value is the time of the last
-/// thing in it.
+/// Where such a database says so until the owner was told. Holds a JSON `Pending` snapshot of
+/// what belonged to the backup's day (or, from an earlier build, just the timestamp string).
 const SETTING: &str = "put_back";
 
 /// Where the copy of a backup keeps from which number on a team goes on that it doesn't have,
@@ -39,31 +49,100 @@ const PUT_BACK: About = About {
     quiet: None,
 };
 
+/// Shared with `go_back.rs` so both restore notices say the same about AI accounts.
+pub(crate) const ACCOUNTS_NOTICE: &str = " The backup brought back the list of AI accounts and who \
+    uses them. It didn't bring back sign-ins or account folders. Check each agent's account before \
+    starting a program.";
+
 /// Numbers from here on aren't carried over. Nobody ever gives out so many, so the database
 /// that has them is damaged, and after such a number there may be none left.
 const TOO_HIGH: i64 = 1 << 52;
 
+/// What belonged to the backup's day when it was first opened, so a delayed settle ends only
+/// the backup's work and leaves anything taken on after the start alone.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct Pending {
+    last: Option<Ms>,
+    #[serde(default)]
+    event: Option<i64>,
+    #[serde(default)]
+    claim: Option<i64>,
+    #[serde(default)]
+    sessions: Option<Vec<String>>,
+    #[serde(default)]
+    chat_said: Option<i64>,
+    #[serde(default)]
+    left_folders: bool,
+}
+
+impl Pending {
+    fn from_setting(raw: &str) -> Pending {
+        if let Ok(pending) = serde_json::from_str::<Pending>(raw) {
+            return pending;
+        }
+        Pending {
+            last: raw.parse::<Ms>().ok(),
+            ..Pending::default()
+        }
+    }
+}
+
+fn read_pending(conn: &Connection) -> rusqlite::Result<Option<Pending>> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [SETTING],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(raw.as_deref().map(Pending::from_setting))
+}
+
 // ---- Opened for the first time ----
 
 /// Notes in a database that is being opened that it was put back, if it was, and that no key
-/// from before opens anything any more: the server makes new ones. For before the database gets
-/// a log of its own, because nothing shows it after that.
-pub(crate) fn note(conn: &mut Connection, now: Ms) -> rusqlite::Result<()> {
+/// from before opens anything any more: the server makes new ones. Also clears backup-only
+/// handles (`companion_heard`, chat `their_id`, pending second-copy marker, removed account
+/// folders) and advances crew and chat numbers above those in other copies.
+pub(crate) fn note(
+    conn: &mut Connection,
+    dir: &Path,
+    now: Ms,
+    chats: &std::sync::OnceLock<i64>,
+    found: &mut crate::Found,
+) -> Result<(), CoreError> {
     let journal: String = conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
     if journal.eq_ignore_ascii_case("wal") {
+        let tx = conn.transaction()?;
+        crate::emptying::leave_chat_folders_alone(&tx, Some(dir), found)?;
+        tx.commit()?;
         return Ok(());
     }
     // A start that was cut off can have made the tables and no more.
-    let last = "SELECT at FROM events ORDER BY id DESC LIMIT 1";
-    let last: Option<Ms> = conn.query_row(last, [], |row| row.get(0)).optional()?;
-    let Some(last) = last else {
+    let last: Option<(i64, Ms)> = conn
+        .query_row(
+            "SELECT id, at FROM events ORDER BY id DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((last_event, last_at)) = last else {
         return Ok(());
     };
+    let max_claim: i64 = conn.query_row("SELECT coalesce(max(id), 0) FROM claims", [], |row| {
+        row.get(0)
+    })?;
+    let open_sessions: Vec<String> = conn
+        .prepare("SELECT id FROM sessions WHERE ended_at IS NULL ORDER BY id")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let max_chat_said: i64 =
+        conn.query_row("SELECT coalesce(max(id), 0) FROM chat_said", [], |row| {
+            row.get(0)
+        })?;
+    let (crew, chats) = highest_known(dir, chats, true);
+
     let tx = conn.transaction()?;
-    tx.execute(
-        "INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)",
-        params![SETTING, last.to_string()],
-    )?;
     tx.execute(
         "UPDATE crew_keys SET revoked_at = ?1 WHERE revoked_at IS NULL",
         [now],
@@ -74,18 +153,209 @@ pub(crate) fn note(conn: &mut Connection, now: Ms) -> rusqlite::Result<()> {
         "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
         [],
     )?;
-    tx.commit()
+    // The program's conversation can go further than the backup. Clear `their_id` before any
+    // post-start chat can set a new one.
+    tx.execute(
+        "UPDATE chats SET their_id = NULL WHERE their_id IS NOT NULL",
+        [],
+    )?;
+    // A pending second copy from the backup's day is not under way after this restore.
+    Lacking::clear_pending(&tx)?;
+    ReadParts::forget(&tx)?;
+    // Leave backup's removed account folders alone immediately so `removed::once_more` can't
+    // touch them even if `settle` fails at start.
+    let left_folders = crate::accounts::leave_folders_alone(&tx)?;
+    crate::emptying::leave_chat_folders_alone(&tx, None, found)?;
+    for (table, last) in [("crew", crew), ("chats", chats)] {
+        if last > 0 {
+            raise_number(&tx, table, last)?;
+        }
+    }
+    let pending = Pending {
+        last: Some(last_at),
+        event: Some(last_event),
+        claim: Some(max_claim),
+        sessions: Some(open_sessions),
+        chat_said: Some(max_chat_said),
+        left_folders,
+    };
+    tx.execute(
+        "INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)",
+        params![SETTING, serde_json::to_string(&pending)?],
+    )?;
+    tx.commit()?;
+    Ok(())
 }
 
-/// Whether this database was opened fresh from a backup and hasn't been settled yet.
-/// While this holds, housekeeping must not end claims as "quiet": they belong to the
-/// backup's day and are ended by the restore, with its note.
-pub(crate) fn is_pending(conn: &Connection) -> rusqlite::Result<bool> {
-    conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM settings WHERE key = ?1)",
-        [SETTING],
-        |row| row.get(0),
-    )
+/// Another copy can know a number even after a chat folder or a key has gone.
+/// Only a restore needs crew numbers. Read them on the same visit to each copy.
+pub(crate) fn highest_known(
+    dir: &Path,
+    cache: &std::sync::OnceLock<i64>,
+    with_crew: bool,
+) -> (i64, i64) {
+    if !with_crew && let Some(&known) = cache.get() {
+        return (0, known);
+    }
+    let (mut crew, mut chats) = (0, 0);
+    let mut complete = true;
+    let set_aside = format!("{CREW_FILE}.set-aside");
+    for place in ["", BACKUPS, COPIES] {
+        let top = dir.join(place);
+        match fs::symlink_metadata(&top) {
+            Err(why) if why.kind() == ErrorKind::NotFound => continue,
+            Ok(meta) if meta.is_dir() => {}
+            _ => {
+                complete = false;
+                continue;
+            }
+        }
+        let Ok(entries) = fs::read_dir(&top) else {
+            complete = false;
+            continue;
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                complete = false;
+                continue;
+            };
+            let name = entry.file_name();
+            let name = name.to_str().unwrap_or_default();
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                complete = false;
+                continue;
+            };
+            let db = if place.is_empty() {
+                if !kind.is_file() {
+                    continue;
+                }
+                if with_crew
+                    && (name == CREW_FILE || name.starts_with(&set_aside))
+                    && let Ok(text) = fs::read_to_string(&path)
+                    && let Ok(keys) = serde_json::from_str::<BTreeMap<String, String>>(&text)
+                {
+                    for (k, v) in keys {
+                        let number = if k == CREW_HIGHEST {
+                            Some(v.as_str())
+                        } else {
+                            k.strip_prefix(CREW_NUMBER)
+                        };
+                        if let Some(id) = number.and_then(|n| n.parse::<i64>().ok())
+                            && (1..TOO_HIGH).contains(&id)
+                        {
+                            crew = crew.max(id);
+                        }
+                    }
+                }
+                if !name.starts_with(BEFORE_UPGRADE) || !name.ends_with(".db") {
+                    continue;
+                }
+                path
+            } else {
+                if !kind.is_dir()
+                    || place == BACKUPS && crate::backup_keep::read_name(name).is_none()
+                    || place == COPIES && crate::before_start::is_unfinished(name)
+                {
+                    continue;
+                }
+                let db = path.join(DATABASE);
+                match fs::symlink_metadata(&db) {
+                    Ok(meta) if meta.is_file() => db,
+                    Err(why) if why.kind() == ErrorKind::NotFound => continue,
+                    _ => {
+                        complete = false;
+                        continue;
+                    }
+                }
+            };
+            let read = |conn: &Connection| {
+                let crew = if with_crew {
+                    highest_in_db(conn, "crew")
+                } else {
+                    Ok(0)
+                };
+                (crew, highest_in_db(conn, "chats"))
+            };
+            let mut numbers = None;
+            if place == COPIES {
+                let log = db.with_file_name("nonlinear.db-wal");
+                match fs::symlink_metadata(&log) {
+                    Ok(m) if m.is_file() && m.len() > 0 => {
+                        numbers =
+                            crate::backup_needs::Reader::through_a_copy(&top, &db, &log, |conn| {
+                                Ok(read(conn))
+                            })
+                            .ok();
+                        complete &= numbers.is_some();
+                    }
+                    Ok(m) if m.is_file() => {}
+                    Err(why) if why.kind() == ErrorKind::NotFound => {}
+                    _ => complete = false,
+                }
+            }
+            let Some((last_crew, last_chat)) =
+                numbers.or_else(|| open_as_it_is(&db).ok().map(|conn| read(&conn)))
+            else {
+                complete = false;
+                continue;
+            };
+            complete &= last_crew.is_ok() && last_chat.is_ok();
+            crew = crew.max(last_crew.unwrap_or_default());
+            chats = chats.max(last_chat.unwrap_or_default());
+        }
+    }
+    if complete {
+        let _ = cache.set(chats);
+    }
+    (crew, chats)
+}
+
+fn highest_in_db(conn: &Connection, table: &str) -> rusqlite::Result<i64> {
+    let row_max: i64 = conn.query_row(
+        &format!("SELECT coalesce(max(id), 0) FROM {table}"),
+        [],
+        |r| r.get(0),
+    )?;
+    let seq_max: Option<i64> = conn
+        .query_row(
+            "SELECT seq FROM sqlite_sequence WHERE name = ?1",
+            [table],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok([row_max, seq_max.unwrap_or_default()]
+        .into_iter()
+        .filter(|n| (1..TOO_HIGH).contains(n))
+        .max()
+        .unwrap_or_default())
+}
+
+fn raise_number(conn: &Connection, table: &str, last: i64) -> rusqlite::Result<()> {
+    let raised = conn.execute(
+        "UPDATE sqlite_sequence SET seq = max(seq, ?2) WHERE name = ?1",
+        params![table, last],
+    )?;
+    // SQLite makes the row only with the first number that a table gives out
+    // (sqlite.org: autoinc.html).
+    if raised == 0 {
+        conn.execute(
+            "INSERT INTO sqlite_sequence(name, seq)
+             SELECT name, ?2 FROM sqlite_schema
+             WHERE type = 'table' AND name = ?1
+               AND instr(upper(sql), 'AUTOINCREMENT') > 0",
+            params![table, last],
+        )?;
+    }
+    Ok(())
+}
+
+/// If this database was opened fresh from a backup and hasn't been settled yet, returns the
+/// upper bound on claim IDs that belong to the backup's day (so housekeeping doesn't end them
+/// as "quiet", while post-start claims still expire normally). `Some(None)` means a legacy
+/// pending marker without a bound.
+pub(crate) fn skip_claims_through(conn: &Connection) -> rusqlite::Result<Option<Option<i64>>> {
+    Ok(read_pending(conn)?.map(|pending| pending.claim))
 }
 
 /// The database that Nonlinear itself goes back to isn't told of like one that was put back by
@@ -109,8 +379,8 @@ pub(crate) enum Way<'a> {
         safe_word: Option<String>,
     },
     /// A backup put into the data folder by hand (or via `restore_into`), settled at its
-    /// first start. `last` is the timestamp stored in `settings['put_back']`.
-    ByHand { last: String },
+    /// first start (or on a later round if start couldn't settle it).
+    ByHand { pending: Pending },
 }
 
 /// What `leave_that_day` ended and found, for `go_back`'s note.
@@ -130,10 +400,10 @@ pub(crate) struct Settled {
 ///   first, then `claims::catch_up` (without `end_quiet`), then all day-specific cleanups
 ///   under `op = "go_back"`, and finally clearing `settings['put_back']`.
 /// - In `ByHand` (called via `after_going_back` inside `Store::write`): `housekeeping` has
-///   already run `claims::catch_up` (skipping `end_quiet` while `settings['put_back']` is
-///   present), then all day-specific cleanups run under `op = "after_going_back"`, the
-///   owner's notice is raised, GitHub's restore mark is set, and finally `settings['put_back']`
-///   is cleared.
+///   already run `claims::catch_up` (skipping `end_quiet` for backup claims while
+///   `settings['put_back']` is present), then backup-only cleanups run under
+///   `op = "after_going_back"`, the owner's notice is raised, a `"note"` line is written into
+///   the history, GitHub's restore mark is set, and finally `settings['put_back']` is cleared.
 pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
     let mut settled = Settled::default();
     let (claim_note, step_call) = match &way {
@@ -157,19 +427,18 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
             };
             (note, Some(call))
         }
-        Way::ByHand { last } => {
+        Way::ByHand { pending } => {
             // Only the time would be missing, and that is no reason not to tell.
-            let when = match last.parse() {
-                Ok(at) => from_when(at, tx.now),
-                Err(_) => "an unknown time".into(),
-            };
+            let when = pending
+                .last
+                .map_or_else(|| "an unknown time".into(), |at| from_when(at, tx.now));
             let note = format!(
                 "Nonlinear's database was put back from a backup, in which this claim was still \
                  open. The last thing in it is from {when}. What was done on the issue after \
                  that isn't here any more. Look at what is there before you go on."
             );
             // `ByHand` already runs inside `after_going_back`'s `Store::write` transaction,
-            // which ran `catch_up` (skipping `end_quiet`) and set `tx.call`.
+            // which ran `catch_up` (skipping `end_quiet` for backup claims) and set `tx.call`.
             (note, tx.call)
         }
     };
@@ -177,25 +446,45 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
         call: step_call,
         ..*tx
     };
-    settled.ended = end_all_after_going_back(&step_tx, &claim_note)?;
-    crew::end_everybodys(&step_tx)?;
+    let (claim_through, session_ids, after_event, chat_through, clear_global) = match &way {
+        Way::GoBack { .. } => (None, None, None, None, true),
+        Way::ByHand { pending } => (
+            pending.claim,
+            pending.sessions.as_deref(),
+            pending.event,
+            pending.chat_said,
+            pending.event.is_none(),
+        ),
+    };
+    settled.ended = end_all_after_going_back(&step_tx, &claim_note, claim_through)?;
+    crew::end_everybodys(&step_tx, session_ids, after_event)?;
     if let Way::GoBack { to, current, .. } = &way {
         // Only `GoBack` knows who held claims or was in the crew in the replaced database.
         let carried = carry_over(&step_tx, current, *to)?;
         settled.ended += carried.ended;
         settled.untold = carried.untold;
     }
-    chat_says::end_coming(&step_tx)?;
-    // The program's conversation can go further than the backup. Keep the list of copies,
-    // but never resume one of them.
-    step_tx.conn.execute(
-        "UPDATE chats SET their_id = NULL WHERE their_id IS NOT NULL",
-        [],
-    )?;
-    // A pending second copy from the backup's day is not under way after this restore.
-    Lacking::set_pending(&step_tx, None)?;
-    ReadParts::forget(&step_tx)?;
-    settled.left_folders = crate::accounts::leave_folders_alone(step_tx.conn)?;
+    chat_says::end_coming_through(&step_tx, chat_through)?;
+    if clear_global {
+        // The program's conversation can go further than the backup. Keep the list of copies,
+        // but never resume one of them. (In `ByHand` with a recorded `Pending`, `note` already
+        // cleared these before any post-start work could begin.)
+        step_tx.conn.execute(
+            "UPDATE chats SET their_id = NULL WHERE their_id IS NOT NULL",
+            [],
+        )?;
+        // A pending second copy from the backup's day is not under way after this restore.
+        Lacking::set_pending(&step_tx, None)?;
+        ReadParts::forget(step_tx.conn)?;
+    }
+    settled.left_folders = match &way {
+        Way::GoBack { .. } => {
+            let from_note = read_pending(step_tx.conn)?.is_some_and(|p| p.left_folders);
+            from_note || crate::accounts::leave_folders_alone(step_tx.conn)?
+        }
+        Way::ByHand { pending } if pending.event.is_some() => pending.left_folders,
+        Way::ByHand { .. } => crate::accounts::leave_folders_alone(step_tx.conn)?,
+    };
     match &way {
         Way::GoBack { safe_word, .. } => {
             // Only `GoBack` has the replaced database's Keychain word to carry over into a
@@ -212,21 +501,20 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
             // at exchange time (`note.github`). `-1` blocks pull moves until the first start's
             // `after_going_back` fills in both.
             step_tx.conn.execute(
-                "INSERT OR REPLACE INTO settings VALUES('pulls.restore_event', -1)",
+                "INSERT OR REPLACE INTO settings VALUES('pulls.restore_event', '-1')",
                 [],
             )?;
             step_tx
                 .conn
                 .execute("DELETE FROM settings WHERE key = 'pulls.github'", [])?;
         }
-        Way::ByHand { last } => {
+        Way::ByHand { pending } => {
             // `GoBack` raises its own notice (`WENT_BACK`) at the first start after the swap,
             // once the folder from before has its name. By hand, this start is the one that
             // tells the owner.
-            let when = match last.parse() {
-                Ok(at) => from_when(at, step_tx.now),
-                Err(_) => "an unknown time".into(),
-            };
+            let when = pending
+                .last
+                .map_or_else(|| "an unknown time".into(), |at| from_when(at, step_tx.now));
             let folders = if settled.left_folders {
                 " Nonlinear leaves the folders of removed accounts alone in \"Nonlinear \
                  Accounts\", where they may still have their sign-ins."
@@ -240,16 +528,28 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
                  was retired after that is in the crew again, and what was removed from the \
                  trash for good after that is there again. Retire or remove them again if they \
                  should go. New issues go on from the last number in the backup. So an ID in a \
-                 branch or a note from after the backup can mean another issue now.{folders}",
+                 branch or a note from after the backup can mean another issue \
+                 now.{ACCOUNTS_NOTICE}{folders}",
                 PUT_BACK.what
             );
             raise(&step_tx, &PUT_BACK, &text)?;
+            // Always record a history line of its own, even if the same notice was already open
+            // and nothing was open to end, so `Store::write` always sees a history entry.
+            step_tx.event(
+                "note",
+                None,
+                Value::Null,
+                Value::String(format!(
+                    "Nonlinear's database was put back from a backup. The last thing in it is \
+                     from {when}."
+                )),
+            )?;
             // This IS the first start after the restore, with no `.going-back` note carrying
             // GitHub's time. Setting `pulls.github = ''` blocks pre-restore merges until the
             // first dated look at GitHub records GitHub's clock (`pulls.rs`).
             step_tx.conn.execute(
                 "INSERT OR REPLACE INTO settings VALUES('pulls.restore_event', ?1)",
-                [newest_event(step_tx.conn)?],
+                [newest_event(step_tx.conn)?.to_string()],
             )?;
             step_tx.conn.execute(
                 "INSERT OR REPLACE INTO settings VALUES('pulls.github', '')",
@@ -257,8 +557,8 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
             )?;
         }
     }
-    // Cleared last in the same transaction so `housekeeping` resumes `end_quiet` only after
-    // every claim from the backup has been ended with its note.
+    // Cleared last in the same transaction so `housekeeping` resumes `end_quiet` for all claims
+    // only after every claim from the backup has been ended with its note.
     is_told_otherwise(&step_tx)?;
     Ok(settled)
 }
@@ -266,15 +566,10 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
 /// Ends what was open in a database that was put back by hand, and tells the owner. Once: all
 /// of it is one change, so a start that is cut off before does it at the next one.
 pub(crate) fn settle(tx: &Tx) -> Result<(), CoreError> {
-    let sql = "SELECT value FROM settings WHERE key = ?1";
-    let last: Option<String> = tx
-        .conn
-        .query_row(sql, [SETTING], |row| row.get(0))
-        .optional()?;
-    let Some(last) = last else {
+    let Some(pending) = read_pending(tx.conn)? else {
         return Ok(());
     };
-    leave_that_day(tx, Way::ByHand { last })?;
+    leave_that_day(tx, Way::ByHand { pending })?;
     Ok(())
 }
 
@@ -376,21 +671,7 @@ impl Replaced {
         let sound = |number: i64| (1..TOO_HIGH).contains(&number);
         let last = self.last.iter().flatten();
         for (table, last) in last.filter(|(_, last)| sound(**last)) {
-            let raised = tx.conn.execute(
-                "UPDATE sqlite_sequence SET seq = max(seq, ?2) WHERE name = ?1",
-                params![table, last],
-            )?;
-            // SQLite makes the row only with the first number that a table gives out
-            // (sqlite.org: autoinc.html).
-            if raised == 0 {
-                tx.conn.execute(
-                    "INSERT INTO sqlite_sequence(name, seq)
-                     SELECT name, ?2 FROM sqlite_schema
-                     WHERE type = 'table' AND name = ?1
-                       AND instr(upper(sql), 'AUTOINCREMENT') > 0",
-                    params![table, last],
-                )?;
-            }
+            raise_number(tx.conn, table, *last)?;
         }
         let mut missing = next_of_the_missing(tx.conn)?;
         let next = self.next.iter().flatten();

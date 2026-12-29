@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 
-use super::{CALLS, UNKNOWN, held_after, is_undone};
+use super::{
+    CALLS, CAME_ALONG, UNDONE, UNKNOWN, Verdict, Way, held_after, undone_by, why_not_in_history,
+};
 
 #[test]
 fn no_call_is_there_twice_and_each_refusal_says_something() {
@@ -23,6 +25,37 @@ fn no_call_is_there_twice_and_each_refusal_says_something() {
     }
 }
 
+/// A line that only came along with another one says where the history has a way, and not "take
+/// that one back" if that one has no Undo there either.
+#[test]
+fn what_came_along_leads_where_the_history_has_a_way() {
+    let place = "Use the newest entry for this join.";
+    let says = |not_offered, refused, event| {
+        let verdict = Verdict {
+            ways: vec![(1, Way::Joined), (2, Way::None)],
+            issues: 1,
+            undone_by: None,
+            of_the_crew: false,
+            not_offered,
+            refused,
+        };
+        (
+            why_not_in_history(Some(&verdict), event),
+            verdict.why_not(event),
+        )
+    };
+    assert_eq!(says(None, None, 1), (None, None));
+    assert_eq!(says(None, None, 2), (Some(CAME_ALONG), Some(CAME_ALONG)));
+    assert_eq!(says(Some(place), None, 1), (Some(place), None));
+    // Whoever asks for it directly still hears that it only came along.
+    assert_eq!(says(Some(place), None, 2), (Some(place), Some(CAME_ALONG)));
+    // Nothing leads anywhere once it was taken back.
+    assert_eq!(
+        says(Some(place), Some(UNDONE), 2),
+        (Some(UNDONE), Some(UNDONE))
+    );
+}
+
 /// Only a damaged database says that a step takes back itself, or a later one. Whoever opens the
 /// history gets an answer all the same, and doesn't wait for ever.
 #[test]
@@ -34,12 +67,13 @@ fn a_step_that_takes_back_itself_ends_no_look_at_the_history() {
         // Step 3 was taken back, and that again. The next one takes back itself, and the last
         // two take back each other.
         conn.execute_batch(
-            "CREATE TABLE events(step INTEGER, undoes INTEGER);
-             INSERT INTO events VALUES (3, NULL), (5, 3), (7, 5), (9, 9), (11, 13), (13, 11);",
+            "CREATE TABLE events(step INTEGER, undoes INTEGER, actor TEXT DEFAULT 'owner');
+             INSERT INTO events(step, undoes) VALUES (3, NULL), (5, 3), (7, 5), (9, 9), (11, 13), (13, 11);",
         )
         .unwrap();
         for step in [3, 5, 7, 9, 11, 13] {
-            says.send((step, is_undone(&conn, step).unwrap())).unwrap();
+            says.send((step, undone_by(&conn, step).unwrap().1.is_some()))
+                .unwrap();
         }
     });
     let mut all = Vec::new();
@@ -91,10 +125,10 @@ fn the_last_step_about_a_decision_says_whether_it_holds() {
         }
     }
     // Nobody has taken back step 6 itself.
-    assert!(!is_undone(&conn, 6).unwrap());
+    assert!(undone_by(&conn, 6).unwrap().1.is_none());
 }
 
-/// As with `is_undone`, there is an answer whatever a damaged database says.
+/// As with `undone_by`, there is an answer whatever a damaged database says.
 #[test]
 fn a_decision_that_takes_back_itself_ends_no_look_at_it() {
     let (says, said) = mpsc::channel();
@@ -111,10 +145,10 @@ fn a_decision_that_takes_back_itself_ends_no_look_at_it() {
 /// A history of steps with one event each, and which step each of them takes back.
 fn history(steps: &[(i64, Option<i64>)]) -> Connection {
     let conn = Connection::open_in_memory().unwrap();
-    conn.execute_batch("CREATE TABLE events(id INTEGER PRIMARY KEY, step INTEGER, undoes INTEGER)")
+    conn.execute_batch("CREATE TABLE events(id INTEGER PRIMARY KEY, step INTEGER, undoes INTEGER, actor TEXT DEFAULT 'owner')")
         .unwrap();
     for (step, undoes) in steps {
-        let sql = "INSERT INTO events VALUES (?1, ?1, ?2)";
+        let sql = "INSERT INTO events(id, step, undoes) VALUES (?1, ?1, ?2)";
         conn.execute(sql, (step, undoes)).unwrap();
     }
     conn

@@ -100,6 +100,14 @@ pub struct ShownInTrash {
     pub event: i64,
 }
 
+/// Files in a chat's own folder that go with it when the trash is emptied.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatFolder {
+    pub files: u32,
+    pub bytes: u64,
+}
+
 /// How many things of each kind go along with something, or have a label.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -116,6 +124,9 @@ pub struct Holds {
     pub facts: u32,
     /// Of one chat: what was said in it. For everything else it is 0.
     pub messages: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub folder: Option<ChatFolder>,
 }
 
 /// Something in the trash. What only went along with it isn't a row of its own.
@@ -154,7 +165,7 @@ pub struct TrashItem {
 pub struct Trash {
     pub items: Vec<TrashItem>,
     /// Until when the backups that are there now still have what is removed for good today,
-    /// including messages and files in chats. `null` if there is no backup. No event tells
+    /// including messages and files in chats. `null` if no backup was found. No event tells
     /// that this is another day by now. A file that another chat or attachment still uses
     /// stays. Copies a program keeps outside Nonlinear are not counted.
     ///
@@ -167,6 +178,9 @@ pub struct Trash {
     /// own. It never goes by itself, and neither do the files that it names. And while
     /// `files_may_stay_longer` says something, files stay past this day.
     pub in_backups_until: Option<Ms>,
+    /// A backup folder couldn't be read. The last day is unknown, even if another
+    /// folder gave a day for `in_backups_until`.
+    pub backup_folder_unreadable: bool,
     /// How many other copies of the database there are by now, from before a start or an
     /// upgrade. They have those words too, and nobody can say until when: they go by how many
     /// there are and not by the day. A file that one of them names stays in the backup
@@ -255,8 +269,12 @@ pub struct DecisionStays {
 pub struct Emptied {
     /// How many of the things that were chosen are gone.
     pub removed: u32,
-    /// Nothing of them is left in the database, or in the files of what was attached. If not,
-    /// see `Trash::unfinished` and `Trash::files_that_stay`.
+    /// Nothing is left in the database or among the attached files. What stays is listed
+    /// in `Trash::unfinished` and `Trash::files_that_stay`.
+    ///
+    /// When emptying chats this is also false if a chat folder stays, even from an earlier
+    /// emptying. Neither list shows these folders. Nonlinear tries again at the next start
+    /// and whenever the owner empties chats from the trash.
     ///
     /// Backups and older copies of the database still have them: see `Trash`. And some words
     /// belong to what is still there, so they stay with that:

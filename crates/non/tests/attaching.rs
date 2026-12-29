@@ -52,6 +52,19 @@ fn file(path: PathBuf, words: &str) -> PathBuf {
 }
 
 #[test]
+fn the_stored_name_in_an_attachment_reply_is_marked_when_it_came_from_outside() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue_with(serde_json::json!({"title":"One", "outside":true}));
+    file(a.folder.join("notes.txt"), "one");
+    let said = a.does(&["attach", &id, "notes.txt", "--anyway"]);
+    assert!(
+        said.contains(&nonlinear_wire::quoted_from("notes.txt", true)),
+        "{said}"
+    );
+}
+
+#[test]
 fn what_belongs_to_the_work_is_attached_without_a_question() {
     let team = Team::new();
     let a = team.agent("agent-a");

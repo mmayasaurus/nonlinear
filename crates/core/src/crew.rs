@@ -132,6 +132,19 @@ impl Spot {
         })
     }
 
+    /// The same without a look at the disk, for whoever says where it really is.
+    pub(crate) fn as_said(from: &Place) -> Spot {
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        Spot {
+            folder: text(&from.folder),
+            worktree: from.worktree.as_deref().map(text),
+            run: from.session.clone(),
+            program_run: from.program_run.clone(),
+            settings: None,
+            names_its_run: names_its_run(&from.program),
+        }
+    }
+
     /// The worktree if there is one, otherwise the folder.
     pub(crate) fn path(&self) -> &Path {
         Path::new(self.worktree.as_ref().unwrap_or(&self.folder))
@@ -356,6 +369,24 @@ impl Store {
                 .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<Result<_, _>>()?;
             Ok(names)
+        })
+    }
+
+    /// The highest crew number ever given out in this database (including retired crew and
+    /// numbers carried above a restore).
+    pub fn highest_crew_id(&self) -> Result<i64, CoreError> {
+        self.read(|conn| {
+            let max_row: i64 =
+                conn.query_row("SELECT coalesce(max(id), 0) FROM crew", [], |r| r.get(0))?;
+            let seq: i64 = conn
+                .query_row(
+                    "SELECT seq FROM sqlite_sequence WHERE name = 'crew'",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .unwrap_or(0);
+            Ok(max_row.max(seq))
         })
     }
 
@@ -1003,6 +1034,30 @@ fn belongs_to<'a>(sessions: &'a [Session], spot: &Spot) -> Option<&'a Session> {
     sessions.iter().find(same_run).or_else(here)
 }
 
+/// Whether this crew member is on shift where a request comes from, and that can be the run that
+/// asks. Also if its conversation was cleared a moment ago and goes on there, or if it waits to get
+/// its place back. If its run is over, it isn't, and neither is it by a single command that was
+/// given its name. A shift that somebody began by name and without a run is there for whoever
+/// comes next: nobody can tell whether that is the same one, and to ask would throw out whoever
+/// it is. This notes nothing.
+pub(crate) fn is_on_shift_at(
+    conn: &Connection,
+    crew: i64,
+    spot: &Spot,
+    now: Ms,
+) -> Result<bool, CoreError> {
+    let sessions = live_sessions(conn, crew)?;
+    let is_at_work = |its: &Session| its.run_ended_at.is_none() && its.keeps_others_out();
+    let its = belongs_to(&sessions, spot);
+    if its.is_some_and(|its| is_at_work(its) && its.may_be_run(spot, now)) {
+        return Ok(true);
+    }
+    let goes_on = |its: &Session| is_at_work(its) && its.was_cleared_for(spot, now);
+    let waits =
+        |its: &Session| its.run_before.is_some() && its.run_before.as_deref() == spot.own_run();
+    Ok(sessions.iter().any(|its| goes_on(its) || waits(its)))
+}
+
 /// Goes on with the session that is here, or starts one if nothing is in the way.
 pub(crate) fn come_on_shift(
     tx: &Tx,
@@ -1266,6 +1321,9 @@ fn start(
         Value::Null,
         json!({ "session": id, "program": on.program, "folder": folder, "worktree": worktree }),
     )?;
+    tx.shifts
+        .borrow_mut()
+        .push(crate::brief::Shift::Began(crew, id.clone()));
     Ok(id)
 }
 
@@ -1385,23 +1443,65 @@ pub(crate) fn end_all(tx: &Tx, crew: i64) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// Ends every session there is, because this database was put back from a backup. Whoever had
-/// one then works somewhere else by now, or not at all.
-pub(crate) fn end_everybodys(tx: &Tx) -> Result<(), CoreError> {
-    let sessions = tx
-        .conn
-        .prepare("SELECT id FROM sessions WHERE ended_at IS NULL ORDER BY id")?
-        .query_map([], |r| r.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
-    for session in sessions {
-        end(tx, &session, "session.end", Ending::WentBack)?;
+/// Ends sessions that belonged to a backup. When `only` is `Some`, only those session IDs
+/// (from when the backup was opened) are ended, skipping any that still hold post-start claims
+/// or were continued after `after_event`; and `companion_heard` is left alone because `note`
+/// already cleared the backup's companions before any post-start run could begin.
+pub(crate) fn end_everybodys(
+    tx: &Tx,
+    only: Option<&[String]>,
+    after_event: Option<i64>,
+) -> Result<(), CoreError> {
+    match only {
+        None => {
+            let sessions = tx
+                .conn
+                .prepare("SELECT id FROM sessions WHERE ended_at IS NULL ORDER BY id")?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<String>, _>>()?;
+            for session in sessions {
+                end(tx, &session, "session.end", Ending::WentBack)?;
+            }
+            // Even a session that had already signed off can still hold an account open via its
+            // companion. None of those belong to a restored database.
+            tx.conn.execute(
+                "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
+                [],
+            )?;
+        }
+        Some(ids) => {
+            for session in ids {
+                let open: bool = tx
+                    .conn
+                    .query_row(
+                        "SELECT ended_at IS NULL FROM sessions WHERE id = ?1",
+                        [session],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .unwrap_or(false);
+                if !open {
+                    continue;
+                }
+                if !claims::held_by(tx.conn, session)?.is_empty() {
+                    continue;
+                }
+                if let Some(since) = after_event {
+                    let reused: bool = tx.conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM events
+                         WHERE id > ?1 AND kind IN ('session.start', 'session.continue')
+                           AND after ->> '$.session' = ?2)",
+                        params![since, session],
+                        |r| r.get(0),
+                    )?;
+                    if reused {
+                        continue;
+                    }
+                }
+                end(tx, session, "session.end", Ending::WentBack)?;
+            }
+        }
     }
-    // Even a session that had already signed off can still hold an account open via its
-    // companion. None of those belong to a restored database.
-    tx.conn.execute(
-        "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
-        [],
-    )?;
     Ok(())
 }
 
@@ -1413,6 +1513,9 @@ fn end(tx: &Tx, id: &str, kind: &str, ending: Ending) -> Result<(), CoreError> {
         params![tx.now, id],
     )?;
     tx.event(kind, None, json!({ "session": id }), Value::Null)?;
+    tx.shifts
+        .borrow_mut()
+        .push(crate::brief::Shift::Ended(id.to_owned()));
     for claim in claims::held_by(tx.conn, id)? {
         claims::end(tx, &claim, ending, None)?;
     }

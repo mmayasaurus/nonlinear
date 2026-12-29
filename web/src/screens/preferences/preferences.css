@@ -431,4 +431,10 @@
       background: var(--onacc);
     }
   }
+
+  /* What "Height of a row" does, in the list of issues: about a third more of them. */
+  :root[data-rows='compact'] .issue-row {
+    min-height: 30px;
+    padding-block: 1px;
+  }
 }

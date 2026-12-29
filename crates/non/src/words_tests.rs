@@ -6,8 +6,8 @@ use serde_json::Value;
 use super::{attach_line, failed, hint, not_saved, retired, summed_up, whoami, with_option};
 use crate::args::{Cli, Command};
 use crate::client::{ClientError, PATIENCE};
-use crate::show::Show;
 use clap::Parser;
+use nonlinear_wire::Show;
 
 #[test]
 fn a_word_stays_one_word_in_a_shell() {

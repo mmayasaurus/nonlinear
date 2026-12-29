@@ -9,6 +9,7 @@ import { MenuSection } from './menu.tsx'
 import { NotSavedBar } from './not-saved.tsx'
 import { Picker } from './picker.tsx'
 import { Ask, Popup } from './popup.tsx'
+import { Slider } from './slider.tsx'
 
 const compared = vi.hoisted(() => vi.fn())
 vi.mock('diff', async (original) => {
@@ -26,6 +27,13 @@ afterEach(() => {
 })
 
 const nothing = () => undefined
+
+test('the track of a slider tells the guard that it takes a press', () => {
+  const html = renderToStaticMarkup(<Slider label="Effort" value={2} from={1} to={3} step={1} onChange={nothing} onChangeEnd={nothing} />)
+  const track = html.match(/<[^>]*class="slider-track"[^>]*>/)?.[0]
+  expect(track).toContain('data-takes-press')
+  expect(track).toContain('data-again')
+})
 
 test('two texts are compared only while they are shown', () => {
   const value = { title: 'Yours', face: <i />, note: 'Now', press: 'Use mine', onPress: nothing }
@@ -89,11 +97,11 @@ test('the bar says both: what somebody has to decide about, and what only waits'
   expect(bar(0, 0)).toBe('')
   expect(bar(2, 0)).toContain('2 changes aren’t saved')
   expect(bar(2, 0)).not.toContain('more')
-  expect(bar(0, 3)).toContain('3 changes are only in this window until Nonlinear answers')
+  expect(bar(0, 3)).toContain('3 changes are kept in this window until Nonlinear answers')
   expect(bar(2, 3)).toContain('2 changes aren’t saved')
-  expect(bar(2, 3)).toContain('3 more are only in this window until Nonlinear answers')
+  expect(bar(2, 3)).toContain('3 more are kept in this window until Nonlinear answers')
   expect(bar(1, 1)).toContain('1 change isn’t saved')
-  expect(bar(1, 1)).toContain('1 more is only in this window until Nonlinear answers')
+  expect(bar(1, 1)).toContain('1 more is kept in this window until Nonlinear answers')
   expect(bar(1, 1)).toContain('Look at them')
   expect(bar(1, 0)).toContain('Look at it')
 })

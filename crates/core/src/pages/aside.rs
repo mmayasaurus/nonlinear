@@ -142,17 +142,25 @@ impl<'s, 't> Stretches<'s, 't> {
         compared: [&Compared; 2],
     ) -> BTreeSet<usize> {
         let mut moves = self.moves(compared);
-        loop {
-            let (near, others): (Vec<_>, Vec<_>) = moves
-                .into_iter()
-                .partition(|all| !all.is_disjoint(&stretches));
-            if near.is_empty() {
-                return stretches;
+        let mut by_stretch = vec![Vec::new(); self.posts.len() + 1];
+        for (i, all) in moves.iter().enumerate() {
+            for &stretch in all {
+                by_stretch[stretch].push(i);
             }
-            let more = near.into_iter().flatten();
-            stretches.extend(more.filter(|&stretch| self.is_changed(stretch)));
-            moves = others;
         }
+        // A chain can run the length of the page. Take each stretch and each move only once.
+        let mut left: Vec<_> = stretches.iter().copied().collect();
+        while let Some(stretch) = left.pop() {
+            let here = std::mem::take(&mut by_stretch[stretch]);
+            if here.is_empty() || !self.is_changed(stretch) {
+                continue;
+            }
+            stretches.insert(stretch);
+            for i in here {
+                left.extend(std::mem::take(&mut moves[i]));
+            }
+        }
+        stretches
     }
 
     /// The second text with these stretches as the base has them, and what isn't joined by that.

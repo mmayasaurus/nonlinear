@@ -34,35 +34,34 @@ export function PreferencesHead({ on, saving, written }: PreferencesHeadProps) {
   )
   return (
     <PageHead title={preferencesPages[on]}>
-      {(saving ?? written) && (
-        <span className="prefs-saved" role="status">
-          {/* A change that failed goes first: nothing else says so, and a field shows by itself
-              what is written in it. */}
-          {saving === 'failed' ? (
-            failed('The last change wasn’t saved')
-          ) : written ? (
-            written.wasRefused ? failed(`${written.what} wasn’t saved`) : `${written.what} isn’t saved yet`
-          ) : (
-            <>
-              {saving === 'saved' && (
-                <>
-                  <Icon name="check" size={15} />
-                  Everything is saved
-                </>
-              )}
-              {saving === 'saving' && 'Saving…'}
-            </>
-          )}
-        </span>
-      )}
+      {/* It is there before it has words, or VoiceOver wouldn't read them when they come. */}
+      <span className="prefs-saved" role="status">
+        {/* A change that failed goes first: nothing else says so, and a field shows by itself
+            what is written in it. */}
+        {saving === 'failed' ? (
+          failed('The last change wasn’t saved')
+        ) : written ? (
+          written.wasRefused ? failed(`${written.what} wasn’t saved`) : `${written.what} isn’t saved yet`
+        ) : (
+          <>
+            {saving === 'saved' && (
+              <>
+                <Icon name="check" size={15} />
+                Everything is saved
+              </>
+            )}
+            {saving === 'saving' && 'Saving…'}
+          </>
+        )}
+      </span>
     </PageHead>
   )
 }
 
 /** One narrow column, which scrolls. */
-export function PreferencesColumn({ label, children }: { label: string; children: ReactNode }) {
+export function PreferencesColumn({ label, place, children }: { label: string; place: string; children: ReactNode }) {
   return (
-    <Scroller label={label} className="prefs-scroll">
+    <Scroller label={label} className="prefs-scroll" place={place}>
       <div className="prefs-column">{children}</div>
     </Scroller>
   )

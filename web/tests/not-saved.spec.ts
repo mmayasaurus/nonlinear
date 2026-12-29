@@ -118,7 +118,7 @@ test('a text that is refused stays, until it is saved or let go', async ({ nonli
   await expect(list(page).getByRole('heading', { name: 'The title of TST-3' })).toBeVisible()
   await expect(list(page)).toContainText(long.trim())
   // It doesn't promise more than is so.
-  await expect(list(page)).toContainText('This is only in this window, and it is gone if the window closes before it is saved.')
+  await expect(list(page)).toContainText('This window keeps changes until they are saved or you let them go. If you close it sooner, you may lose them.')
   // Closing decides nothing.
   await page.keyboard.press('Escape')
   await expect(list(page)).toHaveCount(0)
@@ -206,7 +206,7 @@ test('two texts: both are shown with who it was, and either can win, or both', a
   await expect(said).toContainText('The description of TST-3.')
   await expect(bar(page)).toHaveCount(0)
   expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
-  // Whoever wants it after all gets it back, written over what is there now.
+  // Whoever wants it after all gets it back, written over what the question showed.
   await said.getByRole('button', { name: 'Undo' }).click()
   await expect
     .poll(() => nonlinear.call({ window: 'drafts' }))
@@ -267,13 +267,13 @@ for (const field of ['description', 'title'] as const) {
     await expect(said).toContainText('Your text was put away.')
     expect((await issue(nonlinear))[field]).toBe('Written elsewhere.')
     expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
-    // Taken back, it is written over what is there by then.
+    // Undo still goes by what the question showed, even after another change.
     await nonlinear.call({ edit: change(field, 'Written elsewhere.', 'Written last.') })
     await expect(page.getByRole('row', { name: free })).toContainText(field === 'title' ? 'Written last.' : '')
     await said.getByRole('button', { name: 'Undo' }).click()
     await expect
       .poll(() => nonlinear.call({ window: 'drafts' }))
-      .toMatchObject([{ key: `draft.TST-3.${field}`, value: { from: 'Written last.', text: 'Mine.' } }])
+      .toMatchObject([{ key: `draft.TST-3.${field}`, value: { from: 'Written elsewhere.', text: 'Mine.' } }])
     expect((await issue(nonlinear))[field]).toBe('Written last.')
   })
 }
@@ -378,16 +378,20 @@ test('after “Keep what’s there” a field for one word shows what is there t
   await expect(page.getByLabel('What isn’t saved of TST-1')).toHaveText('')
   expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
   expect(await savedArea()).toBe('theirs')
-  // Somebody takes the area away again. Then the owner takes their word back and saves it over
-  // the nothing that is there, and nobody is asked a second time.
+  // Somebody takes the area away again. Undo brings the word back over “theirs”,
+  // so the owner sees both choices before the word can take the empty area's place.
   await nonlinear.call({ edit: [{ what: { issue: 'TST-1' }, changes: [{ field: 'area', from: 'theirs', to: null }] }] })
   await expect(field).toHaveValue('')
   await said.getByRole('button', { name: 'Undo' }).click()
   await expect(field).toHaveValue('mine')
   await field.press('Enter')
+  await expect(page.getByLabel('What isn’t saved of TST-1')).toContainText('changed:')
+  expect(await savedArea()).toBeNull()
+  await page.getByRole('button', { name: 'Go elsewhere' }).click()
+  await expect(asks.getByRole('button', { name: /^Keep none/ })).toBeVisible()
+  await asks.getByRole('button', { name: /^Change it to mine/ }).click()
   await expect.poll(savedArea).toBe('mine')
-  await expect(page.getByLabel('What isn’t saved of TST-1')).toHaveText('')
-  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(asks).toHaveCount(0)
 })
 
 test('a draft of another day isn’t saved because somebody clicks through its field, and Enter saves it', async ({ nonlinear, openWindow }) => {
@@ -626,7 +630,7 @@ test('a question that had to wait doesn’t come up over somebody who has begun 
   await page.keyboard.type('sentence')
   await expect(field).toHaveValue('Half a sentence')
   // Long enough for the two answers to be there: the question could come now, and doesn't.
-  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.answered({ window: { history: { issue: 'TST-3', before: null, limit: 50 } } }).answer !== undefined)).toBe(true)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.answered({ window: { history: { by: 'everyone', issue: 'TST-3', before: null, limit: 50 } } }).answer !== undefined)).toBe(true)
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await expect(bar(page)).toContainText('1 change isn’t saved')
   // It is one press away.
@@ -780,7 +784,7 @@ test('while Nonlinear is away the window says how much is only here', async ({ n
   await nonlinear.stop()
   await expect(page.getByText('away', { exact: true })).toBeVisible()
   await edit(page, change('title', title, 'Typed meanwhile'))
-  await expect(bar(page)).toContainText('1 change is only in this window until Nonlinear answers')
+  await expect(bar(page)).toContainText('1 change is kept in this window until Nonlinear answers')
   // What only waits can't be sent again: it goes by itself. It can be let go, or a window
   // could never be closed while Nonlinear is away.
   const leave = () => page.evaluate(() => (window as unknown as { store: Store }).store.leave())
@@ -795,7 +799,7 @@ test('while Nonlinear is away the window says how much is only here', async ({ n
   await expect(said.locator('.toast-note')).toHaveText('It isn’t saved, and won’t be.')
   expect(await leave()).toBe('done')
   await said.getByRole('button', { name: 'Undo' }).click()
-  await expect(bar(page)).toContainText('1 change is only in this window until Nonlinear answers')
+  await expect(bar(page)).toContainText('1 change is kept in this window until Nonlinear answers')
   await nonlinear.startAgain()
   await expect(bar(page)).toHaveCount(0)
   // Now it is on its way.
@@ -970,7 +974,7 @@ test('what a form has sent while Nonlinear is away is in the bar, and saved late
   await nonlinear.stop()
   await expect(page.getByText('away', { exact: true })).toBeVisible()
   await form.getByRole('button', { name: 'Add it' }).click()
-  await expect(bar(page)).toContainText('1 change is only in this window until Nonlinear answers')
+  await expect(bar(page)).toContainText('1 change is kept in this window until Nonlinear answers')
   await nonlinear.startAgain()
   // It closes by itself once the team is there.
   await expect(form).toHaveCount(0)
@@ -1242,6 +1246,8 @@ test('a proof after the question makes Use mine ask again', async ({ nonlinear, 
   await expect(question).toContainText('It holds')
   const agent = await nonlinear.asAgent('agent-a')
   await agent.call({ claim: { id: free, anyway: true, with: [] } })
+  const seen = await agent.call({ view: { id: free } })
+  expect(seen.done_means[0]?.text).toBe('It holds')
   // The proof arrives after the press but before the edit reaches the server.
   let proved = false
   await page.route('**/v1/call', async (route) => {

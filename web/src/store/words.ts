@@ -12,8 +12,7 @@ export const words = {
   mayAlready: 'The earlier change may already be saved. Check first, then press again to send the new one.',
   onlyHere: 'Kept only in this window until Nonlinear answers.',
   saving: 'Saving…',
-  /** Nonlinear is there, and has given no answer about this one. */
-  notTakenYet: 'Nonlinear hasn’t taken this yet. It is kept in this window and tried again.',
+  notTakenYet: 'Nonlinear hasn’t said whether this was saved. This window keeps it and tries again.',
   /** Nonlinear was started again, and this window's key is no good any more. */
   over: 'This is only in this window, and it can’t be saved from here. Copy it before you close the window.',
   /** The same, of something that had been sent. */
@@ -24,8 +23,12 @@ export const words = {
     'Your earlier choice may be saved. This one is only here. Copy it and check in a new window.',
   otherData:
     'Nonlinear works with other data now, such as from a backup, so this wasn’t saved there. Look at what is there, then save it again or let it go.',
+  /** Of an undo whose change was made before the owner went back to a backup. */
+  notInThisData: 'Nonlinear works with other data now, such as from a backup. Look in the history whether that change is there.',
   unsureOnce: 'Nonlinear stopped answering before it said whether that worked. Look before you try again.',
   away: 'Nonlinear doesn’t answer, so nothing was done. Try again when it is back.',
+  /** Of one question of a screen. All else goes on. */
+  noAnswerToThis: 'There is no answer to this yet. Nonlinear is asked again by itself.',
   /** For the first screen, where nobody did anything, and the window goes on asking. */
   notThereYet: 'Nonlinear doesn’t answer yet. This window keeps asking, so there is nothing to do but wait.',
   /** What is left of a change after somebody chose anew what the no was about. */
@@ -52,6 +55,7 @@ export const words = {
   itWas: (what: string) => `${what}.`,
   undo: 'Undo',
   newerChoice: 'You chose something else since then. The newer choice stays.',
+  newerName: 'A newer name is in the field. You can copy the earlier name below.',
   met: (line: string) => `${line} (met)`,
   windowStays: 'This window stays as it is, because something in it isn’t saved yet.',
   /** The two values of a field that somebody else changed first. `name` is the field's. */

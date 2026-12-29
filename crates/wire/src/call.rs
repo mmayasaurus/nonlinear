@@ -136,6 +136,22 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         crew: Option<i64>,
     },
+    /// Whether a name counts that stands in the file of a folder. `folder` is where that folder
+    /// really is, and `repo` what git keeps for the whole repository, if the file is at the top
+    /// of one. If the owner has turned that on and hasn't said so yet, this asks them, once.
+    /// When `repo_unknown` says the look didn't finish, a no for this name in any repository
+    /// still counts. Answers a `NameCounts`.
+    ///
+    /// It counts for a run that is on shift under that name already, and for a name that the crew
+    /// never had: there is nobody that somebody could pass for.
+    NameInFolder {
+        name: String,
+        folder: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repo: Option<PathBuf>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        repo_unknown: bool,
+    },
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {
         area: Option<String>,
@@ -326,6 +342,41 @@ pub enum Op {
     Window(WindowOp),
 }
 
+/// The list as shown in the trash. If unsent drafts would go, the server answers
+/// with a question and a mark in `detail.shown`. Send the same list in `these`
+/// with that mark in `anyway` only after the owner has agreed.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(untagged)]
+pub enum EmptyTrash {
+    These(Vec<ShownInTrash>),
+    Confirmed {
+        these: Vec<ShownInTrash>,
+        anyway: String,
+    },
+}
+
+// Trying both forms in turn would hide the reason for a refusal, such as
+// an unknown kind of thing in the list. Its shape already tells us which.
+impl<'de> Deserialize<'de> for EmptyTrash {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Confirmed {
+            these: Vec<ShownInTrash>,
+            anyway: String,
+        }
+        let value = Value::deserialize(from)?;
+        if value.is_array() {
+            let these = Vec::deserialize(value).map_err(D::Error::custom)?;
+            return Ok(Self::These(these));
+        }
+        let Confirmed { these, anyway } =
+            Confirmed::deserialize(value).map_err(D::Error::custom)?;
+        Ok(Self::Confirmed { these, anyway })
+    }
+}
+
 /// What only the owner may ask for.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -381,6 +432,9 @@ pub enum OwnerOp {
         id: i64,
         name: String,
     },
+    /// The owner's own answer to a question. It also closes one of Nonlinear's own notices,
+    /// in any words that aren't empty, and no other call does. Such a closing decides
+    /// nothing, so it adds nothing to the shared brain.
     Answer {
         ask: i64,
         answer: String,
@@ -432,7 +486,7 @@ pub enum OwnerOp {
     PutBack(Vec<TrashId>),
     /// Removes exactly these from the trash for good, or none if one of them went there again
     /// since it was shown. Answers `Emptied`.
-    EmptyTrash(Vec<ShownInTrash>),
+    EmptyTrash(EmptyTrash),
     /// Joins the label `from` into the label `into`, by their numbers: every issue and
     /// project that has the first has the second afterwards, and the first goes into the
     /// trash. `seen` is the `mark` that `WindowOp::BeforeJoin` answered, and it is needed
@@ -458,10 +512,19 @@ pub enum OwnerOp {
         blocked_by: Vec<String>,
     },
     /// Says what the agents call the owner, by the rules for a crew member's name. With
-    /// `null` they have no name for them. Answers what `Op::Edit` does.
+    /// `null` they have no name for them. Answers what `Op::Edit` does, and refuses it as
+    /// that does if the name isn't `from` any more: the one that was shown, `null` for none.
+    /// Without `from` nobody looks.
     CallOwner {
         #[serde(deserialize_with = "Option::deserialize")]
         name: Option<String>,
+        #[serde(
+            default,
+            deserialize_with = "also_null",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[cfg_attr(feature = "types", ts(optional, type = "string | null"))]
+        from: Option<Option<String>>,
     },
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
@@ -508,14 +571,13 @@ pub struct Reply {
     pub life: Option<String>,
     /// Only for the window: the newest event that the data had when this was answered. A
     /// window keeps the newest one that it was ever told. When the server was started
-    /// anew, it asks for the history up to that number: if the event there is another
-    /// one, or none, this is other data than the window has shown.
+    /// anew, it checks with `HasEvent` that the same event is still there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest: Option<Newest>,
 }
 
-/// The newest event of the data, with what its line of the history says too: an event of
-/// the same number in other data was at another time, or is of another kind.
+/// The newest event, including draft saves. In other data the same number can have
+/// another time or another kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Newest {
@@ -556,4 +618,9 @@ fn a_mark<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error
         Some(Value::Bool(_)) | None => Ok(None),
         Some(_) => Err(D::Error::custom("a yes is the mark of what was shown")),
     }
+}
+
+/// That a field is `null` is something else than that it isn't there.
+fn also_null<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }

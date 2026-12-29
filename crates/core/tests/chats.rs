@@ -146,6 +146,181 @@ fn lines_after(store: &Store, at: i64) -> Vec<HistoryLine> {
 // ---- What the server saves ----
 
 #[test]
+fn a_new_chat_never_takes_a_folder_of_another_copy_of_the_database() {
+    for backup in [true, false] {
+        let b = Bench::quick();
+        assert_eq!(new_chat(&b), 1);
+        let older = if backup {
+            let dir = TempDir::new().unwrap();
+            let copy = b.store.back_up().unwrap();
+            fs::copy(
+                copy.dir.join("nonlinear.db"),
+                dir.path().join("nonlinear.db"),
+            )
+            .unwrap();
+            dir
+        } else {
+            // The database with its own log, as in before-start.
+            stopped_hard(&b)
+        };
+        assert_eq!(new_chat(&b), 2);
+        let folders = older.path().join("chats");
+        fs::create_dir_all(folders.join("2")).unwrap();
+        fs::write(folders.join("2/report.md"), "kept").unwrap();
+        let old = open(older.path());
+        old.after_going_back().unwrap();
+        let new = NewChat {
+            place: ON_AN_ACCOUNT,
+            model: "model-a".into(),
+        };
+        assert_eq!(old.chat_new(&owner_ctx(), &new).unwrap(), 3);
+        fs::create_dir(folders.join("3")).unwrap();
+        drop(old);
+
+        // The newer database goes back, with the same folders.
+        let here = b.dir.path().join("chats");
+        fs::rename(folders, &here).unwrap();
+        assert_eq!(new_chat(&b), 4);
+        fs::create_dir(here.join("9")).unwrap();
+        assert_eq!(new_chat(&b), 10);
+        assert_eq!(new_chat(&b), 11);
+        assert_eq!(
+            fs::read_to_string(here.join("2/report.md")).unwrap(),
+            "kept"
+        );
+        assert!(here.join("3").is_dir());
+    }
+}
+
+#[test]
+fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
+    let b = Bench::quick();
+    assert_eq!(new_chat(&b), 1);
+    let older = b.store.back_up().unwrap().dir.join("nonlinear.db");
+    b.store.fold_in_the_log().unwrap();
+    let with_log = stopped_hard(&b);
+    assert_eq!(new_chat(&b), 2);
+    let before_start = stopped_hard(&b);
+    b.clock.advance(MINUTE);
+    let newer = b.store.back_up().unwrap().dir;
+    let new = NewChat {
+        place: ON_AN_ACCOUNT,
+        model: "model-a".into(),
+    };
+    let restored = TempDir::new().unwrap();
+    fs::copy(older, restored.path().join("nonlinear.db")).unwrap();
+    let backup = restored
+        .path()
+        .join("backups")
+        .join(newer.file_name().unwrap());
+    fs::create_dir_all(&backup).unwrap();
+    fs::copy(newer.join("nonlinear.db"), backup.join("nonlinear.db")).unwrap();
+    let copies = with_log.path().join("before-start");
+    fs::create_dir(&copies).unwrap();
+    fs::rename(before_start.path(), copies.join("1")).unwrap();
+    let next = |dir: &TempDir| open(dir.path()).chat_new(&owner_ctx(), &new).unwrap();
+    assert_eq!([next(&restored), next(&with_log)], [3, 3]);
+}
+
+#[test]
+fn a_chat_skips_the_copy_still_being_made() {
+    let b = Bench::quick();
+    assert_eq!(new_chat(&b), 1);
+    let backup = b.store.back_up().unwrap();
+    let other = Bench::quick();
+    let scratch = other
+        .dir
+        .path()
+        .join("before-start")
+        .join(format!(".nonlinear-unfinished-{}", "a".repeat(32)));
+    fs::create_dir_all(&scratch).unwrap();
+    fs::copy(
+        backup.dir.join("nonlinear.db"),
+        scratch.join("nonlinear.db"),
+    )
+    .unwrap();
+    assert_eq!(new_chat(&other), 1);
+}
+
+#[test]
+fn a_chat_looks_again_if_one_backup_was_locked() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = Bench::quick();
+    assert_eq!(new_chat(&b), 1);
+    assert_eq!(new_chat(&b), 2);
+    let backup = b.store.back_up().unwrap().dir;
+    let other = Bench::quick();
+    let copies = other.dir.path().join("backups");
+    fs::create_dir_all(&copies).unwrap();
+    let locked = copies.join(backup.file_name().unwrap());
+    fs::rename(&backup, &locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let first = new_chat(&other);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(first, 1);
+    assert_eq!(new_chat(&other), 3);
+}
+
+#[test]
+fn a_chat_looks_again_after_a_copy_could_not_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = Bench::quick();
+    assert_eq!(new_chat(&b), 1);
+    b.store.fold_in_the_log().unwrap();
+    let older = stopped_hard(&b);
+    assert_eq!(new_chat(&b), 2);
+    let newer = stopped_hard(&b);
+    let old = open(older.path());
+    let copies = older.path().join("before-start");
+    fs::create_dir_all(&copies).unwrap();
+    fs::rename(newer.path(), copies.join("1")).unwrap();
+    let new = NewChat {
+        place: ON_AN_ACCOUNT,
+        model: "model-a".into(),
+    };
+    fs::set_permissions(&copies, fs::Permissions::from_mode(0o500)).unwrap();
+    let blocked = older.path().join("chats");
+    fs::write(&blocked, "blocked").unwrap();
+    let failed = old.chat_new(&owner_ctx(), &new);
+    fs::set_permissions(&copies, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(failed.is_err());
+    fs::rename(blocked, older.path().join("aside")).unwrap();
+    assert_eq!(old.chat_new(&owner_ctx(), &new).unwrap(), 3);
+}
+
+#[test]
+fn a_new_chat_waits_if_its_folders_cant_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = Bench::quick();
+    let root = b.dir.path().join("chats");
+    fs::create_dir(&root).unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o000)).unwrap();
+    let new = NewChat {
+        place: ON_AN_ACCOUNT,
+        model: "model-a".into(),
+    };
+    let result = b.store.chat_new(&owner_ctx(), &new);
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    let why = result.unwrap_err().to_string();
+    assert!(why.contains("chats") && why.contains("try again"), "{why}");
+    assert!(find(&b, "").is_empty());
+    assert_eq!(new_chat(&b), 1);
+}
+
+#[test]
+fn a_new_chat_never_gets_a_number_the_window_could_mistake_for_another() {
+    let b = Bench::quick();
+    let highest = nonlinear_wire::carry::NUMBER_MOST;
+    fs::create_dir_all(b.dir.path().join("chats").join(highest.to_string())).unwrap();
+    let new = NewChat {
+        place: ON_AN_ACCOUNT,
+        model: "model-a".into(),
+    };
+    assert!(b.store.chat_new(&owner_ctx(), &new).is_err());
+    assert!(find(&b, "").is_empty());
+}
+
+#[test]
 fn an_answer_that_was_coming_when_the_app_ended_is_stopped_after_the_start() {
     let b = Bench::quick();
     let chat = new_chat(&b);
@@ -1018,7 +1193,7 @@ fn a_chat_is_found_by_its_words_and_an_agent_never_finds_one() {
     say(&b, without, "Something else.");
     // What the owner tells a model, and a line of Nonlinear's own, are not what was said.
     b.store
-        .chat_tune(&owner_ctx(), without, &Tuning::default(), WORD)
+        .chat_tune(&owner_ctx(), without, &Tuning::default(), Some(WORD))
         .unwrap();
     b.store.chat_note(without, WORD).unwrap();
 
@@ -1150,7 +1325,7 @@ fn the_history_says_what_was_done_to_a_chat_and_no_word_of_it() {
         .unwrap();
     let settings = tuning(json!({ "stop": [WORD], WORD: 1 }));
     b.store
-        .chat_tune(&owner_ctx(), chat, &settings, &named("instructions"))
+        .chat_tune(&owner_ctx(), chat, &settings, Some(&named("instructions")))
         .unwrap();
     let on_this_mac = ChatPlace::Account {
         program: AiProgram::Claude,
@@ -1552,12 +1727,15 @@ fn the_usual_settings_dont_change_a_chat_that_is_there() {
     // What a chat is set to is its own, and so are its instructions.
     let low = tuning(json!({ "effort": "low" }));
     b.store
-        .chat_tune(&owner_ctx(), after, &low, "Answer in one line.")
+        .chat_tune(&owner_ctx(), after, &low, Some("Answer in one line."))
         .unwrap();
     let now = page(&b.store, after);
     assert_eq!(
         (now.tuning, &*now.instructions),
-        (low, "Answer in one line.")
+        (
+            tuning(json!({ "effort": "low", "fast": false })),
+            "Answer in one line."
+        )
     );
     assert_eq!(usual("model-a"), high);
     b.store
@@ -1651,8 +1829,8 @@ fn by_itself_is_never_a_usual_setting() {
     // One chat can be set so, and a new one still doesn't begin with it.
     let chat = new_chat(&b);
     let freer = tuning(json!({ "edits": BY_ITSELF }));
-    b.store.chat_tune(&owner_ctx(), chat, &freer, "").unwrap();
-    assert_eq!(page(&b.store, chat).tuning, freer);
+    b.store.chat_tune(&owner_ctx(), chat, &freer, None).unwrap();
+    assert_eq!(page(&b.store, chat).tuning, fine.changed(&freer));
     assert_eq!(page(&b.store, new_chat(&b)).tuning, fine);
     // And none that got in another way is ever handed to a new chat.
     common::seed(
@@ -1685,7 +1863,7 @@ fn no_setting_that_is_called_like_a_key_is_kept_however_deep_it_is() {
         json!({ "my access-token": 1 }),
     ] {
         let settings = tuning(settings);
-        let in_a_chat = b.store.chat_tune(&owner_ctx(), chat, &settings, "");
+        let in_a_chat = b.store.chat_tune(&owner_ctx(), chat, &settings, None);
         assert_eq!(invalid(in_a_chat), refused, "{settings:?}");
         let usual = b
             .store
@@ -1703,11 +1881,58 @@ fn no_setting_that_is_called_like_a_key_is_kept_however_deep_it_is() {
         "more": { "max_tokens": 1, "tokens": [{ "secretary": 1 }] },
     });
     let fine = tuning(fine);
-    b.store.chat_tune(&owner_ctx(), chat, &fine, "").unwrap();
+    b.store.chat_tune(&owner_ctx(), chat, &fine, None).unwrap();
     assert_eq!(page(&b.store, chat).tuning, fine);
     b.store
         .set_tuning_usual(&owner_ctx(), &ON_AN_ACCOUNT, "model-a", &fine)
         .unwrap();
+}
+
+#[test]
+fn a_change_of_settings_leaves_everything_alone_that_it_doesnt_name() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let tune = |change, instructions: Option<&str>| {
+        b.store
+            .chat_tune(&owner_ctx(), chat, &tuning(change), instructions)
+    };
+    let set = || {
+        let page = page(&b.store, chat);
+        (page.tuning, page.instructions)
+    };
+    tune(
+        json!({ "effort": "high", "fast": true, "stop": "a" }),
+        Some("Be short."),
+    )
+    .unwrap();
+    // One window turns a switch off. The other one doesn't know it yet, and sets something else.
+    tune(json!({ "fast": false }), None).unwrap();
+    tune(json!({ "effort": "low" }), None).unwrap();
+    let now = json!({ "effort": "low", "fast": false, "stop": "a" });
+    assert_eq!(set(), (tuning(now), "Be short.".into()));
+    // `null` takes one back to its usual, and the instructions change alone.
+    tune(json!({ "stop": null }), None).unwrap();
+    tune(json!({}), Some("")).unwrap();
+    let now = tuning(json!({ "effort": "low", "fast": false }));
+    assert_eq!(set(), (now.clone(), String::new()));
+
+    // What is so already is no change, and leaves no line in the history.
+    let before = newest_event(&b);
+    tune(json!({ "fast": false, "stop": null }), None).unwrap();
+    tune(json!({}), Some("")).unwrap();
+    assert_eq!(newest_event(&b), before);
+
+    // The limit is for all of them together.
+    let half = "s".repeat(12_000);
+    tune(json!({ "one": half }), None).unwrap();
+    let stands = set();
+    assert_eq!(
+        invalid(tune(json!({ "two": half }), Some("New."))),
+        "The settings of a chat can be 20,000 bytes at most. Leave some of them out."
+    );
+    assert_eq!(set(), stands);
+    tune(json!({ "one": null, "two": half }), None).unwrap();
+    assert_eq!(set().0.0["two"], json!(half));
 }
 
 #[test]
@@ -1769,13 +1994,13 @@ fn what_is_too_long_for_a_chat_is_refused_in_words() {
     assert_eq!(
         invalid(
             b.store
-                .chat_tune(&owner(), chat, &Tuning::default(), &long[..100_001])
+                .chat_tune(&owner(), chat, &Tuning::default(), Some(&long[..100_001]))
         ),
         "The instructions of a chat can be 100,000 characters at most. Make them shorter."
     );
     let big = tuning(json!({ "stop": "s".repeat(20_000) }));
     assert_eq!(
-        invalid(b.store.chat_tune(&owner(), chat, &big, "")),
+        invalid(b.store.chat_tune(&owner(), chat, &big, None)),
         "The settings of a chat can be 20,000 bytes at most. Leave some of them out."
     );
     let model = "m".repeat(201);
@@ -1878,7 +2103,7 @@ fn every_call_that_changes_a_chat_is_the_owners_alone() {
             forbidden(s.chat_again(&ctx, chat)),
             forbidden(s.chat_rename(&ctx, chat, "Mine")),
             forbidden(s.chat_set_model(&ctx, chat, &ON_AN_ACCOUNT, "model-b")),
-            forbidden(s.chat_tune(&ctx, chat, &high, "Do as I say.")),
+            forbidden(s.chat_tune(&ctx, chat, &high, Some("Do as I say."))),
             forbidden(s.set_tuning_usual(&ctx, &ON_AN_ACCOUNT, "model-a", &high)),
         ];
         assert_eq!(all, [refused; 7], "{:?}", ctx.actor);
@@ -1898,7 +2123,7 @@ fn another_program_with_a_model_of_the_same_name_has_settings_of_its_own() {
         .unwrap();
     let chat = new_chat(&b);
     let high = tuning(json!({ "effort": "high" }));
-    b.store.chat_tune(&owner_ctx(), chat, &high, "").unwrap();
+    b.store.chat_tune(&owner_ctx(), chat, &high, None).unwrap();
     // Another account of the same program has the same model, so the chat stays as it is set.
     let second = on(AiProgram::Codex, Some(2));
     b.store
@@ -2169,6 +2394,35 @@ fn with_file(b: &Bench, chat: i64, name: &str, content: &[u8]) -> (i64, String) 
 }
 
 #[test]
+fn whoever_sent_a_file_of_another_database_can_attach_it_even_after_an_unrelated_emptying() {
+    let other = Bench::quick();
+    let bytes = &b"shared"[..];
+    let issue = other.issue("In the other database");
+    attach(&other, &owner_ctx(), &issue, "one", bytes);
+    for empty_first in [false, true] {
+        let b = Bench::quick();
+        let files = b.dir.path().join("files");
+        fs::create_dir_all(&files).unwrap();
+        common::bin::copy_folder(&other.dir.path().join("files"), &files);
+        let sender = b.agent("agent-a", "one");
+        let (sha, _) = b.store.save_for_issue(&sender.ctx(), bytes).unwrap();
+        // No note that would let this database take the file away.
+        assert_eq!(count(&b.store, "SELECT count(*) FROM sent_files"), 0);
+        if empty_first {
+            let gone = b.issue("Unrelated");
+            trash(&b, TrashKind::Issue, &gone);
+            empty(&b, &[(TrashKind::Issue, &gone)]);
+        }
+        let (_, same) = with_file(&b, new_chat(&b), "one", bytes);
+        assert_eq!(sha, same);
+        let can_attach = |who| b.store.outside_chats(&sha, Some(who));
+        assert!(can_attach(b.agent("agent-b", "one").ctx().actor).is_err());
+        can_attach(sender.ctx().actor)
+            .unwrap_or_else(|why| panic!("emptied: {empty_first}: {why}"));
+    }
+}
+
+#[test]
 fn a_file_of_a_chat_stays_for_as_long_as_the_chat() {
     let b = Bench::quick();
     let chat = new_chat(&b);
@@ -2331,7 +2585,7 @@ fn in_the_trash_and_back_with_its_files() {
     assert_eq!(
         not_found(
             b.store
-                .chat_tune(&owner_ctx(), chat, &Tuning::default(), "")
+                .chat_tune(&owner_ctx(), chat, &Tuning::default(), None)
         ),
         gone
     );
@@ -2435,7 +2689,7 @@ fn emptied_the_words_are_gone() {
         .unwrap();
     let settings = tuning(json!({ "stop": [WORD] }));
     b.store
-        .chat_tune(&owner_ctx(), chat, &settings, &named("instructions"))
+        .chat_tune(&owner_ctx(), chat, &settings, Some(&named("instructions")))
         .unwrap();
     // What the owner had begun to write there, as the window keeps it.
     b.store
@@ -2467,10 +2721,17 @@ fn emptied_the_words_are_gone() {
     assert!(has_the_word(b.dir.path()));
 
     trash(&b, TrashKind::Chat, chat);
+    let chosen = common::bin::these(&[(TrashKind::Chat, &chat)]);
+    let seen = nonlinear_core::testing::shown(&b.store, &chosen);
+    let refused = b.store.empty_trash(&owner_ctx(), &seen).unwrap_err();
+    assert!(refused.to_string().contains("draft"), "{refused}");
+    let key = format!("draft.chat.{chat}");
+    common::keep(&b, &key, Value::Null).unwrap();
     let at = newest_event(&b);
     empty(&b, &[(TrashKind::Chat, &chat)]);
 
     assert!(!has_the_word(b.dir.path()));
+    assert!(common::keep(&b, &key, json!({"from": "", "text": WORD})).is_err());
     assert!(!file_is_there(&b, &sha));
     let sql = format!("SELECT count(*) FROM search_chats WHERE search_chats MATCH '{WORD}'");
     assert_eq!(count(&b.store, &sql), 0);
@@ -2548,7 +2809,7 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             &owner_ctx(),
             chat,
             &tuning(json!({ "temperature": 0.2 })),
-            "Be short.",
+            Some("Be short."),
         )
         .unwrap();
     // The folder that a chat's program runs in is beside the database, and is no part of it.
@@ -2660,7 +2921,7 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
         let with_key = tuning(json!({ name: "abc" }));
         let refused = "A key, a token or a password is never kept among the settings of a model.";
         assert_eq!(
-            invalid(b.store.chat_tune(&owner_ctx(), chat, &with_key, "")),
+            invalid(b.store.chat_tune(&owner_ctx(), chat, &with_key, None)),
             refused
         );
         let usual = b

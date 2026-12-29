@@ -93,7 +93,7 @@ pub(crate) fn name_of(at: Ms, number: u32) -> Result<String, CoreError> {
 
 /// The time and the number that a snapshot's name says. Nothing for a name that
 /// `name_of` wouldn't give, down to the last character.
-fn read_name(name: &str) -> Option<(Ms, u32)> {
+pub(crate) fn read_name(name: &str) -> Option<(Ms, u32)> {
     let (time, number) = match name.rsplit_once("Z-") {
         Some((time, number)) => (format!("{time}Z"), number.parse().ok()?),
         None => (name.to_owned(), 1),

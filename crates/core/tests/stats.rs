@@ -794,6 +794,36 @@ fn agents_stand_in_the_crews_order_whatever_they_did() {
 // ---- Waiting and stuck ----
 
 #[test]
+fn a_question_waits_across_a_move_and_work_keeps_its_time() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    claim(&b, &a, &id);
+    b.pass(3 * MINUTE);
+    let ask = b.store.ask(&a.ctx(), question(&id)).unwrap();
+    b.pass(5 * MINUTE);
+    let ids = std::slice::from_ref(&id);
+    let spent = b.store.spent(&id).unwrap();
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), ids, "OTH", &b.shown_all(ids))
+        .unwrap();
+    let there = &moved.issues[0].to;
+    b.pass(7 * MINUTE);
+    b.store.answer(&owner_ctx(), ask, "Yes").unwrap();
+    let waited = stats(&b).waited.unwrap();
+    assert_eq!(waited.half, 12 * MINUTE);
+    just(&waited.of, &[there]);
+    // The agent can work in both teams, so its claim ran through the move.
+    assert_eq!(spent.ms, 8 * MINUTE);
+    let now = b.store.spent(there).unwrap();
+    assert!(now.counting);
+    assert_eq!(now.ms, spent.ms + 7 * MINUTE);
+    assert_eq!(b.store.time_spent(there).unwrap(), now.ms);
+}
+
+#[test]
 fn how_long_the_owner_took_to_answer() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");

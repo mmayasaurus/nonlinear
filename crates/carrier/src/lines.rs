@@ -6,7 +6,7 @@ use std::ops::Bound::Unbounded;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::progress::{Progress, stalled};
+use crate::progress::{LIST_MOST, Progress, stalled};
 use axum::extract::{
     FromRequestParts,
     ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code},
@@ -31,9 +31,20 @@ use super::{Boxes, No};
 use crate::door::{App, is_own, now};
 use crate::logs;
 
-const LIST_MOST: usize = 1024 * 1024;
+const LIST_BYTES: usize = LIST_MOST as usize;
 
-pub(crate) async fn upgrade(app: &Arc<App>, parts: &mut Parts) -> Option<Response> {
+fn policy_close() -> Message {
+    Message::Close(Some(CloseFrame {
+        code: close_code::POLICY,
+        reason: "".into(),
+    }))
+}
+
+pub(crate) async fn upgrade(
+    app: &Arc<App>,
+    parts: &mut Parts,
+    progress: Option<&Progress>,
+) -> Option<Response> {
     let headers = &parts.headers;
     if headers.contains_key(AUTHORIZATION) {
         return None;
@@ -49,11 +60,7 @@ pub(crate) async fn upgrade(app: &Arc<App>, parts: &mut Parts) -> Option<Respons
     } else {
         None
     };
-    let progress = parts
-        .extensions
-        .get::<axum::extract::ConnectInfo<Progress>>()?
-        .0
-        .clone();
+    let progress = progress?.clone();
     let ws = WebSocketUpgrade::from_request_parts(parts, &())
         .await
         .ok()?;
@@ -64,7 +71,7 @@ pub(crate) async fn upgrade(app: &Arc<App>, parts: &mut Parts) -> Option<Respons
         .limits
         .piece
         .map_or(ANSWER_MOST, |n| n.saturating_add(1024)) as usize;
-    let most = LIST_MOST.max(bundle_most);
+    let most = LIST_BYTES.max(bundle_most);
     let app = app.clone();
     Some(
         ws.read_buffer_size(8192)
@@ -424,6 +431,11 @@ async fn read(stream: &mut WebSocket) -> io::Result<Message> {
     }
 }
 
+/// Says no. Only what goes out at once is said, or somebody who doesn't read could stay for it.
+async fn refuse(stream: &mut WebSocket) {
+    let _ = timeout(Duration::ZERO, stream.send(policy_close())).await;
+}
+
 async fn run(
     app: &App,
     mut stream: WebSocket,
@@ -433,14 +445,25 @@ async fn run(
 ) -> io::Result<()> {
     let patience = app.settings.patience;
     progress.heard.send_replace(Some(Instant::now()));
-    let first = match patience.into_iter().chain(app.settings.message).min() {
-        Some(d) => timeout(d, read(&mut stream))
-            .await
-            .map_err(io::Error::other)??,
-        None => read(&mut stream).await?,
+    let wait_first = async {
+        match patience.into_iter().chain(app.settings.message).min() {
+            Some(d) => timeout(d, read(&mut stream))
+                .await
+                .map_err(io::Error::other)?,
+            None => read(&mut stream).await,
+        }
+    };
+    let first = tokio::select! {
+        biased;
+        () = progress.guest.sent_away() => {
+            app.refused();
+            refuse(&mut stream).await;
+            return Ok(());
+        }
+        result = wait_first => result?,
     };
     let asked = match first {
-        Message::Text(text) if text.len() <= LIST_MOST => {
+        Message::Text(text) if text.len() <= LIST_BYTES => {
             serde_json::from_str::<Vec<AtDoor>>(&text).ok()
         }
         _ => None,
@@ -458,20 +481,29 @@ async fn run(
         mut messages,
         stop,
     } = match joined {
-        Ok(joined) => joined,
+        Ok(joined) => {
+            progress.guest.is_known();
+            joined
+        }
         Err(no) => {
             let message = match no {
                 No::UsedUp(until) => encoded(&News::UsedUp { until }, &[])?,
                 No::Full => encoded(&News::Full, &[])?,
                 _ => {
                     app.refused();
-                    sleep_until(refuse_at).await;
-                    Message::Close(Some(CloseFrame {
-                        code: close_code::POLICY,
-                        reason: "".into(),
-                    }))
+                    // Pongs may still wait to go out, so its place and its bytes stay counted
+                    // until the connection is gone.
+                    tokio::select! {
+                        biased;
+                        () = progress.guest.sent_away() => (),
+                        () = sleep_until(refuse_at) => (),
+                    }
+                    refuse(&mut stream).await;
+                    return Ok(());
                 }
             };
+            // Only a good key hears one of these.
+            progress.guest.is_known();
             progress.wrote.send_replace(Some(Instant::now()));
             return tokio::select! {
                 result = stream.send(message) => result.map_err(io::Error::other),

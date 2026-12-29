@@ -203,6 +203,7 @@ pub(crate) fn before_going_back(app: &App, backup: &Path) -> Result<BeforeGoingB
         Some(counted) => Since::Counted {
             issues: counted.issues,
             comments: counted.comments,
+            chat_messages: counted.chat_messages,
             others: counted.others,
         },
         None => Since::Unknown,
@@ -232,7 +233,20 @@ pub(crate) fn go_back(app: &Arc<App>, desk: &Arc<dyn Desk>, backup: &Path) -> Re
     // While the copy is being prepared, even a draft can't be saved.
     let refused = |why: String| Refusal::new(StatusCode::BAD_GATEWAY, why);
     let silent = desk.before_going_back().map_err(refused)?;
-    let ready = app.store.get_ready_to_go_back(backup)?;
+    // A previous attempt can have let go of the writer but still be resuming chats.
+    app.store.before_pause()()?;
+    let mut ready = app
+        .stop_chats()
+        .and_then(|()| app.store.get_ready_to_go_back(backup))
+        .inspect_err(|_| app.allow_chats())?;
+    // The Mac checks the windows a second time. Don't keep the old server
+    // alive while it decides, or it could never let go of the data folder.
+    let old = Arc::downgrade(app);
+    ready.when_changes_resume(move || {
+        if let Some(app) = old.upgrade() {
+            app.allow_chats();
+        }
+    });
     // In words of the app's, which may name a folder. So the log doesn't get them.
     desk.go_back(ready, silent).map_err(refused)
 }

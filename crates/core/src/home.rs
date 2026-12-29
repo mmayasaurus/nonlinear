@@ -515,12 +515,12 @@ pub(crate) fn is_same(one: &Path, other: &Path) -> bool {
 }
 
 /// What tells a folder on disk from every other.
-fn identity(path: &Path) -> Option<(u64, u64)> {
+pub(crate) fn identity(path: &Path) -> Option<(u64, u64)> {
     fs::metadata(path).map(|found| number(&found)).ok()
 }
 
 /// The disk that a file or folder is on, and its number there.
-fn number(found: &Metadata) -> (u64, u64) {
+pub(crate) fn number(found: &Metadata) -> (u64, u64) {
     (found.dev(), found.ino())
 }
 

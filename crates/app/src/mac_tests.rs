@@ -32,10 +32,29 @@ fn a_second_time_while_the_question_is_open_ends_nothing() {
 /// The number can be any, because nobody may have been at this Mac for days, or somebody types.
 #[test]
 fn the_mac_says_when_somebody_was_there_last() {
-    let (before, log) = (Instant::now(), Log::new(|_| {}));
+    let said = Arc::<Mutex<Vec<String>>>::default();
+    let lines = Arc::clone(&said);
+    let (before, log) = (
+        Instant::now(),
+        Log::new(move |line| lines.lock().unwrap().push(line.to_owned())),
+    );
     let first = last_input(&log);
     if first == Duration::MAX {
-        // In a command sandbox it never says it.
+        // In a command sandbox CoreGraphics hangs until `if_it_answers` times out and logs.
+        // On CI, or if CoreGraphics returned an invalid value without timing out, fail instead
+        // of passing vacuously.
+        assert!(
+            env::var_os("CI").is_none(),
+            "mac::last_input returned Duration::MAX in CI (logged: {:?})",
+            said.lock().unwrap()
+        );
+        assert!(
+            !said.lock().unwrap().is_empty(),
+            "mac::last_input returned Duration::MAX without timing out"
+        );
+        eprintln!(
+            "SKIPPED: the Mac doesn't answer about input here. Run this outside of the sandbox."
+        );
         return;
     }
     thread::sleep(Duration::from_millis(20));

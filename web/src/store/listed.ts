@@ -24,7 +24,7 @@ export function row(id: string, more: Partial<IssueRow> = {}): IssueRow {
     id, team: id.replace(/-\d+$/, ''), title: `The issue ${id}`, status: 1, status_kind: 'todo',
     priority: 0, type: 'feature', area: null, project: null, parent: null, labels: [], owners: [],
     claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, pulls: [], pulls_in_all: 0,
-    comments: 0, due_on: null, order: Number(id.replace(/^.*-/, '')), outside: false, created_at: 0, updated_at: 0,
+    comments: 0, due_on: null, order: Number(id.replace(/^.*-/, '')), outside: false, created_by: 'owner', created_at: 0, updated_at: 0,
     finished_at: null, ...more,
   }
 }
@@ -114,6 +114,12 @@ export class Listed implements Carrier {
     this.#event({ issues: [], parts: [part] })
   }
 
+  /** Another window writes a draft. */
+  changeDraft(key: string, text: string) {
+    this.drafts.set(key, { key, value: { from: '', text }, at: this.when + this.at })
+    this.#event({ issues: [], parts: ['drafts'], draft: key })
+  }
+
   /** The stream breaks, and the server is still there. */
   cut() {
     for (const stream of [...this.#streams]) stream.end()
@@ -176,7 +182,7 @@ export class Listed implements Carrier {
       const answer = (ok?: JsonValue) => {
         try {
           const done = ok === undefined ? this.#do(call) : this.#remember(call, ok)
-          resolve({ ok: done, notice: null, life: this.life, newest: this.#newest() })
+          resolve({ ok: done, notice: null, life: this.life, newest: this.#eventAt() })
         } catch (why) {
           reject(why instanceof Error ? why : new Error('odd'))
         }
@@ -243,15 +249,16 @@ export class Listed implements Carrier {
     if (!this.isSilent) for (const stream of this.#streams) this.#tell(stream)
   }
 
-  /** The newest event, as each answer names it. */
-  #newest(): Newest {
-    return { event: this.at, at: this.#events[this.at - 1]?.when ?? 0, what: this.at === 0 ? '' : 'issue.title' }
+  /** An event as an answer names it, usually the newest. */
+  #eventAt(event = this.at): Newest {
+    const last = this.#events[event - 1]
+    return { event, at: last?.when ?? 0, what: !last ? '' : last.draft !== undefined ? 'draft.set' : 'issue.title' }
   }
 
   #tell(stream: Stream) {
     const changes = this.#since(stream.at)
     stream.at = this.at
-    stream.heard({ ok: changes, notice: null, life: this.life, newest: this.#newest() })
+    stream.heard({ ok: changes, notice: null, life: this.life, newest: this.#eventAt() })
   }
 
   #since(at: number): Changes {
@@ -283,6 +290,11 @@ export class Listed implements Carrier {
     if (typeof op === 'object' && 'window' in op && op.window === 'drafts') return [...this.drafts.values()]
     if (typeof op === 'object' && 'window' in op && typeof op.window === 'object') {
       if ('rows' in op.window) return this.#rowsOf(op.window.rows)
+      if ('has_event' in op.window) {
+        const { event, at, what } = op.window.has_event
+        const found = this.#eventAt(event)
+        return event > 0 && event <= this.at && found.at === at && found.what === what
+      }
       if ('history' in op.window) return this.#history(op.window.history.before)
       if ('drafts_named' in op.window) {
         const { keys } = op.window.drafts_named
@@ -325,10 +337,11 @@ export class Listed implements Carrier {
   }
 
   #history(before: number | null): JsonValue {
-    const event = Math.min(this.at, (before ?? Infinity) - 1)
+    let event = Math.min(this.at, (before ?? Infinity) - 1)
+    while (this.#events[event - 1]?.draft !== undefined) event--
     const line: HistoryLine = {
       event, at: this.#events[event - 1]?.when ?? 0, by: 'owner', issue: null, what: 'issue.title', before: null, after: null,
-      can_undo: false, undone: false, step: null, outside: false,
+      can_undo: false, undone: false, undone_by: null, together: 0, step: null, outside: false, why_not: 'This can’t be taken back.',
     }
     return event < 1 ? [] : [line]
   }

@@ -322,12 +322,14 @@ fn an_agents_key_gets_no_window_op() {
 // ---- Who gets through ----
 
 /// Every address there is, and some at which there is nothing.
-const ADDRESSES: [&str; 13] = [
+const ADDRESSES: [&str; 15] = [
     "GET /v1/health",
     "POST /v1/call",
     "PUT /v1/blobs",
     "GET /v1/blobs/00",
+    "GET /v1/blobs/chat",
     "GET /v1/changes?at=0",
+    "GET /v1/words?chats=1",
     "GET /",
     "GET /issues/TST-1",
     "GET /assets/index.js",
@@ -344,13 +346,15 @@ const ADDRESSES: [&str; 13] = [
 /// The five are nobody, the window, the owner's key, the key that may only look, and an
 /// agent's.
 #[rustfmt::skip]
-const MAY: [(&str, &str, [u16; 5]); 39] = [
+const MAY: [(&str, &str, [u16; 5]); 45] = [
     // A program, which says nothing about a page.
     ("GET /v1/health",       "program", [200, 200, 200, 200, 200]),
     ("POST /v1/call",        "program", [401, 200, 200, 200, 200]),
     ("PUT /v1/blobs",        "program", [401, 200, 200, 403, 200]),
     ("GET /v1/blobs/00",     "program", [401, 400, 400, 400, 400]),
+    ("GET /v1/blobs/chat",   "program", [401, 200, 404, 404, 404]),
     ("GET /v1/changes?at=0", "program", [401, 200, 403, 403, 403]),
+    ("GET /v1/words?chats=1", "program", [401, 200, 403, 403, 403]),
     ("GET /",                "program", [200, 200, 200, 200, 200]),
     ("GET /issues/TST-1",    "program", [200, 200, 200, 200, 200]),
     ("GET /assets/index.js", "program", [404, 404, 404, 404, 404]),
@@ -364,7 +368,9 @@ const MAY: [(&str, &str, [u16; 5]); 39] = [
     ("POST /v1/call",        "ours",    [401, 200, 403, 403, 403]),
     ("PUT /v1/blobs",        "ours",    [401, 200, 403, 403, 403]),
     ("GET /v1/blobs/00",     "ours",    [401, 400, 403, 403, 403]),
+    ("GET /v1/blobs/chat",   "ours", [401, 200, 403, 403, 403]),
     ("GET /v1/changes?at=0", "ours",    [401, 200, 403, 403, 403]),
+    ("GET /v1/words?chats=1", "ours",    [401, 200, 403, 403, 403]),
     ("GET /",                "ours",    [200, 200, 200, 200, 200]),
     ("GET /issues/TST-1",    "ours",    [200, 200, 200, 200, 200]),
     ("GET /assets/index.js", "ours",    [404, 404, 404, 404, 404]),
@@ -378,7 +384,9 @@ const MAY: [(&str, &str, [u16; 5]); 39] = [
     ("POST /v1/call",        "typed",   [403, 403, 403, 403, 403]),
     ("PUT /v1/blobs",        "typed",   [403, 403, 403, 403, 403]),
     ("GET /v1/blobs/00",     "typed",   [403, 403, 403, 403, 403]),
+    ("GET /v1/blobs/chat",   "typed", [403, 403, 403, 403, 403]),
     ("GET /v1/changes?at=0", "typed",   [403, 403, 403, 403, 403]),
+    ("GET /v1/words?chats=1", "typed",   [403, 403, 403, 403, 403]),
     ("GET /",                "typed",   [200, 200, 200, 200, 200]),
     ("GET /issues/TST-1",    "typed",   [200, 200, 200, 200, 200]),
     ("GET /assets/index.js", "typed",   [404, 404, 404, 404, 404]),
@@ -429,7 +437,35 @@ fn asked(
 
 #[test]
 fn every_asker_at_every_address_gets_what_the_table_says() {
+    use nonlinear_core::testing::owner_ctx;
+    use nonlinear_wire::{ChatPlace, NewChat, NewChatFile};
     let s = open();
+    let (sha, _) = s.store.save_blob(&owner_ctx(), &b"private"[..]).unwrap();
+    let path = format!("GET /v1/blobs/{sha}");
+    let chat = s
+        .store
+        .chat_new(
+            &owner_ctx(),
+            &NewChat {
+                place: ChatPlace::Account {
+                    program: AiProgram::Claude,
+                    account: None,
+                },
+                model: "1".into(),
+            },
+        )
+        .unwrap();
+    s.store
+        .chat_say(
+            &owner_ctx(),
+            chat,
+            "",
+            &[NewChatFile {
+                name: "one".into(),
+                sha,
+            }],
+        )
+        .unwrap();
     let on = &mut Line::to(&s);
     for address in ADDRESSES {
         let lines = MAY.iter().filter(|(line, _, _)| *line == address);
@@ -437,6 +473,11 @@ fn every_asker_at_every_address_gets_what_the_table_says() {
     }
     let here = s.here();
     for (line, from, expected) in MAY {
+        let line = if line == "GET /v1/blobs/chat" {
+            &path
+        } else {
+            line
+        };
         let ways: &[&[(&str, &str)]] = match from {
             "program" => &[&[]],
             "ours" => &[
@@ -806,6 +847,10 @@ fn a_number_from_before_a_backup_came_back_is_known_by_its_life() {
     let backup = s.store.back_up().unwrap();
     // After this the page has seen an event that the backup doesn't have.
     let second = s.issue("two");
+    // And some more: Nonlinear itself notes a few things after a backup came back.
+    for _ in 0..10 {
+        s.issue("two");
+    }
     let seen = s.follow(0).next().unwrap();
     let at = seen["ok"]["at"].as_i64().unwrap();
     let dir = s.leave();

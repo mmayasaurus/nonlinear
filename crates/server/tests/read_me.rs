@@ -484,8 +484,13 @@ fn the_text_says_how_to_stop_nonlinear_wherever_it_runs() {
         "As nonlinear-server in a Terminal window. Press Control-C there, and wait until it has ended.",
         "If you find neither, restart the Mac.",
         "Look for both again a few minutes later: if Nonlinear has come back by itself, quit it as above before you go on.",
+        "If Nonlinear says work may be missing, check the last messages in your chats too.",
         "If the last words of a chat couldn't be saved, these copies won't have them either.",
+        "Close any other program that has the database open, even if the file has since been replaced.",
         "2. If you need a folder from here",
+        "Leave the folder \"chats\" where it is. A new chat never takes a folder it finds there.",
+        "A fresh backup leaves chat folders alone, even if the trash was being emptied.",
+        "5. Start Nonlinear.",
     ];
     let text = TEXT.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut rest = text.as_str();

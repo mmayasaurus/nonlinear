@@ -2,6 +2,8 @@
 //! is told, and restoring.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
@@ -2031,6 +2033,39 @@ fn bad_on_this_mac(b: &Bench, chosen: &Path) -> (String, String, PathBuf) {
     // Somebody opens it, so the next backup reads it.
     b.store.blob_path(&sha).unwrap_err();
     (sha, right, own)
+}
+
+/// The second folder reads this part one turn after the first. A newer backup
+/// counts meanwhile, so the older one can't tell the owner what it found.
+#[test]
+fn damage_found_only_in_the_second_round_is_told_by_the_next_backup() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", &due_in(&b, 1, "right"));
+    b.store.back_up().unwrap();
+    let chosen = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    for top in [b.dir.path(), &backups(&b), &own] {
+        spoil(&stored(top, &sha));
+    }
+    b.clock.advance(HOUR);
+    b.store
+        .back_up_with(|copy| {
+            if copy.starts_with(&own) {
+                b.clock.advance(HOUR);
+                b.store.back_up().unwrap();
+            }
+        })
+        .unwrap();
+    assert_eq!(open_notices(&b, NOT_COPIED), []);
+    let b = with_its_file(b, |_| ());
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    let open = open_notices(&b, NOT_COPIED);
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].1, lacking_in_both(&["a.txt (TST-1)"]));
 }
 
 /// As when Nonlinear is quit, or the Mac goes off, while the second copy is written.
@@ -4960,4 +4995,60 @@ fn a_snapshot_that_cant_be_trusted_is_refused_before_anything_is_made() {
     let message = restore_into(&nowhere, &home).unwrap_err().to_string();
     assert!(message.contains("There's no backup"), "{message}");
     assert_eq!(names(place.path()), [""; 0]);
+}
+
+/// One backup was made while the clock was a year ahead. After that the clock is right again. A
+/// disk that is away for a month is told all the same.
+#[test]
+fn a_clock_that_ran_ahead_once_hides_no_second_folder_that_is_away() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let disk = chosen.path().join("disk");
+    fs::create_dir(&disk).unwrap();
+    second(&b, &disk);
+    b.store.back_up().unwrap();
+
+    b.clock.advance(365 * DAY);
+    b.store.back_up().unwrap();
+    b.clock.advance(HOUR - 365 * DAY);
+    assert_eq!(b.store.second_folder().unwrap().unwrap().last_copy, None);
+    // The disk is still there, and this copy works.
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, UNREACHABLE).len(), 0);
+
+    assert_eq!(
+        b.store.second_folder().unwrap().unwrap().last_copy,
+        Some(b.store.now())
+    );
+    fs::rename(&disk, chosen.path().join("away")).unwrap();
+    b.clock.advance(30 * DAY);
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
+}
+
+#[test]
+fn a_folder_chosen_by_a_fast_clock_doesnt_hide_the_next_choice() {
+    let b = quick();
+    let first = TempDir::new().unwrap();
+    b.clock.advance(365 * DAY);
+    second(&b, first.path());
+    b.clock.advance(-365 * DAY);
+    let chosen = TempDir::new().unwrap();
+    let disk = chosen.path().join("disk");
+    fs::create_dir(&disk).unwrap();
+    second(&b, &disk);
+    fs::rename(&disk, chosen.path().join("away")).unwrap();
+    b.store.back_up().unwrap();
+    assert!(open_notices(&b, UNREACHABLE).is_empty());
+    let heard = common::listen_to_writing(&b);
+    b.clock.advance(DAY + 1);
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
+    let queries = heard.lock().unwrap().clone();
+    let choice = queries
+        .iter()
+        .find(|sql| sql.contains("kind = 'backup.second_folder'"))
+        .unwrap();
+    let steps = common::plan(&b, choice, None).join(" ");
+    assert!(steps.contains("second_folder_events"), "{steps}");
 }

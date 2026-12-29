@@ -19,10 +19,15 @@ function placeOf(op: Op) {
 type Choice = Extract<WindowOp, { set_pref: unknown }>['set_pref']
 type DraftChange = Extract<WindowOp, { set_draft: unknown }>['set_draft']
 
-export function ownerName(op: Op) {
-  return typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'call_owner' in op.owner
-    ? op.owner.call_owner.name
-    : undefined
+const nameCall = (op: Op) => (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'call_owner' in op.owner ? op.owner.call_owner : undefined)
+export const ownerName = (op: Op) => nameCall(op)?.name
+
+/** A name for the owner that was to go after another one, once that is out of the line. That one
+    never got there, so this one expects what it did. */
+export function nameAfter(op: Op, gone: Op): Op {
+  const [next, first] = [nameCall(op), nameCall(gone)]
+  if (!next || !first || first.from === undefined || next.from !== first.name) return op
+  return { owner: { call_owner: { ...next, from: first.from } } }
 }
 
 /** Only the name and the start of the claim belong in a change. */
@@ -60,6 +65,8 @@ export function confirmed(op: Op, field: Field, what: What | undefined, now: Jso
     if (!now || typeof now !== 'object' || !('mark' in now) || typeof now.mark !== 'string') return undefined
     return { owner: { join_labels: { ...op.owner.join_labels, seen: now.mark } } }
   }
+  const name = nameCall(op)
+  if (field === 'name' && name && (now === null || typeof now === 'string')) return { owner: { call_owner: { ...name, from: now } } }
   if (field !== 'status' || !what || !('issue' in what)) return undefined
   const id = what.issue
   const had = claimIn(now)
@@ -178,6 +185,13 @@ export function choiceOf(op: Op): string | undefined {
 /** What it changes. Of two that change the same thing, one goes after the other. */
 export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
   if (choice !== undefined) return [choice]
+  // A model has its own settings. Neither change may pass the other, even after the chat closes.
+  if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'chats' in op.window) {
+    const { chats } = op.window
+    if (typeof chats === 'object' && ('tune' in chats || 'model' in chats)) {
+      return [`chat ${String('tune' in chats ? chats.tune.chat : chats.model.chat)}`]
+    }
+  }
   const pref = prefOf(op)
   // Its blockers are no field, and one that changes only those has to wait for its turn too.
   if (typeof op === 'object' && 'edit_issue' in op) return [JSON.stringify({ issue: op.edit_issue.id })]

@@ -201,7 +201,7 @@ fn if_two_send_the_same_file_the_note_is_about_the_one_that_is_there() {
     let (store, ctx) = (&b.store, &owner_ctx());
     let send = |then: &dyn Fn()| {
         let note = |sha: &str, written| {
-            let theirs = store.note_sent(ctx, sha, written)?;
+            let theirs = store.note_sent(ctx, sha, written, false)?;
             then();
             Ok(theirs)
         };
@@ -243,7 +243,7 @@ fn the_pause_waits_for_an_upload_to_get_its_name() {
     let (tell, done) = channel();
     thread::scope(|threads| {
         let note = |sha: &str, written| {
-            let theirs = store.note_sent(&owner_ctx(), sha, written)?;
+            let theirs = store.note_sent(&owner_ctx(), sha, written, false)?;
             threads.spawn(move || {
                 let (paused, _) = store.take_no_changes().unwrap();
                 assert!(tell.send(paused).is_ok());
@@ -324,6 +324,34 @@ fn a_damaged_file_is_set_aside_by_renaming_when_hard_links_are_unsupported() {
     assert!(!live.exists());
 }
 
+#[test]
+fn a_failed_last_sync_takes_back_both_ways_of_setting_a_file_aside() {
+    for rename in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let files = dir.path().join("files");
+        let part = files.join("ab");
+        let aside = files.join("damaged");
+        fs::create_dir_all(&part).unwrap();
+        fs::create_dir(&aside).unwrap();
+        let live = part.join("ab00");
+        let dest = aside.join("ab00-12345678");
+        fs::write(&live, b"damaged bytes").unwrap();
+        // Names below it still work, but the last folder can't be opened to sync it.
+        set_mode(&files, 0o300);
+        let result = super::set_aside_with(dir.path(), &live, &aside, &dest, |from, to| {
+            if rename {
+                Err(ErrorKind::Unsupported.into())
+            } else {
+                fs::hard_link(from, to)
+            }
+        });
+        set_mode(&files, 0o700);
+        assert!(result.is_err());
+        assert_eq!(fs::read(&live).unwrap(), b"damaged bytes");
+        assert!(!dest.exists());
+    }
+}
+
 /// Minor 7 check 3: `put_file_back` itself refuses a paused or swapped data folder.
 #[test]
 fn put_file_back_refuses_a_swapped_or_paused_folder() {
@@ -388,4 +416,53 @@ fn a_damaged_copy_goes_back_only_if_the_good_one_has_no_name() {
     super::back_from_aside(&path, &dest);
     assert_eq!(read(&path).as_deref(), Some("bad"));
     assert_eq!(read(&dest), None);
+}
+
+#[test]
+fn a_pause_also_stops_the_removal_of_damaged_copies() {
+    let b = Bench::quick();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"one"[..]).unwrap();
+    let aside = b.dir.path().join("files/damaged");
+    fs::create_dir(&aside).unwrap();
+    let old = aside.join(format!("{sha}-12345678"));
+    fs::write(&old, b"damaged").unwrap();
+    let files = std::iter::once_with(|| {
+        b.store.pause_removals(false);
+        b.store.allow_removals();
+        sha.as_str()
+    });
+    let result = super::take_away_damaged(&b.store, files, &b.store.before_pause());
+    assert!(old.exists());
+    assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
+}
+
+#[test]
+fn a_pause_still_syncs_the_folder_of_a_file_already_taken_away() {
+    for moved in [false, true] {
+        let b = Bench::quick();
+        let store = &b.store;
+        let save = |words: &[u8]| store.save_blob(&owner_ctx(), words).unwrap().0;
+        let (one, two) = (save(b"one"), save(b"two"));
+        let first = store.blob_path(&one).unwrap();
+        let second = store.blob_path(&two).unwrap();
+        assert_ne!(first.parent(), second.parent());
+        let files = [one.as_str(), two.as_str()].into_iter().map(|sha| {
+            if sha == two {
+                assert!(!first.exists());
+                // Moving the first folder makes its sync observable as a disk error.
+                if moved {
+                    fs::rename(first.parent().unwrap(), b.dir.path().join("away")).unwrap();
+                }
+                store.pause_removals(false);
+            }
+            (sha, written_at(store.dir(), sha).unwrap())
+        });
+        let result = super::take_away(store, files, &store.before_pause());
+        assert!(second.exists());
+        if moved {
+            assert!(matches!(result, Err(CoreError::Internal(_))), "{result:?}");
+        } else {
+            assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
+        }
+    }
 }

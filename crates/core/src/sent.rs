@@ -35,23 +35,33 @@ use crate::files::{files_in_use, kept_at, take_away, write_failed, written_at};
 use crate::{CoreError, Ctx, FilesThatStay, Ms, Store, Tx};
 
 /// How long a file is kept that was sent and isn't attached.
-const UNATTACHED: Ms = 24 * 60 * 60_000;
+pub(crate) const UNATTACHED: Ms = 24 * 60 * 60_000;
 
 impl Store {
     /// Notes that a file was sent. Before it has its name, so that none is ever there without
     /// a note. `written` says which one it is: if the same is sent again, that is another.
+    /// Who sent it for an issue is noted too (`for_issue`): nobody else may attach what only
+    /// belongs to a chat.
     ///
-    /// If the file is there and belongs to another database, it gets no note. Then this gives
-    /// back the time that it has, and has to keep.
+    /// If the file is there and belongs to another database, it gets no note about the file. Then
+    /// this gives back the time that it has, and has to keep.
     pub(crate) fn note_sent(
         &self,
         ctx: &Ctx,
         sha: &str,
         written: i64,
+        for_issue: bool,
     ) -> Result<Option<SystemTime>, CoreError> {
         // Nothing that anybody would look for in the history.
         self.without_history(|tx| {
             still_here(tx.conn, ctx.actor)?;
+            if for_issue {
+                tx.conn.execute(
+                    "INSERT INTO file_senders(sha,sender,at) VALUES(?1,?2,?3)
+                     ON CONFLICT(sha,sender) DO UPDATE SET at=excluded.at",
+                    params![sha, ctx.actor.author()?, tx.now],
+                )?;
+            }
             if let Some(there) = of_another_database(tx.conn, self.dir(), sha)? {
                 return Ok(Some(there));
             }
@@ -117,25 +127,41 @@ impl Store {
     /// Takes away the files that were sent a day ago or longer and that nobody has attached
     /// since. For whoever runs the store, once in a while.
     pub fn forget_unattached(&self) -> Result<(), CoreError> {
+        let check = self.before_pause();
         let now = self.now();
-        let old = self.read(|conn| sent_before(conn, now - UNATTACHED))?;
-        if old.is_empty() || !self.is_in_place() {
+        let (old, receipts) = self.read(|conn| {
+            let receipts: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM file_senders WHERE at <= ?1)",
+                [now - UNATTACHED],
+                |r| r.get(0),
+            )?;
+            Ok((sent_before(conn, now - UNATTACHED)?, receipts))
+        })?;
+        if (old.is_empty() && !receipts) || !self.is_in_place() {
             return Ok(());
         }
         let taken = self.while_nobody_writes(|conn| {
-            if self.is_going_back() {
+            if check().is_err() {
                 return Ok(());
             }
             // Asked again, now that nobody can attach one or send it anew.
             let old = sent_before(conn, now - UNATTACHED)?;
             let needed = needed(conn, now)?;
             let files = old.iter().filter(|(sha, _)| !needed.contains(sha));
-            take_away(self, files.map(|(sha, written)| (sha.as_str(), *written)))
+            take_away(
+                self,
+                files.map(|(sha, written)| (sha.as_str(), *written)),
+                &check,
+            )
         });
         self.without_history(|tx| {
-            if self.is_going_back() {
+            if check().is_err() {
                 return Ok(());
             }
+            tx.conn.execute(
+                "DELETE FROM file_senders WHERE at <= ?1",
+                [now - UNATTACHED],
+            )?;
             // A note stays as long as its file, or nobody would ever take that away.
             for (sha, written) in &old {
                 let gone = written_at(self.dir(), sha) != Some(*written);

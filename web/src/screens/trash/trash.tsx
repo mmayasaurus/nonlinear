@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { FromOutside, ProjectMark, StatusMark } from '../../icons/marks.tsx'
@@ -7,6 +7,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
+import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
@@ -16,17 +17,32 @@ import type { ShownInTrash } from '../../wire/ShownInTrash.ts'
 import type { Trash as InTrash } from '../../wire/Trash.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
 import type { TrashKind } from '../../wire/TrashKind.ts'
+import { useRestsForNewWords } from '../crew/rests.ts'
 import { whoDid } from '../history/past.ts'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
 import {
   calledInTrash,
+  draftsFor,
+  goesOnlyWith,
   heldInWords,
   keptElsewhere,
   keyOf,
   stillThere,
+  type DraftQuestion,
 } from './thrown.ts'
 import './trash.css'
+
+/** Something that wasn't put back. */
+export interface NotBack {
+  key: number
+  /** What it is called. Nothing if it isn't in the trash any more. */
+  what?: string
+  /** Why, and what to do, in the server's words. */
+  says: string
+  /** Lets go of it, once somebody has read it. */
+  onDrop?: (() => void) | undefined
+}
 
 export interface TrashProps {
   trash: InTrash
@@ -35,13 +51,15 @@ export interface TrashProps {
   puttingBack: readonly ShownInTrash[]
   /** Opens `TrashEmpty`. Nothing is removed before that has its answer. */
   onEmpty: () => void
-  /** Why the last thing couldn't be put back and what to do, in the server's words. */
-  error?: string | null
+  /** What the server didn't put back. Each stays until it is let go, or tried again. */
+  refused?: readonly NotBack[]
+  /** Why the trash can't be read just now, in the server's words. What was read before stays. */
+  problem?: string | undefined
   off?: string | undefined
 }
 
 /** The trash. Nothing in it is gone. */
-export function Trash({ trash, onPutBack, puttingBack, onEmpty, error = null, off }: TrashProps) {
+export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], problem, off }: TrashProps) {
   const { items } = trash
   const busy = new Set(puttingBack.map(keyOf))
   const still = stillThere(trash)
@@ -53,9 +71,11 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, error = null, of
         <h1>Trash</h1>
         <p>Nothing here is gone. It stays until you empty it.</p>
         {items.length > 0 && (
-          <Button icon="trash" onPress={onEmpty} off={off}>
-            Empty the trash
-          </Button>
+          <Goes className="thrown-empty">
+            <Button icon="trash" onPress={onEmpty} off={off}>
+              Empty the trash
+            </Button>
+          </Goes>
         )}
       </header>
       {still.length > 0 && (
@@ -63,22 +83,36 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, error = null, of
           <StatusMark kind="progress" silent />
           <div>
             {still.map((sentence) => (
-              <p key={sentence}>{sentence}</p>
+              <p key={sentence}>
+                <Words>{sentence}</Words>
+              </p>
             ))}
           </div>
         </div>
       )}
-      {error !== null && (
+      {problem !== undefined && (
         <div className="thrown-error">
-          <Refused what="It wasn’t put back.">{error}</Refused>
+          <Refused what="The trash couldn’t be read just now.">{problem}</Refused>
         </div>
       )}
+      {refused.map(({ key, what = 'It', says, onDrop }) => (
+        <div key={key} className="thrown-error">
+          <Refused what={`${what} wasn’t put back.`}>{says}</Refused>
+          {onDrop && (
+            <Goes>
+              <Button look="text" onPress={onDrop}>
+                Let it go
+              </Button>
+            </Goes>
+          )}
+        </div>
+      ))}
       {items.length === 0 ? (
         <Empty icon="trash" title="The trash is empty">
           What you put in the trash stands here, and can be put back.
         </Empty>
       ) : (
-        <Scroller label="What is in the trash" className="thrown-scroll">
+        <Scroller label="What is in the trash" className="thrown-scroll" place="trash">
           <ul ref={list}>
             {items.map((item) => (
               <li key={keyOf(item)} data-key={keyOf(item)} className="thrown-line">
@@ -116,6 +150,31 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, error = null, of
   )
 }
 
+/** The page before anything of the trash is here: `problem` says why, if it can't be read. */
+export function TrashNotHere({ problem }: { problem: string | undefined }) {
+  return (
+    <div className="thrown" aria-busy={problem === undefined || undefined}>
+      <header className="thrown-head">
+        <h1>Trash</h1>
+      </header>
+      {problem !== undefined && (
+        <Empty icon="trash" title="The trash can’t be shown">
+          <Words>{problem}</Words>
+        </Empty>
+      )}
+    </div>
+  )
+}
+
+/** Around a button that goes away with what it is about. The page has the focus then. */
+function Goes({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <span ref={useGoesAway<HTMLSpanElement>()} className={className}>
+      {children}
+    </span>
+  )
+}
+
 /** "today at 1:12 PM", and for another day only the day. */
 function Thrown({ at }: { at: number }) {
   const isToday = useClock((now) => when(at, now, 'on') === 'today')
@@ -140,12 +199,16 @@ export interface TrashEmptyProps {
   trash: InTrash
   onClose: () => void
   /** Only what the owner ticked, as the list showed it. It can't be undone. */
-  onRemove: (these: ShownInTrash[]) => void
+  onRemove: (these: ShownInTrash[], drafts?: DraftQuestion) => void
+  /** What else would go, and the mark of those exact drafts. */
+  drafts?: DraftQuestion
   /** Set it in the same moment in which `onRemove` is called. */
   isRemoving: boolean
   /** Why it was refused and what to do, in the server's words: a thing is another one by now,
       or there is no room. The question stays, with what was ticked. */
   error?: string | null
+  /** Something else was ticked or typed. The no was about what stood there before. */
+  onChange?: () => void
   off?: string | undefined
 }
 
@@ -156,26 +219,62 @@ export function TrashEmpty(props: TrashEmptyProps) {
   return props.isOpen ? <Emptying {...props} /> : null
 }
 
-function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: TrashEmptyProps) {
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
-  const [typed, setTyped] = useState('')
+/** A long question can have the focus while somebody reads it with the arrow keys. */
+function Drafts({ message, returnTo }: { message: string; returnTo: ReturnTo }) {
+  return (
+    <div ref={useGoesAway<HTMLDivElement>(returnTo)}>
+      <Scroller label="Drafts that would go too" className="empty-drafts">
+        <p role="alert"><Words>{message}</Words></p>
+      </Scroller>
+    </div>
+  )
+}
+
+function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error = null, onChange, off }: TrashEmptyProps) {
+  const dialog = useRef<HTMLElement>(null)
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(asked?.these.map(keyOf)))
+  const [typed, setTyped] = useState(asked ? WORD : '')
   const { items, in_backups_until: until, other_copies: copies } = trash
   // Something can be put back meanwhile, in another window. Then it isn't among them any more.
   const chosen = items.filter((item) => ticked.has(keyOf(item)))
+  const drafts = draftsFor(chosen, asked)
+  const { begins, isStill } = useRestsForNewWords(drafts?.shown ?? '')
   // Only of what goes: a file that stays in the trash is no reason to speak of files.
   const hasFiles = chosen.some(({ kind, holds }) => kind === 'file' || holds.files > 0)
-  const isAll = chosen.length === items.length
+  const isAll = items.length > 0 && chosen.length === items.length
   const isSure = typed.trim().toLowerCase() === WORD
+  const cantRemove = !isSure || chosen.length === 0
+  // The button stays when it goes off, but loses the focus: in WebKit at once or a moment later.
+  // While it removes, it is on and has it.
+  const couldRemove = useRef(false)
+  useLayoutEffect(() => {
+    const could = couldRemove.current
+    couldRemove.current = !cantRemove
+    const has = document.activeElement
+    if (!could || !cantRemove || (has && has !== document.body && !has.matches(':disabled'))) return
+    restKeys()
+    dialog.current?.focus()
+  }, [cantRemove])
   const untilDay = useClock((now) => (until === null ? '' : when(until, now, 'plain')))
   // While it removes, what is ticked is what goes. Nothing can be added to it.
   const busy = off ?? (isRemoving ? 'Not while these are being removed' : undefined)
+  const along = goesOnlyWith(items, chosen).join(' ')
   const list = useNextLine()
   const close = () => {
     if (!isRemoving) onClose()
   }
   return (
     <Dialog
+      ref={dialog}
       title="Remove these for good?"
+      role={drafts ? 'alertdialog' : 'dialog'}
+      sub={drafts && (
+        <>
+          {drafts.changed && <Refused>The drafts have changed since then.</Refused>}
+          <Drafts key={drafts.shown} message={drafts.message} returnTo={() => dialog.current} />
+          {error !== null && <Refused>{error}</Refused>}
+        </>
+      )}
       width={640}
       isOpen
       onClose={close}
@@ -190,7 +289,10 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: T
             hideLabel
             look="medium"
             value={typed}
-            onChange={setTyped}
+            onChange={(text) => {
+              setTyped(text)
+              onChange?.()
+            }}
             autoComplete="off"
             spellCheck="false"
             off={busy}
@@ -200,28 +302,31 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: T
       actions={
         <>
           {/* Above the word that was typed, over the whole width: in the list it could be out of sight. */}
-          {error !== null && (
+          {!drafts && error !== null && (
             <div className="empty-no">
               <Refused what="That didn’t work.">{error}</Refused>
             </div>
           )}
           <Button onPress={close} isDisabled={isRemoving}>
-            Cancel
+            {drafts ? 'Keep everything' : 'Cancel'}
           </Button>
           <Button
             look="danger"
-            isDisabled={!isSure || chosen.length === 0}
+            isDisabled={cantRemove}
             isPending={isRemoving}
+            onPressStart={begins}
             onPress={() => {
-              onRemove(chosen.map(({ kind, id, event }) => ({ kind, id, event })))
+              if (isStill()) onRemove(chosen.map(({ kind, id, event }) => ({ kind, id, event })), drafts)
             }}
             off={off}
           >
             {isRemoving
               ? 'Removing…'
-              : chosen.length === 0
-                ? 'Nothing is ticked'
-                : `Remove ${counted(chosen.length, 'thing')} for good`}
+              : drafts
+                ? 'Remove them too'
+                : chosen.length === 0
+                  ? 'Nothing is ticked'
+                  : `Remove ${counted(chosen.length, 'thing')} for good`}
           </Button>
         </>
       }
@@ -232,6 +337,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: T
           look="text"
           onPress={() => {
             setTicked(new Set(isAll ? [] : items.map(keyOf)))
+            onChange?.()
           }}
           off={busy}
         >
@@ -253,6 +359,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: T
                     if (on) now.add(key)
                     else now.delete(key)
                     setTicked(now)
+                    onChange?.()
                   }}
                   off={busy}
                 />
@@ -268,9 +375,13 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: T
           })}
         </ul>
       </Scroller>
+      {/* It is there before it has words, or VoiceOver wouldn't read them when they come. */}
+      <p className="empty-along" role="status">
+        {along !== '' && <Words>{along}</Words>}
+      </p>
       <p className="empty-warning">
         <strong>This can’t be undone.</strong> The history still says who did what and when, but the words are gone.{' '}
-        {keptElsewhere(until === null ? null : untilDay, copies, hasFiles)}
+        {keptElsewhere(until === null ? null : untilDay, copies, hasFiles, trash.backup_folder_unreadable)}
       </p>
     </Dialog>
   )

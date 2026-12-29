@@ -143,9 +143,11 @@ impl Copies {
         store: &Store,
         before: &BTreeSet<String>,
     ) -> Result<u32, CoreError> {
+        let check = store.before_pause();
         // Nobody makes one meanwhile. Only a page waits for this.
         let mut given = self.given();
         let still = Copies::of_what_is_attached(store)?;
+        check()?;
         Ok(take_away_others(store, &mut given, &still, before))
     }
 
@@ -324,12 +326,14 @@ fn take_away_others(
 ) -> u32 {
     let top = store.dir().join(FOLDER);
     let mut changed = 0;
+    let check = store.before_pause();
+    let goes_on = || check().is_ok() && store.is_in_place();
     if !is_folder(&top) {
         return changed;
     }
     for entry in fs::read_dir(&top).into_iter().flatten().flatten() {
         // Before each, because reading them takes a while.
-        if !store.is_in_place() {
+        if !goes_on() {
             break;
         }
         let (folder, name) = (entry.path(), entry.file_name());
@@ -339,7 +343,8 @@ fn take_away_others(
             continue;
         };
         for copy in files_in(&folder) {
-            match as_made(given.get(&*name).copied(), &copy, &name, &|| true) {
+            match as_made(given.get(&*name).copied(), &copy, &name, &goes_on) {
+                _ if !goes_on() => return changed,
                 Some(marks) => take_away(&copy, &marks),
                 None => changed += u32::from(before.contains(hash)),
             }

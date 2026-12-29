@@ -121,6 +121,42 @@ fn a_backup_with_its_name_counts_even_if_a_file_goes_then() {
 }
 
 #[test]
+fn a_slow_first_copy_does_not_leave_newer_work_only_in_the_log_at_a_stop() {
+    let b = Bench::new();
+    let store = &b.store;
+    let id = b.issue("one");
+    thread::scope(|scope| {
+        store.while_no_first_copy(|| {
+            let mut other = store.own_reader().unwrap();
+            let reading = other.transaction().unwrap();
+            reading
+                .query_row("SELECT count(*) FROM comments", [], |_| Ok(()))
+                .unwrap();
+            store.comment(&owner_ctx(), &id, "newer").unwrap();
+            store.stop_saving().unwrap();
+            let (send, wait) = mpsc::channel();
+            scope.spawn(move || send.send(store.fold_in_the_log()).unwrap());
+            // Hold the older view past the usual wait for another program.
+            let early = wait.recv_timeout(crate::store::BUSY_TIMEOUT + Duration::from_secs(1));
+            assert!(
+                early.is_err(),
+                "it gave up while making its own copy: {early:?}"
+            );
+            drop(reading);
+            wait.recv_timeout(LONG).unwrap().unwrap();
+        });
+    });
+    let place = TempDir::new().unwrap();
+    let alone = place.path().join(DATABASE);
+    fs::copy(store.dir().join(DATABASE), &alone).unwrap();
+    let body: String = rusqlite::Connection::open(alone)
+        .unwrap()
+        .query_row("SELECT body FROM comments", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(body, "newer");
+}
+
+#[test]
 fn a_second_copy_keeps_its_place_until_it_is_told_of() {
     let b = Bench::new();
     let disk = TempDir::new().unwrap();
@@ -388,10 +424,10 @@ fn only_a_newer_copy_of_the_current_choice_moves_the_clock() {
     choose(&b, disk.path());
     let current = b.store.second_choice().unwrap();
     let latest = || b.store.second_folder().unwrap().unwrap().last_copy;
-    b.store.note_second_copy(&current, 20, false, &[]).unwrap();
-    b.store.note_second_copy(&current, 10, false, &[]).unwrap();
+    b.store.note_second_copy(&current, 20, false, None).unwrap();
+    b.store.note_second_copy(&current, 10, false, None).unwrap();
     assert_eq!(latest(), Some(20));
-    b.store.note_second_copy(&old, 30, false, &[]).unwrap();
+    b.store.note_second_copy(&old, 30, false, None).unwrap();
     assert_eq!(latest(), Some(20));
 }
 
@@ -521,4 +557,48 @@ fn mending_from_second_rechecks_in_place_after_waiting_for_first_copy() {
     });
     assert!(first.mend.contains(&sha));
     assert!(first.missing.contains(&sha));
+}
+
+/// If the backup folder can't be read when `tell` checks whether the clock jumped ahead,
+/// nothing about the `JUMPED` notice may change — it must stay open.
+#[test]
+fn an_unreadable_backup_folder_does_not_close_the_clock_notice() {
+    use std::os::unix::fs::PermissionsExt;
+    struct RestoreMode(PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    const DAY: crate::Ms = 24 * 60 * 60_000;
+    let b = Bench::new();
+    // Two backups in the same hour so stage pruning would drop the earlier one once old.
+    b.store.back_up().unwrap();
+    b.clock.advance(60_000);
+    b.store.back_up().unwrap();
+    // Jump ahead more than a month (`JUMP = 32 days`) so `waits_for_the_clock` raises `JUMPED`.
+    b.clock.advance(40 * DAY);
+    b.store.back_up().unwrap();
+
+    let clock_notice = crate::backup_notices::JUMPED.what;
+    assert!(
+        told(&b).iter().any(|text| text.starts_with(clock_notice)),
+        "clock notice must be open before the unreadable tell: {:?}",
+        told(&b)
+    );
+
+    let backups = b.store.backups();
+    let guard = RestoreMode(backups.clone());
+    fs::set_permissions(&backups, fs::Permissions::from_mode(0o000)).unwrap();
+    b.store
+        .tell(&made(&[]), None, b.store.now(), None, Second::NotChosen)
+        .unwrap();
+    drop(guard);
+
+    assert!(
+        told(&b).iter().any(|text| text.starts_with(clock_notice)),
+        "unreadable backup folder closed the clock notice: {:?}",
+        told(&b)
+    );
 }

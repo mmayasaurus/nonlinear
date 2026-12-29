@@ -469,8 +469,7 @@ fn insert_issue(
         team,
         name: format!("{prefix}-{number}"),
     };
-    let body = search::issue_body(&new.description, &done_means);
-    search::add_row(tx.conn, "issue", issue.id, title, &body)?;
+    search::add_issue(tx.conn, issue.id, title, &new.description, &done_means)?;
     for (position, line) in (0_i64..).zip(done_means) {
         tx.conn.execute(
             "INSERT INTO done_means(issue_id, position, text) VALUES(?1, ?2, ?3)",

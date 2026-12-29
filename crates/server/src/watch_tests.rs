@@ -162,12 +162,16 @@ fn a_watch_waits_for_more_and_no_longer_than_it_has_to() {
 /// A watch as the rounds see it. Its thread ends when the sender goes.
 fn watch_that(ends: Result<(), Why>) -> (Watch, mpsc::Sender<()>) {
     let (go_on, wait) = mpsc::channel::<()>();
+    let shared = Arc::<Shared>::default();
+    let heard = Arc::clone(&shared);
     let thread = thread::spawn(move || {
         let _ = wait.recv();
-        ends
+        if let Err(why) = ends {
+            heard.state().failed.get_or_insert(why);
+        }
     });
     let watch = Watch {
-        shared: Arc::default(),
+        shared,
         thread: Some(thread),
         begun: Instant::now(),
         ended: None,
@@ -216,6 +220,29 @@ fn wait_for_the_end(watch: &Watch) {
     while !watch.is_over() {
         thread::yield_now();
     }
+}
+
+/// A mistake in here is no reason to fall silent: the agent gets the longer limit, and the
+/// folder is watched again later.
+#[test]
+fn a_watch_that_crashes_says_so_and_can_begin_again() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path().canonicalize().unwrap();
+    git(&tree, &["init", "-q"]);
+    let how = Watching {
+        user: None,
+        patience: LONG,
+        between: Duration::ZERO,
+        look: Duration::ZERO,
+        // No clock can add that much, so it stops in the middle of its work.
+        remembered: Duration::MAX,
+        ..Watching::default()
+    };
+    let mut watch = Watch::begin(&tree, how.clone(), Arc::default(), Arc::default(), None);
+    wait_for_the_end(&watch);
+    assert_eq!(watch.has_ended(), Some(Why::Crash));
+    assert!(!watch.runs(&how));
+    assert!(watch.can_begin_again(&how));
 }
 
 #[test]
@@ -278,6 +305,71 @@ fn a_stopped_watch_leaves_no_old_git_failures_for_the_next_one() {
     wait_for_the_end(&again);
     assert_eq!(again.has_ended(), Some(Why::Git));
     assert_eq!(again.pause(&how, Why::Git), Duration::from_secs(5));
+}
+
+/// A round asks each watch why it ended, and puts new ones in the place of some later on. One
+/// that ends between the two has told nobody why. It has to stay until the next round has asked,
+/// or nobody would ever hear it, and another would begin at once, without a pause.
+#[test]
+fn a_watch_that_ends_in_the_middle_of_a_round_says_why_before_another_takes_its_place() {
+    let soon = Watching {
+        look: Duration::ZERO,
+        between: Duration::ZERO,
+        ..quick()
+    };
+    let (mut watch, go_on) = watch_that(Err(Why::WatchLimit));
+    assert_eq!(watch.has_ended(), None);
+    drop(go_on);
+    wait_for_the_end(&watch);
+    assert!(!watch.can_begin_again(&soon), "nobody has heard why yet");
+    assert_eq!(watch.has_ended(), Some(Why::WatchLimit));
+    assert!(watch.can_begin_again(&soon));
+}
+
+#[test]
+fn a_watch_says_why_before_the_system_lets_go() {
+    let soon = Watching {
+        look: Duration::ZERO,
+        between: Duration::ZERO,
+        patience: Duration::from_secs(1),
+        ..quick()
+    };
+    // The system has said what went wrong, but still holds up the thread.
+    let (mut watch, go_on) = watch_that(Err(Why::WatchLimit));
+    watch.shared.is_in_order(false);
+    let limit = notify::Error::new(notify::ErrorKind::MaxFilesWatch);
+    watch.shared.note_error_for(&limit, true);
+    assert_eq!(watch.has_ended(), Some(Why::WatchLimit));
+    assert!(!watch.runs(&soon));
+    assert!(!watch.can_begin_again(&soon));
+    let ended = watch.ended;
+    watch.shared.state().in_order = Some(Instant::now().checked_sub(soon.late()).unwrap());
+    assert_eq!(watch.is_silent(&soon), None);
+    assert_eq!(watch.has_ended(), None);
+
+    drop(go_on);
+    wait_for_the_end(&watch);
+    assert_eq!(watch.has_ended(), None);
+    assert_eq!(watch.ended, ended, "the pause began only once");
+    assert!(watch.can_begin_again(&soon));
+}
+
+#[test]
+fn a_watch_told_to_stop_says_nothing_even_if_git_fails() {
+    let how = Watching {
+        patience: Duration::from_secs(1),
+        ..quick()
+    };
+    let (mut watch, go_on) = watch_that(Err(Why::Git));
+    watch.said = Some(Why::Git);
+    watch.stop();
+    assert_eq!(watch.said, None, "wanted again, it says so again");
+    watch.shared.state().in_order = Some(Instant::now().checked_sub(how.late()).unwrap());
+    assert_eq!(watch.is_silent(&how), None);
+    drop(go_on);
+    wait_for_the_end(&watch);
+    assert_eq!(watch.has_ended(), None);
+    assert!(watch.can_begin_again(&how));
 }
 
 #[test]
@@ -553,6 +645,15 @@ fn git(tree: &Path, args: &[&str]) {
     assert!(command.output().unwrap().status.success(), "{args:?}");
 }
 
+/// Waits until something is so, without a round of the watches.
+fn waits(what: &str, so: &dyn Fn() -> bool) {
+    let since = Instant::now();
+    while !so() {
+        assert!(since.elapsed() < LONG, "waited too long for: {what}");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// It can come while the sign before it was passed on only just now. Then this one has to
 /// wait, and meanwhile the watch is tried again.
 #[test]
@@ -564,13 +665,6 @@ fn a_sign_from_just_before_the_watch_ended_still_counts() {
     b.clock.advance(1);
     let now = b.clock.now();
     b.changed(["src/other.rs".into()]);
-    let waits = |what: &str, so: &dyn Fn() -> bool| {
-        let since = Instant::now();
-        while !so() {
-            assert!(since.elapsed() < LONG, "waited too long for: {what}");
-            thread::sleep(Duration::from_millis(1));
-        }
-    };
     waits("it to be looked at", &|| b.shared().state().sign);
     fs::rename(&b.tree, b.tree.with_file_name("aside")).unwrap();
     waits("the watch to end", &|| b.watches.all[&b.tree].is_over());
@@ -857,39 +951,28 @@ fn running_out_of_system_watches_ends_the_watch_and_logs_without_crashing() {
         Why::InstanceLimit
     );
 
-    let mut b = Bench::new(QUIET, |_| ());
-    b.has_little_time_left();
-    b.works();
-    assert_eq!(b.limit(), QUIET);
-
-    // When inotify runs out of watches at runtime on Linux, the watch stops cleanly, frees
-    // its watches, gives the agent the longer limit, and logs once with the sysctl name. That
-    // line comes a moment after it has stopped.
-    b.shared().note_error_for(&limit, true);
-    b.rounds_until("the watch to stop on limit", |b| !b.is_watched());
-    assert_eq!(b.limit(), QUIET_UNSEEN);
-    b.rounds_until("a line about it", |b| !b.lines.lock().unwrap().is_empty());
-    let lines = b.lines.lock().unwrap().clone();
-    let said = lines
-        .iter()
-        .filter(|line| line.contains("fs.inotify.max_user_watches"))
-        .count();
-    assert_eq!(said, 1, "{lines:?}");
-
-    // The same for running out of inotify instances (`EMFILE`).
-    let mut b = Bench::new(QUIET, |_| ());
-    b.has_little_time_left();
-    b.works();
-    b.shared().note_error_for(&emfile, true);
-    b.rounds_until("the watch to stop on instance limit", |b| !b.is_watched());
-    assert_eq!(b.limit(), QUIET_UNSEEN);
-    b.rounds_until("a line about it", |b| !b.lines.lock().unwrap().is_empty());
-    let lines = b.lines.lock().unwrap().clone();
-    let said = lines
-        .iter()
-        .filter(|line| line.contains("fs.inotify.max_user_instances"))
-        .count();
-    assert_eq!(said, 1, "{lines:?}");
+    // The very next round gives the agent the longer limit and says why, even
+    // if the system hasn't let go of the watch yet.
+    for (error, setting) in [
+        (&limit, "fs.inotify.max_user_watches"),
+        (&emfile, "fs.inotify.max_user_instances"),
+    ] {
+        let mut b = Bench::new(QUIET, |_| ());
+        b.has_little_time_left();
+        b.works();
+        assert_eq!(b.limit(), QUIET);
+        b.shared().note_error_for(error, true);
+        assert!(b.watches.round());
+        assert!(!b.is_watched());
+        assert_eq!(b.limit(), QUIET_UNSEEN);
+        // Then the watch lets go by itself, and that isn't said a second time.
+        // No round meanwhile, or another watch could have begun by then.
+        waits("the watch to let go", &|| b.watches.all[&b.tree].is_over());
+        assert!(b.watches.round());
+        let lines = b.lines.lock().unwrap();
+        let said = lines.iter().filter(|line| line.contains(setting));
+        assert_eq!(said.count(), 1, "{lines:?}");
+    }
 }
 
 #[test]

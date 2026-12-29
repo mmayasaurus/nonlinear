@@ -7,11 +7,8 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::{Client, ClientError, SignedIn};
+use crate::fake::{self, Answer, Fake, Seen};
 use crate::from_where::{Attachable, look};
-use fake::{Answer, Fake, Seen};
-
-#[path = "../tests/common/fake.rs"]
-mod fake;
 
 const SHORT: Duration = Duration::from_millis(600);
 const LONG: Duration = Duration::from_secs(5);
@@ -251,6 +248,27 @@ fn numbered_home(dir: &TempDir) -> PathBuf {
     fs::write(home.join("keys.json"), keys.to_string()).unwrap();
     fs::write(home.join("read.key"), "key-to-read").unwrap();
     home
+}
+
+#[test]
+fn a_stop_after_the_key_was_found_is_a_change_only_if_the_lock_goes_too() {
+    let dir = home();
+    let home = dir.path();
+    let _server = Fake::on(home, |_| Answer::ok(Value::Null));
+    let mut client = Client::new(home.into());
+    client.sign_in(None, LONG).unwrap();
+    assert!(client.local_crew_key("agent-a").unwrap().is_some());
+
+    // A normal stop takes only the server's file away.
+    fs::rename(home.join("server.json"), home.join("before")).unwrap();
+    let sign_in = |client: &mut Client| client.sign_in(Some("agent-a"), Duration::ZERO);
+    assert!(matches!(sign_in(&mut client), Err(ClientError::NotRunning)));
+    fs::rename(home.join("nonlinear.lock"), home.join("old")).unwrap();
+    let answer = sign_in(&mut client);
+    assert!(
+        matches!(answer, Err(ClientError::FolderChanged)),
+        "{answer:?}"
+    );
 }
 
 #[test]
@@ -925,4 +943,35 @@ fn a_file_that_was_only_sent_leaves_nothing_unsure() {
     // All of it each time, though it is open only once.
     let bodies = asked.iter().map(|seen| seen.body.as_slice());
     assert_eq!(bodies.collect::<Vec<_>>(), [b"what is in it"; 2]);
+}
+
+/// An earlier run of `agent-c` (crew 2) must never get `agent-d`'s key after a restore by hand:
+/// when `agent-d` gets crew 3 (and `crew:highest` is ignored as a key lookup), `local_crew_key`
+/// returns `None` while keeping `client.crew` bound so callers report `LOST_NUMBER`.
+#[test]
+fn an_earlier_run_does_not_get_a_new_agents_key_after_a_restore_by_hand() {
+    let home = home();
+    fs::write(home.path().join("nonlinear.lock"), "").unwrap();
+    let folder = FolderId::of(home.path()).unwrap();
+
+    // After restore without agent-c, keys.json keeps `crew:highest = "2"` until agent-d (3) arrives.
+    for keys in [
+        json!({
+            "crew:1": "AGENT-A",
+            "AGENT-A": "key-of-a",
+            "crew:highest": "2"
+        }),
+        json!({
+            "crew:1": "AGENT-A",
+            "AGENT-A": "key-of-a",
+            "crew:3": "AGENT-D",
+            "AGENT-D": "key-of-d"
+        }),
+    ] {
+        fs::write(home.path().join("keys.json"), keys.to_string()).unwrap();
+        let mut client = Client::new(home.path().into());
+        client.bind((folder, 2, "AGENT-C".into()));
+        assert_eq!(client.local_crew_key("agent-c").unwrap(), None);
+        assert_eq!(client.crew, Some((folder, 2, "AGENT-C".into())));
+    }
 }

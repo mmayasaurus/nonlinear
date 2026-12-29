@@ -67,7 +67,13 @@ impl Jobs {
             return Folder::Moved;
         }
         // A backup that is looked into stays as it was.
-        if self.app.is_only_looked_at() || self.app.store.is_going_back() {
+        let app = Arc::clone(&self.app);
+        let check = app.store.before_pause();
+        if self.app.is_only_looked_at() || check().is_err() {
+            return Folder::InPlace;
+        }
+        // Even a tick can fill the empty log that is the only sign of a loss.
+        if !tell_then_settle(&app, false) && app.store.found().not_noted.is_some() {
             return Folder::InPlace;
         }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
@@ -76,26 +82,20 @@ impl Jobs {
         self.job("saving the agents' keys", Trouble::AgentKeys, |app| {
             app.keys.save_what_is_owed(&app.store)
         });
-        // Another program can have been in the middle of saving when it was tried at the
-        // start. What went wrong then is in the log already.
-        attempt(&self.app, "telling the owner", false, |store| {
-            store.tell_cut_off()
-        });
-        forget_what_was_told(&self.app);
         let now = match catch_unwind(AssertUnwindSafe(|| self.app.store.now())) {
             Ok(now) => now,
             Err(_) => return Folder::InPlace,
         };
         self.finish_emptying(now);
-        self.look_at_the_backups(now);
-        if is_due(self.last_clearing, now, DAY) && !self.app.store.is_going_back() {
+        self.look_at_the_backups(now, &check);
+        if is_due(self.last_clearing, now, DAY) && check().is_ok() {
             self.job("clearing old replies", Trouble::OldReplies, |app| {
                 app.store.forget_old_replies()
             });
             // The owner doesn't know of any of them, so only the log has it if that fails.
             let name = "clearing away files that nobody attached";
             attempt(&self.app, name, true, |store| store.forget_unattached());
-            if !self.app.store.is_going_back() {
+            if check().is_ok() {
                 self.last_clearing = Some(now);
             }
         }
@@ -110,7 +110,7 @@ impl Jobs {
 
     /// Starts a backup if one is due, and says so if there hasn't been one for
     /// too long, whatever holds it up.
-    fn look_at_the_backups(&mut self, now: Ms) {
+    fn look_at_the_backups(&mut self, now: Ms, check: impl Fn() -> Result<(), CoreError>) {
         let (store, log) = (&self.app.store, &self.app.settings.log);
         // Time asleep doesn't count, and neither does a clock that was set.
         let passed = self.last_round.map_or(0, |last| now - last);
@@ -136,9 +136,7 @@ impl Jobs {
         // Anything else leaves what the owner was told. A server that has just
         // started doesn't know how long the Mac has been awake without a backup.
 
-        if is_due(self.newest, now, HOUR)
-            && is_due(self.last_backup, now, HOUR)
-            && !store.is_going_back()
+        if is_due(self.newest, now, HOUR) && is_due(self.last_backup, now, HOUR) && check().is_ok()
         {
             self.last_backup = Some(now);
             self.backup = Some(back_up(store, log, &self.app.live));
@@ -150,6 +148,16 @@ impl Jobs {
     /// a while, longer each time.
     fn finish_emptying(&mut self, now: Ms) {
         let (store, log) = (&self.app.store, &self.app.settings.log);
+        // A chat program may have stopped since the last round, even while
+        // writing the database anew has to wait.
+        let check = store.before_pause();
+        let cleared = self.app.talks.clear_folders(&self.app);
+        if check().is_err() || !store.is_in_place() {
+            return;
+        }
+        if !cleared {
+            tell(store, log, Trouble::Emptying, true);
+        }
         // Whoever empties the trash meanwhile finishes this too, and then it is over.
         if !self.emptying.is_over(now) && store.has_traces().unwrap_or(true) {
             return;
@@ -327,24 +335,52 @@ pub(crate) fn tell_what_was_found(app: &App) {
              that hasn't worked yet",
         );
     }
-    attempt(app, "telling the owner", true, |store| store.tell_cut_off());
+    tell_then_settle(app, true);
+}
+
+fn tell_then_settle(app: &App, say_so: bool) -> bool {
+    // A pause is quiet in attempt, but it doesn't mean the owner was told.
+    let mut told = false;
+    attempt(app, "telling the owner", say_so, |store| {
+        store.tell_cut_off()?;
+        told = true;
+        Ok(())
+    });
+    if !told {
+        return false;
+    }
+    let last = app.interrupted_through.load(Ordering::SeqCst);
+    if last != 0 {
+        attempt(app, "saving interrupted chats", say_so, |store| {
+            store.chats_cut_off_through(last)?;
+            app.interrupted_through.store(0, Ordering::SeqCst);
+            Ok(())
+        });
+    }
+    if say_so && app.store.found().not_noted.is_some() {
+        app.talks.clear_folders(app);
+    }
     forget_what_was_told(app);
+    try_after_going_back(app, say_so);
+    true
 }
 
 /// For a start that comes after Nonlinear went back to a backup, or after it was stopped while
 /// it got ready to: gives the folder with everything from before its name, if it doesn't
 /// have it yet, and tells the owner which of the two it was. The claims in a backup that
 /// Nonlinear went back to were ended before it came here. Whatever goes wrong, the server
-/// goes on, and the next start tries again.
-pub(crate) fn say_if_it_went_back(app: &App) {
+/// goes on, and each regular round tries again until it succeeds once.
+fn try_after_going_back(app: &App, say_so: bool) {
     // A backup that is looked into is a copy of its own, and nobody goes back in there.
-    if app.is_only_looked_at() {
+    if app.is_only_looked_at() || app.settled_going_back.load(Ordering::SeqCst) {
         return;
     }
     let log = &app.settings.log;
     let name = "saying whether Nonlinear went back to a backup";
-    attempt(app, name, true, |store| {
-        if let Some(went) = store.after_going_back()? {
+    attempt(app, name, say_so, |store| {
+        let went = store.after_going_back()?;
+        app.settled_going_back.store(true, Ordering::SeqCst);
+        if let Some(went) = went {
             log.line("Nonlinear went back to a backup before this start. The owner was told.");
             if let Some((snapshot, folder)) = went.second {
                 drop(backup_job(&app.store, log, &app.live, move |store, _| {
@@ -422,7 +458,7 @@ fn attempt(
     }
     let done = catch_unwind(AssertUnwindSafe(|| work(store)));
     match &done {
-        Ok(Ok(()) | Err(CoreError::GoingBack)) => return true,
+        Ok(Ok(()) | Err(CoreError::GoingBack | CoreError::Stopping)) => return true,
         _ if !say_so => {}
         Ok(Err(error)) => write_down(store, log, name, error),
         Err(_) => log.line(format!("{name} crashed")),

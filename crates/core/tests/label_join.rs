@@ -236,6 +236,8 @@ fn the_history_says_which_labels_were_joined_and_on_what() {
     // Each issue has its own line in its own history.
     let own = b.store.history(Some("TST-1"), None, 10).unwrap();
     assert_eq!(own[0].what, "issue.label");
+    assert_eq!(own[0].together, 2);
+    assert_eq!(lines[0].together, 3);
 }
 
 #[test]
@@ -940,6 +942,33 @@ fn a_label_on_a_thousand_issues_is_joined_in_one_step() {
     assert_eq!((rows_with(&b, old), rows_with(&b, new)), (0, wearers));
     undo(&b, events[0]).unwrap();
     assert_eq!(rows_with(&b, old), wearers);
+}
+
+#[test]
+fn only_the_latest_join_offers_to_take_back_the_issues_it_changed() {
+    let b = Bench::quick();
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let id = issue(&b, "First", &[old]);
+    let first = join(&b, old, new).unwrap()[0];
+    let back = undo(&b, first).unwrap().events[0];
+    let other = issue(&b, "Second", &[old]);
+    let latest = undo_anyway(&b, back).unwrap().events[0];
+    let lines = b.store.history(Some(&id), None, 50).unwrap();
+    let line = |step| lines.iter().find(|line| line.step == Some(step)).unwrap();
+    assert!(line(latest).can_undo);
+    assert_eq!(line(latest).together, 1);
+    assert!(!line(first).can_undo, "{:?}", line(first));
+    // Every line of the older one leads to the newest.
+    let all = lines_after(&b, 0);
+    for line in all.iter().filter(|line| line.step == Some(first)) {
+        assert_eq!(
+            line.why_not.as_deref(),
+            Some("Use the newest entry for this join."),
+            "{line:?}"
+        );
+    }
+    undo(&b, line(latest).event).unwrap();
+    assert_eq!(worn(&b, &other), set_of(&[old]));
 }
 
 #[test]

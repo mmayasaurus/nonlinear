@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes, paste, pointAt } from './gallery.ts'
+import { expectNoBarriers, palettes, paste, pointAt, typeBehind } from './gallery.ts'
 import { selectAll } from './keys.ts'
+import { isOnlySlow } from './said.ts'
 
 // The page of an issue, with made-up issues and without a server. What it asks for stands in
 // a list that nobody sees: `calls`.
@@ -18,7 +19,7 @@ async function open(page: Page, show: Show = 'page', more: Record<string, string
   })
   page.on('console', (message) => {
     if (message.text().startsWith('A press was held back')) console.log(`    ${message.text()}`)
-    else said.push(`${message.type()}: ${message.text()}`)
+    else if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`)
   })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'issue', show, mode: 'light', ...more })
@@ -111,6 +112,21 @@ const shows = (page: Page, sample: Show | null) =>
   page.evaluate((now) => {
     window.madeUp.show(now)
   }, sample)
+
+// Else a test writes into the page that is just going, if the next one has a field of the same
+// name, or it presses Enter while the page still thinks that Nonlinear answers.
+test('another issue, or that Nonlinear doesn’t answer, is on the page before a test goes on', async ({ page }) => {
+  await open(page, 'stuck')
+  const seen = await page.evaluate((why) => {
+    const accept = () => [...document.querySelectorAll('.verdict button')].find((one) => one.textContent.includes('Accept'))
+    const before = accept() !== undefined
+    window.madeUp.show('check')
+    const shown = accept() !== undefined
+    window.madeUp.off(why)
+    return { before, shown, off: accept()?.matches('[data-off]') ?? false }
+  }, AWAY)
+  expect(seen).toEqual({ before: false, shown: true, off: true })
+})
 
 test.describe('to look at', () => {
   test('no barriers on the stuck issue, in every theme, light and dark', async ({ page }) => {
@@ -894,6 +910,7 @@ test.describe('its texts', () => {
     await field(page, 'What you saw').fill('Looks right')
     await button(page, 'Accept').click()
     await expect(page.locator('.verdict')).toContainText(`Not sent. ${no}`)
+    await expect(page.locator('.verdict')).toContainText('What you wrote is still here.')
     await button(page, 'Send back…').click()
     await page.keyboard.type('The card still shows it')
     await button(page, 'Send it back').click()
@@ -1021,8 +1038,10 @@ test.describe('Done means', () => {
     await expect(field(page, 'A new line of Done means')).toHaveValue('')
     await page.keyboard.type('And for 400')
 
-    // While the server is away, neither Enter nor leaving the field sends anything.
+    // While the server is away, neither Enter nor leaving the field sends anything. The page
+    // knows it once it says so. Before that, Enter rightly sends.
     await away(page)
+    await expect(button(page, 'End claim')).toBeDisabled()
     await page.keyboard.press('Enter')
     await part(page, 'Activity').getByRole('heading', { name: 'Activity' }).click()
     await expect.poll(() => calls(page), SOON).toHaveLength(1)
@@ -1319,12 +1338,12 @@ test.describe('what it needs from you', () => {
   })
 
   test('a question that is answered elsewhere takes no words along', async ({ page }) => {
+    await page.clock.install()
     await open(page, 'stuck')
     await field(page, 'Or say it your way').fill('Ask by da')
     await noteKeys(page)
-    await page.evaluate(() => window.dispatchEvent(new Event('gallery-answer-passed-on')))
-    await page.keyboard.type('te')
-    await expect(part(page, 'agent-c is asking')).toHaveCount(0)
+    const passedOn = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-answer-passed-on')))
+    await typeBehind(page, passedOn, () => expect(part(page, 'agent-c is asking')).toHaveCount(0, { timeout: 100 }), 'te')
     await expect(page.getByRole('main')).toBeFocused()
     expect(await reached(page)).toEqual([])
     const lost = part(page, 'You were writing')
@@ -1740,15 +1759,14 @@ const noteKeys = (page: Page) =>
 const reached = (page: Page) => page.evaluate(() => (window as unknown as { reached: string[] }).reached.splice(0))
 
 test('another issue takes nothing along: not an open field, not what is typed, not a question', async ({ page }) => {
+  await page.clock.install()
   await open(page)
   await button(page, old).click()
   await page.keyboard.type(' twice')
   await noteKeys(page)
-  await shows(page, 'free')
   // Whoever types on changes nothing of the other issue: the field is closed, and the keys rest.
-  await page.keyboard.type('cd')
-  await page.keyboard.press('Enter')
-  await expect(page.getByRole('heading', { name: 'Claims expire when an agent goes quiet' })).toBeVisible()
+  const other = page.getByRole('heading', { name: 'Claims expire when an agent goes quiet' })
+  await typeBehind(page, () => shows(page, 'free'), () => expect(other).toBeVisible({ timeout: 100 }), 'cd\n')
   await expect(field(page, 'Title')).toHaveCount(0)
   expect(await reached(page)).toEqual([])
   await expectCalls(page)
@@ -1960,16 +1978,16 @@ test.describe('words whose place goes away', () => {
   const lost = (page: Page) => part(page, 'You were writing')
 
   test('a line and a comment that go while somebody writes in them leave the words, and the keys rest', async ({ page }) => {
+    await page.clock.install()
     await open(page)
     // What you saw, and an agent shows the line meanwhile: the small window closes.
     await button(page, 'Line 3 isn’t shown yet. Tick it').click()
     await page.keyboard.type('One each')
     await noteKeys(page)
-    await page.evaluate(() => {
+    const isShown = () => page.evaluate(() => {
       window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.map((line) => (line.id === 3 ? { ...line, met_at: Date.now(), by: 'agent-a' } : line)) }))
     })
-    await page.keyboard.type('cd')
-    await expect(lost(page)).toContainText('what you saw, for a line of Done means that was shown since')
+    await typeBehind(page, isShown, () => expect(lost(page)).toContainText('what you saw, for a line of Done means that was shown since', { timeout: 100 }), 'cd')
     await expect(lost(page)).toContainText('One each')
     expect(await reached(page)).toEqual([])
 
@@ -1978,11 +1996,10 @@ test.describe('words whose place goes away', () => {
     await button(page, words).click()
     await page.keyboard.type(' more')
     await reached(page)
-    await page.evaluate(() => {
+    const isTakenAway = () => page.evaluate(() => {
       window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.filter((line) => line.id !== 3) }))
     })
-    await page.keyboard.type('cd')
-    await expect(lost(page)).toContainText('in a line of Done means that was taken away since')
+    await typeBehind(page, isTakenAway, () => expect(lost(page)).toContainText('in a line of Done means that was taken away since', { timeout: 100 }), 'cd')
     await expect(lost(page)).toContainText(`${words} more`)
     await expect(lost(page)).toContainText('what you saw, for a line of Done means that was taken away since')
     expect(await reached(page)).toEqual([])
@@ -1995,11 +2012,10 @@ test.describe('words whose place goes away', () => {
     await expect(field(page, 'Your comment')).toBeFocused()
     await page.keyboard.type(' Thanks.')
     await reached(page)
-    await page.evaluate(() => {
+    const isInTheTrash = () => page.evaluate(() => {
       window.madeUp.change(({ comments }) => ({ comments: comments.filter(({ id }) => id !== 2) }))
     })
-    await page.keyboard.type('cd')
-    await expect(lost(page)).toContainText('in a comment that was put in the trash since')
+    await typeBehind(page, isInTheTrash, () => expect(lost(page)).toContainText('in a comment that was put in the trash since', { timeout: 100 }), 'cd')
     await expect(lost(page)).toContainText('before you finish. Thanks.')
     expect(await reached(page)).toEqual([])
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false)
@@ -2014,6 +2030,7 @@ test.describe('words whose place goes away', () => {
   })
 
   test('what was said about finished work stays when the check is over, and Cancel keeps it', async ({ page }) => {
+    await page.clock.install()
     await open(page, 'check')
     await field(page, 'What you saw').fill('Looks right')
     await button(page, 'Send back…').click()
@@ -2023,11 +2040,10 @@ test.describe('words whose place goes away', () => {
     await page.keyboard.press('Enter')
     await expect(field(page, 'What is missing?')).toHaveValue('The card still shows it')
     await noteKeys(page)
-    await page.evaluate(() => {
+    const isOver = () => page.evaluate(() => {
       window.madeUp.change(() => ({ status: 'Done', status_kind: 'done' }))
     })
-    await page.keyboard.type('cd')
-    await expect(lost(page)).toContainText('what you saw, about a check that is over')
+    await typeBehind(page, isOver, () => expect(lost(page)).toContainText('what you saw, about a check that is over', { timeout: 100 }), 'cd')
     await expect(lost(page)).toContainText('Looks right')
     await expect(lost(page)).toContainText('what is missing, about a check that is over')
     await expect(lost(page)).toContainText('The card still shows it')
@@ -2054,6 +2070,52 @@ test('a paste with words and a picture leaves the words for the field', async ({
     ['attach', ['Pasted 2026-12-26 at 14.46.05.png', 'Pasted 2026-12-26 at 14.46.05 (2).png']],
     ['attach', ['Pasted 2026-12-26 at 14.46.05 (3).png']],
   )
+})
+
+test('a picture that is pasted in the small window of a line is proof for the line, and nothing from there goes to the issue', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 46, 5))
+  await open(page)
+  await button(page, 'Line 3 isn’t shown yet. Tick it').click()
+  await expect(field(page, 'What you saw')).toBeFocused()
+  // Words that come with their picture are for the field.
+  expect(await paste(page, ['image.png'], ':focus', 'a\tb')).toBe(true)
+  expect(await paste(page, ['image.png'], ':focus')).toBe(false)
+  const small = page.getByRole('dialog')
+  await expect(small).toContainText('Pasted 2026-12-26 at 14.46.05.png')
+  // It takes one. The others aren't left out without a word.
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 47, 5))
+  expect(await paste(page, ['image.png', 'image.png'], ':focus')).toBe(false)
+  await expect(page.getByText('Only “Pasted 2026-12-26 at 14.47.05.png” was taken. Paste the others on the issue.')).toBeVisible()
+  // Wherever the focus is in there.
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 48, 5))
+  await button(page, 'Attach another one instead').focus()
+  expect(await paste(page, ['image.png'], ':focus')).toBe(false)
+  await expect(small).toContainText('Pasted 2026-12-26 at 14.48.05.png')
+  // While the page is off, a paste says why and leaves the first picture in place.
+  await away(page)
+  await expect(button(page, 'Attach another one instead')).toBeDisabled()
+  expect(await paste(page, ['another.png'], ':focus')).toBe(false)
+  await expect(page.locator('.toast').filter({ hasText: 'The file wasn’t added' })).toContainText(AWAY)
+  await expect(small).toContainText('Pasted 2026-12-26 at 14.48.05.png')
+  await away(page, null)
+  await expect(button(page, 'Tick it')).toBeEnabled()
+  // A file that is let go there isn't for the issue behind it. And it shows that before.
+  const { effect, isTaken } = await small.evaluate((small) => {
+    const data = new DataTransfer()
+    data.items.add(new File(['1,2'], 'numbers.csv'))
+    const [over, drop] = ['dragover', 'drop'].map((type) => new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))
+    if (!over || !drop) throw new Error('no events')
+    small.dispatchEvent(over)
+    const effect = over.dataTransfer?.dropEffect
+    small.dispatchEvent(drop)
+    return { effect, isTaken: over.defaultPrevented && drop.defaultPrevented }
+  })
+  expect(effect).toBe('none')
+  // Or the web view would leave the page and open the file.
+  expect(isTaken).toBe(true)
+  await button(page, 'Tick it').click()
+  // Anything that the page had taken for the issue would stand before this.
+  await expectCalls(page, ['means', { do: 'show', id: 3, line: 3, text: '', file: 'Pasted 2026-12-26 at 14.48.05.png' }])
 })
 
 test('the menu of the issue, and files that are dropped on the page', async ({ page }) => {

@@ -177,6 +177,9 @@ fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
             "What was done after that isn't here.",
             "retired",
             "can mean another issue",
+            "The backup brought back the list of AI accounts and who uses them. It didn't bring \
+             back sign-ins or account folders. Check each agent's account before starting a \
+             program.",
         ] {
             assert!(told[0].contains(part), "{part}: {}", told[0]);
         }
@@ -985,6 +988,7 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
             body: format!("Closes {id2}"),
             branch: "fix-before".into(),
             base: "main".into(),
+            stack_base: None,
             commit: "c1".into(),
             state: PullState::Merged,
             from: Some("somebody/something".into()),
@@ -1019,6 +1023,7 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
             body: format!("Closes {id2}"),
             branch: "fix-after".into(),
             base: "main".into(),
+            stack_base: None,
             commit: "c2".into(),
             state: PullState::Merged,
             from: Some("somebody/something".into()),
@@ -1050,4 +1055,362 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
 
     inspect(&p.store, "go_back");
     inspect(&hand, "by_hand");
+}
+
+/// If settling a backup put back by hand is delayed until after work has begun on the restored
+/// store, settling ends only what came from the backup and leaves post-start claims, sessions,
+/// companions, and chats untouched.
+#[test]
+fn settling_by_hand_leaves_post_start_work_alone() {
+    let p = place();
+    let add_acc = |label: &str| {
+        let new = NewAccount {
+            label: label.into(),
+            program: AiProgram::Claude,
+            own_key: false,
+            usual: false,
+        };
+        let folder = format!("claude-{}", Uuid::new_v4().simple());
+        let id = p.store.add_account(&owner_ctx(), &new, &folder).unwrap();
+        WhichAccount {
+            id,
+            program: AiProgram::Claude,
+        }
+    };
+    let active_acc = add_acc("Active");
+    let removed_acc = add_acc("Removed");
+    p.store
+        .remove_account(&owner_ctx(), removed_acc, &[])
+        .unwrap();
+
+    let id1 = issue(&p.store, "From backup");
+    let id2 = issue(&p.store, "Post-start");
+    let new_crew = |name: &str| NewCrew {
+        name: name.into(),
+        family: "one".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: Some("Active".into()),
+        teams: Vec::new(),
+    };
+    let (a_id, _) = p.store.add_crew(&owner_ctx(), new_crew("agent-a")).unwrap();
+    let (b_id, _) = p.store.add_crew(&owner_ctx(), new_crew("agent-b")).unwrap();
+    let work_a = p.top.path().join("work-a-backup");
+    let work_b = p.top.path().join("work-b-post");
+    fs::create_dir_all(&work_a).unwrap();
+    fs::create_dir_all(&work_b).unwrap();
+    let sign_on = |store: &Store, crew_id: i64, folder: &Path, run: &str| {
+        let on = SignOn {
+            program: "claude".into(),
+            folder: folder.to_owned(),
+            worktree: None,
+            external_id: Some(run.into()),
+            hooked: false,
+            wrapped: true,
+            take_over: false,
+        };
+        let mut ctx = Ctx {
+            actor: Actor::Crew(crew_id),
+            session: None,
+            request_id: Some(Uuid::new_v4()),
+        };
+        ctx.session = Some(store.sign_on(&ctx, on).unwrap());
+        ctx
+    };
+    let a = sign_on(&p.store, a_id, &work_a, "run-a");
+    p.store.claim(&again(&a), &id1, false, &[]).unwrap();
+
+    let chat1 = p
+        .store
+        .chat_new(
+            &owner_ctx(),
+            &NewChat {
+                place: ChatPlace::Account {
+                    program: AiProgram::Claude,
+                    account: None,
+                },
+                model: "model-a".into(),
+            },
+        )
+        .unwrap();
+    p.store.chat_their_id(chat1, Some("their-old")).unwrap();
+    let q1 = p.store.chat_say(&owner_ctx(), chat1, "Old", &[]).unwrap();
+    let ans1 = p.store.chat_take(q1).unwrap().unwrap();
+    p.store.chat_add(&[(ans1, "Old partial".into())]).unwrap();
+    p.store.chat_save().unwrap();
+
+    let snapshot = p.store.back_up().unwrap();
+    // Advance past quiet timeout (2 hours).
+    p.clock.advance(2 * 60 * 60_000);
+
+    let hand_dir = p.top.path().join("hand-delayed");
+    fs::create_dir(&hand_dir).unwrap();
+    fs::copy(
+        snapshot.dir.join("nonlinear.db"),
+        hand_dir.join("nonlinear.db"),
+    )
+    .unwrap();
+    let hand = Store::open(Home::open(&hand_dir).unwrap(), p.clock.clone()).unwrap();
+    hand.start_worked().unwrap();
+    hand.issue_keys(&[a_id, b_id]).unwrap();
+    // Removed account folder from the backup is already marked left_alone on open,
+    // before `after_going_back` even runs.
+    let removed = hand.removed_accounts().unwrap();
+    assert_eq!(removed.len(), 1);
+    assert_eq!(removed[0].left, None);
+    assert!(removed[0].left_alone);
+
+    // Tick before settling: backup claim must stay open (not ended as quiet).
+    hand.tick().unwrap();
+    assert_eq!(claims(&hand), 1);
+
+    // Now post-start work happens before `after_going_back` succeeds.
+    let b = sign_on(&hand, b_id, &work_b, "run-b");
+    hand.claim(&again(&b), &id2, false, &[]).unwrap();
+    let chat2 = hand
+        .chat_new(
+            &owner_ctx(),
+            &NewChat {
+                place: ChatPlace::Account {
+                    program: AiProgram::Claude,
+                    account: None,
+                },
+                model: "model-a".into(),
+            },
+        )
+        .unwrap();
+    hand.chat_their_id(chat2, Some("their-new")).unwrap();
+    let q2 = hand.chat_say(&owner_ctx(), chat2, "New", &[]).unwrap();
+    let ans2 = hand.chat_take(q2).unwrap().unwrap();
+    hand.chat_add(&[(ans2, "New partial".into())]).unwrap();
+    hand.chat_save().unwrap();
+
+    // Delayed settle runs now.
+    hand.after_going_back().unwrap();
+
+    // Backup claim & session ended; post-start claim & session survived.
+    assert_eq!(claims(&hand), 1, "post-start claim must stay open");
+    assert_eq!(sessions(&hand), 1, "post-start session must stay open");
+    let v1 = hand.view_issue(&id1).unwrap();
+    assert!(v1.claim.is_none(), "backup claim must be ended");
+    assert_eq!(v1.handoffs.len(), 1);
+    let v2 = hand.view_issue(&id2).unwrap();
+    assert_eq!(
+        v2.claim.as_ref().map(|c| c.crew.as_str()),
+        Some("agent-b"),
+        "post-start claim must still belong to agent-b"
+    );
+    // agent-b's session & companion_heard must still hold the Active account open.
+    let usual = WhichAccount {
+        id: None,
+        program: AiProgram::Claude,
+    };
+    let refused = hand.remove_account(
+        &owner_ctx(),
+        active_acc,
+        &[
+            AccountMove {
+                crew: a_id,
+                account: usual,
+            },
+            AccountMove {
+                crew: b_id,
+                account: usual,
+            },
+        ],
+    );
+    assert!(refused.is_err(), "active account held by post-start run");
+    let b_heard: Option<Ms> = hand
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT companion_heard FROM sessions WHERE id = ?1",
+                [b.session.as_deref().unwrap()],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert!(b_heard.is_some(), "post-start companion_heard wiped");
+
+    // Backup chat stopped & cleared; post-start chat untouched.
+    assert_eq!(hand.chat_to_run(chat1).unwrap().their_id, None);
+    assert_eq!(
+        hand.chat(chat1, None).unwrap().said[1].state,
+        SaidState::Stopped
+    );
+    assert_eq!(
+        hand.chat_to_run(chat2).unwrap().their_id.as_deref(),
+        Some("their-new")
+    );
+    assert_eq!(
+        hand.chat(chat2, None).unwrap().said[1].state,
+        SaidState::Coming
+    );
+
+    // Notice raised, `put_back` cleared, and a `note` event recorded.
+    assert_eq!(notices(&hand, PUT_BACK).len(), 1);
+    assert_eq!(
+        count(
+            &hand,
+            "SELECT count(*) FROM settings WHERE key = 'put_back'"
+        ),
+        0
+    );
+    let notes = count(
+        &hand,
+        "SELECT count(*) FROM events WHERE kind = 'note' AND after LIKE '%put back from a backup%'",
+    );
+    assert_eq!(notes, 1);
+}
+
+/// Settling a second backup whose `PUT_BACK` notice is already open with the exact same words
+/// (and with no open claims, sessions, or coming answers) still writes its own history line
+/// and clears `put_back`.
+#[test]
+fn settling_a_second_backup_with_the_same_notice_still_clears_put_back() {
+    let p = place();
+    let first = p.store.back_up().unwrap();
+
+    // First restore by hand: settles and raises PUT_BACK. Leave that notice open.
+    let second_dir = p.top.path().join("second");
+    fs::create_dir(&second_dir).unwrap();
+    fs::copy(
+        first.dir.join("nonlinear.db"),
+        second_dir.join("nonlinear.db"),
+    )
+    .unwrap();
+    let s1 = starts(&second_dir, &p.clock);
+    assert_eq!(notices(&s1, PUT_BACK).len(), 1);
+    let second = s1.back_up().unwrap();
+
+    // Second restore by hand at the same clock minute: same notice text, no open work.
+    let third_dir = p.top.path().join("third");
+    fs::create_dir(&third_dir).unwrap();
+    fs::copy(
+        second.dir.join("nonlinear.db"),
+        third_dir.join("nonlinear.db"),
+    )
+    .unwrap();
+    let s2 = Store::open(Home::open(&third_dir).unwrap(), p.clock.clone()).unwrap();
+    s2.start_worked().unwrap();
+    s2.after_going_back()
+        .unwrap_or_else(|why| panic!("second settle failed: {why}"));
+    assert_eq!(
+        count(&s2, "SELECT count(*) FROM settings WHERE key = 'put_back'"),
+        0
+    );
+    let notes = count(
+        &s2,
+        "SELECT count(*) FROM events WHERE kind = 'note' AND after LIKE '%put back from a backup%'",
+    );
+    assert!(notes >= 1, "expected note event in history");
+}
+
+/// An unreadable `accounts` setting in a backup put back by hand must not stop settling
+/// claims, sessions, or the notice.
+#[test]
+fn unreadable_accounts_setting_does_not_stop_settling_by_hand() {
+    let p = place();
+    let (snapshot, ..) = worked(&p);
+    let hand_dir = p.top.path().join("hand-bad-accounts");
+    fs::create_dir(&hand_dir).unwrap();
+    let db = hand_dir.join("nonlinear.db");
+    fs::copy(snapshot.dir.join("nonlinear.db"), &db).unwrap();
+    {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO settings(key, value) VALUES('accounts', '{damaged json')",
+            [],
+        )
+        .unwrap();
+    }
+    let store = Store::open(Home::open(&hand_dir).unwrap(), p.clock.clone()).unwrap();
+    store.start_worked().unwrap();
+    store
+        .after_going_back()
+        .unwrap_or_else(|why| panic!("settle failed on bad accounts setting: {why}"));
+    assert_eq!((claims(&store), sessions(&store)), (0, 0));
+    assert_eq!(notices(&store, PUT_BACK).len(), 1);
+    assert_eq!(
+        count(
+            &store,
+            "SELECT count(*) FROM settings WHERE key = 'put_back'"
+        ),
+        0
+    );
+}
+
+/// After putting a backup back by hand, crew numbers go on above the highest crew number known
+/// from the old `keys.json` (active `crew:<N>` or retired `crew:highest`) or from other copies
+/// in the folder, so a new agent never reuses an earlier agent's number.
+#[test]
+fn putting_back_by_hand_raises_crew_numbers_above_old_keys_and_backups() {
+    let p = place();
+    let (snapshot, ..) = worked(&p);
+    let add_agent = |store: &Store, name: &str| {
+        store
+            .add_crew(
+                &owner_ctx(),
+                NewCrew {
+                    name: name.into(),
+                    family: "one".into(),
+                    portrait: None,
+                    strengths: String::new(),
+                    account_label: None,
+                    teams: Vec::new(),
+                },
+            )
+            .unwrap()
+            .0
+    };
+
+    // Case 1: old `keys.json` has active `crew:2`.
+    let dir1 = p.top.path().join("hand-keys-active");
+    fs::create_dir(&dir1).unwrap();
+    fs::write(
+        dir1.join("keys.json"),
+        json!({
+            "crew:1": "AGENT-A",
+            "AGENT-A": "k1",
+            "crew:2": "AGENT-C",
+            "AGENT-C": "k2"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::copy(snapshot.dir.join("nonlinear.db"), dir1.join("nonlinear.db")).unwrap();
+    let s1 = starts(&dir1, &p.clock);
+    assert_eq!(add_agent(&s1, "agent-d"), 3, "active crew:2 in keys.json");
+
+    // Case 2: old `keys.json` has retired `crew:highest = "2"` (no active `crew:2`).
+    let dir2 = p.top.path().join("hand-keys-highest");
+    fs::create_dir(&dir2).unwrap();
+    fs::write(
+        dir2.join("keys.json"),
+        json!({
+            "crew:1": "AGENT-A",
+            "AGENT-A": "k1",
+            "crew:highest": "2"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::copy(snapshot.dir.join("nonlinear.db"), dir2.join("nonlinear.db")).unwrap();
+    let s2 = starts(&dir2, &p.clock);
+    assert_eq!(add_agent(&s2, "agent-d"), 3, "crew:highest in keys.json");
+
+    // Case 3: `keys.json` gone, but a newer backup in `backups/` knows crew id 2.
+    assert_eq!(add_agent(&p.store, "agent-c"), 2);
+    p.clock.advance(61_000);
+    let newer = p.store.back_up().unwrap();
+    let dir3 = p.top.path().join("hand-backups");
+    let newer_name = newer.dir.file_name().unwrap();
+    fs::create_dir_all(dir3.join("backups").join(newer_name)).unwrap();
+    fs::copy(
+        newer.dir.join("nonlinear.db"),
+        dir3.join("backups").join(newer_name).join("nonlinear.db"),
+    )
+    .unwrap();
+    fs::copy(snapshot.dir.join("nonlinear.db"), dir3.join("nonlinear.db")).unwrap();
+    let s3 = starts(&dir3, &p.clock);
+    assert_eq!(add_agent(&s3, "agent-d"), 3, "newer backup in backups/");
 }

@@ -133,7 +133,12 @@ fn blocks<'a>(lines: &Lines, page: Node<'a>) -> (Vec<Block>, Vec<(usize, Node<'a
                 };
                 // How far it goes shows only from what is in it.
                 let kind = PieceKind::Item { depth, tick };
+                let at = blocks.len();
                 add(lines, first, first, kind, &mut blocks);
+                // In `- - a` only the outer point owns the line.
+                if at < blocks.len() {
+                    nodes.push((at, node));
+                }
                 depth = depth.saturating_add(1);
                 in_point = true;
                 continue;
@@ -261,7 +266,7 @@ impl<'t> Lines<'t> {
 }
 
 /// Also a line of a quote with nothing in it.
-fn is_blank(line: &str) -> bool {
+pub(crate) fn is_blank(line: &str) -> bool {
     line.bytes()
         .all(|byte| matches!(byte, b' ' | b'\t' | b'>' | b'\r' | b'\n'))
 }

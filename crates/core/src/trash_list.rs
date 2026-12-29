@@ -6,7 +6,6 @@ use rusqlite::{Connection, OptionalExtension, Row};
 
 use crate::backup_keep::{all_gone_by, snapshots_in};
 use crate::backup_let_go::ASIDE_FOR;
-use crate::backup_second::is_there;
 use crate::before_start::how_many;
 use crate::chats::copy_with;
 use crate::claims::{holding, team_prefix};
@@ -36,6 +35,8 @@ const SILENT: &str = "the second backup folder can't be looked at now, because i
 #[derive(Default)]
 struct BackupsMade {
     times: Vec<Ms>,
+    /// The first folder could not be read.
+    first_unreadable: bool,
     /// The disk with the second folder doesn't say which are there.
     is_silent: bool,
     /// It isn't connected, and had some when it was.
@@ -70,6 +71,7 @@ impl Store {
             Ok(Trash {
                 items,
                 in_backups_until,
+                backup_folder_unreadable: made.first_unreadable || made.is_silent,
                 other_copies: u32::try_from(other_copies).unwrap_or(u32::MAX),
                 unfinished: is_unfinished(conn)?,
                 files_that_stay: files_that_stay(conn, self.dir())?,
@@ -87,7 +89,10 @@ impl Store {
     /// there until this moment. Also if nobody can tell.
     pub(crate) fn has_copies_from(&self, at: Ms) -> bool {
         let may_have = |made: BackupsMade| {
-            made.is_silent || made.is_away || made.times.iter().any(|made| *made <= at)
+            made.first_unreadable
+                || made.is_silent
+                || made.is_away
+                || made.times.iter().any(|made| *made <= at)
         };
         self.other_copies() > 0 || self.backups_made().map_or(true, may_have)
     }
@@ -103,22 +108,25 @@ impl Store {
     /// When each backup was made that is there now. Those in a second folder count if its disk
     /// is there. Never waits long for that disk.
     fn backups_made(&self) -> Result<BackupsMade, CoreError> {
-        let mut made = BackupsMade {
-            times: self.snapshots()?.iter().map(|one| one.at).collect(),
-            ..BackupsMade::default()
-        };
+        let mut made = BackupsMade::default();
+        match self.snapshots() {
+            Ok(there) => made.times.extend(there.iter().map(|one| one.at)),
+            Err(_) => made.first_unreadable = true,
+        }
         let Some(second) = self.second_folder()? else {
             return Ok(made);
         };
         let folder = second.own.clone();
         let there = ask_disk(&second.own, move || {
-            is_there(&folder).then(|| snapshots_in(&folder).ok())
+            crate::files::look(&folder, &folder)?
+                .map(|_| snapshots_in(&folder))
+                .transpose()
         });
         match there {
-            None | Some(Some(None)) => made.is_silent = true,
+            None | Some(Err(_)) => made.is_silent = true,
             // What was copied there is still on that disk, wherever it is.
-            Some(None) => made.is_away = second.last_copy.is_some(),
-            Some(Some(Some(there))) => made.times.extend(there.iter().map(|one| one.at)),
+            Some(Ok(None)) => made.is_away = second.last_copy.is_some(),
+            Some(Ok(Some(there))) => made.times.extend(there.iter().map(|one| one.at)),
         }
         Ok(made)
     }
@@ -422,6 +430,7 @@ fn holds(
             comments: r.get(5)?,
             facts: r.get(6)?,
             messages: 0,
+            folder: None,
         })
     })?;
     if kind == TrashKind::Issue {

@@ -139,10 +139,17 @@ CREATE TABLE asks(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFEREN
 CREATE INDEX asks_by_issue ON asks(issue_id);                 -- also looked up for every issue in a list
 CREATE INDEX asks_open ON asks(closed_at) WHERE closed_at IS NULL;  -- what lists the open ones
 CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every reply looks up
+-- Whether the name in the file ".fleet-agent" of a folder counts there. Each has its question.
+CREATE TABLE name_folders(id INTEGER PRIMARY KEY AUTOINCREMENT, folder TEXT NOT NULL,
+  repo TEXT,                                                  -- what git keeps for all worktrees of its repository
+  name TEXT NOT NULL, name_key TEXT NOT NULL,                 -- as the crew has it, and in the form names are compared in
+  ask_id INTEGER NOT NULL UNIQUE REFERENCES asks, counts INTEGER,  -- counts: nothing until the owner has answered
+  UNIQUE(folder, name_key)) STRICT;
 CREATE TABLE brain(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER REFERENCES teams, project_id INTEGER REFERENCES projects,
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
-  at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT, last_used_at INTEGER, trashed_at INTEGER,
-  emptied_at INTEGER) STRICT;
+  at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT,
+  last_used_at INTEGER, last_used_by TEXT,                    -- when a brief last held it, and whose brief that was
+  trashed_at INTEGER, emptied_at INTEGER) STRICT;
 CREATE TABLE attachments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, name TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER, emptied_at INTEGER) STRICT;  -- outside: somebody outside added it
 CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they were saved in, whatever the clock said
@@ -150,6 +157,11 @@ CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they 
   sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE(attachment_id, version)) STRICT;
 CREATE INDEX attachments_by_issue ON attachments(issue_id);   -- also looked up for every issue in a list
 CREATE INDEX versions_by_sha ON attachment_versions(sha);      -- every attach asks what size a hash has
+-- For what the screens read. These lines stand apart from the tables that they are about, because several branches
+-- change those at the same time. Fold them into the tables before the first release.
+CREATE INDEX issues_by_filer ON issues(created_by);            -- whose rows say another name after a rename
+ALTER TABLE brain ADD COLUMN checked_at INTEGER;               -- when checked_by said that it still holds
+CREATE INDEX asks_by_decision ON asks(decision_id) WHERE decision_id IS NOT NULL;  -- the question behind a decision
 CREATE TABLE sent_files(sha TEXT PRIMARY KEY,                  -- sent, and not attached yet
   at INTEGER NOT NULL, written INTEGER NOT NULL) STRICT;       -- written: when the file was, in nanoseconds
 -- No number is above 2 to the power of 53, because the page can't tell two such numbers apart. SQLite would give the one
@@ -178,6 +190,8 @@ CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FR
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
 CREATE INDEX events_by_request ON events(request_id) WHERE request_id IS NOT NULL;  -- after a reply was forgotten
 CREATE INDEX events_by_issue ON events(issue_id) WHERE issue_id IS NOT NULL;  -- the history of one issue
+-- Each group, owner or crew, is already in event order by rowid.
+CREATE INDEX history_by ON events(actor = 'owner') WHERE actor <> 'system' AND kind <> 'draft.set';
 -- History checks the warning on the same step, even after an undo has cleared it.
 CREATE INDEX outside_by_issue ON events(issue_id, step) WHERE kind = 'issue.outside';
 -- When a question on an issue was last answered, which `next` looks up.
@@ -185,6 +199,7 @@ CREATE INDEX answers_by_issue ON events(issue_id) WHERE kind IN ('ask.answer', '
 CREATE INDEX moves_by_issue ON events(issue_id) WHERE kind = 'issue.team';  -- what every reply looks up for an agent's issues
 CREATE INDEX taken_back ON events(undoes) WHERE undoes IS NOT NULL;  -- whether a step was taken back
 CREATE INDEX clock_gaps ON events(kind) WHERE kind = 'clock.gap';  -- what time spent leaves out
+CREATE INDEX second_folder_events ON events(kind) WHERE kind = 'backup.second_folder';
 CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'comment.trash', 'issue.trash',
   'label.trash', 'project.trash', 'team.trash');              -- who put each thing in the trash
 CREATE INDEX trashed_issues ON issues(trashed_at) WHERE trashed_at IS NOT NULL;            -- these three: what is in it,
@@ -197,7 +212,8 @@ CREATE INDEX renumberings ON events(kind) WHERE kind = 'board.renumber';  -- fro
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT, actor TEXT NOT NULL, input_hash BLOB,
   reply TEXT, at INTEGER NOT NULL) STRICT;
 CREATE INDEX replies_by_age ON requests(at) WHERE reply IS NOT NULL;
-CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize = 'porter unicode61');
+-- lines: what "done" means for an issue, apart from its description, so that a hit can say in which of them it is.
+CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, lines, tokenize = 'porter unicode61');
 
 -- ---- GitHub: pull requests, and the issues that they are about ----
 CREATE TABLE repos(id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -213,6 +229,7 @@ CREATE TABLE pull_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER
   title TEXT NOT NULL, branch TEXT NOT NULL,                  -- from outside. Both are empty while it belongs to no issue.
   state TEXT NOT NULL CHECK(state IN ('draft','open','merged','closed')),
   into_default INTEGER NOT NULL,                              -- it goes into the main branch, or went there
+  stacked INTEGER NOT NULL DEFAULT 0,                         -- GitHub named the base of the stack
   from_outside INTEGER NOT NULL DEFAULT 0,                    -- from a copy of the repository, so anybody can have opened it
   by_a_person INTEGER NOT NULL DEFAULT 1,                     -- and not by a program, which takes its titles from others
   commit_id TEXT NOT NULL, updated_at INTEGER NOT NULL,       -- by GitHub's clock

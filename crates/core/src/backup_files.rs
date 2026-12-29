@@ -215,9 +215,8 @@ impl ReadParts {
     }
 
     /// They say when the files of that day were read, and others can be there now.
-    pub(crate) fn forget(tx: &Tx) -> Result<(), CoreError> {
-        tx.conn
-            .execute("DELETE FROM settings WHERE key = ?1", [READ_PARTS_SETTING])?;
+    pub(crate) fn forget(conn: &Connection) -> Result<(), CoreError> {
+        conn.execute("DELETE FROM settings WHERE key = ?1", [READ_PARTS_SETTING])?;
         Ok(())
     }
 
@@ -412,7 +411,7 @@ impl Lacking {
         let mut lacking = Self::of(tx.conn)?;
         if lacking.pending != pending {
             lacking.pending = pending;
-            lacking.keep(tx)?;
+            lacking.keep(tx.conn)?;
         }
         Ok(())
     }
@@ -425,15 +424,23 @@ impl Lacking {
         current.unusable = self.unusable;
         current.second = self.second.clone();
         current.told = self.told.clone();
-        current.keep(tx)
+        current.keep(tx.conn)
     }
 
     fn counts(it: &Lacking) -> (usize, usize) {
         (it.first.len(), it.second.len())
     }
 
-    fn keep(&self, tx: &Tx) -> Result<(), CoreError> {
-        tx.conn.execute(
+    pub(crate) fn clear_pending(conn: &Connection) -> Result<(), CoreError> {
+        let mut lacking = Self::of(conn)?;
+        if lacking.pending.take().is_some() {
+            lacking.keep(conn)?;
+        }
+        Ok(())
+    }
+
+    fn keep(&self, conn: &Connection) -> Result<(), CoreError> {
+        conn.execute(
             "INSERT INTO settings(key, value) VALUES(?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![SETTING, serde_json::to_string(self)?],
@@ -442,7 +449,7 @@ impl Lacking {
     }
 
     fn save(&self, tx: &Tx, before: &Lacking) -> Result<(), CoreError> {
-        self.keep(tx)?;
+        self.keep(tx.conn)?;
         // How many is enough here. There can be thousands, and the history keeps
         // everything.
         let many = |it: &Lacking| {

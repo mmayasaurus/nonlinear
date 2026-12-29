@@ -62,7 +62,13 @@ pub(crate) async fn save(
         session: None,
         request_id: None,
     };
-    let saving = task::spawn_blocking(move || store.save_blob(&ctx, from));
+    let saving = task::spawn_blocking(move || {
+        if caller == Caller::Window {
+            store.save_blob(&ctx, from)
+        } else {
+            store.save_for_issue(&ctx, from)
+        }
+    });
     let passed_on = pass_on(app, body, pieces).await;
     // Waited for in any case: whatever was written of a file that didn't arrive
     // whole is gone by the time the sender hears of it.
@@ -173,6 +179,9 @@ pub(crate) async fn fetch(
     let find = move || {
         // It may have waited since its key was looked at.
         store.still_here(caller.actor())?;
+        if caller != Caller::Window {
+            store.outside_chats(&sha, None)?;
+        }
         open(&store.blob_for(caller.actor(), &sha, as_it_is)?.path)
     };
     let (file, size) = blocking(find).await??;

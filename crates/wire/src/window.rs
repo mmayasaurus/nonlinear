@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{AccountMove, HookDoes, NewAccount, Rows, TrashId, WhichAccount};
+use crate::reads::HistoryBy;
+use crate::{AccountMove, HookDoes, NewAccount, Newest, Rows, TrashId, WhichAccount};
 
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
 /// owner's key in a test copy.
@@ -20,19 +21,65 @@ use crate::{AccountMove, HookDoes, NewAccount, Rows, TrashId, WhichAccount};
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum WindowOp {
+    /// Only a window can see a chat or send a message.
+    Chats(crate::ChatOp),
     /// Answers a `RowsPage`.
     Rows(Rows),
     /// Answers `Basics`.
     Basics,
-    /// Answers a list of `HistoryLine`, the newest first: of one issue, or of everything.
-    /// `before` is the number of an event. 1,000 at most.
+    /// Answers a list of `HistoryLine` for one issue or all, newest first, without draft saves.
+    /// `before` is the number of an event. 1,000 at most. `by` says whose lines are wanted,
+    /// and `limit` counts those only. Without it they are everybody's.
     History {
         issue: Option<String>,
         before: Option<i64>,
         limit: u32,
+        #[serde(default)]
+        by: HistoryBy,
     },
+    /// Whether the event the window saw before a restart still has the same time and kind.
+    HasEvent(Newest),
     /// Answers `Changes`, as they come on `GET /v1/changes?at=N` too.
     ChangesSince { at: i64 },
+    // ---- What the screens read beside the rows ----
+    /// Answers a `BrainPage`, the newest lines first: the shared brain as it counts in the
+    /// project with this number. Those are the lines of the project itself, those of its
+    /// team that are for no project, and those for everywhere. Without a project it is all
+    /// of the shared brain. `before` is the number of a line: only what is older than that
+    /// one is given. 1,000 at most, and fewer if they are long: the page says whether there
+    /// are more. Ask again after a change that names the part `brain`.
+    Brain {
+        project: Option<i64>,
+        before: Option<i64>,
+        limit: u32,
+    },
+    /// Answers a list of `IssueRow`: the issues of the team with this prefix that a new one
+    /// with this title would likely be a copy of, the closest first and ten at most. They are
+    /// the ones that `create` would name when it refuses, and here nothing is refused.
+    /// `parent` is the ID of the issue that the new one would be a part of. That one never
+    /// counts. A title with nothing to read in it has none.
+    ///
+    /// Every change to an issue can make this another list, and a new issue isn't known
+    /// before it is there. So ask again when `Changes` names any issue, and when the title
+    /// is another.
+    Alike {
+        team: String,
+        title: String,
+        parent: Option<String>,
+    },
+    /// Answers `Spent`: how long agents have worked on an issue. It goes by that issue, and
+    /// by the clock while somebody works on it.
+    TimeSpent { id: String },
+    /// Answers an issue as Markdown, for somebody who pastes it somewhere: the text that
+    /// `non view` prints for the owner, with the times in this Mac's time zone, with every
+    /// comment in the order in which they were written, and without the lines that name a
+    /// command or are only there for one. What others wrote is marked as there.
+    ///
+    /// Ask for it when somebody wants to copy it, and don't keep it. Whatever the issue
+    /// itself says names the issue in `Changes` when it changes. But the text also has what
+    /// other things are called today: a status, a label, somebody of the crew, and the
+    /// issues that it is tied to. Those change without this issue being named.
+    AsText { id: String },
     /// Answers `Trash`.
     Trash,
     /// Answers `BeforeTrash`, for something that isn't in the trash.
@@ -96,6 +143,17 @@ pub enum WindowOp {
         crew: Vec<i64>,
         account: WhichAccount,
     },
+    /// The folders whose file names somebody of the crew, with what the owner said to each, and
+    /// whether they are asked about new ones. Answers `NameFolders`.
+    NameFolders,
+    /// Whether the owner is asked before a name counts that stands in the file of a new folder.
+    /// Off until they turn it on. If it is turned off again, the open questions close, and such a
+    /// name counts at once.
+    AskAboutFolders { on: bool },
+    /// Whether the name in the file of a folder counts, by the number of the `NameFolder`. It
+    /// answers the question, or gives it another answer. For who starts from now on: whoever is
+    /// on shift stays there.
+    AnswerNameFolder { id: i64, counts: bool },
     /// The files that hooks can be in. Answers a list of `HookPlace`.
     Hooks,
     /// Looks what would change in one of them. Answers a `HookChange`.
@@ -336,6 +394,8 @@ pub enum Since {
         issues: u32,
         /// Comments that were written since and aren't in the trash now, on such issues.
         comments: u32,
+        /// Messages the owner sent in chats that aren't in the trash now.
+        chat_messages: u32,
         /// Everything else in the history.
         others: u32,
     },

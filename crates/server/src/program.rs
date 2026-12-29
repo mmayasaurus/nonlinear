@@ -154,8 +154,18 @@ async fn serve_a_browser(store: Arc<Store>, port: u16) -> Result<(), CoreError> 
     // Something that stands in for GitHub's program, by its whole path. Without it nobody is
     // asked: the real one has somebody's sign-in.
     let gh = env::var_os("NONLINEAR_GH").filter(|gh| !gh.is_empty());
+    let prepared = places
+        .as_ref()
+        .and_then(|places| {
+            let path = places.home.join(".local/bin/chat-stand-in");
+            path.symlink_metadata()
+                .is_ok_and(|m| m.is_file())
+                .then(|| crate::talk::Prepared::program(&places.home, &path))
+        })
+        .unwrap_or_default();
     let settings = Settings {
         window: Some(window),
+        talk_with: Some(Arc::new(prepared)),
         github: Asking {
             gh: gh.map(PathBuf::from).into_iter().collect(),
             ..Asking::default()

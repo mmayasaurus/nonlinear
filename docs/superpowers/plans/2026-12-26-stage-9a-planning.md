@@ -129,7 +129,7 @@ Those of 1b and stage 4, and:
 - **Rules are the owner's,** until the owner gives that right away in "What agents may change". Each change that one makes says which rule it was, and can be taken back like any other.
 - **What hangs on an issue goes with it** when it is emptied from the trash: suggestions, votes, what a rule noted. Counts are kept as numbers of issues, never with their titles, so 1b's promise holds that an emptied text is nowhere in the folder.
 - **Tables change only by new numbered files.** The number is given when the pull request is merged. New columns come with `ALTER TABLE … ADD COLUMN`; no table is built anew.
-- **Each new field of an issue can also be filtered, grouped and sorted by,** from the task that makes it: the estimate (2), who filed it (4), the step (8), the cycle (15). Its cases go into stage 4's `cases.json`, which Rust and TypeScript both read.
+- **Each new field of an issue can also be filtered, grouped and sorted by,** from the task that makes it: the estimate (2), who filed it (4), the step (8), the cycle (15). A view's `v` goes up by one for it, and its cases go into `cases.json`, which Rust and TypeScript both read. Stage 4's Task 5 makes that file, so this part of a task waits for it.
 - **On screen it is called "Vote on the estimate".** "Planning Poker" is a registered trademark (several sellers' pages name Mountain Goat Software as its owner; not looked up at the office itself).
 - **No highest number of ours.** Up to 100 rules for each team, 8 conditions and 10 changes for each, 200 templates, 50 milestones for each project, 15 cycles ahead and initiatives 5 deep it is tried that everything stays quick. Past that it goes on and says "This can get slow". Only a circle is refused.
 
@@ -224,7 +224,7 @@ pub enum TemplateKind { Issue, Form, Project }       pub enum DefaultFor { Nobod
 pub struct IssueShape { pub title: String, pub description: String, pub kind: Option<String>, pub priority: u8, pub labels: Vec<String>, pub project: Option<i64>,
   pub estimate: Option<f64>, pub proof_level: Option<String>, pub done_means: Vec<String>, pub parts: Vec<IssueShape>, pub fields: Vec<(String, String)>,
   pub owner: Option<String>, pub status: Option<String>, pub due_in: Option<u16> }            // days after it is made
-pub struct Ask { pub name: String, pub kind: AskKind, pub needed: bool, pub help: String, pub fills: Fills }    // Text, LongText, OneOf, SomeOf, Date, OnlyText
+pub struct FormAsk { pub name: String, pub kind: AskKind, pub needed: bool, pub help: String, pub fills: Fills }    // Text, LongText, OneOf, SomeOf, Date, OnlyText
 pub enum Fills { Text, Title, Priority, DueOn, Type, LabelOf(String) }       // where the answer goes: into the text, or into that field. LabelOf: one of a group
 pub struct ProjectShape { pub name: String, pub goal: String, pub agreement: String, pub steps: Vec<(String, Option<u32>)>, pub issues: Vec<(IssueShape, Option<usize>)> }  // days after the start; which step
 // templates(id, team_id NULL, kind, name, note, body, position, default_for, trashed_at)      issues.template_id
@@ -392,7 +392,7 @@ a_year_of_a_project_with_two_thousand_issues_in_under_200_ms()        // 100,000
 
 **Interfaces. Produces:**
 ```rust
-pub enum Health { OnTrack, AtRisk, OffTrack }
+pub enum ProjectHealth { OnTrack, AtRisk, OffTrack }
 pub struct Facts { pub from_event: i64, pub to_event: i64, pub from: Ms, pub to: Ms, pub done: Vec<String>, pub added: Vec<String>, pub canceled: Vec<String>, pub sent_back: Vec<String>,
   pub stuck: Vec<String>, pub waits_for_owner: Vec<String>, pub steps: Vec<StepMove>, pub dates: Vec<DateMove>, pub worked: Ms }
 impl Store { pub fn facts(&self, of: &Scope, from_event: i64, to_event: i64) -> Result<Facts, CoreError>; }      // 9b's reports use it
@@ -458,6 +458,8 @@ impl Store { pub fn came(&self, cycle: i64) -> Result<Came, CoreError>; }
 pub fn usual(over: &[Sum]) -> Option<(u32, u32)>                                            // pure: least and most of the last three that had any issue
 // cycles(id, team_id, number, name, note, starts_on, ends_on, ended_at)   issues.cycle_id   teams.cycles TEXT
 ```
+**With teams under teams** (9f, Task 7) an issue can be in a cycle of a team above its own, and a team that takes its cycles from above makes none. So whatever asks for "the team's cycles" asks one function, which 9f changes.
+
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 cycles_never_overlap_and_every_gap_is_shown()              // proptest: weeks, weekday, rest, a moved end, the same day saved again, both clock changes
@@ -510,7 +512,7 @@ usual_is_what_was_really_done()                            // fewer than three: 
 - [ ] **Step 6:** Set the rows in `docs/linear-parity.md` to done with their pull requests. **Commit.** `git commit -m "docs: record what stage 9a proved"`
 
 ### Task 20: Last, for more than one person
-Built after everything else, together with 9f, because it needs other people: **taking turns in Triage** (a list of people in turn, away days, an outside schedule for being on call); **initiatives that a team owns,** and private ones; **an initiative that shows under two others.** An address that a calendar program follows by itself is a way out, so it belongs to 9e; the file of Task 17 is none. Before it is begun, it gets a page of its own with files and tests. If nobody asks for it by then, the owner may strike it.
+Built after everything else, together with 9f, because it needs other people: **taking turns in Triage** (a list of people in turn, away days, an outside schedule for being on call); **initiatives that a team owns,** and private ones, which are named only to those who may see them, as with projects (9f, Task 7); **an initiative that shows under two others.** An address that a calendar program follows by itself is a way out, so it belongs to 9e; the file of Task 17 is none. Before it is begun, it gets a page of its own with files and tests. If nobody asks for it by then, the owner may strike it.
 
 ## The rows of `docs/linear-parity.md` for this stage
 Estimates: Tasks 2 and 7. Issue templates, form templates, recurring issues: 3, 7, 12, 14. Project milestones, dependencies, templates: 3, 8, 11. Project graph: 9, 11. Project and initiative updates, progress reports, updates drafted by an agent: 10, 11, 16. Draft projects: 2, 11. Initiatives, sub-initiatives, initiative properties: 16, 17; team initiatives: 20. Cycles: 15, 17. Cycles in another calendar program: 17 as a file, 9e as an address. Triage, triage rules: 4, 5, 7; triage responsibility: one who sorts in 5, turns in 20. Triage suggestions: 6, 7. Planning poker: 13, 14.
@@ -518,4 +520,4 @@ Estimates: Tasks 2 and 7. Issue templates, form templates, recurring issues: 3, 
 **When a project is shared** (9f, Task 7b, `brings`): its milestones, updates, cycle and the templates of its team that fit it go along, by themselves. Rules, suggestions in Triage and drafts of updates don't. Of an initiative, whoever gets some of its projects sees its name and state, and of the others only how many there are. Each task here that adds one of these adds its line there.
 
 ## What this plan leaves for later
-Everything that listens to more than "enters Triage", and running a rule by the clock (9b). Closing issues that nobody touched (9b, off). Counting how good estimates were (9b, insights). Readable numbers for projects, such as `P-TST-3`: when a renamed project was once not found. Rules that ask an AI: an agent that sorts Triage does that already. Triage and updates on the phone (the first time somebody misses them there). Finding words in updates by search. The project's own page as a document (7).
+Everything that listens to more than "enters Triage", and running a rule by the clock (9b). Closing issues that nobody touched (9h, Task 29, off). Counting how good estimates were (9b, insights). Readable numbers for projects, such as `P-TST-3`: when a renamed project was once not found. Rules that ask an AI: an agent that sorts Triage does that already. Triage and updates on the phone (the first time somebody misses them there). Finding words in updates by search. The project's own page as a document (7).

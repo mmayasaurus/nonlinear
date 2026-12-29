@@ -15,7 +15,7 @@ use serde_json::json;
 const NAME: &str = "Skipper";
 
 fn call(b: &Bench, name: Option<&str>) -> Result<Vec<i64>, CoreError> {
-    b.store.call_owner(&owner_ctx(), name)
+    b.store.call_owner(&owner_ctx(), name, None)
 }
 
 fn called(b: &Bench) -> Option<String> {
@@ -196,7 +196,7 @@ fn only_the_owner_says_what_they_are_called() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     for ctx in [a.ctx(), as_actor(Actor::ReadOnly), as_actor(Actor::System)] {
-        let refused = b.store.call_owner(&ctx, Some(NAME));
+        let refused = b.store.call_owner(&ctx, Some(NAME), None);
         let Err(CoreError::Forbidden(why)) = refused else {
             panic!("{refused:?}")
         };
@@ -235,18 +235,46 @@ fn a_new_name_is_told_as_a_change_to_the_crew() {
 fn what_is_so_already_changes_nothing_and_a_repeated_request_neither() {
     let b = Bench::quick();
     let ctx = owner_ctx();
-    let first = b.store.call_owner(&ctx, Some(NAME)).unwrap();
+    let first = b.store.call_owner(&ctx, Some(NAME), None).unwrap();
     assert_eq!(call(&b, Some(NAME)).unwrap(), [0; 0]);
     call(&b, Some("Captain")).unwrap();
     let at = newest_event(&b);
     // The same request once more gets its first answer, and does nothing.
-    assert_eq!(b.store.call_owner(&ctx, Some(NAME)).unwrap(), first);
+    assert_eq!(b.store.call_owner(&ctx, Some(NAME), None).unwrap(), first);
     assert_eq!(
         (called(&b).as_deref(), newest_event(&b)),
         (Some("Captain"), at)
     );
     assert_eq!(call(&b, None).unwrap().len(), 1);
     assert_eq!(call(&b, None).unwrap(), [0; 0]);
+}
+
+/// Whoever says which name they saw doesn't write over another one.
+#[test]
+fn a_name_that_was_changed_since_it_was_shown_is_not_written_over() {
+    let b = Bench::quick();
+    let from = |name, shown| b.store.call_owner(&owner_ctx(), name, Some(shown));
+    // There was none, and that is what was shown.
+    from(Some(NAME), None).unwrap();
+    for (shown, name) in [(None, Some("Captain")), (Some("Mate"), None)] {
+        let at = newest_event(&b);
+        let refused = from(name, shown).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "The owner has another name by now, so nothing was saved. Look at what is there now, \
+             then decide."
+        );
+        let CoreError::Changed { field, now, .. } = refused else {
+            panic!("{refused:?}")
+        };
+        assert_eq!((field, now), (Field::Name, json!(NAME)));
+        assert_eq!((called(&b).as_deref(), newest_event(&b)), (Some(NAME), at));
+    }
+    // It is what they want already, whoever did it.
+    assert_eq!(from(Some(NAME), Some("Mate")).unwrap(), [0; 0]);
+    from(Some("Captain"), Some(NAME)).unwrap();
+    from(None, Some("Captain")).unwrap();
+    assert_eq!(called(&b), None);
 }
 
 #[test]
@@ -321,4 +349,43 @@ fn a_name_that_somebody_of_the_crew_has_by_now_doesnt_come_back() {
         format!("The name \"{NAME}\" is already used by \"{NAME}\".")
     );
     assert_eq!(called(&b), None);
+}
+
+/// "They had no name when I wrote this" is another request than "whatever they were called".
+#[test]
+fn no_name_before_is_another_request_than_whatever_was_before() {
+    for (first, then) in [(None, Some(None)), (Some(None), None)] {
+        let b = Bench::quick();
+        let ctx = owner_ctx();
+        let call = |from| b.store.call_owner(&ctx, Some(NAME), from);
+        let events = call(first).unwrap();
+        // The same once more gets its first answer. The other one isn't the same.
+        assert_eq!(call(first).unwrap(), events);
+        assert!(
+            matches!(call(then), Err(CoreError::Invalid(_))),
+            "{first:?} {then:?}"
+        );
+    }
+}
+
+/// A window can go on from what was written there, and that had spaces around it.
+#[test]
+fn spaces_around_the_name_before_make_it_no_other_name() {
+    let b = Bench::quick();
+    call(&b, Some(NAME)).unwrap();
+    let from = format!(" {NAME}  ");
+    let ctx = owner_ctx();
+    let changed = b
+        .store
+        .call_owner(&ctx, Some("Captain"), Some(Some(&from)))
+        .unwrap();
+    assert_eq!((changed.len(), called(&b).as_deref()), (1, Some("Captain")));
+    // Another name before is still another one.
+    let refused = b
+        .store
+        .call_owner(&owner_ctx(), Some(NAME), Some(Some(&from)));
+    assert!(
+        matches!(refused, Err(CoreError::Changed { .. })),
+        "{refused:?}"
+    );
 }

@@ -16,8 +16,9 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, Home, NewCrew, NewIssue, NotInIt, SignOn, Snapshot, Step, Store,
-    SystemClock, TrashKind, go_back, go_back_with, take_away_leftover, take_away_leftover_with,
+    Actor, Clock, CoreError, Ctx, Home, NameCounts, NewCrew, NewIssue, NotInIt, SignOn, Snapshot,
+    Step, Store, SystemClock, TrashKind, go_back, go_back_with, take_away_leftover,
+    take_away_leftover_with,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -1120,6 +1121,65 @@ fn a_change_that_is_under_way_is_in_the_backup_of_now() {
     ready.give_up();
 }
 
+/// Whether a name in the file of a folder counts, for somebody whom nobody knows.
+fn name_counts(p: &Place, folder: &str) -> NameCounts {
+    let from = nonlinear_wire::Place {
+        program: "test".into(),
+        folder: p.top.path().into(),
+        worktree: None,
+        session: None,
+        program_run: None,
+        settings: None,
+    };
+    p.store
+        .name_in_folder("agent-a", Path::new(folder), None, false, &from)
+        .unwrap()
+}
+
+/// The question would be gone after it, so it isn't asked. And that is no fault of whoever
+/// starts in the folder.
+#[test]
+fn nobody_is_asked_about_a_folder_while_nonlinear_goes_back() {
+    let p = place();
+    p.store.ask_about_folders(&owner_ctx(), true).unwrap();
+    let snapshot = worked(&p.store, p.top.path());
+    p.clock.advance(61_000);
+    let before: i64 = one(&p.store, "SELECT count(*) FROM asks");
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    assert_eq!(name_counts(&p, "/work"), NameCounts::NotNow);
+    assert_eq!(one::<i64>(&p.store, "SELECT count(*) FROM asks"), before);
+    ready.give_up();
+    assert_eq!(name_counts(&p, "/work"), NameCounts::Asked);
+    p.store.stop_saving().unwrap();
+    assert_eq!(name_counts(&p, "/work"), NameCounts::Asked);
+    assert_eq!(name_counts(&p, "/new"), NameCounts::NotNow);
+}
+
+#[test]
+fn what_the_owner_said_about_folders_is_that_of_the_backup() {
+    let mut p = place();
+    p.store.ask_about_folders(&owner_ctx(), true).unwrap();
+    worked(&p.store, p.top.path());
+    let answer = |p: &Place, counts| {
+        let id = p.store.name_folders().unwrap().folders[0].id;
+        p.store
+            .answer_name_folder(&owner_ctx(), id, counts)
+            .unwrap();
+        p.clock.advance(61_000);
+    };
+    assert_eq!(name_counts(&p, "/before"), NameCounts::Asked);
+    answer(&p, true);
+    let snapshot = p.store.back_up().unwrap();
+    p.clock.advance(61_000);
+    answer(&p, false);
+    assert_eq!(name_counts(&p, "/after"), NameCounts::Asked);
+    answer(&p, true);
+    assert_eq!(name_counts(&p, "/before"), NameCounts::No);
+    goes_back(&mut p, &snapshot);
+    assert_eq!(name_counts(&p, "/before"), NameCounts::Yes);
+    assert_eq!(name_counts(&p, "/after"), NameCounts::Asked);
+}
+
 /// Goes back to a backup as the app does, and starts again.
 fn goes_back(p: &mut Place, to: &Snapshot) {
     let ready = p.store.get_ready_to_go_back(&to.dir).unwrap();
@@ -1845,7 +1905,7 @@ fn what_is_in_the_trash_by_now_isnt_an_issue_or_a_comment_since_the_backup() {
     let first = p.store.back_up().unwrap();
     let owner = owner_ctx;
     let since = || p.store.not_in_backup(&first.dir).unwrap().unwrap();
-    let all = |n: NotInIt| n.issues + n.comments + n.others;
+    let all = |n: NotInIt| n.issues + n.comments + n.chat_messages + n.others;
     let kept = issue(&p.store, "kept");
     let gone = issue(&p.store, "gone");
     let last = issue(&p.store, "gone too");
@@ -1907,6 +1967,7 @@ fn what_a_backup_doesnt_have_is_counted_and_never_guessed() {
     let nothing = NotInIt {
         issues: 0,
         comments: 0,
+        chat_messages: 0,
         others: 0,
     };
     assert_eq!(p.store.not_in_backup(&first.dir).unwrap(), Some(nothing));
@@ -1923,6 +1984,7 @@ fn what_a_backup_doesnt_have_is_counted_and_never_guessed() {
     let since_second = NotInIt {
         issues: 1,
         comments: 1,
+        chat_messages: 0,
         others: 0,
     };
     assert_eq!(
@@ -2619,6 +2681,25 @@ fn changed_and_unrecorded_files_in_a_prepared_copy_stay() {
 }
 
 #[test]
+fn going_back_keeps_the_file_and_its_receipt_until_changes_can_go_on() {
+    let p = place();
+    let snapshot = p.store.back_up().unwrap();
+    let (sha, _) = p
+        .store
+        .save_for_issue(&owner_ctx(), &b"waiting"[..])
+        .unwrap();
+    p.clock.advance(86_400_000);
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    let receipts = || one::<i64>(&p.store, "SELECT count(*) FROM file_senders");
+    p.store.forget_unattached().unwrap();
+    assert_eq!(receipts(), 1);
+    assert_eq!(one::<String>(&p.store, "SELECT sha FROM sent_files"), sha);
+    ready.give_up();
+    p.store.forget_unattached().unwrap();
+    assert_eq!(receipts(), 0);
+}
+
+#[test]
 fn an_upload_that_finishes_during_the_pause_is_refused() {
     let p = place();
     let s = p.store.back_up().unwrap();
@@ -2633,11 +2714,19 @@ fn an_upload_that_finishes_during_the_pause_is_refused() {
             Ok(1)
         }
     }
-    let mut f = Feed(&p.store, &s.dir, None);
-    let result = p.store.save_blob(&owner_ctx(), &mut f);
-    assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
-    assert_eq!(one::<i64>(&p.store, "SELECT count(*) FROM sent_files"), 0);
-    assert!(all_in(&p.data.join("files")).is_empty());
+    for for_issue in [false, true] {
+        let mut f = Feed(&p.store, &s.dir, None);
+        let result = if for_issue {
+            p.store.save_for_issue(&owner_ctx(), &mut f)
+        } else {
+            p.store.save_blob(&owner_ctx(), &mut f)
+        };
+        assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
+        assert_eq!(one::<i64>(&p.store, "SELECT count(*) FROM sent_files"), 0);
+        assert_eq!(one::<i64>(&p.store, "SELECT count(*) FROM file_senders"), 0);
+        assert!(all_in(&p.data.join("files")).is_empty());
+        f.2.unwrap().give_up();
+    }
 }
 
 #[test]
@@ -3413,6 +3502,32 @@ fn going_back_stops_an_answer_in_the_backup_and_keeps_the_words_and_file() {
 }
 
 #[test]
+fn going_back_keeps_chat_folders_beside_the_data_and_gives_no_number_again() {
+    let mut p = place();
+    let first = chat(&p.store);
+    let old = p.store.back_up().unwrap();
+    let later = chat(&p.store);
+    for id in [first, later] {
+        let dir = p.data.join("chats").join(id.to_string());
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("notes"), "only later").unwrap();
+    }
+    let ready = p.store.get_ready_to_go_back(&old.dir).unwrap();
+    p.close();
+    let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    assert!(chat(&p.store) > later);
+    for id in [first, later] {
+        let name = Path::new("chats").join(id.to_string());
+        assert!(!p.data.join(&name).exists());
+        assert_eq!(
+            fs::read_to_string(went.kept_as.join(name).join("notes")).unwrap(),
+            "only later"
+        );
+    }
+}
+
+#[test]
 fn going_back_does_not_resume_a_programs_later_conversation() {
     let mut p = place();
     let id = chat(&p.store);
@@ -3579,6 +3694,7 @@ fn linked(p: &Place) -> (nonlinear_core::RepoSeen, nonlinear_core::SeenPull) {
         body: String::new(),
         branch: id,
         base: "main".into(),
+        stack_base: None,
         commit: "commit-1".into(),
         state: PullState::Open,
         from: Some(name.into()),
@@ -4406,4 +4522,50 @@ fn if_the_numbers_cant_be_read_the_owner_hears_that_an_id_can_come_again() {
             "{what}"
         );
     }
+}
+
+/// If the folder above the data folder can't be listed, `after_going_back` must not close the
+/// notice about leftover copies, and `take_away_what_going_back_left` must not falsely close it.
+#[test]
+fn an_unreadable_parent_folder_does_not_close_the_leftover_notice() {
+    use std::os::unix::fs::PermissionsExt;
+    struct RestoreMode(PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    drop(p.store.get_ready_to_go_back(&snapshot.dir).unwrap());
+    p.store.after_going_back().unwrap();
+    let has_notice = || {
+        notices(&p.store)
+            .iter()
+            .any(|text| text.starts_with(NOT_GONE_BACK))
+    };
+    assert!(has_notice(), "leftover notice must be open first");
+
+    let above = p.data.parent().unwrap().to_owned();
+    let guard = RestoreMode(above.clone());
+    // Searchable (so `data/` still opens and writes), but unreadable to `read_dir`.
+    fs::set_permissions(&above, fs::Permissions::from_mode(0o111)).unwrap();
+
+    p.store.after_going_back().unwrap();
+    assert!(
+        has_notice(),
+        "unreadable parent folder closed NOT_GONE_BACK in after_going_back"
+    );
+
+    let err = p.store.take_away_what_going_back_left();
+    assert!(
+        err.is_err(),
+        "take_away_what_going_back_left must fail when parent folder can't be listed"
+    );
+    assert!(
+        has_notice(),
+        "unreadable parent folder closed NOT_GONE_BACK in take_away_what_going_back_left"
+    );
+    drop(guard);
 }

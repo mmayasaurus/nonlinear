@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Holds } from '../../wire/Holds.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
-import { calledInTrash, heldInWords, keptElsewhere, keyOf, stillThere } from './thrown.ts'
+import { calledInTrash, draftsFor, goesOnlyWith, heldInWords, keptElsewhere, keyOf, stillThere, withoutAccount } from './thrown.ts'
 
 const nothing: Holds = {
   open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
@@ -46,30 +46,88 @@ test('what was put back and thrown away again is another thing', () => {
   expect(keyOf(item({ at: 1, event: 7 }))).not.toBe(keyOf(item({ at: 1, event: 9 })))
 })
 
+test('a yes about drafts goes with exactly the things shown, by the event that put each in the trash', () => {
+  const these = [item({}), item({ kind: 'comment', id: '7' })]
+  const drafts = { these, message: 'Remove these too?', shown: 'first', changed: false }
+  expect(draftsFor([item({}), item({ kind: 'comment', id: '7' })], drafts)).toBe(drafts)
+  expect(draftsFor([item({})], drafts)).toBeUndefined()
+  expect(draftsFor([item({}), item({ kind: 'file', id: '7' })], drafts)).toBeUndefined()
+  expect(draftsFor([item({ event: 8 }), item({ kind: 'comment', id: '7' })], drafts)).toBeUndefined()
+})
+
 test('who still has what is removed for good is said as it is', () => {
-  expect(keptElsewhere(null, 0, true)).toBe('No backup has them.')
+  expect(keptElsewhere(null, 0, true, false)).toBe('No backup has them.')
   // "Too" would say the opposite of the sentence before it.
-  expect(keptElsewhere(null, 2, false)).toBe(
+  expect(keptElsewhere(null, 2, false, false)).toBe(
     'No backup has them. But 2 other copies of the database, from before a start or an upgrade, still have them.',
   )
-  expect(keptElsewhere('December 26', 1, false)).toBe(
+  expect(keptElsewhere('December 26', 1, false, false)).toBe(
     'Backups made up to now still have them, the last one until December 26. 1 other copy of the database, from before a start or an upgrade, still has them too.',
   )
   // Only if a file is among what goes.
-  expect(keptElsewhere('December 26', 0, true)).toBe(
+  expect(keptElsewhere('December 26', 0, true, false)).toBe(
     'Backups made up to now still have them, the last one until December 26. What was in files stays in the backup folder for as long as that is there.',
+  )
+})
+
+test('an unreadable folder leaves the last day unknown, even with a backup here', () => {
+  const warning = 'Nonlinear couldn’t read a backup folder, so there may still be copies in it.'
+  const files = 'What was in files stays in the backup folder for as long as that is there.'
+  expect(keptElsewhere(null, 0, false, true)).toBe(warning)
+  expect(keptElsewhere(null, 0, true, true)).toBe(`${warning} ${files}`)
+  expect(keptElsewhere('December 26', 1, true, true)).toBe(
+    `${warning} 1 other copy of the database, from before a start or an upgrade, still has them. ${files}`,
   )
 })
 
 test('why something of what was removed is still there is said for each reason, and only if it is so', () => {
   const none = { sent_again: 0, maybe_of_a_newer_copy: 0 }
-  expect(stillThere({ unfinished: false, files_that_stay: none })).toEqual([])
-  expect(stillThere({ unfinished: true, files_that_stay: none })).toEqual([
-    'Traces of what you removed for good can still be in Nonlinear’s files. Where something else was reading them, it is tried again by itself.',
+  expect(stillThere({ unfinished: false, files_that_stay: none, files_may_stay_longer: [] })).toEqual([])
+  expect(stillThere({ unfinished: true, files_that_stay: none, files_may_stay_longer: [] })).toEqual([
+    'Traces of what you removed for good can still be in Nonlinear’s files or in the folders of chats. Nonlinear tries again by itself.',
   ])
-  expect(stillThere({ unfinished: false, files_that_stay: { sent_again: 1, maybe_of_a_newer_copy: 3 } })).toEqual([
+  expect(stillThere({ unfinished: false, files_that_stay: { sent_again: 1, maybe_of_a_newer_copy: 3 }, files_may_stay_longer: [] })).toEqual([
     '1 file of what you removed for good is still there, because somebody sent the same file again and hasn’t attached it yet. If nobody does, it goes by itself in a day or two.',
     // Not "it is tried again": these never go by themselves.
     '3 files of what you removed for good stay, because they may belong to a newer copy of your data. Nonlinear never removes them by itself.',
   ])
+  // Why the backups keep them past the day that the question names, in the server's words.
+  expect(stillThere({ unfinished: false, files_that_stay: none, files_may_stay_longer: ['The disk is full.', 'It can’t be read.'] })).toEqual([
+    'Files may stay longer: The disk is full.',
+    'Files may stay longer: It can’t be read.',
+  ])
+})
+
+test('what is on an issue or in a team that goes for good, and wasn’t chosen, is named before', () => {
+  const issue = item({})
+  const comment = item({ kind: 'comment', id: '7', title: 'It takes a day', on: 'TST-16' })
+  const elsewhere = item({ kind: 'comment', id: '8', on: 'TST-160' })
+  const file = item({ kind: 'file', id: '3', title: 'wool.png', on: 'TST-16' })
+  const all = [issue, comment, elsewhere, file]
+  expect(goesOnlyWith(all, [])).toEqual([])
+  expect(goesOnlyWith(all, [comment])).toEqual([])
+  expect(goesOnlyWith(all, [issue, comment, file])).toEqual([])
+  expect(goesOnlyWith(all, [issue, file])).toEqual([
+    '“It takes a day” is on TST-16 and goes only together with it. Tick it too, or put it back first.',
+  ])
+  expect(goesOnlyWith(all, [issue])).toEqual([
+    '“It takes a day” and wool.png are on TST-16 and go only together with it. Tick them too, or put them back first.',
+  ])
+  const team = item({ kind: 'team', id: 'TST', title: 'Test' })
+  expect(goesOnlyWith([team, ...all], [team])).toEqual([
+    'TST-16, A title, “It takes a day”, “A title” and 1 more are in the team Test and go only together with it. Tick them too, or put them back first.',
+  ])
+  // Of a chosen issue its own sentence says what is on it.
+  expect(goesOnlyWith([team, issue, comment], [team, issue])).toEqual([
+    '“It takes a day” is on TST-16 and goes only together with it. Tick it too, or put it back first.',
+  ])
+  expect(goesOnlyWith([item({ kind: 'team', id: 'TS', title: 'Other' }), issue], [item({ kind: 'team', id: 'TS', title: 'Other' })])).toEqual([])
+})
+
+test('whoever is back without an AI account is named, with what to do', () => {
+  expect(withoutAccount([])).toBeUndefined()
+  expect(withoutAccount([{ id: 1, name: 'agent-a' }])).toBe('agent-a has no AI account. Choose one under Crew and accounts.')
+  expect(withoutAccount([{ id: 1, name: 'agent-a' }, { id: 2, name: 'agent-b' }])).toBe(
+    'agent-a and agent-b have no AI account. Choose one under Crew and accounts.',
+  )
 })

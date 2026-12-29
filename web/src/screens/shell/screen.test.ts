@@ -170,7 +170,7 @@ test('the list of all screens is in order', () => {
 
 test('the list has a line for all that the window leads to by itself', () => {
   const led = screens.flatMap((line) => (isAlways(line) || line.is === undefined ? [] : [line.is]))
-  expect(led.sort()).toEqual(['new-project', 'new-team', 'team-settings'])
+  expect(led.sort()).toEqual(['first-start', 'new-project', 'new-team', 'team-settings'])
 })
 
 test('every key that leads somewhere is one of the list of shortcuts', () => {

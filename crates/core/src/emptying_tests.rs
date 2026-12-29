@@ -39,15 +39,16 @@ fn an_attempt_to_finish_never_clears_the_note_of_a_later_emptying() {
     assert_eq!(noted(&b), None);
     let second = begins_to_empty(&b, "Second");
     let says_done = |now: &mut Unfinished| now.written_anew = true;
-    assert!(!b.store.note(&first, says_done).unwrap());
+    let check = b.store.before_pause();
+    assert!(!b.store.note(&first, &check, says_done).unwrap());
     assert_eq!(noted(&b), Some(second));
 
     // Its own note is its own, as long as nothing more is removed.
     let own = noted(&b).unwrap();
-    assert!(b.store.note(&own, says_done).unwrap());
-    assert!(b.store.note(&own, says_done).unwrap());
+    assert!(b.store.note(&own, &check, says_done).unwrap());
+    assert!(b.store.note(&own, &check, says_done).unwrap());
     begins_to_empty(&b, "Third");
-    assert!(!b.store.note(&own, says_done).unwrap());
+    assert!(!b.store.note(&own, &check, says_done).unwrap());
 }
 
 /// Whatever the step that takes them away says of itself: what counts is what is there.
@@ -83,7 +84,9 @@ fn an_old_damaged_copy_that_is_still_there_keeps_the_emptying_open() {
     assert!(!live.exists() && !old.exists());
     fs::write(&old, "bad").unwrap();
     assert!(
-        !b.store.finish_with(|_| Ok(())).unwrap(),
+        !b.store
+            .finish_with(&b.store.before_pause(), |_| Ok(()))
+            .unwrap(),
         "said that all is gone"
     );
     assert!(noted(&b).is_some());

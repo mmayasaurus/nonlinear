@@ -71,7 +71,7 @@ impl Marks {
                 continue;
             }
             let what = called(issue)?;
-            let all = json!([issue, stuck]);
+            let all = json!([issue, stuck.reason, stuck.by]);
             let one = ChangedSince {
                 also: Some(format!("{what} is stuck by now, and wouldn't be any more.")),
                 what,
@@ -140,7 +140,7 @@ pub(crate) fn claims_over(
 /// How many proofs a question names.
 const PROOFS: usize = 5;
 
-/// The proofs that wouldn't be there any more if the lines went back from what is there `now`,
+/// The proofs and ticks that wouldn't be there any more if the lines went back from what is there `now`,
 /// as a sentence. Nobody would see that otherwise: the question has only the words of the
 /// lines. Both sides are as an edit takes them.
 pub(crate) fn proofs_that_go(
@@ -153,9 +153,9 @@ pub(crate) fn proofs_that_go(
         let same = |other: &Value| other["id"] == line["id"] && other["met"] == line["met"];
         lines(back).iter().any(same)
     };
-    let shows = |met: &Value| !met["proof"].is_null() || !met["attachment"].is_null();
     let mut going = lines(now);
-    going.retain(|line| shows(&line["met"]) && !stays(line));
+    going.retain(|line| !line["met"].is_null() && !stays(line));
+    let tick = |line: &Value| line["met"]["proof"].is_null() && line["met"]["attachment"].is_null();
     let short = |text: &str| cut(&one_line(text), SHOWN);
     let mut said = Vec::new();
     for line in going.iter().take(PROOFS) {
@@ -164,6 +164,11 @@ pub(crate) fn proofs_that_go(
             Some(by) => shown(conn, by.into())?,
             None => "somebody".into(),
         };
+        let text = short(line["text"].as_str().unwrap_or_default());
+        if tick(line) {
+            said.push(format!("\"{text}\" was ticked by {who}"));
+            continue;
+        }
         let words = met["proof"]
             .as_str()
             .map(|words| format!("\"{}\"", short(words)));
@@ -198,21 +203,23 @@ pub(crate) fn proofs_that_go(
             });
         let what: Vec<String> = words.into_iter().chain(file).collect();
         said.push(format!(
-            "\"{}\" was proven by {who} with {}",
-            short(line["text"].as_str().unwrap_or_default()),
+            "\"{text}\" was proven by {who} with {}",
             what.join(" and ")
         ));
     }
     let (Some(first), more) = (said.first(), going.len().saturating_sub(said.len())) else {
         return Ok(None);
     };
+    let what = if going.iter().any(tick) {
+        "These ticks and any proof would go"
+    } else {
+        "These proofs would go"
+    };
     Ok(Some(match (going.len(), more) {
+        (1, _) if tick(&going[0]) => format!("This tick would go: {first}."),
         (1, _) => format!("This proof would go: {first}."),
-        (_, 0) => format!("These proofs would go: {}.", said.join("; ")),
-        _ => format!(
-            "These proofs would go: {}; and {more} more.",
-            said.join("; ")
-        ),
+        (_, 0) => format!("{what}: {}.", said.join("; ")),
+        _ => format!("{what}: {}; and {more} more.", said.join("; ")),
     }))
 }
 

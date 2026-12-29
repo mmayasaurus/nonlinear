@@ -13,6 +13,10 @@ issues: number,
  */
 comments: number, 
 /**
+ * Messages the owner sent in chats that aren't in the trash now.
+ */
+chat_messages: number, 
+/**
  * Everything else in the history.
  */
 others: number, } } | "unknown";
