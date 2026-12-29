@@ -75,8 +75,8 @@ fn in_proc(proc: &Path, ours: SocketAddr, theirs: SocketAddr) -> Option<Vec<Has>
     let number = table.lines().find_map(|line| {
         let words: Vec<&str> = line.split_whitespace().collect();
         let is_it = words.get(1) == Some(&&*from) && words.get(2) == Some(&&*to);
-        // 0 until a program has taken it.
-        let number = words.get(9).filter(|number| is_it && **number != "0");
+        // Until a program has taken it this is 0, which none has.
+        let number = words.get(9).filter(|_| is_it);
         number.map(|number| format!("socket:[{number}]"))
     });
     let Some(number) = number else {

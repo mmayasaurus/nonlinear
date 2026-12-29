@@ -115,6 +115,11 @@ async fn whoever_waits_behind_somebody_hears_when_they_have_their_turn() {
     let next = tokio::time::timeout(long, told.recv()).await;
     assert_eq!(next, Ok(Some(1)));
     drop(first);
+    // It looks, and one is still before it.
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    assert!(told.try_recv().is_err());
     // Nobody has left since then. The second one only isn't waiting any more.
     assert_eq!(second.before(), None);
     let next = tokio::time::timeout(long, told.recv()).await;

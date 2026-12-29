@@ -757,7 +757,7 @@ fn a_model_that_it_doesnt_have_is_no_missing_form() {
 fn a_silent_engine_holds_up_no_stop() {
     let b = bench();
     b.another
-        .change(|says| says.silent = Duration::from_secs(20));
+        .change(|says| says.silent = Duration::from_secs(90));
     let chat = b.chat();
     b.say(chat, "Hello?");
     let state =
@@ -768,6 +768,10 @@ fn a_silent_engine_holds_up_no_stop() {
     until("quiet", || state() == "quiet");
     assert!(since.elapsed() < Duration::from_secs(10));
     assert_eq!(b.last(chat).1, SaidState::Stopped);
+    // It is still silent for the first message, and that doesn't hold up the next one.
+    b.another.change(|says| says.silent = Duration::ZERO);
+    assert_eq!(b.hears(chat, "And now?"), whole());
+    assert!(since.elapsed() < Duration::from_secs(60));
 }
 
 #[test]
