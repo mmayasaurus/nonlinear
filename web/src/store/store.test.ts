@@ -426,11 +426,16 @@ test('what is said about a folder stays in the line until the window shows it, a
     await until('the window to ask', () => server.held.length > 0)
     const now = shown()
     expect(now && isShown(now)).toBe(false)
-    held(server).answer()
     // Both in one step: there is no moment in which neither says it.
+    const steps: [isInLine: boolean, isShown: boolean][] = []
+    store.subscribe(() => {
+      const then = shown()
+      steps.push([store.unsaved().length > 0, then !== undefined && isShown(then)])
+    })
+    held(server).answer()
     await until('it to be over', () => store.unsaved().length === 0)
-    const then = shown()
-    expect(then && isShown(then)).toBe(true)
+    expect(steps.at(-1)).toEqual([false, true])
+    expect(steps.filter(([isInLine, isThere]) => !isInLine && !isThere)).toEqual([])
   }
 })
 

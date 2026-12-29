@@ -42,9 +42,9 @@ export function FolderFacts({ folder: { name, folder, repo } }: { folder: NameFo
         <dd>
           {repo === null ? 'This folder, and folders in it without such a file' : (
             <>
-              This folder, and every worktree of its project
+              This folder, every worktree of its project, and folders in them without such a file
               <About what="What a worktree is">
-                A worktree is one more folder with the files of the same project. Git makes it, so that two agents can work side by side. With the same name in its file, your answer counts there too. It also counts in folders inside that have no such file.
+                A worktree is one more folder with the files of the same project. Git makes it, so that two agents can work side by side. With the same name in its file, your answer counts there too.
               </About>
             </>
           )}

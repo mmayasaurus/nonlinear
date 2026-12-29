@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import type { Op } from '../../wire/Op.ts'
-import { asOneLine, askingOnItsWay, folderOnItsWay, lastOf, NO, partsOf, savedFolders, sayElsewhere, sayFolders, seenNext, WAYS, YES } from './folders.ts'
+import { asOneLine, askingOnItsWay, folderOnItsWay, lastOf, NO, partsOf, savedFolders, sayElsewhere, sayFolders, sayTurnedElsewhere, seenNext, WAYS, YES } from './folders.ts'
 
 const unsaved = (...ops: Op[]) => ops.map((op) => ({ op, needsYou: false }))
 const refused = (...ops: Op[]) => ops.map((op) => ({ op, needsYou: true }))
@@ -71,17 +71,24 @@ test('the card says how many there are, and how many wait', () => {
 })
 
 test('an answer from another window is told apart from one that was given here', () => {
-  type Said = boolean | 'open'
-  const begin: Parameters<typeof seenNext<Said>>[0] = { now: 'open', going: undefined, own: undefined, other: undefined }
+  type Said = boolean | null | 'open'
+  const begin: Parameters<typeof seenNext<Said>>[0] = { now: 'open', going: undefined, other: undefined }
   const after = (...steps: [now: Said, going?: Said][]) => steps.reduce<typeof begin>((seen, [now, going]) => seenNext(seen, now, going), begin).other
-  // Given here: on its way, then there, whichever of the two is seen first.
-  expect(after(['open', true], ['open'], [true])).toBeUndefined()
+  // Given here: on its way until the page shows it, in one step or in two.
+  expect(after(['open', true], [true])).toBeUndefined()
   expect(after(['open', true], [true, true], [true])).toBeUndefined()
   // Given elsewhere.
   expect(after([true])).toBe(true)
   expect(after(['open', true], [true, true], [true], [false])).toBe(false)
   // Both at once: the other one was first, and then this one counts.
   expect(after(['open', false], [true, false], [false, false], [false])).toBe(true)
+  expect(after(['open', true], [null, true], [true])).toBe(null)
+  // Both at once, and this one was first.
+  expect(after(['open', true], [false])).toBe(false)
+  // One from here that failed says nothing about what another window does later.
+  expect(after(['open', true], ['open'], [true])).toBe(true)
+  // Neither does one that was passed by, about the answer after that.
+  expect(after(['open', true], [false], [true])).toBe(true)
   // Whoever answers again has read it.
   expect(after([true], [true, false])).toBeUndefined()
   // Nothing new is the same object, so nothing is drawn for it.
@@ -94,4 +101,16 @@ test('what is said about it is true for each way that it can end', () => {
   expect(sayElsewhere(true, true)).toBe('You answered this in another window.')
   expect(sayElsewhere(null, null)).toBe('You turned this question off in another window.')
   expect(sayElsewhere(true, false)).toBe('In another window you had just said “Yes, that is them”. This answer came after that, and it counts.')
+  expect(sayElsewhere(null, true)).toBe('In another window you had just turned this question off. This answer came after that, and it counts.')
+  // Nobody can answer after it is open again, or closed without an answer.
+  for (const now of ['open', null] as const) expect(sayElsewhere(true, now)).toBeUndefined()
+  expect(sayElsewhere(null, 'open')).toBeUndefined()
+})
+
+test('the switch says only what is so now', () => {
+  expect(sayTurnedElsewhere(undefined, true)).toBeUndefined()
+  expect(sayTurnedElsewhere(true, true)).toBe('You turned this on in another window.')
+  expect(sayTurnedElsewhere(false, false)).toBe('You turned this off in another window.')
+  // Both windows at once, and what was chosen here came later.
+  expect(sayTurnedElsewhere(true, false)).toBeUndefined()
 })

@@ -18,7 +18,7 @@ import type { FromStore } from '../panes/store.ts'
 import { WhatIsSaved } from '../preferences/head.tsx'
 import { About } from '../said/about.tsx'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
-import { askingOnItsWay, asOneLine, folderOnItsWay, savedFolders, sayElsewhere, sayFolders, useSaidElsewhere } from '../said/folders.ts'
+import { askingOnItsWay, asOneLine, folderOnItsWay, savedFolders, sayElsewhere, sayFolders, sayTurnedElsewhere, useSaidElsewhere } from '../said/folders.ts'
 import { CrewScreen } from './head.tsx'
 import { crewPages } from './settings-search.ts'
 import './folders.css'
@@ -83,19 +83,14 @@ export function FoldersPage({ now, crew, isOpen, questionHref, crewHref, off, us
 
 type Sends = Pick<FoldersPageProps, 'useSend' | 'useUnsaved' | 'off'>
 
-/** What was chosen here, until the server's list says it too. `was` is what the list said then. */
-function useChosen<T>(was: string) {
-  const [taken, setTaken] = useState<{ value: T; was: string }>()
-  if (taken && taken.was !== was) setTaken(undefined)
-  return [taken?.value, (value: T) => { setTaken({ value, was }) }] as const
-}
+// What was chosen here stands in the store's list of what isn't saved until the server's answer is
+// here that has it. After that only what the server says counts: it is newer, whatever it is.
 
 function Asking({ on, off, useSend, useUnsaved }: Sends & { on: boolean }) {
   const { send, isSaving, refused } = useSend()
   const going = askingOnItsWay(useUnsaved())
-  const [taken, take] = useChosen<boolean>(String(on))
-  const elsewhere = useSaidElsewhere(on, going)
-  const isBusy = isSaving || going !== undefined || taken !== undefined
+  const elsewhere = sayTurnedElsewhere(useSaidElsewhere(on, going), on)
+  const isBusy = isSaving || going !== undefined
   const name = 'Ask once for each new folder'
   return (
     <section className="folders-ask" data-setting="ask-about-folders" aria-label={name}>
@@ -108,19 +103,17 @@ function Asking({ on, off, useSend, useUnsaved }: Sends & { on: boolean }) {
         </h2>
         <Switch
           label={name}
-          isSelected={going ?? taken ?? on}
+          isSelected={going ?? on}
           onChange={(to) => {
             if (isBusy) return
-            send({ window: { ask_about_folders: { on: to } } }, () => { take(to) })
+            send({ window: { ask_about_folders: { on: to } } })
           }}
           off={off}
         >
           {/* Its name is the heading at the left. */ ''}
         </Switch>
       </div>
-      <p className="folders-elsewhere" role="status">
-        {elsewhere !== undefined && (on ? 'You turned this on in another window.' : 'You turned this off in another window.')}
-      </p>
+      <p className="folders-elsewhere" role="status">{elsewhere}</p>
       <Refused what="Not saved.">{refused}</Refused>
     </section>
   )
@@ -141,11 +134,10 @@ function Folder({ folder, face, asks, isOpen, href, off, useSend, useUnsaved }: 
   const { id, name, folder: path, repo, counts, asked_at, answered_at } = folder
   const { send, isSaving, refused } = useSend()
   const going = folderOnItsWay(useUnsaved(), folder)
-  const [taken, take] = useChosen<boolean>(`${String(counts)} ${String(answered_at)}`)
   // Which one the server refused.
   const [tried, setTried] = useState<boolean>()
-  const isBusy = isSaving || going !== undefined || taken !== undefined
-  const said = going ?? taken ?? counts
+  const isBusy = isSaving || going !== undefined
+  const said = going ?? counts
   const elsewhere = sayElsewhere(useSaidElsewhere<boolean | null>(counts, going), counts)
   const about: ReactNode[] = []
   if (repo !== null) about.push('And every worktree of its project')
@@ -176,7 +168,7 @@ function Folder({ folder, face, asks, isOpen, href, off, useSend, useUnsaved }: 
           if (isBusy) return
           const yes = to === 'yes'
           setTried(yes)
-          send({ window: { answer_name_folder: { id, counts: yes } } }, () => { take(yes) })
+          send({ window: { answer_name_folder: { id, counts: yes } } })
         }}
         off={off}
       />

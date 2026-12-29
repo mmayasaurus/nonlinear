@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -13,7 +13,7 @@ import { crewPages } from '../crew/settings-search.ts'
 import { Opened } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { AsNamed, FolderFacts } from '../said/folder-name.tsx'
-import { folderOnItsWay, lastOf, NO, sayElsewhere, useSaidElsewhere, WAYS, YES, type Stands } from '../said/folders.ts'
+import { askingOnItsWay, folderOnItsWay, lastOf, NO, sayElsewhere, useSaidElsewhere, WAYS, YES, type Stands } from '../said/folders.ts'
 import './folder.css'
 
 /** What is asked. The server's own text says it too, with the name and the folder below it. Here
@@ -47,7 +47,11 @@ export function FolderAsk(props: FolderAskProps) {
   const { folder } = ask
   const isOpen = ask.answered_at === null
   const stands: Stands = isOpen ? 'open' : folder.counts
-  const elsewhere = sayElsewhere(useSaidElsewhere<Stands>(stands, folderOnItsWay(props.useUnsaved(), folder)), stands)
+  const unsaved = props.useUnsaved()
+  const going = folderOnItsWay(unsaved, folder)
+  // Turned off on the page with all folders a moment ago, it closes because of this window.
+  const isTurnedOff = askingOnItsWay(unsaved) === false
+  const elsewhere = sayElsewhere(useSaidElsewhere<Stands>(stands, going ?? (isTurnedOff ? null : undefined)), stands)
   const again = useRef<HTMLButtonElement>(null)
   return (
     <Opened face={face} who={isOpen ? 'Nonlinear asks you something' : 'Nonlinear asked you this'}>
@@ -72,6 +76,8 @@ export function FolderAsk(props: FolderAskProps) {
               it, so that Tab leads to them. */}
           <Button
             ref={again}
+            // It doesn't stay as it is while another answer is on its way.
+            isDisabled={isAgain && going !== undefined}
             off={off}
             onPress={() => {
               setAgain(isAgain ? null : askKey(ask))
@@ -105,12 +111,10 @@ function whatItMeans(counts: boolean | null): string {
 function Ways({ ask, off, returnTo, setAgain, isAgain, useSend, useUnsaved }: FolderAskProps) {
   const sending = useSend()
   const going = folderOnItsWay(useUnsaved(), ask.folder)
+  // Until the page shows it, so nothing is pressed twice.
   const isGoing = sending.isSaving || going !== undefined
   const sentIt = useSentIt(isGoing)
   const box = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
-  // The server has it, and the page doesn't show so yet. Until then nothing is pressed twice.
-  const [isTaken, setTaken] = useState(false)
-  const isBusy = isGoing || isTaken
   const before = isAgain && ask.folder.counts !== null ? (ask.folder.counts ? YES : NO) : null
   const answers = (ask.choices.length > 0 ? ask.choices : WAYS).map(choiceOf)
   return (
@@ -122,7 +126,7 @@ function Ways({ ask, off, returnTo, setAgain, isAgain, useSend, useUnsaved }: Fo
             note={why === '' ? undefined : why}
             {...(answer === before && { pick: 'Your answer so far' })}
             off={off}
-            isPending={isBusy}
+            isPending={isGoing}
             onPress={() => {
               // It says so already, and the server would do nothing.
               if (answer === before) {
@@ -130,10 +134,9 @@ function Ways({ ask, off, returnTo, setAgain, isAgain, useSend, useUnsaved }: Fo
                 return
               }
               sentIt.sent()
-              sending.send({ owner: { answer: { ask: ask.id, answer } } }, () => {
-                sentIt.taken()
-                setTaken(true)
-              })
+              // The same call as in the list of all folders, so that of two answers the later one
+              // counts, wherever each was given.
+              sending.send({ window: { answer_name_folder: { id: ask.folder.id, counts: answer === YES } } }, sentIt.taken)
             }}
           >
             {answer}

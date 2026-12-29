@@ -10,7 +10,7 @@ import { TextLink } from '../../parts/link.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
-import { answerOnItsWay, checkOnItsWay } from '../../parts/on-its-way.ts'
+import { answerOnItsWay, checkOnItsWay, type UnsavedOp } from '../../parts/on-its-way.ts'
 import { askKey, Question, questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { checkKey, OnlyYou, Verdict } from '../../parts/verdict.tsx'
@@ -24,7 +24,7 @@ import type { TeamView } from '../../wire/TeamView.ts'
 import { NoFile } from '../files/no-file.tsx'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
-import { asOneLine, lastOf } from '../said/folders.ts'
+import { asOneLine, folderOnItsWay, lastOf } from '../said/folders.ts'
 import { ASKED, FolderAsk, isAboutFolder, WhichFolder } from './folder.tsx'
 import { Lost } from './lost.tsx'
 import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
@@ -89,10 +89,7 @@ export function Waiting(props: WaitingProps) {
   const unsaved = useUnsaved()
   // Another answer to it is on its way, so it isn't as it was: it is open again by itself, and
   // stays so if the server says no. An answer that it has already is only still on the list.
-  if (shown?.kind === 'over' && (shown.ask.issue !== null || isAboutFolder(shown.ask)) && askKey(shown.ask) !== again) {
-    const answer = answerOnItsWay(unsaved, shown.ask.id)?.answer ?? null
-    if (answer !== null && answer !== shown.ask.answer) setAgain(askKey(shown.ask))
-  }
+  if (shown?.kind === 'over' && askKey(shown.ask) !== again && isAnsweredAnew(shown.ask, unsaved)) setAgain(askKey(shown.ask))
   const isAgain = shown?.kind === 'over' && askKey(shown.ask) === again
   const lost = <div className="pane-lost"><Lost {...props} again={isAgain ? shown.ask.id : null} /></div>
   const list = useRef<PaneListRef>(null)
@@ -154,6 +151,17 @@ export function Waiting(props: WaitingProps) {
       </Panes>
     </Screen>
   )
+}
+
+/** Whether another answer is on its way to a question that is over. One about a folder can come
+    from the page with all folders too. */
+function isAnsweredAnew(ask: AskView, unsaved: readonly UnsavedOp[]): boolean {
+  if (isAboutFolder(ask)) {
+    const going = folderOnItsWay(unsaved, ask.folder)
+    return going !== undefined && going !== ask.folder.counts
+  }
+  const answer = answerOnItsWay(unsaved, ask.id)?.answer ?? null
+  return ask.issue !== null && answer !== null && answer !== ask.answer
 }
 
 const order: readonly WaitingKind[] = ['notice', 'question', 'check', 'said', 'over']

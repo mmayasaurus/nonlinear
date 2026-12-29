@@ -50,8 +50,9 @@ const sent = (page: Page) => page.getByRole('list', { name: 'What was sent' }).g
 const notSaved = (page: Page) => page.getByRole('list', { name: 'What isn’t saved' }).getByRole('listitem')
 /** Something that the server or another window does meanwhile. */
 const meanwhile = (page: Page, what: string) => page.evaluate((does) => window.dispatchEvent(new CustomEvent('gallery-do', { detail: does })), what)
-const answered = (ask: number, words: string) => JSON.stringify({ owner: { answer: { ask, answer: words } } })
 const listed = (id: number, counts: boolean) => JSON.stringify({ window: { answer_name_folder: { id, counts } } })
+/** The same call from the question. In the gallery its number is that of the folder and 60. */
+const answered = (ask: number, words: string) => listed(ask - 60, words === YES)
 const asking = (on: boolean) => JSON.stringify({ window: { ask_about_folders: { on } } })
 const AWAY = 'Nonlinear isn’t running. Try again in a moment.'
 /** Where it says that the server didn't take something, and why. */
@@ -113,7 +114,7 @@ test('the name and the folder stand on lines of their own, and there are two ans
     - definition: /Users/ somebody/ Documents/ Projects for others/ 2026/ Winter catalogue/ shop-website/ .worktrees/ new-front-page
     - term: Your answer counts for
     - definition:
-      - text: This folder, and every worktree of its project
+      - text: This folder, every worktree of its project, and folders in them without such a file
       - button "What a worktree is"
     - group "Your answer":
       - button /Yes, that is them The agent goes on under this name by itself\\./
@@ -217,17 +218,64 @@ test('an answer that failed stays where it is and can be sent again, or the othe
 })
 
 test('without Nonlinear nothing can be answered, and it says why', async ({ page }) => {
+  const WHY = 'Not while Nonlinear doesn’t answer'
+  /** The keyboard gets there, and then it says why, to whoever sees it and to whoever doesn't. */
+  const saysWhy = async (one: Locator) => {
+    await one.focus()
+    await expect(one).toBeFocused()
+    await expect(page.getByRole('tooltip')).toHaveText(WHY)
+    await expect(one).toHaveAccessibleDescription(new RegExp(WHY))
+    await one.blur()
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+  }
   await open(page, 'WaitingFolder')
   await meanwhile(page, 'away')
   await expect(answer(page, YES)).toHaveAttribute('aria-disabled', 'true')
+  for (const which of [YES, NO] as const) await saysWhy(answer(page, which))
   await answer(page, YES).click({ force: true })
   await expect(sent(page)).toHaveCount(0)
+  await open(page, 'WaitingFolderYes')
+  await meanwhile(page, 'away')
+  await saysWhy(button(page, 'Answer it again'))
   await open(page, 'CrewFolders')
   await meanwhile(page, 'away')
-  const row = page.getByRole('listitem').filter({ hasText: 'garden-planner' })
-  await row.getByRole('radio', { name: 'Yes' }).click({ force: true })
+  await saysWhy(choice(page, 'garden-planner', 'Yes'))
+  await saysWhy(page.getByRole('switch'))
+  await choice(page, 'garden-planner', 'Yes').click({ force: true })
   await page.getByRole('switch').click({ force: true })
   await expect(sent(page)).toHaveCount(0)
+})
+
+test.describe('on a day that isn’t 24 hours long', () => {
+  test.use({ timezoneId: 'America/New_York' })
+  // In the evening of the day with 25 hours, and just after the one with 23.
+  for (const now of ['2026-11-01T23:30:00-05:00', '2026-03-09T00:30:00-04:00']) {
+    test(`the oldest still waits since yesterday: ${now}`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date(now))
+      await open(page, 'WaitingFolder')
+      await expect(page.getByText('5 things, the oldest since yesterday')).toBeVisible()
+    })
+  }
+})
+
+test('while another answer is on its way, nothing stays as it is, wherever that was given', async ({ page }) => {
+  await open(page, 'WaitingFolderYes')
+  await button(page, 'Answer it again').click()
+  await meanwhile(page, 'holds')
+  await answer(page, NO).click()
+  await expect(page.getByText('On its way: “No”')).toBeVisible()
+  await expect(button(page, 'Leave it as it is')).toBeDisabled()
+  // The page is made anew, so it knows only what the store has. The answer could come from the
+  // page with all folders just as well.
+  await button(page, 'Look at something else').click()
+  await button(page, 'Come back').click()
+  await expect(page.getByText('On its way: “No”')).toBeVisible()
+  await expect(button(page, 'Leave it as it is')).toBeDisabled()
+  await meanwhile(page, 'answers')
+  await expect(opened(page).getByText('“No”')).toBeVisible()
+  await expect(button(page, 'Answer it again')).toBeEnabled()
+  await expect(answers(page)).toHaveCount(0)
+  await expect(sent(page)).toHaveText([answered(62, NO)])
 })
 
 test('a second window that answered first is said, and so is one that turned the question off', async ({ page }) => {
@@ -265,6 +313,27 @@ test('two windows that answer at once: the later one counts, and both are said',
   await meanwhile(page, 'answers')
   await says(page, `In another window you had just said “${YES}”. This answer came after that, and it counts.`)
   await expect(opened(page).getByText('“No”', { exact: true })).toBeVisible()
+
+  // The same if the other window only turned the question off.
+  await open(page, 'WaitingFolder')
+  await meanwhile(page, 'holds')
+  await answer(page, YES).click()
+  await expect(page.getByText('On its way:')).toBeVisible()
+  await meanwhile(page, 'other-window-off')
+  await expect(opened(page)).toContainText('You didn’t answer')
+  await meanwhile(page, 'answers')
+  await says(page, 'In another window you had just turned this question off. This answer came after that, and it counts.')
+  await expect(opened(page).getByText(`“${YES}”`, { exact: true })).toBeVisible()
+})
+
+test('after an answer that failed, the same one from another window isn’t taken for it', async ({ page }) => {
+  await open(page, 'WaitingFolder')
+  await meanwhile(page, 'fails')
+  await answer(page, YES).click()
+  await expect(refusal(page)).toContainText(AWAY)
+  await meanwhile(page, 'other-window-yes')
+  await says(page, 'You answered this in another window.')
+  await expect(opened(page).getByText(`“${YES}”`)).toBeVisible()
 })
 
 test('all of it goes by keyboard, and the focus is never lost', async ({ page }) => {
@@ -335,7 +404,7 @@ for (const [ask, name, folder] of [
     await expect(opened(page).getByRole('term')).toHaveText(['Name in the file', 'Folder', 'Your answer counts for'])
     const facts = opened(page).getByRole('definition')
     await expect(facts).toHaveCount(3)
-    await expect(facts.last()).toContainText('This folder, and')
+    await expect(facts.last()).toContainText(/^This folder, .*folders in (it|them) without such a file/)
     const [called, path] = [await seen(facts.nth(0)), await seen(opened(page).locator('.folder-path'))]
     expect(called.whole).toBe(name)
     expect(path.whole).toBe(folder)
@@ -501,6 +570,19 @@ test('the question is turned off and on with one switch, and what that means sta
   await expect(sent(page)).toHaveText([asking(false), asking(false), asking(true)])
   await button(page, 'Why you are asked about a new folder').click()
   await expect(page.getByRole('dialog')).toContainText('Turned off, it counts at once. Where you said No, it stays No.')
+})
+
+test('if another window turns the question back at once, the switch goes by that and isn’t stuck', async ({ page }) => {
+  await open(page, 'CrewFolders')
+  const ask = page.getByRole('switch', { name: 'Ask once for each new folder' })
+  await meanwhile(page, 'other-window-turns-back')
+  await page.locator('.folders-ask .switch').click()
+  await expect(sent(page)).toHaveText([asking(false)])
+  await expect(page.getByRole('status').filter({ hasText: 'Everything is saved' })).toBeVisible()
+  await expect(ask).toBeChecked()
+  await page.locator('.folders-ask .switch').click()
+  await expect(ask).not.toBeChecked()
+  await expect(sent(page)).toHaveText([asking(false), asking(false)])
 })
 
 test('the page goes by keyboard', async ({ page }) => {

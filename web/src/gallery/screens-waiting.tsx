@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { createContext, use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../parts/button.tsx'
 import { dayAt } from '../parts/days.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
@@ -128,7 +128,8 @@ const misleading: NameFolder[] = [
 const file = (id: number, name: string) => ({ id, name, version: 1, newest: 1, outside: false })
 const film = file(1, 'undo-on-the-board.mov')
 const both = file(2, 'both-values.png')
-const yesterday = now - DAY
+/** At the same time of day. A day isn't always 24 hours long. */
+const yesterday = new Date(now).setDate(new Date(now).getDate() - 1)
 const check: IssueView = {
   id: 'TST-6', team: 'TST', title: titles['TST-6'] ?? '', description: '', type: 'feature', area: null, status: 'Needs a check',
   status_kind: 'merged', stuck: null, stuck_at: null, stuck_by: null, priority: 2, estimate: null, due_on: null, project: 1,
@@ -192,6 +193,9 @@ function useAgent(does: Record<string, () => void>) {
   })
 }
 
+/** What is said about names in folders, on whichever page. */
+const aboutFolders = (op: Op) => (typeof op === 'object' && 'window' in op && typeof op.window === 'object' ? op.window : undefined)
+
 const elsewhere = <p className="one-screen-alone">Something else is looked at meanwhile.</p>
 const inner = (op: Op, kind: string): Record<string, unknown> | undefined => {
   const from = typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' ? op.owner : op
@@ -216,9 +220,14 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     const reject = inner(op, 'reject_report') as { ask: number } | undefined
     const verdict = inner(op, 'check') as { id: string } | undefined
     const one = all.find(({ id }) => id === (answer ?? reject)?.ask)
-    if (answer) {
+    const named = aboutFolders(op)
+    if (named && 'answer_name_folder' in named) {
+      const { id, counts } = named.answer_name_folder
+      const its = all.find(({ folder }) => folder?.id === id)
+      if (!its) return 'There’s no such folder in the list.'
+      say(its, counts ? YES : NO)
+    } else if (answer) {
       if (!one) return `There is no question ${String(answer.ask)}.`
-      if (one.folder && answer.answer !== YES && answer.answer !== NO) return `Answer this question with "${YES}" or with "${NO}".`
       say(one, answer.answer)
     } else if (reject) {
       if (!one || one.reported_by === null) return `Nobody passed on an answer to question ${String(reject.ask)}.`
@@ -343,14 +352,20 @@ function FoldersNow({ from = listedFolders, asks: first = true, isClosed = false
     setAll((before) => ({ ...before, ask }))
     if (!ask) setOpen([])
   }
+  /** The other window turns the switch back right after this one, before this one has asked anew. */
+  const isTurnedBack = useRef(false)
   const { store, isElsewhere, off } = useMade((op) => {
-    const window = typeof op === 'object' && 'window' in op && typeof op.window === 'object' ? op.window : undefined
-    if (window && 'answer_name_folder' in window) {
-      const { id, counts } = window.answer_name_folder
+    const named = aboutFolders(op)
+    if (named && 'answer_name_folder' in named) {
+      const { id, counts } = named.answer_name_folder
       if (!all.folders.some((one) => one.id === id)) return 'There’s no such folder in the list.'
       say(id, counts)
     }
-    if (window && 'ask_about_folders' in window) turn(window.ask_about_folders.on)
+    if (named && 'ask_about_folders' in named) {
+      const { on } = named.ask_about_folders
+      turn(isTurnedBack.current ? !on : on)
+      isTurnedBack.current = false
+    }
     return undefined
   })
   useAgent({
@@ -358,6 +373,7 @@ function FoldersNow({ from = listedFolders, asks: first = true, isClosed = false
     'other-window-yes': () => { say(2, true) },
     'other-window-no': () => { say(2, false) },
     'other-window-off': () => { turn(false) },
+    'other-window-turns-back': () => { isTurnedBack.current = true },
     'another-folder': () => {
       const one = { ...folderOf(9, 'agent-a', '/Users/somebody/Code/one-more', false), asked_at: Date.now() }
       setAll((before) => ({ ...before, folders: [one, ...before.folders] }))

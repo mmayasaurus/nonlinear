@@ -7,7 +7,7 @@ import { NO, YES } from '../said/folders.ts'
 import type { FolderAskView } from '../waiting/folder.tsx'
 import { sortWaiting } from '../waiting/sort.ts'
 import type { FoldersPageProps } from './folders-page.tsx'
-import { foldersHref, foldersOver, LiveFolders, lookAgain, useFoldersCard, useFoldersOver, type SeenOpen } from './live-folders.tsx'
+import { foldersHref, foldersOver, knowsHowTheyEnded, LiveFolders, lookAgain, useFoldersCard, useFoldersOver, type SeenOpen } from './live-folders.tsx'
 
 const NOW = Date.UTC(2026, 11, 28, 12)
 const MINUTE = 60_000
@@ -26,7 +26,7 @@ const ask = (its: NameFolder): FolderAskView => ({
 const another: AskView = { ...ask(folder(9)), id: 5, issue: 'TST-5', crew: 'agent-b', question: 'Thin or medium?', folder: null }
 
 /** What the server has said, by the name of what was asked. */
-let said: Record<string, { answer?: unknown; problem?: string }>
+let said: Record<string, { answer?: unknown; at?: number | undefined; problem?: string }>
 const asked: [string, unknown][] = []
 const unsaved: [] = []
 const send = { send: vi.fn(), isSaving: false, refused: undefined, forget: () => undefined }
@@ -114,7 +114,7 @@ test('the card on the page of the crew counts the folders, and those that wait',
 
 /** What the page has seen, one look after the other. */
 const looks = (...all: [open: AskView[] | undefined, now: NameFolders | undefined, at?: number][]) =>
-  all.reduce<SeenOpen>((seen, [open, now, at = NOW]) => lookAgain(seen, open, now, at), new Map())
+  all.reduce<SeenOpen>((seen, [open, now, at = NOW]) => lookAgain(seen, open, now, at, false), new Map())
 
 test('a question that was answered stands under “Over” for a day, or as long as the page is there', () => {
   const answered = folder(1, true)
@@ -152,13 +152,41 @@ test('one that closed because the question was turned off has no answer, and the
   // Only the one that was open here: nobody saw the other one close.
   expect(over.map(({ id, answered_at, folder: its }) => [id, answered_at, its.counts])).toEqual([[61, NOW + MINUTE, null]])
   // Turned on again, the same question can come back.
-  const back = lookAgain(seen, [open], { ask: true, folders: [folder(1)] }, NOW + 10 * MINUTE)
+  const back = lookAgain(seen, [open], { ask: true, folders: [folder(1)] }, NOW + 10 * MINUTE, true)
   expect(foldersOver(back, [open], { ask: true, folders: [folder(1)] }, NOW)).toEqual([])
   // Turned off once more, it is the later time.
-  const again = lookAgain(back, [], off, NOW + 12 * MINUTE)
+  const again = lookAgain(back, [], off, NOW + 12 * MINUTE, false)
   expect(foldersOver(again, [], off, NOW + 12 * MINUTE).map(({ answered_at }) => answered_at)).toEqual([NOW + 12 * MINUTE])
   // The same map as long as nothing is new, or the page would draw itself for ever.
-  expect(lookAgain(back, [open], { ask: true, folders: [folder(1)] }, NOW + 11 * MINUTE)).toBe(back)
+  expect(lookAgain(back, [open], { ask: true, folders: [folder(1)] }, NOW + 11 * MINUTE, true)).toBe(back)
+})
+
+test('one that closed is over also if nobody saw that asking was off for a moment', () => {
+  const [mine, others] = [folder(1), folder(2)]
+  const now: NameFolders = { ask: true, folders: [mine, others] }
+  const [asksMine, asksOthers] = [ask(mine), ask(others)]
+  const before = lookAgain(new Map(), [asksMine, asksOthers], now, NOW, false)
+  // Turned off and on again in another window. Answers of two moments don't say yet which it was:
+  // the folders can be older than the end of the question, and know nothing of an answer.
+  expect(lookAgain(before, [asksOthers], now, NOW + MINUTE, false)).toBe(before)
+  expect(foldersOver(before, [asksOthers], now, NOW + MINUTE)).toEqual([asksMine])
+  const seen = lookAgain(before, [asksOthers], now, NOW + 2 * MINUTE, true)
+  const over = foldersOver(seen, [asksOthers], now, NOW + 2 * MINUTE)
+  expect(over.map(({ id, answered_at, folder: its }) => [id, answered_at, its.counts])).toEqual([[61, NOW + 2 * MINUTE, null]])
+  expect(sortWaiting([asksOthers, ...over], []).question.map(({ key }) => key)).toEqual(['ask-62'])
+})
+
+test('the folders know how a question ended if they are no older than the questions', () => {
+  const Over = () => <>{JSON.stringify(useFoldersOver().map(({ id, answer }) => [id, answer]))}</>
+  const over = () => JSON.parse(renderToStaticMarkup(<Over />).replaceAll('&quot;', '"')) as unknown
+  const [open, closed] = [folder(1), folder(2)]
+  const now: NameFolders = { ask: true, folders: [open, closed] }
+  // Nobody saw either of them open, so neither is over here, whatever the times are.
+  for (const [asks, folders] of [[7, 7], [7, 9], [9, 7], [undefined, 7], [7, undefined]] as const) {
+    said = { name_folders: { answer: now, at: folders }, ask_list: { answer: [ask(open)], at: asks } }
+    expect(over()).toEqual([])
+    expect(knowsHowTheyEnded({ at: asks }, { at: folders }), `${String(asks)} ${String(folders)}`).toBe(asks !== undefined && folders !== undefined && folders >= asks)
+  }
 })
 
 test('“Waiting on you” gets them from the store', () => {

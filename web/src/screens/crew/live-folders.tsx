@@ -31,8 +31,18 @@ export const foldersHref = pageOfCrew('folders')
 function useFolders() {
   const folders = useAnswer(FOLDERS, byFolders)
   const asks = useAnswer('ask_list', byAsks)
-  return { now: folders.answer, problem: folders.problem, open: asks.answer, isWaiting: asks.answer === undefined && asks.problem === undefined }
+  return {
+    now: folders.answer, problem: folders.problem, open: asks.answer,
+    isWaiting: asks.answer === undefined && asks.problem === undefined,
+    knows: knowsHowTheyEnded(asks, folders),
+  }
 }
+
+interface Said { at?: number | undefined }
+
+/** Whether the folders say how each question ended that isn't open any more. They do if they are
+    from the same moment, or a later one. */
+export const knowsHowTheyEnded = (asks: Said, folders: Said): boolean => asks.at !== undefined && folders.at !== undefined && folders.at >= asks.at
 
 /** Whether the question about a folder is open. As long as nobody knows which are, it is by what
     the folder says itself. */
@@ -80,15 +90,16 @@ interface Seen {
   closed?: number
 }
 
-/** One more look. The same map as long as nothing is new. `at`: what time it is. */
-export function lookAgain(seen: SeenOpen, open: readonly AskView[] | undefined, now: NameFolders | undefined, at: number): SeenOpen {
+/** One more look. The same map as long as nothing is new. `at`: what time it is. `knows`: whether
+    `now` says how each question ended that isn't in `open`. */
+export function lookAgain(seen: SeenOpen, open: readonly AskView[] | undefined, now: NameFolders | undefined, at: number, knows: boolean): SeenOpen {
   const others: [number, Seen][] = []
   for (const ask of open ?? []) {
     const before = seen.get(ask.id)
     if (isAboutFolder(ask) && (before?.ask !== ask || before.closed !== undefined)) others.push([ask.id, { ask }])
   }
-  // Only turning the question off closes one without an answer.
-  if (open && now?.ask === false) {
+  // Only turning the question off closes one without an answer. It can be on again by now.
+  if (open && now && (knows || !now.ask)) {
     for (const [id, { ask, closed }] of seen) {
       const isClosed = !open.some((one) => one.id === id) && now.folders.some((one) => one.ask === id && one.counts === null)
       if (closed === undefined && isClosed) others.push([id, { ask, closed: at }])
@@ -126,10 +137,10 @@ function asked(folder: NameFolder, answer: string, answered_at: number): FolderA
 
 /** Those for the `asks` of "Waiting on you", beside the ones that are open. */
 export function useFoldersOver(): readonly FolderAskView[] {
-  const { now, open } = useFolders()
+  const { now, open, knows } = useFolders()
   const at = useClock((time) => Math.floor(time / MINUTE) * MINUTE)
   const [seen, setSeen] = useState<SeenOpen>(new Map())
-  const next = lookAgain(seen, open, now, at)
+  const next = lookAgain(seen, open, now, at, knows)
   if (next !== seen) setSeen(next)
   return useMemo(() => foldersOver(next, open, now, at), [next, open, now, at])
 }

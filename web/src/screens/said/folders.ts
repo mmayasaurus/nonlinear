@@ -83,20 +83,21 @@ export function sayFolders({ ask, folders, waiting }: { ask: boolean; folders: n
 
 interface Seen<T> {
   now: T
+  /** What was sent from here, until the page shows it. */
   going: T | undefined
-  /** What was sent from here and hasn't come back yet. */
-  own: T | undefined
   /** What came from somewhere else. */
   other: T | undefined
 }
 
-/** One look at an answer: what is there `now`, and what is on its way from here, if anything. */
+/** One look at an answer: what is there `now`, and what is on its way from here, if anything. The
+    store has an answer on its way until the page shows it. So what stops being on its way without
+    that was refused, and whatever comes after it isn't from here. */
 export function seenNext<T>(before: Seen<T>, now: T, going: T | undefined): Seen<T> {
-  let next = before
+  if (now === before.now && going === before.going) return before
   // Whoever answers here has read what came before.
-  if (going !== next.going) next = { ...next, going, ...(going !== undefined && { own: going, other: undefined }) }
-  if (now !== next.now) next = now === next.own ? { ...next, now, own: undefined } : { ...next, now, other: now }
-  return next
+  const other = going !== undefined && going !== before.going ? undefined : before.other
+  const isFromHere = now === before.now || now === (going ?? before.going)
+  return { now, going, other: isFromHere ? other : now }
 }
 
 /** An answer that came from another window of the owner's while this one showed the same thing.
@@ -104,7 +105,7 @@ export function seenNext<T>(before: Seen<T>, now: T, going: T | undefined): Seen
     what is on its way from here. If both answered at once, the later one counts, and `other`
     stays what the first one was. */
 export function useSaidElsewhere<T>(now: T, going: T | undefined): T | undefined {
-  const [seen, setSeen] = useState<Seen<T>>({ now, going, own: going, other: undefined })
+  const [seen, setSeen] = useState<Seen<T>>({ now, going, other: undefined })
   const next = seenNext(seen, now, going)
   if (next !== seen) setSeen(next)
   return next.other
@@ -114,10 +115,17 @@ export function useSaidElsewhere<T>(now: T, going: T | undefined): T | undefined
     closed without an answer, because the owner turned the question off. */
 export type Stands = boolean | null | 'open'
 
-/** What is said then. `other` is what the other window said, and `now` what counts. */
+/** What is said then. `other` is what the other window said, and `now` what counts. Nothing where
+    that wouldn't be sure. */
 export function sayElsewhere(other: Stands | undefined, now: Stands): string | undefined {
-  if (other === undefined || other === 'open') return undefined
-  if (other === null) return 'You turned this question off in another window.'
-  if (other === now) return 'You answered this in another window.'
-  return `In another window you had just said “${other ? YES : NO}”. This answer came after that, and it counts.`
+  if (other === undefined || other === 'open' || now === 'open') return undefined
+  if (other === now) return now === null ? 'You turned this question off in another window.' : 'You answered this in another window.'
+  if (now === null) return undefined
+  return `In another window you had just ${other === null ? 'turned this question off' : `said “${other ? YES : NO}”`}. This answer came after that, and it counts.`
+}
+
+/** The same of the switch. If it was turned here after that, nothing is said: it stands as it was
+    turned here. */
+export function sayTurnedElsewhere(other: boolean | undefined, on: boolean): string | undefined {
+  return other === on ? `You turned this ${on ? 'on' : 'off'} in another window.` : undefined
 }
