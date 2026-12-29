@@ -363,7 +363,7 @@ pub(crate) enum Command {
         /// The description
         #[arg(long, value_name = "TEXT")]
         desc: Option<String>,
-        /// The same, out of this file
+        /// The same, out of this file in the folder where you work
         #[arg(long, value_name = "PATH", conflicts_with = "desc")]
         description_file: Option<PathBuf>,
         /// Such as bug, feature, chore or docs
@@ -441,7 +441,7 @@ pub(crate) struct Edits {
     /// The whole description. Needs --seen
     #[arg(long, value_name = "TEXT")]
     pub desc: Option<String>,
-    /// The same, out of this file. Needs --seen
+    /// The same, out of this file in the folder where you work. Needs --seen
     #[arg(long, value_name = "PATH", conflicts_with = "desc")]
     pub description_file: Option<PathBuf>,
     /// The number that non view shows for the texts you read

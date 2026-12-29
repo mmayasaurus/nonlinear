@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NewAsk,
@@ -218,8 +218,12 @@ impl Ready {
         if let Command::Save { to, .. } = command {
             save::must_be_free(to)?;
         }
-        input::fill(command, &home, dash_is_text, json)?;
-        let (ready, only_reads) = Ready::signed_in(command, Client::new(home), place, named)?;
+        let from = input::fill(command, &home, dash_is_text, json)?;
+        let (mut ready, only_reads) = Ready::signed_in(command, Client::new(home), place, named)?;
+        if let Some(from) = from {
+            let (works, _) = ready.works_in()?;
+            from.must_be_below(&works)?;
+        }
         if let Some(only_reads) = only_reads
             && !json
         {
@@ -771,11 +775,11 @@ impl Ready {
             hooked: false,
             wrapped: false,
             take_over,
+            process: None,
         };
         let name = self.name.clone().unwrap_or_default();
         let here = self.place.worktree.as_ref().unwrap_or(&self.place.folder);
         let here = quoted("", &here.to_string_lossy());
-            process: None,
         self.change(command, op, |_, _: String| {
             format!(
                 "You're on shift as \"{name}\", here:\n{here}\nUse `non` in this folder or one \
@@ -843,6 +847,19 @@ impl Ready {
         })
     }
 
+    /// The folder where the agent works, and whether it is on shift there. That is where the shift
+    /// is, and not where this was typed: whoever goes to another folder for one command still
+    /// works in the first.
+    fn works_in(&mut self) -> Result<(PathBuf, bool), Failed> {
+        let me: Me = found(&self.call(&Command::Whoami, Op::Whoami)?.ok)?;
+        let on_shift = me.session.is_some();
+        let (folder, worktree) = match me.session {
+            Some(shift) => (shift.folder, shift.worktree),
+            None => (self.place.folder.clone(), self.place.worktree.clone()),
+        };
+        Ok((worktree.unwrap_or(folder), on_shift))
+    }
+
     /// Sends the file first, and then puts it on the issue.
     fn attach(
         &mut self,
@@ -856,15 +873,7 @@ impl Ready {
             with_option(&mut all, "--name", name);
             all + " --anyway"
         };
-        // Where the shift is, and not where this was typed: whoever goes to another folder for
-        // one command still works in the first.
-        let me: Me = found(&self.call(&Command::Whoami, Op::Whoami)?.ok)?;
-        let on_shift = me.session.is_some();
-        let (folder, worktree) = match me.session {
-            Some(shift) => (shift.folder, shift.worktree),
-            None => (self.place.folder.clone(), self.place.worktree.clone()),
-        };
-        let works = worktree.unwrap_or(folder);
+        let (works, on_shift) = self.works_in()?;
         let mut file = from_where::look(path, &works, &home()?, anyway, all_the_same)?;
         if !on_shift {
             // Nobody knows where the agent works, so the history says where the file was.
