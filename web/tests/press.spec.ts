@@ -1046,6 +1046,30 @@ test.describe('the wheel, and an agent in the same list', () => {
     })
   }
 
+  // The first change moves the lines, and marks them. The second one is far below, and moves none.
+  test('by the real clock: a press that is aimed anew counts, also if an agent changes the list again', async ({ page }) => {
+    let took: string[] | undefined
+    let said: string[] = []
+    await expect(async () => {
+      const its = await lines(page, { real: true })
+      said = its.said
+      await turn(page, its.list, 80)
+      await page.waitForTimeout(400)
+      const at = await page.evaluate(() => performance.now())
+      await agentAdds(page)
+      await lies(page, 'line 7')
+      await page.mouse.move(its.x, its.y + 80)
+      await lies(page, 'line 9')
+      await its.list.evaluate((list) => { list.append(document.createElement('button')) })
+      await press(page)
+      // On a slow Mac the press can come so late that it counts anyway. Then this says nothing.
+      expect(await page.evaluate(() => performance.now()) - at, 'so many milliseconds until the press').toBeLessThan(1400)
+      took = await pressedLines(page)
+    }).toPass({ timeout: 45_000 })
+    expect(took).toEqual(['line 9'])
+    expect(heldIn(said)).toEqual([])
+  })
+
   test('a turn in another list begins anew, before the page hears that it scrolls', async ({ page }) => {
     const { list } = await lines(page)
     await turn(page, list, 80)

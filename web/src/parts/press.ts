@@ -114,8 +114,9 @@ interface Note {
 interface Lay {
   what: Under
   box: DOMRect
-  /** If somebody else than the wheel put it there: when, and for how long it takes no press then. */
-  brought: { at: number; during: number } | undefined
+  /** If somebody else than the wheel put it there: when, for how long it takes no press then, and
+      where the pointer was. Whoever has moved it since has aimed anew. */
+  brought: { at: number; during: number; place: Place } | undefined
 }
 let note: Note | undefined
 /** Sees the lines of that list change. */
@@ -315,7 +316,7 @@ function rolledSince({ list, scrolled }: Note): Place {
 function writeDown(by: 'wheel' | 'page' | 'agent') {
   if (!note) return
   const { list, lay, drawing } = note
-  const now = by === 'wheel' ? undefined : { at: performance.now(), during: drawing === undefined ? SEEN : LOOKED }
+  const now = by === 'wheel' || !last ? undefined : { at: performance.now(), during: drawing === undefined ? SEEN : LOOKED, place: last }
   // The wheel may have scrolled it as well by now. What has kept its place in the list only rolled along.
   const since = rolledSince(note)
   note.scrolled = scrolledBy(list)
@@ -374,15 +375,15 @@ function see(now: Under) {
 
 /** Whether this takes a press at once, by what is written about it. If the wheel brought it, what
     came up before that has gone by, unless it is this. */
-function judge(now: Under, { brought }: Lay, place = last) {
-  if (brought) came = { at: brought.at, during: brought.during, place, what: now }
+function judge(now: Under, { brought }: Lay) {
+  if (brought) came = { ...brought, what: now }
   else if (came?.what && !isSame(now, came.what)) came = undefined
 }
 
 function comeUp(now: Under, place = last) {
   const lay = layOf(now)
   see(now)
-  if (lay) judge(now, lay, place)
+  if (lay) judge(now, lay)
   // Nothing that takes a press: then there is nothing to hold back either.
   else if (now.one) came = { at: performance.now(), during: SEEN, place, what: now }
 }
