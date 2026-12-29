@@ -62,3 +62,11 @@ test('a new issue is never taken for an issue that is there', () => {
   expect(isNothing(textsIn({}))).toBe(true)
   expect(isNothing(textsIn({ title: { from: '', text: 'x' } }))).toBe(false)
 })
+
+test('the same contents under two names are two files, also after they were kept', () => {
+  const files = [{ sha: sha('a'), name: 'notes.txt' }, { sha: sha('a'), name: 'copy of notes.txt' }]
+  expect(draftIn('a', textsOf({ ...full, files }), begins).files).toEqual(files)
+  // The store puts two texts below each other, and the same file is in both.
+  const both = `${textsOf({ ...full, files }).picks}\n\n${textsOf(full).picks}\nfile ${sha('a')} notes.txt`
+  expect(draftIn('a', { ...textsOf(full), picks: both }, begins).files.map(({ name }) => name)).toEqual(['notes.txt', 'copy of notes.txt', 'two words.csv'])
+})

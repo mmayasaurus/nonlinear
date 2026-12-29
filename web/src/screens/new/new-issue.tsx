@@ -88,6 +88,8 @@ export interface NewIssueProps {
   unsure?: string | undefined
   /** Somebody chose these. Put each into the draft once the server has it. */
   onAttach: (files: File[]) => void
+  /** The files that are on their way into the draft, as `GoingFiles`. */
+  coming?: ReactNode
   /** The lines of the menu "More". Without them it isn't there. */
   more?: ReactNode
   /** Why nothing can be filed or attached now. Writing goes on. */
@@ -165,7 +167,7 @@ export function NewIssue(props: NewIssueProps) {
 
 function Writing({
   draft: given, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, alike, onOpenIssue, filed,
-  another, onAnother, onCreate, creating, refused, unsure, onAttach, more, off, closedHere,
+  another, onAnother, onCreate, creating, refused, unsure, onAttach, coming, more, off, closedHere,
 }: NewIssueProps & { closedHere: () => boolean }) {
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
@@ -364,6 +366,7 @@ function Writing({
             ))}
           </ul>
         )}
+        {coming}
         <Picks draft={draft} set={set} basics={basics} more={more} />
         {refused !== undefined && <Refused what="It wasn’t filed.">{refused}</Refused>}
         <div role="status">

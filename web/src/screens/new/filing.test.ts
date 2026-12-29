@@ -1,13 +1,23 @@
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { ToastWords } from '../../parts/toast.tsx'
 import type { Carrier } from '../../store/carrier.ts'
-import type { toast } from '../../parts/toast.tsx'
 import { fewBasics, Listed, row, type Held } from '../../store/listed.ts'
 import { textOf } from '../../store/ops.ts'
 import { Store, type Patience } from '../../store/store.ts'
+import { onTheirWay } from '../files/on-their-way.ts'
 import type { IssueDraft } from './draft.ts'
 import { NewIssues } from './filing.ts'
 import { aboutNew } from './kept.ts'
 import { notesIn } from './notes.ts'
+
+/** What is said at the edge of the window, by New issue and about files. */
+const says = vi.hoisted(() => vi.fn<(words: ToastWords) => () => void>(() => () => undefined))
+vi.mock('../../parts/toast.tsx', () => ({ toast: says }))
+beforeEach(() => {
+  says.mockClear()
+  // The files on their way listen to the window.
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { location: { pathname: '/drafts' } }))
+})
 
 /** Waits for something, and never for a time. */
 async function until(what: string, so: () => boolean) {
@@ -21,6 +31,7 @@ async function until(what: string, so: () => boolean) {
 const stores: Store[] = []
 afterEach(() => {
   for (const store of stores.splice(0)) store.close()
+  vi.unstubAllGlobals()
 })
 /** What a window keeps for as long as it is there, also when its page is loaded anew. */
 function ofOneWindow() {
@@ -32,11 +43,10 @@ async function open(server: Carrier, patience: Partial<Patience> = {}, notes: Pa
   stores.push(store)
   store.start()
   await until('the store to be there', () => store.standing().is === 'here')
-  const says = vi.fn<typeof toast>()
-  const its = new NewIssues(store, notesIn(notes), says)
+  const its = new NewIssues(store, notesIn(notes))
   const [close, tells] = [vi.fn<() => void>(), vi.fn<(text: string, events: readonly number[], issues: readonly string[], note?: string) => void>()]
   its.onFiled(tells)
-  return { store, its, close, tells, says }
+  return { store, its, close, tells }
 }
 /** A page that can be gone from one moment to the next: whatever it sent goes on, and it hears of
     nothing any more. */
@@ -305,6 +315,138 @@ test('loaded anew, other words are another issue, and a plain no leaves no note'
   expect([...notes.kept.values()].join()).not.toContain(id)
 })
 
+/** What was filed as TST-2 goes into the trash. */
+const intoTrash = (server: Listed) => { server.change('TST-2', null) }
+const requests = (server: Listed) => new Set(calls(server).map(({ request_id }) => request_id)).size
+/** The server files it, and breaks before it says so. */
+async function breaksAfter(server: Listed, held: Held) {
+  server.byHand.delete('file_issue')
+  await server.call(held.call, new AbortController().signal)
+  server.byHand.add('file_issue')
+  held.refuse(500, 'Something broke.')
+}
+
+test('after a fault, what is in the trash by now is filed anew once somebody presses again', async () => {
+  const server = one()
+  server.byHand.add('file_issue')
+  const notes = ofOneWindow()
+  const { its, close, tells } = await open(server, {}, notes)
+  its.shows(close)
+  write(its, 'Dye')
+  const { open: id } = its.now()
+  its.create(false)
+  const first = await waiting(server)
+  await breaksAfter(server, first)
+  await isFault(its, id)
+  intoTrash(server)
+  its.create(false)
+  const again = await waiting(server)
+  expect(again.call).toEqual(first.call)
+  again.answer()
+  // The old answer names an issue that is in the trash. So the same goes out under a new number.
+  await until('the new one', () => requests(server) === 2)
+  expect(its.now().creating).toBe(id)
+  expect([close, tells].map((one) => one.mock.calls)).toEqual([[], []])
+  expect([...notes.kept.values()].join()).not.toContain(first.call.request_id)
+  const anew = await waiting(server)
+  expect(anew.call.op).toEqual(first.call.op)
+  expect([...notes.kept.values()].join()).toContain(anew.call.request_id)
+  anew.answer()
+  await until('the end', () => close.mock.calls.length === 1)
+  expect(tells.mock.calls.map(([text]) => text)).toEqual(['TST-3 is filed.'])
+  await until('the draft to go', () => server.drafts.size === 0)
+  expect([...server.rows.keys()]).toEqual(['TST-1', 'TST-3'])
+  expect([...notes.kept.values()].join()).not.toContain(id)
+})
+
+test('loaded anew, the same words written again are filed anew if the issue is in the trash by now', async () => {
+  const server = one()
+  server.byHand.add('file_issue')
+  const notes = ofOneWindow()
+  const old = page(server)
+  const before = await open(old.carrier, {}, notes)
+  write(before.its, 'Dye')
+  const { open: id } = before.its.now()
+  await until('the draft', () => kept(server, id) === 'Dye' && server.basics.prefs['new.open'] === id)
+  before.its.create(false)
+  const first = await waiting(server)
+  old.goes()
+  first.answer()
+  await until('the issue', () => server.rows.has('TST-2'))
+  const { its, tells } = await open(server, {}, notes)
+  write(its, '')
+  intoTrash(server)
+  write(its, 'Dye')
+  its.create(false)
+  ;(await waiting(server)).answer()
+  await until('the new one', () => requests(server) === 2)
+  ;(await waiting(server)).answer()
+  await until('the end', () => tells.mock.calls.length === 1)
+  expect(tells.mock.calls[0]?.[0]).toBe('TST-3 is filed.')
+})
+
+test('what went into the trash before anybody heard that it is filed stays there, and the draft stays too', async () => {
+  const server = one()
+  server.byHand.add('file_issue')
+  const notes = ofOneWindow()
+  const { its, store, close, tells } = await open(server, { slow: 5 }, notes)
+  its.shows(close)
+  write(its, 'Dye')
+  const { open: id } = its.now()
+  its.create(false)
+  const held = await waiting(server)
+  server.isGone = true
+  server.cut()
+  held.lose({ done: true })
+  await until('the fields to wake up', () => its.now().creating === undefined)
+  server.comeBack()
+  intoTrash(server)
+  store.tryNow()
+  ;(await waiting(server)).answer()
+  await until('the word', () => says.mock.calls.length === 1)
+  expect(says).toHaveBeenCalledWith(expect.objectContaining({ text: 'TST-2 is in the trash.', note: expect.stringContaining('still a draft') as string }))
+  expect(its.now()).toMatchObject({ open: id, creating: undefined, unsure: {}, unclear: {}, refused: {} })
+  expect(its.draft(id).title).toBe('Dye')
+  expect([close, tells].map((one) => one.mock.calls)).toEqual([[], []])
+  expect(requests(server)).toBe(1)
+  expect([...notes.kept.values()].join()).not.toContain(id)
+  // Whoever wants it all the same presses, and that is another request.
+  its.create(false)
+  ;(await waiting(server)).answer()
+  await until('the end', () => close.mock.calls.length === 1)
+  expect(tells.mock.calls[0]?.[0]).toBe('TST-3 is filed.')
+})
+
+test('if nobody can say whether it is in the trash, the draft stays, and the next press asks again', async () => {
+  const server = one()
+  server.byHand.add('file_issue')
+  const notes = ofOneWindow()
+  const { its, store, close, tells } = await open(server, {}, notes)
+  its.shows(close)
+  write(its, 'Dye')
+  const { open: id } = its.now()
+  await until('the draft', () => !store.hasUnsaved())
+  its.create(false)
+  const held = await waiting(server)
+  server.byHand.add('rows')
+  held.answer()
+  await until('the question', () => server.held.some(({ name }) => name === 'rows'))
+  // Nothing is sent twice meanwhile.
+  expect(its.now().creating).toBe(id)
+  its.create(false)
+  server.byHand.delete('rows')
+  for (const one of server.held.filter(({ name }) => name === 'rows')) one.refuse(500, 'Something broke.')
+  await isFault(its, id)
+  expect(its.now().unclear[id]).toMatch(/^Something broke\. .*never filed twice/)
+  expect(its.draft(id).title).toBe('Dye')
+  expect(tells).not.toHaveBeenCalled()
+  its.create(false)
+  ;(await waiting(server)).answer()
+  await until('the end', () => close.mock.calls.length === 1)
+  expect(requests(server)).toBe(1)
+  expect(tells.mock.calls.map(([text]) => text)).toEqual(['TST-2 is filed.'])
+})
+
 test('with "Create another" a request that goes again makes room for the next one too', async () => {
   const server = one()
   server.byHand.add('file_issue')
@@ -338,8 +480,8 @@ test('two windows file the same draft at once, and the second one hears that it 
   const [first, second] = server.held
   first?.answer()
   second?.refuse(409, 'File it again and add anyway.', { issues: [{ id: 'TST-9', title: 'Dye it all' }, { id: 'TST-2', title: 'Dye' }] })
-  await until('the word', () => there.says.mock.calls.length === 1)
-  expect(there.says).toHaveBeenCalledWith({ text: 'TST-2 was filed already, from another window.' })
+  await until('the word', () => says.mock.calls.length === 1)
+  expect(says).toHaveBeenCalledWith({ text: 'TST-2 was filed already, from another window.' })
   await until('nothing more to be said', () => !(id in there.its.now().refused))
 })
 
@@ -421,15 +563,30 @@ test('what was thrown away comes back as a whole, below nothing newer', async ()
 
 test('a file goes into the draft that it was chosen for, also when another one is open by then', async () => {
   const server = one()
-  const { its } = await open(server)
+  const { its, store } = await open(server)
   write(its, 'Dye')
   const { open: id } = its.now()
   its.attach(id, [new File(['a'], 'a.csv')])
-  expect(its.now().coming[id]).toBe(1)
+  expect(going(store, id)).toEqual(['a.csv going'])
   its.begin()
   await until('the file', () => its.draft(id).files.length === 1)
   expect(its.draft(id)).toMatchObject({ title: 'Dye', files: [{ name: 'a.csv' }] })
-  expect(its.now().coming).toEqual({})
+  expect(going(store, id)).toEqual(['a.csv attached'])
+})
+
+test('the same contents under two names are two files, and under one name one', async () => {
+  const server = one()
+  const { its } = await open(server)
+  const { open: id } = its.now()
+  const names = () => its.draft(id).files.map(({ name }) => name)
+  its.attach(id, [new File(['a'], 'notes.txt'), new File(['a'], 'copy of notes.txt'), new File(['a'], 'notes.txt')])
+  await until('the files', () => names().length === 2)
+  its.attach(id, [new File(['b'], 'last.txt')])
+  await until('the last one', () => names().includes('last.txt'))
+  expect(names()).toEqual(['notes.txt', 'copy of notes.txt', 'last.txt'])
+  // Another window reads the same.
+  await until('the draft', () => kept(server, id, 'picks')?.includes('last.txt') === true)
+  expect((await open(server)).its.draft(id).files).toEqual(its.draft(id).files)
 })
 
 test('a draft with nothing but a team is let go when another one opens', async () => {
@@ -456,17 +613,23 @@ test('what comes back stands there once, if somebody wrote on behind it meanwhil
   expect(here.its.draft(id).description).toBe('A first sentence. And a second one.')
 })
 
+/** The files on their way to a draft, and how far each is. */
+const going = (store: Store, id: string) => onTheirWay(store).of(aboutNew(id)).map(({ name, state }) => `${name} ${state}`)
 /** A file that is on its way until the test says so. */
 function slowFile(store: Store) {
   let come: () => void = () => undefined
-  vi.spyOn(store, 'sendFile').mockReturnValue(new Promise((kept) => { come = () => { kept({ sha: 'a'.repeat(64), size: 1 }) } }))
-  return () => { come() }
+  let fail: () => void = () => undefined
+  vi.spyOn(store, 'sendFile').mockReturnValueOnce(new Promise((kept, lost) => {
+    come = () => { kept({ sha: 'a'.repeat(64), size: 1 }) }
+    fail = () => { lost(new Error('The disk is full.')) }
+  }))
+  return { come: () => { come() }, fail: () => { fail() } }
 }
 
 test('a file that comes after its draft was thrown away makes no draft of its own, and says so', async () => {
   const server = one()
-  const { its, store, says } = await open(server)
-  const come = slowFile(store)
+  const { its, store } = await open(server)
+  const { come } = slowFile(store)
   write(its, 'Dye')
   const { open: id } = its.now()
   await until('the draft', () => kept(server, id) === 'Dye')
@@ -475,15 +638,16 @@ test('a file that comes after its draft was thrown away makes no draft of its ow
   its.forget([id])
   come()
   await until('the word', () => says.mock.calls.length === 1)
-  expect(says).toHaveBeenCalledWith(expect.objectContaining({ text: 'colors.txt wasn’t attached.', note: 'The draft that it was for isn’t there any more.' }))
+  expect(says).toHaveBeenCalledWith(expect.objectContaining({ text: '“colors.txt” wasn’t attached.', note: 'The draft that it was for isn’t there any more.' }))
   expect(its.draft(id).files).toEqual([])
-  expect(its.now().coming).toEqual({})
+  // It is nowhere else, so the window has it until somebody lets it go.
+  expect(going(store, id)).toEqual(['colors.txt refused'])
 })
 
 test('a file that comes after another window has filed the draft names the issue', async () => {
   const server = one()
-  const { its, store, says } = await open(server)
-  const come = slowFile(store)
+  const { its, store } = await open(server)
+  const { come } = slowFile(store)
   write(its, 'Dye')
   const { open: id } = its.now()
   await until('the draft', () => kept(server, id) === 'Dye')
@@ -493,19 +657,36 @@ test('a file that comes after another window has filed the draft names the issue
   await until('the issue', () => store.row('TST-7') !== undefined)
   come()
   await until('the word', () => says.mock.calls.length === 1)
-  expect(says).toHaveBeenCalledWith(expect.objectContaining({ text: 'colors.txt wasn’t attached.', note: 'TST-7 was filed meanwhile. Attach it there.' }))
+  expect(says).toHaveBeenCalledWith(expect.objectContaining({ text: '“colors.txt” wasn’t attached.', note: 'TST-7 was filed meanwhile. Attach it there.' }))
   expect(its.draft(id).files).toEqual([])
 })
 
 test('a file that is on its way keeps its draft, also if nothing else is in it', async () => {
   const server = one()
   const { its, store } = await open(server)
-  const come = slowFile(store)
+  const { come } = slowFile(store)
   its.change({ ...its.draft(its.now().open), team: 'WEB' })
   const { open: id } = its.now()
   its.attach(id, [new File(['x'], 'colors.txt')])
   its.begin('Another')
   come()
+  await until('the file', () => its.draft(id).files.length === 1)
+  expect(its.draft(id).team).toBe('WEB')
+})
+
+test('a file that can be tried again keeps its draft too, and goes into it then', async () => {
+  const server = one()
+  const { its, store } = await open(server)
+  const { fail } = slowFile(store)
+  its.change({ ...its.draft(its.now().open), team: 'WEB' })
+  const { open: id } = its.now()
+  its.attach(id, [new File(['x'], 'colors.txt')])
+  fail()
+  await until('the no', () => going(store, id)[0] === 'colors.txt refused')
+  its.begin('Another')
+  expect(its.draft(id).team).toBe('WEB')
+  const [refused] = onTheirWay(store).of(aboutNew(id))
+  onTheirWay(store).again(refused?.key ?? '')
   await until('the file', () => its.draft(id).files.length === 1)
   expect(its.draft(id).team).toBe('WEB')
 })
@@ -591,7 +772,7 @@ test.each<[string, Partial<IssueDraft>]>([
 
 test('a sub-issue stays while a file is on its way to it', async () => {
   const { its, store } = await withParent()
-  const come = slowFile(store)
+  const { come } = slowFile(store)
   its.opens('TST-1')
   const { open: id } = its.now()
   its.attach(id, [new File(['x'], 'colors.txt')])

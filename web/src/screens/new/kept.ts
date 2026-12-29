@@ -105,6 +105,6 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     dueOn: one('due') ?? null,
     labels: several('label').flatMap((value) => number(value) ?? []),
     owners: several('owner'),
-    files: files.filter(({ sha }, i) => files.findIndex((other) => other.sha === sha) === i),
+    files,
   }
 }

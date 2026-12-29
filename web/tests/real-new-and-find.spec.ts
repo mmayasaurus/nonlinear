@@ -51,11 +51,13 @@ async function openNew(page: Page) {
   await expect(title(page)).toBeFocused()
 }
 /** The Mac's window to choose files gives these. */
-async function attach(page: Page, name: string) {
+async function attach(page: Page, name: string, words = `The words of ${name}`) {
   const chooser = page.waitForEvent('filechooser')
   await press(page, 'Attach', dialog(page))
-  await (await chooser).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(`The words of ${name}`) })
+  await (await chooser).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(words) })
 }
+/** The files on their way into the draft that is open. */
+const coming = (page: Page) => dialog(page).locator('.files-going > li')
 const UNCLEAR = 'Nonlinear can’t tell yet whether it was filed.'
 const isFiling = (route: Route) => (route.request().postData() ?? '').includes('file_issue')
 /** A window at Drafts, which has nothing that takes a letter. */
@@ -267,7 +269,7 @@ test.describe('New issue', () => {
     await press(page, /^Throw this draft away/)
     await expect.poll(() => drafts(nonlinear)).toEqual([])
     come()
-    await expect(toast(page).filter({ hasText: 'colors.txt wasn’t attached.' })).toContainText('The draft that it was for isn’t there any more.')
+    await expect(toast(page).filter({ hasText: '“colors.txt” wasn’t attached.' })).toContainText('The draft that it was for isn’t there any more.')
     await expect(page.getByRole('list', { name: 'Drafts' }).getByRole('listitem')).toHaveCount(0)
     expect(await drafts(nonlinear)).toEqual([])
     // And if another window has filed it meanwhile.
@@ -283,8 +285,107 @@ test.describe('New issue', () => {
     await expect(toast(other)).toContainText('TST-1 is filed.')
     await expect(title(page)).toHaveValue('')
     come()
-    await expect(toast(page).filter({ hasText: 'fleece.txt wasn’t attached.' })).toContainText('TST-1 was filed meanwhile. Attach it there.')
+    // New issue is open at that very draft, so it stands there.
+    await expect(coming(page)).toContainText('TST-1 was filed meanwhile. Attach it there.')
     expect(await drafts(nonlinear)).toEqual([])
+  })
+
+  test('a file shows how far it is, can be stopped, and tried again if it was refused', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ ...start, mayComplain: true })
+    let isHeld = true
+    let hasNo = false
+    await page.route('**/v1/blobs', async (route) => {
+      if (hasNo) return route.fulfill({ status: 507, json: { message: 'The disk is full.', detail: null, life: null } })
+      await expect.poll(() => isHeld, { timeout: 20_000 }).toBe(false)
+      return route.fallback()
+    })
+    await openNew(page)
+    await page.keyboard.type('Dye the wool')
+    await attach(page, 'colors.txt')
+    await expect(coming(page)).toHaveCount(1)
+    // Nothing is filed without a file that is on its way.
+    await expect(dialog(page).getByRole('button', { name: 'Create issue' })).toHaveAttribute('aria-disabled', 'true')
+    await press(page, 'Stop colors.txt', dialog(page))
+    await expect(coming(page)).toContainText('Stopped, so it isn’t attached')
+    await expect(dialog(page).getByRole('list', { name: 'Files' })).toHaveCount(0)
+    isHeld = false
+    hasNo = true
+    await attach(page, 'fleece.txt')
+    await expect(coming(page)).toHaveText(/fleece\.txt.*The disk is full\./)
+    hasNo = false
+    // It is said here, and nowhere else.
+    await expect(toast(page)).toHaveCount(0)
+    await press(page, 'Try again: fleece.txt', dialog(page))
+    await expect(dialog(page).getByRole('list', { name: 'Files' }).getByRole('listitem')).toHaveText(['fleece.txt'])
+    await expect(coming(page)).toHaveCount(0)
+    await title(page).focus()
+    await page.keyboard.press('Meta+Enter')
+    await expect(toast(page)).toContainText('TST-1 is filed.')
+    expect((await there(nonlinear, 'TST-1')).attachments.map(({ name }) => name)).toEqual(['fleece.txt'])
+  })
+
+  test('two files with the same contents and other names are both on the issue', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow(start)
+    await openNew(page)
+    await page.keyboard.type('Dye the wool')
+    const files = dialog(page).getByRole('list', { name: 'Files' }).getByRole('listitem')
+    await attach(page, 'notes.txt', 'The same')
+    await expect(files).toHaveText(['notes.txt'])
+    await attach(page, 'copy of notes.txt', 'The same')
+    await expect(files).toHaveText(['notes.txt', 'copy of notes.txt'])
+    await title(page).focus()
+    await page.keyboard.press('Meta+Enter')
+    await expect(toast(page)).toContainText('TST-1 is filed.')
+    expect((await there(nonlinear, 'TST-1')).attachments.map(({ name }) => name).sort()).toEqual(['copy of notes.txt', 'notes.txt'])
+  })
+
+  const intoTrash = (nonlinear: Nonlinear, id: string) => nonlinear.call({ owner: { trash: [{ kind: 'issue', id }] } })
+
+  test('what was filed before a fault and is in the trash by now is filed anew with the next press', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ ...start, mayComplain: true, causes: [/./] })
+    await openNew(page)
+    await page.keyboard.type('Dye the wool')
+    await kept(nonlinear, 'title').toEqual(['Dye the wool'])
+    let faults = 0
+    await page.route('**/v1/call', async (route) => {
+      if (!isFiling(route) || faults > 0) return route.fallback()
+      faults += 1
+      await route.fetch()
+      await route.fulfill({ status: 500, json: { message: 'It broke.', detail: null, life: null } })
+    })
+    await page.keyboard.press('Meta+Enter')
+    await expect(dialog(page).getByText(UNCLEAR)).toBeVisible()
+    await intoTrash(nonlinear, 'TST-1')
+    await title(page).focus()
+    await page.keyboard.press('Meta+Enter')
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(toast(page)).toContainText('TST-2 is filed.')
+    expect(await titles(nonlinear)).toEqual(['Dye the wool'])
+    await expect.poll(() => drafts(nonlinear)).toEqual([])
+  })
+
+  test('loaded anew, the same title written again files anew what is in the trash by now', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ ...start, mayComplain: true, causes: [/./] })
+    await openNew(page)
+    await page.keyboard.type('Dye the wool')
+    await kept(nonlinear, 'title').toEqual(['Dye the wool'])
+    let isDone = false
+    await page.route('**/v1/call', async (route) => {
+      if (!isFiling(route) || isDone) return route.fallback()
+      await route.fetch()
+      isDone = true
+    })
+    await page.keyboard.press('Meta+Enter')
+    await expect.poll(() => isDone).toBe(true)
+    await page.reload()
+    await expect(dialog(page).getByText(UNCLEAR)).toBeVisible()
+    await title(page).fill('')
+    await intoTrash(nonlinear, 'TST-1')
+    await title(page).fill('Dye the wool')
+    await page.keyboard.press('Meta+Enter')
+    await expect(toast(page)).toContainText('TST-2 is filed.')
+    expect(await titles(nonlinear)).toEqual(['Dye the wool'])
+    await expect.poll(() => drafts(nonlinear)).toEqual([])
   })
 
   test('without the server New issue says itself that it is only in this window, and nobody says it again', async ({ nonlinear, openWindow }) => {

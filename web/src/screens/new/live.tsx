@@ -2,6 +2,8 @@ import { useEffectEvent, useLayoutEffect, useState, useSyncExternalStore } from 
 import { useAllDrafts, useBasics, useDrafts, useNotNow, useStore } from '../../store/hooks.tsx'
 import type { DraftLine as Kept, DraftState } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { GoingFiles } from '../files/files.tsx'
+import { useSending } from '../files/live.ts'
 import { useLook, useSettled } from '../find/look.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useGo, useWords } from '../shell/router.tsx'
@@ -51,7 +53,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
     }
   }, [its, store, parent])
 
-  const { open: id, creating, coming, unsure, unclear } = now
+  const { open: id, creating, unsure, unclear } = now
   const { drafts, states } = useDrafts(aboutNew(id))
   const [lines, setLines] = useState<{ id: string; its: ReturnType<typeof draftIn>['doneMeans'] }>({ id, its: [] })
   const draft = draftIn(id, textsIn(drafts), now.begins, lines.id === id ? lines.its : [])
@@ -79,10 +81,14 @@ export function LiveNewIssue({ close }: ScreenProps) {
   })
   const thing = (one: string) => keptThings(all).find((other) => other.id === one)
 
+  const { going, onStop, onAgain, onTakeAway } = useSending(its.intoDraft(id))
+  // What is there already stands among the files of the draft.
+  const coming = going.filter(({ state }) => state !== 'attached')
+
   const waits = Object.keys(unsure).length > 0
   const off = notNow
     ?? (basics.teams.length === 0 ? 'Not before there is a team' : undefined)
-    ?? (coming[id] ? 'Not before the file is here' : undefined)
+    ?? (coming.some(({ state }) => state === 'going' || state === 'next') ? 'Not before the file is here' : undefined)
     ?? (waits ? 'Not before Nonlinear has answered about the one that you sent' : undefined)
   return (
     <NewIssue
@@ -116,6 +122,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
       refused={now.refused[id]}
       unsure={unsure[id] === undefined ? unclear[id] : `${unsure[id]} You can write on, and nothing is filed twice.`}
       onAttach={(files) => { its.attach(id, files) }}
+      coming={<GoingFiles going={coming} {...{ onStop, onAgain, onTakeAway }} off={notNow} />}
       off={off}
     />
   )
