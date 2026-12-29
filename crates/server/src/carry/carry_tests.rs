@@ -508,6 +508,27 @@ fn what_sends_our_words_back_never_shows_the_key() {
     }
 }
 
+#[test]
+fn even_a_piece_of_the_key_stays_out_of_errors() {
+    let key = DoorKey::random().unwrap();
+    for piece in [
+        &key.as_str()[..8],
+        &key.as_str()[17..30],
+        &key.as_str()[48..],
+    ] {
+        for status in [200, 400] {
+            let mut headers = ureq::http::HeaderMap::new();
+            if status == 400 {
+                headers.insert("nonlinear", "1".parse().unwrap());
+            }
+            let body = format!(r#"{{"why":"unknown key ending in {piece}"}}"#);
+            let error = over_http::response(status, &headers, body.into_bytes(), false, Some(&key))
+                .unwrap_err();
+            assert!(!format!("{error} {error:?}").contains(piece), "{status}");
+        }
+    }
+}
+
 /// Whoever made the mistake hears of it, and the next call has its turn.
 #[tokio::test]
 async fn a_call_that_crashes_isnt_the_last_one() {

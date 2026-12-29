@@ -177,7 +177,20 @@ fn shown(body: &[u8], key: Option<&DoorKey>) -> String {
         text = text.replace(key.as_str(), "(the key)");
     }
     let beginning: String = text.chars().take(4 * SHOWN).collect();
-    as_seen(&beginning).chars().take(SHOWN).collect()
+    let shown: String = as_seen(&beginning).chars().take(SHOWN).collect();
+    // It may have sent back only a piece. Eight hex digits are 32 bits of the key.
+    // Check what would be seen, since taking out invisible letters can join two pieces.
+    if let Some(key) = key {
+        let pieces = key.as_str().as_bytes().windows(8);
+        if shown
+            .as_bytes()
+            .windows(8)
+            .any(|part| pieces.clone().any(|piece| part.eq_ignore_ascii_case(piece)))
+        {
+            return "(answer hidden)".into();
+        }
+    }
+    shown
 }
 
 fn json<T: DeserializeOwned>(body: &[u8], key: &DoorKey) -> Result<T, CarryError> {
