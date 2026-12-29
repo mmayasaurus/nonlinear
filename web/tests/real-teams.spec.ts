@@ -612,7 +612,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
     await nonlinear.call({ edit: [{ what: { issue }, changes: [{ field: 'priority', from: 0, to: 2 }] }] })
     const page = await openWindow({ path: '/team/TST/issues', mayComplain: true })
     await expect(line(page, issue)).toBeVisible()
-    await things[1]?.[2](page, nonlinear, issue)
+    await things.find(([what]) => what === 'a label')?.[2](page, nonlinear, issue)
     await undo(page)
     await expect(said(page)).toContainText('A new label was added last.')
     expect(await priorityOf(nonlinear, issue)).toBe(2)
