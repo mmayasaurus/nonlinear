@@ -32,8 +32,8 @@ brought, also when the issue is finished. When a plan has changed since:
 
     the text     is changed on the issue, if nobody else has changed it there. Else it says so
     a new wait   is added to the issue
-    a wait less  is said. Somebody may have put it there, so it stays
-    "Done means" is said. Only the owner can change it on an issue that is there
+    a wait less  is said, each time. Somebody may have put it there, so it stays
+    "Done means" is said, each time. Only the owner can change it on an issue that is there
     a new task   becomes an issue
     a task less  is left alone. So is one that `done.md` calls finished by now
     the trash    `non` doesn't show what is in it. So an issue that the owner threw away comes again,
@@ -315,6 +315,7 @@ def tests_of(text):
              if re.search(r"failing[\w ]*tests?\b", step, re.I)]
     names, listed = [], []
     for step in steps:
+        step = re.sub(r"(?m)^ *\|.*$", "", step)
         step = step[re.search(r"failing[\w ]*tests?\b", step, re.I).end():]
         for name, call in re.findall(r"(?<![\w:./-])([a-z0-9]+(?:_[a-z0-9]+){2,})(\(\))?", step):
             if name not in names and (call or name.count("_") >= 3):
@@ -331,8 +332,10 @@ def tests_of(text):
 
 
 def steps_of(text):
-    """What the steps say, one sentence for each, but for those that only save the work."""
+    """What the steps say, one sentence for each, but for those that only save the work, and those
+    that have their tick."""
     said = []
+    text = re.sub(r"(?ms)^- \[x\] .*?(?=^- \[|\Z)", "", text)
     for step in re.split(r"(?=\*\*Step \w+)", text)[1:]:
         words = plain(re.sub(r"```.*?```|^\|.*$", " ", step, flags=re.S | re.M))
         begin = re.match(r"Step \w+ ?(?:\(([^)]*)\))?[:.]? ?", words)
@@ -740,6 +743,9 @@ class Board:
         except ValueError:
             raise Wrong(f"`non {words[0]}` gave an answer that can't be read: "
                         f"{(answer.stderr or answer.stdout).strip()[:500]}") from None
+        if document.get("more"):
+            raise Wrong(f"`non {words[0]}` didn't show everything, so nobody can tell what is there already. "
+                        "Nothing more was done.")
         # What the agent hasn't heard yet, such as an answer to its question. It counts as heard now,
         # so it must not get lost here.
         if document.get("notice"):
@@ -873,17 +879,21 @@ class Bringing:
         waits = {self.ids[key][0]: key for key in issue.waits if key in self.ids}
         words += [f"--blocked-by={one}" for one in waits if one not in linked]
         added = [one for one in waits if one not in linked]
+        differs = False
         ours = {one[0]: key for key, one in self.ids.items()}
         for one in sorted(linked - set(waits)):
             if one in ours:
+                differs = True
                 self.say(f"look     {identity} waits for {one}, and the plan doesn't say so any more. If it is "
                          f"over: non edit {identity} --no-blocked-by {one}")
         if [line["text"] for line in view["done_means"]] != issue.lines:
+            differs = True
             self.say(f"look     {identity} has other lines under \"Done means\" than the plan. Only the owner can "
                      "change them. The plan says now:\n" + "\n".join(f"           {line}" for line in issue.lines))
         there = view["description"].rsplit(f"\n\n{MARK} ", 1)[0]
         untouched = number_of_text(view["title"], there) == text_then
-        described = self.described(issue)
+        # As long as only a person can mend it, the old number stays, so that the next run says it again.
+        described = with_mark(issue.key, issue.title, text, rest_then if differs else rest)
         if not untouched:
             if number_of_text(issue.title, text) != text_then:
                 self.say(f"look     {identity} was changed by somebody, so its text stays. The plan says now: "

@@ -128,6 +128,12 @@ class Reading(unittest.TestCase):
         self.assertEqual(self.read().issues["1b/2b"].lines,
                          ["A person drinks from it.", "The owner: Say yes to it."])
 
+    def test_a_step_with_its_tick_and_a_table_are_no_line(self):
+        ticked = FIRST.replace("- [ ] **Step 1: A person", "- [x] **Step 1: A person")
+        self.assertEqual(self.read(first=ticked).issues["1b/2b"].lines, ["The owner: Say yes to it."])
+        table = FIRST.replace("not later; not sooner).", "not later; not sooner).\n| a table; with rows | and more |\n")
+        self.assertNotIn("table", " ".join(self.read(first=table).issues["1b/2"].lines))
+
     def test_more_than_eight_lines_become_eight_that_dont_change_with_one_more(self):
         listed = "; ".join(f"the cup number {number} is there" for number in range(12))
         many = FIRST.replace("it can be washed", listed)
