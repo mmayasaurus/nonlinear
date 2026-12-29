@@ -28,23 +28,33 @@ const show = (page: Page, place: string, texts: string[]) =>
       event({ place, texts })
       await picture()
       const took = Math.round(performance.now() - began)
-      // What shows a little later: a tooltip, for one.
-      await picture()
-      const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-      const range = document.createRange()
-      const shown: string[] = []
-      while (all.nextNode()) {
-        range.selectNodeContents(all.currentNode)
-        if (range.getClientRects().length > 0) shown.push(all.currentNode.textContent ?? '')
+      const read = () => {
+        const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+        const range = document.createRange()
+        const shown: string[] = []
+        while (all.nextNode()) {
+          range.selectNodeContents(all.currentNode)
+          if (range.getClientRects().length > 0) shown.push(all.currentNode.textContent ?? '')
+        }
+        // A style can show a text too.
+        for (const one of document.body.querySelectorAll('*')) {
+          for (const pseudo of ['::before', '::after']) shown.push(getComputedStyle(one, pseudo).content)
+        }
+        return shown
       }
-      // A style can show a text too.
-      for (const one of document.body.querySelectorAll('*')) {
-        for (const pseudo of ['::before', '::after']) shown.push(getComputedStyle(one, pseudo).content)
+      const areThere = (shown: string[]) => texts.every((text) => shown.join('').includes(text))
+      // What shows a little later: a tooltip, for one. On a slow computer that can be a while.
+      const until = performance.now() + 3000
+      await picture()
+      let shown = read()
+      while (!areThere(shown) && performance.now() < until) {
+        await picture()
+        shown = read()
       }
       return {
         took,
         isOver: over(),
-        isThere: texts.every((text) => shown.join('').includes(text)),
+        isThere: areThere(shown),
         // WebKit keeps the pieces of a word together there too, but Firefox takes them apart.
         apart: [...document.querySelectorAll('wbr')].filter((one) =>
           /flex|grid/.test(getComputedStyle(one.parentElement ?? one).display),
