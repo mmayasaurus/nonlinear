@@ -26,6 +26,7 @@ import { Overview } from '../screens/project/overview.tsx'
 import { Updates } from '../screens/project/updates.tsx'
 import { draftAfter, type Draft } from '../parts/drafts.ts'
 import type { DraftsOver } from '../screens/planning/pieces.tsx'
+import { lateSteps } from '../screens/planning/words.ts'
 import { ProjectScreen } from '../screens/project/top.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import { called } from './called.ts'
@@ -69,7 +70,7 @@ function useDraftsHere(first: Record<string, Draft> = {}): DraftsOver {
   return {
     drafts,
     write: (name, text) => { put(name, (now) => ({ from: now?.from ?? '', text })) },
-    writeOver: (name, text, shown) => { put(name, (now) => (text === shown ? null : { from: now && now.text !== text ? now.from : shown, text })) },
+    writeOver: (name, text, shown) => { put(name, (now) => ({ from: now?.from ?? shown, text })) },
     putAway: (name, sent) => { put(name, (now) => draftAfter(now, sent)) },
     throwAway: (name) => { put(name, () => null) },
   }
@@ -89,15 +90,21 @@ function useOthers<T extends object>(first: T): [T, (more: Partial<T> | ((now: T
   return [given, change]
 }
 
-/** The server takes a moment. `answers=no`: it refuses. `answers=never`: nothing comes back. */
+/** The server takes a moment. `answers=no`: it refuses. `answers=never`: nothing comes back.
+    `answers=wait`: waits for `gallery-next` (with detail `'no'` to refuse). */
 function answer(then: () => void): Promise<unknown> {
   const how = from.get('answers')
   return new Promise((yes, no) => {
     if (how === 'never') return
-    setTimeout(() => {
-      if (how === 'no') no(new Error('The server said no.'))
+    const done = (refuse: boolean) => {
+      if (refuse) no(new Error('The server said no.'))
       else { then(); yes(undefined) }
-    }, 200)
+    }
+    if (how === 'wait') {
+      window.addEventListener('gallery-next', (event) => { done((event as CustomEvent<unknown>).detail === 'no') }, { once: true })
+      return
+    }
+    setTimeout(() => { done(how === 'no') }, 200)
   })
 }
 
@@ -174,7 +181,12 @@ function OneUpdate(first: Partial<UpdatesGiven>) {
         ways={['overview', 'goal', 'updates']}
         onPublish={(one) => {
           called('onPublish', said(one))
-          return answer(() => { change({ draft: null, earlier: [{ ...update, id: 9, health: one.health, text: one.text, at: Date.now() }, ...given.earlier] }) })
+          return answer(() => {
+            const late_steps = one.health === 'on_track'
+              ? lateSteps(given.planned.steps, given.today).flatMap(({ id, name, due_on, due_by, all, done }) => (due_on === null ? [] : [{ id, name, due_on, due_by, all, done }]))
+              : []
+            change({ draft: null, earlier: [{ ...update, id: 9, health: one.health, text: one.text, late_steps, at: Date.now() }, ...given.earlier] })
+          })
         }}
         onKeep={(one) => { called('onKeep', said(one)); return answer(() => { change({ draft: { id: 3, health: one.health, text: one.text, drafted_by: 'owner', at: Date.now(), done_since: [] } }) }) }}
         onCopy={(markdown) => { called('onCopy', markdown) }}
@@ -210,7 +222,7 @@ function OneRoadmap(first: Partial<Pick<RoadProps, 'initiatives' | 'projects' | 
 }
 
 type CycleProps = Parameters<typeof CycleNow>[0]
-type CycleGiven = Pick<CycleProps, 'today' | 'cycle' | 'flow' | 'came' | 'next' | 'usual'> & { rows: CycleProps['issues']['rows'] }
+type CycleGiven = Pick<CycleProps, 'today' | 'cycle' | 'flow' | 'came' | 'next' | 'usual'> & { rows: CycleProps['issues']['rows']; movedOn: ReadonlyMap<string, number> }
 const usual: View = { ...usualView, finished: 'all' }
 const movedOn = new Map([['TST-15', 3], ['TST-12', 1]])
 
@@ -229,9 +241,9 @@ const cycleHrefs = { nowHref: '#now', nextHref: '#next', finishedHref: '#finishe
 
 function OneCycle(first: Partial<CycleGiven> & { alone?: boolean }) {
   const { alone, ...some } = first
-  const [{ rows, ...given }] = useOthers<CycleGiven>({ today, cycle: running, flow: cycleFlow, came, next: { cycle: after, planned: 16 }, usual: [9, 14], rows: inCycle, ...some })
+  const [{ rows, movedOn: moved, ...given }] = useOthers<CycleGiven>({ today, cycle: running, flow: cycleFlow, came, next: { cycle: after, planned: 16 }, usual: [9, 14], rows: inCycle, movedOn, ...some })
   const list = useList(rows, null)
-  return <CycleNow {...given} {...(alone ? { nowHref: '#now' } : cycleHrefs)} {...{ onShow, onShowIssues, off }} onChoose={() => { called('onChoose') }} issues={{ ...list, movedOn }} />
+  return <CycleNow {...given} {...(alone ? { nowHref: '#now' } : cycleHrefs)} {...{ onShow, onShowIssues, off }} onChoose={() => { called('onChoose') }} issues={{ ...list, movedOn: moved }} />
 }
 
 type NextGiven = Pick<Parameters<typeof CycleNext>[0], 'today' | 'cycle' | 'running' | 'usual'> & { rows: CycleProps['issues']['rows'] }
@@ -292,7 +304,7 @@ function Sized(first: Partial<SizedGiven>) {
   const [inCycleOf, setInCycleOf] = useState<number | null>(7)
   const onAsk: Parameters<typeof EstimatePick>[0]['onAsk'] = (asked) => {
     called('onAsk', JSON.stringify(asked))
-    return answer(() => { change({ vote: { id: 4, until: null, asked: asked.who.map((name) => ({ crew: name, has_voted: false })), mine: null }, result: null }) })
+    return answer(() => { change({ vote: { id: 4, until: null, shows_at_once: asked.shows_at_once, asked: asked.who.map((name) => ({ crew: name, has_voted: false })), mine: null }, result: null }) })
   }
   return (
     <OneIssue
@@ -338,7 +350,7 @@ function Sized(first: Partial<SizedGiven>) {
     />
   )
 }
-const votes: RunningVote = { id: 3, until: new Date().setHours(18, 0, 0, 0), asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: true }, { crew: 'agent-c', has_voted: false }], mine: null }
+const votes: RunningVote = { id: 3, until: new Date().setHours(18, 0, 0, 0), shows_at_once: false, asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: true }, { crew: 'agent-c', has_voted: false }], mine: null }
 const five = { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Two screens and a table. The rest is there already.' }, { who: 'agent-b', size: 5, why: 'A table, and what reads it.' }, { who: 'agent-c', size: 5, why: '' }] } }
 const apart = { apart: {
   low: { who: 'agent-a', size: 3, why: 'It is one number in one file. The notes stay with the issue already.' },

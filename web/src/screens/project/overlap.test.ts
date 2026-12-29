@@ -32,12 +32,18 @@ test('only one that hasn’t begun is told that it begins too early', () => {
   for (const state of ['started', 'paused', 'completed', 'canceled']) expect(overlap(project(1, '2026-12-01', null, state, [2]), [project(2, null, '2027-01-29')])).toBeNull()
 })
 
-test('both run together until the first of the two ends', () => {
+test('both run together from the later start until the earlier end', () => {
   const other = project(2, null, '2027-01-29')
-  expect(overlap(project(1, '2027-01-05', '2027-01-20', 'planned', [2]), [other])).toMatchObject({ days: 24, together: 15 })
-  expect(overlap(project(1, '2027-01-05', '2027-02-20', 'planned', [2]), [other])).toMatchObject({ days: 24, together: 24 })
+  expect(overlap(project(1, '2027-01-05', '2027-01-20', 'planned', [2]), [other])).toMatchObject({ days: 24, from: '2027-01-05', together: 15 })
+  expect(overlap(project(1, '2027-01-05', '2027-02-20', 'planned', [2]), [other])).toMatchObject({ days: 24, from: '2027-01-05', together: 24 })
   // Without an end nobody knows that it ends before.
-  expect(overlap(mine('2027-01-05', 2), [other])).toMatchObject({ days: 24, together: 24 })
+  expect(overlap(mine('2027-01-05', 2), [other])).toMatchObject({ days: 24, from: '2027-01-05', together: 24 })
+  // If the other one begins later, both run together only from then on.
+  const laterOther = project(2, '2027-01-20', '2027-01-29')
+  expect(overlap(project(1, '2027-01-18', '2027-03-12', 'planned', [2]), [laterOther])).toMatchObject({ days: 11, from: '2027-01-20', together: 9 })
+  expect(overlap(project(1, '2027-01-18', '2027-01-25', 'planned', [2]), [laterOther])).toMatchObject({ days: 11, from: '2027-01-20', together: 5 })
+  // If this one ends before the other one even begins, it still has to move, and they share no day.
+  expect(overlap(project(1, '2027-01-10', '2027-01-18', 'planned', [2]), [laterOther])).toMatchObject({ days: 19, from: '2027-01-20', together: 0 })
 })
 
 test('of several it is the one that ends last', () => {

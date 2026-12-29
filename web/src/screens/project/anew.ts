@@ -8,21 +8,49 @@ import { capital, healthName } from '../planning/words.ts'
 type Says = Pick<UpdateDraft, 'health' | 'text'>
 const isSame = (one: Says | null, other: Says | null) => one?.text.trim() === other?.text.trim() && one?.health === other?.health
 
-interface Now {
+export interface AnewState {
   draft: UpdateDraft | null
   /** What the owner has seen of it, until they go on here. */
   before: UpdateDraft | null
+  /** What was sent from here and hasn't come back yet. Expected once. */
+  sent: { says: Says | null; isGoing: boolean } | null
   /** Goes up with each change that wasn't made here. */
   changes: number
 }
 
-export function useAnew(draft: UpdateDraft | null) {
-  const [now, setNow] = useState<Now>({ draft, before: null, changes: 0 })
-  /** What was sent from here last. It comes back as the draft, and is nothing new then. */
-  const [sent, setSent] = useState<Says | null>(null)
-  if (!isSame(draft, now.draft)) {
-    setNow(isSame(draft, sent) ? { ...now, draft, before: null } : { draft, before: draft && (now.before ?? now.draft), changes: now.changes + 1 })
+export function beginAnew(draft: UpdateDraft | null): AnewState {
+  return { draft, before: null, sent: null, changes: 0 }
+}
+
+/** Moves the state on when another draft arrives. One's own save is expected once; after it has
+    come, the same words from somebody else are a change like any other. */
+export function afterDraft(prev: AnewState, draft: UpdateDraft | null): AnewState {
+  if (isSame(draft, prev.draft)) return prev
+  if (prev.sent !== null && isSame(draft, prev.sent.says)) {
+    return { ...prev, draft, before: null, sent: null }
   }
+  return {
+    draft,
+    before: draft && (prev.before ?? prev.draft),
+    sent: prev.sent?.isGoing ? prev.sent : null,
+    changes: prev.changes + 1,
+  }
+}
+
+/** Notes what is being sent from here, so its answer isn't taken for somebody else's change. */
+export function expectingSent(prev: AnewState, says: Says | null): AnewState {
+  return { ...prev, sent: isSame(prev.draft, says) ? null : { says, isGoing: true } }
+}
+
+/** The save is over. `ok`: the server took it, and its answer may still come; `false`: it failed. */
+export function sentDone(prev: AnewState, ok: boolean): AnewState {
+  if (!prev.sent) return prev
+  return { ...prev, sent: ok ? { ...prev.sent, isGoing: false } : null }
+}
+
+export function useAnew(draft: UpdateDraft | null) {
+  const [now, setNow] = useState<AnewState>(() => beginAnew(draft))
+  if (!isSame(draft, now.draft)) setNow((prev) => afterDraft(prev, draft))
   const changed = useRef(-Infinity)
   useLayoutEffect(() => {
     // The page opens with 0. Nothing changed then.
@@ -34,7 +62,11 @@ export function useAnew(draft: UpdateDraft | null) {
     isJustNow: () => performance.now() - changed.current < PAUSE,
     /** The owner goes on writing or choosing here. */
     onSeen: () => { setNow((one) => ({ ...one, before: null })) },
-    onSent: setSent,
+    /** Notes what is sent from here, and gives back what ends it once the server answers. */
+    onSent: (says: Says | null) => {
+      setNow((one) => expectingSent(one, says))
+      return (ok: boolean) => { setNow((one) => sentDone(one, ok)) }
+    },
   }
 }
 

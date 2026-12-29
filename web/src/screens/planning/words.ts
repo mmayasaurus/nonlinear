@@ -94,7 +94,7 @@ export function lateSteps(steps: readonly Milestone[], today: string): Milestone
 
 /** What stands behind the name of such a step: "was due on Friday, and 4 of its 16 issues are still
     open." `date`: for a text that is read on another day. */
-export function lateWords({ due_on, due_by, all, done }: Milestone, today: string, form: 'near' | 'date' = 'near'): string {
+export function lateWords({ due_on, due_by, all, done }: Pick<Milestone, 'due_on' | 'due_by' | 'all' | 'done'>, today: string, form: 'near' | 'date' = 'near'): string {
   const day = dayInWords(due_on ?? '', today, 'on')
   const soon = day === 'yesterday' ? day : `on ${day}`
   const due = due_by === 'day' && form === 'near' ? soon : whenIn(due_on ?? '', due_by, today)

@@ -14,6 +14,8 @@ export interface Overlap {
   ends: string
   /** So far it has to move: until the other one ends. */
   days: number
+  /** From which day on both would run: the later of the two starts. */
+  from: string
   /** On so many days both would run. It can end before the other one does. */
   together: number
 }
@@ -27,7 +29,10 @@ export function overlap(planned: PlannedProject, others: readonly PlannedProject
   const all = waitsFor(planned, others).flatMap((other): Overlap[] => {
     const ends = other.project.due_on
     const days = ends === null ? 0 : daysTo(ends, starts)
-    return ends !== null && days > 0 ? [{ other, starts, ends, days, together: due_on !== null && due_on > starts && due_on < ends ? daysTo(due_on, starts) : days }] : []
+    if (ends === null || days <= 0) return []
+    const from = other.project.starts_on !== null && other.project.starts_on > starts ? other.project.starts_on : starts
+    const to = due_on !== null && due_on > starts && due_on < ends ? due_on : ends
+    return [{ other, starts, ends, days, from, together: Math.max(0, daysTo(to, from)) }]
   })
   return all.sort((one, two) => two.days - one.days)[0] ?? null
 }

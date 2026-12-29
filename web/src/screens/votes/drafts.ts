@@ -3,8 +3,8 @@
 export const sizeDraft = (vote: number) => `vote ${String(vote)} size`
 export const whyDraft = (vote: number) => `vote ${String(vote)} why`
 
-/** To which vote a reason belongs, by the name of its draft. `null` if it is none. */
-export function voteOfWhy(name: string): number | null {
-  const [, vote] = /^vote (\d+) why$/.exec(name) ?? []
-  return vote === undefined ? null : Number(vote)
+/** Which vote and which part of the owner's vote a draft belongs to. `null` if it is none. */
+export function voteOfDraft(name: string): { vote: number; kind: 'size' | 'why' } | null {
+  const [, vote, kind] = /^vote (\d+) (size|why)$/.exec(name) ?? []
+  return vote === undefined || (kind !== 'size' && kind !== 'why') ? null : { vote: Number(vote), kind }
 }

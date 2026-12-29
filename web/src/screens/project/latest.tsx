@@ -1,4 +1,5 @@
 import type { Ref, RefObject } from 'react'
+import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -12,7 +13,7 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import { OWNER, whoName } from '../issues/words.tsx'
 import type { ProjectUpdate } from '../planning/made-of.ts'
 import { HealthWord, SaidBy, type OnShowIssues } from '../planning/pieces.tsx'
-import { capital, counted, range } from '../planning/words.ts'
+import { capital, counted, lateWords, range } from '../planning/words.ts'
 
 interface UpdateProps {
   today: string
@@ -48,13 +49,19 @@ export function Update({ ref, today, isPlanned, update, crew, onShowIssues, onWr
 }
 
 function Said({ today, update, crew, onShowIssues }: Omit<UpdateProps, 'update' | 'isPlanned' | 'onWrite' | 'off'> & { update: ProjectUpdate }) {
-  const { health, text, facts, drafted_by, published_by } = update
+  const { health, text, facts, late_steps: late = [], drafted_by, published_by } = update
   const isOwn = drafted_by === published_by
   const who = isOwn ? `Written by ${inside(drafted_by)}` : `Written by ${inside(drafted_by)}, published by ${inside(published_by)}`
   const days = range(dayAt(facts.from), dayAt(facts.to), today)
   return (
     <>
       <p><HealthWord health={health} size={17} /></p>
+      {health === 'on_track' && late.map((step) => (
+        <p key={step.id} className="update-late">
+          <Icon name="calendar" size={17} color="prog" />
+          <span>The step <strong><Words>{step.name}</Words></strong> {lateWords(step, today, 'date')}</span>
+        </p>
+      ))}
       <div className="update-text"><Markdown text={text} /></div>
       <p className="update-who plan-quiet">
         <Portrait name={whoName(drafted_by)} face={crew.find(({ name }) => name === drafted_by)?.portrait} owner={drafted_by === OWNER} size={20} silent />

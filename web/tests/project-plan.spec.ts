@@ -117,6 +117,11 @@ test('a pointer that only passes by leaves the keys at their day', async ({ page
   await page.mouse.move(x, box.y + 40)
   await page.keyboard.press('ArrowRight')
   await expect(says(page)).toContainText('Sunday, November 1')
+  // A pointer that is canceled lets go of its day too.
+  await page.mouse.move(x, box.y + 45)
+  await expect(says(page)).toContainText('Sunday, October 25')
+  await page.locator('.graph-plot').dispatchEvent('pointercancel')
+  await expect(says(page)).toContainText('Sunday, November 1')
 })
 
 test('a key that is held down, and a double press, open the issues once', async ({ page }) => {
@@ -320,6 +325,31 @@ test('an update keeps apart what somebody said, the words, and what was counted'
   expect(await called(page)).toEqual(['onAddStep'])
 })
 
+test('a published "On track" update keeps the late step that stood beside it', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  const facts = { from: Date.UTC(2026, 11, 7, 12), to: Date.UTC(2026, 11, 13, 12), done: ['TST-1'], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: [], worked: 0 }
+  const late = [{ id: 2, name: 'Everything out of the other tracker', due_on: '2026-12-13', due_by: 'day', all: 16, done: 12 }]
+  await others(page, { update: { id: 2, health: 'on_track', text: 'It goes on.', drafted_by: 'agent-e', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), late_steps: late, facts } })
+  const update = page.getByRole('region', { name: 'Latest update', exact: true })
+  await expect(update.locator('.update-late')).toHaveText('The step Everything out of the other tracker was due on December 13, and 4 of its 16 issues are still open.')
+  await others(page, { update: { id: 2, health: 'at_risk', text: 'It goes on.', drafted_by: 'agent-e', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), late_steps: late, facts } })
+  await expect(update.locator('.update-late')).toHaveCount(0)
+})
+
+test('how far ahead it reckons stays reachable once the project is old enough', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  await expect(page.locator('.course-says')).toContainText('If it goes on like the last 8 weeks')
+  const more = button(page, /^More options/)
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  await enter(page, /^More options/)
+  const after = page.getByRole('radiogroup', { name: 'Say a day after' })
+  await expect(after.getByRole('radio', { name: '3 weeks' })).toBeChecked()
+  await after.getByRole('radio', { name: 'Never' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.course-says')).toHaveCount(0)
+  expect(await called(page)).toEqual(['onSayAfter never'])
+})
+
 const pick = async (page: Page, what: string, choice: string) => {
   await button(page, new RegExp(`${what}$`)).focus()
   await page.keyboard.press('Enter')
@@ -378,6 +408,22 @@ test('two choices right after each other: the second goes on from the first', as
   await expect(page.locator('.project-facts dd').first()).toHaveText(/Paused/)
   await pick(page, 'State', 'Completed')
   expect(await called(page)).toEqual(['onState paused from started', 'onState completed from paused'])
+})
+
+test('two days chosen in one small window: the second goes on from the first', async ({ page }) => {
+  await open(page, 'ProjectPlan', { answers: 'never' })
+  await enter(page, 'From: October 19')
+  await page.keyboard.type('Oct 26 2026')
+  await page.keyboard.press('Enter')
+  const to = page.getByRole('dialog').getByRole('textbox', { name: 'To' })
+  await expect(to).toBeFocused()
+  await to.fill('Feb 15 2027')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await called(page)).toEqual([
+    'onDays 2026-10-26 to 2027-01-29 from 2026-10-19 to 2027-01-29',
+    'onDays 2026-10-26 to 2027-02-15 from 2026-10-26 to 2027-01-29',
+  ])
 })
 
 test('if somebody else changes it while the choices are open, the change says what was seen', async ({ page }) => {

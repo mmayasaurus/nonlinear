@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { ProjectMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -13,17 +13,24 @@ import type { OverviewProps } from './overview.tsx'
 import { states } from './settings.tsx'
 
 /** Something that is chosen here and saved at once. `now` is what counts, also while it is on its
-    way. The change says what stood there when its choices opened. */
+    way. The change says what stood there when its choices opened, or what an earlier change in the
+    same window sent. */
 function useChoice<V>(shown: V, isSame?: (a: V, b: V) => boolean) {
   const { now, sent } = useGoesOn(shown, isSame)
-  const [seen, setSeen] = useState<{ value: V } | null>(null)
+  const seen = useRef<{ value: V } | null>(null)
   return {
     now,
-    onOpenChange: (isOpen: boolean) => { setSeen(isOpen ? { value: now } : null) },
+    onOpenChange: (isOpen: boolean) => { seen.current = isOpen ? { value: now } : null },
     choose: (to: V, send: (from: V) => Promise<unknown>) => {
       if ((isSame ?? Object.is)(to, now)) return
       const over = sent(to)
-      send(seen ? seen.value : now).then(over, over)
+      const from = seen.current ? seen.current.value : now
+      const next = { value: to }
+      if (seen.current) seen.current = next
+      send(from).then(over, () => {
+        over()
+        if (seen.current === next) seen.current = null
+      })
     },
   }
 }

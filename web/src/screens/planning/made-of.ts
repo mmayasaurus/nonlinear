@@ -104,12 +104,25 @@ export interface UpdateEvery {
   weekday: number
 }
 
+/** A step whose day had gone by when an update was published. Not in the plan of the core yet. */
+export interface LateStep {
+  id: number
+  name: string
+  due_on: string
+  due_by: DueBy
+  all: number
+  done: number
+}
+
 /** An update that is out. */
 export interface ProjectUpdate {
   id: number
   health: Health
   text: string
   facts: Facts
+  /** Steps whose day had gone by when it was published, so that what stood beside "On track" stays
+      with it. Not in the plan of the core yet. */
+  late_steps?: readonly LateStep[] | undefined
   /** Names of the crew, or `owner`. */
   drafted_by: string
   published_by: string
@@ -202,13 +215,15 @@ export interface VoteAsked {
   shows_at_once: boolean
 }
 
-/** A vote that runs. It says who has voted, and has no place for what they said: nobody may see a number
-    before it is over, not the owner either. */
+/** A vote that runs. Unless `shows_at_once` was chosen, it has no place for what the agents said:
+    nobody may see a number before it is over, not the owner either. */
 export interface RunningVote {
   id: number
   /** In UTC milliseconds. `null`: it has no end. */
   until: number | null
-  asked: { crew: string; has_voted: boolean }[]
+  /** The numbers show while it runs, and not only when it is over. */
+  shows_at_once: boolean
+  asked: { crew: string; has_voted: boolean; said?: { size: number; why: string } | null }[]
   /** What the owner said. */
   mine: { size: number; why: string } | null
 }

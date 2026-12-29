@@ -12,6 +12,8 @@ import { few } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { OWNER, whoName } from '../issues/words.tsx'
 import type { Facts, Health, PlannedProject, ProjectUpdate, UpdateDraft, UpdateEvery } from '../planning/made-of.ts'
@@ -78,7 +80,9 @@ function Inside(props: UpdatesProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   const publish = useRef<HTMLButtonElement>(null)
   const [going, setGoing] = useState<'publish' | 'keep' | null>(null)
+  const [refused, setRefused] = useState<{ how: 'publish' | 'keep'; why: string } | null>(null)
   const { before, isJustNow, onSeen, onSent } = useAnew(draft)
+  const drop = useThrowAway({ ...writing, write: writing.writeOver, isOnItsWay: () => going !== null })
   const shown = draft?.text ?? ''
   const text = textOf(writing, WORDS, shown)
   const written = writing.drafts[HEALTH]?.text
@@ -90,16 +94,24 @@ function Inside(props: UpdatesProps) {
 
   const send = (how: 'publish' | 'keep') => {
     if (health === null || going !== null || !isReady || isJustNow()) return
+    setRefused(null)
     setGoing(how)
-    onSent({ health, text })
+    const finishSent = onSent(how === 'publish' ? null : { health, text })
     const over = () => { setGoing(null) }
-    props[how === 'publish' ? 'onPublish' : 'onKeep']({ draft: draft?.id ?? null, health, text }).then(() => {
-      // Its fields are empty then, and the button turns itself off.
-      if (how === 'publish' && document.activeElement === publish.current) field.current?.focus()
-      writing.putAway(WORDS, text)
-      writing.putAway(HEALTH, health)
-      over()
-    }, over)
+    Promise.resolve()
+      .then(() => props[how === 'publish' ? 'onPublish' : 'onKeep']({ draft: draft?.id ?? null, health, text }))
+      .then(() => {
+        // Its fields are empty then, and the button turns itself off.
+        if (how === 'publish' && document.activeElement === publish.current) field.current?.focus()
+        writing.putAway(WORDS, text)
+        writing.putAway(HEALTH, health)
+        finishSent(true)
+        over()
+      }, (wrong: unknown) => {
+        finishSent(false)
+        setRefused({ how, why: wrong instanceof Error && wrong.message ? wrong.message : 'This couldn’t be sent.' })
+        over()
+      })
   }
   const copy = () => {
     if (since) onCopy(asMarkdown({ project: project.name, day: today, since: lastDay, health, behind: health === 'on_track' ? behind : [], text, facts: since }))
@@ -125,7 +137,8 @@ function Inside(props: UpdatesProps) {
               value={health}
               onChange={(to) => {
                 onSeen()
-                writing.writeOver(HEALTH, to, draft?.health ?? '')
+                if (going === null && to === (draft?.health ?? '')) writing.throwAway(HEALTH)
+                else writing.writeOver(HEALTH, to, draft?.health ?? '')
               }}
             />
             {/* Both stand there. Neither what somebody says nor what was counted changes the other. */}
@@ -149,17 +162,21 @@ function Inside(props: UpdatesProps) {
               inputRef={field}
               onChange={(to) => {
                 onSeen()
-                writing.writeOver(WORDS, to, shown)
+                if (going === null && to === shown) writing.throwAway(WORDS)
+                else writing.writeOver(WORDS, to, shown)
               }}
             />
             <p role="status" className="update-anew">{anew !== null && <Words>{anew}</Words>}</p>
-            {draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} onSeen={onSeen} returnTo={() => field.current} />}
+            {draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} onSeen={onSeen} onDrop={() => { drop(WORDS) }} returnTo={() => field.current} />}
           </section>
           {isNarrow && counts}
-          <div className="update-ways">
-            <Button ref={publish} look="primary" size="tall" off={off} isPending={going === 'publish'} isDisabled={!isReady && going === null} onPress={() => { send('publish') }}>Publish</Button>
-            <Button size="tall" off={off} isPending={going === 'keep'} isDisabled={!isReady && going === null} onPress={() => { send('keep') }}>Keep it as a draft</Button>
-            <Button look="quiet" icon="docs" isDisabled={text.trim() === '' || since === null} onPress={copy}>Copy as Markdown</Button>
+          <div className="update-send">
+            <div className="update-ways">
+              <Button ref={publish} look="primary" size="tall" off={off} isPending={going === 'publish'} isDisabled={!isReady && going === null} onPress={() => { send('publish') }}>Publish</Button>
+              <Button size="tall" off={off} isPending={going === 'keep'} isDisabled={!isReady && going === null} onPress={() => { send('keep') }}>Keep it as a draft</Button>
+              <Button look="quiet" icon="docs" isDisabled={text.trim() === '' || since === null} onPress={copy}>Copy as Markdown</Button>
+            </div>
+            <Refused what={refused?.how === 'publish' ? 'Not published.' : 'Not saved.'} isKept>{refused?.why}</Refused>
           </div>
           <MoreLine count={1} about={`${everyWords(every)} You don’t need this.`} off={off} onPress={onEvery} />
         </div>
@@ -201,7 +218,7 @@ function WrittenBy({ draft: { drafted_by, at, done_since }, crew, onShowIssues }
 
 /** Whoever wrote the draft has changed it while the owner was writing here. The owner's words stay
     in the field, and both can be looked at. */
-function Changed({ draft, crew, writing, shown, onSeen, returnTo }: { draft: UpdateDraft; crew: readonly CrewView[]; writing: DraftsOver; shown: string; onSeen: () => void; returnTo: () => HTMLElement | null }) {
+function Changed({ draft, crew, writing, shown, onSeen, onDrop, returnTo }: { draft: UpdateDraft; crew: readonly CrewView[]; writing: DraftsOver; shown: string; onSeen: () => void; onDrop: () => void; returnTo: () => HTMLElement | null }) {
   const [isOpen, setOpen] = useState(false)
   const mine = writing.drafts[WORDS]
   const isOther = mine !== undefined && mine.from !== shown && mine.text !== shown
@@ -222,8 +239,8 @@ function Changed({ draft, crew, writing, shown, onSeen, returnTo }: { draft: Upd
         onClose={() => { setOpen(false) }}
         returnTo={returnTo}
         texts={[
-          { title: 'There now', face: <Who name={draft.drafted_by} crew={crew} size={32} />, note: <>{who}, <Ago at={draft.at} /></>, text: draft.text, press: 'Keep this one', onPress: pick(() => { writing.throwAway(WORDS) }) },
-          { title: 'Yours', face: <Who name={OWNER} crew={crew} size={32} />, note: 'Not saved yet', text: mine.text, press: 'Use mine', onPress: pick(() => { writing.writeOver(WORDS, mine.text, shown) }) },
+          { title: 'There now', face: <Who name={draft.drafted_by} crew={crew} size={32} />, note: <>{who}, <Ago at={draft.at} /></>, text: draft.text, press: 'Keep this one', onPress: pick(onDrop) },
+          { title: 'Yours', face: <Who name={OWNER} crew={crew} size={32} />, note: 'Not saved yet', text: mine.text, press: 'Use mine', onPress: pick(() => { writing.throwAway(WORDS); writing.writeOver(WORDS, mine.text, shown) }) },
         ]}
       />
     </div>

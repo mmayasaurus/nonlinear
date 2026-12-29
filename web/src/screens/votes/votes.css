@@ -17,11 +17,12 @@
     }
     li {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 9px;
+      gap: 2px 9px;
       min-height: 32px;
 
-      strong {
+      > strong {
         flex: 1;
         min-width: 0;
         font-weight: 600;
@@ -31,6 +32,11 @@
     .field {
       margin-top: 8px;
     }
+  }
+  .vote-said-why {
+    flex-basis: 100%;
+    padding: 0 0 4px 31px;
+    line-height: 1.45;
   }
   .vote-has {
     flex: none;

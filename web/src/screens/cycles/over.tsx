@@ -164,7 +164,8 @@ function Past({ cycle, past, cycleHref }: CycleOverProps & { cycle: Cycle }) {
   const [isAll, setAll] = useState(false)
   const at = past.findIndex((one) => one.cycle.id === cycle.id)
   // The one that shows always stands in the list.
-  const shown = isAll || at >= FIRST ? past : past.slice(0, FIRST)
+  const least = Math.max(FIRST, at + 1)
+  const shown = isAll ? past : past.slice(0, least)
   const rest = past.length - shown.length
   return (
     <section aria-label="Finished cycles" className="cycle-part">
@@ -180,7 +181,7 @@ function Past({ cycle, past, cycleHref }: CycleOverProps & { cycle: Cycle }) {
           </li>
         ))}
       </ul>
-      {(rest > 0 || isAll) && <Button look="text" again onPress={() => { setAll(!isAll) }}>{isAll ? 'Show fewer' : `Show ${number(rest)} more`}</Button>}
+      {past.length > least && <Button look="text" again onPress={() => { setAll(!isAll) }}>{isAll ? 'Show fewer' : `Show ${number(rest)} more`}</Button>}
     </section>
   )
 }

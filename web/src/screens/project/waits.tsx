@@ -63,7 +63,7 @@ interface OnTheTimelineProps {
 const percent = (part: number) => `${String(Math.round(part * 1e4) / 100)}%`
 
 /** The two projects as bars below each other, and the days on which both would run. */
-export function OnTheTimeline({ planned, overlap: { other, starts, ends, together }, today, timelineHref }: OnTheTimelineProps) {
+export function OnTheTimeline({ planned, overlap: { other, starts, ends, from, together }, today, timelineHref }: OnTheTimelineProps) {
   const { project } = planned
   const first = starts < today ? starts : today
   const end = project.due_on !== null && project.due_on > starts ? project.due_on : later(starts, { days: 60 })
@@ -72,23 +72,24 @@ export function OnTheTimeline({ planned, overlap: { other, starts, ends, togethe
   const begun = other.project.starts_on !== null && other.project.starts_on > first ? other.project.starts_on : first
   const long = `${number(together)} ${together === 1 ? 'day' : 'days'} at the same time`
   /** The band is only as long as both run. */
-  const until = later(starts, { days: together })
+  const until = later(from, { days: together })
   /** Before its bar, if there is room for a name. */
   const isBefore = x(starts) > 0.24
   const months = monthsIn(first, last)
+  const about = `${other.project.name} ends on ${dayInWords(ends, today, 'plain')}, ${project.name} begins on ${dayInWords(starts, today, 'plain')}${together > 0 ? `: ${long}` : ''}.`
   return (
     <section aria-label="On the timeline">
       <div className="course-head">
         <h2>On the timeline</h2>
         {timelineHref !== undefined && <TextLink href={timelineHref} look="words">Open the timeline</TextLink>}
       </div>
-      <div className="waits-time" role="img" aria-label={`${other.project.name} ends on ${dayInWords(ends, today, 'plain')}, ${project.name} begins on ${dayInWords(starts, today, 'plain')}: ${long}.`}>
+      <div className="waits-time" role="img" aria-label={about}>
         <div className="waits-months">
           {/* One that begins right behind the one before has no room for its name. */}
           {months.filter((day, i) => i === 0 ? x(months[1] ?? last) > 0.09 : x(day) < 0.94).map((day) => <span key={day} style={{ left: percent(x(day)) }}>{monthOf(day)}</span>)}
         </div>
         <div className="waits-bars">
-          <span className="waits-both" style={{ left: percent(x(starts)), width: percent(x(until) - x(starts)) }} />
+          {together > 0 && <span className="waits-both" style={{ left: percent(x(from)), width: percent(x(until) - x(from)) }} />}
           <div className="waits-line">
             <Bar color={other.project.color} from={x(begun)} to={x(ends)} done={other.all > 0 ? other.done / other.all : 0} />
             <span className="waits-name" style={{ left: `calc(${percent(x(begun))} + 12px)`, maxWidth: `calc(${percent(x(ends) - x(begun))} - 20px)` }}><ProjectMark color={other.project.color} /><Words>{other.project.name}</Words></span>
@@ -100,7 +101,7 @@ export function OnTheTimeline({ planned, overlap: { other, starts, ends, togethe
         </div>
         {/* A line of its own: beside a bar it would lie under the other one as soon as both end at about the same
             time. It begins where the band does, or ends where that ends if there is more room on that side. */}
-        <p className="waits-long" style={x(starts) < 0.5 ? { paddingLeft: percent(x(starts)) } : { paddingRight: percent(1 - x(until)), textAlign: 'right' }}>{long}</p>
+        {together > 0 && <p className="waits-long" style={x(from) < 0.5 ? { paddingLeft: percent(x(from)) } : { paddingRight: percent(1 - x(until)), textAlign: 'right' }}>{long}</p>}
       </div>
     </section>
   )

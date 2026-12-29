@@ -32,3 +32,11 @@ test('words about one check never stand at the next, and not when nothing is che
   expect(goneFrom(issue, 901, 'send back 900')).toBe('what is missing, about a check that is over')
   expect(goneFrom(issue, null, 'check 900')).toBe('what you saw, about a check that is over')
 })
+
+test('both the size and the reason of a vote that is over are found', () => {
+  expect(goneFrom(issue, null, 'vote 3 why', 3)).toBeNull()
+  expect(goneFrom(issue, null, 'vote 3 size', 3)).toBeNull()
+  expect(goneFrom(issue, null, 'vote 3 why', null)).toBe('a reason for your size, in a vote that is over')
+  expect(goneFrom(issue, null, 'vote 3 size', null)).toBe('your size, in a vote that is over')
+  expect(goneFrom(issue, null, 'vote 3 size', 4)).toBe('your size, in a vote that is over')
+})

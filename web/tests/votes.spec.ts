@@ -24,7 +24,7 @@ const vote = (page: Page) => page.getByRole('region', { name: 'Vote on the estim
 const over = (page: Page) => page.locator('[data-vote-over]')
 const size = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 const estimate = (page: Page) => page.locator('[data-fact=estimate] button')
-const running = { id: 3, until: null, asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: false }], mine: null }
+const running = { id: 3, until: null, shows_at_once: false, asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: false }], mine: null }
 const five = { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Two screens.' }, { who: 'agent-b', size: 5, why: '' }] } }
 
 for (const { size: window, ...look } of smallLooks) {
@@ -186,6 +186,37 @@ test('if it ends by itself while the owner writes, the words are kept, and the f
   expect(await called(page)).toEqual([])
 })
 
+test('a size chosen in a vote that ends without a reason is still shown in You were writing', async ({ page }) => {
+  await open(page, 'VoteRuns')
+  await size(page, '8').click()
+  await others(page, { vote: null, result: five })
+  const lost = page.getByRole('region', { name: 'You were writing' })
+  await expect(lost).toContainText('your size, in a vote that is over')
+  await expect(lost).toContainText('8')
+})
+
+test('when votes are shown at once, each agent’s number stands beside its name while the vote runs', async ({ page }) => {
+  await open(page, 'IssueSize')
+  await estimate(page).focus()
+  await page.keyboard.press('Enter')
+  await enter(page, 'Let agents vote on it…')
+  const ask = page.getByRole('dialog', { name: 'Let agents vote on it' })
+  await enter(page, /^More options/)
+  await ask.getByRole('radio', { name: 'At once' }).click()
+  await enter(page, 'Ask them')
+  await expect(ask).toHaveCount(0)
+  expect(await called(page)).toEqual(['onAsk {"who":["agent-a","agent-b","agent-c"],"until":{"day":"2026-12-16"},"shows_at_once":true}'])
+  await expect(vote(page)).toContainText('The numbers show as they come in.')
+  await others(page, {
+    vote: {
+      id: 4, until: null, shows_at_once: true, mine: null,
+      asked: [{ crew: 'agent-a', has_voted: true, said: { size: 5, why: 'Two screens.' } }, { crew: 'agent-b', has_voted: false }],
+    },
+  })
+  await expect(vote(page).getByRole('listitem')).toHaveText(['agent-aEstimate 5“Two screens.”', 'agent-bNot yet'])
+  await expectGoodInside(page, '.issue-aside')
+})
+
 test('when all say the same, the press on "Take 5" sets it, and nothing does before', async ({ page }) => {
   await open(page, 'VoteSame')
   await expect(over(page).getByRole('heading')).toHaveText('All three say 5')
@@ -257,7 +288,7 @@ test('asking: some are proposed, somebody else can be added, and it says how muc
 })
 
 test('a vote that begins takes the focus along, whoever has asked for it', async ({ page }) => {
-  const asks = { id: 9, until: null, asked: [{ crew: 'agent-a', has_voted: false }], mine: null }
+  const asks = { id: 9, until: null, shows_at_once: false, asked: [{ crew: 'agent-a', has_voted: false }], mine: null }
   await open(page, 'IssueSize')
   await estimate(page).focus()
   await others(page, { vote: asks })

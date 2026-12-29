@@ -123,6 +123,19 @@ test('the finished ones stand below each other, three at first, and lead to thei
   await expect(past(page).getByRole('link')).toHaveCount(6)
   await expect(button(page, 'Show fewer')).toBeFocused()
   await expect(past(page).getByRole('link', { name: /^Cycle 5 ?: 9 of 17 done$/ })).toHaveAttribute('href', '#cycle-5')
+  // An older finished cycle stays in the list, and those below it can still be opened and closed.
+  const third = { id: 3, team: 'TST', number: 3, name: null, note: '', starts_on: '2026-10-12', ends_on: '2026-10-25', state: 'over' }
+  await others(page, { cycle: third })
+  await expect(past(page).getByRole('link')).toHaveCount(4)
+  await expect(past(page).getByRole('link', { name: /^Cycle 3 ?: 10 of 12 done$/ })).toHaveAttribute('aria-current', 'page')
+  await enter(page, 'Show 2 more')
+  await expect(past(page).getByRole('link')).toHaveCount(6)
+  await enter(page, 'Show fewer')
+  await expect(past(page).getByRole('link')).toHaveCount(4)
+  // When the oldest one is open, all of them have to show and no button is needed.
+  await others(page, { cycle: { ...third, id: 1, number: 1 } })
+  await expect(past(page).getByRole('link')).toHaveCount(6)
+  await expect(past(page).getByRole('button')).toHaveCount(0)
 })
 
 test('while Nonlinear doesn’t answer nothing changes', async ({ page }) => {

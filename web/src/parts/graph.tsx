@@ -59,8 +59,13 @@ const LOW = 8
 const percent = (part: number) => `${String(Math.round(part * 1e4) / 100)}%`
 /** A place on the graph, from 0 to 1, seen from all that stands around it. */
 const wide = (part: number) => `calc(var(--graph-wide) * ${String(Math.round(part * 1e4) / 1e4)})`
-const inShort = (day: string, how: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat('en-US', { month: 'short', ...how, timeZone: 'UTC' }).format(new Date(`${day}T12:00Z`))
+const inUtc = (how: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { month: 'short', ...how, timeZone: 'UTC' })
+const shortDates = {
+  day: inUtc({ day: 'numeric' }),
+  dayAndYear: inUtc({ day: 'numeric', year: 'numeric' }),
+  monthAndYear: inUtc({ year: 'numeric' }),
+}
+const inShort = (day: string, form: keyof typeof shortDates) => shortDates[form].format(new Date(`${day}T12:00Z`))
 
 /** How something stood on many days, as lines. Each says at its end in words what it is. With the
     pointer or the arrow keys every day says its numbers. The table has the same ones. */
@@ -97,7 +102,7 @@ export function Graph<K extends string>({ label, today, days, lines, table, asTa
           <Numbers label={label} heads={[{ name: 'Day' }, ...table.map(({ name }) => ({ name, isNumber: true }))]}>
             {days.map((day, i) => (
               <tr key={day}>
-                <th scope="row">{day === today ? 'Today' : inShort(day, { day: 'numeric', ...(isLong && { year: 'numeric' }) })}</th>
+                <th scope="row">{day === today ? 'Today' : inShort(day, isLong ? 'dayAndYear' : 'day')}</th>
                 {table.map(({ id, name, at: numbers }) => {
                   const n = numbers[i]
                   return (
@@ -196,6 +201,7 @@ export function Graph<K extends string>({ label, today, days, lines, table, asTa
             onPointerMove={point}
             onPointerDown={point}
             onPointerLeave={() => { setPointed(null) }}
+            onPointerCancel={() => { setPointed(null) }}
             onClick={({ currentTarget, clientX, clientY, detail }) => {
               // The second half of a double press. `data-again` lets it through.
               if (detail > 1 || off !== undefined) return
@@ -246,7 +252,7 @@ export function Graph<K extends string>({ label, today, days, lines, table, asTa
             const shift = day === until && place > end ? -100 : place > 0 ? -50 : 0
             return (
               <span key={day} style={{ left: wide(place), transform: `translateX(${String(shift)}%)` }}>
-                {day === today ? 'Today' : inShort(day, isLong ? { year: 'numeric' } : { day: 'numeric' })}
+                {day === today ? 'Today' : inShort(day, isLong ? 'monthAndYear' : 'day')}
               </span>
             )
           })}

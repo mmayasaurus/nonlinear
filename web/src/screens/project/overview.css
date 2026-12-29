@@ -127,6 +127,28 @@
   .update .update-text {
     margin-top: 6px;
   }
+  .update-late {
+    display: flex;
+    gap: 10px;
+    margin-top: 10px;
+    padding: 11px 15px 12px;
+    border-radius: 9px;
+    background: var(--well);
+    --ko: var(--well);
+    line-height: 1.5;
+
+    > svg {
+      flex: none;
+      margin-top: 2px;
+    }
+  }
+  .update .update-late {
+    padding: 9px 12px 10px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    --ko: var(--card);
+    font-size: 13px;
+  }
   .update-who {
     display: flex;
     align-items: center;

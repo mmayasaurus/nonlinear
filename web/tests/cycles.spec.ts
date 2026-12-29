@@ -38,6 +38,37 @@ test('what has moved on for the third time says so, on a row and on a card', asy
   }
 })
 
+/** The page's own clock stands still until the test moves it on. */
+const stopClock = (page: Page) => page.evaluate(() => {
+  const from = performance.now()
+  const moved = { by: 0 }
+  performance.now = () => from + moved.by
+  Object.assign(window, { goOn: (by: number) => { moved.by += by } })
+})
+const goOn = (page: Page, by: number) => page.evaluate((ms) => { (window as unknown as { goOn: (by: number) => void }).goOn(ms) }, by)
+
+test('a change of what has moved on counts as a change by others, and the keys rest', async ({ page }) => {
+  await open(page, 'CycleNow', { layout: 'board' })
+  await stopClock(page)
+  await row(page, 'TST-12').focus()
+  await goOn(page, 500)
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent('gallery-others', {
+      detail: { movedOn: new Map([['TST-15', 3], ['TST-14', 3], ['TST-12', 1]]) },
+    }))
+  })
+  await expect(row(page, 'TST-14')).toContainText('Moved on for the third time')
+  await page.keyboard.press('ArrowLeft')
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('data-issue'))).toMatch(/^TST-(14|15|21)$/)
+  await page.keyboard.press('Enter')
+  expect(await called(page)).toEqual([])
+  // The pause itself goes by real time, and begins again with each key that comes too early.
+  await goOn(page, 401)
+  await page.waitForTimeout(450)
+  await page.keyboard.press('Enter')
+  expect(await called(page)).toHaveLength(1)
+})
+
 test('it says how it is going, and every number opens its issues', async ({ page }) => {
   await open(page, 'CycleNow')
   await expect(now(page)).toContainText('December 7 to 20, 4 days left')

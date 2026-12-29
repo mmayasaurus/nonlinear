@@ -135,8 +135,6 @@ function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter,
   const isOld = course !== null && course.needs !== sayAfter
   /** Those that came in the weeks in which more came than went. */
   const added = !isOld && typeof pace === 'object' && 'more_comes_than_goes' in pace && sayAfter !== null ? pace.more_comes_than_goes.added : []
-  // What is as usual needs no place here. But whoever has set something else has to find the way back.
-  const isSet = sayAfter !== 3 || (typeof pace === 'object' && 'too_short' in pace)
   return (
     <section aria-label="Issues, week by week">
       <div className="course-head">
@@ -152,7 +150,7 @@ function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter,
           {added.length > 0 && (
             <div className="course-more"><Button onPress={() => { onShowIssues(added, 'Added in these weeks') }}>{added.length === 1 ? 'Show the one that was added' : `Show the ${number(added.length)} that were added`}</Button></div>
           )}
-          {isSet && <div className="course-more"><MoreOptions count={1} about="You don’t need this."><SayAfter value={sayAfter} off={off} onChange={onSayAfter} /></MoreOptions></div>}
+          <div className="course-more"><MoreOptions count={1} about="You don’t need this."><SayAfter value={sayAfter} off={off} onChange={onSayAfter} /></MoreOptions></div>
         </>
       )}
     </section>
