@@ -243,8 +243,8 @@ fn a_server_that_is_stopping_does_nothing_more_and_says_so() {
     let b = team.agent("agent-b");
     a.does(&["sign-on"]);
     server.store.stop_saving().unwrap();
-    const WHY: &str = "Nonlinear is stopping, so nothing was saved. Try again once it runs again.";
-    // An error like any other: nobody has to stand down, and nothing is unsure.
+    const WHY: &str = "Nonlinear is stopping. Check what was saved once it runs again.";
+    // Nobody has to stand down. The server can't check a previous try while it stops.
     assert_eq!(a.fails(1, &["comment", &id, "Hello"]), format!("{WHY}\n"));
     let (code, value) = a.json(&["claim", &id]);
     assert_eq!(code, 1);
@@ -567,8 +567,7 @@ fn a_server_that_goes_away_between_claims_leaves_nothing_unsaid() {
 fn no_later_error_hides_that_a_change_may_have_been_done() {
     const UNSURE: &str = "It was sent before that, though, and no answer came. It isn't known \
                           whether that was done. Look before you repeat it: non view TST-1\n";
-    const STOPPING: &str =
-        "Nonlinear is stopping, so nothing was saved. Try again once it runs again.";
+    const STOPPING: &str = "Nonlinear is stopping. Check what was saved once it runs again.";
     type Then = fn(&Path) -> Answer;
     let after: [(Then, &str); 3] = [
         (

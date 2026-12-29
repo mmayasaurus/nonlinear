@@ -178,7 +178,7 @@ pub fn build(
     log: &Log,
 ) -> tauri::Result<WebviewWindow> {
     let (usual, least) = shows.sizes();
-    let window = WebviewWindowBuilder::new(app, label, shows.start())
+    let mut window = WebviewWindowBuilder::new(app, label, shows.start())
         .title("Nonlinear")
         .inner_size(usual.width, usual.height)
         .min_inner_size(least.width, least.height)
@@ -192,8 +192,11 @@ pub fn build(
         // Else the page hears nothing of what is dragged, not even its own cards.
         .disable_drag_drop_handler()
         // In the main frame only.
-        .initialization_script(shows.script())
-        .initialization_script_for_all_frames(NO_CALLS_ELSEWHERE)
+        .initialization_script(shows.script());
+    if mac::stands("script") {
+        window = window.initialization_script_for_all_frames(NO_CALLS_ELSEWHERE);
+    }
+    let window = window
         // `Allow` would end the whole app.
         .on_new_window(|_, _| NewWindowResponse::Deny)
         // Without an answer of ours, the camera and the microphone are allowed.

@@ -588,8 +588,9 @@ impl Store {
             tx.conn.execute(
                 "INSERT INTO settings(key, value) VALUES(?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value
-                 WHERE CAST(settings.value AS INTEGER) < CAST(excluded.value AS INTEGER)",
-                params![SECOND_COPIED, at.to_string()],
+                 WHERE CAST(settings.value AS INTEGER) < CAST(excluded.value AS INTEGER)
+                    OR CAST(settings.value AS INTEGER) > ?3",
+                params![SECOND_COPIED, at.to_string(), tx.now],
             )?;
             Ok(())
         })
@@ -881,19 +882,16 @@ impl Store {
 /// since its newest copy, or since it was chosen if that was later or there never was a
 /// copy. If neither is known, it counts as long, and the owner is told at once.
 fn is_away_for_long(conn: &Connection, now: Ms) -> Result<bool, CoreError> {
-    let copied: Option<String> = conn
+    let copied = crate::backup_known::last_second_copy(conn, now)?;
+    // The latest choice by history, even after the clock was put back.
+    let chosen: Option<Ms> = conn
         .query_row(
-            "SELECT value FROM settings WHERE key = ?1",
-            [SECOND_COPIED],
+            "SELECT at FROM events WHERE kind = 'backup.second_folder' ORDER BY id DESC LIMIT 1",
+            [],
             |row| row.get(0),
         )
         .optional()?;
-    let copied = copied.and_then(|at| at.parse::<Ms>().ok());
-    let chosen: Option<Ms> = conn.query_row(
-        "SELECT max(at) FROM events WHERE kind = 'backup.second_folder'",
-        [],
-        |row| row.get(0),
-    )?;
+    let chosen = chosen.filter(|at| at.saturating_sub(now) <= DAY);
     Ok(match copied.max(chosen) {
         Some(since) => now.saturating_sub(since) > DAY,
         None => true,
