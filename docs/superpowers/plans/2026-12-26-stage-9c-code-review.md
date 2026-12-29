@@ -73,7 +73,7 @@
 
 ### What it uses of your plan
 
-A guess can't be made honestly before the trial (Task 1), so no number stands here. The page says before each press what will be sent, in words ("9 files, about 14 pages"), and after it what was used, from "Usage and stats". At first a review calls stage 1b's `may_begin` at 80 % (the number "Share of a plan" of stage 6): every covering `Holds::Together` allowance must pass by itself, never hidden behind an average or `room_for_time_left`. It goes on with paid `Holds::After` allowances only where the account's "Paid credits" says so, or on a key that you set for it.
+A guess can't be made honestly before the trial (Task 1), so no number stands here. The page says before each press what will be sent, in words ("9 files, about 14 pages"), and after it what was used, from "Usage and stats". At first a review calls stage 1b's `may_begin` at 80 % (the number "Share of a plan" of stage 6): every covering `AllowanceHolds::Together` allowance must pass by itself, never hidden behind an average or `room_for_time_left`. It goes on with paid `AllowanceHolds::After` allowances only where the account's "Paid credits" says so, or on a key that you set for it.
 
 ### What can be set
 

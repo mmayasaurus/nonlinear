@@ -734,7 +734,7 @@ what_a_repository_brings_waits_for_12bs_yes_and_then_works()
 ### Task 13b: A sign-in that another app has
 **Files:** Create: `docs/security/sign-ins.md`, `docs/notes/sign-ins-trial.md`, `crates/wire/src/sign_ins.rs`, `crates/core/src/sign_in_asks.rs`, `NNNN_sign_ins.sql`, `crates/core/lists/sign_ins.toml`, `crates/server/src/sign_ins/{mod,apps,take,use_it,clean}.rs`, `web/pane/MaySignIn.tsx`, `docs/mockups/` (one drawing). Modify: `crates/non/src/{outside,mcp_sets,args}.rs`, `inside.rs`, `pane.rs`, the table of the companies' rules. Test: `crates/core/tests/sign_in_asks.rs`, `crates/server/tests/sign_ins.rs`, `web/tests/pane-sign-in.spec.ts`
 
-**Waits for:** Tasks 6, 7, 9 and 10, and for Task 3b of [More AI programs](2026-12-27-more-ai-programs.md), which has the choice (`MaySignIn`, `SignInOf`, `ForWhat::OtherThings`) and the sentences. It has a yes of its own and doesn't hold up Task 13's.
+**Waits for:** Tasks 6, 7, 9 and 10, and for Task 3b of [More AI programs](2026-12-27-more-ai-programs.md), which has the choice (`MaySignIn`, `SignInOf`, `SignInFor::OtherThings`) and the sentences. Its test `only_one_file_may_take_a_sign_in` names `sign_ins/take.rs` and nothing else, so `take` stays in that file and asks for the owner's setting for that account each time. It has a yes of its own and doesn't hold up Task 13's.
 
 **Interfaces. Produces:** tables `sign_in_asks(id, run_id, crew_id, app, account, why, how_many, hash, read_before, state, asked_at, answered_at, answer_number)`, `sign_in_never(app, crew_id, project_id, at)`; and
 ```rust

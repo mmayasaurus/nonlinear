@@ -164,7 +164,7 @@ Each but 6 and 9 has a part without a page, which waits for nothing. Its page wa
 
 The table has them since 1b: `issue_pulls.kind` is `finishes`, `part`, `related` or `not`. But only words such as "Fixes" are read, and every bare number counts as "finishes".
 
-**Files:** Modify: `crates/core/src/{pull_ids,pulls}.rs`; later `crates/non/src/pull.rs`. Test: `pull_ids_tests.rs`, `crates/core/tests/pulls.rs`. **Waits for:** nothing; `non pr --part` for stage 3's Task 5; choosing it by hand for its Task 4, whose `LinkPull` then takes the kind
+**Files:** Modify: `crates/core/src/{pull_ids,pulls}.rs`; later `crates/non/src/pull.rs`. Test: `pull_ids_tests.rs`, `crates/core/tests/pulls.rs`. **Waits for:** nothing; `non pr --part` for stage 3's Task 5. Stage 3's Task 4 uses what is made here: its `LinkPull` takes the kind that somebody picks by hand
 
 **Interfaces. Produces:** `enum PullKind { Finishes, Part, Related, Not }`; `named_in(pull, from_outside) -> Vec<(Named, PullKind)>`; `kind_of(before: &str) -> Option<PullKind>`, the one list of words, for commits too (9b, Task 4).
 
@@ -334,10 +334,10 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 
 **Files:** Create: `NNNN_phone_chats.sql` (`repos.chats_on_phone`). Modify: `crates/wire/src/phone.rs`, `phone_copy.rs`, `phone_mail.rs`, `web/src/phone/`, `docs/security/`. Test: `crates/server/tests/phone_chats.rs`, `web/tests/phone-chats.spec.ts`. **Waits for:** stage 2, 6a's Task 8, 12b's Tasks 15 and 16, 11a's Task 8, Task 20
 
-**Interfaces. Produces:** the choice "Chats on the phone" at a repository, beside the one for its code (stage 11, decision 3); `Want::Chat { chat, before: Option<SaidId> }`, beside stage 11's `Want::Changes`, and it needs no other level than they do; `PhoneOp::{SayInChat { chat, words, later: bool }, GiveAndStart { issue, crew }}`. These two need `AlsoStart`, because an agent begins to work. `SayInChat` is also that of 9f's Task 13c, where a person's right to write counts and no level: whichever comes first makes it.
+**Interfaces. Produces:** the choice "Chats on the phone" at a repository, beside the one for its code (stage 11, decision 3); `Want::Chat { chat, before: Option<SaidId> }`, beside stage 11's `Want::Changes`, and it needs no other level than they do; `PhoneOp::{SayInChat { chat, words, later: bool }, GiveAndStart { issue, crew }}`. These two need `AlsoStart`, because an agent begins to work. `SayInChat` is also that of 9f's Task 13c, where a person's right to write counts and no level: whichever comes first makes it. `later: false` is "Send now" of Task 20. From the owner's phone it counts. What a guest says always stands in line, unless the owner gave them the right to stop and steer (9f).
 
 - [ ] **Step 1: The threat model gets its lines first.** A phone that may allow something can then also read what it allows.
-- [ ] **Step 2: Write the failing tests:** `a_chat_that_works_or_waits_comes_with_its_newest_messages`, twenty at first, and a press brings earlier ones up to the first; sealed, whole and not word by word; `without_the_choice_there_is_only_that_somebody_waits`; `a_key_in_a_command_is_blacked_out_before_it_leaves`; `a_message_from_yesterday_says_so_and_isnt_taken_as_new`; `asleep_it_says_so_and_goes_later`; `below_the_third_level_a_chat_is_only_read`; `give_and_start_only_at_the_third_level`, for an issue that exists, with branch and folder named before the press, and once.
+- [ ] **Step 2: Write the failing tests:** `a_chat_that_works_or_waits_comes_with_its_newest_messages`, twenty at first, and a press brings earlier ones up to the first; sealed, whole and not word by word; `without_the_choice_there_is_only_that_somebody_waits`; `a_key_in_a_command_is_blacked_out_before_it_leaves`; `a_message_from_yesterday_says_so_and_isnt_taken_as_new`; `asleep_it_says_so_and_goes_later`; `below_the_third_level_a_chat_is_only_read`; `a_guests_message_never_breaks_into_a_turn`; `give_and_start_only_at_the_third_level`, for an issue that exists, with branch and folder named before the press, and once.
 - [ ] **Step 3: Run, implement, run. It is attacked, and has a yes of its own. Commit.** `git commit -m "phone: read a chat, answer it, and start an agent"`
 
 ### Task 22: What a project's tests need
@@ -361,13 +361,13 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 
 ### Task 24: The running app, tried by the agent
 
-**Files:** Modify: `proof.rs`, `crates/wire/src/asked.rs`, `crates/non/src/{args,commands}.rs`, `runs.rs` (11b), `means.tsx`; `NNNN_shown.sql`. Test: `crates/core/tests/shown.rs`, `crates/app/src/runs_tests.rs`, `web/tests/before-after.spec.ts`. **Waits for:** 11b's Task 12
+**Files:** Modify: `proof.rs`, `crates/wire/src/asked.rs`, `crates/non/src/{args,commands}.rs`, `runs.rs` (11b), `means.tsx`; `NNNN_before_after.sql`. Test: `crates/core/tests/shown.rs`, `crates/app/src/runs_tests.rs`, `web/tests/before-after.spec.ts`. **Waits for:** 11b's Task 12
 
 Many agents have a tool that drives a browser. What is missing is the address, and a proof that one can look at.
 
-**Interfaces. Produces:** `Shown { before: Option<String>, after: String, commit: String, line: Option<u32> }`; `non prove TST-12 --line 2 --before a.png --after b.png`; `non app TST-12`, which answers where the app of this worktree runs.
+**Interfaces. Consumes:** `ProofFile { id, version }`, as every proof does. **Produces:** `BeforeAfter { before: Option<ProofFile>, after: ProofFile, commit: String, line: Option<u32> }`; its table has the numbers of both attachments and their versions and no `sha`, so backups, the trash and `sent.rs` know the pictures already; `non prove TST-12 --line 2 --before a.png --after b.png`; `non app TST-12`, which answers where the app of this worktree runs.
 
-- [ ] **Step 1: Write the failing tests:** `two_pictures_belong_to_a_line_and_a_commit`; `a_newer_commit_makes_them_old_and_says_so`; `a_recording_is_fine_too`; `the_address_is_only_that_of_its_own_worktree`; `starting_the_app_asks_as_any_command_does`; `a_picture_is_never_a_yes` (a check that needs the owner still does); side by side, over each other with a slider, and read out by their words; 9c's reviewer sees them; before they are shown outside, "Is this meant to be public?" (9d).
+- [ ] **Step 1: Write the failing tests:** `two_pictures_belong_to_a_line_and_a_commit`; `both_are_attachments_of_the_issue`, so both are in the next backup; `a_newer_commit_makes_them_old_and_says_so`; `a_recording_is_fine_too`; `the_address_is_only_that_of_its_own_worktree`; `starting_the_app_asks_as_any_command_does`; `a_picture_is_never_a_yes` (a check that needs the owner still does); side by side, over each other with a slider, and read out by their words; 9c's reviewer sees them; before they are shown outside, "Is this meant to be public?" (9d).
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, non, web: prove a change with pictures before and after"`
 
 ### Task 25: Ask about the code

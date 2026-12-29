@@ -604,7 +604,7 @@ Outside tools for agents are parts A and B of [Tools and skills](2026-12-27-tool
 ### Task 15: Named services, one by one
 **Files:** for each: `crates/server/src/services/<name>.rs`, with the first of them `services.sql` with the table `connections(id, service, name, settings, state, looked_at, up_to, writes_back)` (a later one that needs a column more brings a file of its own, because one that was merged is never changed), `web/src/screens/connections/services/<name>.tsx`, `docs/notes/service-<name>.md`
 
-**Whether agents may sign in for you** when an account here was signed out is a choice at each account. The plan for tools has it.
+**Whether agents may sign in for you** when an account here was signed out is a choice at each account. [More AI programs](2026-12-27-more-ai-programs.md), Task 3b, has it.
 
 **One service is one branch, and begins with the owner's word.** What each can be without a door, from Linear's pages and the services' own, read on 2026-12-26:
 

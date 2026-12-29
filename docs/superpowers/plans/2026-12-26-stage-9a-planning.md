@@ -224,7 +224,7 @@ pub enum TemplateKind { Issue, Form, Project }       pub enum DefaultFor { Nobod
 pub struct IssueShape { pub title: String, pub description: String, pub kind: Option<String>, pub priority: u8, pub labels: Vec<String>, pub project: Option<i64>,
   pub estimate: Option<f64>, pub proof_level: Option<String>, pub done_means: Vec<String>, pub parts: Vec<IssueShape>, pub fields: Vec<(String, String)>,
   pub owner: Option<String>, pub status: Option<String>, pub due_in: Option<u16> }            // days after it is made
-pub struct Ask { pub name: String, pub kind: AskKind, pub needed: bool, pub help: String, pub fills: Fills }    // Text, LongText, OneOf, SomeOf, Date, OnlyText
+pub struct FormAsk { pub name: String, pub kind: AskKind, pub needed: bool, pub help: String, pub fills: Fills }    // Text, LongText, OneOf, SomeOf, Date, OnlyText
 pub enum Fills { Text, Title, Priority, DueOn, Type, LabelOf(String) }       // where the answer goes: into the text, or into that field. LabelOf: one of a group
 pub struct ProjectShape { pub name: String, pub goal: String, pub agreement: String, pub steps: Vec<(String, Option<u32>)>, pub issues: Vec<(IssueShape, Option<usize>)> }  // days after the start; which step
 // templates(id, team_id NULL, kind, name, note, body, position, default_for, trashed_at)      issues.template_id
@@ -392,7 +392,7 @@ a_year_of_a_project_with_two_thousand_issues_in_under_200_ms()        // 100,000
 
 **Interfaces. Produces:**
 ```rust
-pub enum Health { OnTrack, AtRisk, OffTrack }
+pub enum ProjectHealth { OnTrack, AtRisk, OffTrack }
 pub struct Facts { pub from_event: i64, pub to_event: i64, pub from: Ms, pub to: Ms, pub done: Vec<String>, pub added: Vec<String>, pub canceled: Vec<String>, pub sent_back: Vec<String>,
   pub stuck: Vec<String>, pub waits_for_owner: Vec<String>, pub steps: Vec<StepMove>, pub dates: Vec<DateMove>, pub worked: Ms }
 impl Store { pub fn facts(&self, of: &Scope, from_event: i64, to_event: i64) -> Result<Facts, CoreError>; }      // 9b's reports use it
