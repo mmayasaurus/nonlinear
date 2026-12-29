@@ -1,0 +1,798 @@
+/* "Who is there", what opens from it, and "Talk between agents". */
+@layer screens {
+  .stop-mark {
+    flex: none;
+    fill: var(--stuck);
+  }
+
+  .there-inside {
+    max-width: 912px;
+    margin: 0 auto;
+    padding: 17px 16px 26px;
+  }
+
+  .there-card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+  }
+
+  .there-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 7px;
+    padding-bottom: 7px;
+
+    .mark,
+    .stop-mark {
+      align-self: center;
+    }
+    h2 {
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    p {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  /* The list of the crew. */
+  .there-columns {
+    display: grid;
+    grid-template-columns: 24fr 31fr 26fr 19fr;
+    align-items: center;
+    padding-inline: 14px;
+
+    > * {
+      min-width: 0;
+      padding-right: 10px;
+      overflow-wrap: anywhere;
+    }
+    > :last-child {
+      padding-right: 0;
+      text-align: right;
+    }
+  }
+  .there-titles {
+    padding-bottom: 6px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .there-list > .there-head:not(:first-child) {
+    margin-top: 14px;
+  }
+
+  .there-row {
+    border: solid var(--line);
+    border-width: 1px 1px 0;
+    border-radius: 0;
+    background: var(--card);
+    --ko: var(--card);
+
+    .there-head + & {
+      border-radius: 10px 10px 0 0;
+    }
+    &:last-child,
+    &:has(+ .there-head) {
+      border-bottom-width: 1px;
+      border-bottom-right-radius: 10px;
+      border-bottom-left-radius: 10px;
+    }
+    .crew-line {
+      min-height: 54px;
+    }
+  }
+
+  .there-who {
+    .there-name > :is(strong, small) {
+      display: inline;
+    }
+  }
+  .crew-who .there-now-below {
+    display: none;
+  }
+  .there-now[data-loud],
+  .there-now-below[data-loud] {
+    font-weight: 600;
+  }
+  .there-heard {
+    color: var(--mut);
+    font-size: 13px;
+
+    /* The buttons of the line stand there now. */
+    .there-row:is(:hover, :focus-within, :has([aria-expanded='true'])):not(:has(.there-again)) & {
+      visibility: hidden;
+    }
+  }
+
+  /* In the second column, where the line itself leaves room for it: a button can't stand in a
+     link. A press on its words is one on the line. */
+  .there-give {
+    position: absolute;
+    inset: 0 45% 0 calc(24% + 7px);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    pointer-events: none;
+
+    > [aria-hidden] {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .button {
+      pointer-events: auto;
+    }
+  }
+
+  .there-does {
+    position: absolute;
+    top: 0;
+    right: 12px;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    pointer-events: none;
+
+    .button,
+    .icon-button {
+      pointer-events: auto;
+    }
+  }
+  /* Until somebody is at the line it is `unseen`, and the words that stand there can be read. The
+     keyboard always gets to it. */
+  .there-more {
+    .there-row:is(:hover, :focus-within, :has([aria-expanded='true'])) & {
+      position: static;
+      width: auto;
+      height: auto;
+      overflow: visible;
+      clip-path: none;
+    }
+  }
+  .there-again {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 320px;
+  }
+
+  /* Blue words can't be read on every ground of a line that somebody is at. */
+  .there-row:is(:hover, [data-chosen], :has([aria-expanded='true'])) .button-text {
+    color: var(--ink);
+  }
+
+  .there-talk {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 14px;
+    padding: 9px 14px 9px 16px;
+
+    h2 {
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    p {
+      flex: 1;
+      min-width: 0;
+
+      > span {
+        color: var(--mut);
+      }
+    }
+  }
+
+  .there-paused {
+    margin-bottom: 24px;
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      min-height: 54px;
+      padding: 6px 12px 6px 16px;
+      line-height: 1.4;
+
+      & + li {
+        border-top: 1px solid var(--line);
+      }
+      > div {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      > strong {
+        font-weight: 600;
+        text-align: right;
+      }
+    }
+    h3 {
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    p {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .there-mark {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    width: 30px;
+  }
+
+  /* A plan that is nearly used up. */
+  .nearly {
+    margin-bottom: 30px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--card);
+    --ko: var(--card);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+
+    > header {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 16px 18px;
+
+      > div {
+        flex: 1;
+        min-width: 0;
+      }
+      > .mark {
+        margin-top: 2px;
+      }
+    }
+    h2 {
+      font-family: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.4;
+    }
+    h3 {
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+    footer {
+      padding: 10px 18px 11px;
+      border-top: 1px solid var(--line);
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .nearly-used {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-top: 3px;
+
+    svg {
+      width: 90px;
+      height: 7px;
+      border-radius: 3.5px;
+      background: color-mix(in srgb, var(--stuck) 18%, var(--panel));
+      fill: var(--stuck);
+    }
+    strong {
+      font-weight: 600;
+      white-space: nowrap;
+    }
+  }
+  .nearly-who {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px 18px;
+    border-top: 1px solid var(--line);
+  }
+  .nearly-line {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+
+    > div {
+      flex: 1;
+      min-width: 0;
+      line-height: 1.4;
+    }
+    p {
+      color: var(--mut);
+    }
+  }
+  .nearly-does {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+
+    /* The longest names go on in a second line. */
+    .button {
+      max-width: 100%;
+      height: auto;
+      min-height: 32px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  /* Below the head of a page: something is paused here, or everything is stopped. */
+  .paused-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 13px;
+
+    &[data-on] {
+      padding: 11px 18px;
+      border-bottom: 1px solid var(--line);
+      background: var(--soft);
+      --ko: var(--soft);
+
+      @media (max-height: 700px) {
+        padding-block: 8px;
+      }
+    }
+    > [role='status'] {
+      flex: 1;
+      min-width: 0;
+      line-height: 1.45;
+    }
+    .paused-more {
+      @media (max-height: 700px) {
+        display: none;
+      }
+    }
+  }
+  .bar-does {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 13px;
+  }
+  .stopped-bar > [role='status'] {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+  }
+
+  /* "Pause new work" */
+  .pause-new,
+  .take-back {
+    display: flex;
+    flex-direction: column;
+    gap: 19px;
+
+    @media (max-height: 700px) {
+      gap: 13px;
+    }
+    h3 {
+      margin-bottom: 8px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+    }
+  }
+  .pause-new {
+    .choices-lines > .choices-all {
+      border-radius: 10px;
+    }
+    .choice-line {
+      min-height: 42px;
+
+      @media (max-height: 700px) {
+        min-height: 36px;
+      }
+      &:not([data-selected]) .choice-line-name {
+        font-weight: 500;
+      }
+    }
+    .picker,
+    .own-time {
+      margin-top: 9px;
+    }
+    > p {
+      line-height: 1.5;
+      text-wrap: pretty;
+      overflow-wrap: anywhere;
+    }
+  }
+  .pause-fixed {
+    font-size: 15px;
+  }
+  .own-time {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+
+    .field {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  /* "Take back what … did" */
+  .take-back {
+    h3 {
+      margin-bottom: 6px;
+
+      small {
+        color: var(--mut);
+        font-size: 13px;
+        font-weight: 400;
+      }
+    }
+  }
+  .take-back-since > div:first-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    font-size: 15px;
+  }
+  .take-back-own {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 10px;
+
+    .own-time {
+      flex: 1;
+    }
+  }
+  .take-back-says:not(:has(p)) {
+    margin-top: -19px;
+
+    @media (max-height: 700px) {
+      margin-top: -13px;
+    }
+  }
+  .take-back-says,
+  .take-back-left {
+    color: var(--mut);
+  }
+  .take-back-issue {
+    flex: none;
+    width: 56px;
+    color: var(--mut);
+  }
+  .take-back-goes li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 38px;
+    padding: 4px 15px;
+
+    @media (max-height: 700px) {
+      min-height: 34px;
+    }
+    & + li {
+      border-top: 1px solid var(--line);
+    }
+    > small {
+      flex: none;
+      width: 66px;
+      color: var(--mut);
+      font-size: 13px;
+      text-align: right;
+    }
+  }
+  .take-back-what {
+    flex: 1;
+    min-width: 0;
+  }
+  .take-back-both {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 262px;
+
+    @media (max-width: 1000px) {
+      width: 210px;
+    }
+    > :first-child {
+      color: var(--mut);
+    }
+    > strong {
+      min-width: 0;
+      font-weight: 600;
+    }
+  }
+  .take-back-value {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .take-back-moved li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    min-height: 50px;
+    padding: 6px 9px 6px 15px;
+
+    & + li {
+      border-top: 1px solid var(--line);
+    }
+    > div:not(.segments) {
+      flex: 1 1 200px;
+      min-width: 0;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+    small {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .take-back-stays {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 0 15px;
+    color: var(--mut);
+
+    li {
+      display: flex;
+      gap: 12px;
+    }
+    li > :last-child {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  /* "Stop everything?" */
+  .stop-all {
+    margin-top: -10px;
+
+    li {
+      display: flex;
+      align-items: flex-start;
+      gap: 13px;
+      padding: 12px 0;
+      line-height: 1.45;
+
+      & + li {
+        border-top: 1px solid var(--line);
+      }
+      &:last-child {
+        padding-bottom: 0;
+      }
+      > span:first-child {
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 21px;
+      }
+      > div {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+    strong {
+      font-size: 15px;
+      font-weight: 700;
+    }
+  }
+  .stop-faces {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 3px;
+    max-width: 176px;
+  }
+
+  /* "Talk between agents" */
+  .there-way {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+
+    .link {
+      color: var(--mut);
+      font-weight: 500;
+      text-decoration: none;
+    }
+  }
+  .agent-talk {
+    flex: 1;
+    min-width: 0;
+    padding: 22px 24px 26px;
+    overflow: auto;
+
+    > div {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 780px;
+      max-width: 100%;
+      margin: 0 auto;
+    }
+  }
+  .agent-talk-intro {
+    margin-bottom: 8px;
+    font-size: 15px;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+  .agent-talk-all {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 12px 13px 16px;
+
+    @media (max-height: 700px) {
+      padding-block: 9px 10px;
+    }
+    > div:first-child {
+      flex: 1;
+      min-width: 0;
+      line-height: 1.45;
+    }
+    h2 {
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    p {
+      color: var(--mut);
+    }
+  }
+  .agent-talk-more {
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 400;
+
+    button {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0 9px;
+      width: 100%;
+      min-height: 43px;
+      padding: 6px 16px;
+      border-radius: 9px;
+      text-align: left;
+      cursor: default;
+
+      &[data-hovered] {
+        background: var(--well);
+        --ko: var(--well);
+      }
+      &[data-focus-visible] {
+        outline: 2px solid var(--acc);
+        outline-offset: -2px;
+      }
+      &[aria-expanded='true'] .mark {
+        rotate: 90deg;
+      }
+    }
+    strong {
+      font-weight: 600;
+    }
+    + ul > li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 12px;
+      min-height: 43px;
+      padding: 5px 12px 5px 39px;
+      border-top: 1px solid var(--line);
+
+      > span:first-child {
+        flex: 1 1 200px;
+        min-width: 0;
+      }
+      > span:nth-child(2) {
+        flex: none;
+        width: 230px;
+        max-width: 100%;
+      }
+    }
+  }
+  .agent-talk-count,
+  .agent-talk-about {
+    color: var(--mut);
+  }
+  .agent-talk-today {
+    margin-top: 14px;
+
+    h2 {
+      margin-bottom: 7px;
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 700;
+
+      small {
+        color: var(--mut);
+        font-size: 13px;
+        font-weight: 400;
+      }
+    }
+    ul {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      column-gap: 34px;
+      padding: 3px 16px;
+    }
+    li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 38px;
+
+      &:nth-child(n + 3) {
+        border-top: 1px solid var(--line);
+      }
+      > strong {
+        flex: 1;
+        min-width: 0;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      > span:last-child {
+        color: var(--mut);
+        font-size: 13px;
+      }
+    }
+    > p:last-child {
+      margin: 8px 2px 0;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .agent-talk-none {
+    padding: 10px 16px;
+  }
+
+  /* No room for four columns: what it does stands below its name. */
+  @container (max-width: 740px) {
+    .there-inside {
+      padding: 12px 14px 20px;
+    }
+    .there-titles {
+      display: none;
+    }
+    .there-columns {
+      grid-template-columns: 45fr 33fr 22fr;
+      padding-inline: 12px;
+    }
+    .there-row .there-now,
+    .there-row .there-name > small {
+      display: none;
+    }
+    .there-row .crew-who .there-now-below {
+      display: block;
+      color: var(--mut);
+    }
+    .there-give {
+      inset: auto 55% 7px 56px;
+      color: var(--mut);
+      font-size: 13px;
+    }
+    .nearly {
+      margin-bottom: 14px;
+    }
+    .nearly > header,
+    .nearly-who {
+      padding: 13px 14px;
+    }
+  }
+}

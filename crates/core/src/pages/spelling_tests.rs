@@ -125,6 +125,39 @@ fn a_text_with_thousands_of_quotes_in_quotes_stays_as_it_is() {
     assert_eq!(keep_spelling(&old, &new), new);
 }
 
+#[test]
+fn deep_quotes_in_lists_keep_the_new_text() {
+    let before = "Heading\n=======\n\n";
+    let after = "# Heading\n\n";
+    for mark in [
+        "- ",
+        "* ",
+        "+ ",
+        "1. ",
+        "1) ",
+        "- * + 12) ",
+        "> - > 2. > + ",
+        "1.\t",
+        "[^1]: - ",
+    ] {
+        let deep = format!("{mark}{} words\n", ">".repeat(200));
+        let old = format!("{before}{deep}");
+        let new = format!("{after}{deep}");
+        assert_eq!(keep_spelling(&old, after), after, "{mark:?}");
+        assert_eq!(keep_spelling(before, &new), new, "{mark:?}");
+    }
+    let mixed = format!("{}- {} words\r", ">".repeat(50), ">".repeat(51));
+    let new = format!("{after}{mixed}");
+    assert_eq!(keep_spelling(before, &new), new);
+    // A hundred quotes still fit. Marks in the words don't count.
+    let shallow = format!("- {} words {}\n", ">".repeat(100), ">".repeat(200));
+    keeps(
+        &format!("{before}{shallow}"),
+        &format!("{after}{shallow}"),
+        &format!("{before}{shallow}"),
+    );
+}
+
 /// Old Macs ended a line with a return alone.
 #[test]
 fn returns_alone_end_lines_too() {

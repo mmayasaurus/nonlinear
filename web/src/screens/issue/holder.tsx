@@ -31,7 +31,7 @@ export function finishedBy({ comments }: IssueView) {
 
 /** What ending the claim does to the issue. Only work that is in progress goes back: a check
     that ends leaves the issue where it is, and so does work in any other status. */
-function afterTheEnd({ claim, status, status_kind: kind }: IssueView, statuses: readonly StatusView[]): string {
+export function afterTheEnd({ claim, status, status_kind: kind }: IssueView, statuses: readonly StatusView[]): string {
   if (!claim) return ''
   if (claim.kind === 'check') return `The issue stays in ${status}.`
   const todo = statuses.find((one) => one.kind === 'todo')?.name ?? 'To do'

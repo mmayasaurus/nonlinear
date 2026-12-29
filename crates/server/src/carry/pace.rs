@@ -3,7 +3,11 @@
 use std::time::Duration;
 
 use nonlinear_wire::Ms;
-use nonlinear_wire::carry::{Allowance, CarrierLimits, Of};
+use nonlinear_wire::carry::{Allowance, CarrierLimits, Down, Of};
+
+// The home's usual interval while a phone is looking. A bad date must not
+// make it ask about the limits in a tight loop.
+pub(super) const CHECK: Duration = Duration::from_secs(5);
 
 const HOUR: Ms = 60 * 60 * 1000;
 /// Of each day, somebody is taken to look for so long.
@@ -19,23 +23,34 @@ const BESIDE: u64 = 350;
 /// `step`: how many bytes a step has. `share`: how much of it all may be used, such as 0.5.
 /// `None` is no end: then nothing is slowed down, and it may stop until the next day.
 /// Where the carrier doesn't say how much is used, put our own count in first
-/// (`Used::fill_in`).
+/// (`Used::fill_in`). Use the latest exchange. The carrier's clock may differ
+/// from ours. Call `Used::refresh` at the end of any allowance. While waiting
+/// for new limits, check at most once every five seconds.
 pub fn step_every(
     looking: u32,
     step: u64,
     share: Option<f32>,
     limits: &CarrierLimits,
-    now: Ms,
+    reply: &Down,
 ) -> Duration {
+    let minimum = if limits.allowance.iter().any(|a| a.ends_at <= reply.now) {
+        CHECK
+    } else {
+        Duration::ZERO
+    };
     let Some(share) = share else {
-        return Duration::ZERO;
+        return minimum;
     };
     let share = f64::from(share).clamp(0.0, 1.0);
     let times = limits.allowance.iter().map(|allowance| {
         let costs = costs(allowance.of, u64::from(looking), step);
-        for_one(allowance, costs, share, now)
+        for_one(allowance, costs, share, reply.now)
     });
-    times.max().unwrap_or(Duration::ZERO)
+    times
+        .max()
+        .unwrap_or(Duration::ZERO)
+        .max(minimum)
+        .min(Duration::from_millis(HOUR as u64))
 }
 
 /// What one step takes of this.

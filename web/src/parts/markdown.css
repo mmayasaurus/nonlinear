@@ -23,6 +23,14 @@
       margin-bottom: 0;
     }
 
+    .markdown-name {
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: var(--soft);
+      color: var(--acc);
+      font-weight: 600;
+    }
+
     ul,
     ol {
       padding-inline-start: 22px;

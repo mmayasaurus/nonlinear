@@ -1,5 +1,5 @@
 import { onClock } from '../parts/clock.ts'
-import { restAfter } from '../parts/drafts.ts'
+import { leftOf } from '../parts/drafts.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Changes } from '../wire/Changes.ts'
@@ -7,7 +7,6 @@ import type { DraftView } from '../wire/DraftView.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Had } from '../wire/Had.ts'
-import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { MovedToTeam } from '../wire/MovedToTeam.ts'
@@ -253,6 +252,8 @@ export class Store {
       last sent, or a question about it answered. Only those are sent when the field is left: a
       draft of yesterday isn't saved because somebody clicked through its field. */
   readonly #typedHere = new Map<string, Draft>()
+  /** What a draft of a field stood over right after its edit was saved: `#fieldSaved` sees to that. */
+  readonly #wentOn = new Map<string, string>()
   /** Different pairs of titles can join to the same text. Keep the two parts
       until somebody writes again, so "Keep theirs" settles only that pair. */
   readonly #joined = new Map<string, { text: string; mine: string; theirs: string }>()
@@ -316,12 +317,18 @@ export class Store {
           this.#isOver(message)
         },
         valueNow: this.#valueNow,
+        ownerNow: () => this.#basics && (this.#basics.owner_name ?? null),
         listNow: this.#listNow,
         keepDraft: this.#keepDraft,
         isAnswered: this.#isAnswered,
         putAside: this.#putAside,
-        saved: this.#fieldSaved,
-        putAway: this.putAway,
+        saved: (what, change) => {
+          this.#fieldSaved(what, change)
+          const key = this.#fieldKey(what, change.field)
+          const from = this.#draftNow(key)?.from
+          if (from !== undefined && from === change.to) this.#wentOn.set(key, from)
+        },
+        putAwayIf: this.#putAwayIf,
         believed: this.#believed,
         draftKept: (key, value) => {
           this.#over.set(key, textOf(value))
@@ -685,12 +692,11 @@ export class Store {
     return undefined
   }
 
-  /** Whether the newest line of the history up to that event is that event. */
+  /** Even a draft save, which has no line in the history, can be the last event we saw. */
   async #isStillThere(seen: Newest): Promise<boolean> {
     if (seen.event === 0) return true
-    const { ok } = await this.#look({ window: { history: { issue: null, before: seen.event + 1, limit: 1 } } })
-    const [line] = ok as unknown as HistoryLine[]
-    return line?.event === seen.event && line.at === seen.at && line.what === seen.what
+    const { ok } = await this.#look({ window: { has_event: seen } })
+    return ok === true
   }
 
   /** Notes the newest event that an answer of this server names. One of another start doesn't
@@ -1359,19 +1365,26 @@ export class Store {
   }
 
   /** Puts a draft away once the text that it had was sent and saved. If it says something else
-      by now, somebody has gone on writing. In a comment the sent words are a thing of their
-      own now, so only what follows them stays. */
+      by now, somebody has gone on writing, and `leftOf` says what stays: in a comment what follows
+      the sent words, and elsewhere all of it, written over what was sent. */
   readonly putAway = (about: string, name: string, sent: string) => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
     const now = this.#draftNow(key)
-    if (now?.text === sent) this.#putAway(key)
-    else if (name === 'comment' && now) {
-      const rest = restAfter(now, sent)
-      if (rest !== now) {
-        this.#setDraft(key, rest)
-        this.#saveDraft(key)
-      }
+    if (!now) return
+    const left = leftOf(name, now, sent)
+    if (!left) this.#putAway(key)
+    // The edit of a field has said already what it goes on from. With both texts in one that is
+    // more than what was sent.
+    else if (left !== now && this.#wentOn.get(key) !== now.from) {
+      if (this.#typedHere.has(key)) this.#typedHere.set(key, left)
+      this.#setDraft(key, left)
+      this.#saveDraft(key)
     }
+  }
+
+  readonly #putAwayIf = (about: string, name: string, says: string) => {
+    const key = `${DRAFT}${this.#calledNow(about)}.${name}`
+    if (this.#draftNow(key)?.text === says) this.#putAway(key)
   }
 
   /** Nobody is writing it any more, so there is no pause to wait for. */

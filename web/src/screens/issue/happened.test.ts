@@ -10,7 +10,7 @@ const noon = new Date(2026, 11, 26, 12).getTime()
 const MINUTE = 60_000
 let event = 0
 const line = (what: string, more: Partial<HistoryLine> = {}): HistoryLine => ({
-  event: ++event, at: noon, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, can_undo: false, outside: false, step: null, undone: false, ...more,
+  event: ++event, at: noon, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, can_undo: false, outside: false, step: null, together: 0, undone: false, undone_by: null, why_not: null, ...more,
 })
 const comment = (more: Partial<CommentView> = {}): CommentView => ({
   id: 1, author: 'agent-a', kind: 'comment', body: 'Halfway there', outside: false, at: noon, attachment: null, gone_file: null, ...more,
@@ -112,4 +112,20 @@ it('a file that came with a comment isn’t said twice, also when it is gone', (
   const said = (one: CommentView) => whatHappened({ comments: [one], asks: [], handoffs: [] }, [added]).flatMap(({ all }) => all.map(({ is }) => is))
   expect(said(comment({ gone_file: { id: 1, removed: false } }))).toEqual(['comment'])
   expect(said(comment())).toEqual(['change', 'comment'])
+})
+
+describe('a talk of two agents about the issue', () => {
+  const said = (id: number, at: number) => ({ id: { message: id }, by: 'agent-a', at, text: 'Is it done?', outside: false })
+  const talk = (...all: ReturnType<typeof said>[]) => ({ room: { pair: [1, 5] as [number, number] }, between: ['agent-a', 'agent-e'] as [string, string], said: all })
+
+  it('stands once, where its last word was said', () => {
+    const early = comment({ id: 1, at: noon })
+    const late = comment({ id: 2, at: noon + 10 * MINUTE })
+    const all = flat({ ...nothing, comments: [early, late] }, [], [talk(said(1, noon - MINUTE), said(2, noon + 5 * MINUTE))])
+    expect(all.map((one) => one.is)).toEqual(['comment', 'talk', 'comment'])
+  })
+
+  it('isn’t there as long as nothing was said', () => {
+    expect(flat(nothing, [], [talk()])).toEqual([])
+  })
 })

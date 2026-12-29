@@ -1,0 +1,975 @@
+/* "Rooms": the list, what was said, who is there, and the line to write in. */
+@layer screens {
+  .rooms-screen {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    min-height: 0;
+    /* How much room there is decides, not how large the window is. */
+    container: rooms / inline-size;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+  .rooms-inside {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  /* Small words are lower than the others, and just as easy to press. */
+  :is(.rooms-list, .room-talk, .room-beside) .link:not(.link-text) {
+    padding-block: 4px;
+  }
+  .rooms-body {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+
+  .room-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 56px;
+    padding: 10px 14px 10px 18px;
+    border-bottom: 1px solid var(--line);
+
+    h1 {
+      flex: 0 1 auto;
+      min-width: 0;
+      font-size: 17px;
+    }
+    /* WebKit cuts the names of two agents after "and", although there is space and nothing says so.
+       A line that can't break isn't cut before its end. */
+    .title {
+      display: block;
+      -webkit-line-clamp: none;
+      line-clamp: none;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    p {
+      flex: 1 0 auto;
+      color: var(--mut);
+      white-space: nowrap;
+    }
+  }
+  .room-head-mark {
+    flex: none;
+    display: flex;
+  }
+
+  /* ---------- The list ---------- */
+
+  .rooms-list {
+    flex: 0 0 222px;
+    display: flex;
+    flex-direction: column;
+    gap: 17px;
+    min-width: 0;
+    padding: 14px 10px;
+    border-right: 1px solid var(--line);
+    overflow: auto;
+
+    h2 {
+      padding: 0 10px 5px;
+      color: var(--mut);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+    }
+  }
+  .rooms-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 34px;
+    padding: 0 10px;
+    border-radius: 7px;
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-current] {
+      background: var(--sel);
+      font-weight: 600;
+      --ko: var(--sel);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .rooms-name {
+    flex: 1;
+    min-width: 0;
+  }
+  .rooms-new {
+    position: relative;
+    color: var(--acc);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .rooms-add {
+    padding-left: 10px;
+  }
+  .rooms-foot {
+    margin: auto 10px 2px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .room-two {
+    flex: none;
+    display: flex;
+    gap: 2px;
+  }
+
+  /* ---------- What was said ---------- */
+
+  .room {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    container: room / inline-size;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+  .room-talk {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    /* How the messages stand from the edge. */
+    --side: 26px;
+
+    @container room (max-width: 740px) {
+      --side: 18px;
+    }
+  }
+  .room-talk-small {
+    --side: 12px;
+
+    /* The bar that WebKit shows while something scrolls lies over what is below it. */
+    .room-scrolls > div {
+      padding-right: 18px;
+    }
+  }
+
+  .room-scrolls {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+
+    &:focus-visible {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    > div {
+      flex: 1 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      padding: 20px var(--side) 16px;
+    }
+  }
+  .room-further {
+    align-self: center;
+  }
+  /* It stands at the bottom as long as there is little of it. */
+  .room-lines {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 19px;
+
+    &::before {
+      content: '';
+      margin-top: auto;
+    }
+    &:has(.room-nothing)::before {
+      display: none;
+    }
+    > li {
+      outline-offset: 5px;
+    }
+  }
+
+  .room-day {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--mut);
+    font-size: 13px;
+
+    &::before,
+    &::after {
+      content: '';
+      flex: 1;
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  .room-nothing {
+    align-self: center;
+    width: 450px;
+    max-width: 100%;
+    margin: auto 0;
+    text-align: center;
+
+    .mark {
+      margin-bottom: 11px;
+    }
+    h2 {
+      font-size: 18px;
+    }
+    p {
+      margin-top: 6px;
+      font-size: 15px;
+      line-height: 1.55;
+      text-wrap: pretty;
+    }
+  }
+
+  .room-said {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+
+    > .portrait {
+      flex: none;
+    }
+  }
+  .room-said-all {
+    flex: 1;
+    min-width: 0;
+
+    > .markdown,
+    > .outside {
+      max-width: 66ch;
+    }
+    > .question {
+      max-width: 590px;
+      margin-top: 9px;
+      padding: 15px;
+      border: 1.5px solid var(--acc);
+      border-radius: 10px;
+      background: var(--card);
+      --ko: var(--card);
+    }
+  }
+  .room-said-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+    /* The button at the right stands beside it. */
+    padding-right: 36px;
+    color: var(--mut);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+
+    strong {
+      color: var(--ink);
+      font-size: 14px;
+      font-weight: 700;
+    }
+  }
+
+  /* The owner's own stand at the right. */
+  .room-own {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .room-own-when {
+    margin: 0 2px 3px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .room-own-line {
+    position: relative;
+    display: flex;
+    justify-content: flex-end;
+    max-width: 74%;
+    padding-left: 34px;
+  }
+  .room-own-ground {
+    min-width: 0;
+    padding: 9px 13px 10px;
+    border-radius: 12px 12px 3px 12px;
+    background: var(--soft);
+    --ko: var(--soft);
+
+    /* It stands on that ground already. */
+    .markdown-name {
+      padding: 0;
+      background: none;
+    }
+  }
+
+  /* It is there all the time, so Tab gets to it. */
+  .room-more {
+    position: absolute;
+    top: -4px;
+    right: 0;
+    border-radius: 7px;
+    background: var(--panel);
+
+    .room-own-line > & {
+      right: auto;
+      left: 0;
+      top: 4px;
+    }
+    [data-message]:not(:hover, :focus-within, :has([aria-expanded='true'])) & {
+      opacity: 0;
+    }
+  }
+
+  .room-answers {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 11px 0 0 48px;
+    padding-left: 15px;
+    border-left: 2px solid var(--line);
+  }
+  .room-answers-own {
+    margin-left: 26%;
+  }
+  .room-below,
+  .room-again {
+    margin-left: 48px;
+  }
+  .room-again-own {
+    display: flex;
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+
+  .room-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 7px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+
+    > .mark {
+      flex: none;
+    }
+  }
+  /* What there is to press goes below the words if there is no space beside them. */
+  .room-note-says {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 3px 8px;
+    min-width: 0;
+
+    > span {
+      min-width: 0;
+    }
+  }
+
+  .room-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+    margin-top: 8px;
+  }
+
+  .room-reach {
+    width: 486px;
+    max-width: 100%;
+    margin-top: 8px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 40px;
+      padding: 4px 13px;
+    }
+    li + li {
+      border-top: 1px solid var(--line);
+    }
+    .mark {
+      flex: none;
+    }
+    strong {
+      font-weight: 600;
+    }
+    > li > strong {
+      flex: 0 1 auto;
+      min-width: 70px;
+      max-width: 40%;
+      overflow-wrap: anywhere;
+    }
+    > li > span {
+      flex: 1;
+      min-width: 0;
+      line-height: 1.35;
+    }
+    small {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  /* ---------- Settled ---------- */
+
+  .room-settled {
+    border-radius: 9px;
+    background: var(--well);
+    --ko: var(--well);
+
+    > .refused {
+      padding: 0 14px 8px;
+    }
+    .room-more {
+      background: var(--well);
+    }
+  }
+  .room-settled > .refused:empty {
+    display: none;
+  }
+  .room-settled-head {
+    display: flex;
+    align-items: center;
+  }
+  .room-settled-line {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    min-height: 42px;
+    padding: 0 14px;
+    border-radius: 9px;
+    text-align: left;
+
+    &[aria-expanded='true'] > .mark:first-child {
+      transform: rotate(90deg);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    .mark {
+      flex: none;
+    }
+  }
+  .room-settled-who {
+    flex: 1 0 auto;
+    max-width: 75%;
+    color: var(--mut);
+    overflow-wrap: anywhere;
+
+    strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+  }
+  .room-settled-about {
+    flex: 0 1 auto;
+    min-width: 0;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .room-settled-act {
+    flex: none;
+    padding-right: 14px;
+  }
+  .room-settled-all {
+    padding: 7px 16px 17px 14px;
+  }
+
+  /* ---------- Back and forth ---------- */
+
+  .room-circle {
+    margin-top: 3px;
+    padding: 15px 18px 16px;
+    border: 1.5px solid var(--acc);
+    border-radius: 11px;
+    background: var(--card);
+    --ko: var(--card);
+
+    h2 {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 15px;
+      overflow-wrap: anywhere;
+    }
+    p {
+      max-width: 62ch;
+      margin-top: 5px;
+      line-height: 1.5;
+      text-wrap: pretty;
+    }
+  }
+  .room-circle-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 13px;
+  }
+
+  .room-lost > .were-writing {
+    margin: 0 var(--side) 12px;
+  }
+
+  /* ---------- The line to write in ---------- */
+
+  .room-write {
+    position: relative;
+    flex: none;
+    padding: 0 calc(var(--side) - 4px) 14px;
+
+    .field-box {
+      position: relative;
+      align-items: flex-end;
+    }
+    .field-box > textarea {
+      position: relative;
+      align-self: center;
+      font-size: 15px;
+    }
+    .button-primary {
+      width: 32px;
+      padding: 0;
+    }
+    .refused:not(:empty) {
+      margin: 6px 2px 0;
+    }
+  }
+  .room-foot {
+    margin: 7px 2px 0;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  /* The same letters as in the field, in the same place, and not to be seen. */
+  .room-marked {
+    position: absolute;
+    /* Where the field begins inside of its box. */
+    left: 14px;
+    bottom: 6px;
+    padding: 6px 0;
+    overflow: hidden;
+    font-family: var(--font-docs);
+    font-size: 15px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+
+    /* Only the ground of a name shows. The letters are the field's own. */
+    span {
+      visibility: hidden;
+    }
+    mark {
+      border-radius: 4px;
+      background: var(--soft);
+      box-shadow: 0 0 0 2px var(--soft);
+    }
+  }
+
+  .room-names {
+    position: absolute;
+    z-index: 4;
+    left: calc(var(--side) - 4px);
+    bottom: calc(100% - 2px);
+    display: flex;
+    flex-direction: column;
+    width: 470px;
+    max-width: calc(100% - 2 * (var(--side) - 4px));
+    max-height: min(480px, 62vh);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: var(--shadow-menu);
+    --ko: var(--card);
+  }
+  .room-names-list {
+    flex: 1;
+    min-height: 0;
+    padding: 6px;
+    overflow: auto;
+  }
+  .room-names-title {
+    padding: 8px 11px 4px;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .room-name {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 40px;
+    padding: 4px 11px;
+    border-radius: 7px;
+    cursor: default;
+
+    &[aria-selected='true'] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    &[data-press-held] {
+      outline-offset: -2px;
+    }
+    strong {
+      flex: 0 1 auto;
+      min-width: 0;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+
+    @media (max-height: 700px) {
+      min-height: 36px;
+    }
+  }
+  .room-name-face {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    width: 26px;
+  }
+  .room-name-says {
+    flex: 1;
+    min-width: 90px;
+    color: var(--mut);
+    font-size: 13px;
+    text-align: right;
+  }
+  .room-names-keys {
+    flex: none;
+    display: flex;
+    gap: 18px;
+    margin: 0 6px;
+    padding: 8px 11px;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 13px;
+
+    span {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    @media (max-height: 700px) {
+      display: none;
+    }
+  }
+
+  .room-along {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-bottom: 8px;
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      max-width: 100%;
+      padding: 2px 4px 2px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--card);
+      color: var(--mut);
+      font-size: 13px;
+      overflow-wrap: anywhere;
+      --ko: var(--card);
+    }
+    li[data-wrong] {
+      border-color: var(--stuck);
+      color: var(--stuck);
+    }
+    strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+  }
+
+  /* ---------- Who is there ---------- */
+
+  .room-beside {
+    flex: 0 0 250px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    min-width: 0;
+    padding: 18px 16px;
+    border-left: 1px solid var(--line);
+    overflow: auto;
+
+    h2 {
+      font-size: 14px;
+    }
+    @container room (max-width: 740px) {
+      display: none;
+    }
+  }
+  .room-people {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    margin-top: 10px;
+
+  }
+  .room-person {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    border-radius: 6px;
+    line-height: 1.3;
+    text-align: left;
+
+    /* The ground goes a little further than the line, so that the faces stand in line with the
+       title. */
+    &[data-hovered] {
+      background: var(--well);
+      box-shadow: 0 0 0 5px var(--well);
+      --ko: var(--well);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: 3px;
+    }
+    > span {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    strong {
+      font-weight: 600;
+    }
+    small {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .room-work {
+    flex: none;
+    display: flex;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+
+    @container room (max-width: 740px) {
+      display: none;
+    }
+  }
+  .room-person-now {
+    display: block;
+
+    &[data-loud] {
+      font-weight: 600;
+    }
+  }
+  .room-about {
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+
+    p {
+      margin-top: 8px;
+      color: var(--mut);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+  }
+  .room-ties {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    margin-top: 8px;
+    border-radius: 6px;
+    line-height: 1.4;
+
+    strong {
+      display: block;
+      font-weight: 600;
+    }
+  }
+  .room-came-out {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-top: 8px;
+    line-height: 1.4;
+
+    li {
+      display: flex;
+      gap: 9px;
+    }
+    .mark {
+      flex: none;
+    }
+  }
+
+  /* Space for one of the two: the list, or the room that somebody chose. The same width stands in
+     rooms.tsx, which draws no room beside the list then. */
+  @container rooms (max-width: 900px) {
+    .room-makers {
+      display: none;
+    }
+    .rooms-inside[data-chosen] .rooms-list {
+      display: none;
+    }
+    .rooms-inside:not([data-chosen]) .rooms-list {
+      flex: 1;
+      padding: 14px 18px;
+      border-right: 0;
+    }
+  }
+}
+
+/* A message becomes a decision or a fact. */
+@layer screens {
+  .become {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 13px;
+
+    > .field {
+      width: 100%;
+    }
+    dl {
+      width: 100%;
+
+      > div {
+        display: flex;
+        align-items: center;
+        min-height: 36px;
+      }
+    }
+    dt {
+      flex: none;
+      width: 116px;
+      color: var(--mut);
+    }
+    dd {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+  }
+  .become-from {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .become-day,
+  .become-foot {
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+}
+
+/* The talk of two agents, on the page of the issue that it is about. */
+@layer screens {
+  .pair-here {
+    padding: 3px 15px 3px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+
+    &:has(.pair-here-all) {
+      padding-bottom: 14px;
+    }
+    small {
+      color: var(--mut);
+      font-size: 13px;
+    }
+    .link:not(.link-text) {
+      flex: none;
+      padding-block: 4px;
+      font-size: 13px;
+    }
+  }
+  .pair-here-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0 10px;
+  }
+  .pair-here-line {
+    flex: 1 1 260px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    min-height: 40px;
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+    text-align: left;
+
+    &[aria-expanded='true'] > .mark {
+      transform: rotate(90deg);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 1px;
+    }
+    > .mark {
+      flex: none;
+    }
+  }
+  .pair-here-all {
+    margin: 3px 0 0 23px;
+
+    ol {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    li {
+      display: flex;
+      gap: 10px;
+    }
+    li > div {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    strong {
+      font-weight: 600;
+    }
+    .markdown {
+      font-size: 14px;
+      line-height: 1.45;
+    }
+  }
+  .pair-here-foot {
+    margin-top: 12px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+}

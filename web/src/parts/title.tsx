@@ -4,8 +4,9 @@ import './title.css'
 interface TitleProps {
   /** The whole title. */
   children: string
-  /** How many lines of it show at most: two in a row or a line of a list, three on a card. */
-  lines?: 1 | 2 | 3
+  /** How many lines of it show at most: two in a row or a line of a list, three on a card, six on
+      a narrow card that shows little else. */
+  lines?: 1 | 2 | 3 | 6
   /** What was searched for, to mark it. */
   found?: string
 }
@@ -13,6 +14,8 @@ interface TitleProps {
 /** WebKit says the same height for all of it and for what shows. So this asks without the limit,
     and nothing of that is ever drawn. */
 function isCut(one: HTMLElement): boolean {
+  // A line that doesn't break is wider than what shows of it.
+  if (one.scrollWidth > one.clientWidth) return true
   const { clientHeight } = one
   one.style.webkitLineClamp = 'none'
   const isMore = one.clientHeight > clientHeight

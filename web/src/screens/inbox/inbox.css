@@ -104,4 +104,38 @@
     gap: 8px;
     max-width: 640px;
   }
+
+  .news-why {
+    max-width: 62ch;
+    font-size: 15px;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+  .news-circle {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 640px;
+    padding: 15px 18px 16px;
+    border-radius: 10px;
+    background: var(--well);
+    --ko: var(--well);
+
+    li {
+      display: flex;
+      gap: 11px;
+    }
+    li > div {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    strong {
+      font-weight: 600;
+    }
+    .markdown {
+      font-size: 14px;
+      line-height: 1.45;
+    }
+  }
 }

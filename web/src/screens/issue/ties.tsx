@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
-import { Found } from '../../parts/found.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Leads, TextLink } from '../../parts/link.tsx'
@@ -10,6 +9,7 @@ import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
+import { FoundLine, foundMark } from './found-line.tsx'
 import { Part, useNeighbor, useOwnDoing } from './pieces.tsx'
 import type { FoundIssue, TieKind, To, Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
@@ -292,7 +292,7 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
             <MenuItem
               key={one.id}
               text={`${one.id} ${one.title}`}
-              icon={<StatusMark kind={one.status_kind} size={17} />}
+              icon={foundMark(one)}
               isDisabled={isSame}
               right={
                 words === null && !one.outside ? undefined : (
@@ -306,12 +306,7 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
                 if (how) onTie(how, one.id)
               }}
             >
-              <span className="issue-found">
-                <span className="issue-other-id">{one.id}</span>
-                <span>
-                  <Found words={typed}>{one.title}</Found>
-                </span>
-              </span>
+              <FoundLine issue={one} typed={typed} />
             </MenuItem>
             )
           })}

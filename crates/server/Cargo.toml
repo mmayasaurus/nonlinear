@@ -13,10 +13,12 @@ workspace = true
 pages = ["dep:rust-embed"]
 
 [dependencies]
+tokio-tungstenite = { workspace = true }
+tokio-util = { workspace = true }
 nonlinear-core = { path = "../core" }
 nonlinear-wire = { path = "../wire" }
 axum = { workspace = true }
-futures-util = { workspace = true }
+futures-util = { workspace = true, features = ["sink"] }
 hpke = { workspace = true }
 http-body-util = { workspace = true }
 jiff = { workspace = true }
@@ -25,7 +27,7 @@ nix = { workspace = true, features = ["user"] }
 notify = { workspace = true }
 p256 = { workspace = true }
 rust-embed = { workspace = true, optional = true }
-rustix = { workspace = true }
+rustix = { workspace = true, features = ["net"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

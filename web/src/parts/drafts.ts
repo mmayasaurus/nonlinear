@@ -58,6 +58,10 @@ export function restAfter(now: Draft | undefined, sent: string): Draft | null {
   return text.trim() === '' ? null : { from: '', text }
 }
 
+/** What `putAway` leaves of a draft, by its name. The store of the window and the one of the
+    gallery both go by this, so that what is tried out there holds here too. */
+export const leftOf = (name: string, now: Draft | undefined, sent: string): Draft | null => (name === 'comment' ? restAfter(now, sent) : draftAfter(now, sent))
+
 /** What a field shows: the draft, or what stands there. */
 export function textOf({ drafts }: Pick<Drafting, 'drafts'>, name: string, shown = ''): string {
   return drafts[name]?.text ?? shown

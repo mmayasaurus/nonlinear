@@ -46,9 +46,9 @@ export function IssuePage(props: IssuePageProps) {
 
 function OneIssue(props: IssuePageProps) {
   const { issue, flags, history, choices, to, writing, off, onEdit } = props
-  const { crew, owner } = props
+  const { crew, owner, talks } = props
   const people = useMemo(() => ({ crew, owner }), [crew, owner])
-  const days = useMemo(() => whatHappened(issue, history), [issue, history])
+  const days = useMemo(() => whatHappened(issue, history, talks), [issue, history, talks])
   const { page, top, isDown } = useScrolled()
   // If it goes while somebody types in it, the rest of the word isn't for what comes instead.
   const all = useGoesAway<HTMLDivElement>()
@@ -208,6 +208,8 @@ function OneIssue(props: IssuePageProps) {
                   people={people}
                   to={to}
                   writing={writing}
+                  talkHref={props.talkHref}
+                  underComment={props.underComment}
                   onComment={props.onComment}
                   onEditComment={props.onEditComment}
                   onTrashComment={props.onTrashComment}

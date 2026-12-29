@@ -12,7 +12,8 @@ interface SegmentsProps<K extends string> extends CanBeOff {
   /** What is chosen here, for VoiceOver. */
   label: string
   choices: readonly { id: K; name: string; icon?: IconName | ReactElement }[]
-  value: K
+  /** `null`: nobody has chosen yet. */
+  value: K | null
   onChange: (value: K) => void
   /** `medium` for the ways to look at a whole screen. */
   size?: 'small' | 'medium'
@@ -37,7 +38,7 @@ export function Segments<K extends string>({
         className={`segments segments-${size}`}
         selectionMode="single"
         disallowEmptySelection
-        selectedKeys={[value]}
+        selectedKeys={value === null ? [] : [value]}
         onSelectionChange={(keys) => {
           const now = choices.find(({ id }) => keys.has(id))
           if (now && !isOff) onChange(now.id)

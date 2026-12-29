@@ -149,6 +149,8 @@ export function onSeveral(rows: readonly IssueRow[], act: (what: OnSeveral, ids:
 
 export type OnAnywhere =
   | { what: Extract<Does, 'new' | 'search' | 'waiting' | 'inbox' | 'mine' | 'all' | 'crew'> | 'trash' }
+  /** Opens "Pause new work", `PauseNew` in `screens/crew/pause.tsx`: it asks what, and for how long. */
+  | { what: 'pause' }
   /** Undo this one, and no newer one that came since. */
   | { what: 'undo'; event: number }
 
@@ -176,7 +178,7 @@ const changeInWords = ({ words, values }: LastChange) => (values ? `${words}: ${
     is another line, so the line goes when a newer one comes while the menu is open. */
 export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | null, off?: string): CommandGroup[] {
   const one = (what: Exclude<OnAnywhere, { what: 'undo' }>['what'], words: string, icon: IconName): Command => ({
-    id: what, words, icon, ...(what !== 'trash' && { caps: capsFor(what) }),
+    id: what, words, icon, ...(what !== 'trash' && what !== 'pause' && { caps: capsFor(what) }),
     onDo: () => {
       act({ what })
     },
@@ -195,6 +197,7 @@ export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | nul
       commands: [
         one('new', 'New issue', 'write'),
         one('search', 'Search everything', 'search'),
+        { ...one('pause', 'Pause new work…', 'pause'), off },
         undo,
       ],
     },

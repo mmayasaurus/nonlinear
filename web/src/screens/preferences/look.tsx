@@ -1,15 +1,13 @@
 import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { fonts } from '../../theme/fonts.ts'
-import type { Look } from '../../theme/look.ts'
+import type { Look, RowHeight } from '../../theme/look.ts'
 import { themes } from '../../theme/palettes.ts'
 import { ThemeTiles } from './theme-tiles.tsx'
 import { PreferencesColumn, PreferencesHead, Setting, type Saving, type Written } from './head.tsx'
 
-export type RowHeight = 'roomy' | 'compact'
-
 export interface PreferencesLookProps {
-  saving: Saving
+  saving: Saving | undefined
   /** The owner's name, if it is written on the first page and the server doesn't have it. */
   written: Written | undefined
   look: Look
@@ -25,7 +23,7 @@ export function PreferencesLook({ saving, written, look, onLook, rowHeight, onRo
   return (
     <div className="prefs">
       <PreferencesHead on="look" saving={saving} written={written} />
-      <PreferencesColumn label="Preferences, Appearance">
+      <PreferencesColumn label="Preferences, Appearance" place="preferences-look">
         <Setting name="Theme" hint="Every theme has a light and a dark side.">
           <ThemeTiles
             tiles={themes.map(({ id, name }) => ({ id, name, light: { theme: `${id}-light` }, dark: { theme: `${id}-dark` } }))}
