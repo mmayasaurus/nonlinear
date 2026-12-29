@@ -438,12 +438,12 @@ Real answers of the companies are looked at only in Task 10, one company after t
 // `Company` is there already, with the table of programs
 pub struct Micros(pub u64)                                                              // millionths of a dollar
 pub enum PausedWhy { BackupPutBack, OldState }                                          // the first only for a key with a limit, the second for every key
-pub enum Limit { No, Cents(u64) }                                                       // never missing: the owner has said one of the two
-pub struct Limits { pub day: Limit, pub month: Limit, pub issue: Limit, pub tests: Limit }
+pub enum KeyLimit { No, Cents(u64) }                                                       // never missing: the owner has said one of the two
+pub struct Limits { pub day: KeyLimit, pub month: KeyLimit, pub issue: KeyLimit, pub tests: KeyLimit }
 pub enum HowStrict { ByALittle, Exactly }
 pub enum KeyState { WaitsForKey, Good, Paused(PausedWhy), Full { until: Ms }, TakenAway }
 pub struct KeyRow { pub id: i64, pub name: String, pub company: CompanyId, pub state: KeyState, pub limits: Limits, pub how_strict: HowStrict, pub month_day: u8, pub included_cents: u64, pub credit_ends: Option<Ms>, pub free: bool, pub private_ok: bool, pub handed_over: bool, pub also_my_account: bool, pub nobody_told: u32, pub unknown_addresses: Vec<KeyAddress>, pub today: Micros, pub spent: Micros, pub left_there: Option<(Micros, Ms)>, pub held: Micros, pub month: (Ms, Ms), pub changed_at: Ms }
-OwnerOp::{SaveKey { id: Option<i64>, name, company: CompanyId, limits: Limits, how_strict, month_day, included_cents, free, seen: Option<Ms> }, TakeKeyAway { id }, UseKeyAgain { id }, LimitAllKeys { month: Limit, seen }, AgentsMayUse { project: i64, key: i64, on: bool, seen }, AlsoMyAccountThere { key: i64, on: bool, seen }, PriceUnknown { key: i64, model: String, then: ThenWhat, seen }, AddressUnknown { key: i64, path: String, let_through: bool, seen }}
+OwnerOp::{SaveKey { id: Option<i64>, name, company: CompanyId, limits: Limits, how_strict, month_day, included_cents, free, seen: Option<Ms> }, TakeKeyAway { id }, UseKeyAgain { id }, LimitAllKeys { month: KeyLimit, seen }, AgentsMayUse { project: i64, key: i64, on: bool, seen }, AlsoMyAccountThere { key: i64, on: bool, seen }, PriceUnknown { key: i64, model: String, then: ThenWhat, seen }, AddressUnknown { key: i64, path: String, let_through: bool, seen }}
 pub struct KeyAddress { pub path: String, pub let_through: Option<bool>, pub times: u32 }   // `None`: the owner said nothing yet. Without what stands behind a `?`, because a key can stand there
 pub enum ThenWhat { Costs(ModelPrice), WithoutALimit, NotThisOne }                      // for a model without a price at a company without a list
 // `seen`: the `changed_at` that the window showed. Another one now: `CoreError::ChangedMeanwhile { now }`, and nothing is saved

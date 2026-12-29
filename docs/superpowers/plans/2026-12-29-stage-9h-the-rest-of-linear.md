@@ -334,7 +334,7 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 
 **Files:** Create: `NNNN_phone_chats.sql` (`repos.chats_on_phone`). Modify: `crates/wire/src/phone.rs`, `phone_copy.rs`, `phone_mail.rs`, `web/src/phone/`, `docs/security/`. Test: `crates/server/tests/phone_chats.rs`, `web/tests/phone-chats.spec.ts`. **Waits for:** stage 2, 6a's Task 8, 12b's Tasks 15 and 16, 11a's Task 8, Task 20
 
-**Interfaces. Produces:** the choice "Chats on the phone" at a repository, beside the one for its code (stage 11, decision 3); `Want::Chat { chat, before: Option<SaidId> }`, beside stage 11's `Want::Changes`, and it needs no other level than they do; `PhoneOp::{SayInChat { chat, words, later: bool }, GiveAndStart { issue, crew }}`. These two need `AlsoStart`, because an agent begins to work. `SayInChat` is also that of 9f's Task 13c, where a person's right to write counts and no level: whichever comes first makes it. `later: false` is "Send now" of Task 20. From the owner's phone it counts. What a guest says always stands in line, unless the owner gave them the right to stop and steer (9f).
+**Interfaces. Produces:** the choice "Chats on the phone" at a repository, beside the one for its code (stage 11, decision 3); `Want::Chat { chat, before: Option<SaidId> }`, beside stage 11's `Want::Changes`, and it needs no other level than they do; `PhoneOp::{SayInChat { chat, words, later: bool }, GiveAndStart { issue, crew }, StopChat { chat }}`. The first two need `AlsoStart`, because an agent begins to work. `StopChat` needs `AnswerAndComment`, as every phone may stop (stage 6, Task 20). `SayInChat` is also that of 9f's Task 13c, where a person's right to write counts and no level: whichever comes first makes it. `later: false` is "Send now" of Task 20. From the owner's phone it counts. What a guest says always stands in line, unless the owner gave them the right to stop and steer (9f).
 
 - [ ] **Step 1: The threat model gets its lines first.** A phone that may allow something can then also read what it allows.
 - [ ] **Step 2: Write the failing tests:** `a_chat_that_works_or_waits_comes_with_its_newest_messages`, twenty at first, and a press brings earlier ones up to the first; sealed, whole and not word by word; `without_the_choice_there_is_only_that_somebody_waits`; `a_key_in_a_command_is_blacked_out_before_it_leaves`; `a_message_from_yesterday_says_so_and_isnt_taken_as_new`; `asleep_it_says_so_and_goes_later`; `below_the_third_level_a_chat_is_only_read`; `a_guests_message_never_breaks_into_a_turn`; `give_and_start_only_at_the_third_level`, for an issue that exists, with branch and folder named before the press, and once.
@@ -361,7 +361,7 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 
 ### Task 24: The running app, tried by the agent
 
-**Files:** Modify: `proof.rs`, `crates/wire/src/asked.rs`, `crates/non/src/{args,commands}.rs`, `runs.rs` (11b), `means.tsx`; `NNNN_before_after.sql`. Test: `crates/core/tests/shown.rs`, `crates/app/src/runs_tests.rs`, `web/tests/before-after.spec.ts`. **Waits for:** 11b's Task 12
+**Files:** Modify: `proof.rs`, `crates/wire/src/asked.rs`, `crates/non/src/{args,commands}.rs`, `runs.rs` (11b), `means.tsx`; `NNNN_before_after.sql`. Test: `crates/core/tests/before_after.rs`, `crates/app/src/runs_tests.rs`, `web/tests/before-after.spec.ts`. **Waits for:** 11b's Task 12
 
 Many agents have a tool that drives a browser. What is missing is the address, and a proof that one can look at.
 

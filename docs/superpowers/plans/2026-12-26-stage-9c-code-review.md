@@ -127,9 +127,9 @@ Those of 3, 11 and 12a, and:
 
 ```
 crates/core/src/review/   sorts.rs risk.rs guide.rs reviews.rs rules.rs chains.rs;   migrations/ NNNN_reviews.sql
-crates/wire/src/          review.rs merge.rs
+crates/wire/src/          review.rs;  merge.rs is there (3)
 crates/server/src/review/ gather.rs quick.rs turn.rs;   github/questions/look.graphql grows;   code/review.rs grows (11d)
-crates/non/src/           review.rs merge.rs;  start.rs and pull.rs grow (3)
+crates/non/src/           review.rs;  start.rs, pull.rs and merge.rs grow (3)
 web/src/screens/code/     Guide.tsx Findings.tsx Chain.tsx;   screens/settings/ReviewRules.tsx;   phone/Guide.tsx
 docs/notes/               stage-9c-trial.md stage-9c-results.md
 ```
@@ -348,7 +348,7 @@ the_question_still_costs_one_point()             // `stack`, `stackEntry { posit
 Waits for stage 2, 11a's Task 8, Task 7, and decision 4; what needs the level `AlsoStart` also for 12b's Task 15.
 
 **Files:** Create: `web/src/phone/Guide.tsx`. Modify: `crates/wire/src/{phone,call}.rs`, `phone_copy.rs`, `phone_mail.rs`, `code/review.rs`, `Review.tsx`. Test: `crates/core/tests/phone_guide.rs`, `crates/server/tests/merge.rs`, `web/tests/phone-guide.spec.ts`
-**Interfaces. Produces:** guides, risk, findings and verdicts in the phone's copy, by 11a's yes for each repository (without it only risk and verdict); `PhoneOp::{WaveThrough, Seen, AskToMerge { pull }}` from `DailyWork` on, `ExplainThis { pull }` from `AlsoStart` on; and after its own yes `PhoneOp::Merge { pull, commit }`, also from `AlsoStart` on, and `OwnerOp::Merge { pull, commit }`, in the way of Task 7 with `sha`, so GitHub itself refuses if somebody pushed meanwhile.
+**Interfaces. Produces:** guides, risk, findings and verdicts in the phone's copy, by 11a's yes for each repository (without it only risk and verdict); `PhoneOp::{WaveThrough, Seen, AskToMerge { pull }}` from `DailyWork` on, `ExplainThis { pull }` from `AlsoStart` on; and after its own yes `PhoneOp::Merge { pull, commit }`, also from `AlsoStart` on, and `OwnerOp::Merge { pull, commit }`, by `ask_to_merge` of stage 3's Task 5 with `sha`, so GitHub itself refuses if somebody pushed meanwhile.
 
 - [ ] **Step 1: Write the failing tests:** without the yes there is no `Merge`, neither in the list of the phone nor in the window (Nonlinear never merges by itself outside of a goal, and in a goal only where turned on for that repository; see [One page, several plans](2026-12-28-one-page-several-plans.md)); "Ask agent-a to merge it" is a comment of the owner's to whoever has the issue; with the yes: only `Clean`, looked at again at that moment; another commit than the one on the screen: refused, and says what is new; pressed twice, or sent again after a break: once; pressed in the evening, taken by the Mac in the morning: only if it still is the same commit and clean, else the phone says why not; the way of merging is one that the repository allows and the owner picked for it; the middle of one of GitHub's chains names those that go with it; the last button takes a second press, "Merge 3 into main", which counts only after 600 ms; then "GitHub is merging", "Waits its turn at GitHub", merged, or GitHub's reason and which of them are in; what was read here is read on the Mac; a preview link of an earlier commit says so; "Explain this to me" says what will be sent, and to whom; nothing passes a rule of the repository (no "bypass"); then stage 3's `merged.rs` judges as for every merge.
 - [ ] **Step 2: Implement. Step 3: The attack of Task 9 once more, on this alone. Step 4 (owner): the yes, in your own words. Step 5: Commit.** `git commit -m "core, server, web: read a guide on the phone and finish from there"`

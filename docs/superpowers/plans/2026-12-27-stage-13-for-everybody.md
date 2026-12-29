@@ -84,7 +84,7 @@ Only those. The approved drawings of later stages (Phones, own colors and fonts,
 | Page | In sight | Folded | What changes for you |
 |---|---|---|---|
 | Preferences, You *(new, the first page; the plan for [people](2026-12-26-stage-9f-people-and-security.md) has it)* | Picture · name · username. With 9f a sentence about you | Nothing before 9f | Your name moves here from General |
-| Preferences, General | Start by itself · Tell me when an agent asks something, is stuck, needs my check | The other six notices · where the command `non` is · settings pages short or whole · the week begins on (as the Mac has it, or a day; every calendar and "this week" go by it) · open with (where I was, or a page) | **"More options (10)"** |
+| Preferences, General | Start by itself · Tell me when an agent asks something, is stuck, needs my check | The other six notices · where the command `non` is · settings pages short or whole · *new, and both of the person (`Belongs::Person`, asked for by 9f):* the week begins on (as the Mac has it, or a day; every calendar and "this week" go by it) · open with (where I was, or a page) | **"More options (10)"** |
 | Preferences, Appearance | Theme · light or dark · font · height of a row | Nothing | Nothing. Stage 4 adds to it, and then it has the line too |
 | Preferences, Backups | The second folder, with a reminder while there is none | Nothing | Nothing |
 | Team: General, Statuses, Labels, GitHub | One name, or one list each | Nothing | Nothing |

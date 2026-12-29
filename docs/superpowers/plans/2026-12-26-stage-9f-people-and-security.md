@@ -934,7 +934,7 @@ without_a_home_nothing_is_asked_anywhere()              // no call, no timer
 - [ ] **Step 3 (owner): First with a test copy** and one real person: invite, share, work, stop, suspend. Pause and go on, too. Then a week with the real board and one team. Compare Cloudflare's numbers with the table. **Commit:** `git commit -m "docs: record the first weeks with a second person"`
 
 ### Task 13c: Writing in a shared chat *(after the first half has its yes)*
-**Files:** Modify: `shares.rs` (`Right::Write { steers: bool }`, for a chat only, `false` at first), `crates/wire/src/{phone,chats}.rs` (`PhoneOp::SayInChat { chat, words, later: bool }`, the same as in 9h's Task 21: whichever comes first makes it; `PhoneOp::StopChat { chat }`; `SaidBy::Person(i64)`), `crates/core/src/{chats,chat_says}.rs`, `crates/server/src/chats.rs`, `web/src/screens/{share,shared-with-me,chats}/`. Test: `crates/core/tests/shared_chats.rs`, `crates/server/tests/shared_chats.rs`
+**Files:** Modify: `shares.rs` (`Right::Write { steers: bool }`, for a chat only, `false` at first), `crates/wire/src/{phone,chats}.rs` (`PhoneOp::SayInChat { chat, words, later: bool }`, the same as in 9h's Task 21: whichever comes first makes it; `PhoneOp::StopChat { chat }`, also of that task; `SaidBy::Person(i64)`), `may_person` (a line for each of the two: `SayInChat` with `Write`, `StopChat` only with `steers`), `crates/core/src/{chats,chat_says}.rs`, `crates/server/src/chats.rs`, `web/src/screens/{share,shared-with-me,chats}/`. Test: `crates/core/tests/shared_chats.rs`, `crates/server/tests/shared_chats.rs`
 
 What somebody else writes there goes to the owner's agent as a turn, on the owner's account. What each company says about letting somebody else use an account is looked up first. Only if it can suspend or close the account for that, or if that is unclear, one sentence says so, when the choice is picked: "<Company> can suspend an account for this", with "Read it at <Company>". The same holds for agents in rooms (Task 7e).
 
@@ -1019,7 +1019,7 @@ Each in light and dark, at 1440 × 900 and 960 × 640. The second half has its o
 10. "Go on from here", with the choice of the account.
 11. The sharing ended, with one's own words kept; "Leave this".
 12. The free allowance is used up; one more person, with what it takes of a day; 25 people in a list, with search, and faces that fold up ("Person B, Person C and 9 more").
-13. The settings of a share with their sentences: later changes, "Can write in it, too", and picked with a company's one sentence, "May pass it on", "May keep a copy when it ends", "What this person may ask your agents outside of rooms"; and "More options" with the numbers.
+13. The settings of a share with their sentences: later changes, "Can write in it, too", "Can also stop it and send at once", and picked with a company's one sentence, "May pass it on", "May keep a copy when it ends", "What this person may ask your agents outside of rooms"; and "More options" with the numbers.
 14. "Use it anyway" at a private address; "Works in a project" at "Go on from here"; "Try it" at a screen of somebody else's.
 15. The ticks in the table of roles; how long the log is kept, with its one question.
 16. "People", with 3 and with 25, and "Share everything with…". A project's settings with "Share this project with…" and "Not this one". One person's page, with where each thing comes from, and with "More options" open. "See it as they do". Groups. A project's "People", with "Looks after this project, too".
