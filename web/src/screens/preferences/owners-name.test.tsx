@@ -42,6 +42,22 @@ test('Undo leaves a newer name in the field and shows the one put away', () => {
   expect(notice).toContain('data-stays')
 })
 
+test('Keep puts away what the question was about, and never what was typed since', () => {
+  function Keep({ text }: { text: string }) {
+    store.write(ABOUT, NAME, null)
+    store.write(ABOUT, NAME, text)
+    const question = NameChanged() as ReactElement<{ answers: [{ onPress: () => void }] }>
+    question.props.answers[0].onPress()
+    return null
+  }
+  renderToStaticMarkup(<Keep text="Earlier and more" />)
+  // It goes on from the name that is there, so the next Enter asks nobody.
+  expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'Earlier and more', from: 'Kept' })
+  // Spaces are no other name.
+  renderToStaticMarkup(<Keep text=" Earlier " />)
+  expect(store.drafts(ABOUT).drafts[NAME]).toBeUndefined()
+})
+
 test('leaving still saves what was typed here while the previous name was on its way', () => {
   const sent = vi.spyOn(store, 'send')
   function Field() {

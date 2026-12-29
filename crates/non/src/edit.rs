@@ -6,7 +6,9 @@
 
 use std::path::Path;
 
-use nonlinear_wire::{Change, Field, IssueView, Op, Reply, name_key, plain, quoted, quoted_from};
+use nonlinear_wire::{
+    Change, Field, IssueView, Op, Reply, Show, name_key, plain, quoted, quoted_from,
+};
 use serde_json::{Value, json};
 
 use crate::args::{Clear, Command, Edits, ForTheOwner};
@@ -240,11 +242,7 @@ fn change(field: Field, from: Value, to: Value) -> Change {
 }
 
 /// Everything about the issue itself, each from what is there to what it should be.
-fn changes(
-    issue: &IssueView,
-    edits: &Edits,
-    show: &crate::show::Show,
-) -> Result<Vec<Change>, Failed> {
+fn changes(issue: &IssueView, edits: &Edits, show: &Show) -> Result<Vec<Change>, Failed> {
     // First, so that it is what somebody hears of who tries that.
     let mut changes = for_the_owner(&edits.owners);
     let mut say = |field, from, to: Option<Value>| {
@@ -368,7 +366,7 @@ fn not_said_what_was_read(id: &str) -> Failed {
 
 /// The refusal for somebody who hasn't read what is there now. It has all of it, so that
 /// they can go on from there.
-fn other_texts(issue: &IssueView, show: &crate::show::Show) -> Failed {
+fn other_texts(issue: &IssueView, show: &Show) -> Failed {
     let IssueView {
         id,
         title,
