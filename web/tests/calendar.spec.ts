@@ -192,6 +192,30 @@ test('an issue that goes from the page while it is dragged is named too', async 
   expect(await sent(page)).toEqual([])
 })
 
+test('an issue that leaves the filtered view or sight while several are dragged is named, and nothing moves', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => { window.plan.give({ view: { filter: [{ by: 'project', is: true, any: [2] }] } }) })
+  for (const id of ['TST-17', 'TST-13']) await inMonth(page, id).click({ modifiers: ['Meta'] })
+  await hold(page, inMonth(page, 'TST-13'), day(page, '2027-01-08'))
+  await agent(page, 'TST-17', 'project', 1)
+  await expect(inMonth(page, 'TST-17')).toHaveCount(0)
+  await page.mouse.up()
+  await expect(page.locator('.calendar[data-dragging]')).toHaveCount(0)
+  await expect(message(page)).toContainText('TST-17 isn’t in sight any more, so nothing was moved.')
+  expect(await sent(page)).toEqual([])
+  await expect(day(page, '2027-01-07').locator('[data-issue="TST-13"]')).toBeVisible()
+  // Pushed behind “more” drops it from the live selection too.
+  await page.evaluate(() => { window.plan.give({ view: { filter: [] } }) })
+  await inMonth(page, 'TST-36').click({ modifiers: ['Meta'] })
+  await expect(page.getByRole('toolbar')).toContainText('2 selected')
+  await hold(page, inMonth(page, 'TST-13'), day(page, '2027-01-08'))
+  await rowsWith(page, { more: [5, '2027-01-04'] })
+  await expect(inMonth(page, 'TST-36')).toHaveCount(0)
+  await page.mouse.up()
+  await expect(message(page)).toContainText('TST-36 isn’t in sight any more, so nothing was moved.')
+  expect(await sent(page)).toEqual([])
+})
+
 test('D does the same without dragging, and the focus goes along', async ({ page }) => {
   await still(page)
   await inMonth(page, 'TST-36').focus()
@@ -414,8 +438,9 @@ test('the arrows at the top turn the months, over the end of the year, and Today
   await expect(day(page, '2026-12-26')).toHaveAttribute('data-now', 'true')
 })
 
-test('with 5,000 issues another month shows within 100 ms', async ({ page }) => {
-  await open(page, { rows: '5000' })
+/** How long another month takes at best, in milliseconds. Something else on a busy computer can
+    come in between, but not each time. */
+async function anotherMonth(page: Page) {
   await expect(day(page, '2026-12-28').locator('[data-issue]').first()).toBeVisible()
   const took = await page.evaluate(async () => {
     const [after] = document.querySelectorAll<HTMLElement>('[aria-label="The month after"]')
@@ -431,8 +456,15 @@ test('with 5,000 issues another month shows within 100 ms', async ({ page }) => 
   })
   test.info().annotations.push({ type: 'milliseconds', description: JSON.stringify(took) })
   console.log(`    ${JSON.stringify(took)} ms`)
-  // Something else on a busy computer can come in between, but not each time.
-  expect(Math.min(...took)).toBeLessThan(100)
+  return Math.min(...took)
+}
+
+test('with 5,000 issues another month shows within 100 ms', async ({ page }) => {
+  await open(page, { rows: '150' })
+  const few = await anotherMonth(page)
+  await open(page, { rows: '5000' })
+  // A slow computer takes longer for a few issues too.
+  expect(await anotherMonth(page)).toBeLessThan(Math.max(100, few * 2))
   // However many are due, only a few of them are on the page.
   expect(await page.locator('[data-issue]').count()).toBeLessThan(42 * 3 + 60)
 })
@@ -455,6 +487,26 @@ test('while the server is away everything can be read, and nothing is moved', as
   expect(await sent(page)).toEqual([])
 })
 
+test('if the server stops answering while the day picker is open, it closes and rests the keys', async ({ page }) => {
+  await still(page)
+  await inMonth(page, 'TST-36').focus()
+  await page.clock.runFor(500)
+  await page.keyboard.press('d')
+  const pick = page.getByRole('dialog', { name: 'Due date of TST-36' })
+  await until(page, () => expect(pick).toBeVisible({ timeout: 100 }))
+  await page.keyboard.type('jan')
+  await page.evaluate(() => { window.plan.give({ off: 'Not while Nonlinear doesn’t answer' }) })
+  await until(page, () => expect(pick).toHaveCount(0, { timeout: 100 }))
+  await until(page, () => expect(inMonth(page, 'TST-36')).toBeFocused({ timeout: 100 }))
+  await page.keyboard.press('s')
+  await page.clock.runFor(100)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.clock.runFor(500)
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu')).toBeVisible({ timeout: 100 }))
+  expect(await sent(page)).toEqual([])
+})
+
 test('the keys of the list count here too: several change at once, and a claim is asked about first', async ({ page }) => {
   await open(page)
   await inMonth(page, 'TST-14').focus()
@@ -470,12 +522,29 @@ test('the keys of the list count here too: several change at once, and a claim i
   await expect(page.getByRole('toolbar')).toContainText('20 selected')
 })
 
-test('a filter leaves out what doesn’t fit, and a place without issues says so', async ({ page }) => {
+test('a filter leaves out what doesn’t fit, and a place without issues or dated projects says so', async ({ page }) => {
   await open(page)
   await page.evaluate(() => { window.plan.give({ view: { filter: [{ by: 'project', is: true, any: [2] }] } }) })
   await expect(page.getByRole('group', { name: 'Filters' })).toContainText('3 of 32 issues')
   await expect(month(page).locator('[data-issue]')).toHaveCount(2)
   await page.evaluate(() => { window.plan.give({ rows: [] }) })
+  await expect(page.getByRole('list', { name: 'Projects' }).getByRole('listitem')).toHaveCount(3)
+  await expect(page.locator('[data-day]')).toHaveCount(42)
+  await page.evaluate(() => { window.plan.give({ projects: [] }) })
+  await expect(page.getByText('There is nothing here yet')).toBeVisible()
+  await expect(page.locator('[data-day]')).toHaveCount(0)
+})
+
+test('a project with dates shows its band even when there are no issues', async ({ page }) => {
+  await open(page, { empty: '1' })
+  await expect(page.getByRole('list', { name: 'Projects' }).getByRole('listitem')).toHaveText([
+    'Claims and status, from December 14', 'Claims and status, until January 3', 'Phone app, from January 4',
+  ])
+  await expect(page.locator('[data-day]')).toHaveCount(42)
+  await expect(page.getByText('There is nothing here yet')).toHaveCount(0)
+  await page.evaluate(() => {
+    window.plan.give({ projects: window.plan.projects.map((one) => ({ ...one, starts_on: null, due_on: null })) })
+  })
   await expect(page.getByText('There is nothing here yet')).toBeVisible()
   await expect(page.locator('[data-day]')).toHaveCount(0)
 })

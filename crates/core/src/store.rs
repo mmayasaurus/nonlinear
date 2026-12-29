@@ -1,5 +1,6 @@
 //! Opening and upgrading the database, and the one way to write to it.
 
+use std::cell::RefCell;
 use std::fs::{self, File};
 use std::io;
 use std::path::Path;
@@ -91,6 +92,7 @@ pub struct Store {
     no_changes: Arc<AtomicBool>,
     pub(crate) running: Running,
     pub(crate) news: News,
+    pub(crate) read: crate::brief::Read,
     /// The words of answers in chats that aren't saved yet.
     pub(crate) chat_words: Mutex<Waiting>,
     /// Held by whoever saves such words, from before they are taken until they are saved or
@@ -154,16 +156,25 @@ pub struct Tx<'a> {
     pub limits: Limits,
     /// None for the housekeeping, which nobody asked for.
     pub(crate) call: Option<Call<'a>>,
+    /// A session only gets or gives up its readings when the change is saved.
+    pub(crate) shifts: &'a RefCell<Vec<crate::brief::Shift>>,
 }
 
 impl<'a> Tx<'a> {
-    fn new(conn: &'a Connection, ctx: &'a Ctx, now: Ms, limits: Limits) -> Self {
+    fn new(
+        conn: &'a Connection,
+        ctx: &'a Ctx,
+        now: Ms,
+        limits: Limits,
+        shifts: &'a RefCell<Vec<crate::brief::Shift>>,
+    ) -> Self {
         Tx {
             conn,
             ctx,
             now,
             limits,
             call: None,
+            shifts,
         }
     }
 }
@@ -238,6 +249,7 @@ impl Store {
             github_time: Arc::default(),
             running: Running::default(),
             news: News::since(newest),
+            read: crate::brief::Read::default(),
             chat_words: Mutex::default(),
             chat_saving: Mutex::default(),
             found: found.unwrap_or_default(),
@@ -668,7 +680,10 @@ impl Store {
                 op,
                 // Refuses anyone who may only look.
                 actor: ctx.actor.author()?,
-                input_hash: Sha256::digest(serde_json::to_vec(input)?).to_vec(),
+                input_hash: Sha256::digest(
+                    serde_json::to_vec(input).map_err(|e| self.before_reply(ctx, e.into()))?,
+                )
+                .to_vec(),
             };
             self.transact(ctx, &asked, f, &mut news)
         };
@@ -703,10 +718,11 @@ impl Store {
         let run = || {
             let mut conn = self.to_save()?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits);
+            let shifts = RefCell::default();
+            let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits, &shifts);
             housekeeping(&tx)?;
             let value = f(&tx)?;
-            let news = self.commit(transaction)?;
+            let news = self.commit(transaction, shifts.into_inner())?;
             Ok((value, news))
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
@@ -714,13 +730,30 @@ impl Store {
 
     /// The only way anything is saved. Gives back the number of the newest event, if
     /// there are new ones, for `News::tell` once the writer is free.
-    fn commit(&self, transaction: Transaction) -> rusqlite::Result<Option<i64>> {
+    fn commit(
+        &self,
+        transaction: Transaction,
+        shifts: Vec<crate::brief::Shift>,
+    ) -> rusqlite::Result<Option<i64>> {
         // Before it is saved, because nothing may fail after that.
         let newest = newest_event(&transaction)?;
-        self.may_commit.store(true, Ordering::SeqCst);
-        let committed = transaction.commit();
-        self.may_commit.store(false, Ordering::SeqCst);
-        committed.map(|()| self.news.saved(newest))
+        self.read.save(shifts, || {
+            self.may_commit.store(true, Ordering::SeqCst);
+            let committed = transaction.commit();
+            self.may_commit.store(false, Ordering::SeqCst);
+            committed
+        })?;
+        Ok(self.news.saved(newest))
+    }
+
+    /// Until the request number has been looked up, even a failure to begin
+    /// tells us nothing about whether an earlier try succeeded.
+    fn before_reply(&self, ctx: &Ctx, error: CoreError) -> CoreError {
+        if ctx.request_id.is_some() {
+            while_reading(name_folder(error, &self.home.dir), &self.home.dir)
+        } else {
+            error
+        }
     }
 
     fn transact<T: Serialize + DeserializeOwned>(
@@ -732,27 +765,41 @@ impl Store {
     ) -> Result<T, CoreError> {
         let mut conn = self.to_save()?;
         // Dropping either of these without committing, as a crash does, rolls back.
-        let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut outer = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| self.before_reply(ctx, e.into()))?;
         // Before anything of theirs is saved or answered.
-        crew::still_here(&outer, ctx.actor)?;
+        crew::still_here(&outer, ctx.actor).map_err(|e| self.before_reply(ctx, e))?;
         let now = self.now();
-        if let Some(reply) = earlier_reply(&outer, ctx, asked, now)? {
-            return Ok(serde_json::from_str(&reply)?);
+        if let Some(reply) =
+            earlier_reply(&outer, ctx, asked, now).map_err(|e| self.before_reply(ctx, e))?
+        {
+            // The change is known to have been made, even if a newer version
+            // expects another form of the answer. Never repeat it or quote it.
+            return serde_json::from_slice(&reply).map_err(|_| {
+                CoreError::AlreadyDone(
+                    "That was done already. The answer from then can't be read. \
+                     Look at what is there now before doing anything else."
+                        .into(),
+                )
+            });
         }
         // After that: whoever asks again for what was done hears what came of it.
         if ctx.actor != Actor::System {
             self.takes_changes()?;
         }
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.
-        housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits))?;
+        let shifts = RefCell::default();
+        housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits, &shifts))?;
         // Asking is a sign of life, whatever the answer turns out to be.
-        claims::asked(&Tx::new(&outer, ctx, now, self.limits))?;
+        claims::asked(&Tx::new(&outer, ctx, now, self.limits, &shifts))?;
 
+        let kept = shifts.borrow().len();
         let mut inner = outer.savepoint()?;
-        match change(&Tx::new(&inner, ctx, now, self.limits), asked, f) {
+        match change(&Tx::new(&inner, ctx, now, self.limits, &shifts), asked, f) {
             Ok(value) => {
                 inner.commit()?;
-                *news = self.commit(outer)?;
+                *news = self.commit(outer, shifts.into_inner())?;
                 Ok(value)
             }
             Err(error) => {
@@ -761,7 +808,8 @@ impl Store {
                 // drops both too, and the request's own error is the one to report.
                 if !inner.is_autocommit() && inner.rollback().and_then(|()| inner.commit()).is_ok()
                 {
-                    *news = self.commit(outer).unwrap_or_default();
+                    shifts.borrow_mut().truncate(kept);
+                    *news = self.commit(outer, shifts.into_inner()).unwrap_or_default();
                 }
                 Err(error)
             }
@@ -853,13 +901,13 @@ fn earlier_reply(
     ctx: &Ctx,
     asked: &Asked,
     now: Ms,
-) -> Result<Option<String>, CoreError> {
+) -> Result<Option<Vec<u8>>, CoreError> {
     let Some(id) = ctx.request_id else {
         return Ok(None);
     };
-    let found: Option<(bool, Option<String>, Ms)> = conn
+    let found: Option<(bool, Option<Vec<u8>>, Ms)> = conn
         .query_row(
-            "SELECT actor = ?3 AND (reply IS NULL OR (op = ?2 AND input_hash = ?4)), reply, at
+            "SELECT actor = ?3 AND (reply IS NULL OR (op = ?2 AND input_hash = ?4)), CAST(reply AS BLOB), at
                FROM requests WHERE id = ?1",
             params![id.to_string(), asked.op, asked.actor, asked.input_hash],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -871,7 +919,7 @@ fn earlier_reply(
             "That was done on {}. The answer is no longer kept. Look at what is there now.",
             crate::from_when(at, now)
         ))),
-        Some((true, Some(reply), _)) if reply == GONE => Err(CoreError::Invalid(
+        Some((true, Some(reply), _)) if reply == GONE.as_bytes() => Err(CoreError::Invalid(
             "That was done already, and it isn't done again. What was said about it then was \
              removed when the trash was emptied, so look at what is there now."
                 .into(),

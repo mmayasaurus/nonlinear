@@ -82,8 +82,13 @@ export function moveSaid({ edits, out, outAs, day, by }: Move, today: string): s
 }
 
 /** Agents go on working while somebody holds an issue or looks for a day. If one of these is
-    finished by now, is gone, or has other dates, nothing moves, and this says why. */
-export function changedMeanwhile(before: readonly PlannedRow[], now: readonly PlannedRow[]): string | null {
+    finished by now, is gone, left the view or the selection, or has other dates, nothing moves,
+    and this says why. */
+export function changedMeanwhile(
+  before: readonly PlannedRow[],
+  now: readonly PlannedRow[],
+  seen?: { inView: ReadonlySet<string>; chosen?: ReadonlySet<string> | undefined },
+): string | null {
   const there = new Map(now.map((row) => [row.id, row]))
   const which = (is: (row: PlannedRow, then: PlannedRow) => boolean) =>
     before.flatMap((then) => {
@@ -94,9 +99,14 @@ export function changedMeanwhile(before: readonly PlannedRow[], now: readonly Pl
   const gone = before.flatMap(({ id }) => (there.has(id) ? [] : [id]))
   const finished = which((row, then) => finishes(row.status_kind) && !finishes(then.status_kind))
   const moved = which((row, then) => row.due_on !== then.due_on || (row.starts_on ?? null) !== (then.starts_on ?? null))
+  const told = new Set([...gone, ...finished, ...moved])
+  const unseen = seen ? before.flatMap(({ id }) => (!told.has(id) && !seen.inView.has(id) ? [id] : [])) : []
+  const unchosen = seen?.chosen ? before.flatMap(({ id }) => (!told.has(id) && seen.inView.has(id) && !seen.chosen?.has(id) ? [id] : [])) : []
   const reasons = [
     finished.length > 0 && `${were(finished, 'was', 'were')} finished meanwhile`,
     gone.length > 0 && `${were(gone, 'isn’t', 'aren’t')} here any more`,
+    unseen.length > 0 && `${were(unseen, 'isn’t', 'aren’t')} in sight any more`,
+    unchosen.length > 0 && `${were(unchosen, 'isn’t', 'aren’t')} chosen any more`,
     moved.length > 0 && `somebody else changed the dates of ${few(moved)} meanwhile`,
   ].filter((one) => one !== false)
   if (reasons.length === 0) return null
