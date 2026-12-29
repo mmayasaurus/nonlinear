@@ -214,7 +214,7 @@ test('an answer that failed stays where it is and can be sent again, or the othe
   await answer(page, NO).click()
   await expect(sent(page)).toHaveText([answered(62, YES), answered(62, YES), answered(62, NO)])
   await expect(opened(page).getByText('“No”')).toBeVisible()
-  await expect(refusal(page)).toHaveCount(0)
+  await expect(refusal(page)).toBeEmpty()
   await expect(notSaved(page)).toHaveCount(0)
 })
 
@@ -322,12 +322,60 @@ test('an answer that hasn’t seen the newest one doesn’t win over it, and can
   await expectNoBarriers(page, '.opened')
   await answer(page, NO).click()
   await expect(opened(page).getByText('“No”', { exact: true })).toBeVisible()
-  await expect(refusal(page)).toHaveCount(0)
+  await expect(refusal(page)).toBeEmpty()
   await expect(notSaved(page)).toHaveCount(0)
   // The first one says that no answer was there, and the second which one was.
   await expect(sent(page)).toHaveText([/"seen":null/, /"seen":\d+/])
   await expect(sent(page)).toHaveText([answered(62, NO), answered(62, NO)])
 })
+
+test('why an answer wasn’t saved is in sight in the smallest window, and is said when it comes', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  for (const font of ['atkinson', 'lexend']) {
+    for (const why of ['the server is away', 'a newer answer', 'answered again, further down'] as const) {
+      const isAgain = why === 'answered again, further down'
+      await open(page, isAgain ? 'WaitingFolderYes' : 'WaitingFolder', { font })
+      // VoiceOver only says words that come into something that is there already, and stays there.
+      await refusal(page).evaluate((one) => { one.setAttribute('data-was-there', '') })
+      const there = page.locator('.refused[data-was-there][role=status]')
+      await expect(there).toBeEmpty()
+      await meanwhile(page, why === 'a newer answer' ? 'holds' : 'fails')
+      if (isAgain) {
+        await button(page, 'Answer it again').click()
+        // As somebody does who reads on to the end.
+        await opened(page).getByText('You can change your answer here').scrollIntoViewIfNeeded()
+      }
+      await answer(page, NO).click()
+      if (why === 'a newer answer') {
+        await meanwhile(page, 'other-window-yes')
+        await meanwhile(page, 'answers')
+      }
+      await expect(there, `${font}, ${why}`).toContainText(why === 'a newer answer' ? STAYS : AWAY)
+      await expect(there, `${font}, ${why}`).toBeInViewport({ ratio: 1 })
+      await expect(refusal(page)).toHaveCount(1)
+      await nothingElseCutOff(page)
+    }
+  }
+})
+
+for (const only of ['WaitingFolder', 'CrewFolders'] as const) {
+  test(`${only}: once another window gives the same answer, the refused one is let go`, async ({ page }) => {
+    await open(page, only)
+    await meanwhile(page, 'holds')
+    await (only === 'WaitingFolder' ? answer(page, NO) : choice(page, 'garden-planner', 'No')).click()
+    await meanwhile(page, 'other-window-yes')
+    await meanwhile(page, 'answers')
+    const its = only === 'WaitingFolder' ? page : row(page, 'garden-planner')
+    await expect(refusal(its)).toHaveText(STAYS)
+    await meanwhile(page, 'other-window-no')
+    await expect(refusal(its)).toBeEmpty()
+    await expect(fromElsewhere(its)).toHaveText('You answered this in another window.')
+    if (only === 'CrewFolders') await expect(page.getByRole('status').filter({ hasText: 'Everything is saved' })).toBeVisible()
+    // Nor does the window say it once the page is gone.
+    await button(page, 'Look at something else').click()
+    await expect(notSaved(page)).toHaveCount(0)
+  })
+}
 
 test('whoever leaves the newer answer as it is lets go of the other one', async ({ page }) => {
   for (const how of ['Leave it as it is', YES] as const) {
