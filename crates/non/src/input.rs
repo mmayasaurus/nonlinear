@@ -203,7 +203,7 @@ fn read(from: impl Read) -> Result<String, String> {
         format!(
             "There is more than {} on {place}, so nothing was done. Put a long text in a file, \
              and attach that: non attach ABC-12 PATH",
-            nonlinear_wire::size(MAX_CALL as u64)
+            nonlinear_wire::size_down(MAX_CALL as u64)
         )
     })?;
     as_text(all, place)

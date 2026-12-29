@@ -565,7 +565,7 @@ fn copy_and_hash(
             return Err(CoreError::Invalid(format!(
                 "That file is too big, so nothing was saved. A file can be {} at most. \
                  Make it smaller, or attach only the part that matters.",
-                nonlinear_wire::size(limit)
+                nonlinear_wire::size_down(limit)
             )));
         }
         hash.update(&piece[..read]);

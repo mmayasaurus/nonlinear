@@ -369,11 +369,12 @@ fn the_owner_can_ask_from_the_command_line() {
     );
 
     // The terminal shows the escape, but whoever reads the JSON gets the exact name.
-    let kind = "a\u{200b}b";
+    let kind = "a\u{200b}b\u{1}\u{fe0f} 1\u{fe0f}\u{20e3}";
     let bad = place.owner(&json!({"add_status": {"team": "TST", "name": "new", "kind": kind}}));
     let reply: Value = serde_json::from_slice(&bad.stdout).unwrap();
     assert!(reply["message"].as_str().unwrap().contains(kind));
-    assert!(text(&bad.stdout).contains(r"a\u200bb"));
+    assert!(text(&bad.stdout).contains(r"a\u200bb\u0001\ufe0f"));
+    assert!(text(&bad.stdout).contains("1\u{fe0f}\u{20e3}"));
 
     // It sends the owner's calls and nothing else.
     for call in [

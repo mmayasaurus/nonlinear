@@ -40,7 +40,7 @@ fn entries(dir: &Path) -> usize {
 fn a_file_over_the_limit_is_refused_and_leaves_nothing_behind() {
     let dir = TempDir::new().unwrap();
     let mut endless = Endless(0);
-    let message = save(dir.path(), &mut endless, 1500, &Mutex::default(), |_, _| {
+    let message = save(dir.path(), &mut endless, 1599, &Mutex::default(), |_, _| {
         Ok(())
     })
     .unwrap_err()
@@ -48,7 +48,7 @@ fn a_file_over_the_limit_is_refused_and_leaves_nothing_behind() {
     assert!(message.contains("too big"), "{message}");
     assert!(message.contains("1.5 KB"), "{message}");
     // It stops at the first byte over.
-    assert_eq!(endless.0, 1501);
+    assert_eq!(endless.0, 1600);
     let files = dir.path().join("files");
     assert_eq!(entries(&files.join("tmp")), 0);
     assert_eq!(entries(&files), 1, "only the folder for unfinished copies");

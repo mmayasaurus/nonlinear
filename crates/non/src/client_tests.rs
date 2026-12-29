@@ -704,7 +704,7 @@ fn an_answer_over_the_limit_names_the_size_that_fits() {
     let Err(ClientError::Unclear { why, .. }) = super::reply(Err(error), SHORT) else {
         panic!("the limit should be explained");
     };
-    assert!(why.contains("longer than 1.1 GB"), "{why}");
+    assert!(why.contains("longer than 1 GB"), "{why}");
 }
 
 #[test]

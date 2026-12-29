@@ -39,6 +39,24 @@ fn sizes_are_rounded_up_as_the_mac_counts() {
     about(u64::MAX);
 }
 
+#[test]
+fn a_shortfall_never_reads_as_enough_room() {
+    for (needed, wants, has) in [
+        (200_000_000, "200 MB", "199.9 MB"),
+        (1_000_000_000, "1 GB", "999.9 MB"),
+        (2_000_000_000, "2 GB", "1.9 GB"),
+    ] {
+        let room = super::NoRoom {
+            needed,
+            free: needed - 1,
+            disk: super::OF_THE_DATA,
+        };
+        let why = room.refusal().to_string();
+        assert!(why.contains(&format!("needs about {wants}")), "{why}");
+        assert!(why.contains(&format!("there is only {has}.")), "{why}");
+    }
+}
+
 /// The new database is there twice on the way: among the temporary files, and in the log.
 #[test]
 fn one_disk_needs_room_for_both_of_them() {

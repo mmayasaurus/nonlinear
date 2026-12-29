@@ -6,6 +6,9 @@
 use std::borrow::Cow;
 use std::io::{self, Write};
 
+use serde::Serialize;
+use serde_json::ser::{Formatter, Serializer};
+
 use crate::{as_seen, hidden_in, is_hidden, is_invisible};
 
 fn marked(text: &str) -> impl Iterator<Item = (char, bool)> {
@@ -94,24 +97,40 @@ pub fn text_shown(text: &str) -> String {
     lines.join("\n")
 }
 
-/// Write a fragment of compact JSON for a terminal or header. The extra escapes
-/// must give back exactly the same text when the JSON is read.
-pub fn write_escaped<W: Write + ?Sized>(
-    to: &mut W,
-    text: &str,
-    marks: fn(&str) -> Vec<(char, bool)>,
-) -> io::Result<()> {
-    if is_plain(text) {
-        return to.write_all(text.as_bytes());
-    }
-    for (c, escape) in marks(text) {
-        if escape {
-            for unit in c.encode_utf16(&mut [0; 2]) {
-                write!(to, "\\u{unit:04x}")?;
-            }
-        } else {
-            to.write_all(c.encode_utf8(&mut [0; 4]).as_bytes())?;
+/// Says of each character of a text whether it has to be escaped.
+type Marks = fn(&str) -> Vec<(char, bool)>;
+
+/// Write compact JSON for a terminal or header. Check the text before escaping it,
+/// so a digit in an escape can't make the next character look like part of a keycap.
+pub fn write_json(
+    value: &impl Serialize,
+    to: &mut impl Write,
+    marks: Marks,
+) -> serde_json::Result<()> {
+    value.serialize(&mut Serializer::with_formatter(to, Escaped(marks)))
+}
+
+/// Writes JSON in one line, with escapes for what `Marks` says besides those that
+/// JSON needs.
+struct Escaped(Marks);
+
+impl Formatter for Escaped {
+    fn write_string_fragment<W>(&mut self, to: &mut W, text: &str) -> io::Result<()>
+    where
+        W: ?Sized + Write,
+    {
+        if is_plain(text) {
+            return to.write_all(text.as_bytes());
         }
+        for (c, escape) in (self.0)(text) {
+            if escape {
+                for unit in c.encode_utf16(&mut [0; 2]) {
+                    write!(to, "\\u{unit:04x}")?;
+                }
+            } else {
+                to.write_all(c.encode_utf8(&mut [0; 4]).as_bytes())?;
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }

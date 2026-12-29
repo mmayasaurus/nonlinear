@@ -46,7 +46,7 @@ impl NoRoom {
              is only {}. So it didn't begin.",
             about(self.needed),
             self.disk,
-            nonlinear_wire::size(self.free)
+            nonlinear_wire::size_down(self.free)
         ))
     }
 }

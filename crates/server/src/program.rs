@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::{CoreError, Home, Limits, Ms, Store, SystemClock};
-use nonlinear_wire::{CopyKind, hides_in, write_escaped};
+use nonlinear_wire::{CopyKind, hides_in, write_json};
 use tokio::runtime::Runtime;
 
 use crate::desk::{Answers, StandIn};
@@ -122,10 +122,8 @@ fn start(for_tests: bool) -> Result<(), CoreError> {
 async fn serve_a_browser(store: Arc<Store>, port: u16) -> Result<(), CoreError> {
     let folder = env::var_os("NONLINEAR_PICKS").filter(|folder| !folder.is_empty());
     let desk = StandIn::heard_by(|asked| {
-        if let Ok(asked) = serde_json::to_string(asked) {
-            // If nobody reads it, nobody misses it.
-            let _ = say(&asked);
-        }
+        // If nobody reads it, nobody misses it.
+        let _ = say_json(asked);
     });
     let homes = [env::var_os("HOME").map(PathBuf::from), home_by_account()];
     let places = pretended(env::var_os(PRETENDS), &homes)?;
@@ -144,7 +142,7 @@ async fn serve_a_browser(store: Arc<Store>, port: u16) -> Result<(), CoreError> 
         ))
     };
     let port = listener.local_addr().map_err(failed)?.port();
-    say(&format!("http://127.0.0.1:{port}/#key={}", window.key)).map_err(failed)?;
+    say(format!("http://127.0.0.1:{port}/#key={}", window.key)).map_err(failed)?;
     // Something that stands in for GitHub's program, by its whole path. Without it nobody is
     // asked: the real one has somebody's sign-in.
     let gh = env::var_os("NONLINEAR_GH").filter(|gh| !gh.is_empty());
@@ -198,10 +196,16 @@ fn pretended(
     Ok(Some(places))
 }
 
-/// Prints the local address or a line of JSON, with the same escapes as `non`.
-pub(crate) fn say(line: &str) -> io::Result<()> {
+/// Finish the line before printing it, in case a path can't be written as JSON.
+pub(crate) fn say_json(value: &impl serde::Serialize) -> io::Result<()> {
+    let mut line = Vec::new();
+    write_json(value, &mut line, hides_in)?;
+    say(line)
+}
+
+pub(crate) fn say(line: impl AsRef<[u8]>) -> io::Result<()> {
     let mut out = io::stdout().lock();
-    write_escaped(&mut out, line, hides_in)?;
+    out.write_all(line.as_ref())?;
     writeln!(out)?;
     out.flush()
 }

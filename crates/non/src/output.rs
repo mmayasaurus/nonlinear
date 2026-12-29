@@ -7,9 +7,8 @@ use std::io::{self, BufWriter, ErrorKind, Write};
 use std::os::fd::AsFd;
 
 use nix::unistd::dup2_stdout;
-use nonlinear_wire::{hides_in, line_shown, text_shown, write_escaped};
+use nonlinear_wire::{hides_in, line_shown, text_shown, write_json};
 use serde::Serialize;
-use serde_json::ser::{Formatter, Serializer};
 use serde_json::{Error, Value};
 
 /// Where something is printed.
@@ -70,7 +69,7 @@ fn write(to: impl Write, what: What) -> io::Result<()> {
             }
         }
         What::Json(value) => {
-            json(value, &mut to, hides_in)?;
+            write_json(value, &mut to, hides_in)?;
             to.write_all(b"\n")?;
         }
     }
@@ -86,31 +85,11 @@ pub(crate) fn as_text(text: &str) -> String {
 /// A value as JSON in plain ASCII, for a header.
 pub(crate) fn ascii(value: &impl Serialize) -> Result<String, Error> {
     let mut written = Vec::new();
-    json(value, &mut written, |text| {
+    write_json(value, &mut written, |text| {
         text.chars().map(|c| (c, !matches!(c, ' '..='~'))).collect()
     })?;
     // Nothing else is in it.
     Ok(String::from_utf8_lossy(&written).into_owned())
-}
-
-/// Says of each character of a text whether it has to be escaped.
-type Marks = fn(&str) -> Vec<(char, bool)>;
-
-fn json(value: &impl Serialize, to: &mut impl Write, marks: Marks) -> Result<(), Error> {
-    value.serialize(&mut Serializer::with_formatter(to, Escaped(marks)))
-}
-
-/// Writes JSON in one line, with escapes for what `Marks` says besides those that
-/// JSON needs.
-struct Escaped(Marks);
-
-impl Formatter for Escaped {
-    fn write_string_fragment<W>(&mut self, to: &mut W, text: &str) -> io::Result<()>
-    where
-        W: ?Sized + Write,
-    {
-        write_escaped(to, text, self.0)
-    }
 }
 
 #[cfg(test)]

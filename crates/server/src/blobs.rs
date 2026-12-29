@@ -118,7 +118,7 @@ fn too_large(max: u64) -> Refusal {
     Refusal::too_large(format!(
         "That file is too big, so nothing was saved. A file can be {} at most. Make it \
          smaller, or attach only the part that matters.",
-        nonlinear_wire::size(max)
+        nonlinear_wire::size_down(max)
     ))
 }
 

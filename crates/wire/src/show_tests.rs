@@ -813,6 +813,14 @@ fn a_size_is_short() {
 }
 
 #[test]
+fn a_limit_never_rounds_up() {
+    assert_eq!(super::size_down(1), "1 byte");
+    assert_eq!(super::size_down(999_999), "999.9 KB");
+    assert_eq!(super::size_down(1_000_000), "1 MB");
+    assert_eq!(super::size_down(crate::MAX_FILE), "524.2 MB");
+}
+
+#[test]
 fn a_pull_request_is_shown_with_its_words_as_text_from_outside() {
     let pull = |state: &str, from_outside: bool| {
         json!({

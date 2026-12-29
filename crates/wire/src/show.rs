@@ -50,11 +50,23 @@ pub fn counted(count: usize, what: &str) -> String {
 
 /// A size as the Finder counts it, to one decimal at most.
 pub fn size(bytes: u64) -> String {
+    in_units(bytes, false)
+}
+
+/// Free space and limits must never promise more bytes than fit.
+pub fn size_down(bytes: u64) -> String {
+    in_units(bytes, true)
+}
+
+fn in_units(bytes: u64, round_down: bool) -> String {
     if bytes < 1000 {
         return counted(usize::try_from(bytes).unwrap_or(usize::MAX), "byte");
     }
     // Even the largest number of bytes fits when multiplied by ten here.
-    let tenths = |unit: u128| (u128::from(bytes) * 10 + unit / 2) / unit;
+    let tenths = |unit: u128| {
+        let extra = if round_down { 0 } else { unit / 2 };
+        (u128::from(bytes) * 10 + extra) / unit
+    };
     let mut unit = 1000;
     let mut name = "KB";
     for larger in ["MB", "GB", "TB"] {

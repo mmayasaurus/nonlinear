@@ -498,13 +498,13 @@ fn too_many_files_at_once_leave_room_for_calls() {
 #[test]
 fn too_much_is_refused_in_words_that_arrive() {
     let s = running(|settings| {
-        settings.max_file = 2_500_000;
-        settings.max_call = 1_000_000;
+        settings.max_file = 2_599_999;
+        settings.max_call = 1_099_999;
     });
     // To the last byte that fits.
-    assert_eq!(s.save(&some_bytes(2_500_000)).status, 200);
+    assert_eq!(s.save(&some_bytes(2_599_999)).status, 200);
     let (before, _) = s.kept();
-    let bytes = some_bytes(2_500_001);
+    let bytes = some_bytes(2_600_000);
     let refused = s.save(&bytes);
     assert_eq!(refused.status, 413);
     assert!(refused.message().contains("A file can be 2.5 MB at most."));
@@ -519,7 +519,7 @@ fn too_much_is_refused_in_words_that_arrive() {
     let long = json!({ "comment": { "id": "TST-1", "body": "x".repeat(8_000_000) } });
     let refused = s.call(&long);
     assert_eq!(refused.status, 413);
-    assert!(refused.message().contains("too long"));
+    assert!(refused.message().contains("A call can be 1 MB at most."));
 }
 
 #[test]

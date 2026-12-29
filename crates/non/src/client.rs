@@ -793,7 +793,7 @@ fn reply(
                 why: format!(
                     "The answer is longer than {}, and that is more than `non` reads. Ask for \
                      less, for example with a smaller --limit.",
-                    nonlinear_wire::size(LONGEST)
+                    nonlinear_wire::size_down(LONGEST)
                 ),
             });
         }
