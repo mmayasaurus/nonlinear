@@ -1716,6 +1716,25 @@ test('the answer to a move that was sent a second time names nothing by itself: 
   expect(server.drafts.has('draft.OTH-1.comment')).toBe(false)
 })
 
+test('the window knows whether it works with other data than before', async () => {
+  const server = one()
+  const store = await open(server)
+  const before = store.whichData()
+  const goes = async () => {
+    server.goAway()
+    await until('the window to notice', () => store.standing().is === 'away')
+  }
+  await goes()
+  // Started again with the same data.
+  server.comeBack('two')
+  await until('the same data', () => store.standing().is === 'here')
+  expect(store.whichData()).toBe(before)
+  await goes()
+  server.comeBack('three', { rows: [row('TST-1', { title: 'Of the backup' })], at: 40 })
+  await until('the other data', () => store.standing().is === 'here')
+  expect(store.whichData()).not.toBe(before)
+})
+
 test('an answer from before Nonlinear came back with other data names nothing there', async () => {
   const server = one()
   const store = await open(server)
@@ -3561,6 +3580,78 @@ test('a broken page waits up to a minute and starts short after an answer', asyn
   server.changePart('asks', {})
   await vi.advanceTimersByTimeAsync(0)
   await fails(1000)
+})
+
+test('the faults of the old data make nobody wait longer for the data of a backup', async () => {
+  const server = one()
+  const store = await open(server, { first: 1000, longest: 2000, silence: 300_000 })
+  const before = store.whichData()
+  server.byHand.add('ask_list')
+  vi.useFakeTimers()
+  store.watch('ask_list', { parts: ['asks'] })
+  for (const pause of [1000, 2000, 4000]) {
+    held(server).refuse(500, 'Try again.')
+    await vi.advanceTimersByTimeAsync(pause)
+  }
+  held(server).refuse(500, 'Try again.')
+  await vi.advanceTimersByTimeAsync(0)
+  server.goAway()
+  await vi.advanceTimersByTimeAsync(0)
+  server.comeBack('backup', { rows: [row('TST-1')], at: 1 })
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(store.whichData()).not.toBe(before)
+  held(server).refuse(500, 'Try again.')
+  await vi.advanceTimersByTimeAsync(999)
+  expect(server.held).toHaveLength(0)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(held(server).name).toBe('ask_list')
+})
+
+test('a fault after going back to a backup leaves no answer from before, even during the first read', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: { history: { issue: null, by: 'everyone', before: null, limit: 101 } } } as const
+  store.watch(op, { anyIssue: true })
+  await until('the history', () => store.answered(op).answer !== undefined)
+  expect(store.answered(op).answer).toMatchObject([{ event: 1 }])
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  server.byHand.add('history')
+  server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+  await until('the history of the other data', () => server.held.length > 0)
+  const loading = store.answered(op)
+  held(server).refuse(500, 'Try again.')
+  await until('the fault', () => store.answered(op).problem !== undefined)
+  expect(store.answered(op)).toEqual({ answer: undefined, problem: 'Try again.', isGone: false })
+  expect(store.said(op)).toEqual(store.answered(op))
+  expect(loading).toEqual({ answer: undefined, problem: undefined, isGone: false })
+  await until('asked again', () => server.held.length > 0)
+  held(server).answer()
+  await until('the new history', () => store.answered(op).at === 40)
+  expect(store.answered(op).answer).toMatchObject([{ event: 40 }])
+})
+
+test('an old answer arriving just as the data changes is forgotten too', async () => {
+  const server = one()
+  const store = await open(server)
+  const data = store.whichData()
+  server.byHand.add('trash')
+  const op = { window: 'trash' } as const
+  store.watch(op, { parts: ['trash'] })
+  const old = held(server)
+  server.held = []
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const end = store.subscribe(() => {
+    if (store.whichData() === data) return
+    end()
+    old.answer({ items: [{ id: 'TST-1' }] })
+  })
+  server.comeBack('two', { rows: [], at: 40 })
+  await until('the trash of the other data', () => server.held.length > 0)
+  held(server).refuse(500, 'Try again.')
+  await until('the fault', () => store.answered(op).problem !== undefined)
+  expect(store.answered(op).answer).toBeUndefined()
 })
 
 test('a fault leaves the last answer in place and tries again', async () => {
@@ -5539,14 +5630,14 @@ test('only a question from the server keeps its mark beside the refusal, even af
 test('a question can stay through a restart with the same data but not a return to a backup', async () => {
   const server = one()
   const store = await open(server)
-  const data = store.data()
+  const data = store.whichData()
   server.goAway()
   await until('away', () => store.standing().is === 'away')
   server.comeBack('again')
   await until('back', () => store.standing().is === 'here')
-  expect(store.data()).toBe(data)
+  expect(store.whichData()).toBe(data)
   await loadBackup(server, store)
-  expect(store.data()).not.toBe(data)
+  expect(store.whichData()).not.toBe(data)
 })
 
 test.each(['first', 'second'])('an unanswered %s question about drafts stays with the data it was for', async (shown) => {
