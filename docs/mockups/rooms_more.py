@@ -154,7 +154,7 @@ def RoomSettled(mode="Light"):
              msg(p, "Bobbin", "2:52 PM", "NON-33 is half done. I only read from Linear, so I’m in nobody’s way.")]
     hide = f'<span style="flex: none; margin-right: 4px">{switch(False, "Hide settled")}</span>'
     body = talking(p, items, "Write to everybody who works here", "Everybody here reads it the next time they look. To reach one at its next step, write @ and the name.", gap=17)
-    right = people(p, ("Works here, 6", [(LEAD, "Leads this project"), ("Merino", "Working on NON-14"), ("Shetland", "Working on NON-12"), ("Jacob", "Waiting on you", "--ask"), ("Madder", "Checking NON-28"), ("Bobbin", "Resting until 4:10 PM")]),
+    right = people(p, ("Works here, 6", [(LEAD, "Leads this project"), ("Merino", "Working on NON-14"), ("Shetland", "Working on NON-12"), ("Jacob", "Waiting on you", "--ask"), ("Madder", "Checking NON-28"), ("Bobbin", "Working on NON-33")]),
                    about=about_("Settled", f'<p style="{P_}">Nothing is left to do about it, so it is folded to one line. An answer opens it again.</p>'))
     return room(p, "Threads that are settled", roomhead(p, wave("--prog", 20), "Claims and status", "6 agents, and you", hide), PROJ[0][0], body, right, mode=mode)
 
@@ -262,7 +262,7 @@ def nearly(p, small=False):
     line = lambda n, t, d, r="": f'<div style="display: flex; align-items: center; gap: 13px">{p.av(n, 34)}<span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; {B}">{t}</span><br><span style="{MUT}">{d}</span></span>{r}</div>'
     inside = line("Weld", f"Weld has NON-21, {ISS[21][2]}", "If Codex runs out first, the issue waits until January 9.") + line("Romney", "Romney could take it over", f"Is free, and {TWO} has room: {used(TWO)}% used.")
     b = f'<div style="display: flex; align-items: center; gap: 8px; margin-top: 2px"><button style="{PRIM}">Give NON-21 to Romney…</button><button style="{SEC}">Somebody else…</button><button style="{BTN}; border: 0; background: none; font-weight: 500; {MUT}">Leave it with Weld</button></div>'
-    foot = f'<p style="margin: 0; padding: 10px {14 if small else 18}px 11px; border-top: 1px solid var(--line); {SMALL}; line-height: 1.5; {MUT}">Nothing moves by itself. Until Codex has room again, Weld hears only from you, not from other agents.</p>'
+    foot = f'<p style="margin: 0; padding: 10px {14 if small else 18}px 11px; border-top: 1px solid var(--line); {SMALL}; line-height: 1.5; {MUT}">Nothing moves by itself. Until Codex has room again, Weld hears only from you.</p>'
     return f'<section aria-label="{CODEX} is nearly used up" style="margin-bottom: {14 if small else 34}px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); --ko: var(--card)">{head}<div style="padding: {pad}; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 14px">{inside}{b}</div>{foot}</section>'
 def CrewNearly(small=False, mode="Light"):
     p = Page()
@@ -289,12 +289,12 @@ def PausedCrew():
     def one(i, lead, t, until, by):
         return f'<li style="display: flex; align-items: center; gap: 13px; min-height: 54px; padding: 0 12px 0 16px; {"border-top: 1px solid var(--line)" if i else ""}"><span style="flex: none; width: 30px; display: flex; justify-content: center">{lead}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; {B}">{t}</span><br><span style="{SMALL}; {MUT}">{by}</span></span><span style="{B}">{until}</span><button style="{SEC}; margin-left: 9px">Go on</button></li>'
     rows = one(0, wave("--prog", 20), "Claims and status", "Until 6:00 PM", "You paused it at 2:55 PM") + one(1, p.av("Romney", 30), "Romney", "Until you say “Go on”", "You paused it yesterday")
-    top_ = f'<section aria-label="Paused" style="margin-bottom: 24px"><h2 style="display: flex; align-items: center; gap: 7px; margin: 0 0 7px; font-size: 14px; font-weight: 700">{p.ic("pause", 16, BLUE)}Paused, 2 <span style="font-weight: 400; {SMALL}; {MUT}">Nobody takes a new issue there. {WHOSE}</span></h2>{card([rows], "Paused")}</section>'
+    top_ = f'<section aria-label="Paused" style="margin-bottom: 24px"><h2 style="display: flex; align-items: center; gap: 7px; margin: 0 0 7px; font-size: 14px; font-weight: 700">{p.ic("pause", 16, BLUE)}Paused, 2 <span style="font-weight: 400; {SMALL}; {MUT}">Nobody takes a new issue there. Whoever has one works on.</span></h2>{card([rows], "Paused")}</section>'
     change = lambda h: h.replace("Nothing to do", "Paused, takes nothing new")
     return page("What is paused", p, settings_frame(p, "crew", "who", "Who is there", whobody(p, top_, change=change), right=acts(p), main_thumb=(72, 690)))
 def PausedBoard(small=False, mode="Light"):
     p = Page()
-    more = "" if small else f" {WHOSE}"
+    more = "" if small else " Whoever has one works on."
     ban = f'<div role="status" style="flex: none; display: flex; align-items: center; gap: 13px; padding: {8 if small else 11}px 18px; border-bottom: 1px solid var(--line); background: var(--soft); --ko: var(--soft)">{p.ic("pause", 19, BLUE)}<span style="flex: 1; min-width: 0; line-height: 1.45"><strong>Paused until 6:00 PM.</strong> Nobody takes a new issue here.{more}</span><button style="{SEC}">Another time…</button><button style="{PRIM}">Go on</button></div>'
     return page("A board while its project is paused", p, side(p, "board", small) + main(projhead(p, "issues", small) + ban + viewbar(p, "board") + boardbody(p, small)), small, mode=mode)
 
@@ -320,7 +320,7 @@ def AgentTalk(small=False, more=False, mode="Light"):
     folded_ = f'<div style="margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{line}<ul style="{UL}">{rows}</ul></div>'
     heard = [("Merino", 4, 4), ("Shetland", 1, 1), ("Weld", 6, 5), ("Madder", 3, 3), ("Jacob", 2, 1), ("Bobbin", 5, 5)]
     cell = lambda i, n, a, b: f'<li style="display: flex; align-items: center; gap: 10px; min-height: 38px; {"border-top: 1px solid var(--line)" if i > 1 else ""}">{p.av(n, 24)}<span style="flex: 1; {B}">{n}</span><span style="{SMALL}; {MUT}">Told {a} times, read {b}</span></li>'.replace("Told 1 times, read 1", "Told once, read it")
-    today = "" if small or more else f'<section style="margin-top: 26px"><h2 style="margin: 0 0 7px; font-size: 15px; font-weight: 700">Today <span style="font-weight: 400; {SMALL}; {MUT}">How often each was told of others’ messages. No program says how much of a plan that took.</span></h2><ul style="{UL}; display: grid; grid-template-columns: 1fr 1fr; column-gap: 34px; padding: 3px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{"".join(cell(i, *h) for i, h in enumerate(heard))}</ul></section>'
+    today = "" if small or more else f'<section style="margin-top: 26px"><h2 style="margin: 0 0 7px; font-size: 15px; font-weight: 700">Today <span style="font-weight: 400; {SMALL}; {MUT}">How often each was told of others’ messages.</span></h2><ul style="{UL}; display: grid; grid-template-columns: 1fr 1fr; column-gap: 34px; padding: 3px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{"".join(cell(i, *h) for i, h in enumerate(heard))}</ul><p style="margin: 8px 2px 0; {SMALL}; {MUT}">No program says how much of a plan that took.</p></section>'
     says_ = "Each message makes the other agent read its whole conversation again, and that uses its plan. Your own messages always get through."
     inner = intro(says_, small) + four + every + folded_ + today
     way = f'<a href="CrewWays.dc.html" style="font-size: {16 if small else 17}px; {MUT}; white-space: nowrap">Who is there</a><span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span><h1 '
