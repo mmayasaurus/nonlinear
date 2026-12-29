@@ -1210,6 +1210,8 @@ for (const show of everything) {
       await page.setViewportSize(size)
       await open(page, show, { font })
       if (show === 'issue') await expect.poll(() => page.locator('.issue-page').evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0)
+      // It measures its room first, which comes a picture later on a busy computer.
+      if (show === 'board') await expect(page.locator('.issue-board')).toHaveAttribute(size === SMALL ? 'data-least' : 'data-narrow')
       // The page of an issue has tests of its own.
       if (show === 'issue') await page.evaluate(() => { document.querySelector<HTMLElement>('.lead-page')?.style.setProperty('display', 'none') })
       await expectNothingCutOff(page)
