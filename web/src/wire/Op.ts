@@ -21,7 +21,7 @@ export type Op = "whoami" | { "left_out": { name: string, } } | { "sign_on": { h
 /**
  * The IDs of the issues that it waits for.
  */
-blocked_by?: Array<string>, } } | { "edit": Array<Edit> } | { "edit_issue": { id: string, outside?: boolean, changes: Array<Change>, 
+blocked_by?: Array<string>, } } | { "create_many": { issues: Array<NewIssue>, under: Array<number | null>, anyway: boolean, } } | { "edit": Array<Edit> } | { "edit_issue": { id: string, outside?: boolean, changes: Array<Change>, 
 /**
  * The IDs of issues that block it from now on.
  */

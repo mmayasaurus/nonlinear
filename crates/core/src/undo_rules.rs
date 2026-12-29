@@ -59,6 +59,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("join_labels", Ok(())),
     // Only by the owner who has just filed it, see `why_not_in_history`.
     ("create_issue", Ok(())),
+    ("create_many", Ok(())),
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
     ("move_crew", Ok(())),
@@ -376,7 +377,8 @@ impl Verdict {
             let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
             issues.extend(issue);
             if kind == "issue.create" {
-                filed = true;
+                // A list answers only with IDs. Its one Undo lives in the history.
+                filed = op.as_deref() != Some("create_many");
                 // What somebody else filed isn't the owner's to take back like this.
                 if !row.get::<_, bool>(7)? {
                     refused = refused.or(Some(NEW));

@@ -344,7 +344,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "TEXT")]
         meanwhile: Option<String>,
     },
-    /// File a new issue. One that seems to be there already is refused
+    /// File by title or from a list
     #[command(
         after_help = IN_QUOTES.to_owned()
             + "Example:\n  non create \"The microphone stays on after a call\" \
@@ -354,10 +354,15 @@ pub(crate) enum Command {
         /// The text is by somebody outside the crew
         #[arg(long)]
         outside: bool,
-        /// What it is about, in one line
-        #[arg(value_name = "TITLE", required = true)]
+        /// One line
+        #[arg(value_name = "TITLE", required_unless_present = "from")]
         title: Vec<String>,
-        /// Its team, by the letters that its IDs begin with
+        /// One issue per line. Indent bullets for parts. Ticked lines are skipped.
+        ///
+        /// Use - to read standard input
+        #[arg(long, value_name = "TEXT", conflicts_with_all = ["title", "desc", "description_file", "blocked_by"])]
+        from: Option<String>,
+        /// Team prefix
         #[arg(long, value_name = "TEAM")]
         team: Option<String>,
         /// The description
@@ -369,10 +374,10 @@ pub(crate) enum Command {
         /// Such as bug, feature, chore or docs
         #[arg(long = "type", value_name = "TYPE")]
         kind: Option<String>,
-        /// The part of the product it is about
+        /// Product area
         #[arg(long, value_name = "AREA")]
         area: Option<String>,
-        /// The platform. It becomes the label "Platform › PLATFORM"
+        /// Adds "Platform › PLATFORM"
         #[arg(long, value_name = "PLATFORM")]
         platform: Option<String>,
         /// 1 is urgent, 2 high, 3 medium and 4 low
@@ -381,22 +386,22 @@ pub(crate) enum Command {
         /// A label. Repeat it for each
         #[arg(long = "label", value_name = "LABEL")]
         labels: Vec<String>,
-        /// The issue it is a part of
+        /// Parent issue ID
         #[arg(long, value_name = "ID")]
         parent: Option<String>,
-        /// The number of its project
+        /// Project number
         #[arg(long, value_name = "NUMBER", value_parser = project)]
         project: Option<i64>,
-        /// An issue that has to be finished first. Repeat it for each
+        /// Issue to finish first. Repeat it for each
         #[arg(long = "blocked-by", value_name = "ID")]
         blocked_by: Vec<String>,
-        /// What has to be so for it to be done. Repeat it for each line
+        /// What counts as done. Repeat it for each line
         #[arg(long = "done-means", value_name = "TEXT")]
         done_means: Vec<String>,
         /// A file or folder it will change. Repeat it for each
         #[arg(long = "touches", value_name = "PATH")]
         touches: Vec<String>,
-        /// Also if there seems to be one like it
+        /// Allow likely duplicates
         #[arg(long)]
         anyway: bool,
     },

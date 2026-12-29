@@ -228,3 +228,26 @@ fn what_doesnt_fit_is_said_in_words() {
         assert!(!why.contains("Usage"), "{why}");
     }
 }
+
+#[test]
+fn create_takes_either_a_title_or_a_list() {
+    let create = tool("create");
+    assert_eq!(create.takes()["properties"]["from"]["type"], "string");
+    assert!(create.takes().get("required").is_none());
+    assert_eq!(
+        create.takes()["oneOf"],
+        json!([{"required":["title"]},{"required":["from"]}])
+    );
+    for args in [
+        json!({}),
+        json!({"title":"One","from":"Two"}),
+        json!({"from":"One","desc":"Lost"}),
+    ] {
+        assert!(create.typed(given(args), None).is_err());
+    }
+    assert!(
+        create
+            .typed(given(json!({"from":"- One\n- Two"})), None)
+            .is_ok()
+    );
+}

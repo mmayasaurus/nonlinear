@@ -531,3 +531,35 @@ fn it_is_never_said_who_somebody_is_by_a_file_further_up() {
     let empty = above.ancestors().nth(2).unwrap().join(".fleet-agent");
     assert_eq!(fs::read_to_string(empty).unwrap(), "");
 }
+
+#[test]
+fn create_from_a_pipe_names_parts_and_refuses_the_whole_list_on_a_duplicate() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let parent = team.issue("Whole");
+    team.issue("Already filed");
+    let words = ["create", "--from", "-", "--outside", "--parent", &parent];
+    let list = b"- First\n  - [x] Skip\n    - Part\n- Already filed";
+    let refusal = a.non_with(&words, Some(list));
+    assert_eq!(refusal.code, Some(2), "{refusal:?}");
+    assert!(refusal.err.contains("TST-2") && refusal.err.contains("--anyway"));
+    let made = a.non_with(&[&words[..], &["--anyway"]].concat(), Some(list));
+    assert_eq!(made.code, Some(0), "{made:?}");
+    assert!(
+        made.out.contains("TST-3")
+            && made.out.contains("> First")
+            && made.out.contains("\n  TST-4")
+            && made.out.contains("> Part")
+            && made.out.contains("TST-5")
+            && !made.out.contains("Skip"),
+        "{made:?}"
+    );
+    assert!(made.out.contains("Written by someone outside"));
+    assert_eq!(a.ok(&["view", "TST-3"])["parent"], parent);
+    let child = a.ok(&["view", "TST-4"]);
+    assert_eq!(child["parent"], "TST-3");
+    assert_eq!(child["outside"], true);
+    for empty in [" ", "- [x] Done"] {
+        assert_eq!(a.non_with(&words, Some(empty.as_bytes())).code, Some(1));
+    }
+}

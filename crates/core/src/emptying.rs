@@ -1305,7 +1305,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
 fn blank_the_replies(conn: &Connection) -> Result<(), CoreError> {
     conn.execute(
         "UPDATE requests SET reply = ?1 WHERE reply <> ?1 AND json_type(reply) IN ('object', 'array')
-             AND op <> 'create_issue'
+             AND op NOT IN ('create_issue', 'create_many')
              AND EXISTS(SELECT 1 FROM json_tree(reply) WHERE type = 'text')",
         [GONE],
     )?;

@@ -629,7 +629,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (
             Op::Create {
-                issue,
+                issue: issue.clone(),
                 anyway: true,
                 blocked_by: Vec::new(),
             },
@@ -741,6 +741,14 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
+        (
+            Op::CreateMany {
+                issues: vec![issue],
+                under: vec![None],
+                anyway: true,
+            },
+            false,
+        ),
     ]
 }
 
@@ -788,6 +796,7 @@ fn agent_place(op: &Op) -> usize {
         Op::Projects => 37,
         Op::LeftOut { .. } => 38,
         Op::NameInFolder { .. } => 39,
+        Op::CreateMany { .. } => 40,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -3178,6 +3187,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ShowFromBefore { .. }
         | WindowOp::BeforeGoingBack { .. }
         | WindowOp::Alike { .. }
+        | WindowOp::ReadList { .. }
         | WindowOp::TimeSpent { .. }
         | WindowOp::AsText { .. }
         | WindowOp::Brain { .. }

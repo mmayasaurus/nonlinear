@@ -1,7 +1,7 @@
 //! Whether a new issue looks like one that is filed already, going by the
 //! titles.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nonlinear_wire::name_key;
 use rusqlite::{Connection, params};
@@ -51,7 +51,54 @@ pub(crate) fn refuse_copy(
     if likely.is_empty() {
         return Ok(());
     }
-    Err(refusal(&likely))
+    Err(refusal(&likely, &[]))
+}
+
+/// Name existing issues together. For a repeat within the list only the line
+/// numbers are real. No issue number has been assigned yet.
+pub(crate) fn check_list(
+    tx: &crate::Tx,
+    titles: &[(i64, &str, Option<i64>)],
+    under: &[Option<usize>],
+) -> Result<(), CoreError> {
+    let mut existing = BTreeMap::new();
+    let mut earlier: BTreeMap<_, Vec<usize>> = BTreeMap::new();
+    let mut seen = Vec::new();
+    let mut repeats = Vec::new();
+    for (i, &(team, title, parent)) in titles.iter().enumerate() {
+        for issue in likely(tx.conn, tx.now, team, title, parent)? {
+            existing.insert(issue.row, issue);
+        }
+        let mine: BTreeSet<_> = telling(&words(title))
+            .iter()
+            .map(|word| name_key(word))
+            .collect();
+        // Only compare lines with a word in common, as the search does.
+        let mut compared = BTreeSet::new();
+        for key in &mine {
+            let others = earlier.entry((team, key.clone())).or_default();
+            for &j in others.iter() {
+                if Some(j) != under[i]
+                    && compared.insert(j)
+                    && shared_words(&mine, &seen[j]).is_some()
+                {
+                    repeats.push((j + 1, i + 1));
+                    break;
+                }
+            }
+            others.push(i);
+        }
+        seen.push(mine);
+    }
+    if existing.is_empty() && repeats.is_empty() {
+        return Ok(());
+    }
+    repeats.sort_unstable();
+    repeats.dedup();
+    Err(refusal(
+        &existing.into_values().collect::<Vec<_>>(),
+        &repeats,
+    ))
 }
 
 /// The issues that `refuse_copy` would name for this title, by their numbers in the database
@@ -146,16 +193,20 @@ fn same_work(mine: &[String], theirs: &[String]) -> Option<(usize, usize)> {
     if !mine_telling.is_empty() && !theirs_telling.is_empty() {
         (mine, theirs) = (mine_telling, theirs_telling);
     }
+    shared_words(&mine, &theirs)
+}
+
+fn shared_words(mine: &BTreeSet<String>, theirs: &BTreeSet<String>) -> Option<(usize, usize)> {
     // Each with a number of its own, as in "task 9" and "task 10".
     let own_number = |one: &BTreeSet<String>, other: &BTreeSet<String>| {
         one.difference(other)
             .any(|word| word.chars().any(char::is_numeric))
     };
-    if own_number(&mine, &theirs) && own_number(&theirs, &mine) {
+    if own_number(mine, theirs) && own_number(theirs, mine) {
         return None;
     }
-    let shared = mine.intersection(&theirs).count();
-    let all = mine.union(&theirs).count();
+    let shared = mine.intersection(theirs).count();
+    let all = mine.union(theirs).count();
     // Six in ten will do when one title holds every word of the other. When each
     // has a word of its own, as in "for search" and "for briefs", it takes three
     // in four.
@@ -164,8 +215,8 @@ fn same_work(mine: &[String], theirs: &[String]) -> Option<(usize, usize)> {
     (all > 0 && shared * of >= all * needs).then_some((shared, all))
 }
 
-fn refusal(likely: &[Likely]) -> CoreError {
-    let named: Vec<String> = likely
+fn refusal(likely: &[Likely], repeats: &[(usize, usize)]) -> CoreError {
+    let mut named: Vec<String> = likely
         .iter()
         .map(|issue| {
             let title = quoted_from(&issue.title, issue.outside);
@@ -183,6 +234,15 @@ fn refusal(likely: &[Likely]) -> CoreError {
             })
         })
         .collect();
+    let mut detail = json!({ "issues": issues });
+    if !repeats.is_empty() {
+        detail["lines"] = json!(repeats);
+        named.extend(
+            repeats
+                .iter()
+                .map(|(a, b)| format!("Lines {a} and {b} look like the same work.")),
+        );
+    }
     CoreError::StandDown {
         code: StandDownCode::LikelyDuplicate,
         message: format!(
@@ -190,6 +250,6 @@ fn refusal(likely: &[Likely]) -> CoreError {
              If yours is different work, file it again and add anyway.",
             named.join("\n")
         ),
-        detail: json!({ "issues": issues }),
+        detail,
     }
 }

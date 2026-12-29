@@ -202,6 +202,12 @@ impl Tool {
         let mut takes = Map::new();
         takes.insert("type".into(), json!("object"));
         takes.insert("properties".into(), Value::Object(inputs));
+        if self.name == "create" {
+            takes.insert(
+                "oneOf".into(),
+                json!([{"required":["title"]},{"required":["from"]}]),
+            );
+        }
         if !needed.is_empty() {
             takes.insert("required".into(), json!(needed));
         }
