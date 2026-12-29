@@ -66,8 +66,10 @@ pub(crate) struct Follow {
     pub(crate) place: Place,
     /// Whether `non run` could sign on. If not, this does once it can.
     pub(crate) signed_on: bool,
-    /// The name is from the file of a folder, and the owner hasn't said yet that it counts there.
-    /// Until they have, there is no key and no data folder for it, and nobody is signed on.
+    /// The name is from the file of a folder, and the owner hadn't said yet that it counts there.
+    /// Until they have, there is no key and no data folder for it, and nobody is signed on. It
+    /// stays here until this has signed on, so that each try asks again: Nonlinear can go back to
+    /// a backup before that, and what the owner has said is that of the backup then.
     #[serde(default)]
     pub(crate) waits_for: Option<InFile>,
     /// How often it says that the program runs, in milliseconds.
@@ -167,6 +169,9 @@ impl Follow {
                 Err(ClientError::Refused(no)) => no.stand_down.is_some(),
                 Err(_) => false,
             };
+            if self.signed_on {
+                self.waits_for = None;
+            }
         }
         // The yes can have come since the last look, and the program's own hooks have signed on.
         self.may_sign_on();
@@ -185,7 +190,6 @@ impl Follow {
         };
         self.key = Some(key);
         self.folder = folder;
-        self.waits_for = None;
         true
     }
 

@@ -705,13 +705,21 @@ fn the_companion_uses_no_key_of_the_agent_before_the_yes() {
         Answer::ok(json!(if before < 3 { "asked" } else { "yes" }))
     });
     let (home, work) = (dir.path().join("home"), dir.path().join("work"));
-    let program = Running(Command::new("/bin/sleep").arg("600").spawn().unwrap());
-    let _companion = companion_of(&program.0, &home, &work, "agent-a", "run-1");
+    let mut program = Running(Command::new("/bin/sleep").arg("600").spawn().unwrap());
+    let mut companion = companion_of(&program.0, &home, &work, "agent-a", "run-1");
     until("it signs on", || fake.asked().len() > 4);
     let seen = calls(&fake);
     let question = ("name_in_folder".to_owned(), "Bearer read".to_owned());
     assert_eq!(seen[..4], vec![question; 4]);
     assert_eq!(seen[4], ("sign_on".into(), "Bearer key".into()));
+    // Once it is on shift there is nothing left to ask, also not at the end.
+    program.0.kill().unwrap();
+    program.0.wait().unwrap();
+    assert!(companion.0.wait().unwrap().success());
+    let calls = calls(&fake);
+    assert_eq!(calls.last().unwrap().0, "run", "{calls:?}");
+    let questions = calls.iter().filter(|(op, _)| op == "name_in_folder");
+    assert_eq!(questions.count(), 4, "{calls:?}");
 }
 
 /// A folder with a file and a server that stands in. It knows `agent-a`, and gives this answer
@@ -743,6 +751,9 @@ fn calls(fake: &Fake) -> Vec<(String, String)> {
     fake.asked().iter().map(call).collect()
 }
 
+/// The look whether a server is there, and which one. It comes before everything else.
+const HEALTH: &str = "health";
+
 /// A folder with a file and a server that stands in. The first answer about its name is from
 /// before Nonlinear goes back to a backup, which it does in the middle of this call. In the backup
 /// the owner has said the second one.
@@ -751,22 +762,26 @@ fn that_goes_back(during: &'static str, says: [&'static str; 2]) -> (TempDir, Fa
     let home = dir.path().join("home");
     let here = home.clone();
     let mut went_back = false;
-    let fake = Fake::on(&home, move |seen| {
+    let fake = Fake::without_proof(&home, move |seen| {
         let op = seen.json()["op"].clone();
-        let is = |name: &str| op == name || op.get(name).is_some();
+        let is = |name: &str| match name {
+            HEALTH => seen.is_health(),
+            name => op == name || op.get(name).is_some(),
+        };
         let answer = match () {
-            () if is("name_in_folder") => json!(says[usize::from(went_back)]),
-            () if is("runs_on") => json!({
+            () if is(HEALTH) => common::fake::health(&ServerFile::read(&here).unwrap(), seen),
+            () if is("name_in_folder") => Answer::ok(json!(says[usize::from(went_back)])),
+            () if is("runs_on") => Answer::ok(json!({
                 "label": null, "known": true, "program": null, "folder": null, "all": "/work",
-            }),
-            () if is("whose_run") => Value::Null,
-            () => json!("session-1"),
+            })),
+            () if is("whose_run") => Answer::ok(Value::Null),
+            () => Answer::ok(json!("session-1")),
         };
         if !went_back && is(during) {
             went_back = true;
             common::fake::go_back(&here);
         }
-        Answer::ok(answer)
+        answer
     });
     (dir, fake)
 }
@@ -775,7 +790,7 @@ fn that_goes_back(during: &'static str, says: [&'static str; 2]) -> (TempDir, Fa
 /// data folder that the run signs on to, so another one is asked again.
 #[test]
 fn what_the_owner_said_before_nonlinear_went_back_starts_nobody() {
-    for during in ["name_in_folder", "runs_on", "sign_on"] {
+    for during in [HEALTH, "name_in_folder", "runs_on", "sign_on"] {
         for says in ["no", "asked", "yes"] {
             let what = format!("{during}, {says}");
             let (dir, fake) = that_goes_back(during, ["yes", says]);
@@ -788,8 +803,13 @@ fn what_the_owner_said_before_nonlinear_went_back_starts_nobody() {
             let calls = calls(&fake);
             let questions = calls.iter().filter(|(op, _)| op == "name_in_folder");
             let questions: Vec<_> = questions.map(|(_, key)| &**key).collect();
-            assert_eq!(questions[0], "Bearer read", "{what}: {calls:?}");
-            let again = questions.get(1);
+            // If it noticed that before it asked, it asked only in the new one.
+            let before = usize::from(during != HEALTH);
+            assert!(
+                questions[..before].iter().all(|key| *key == "Bearer read"),
+                "{what}: {calls:?}"
+            );
+            let again = questions.get(before);
             assert!(
                 again.is_some_and(|key| key.starts_with("Bearer read-")),
                 "{what}: {calls:?}, {said:?}"
@@ -811,6 +831,34 @@ fn what_the_owner_said_before_nonlinear_went_back_starts_nobody() {
                     "{what}: {said:?}"
                 ),
             }
+        }
+    }
+}
+
+/// The companion has its yes, and Nonlinear goes back before it is on shift. Then it asks again,
+/// too, until it is there.
+#[test]
+fn a_companion_asks_again_if_nonlinear_goes_back_during_its_sign_on() {
+    for says in ["yes", "no"] {
+        let (dir, fake) = that_goes_back("sign_on", ["yes", says]);
+        let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+        let program = Running(Command::new("/bin/sleep").arg("600").spawn().unwrap());
+        let _companion = companion_of(&program.0, &home, &work, "agent-a", "run-1");
+        let in_the_new_one = |what: &str, key: &str| {
+            let calls = calls(&fake).into_iter();
+            calls
+                .filter(|(op, its)| op == what && its.starts_with(key))
+                .count()
+        };
+        // Often enough that it would have signed on after a no.
+        until("it asks again", || {
+            in_the_new_one("name_in_folder", "Bearer read-") > usize::from(says == "no") * 2
+        });
+        match says {
+            "yes" => until("it signs on", || {
+                in_the_new_one("sign_on", "Bearer key-") > 0
+            }),
+            _ => assert_eq!(in_the_new_one("sign_on", "Bearer key-"), 0),
         }
     }
 }
