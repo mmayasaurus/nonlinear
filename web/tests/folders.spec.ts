@@ -1061,6 +1061,11 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await meanwhile(page, 'open-goes')
       await expect(line(page, 'count-words.js')).toHaveCount(0)
     }, (page) => line(page, 'old-logo.png')],
+    ['a file that goes while its line in the folder has it', { open: 'Work' }, async (page) => {
+      await page.getByRole('main').getByRole('table').getByRole('link', { name: 'Colors' }).focus()
+      await meanwhile(page, 'colors-goes')
+      await expect(page.getByRole('main').getByRole('table').getByRole('link', { name: 'Colors' })).toHaveCount(0)
+    }, (page) => page.getByRole('main').getByRole('table').getByRole('row', { name: /^costs\.csv/ })],
     ['a row of a table that goes while one of its cells has it', { open: COSTS }, async (page) => {
       await page.locator('[data-cell="1:1"]').click()
       await meanwhile(page, 'phone-goes')

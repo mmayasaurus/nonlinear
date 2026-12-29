@@ -106,6 +106,9 @@ export function FolderScreens() {
     'phone-goes': () => {
       setTable({ ...table, rows: table.rows.filter(([what]) => what !== 'Phone') })
     },
+    'colors-goes': () => {
+      goes('Work/Colors.md')
+    },
     'only-look': () => {
       setFolder({ ...folder, write: false })
     },
