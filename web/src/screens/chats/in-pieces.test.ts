@@ -33,6 +33,16 @@ test('nothing is lost, and a part that is finished never changes, wherever the a
   }
 })
 
+test('a list right below its first words stays one list', () => {
+  const steps = 'Steps:\n1. One\n\n2. Two\n\n3. Three\n\n'
+  expect(inPieces(`${steps}After the list.`)).toEqual({ done: [steps], coming: 'After the list.' })
+  const under = '# Head\n- a\n\n- b\n\n'
+  expect(inPieces(`${under}Words that go on`)).toEqual({ done: [under], coming: 'Words that go on' })
+  // Inside of code it is none.
+  expect(inPieces('```\n- a\n```\n\n- b, and more of it').done).toEqual(['```\n- a\n```\n\n'])
+  for (let end = 0; end <= steps.length; end++) expect(inPieces(steps.slice(0, end)).done).toEqual([])
+})
+
 test('code that never ends stays one part', () => {
   expect(inPieces('```\na\n\nb\n\nc').done).toEqual([])
   // Three backticks inside of four don't end it.
@@ -44,6 +54,10 @@ test('an answer that is over has no rest, and stays whole if its links are named
   expect(wholeInPieces('')).toEqual([])
   const named = 'See [this][1].\n\nAnd more of it.\n\n[1]: https://example.com\n'
   expect(wholeInPieces(named)).toEqual([named])
+  // In code it names nothing, so a long answer with such code is still read in parts.
+  const code = '```\n[1]: https://example.com\n```\n\n'
+  expect(wholeInPieces(`${code}And more of it.`)).toEqual([code, 'And more of it.'])
+  expect(wholeInPieces(`${code}${named}`)).toEqual([`${code}${named}`])
 })
 
 test('what is still coming stands in blocks, and only the last one grows', () => {
