@@ -27,6 +27,7 @@ I.update({
 PLAN_INFO = {
  "Cycle": "A short time with a beginning and an end, here two weeks. You choose what you want to see done by then. What isn’t done moves on to the next one.",
  "Initiative": "A goal that is bigger than one project. It holds projects, and smaller goals below it. A project can be part of two.",
+ "Estimate": "A number that says how big an issue is beside the others. It says nothing about hours. What is too big for one run is better split into parts first.",
 }
 assert all(len(t) <= 240 for t in PLAN_INFO.values())
 def _told(draw):
@@ -58,7 +59,10 @@ def phead(p, tab, name=""):
     has_["Pages"] = has_["Docs"].replace(">Docs<", ">Pages<")
     has_["Settings"] = has_["Room"].replace(">Room<", ">Settings<").replace("Rooms.dc.html", "ProjectSettings.dc.html")
     html = html.replace(row[1], "".join(has_[t] for t in ("Issues", "Plan", "Room", "Pages", "Settings"))).replace('"Plan.dc.html', '"ProjectPlan.dc.html')
-    return html.replace("Claims and status", name) if name else html
+    if not name: return html
+    html, n = re.subn(r'<div style="display: flex; gap: 4px"><svg.*?</div>', "", html, flags=re.S)  # nobody is at work in it yet
+    assert n == 1
+    return html.replace("Claims and status", name)
 def switcher(p, label, on, *ways, right=""):
     """A few ways to look at the same thing. It looks like Board and List."""
     one_ = lambda k, ic, t, to: f'<a href="{to}.dc.html" {"aria-current=\"page\"" if k == on else ""} style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; {"background: var(--card); --ko: var(--card); box-shadow: 0 0 0 1px var(--line); font-weight: 600" if k == on else MUT}">{p.ic(ic, 16)}{t}</a>'
@@ -160,9 +164,9 @@ def pace(weeks, now):
 STEPS = [("One agent for each issue", "Finished on December 4", "done", 14, 14, 0), ("Everything out of Linear", "Until Friday, December 18", "progress", 16, 9, 6), ("Undo and checks that hold", "Until January 8", "todo", 9, 3, 0), ("The board without a mouse", "In January", "todo", 5, 1, 0)]
 assert tuple(sum(s[i] for s in STEPS) for i in (3, 5, 4)) == NOW, "The steps have to come to the numbers of the graph."
 HERE = next(i for i, s in enumerate(STEPS) if s[2] != "done")  # the present step is the first one that isn't finished
-def steprow(p, i):
-    t, when, st, all_, done, begun = STEPS[i]
-    now_ = f'<span style="padding: 1px 8px; border-radius: 6px; background: var(--soft); color: var(--acc); {SMALL}; {B}">Now</span>' if i == HERE else ""
+def steprow(p, i, steps=STEPS, here=HERE):
+    t, when, st, all_, done, begun = steps[i]
+    now_ = f'<span style="padding: 1px 8px; border-radius: 6px; background: var(--soft); color: var(--acc); {SMALL}; {B}">Now</span>' if i == here else ""
     how = f'<span style="flex: none; width: 150px; {SMALL}; font-variant-numeric: tabular-nums"><span style="{B}">{done} of {all_}</span> done{f", {begun} begun" if begun else ""}</span>'
     return f'<li style="display: flex; align-items: center; gap: 12px; min-height: 50px; border-top: 1px solid var(--line)">{p.st(st, 18)}<span style="flex: 1; min-width: 0; line-height: 1.4"><span style="display: flex; align-items: center; gap: 9px; {B}">{t}{now_}</span><span style="{SMALL}; {MUT}">{when}</span></span>{progress(done, all_, "170px")}{how}</li>'
 LAST = WEEKS[-1], WEEKS[-2]  # what the update of Monday counted: the week before it

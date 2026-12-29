@@ -7347,9 +7347,109 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "ProjectWaits.dc.html": {
+   "x": 3040,
+   "y": 103290,
+   "w": 1440,
+   "h": 900,
+   "title": "A project that waits for another one",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TeamPlanning.dc.html": {
+   "x": 0,
+   "y": 104420,
+   "w": 1440,
+   "h": 900,
+   "title": "A team\u2019s settings: Triage, estimates and cycles",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Estimates.dc.html": {
+   "x": 1520,
+   "y": 104420,
+   "w": 1440,
+   "h": 614,
+   "title": "Estimates: how big an issue is",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "VoteRuns.dc.html": {
+   "x": 3040,
+   "y": 104420,
+   "w": 1440,
+   "h": 900,
+   "title": "A vote on an estimate that runs",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "VoteOver.dc.html": {
+   "x": 4560,
+   "y": 104420,
+   "w": 1440,
+   "h": 546,
+   "title": "Votes: asking for one, and how it can end",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Recurring.dc.html": {
+   "x": 0,
+   "y": 105550,
+   "w": 1440,
+   "h": 900,
+   "title": "Recurring issues",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RecurringNew.dc.html": {
+   "x": 1520,
+   "y": 105550,
+   "w": 1440,
+   "h": 900,
+   "title": "Making an issue come back",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CycleNext.dc.html": {
+   "x": 0,
+   "y": 106680,
+   "w": 1440,
+   "h": 900,
+   "title": "The next cycle",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CycleOver.dc.html": {
+   "x": 1520,
+   "y": 106680,
+   "w": 1440,
+   "h": 900,
+   "title": "A finished cycle",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PlanEmpty.dc.html": {
+   "x": 3040,
+   "y": 106680,
+   "w": 1440,
+   "h": 634,
+   "title": "Pages with nothing on them yet",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "CanvasAll.dc.html": {
    "x": 0,
-   "y": 104650,
+   "y": 108040,
    "w": 1440,
    "h": 900,
    "title": "All canvases of a project",
@@ -7359,7 +7459,7 @@
   },
   "CanvasEmpty.dc.html": {
    "x": 1520,
-   "y": 104650,
+   "y": 108040,
    "w": 1440,
    "h": 900,
    "title": "An empty canvas, and how one begins",
@@ -7369,7 +7469,7 @@
   },
   "CanvasSketch.dc.html": {
    "x": 3040,
-   "y": 104650,
+   "y": 108040,
    "w": 1440,
    "h": 900,
    "title": "A sketch by hand, and the screen made from it",
@@ -7379,7 +7479,7 @@
   },
   "CanvasMark.dc.html": {
    "x": 0,
-   "y": 105780,
+   "y": 109170,
    "w": 1440,
    "h": 900,
    "title": "Marking a spot, an area and a part, and writing the note",
@@ -7389,7 +7489,7 @@
   },
   "CanvasThread.dc.html": {
    "x": 1520,
-   "y": 105780,
+   "y": 109170,
    "w": 1440,
    "h": 900,
    "title": "The answer to a note, while the screen changes",
@@ -7399,7 +7499,7 @@
   },
   "CanvasMarkDark.dc.html": {
    "x": 3040,
-   "y": 105780,
+   "y": 109170,
    "w": 1440,
    "h": 900,
    "title": "Marking, dark",
@@ -7408,7 +7508,7 @@
   },
   "CanvasWait.dc.html": {
    "x": 4560,
-   "y": 105780,
+   "y": 109170,
    "w": 960,
    "h": 640,
    "title": "An agent waits for the next note, smallest window",
@@ -7418,7 +7518,7 @@
   },
   "CanvasTalk.dc.html": {
    "x": 0,
-   "y": 106910,
+   "y": 110300,
    "w": 1440,
    "h": 900,
    "title": "Talking beside the canvas, with the agent\u2019s work",
@@ -7428,7 +7528,7 @@
   },
   "CanvasTwo.dc.html": {
    "x": 1520,
-   "y": 106910,
+   "y": 110300,
    "w": 1440,
    "h": 900,
    "title": "Two agents at once",
@@ -7438,7 +7538,7 @@
   },
   "CanvasTalkSmall.dc.html": {
    "x": 3040,
-   "y": 106910,
+   "y": 110300,
    "w": 960,
    "h": 640,
    "title": "Talking beside the canvas, smallest window",
@@ -7448,7 +7548,7 @@
   },
   "CanvasVersions.dc.html": {
    "x": 0,
-   "y": 108040,
+   "y": 111430,
    "w": 1440,
    "h": 900,
    "title": "Several versions, and picking one",
@@ -7458,7 +7558,7 @@
   },
   "CanvasChanged.dc.html": {
    "x": 1520,
-   "y": 108040,
+   "y": 111430,
    "w": 1440,
    "h": 900,
    "title": "What changed between two versions",
@@ -7468,7 +7568,7 @@
   },
   "CanvasIssues.dc.html": {
    "x": 3040,
-   "y": 108040,
+   "y": 111430,
    "w": 1440,
    "h": 900,
    "title": "Turn into issues",
@@ -7478,7 +7578,7 @@
   },
   "CanvasTry.dc.html": {
    "x": 4560,
-   "y": 108040,
+   "y": 111430,
    "w": 1440,
    "h": 900,
    "title": "Try it, in a window of its own",
@@ -7488,7 +7588,7 @@
   },
   "CanvasVersionsDark.dc.html": {
    "x": 6080,
-   "y": 108040,
+   "y": 111430,
    "w": 1440,
    "h": 900,
    "title": "Several versions, dark",
@@ -7497,7 +7597,7 @@
   },
   "CanvasGuess.dc.html": {
    "x": 0,
-   "y": 109170,
+   "y": 112560,
    "w": 1440,
    "h": 900,
    "title": "A note that isn\u2019t sure of its place",
@@ -7507,7 +7607,7 @@
   },
   "CanvasLost.dc.html": {
    "x": 1520,
-   "y": 109170,
+   "y": 112560,
    "w": 1440,
    "h": 900,
    "title": "A note that lost its place",
@@ -7517,7 +7617,7 @@
   },
   "CanvasPlace.dc.html": {
    "x": 3040,
-   "y": 109170,
+   "y": 112560,
    "w": 960,
    "h": 640,
    "title": "Putting a note elsewhere, smallest window",
@@ -7527,7 +7627,7 @@
   },
   "CanvasList.dc.html": {
    "x": 0,
-   "y": 110300,
+   "y": 113690,
    "w": 1440,
    "h": 900,
    "title": "The list of all things, for the keyboard and VoiceOver",
@@ -7537,7 +7637,7 @@
   },
   "CanvasIssue.dc.html": {
    "x": 1520,
-   "y": 110300,
+   "y": 113690,
    "w": 1440,
    "h": 900,
    "title": "A canvas on the page of an issue",
@@ -7547,7 +7647,7 @@
   },
   "CanvasListSmall.dc.html": {
    "x": 3040,
-   "y": 110300,
+   "y": 113690,
    "w": 960,
    "h": 640,
    "title": "The list of all things, smallest window",
@@ -7557,7 +7657,7 @@
   },
   "CanvasNoAnswer.dc.html": {
    "x": 0,
-   "y": 111430,
+   "y": 114820,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer",
@@ -7567,7 +7667,7 @@
   },
   "CanvasNoAnswerDark.dc.html": {
    "x": 1520,
-   "y": 111430,
+   "y": 114820,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer, dark",
@@ -7576,7 +7676,7 @@
   },
   "CanvasNoAnswerClose.dc.html": {
    "x": 3040,
-   "y": 111430,
+   "y": 114820,
    "w": 960,
    "h": 640,
    "title": "Closing the window before it is saved, smallest window",
@@ -7586,7 +7686,7 @@
   },
   "Code.dc.html": {
    "x": 0,
-   "y": 112790,
+   "y": 116180,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, live while an agent works",
@@ -7596,7 +7696,7 @@
   },
   "CodeBeside.dc.html": {
    "x": 1520,
-   "y": 112790,
+   "y": 116180,
    "w": 1440,
    "h": 900,
    "title": "One changed file: old and new beside each other",
@@ -7606,7 +7706,7 @@
   },
   "CodeBelow.dc.html": {
    "x": 3040,
-   "y": 112790,
+   "y": 116180,
    "w": 1440,
    "h": 900,
    "title": "One changed file: one below the other",
@@ -7616,7 +7716,7 @@
   },
   "CodeDark.dc.html": {
    "x": 4560,
-   "y": 112790,
+   "y": 116180,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, dark",
@@ -7625,7 +7725,7 @@
   },
   "CodeSmall.dc.html": {
    "x": 6080,
-   "y": 112790,
+   "y": 116180,
    "w": 960,
    "h": 640,
    "title": "The code of an issue, smallest window",
@@ -7635,7 +7735,7 @@
   },
   "CodeNote.dc.html": {
    "x": 0,
-   "y": 113920,
+   "y": 117310,
    "w": 1440,
    "h": 900,
    "title": "Marking lines and writing a note",
@@ -7645,7 +7745,7 @@
   },
   "CodeNotes.dc.html": {
    "x": 1520,
-   "y": 113920,
+   "y": 117310,
    "w": 1440,
    "h": 900,
    "title": "The agent\u2019s answer, right at the lines",
@@ -7655,7 +7755,7 @@
   },
   "CodeAgents.dc.html": {
    "x": 3040,
-   "y": 113920,
+   "y": 117310,
    "w": 1440,
    "h": 900,
    "title": "Several agents at work, beside each other",
@@ -7665,7 +7765,7 @@
   },
   "CodeChat.dc.html": {
    "x": 4560,
-   "y": 113920,
+   "y": 117310,
    "w": 1440,
    "h": 900,
    "title": "A chat beside the code, with the agent\u2019s issues and pull requests",
@@ -7675,7 +7775,7 @@
   },
   "CodeEdit.dc.html": {
    "x": 0,
-   "y": 115050,
+   "y": 118440,
    "w": 1440,
    "h": 900,
    "title": "Writing by hand, while an agent writes in the same file",
@@ -7685,7 +7785,7 @@
   },
   "CodeBoth.dc.html": {
    "x": 1520,
-   "y": 115050,
+   "y": 118440,
    "w": 1440,
    "h": 900,
    "title": "You both changed the same lines",
@@ -7695,7 +7795,7 @@
   },
   "CodeGone.dc.html": {
    "x": 3040,
-   "y": 115050,
+   "y": 118440,
    "w": 1440,
    "h": 900,
    "title": "An agent\u2019s write took your lines out",
@@ -7705,7 +7805,7 @@
   },
   "CodeFind.dc.html": {
    "x": 0,
-   "y": 116180,
+   "y": 119570,
    "w": 1440,
    "h": 900,
    "title": "Finding a file or a word",
@@ -7715,7 +7815,7 @@
   },
   "CodeError.dc.html": {
    "x": 1520,
-   "y": 116180,
+   "y": 119570,
    "w": 1440,
    "h": 900,
    "title": "An error, with its explanation",
@@ -7725,7 +7825,7 @@
   },
   "CodeTerminal.dc.html": {
    "x": 0,
-   "y": 117310,
+   "y": 120700,
    "w": 1440,
    "h": 900,
    "title": "The terminal below",
@@ -7735,7 +7835,7 @@
   },
   "CodeApp.dc.html": {
    "x": 1520,
-   "y": 117310,
+   "y": 120700,
    "w": 1440,
    "h": 900,
    "title": "The running app beside the code",
@@ -7745,7 +7845,7 @@
   },
   "CodeTests.dc.html": {
    "x": 3040,
-   "y": 117310,
+   "y": 120700,
    "w": 1440,
    "h": 900,
    "title": "Tests that ran, in plain words",
@@ -7755,7 +7855,7 @@
   },
   "ShowMe.dc.html": {
    "x": 0,
-   "y": 118440,
+   "y": 121830,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed: in words and pictures",
@@ -7765,7 +7865,7 @@
   },
   "ShowMeDark.dc.html": {
    "x": 1520,
-   "y": 118440,
+   "y": 121830,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed, dark",
@@ -7774,7 +7874,7 @@
   },
   "ShowMeSmall.dc.html": {
    "x": 3040,
-   "y": 118440,
+   "y": 121830,
    "w": 960,
    "h": 640,
    "title": "Show me what changed, smallest window",
@@ -7784,7 +7884,7 @@
   },
   "AskLook.dc.html": {
    "x": 0,
-   "y": 119570,
+   "y": 122960,
    "w": 1440,
    "h": 900,
    "title": "Before a command that only reads",
@@ -7794,7 +7894,7 @@
   },
   "AskSend.dc.html": {
    "x": 1520,
-   "y": 119570,
+   "y": 122960,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out",
@@ -7804,7 +7904,7 @@
   },
   "AskUnknown.dc.html": {
    "x": 3040,
-   "y": 119570,
+   "y": 122960,
    "w": 1440,
    "h": 900,
    "title": "Before a command that Nonlinear can\u2019t explain",
@@ -7814,7 +7914,7 @@
   },
   "AskChanged.dc.html": {
    "x": 4560,
-   "y": 119570,
+   "y": 122960,
    "w": 1440,
    "h": 900,
    "title": "A command that isn\u2019t what it was",
@@ -7824,7 +7924,7 @@
   },
   "AskSendDark.dc.html": {
    "x": 6080,
-   "y": 119570,
+   "y": 122960,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out, dark",
@@ -7833,7 +7933,7 @@
   },
   "AskSendSmall.dc.html": {
    "x": 7600,
-   "y": 119570,
+   "y": 122960,
    "w": 960,
    "h": 640,
    "title": "The part that sends is ticked, smallest window",
@@ -7843,7 +7943,7 @@
   },
   "CodeMain.dc.html": {
    "x": 0,
-   "y": 120700,
+   "y": 124090,
    "w": 1440,
    "h": 900,
    "title": "The main copy, which can only be read",
@@ -7853,7 +7953,7 @@
   },
   "CodeReview.dc.html": {
    "x": 1520,
-   "y": 120700,
+   "y": 124090,
    "w": 1440,
    "h": 900,
    "title": "Reviewing a pull request, with the talks from GitHub",
@@ -7863,7 +7963,7 @@
   },
   "CodeReviewSend.dc.html": {
    "x": 3040,
-   "y": 120700,
+   "y": 124090,
    "w": 1440,
    "h": 900,
    "title": "Before a review is sent",
@@ -9099,6 +9199,16 @@
   "FormFill.dc.html",
   "UpdateWrite.dc.html",
   "GraphNoDay.dc.html",
+  "ProjectWaits.dc.html",
+  "TeamPlanning.dc.html",
+  "Estimates.dc.html",
+  "VoteRuns.dc.html",
+  "VoteOver.dc.html",
+  "Recurring.dc.html",
+  "RecurringNew.dc.html",
+  "CycleNext.dc.html",
+  "CycleOver.dc.html",
+  "PlanEmpty.dc.html",
   "CanvasAll.dc.html",
   "CanvasEmpty.dc.html",
   "CanvasSketch.dc.html",
