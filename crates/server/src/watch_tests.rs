@@ -162,12 +162,16 @@ fn a_watch_waits_for_more_and_no_longer_than_it_has_to() {
 /// A watch as the rounds see it. Its thread ends when the sender goes.
 fn watch_that(ends: Result<(), Why>) -> (Watch, mpsc::Sender<()>) {
     let (go_on, wait) = mpsc::channel::<()>();
+    let shared = Arc::<Shared>::default();
+    let heard = Arc::clone(&shared);
     let thread = thread::spawn(move || {
         let _ = wait.recv();
-        ends
+        if let Err(why) = ends {
+            heard.state().failed.get_or_insert(why);
+        }
     });
     let watch = Watch {
-        shared: Arc::default(),
+        shared,
         thread: Some(thread),
         begun: Instant::now(),
         ended: None,
@@ -297,6 +301,46 @@ fn a_watch_that_ends_in_the_middle_of_a_round_says_why_before_another_takes_its_
     assert!(!watch.can_begin_again(&soon), "nobody has heard why yet");
     assert_eq!(watch.has_ended(), Some(Why::WatchLimit));
     assert!(watch.can_begin_again(&soon));
+}
+
+#[test]
+fn a_watch_says_why_before_the_system_lets_go() {
+    let soon = Watching {
+        look: Duration::ZERO,
+        between: Duration::ZERO,
+        ..quick()
+    };
+    // The system has said what went wrong, but still holds up the thread.
+    let (mut watch, go_on) = watch_that(Err(Why::WatchLimit));
+    watch.shared.is_in_order(false);
+    let limit = notify::Error::new(notify::ErrorKind::MaxFilesWatch);
+    watch.shared.note_error_for(&limit, true);
+    assert_eq!(watch.has_ended(), Some(Why::WatchLimit));
+    assert!(!watch.runs(&soon));
+    assert!(!watch.can_begin_again(&soon));
+    let ended = watch.ended;
+    watch.shared.state().in_order = Instant::now().checked_sub(soon.late());
+    assert_eq!(watch.is_silent(&soon), None);
+    assert_eq!(watch.has_ended(), None);
+
+    drop(go_on);
+    wait_for_the_end(&watch);
+    assert_eq!(watch.has_ended(), None);
+    assert_eq!(watch.ended, ended, "the pause began only once");
+    assert!(watch.can_begin_again(&soon));
+}
+
+#[test]
+fn a_watch_told_to_stop_says_nothing_even_if_git_fails() {
+    let how = quick();
+    let (mut watch, go_on) = watch_that(Err(Why::Git));
+    watch.stop();
+    watch.shared.state().in_order = Instant::now().checked_sub(how.late());
+    assert_eq!(watch.is_silent(&how), None);
+    drop(go_on);
+    wait_for_the_end(&watch);
+    assert_eq!(watch.has_ended(), None);
+    assert!(watch.can_begin_again(&how));
 }
 
 #[test]
@@ -876,39 +920,24 @@ fn running_out_of_system_watches_ends_the_watch_and_logs_without_crashing() {
         Why::InstanceLimit
     );
 
-    let mut b = Bench::new(QUIET, |_| ());
-    b.has_little_time_left();
-    b.works();
-    assert_eq!(b.limit(), QUIET);
-
-    // When inotify runs out of watches at runtime on Linux, the watch stops cleanly, frees
-    // its watches, gives the agent the longer limit, and logs once with the sysctl name. That
-    // line comes a moment after it has stopped.
-    b.shared().note_error_for(&limit, true);
-    b.rounds_until("the watch to stop on limit", |b| !b.is_watched());
-    assert_eq!(b.limit(), QUIET_UNSEEN);
-    b.rounds_until("a line about it", |b| !b.lines.lock().unwrap().is_empty());
-    let lines = b.lines.lock().unwrap().clone();
-    let said = lines
-        .iter()
-        .filter(|line| line.contains("fs.inotify.max_user_watches"))
-        .count();
-    assert_eq!(said, 1, "{lines:?}");
-
-    // The same for running out of inotify instances (`EMFILE`).
-    let mut b = Bench::new(QUIET, |_| ());
-    b.has_little_time_left();
-    b.works();
-    b.shared().note_error_for(&emfile, true);
-    b.rounds_until("the watch to stop on instance limit", |b| !b.is_watched());
-    assert_eq!(b.limit(), QUIET_UNSEEN);
-    b.rounds_until("a line about it", |b| !b.lines.lock().unwrap().is_empty());
-    let lines = b.lines.lock().unwrap().clone();
-    let said = lines
-        .iter()
-        .filter(|line| line.contains("fs.inotify.max_user_instances"))
-        .count();
-    assert_eq!(said, 1, "{lines:?}");
+    // The very next round gives the agent the longer limit and says why, even
+    // if the system hasn't let go of the watch yet.
+    for (error, setting) in [
+        (&limit, "fs.inotify.max_user_watches"),
+        (&emfile, "fs.inotify.max_user_instances"),
+    ] {
+        let mut b = Bench::new(QUIET, |_| ());
+        b.has_little_time_left();
+        b.works();
+        assert_eq!(b.limit(), QUIET);
+        b.shared().note_error_for(error, true);
+        assert!(b.watches.round());
+        assert!(!b.is_watched());
+        assert_eq!(b.limit(), QUIET_UNSEEN);
+        let lines = b.lines.lock().unwrap();
+        let said = lines.iter().filter(|line| line.contains(setting));
+        assert_eq!(said.count(), 1, "{lines:?}");
+    }
 }
 
 #[test]
