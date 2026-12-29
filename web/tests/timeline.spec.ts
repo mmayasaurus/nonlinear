@@ -445,6 +445,73 @@ test('in the first picture each bar stands where it stands afterwards', async ({
   expect(first).toEqual(now)
 })
 
+test('after a drag, however it ended, the next press on the bar or on its end opens the issue', async ({ page }) => {
+  await open(page)
+  const opened = () => page.evaluate(() => window.plan.opened.length)
+  // Not at its middle: a press at the same place as one before is held back like a hand's.
+  let at = 0
+  const press = async (what: Locator) => {
+    const box = await what.boundingBox()
+    if (!box) throw new Error('It is not on the page.')
+    await page.mouse.move(400, 700)
+    await page.mouse.click(box.x + box.width / 2 + (at++ % 2 ? 1 : -1), box.y + box.height / 2)
+  }
+  let count = 0
+  for (const [what, ends] of [[end, 'let go'], [bar, 'let go'], [end, 'Esc'], [bar, 'Esc'], [end, 'lost'], [bar, 'lost']] as const) {
+    await hold(page, what(page, 'TST-15'), 20)
+    if (ends === 'Esc') await page.keyboard.press('Escape')
+    if (ends === 'lost') {
+      await page.evaluate(() => {
+        // The system takes the pointer away: every one that could be down.
+        for (let pointerId = 0; pointerId < 5; pointerId++) window.dispatchEvent(new PointerEvent('pointercancel', { pointerId, pointerType: 'mouse', bubbles: true }))
+      })
+      await page.mouse.move(300, 700)
+    }
+    await page.mouse.up()
+    expect(await opened(), `${ends}: the drag itself opens nothing`).toBe(count)
+    for (const other of [bar, end]) {
+      await press(other(page, 'TST-15'))
+      count++
+      await expect.poll(opened, `${ends}: the press after it`).toBe(count)
+    }
+  }
+})
+
+test('words beside a bar end with “…” where there is no room for all of them', async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 566 })
+  await open(page, { zoom: 'week' })
+  await expect(beside(page, 'TST-14')).toBeVisible()
+  const all = await page.evaluate(() => {
+    const edge = document.querySelector('.timeline-head-days')?.getBoundingClientRect().right ?? 0
+    // Those that begin past the edge can't be seen at all.
+    return [...document.querySelectorAll<HTMLElement>('.timeline-beside')].filter((one) => one.getBoundingClientRect().left < edge).map((one) => {
+      const words = one.querySelector<HTMLElement>('.timeline-words')
+      return { is: one.textContent, over: one.getBoundingClientRect().right - edge, isCut: words !== null && words.scrollWidth > words.clientWidth, how: words && getComputedStyle(words).textOverflow }
+    })
+  })
+  expect(all.filter(({ over }) => over > 1)).toEqual([])
+  expect(all.filter(({ isCut }) => isCut).length).toBeGreaterThan(0)
+  expect(all.filter(({ how }) => how !== 'ellipsis')).toEqual([])
+})
+
+test('an issue that is late and due before it starts says both', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => {
+    window.plan.give({ rows: window.plan.rows.map((row) => (row.id === 'TST-15' ? { ...row, starts_on: '2027-01-10', due_on: '2026-12-23' } : row)) })
+  })
+  await expect(beside(page, 'TST-15')).toHaveText('3 days late, and due before it starts on January 10')
+  await expect(line(page, 'TST-15')).toHaveAttribute('aria-label', /, due December 23, before it starts on January 10, 3 days late$/)
+})
+
+test('“9 without dates” goes while its list is open: the next line has the focus', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: '9 without dates' }).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.evaluate(() => { window.plan.give({ rows: window.plan.rows.filter(({ due_on }) => due_on !== null) }) })
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('timeline-line'))).toBe(true)
+})
+
 for (const { theme, mode } of palettes) {
   test(`${theme}, ${mode}: the lines, the bars and what stands beside them can be read`, async ({ page }) => {
     test.slow()

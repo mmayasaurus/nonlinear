@@ -237,6 +237,12 @@
     }
   }
 
+  /* At the edge they end with "…", as everywhere else. */
+  .timeline-words {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   /* Words on a bar that goes on past the edge. */
   .timeline-inside {
     position: absolute;

@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { useLocale } from 'react-aria-components/I18nProvider'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
@@ -417,8 +417,15 @@ function Drawn({ bar }: { bar: Extract<Bar, { kind: 'project' | 'issue' }> }) {
   /** How far it is dragged now, and what it was like when that began. */
   const [held, setHeld] = useState<{ which: Which; pixels: number } | null>(null)
   const days = held ? Math.round(held.pixels / scale.pixels) : 0
-  const whole = useHolding('all', what, setHeld, onMoved, scale)
-  const end = useHolding('end', what, setHeld, onMoved, scale)
+  /** The press that is on now, or was right now, is a drag, of the bar or of its end. So it opens
+      nothing. It is forgotten when the drag is over, however it ended. */
+  const isDrag = useRef(false)
+  const noteDrag = (is: boolean) => { isDrag.current = is }
+  const whole = useHolding('all', what, setHeld, onMoved, scale, noteDrag)
+  const end = useHolding('end', what, setHeld, onMoved, scale, noteDrag)
+  const onPressed = () => {
+    if (bar.kind === 'issue' && !isDrag.current) onOpen(bar.id)
+  }
   const span = held ? shiftedSpan(bar.span, days, held.which) : bar.span
   const { from, to } = span
   if (to === null || !what) return null
@@ -439,7 +446,8 @@ function Drawn({ bar }: { bar: Extract<Bar, { kind: 'project' | 'issue' }> }) {
   }
   // It goes on past the right edge, so its words stand on it.
   const isCut = isProject && !isMark && right > scale.width
-  const said = held ? (isMark ? `Due ${dayInWords(to, today, 'plain')}` : spanSaid(from, to, today)) : <Beside bar={bar} part={part} isInside={isCut} />
+  const said = held ? <span className="timeline-words">{isMark ? `Due ${dayInWords(to, today, 'plain')}` : spanSaid(from, to, today)}</span> : <Beside bar={bar} part={part} isInside={isCut} />
+  const behind = late > 0 && now > right ? now + 9 : isMark ? left + scale.pixels / 2 + 15 : right + 9
   return (
     <>
       {isMark ? (
@@ -448,8 +456,8 @@ function Drawn({ bar }: { bar: Extract<Bar, { kind: 'project' | 'issue' }> }) {
           className="timeline-mark"
           data-can={(isHeld && can.all) || undefined}
           style={{ left: left + scale.pixels / 2 - 6, borderColor: `var(--${color})` }}
-          {...(isHeld && can.all && whole.props)}
-          onClick={() => { if (bar.kind === 'issue' && !whole.wasMoved()) onOpen(bar.id) }}
+          {...(isHeld && can.all && whole)}
+          onClick={onPressed}
         />
       ) : (
         <span
@@ -460,18 +468,18 @@ function Drawn({ bar }: { bar: Extract<Bar, { kind: 'project' | 'issue' }> }) {
           data-can={(isHeld && can.all) || undefined}
           data-held={held !== null || undefined}
           style={{ left, width: right - left, borderColor: `var(--${color})`, background: over(color, isProject || span.begin === 'began' ? PALE : ISSUE) }}
-          {...(isHeld && can.all && whole.props)}
-          onClick={() => { if (bar.kind === 'issue' && !whole.wasMoved() && !end.wasMoved()) onOpen(bar.id) }}
+          {...(isHeld && can.all && whole)}
+          onClick={onPressed}
         >
           {part > 0 && <span className="timeline-part" style={{ width: `${String(part * 100)}%`, background: over(color, PART) }} />}
-          {isHeld && can.end && right - left >= GRASP && <span className="timeline-end" style={{ width: Math.min(12, (right - left) / 2 + 5) }} {...end.props} />}
+          {isHeld && can.end && right - left >= GRASP && <span className="timeline-end" style={{ width: Math.min(12, (right - left) / 2 + 5) }} {...end} />}
         </span>
       )}
       {late > 0 && now > right && <span className="timeline-late" style={{ left: right, width: now - right }} />}
       {isCut ? (
         <span className="timeline-inside" style={{ left: Math.max(left, 0) + 12, maxWidth: scale.width - Math.max(left, 0) - 18 }}>{said}</span>
       ) : (
-        <span className="timeline-beside" data-late={late > 0 || undefined} style={{ left: late > 0 && now > right ? now + 9 : isMark ? left + scale.pixels / 2 + 15 : right + 9 }}>
+        <span className="timeline-beside" data-late={late > 0 || undefined} style={{ left: behind, maxWidth: Math.max(0, scale.width - behind) }}>
           {said}
         </span>
       )}
@@ -487,6 +495,7 @@ function useHolding(
   setHeld: (held: { which: Which; pixels: number } | null) => void,
   onMoved: Around['onMoved'],
   scale: Scale,
+  noteDrag: (isDrag: boolean) => void,
 ) {
   /** `isLetGo`: the pointer is still down, but nothing is held any more. */
   const state = useRef<{ before: PlannedRow | ProjectView | null; pixels: number; isLetGo: boolean }>({ before: null, pixels: 0, isLetGo: false })
@@ -494,6 +503,7 @@ function useHolding(
   useEffect(() => () => { listening.current?.abort() }, [])
   const letGo = () => {
     state.current.isLetGo = true
+    noteDrag(true)
     setHeld(null)
   }
   const { moveProps } = useMove({
@@ -515,34 +525,45 @@ function useHolding(
     onMove: ({ deltaX, pointerType }) => {
       if (pointerType === 'keyboard' || state.current.isLetGo) return
       state.current.pixels += deltaX
+      noteDrag(Math.abs(state.current.pixels) >= PRESS)
       setHeld({ which, pixels: state.current.pixels })
     },
     onMoveEnd: () => {
       listening.current?.abort()
       setHeld(null)
+      // The browser sends the press in the same turn, right after the pointer was let go.
+      setTimeout(() => { noteDrag(false) })
       const { before, pixels, isLetGo } = state.current
       if (before && !isLetGo && Math.abs(pixels) >= PRESS) onMoved(before, Math.round(pixels / scale.pixels), which)
     },
   })
-  const props: typeof moveProps = {
-    ...moveProps,
-    onPointerDown: (event) => {
-      state.current = { ...state.current, pixels: 0, isLetGo: false }
-      moveProps.onPointerDown?.(event)
-    },
-  }
-  return {
-    props,
-    /** Whether the press that has just ended moved something. */
-    wasMoved: () => state.current.isLetGo || Math.abs(state.current.pixels) >= PRESS,
-  }
+  return moveProps
 }
 
 const short = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 
 /** What stands behind a bar, or on it if it goes on past the edge. */
-function Beside({ bar, part, isInside }: { bar: Extract<Bar, { kind: 'project' | 'issue' }>; part: number; isInside: boolean }) {
-  const { known, today, isNarrow, isFolded } = useShared()
+function Beside({ bar, part, isInside }: BesideProps) {
+  const shared = useShared()
+  const words = besideSaid({ bar, part, isInside }, shared)
+  if (words === null) return null
+  const who = typeof words === 'object' && 'crew' in words ? words : null
+  return (
+    <>
+      {who && <Face name={who.crew} known={shared.known} size={18} />}
+      <span className="timeline-words">{who ? who.words : (words as ReactNode)}</span>
+    </>
+  )
+}
+
+interface BesideProps {
+  bar: Extract<Bar, { kind: 'project' | 'issue' }>
+  part: number
+  isInside: boolean
+}
+
+/** The words, or those of a crew member with a face before them. */
+function besideSaid({ bar, part, isInside }: BesideProps, { known, today, isNarrow, isFolded }: Around): string | ReactElement | { crew: string; words: string } | null {
   const { span: { from, to, begin, end }, late } = bar
   if (to === null) return null
   const what = bar.kind === 'issue' ? bar.row : bar.project
@@ -561,14 +582,14 @@ function Beside({ bar, part, isInside }: { bar: Extract<Bar, { kind: 'project' |
     const words = [until, part > 0 && part < 1 && `${String(Math.floor(part * 100))}% done`].filter(Boolean).join(', ')
     // While it is folded nobody sees which of its issues are late.
     if (bar.lateOnes === 0 || !isFolded(bar.project)) return `${words.charAt(0).toUpperCase()}${words.slice(1)}`
-    return <span><strong className="timeline-late-ones">{counted(bar.lateOnes)} {bar.lateOnes === 1 ? 'is' : 'are'} late</strong>, {words}</span>
+    return <><strong className="timeline-late-ones">{counted(bar.lateOnes)} {bar.lateOnes === 1 ? 'is' : 'are'} late</strong>, {words}</>
   }
   const { claim, status_kind } = bar.row
   const isWaiting = ['triage', 'backlog', 'todo'].includes(status_kind)
   if (finishes(status_kind)) return statusOf(bar.row, known)
   if (from === null) return `Due ${day}${isWaiting && !isNarrow ? ', nobody has begun' : ''}`
   const began = begin === 'began' ? `, began ${dayInWords(from, today, 'plain')}` : ''
-  return claim ? <><Face name={claim.crew} known={known} size={18} />{whoName(claim.crew)}{began}</> : `Nobody yet${began}`
+  return claim ? { crew: claim.crew, words: `${whoName(claim.crew)}${began}` } : `Nobody yet${began}`
 }
 
 // ---------- The days ----------
