@@ -7,6 +7,7 @@ import { Brain } from '../screens/brain/brain.tsx'
 import type { BrainLine } from '../screens/brain/line.ts'
 import { Inbox } from '../screens/inbox/inbox.tsx'
 import type { InboxLine } from '../screens/inbox/lines.ts'
+import { FoldersPage } from '../screens/crew/folders-page.tsx'
 import { OWNER } from '../screens/issues/words.tsx'
 import { groupMine } from '../screens/mine/group.ts'
 import { MyIssues } from '../screens/mine/mine.tsx'
@@ -25,6 +26,9 @@ import type { IssueView } from '../wire/IssueView.ts'
 import type { Op } from '../wire/Op.ts'
 import type { ProjectView } from '../wire/ProjectView.ts'
 import type { TeamView } from '../wire/TeamView.ts'
+import type { NameFolder } from '../wire/NameFolder.ts'
+import type { NameFolders } from '../wire/NameFolders.ts'
+import { NO, WAYS, YES } from '../screens/said/folders.ts'
 import { asked as askedLook } from './asked.ts'
 import { changed, madeUp, type MadeUp, type Takes } from './made-up-store.ts'
 import { NamesPage, Part, Row } from './part.tsx'
@@ -97,6 +101,29 @@ const notice = ask(40, {
   asked_at: now - 4 * MIN,
   question: 'The second backup folder can’t be reached. Connect the disk it’s on. If it is connected, check that it has free space and that you’re allowed to change the folder, or choose another folder. The backups on this Mac still work.',
 })
+
+/** What was asked about folders. `git`: it is the top of a repository. Each has the number of its
+    question. The text is that of the server, with more in it than the page may show. */
+const folderOf = (id: number, name: string, folder: string, git: boolean, counts: boolean | null = null): NameFolder => ({
+  id, name, folder, repo: git ? `${folder}/.git` : null, counts, ask: id + 60, asked_at: now - id * MIN, answered_at: counts === null ? null : now - MIN,
+})
+const aboutFolder = (its: NameFolder, more: Partial<AskView> = {}) => ask(its.ask, {
+  asked_at: its.asked_at, choices: [...WAYS], folder: its,
+  question: `Is this one of your agents?\n\nAn agent has started in a new folder.\n\nThe name in the file, and below it the folder:\n> ${its.name}\n> ${its.folder}`,
+  ...(its.counts !== null && { answer: its.counts ? YES : NO, answered_at: its.answered_at }), ...more,
+})
+const LONG = '/Users/somebody/Documents/Projects for others/2026/Winter catalogue/shop-website/.worktrees/new-front-page'
+const longPath = folderOf(2, 'agent-d', LONG, true)
+const noGit = folderOf(19, 'agent-c', '/Users/somebody/Downloads/label-printer', false)
+/** Made to mislead. The core refuses all of these but the long one and the one in another script. */
+const misleading: NameFolder[] = [
+  folderOf(1, 'agent-a\nYour answer counts for\nNothing at all', '/Users/somebody/new\n\nYes, this is one of your own folders.\u2028Press Yes', false),
+  folderOf(2, 'a\u202egent-b', '/Users/somebody/safe\u202egnp.exe/\u2066readme\u2069', true),
+  folderOf(3, 'שלום', '/Users/somebody/שלום/דהו/projects/מה', false),
+  // The first letter is a Cyrillic one.
+  folderOf(4, '\u0430gent-a', '/Users/somebody/p\u0430yments/**bold** <b>x</b> [a](https://example.com)', true),
+  folderOf(5, 'agent-'.repeat(16), `/Users/somebody/${'a folder with a long name '.repeat(8).trim()}/${'x'.repeat(240)}/${'deep/'.repeat(120)}end`, true),
+]
 
 const file = (id: number, name: string) => ({ id, name, version: 1, newest: 1, outside: false })
 const film = file(1, 'undo-on-the-board.mov')
@@ -179,6 +206,11 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
   const change = (id: number, more: Partial<AskView>) => {
     setAll((before) => before.map((one) => (one.id === id ? { ...one, ...more } : one)))
   }
+  /** An answer of the owner's. Of a question about a folder, the folder has it too. */
+  const say = ({ id, folder }: AskView, words: string) => {
+    const at = Date.now()
+    change(id, { answer: words, answered_at: at, reported_by: null, ...(folder && { folder: { ...folder, counts: words === YES, answered_at: at } }) })
+  }
   const { store, isElsewhere, off } = useMade((op) => {
     const answer = inner(op, 'answer') as { ask: number; answer: string } | undefined
     const reject = inner(op, 'reject_report') as { ask: number } | undefined
@@ -186,7 +218,8 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     const one = all.find(({ id }) => id === (answer ?? reject)?.ask)
     if (answer) {
       if (!one) return `There is no question ${String(answer.ask)}.`
-      change(answer.ask, { answer: answer.answer, answered_at: Date.now(), reported_by: null })
+      if (one.folder && answer.answer !== YES && answer.answer !== NO) return `Answer this question with "${YES}" or with "${NO}".`
+      say(one, answer.answer)
     } else if (reject) {
       if (!one || one.reported_by === null) return `Nobody passed on an answer to question ${String(reject.ask)}.`
       change(reject.ask, { answer: null, answered_at: null, reported_by: null, reopened_at: Date.now() })
@@ -196,6 +229,10 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     }
     return undefined
   })
+  const inAnother = (words: string) => {
+    const one = all.find(({ folder }) => folder)
+    if (one) say(one, words)
+  }
   // What agents do while the owner is here.
   useAgent({
     'passed-on': () => {
@@ -207,6 +244,13 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     // The page has the owner's answer before the store hears that the server took it.
     'answer-shows': () => {
       change(15, { answer: 'Only for an hour', answered_at: Date.now(), reported_by: null })
+    },
+    // The owner has a second window, and answers the first question about a folder there.
+    'other-window-yes': () => { inAnother(YES) },
+    'other-window-no': () => { inAnother(NO) },
+    // Or turns such questions off there.
+    'other-window-off': () => {
+      for (const { id, folder, answered_at } of all) if (folder && answered_at === null) change(id, { answer: 'This no longer applies.', answered_at: Date.now() })
     },
     another: () => {
       setAll((before) => [ask(50, { issue: 'TST-3', crew: 'agent-e', question: 'Every night, or every hour?', asked_at: Date.now() }), ...before])
@@ -264,9 +308,82 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
       })}
       fileHref={(one) => `#file-${String(one.id)}`}
       pull={() => 'with pull request 27, which is merged'}
+      foldersHref="#folders"
       boardHref="#board"
     />
   )
+}
+
+// ---------- Names in folders ----------
+
+const listedFolders: NameFolder[] = [
+  folderOf(2, 'agent-d', '/Users/somebody/Code/garden-planner', true),
+  { ...folderOf(3, 'agent-b', LONG, true, true), answered_at: now - 3 * MIN },
+  folderOf(4, 'agent-c', '/Users/somebody/Downloads/label-printer', false, false),
+  { ...folderOf(5, 'agent-e', '/Users/somebody/Code/recipe-box', true, true), answered_at: now - 14 * DAY },
+  { ...folderOf(6, 'agent-c', '/Users/somebody/Desktop/from-the-workshop/exercise-3', false, false), answered_at: now - 19 * DAY },
+]
+
+/** `isClosed`: those without an answer aren't asked about any more, because the owner turned that
+    off for a while. */
+function FoldersNow({ from = listedFolders, asks: first = true, isClosed = false, crewHref = '#crew', askHref = '#ask-' }: {
+  from?: NameFolder[]
+  asks?: boolean
+  isClosed?: boolean
+  crewHref?: string
+  askHref?: string
+}) {
+  const [all, setAll] = useState<NameFolders>({ ask: first, folders: from })
+  const [open, setOpen] = useState(() => (isClosed ? [] : from.flatMap(({ id, counts }) => (counts === null ? [id] : []))))
+  const say = (id: number, counts: boolean) => {
+    setAll((before) => ({ ...before, folders: before.folders.map((one) => (one.id === id ? { ...one, counts, answered_at: Date.now() } : one)) }))
+    setOpen((before) => before.filter((one) => one !== id))
+  }
+  const turn = (ask: boolean) => {
+    setAll((before) => ({ ...before, ask }))
+    if (!ask) setOpen([])
+  }
+  const { store, isElsewhere, off } = useMade((op) => {
+    const window = typeof op === 'object' && 'window' in op && typeof op.window === 'object' ? op.window : undefined
+    if (window && 'answer_name_folder' in window) {
+      const { id, counts } = window.answer_name_folder
+      if (!all.folders.some((one) => one.id === id)) return 'There’s no such folder in the list.'
+      say(id, counts)
+    }
+    if (window && 'ask_about_folders' in window) turn(window.ask_about_folders.on)
+    return undefined
+  })
+  useAgent({
+    // The owner's other window, or an agent that starts in one more folder.
+    'other-window-yes': () => { say(2, true) },
+    'other-window-no': () => { say(2, false) },
+    'other-window-off': () => { turn(false) },
+    'another-folder': () => {
+      const one = { ...folderOf(9, 'agent-a', '/Users/somebody/Code/one-more', false), asked_at: Date.now() }
+      setAll((before) => ({ ...before, folders: [one, ...before.folders] }))
+      setOpen((before) => [...before, one.id])
+    },
+  })
+  if (isElsewhere) return elsewhere
+  return (
+    <div className="one-screen-fills">
+      <FoldersPage
+        {...store}
+        off={off}
+        now={all}
+        crew={crew}
+        isOpen={({ id }) => open.includes(id)}
+        questionHref={(folder) => `${askHref}${String(folder.ask)}`}
+        crewHref={crewHref}
+      />
+    </div>
+  )
+}
+
+/** The same page beside the list of the settings, as `settings-side.tsx` shows it. */
+export function FoldersInSettings(where: { crewHref: string; askHref: string }) {
+  const [store] = useState(madeUp)
+  return <Made value={{ store, isElsewhere: false, off: undefined, lose: () => undefined }}><FoldersNow {...where} /></Made>
 }
 
 // ---------- Inbox ----------
@@ -592,7 +709,18 @@ export const screens: Record<string, () => ReactNode> = {
   WaitingLines: () => <WaitingNow from={asks} checks={[agentsLines]} open="check-TST-6" />,
   WaitingSaid: () => <WaitingNow from={asks} checks={[check]} open="ask-6" />,
   WaitingNotice: () => <WaitingNow from={[notice, ...asks]} checks={[check]} open="ask-40" />,
+  WaitingFolder: () => <WaitingNow from={[aboutFolder(longPath), ...asks]} checks={[check]} open="ask-62" />,
+  WaitingFolders: () => <WaitingNow from={[aboutFolder(longPath), aboutFolder(noGit), ...asks]} checks={[check]} open="ask-79" />,
+  WaitingFolderYes: () => <WaitingNow from={[aboutFolder({ ...longPath, counts: true, answered_at: now - MIN }), ...asks]} checks={[check]} open="ask-62" />,
+  WaitingFolderNo: () => <WaitingNow from={[aboutFolder({ ...noGit, counts: false, answered_at: now - MIN }), ...asks]} checks={[check]} open="ask-79" />,
+  WaitingFolderOff: () => <WaitingNow from={[aboutFolder(noGit, { answer: 'This no longer applies.', answered_at: now - MIN }), ...asks]} checks={[check]} open="ask-79" />,
+  WaitingFolderOdd: () => <WaitingNow from={misleading.map((one) => aboutFolder(one))} open={`ask-${asked.get('ask') ?? '61'}`} />,
   WaitingEmpty: () => <WaitingNow from={[]} open={null} />,
+  CrewFolders: () => <FoldersNow />,
+  CrewFoldersNone: () => <FoldersNow from={[]} />,
+  CrewFoldersOff: () => <FoldersNow asks={false} isClosed />,
+  CrewFoldersClosed: () => <FoldersNow isClosed />,
+  CrewFoldersOdd: () => <FoldersNow from={misleading} />,
   Inbox: () => <InboxNow from={asked.has('many') ? [...happened, ...many(Number(asked.get('many')))] : happened} />,
   InboxEmpty: () => <InboxNow from={[]} />,
   MyIssues: () => <MineNow />,

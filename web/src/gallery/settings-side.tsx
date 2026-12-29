@@ -20,6 +20,7 @@ import { useSmallWindow } from '../screens/shell/sidebar.tsx'
 import { usualLook, useLook, type Look } from '../theme/look.ts'
 import type { Snapshot } from '../wire/Snapshot.ts'
 import { accounts, hookPlaces, members, retired } from './crew-samples.ts'
+import { FoldersInSettings } from './screens-waiting.tsx'
 import '../screens/shell/shell.css'
 
 // Visual gallery for `SettingsSide` (stage 1 `today` and future split `prefs` / `crew` layouts,
@@ -43,6 +44,7 @@ const todayGroups: readonly SettingsGroup[] = [
       { id: 'crew', name: 'Crew', href: '/crew', ...crewSearch.crew },
       { id: 'accounts', name: 'AI accounts', href: '/crew/accounts', ...crewSearch.accounts },
       { id: 'hooks', name: 'Hooks', href: '/crew/hooks', ...crewSearch.hooks },
+      { id: 'folders', name: 'Names in folders', href: '/crew/folders', behind: { name: 'Crew', href: '/crew' }, ...crewSearch.folders },
     ],
   },
 ]
@@ -90,6 +92,7 @@ const splitCrewGroups: readonly SettingsGroup[] = [
     title: 'Crew',
     pages: [
       { id: 'crew', name: 'Who is there', href: '/crew', ...crewSearch.crew },
+      { id: 'folders', name: 'Names in folders', href: '/crew/folders', behind: { name: 'Who is there', href: '/crew' }, ...crewSearch.folders },
       { id: 'does', name: 'Who does what', href: '/crew/does' },
       { id: 'ways', name: 'Ways of working', href: '/crew/ways' },
       { id: 'rules', name: 'Rules', href: '/crew/rules' },
@@ -290,9 +293,11 @@ export function SettingsSideGallery() {
           onShowSignOn={nothing}
           onRetire={nothing}
           onBringBack={nothing}
+          folders={{ ask: true, folders: 5, waiting: 1, href: '/crew/folders' }}
         />
       )
     }
+    if (where === '/crew/folders') return <FoldersInSettings crewHref="/crew" askHref="/waiting?ask=" />
     if (where === '/crew/accounts') {
       return (
         <AccountsPage

@@ -1,0 +1,97 @@
+/* The question whether the name in the file of a folder is one of the owner's agents. */
+@layer screens {
+  .folder-says {
+    max-width: 62ch;
+    font-size: 15px;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .passed-on.folder-answered {
+    background: var(--card);
+    --ko: var(--card);
+  }
+  .folder-answer {
+    margin-top: 4px;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  .folder-elsewhere {
+    max-width: 640px;
+    font-weight: 600;
+    line-height: 1.45;
+
+    &:empty {
+      position: absolute;
+    }
+  }
+
+  .folder-ways-around {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  /* Beside each other where there is little room, so that both are in sight below a long path. */
+  .folder-ways {
+    @container screen (max-width: 860px) {
+      flex-direction: row;
+      gap: 8px;
+
+      > .choice {
+        flex: 1;
+        flex-wrap: wrap;
+        gap: 2px 14px;
+        min-width: 0;
+        padding: 8px 13px 9px;
+      }
+    }
+  }
+
+  .folder-until {
+    max-width: 640px;
+    font-size: 13px;
+    line-height: 1.5;
+
+    h3 {
+      font-size: 13px;
+    }
+    li {
+      display: flex;
+      gap: 8px;
+      margin-top: 3px;
+    }
+    .mark {
+      flex: none;
+      margin-top: 1px;
+    }
+  }
+
+  .waits-folder {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    margin-top: 2px;
+    color: var(--mut);
+    font-size: 13px;
+
+    /* One line each, however long they are. The whole of both stands where it is open. */
+    span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+  .waits-folder-where {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+
+    .mark {
+      flex: none;
+    }
+  }
+}

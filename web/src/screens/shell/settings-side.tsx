@@ -7,6 +7,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Broke } from './broke.tsx'
 import {
+  entryFor,
   findSettings,
   type OnShiftAgent,
   type SettingHit,
@@ -96,16 +97,19 @@ export function SettingsSide({
   const hitsId = `${idPrefix}-hits`
   const hitId = (index: number) => `${idPrefix}-hit-${String(index)}`
 
+  // A page behind another one has no entry. While it is open, that other one is marked.
+  const listed = useMemo(() => groups.map((group) => ({ ...group, pages: group.pages.filter(({ behind }) => behind === undefined) })), [groups])
+  const marked = entryFor(groups, current)
   // All navigable links in the page list, in order, for arrow navigation and roving tabindex.
   const allHrefs = useMemo(
-    () => [...groups.flatMap((group) => group.pages.map((page) => page.href)), ...(other ? [other.href] : [])],
-    [groups, other],
+    () => [...listed.flatMap((group) => group.pages.map((page) => page.href)), ...(other ? [other.href] : [])],
+    [listed, other],
   )
   const tabHref =
     focusedHref !== undefined && allHrefs.includes(focusedHref)
       ? focusedHref
-      : allHrefs.includes(current)
-        ? current
+      : allHrefs.includes(marked)
+        ? marked
         : allHrefs[0]
 
   const clearSearch = () => {
@@ -313,7 +317,7 @@ export function SettingsSide({
               if (!event.currentTarget.contains(event.relatedTarget)) setFocusedHref(undefined)
             }}
           >
-            {groups.map((group, groupIndex) => {
+            {listed.map((group, groupIndex) => {
               const headingId = `${idPrefix}-group-${String(groupIndex)}`
               return (
                 <div key={group.title} className="set-side-group" role="group" aria-labelledby={headingId}>
@@ -322,13 +326,14 @@ export function SettingsSide({
                   </h2>
                   <ul className="set-side-list">
                     {group.pages.map((page) => {
-                      const isHere = !isSearching && page.href === current
+                      const isHere = !isSearching && page.href === marked
                       return (
                         <li key={page.id}>
                           <RovingLink
                             href={page.href}
                             className="set-side-entry"
-                            aria-current={isHere ? 'page' : undefined}
+                            // `true` is for the entry of the page before this one: it isn't the page itself.
+                            aria-current={isHere ? (page.href === current ? 'page' : 'true') : undefined}
                             tabStop={page.href === tabHref}
                             data-setting-nav=""
                             data-href={page.href}

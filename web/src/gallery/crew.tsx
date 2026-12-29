@@ -343,6 +343,7 @@ function Window({ place }: { place: string }) {
           onRetire={(one) => { setOpen({ what: 'retire', crew: one, returnTo: lineOrNext(one.id) }) }}
           onBringBack={back}
           bringingBack={bringingBack}
+          folders={{ ask: true, folders: 5, waiting: 1, href: '/gallery.html?only=CrewFolders' }}
         />
         {open?.what === 'form' && !open.crew && (
           <OwnServer key="new">

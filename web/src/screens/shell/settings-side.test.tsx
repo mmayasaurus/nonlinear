@@ -17,6 +17,7 @@ import {
   afterNavigation,
   bringSetting,
   buildSettingsGroups,
+  entryFor,
   findSettings,
   isSettingsScreen,
   onShiftFrom,
@@ -83,6 +84,7 @@ test('buildSettingsGroups makes the two groups of SettingsToday in order, with e
     ['Crew', '/crew'],
     ['AI accounts', '/crew/accounts'],
     ['Hooks', '/crew/hooks'],
+    ['Names in folders', '/crew/folders'],
   ])
   // Only built screens with `settings: true` appear, and no address fallback makes a non-settings screen count.
   const onlyPrefs = buildSettingsGroups(todayBuilt.filter(({ address }) => address === '/preferences/:page?'))
@@ -178,6 +180,35 @@ test('findSettings finds pages and settings by name, way, and extra words, with 
   expect(findSettings(groups, 'Go back to an earlier time')[0]?.ifMissing).toBe('There is no backup to go back to yet.')
   expect(findSettings(groups, 'Retired')[0]?.ifMissing).toBeTruthy()
   expect(findSettings(groups, 'Ask again')[0]?.ifMissing).toBeTruthy()
+})
+
+test('a page behind another one has no entry of its own, and the search finds it', () => {
+  const groups = buildSettingsGroups(todayBuilt)
+  // Every page that says so names a page that is there.
+  const behind = groups.flatMap(({ pages }) => pages).filter((page) => 'behind' in page)
+  expect(behind.map(({ name, behind: before }) => [name, before])).toEqual([['Names in folders', { name: 'Crew', href: '/crew' }]])
+
+  const words = findSettings(groups, 'names in folders')
+  expect(words[0]).toMatchObject({ kind: 'page', name: 'Names in folders', way: 'Crew and accounts, Crew', href: '/crew/folders' })
+  for (const [query, id] of [
+    ['Ask once for each new folder', 'ask-about-folders'],
+    ['new folder question', 'ask-about-folders'],
+    ['turn off folder', 'ask-about-folders'],
+    ['folders', 'folders'],
+  ] as const) {
+    expect(findSettings(groups, query).find(({ settingId }) => settingId === id), query).toMatchObject({ way: 'Crew and accounts, Names in folders', href: '/crew/folders' })
+  }
+
+  const side = (current: string) => renderToStaticMarkup(<SettingsSide groups={groups} current={current} onBack={() => undefined} />)
+  const open = side('/crew/folders')
+  expect(open).not.toContain('href="/crew/folders"')
+  // The entry before it is marked, but not as the page that one is on.
+  expect(open).toMatch(/href="\/crew"[^>]*aria-current="true"/)
+  expect(open).not.toContain('aria-current="page"')
+  expect(side('/crew')).toMatch(/href="\/crew"[^>]*aria-current="page"/)
+  expect(entryFor(groups, '/crew/folders')).toBe('/crew')
+  expect(entryFor(groups, '/crew/hooks')).toBe('/crew/hooks')
+  expect(entryFor(groups, '/somewhere')).toBe('/somewhere')
 })
 
 test('readReturnPlace reads a valid ReturnPlace from history state and ignores malformed values', () => {

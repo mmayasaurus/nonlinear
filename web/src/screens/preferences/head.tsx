@@ -26,6 +26,15 @@ interface PreferencesHeadProps {
 
 /** The head of a Preferences page: its name, and whether everything is saved. */
 export function PreferencesHead({ on, saving, written }: PreferencesHeadProps) {
+  return (
+    <PageHead title={preferencesPages[on]}>
+      {(saving ?? written) && <WhatIsSaved saving={saving} written={written} />}
+    </PageHead>
+  )
+}
+
+/** At the right of the head of settings: whether what was changed there is saved. */
+export function WhatIsSaved({ saving, written }: Pick<PreferencesHeadProps, 'saving' | 'written'>) {
   const failed = (words: string) => (
     <strong>
       <StatusMark kind="stuck" size={15} silent />
@@ -33,29 +42,25 @@ export function PreferencesHead({ on, saving, written }: PreferencesHeadProps) {
     </strong>
   )
   return (
-    <PageHead title={preferencesPages[on]}>
-      {(saving ?? written) && (
-        <span className="prefs-saved" role="status">
-          {/* A change that failed goes first: nothing else says so, and a field shows by itself
-              what is written in it. */}
-          {saving === 'failed' ? (
-            failed('The last change wasn’t saved')
-          ) : written ? (
-            written.wasRefused ? failed(`${written.what} wasn’t saved`) : `${written.what} isn’t saved yet`
-          ) : (
+    <span className="prefs-saved" role="status">
+      {/* A change that failed goes first: nothing else says so, and a field shows by itself
+          what is written in it. */}
+      {saving === 'failed' ? (
+        failed('The last change wasn’t saved')
+      ) : written ? (
+        written.wasRefused ? failed(`${written.what} wasn’t saved`) : `${written.what} isn’t saved yet`
+      ) : (
+        <>
+          {saving === 'saved' && (
             <>
-              {saving === 'saved' && (
-                <>
-                  <Icon name="check" size={15} />
-                  Everything is saved
-                </>
-              )}
-              {saving === 'saving' && 'Saving…'}
+              <Icon name="check" size={15} />
+              Everything is saved
             </>
           )}
-        </span>
+          {saving === 'saving' && 'Saving…'}
+        </>
       )}
-    </PageHead>
+    </span>
   )
 }
 

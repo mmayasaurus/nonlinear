@@ -581,7 +581,7 @@
     &[data-hovered] {
       background: color-mix(in srgb, var(--sel) 55%, transparent);
     }
-    &[aria-current='page'] {
+    &[aria-current] {
       background: var(--sel);
       font-weight: 600;
       --ko: var(--sel);

@@ -28,6 +28,10 @@ export interface SettingEntry {
 
 /** Searchable metadata standing beside one page of a settings area. */
 export interface SettingsPageMeta {
+  /** The page that this one stands behind, by its name in `pages`. It has no entry of its own in
+      the list then: a line on that page leads to it, and so does the search. While it is open,
+      the entry of that page is the one that is marked. */
+  behindPage?: string
   words?: readonly string[]
   settings?: readonly SettingEntry[]
 }
@@ -41,6 +45,8 @@ export interface SettingsPageItem {
   words?: readonly string[] | undefined
   /** Settings that live on this page. */
   settings?: readonly SettingEntry[] | undefined
+  /** The page that this one stands behind: it has an entry in the list, and this one has none. */
+  behind?: { name: string; href: string } | undefined
 }
 
 /** A group of settings pages under a muted heading. */
@@ -117,10 +123,16 @@ export function buildSettingsGroups(offered: readonly Built[]): SettingsGroup[] 
     if (entries.length === 0) continue
     const [first] = entries[0] ?? []
     const meta = pageCatalog[screen.address] ?? {}
+    const hrefOf = (id: string) => addressOf(screen.address, id === first ? {} : { page: id })
+    const behind = (id: string | undefined) => {
+      const name = id === undefined ? undefined : screen.pages?.[id]
+      return id === undefined || name === undefined ? undefined : { name, href: hrefOf(id) }
+    }
     const pages: SettingsPageItem[] = entries.map(([id, name]) => ({
       id,
       name,
-      href: addressOf(screen.address, id === first ? {} : { page: id }),
+      href: hrefOf(id),
+      ...(meta[id]?.behindPage !== undefined && { behind: behind(meta[id].behindPage) }),
       ...(meta[id]?.words && { words: meta[id].words }),
       ...(meta[id]?.settings && { settings: meta[id].settings }),
     }))
@@ -143,6 +155,12 @@ function normalize(text: string): string {
 function matches(text: string, words: readonly string[]): boolean {
   const all = normalize(text)
   return words.every((word) => all.includes(word))
+}
+
+/** The entry of the list that is marked while this page is open: its own, or that of the page
+    that it stands behind. */
+export function entryFor(groups: readonly SettingsGroup[], current: string): string {
+  return groups.flatMap(({ pages }) => pages).find(({ href }) => href === current)?.behind?.href ?? current
 }
 
 /** Finds pages and settings matching all typed words, direct name matches first. */
@@ -168,7 +186,7 @@ export function findSettings(groups: readonly SettingsGroup[], query: string): S
         ranked.push({
           rank,
           order: order++,
-          hit: { key: `page:${page.href}`, kind: 'page', name: page.name, way: group.title, href: page.href },
+          hit: { key: `page:${page.href}`, kind: 'page', name: page.name, way: page.behind ? `${group.title}, ${page.behind.name}` : group.title, href: page.href },
         })
       }
 

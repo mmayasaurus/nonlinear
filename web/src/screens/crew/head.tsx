@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import { PageHead } from '../../parts/page-head.tsx'
-import { crewPages, type CrewPageId } from './settings-search.ts'
+import { crewPages, crewSearch, type CrewPageId } from './settings-search.ts'
 import './crew.css'
 
 interface CrewScreenProps {
-  /** Which of the three pages this is. */
+  /** Which of the pages this is. */
   page: CrewPageId
   /** True while the page is still waiting for the server (e.g. `isLoading={problem === undefined}`
       in `LiveCrew`). Sets `aria-busy="true"` so the window waits to focus a searched setting
@@ -12,14 +12,17 @@ interface CrewScreenProps {
   isLoading?: boolean
   /** At the right of the head. */
   action?: ReactNode
+  /** Where the page is that this one stands behind, if it does. */
+  behindHref?: string
   children?: ReactNode
 }
 
 /** One page of "Crew and accounts": its head and what fills the rest. */
-export function CrewScreen({ page, isLoading = false, action, children }: CrewScreenProps) {
+export function CrewScreen({ page, isLoading = false, action, behindHref, children }: CrewScreenProps) {
+  const { behindPage } = crewSearch[page]
   return (
     <div className="crew-screen" aria-busy={isLoading || undefined}>
-      <PageHead title={crewPages[page]}>
+      <PageHead title={crewPages[page]} {...(behindPage !== undefined && behindHref !== undefined && { behind: { name: crewPages[behindPage], href: behindHref } })}>
         {action}
       </PageHead>
       {children}

@@ -1,0 +1,173 @@
+/* "Names in folders", and the card on the page of the crew that leads there. */
+@layer screens {
+  .folders {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    outline-offset: -2px;
+  }
+  .folders-inside {
+    max-width: 868px;
+    margin: 0 auto;
+    padding: 22px 24px 32px;
+
+    @media (max-height: 700px) {
+      padding-top: 16px;
+    }
+  }
+
+  .folders-intro {
+    margin-bottom: 18px;
+    font-size: 15px;
+    line-height: 1.5;
+    text-wrap: pretty;
+
+    @media (max-height: 700px) {
+      margin-bottom: 14px;
+    }
+  }
+
+  .folders-ask,
+  .folders-list {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+  }
+  .folders-ask {
+    padding: 0 14px 0 16px;
+
+    > p:not(:empty) {
+      padding-bottom: 12px;
+    }
+  }
+  .folders-ask-line {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 50px;
+
+    h2 {
+      flex: 1;
+      min-width: 0;
+      font-size: 15px;
+      font-weight: 600;
+    }
+  }
+
+  .folders-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 22px 0 7px;
+    padding-right: 14px;
+
+    @media (max-height: 700px) {
+      margin: 14px 0 5px;
+    }
+
+    h2 {
+      font-size: 15px;
+      font-weight: 700;
+    }
+    span {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .folders-list > li {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    padding: 11px 14px 12px 16px;
+
+    @media (max-height: 700px) {
+      gap: 11px;
+      padding: 8px 12px 9px;
+    }
+
+    & + li {
+      border-top: 1px solid var(--line);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+      border-radius: 9px;
+    }
+    > .segments {
+      align-self: center;
+    }
+  }
+  .folders-face {
+    flex: none;
+    display: flex;
+  }
+  .folders-words {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+
+    > strong {
+      display: block;
+      font-family: var(--font-head);
+      font-size: 15px;
+      font-weight: 700;
+    }
+  }
+  .folders-about {
+    margin-top: 1px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .folders-elsewhere {
+    font-size: 13px;
+    font-weight: 600;
+
+    &:empty {
+      position: absolute;
+    }
+  }
+
+  .folders-none {
+    display: grid;
+    justify-content: center;
+    padding-top: 150px;
+    text-align: center;
+
+    .empty {
+      align-items: center;
+    }
+
+    @media (max-height: 700px) {
+      padding-top: 80px;
+    }
+  }
+
+  .folders-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 14px 0 0;
+    padding: 9px 14px 9px 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+
+    .mark {
+      flex: none;
+    }
+    h2 {
+      flex: none;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    p {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+}

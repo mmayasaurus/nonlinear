@@ -1,6 +1,7 @@
 /crew
 /crew/accounts
 /crew/crew
+/crew/folders
 /crew/hooks
 /drafts
 /history

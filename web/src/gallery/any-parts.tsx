@@ -264,6 +264,7 @@ export const places: Record<string, Words> = {
   'FieldAsk, what it is about': (text) => fieldAsk({ about: text }),
   'FieldAsk, answers': (text) => fieldAsk({ answers: text }),
   'PageHead, title': (text) => <PageHead title={text} />,
+  'PageHead, the page before': (text) => <PageHead title="Usage" behind={{ name: text, href: '#before' }} />,
   'PageHead, a page': (text) => <PageHead title="Usage" tabs={[{ id: 'one', name: text, href: '#one' }]} page="one" />,
   'PageHead, at the right': (text) => <PageHead title="Usage">{text}</PageHead>,
   'Question, what is asked': (text) => question({ question: text }),

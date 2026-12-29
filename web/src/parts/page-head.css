@@ -19,6 +19,31 @@
     }
   }
 
+  .page-behind {
+    align-items: center;
+    color: var(--mut);
+    /* As close to the title as its own arrow is. */
+    margin-right: -8px;
+  }
+  .page-behind-link {
+    padding: 2px 8px 2px 4px;
+    margin-left: -4px;
+    border-radius: 6px;
+    color: var(--mut);
+    font-size: 17px;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &[data-hovered] {
+      color: var(--ink);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: 1px;
+    }
+  }
+
   .page-tab {
     display: inline-flex;
     align-items: center;

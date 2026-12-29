@@ -19,6 +19,8 @@ export type WaitingKind = WaitingThing['kind']
 const keyOf = (ask: AskView) => `ask-${String(ask.id)}`
 
 function kindOf(ask: AskView): Exclude<WaitingKind, 'check'> {
+  // Nobody of the crew asks about a folder, and it is no notice all the same: it has an answer.
+  if (ask.folder) return ask.answered_at === null ? 'question' : 'over'
   if (ask.answered_at === null) return ask.issue === null ? 'notice' : 'question'
   // Nobody passes on an answer to a notice.
   return ask.reported_by !== null && ask.issue !== null ? 'said' : 'over'

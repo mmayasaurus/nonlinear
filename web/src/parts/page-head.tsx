@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from 'react'
+import { Icon } from '../icons/icon.tsx'
 import { AnyWords } from './any-words.tsx'
 import { Leads } from './link.tsx'
 import { Words } from './long-words.tsx'
@@ -16,6 +17,9 @@ interface PageHeadProps<K extends string> {
   /** The name of the screen, such as "Usage and stats". More than words, such as a project's
       name with its menu, is given as it is to be shown. */
   title: string | ReactElement
+  /** The page that this one stands behind, by its name and where it is. It stands before the
+      title, as the way back: "Crew ›". */
+  behind?: { name: string; href: string }
   /** The pages of the screen, if it has several. */
   tabs?: readonly PageTab<K>[]
   /** The `id` of the page that this is. */
@@ -28,9 +32,17 @@ interface PageHeadProps<K extends string> {
 
 /** The head of a screen: its name, its pages as tabs, and what stands at the right. The tab of
     the page that is open says so, to VoiceOver too. */
-export function PageHead<K extends string>({ title, tabs = [], page, label, children }: PageHeadProps<K>) {
+export function PageHead<K extends string>({ title, behind, tabs = [], page, label, children }: PageHeadProps<K>) {
   return (
     <header className="page-head">
+      {behind && (
+        <nav className="page-behind" aria-label="The page before this one">
+          <Leads href={behind.href} className="page-behind-link">
+            <Words>{behind.name}</Words>
+          </Leads>
+          <Icon name="chevron" size={13} />
+        </nav>
+      )}
       <h1>{typeof title === 'string' ? <Words>{title}</Words> : title}</h1>
       {tabs.length > 0 && (
         <nav aria-label={label ?? (typeof title === 'string' ? `Pages of ${title}` : 'Pages')}>
