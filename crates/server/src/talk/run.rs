@@ -4,11 +4,10 @@
 //! that is made for this start, and an environment with a few names in it and nothing else.
 //!
 //! **After a hard stop** such a program goes on: it doesn't look at its standard input. So it
-//! is found again. In `engines/` of the data folder there is a file for each, with the number
-//! of its process. The program gets this very file as its standard input, locked. The lock
-//! belongs to whoever has the file open that way, and that is only the program and what it
-//! started itself. As long as the lock is held, the process, or its group, is still the one
-//! that we began, and its number can't have gone to another one.
+//! is found again. A shell waits until its number and beginning are on disk before it
+//! becomes the program. If the server goes first, the pipe closes and the shell ends.
+//! The program keeps the note locked on its standard input. A child can keep that lock
+//! after the program ends, so the next start also checks when the process began.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
@@ -25,7 +24,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::{ENGINES, MacModel, Ms, new_key};
-use nonlinear_wire::{Part, Tuning};
+use nonlinear_wire::{Part, Process, Tuning};
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 use tempfile::TempDir;
 use tokio::net::TcpSocket;
@@ -329,12 +328,13 @@ impl Keeper {
             return Is::failed(&why);
         }
         let begun = Instant::now();
-        let Ok(mut program) = Asked::start(self.command(), Stdio::from(input)) else {
+        let Ok(mut program) = Asked::start(self.command(), Stdio::piped(), Stdio::from(input))
+        else {
             note.over();
             return Is::failed("The program is there but can't be started. Install it again.");
         };
         self.begun(program.program.id().cast_signed());
-        let is_noted = note.has(&program).is_ok();
+        let is_noted = note.has(&mut program).is_ok();
         let mut heard = Lines::of(&mut program, &self.never_shown());
         let mut is_ready = false;
         let mut asked: Option<Instant> = None;
@@ -493,7 +493,7 @@ impl Keeper {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(&self.line.program);
+        let mut command = waiting(&self.line.program);
         command.args(&self.line.args).env_clear();
         for name in PASSED_ON {
             if let Some(value) = std::env::var_os(name) {
@@ -515,8 +515,13 @@ impl Keeper {
 }
 
 fn set(app: &Weak<App>, run: &Run, is: Is) {
+    let ended = is.is_over();
     run.is.send_replace(is);
     if let Some(app) = app.upgrade() {
+        if ended {
+            // The picker can now show the settings for the next start.
+            app.talks.look_again();
+        }
         app.live.name(Part::Chats);
     }
 }
@@ -683,8 +688,18 @@ impl Lines {
     }
 }
 
-/// What is noted about one that runs, for the next start of Nonlinear: the folder of its
-/// socket file on the first line, and the number of its process on the second.
+/// While the pipe is its input, the shell holds the locked note on its output. Then
+/// the note becomes its input and both kinds of lines go to the same reader. Only the
+/// fixed script is read as shell code. The program and its arguments are separate words.
+fn waiting(program: &Path) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", r#"read -r go && exec "$@" <&1 >&2"#, "sh"])
+        .arg(program);
+    command
+}
+
+/// The socket folder, process number and beginning, one per line.
 struct Note {
     path: PathBuf,
     file: File,
@@ -704,15 +719,21 @@ impl Note {
             return Err(ErrorKind::ResourceBusy.into());
         }
         file.set_len(0)?;
+        if folder.as_os_str().as_encoded_bytes().contains(&b'\n') {
+            return Err(ErrorKind::InvalidInput.into());
+        }
         writeln!(file, "{}", folder.display())?;
         // The lock belongs to the open file, and this is the same one.
         let input = file.try_clone()?;
         Ok((Note { path, file }, input))
     }
 
-    fn has(&self, program: &Asked) -> io::Result<()> {
-        writeln!(&self.file, "{}", program.program.id())?;
-        self.file.sync_data()
+    fn has(&self, program: &mut Asked) -> io::Result<()> {
+        let process = Process::find(program.program.id()).ok_or(ErrorKind::NotFound)?;
+        writeln!(&self.file, "{}\n{}", process.pid, process.began)?;
+        self.file.sync_data()?;
+        let mut pipe = program.program.stdin.take().ok_or(ErrorKind::BrokenPipe)?;
+        pipe.write_all(b"go\n")
     }
 
     fn over(self) {
@@ -762,16 +783,30 @@ fn end_leftover(path: &Path) -> io::Result<()> {
     let mut lines = text.lines();
     let folder = lines.next().map(PathBuf::from);
     if is_held(&file)? {
-        // 1 and below would be everybody.
         let pid = lines.next().and_then(|pid| pid.parse::<i32>().ok());
         let pid = pid.filter(|pid| *pid > 1).and_then(Pid::from_raw);
-        let pid = pid.ok_or(ErrorKind::InvalidData)?;
-        let _ = kill_process(pid, Signal::TERM);
-        if !is_free_soon(&file)? {
-            let _ = kill_process_group(pid, Signal::KILL);
-            if !is_free_soon(&file)? {
-                return Err(ErrorKind::TimedOut.into());
+        let began = lines.next();
+        // A shell that never got the word to start lets go as the pipe closes.
+        if let (Some(pid), Some(began), None) = (pid, began, lines.next()) {
+            let ours = || {
+                Process::find(pid.as_raw_pid().cast_unsigned()).is_some_and(|p| p.began == began)
+            };
+            if !ours() {
+                return Err(ErrorKind::InvalidData.into());
             }
+            let _ = kill_process(pid, Signal::TERM);
+            if !is_free_soon(&file)? {
+                // The program itself may have gone while a child kept the note.
+                if !ours() {
+                    return Err(ErrorKind::InvalidData.into());
+                }
+                let _ = kill_process_group(pid, Signal::KILL);
+                if !is_free_soon(&file)? {
+                    return Err(ErrorKind::TimedOut.into());
+                }
+            }
+        } else if !is_free_soon(&file)? {
+            return Err(ErrorKind::InvalidData.into());
         }
     }
     if let Some(folder) = folder.filter(|folder| is_a_socket_folder(folder)) {

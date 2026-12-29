@@ -72,6 +72,9 @@ pub enum MacModelChange {
     /// `opens`: as in `NewMacModel`, only what is new.
     Start {
         start: Tuning,
+        // These are made from the previous settings. A repeat has the same request
+        // even though by then the owner has allowed what it opens.
+        #[serde(skip)]
         opens: Vec<String>,
     },
     Helper(Option<PathBuf>),

@@ -15,8 +15,8 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{
-    Actor, AiProgram, ChatFind, ChatPlace, Ctx, Home, Limit, NewChat, NewChatFile, SaidState,
-    Store, SystemClock, TrashKind, Tuning,
+    Actor, AiProgram, ChatFind, ChatPlace, Ctx, Home, Limit, NewChat, NewChatFile, OwnUse,
+    SaidState, Store, SystemClock, TrashKind, Tuning,
 };
 use nonlinear_server::{Source, read_session_files};
 use rusqlite::types::Value as Cell;
@@ -57,6 +57,7 @@ fn some_chats(place: &Place) {
             tx.event("seed", None, Value::Null, Value::Null)
         })
         .unwrap();
+    store.own_tokens_add(1, OwnUse::Chat, 10, 5).unwrap();
 
     let new = NewChat {
         place: ChatPlace::Account {

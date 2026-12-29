@@ -297,3 +297,24 @@ fn tokens_are_counted_by_day_and_use_and_stand_at_no_account() {
         .unwrap();
     assert_eq!(of_accounts, 0);
 }
+
+#[test]
+fn repeating_an_approved_start_saves_it_only_once() {
+    let b = Bench::quick();
+    let new = new_model(ModelAt::Folder("/models/a".into()));
+    let id = b.store.mac_model_add(&owner_ctx(), &new).unwrap();
+    let ctx = owner_ctx();
+    let change = |opens| MacModelChange::Start {
+        start: tuning(json!({ "internet": true })),
+        opens,
+    };
+    b.store
+        .mac_model_change(&ctx, id, &change(vec!["may use the internet".into()]))
+        .unwrap();
+    let before = last_events(&b.store, 2);
+    // On a repeat, the internet is already open.
+    b.store
+        .mac_model_change(&ctx, id, &change(Vec::new()))
+        .unwrap();
+    assert_eq!(last_events(&b.store, 2), before);
+}

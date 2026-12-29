@@ -14,8 +14,8 @@ use nonlinear_wire::{
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
-use super::engine::{Doing, Door, Engine, Opens};
-use super::own::{at_once, in_words, line_of, opened};
+use super::engine::{Doing, Door, Engine, Opens, StartLine};
+use super::own::{as_it_runs, at_once, in_words, line_of, opened};
 use super::reach;
 use super::run::{Is, Run};
 use super::splash_options::shows_itself;
@@ -180,11 +180,13 @@ fn short_name(path: &Path) -> String {
 }
 
 /// What the Mac's own window asks. A yes counts for exactly this.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(crate) struct Question {
-    pub(crate) shown: String,
-    /// All of it, also what was cut there.
-    exactly: String,
+    pub(crate) shown: Option<String>,
+    model: MacModel,
+    was: Tuning,
+    /// The whole line, also what was cut in the question.
+    line: Option<StartLine>,
 }
 
 /// How much of what does no harm is shown there: of a name, of one word of the line, and of the
@@ -197,8 +199,7 @@ const LINE: usize = 800;
 const SIGNS: usize = 1500;
 const LINES: usize = 30;
 
-/// What has to stand in the Mac's own window before a call is done, or nothing if it needs no
-/// yes. The words are made from exactly what will be saved.
+/// Keep what the change was based on, also when there is nothing new to ask about.
 pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Question>, Refusal> {
     // Whoever repeats a call gets what it gave the first time.
     if app.store.has_answered(ctx)? {
@@ -230,7 +231,13 @@ pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Quest
     };
     let (new, before) = opened_by(app, &model, &was)?;
     if new.is_empty() {
-        return Ok(None);
+        // Even without a dialog, a second window can change what is already allowed.
+        return Ok(Some(Question {
+            shown: None,
+            model,
+            was,
+            line: None,
+        }));
     }
     let engine = engine_of(app, &model)?;
     let ours = engine.ours().ok_or_else(|| Refusal::invalid(NO_ENGINE))?;
@@ -245,7 +252,6 @@ pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Quest
                 .map(|word| word.to_string_lossy().into_owned()),
         )
         .collect::<Vec<_>>();
-    let exactly = format!("{:?}", (model.id, &model.name, &new, &before, &words));
     let named: Vec<&String> = new
         .iter()
         .chain(&before)
@@ -288,15 +294,17 @@ pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Quest
         )));
     }
     let words: Vec<_> = words.iter().map(|word| seen(word, WORD)).collect();
-    let line = shlex::try_join(words.iter().map(String::as_str)).unwrap_or_default();
+    let joined = shlex::try_join(words.iter().map(String::as_str)).unwrap_or_default();
     Ok(Some(Question {
-        shown: format!(
+        shown: Some(format!(
             "{}\n\nThis is about the model \"{}\", which will start with this line:\n\n\"{}\"",
             top.join("\n"),
             seen(&model.name, NAME).replace('"', "'"),
-            seen(&line, LINE)
-        ),
-        exactly,
+            seen(&joined, LINE)
+        )),
+        model,
+        was,
+        line: Some(line),
     }))
 }
 
@@ -420,9 +428,17 @@ pub(crate) fn set(
     op: ChatOp,
     approved: Option<&Question>,
 ) -> Result<Value, Refusal> {
-    // Somebody can have changed it meanwhile. A yes is only for what stood there.
+    // The dialog is over. No other window may change the model or its program between
+    // this last look and the write.
+    let _setting = app
+        .own
+        .setting
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     if question(app, ctx, &op)?.as_ref() != approved {
-        return Err(Refusal::invalid(NO_YES));
+        return Err(Refusal::invalid(
+            "This model changed. Check its settings and try again.",
+        ));
     }
     answer(app, ctx, op)
 }
@@ -581,9 +597,9 @@ fn view(app: &App, model: MacModel) -> MacModelView {
     let engine = app.own.engine(&model.engine);
     let ours = engine.and_then(|engine| engine.ours());
     let run = app.own.runs.of(model.id);
-    let needs_restart = run.as_ref().is_some_and(|run| {
-        run.is_up() && (&run.with.0, &run.with.1) != (&model.start, &model.helper)
-    });
+    let start = model.start.clone();
+    let quicker_by = model.helper.as_deref().map(short_name);
+    let (model, needs_restart) = as_it_runs(model, run.as_deref());
     let state = run.map_or(MacState::NotRunning, |run| {
         let doing = |status: &Value| ours.map(|ours| ours.doing(status)).unwrap_or_default();
         state(&run, ours.map_or("/", |ours| ours.status()), doing)
@@ -596,11 +612,14 @@ fn view(app: &App, model: MacModel) -> MacModelView {
             ModelAt::Folder(path) | ModelAt::File(path) => short_name(path),
             ModelAt::Hub(name) | ModelAt::Named(name) => name.clone(),
         },
-        quicker_by: model.helper.as_deref().map(short_name),
+        quicker_by,
         size: engine.and_then(|engine| engine.size(&model)),
         state,
         runs: engine.map_or(nonlinear_wire::RunsWhere::ThisMac, |one| one.runs(&model)),
-        line: engine.map_or_else(|| NO_ENGINE.into(), |one| line_of(&**one, &model)),
+        line: engine.map_or_else(
+            || NO_ENGINE.into(),
+            |one| line_of(&**one, &model, needs_restart),
+        ),
         can_start: ours.map(|ours| ours.can_start()).unwrap_or_default(),
         opened: engine.map(|one| opened(&**one, &model)).unwrap_or_default(),
         needs_restart,
@@ -609,7 +628,7 @@ fn view(app: &App, model: MacModel) -> MacModelView {
         can_chat: can.map_or(Some(false), |can| can.can_chat()),
         crew_in: can.map(|can| can.crew_in()).unwrap_or_default(),
         is_away: model.is_away,
-        start: model.start,
+        start,
         name: model.name,
     }
 }

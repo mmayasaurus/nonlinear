@@ -505,6 +505,8 @@ fn only_these_files_start_programs() {
             // The Mac's `/usr/sbin/lsof` says who has the other end of a connection.
             "crates/server/src/talk/who.rs",
             PAID,
+            // The Mac's own /bin/ps, to see which programs still run.
+            "crates/wire/src/process.rs",
         ],
         "The server starts AI programs only in {PROGRAMS}. See \"The owner's AI programs\" in \
          AGENTS.md. If this is another program, add its file here and say which one it is."

@@ -32,7 +32,7 @@ use super::engine::{
 use super::forms::{self, End, Form, Picture, Piece, Question, Turn};
 use super::line::{self, Asks, Line};
 use super::reach::{self, NoReach};
-use super::run::{Is, Runs};
+use super::run::{Is, Run, Runs};
 use super::{Heard, Said, Talk, TalkError};
 use crate::App;
 
@@ -58,6 +58,7 @@ const LONGEST: &str =
 pub(crate) struct Own {
     engines: Vec<Arc<dyn Engine>>,
     pub(crate) runs: Runs,
+    pub(crate) setting: Mutex<()>,
     line: Arc<Line>,
     /// Which form a model answered in, or nothing if it has none of the three. A model that
     /// isn't here hasn't been asked yet.
@@ -78,6 +79,7 @@ impl Own {
         Own {
             engines,
             runs: Runs::default(),
+            setting: Mutex::new(()),
             line: Arc::default(),
             forms: Mutex::default(),
             chats: Mutex::default(),
@@ -105,14 +107,6 @@ impl Own {
             });
         }
         all
-    }
-
-    /// The model as it runs now. What was set since then counts from its next start.
-    fn as_it_runs(&self, mut model: MacModel) -> MacModel {
-        if let Some(run) = self.runs.of(model.id).filter(|run| run.is_up()) {
-            (model.start, model.helper) = run.with.clone();
-        }
-        model
     }
 
     /// Nothing, if this Nonlinear doesn't know such a program yet.
@@ -148,6 +142,8 @@ impl Own {
         Ok(models
             .filter_map(|model| {
                 let engine = self.engine(&model.engine)?;
+                let run = self.runs.of(model.id);
+                let (model, needs_restart) = as_it_runs(model, run.as_deref());
                 if self.can(&**engine, &model).can_chat() == Some(false) {
                     return None;
                 }
@@ -156,7 +152,7 @@ impl Own {
                     place: ChatPlace::Mac { model: model.id },
                     can: self.settings(&**engine, &model),
                     usual: model.usual.clone(),
-                    note: Some(line_of(&**engine, &model)),
+                    note: Some(line_of(&**engine, &model, needs_restart)),
                     name: model.name,
                 })
             })
@@ -308,15 +304,31 @@ impl Own {
     }
 }
 
+/// What is set for the next start can differ from what is running now.
+pub(crate) fn as_it_runs(mut model: MacModel, run: Option<&Run>) -> (MacModel, bool) {
+    // A request to stop can take a while. Until then it still has the same access.
+    if let Some(run) = run.filter(|run| !run.is().is_over())
+        && (&run.with.0, &run.with.1) != (&model.start, &model.helper)
+    {
+        (model.start, model.helper) = run.with.clone();
+        return (model, true);
+    }
+    (model, false)
+}
+
 /// Where a model runs, as the page says it.
-pub(crate) fn line_of(engine: &dyn Engine, model: &MacModel) -> String {
+pub(crate) fn line_of(engine: &dyn Engine, model: &MacModel, needs_restart: bool) -> String {
     let ours = engine.ours();
-    where_line(
+    let mut line = where_line(
         &model.engine.name,
         &engine.runs(model),
         ours.is_some(),
         !opened(engine, model).is_empty(),
-    )
+    );
+    if needs_restart {
+        line.push_str(" Changes take effect at the next start.");
+    }
+    line
 }
 
 /// What was opened for a model, in words.
@@ -461,7 +473,7 @@ impl Answer {
         let model = self.app()?.store.mac_model(self.model)?;
         let engine = self.own.engine(&model.engine).ok_or(Ended::BrokeOff)?;
         let reach = self.reach(engine, &model).await?;
-        let model = self.own.as_it_runs(model);
+        let (model, _) = as_it_runs(model, self.own.runs.of(self.model).as_deref());
         let can = engine.can(&model);
         let place = line::ask(
             &self.own.line,

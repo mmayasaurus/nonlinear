@@ -3701,6 +3701,21 @@ test('what changes without a word is asked again when somebody wants that', asyn
   await until('it is asked again', () => store.answered(op).answer === 3)
 })
 
+for (const chats of ['mac_models', 'mac_engines'] as const) {
+  test(`a slow answer to ${chats} leaves the window up and says what is missing`, async () => {
+    const server = one()
+    const store = await open(server, { others: 20 })
+    const op = { window: { chats } }
+    server.byHand.add('chats')
+    store.watch(op, { parts: ['chats'] })
+    await until('the question', () => server.held.length === 1)
+    server.change('TST-1', { title: 'Another' })
+    await until('the new title', () => store.row('TST-1')?.title === 'Another')
+    await until('the reason', () => store.answered(op).problem === words.noAnswerToThis)
+    expect(store.standing().is).toBe('here')
+  })
+}
+
 test('what has to ask other programs holds nothing else up', async () => {
   const server = one()
   const store = await open(server)

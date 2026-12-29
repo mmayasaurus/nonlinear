@@ -39,6 +39,20 @@ fn a_yes_counts_only_for_exactly_what_was_shown() {
     };
     let asks = |op: &ChatOp| question(&app, &owner_ctx(), op).unwrap().unwrap();
     let approved = asks(&opens(""));
+    // Another window changed a setting that opens nothing. The question would still
+    // read the same, but saving it now would silently undo that change.
+    let other: Tuning = serde_json::from_value(json!({ "--max-context": "48K" })).unwrap();
+    let change = ChatOp::MacChange {
+        model,
+        change: MacChange::Start(other.clone()),
+    };
+    let silent = asks(&change);
+    assert!(silent.shown.is_none());
+    set(&app, &owner_ctx(), change, Some(&silent)).unwrap();
+    let refused = set(&app, &owner_ctx(), opens(""), Some(&approved)).unwrap_err();
+    assert!(refused.message.contains("changed"), "{}", refused.message);
+    assert_eq!(store.mac_model(model).unwrap().start, other);
+    let approved = asks(&opens(""));
     // While the window was open, the same model got another file into its line.
     let helper = MacModelChange::Helper(Some("/somewhere/else".into()));
     store
@@ -47,13 +61,36 @@ fn a_yes_counts_only_for_exactly_what_was_shown() {
     for given in [None, Some(&approved)] {
         assert!(set(&app, &owner_ctx(), opens(""), given).is_err());
     }
-    assert_eq!(store.mac_model(model).unwrap().start, Tuning::default());
+    assert_eq!(store.mac_model(model).unwrap().start, other);
     // Also if the difference is in what was cut there.
     let long = |end: &str| opens(&format!("--served-model-name {}{end}", "x".repeat(300)));
     let (one, two) = (asks(&long("a")), asks(&long("b")));
     assert_eq!(one.shown, two.shown);
     assert!(set(&app, &owner_ctx(), long("b"), Some(&one)).is_err());
-    set(&app, &owner_ctx(), long("b"), Some(&two)).unwrap();
+    let ctx = owner_ctx();
+    set(&app, &ctx, long("b"), Some(&two)).unwrap();
+    // The first answer was lost. The same request needs no new approval.
+    assert!(question(&app, &ctx, &long("b")).unwrap().is_none());
+    set(&app, &ctx, long("b"), None).unwrap();
+
+    // Two windows show different ports for the same model. Only one can win.
+    let port = |number: &str| ChatOp::MacChange {
+        model,
+        change: MacChange::Start(serde_json::from_value(json!({"port": number})).unwrap()),
+    };
+    let (one, two) = (asks(&port("8123")), asks(&port("8124")));
+    let save = |number, words| set(&app, &owner_ctx(), port(number), Some(words));
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| save("8123", &one));
+        let second = save("8124", &two);
+        let first = first.join().unwrap();
+        assert_ne!(first.is_ok(), second.is_ok());
+        let saved = store.mac_model(model).unwrap();
+        assert_eq!(
+            saved.start.0["port"],
+            if first.is_ok() { "8123" } else { "8124" }
+        );
+    });
 }
 
 #[test]

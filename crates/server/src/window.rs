@@ -103,11 +103,11 @@ pub(crate) async fn answer(
                 own_calls::question(app, &by, &asks)
             })
             .await?;
-            if let Some(words) = words.clone() {
+            if let Some(shown) = words.as_ref().and_then(|words| words.shown.clone()) {
                 takes_its_time(link);
                 let turn = app.busy.with_dialog("yes to own model")?;
                 let yes = ask(&app, window, turn, nothing_first, move |desk, ()| {
-                    Ok(json!(desk.yes(&words.shown, "Allow")))
+                    Ok(json!(desk.yes(&shown, "Allow")))
                 });
                 if yes.await? != json!(true) {
                     return Err(own_calls::no_yes());

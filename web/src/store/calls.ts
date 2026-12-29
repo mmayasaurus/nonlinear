@@ -397,7 +397,8 @@ const dialogs: ReadonlySet<string> = new Set<Name<WindowOp>>(['pick_folder', 'sa
 
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
-const askOthers: ReadonlySet<string> = new Set<Name<WindowOp>>([
+const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
+  'mac_models', 'mac_engines',
   'accounts', 'github', 'repos_to_choose', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
 
@@ -412,10 +413,16 @@ export function callName(op: Op): string {
   return nameOf(op)
 }
 
-export function kindOf(op: Op): Kind {
+function chatName(op: Op): Name<ChatOp> | undefined {
   if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'chats' in op.window) {
-    return windowKinds.chats[nameOf(op.window.chats) as Name<ChatOp>]
+    return nameOf(op.window.chats) as Name<ChatOp>
   }
+  return undefined
+}
+
+export function kindOf(op: Op): Kind {
+  const chat = chatName(op)
+  if (chat !== undefined) return windowKinds.chats[chat]
   const name = callName(op)
   const of: Partial<Record<string, Kind | typeof windowKinds.chats>> =
     typeof op === 'object' && 'owner' in op
@@ -429,7 +436,7 @@ export function kindOf(op: Op): Kind {
 
 /** Nothing else that a window loads may wait for this one. */
 export function asksOthers(op: Op): boolean {
-  return askOthers.has(callName(op))
+  return askOthers.has(chatName(op) ?? callName(op))
 }
 
 export function takesItsTime(op: Op): boolean {

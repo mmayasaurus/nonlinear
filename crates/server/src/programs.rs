@@ -578,7 +578,11 @@ pub(crate) struct Asked {
 impl Asked {
     /// A chat keeps its input open. A question about the program has none.
     /// Both end with all their children, including after a failed start of a reader.
-    pub(crate) fn start(mut command: Command, input: Stdio) -> Result<Self, NoAnswer> {
+    pub(crate) fn start(
+        mut command: Command,
+        input: Stdio,
+        output: Stdio,
+    ) -> Result<Self, NoAnswer> {
         use std::os::unix::ffi::OsStrExt;
         for (name, _) in env::vars_os() {
             if name.as_bytes().starts_with(b"NONLINEAR_") || name == "FLEET_AGENT" {
@@ -587,7 +591,7 @@ impl Asked {
         }
         command
             .stdin(input)
-            .stdout(Stdio::piped())
+            .stdout(output)
             .stderr(Stdio::piped())
             .process_group(0);
         Ok(Self {
@@ -642,7 +646,7 @@ pub(crate) fn ask(
     if over(until) {
         return Err(NoAnswer::Silent);
     }
-    let mut asked = Asked::start(command, Stdio::null())?;
+    let mut asked = Asked::start(command, Stdio::null(), Stdio::piped())?;
     let mut out = Heard::from(asked.program.stdout.take());
     let mut err = Heard::from(asked.program.stderr.take());
     while !asked.has_ended() {

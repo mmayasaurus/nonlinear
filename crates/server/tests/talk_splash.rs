@@ -22,7 +22,7 @@ use common::open::{Got, Open, Sender, until};
 use engine::{Played, as_splash};
 use nonlinear_core::testing::built;
 use nonlinear_server::{Answers, AskedOfMac, Places};
-use nonlinear_wire::{CopyKind, SaidState};
+use nonlinear_wire::{CopyKind, Process, SaidState};
 use rustix::process::{Pid, test_kill_process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -601,6 +601,8 @@ fn what_opens_something_needs_the_macs_own_yes_and_shows_the_whole_line() {
     assert_eq!(sender.send("GET /status", b"").status, 401);
     // The owner can copy the key for another program.
     let key = b.ask(json!({ "mac_key": { "model": model } }));
+    assert!(!b.s.lines.all().join("\n").contains(key.as_str().unwrap()));
+    assert!(!is_in(b.s.store.dir(), key.as_str().unwrap().as_bytes()));
     let sender = Sender {
         port,
         key: key.as_str().unwrap(),
@@ -614,6 +616,14 @@ fn what_opens_something_needs_the_macs_own_yes_and_shows_the_whole_line() {
     // And it is shut again without a question.
     b.set_start(model, json!({})).ok();
     assert_eq!(b.s.desk.asked().len(), asked);
+    let running = b.model(model);
+    assert_eq!(running["opened"], view["opened"]);
+    assert_eq!(running["needs_restart"], true);
+    assert_eq!(
+        running["line"],
+        "It no longer stays on this Mac alone. Changes take effect at the next start."
+    );
+    b.ask(json!({ "mac_stop": { "model": model } }));
     assert_eq!(b.model(model)["line"], "Stays on this Mac.");
 }
 
@@ -909,7 +919,8 @@ fn an_old_one_is_found_and_ended_only_if_it_is_ours() {
         .process_group(0)
         .spawn()
         .unwrap();
-    writeln!(&note, "{}", ours.id()).unwrap();
+    let process = Process::find(ours.id()).unwrap();
+    writeln!(&note, "{}\n{}", process.pid, process.began).unwrap();
     drop(note);
     // Somebody else's: its number stands in a note that nobody holds.
     let mut other = Command::new("sleep").arg("1000").spawn().unwrap();
@@ -1074,6 +1085,7 @@ fn no_other_key_reaches_it_and_nothing_starts() {
         json!({ "mac_start": { "model": model } }),
         json!({ "mac_stop": { "model": model } }),
         json!({ "mac_before": { "model": model } }),
+        json!({ "mac_key": { "model": model } }),
     ];
     for key in [b.s.crew_key(), b.s.owner_key(), b.s.reader_key()] {
         for op in &ops {
