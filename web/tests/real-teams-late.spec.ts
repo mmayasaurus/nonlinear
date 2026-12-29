@@ -673,6 +673,20 @@ test.describe('words whose place has gone', () => {
     await expect(lost(of)).not.toContainText('Never two at a time.')
   })
 
+  test('an older draft that names no project shows once its line has gone, and one whose line is elsewhere doesn’t', async ({ nonlinear, openWindow }) => {
+    const [id, other] = [await project(nonlinear, 'Look and feel'), await project(nonlinear, 'Claims')]
+    const learn = (text: string) => nonlinear.call({ learn: { kind: 'rule', text, source: null, project: other } })
+    const older = (fact: number, text: string) => nonlinear.call({ window: { set_draft: { key: `draft.fact-${String(fact)}.text`, there: null, value: { from: '', text } } } })
+    const [gone, there] = [await learn('Keep it calm.'), await learn('One at a time.')]
+    await older(gone, 'Keep it very calm.')
+    await older(there, 'Never two at a time.')
+    await nonlinear.call({ owner: { trash: [{ kind: 'fact', id: String(gone) }] } })
+    const of = await openWindow({ path: `/project/${String(id)}/brain` })
+    await expect(lost(of)).toContainText('Its project is unknown')
+    await expect(lost(of)).toContainText('Keep it very calm.')
+    await expect(lost(of)).not.toContainText('Never two at a time.')
+  })
+
   test('a rule that counts everywhere has its own draft in each project, and only the one that is saved goes out', async ({ nonlinear, openWindow }) => {
     const [id, other] = [await project(nonlinear, 'Look and feel'), await project(nonlinear, 'Claims')]
     const rule = await nonlinear.call({ learn: { kind: 'rule', text: 'Keep it calm.', source: null, project: null } })
