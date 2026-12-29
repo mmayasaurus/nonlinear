@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -73,7 +73,8 @@ function useSpaceForBoth(): [boolean, (screen: HTMLElement | null) => (() => voi
 /** One room without its list: the tab "Room" of a project. */
 export function Room(props: RoomProps) {
   const [agent, setAgent] = useState<number | null>(null)
-  const room = useRef<HTMLDivElement>(null)
+  // It goes if nobody chose it and the window gets too narrow for it, also while somebody writes.
+  const room = useGoesAway<HTMLDivElement>()
   const isHere = props.here.agents.some(({ id }) => id === agent)
   const work = agent !== null && isHere ? props.agentWork?.(agent, () => { setAgent(null) }) : null
   /** Back at the name that was pressed, or at the first one if that agent is gone. */

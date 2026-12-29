@@ -847,10 +847,13 @@ test('in a small window nothing of the first room is seen before somebody opens 
   await expect(scrolls(page)).toBeVisible()
   await expect(page.getByRole('link', { name: 'Everyone', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect.poll(() => seen(page)).toContain('room-everyone m8')
+  await field(page).fill('Not yet done')
   await page.setViewportSize({ width: 960, height: 640 })
   await expect(page.locator('.rooms-list [aria-current]')).toHaveCount(0)
+  await expect(page.locator('main')).toBeFocused()
   await page.getByRole('link', { name: 'Everyone' }).click()
   await expect(scrolls(page)).toBeVisible()
+  await expect(field(page)).toHaveValue('Not yet done')
 })
 
 test('a talk that is folded in the moment in which messages come goes along with them', async ({ page }) => {
