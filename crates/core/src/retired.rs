@@ -229,9 +229,11 @@ pub(crate) fn bring_back_again(
     Ok(said)
 }
 
+/// The mark of an owner who was taken off because they had left. Taking somebody off by hand has
+/// none, also if the same edit opens the issue.
+const AUTOMATIC: &str = "it.after ->> 'automatic' IS NOT NULL";
+
 /// Whether the last change about this agent on this issue took it off because it left.
-/// Before the mark, the retirement itself was recorded later in the same step.
-/// A step's lines are consecutive, so the first line outside it ends the search.
 pub(crate) fn left_with_it(
     conn: &Connection,
     issue: i64,
@@ -240,39 +242,15 @@ pub(crate) fn left_with_it(
     let sql = format!(
         "SELECT EXISTS(
              SELECT 1 FROM (
-                 SELECT id, step, issue_id, after FROM events
+                 SELECT after FROM events
                  WHERE issue_id = ?1 AND kind = 'issue.owners'
                    AND EXISTS(SELECT 1 FROM json_tree(after, '$.fields.owners') WHERE atom = ?2)
                  ORDER BY id DESC LIMIT 1
              ) it
              WHERE EXISTS(SELECT 1 FROM json_each(it.after, '$.fields.owners.remove') WHERE value = ?2)
-               AND ({} OR it.step = (
-                   SELECT step FROM events WHERE id > it.id
-                     AND (step IS NOT it.step OR (kind = 'crew.retire' AND after ->> 'crew' = ?2))
-                   ORDER BY id LIMIT 1)))",
-        automatic_removal(),
+               AND {AUTOMATIC})"
     );
     Ok(conn.query_row(&sql, params![issue, crew], |r| r.get(0))?)
-}
-
-/// Older lines have no mark. Opening an issue took off only retired agents,
-/// immediately before the status changed. A hand edit can be in the same step.
-fn automatic_removal() -> String {
-    format!(
-        "it.after ->> 'automatic' IS NOT NULL OR EXISTS (
-             SELECT 1 FROM events n WHERE n.id = it.id + 1 AND n.step = it.step
-               AND n.issue_id = it.issue_id AND n.kind = 'issue.status'
-               AND NOT ({}) AND {}
-               AND json_array_length(it.after, '$.fields.owners.add') = 0
-               AND NOT EXISTS (
-                   SELECT 1 FROM json_each(it.after, '$.fields.owners.remove') off
-                   WHERE (SELECT kind FROM events WHERE id < it.id
-                          AND kind IN ('crew.retire', 'crew.bring_back')
-                          AND after ->> 'crew' = off.value ORDER BY id DESC LIMIT 1)
-                         IS NOT 'crew.retire'))",
-        open_condition("(n.before ->> 'kind')"),
-        open_condition("(n.after ->> 'kind')"),
-    )
 }
 
 /// A new choice of owners stands even if it left the issue with nobody. A choice
@@ -290,8 +268,7 @@ fn owners_chosen_since(
                          max(EXISTS(SELECT 1 FROM json_each(it.after, '$.fields.owners.remove')
                                     WHERE value = ?2))
          FROM events it WHERE it.issue_id = ?1 AND it.kind = 'issue.owners' AND it.op = 'edit'
-           AND NOT ({}) GROUP BY it.step",
-        automatic_removal(),
+           AND NOT ({AUTOMATIC}) GROUP BY it.step"
     );
     let mut statement = conn.prepare(&sql)?;
     let mut rows = statement.query([issue, crew])?;

@@ -1344,51 +1344,6 @@ fn opening_again_by_menu_or_drag_is_no_choice_of_owners() {
     }
 }
 
-/// Replay the same lines as they were kept before automatic removals were marked.
-fn before_marks(b: &Bench, op: &'static str, lines: &[common::edits::Event]) {
-    b.store
-        .write(&owner_ctx(), op, &(), |tx| {
-            for line in lines {
-                let mut after = line.after.clone();
-                after.as_object_mut().unwrap().remove("automatic");
-                tx.event(&line.kind, line.issue, line.before.clone(), after)?;
-            }
-            Ok(())
-        })
-        .unwrap();
-}
-
-#[test]
-fn a_gift_lost_in_an_older_retirement_can_still_be_taken_back() {
-    let b = Bench::quick();
-    let id = b.issue("One");
-    let [came, _] = two_who_came_back(&b);
-    let gift = set(&b, &id, Field::Owners, json!(null), add(json!(["agent-a"]))).unwrap()[0];
-    let (_, lines) = left(&b, || undo_anyway(&b, came).unwrap());
-    assert_eq!(kinds(&lines), ["issue.owners", "crew.retire"]);
-    before_marks(&b, "undo", &lines);
-    assert_eq!(undo(&b, gift).unwrap().events.len(), 1);
-}
-
-/// Before automatic removals were marked, the lines of a reopening by menu looked
-/// just like those of a drag, but belonged to an edit.
-#[test]
-fn an_older_reopening_by_menu_was_no_choice_either() {
-    let b = Bench::quick();
-    let id = b.issue("One");
-    let [a, other] = two_who_came_back(&b);
-    let both = add(json!(["agent-a", "agent-b"]));
-    set(&b, &id, Field::Owners, json!(null), both).unwrap();
-    let retired = undo_anyway(&b, a).unwrap().events[0];
-    dragged(&b, &id, "done");
-    undo(&b, other).unwrap();
-    let (_, lines) = left(&b, || dragged(&b, &id, "todo"));
-    assert_eq!(kinds(&lines), ["issue.owners", "issue.status"]);
-    before_marks(&b, "edit", &lines);
-    undo(&b, retired).unwrap();
-    assert_eq!(row(&b, &id).owners, ["agent-a"]);
-}
-
 /// A marked removal says why it happened without help from the following line.
 #[test]
 fn a_marked_removal_needs_no_status_line() {
@@ -1428,6 +1383,32 @@ fn taking_an_active_owner_off_while_opening_an_issue_is_a_choice() {
         edit(issue, Field::Status, from, todo),
     ];
     b.store.edit(&owner_ctx(), &changes).unwrap();
+    undo(&b, retired).unwrap();
+    assert_eq!(row(&b, &id).owners, [""; 0]);
+}
+
+/// Opening the issue would have taken it off anyway. But the owner did it by hand.
+#[test]
+fn taking_an_owner_who_is_away_off_while_opening_an_issue_is_a_choice() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let [a, other] = two_who_came_back(&b);
+    let both = add(json!(["agent-a", "agent-b"]));
+    set(&b, &id, Field::Owners, json!(null), both).unwrap();
+    let retired = undo_anyway(&b, a).unwrap().events[0];
+    dragged(&b, &id, "done");
+    undo(&b, other).unwrap();
+    assert_eq!(row(&b, &id).owners, ["agent-b"]);
+    let issue = What::Issue(id.clone());
+    let off = remove(json!(["agent-b"]));
+    let from = common::edits::status_from(&row(&b, &id));
+    let todo = json!(status(&b, "TST", "todo"));
+    let changes = [
+        edit(issue.clone(), Field::Owners, json!(null), off),
+        edit(issue, Field::Status, from, todo),
+    ];
+    let (_, lines) = left(&b, || b.store.edit(&owner_ctx(), &changes).unwrap());
+    assert_eq!(kinds(&lines), ["issue.owners", "issue.status"]);
     undo(&b, retired).unwrap();
     assert_eq!(row(&b, &id).owners, [""; 0]);
 }
