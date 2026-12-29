@@ -371,8 +371,8 @@ An `n` is handed out once all its pieces are there, and only then the one before
 
 ### Task 14: The Mac's side
 
-**Files:** Create: `crates/server/src/front/{seal,post,watch}.rs`, `crates/wire/src/front.rs`, `fixtures/front.json`. Modify: `jobs.rs`. **Stage 2's own files stay as they are:** `front/` has its own key in the Keychain and its own hourly comparison, by calling what stage 2's `safe.rs` and `watch.rs` offer. If one of them has to change for that, stage 2's Tasks 2 and 14 are done again for that change. Test: beside each, and `crates/server/tests/front.rs` against `wrangler dev --local`
-**Interfaces. Consumes:** `hpke` in the version that stage 2 pinned, its `safe.rs` and `watch.rs`. **Produces:**
+**Files:** Create: `crates/server/src/front/{seal,post,watch}.rs`, `crates/wire/src/front.rs`, `fixtures/front.json`. Modify: `jobs.rs`. **Stage 2's own files stay as they are:** `front/` has its own key in the Keychain and its own hourly comparison, by calling what `safe.rs`, which is there, and stage 2's `watch.rs` offer. If one of them has to change for that, stage 2's Tasks 2 and 14 are done again for that change. Test: beside each, and `crates/server/tests/front.rs` against `wrangler dev --local`
+**Interfaces. Consumes:** `hpke` in the version that stage 2 pinned, its `watch.rs`, and `safe.rs`. **Produces:**
 ```rust
 pub fn open_letter(key: &FrontKey, form: &str, bytes: &[u8]) -> Result<Letter, SealError>;      // HPKE Base, info "nonlinear front 1", aad: the form
 pub struct Letter { pub v: u8, pub answers: Vec<(String, String)>, pub page: PageId, pub reader: PublicKey, pub written: Ms }
@@ -457,7 +457,7 @@ Each row is a pull request of its own.
 
 ## What this plan leaves for later
 
-Requests on the phone (they aren't in its copy yet; a line there means people's details leave the Mac, so ask first). An API for requests (9e). Translation of a request into the owner's language (6a, by the orchestrator's chat). Turning the speech in a recording into text. A page in the look of a client's own company.
+Requests on the phone (they aren't in its copy yet; a line there means people's details leave the Mac, so ask first). An API for requests (9e). Translation of a request into the owner's language (6a, by the orchestrator's chat). Turning the speech in a recording into text (9h, Task 34). A page in the look of a client's own company.
 
 ## Read for this plan, on 2026-12-26
 
