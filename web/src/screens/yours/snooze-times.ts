@@ -6,6 +6,10 @@ import type { Ms } from './made-of.ts'
 // worked out here, by the calendar of the Mac: a day on which the clocks change has 23 or 25
 // hours.
 
+/** The time zone of the Mac, as it is now. The library for days keeps the first one that it saw
+    until the page is loaded again, also after a journey. */
+export const zoneNow = () => new Intl.DateTimeFormat().resolvedOptions().timeZone
+
 const EVENING = 17
 const MORNING = 8
 
@@ -25,8 +29,11 @@ export function morningOf(day: string, zone: string): Ms {
   return atHour(parseDate(day), MORNING, zone)
 }
 
+/** Whether a time is over right now. "No date" never is. */
+export const isPast = (until: Ms | null): boolean => until !== null && until <= Date.now()
+
 /** When an issue comes back on a day that somebody picked. Nothing if that is over already. */
-export function backOn(day: string, now: Ms, zone: string): Ms | null {
+export function backOn(day: string, now: Ms = Date.now(), zone = zoneNow()): Ms | null {
   return [MORNING, EVENING].map((hour) => atHour(parseDate(day), hour, zone)).find((at) => at > now) ?? null
 }
 

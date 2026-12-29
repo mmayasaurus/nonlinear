@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Button as Handle } from 'react-aria-components/Button'
 import { DropIndicator, useDragAndDrop } from 'react-aria-components/useDragAndDrop'
+import { ListDropTargetDelegate } from 'react-aria/ListDropTargetDelegate'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { ToggleButton } from 'react-aria-components/ToggleButton'
 import { Icon } from '../../icons/icon.tsx'
@@ -17,7 +18,7 @@ import { useOff } from '../../parts/off.tsx'
 import type { OnShiftAgent } from '../shell/settings-find.ts'
 import { AgentsOnShift } from '../shell/sidebar.tsx'
 import { focusAfterMove } from './after-move.ts'
-import { keyOf, linesOf, placeOf, type FavoriteLine } from './favorites.ts'
+import { hasEnd, keyOf, linesOf, placeOf, type DropTarget, type FavoriteLine } from './favorites.ts'
 import type { Favorite, FavoriteFolder, FavoriteMove } from './made-of.ts'
 import { useOwnKey } from './own-key.ts'
 import './favorites-list.css'
@@ -55,6 +56,15 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
     const line = lines.find((one) => one.key === key)
     return line?.is === 'folder' ? line.folder.name : (line?.favorite.name ?? '')
   }
+  const move = (key: string, to: DropTarget | 'end') => {
+    const its = placeOf(lines, favorites, folders, key, to)
+    if (!its) return
+    onMove(its)
+    // In a folder that is folded it can't be seen.
+    focusAfterMove(() => lineOf(key) ?? (its.into === null ? null : lineOf(keyOf({ folder: its.into }))))
+    const into = folders.find(({ id }) => id === its.into)
+    setSays(into ? `${nameOf(key)} is in “${into.name}” now` : `${nameOf(key)} was moved`)
+  }
   const { dragAndDropHooks } = useDragAndDrop({
     ...(off === undefined && {
       getItems: (keys) =>
@@ -63,20 +73,29 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
     acceptedDragTypes: [FOLDER, FAVORITE],
     getAllowedDropOperations: () => ['move'],
     getDropOperation: (target, types) => {
-      if (target.type !== 'item') return 'cancel'
+      if (target.type === 'root') return hasEnd(lines) ? 'move' : 'cancel'
       const line = lines.find(({ key }) => key === target.key)
       if (!line || (target.dropPosition === 'on' && line.is !== 'folder')) return 'cancel'
       return types.has(FOLDER) && (target.dropPosition === 'on' || (line.is === 'favorite' && line.inside !== null)) ? 'cancel' : 'move'
     },
-    onMove: ({ keys, target }) => {
-      const [key] = [...keys].map(String)
-      const move = key === undefined ? null : placeOf(lines, favorites, folders, key, { key: String(target.key), dropPosition: target.dropPosition })
-      if (!move || key === undefined) return
-      onMove(move)
-      // In a folder that is folded it can't be seen.
-      focusAfterMove(() => lineOf(key) ?? (move.into === null ? null : lineOf(keyOf({ folder: move.into }))))
-      const into = folders.find(({ id }) => id === move.into)
-      setSays(into ? `${nameOf(key)} is in “${into.name}” now` : `${nameOf(key)} was moved`)
+    // All drops in one, because React Aria takes none of a list's own lines at its empty end otherwise.
+    onDrop: ({ items: [item], target }) => {
+      const type = item?.kind === 'text' ? [FOLDER, FAVORITE].find((one) => item.types.has(one)) : undefined
+      if (item?.kind !== 'text' || type === undefined) return
+      item.getText(type).then((key) => {
+        move(key, target.type === 'root' ? 'end' : { key: String(target.key), dropPosition: target.dropPosition })
+      }).catch(() => {
+        setSays('It couldn’t be moved')
+      })
+    },
+    // By itself React Aria takes the last line for what is let go below it. There the end begins.
+    dropTargetDelegate: {
+      getDropTargetFromPoint: (x, y, canDrop) => {
+        const [first, last] = [list.current?.getBoundingClientRect(), lineOf(lines.at(-1)?.key ?? '')?.getBoundingClientRect()]
+        if (first && last && y > last.bottom - first.top && canDrop({ type: 'root' })) return { type: 'root' }
+        const all = lines.map(({ key }) => ({ type: 'item', key }))
+        return new ListDropTargetDelegate(all as never, list).getDropTargetFromPoint(x, y, canDrop)
+      },
     },
     renderDropIndicator: (target) => <DropIndicator target={target} className="favorite-between" />,
     renderDragPreview: (items) => <span className="favorite-held">{items[0]?.['text/plain']}</span>,
@@ -229,7 +248,7 @@ export function FavoriteStar({ name, isOn, isGoing = false, onChange, off }: Sta
     onChange(!isOn)
     return true
   }
-  useOwnKey('KeyF', true, turn)
+  useOwnKey({ place: 'KeyF' }, turn)
   return (
     <>
       <ToggleButton

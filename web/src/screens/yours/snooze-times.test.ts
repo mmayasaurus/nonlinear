@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { asked, backOn, morningOf, snoozeChoices, untilWords } from './snooze-times.ts'
+import { asked, backOn, morningOf, snoozeChoices, untilWords, zoneNow } from './snooze-times.ts'
 
 const VIENNA = 'Europe/Vienna'
 const NEW_YORK = 'America/New_York'
@@ -17,6 +17,19 @@ test('it goes by the time zone of the Mac', () => {
   expect(snoozeChoices(at('14:20'), NEW_YORK)[0]?.at).toBe(Date.parse('2026-12-16T17:00:00-05:00'))
   // And still Tuesday, when it is Wednesday in Vienna already.
   expect(said(at('02:00'), NEW_YORK)).toEqual(['Tomorrow Wed, 8:00 AM', 'Monday Dec 21, 8:00 AM'])
+})
+
+test('the zone is the one that the Mac has now, also after a journey', () => {
+  const before = process.env['TZ']
+  try {
+    process.env['TZ'] = VIENNA
+    expect(zoneNow()).toBe(VIENNA)
+    process.env['TZ'] = NEW_YORK
+    expect(zoneNow()).toBe(NEW_YORK)
+  } finally {
+    if (before === undefined) delete process.env['TZ']
+    else process.env['TZ'] = before
+  }
 })
 
 test('after five there is no later today, not even at five itself', () => {

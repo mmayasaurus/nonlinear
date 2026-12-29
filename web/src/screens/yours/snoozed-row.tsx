@@ -54,12 +54,13 @@ interface SnoozeRowProps {
 }
 
 /** H on a line of the list or on a card. */
-export function SnoozeRow({ row: { id, claim }, known, snoozing, ...hung }: SnoozeRowProps) {
+export function SnoozeRow({ row: { id, claim, finished_at: finishedAt }, known, snoozing, ...hung }: SnoozeRowProps) {
   return (
     <SnoozeAt
       id={id}
       claim={claim && { crew: claim.crew, face: <Face name={claim.crew} known={known} size={22} /> }}
       isOpen={!snoozing.going.has(id)}
+      isFinished={finishedAt !== null}
       {...hung}
     />
   )

@@ -204,3 +204,108 @@ for (const look of [{ mode: 'light' }, { mode: 'dark' }, { theme: 'marigold', mo
     await expectNoBarriers(page, '.pop')
   })
 }
+
+const LATE = new Date('2026-12-16T16:59:00+01:00')
+const over = (page: Page) => page.getByRole('status').filter({ hasText: 'That time is over' })
+
+test('"Later today" isn’t sent when five o’clock is over by then', async ({ page }) => {
+  await openYours(page, 'issue', { of: 'free' }, LATE)
+  await page.keyboard.press('h')
+  await expect(line(page, /^Later today/)).toBeVisible()
+  await page.clock.fastForward('03:00')
+  await line(page, /^Later today/).click()
+  await expect(over(page)).toContainText('Pick a later time for TST-17.')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  await expectSent(page)
+  await expectFocusKept(page)
+})
+
+test('nor after the question about a claim stood open for so long, and the claim stays', async ({ page }) => {
+  await openYours(page, 'issue', {}, LATE)
+  await page.keyboard.press('h')
+  await line(page, /^Later today/).click()
+  await expect(button(page, 'End the claim and snooze')).toBeVisible()
+  await page.clock.fastForward('03:00')
+  await button(page, 'End the claim and snooze').press('Enter')
+  await expect(over(page)).toBeVisible()
+  await expect(page.getByText('agent-a has this')).toBeVisible()
+  await expectSent(page)
+})
+
+test('nor from a line of the list', async ({ page }) => {
+  await openYours(page, 'snoozed', {}, LATE)
+  await button(page, 'Show all').click()
+  await page.locator('[data-issue=TST-23]').focus()
+  await page.keyboard.press('h')
+  await expect(line(page, /^Later today/)).toBeVisible()
+  await page.clock.fastForward('03:00')
+  await line(page, /^Later today/).click()
+  await expect(over(page)).toBeVisible()
+  await expectSent(page)
+  await expect(page.locator('[data-issue=TST-23]')).toBeFocused()
+})
+
+test('what somebody finishes meanwhile can’t be put away any more', async ({ page }) => {
+  await openYours(page, 'issue', { of: 'free' })
+  await page.keyboard.press('h')
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.evaluate(() => { (window as unknown as { madeUp: { change: (by: () => object) => void } }).madeUp.change(() => ({ status: 'Done', status_kind: 'done', finished_at: Date.now() })) })
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expectSent(page)
+  await expectFocusKept(page)
+})
+
+test('the same in the list, also for one that is finished already', async ({ page }) => {
+  await openYours(page, 'snoozed')
+  await button(page, 'Show all').click()
+  await page.locator('[data-issue=TST-23]').focus()
+  await page.keyboard.press('h')
+  await expect(page.getByRole('menu')).toBeVisible()
+  await others(page, 'finish', 'TST-23')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.locator('[data-issue=TST-23]').focus()
+  await page.keyboard.press('h')
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator('[data-issue=TST-23]')).not.toBeFocused()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expectSent(page)
+})
+
+for (const where of ['the page of an issue', 'a line of the list']) {
+  test(`H is the key that writes an H, wherever it is on the keyboard: ${where}`, async ({ page }) => {
+    const inList = where !== 'the page of an issue'
+    await openYours(page, inList ? 'snoozed' : 'issue', inList ? {} : { of: 'free' })
+    if (inList) {
+      await button(page, 'Show all').click()
+      await page.locator('[data-issue=TST-23]').focus()
+    }
+    const press = (key: string, code: string) => page.evaluate(([key, code]) => {
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }))
+    }, [key, code] as const)
+    // Another letter, in the place where an H is on an American keyboard.
+    await press('d', 'KeyH')
+    await page.keyboard.press('Shift')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await press('h', 'KeyJ')
+    await expect(page.getByRole('menu', { name: /^Snooze TST-\d+ until$/ })).toBeVisible()
+  })
+}
+
+test('H on a keyboard without Latin letters goes by its place', async ({ page }) => {
+  await openYours(page, 'issue', { of: 'free' })
+  await page.evaluate(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'р', code: 'KeyH', bubbles: true, cancelable: true })) })
+  await expect(page.getByRole('menu')).toBeVisible()
+})
+
+test('H on a card of the board', async ({ page }) => {
+  await openYours(page, 'snoozed')
+  await button(page, 'Show all').click()
+  await page.getByRole('radio', { name: 'Board' }).click()
+  await page.locator('[data-issue=TST-23]').focus()
+  await page.keyboard.press('h')
+  await line(page, /^Tomorrow/).click()
+  await expectSent(page, ['snooze', 'TST-23', { until: at('17'), end_claim: null }])
+  await expect(page.locator('[data-issue=TST-23]')).toHaveCount(0)
+})

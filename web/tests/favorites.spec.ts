@@ -166,3 +166,58 @@ for (const look of [{ mode: 'light' }, { mode: 'dark' }, { mode: 'light', icons:
     await expectNoBarriers(page)
   })
 }
+
+const place = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-key]')?.getAttribute('data-key'))
+
+test('a favorite is dragged out of its folder', async ({ page }) => {
+  await openYours(page, 'favorites')
+  await drag(page, line(page, 'favorite 2'), line(page, 'folder 1'), 0.08)
+  await expectSent(page, ['move', { what: { favorite: 2 }, into: null, before: { folder: 1 } }])
+  await expect.poll(() => keys(page)).toEqual(['favorite 2', 'folder 1', 'favorite 1', 'favorite 3', 'folder 2'])
+})
+
+test('and taken out of it with the keys', async ({ page }) => {
+  await openYours(page, 'favorites')
+  await line(page, 'favorite 1').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('button', { name: 'Move Needs me today' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.favorite-between[data-drop-target]')).toHaveCount(1)
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Enter')
+  await expectSent(page, ['move', { what: { favorite: 1 }, into: null, before: { folder: 1 } }])
+  await expect.poll(() => place(page)).toBe('favorite 1')
+})
+
+for (const [what, key, name] of [['a folder', 'folder 1', 'Every morning'], ['a favorite', 'favorite 2', 'Bring issues over from the old tracker']] as const) {
+  test(`below an open last folder there is an end, and ${what} is dragged there`, async ({ page }) => {
+    await openYours(page, 'favorites', { open: '1' })
+    const [from, end] = [await line(page, key).boundingBox(), await line(page, 'favorite 7').boundingBox()]
+    if (!from || !end) throw new Error('It is not on the page.')
+    await page.mouse.move(from.x + 90, from.y + 15)
+    await page.mouse.down()
+    await page.mouse.move(from.x + 96, from.y + 21, { steps: 3 })
+    await page.mouse.move(end.x + 90, end.y + end.height + 9, { steps: 8 })
+    await page.mouse.move(end.x + 92, end.y + end.height + 9)
+    await expect(list(page)).toHaveAttribute('data-drop-target', 'true')
+    await page.mouse.up()
+    await expectSent(page, ['move', { what: key.startsWith('folder') ? { folder: 1 } : { favorite: 2 }, into: null, before: null }])
+    const [first] = (await keys(page)).slice(key.startsWith('folder') ? -4 : -1)
+    expect(first).toBe(key)
+    await expect(heard(page)).toHaveText(`${name} was moved`)
+  })
+
+  test(`${what} goes to that end with the keys, too`, async ({ page }) => {
+    await openYours(page, 'favorites', { open: '1' })
+    await line(page, key).focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByRole('button', { name: `Move ${name}` })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.favorite-between[data-drop-target], .favorites-list[data-drop-target], .favorite[data-drop-target]')).toHaveCount(1)
+    for (let i = 0; i < 20 && (await list(page).getAttribute('data-drop-target')) === null; i++) await page.keyboard.press('ArrowDown')
+    await expect(list(page)).toHaveAttribute('data-drop-target', 'true')
+    await page.keyboard.press('Enter')
+    await expectSent(page, ['move', { what: key.startsWith('folder') ? { folder: 1 } : { favorite: 2 }, into: null, before: null }])
+    await expect.poll(() => place(page)).toBe(key)
+  })
+}

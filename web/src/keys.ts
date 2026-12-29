@@ -161,10 +161,13 @@ const placed = /^Key([A-Z])$/
     also with ⌘. Then the place of the key counts, as it does in the menus of the Mac. A
     keyboard that gives Latin letters in other places, such as a French one, counts by its
     letters. */
-function said({ key, code }: KeyPress): string {
+function said({ key, code }: Pick<KeyPress, 'key' | 'code'>): string {
   const isOther = key.length === 1 && /\p{L}/u.test(key) && !/[a-z]/i.test(key.normalize('NFD'))
   return (isOther && placed.exec(code)?.[1]) || key
 }
+
+/** The letter that a key writes, as the shortcuts have it: `H`. For a part that hears a key by itself. */
+export const letterOf = (press: Pick<KeyPress, 'key' | 'code'>): string => said(press).toUpperCase()
 
 /** A key as the list writes it: `⌘K`. With Shift, a letter is another key. A sign such as `?`
     is what it is, because it needs Shift on some keyboards and not on others. */

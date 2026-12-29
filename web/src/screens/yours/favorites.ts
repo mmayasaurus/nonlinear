@@ -51,18 +51,29 @@ export interface DropTarget {
   dropPosition: 'on' | 'before' | 'after'
 }
 
-/** Where something goes that is let go there. Nothing if it can't, or if it stands there already. */
+/** Whether the list has an end of its own below its last line: behind an open folder nothing else
+    says "out of it, and behind everything". */
+export function hasEnd(lines: readonly FavoriteLine[]): boolean {
+  const last = lines.at(-1)
+  return last?.is === 'favorite' && last.inside !== null
+}
+
+/** Where something goes that is let go there. `end`: below everything, in no folder. Nothing if it
+    can't, or if it stands there already. */
 export function placeOf(
   lines: readonly FavoriteLine[],
   favorites: readonly Favorite[],
   folders: readonly FavoriteFolder[],
   key: string,
-  { key: target, dropPosition }: DropTarget,
+  to: DropTarget | 'end',
 ): FavoriteMove | null {
-  const line = lines.find((one) => one.key === target)
   const it = lines.find((one) => one.key === key)
-  if (!line || !it || key === target) return null
+  if (!it) return null
   const what = whatOf(key)
+  if (to === 'end') return unlessThere(favorites, folders, { what, into: null, before: null })
+  const { key: target, dropPosition } = to
+  const line = lines.find((one) => one.key === target)
+  if (!line || key === target) return null
   const isFolder = it.is === 'folder'
   let into: number | null
   let before: What | null = null
@@ -79,9 +90,16 @@ export function placeOf(
     before = dropPosition === 'before' ? whatOf(target) : nextOf(its[at + 1])
   }
   const its = siblings(favorites, folders, into)
-  const others = its.filter((one) => one !== key)
   // Before itself is before the one that comes next.
   if (before && keyOf(before) === key) before = nextOf(its[its.indexOf(key) + 1])
+  return unlessThere(favorites, folders, { what, into, before })
+}
+
+/** The move, if it changes anything. */
+function unlessThere(favorites: readonly Favorite[], folders: readonly FavoriteFolder[], { what, into, before }: FavoriteMove): FavoriteMove | null {
+  const key = keyOf(what)
+  const its = siblings(favorites, folders, into)
+  const others = its.filter((one) => one !== key)
   const at = before === null ? others.length : others.indexOf(keyOf(before))
   const now = [...others.slice(0, at), key, ...others.slice(at)]
   return now.length === its.length && now.every((one, i) => one === its[i]) ? null : { what, into, before }

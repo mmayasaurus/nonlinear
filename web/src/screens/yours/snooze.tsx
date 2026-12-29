@@ -1,4 +1,3 @@
-import { getLocalTimeZone } from '@internationalized/date'
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock, when } from '../../parts/ago.tsx'
@@ -11,7 +10,7 @@ import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { Ms, Snoozed, SnoozeOp } from './made-of.ts'
-import { asked, backOn, snoozeChoices, untilWords } from './snooze-times.ts'
+import { asked, backOn, isPast, snoozeChoices, untilWords, zoneNow } from './snooze-times.ts'
 import './snooze.css'
 
 /** `until when`, as the clock has it now. */
@@ -27,6 +26,8 @@ interface SnoozeAtProps {
   /** What was pressed, or the line of a list. */
   anchor: Anchor
   isOpen: boolean
+  /** Somebody finished the issue: there is nothing to put away any more. */
+  isFinished: boolean
   onClose: () => void
   onSnooze: (op: SnoozeOp) => void
   off?: string | undefined
@@ -43,14 +44,13 @@ export function SnoozeAt({ isOpen, off, ...props }: SnoozeAtProps) {
   return isOpen && off === undefined ? <Steps {...props} /> : null
 }
 
-function Steps({ id, claim, anchor, onClose, onSnooze, returnTo, side = 'bottom end' }: Omit<SnoozeAtProps, 'isOpen' | 'off'>) {
+function Steps({ id, claim, isFinished, anchor, onClose, onSnooze, returnTo, side = 'bottom end' }: Omit<SnoozeAtProps, 'isOpen' | 'off'>) {
   const [step, setStep] = useState<Step>({ is: 'when' })
-  const zone = getLocalTimeZone()
   // What each line says is worked out once: "Later today" mustn't go from under the pointer.
-  const [choices] = useState(() => snoozeChoices(clockNow(), zone))
+  const [choices] = useState(() => snoozeChoices(clockNow(), zoneNow()))
   // It was asked about one claim. If somebody else has the issue by now, or nobody, the question
-  // goes: a press would end another one's claim, or none.
-  const isOver = step.is === 'claim' && step.crew !== claim?.crew
+  // goes: a press would end another one's claim, or none. All of it goes if somebody finished it.
+  const isOver = isFinished || (step.is === 'claim' && step.crew !== claim?.crew)
   useLayoutEffect(() => {
     if (!isOver) return
     restKeys()
@@ -59,12 +59,19 @@ function Steps({ id, claim, anchor, onClose, onSnooze, returnTo, side = 'bottom 
 
   /** Something was chosen, so what closes now closes for that. */
   const isPicked = useRef(false)
+  const tooLate = (what: 'day' | 'time') => {
+    toast({ text: 'That time is over', note: `Pick a later ${what} for ${id}.`, wrong: true })
+  }
+  /** The one place where it is sent. What hangs here can stay open for hours, so the clock is asked
+      now, and not when "Later today" was drawn. */
+  const send = (op: SnoozeOp) => {
+    if (isPast(op.until)) tooLate('time')
+    else onSnooze(op)
+    onClose()
+  }
   const pick = (until: Ms | null) => {
     if (claim) setStep({ is: 'claim', until, crew: claim.crew })
-    else {
-      onSnooze({ until, end_claim: null })
-      onClose()
-    }
+    else send({ until, end_claim: null })
   }
   const hung = { anchor, returnTo }
   if (step.is === 'claim') {
@@ -84,8 +91,7 @@ function Steps({ id, claim, anchor, onClose, onSnooze, returnTo, side = 'bottom 
             <Button
               look="primary"
               onPress={() => {
-                onSnooze({ until, end_claim: crew })
-                onClose()
+                send({ until, end_claim: crew })
               }}
             >
               End the claim and snooze
@@ -110,14 +116,14 @@ function Steps({ id, claim, anchor, onClose, onSnooze, returnTo, side = 'bottom 
         value={null}
         {...hung}
         side={side}
-        isOpen
+        isOpen={!isOver}
         onOpenChange={(open) => {
           // A day that was picked can lead to the question, and then this goes on.
           if (!open && !isPicked.current) onClose()
         }}
         onChange={(day) => {
-          const until = day === null ? null : backOn(day, Date.now(), zone)
-          if (day !== null && until === null) toast({ text: 'That time is over', note: `Pick a later day for ${id}.`, wrong: true })
+          const until = day === null ? null : backOn(day)
+          if (day !== null && until === null) tooLate('day')
           else {
             isPicked.current = true
             pick(until)
@@ -132,7 +138,7 @@ function Steps({ id, claim, anchor, onClose, onSnooze, returnTo, side = 'bottom 
       {...hung}
       side={side}
       width={322}
-      isOpen
+      isOpen={!isOver}
       onOpenChange={(open) => {
         if (!open && !isPicked.current) onClose()
         isPicked.current = false

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { keyOf, linesOf, placeOf } from './favorites.ts'
+import { hasEnd, keyOf, linesOf, placeOf } from './favorites.ts'
 import type { Favorite, FavoriteFolder } from './made-of.ts'
 
 const folders: FavoriteFolder[] = [{ id: 1, name: 'Every morning', position: 1 }, { id: 2, name: 'Ideas for later', position: 3 }]
@@ -33,6 +33,17 @@ test('between two it goes where those are', () => {
   // Right behind the line of an open folder is before the first one in it.
   expect(place('favorite 20', 'folder 1', 'after')).toEqual({ what: { favorite: 20 }, into: 1, before: { favorite: 11 } })
   expect(place('favorite 20', 'folder 2', 'after', [2])).toEqual({ what: { favorite: 20 }, into: null, before: null })
+})
+
+test('the empty end of the list is out of all folders, behind everything', () => {
+  const toEnd = (key: string) => placeOf(lines(), favorites, folders, key, 'end')
+  expect(toEnd('favorite 11')).toEqual({ what: { favorite: 11 }, into: null, before: null })
+  expect(toEnd('favorite 21')).toEqual({ what: { favorite: 21 }, into: null, before: null })
+  expect(toEnd('folder 1')).toEqual({ what: { folder: 1 }, into: null, before: null })
+  expect(toEnd('folder 2')).toBeNull()
+  expect(toEnd('folder 9')).toBeNull()
+  // It is a place of its own only while a favorite in a folder is the last line.
+  expect([lines(), lines([2]), linesOf([one(5, null, 9)], folders, new Set()), []].map(hasEnd)).toEqual([true, false, false, false])
 })
 
 test('a folder goes before another one, and never into one', () => {

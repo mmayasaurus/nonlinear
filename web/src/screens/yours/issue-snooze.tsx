@@ -47,7 +47,7 @@ export function useIssueSnooze({ issue, people, writing, snooze, off }: Given): 
   const until = snooze?.snoozed?.until ?? null
   const findsAgain = useClock((now) => againFrom(until, now))
   const canOpen = snooze !== undefined && off === undefined && !isGoing && !isOver
-  useOwnKey('KeyH', false, () => {
+  useOwnKey({ letter: 'H' }, () => {
     if (canOpen) setAt({ by: 'menu' })
     return canOpen
   })
@@ -115,6 +115,7 @@ export function useIssueSnooze({ issue, people, writing, snooze, off }: Given): 
         claim={issue.claim && { crew: issue.claim.crew, face: <Face of={issue.claim.crew} people={people} size={22} /> }}
         anchor={anchor}
         isOpen={at !== null}
+        isFinished={isOver}
         onClose={close}
         onSnooze={put}
         off={off}

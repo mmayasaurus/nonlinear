@@ -16,7 +16,19 @@
     display: flex;
     flex-direction: column;
     gap: 1px;
+    /* The empty end, where something is let go that is to stand in no folder. It lies in the gap
+       above the projects. */
+    margin-bottom: -14px;
+    padding-bottom: 14px;
     outline: none;
+
+    &[data-drop-target]::after {
+      content: '';
+      height: 2px;
+      margin: -1px 8px;
+      border-radius: 1px;
+      background: var(--acc);
+    }
   }
   .favorites-none {
     padding: 4px 10px;
