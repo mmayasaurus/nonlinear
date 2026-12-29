@@ -117,12 +117,13 @@ function One({ one, people, to, writing, onEditComment, onTrashComment }: OnePro
   )
 }
 
-function askTitle({ crew, reported_by: teller }: AskView): string {
+export function askTitle({ crew, reported_by: teller }: AskView): string {
   if (teller !== null) return `${called(teller)} passed on an answer of yours`
   return `${called(crew ?? 'system')} asked you`
 }
 
-function Asked({ ask, people }: { ask: AskView; people: People }) {
+/** A question and what was answered. */
+export function Asked({ ask, people }: { ask: AskView; people: People }) {
   const { question, answer, answered_at: at, reported_by: teller } = ask
   return (
     <div className="issue-well">
@@ -153,7 +154,8 @@ function Asked({ ask, people }: { ask: AskView; people: People }) {
   )
 }
 
-function Left({ handoff: { tried, works, next, branch, reason } }: { handoff: Handoff }) {
+/** What somebody left for the next one. */
+export function Left({ handoff: { tried, works, next, branch, reason } }: { handoff: Handoff }) {
   const rows = [
     ['Why', reason],
     ['Tried', tried],

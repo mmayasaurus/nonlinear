@@ -1,0 +1,103 @@
+import type { ReactNode } from 'react'
+import type { Drafting, Sending } from '../../parts/drafts.ts'
+import type { AskView } from '../../wire/AskView.ts'
+import type { AttachmentView } from '../../wire/AttachmentView.ts'
+import type { AgentNow, CircleView, MadeOf, RoomId, RoomPage, RoomView, SaidId, SaidView, Say } from './made-of.ts'
+import type { GoingAlong } from './write.tsx'
+
+// What a room needs. It asks for nothing by itself.
+
+/** The room, and who is in it. */
+export interface RoomHere {
+  room: RoomId
+  /** What it is called, as in `RoomView`. */
+  name: string
+  /** Who is in it, in the order in which they stand: in "Everyone" the whole crew, in a project
+      who works there, on an issue who wrote there or has it, and the two of a talk of two. */
+  agents: readonly AgentNow[]
+  /** Who has the issue of this room. */
+  holder: AgentNow | undefined
+  /** The status of that issue, for its mark. `stuck` if it is stuck. */
+  status: string | undefined
+  /** The issue that a talk of two is about. */
+  about?: string | undefined
+  /** Two agents went back and forth here, and aren't told any more. */
+  hasCircle: boolean
+}
+
+/** What a room was asked to make of a message. An issue is made in "New issue". */
+export type Kind = 'issue' | 'decision' | 'fact'
+
+/** What an issue is called, by its ID. Nothing if there is none. */
+export type IssueOf = (id: string) => { title: string; href: string; status: string } | undefined
+
+export interface TalkProps {
+  here: RoomHere
+  /** Those of the crew who could be named and aren't in this room. */
+  others: readonly AgentNow[]
+  /** The name of the owner, for the letter in their portrait. */
+  owner: string
+  /** `null` until it is here. */
+  page: RoomPage | null
+  circle: CircleView | null
+  /** The drafts of the room: `useDrafts(roomKey(room))`. */
+  writing: Drafting
+  /** How far the message has come that is on its way from here, also if it was sent before
+      somebody looked at another room and came back. */
+  saying: Sending
+  /** What goes along with it. */
+  files: readonly GoingAlong[]
+  /** The same for each talk that is settled or opened from here, by `saidKey` of its beginning. */
+  settling: Readonly<Record<string, Sending>>
+  /** Older lines are on their way. */
+  isLoading?: boolean
+  /** Talks that are settled aren't shown at all. */
+  hidesSettled?: boolean
+  off?: string | undefined
+  issue: IssueOf
+  fileHref: (file: AttachmentView) => string
+  /** Where a decision or a fact stands. */
+  madeHref: (made: MadeOf) => string
+  /** A question of an agent, with all that is needed to answer it. It is the `Question` part in a
+      component that has a `useSend()` of its own, with `key={askKey(ask)}`, as on "Waiting on
+      you". The same question is answered in both places at once. */
+  question: (ask: AskView) => ReactNode
+  /** `then` once the server has it, and not before. */
+  onSay: (say: Say, then: () => void) => void
+  onAddFiles: (files: File[]) => void
+  onLeaveOut: (key: string) => void
+  onSettle: (talk: SaidId, settled: boolean) => void
+  /** Brings the lines before those that are here. */
+  onEarlier: () => void
+  /** Everything up to this message was on the screen. */
+  onSeen: (upto: SaidId) => void
+  onLeaveCircle: (circle: CircleView) => void
+  /** Puts a line into the clipboard with which somebody can tell this agent that a message waits. */
+  onCopyLine: (crew: number) => void
+  onCopyLink: (said: SaidId) => void
+  /** Opens what makes something of a message: "New issue" for an issue, `Become` for the others. */
+  onMake: (kind: Kind, said: SaidView) => void
+}
+
+/** The list of the rooms. */
+export interface RoomsProps {
+  /** As `rooms` of the core gives them: everyone, the projects, the issues, the pairs. */
+  rooms: readonly RoomView[]
+  /** The room that is open. `null`: none was chosen. A large window shows the first one then, and
+      a small one only the list. */
+  open: RoomId | null
+  /** The crew, for the faces of two agents. */
+  crew: readonly Pick<AgentNow, 'id' | 'name' | 'portrait'>[]
+  /** The color of a project, by its number. */
+  projectColor: (project: number) => string | null
+  statusOf: (issue: string) => string | undefined
+  hrefOf: (room: RoomId) => string
+  chatsHref: string
+  /** The issues that were found for what is typed at "Room for an issue…". `null` while it looks. */
+  found: readonly { id: string; title: string; status_kind: string; outside: boolean }[] | null
+  onSearch: (typed: string) => void
+  /** Brings the room of an issue into the list, and opens it. */
+  onListRoom: (issue: string) => void
+  off?: string | undefined
+}
+

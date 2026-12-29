@@ -1,0 +1,300 @@
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { Portrait } from '../icons/portraits.tsx'
+import type { Sending } from '../parts/drafts.ts'
+import { LinksProvider, TextLink } from '../parts/link.tsx'
+import { answerOnItsWay } from '../parts/on-its-way.ts'
+import { Question, askKey } from '../parts/question.tsx'
+import { toast, Toasts } from '../parts/toast.tsx'
+import { Become, type Becomes } from '../screens/rooms/become.tsx'
+import type { AgentNow, Line, Ms, RoomId, SaidId, SaidView } from '../screens/rooms/made-of.ts'
+import type { Kind, TalkProps } from '../screens/rooms/props.ts'
+import { Rooms as Screen, type RoomProps } from '../screens/rooms/rooms.tsx'
+import { RoomTalk } from '../screens/rooms/talk.tsx'
+import { roomKey, saidKey, whyOf } from '../screens/rooms/words.ts'
+import type { GoingAlong } from '../screens/rooms/write.tsx'
+import { useLook } from '../theme/look.ts'
+import type { AskView } from '../wire/AskView.ts'
+import { asked as askedLook, howMany } from './asked.ts'
+import { known, madeUp as issues } from './made-up.ts'
+import { madeUp, type MadeUp } from './made-up-store.ts'
+import { circle as theCircle, crew, everybody, manyLines, pages, rooms as allRooms, titles } from './rooms-samples.ts'
+import './rooms.css'
+import './screens-waiting.css'
+
+const asked = new URLSearchParams(window.location.search)
+const AWAY = 'Not while Nonlinear doesn’t answer'
+const say = (text: string) => { toast({ text }) }
+const none: Sending = { isSaving: false, refused: undefined }
+
+/** Where each room is: `#TST-21`, `#room-everyone`. */
+const hrefOf = (room: RoomId) => `#${roomKey(room)}`
+const issueOf: TalkProps['issue'] = (id) => {
+  const one = titles.get(id)
+  return one && { title: one.title, href: `#issue-${id}`, status: one.flags.includes('stuck') ? 'stuck' : one.status_kind }
+}
+
+const inRoom: Record<string, readonly AgentNow[]> = {
+  'room-everyone': everybody,
+  'room-project-1': [{ ...crew.i, leads: 'Claims and status' }, crew.a, crew.b, crew.d, { ...crew.e, finished_at: null, checks: 'TST-28' }, { ...crew.f, shift: { working: ['TST-33'] } }],
+  'room-project-2': [{ ...crew.h, shift: { working: ['TST-18'] } }],
+  'TST-21': [crew.c, { ...crew.g, shift: { working: ['TST-34'] } }, crew.f, crew.a],
+  'TST-34': [{ ...crew.g, shift: { working: ['TST-34'] } }, { ...crew.f, shift: { working: ['TST-33'] } }],
+  'TST-14': [crew.a],
+  'room-pair-1-5': [crew.a, { ...crew.e, finished_at: null, checks: 'TST-28' }],
+  'room-pair-2-3': [crew.c, crew.b],
+}
+const holders: Record<string, AgentNow> = { 'TST-21': crew.c, 'TST-34': { ...crew.g, shift: { working: ['TST-34'] } }, 'TST-14': crew.a }
+
+/** "Rooms" with made-up agents, as big as the window: `gallery.html?only=rooms#TST-21`. The room
+    stands behind the #, and without one none was chosen. `&small=1` is the talk alone, 320 pixels
+    wide. `&many=200` puts so many messages into "Everyone", `&away` is a server that doesn't
+    answer, `&fails` one that says no, `&slow` one that takes its time. A test says what somebody
+    else does with the event `gallery-do`. */
+export function RoomsGallery() {
+  useLook(askedLook())
+  const [store] = useState(madeUp)
+  const [place, setPlace] = useState(() => window.location.hash.slice(1))
+  useEffect(() => {
+    const onGo = () => { setPlace(window.location.hash.slice(1)) }
+    window.addEventListener('hashchange', onGo)
+    return () => { window.removeEventListener('hashchange', onGo) }
+  }, [])
+  return (
+    <LinksProvider openLink={(address) => { say(`This would open ${address}`) }} issue={issueOf}>
+      <div className="one-screen">
+        <nav aria-label="Where the sidebar is">
+          <TextLink href="/gallery.html">Back to the gallery</TextLink>
+          <TextLink href="#">Rooms</TextLink>
+          <Sent store={store} />
+        </nav>
+        <main tabIndex={-1}><Now store={store} place={place} /></main>
+      </div>
+      <Toasts />
+    </LinksProvider>
+  )
+}
+
+export function Sent({ store }: { store: MadeUp }) {
+  const sent = store.useSent()
+  return (
+    <div className="one-screen-said">
+      <ol aria-label="What was sent">{sent.map((what, i) => <li key={i}>{what}</li>)}</ol>
+    </div>
+  )
+}
+
+/** One thing that is sent at a time, for each name. */
+function useSendings(store: MadeUp) {
+  const [all, setAll] = useState<Readonly<Record<string, Sending>>>({})
+  const set = (name: string, to: Sending) => { setAll((now) => ({ ...now, [name]: to })) }
+  return {
+    all,
+    send: (name: string, words: string, then: () => void) => {
+      set(name, { isSaving: true, refused: undefined })
+      store.ask(words, () => undefined).then(
+        () => { then(); set(name, none) },
+        (why: unknown) => { set(name, { isSaving: false, refused: why instanceof Error ? why.message : String(why) }) },
+      )
+    },
+  }
+}
+
+function Now({ store, place }: { store: MadeUp; place: string }) {
+  const [all, setAll] = useState<Readonly<Record<string, readonly Line[]>>>(() => (howMany(asked.get('many')) > 0 ? { ...pages, 'room-everyone': manyLines(howMany(asked.get('many'))) } : pages))
+  const [rooms, setRooms] = useState(allRooms)
+  const [circle, setCircle] = useState<typeof theCircle | null>(theCircle)
+  const [off, setOff] = useState(asked.has('away') ? AWAY : undefined)
+  const [hides, setHides] = useState(false)
+  const [search, setSearch] = useState('')
+  const [files, setFiles] = useState<readonly GoingAlong[]>([])
+  const [first, setFirst] = useState(50)
+  const [making, setMaking] = useState<{ kind: 'decision' | 'fact'; said: SaidView } | null>(null)
+  const [retired, setRetired] = useState<readonly number[]>([])
+  const { all: sendings, send } = useSendings(store)
+  const next = useMemo(() => {
+    let last = 5000
+    return () => ++last
+  }, [])
+
+  const open = rooms.find(({ room }) => roomKey(room) === place)
+  // A large window shows the first one if none was chosen.
+  const shown = open ?? rooms[0]
+  const key = shown ? roomKey(shown.room) : ''
+  const lines = all[key] ?? []
+  const page = { lines: lines.slice(Math.max(0, lines.length - first)), more: lines.length > first }
+  const writing = store.useDrafts(key)
+  const agents = (inRoom[key] ?? []).filter(({ id }) => !retired.includes(id))
+
+  const add = (to: string, by: string, text: string, more: Partial<SaidView> = {}) => {
+    const line: Line = { said: { id: { message: next() }, by, at: Date.now(), text, outside: false, answers: null, names: [], files: [], became: [], settled: null, opened_again: null, ...more } }
+    setAll((now) => ({ ...now, [to]: [...(now[to] ?? []), line] }))
+  }
+  const change = (which: (one: SaidView) => boolean, more: (one: SaidView) => Partial<SaidView>) => {
+    setAll((now) => Object.fromEntries(Object.entries(now).map(([name, some]) => [name, some.map((line) => ('said' in line && which(line.said) ? { said: { ...line.said, ...more(line.said) } } : line))])))
+  }
+  const settle = (id: SaidId, by: string, settled: boolean, at: Ms) => {
+    change((one) => saidKey(one.id) === saidKey(id), (one) => ({
+      settled: settled ? [by, at] : null,
+      opened_again: settled || !one.settled ? null : { settled_by: one.settled[0], by, at, by_answer: false },
+    }))
+  }
+
+  // What others do meanwhile.
+  useOthers({
+    'agent-writes': () => { add(key, 'agent-b', 'Something new from agent-b.') },
+    'agent-writes-much': () => { for (let i = 0; i < 12; i++) add(key, 'agent-b', `Something new, number ${String(i + 1)}.`) },
+    'agent-settles': () => { settle({ message: 26 }, 'agent-a', true, Date.now()) },
+    'agent-opens': () => { settle({ message: 20 }, 'agent-e', false, Date.now()) },
+    'was-read': () => { change((one) => 'message' in one.id && one.id.message === 7, (one) => ({ names: one.names.map((name) => ({ ...name, state: { read: Date.now() } })) })) },
+    'circle-ends': () => { setCircle(null) },
+    'circle-begins': () => { setCircle(theCircle) },
+    'agent-gone': () => { setRetired([1]) },
+    'answered': () => { answered('All 60') },
+    away: () => { setOff(AWAY) },
+    fails: () => { store.fail(true) },
+    works: () => { store.fail(false) },
+    holds: () => { store.hold(true) },
+    answers: () => { store.hold(false) },
+  })
+  const make = (kind: Kind, one: SaidView, words: string) => {
+    if (kind === 'issue') say(`This would open “New issue” with: ${words}`)
+    setMaking(kind === 'issue' ? null : { kind, said: one })
+  }
+  const answered = (answer: string) => {
+    setAll((now) => Object.fromEntries(Object.entries(now).map(([name, some]) => [name, some.map((line) => ('asks' in line ? { asks: { ...line.asks, answer, answered_at: Date.now() } } : line))])))
+  }
+
+  if (!shown) return null
+  const id = typeof shown.room === 'object' && 'issue' in shown.room ? shown.room.issue : undefined
+  const isPair = typeof shown.room === 'object' && 'pair' in shown.room
+  const here: RoomProps['here'] = {
+    room: shown.room,
+    name: isPair ? shown.name.replace(',', ' and') : shown.name,
+    agents,
+    holder: id === undefined ? undefined : holders[id],
+    status: id === undefined ? undefined : issueOf(id)?.status,
+    about: key === 'room-pair-1-5' ? 'TST-14' : undefined,
+    hasCircle: circle !== null && roomKey(circle.room) === key,
+  }
+  const room: RoomProps = {
+    here,
+    others: everybody.filter((one) => !agents.some((other) => other.id === one.id) && !retired.includes(one.id)),
+    owner: 'Owner',
+    page,
+    circle: here.hasCircle ? circle : null,
+    writing,
+    saying: sendings[`say ${key}`] ?? none,
+    files,
+    settling: sendings,
+    hidesSettled: hides,
+    off,
+    issue: issueOf,
+    fileHref: (file) => `#file-${String(file.id)}`,
+    madeHref: (made) => `#${JSON.stringify(made)}`,
+    question: (ask) => <Asking key={askKey(ask)} ask={ask} store={store} off={off} onTaken={answered} />,
+    onSay: (what, then) => {
+      send(`say ${key}`, JSON.stringify({ say: what }), () => {
+        add(key, 'owner', what.text, {
+          names: what.names.map((who) => {
+            const agent = typeof who === 'object' && 'crew' in who ? everybody.find((one) => one.id === who.crew) : undefined
+            return { who, to: agent?.id ?? null, state: { waits: agent ? whyOf(agent) : 'working' } }
+          }),
+        })
+        if (here.hasCircle) setCircle(null)
+        setFiles([])
+        then()
+      })
+    },
+    onAddFiles: (some) => { setFiles((now) => [...now, ...some.map((file) => ({ key: `${file.name} ${String(next())}`, name: file.name, state: 'here' as const }))]) },
+    onLeaveOut: (one) => { setFiles((now) => now.filter((file) => file.key !== one)) },
+    onSettle: (talk, settled) => { send(saidKey(talk), JSON.stringify({ settle: { talk, settled } }), () => { settle(talk, 'owner', settled, Date.now()) }) },
+    onEarlier: () => { setFirst(first + 50) },
+    onSeen: (upto) => {
+      const there = window as unknown as { seen?: string[] }
+      there.seen = [...(there.seen ?? []), `${key} ${saidKey(upto)}`]
+      setRooms((now) => (now.some((one) => roomKey(one.room) === key && one.new > 0) ? now.map((one) => (roomKey(one.room) === key ? { ...one, new: 0 } : one)) : now))
+    },
+    onLeaveCircle: () => { send('circle', JSON.stringify({ leave_circle: circle?.room }), () => { setCircle(null) }) },
+    onCopyLine: (who) => { say(`Copied a line for ${everybody.find((one) => one.id === who)?.name ?? ''}`) },
+    onCopyLink: (one) => { say(`Copied a link to ${saidKey(one)}`) },
+    onMake: (kind, one) => { make(kind, one, one.text) },
+    onHideSettled: setHides,
+  }
+  const become = making && (
+    <Become
+      key={saidKey(making.said.id)}
+      kind={making.kind}
+      said={making.said}
+      face={everybody.find(({ name }) => name === making.said.by)?.portrait}
+      owner="Owner"
+      project={typeof shown.room === 'object' && 'project' in shown.room ? shown.room.project : null}
+      projects={known.projects}
+      decisions={[{ id: 9, text: 'Every change that can be seen gets a picture as proof.' }]}
+      writing={writing}
+      saving={sendings['become'] ?? none}
+      off={off}
+      onKind={(kind, words) => { make(kind, making.said, words) }}
+      onSave={(becomes: Becomes, then) => {
+        send('become', JSON.stringify(becomes), () => {
+          change((one) => one === making.said || saidKey(one.id) === saidKey(making.said.id), (one) => ({ became: [...one.became, 'fact' in becomes ? { fact: next() } : { decision: next() }] }))
+          then()
+        })
+      }}
+      onClose={() => { setMaking(null) }}
+      returnTo={() => document.querySelector<HTMLElement>('.room-write textarea')}
+    />
+  )
+  if (asked.has('small')) return <div className="rooms-narrow"><h1 className="unseen">{here.name}</h1><RoomTalk key={key} {...room} small /></div>
+  return (
+    <>
+    <Screen
+      room={room}
+      list={{
+        rooms,
+        open: open?.room ?? null,
+        crew: everybody,
+        projectColor: (project) => known.projects.find((one) => one.id === project)?.color ?? null,
+        statusOf: (issue) => issueOf(issue)?.status,
+        hrefOf,
+        chatsHref: '#chats',
+        found: issues.filter((one) => `${one.id} ${one.title}`.toLowerCase().includes(search.toLowerCase())).slice(0, 8),
+        onSearch: setSearch,
+        onListRoom: (issue) => {
+          if (!rooms.some(({ room }) => roomKey(room) === issue)) setRooms((now) => [...now, { room: { issue }, name: `${issue}, ${titles.get(issue)?.title ?? ''}`, new: 0, last_at: null, open_names: 0 }])
+          window.location.hash = issue
+        },
+        off,
+      }}
+    />
+    {become}
+    </>
+  )
+}
+
+/** One question, with a `useSend()` of its own. */
+function Asking({ ask, store, off, onTaken }: { ask: AskView; store: MadeUp; off: string | undefined; onTaken: (answer: string) => void }) {
+  const sending = store.useSend()
+  return (
+    <Question
+      ask={ask}
+      writing={store.useDrafts(ask.issue ?? `ask-${String(ask.id)}`)}
+      sending={sending}
+      onItsWay={answerOnItsWay(store.useUnsaved(), ask.id)}
+      off={off}
+      hideWho
+      beside
+      face={<Portrait name={ask.crew ?? ''} size={32} silent />}
+      onAnswer={(answer, then) => { sending.send({ owner: { answer: { ask: ask.id, answer } } }, () => { then(); onTaken(answer) }) }}
+    />
+  )
+}
+
+/** What somebody else does, by its name, as a test says it. */
+export function useOthers(does: Record<string, () => void>) {
+  const hear = useEffectEvent((what: string) => { does[what]?.() })
+  useEffect(() => {
+    const onEvent = (event: Event) => { hear((event as CustomEvent<string>).detail) }
+    window.addEventListener('gallery-do', onEvent)
+    return () => { window.removeEventListener('gallery-do', onEvent) }
+  }, [])
+}

@@ -1,0 +1,9 @@
+@layer screens {
+  /* The talk in a narrow column, as beside something else. */
+  .rooms-narrow {
+    display: flex;
+    width: 320px;
+    height: 100%;
+    border-right: 1px solid var(--line);
+  }
+}
