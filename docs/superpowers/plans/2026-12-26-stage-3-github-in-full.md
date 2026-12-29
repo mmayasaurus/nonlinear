@@ -267,7 +267,7 @@ In 1b a merge alone was enough at the level "checks", because no results were kn
 
 ### Task 5: Real files, `non start`, `non pr` and `non merge`
 
-*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 6 looks for keys before anything is pushed, its Task 14 runs the ready file in `non start`, its Task 12 gives each worktree its own port numbers, its Task 18 can let agents write under a name of their own, and its Task 27 names the random word of `non pr` on the page. From the same comparison: let a claim hold more than one folder in its table from the start, also while the page shows one.*
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 6 looks for keys before anything is pushed, its Task 14 runs the ready file in `non start`, its Task 12 gives each worktree its own port numbers, its Task 18 can let agents write under a name of their own, and its Task 27 names the random word of `non pr` on the page. From the same comparison: one issue can need two folders one day. `claims.folder` and `claims.branch` below stay as they are and name the first; the others would get a table of their own then, so nothing has to be made ready for it now.*
 
 **Files:** Create: `crates/non/src/{start,pull,merge}.rs`, `crates/wire/src/merge.rs`. Modify: `overlaps.rs`, `changes.rs`, `claims.rs`, `args.rs`, and `mcp.rs` from 1a's Task 15. Test: `crates/core/tests/overlaps.rs`, `crates/non/tests/{start,pull,merge}.rs`
 

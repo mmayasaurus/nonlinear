@@ -481,7 +481,7 @@ A thread is a comment or a message with the answers below it. "Settled" says tha
 
 ### Task 15: "Wake it" (only with a yes to decision 2, and if the trial showed that it works)
 
-*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 7 shows this button's warning before any quiet, long chat gets a message. Its Task 11 has the one guard for every waking: `may_wake` decides here and for the rule of Task 3 too, and each waking, whatever caused it, is a row in `wakes`, so a circle of an appointment and a message is seen.*
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 7 shows this button's warning before any quiet, long chat gets a message. Its Task 11 has the one guard for every waking: `may_wake` decides here and for the rule of Task 3 too, and each waking, whatever caused it, is a row in `wakes` (a press here is `press`, an agent's message `message`), so a circle of an appointment and a message is seen.*
 
 **Files:** Create: `crates/server/src/wake.rs`. Modify: `hook.rs`, `hooks.rs`, 1b's page for hooks, `AGENTS.md`. Test: `crates/server/tests/wake.rs`
 **Waits for:** 7, 11
