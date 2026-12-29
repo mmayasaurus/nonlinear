@@ -1525,10 +1525,21 @@ fn without_enough_room_nothing_is_begun() {
 /// Set when a test runs itself again, in a process where no file may get as large as the log
 /// would have to be. As on a full disk, most of it is written by then.
 const SMALL_FILES: &str = "NONLINEAR_TEST_SMALL_FILES";
+const SMALL_FILES_LIMIT: &str = "NONLINEAR_TEST_SMALL_FILES_LIMIT";
 
 #[test]
 fn an_attempt_that_fails_on_the_way_leaves_nothing_large_behind() {
     if let Some(folder) = env::var_os(SMALL_FILES) {
+        let limit: u64 = env::var(SMALL_FILES_LIMIT).unwrap().parse().unwrap();
+        let current = rustix::process::getrlimit(rustix::process::Resource::Fsize);
+        rustix::process::setrlimit(
+            rustix::process::Resource::Fsize,
+            rustix::process::Rlimit {
+                current: Some(limit),
+                maximum: current.maximum,
+            },
+        )
+        .unwrap();
         return fails_on_the_way(Path::new(&folder));
     }
     let b = Bench::quick();
@@ -1539,18 +1550,19 @@ fn an_attempt_that_fails_on_the_way_leaves_nothing_large_behind() {
     b.store.fold_in_the_log().unwrap();
     let Bench { store, dir, .. } = b;
     drop(store);
-    // The new database itself fits. In the log each page of it has a few bytes more. The Mac's
-    // `sh` counts in 1024 bytes.
+    // The new database itself fits. In the log each page of it has a few bytes more.
+    // Set in bytes via setrlimit in the child because `ulimit -f` block sizes differ across shells.
     let size = fs::metadata(dir.path().join("nonlinear.db")).unwrap().len();
-    let limited = format!("trap '' XFSZ; ulimit -f {}; exec \"$@\"", size / 1024 + 1);
+    let limit = (size / 1024 + 1) * 1024;
     let run = Command::new("/bin/sh")
-        .args(["-c", &limited, "sh"])
+        .args(["-c", "trap '' XFSZ; exec \"$@\"", "sh"])
         .arg(env::current_exe().unwrap())
         .args([
             "--exact",
             "an_attempt_that_fails_on_the_way_leaves_nothing_large_behind",
         ])
         .env(SMALL_FILES, dir.path())
+        .env(SMALL_FILES_LIMIT, limit.to_string())
         .output()
         .unwrap();
     let said = String::from_utf8_lossy(&run.stdout);

@@ -173,6 +173,7 @@ fn watch_that(ends: Result<(), Why>) -> (Watch, mpsc::Sender<()>) {
         ended: None,
         said: None,
         missed: 0,
+        overflows: 0,
         said_submodules: false,
         passed_on: None,
         is_new: false,
@@ -480,7 +481,8 @@ impl Bench {
     /// Waits until everything that it said so far was looked at, and passes it on.
     fn looks(&mut self) {
         self.rounds_until("a look at what changed", |b| {
-            b.shared().state().first.is_none()
+            let state = b.shared().state();
+            state.first.is_none() && state.folders.is_empty()
         });
         // It may still be at it, but not when it is done the next time.
         let now = Instant::now();
@@ -708,9 +710,463 @@ fn whatever_is_said_about_a_worktree_has_no_path_in_it() {
         Why::Git,
         Why::Silent,
         Why::System,
+        Why::WatchLimit,
+        Why::InstanceLimit,
+        Why::Overflow,
         Why::Crash,
     ] {
         let said = why.to_string();
         assert!(!said.contains('/') && !said.ends_with('.'), "{said}");
     }
+}
+
+#[test]
+fn remote_linux_disks_are_refused_and_local_ones_pass() {
+    // Local Linux disks where file watching hears changes.
+    for local in [
+        0x0000_ef53_u64, // ext2/ext3/ext4
+        0x0102_1994,     // tmpfs
+        0x5846_5342,     // xfs
+        0x9123_683e,     // btrfs
+        0x794c_7630,     // overlayfs
+    ] {
+        assert!(is_local_linux(local), "{local:#x}");
+    }
+    // Network, cluster and FUSE disks where changes from elsewhere aren't heard.
+    for remote in [
+        0x0000_6969_u64, // NFS
+        0x0000_517b,     // SMB
+        0xfe53_4d42,     // SMB2
+        0xff53_4d42,     // CIFS
+        0x6573_5546,     // FUSE
+        0x0102_1997,     // 9p
+        0x00c3_6400,     // Ceph
+        0x5346_414f,     // AFS
+        0x6b41_4653,     // AFS FS
+        0x7375_7245,     // Coda
+        0x7461_636f,     // OCFS2
+        0x0000_564c,     // NCP
+    ] {
+        assert!(!is_local_linux(remote), "{remote:#x}");
+    }
+}
+
+/// End-to-end check that a newly created folder with files written before its watch began
+/// gives a sign of life. On macOS FSEvents can deliver the file event late on its own, so
+/// this test proves the Linux folder scan only on Linux; the direct `scan_new_folders` tests
+/// below prove every guard on both systems.
+#[test]
+fn a_new_folder_gives_a_sign_of_life_proved_only_on_linux() {
+    let mut b = Bench::new(QUIET, |_| ());
+    let tree = b.tree.clone();
+    let created =
+        |name: &str| Event::new(EventKind::Create(CreateKind::Folder)).add_path(tree.join(name));
+    // On macOS, folder creation events stay ignored (FSEvents already delivers every file).
+    let mac = Shared::default();
+    mac.note_event(
+        Path::new(ROOT),
+        &Event::new(EventKind::Create(CreateKind::Folder)).add_path(Path::new(ROOT).join("src/a")),
+        false,
+    );
+    assert_eq!(mac.state().take(), Batch::default());
+
+    // On Linux, a folder creation event is queued for one scan.
+    let linux = Shared::default();
+    linux.note_event(
+        Path::new(ROOT),
+        &Event::new(EventKind::Create(CreateKind::Folder)).add_path(Path::new(ROOT).join("src/a")),
+        true,
+    );
+    assert_ne!(linux.state().take(), Batch::default());
+
+    // Empty new folder is no sign of life.
+    fs::create_dir(b.tree.join("empty")).unwrap();
+    let before = b.of("last_heard");
+    b.clock.advance(1);
+    b.shared().note_event(&b.tree, &created("empty"), true);
+    b.looks();
+    assert_eq!(b.of("last_heard"), before);
+
+    // Ignored new folder (and nested worktree/repository) is no sign of life.
+    fs::create_dir_all(b.tree.join("target/debug")).unwrap();
+    fs::write(b.tree.join("target/debug/main.o"), "obj").unwrap();
+    b.shared().note_event(&b.tree, &created("target"), true);
+    b.looks();
+    assert_eq!(b.of("last_heard"), before);
+
+    fs::create_dir_all(b.tree.join("clone/.git")).unwrap();
+    fs::write(b.tree.join("clone/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(b.tree.join("clone/main.rs"), "fn main() {}").unwrap();
+    b.shared().note_event(&b.tree, &created("clone"), true);
+    b.looks();
+    assert_eq!(b.of("last_heard"), before);
+
+    // A symlink in place of a new folder is never followed outside the worktree.
+    // Name the link `*.log` so the link itself is ignored by `.gitignore`, while a file
+    // inside `outside` would count if the scan followed the link.
+    let outside = b.tree.with_file_name("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("secret.rs"), "outside").unwrap();
+    symlink(&outside, b.tree.join("linked.log")).unwrap();
+    b.shared().note_event(&b.tree, &created("linked.log"), true);
+    b.looks();
+    assert_eq!(b.of("last_heard"), before);
+
+    // A new nested folder with a real source file counts as a sign of life even when only
+    // the parent directory creation was reported. Create the files first and drain any
+    // native macOS events before advancing the clock so only the folder scan can report it.
+    fs::create_dir_all(b.tree.join("src/deep/er")).unwrap();
+    fs::write(b.tree.join("src/deep/er/x.rs"), "fn f() {}").unwrap();
+    b.looks();
+    b.clock.advance(1);
+    let now = b.clock.now();
+    b.shared().note_event(&b.tree, &created("src/deep"), true);
+    b.rounds_until("a sign from a new folder", |b| b.of("last_heard") == now);
+    assert!(b.is_watched());
+}
+
+#[test]
+fn running_out_of_system_watches_ends_the_watch_and_logs_without_crashing() {
+    let limit = notify::Error::new(notify::ErrorKind::MaxFilesWatch);
+    let emfile = notify::Error::io(std::io::Error::from_raw_os_error(
+        Errno::MFILE.raw_os_error(),
+    ));
+    let other = notify::Error::generic("other");
+
+    // On macOS, even `MaxFilesWatch` keeps the old `Why::System` wording.
+    assert_eq!(watch_error_for(&limit, false), Why::System);
+    assert_eq!(watch_error_for(&emfile, false), Why::System);
+    assert_eq!(watch_error_for(&other, false), Why::System);
+
+    // On Linux, watch and instance limits get their own reasons naming the sysctl keys.
+    assert_eq!(watch_error_for(&limit, true), Why::WatchLimit);
+    assert_eq!(watch_error_for(&emfile, true), Why::InstanceLimit);
+    assert_eq!(watch_error_for(&other, true), Why::System);
+    assert!(
+        Why::WatchLimit
+            .to_string()
+            .contains("fs.inotify.max_user_watches"),
+        "{}",
+        Why::WatchLimit
+    );
+    assert!(
+        Why::InstanceLimit
+            .to_string()
+            .contains("fs.inotify.max_user_instances"),
+        "{}",
+        Why::InstanceLimit
+    );
+
+    let mut b = Bench::new(QUIET, |_| ());
+    b.has_little_time_left();
+    b.works();
+    assert_eq!(b.limit(), QUIET);
+
+    // When inotify runs out of watches at runtime on Linux, the watch stops cleanly, frees
+    // its watches, logs once with the sysctl name, and gives the agent the longer limit.
+    b.shared().note_error_for(&limit, true);
+    b.rounds_until("the watch to stop on limit", |b| !b.is_watched());
+    assert_eq!(b.limit(), QUIET_UNSEEN);
+    let lines = b.lines.lock().unwrap().clone();
+    let said = lines
+        .iter()
+        .filter(|line| line.contains("fs.inotify.max_user_watches"))
+        .count();
+    assert_eq!(said, 1, "{lines:?}");
+
+    // The same for running out of inotify instances (`EMFILE`).
+    let mut b = Bench::new(QUIET, |_| ());
+    b.has_little_time_left();
+    b.works();
+    b.shared().note_error_for(&emfile, true);
+    b.rounds_until("the watch to stop on instance limit", |b| !b.is_watched());
+    assert_eq!(b.limit(), QUIET_UNSEEN);
+    let lines = b.lines.lock().unwrap().clone();
+    let said = lines
+        .iter()
+        .filter(|line| line.contains("fs.inotify.max_user_instances"))
+        .count();
+    assert_eq!(said, 1, "{lines:?}");
+}
+
+#[test]
+fn scanning_new_folders_stays_bounded_and_skips_links_and_own_folders() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().join("tree");
+    let outside = dir.path().join("outside");
+    fs::create_dir_all(root.join("src/deep/er")).unwrap();
+    fs::write(root.join("src/deep/er/x.rs"), "").unwrap();
+    fs::write(root.join("src/deep/.DS_Store"), "").unwrap();
+    fs::create_dir_all(root.join("src/deep/own")).unwrap();
+    fs::write(root.join("src/deep/own/db"), "").unwrap();
+    fs::create_dir_all(root.join("src/deep/ignored")).unwrap();
+    fs::write(root.join("src/deep/ignored/skip.rs"), "").unwrap();
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("secret.rs"), "").unwrap();
+    symlink(&outside, root.join("src/deep/out-link")).unwrap();
+    fs::create_dir_all(root.join("many")).unwrap();
+    for number in 0..(IN_ONE_FOLDER + 5) {
+        fs::write(root.join(format!("many/{number}.rs")), "").unwrap();
+    }
+
+    let mut batch = Batch {
+        files: vec![PathBuf::from("src/deep/er/x.rs")],
+        missed: BTreeSet::new(),
+        folders: [
+            PathBuf::from("src/deep"),
+            PathBuf::from("src/deep/er"),
+            PathBuf::from("gone"),
+            PathBuf::from("many"),
+        ]
+        .into(),
+    };
+    let own = [root.join("src/deep/own")];
+    let apart = [PathBuf::from("src/deep/ignored")].into();
+    scan_new_folders(&root, &mut batch, &own, &apart);
+
+    assert!(batch.folders.is_empty());
+    // Existing file isn't duplicated, symlink entry counts without walking into `outside`,
+    // and own/ignored/.DS_Store entries are skipped.
+    assert_eq!(
+        batch
+            .files
+            .iter()
+            .filter(|file| **file == Path::new("src/deep/er/x.rs"))
+            .count(),
+        1
+    );
+    assert!(batch.files.contains(&PathBuf::from("src/deep/out-link")));
+    assert!(
+        !batch
+            .files
+            .iter()
+            .any(|file| file.to_string_lossy().contains("secret")
+                || file.to_string_lossy().contains("own")
+                || file.to_string_lossy().contains("ignored")
+                || file.to_string_lossy().contains(".DS_Store"))
+    );
+    // More than `IN_ONE_FOLDER` files in one new folder marks the folder missed.
+    assert_eq!(batch.missed, [PathBuf::from("many")].into());
+}
+
+#[test]
+fn overflow_without_a_path_notes_the_root_and_restarts_with_backoff() {
+    let shared = Shared::default();
+    let overflow = Event::new(EventKind::Other).set_flag(Flag::Rescan);
+    shared.note_event(Path::new(ROOT), &overflow, true);
+    {
+        let state = shared.state();
+        assert!(state.missed.contains(Path::new("")), "{:?}", state.missed);
+        assert!(state.first.is_some());
+        assert!(state.look);
+        assert_eq!(state.failed, Some(Why::Overflow));
+    }
+
+    // Repeated overflows back off like repeated git failures.
+    let how = Watching::default();
+    let mut overflows = 0;
+    for seconds in [5, 20, 60, 300, 300] {
+        let (mut watch, go_on) = watch_that(Err(Why::Overflow));
+        watch.overflows = overflows;
+        drop(go_on);
+        wait_for_the_end(&watch);
+        assert_eq!(watch.has_ended(), Some(Why::Overflow));
+        assert_eq!(
+            watch.pause(&how, Why::Overflow),
+            Duration::from_secs(seconds)
+        );
+        overflows = watch.overflows;
+    }
+
+    // A clean sign of life resets the overflow backoff.
+    let (mut watch, _go_on) = watch_that(Ok(()));
+    watch.overflows = 3;
+    watch.shared.is_in_order(false);
+    watch.shared.state().sign = true;
+    watch.passes_it_on(&quick(), || Ok(())).unwrap();
+    assert_eq!(watch.overflows, 0);
+
+    // On a real worktree, an overflow without a path switches to the longer limit and
+    // starts a fresh watch so folders created during the overflow are watched again.
+    let mut b = Bench::new(QUIET, |_| ());
+    b.has_little_time_left();
+    b.works();
+    assert_eq!(b.limit(), QUIET);
+    let before = Arc::clone(&b.watches.all[&b.tree].shared);
+    b.shared().note_event(&b.tree, &overflow, true);
+    b.rounds_until("the longer limit after overflow", |b| !b.is_watched());
+    assert_eq!(b.limit(), QUIET_UNSEEN);
+    b.rounds_until("the watch to begin anew", |b| {
+        b.is_watched() && !Arc::ptr_eq(&b.watches.all[&b.tree].shared, &before)
+    });
+    b.works();
+}
+
+#[test]
+fn watch_config_does_not_follow_symlinks() {
+    assert!(!watch_config().follow_symlinks());
+}
+
+#[test]
+fn a_new_folder_younger_than_the_gathering_pause_waits_for_the_next_batch() {
+    let shared = Shared::default();
+    let how = Watching {
+        look: Duration::from_secs(60),
+        ..quick()
+    };
+    let created = |name: &str| {
+        Event::new(EventKind::Create(CreateKind::Folder)).add_path(Path::new(ROOT).join(name))
+    };
+    let now = Instant::now();
+    shared.note_event(Path::new(ROOT), &created("first"), true);
+    thread::sleep(GATHERING);
+    shared.note_event(Path::new(ROOT), &created("second"), true);
+    // As if it had come a second later: a slow Mac can take longer than the pause to get from
+    // here to the first look.
+    let second_at = Instant::now() + Duration::from_secs(1);
+    let mut state = shared.state();
+    *state.folders.get_mut(Path::new("second")).unwrap() = second_at;
+    drop(state);
+
+    let first_batch = shared.wait(&how, now).unwrap();
+    assert_eq!(first_batch.folders, [PathBuf::from("first")].into());
+
+    let second_batch = shared.wait(&how, now).unwrap();
+    assert_eq!(second_batch.folders, [PathBuf::from("second")].into());
+    assert!(Instant::now() >= second_at + GATHERING);
+}
+
+#[test]
+fn scan_new_folders_skips_nested_repos_and_links_including_links_above() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().join("tree");
+    let outside = dir.path().join("outside");
+    fs::create_dir_all(root.join("clone/.git")).unwrap();
+    fs::write(root.join("clone/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(root.join("clone/main.rs"), "fn main() {}").unwrap();
+    fs::create_dir_all(root.join("clone/sub")).unwrap();
+    fs::write(root.join("clone/sub/x.rs"), "fn x() {}").unwrap();
+
+    fs::create_dir_all(outside.join("new")).unwrap();
+    fs::write(outside.join("secret.rs"), "outside").unwrap();
+    fs::write(outside.join("new/deep.rs"), "outside").unwrap();
+    symlink(&outside, root.join("link")).unwrap();
+
+    // Also a nested repository discovered inside a new folder is skipped without hiding siblings.
+    fs::create_dir_all(root.join("outer/inner_repo/.git")).unwrap();
+    fs::write(
+        root.join("outer/inner_repo/.git/HEAD"),
+        "ref: refs/heads/main\n",
+    )
+    .unwrap();
+    fs::write(root.join("outer/inner_repo/hidden.rs"), "").unwrap();
+    fs::write(root.join("outer/ok.rs"), "").unwrap();
+
+    // Test each path in its own batch so ancestor deduplication cannot hide a bug.
+    for folder in ["clone", "clone/sub", "link", "link/new"] {
+        let mut batch = Batch {
+            files: Vec::new(),
+            missed: BTreeSet::new(),
+            folders: [PathBuf::from(folder)].into(),
+        };
+        scan_new_folders(&root, &mut batch, &[], &HashSet::new());
+        assert!(batch.files.is_empty(), "{folder}: {:?}", batch.files);
+        assert!(batch.missed.is_empty(), "{folder}: {:?}", batch.missed);
+    }
+
+    let mut batch = Batch {
+        files: Vec::new(),
+        missed: BTreeSet::new(),
+        folders: [PathBuf::from("outer")].into(),
+    };
+    scan_new_folders(&root, &mut batch, &[], &HashSet::new());
+    assert_eq!(batch.files, [PathBuf::from("outer/ok.rs")]);
+    assert!(batch.missed.is_empty(), "{:?}", batch.missed);
+}
+
+#[test]
+fn scan_new_folders_bounds_folders_and_files_and_marks_only_topmost_missed() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().join("tree");
+
+    // More than IN_ALL (5,000) folders under one topmost new folder, plus a small sibling
+    // folder beside it that breadth-first scanning still finishes.
+    for group in 0..51 {
+        let base = root.join(format!("many_dirs/g{group:02}"));
+        fs::create_dir_all(&base).unwrap();
+        for sub in 0..100 {
+            fs::create_dir(base.join(format!("d{sub:02}"))).unwrap();
+        }
+    }
+    fs::create_dir_all(root.join("other_dir")).unwrap();
+    fs::write(root.join("other_dir/keep.rs"), "").unwrap();
+    let mut batch = Batch {
+        files: Vec::new(),
+        missed: BTreeSet::new(),
+        folders: [PathBuf::from("many_dirs"), PathBuf::from("other_dir")].into(),
+    };
+    scan_new_folders(&root, &mut batch, &[], &HashSet::new());
+    assert!(batch.files.contains(&PathBuf::from("other_dir/keep.rs")));
+    assert_eq!(batch.missed, [PathBuf::from("many_dirs")].into());
+
+    // More than IN_ALL (5,000) files spread across folders of < IN_ONE_FOLDER each.
+    for group in 0..55 {
+        let base = root.join(format!("many_files/g{group:02}"));
+        fs::create_dir_all(&base).unwrap();
+        for n in 0..95 {
+            fs::write(base.join(format!("f{n:02}.rs")), "").unwrap();
+        }
+    }
+    let mut batch = Batch {
+        files: Vec::new(),
+        missed: BTreeSet::new(),
+        folders: [PathBuf::from("many_files")].into(),
+    };
+    scan_new_folders(&root, &mut batch, &[], &HashSet::new());
+    assert_eq!(batch.files.len(), IN_ALL);
+    assert_eq!(batch.missed, [PathBuf::from("many_files")].into());
+}
+
+#[test]
+fn a_gitignore_in_a_new_folder_forgets_ignored_folders() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().join("tree");
+    fs::create_dir_all(root.join("plain")).unwrap();
+    fs::write(root.join("plain/a.rs"), "").unwrap();
+    fs::create_dir_all(root.join("rules")).unwrap();
+    fs::write(root.join("rules/.gitignore"), "!keep.log\n").unwrap();
+
+    let shared = Shared::default();
+    shared.state().apart.insert(PathBuf::from("target"));
+
+    // Without a `.gitignore`, cached ignored folders stay.
+    let mut batch = Batch {
+        files: Vec::new(),
+        missed: BTreeSet::new(),
+        folders: [PathBuf::from("plain")].into(),
+    };
+    assert!(!scan_batch_folders(&root, &mut batch, &shared));
+    assert!(batch.files.contains(&PathBuf::from("plain/a.rs")));
+    assert!(shared.state().apart.contains(Path::new("target")));
+
+    // With a `.gitignore` inside a new folder, cached ignored folders are cleared.
+    let mut batch = Batch {
+        files: Vec::new(),
+        missed: BTreeSet::new(),
+        folders: [PathBuf::from("rules")].into(),
+    };
+    assert!(scan_batch_folders(&root, &mut batch, &shared));
+    assert!(batch.files.contains(&PathBuf::from("rules/.gitignore")));
+    assert!(shared.state().apart.is_empty());
+}
+
+#[test]
+fn the_words_about_a_limit_name_the_setting_to_raise() {
+    assert!(
+        Why::WatchLimit
+            .to_string()
+            .contains("fs.inotify.max_user_watches"),
+        "{}",
+        Why::WatchLimit
+    );
 }

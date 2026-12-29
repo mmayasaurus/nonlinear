@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, Permissions};
+use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -148,11 +149,21 @@ pub fn built(program: &'static str) -> &'static str {
 /// Starts a program and waits for its end. It gets nothing to read.
 fn first_start(program: &mut Command) -> ExitStatus {
     let name = program.get_program().to_string_lossy().into_owned();
-    let mut child = program
-        .stdin(Stdio::null())
-        .spawn()
-        .unwrap_or_else(|why| panic!("{name} couldn't be started: {why}"));
+    program.stdin(Stdio::null());
     let since = Instant::now();
+    let mut child = loop {
+        match program.spawn() {
+            Ok(child) => break child,
+            // Linux doesn't start a file that is open for writing. This one was closed, but a
+            // program that another test started in the same moment can still hold it.
+            Err(why)
+                if why.kind() == ErrorKind::ExecutableFileBusy && since.elapsed() < FIRST_START =>
+            {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(why) => panic!("{name} couldn't be started: {why}"),
+        }
+    };
     loop {
         if let Some(ended) = child.try_wait().expect("how the first start is doing") {
             return ended;
