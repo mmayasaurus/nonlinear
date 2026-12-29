@@ -28,8 +28,10 @@ test('810215: a move leaves the discarded draft out of the field', { timeout: 12
 })
 
 for (const [name, how, steps, seeds] of kinds) {
-  test(`random courses, ${name}: nothing is lost, nothing is there twice, nothing waits for ever`, { timeout: 120_000 }, async () => {
+  test(`random courses, ${name}: nothing is lost, nothing is there twice, nothing waits for ever`, { timeout: 120_000 }, async ({ signal }) => {
     for (const seed of seeds) {
+      // Out of time. The rest would only make the next test wait.
+      if (signal.aborted) return
       const broken = await alone(tapeOf(seed, steps), { ...usual, ...how })
       expect(broken, `seed ${String(seed)}`).toEqual([])
     }
