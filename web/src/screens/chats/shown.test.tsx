@@ -64,7 +64,7 @@ test('a chat with a model on this Mac says when it waits for its turn, and that 
   const strip = (waits: ChatWait) => {
     const place = { mac: { model: 1 } }
     const page: ChatPage = {
-      chat: { id: 1, name: 'A chat', place, model: 'Small One', used_at: 0, state: { waits } },
+      chat: { id: 1, name: 'A chat', place, model: 'Small One', used_at: 0, state: { waits }, found: null },
       tuning: {}, instructions: '', more: false, limit: null, said: [],
     }
     const does = { onGoOn: nothing, onAskAgain: nothing, onSignIn: nothing, onStop: nothing, onModelSettings: nothing }
