@@ -42,7 +42,7 @@ export function InPlace({ label, text, writing, onDrop, isLine = false, none, hi
   const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null)
   const back = useRef<HTMLButtonElement>(null)
   const goesBack = useRef(false)
-  const { draft, shown, write, save } = useWritten({ name: label, text, writing, isSending, off, onSave, ...(isLine && { clean: (now: string) => now.trim() }) })
+  const { draft, shown, write, save } = useWritten({ name: label, text, writing, isSending, off, inTurn: true, onSave, ...(isLine && { clean: (now: string) => now.trim() }) })
   useEffect(() => {
     if (isWriting) {
       const end = field.current?.value.length ?? 0

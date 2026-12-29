@@ -27,6 +27,7 @@ import { useKept, useSaid } from '../team/kept.ts'
 import { TeamStep, type TeamStepProps } from '../team/step.tsx'
 import type { StepWriting } from '../team/written.tsx'
 import { InPlace, WithHoles } from './in-place.tsx'
+import { saveTemplateInTurn } from './in-turn.ts'
 import type { Ask, DefaultFor, IssueShape, ProjectShape, TemplateView } from './made-of.ts'
 import { besideName, forWhom, labelName, linesOf, partsOf, usedSays } from './words.ts'
 import './templates.css'
@@ -119,6 +120,14 @@ export function Templates(props: TemplatesProps) {
   useLayoutEffect(() => {
     latest.current = templates
   })
+  /** Which template is open when an answer comes. */
+  const shownNow = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    shownNow.current = shown?.id ?? null
+    return () => {
+      shownNow.current = null
+    }
+  }, [shown?.id])
   /** One was put in the trash here, and its menu had the focus. The menu can still be fading away
       when the server answers, and then it can't give the focus back. */
   const isThrown = useRef(false)
@@ -170,18 +179,24 @@ export function Templates(props: TemplatesProps) {
             }}
             onTrash={() => {
               if (off !== undefined) return
-              setThrown(shown.id)
-              send(`trash ${String(shown.id)}`, { no: `“${shown.name}” isn’t in the trash.` }, async () => {
+              const { id, name } = shown
+              setThrown(id)
+              send(`trash ${String(id)}`, {
+                no: `“${name}” isn’t in the trash.`,
+                isSeen: () => shownNow.current === id,
+              }, async () => {
                 try {
-                  await onTrash(shown.id)
+                  await onTrash(id)
                 } catch (why) {
-                  setThrown(null)
+                  setThrown((now) => (now === id ? null : now))
                   throw why
                 }
               }, () => {
-                isThrown.current = true
-                onOpen(sorted(templates).find(({ id }) => id !== shown.id)?.id ?? null)
-                setSaid(`“${shown.name}” is in the trash.`)
+                if (shownNow.current === id) {
+                  isThrown.current = true
+                  onOpen(sorted(latest.current).find((one) => one.id !== id)?.id ?? null)
+                }
+                setSaid(`“${name}” is in the trash.`)
               })
             }}
           />
@@ -221,15 +236,19 @@ function usePutBack(props: TemplatesProps) {
     const no = (note: string) => {
       toast({ text: 'It didn’t come back.', note, wrong: true, stays: true })
     }
-    const { templates, onSave, off } = now.current
+    const { team, templates, onSave, off } = now.current
     const its = templates.find((one) => one.id === id)
     if (off !== undefined || !its || !('issue' in its.body)) {
       no(off ?? 'This template isn’t there any more.')
       return
     }
-    const parts = [...its.body.issue.parts]
-    for (const { part, at } of gone) parts.splice(at, 0, part)
-    onSave({ ...its, body: { issue: { ...its.body.issue, parts } } }, its).catch((why: unknown) => {
+    const put: Change = (one) => {
+      if (!('issue' in one.body)) return one
+      const parts = [...one.body.issue.parts]
+      for (const { part, at } of gone) parts.splice(at, 0, part)
+      return { ...one, body: { issue: { ...one.body.issue, parts } } }
+    }
+    saveTemplateInTurn(aboutTemplate(team, id), its, put, (one) => one, onSave).catch((why: unknown) => {
       no(why instanceof Error ? why.message : String(why))
     })
   }
@@ -348,6 +367,7 @@ interface OneTemplateProps extends Omit<TemplatesProps, 'onTrash'> {
 /** The template that is open. Where it is used it has a `key`. */
 function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onDrop, onGone, ...props }: OneTemplateProps) {
   const { onSave, off } = props
+  const about = aboutTemplate(props.team, given.id)
   const writing = useStepWriting(props, given.id)
   const { send, stateOf } = useSendingTold()
   /** What was changed here and the server doesn't have yet. It shows at once. */
@@ -364,7 +384,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
     setChanges((all) => [...all, change])
     send(place, { no: `“${given.name}” wasn’t changed.` }, async () => {
       try {
-        await onSave(change(template), seen(template))
+        await saveTemplateInTurn(about, given, change, seen, onSave)
       } finally {
         setChanges((all) => all.filter((one) => one !== change))
       }
@@ -382,8 +402,10 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
     }
     if (!isNew || off !== undefined) return
     const { from, text } = newName
+    const change: Change = (one) => ({ ...one, name: text.trim() })
+    const seen: Change = (one) => ({ ...one, name: from.trim() })
     // Written on while it was sent, it goes on from the words as they were typed. The server has them without a space at the end.
-    send('name', { no: `“${name}” wasn’t renamed.`, isSeen: isAsked }, () => onSave({ ...template, name: text.trim() }, { ...template, name: from.trim() }), () => {
+    send('name', { no: `“${name}” wasn’t renamed.`, isSeen: isAsked }, () => saveTemplateInTurn(about, given, change, seen, onSave), () => {
       writing.putAway(NAME, text)
       setRenaming(false)
     })

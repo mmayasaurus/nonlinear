@@ -177,7 +177,11 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
       write={store.write}
       teams={teams.flatMap((one) => {
         const { [one.prefix]: its } = settings
-        return its ? [{ team: { ...one, statuses: one.statuses.map((status) => (status.name === hidden ? { ...status, hidden: true } : status)) }, settings: its, isAsking: asking === one.prefix, types: ['bug', 'feature', 'docs'], rulesHref: teams.length > 1 ? `#rules-${one.prefix}` : '#rules' }] : []
+        const statuses = [
+          ...one.statuses.map((status) => (status.name === hidden ? { ...status, hidden: true } : status)),
+          ...(asked.has('ready') ? [{ id: 10, name: 'Ready next', kind: 'todo' as const, hidden: false }] : []),
+        ]
+        return its ? [{ team: { ...one, statuses }, settings: its, isAsking: asking === one.prefix, types: ['bug', 'feature', 'docs'], rulesHref: teams.length > 1 ? `#rules-${one.prefix}` : '#rules' }] : []
       })}
       waiting={waiting}
       sent={sent}

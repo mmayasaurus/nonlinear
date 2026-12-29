@@ -793,3 +793,88 @@ test('if the first save is refused, the second one goes out all the same', async
   await expect(sent(page)).toHaveCount(2)
   await expect(names(page)).toHaveText([chores, 'Mine', website, texts])
 })
+
+test('what is left of a new rule’s draft goes to the rule that was made, never to an identical one that stood there', async ({ page }) => {
+  await openStill(page)
+  await button(page, 'Add a rule').press('Enter')
+  await answered(page)
+  await nameOf(page).fill(texts)
+  const closeMenus = async () => {
+    while (await page.locator('.pop:not([data-exiting])').count() > 0) {
+      await page.keyboard.press('Escape')
+      await answered(page)
+    }
+    await expect(page.locator('.pop')).toHaveCount(0)
+  }
+  const pick = async (part: string, kind: string, what: string) => {
+    await dialog(page).getByRole('group', { name: part, exact: true }).getByRole('button', { name: 'Add' }).press('Enter')
+    await page.getByRole('menuitem', { name: kind }).press('ArrowRight')
+    await answered(page)
+    await page.getByRole(part === 'If' ? 'menuitemcheckbox' : 'menuitemradio', { name: what, exact: true }).press('Enter')
+    await answered(page)
+    await closeMenus()
+  }
+  await pick('If', 'Type', 'docs')
+  await pick('Then', 'Status', 'To do')
+  // It clashes with "Texts can wait", so it can be placed above it.
+  await button(page, 'Put this one above it').press('Enter')
+  await answered(page)
+  // Give it the same status as "Texts can wait" so both rules have identical words.
+  await dialog(page).getByRole('button', { name: 'Status becomes To do' }).press('Enter')
+  await answered(page)
+  await page.getByRole('menuitemradio', { name: 'Backlog', exact: true }).press('Enter')
+  await answered(page)
+  await closeMenus()
+  await meanwhile(page, 'holds')
+  await turnOn(page).press('Enter')
+  await answered(page)
+  await page.keyboard.press('Escape')
+  await closed(page)
+  await awayAndBack(page)
+  await button(page, `Go on with “${texts}”`).press('Enter')
+  await answered(page)
+  await nameOf(page).fill('Texts can wait, the new one')
+  await meanwhile(page, 'answers')
+  await answered(page)
+  await expect(nameOf(page)).toHaveValue('Texts can wait, the new one')
+  await expect(names(page)).toHaveText([chores, database, website, texts, texts])
+  // Saving changes the new rule above the old one, leaving the existing "Texts can wait" alone.
+  await dialog(page).getByRole('button', { name: /^(Save it|Turn it on)$/ }).press('Enter')
+  await answered(page)
+  await closed(page)
+  await expect(names(page)).toHaveText([chores, database, website, 'Texts can wait, the new one', texts])
+})
+
+test('four saves of the same rule go one after another, and the fourth goes on from the third', async ({ page }) => {
+  await openStill(page)
+  const queue = async (opens: string, next: string) => {
+    await button(page, opens).press('Enter')
+    await answered(page)
+    await nameOf(page).fill(next)
+    await dialog(page).getByRole('button', { name: 'Save it' }).press('Enter')
+    await answered(page)
+    await page.keyboard.press('Escape')
+    await closed(page)
+    await awayAndBack(page)
+  }
+  await meanwhile(page, 'holds')
+  await queue(database, 'First')
+  await queue('Go on changing it', 'Second')
+  await queue('Go on changing it', 'Third')
+  await expect(sent(page)).toHaveCount(1)
+  // Let the first finish so the second starts while the third is already waiting behind it.
+  await meanwhile(page, 'answers')
+  await page.clock.runFor(10)
+  await meanwhile(page, 'holds')
+  await answered(page)
+  await expect(sent(page)).toHaveCount(2)
+  await queue('Go on changing it', 'Fourth')
+  await expect(sent(page)).toHaveCount(2)
+  await meanwhile(page, 'answers')
+  await answered(page)
+  await answered(page)
+  await answered(page)
+  await expect(sent(page)).toHaveCount(4)
+  await expect(names(page)).toHaveText([chores, 'Fourth', website, texts])
+  await expect(messages(page)).toHaveCount(0)
+})
