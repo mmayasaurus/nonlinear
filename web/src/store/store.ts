@@ -1164,17 +1164,25 @@ export class Store {
   readonly #putAside = (what: What, field: Field, asked: string, shown: string, name: string = field) => {
     const line = this.#line
     const undo = () => {
+      const about = draftAbout(what)
+      const mine = { from: shown, text: asked }
+      if (line !== this.#line) {
+        // The same ID can be another issue in other data. So the words wait until somebody
+        // decides, with everything else that belongs to the data from before.
+        line.add(keeps(`${DRAFT}${about}.${name}`, mine, null)).answer.catch(() => {
+          // They are in the list of what isn't saved, with the reason.
+        })
+        return
+      }
+      const keyNow = () => `${DRAFT}${this.#calledNow(about)}.${name}`
+      const there = this.#draftNow(keyNow())
+      // At once, like any other draft: the window can close before the answer below.
+      this.#keepDraft(about, name, mine)
+      if (there && there.text.trim() !== '') return
       this.#thereNow(what, field, shown).then(
         (now) => {
-          if (line === this.#line) {
-            this.#keepDraft(draftAbout(what), name, { from: now, text: asked })
-            return
-          }
-          // The same ID can be another issue in other data. So the words wait until somebody
-          // decides, with everything else that belongs to the data from before.
-          line.add(keeps(`${DRAFT}${draftAbout(what)}.${name}`, { from: shown, text: asked }, null)).answer.catch(() => {
-            // They are in the list of what isn't saved, with the reason.
-          })
+          const [key, draft] = [keyNow(), this.#draftNow(keyNow())]
+          if (line === this.#line && draft?.from === shown && now !== shown) this.#setDraft(key, { from: now, text: draft.text })
         },
         () => undefined,
       )
