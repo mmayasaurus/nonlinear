@@ -444,7 +444,7 @@ test('an answer that got lost: it is sent again as the same request, and done on
     held(server).lose({ done })
     server.goAway()
     await until('the window to notice', () => store.standing().is === 'away')
-    expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.onlyHere }])
+    expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.notTakenYet, mayBeDone: true }])
     server.byHand.clear()
     server.comeBack('two')
     expect(await saved).toBe(1)
@@ -968,15 +968,24 @@ test('a window whose stream has ended doesn’t wait for what it had asked befor
   expect(store.row('TST-2')?.priority).toBe(1)
 })
 
-test('a server that is just stopping says no to nothing: it is saved by the next one', async () => {
+test.each([false, true])('stopping leaves the answer open, even after a lost reply (saved before: %s)', async (done) => {
   const server = one()
   server.byHand.add('edit')
   const store = await open(server)
   const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
-  held(server).refuse(503, 'Nonlinear is stopping, so nothing was saved.')
+  const request = held(server).call.request_id
+  if (done) {
+    held(server).lose({ done })
+    await until('the repeat', () => server.held.length === 1)
+    expect(server.rows.get('TST-1')?.title).toBe('Mine')
+  }
+  held(server).refuse(503, 'Nonlinear is stopping. Check what was saved once it runs again.')
   await until('the next try', () => server.held.length === 1)
-  // It goes by itself, and the window says that it isn't there yet.
-  expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.notTakenYet, needsYou: false }])
+  expect(held(server).call.request_id).toBe(request)
+  expect(store.unsaved()).toMatchObject([{
+    state: 'only_here', needsYou: false, mayBeDone: true,
+    says: 'Nonlinear hasn’t said whether this was saved. This window keeps it and tries again.',
+  }])
   held(server).answer()
   expect(await saved).toBe('kept')
 })
@@ -5501,6 +5510,76 @@ test('a comment with a lost reply keeps its number through two backups and an ex
   held(server).refuse(409, 'Saved last week.', { done: true })
   await until('no more to save', () => !store.hasUnsaved())
   expect(store.takeDone()).toEqual(['Saved last week.'])
+})
+
+test('only a question from the server keeps its mark beside the refusal, even after a retry', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('empty_trash')
+  const op = { owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 10 }] } } as const satisfies Op
+  const result = outcome(store.call(op))
+  held(server).refuse(500, 'Try again.', { shown: 'not a question' })
+  await result
+  expect(store.unsaved()[0]?.shown).toBeUndefined()
+  store.unsaved()[0]?.again()
+  held(server).refuse(409, 'Remove these too?', { shown: 'first' })
+  await until('the question', () => store.unsaved()[0]?.needsYou === true)
+  expect(store.unsaved()[0]).toMatchObject({ op, says: 'Remove these too?', shown: 'first' })
+})
+
+test('a question can stay through a restart with the same data but not a return to a backup', async () => {
+  const server = one()
+  const store = await open(server)
+  const data = store.data()
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  server.comeBack('again')
+  await until('back', () => store.standing().is === 'here')
+  expect(store.data()).toBe(data)
+  await loadBackup(server, store)
+  expect(store.data()).not.toBe(data)
+})
+
+test.each(['first', 'second'])('an unanswered %s question about drafts stays with the data it was for', async (shown) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('empty_trash')
+  const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]
+  const empty_trash = shown === 'first' ? these : { these, anyway: 'first' }
+  const answer = outcome(store.call({ owner: { empty_trash } }))
+  held(server).refuse(409, 'Remove these too?', { shown })
+  await answer
+  expect(store.unsaved()[0]?.shown).toBe(shown)
+  await loadBackup(server, store)
+  expect(store.unsaved()).toEqual([])
+  expect(store.unshown()).toEqual([])
+})
+
+test.each(['sending', 'waiting', 'undo', 400, 409, 500])('a backup keeps a confirmed emptying without the earlier yes (%s)', async (how) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('empty_trash')
+  const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]
+  if (how === 'waiting' || how === 'undo') {
+    server.goAway()
+    await until('away', () => store.standing().is === 'away')
+  }
+  const answer = outcome(store.call({ owner: { empty_trash: { these, anyway: 'first' } } }))
+  if (typeof how === 'number') {
+    held(server).refuse(how, 'Try again.')
+    await answer
+  }
+  const undo = how === 'undo' ? store.unsaved()[0]?.drop() : undefined
+  await loadBackup(server, store)
+  await answer
+  undo?.()
+  const op = { owner: { empty_trash: these } }
+  expect(store.unshown()).toMatchObject([{ op, says: words.otherData, mayBeDone: how === 'sending' || how === 500 }])
+  store.unshown()[0]?.again()
+  const retry = held(server)
+  expect(retry.call.op).toEqual(op)
+  retry.refuse(409, 'Remove these too?', { shown: 'new' })
+  await until('a new question', () => store.unsaved()[0]?.shown === 'new')
 })
 
 const withExpectations: [string, Op][] = [

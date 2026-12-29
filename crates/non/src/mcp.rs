@@ -398,7 +398,7 @@ fn asked(
         _ => who(command, agent, &place, nobody_by_a_tool)?,
     };
     let (ready, only_reads) = Ready::signed_in(command, client, place, named)?;
-    let mut ready = ready.by_a_tool();
+    let mut ready = ready.by_a_tool((run == Run::NotKnown).then(|| type_instead(&typed.line)));
     let Answer {
         mut text,
         code,
@@ -460,14 +460,19 @@ fn started_in() -> Option<PathBuf> {
     project.or_else(|| env::current_dir().ok())
 }
 
+fn type_instead(line: &str) -> String {
+    format!("Type it as a command instead, in the folder you work in:\n{line}")
+}
+
 /// Claude Code tells this program the name of the conversation in which it started it, and
 /// nothing when another one begins. A change under an old name would be refused as another
 /// run's, and one without a name would keep the agent's own commands out from then on. A
 /// look at what is somebody's own would show another run's, and use up what is new for it.
 fn which_conversation(line: &str) -> Failed {
+    let instead = type_instead(line);
     Failed::new(format!(
-        "This tool can't tell which conversation you're in, so nothing was done. Type it as a \
-         command instead, in the folder you work in:\n{line}\nIf this comes each time, tell the \
+        "This tool can't tell which conversation you're in, so nothing was done. {instead}\n\
+         If this comes each time, tell the \
          owner. A hook in the settings of your program makes the tools work, and it isn't there or \
          doesn't arrive. For Claude Code it is shown by: non hooks show --program claude\nFor \
          Codex: non hooks show --program codex\nIt needs this server to be called \"{SERVER}\"."

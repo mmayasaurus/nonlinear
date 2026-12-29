@@ -1867,7 +1867,9 @@ async fn what_goes_away() {
     let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
     let shown = |at| {
         let TrashItem { kind, id, .. } = trash.items[0].clone();
-        Op::Owner(OwnerOp::EmptyTrash(vec![ShownInTrash { kind, id, at }]))
+        Op::Owner(OwnerOp::EmptyTrash(nonlinear_wire::EmptyTrash::These(
+            vec![ShownInTrash { kind, id, at }],
+        )))
     };
     let at = trash.items[0].at;
     let another_time = serde_json::to_value(shown(at - 1)).unwrap();
@@ -2412,9 +2414,18 @@ fn the_backups_and_going_back_to_one() {
         folder: folder.clone(),
     };
     let place: SecondPlace = serde_json::from_value(asks(look)).unwrap();
+    // A temporary folder on an external disk is named after that disk.
+    let disk = folder
+        .strip_prefix("/Volumes")
+        .ok()
+        .and_then(|path| path.iter().next());
+    let (kind, name) = match disk {
+        Some(disk) => (PlaceKind::Disk, disk.to_string_lossy().into_owned()),
+        None => (PlaceKind::Folder, "second".into()),
+    };
     let expected = SecondPlace {
-        kind: PlaceKind::Folder,
-        name: "second".into(),
+        kind,
+        name,
         folder,
         last_copy: None,
         state: PlaceState::SameDisk,
