@@ -53,7 +53,7 @@ export function useServer() {
 }
 
 /** Drafts as the store of the window keeps them, for as long as the page is open. */
-export function useMadeUpDrafts(first: Readonly<Record<string, string>> = {}): ChatWriting {
+export function useMadeUpDrafts(first: Readonly<Record<string, string>> = {}): ChatWriting & { begin: (name: string, text: string, from: string) => void } {
   const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>(() => Object.fromEntries(Object.entries(first).map(([name, text]) => [name, { from: '', text }])))
   const set = (name: string, to: (now: Draft | undefined) => Draft | null) => {
     setDrafts((now) => {
@@ -64,6 +64,8 @@ export function useMadeUpDrafts(first: Readonly<Record<string, string>> = {}): C
   return {
     drafts,
     write: (name, text) => { set(name, (now) => ({ from: now?.from ?? '', text })) },
+    // For a field of something that is there: what stood there when the writing began.
+    begin: (name, text, from) => { set(name, (now) => ({ from: now?.from ?? from, text })) },
     putAway: (name, sent) => { set(name, (now) => draftAfter(now, sent)) },
     takeOut: (name, sent) => { set(name, (now) => restAfter(now, sent)) },
     throwAway: (name) => { set(name, () => null) },

@@ -1,4 +1,4 @@
-import type { BelowAll, Did, DidLine, LiveIssue, OfferView } from '../screens/plan/made-of.ts'
+import type { BelowAll, Did, DidLine, FoundInNotes, GoalView, LiveIssue, NotesView, OfferView } from '../screens/plan/made-of.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
 import type { ChatSaid } from '../wire/ChatSaid.ts'
@@ -62,6 +62,37 @@ const question: AskView = {
   pick: null, reason: null, meanwhile: null, asked_at: now - 3 * MINUTE, answer: null, answered_at: null, reported_by: null, reopened_at: null,
 }
 
+const GOAL = 'Move everything out of the old tracker, with nothing lost'
+const WISH = 'Leave the old tracker as it is until both sides are compared.'
+
+const found = (key: string, title: string, sentence: string, some: Partial<FoundInNotes> = {}): FoundInNotes => ({ key, title, sentence, like: [], was_order: null, ...some })
+export const notes: NotesView = {
+  offer: 12,
+  left_out: 0,
+  status: 'To do',
+  found: [
+    found('1', 'Remember which columns are folded', 'The board should remember which columns I folded.'),
+    found('2', 'Keep the list in place when a card moves', 'When I move a card, the list jumps back to the top.'),
+    found('3', 'Say what “Needs a check” means', 'Somebody new doesn’t know what “Needs a check” means.'),
+    found('4', 'Make the count of what waits bigger', 'The count of what waits is too small to read.'),
+    found('5', 'Show checks on the card', 'Checks on the card would be nice.', { like: [{ id: 'TST-23', href: '#TST-23' }] }),
+    found('6', 'Write days in the history in plain words', 'Days in the history are hard to read.'),
+    found('7', 'Clear out old drafts', 'And delete all the old drafts.', { was_order: 'delete' }),
+  ],
+}
+
+export const goal: GoalView = {
+  id: 4,
+  text: GOAL,
+  done_means: [
+    { id: 41, text: 'All 264 issues are here, closed ones too' },
+    { id: 42, text: 'No comment, label or person is missing' },
+    { id: 43, text: 'The list of what is missing is empty' },
+  ],
+  wishes: [{ said: 900, text: WISH, at: now - 4 * MINUTE }],
+  state: 'draft',
+}
+
 export const leadSamples = {
   board: sample(21, CHANGES, [
     { one: you('What is TST-35 waiting for?') },
@@ -88,5 +119,19 @@ export const leadSamples = {
     { one: it('I don’t think so. But only you can put something in the trash.'), below: { offers: [trash] } },
     { one: you('I’ll look at it later. What comes after the import?') },
     { one: it('That depends on something that only you know.'), below: { asks: [question] } },
+  ]),
+  notes: sample(24, CHANGES, [
+    { one: you(`Please make issues of my notes.\n\nGood talk on Friday. ${notes.found.map(({ sentence }) => sentence).join(' ')}`) },
+    { one: it('There are 7 things to do in them. The list is beside this, and nothing is filed before you press.') },
+    { one: it('The last sentence asks to delete something. I can’t do that, so it’s an issue like the others.') },
+  ]),
+  goal: sample(25, 'Between messages it uses nothing of your plan.', [
+    { one: you('I want to get away from the old tracker. Everything has to come along, closed issues too.') },
+    {
+      one: it('That’s more than one issue. I’d make it a goal.'),
+      below: { offers: [{ id: 8, what: { new_goal: { text: GOAL, done_means: [] } }, title: null, words: { button: 'Make this a goal', says: 'It becomes a draft. Nobody starts.' }, why: '', state: 'taken' }] },
+    },
+    { one: you(WISH) },
+    { one: it('That’s in the goal now, in your words.'), below: { did: [changed(null, change('goal.wish', null, WISH, { issue: null }))] } },
   ]),
 } satisfies Record<string, LeadSample>

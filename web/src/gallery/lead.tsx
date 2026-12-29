@@ -9,7 +9,10 @@ import type { ChatDoes, GoingAlong } from '../screens/chats/props.ts'
 import { Issues } from '../screens/issues/issues.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
 import { AskAbout, Beside } from '../screens/plan/beside.tsx'
-import type { BelowAll, LiveIssue, OfferState } from '../screens/plan/made-of.ts'
+import { ASK_FOR_PLAN, GoalNew, takeLinePlace, takeWishPlace, type UseGoalField } from '../screens/plan/goal-new.tsx'
+import { PlanFrame } from '../screens/plan/frame.tsx'
+import type { BelowAll, GoalView, LiveIssue, NotesView, OfferState } from '../screens/plan/made-of.ts'
+import { Notes, sayMade } from '../screens/plan/notes.tsx'
 import { askAbout, goToLine, Talk, type LeadChat, type TalkProps } from '../screens/plan/talk.tsx'
 import { leadName } from '../screens/plan/words.ts'
 import { useLook } from '../theme/look.ts'
@@ -18,7 +21,7 @@ import type { ChatSaid } from '../wire/ChatSaid.ts'
 import { asked as look } from './asked.ts'
 import { accounts, models, more } from './chats-samples.ts'
 import { OneIssue } from './issue.tsx'
-import { FACE, LEAD, leadSamples, live, PROJECT, type LeadSample } from './lead-samples.ts'
+import { FACE, goal as firstGoal, LEAD, leadSamples, live, notes as firstNotes, PROJECT, type LeadSample } from './lead-samples.ts'
 import { did, useMadeUpDrafts, useServer } from './lead-server.ts'
 import { known, today } from './made-up.ts'
 import './lead.css'
@@ -35,16 +38,19 @@ export interface Others {
   off: (why: string | null) => void
   /** From now on an undo finds that somebody has changed the priority since. */
   changedSince: () => void
+  goal: (by: (now: GoalView) => GoalView) => void
+  notes: (by: (now: NotesView) => NotesView) => void
 }
 
 /** Everything about a project's orchestrator, with made-up data: `gallery.html?only=lead&show=board`.
-    Others: `issue`, and `offers` in a panel that is as wide as a chat. `&off=1`, `&wait=1` (nothing is answered before the event `gallery-answer`),
+    Others: `issue`, and `offers` in a panel that is as wide as a chat, `notes` that become issues,
+    and a `goal` that is being written. `&off=1`, `&wait=1` (nothing is answered before the event `gallery-answer`),
     `&closed=1` (the panel is closed at first), `&unnamed=1` (the owner gave it no name). What was
     asked for is in `window.did`. */
 export function LeadScreens() {
   useLook(look())
   const show = asked.get('show') ?? 'board'
-  const page = show === 'issue' ? <BesideIssue /> : show === 'offers' ? <Offers /> : <BesideBoard />
+  const page = pages[show]?.() ?? <BesideBoard />
   return (
     <LinksProvider openLink={(address) => { say(`This would open ${address}`) }} issue={titleOf}>
       <div className="gallery-lead">
@@ -53,6 +59,10 @@ export function LeadScreens() {
       <Toasts />
     </LinksProvider>
   )
+}
+
+const pages: Readonly<Record<string, () => ReactNode>> = {
+  issue: () => <BesideIssue />, offers: () => <Offers />, notes: () => <NotesPage />, goal: () => <GoalPage />,
 }
 
 function titleOf(id: string) {
@@ -100,7 +110,7 @@ export function useLead(sample: LeadSample) {
   const offer = (id: number, state: OfferState) => {
     setBelow((all) => Object.fromEntries(Object.entries(all).map(([said, its]) => [said, { ...its, offers: (its.offers ?? []).map((it) => (it.id === id ? { ...it, state } : it)) }])))
   }
-  const others = useEffectEvent((): Others => ({
+  const others = useEffectEvent((): Partial<Others> => ({
     issues: setIssues,
     page: setPage,
     below: setBelow,
@@ -108,7 +118,7 @@ export function useLead(sample: LeadSample) {
     changedSince: () => { isChanged.current = true },
   }))
   useEffect(() => {
-    const there = window as unknown as { lead?: Others }
+    const there = window as unknown as { lead?: Partial<Others> }
     there.lead = { ...there.lead, ...others() }
   }, [])
 
@@ -249,6 +259,109 @@ function Offers() {
       <div className="gallery-lead-wide">
         <Talk {...talk} place={{ is: 'beside', onClose: () => { say('This would close it') }, returnTo: () => null }} />
       </div>
+    </>
+  )
+}
+
+/** The pages beside the plan. They aren't built yet, so they only show with `&tabs=1`. */
+const planTabs = asked.has('tabs') ? ['Chat', 'Log', 'Permissions'].map((name) => ({ id: name.toLowerCase(), name, href: `#${name.toLowerCase()}` })) : []
+const planPlace = { is: 'plan', tabs: planTabs, tab: 'chat' } as const
+
+/** What the tests do to one more thing, beside what `useLead` gives them. */
+export function useOthers(name: string, set: unknown) {
+  useEffect(() => {
+    const there = window as unknown as { lead?: Record<string, unknown> }
+    there.lead = { ...there.lead, [name]: set }
+  }, [name, set])
+}
+
+const onTalk = () => { did('talk'); say('This would open the chat') }
+
+function NotesPage() {
+  const { talk, server, off } = useLead(leadSamples.notes)
+  const writing = useMadeUpDrafts()
+  const [notes, setNotes] = useState<NotesView | null>(firstNotes)
+  useOthers('notes', setNotes)
+  return (
+    <>
+      <Head page="plan" />
+      <PlanFrame writing={writing} offer={notes?.offer} talk={<Talk {...talk} place={planPlace} />}>
+        {notes ? (
+          <Notes
+            {...{ notes, writing, off, onTalk }}
+            lead={talk.lead}
+            face={FACE}
+            project={PROJECT}
+            sending={server.saving['make']}
+            onNotNow={() => { did('not now') }}
+            onMake={(taken, then) => {
+              did('make', taken)
+              server.send('make', () => {
+                then()
+                setNotes(null)
+                sayMade(taken.length, notes.status, () => { did('undo all'); setNotes(notes) })
+              })
+            }}
+          />
+        ) : <Empty title="Nothing waits here" icon="list" />}
+      </PlanFrame>
+    </>
+  )
+}
+
+function GoalPage() {
+  const { talk, server, off } = useLead(leadSamples.goal)
+  const writing = useMadeUpDrafts()
+  const [goal, setGoal] = useState(firstGoal)
+  useOthers('goal', setGoal)
+  const next = useRef(100)
+  /** As `useField` of the store. */
+  const field: UseGoalField = (name, shown) => {
+    const draft = writing.drafts[name]
+    const save = () => {
+      if (!draft) return
+      const { from, text } = draft
+      if (text === from) {
+        writing.throwAway(name)
+        return
+      }
+      did('save', name, from, text)
+      server.send(name, () => {
+        if (shown !== from) {
+          toast({ text: 'It was changed while you were writing', note: 'The window would ask here which one stays.', wrong: true })
+          return
+        }
+        setGoal((now) => ({ ...now, text: name.endsWith('text') ? text : now.text, done_means: now.done_means.map((line) => (name.endsWith(` line ${String(line.id)}`) ? { ...line, text } : line)) }))
+        writing.putAway(name, text)
+      })
+    }
+    return {
+      value: draft?.text ?? shown, isWritten: draft !== undefined, state: undefined,
+      onChange: (text) => { writing.begin(name, text, shown) }, saveTyped: save, saveShown: save, reset: () => { writing.throwAway(name) },
+    }
+  }
+  return (
+    <>
+      <Head page="plan" />
+      <PlanFrame writing={writing} goal={goal} talk={<Talk {...talk} place={planPlace} />}>
+        <GoalNew
+          {...{ goal, writing, off, onTalk }}
+          lead={talk.lead}
+          face={FACE}
+          project={PROJECT}
+          useField={field}
+          saving={server.saving}
+          saved={Object.values(server.saving).some(({ isSaving }) => isSaving) ? 'saving' : 'saved'}
+          onAddLine={(text, name, then) => {
+            did('add', text)
+            server.send(name, () => { then(); setGoal((now) => ({ ...now, done_means: [...now.done_means, { id: ++next.current, text }] })) })
+          }}
+          onTakeLine={(id) => { did('take line', id); server.send(takeLinePlace(id), () => { setGoal((now) => ({ ...now, done_means: now.done_means.filter((line) => line.id !== id) })) }) }}
+          onTakeWish={(id) => { did('take wish', id); server.send(takeWishPlace(id), () => { setGoal((now) => ({ ...now, wishes: now.wishes.filter(({ said }) => said !== id) })) }) }}
+          onAsk={() => { did('ask for a plan'); server.send(ASK_FOR_PLAN, () => { say('This would ask for a plan') }) }}
+          onNotNow={() => { did('not now') }}
+        />
+      </PlanFrame>
     </>
   )
 }

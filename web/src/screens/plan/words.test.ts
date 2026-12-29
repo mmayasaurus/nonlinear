@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { known, madeUp } from '../../gallery/made-up.ts'
 import type { DidLine, LiveIssue } from './made-of.ts'
-import { ask, calledIn, changeInWords, intoLine, leadName, offerTitle, stateOf, tookInWords, undoOf } from './words.ts'
+import { ask, calledIn, changeInWords, foundInWords, goalDraft, goneFrom, intoLine, leadName, newLineOf, noteDraft, offerTitle, oneLine, stateOf, tookInWords, undoOf } from './words.ts'
 
 const issue = (id: string): LiveIssue => {
   const row = madeUp.find((one) => one.id === id)
@@ -94,4 +94,30 @@ test('what became of an offer', () => {
   expect(tookInWords({ what: { give_to: { issue: 'TST-19', crew: 2 } }, state: 'taken' }, nameOf)).toBe('You gave TST-19 to agent-2')
   expect(tookInWords({ what: { trash: { issue: 'TST-19' } }, state: 'left' }, nameOf)).toBe('You left it as it is')
   expect(tookInWords({ what: { trash: { issue: 'TST-19' } }, state: { over: 'It is in the trash already.' } }, nameOf)).toBe('This isn’t offered any more')
+})
+
+test('what was found in the notes, in numbers', () => {
+  const found = (fresh: number, there: number) => foundInWords([...Array.from({ length: fresh }, () => ({ like: [] })), ...Array.from({ length: there }, () => ({ like: [{ id: 'TST-1', href: '#' }] }))])
+  expect(found(6, 1)).toBe('6 new issues, and 1 that is there already')
+  expect(found(1, 0)).toBe('1 new issue')
+  expect(found(2, 3)).toBe('2 new issues, and 3 that are there already')
+  expect(found(0, 2)).toBe('Only 2 that are there already')
+  expect(found(0, 0)).toBe('Nothing to do was found in them')
+})
+
+test('words whose place has gone are told where they were written', () => {
+  const goal = { id: 4, text: '', done_means: [{ id: 7, text: 'a' }], wishes: [], state: 'draft' } as const
+  expect(goneFrom(noteDraft(12, 'title', '3'), 12, undefined)).toBeNull()
+  expect(goneFrom(noteDraft(12, 'title', '3'), 13, undefined)).toBe('in a list from your notes that is over')
+  // A tick is no word.
+  expect(goneFrom(noteDraft(12, 'tick', '3'), 13, undefined)).toBeNull()
+  expect(goneFrom(goalDraft(4, 'line', 7), undefined, goal)).toBeNull()
+  expect(goneFrom(goalDraft(4, 'line', 8), undefined, goal)).toBe('in a line of “Done means” that was taken away since')
+  expect(goneFrom(goalDraft(4, 'new', 1), undefined, goal)).toBeNull()
+  expect(goneFrom(goalDraft(4, 'text'), undefined, undefined)).toBe('in a goal that isn’t being written any more')
+  expect(goneFrom('words', undefined, goal)).toBeNull()
+  expect(newLineOf(goalDraft(4, 'new', 2), 4)).toBe(2)
+  expect(newLineOf(goalDraft(4, 'line', 2), 4)).toBeNull()
+  expect(newLineOf(goalDraft(4, 'new', 2), 5)).toBeNull()
+  expect(oneLine('one\r\n  two\n\nthree')).toBe('one two three')
 })

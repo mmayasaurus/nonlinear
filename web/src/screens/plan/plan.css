@@ -494,4 +494,298 @@
       padding-right: 0;
     }
   }
+
+  /* ---------- The page of the plan ---------- */
+  .lead-page > .were-writing {
+    flex: none;
+    margin: 14px 28px 0;
+  }
+  .lead-sheet {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 17px;
+    min-height: 0;
+    padding: 22px 28px 24px;
+    overflow: auto;
+
+    > * {
+      flex: none;
+    }
+    h3 {
+      margin-bottom: 7px;
+      font-size: 15px;
+
+      small {
+        color: var(--mut);
+        font-family: var(--font-app);
+        font-size: 14px;
+        font-weight: 400;
+      }
+    }
+  }
+  .lead-top {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+
+    > .portrait {
+      flex: none;
+    }
+    h2 {
+      margin-top: 1px;
+      font-size: 21px;
+      line-height: 1.25;
+      text-wrap: balance;
+      overflow-wrap: anywhere;
+    }
+  }
+  .lead-top-words {
+    flex: 1;
+    min-width: 0;
+
+    > p {
+      color: var(--mut);
+    }
+  }
+  .lead-top-talk {
+    display: none;
+  }
+  .lead-saved {
+    align-self: flex-start;
+    padding-top: 2px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .lead-intro {
+    margin: -3px 0 -2px;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  .lead-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 28px;
+    border-top: 1px solid var(--line);
+    background: var(--soft);
+    line-height: 1.45;
+    --ko: var(--soft);
+  }
+  .lead-bar-words {
+    flex: 1 1 320px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .lead-bar-acts {
+    display: flex;
+    gap: 8px;
+  }
+
+  /* Lines in a box, each with a field that shows its edge only while one writes in it. */
+  .lead-lines {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card);
+    --ko: var(--card);
+
+    > li {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-height: 46px;
+      padding: 5px 9px 5px 16px;
+
+      + li {
+        border-top: 1px solid var(--line);
+      }
+      > .mark {
+        flex: none;
+      }
+      &:focus-visible {
+        outline: 2px solid var(--acc);
+        outline-offset: -2px;
+      }
+    }
+    .field-box {
+      padding: 4px 6px;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      font-size: 15px;
+      font-weight: 500;
+
+      &:hover {
+        border-color: var(--line);
+      }
+      &:has([data-focused]) {
+        border-color: var(--acc);
+        background: var(--card);
+      }
+    }
+  }
+  .lead-line-words {
+    flex: 1;
+    min-width: 0;
+  }
+  .lead-line-going {
+    padding: 5px 7px;
+    color: var(--mut);
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+  .lead-lines > .lead-line-add {
+    padding-left: 7px;
+
+    .button {
+      gap: 17px;
+      padding: 0 9px;
+      font-weight: 400;
+    }
+  }
+
+  .lead-notes {
+    > li {
+      min-height: 58px;
+      padding: 6px 16px 7px;
+    }
+    .field-box {
+      font-weight: 600;
+    }
+    > [data-off] .field-box {
+      color: var(--mut);
+    }
+    .lead-line-words > p {
+      padding: 0 7px;
+      color: var(--mut);
+      font-size: 13px;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+  }
+  .lead-line-note {
+    flex: 0 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 40%;
+    font-size: 13px;
+
+    .mark {
+      flex: none;
+    }
+    .link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 24px;
+      font-weight: 600;
+    }
+  }
+
+  .lead-want .field-box {
+    padding: 4px 15px 5px;
+    border-radius: 9px;
+    font-family: var(--font-head);
+    font-size: 19px;
+    font-weight: 600;
+
+    textarea {
+      font-family: inherit;
+      line-height: 1.35;
+    }
+  }
+  .lead-wishes {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+
+    > li {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 9px 12px 16px;
+      border-radius: 9px;
+      background: var(--well);
+      line-height: 1.45;
+      --ko: var(--well);
+
+      > div {
+        flex: 1;
+        min-width: 0;
+        font-size: 15px;
+        overflow-wrap: anywhere;
+      }
+    }
+    .lead-wish-when {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .lead-fold {
+    display: flex;
+    margin-top: -6px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+
+    > .button {
+      flex: 1;
+      justify-content: flex-start;
+      gap: 12px;
+      height: auto;
+      min-height: 46px;
+      padding: 6px 16px;
+      text-align: left;
+      white-space: normal;
+
+      span,
+      small {
+        margin-left: 6px;
+        color: var(--mut);
+        font-size: 14px;
+        font-weight: 400;
+      }
+      > span {
+        margin: 0;
+        color: var(--ink);
+        font-weight: 600;
+      }
+    }
+  }
+
+  /* In a small window the plan has all of the room, and the chat is one press away. */
+  @container lead-both (width < 860px) {
+    .lead-plan > .lead-talk {
+      display: none;
+    }
+    .lead-plan > .lead-page:not(:last-child) {
+      position: static;
+      visibility: visible;
+    }
+    .lead-top-talk {
+      display: block;
+    }
+    .lead-top {
+      gap: 13px;
+
+      > .portrait {
+        width: 40px;
+        height: 40px;
+      }
+      h2 {
+        font-size: 18px;
+      }
+    }
+    .lead-sheet {
+      gap: 13px;
+      padding: 14px 18px 18px;
+    }
+    .lead-bar {
+      padding: 11px 18px;
+    }
+    .lead-page > .were-writing {
+      margin: 10px 18px 0;
+    }
+  }
 }

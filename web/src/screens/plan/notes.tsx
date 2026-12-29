@@ -1,0 +1,143 @@
+import { useId, type KeyboardEvent } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { Button } from '../../parts/button.tsx'
+import { textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
+import { Field } from '../../parts/field.tsx'
+import { useNextLine } from '../../parts/lines.ts'
+import { TextLink } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { Tick } from '../../parts/tick.tsx'
+import { toast } from '../../parts/toast.tsx'
+import { Bar, Sheet, SheetHead } from './frame.tsx'
+import type { FoundInNotes, NotesTaken, NotesView } from './made-of.ts'
+import { foundInWords, noteDraft, oneLine, type LeadName } from './words.ts'
+
+interface NotesProps {
+  notes: NotesView
+  lead: LeadName
+  face: string | null
+  project: string
+  writing: Drafting
+  sending: Sending | undefined
+  off: string | undefined
+  /** Makes all of them or none. Call `then` once the server has them. */
+  onMake: (taken: NotesTaken, then: () => void) => void
+  /** Leaves the list. What was changed in it stays. */
+  onNotNow: () => void
+  onTalk: () => void
+}
+
+/** What was found in the owner's notes, to look at before anything is made of it. */
+export function Notes(props: NotesProps) {
+  // Another list begins anew.
+  return <List key={props.notes.offer} {...props} />
+}
+
+function List({ notes, lead, face, project, writing, sending, off, onMake, onNotNow, onTalk }: NotesProps) {
+  const { offer, found, left_out: leftOut, status } = notes
+  const list = useNextLine()
+  const isTicked = ({ key, like }: FoundInNotes) => textOf(writing, noteDraft(offer, 'tick', key), like.length > 0 ? 'no' : 'yes') === 'yes'
+  /** What was typed. An empty field is no title: then it is the one that was found. */
+  const titleOf = ({ key, title }: FoundInNotes) => textOf(writing, noteDraft(offer, 'title', key), title).trim() || title
+  const taken = found.filter(isTicked)
+  const count = taken.length
+  const isBusy = sending?.isSaving ?? false
+  const make = () => {
+    if (count === 0 || isBusy || off !== undefined) return
+    const typed = found.flatMap(({ key }) => {
+      const name = noteDraft(offer, 'title', key)
+      const text = writing.drafts[name]?.text
+      return text === undefined ? [] : [[name, text] as const]
+    })
+    onMake(taken.map((one) => ({ key: one.key, title: titleOf(one) })), () => {
+      for (const [name, text] of typed) writing.putAway(name, text)
+      for (const { key } of found) writing.throwAway(noteDraft(offer, 'tick', key))
+    })
+  }
+  return (
+    <Sheet
+      bar={
+        <Bar
+          actions={
+            <>
+              <Button isDisabled={isBusy} onPress={onNotNow}>Not now</Button>
+              <Button look="primary" icon="check" isDisabled={count === 0} isPending={isBusy} off={off} onPress={make}>
+                {count === 0 ? 'Make them' : count === 1 ? 'Make this one' : `Make these ${String(count)}`}
+              </Button>
+            </>
+          }
+        >
+          <p>
+            <strong>Nothing is filed yet.</strong>{' '}
+            {count === 0 ? 'Tick what you want to have as an issue.' : <Words>{`${count === 1 ? 'It goes' : `All ${String(count)} go`} to ${status} in ${project}.`}</Words>}
+          </p>
+          {count > 0 && <p>{count === 1 ? 'One undo takes it back.' : 'One undo takes all of them back.'}</p>}
+          <Refused what="Nothing was made." isKept>{sending?.refused}</Refused>
+        </Bar>
+      }
+    >
+      <SheetHead {...{ lead, face, onTalk }} over="From your notes" title={foundInWords(found)} />
+      <p className="lead-intro">
+        Below each title is the sentence it comes from. Change a title, or untick what you don’t want.
+        {leftOut > 0 && ` ${String(leftOut)} more ${leftOut === 1 ? 'was' : 'were'} found. Make these first, and then ask for the rest.`}
+      </p>
+      <ul ref={list} className="lead-lines lead-notes" aria-label="What was found">
+        {found.map((one) => (
+          <Note
+            key={one.key}
+            note={one}
+            isTicked={isTicked(one)}
+            title={textOf(writing, noteDraft(offer, 'title', one.key), one.title)}
+            off={off}
+            onTick={(isOn) => { writing.write(noteDraft(offer, 'tick', one.key), isOn ? 'yes' : 'no') }}
+            onTitle={(text) => { writing.write(noteDraft(offer, 'title', one.key), oneLine(text)) }}
+          />
+        ))}
+      </ul>
+    </Sheet>
+  )
+}
+
+interface NoteProps {
+  note: FoundInNotes
+  isTicked: boolean
+  title: string
+  off: string | undefined
+  onTick: (isOn: boolean) => void
+  onTitle: (text: string) => void
+}
+
+function Note({ note, isTicked, title, off, onTick, onTitle }: NoteProps) {
+  const sentence = useId()
+  const [first, ...others] = note.like
+  return (
+    <li data-key={note.key} data-off={!isTicked || undefined}>
+      <Tick label={`Make an issue of “${title.trim() || note.title}”`} hideLabel isSelected={isTicked} off={off} onChange={onTick} />
+      <div className="lead-line-words" onKeyDown={toNext}>
+        <Field label="Title" hideLabel look="bare" lines={1} placeholder={note.title} aria-describedby={sentence} off={off} value={title} onChange={onTitle} />
+        <p id={sentence}><Words>{`“${note.sentence}”`}</Words></p>
+      </div>
+      {first && (
+        <p className="lead-line-note">
+          <Icon name="same" size={16} color="prog" />
+          <span>Looks like <TextLink href={first.href} look="words">{first.id}</TextLink>{others.length > 0 && ` and ${String(others.length)} more`}</span>
+        </p>
+      )}
+      {!first && note.was_order !== null && <p className="lead-line-note">{note.was_order === 'delete' ? 'Nothing is deleted.' : 'Nothing is done yet.'} It’s only an issue.</p>}
+    </li>
+  )
+}
+
+/** A title is one line. Enter leads to the next one. */
+export function toNext(event: KeyboardEvent<HTMLElement>) {
+  if (event.key !== 'Enter' || !(event.target instanceof HTMLTextAreaElement)) return
+  event.preventDefault()
+  const all = [...(event.currentTarget.closest('ul')?.querySelectorAll('textarea') ?? [])]
+  all[all.indexOf(event.target) + 1]?.focus()
+}
+
+/** After they were made: it says so, and offers the way back for all of them at once. */
+export function sayMade(count: number, status: string, onUndo: () => void) {
+  toast({ text: `${String(count)} ${count === 1 ? 'issue is' : 'issues are'} in ${status}`, icon: 'check', action: { name: 'Undo', icon: 'undo', onPress: onUndo } })
+}

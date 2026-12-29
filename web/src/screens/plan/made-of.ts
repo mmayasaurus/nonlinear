@@ -100,8 +100,8 @@ export interface FoundInNotes {
   sentence: string
   /** Issues that say the same, the likeliest first. */
   like: readonly { id: string; href: string }[]
-  /** Its sentence was an order, such as to delete something. */
-  was_order: boolean
+  /** Its sentence was an order. Nothing of that is done: it only becomes an issue. */
+  was_order: 'delete' | 'else' | null
 }
 
 /** An `Offered::MakeIssues` with what the page needs to show it. */

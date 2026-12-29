@@ -320,9 +320,179 @@ test('an offer that is over while its button has the focus says why, and the foc
   await expect(field(page)).toBeFocused()
 })
 
+// ---------------------------------------------------------------- Notes become issues
+
+const title = (page: Page, i: number) => page.getByRole('textbox', { name: 'Title' }).nth(i)
+const tick = (page: Page, i: number) => page.getByRole('list', { name: 'What was found' }).getByRole('checkbox').nth(i)
+
+test('each thing names the sentence that it comes from, and what is there already isn’t ticked', async ({ page }) => {
+  await open(page, 'notes')
+  await expect(page.getByRole('heading', { name: '6 new issues, and 1 that is there already' })).toBeVisible()
+  await expect(title(page, 0)).toHaveValue('Remember which columns are folded')
+  await expect(title(page, 0)).toHaveAccessibleDescription('“The board should remember which columns I folded.”')
+  await expect(tick(page, 0)).toBeChecked()
+  await expect(tick(page, 4)).not.toBeChecked()
+  await expect(page.getByText('Looks like TST-23')).toBeVisible()
+  // An order in the notes orders nothing.
+  await expect(page.getByText('Nothing is deleted. It’s only an issue.')).toBeVisible()
+  expect(await did(page)).toEqual([])
+})
+
+test('a title can be changed, one can be unticked, and only what is ticked is made, once', async ({ page }) => {
+  await open(page, 'notes', { wait: '1' })
+  await title(page, 0).fill('Remember the folded columns')
+  await tick(page, 6).focus()
+  await page.keyboard.press('Space')
+  await expect(page.getByText('All 5 go to To do in Claims and status.')).toBeVisible()
+  await press(page, 'Make these 5')
+  await page.keyboard.press('Enter')
+  await answer(page)
+  await expect(page.getByText('5 issues are in To do')).toBeVisible()
+  expect(await did(page)).toHaveLength(1)
+  const [[what, taken]] = (await did(page)) as [[string, { key: string; title: string }[]]]
+  expect(what).toBe('make')
+  expect(taken.map(({ key }) => key)).toEqual(['1', '2', '3', '4', '6'])
+  expect(taken[0]?.title).toBe('Remember the folded columns')
+  await press(page, 'Undo')
+  expect((await did(page)).at(-1)).toBe('undo all')
+})
+
+test('a no makes none of them, and nothing of what was changed is lost', async ({ page }) => {
+  await open(page, 'notes', { wait: '1' })
+  await title(page, 1).fill('Keep the list where it is')
+  await press(page, 'Make these 6')
+  await answer(page, 'The status “To do” was taken away.')
+  await expect(page.getByText('Nothing was made. The status “To do” was taken away. What you wrote is still here.')).toBeVisible()
+  await expect(title(page, 1)).toHaveValue('Keep the list where it is')
+  await expect(button(page, 'Make these 6')).toBeFocused()
+})
+
+test('a field that was emptied makes the title that was found, and shows it', async ({ page }) => {
+  await open(page, 'notes')
+  await title(page, 0).fill('')
+  await expect(title(page, 0)).toHaveAttribute('placeholder', 'Remember which columns are folded')
+  await page.keyboard.press('Enter')
+  await expect(title(page, 1)).toBeFocused()
+  await press(page, 'Make these 6')
+  const [[, taken]] = (await did(page)) as [[string, { title: string }[]]]
+  expect(taken[0]?.title).toBe('Remember which columns are folded')
+})
+
+test('with nothing ticked there is nothing to make', async ({ page }) => {
+  await open(page, 'notes')
+  for (const i of [0, 1, 2, 3, 5, 6]) {
+    await tick(page, i).focus()
+    await page.keyboard.press('Space')
+  }
+  await expect(button(page, 'Make them')).toBeDisabled()
+  await expect(page.getByText('Tick what you want to have as an issue.')).toBeVisible()
+  await tick(page, 4).focus()
+  await page.keyboard.press('Space')
+  await expect(button(page, 'Make this one')).toBeEnabled()
+})
+
+test('another list comes while a title is being typed: the words are still there to copy', async ({ page }) => {
+  await open(page, 'notes')
+  await title(page, 0).fill('A better title')
+  await page.evaluate(() => { window.lead.notes((now) => ({ ...now, offer: 13, found: now.found.slice(1), left_out: 4 })) })
+  const lost = page.getByRole('region', { name: 'You were writing' })
+  await expect(lost).toContainText('in a list from your notes that is over')
+  await expect(lost).toContainText('A better title')
+  await expect(page.getByText('4 more were found. Make these first, and then ask for the rest.')).toBeVisible()
+  await expect(title(page, 0)).toHaveValue('Keep the list in place when a card moves')
+})
+
+// ---------------------------------------------------------------- A goal while it is written
+
+const want = (page: Page) => page.getByRole('textbox', { name: 'What you want in the end' })
+const lines = (page: Page) => page.getByRole('textbox', { name: 'A line of Done means' })
+const newLine = (page: Page) => page.getByRole('textbox', { name: 'A new line of Done means' })
+
+test('Enter saves a line with what stood there when the writing began', async ({ page }) => {
+  await open(page, 'goal')
+  await lines(page).nth(1).fill('No comment or label is missing')
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([['save', 'goal 4 line 42', 'No comment, label or person is missing', 'No comment or label is missing']])
+  await want(page).fill('Lose nothing')
+  await page.keyboard.press('Tab')
+  expect((await did(page)).at(-1)).toEqual(['save', 'goal 4 text', 'Move everything out of the old tracker, with nothing lost', 'Lose nothing'])
+})
+
+test('somebody else changes the line that is being typed in: the typed words stay', async ({ page }) => {
+  await open(page, 'goal')
+  await lines(page).nth(2).fill('The list is empty, or I accept it')
+  await page.evaluate(() => { window.lead.goal((now) => ({ ...now, done_means: now.done_means.map((line) => (line.id === 43 ? { ...line, text: 'Nothing is missing' } : line)) })) })
+  await expect(lines(page).nth(2)).toHaveValue('The list is empty, or I accept it')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('It was changed while you were writing')).toBeVisible()
+  await expect(lines(page).nth(2)).toHaveValue('The list is empty, or I accept it')
+  expect(await did(page)).toEqual([['save', 'goal 4 line 43', 'The list of what is missing is empty', 'The list is empty, or I accept it']])
+})
+
+test('the line that is being typed in is taken away by somebody else: the words are there to copy, and the focus isn’t lost', async ({ page }) => {
+  await open(page, 'goal')
+  await lines(page).nth(1).fill('No comment is missing')
+  await page.evaluate(() => { window.lead.goal((now) => ({ ...now, done_means: now.done_means.filter(({ id }) => id !== 42) })) })
+  await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('No comment is missing')
+  await expect(lines(page)).toHaveCount(2)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-key'))).toBe('43')
+})
+
+test('lines are added one after the other, and each goes out once', async ({ page }) => {
+  await open(page, 'goal', { wait: '1' })
+  await press(page, 'Add a line')
+  await expect(newLine(page)).toBeFocused()
+  await page.keyboard.type('Everybody can still sign in')
+  await page.keyboard.press('Enter')
+  // The first one is still on its way.
+  await expect(newLine(page)).toBeFocused()
+  await expect(newLine(page)).toHaveValue('')
+  await page.keyboard.type('The old one can be closed')
+  await page.keyboard.press('Enter')
+  await answer(page)
+  await answer(page)
+  await expect(lines(page)).toHaveCount(5)
+  await page.keyboard.press('Escape')
+  await expect(newLine(page)).toHaveCount(0)
+  await expect(button(page, 'Add a line')).toBeFocused()
+  expect(await did(page)).toEqual([['add', 'Everybody can still sign in'], ['add', 'The old one can be closed']])
+})
+
+test('a no to a new line gives its field back, with the words in it', async ({ page }) => {
+  await open(page, 'goal', { wait: '1' })
+  await press(page, 'Add a line')
+  await page.keyboard.type('Everybody can still sign in')
+  await page.keyboard.press('Enter')
+  await answer(page, 'The goal was put in the trash.')
+  await expect(newLine(page).first()).toHaveValue('Everybody can still sign in')
+  await expect(page.getByText('Not added. The goal was put in the trash. What you wrote is still here.')).toBeVisible()
+})
+
+test('taking a line away leads to the next one, and the keys go on', async ({ page }) => {
+  await open(page, 'goal')
+  await press(page, 'Take this line away: No comment, label or person is missing')
+  await expect(lines(page)).toHaveCount(2)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-key'))).toBe('43')
+  await press(page, /^Take these words out/)
+  await expect(page.getByRole('heading', { name: /^Your words/ })).toHaveCount(0)
+  expect(await did(page)).toEqual([['take line', 42], ['take wish', 900]])
+})
+
+test('a plan is asked for once, and only for a goal that says what it wants', async ({ page }) => {
+  await open(page, 'goal', { wait: '1' })
+  await press(page, 'Ask for a plan')
+  await page.keyboard.press('Enter')
+  await answer(page)
+  expect(await did(page)).toEqual(['ask for a plan'])
+  await page.evaluate(() => { window.lead.goal((now) => ({ ...now, done_means: [] })) })
+  await press(page, 'Ask for a plan')
+  await expect(button(page, 'Ask for a plan')).toHaveAccessibleDescription('Say first what “Done” means, in at least one line')
+  expect(await did(page)).toEqual(['ask for a plan'])
+})
+
 // ---------------------------------------------------------------- How all of it looks
 
-const everything = ['board', 'issue', 'offers']
+const everything = ['board', 'issue', 'offers', 'notes', 'goal']
 for (const show of everything) {
   test(`${show}: nothing keeps anybody out in any theme`, async ({ page }) => {
     test.slow()

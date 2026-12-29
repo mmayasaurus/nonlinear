@@ -2,7 +2,7 @@ import type { Color } from '../../theme/palettes.ts'
 import { flagWords } from '../../parts/flag-words.ts'
 import { statusName } from '../../icons/marks.tsx'
 import { isLong, pastInWords, whoDid } from '../history/past.ts'
-import type { DidLine, LiveIssue, OfferView, Orchestrator } from './made-of.ts'
+import type { DidLine, FoundInNotes, GoalView, LiveIssue, OfferView, Orchestrator } from './made-of.ts'
 
 // What these pages say, wherever it is more than a fixed sentence.
 
@@ -121,4 +121,41 @@ export function tookInWords({ what, state }: Pick<OfferView, 'what' | 'state'>, 
   if ('end_claim' in what) return `You ended the claim on ${what.end_claim.issue}`
   if ('mark_done' in what) return `You marked ${what.mark_done.issue} as done`
   return 'make_issues' in what ? 'You made issues of your notes' : 'You made this a goal'
+}
+
+// ---------------------------------------------------------------- Notes, and a goal being written
+
+/** What is written in a field of one line. A pasted text has several. */
+export const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ')
+
+/** "6 new issues, and 1 that is there already" */
+export function foundInWords(found: readonly Pick<FoundInNotes, 'like'>[]): string {
+  const there = found.filter(({ like }) => like.length > 0).length
+  const fresh = found.length - there
+  if (found.length === 0) return 'Nothing to do was found in them'
+  const known = there === 0 ? '' : `${String(there)} that ${there === 1 ? 'is' : 'are'} there already`
+  if (fresh === 0) return `Only ${known}`
+  return `${String(fresh)} new ${fresh === 1 ? 'issue' : 'issues'}${known === '' ? '' : `, and ${known}`}`
+}
+
+/** The drafts of a list of notes, by the number of its offer: what is ticked, and each title. */
+export const noteDraft = (offer: number, part: 'tick' | 'title', key: string) => `note ${String(offer)} ${part} ${key}`
+
+/** The drafts of a goal: what it says, one of its lines, and a line that isn't there yet. */
+export const goalDraft = (goal: number, part: 'text' | 'line' | 'new', id?: number) => `goal ${String(goal)} ${part}${id === undefined ? '' : ` ${String(id)}`}`
+
+/** Which of the new lines a draft is, or `null` if it is something else. */
+export function newLineOf(name: string, goal: number): number | null {
+  const [, of, line] = /^goal (\d+) new (\d+)$/.exec(name) ?? []
+  return of === String(goal) ? Number(line) : null
+}
+
+/** Where a draft was written, if that place isn't on the page any more. */
+export function goneFrom(name: string, offer: number | undefined, goal: GoalView | undefined): string | null {
+  const [, list, part] = /^note (\d+) (tick|title) /.exec(name) ?? []
+  if (list !== undefined) return part === 'title' && Number(list) !== offer ? 'in a list from your notes that is over' : null
+  const [, of, what, id] = /^goal (\d+) (text|line|new)(?: (\d+))?$/.exec(name) ?? []
+  if (of === undefined) return null
+  if (Number(of) !== goal?.id) return 'in a goal that isn’t being written any more'
+  return what === 'line' && !goal.done_means.some((line) => String(line.id) === id) ? 'in a line of “Done means” that was taken away since' : null
 }
