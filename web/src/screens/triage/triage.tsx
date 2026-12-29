@@ -242,7 +242,7 @@ function Lost({ waiting, sent, team, useAllDrafts, write }: TriageProps) {
         drafts={drafts}
         gone={(key) => {
           const [about, name] = of(key)
-          if (sent[about] !== undefined || waiting.some(({ id }) => id === about)) return null
+          if (isGone(sent[about]) || waiting.some(({ id }) => id === about)) return null
           return `${places[name] ?? ''} ${about}, which isn’t in Triage any more`
         }}
         write={(key, text) => {

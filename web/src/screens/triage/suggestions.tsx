@@ -89,10 +89,10 @@ export function Suggestions({ issue, known, row, hrefOf, onSettle, off }: ShownP
                 </p>
               </div>
               <span className="triage-idea-acts">
-                <Button off={off} isPending={isBusy && isTaking} isDisabled={isBusy && !isTaking} label={`Use it: ${what}`} onPress={() => { settle(id, true) }}>
+                <Button off={off} isPending={isBusy && isTaking} isDisabled={isBusy && !isTaking} label={`Use it, ${what}`} onPress={() => { settle(id, true) }}>
                   Use it
                 </Button>
-                <IconButton icon="close" iconSize={15} off={off} isPending={isBusy && !isTaking} isDisabled={isBusy && isTaking} label={`No, not this: ${what}`} onPress={() => { settle(id, false) }} />
+                <IconButton icon="close" iconSize={15} off={off} isPending={isBusy && !isTaking} isDisabled={isBusy && isTaking} label={`No, not this, ${what}`} onPress={() => { settle(id, false) }} />
               </span>
             </li>
           )

@@ -44,7 +44,12 @@
       outline: 2px solid var(--acc);
       outline-offset: -2px;
     }
+    /* Nothing stands above it. */
+    &:first-child {
+      border-top: 0;
+    }
     strong {
+      flex: none;
       font-weight: 600;
     }
   }

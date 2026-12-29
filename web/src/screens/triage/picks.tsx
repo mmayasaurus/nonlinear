@@ -77,7 +77,7 @@ export function Picks({ issue, team, known, types, onEdit, off }: Pick<ShownProp
         <Picker
           label="Priority"
           none="Priority"
-          icon={<PriorityMark level={0} size={14} silent />}
+          icon={<PriorityMark level={3} size={14} silent />}
           off={off}
           choices={priorities.map((level) => ({ id: level, name: priorityName(level), icon: <PriorityMark level={level} size={14} silent /> }))}
           value={priorities.find((level) => level === priority && level !== 0) ?? null}

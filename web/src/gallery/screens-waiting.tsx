@@ -608,7 +608,7 @@ export function OneScreen({ name, show = screens[name] }: { name: string; show?:
   useLook({
     theme: asked.get('theme') ?? usualLook.theme,
     mode: asked.get('mode') === 'dark' ? 'dark' : 'light',
-    font: usualLook.font,
+    font: asked.get('font') ?? usualLook.font,
   })
   const [store] = useState(madeUp)
   const [isElsewhere, setElsewhere] = useState(false)
