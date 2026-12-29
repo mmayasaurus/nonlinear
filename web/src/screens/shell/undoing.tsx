@@ -52,16 +52,28 @@ function sinceIn(why: unknown, event: number): Since | undefined {
 
 type Asked = Since & { isOpen: boolean; isGoing: boolean }
 
-function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked | undefined>>, event: number, anyway: string | null, then?: Then) {
+// A new question waits its turn. Only an answer to the one in front can change it.
+function answered(was?: Asked, next?: Asked) {
+  return (all: Asked[]) => {
+    if (!was && next) return all[0]?.isOpen ? [...all, next] : [next]
+    if (!was || all[0] !== was) return all
+    if (next) return [next, ...all.slice(1)]
+    // Keep the last question's words while it closes.
+    return all.length > 1 ? all.slice(1) : [{ ...was, isOpen: false, isGoing: false }]
+  }
+}
+
+function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, event: number, then?: Then, asked?: Asked) {
+  const anyway = asked?.shown ?? null
   const { key, answer } = store.send({ owner: { undo: { event, anyway } } })
   answer.then(
     ({ message, events: [again] }) => {
       then?.(again)
-      setSince((now) => now && { ...now, isOpen: false, isGoing: false })
+      if (asked) setSince(answered(asked))
       // No `undo` as its icon: ⌘Z goes on to the change before, and not back and forth.
       toast({
         text: message,
-        ...(again !== undefined && { action: { name: 'Do it again', onPress: () => { takeBack(store, setSince, again, null) } } }),
+        ...(again !== undefined && { action: { name: 'Do it again', onPress: () => { takeBack(store, setSince, again) } } }),
       })
     },
     (why: unknown) => {
@@ -69,7 +81,7 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked | undefi
       if (!(why instanceof Refused)) return
       store.unsaved().find((one) => one.key === key && one.needsYou)?.drop()
       const now = sinceIn(why, event)
-      setSince(now ? { ...now, then, isOpen: true, isGoing: false } : (was) => was && { ...was, isOpen: false, isGoing: false })
+      setSince(answered(asked, now && { ...now, then, isOpen: true, isGoing: false }))
       if (!now) toast({ text: 'It wasn’t taken back.', note: why.message, wrong: true })
     },
   )
@@ -80,12 +92,12 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
   const { crew, owner_name: owner } = useBasics()
   const off = useNotNow()
   const [asking, setAsking] = useState<{ event: number; others: number; then: Then | undefined; isOpen: boolean }>()
-  const [since, setSince] = useState<Asked>()
+  const [[since], setSince] = useState<Asked[]>([])
 
   // A no to an undo is said here, and never a second time.
   useLayoutEffect(() => store.showsItself(({ op, needsYou }) => needsYou && isUndo(op)), [store])
 
-  const send = useCallback((event: number, then: Then | undefined, anyway: string | null = null) => { takeBack(store, setSince, event, anyway, then) }, [store])
+  const send = useCallback((event: number, then: Then | undefined, asked?: Asked) => { takeBack(store, setSince, event, then, asked) }, [store])
   const undoing = useMemo<Undoing>(() => {
     const undo = (event: number, others = 0, then?: Then) => {
       const why = store.notNow()
@@ -147,11 +159,12 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
           isGoing={since.isGoing}
           off={off}
           onKeep={() => {
-            setSince({ ...since, isOpen: false })
+            setSince(answered(since))
           }}
           onPutBack={(shown) => {
-            setSince({ ...since, isGoing: true })
-            send(since.event, since.then, shown)
+            const going = { ...since, shown, isGoing: true }
+            setSince(answered(since, going))
+            send(since.event, since.then, going)
           }}
         />
       )}
