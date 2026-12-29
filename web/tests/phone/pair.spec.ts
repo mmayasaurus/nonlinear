@@ -25,6 +25,21 @@ test('the phone’s own page stands by itself, and says how it gets onto the Hom
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/phone.html`)
   await expect(page.getByRole('heading', { name: 'Put Nonlinear on your Home Screen' })).toBeVisible()
   await expect(page.locator('meta[name=viewport]')).toHaveAttribute('content', /viewport-fit=cover/)
+  // Without one, the iPhone takes a picture of the page as the icon.
+  const icon = await page.locator('link[rel=apple-touch-icon]').evaluate(async (link: HTMLLinkElement) => {
+    const picture = new Image()
+    picture.src = link.href
+    await picture.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = picture.width
+    canvas.height = picture.height
+    const pen = canvas.getContext('2d')
+    pen?.drawImage(picture, 0, 0)
+    // The iPhone rounds the corners itself, and makes black of what one can see through.
+    const last = picture.width - 1
+    return { width: picture.width, height: picture.height, corners: [[0, 0], [last, 0], [0, last], [last, last]].map(([x = 0, y = 0]) => pen?.getImageData(x, y, 1, 1).data[3]) }
+  })
+  expect(icon).toEqual({ width: 180, height: 180, corners: [255, 255, 255, 255] })
   // In Safari it never scans anything.
   await expect(page.getByRole('button')).toHaveCount(0)
   expect(said).toEqual([])
