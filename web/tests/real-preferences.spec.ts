@@ -1209,13 +1209,20 @@ test.describe('the history', () => {
     for (let i = 0; i < 130; i++) await nonlinear.call({ owner: { call_owner: { name: `Fred ${String(i)}` } } })
     const page = await openWindow({ path: '/history', mayComplain: true })
     await expect(lines(page)).toHaveCount(100)
-    let isBroken = true
-    await page.route('**/v1/call', (route) => (isBroken && inside(route).name === 'history' ? route.fulfill(refusal('The disk is asleep.')) : route.fallback()))
+    let [isBroken, asked] = [true, 0]
+    await page.route('**/v1/call', (route) => {
+      if (inside(route).name !== 'history') return route.fallback()
+      asked++
+      return isBroken ? route.fulfill(refusal('The disk is asleep.')) : route.fallback()
+    })
     const earlier = page.getByRole('button', { name: 'Show earlier ones' })
     await earlier.press('Enter')
     await expect(page.getByRole('alert')).toContainText('The disk is asleep.')
     isBroken = false
+    const before = asked
     await earlier.press('Enter')
+    // By this press, and not when the window tries again by itself a while later.
+    await expect.poll(() => asked, { timeout: 400, intervals: [20] }).toBeGreaterThan(before)
     await expect(page.getByRole('alert')).toHaveCount(0)
     await expect.poll(() => lines(page).count()).toBeGreaterThan(129)
   })
