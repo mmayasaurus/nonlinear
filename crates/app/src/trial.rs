@@ -595,7 +595,8 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
             json!(true)
         }
         "real_last_input" => {
-            let got = mac::last_input(&nonlinear_server::Log::new(|_| {}));
+            // Without the time limit of `last_input`: a busy Mac may take longer, and is right.
+            let got = mac::ask_for_the_last_input();
             json!((got != Duration::MAX).then_some(got.as_secs_f64()))
         }
         "slow_disk" => {

@@ -122,7 +122,7 @@ function isCut(page: Page, { target }: Node): Promise<boolean> {
     line of text that nothing but their color tells apart. */
 const COLOR_RULES = ['color-contrast', 'link-in-text-block']
 
-/** No barriers, and no words of which axe can't tell whether they can be read. With `onlyColors`
+/** No barriers, and nothing of which axe can't tell whether its colors will do. With `onlyColors`
     it asks only what goes by the colors: for a page that was looked at whole in another theme. */
 export async function expectNoBarriers(page: Page, inside?: string, { onlyColors = false } = {}) {
   // A page that doesn't wear the theme it is asked for would be the same one in each of them.
@@ -166,8 +166,8 @@ export async function expectNoBarriers(page: Page, inside?: string, { onlyColors
   // Of a single letter, an arrow or a ⌘ axe can't tell whether it is text. The colors that
   // those have are in themes.test.ts.
   const unsure: string[] = []
-  for (const node of incomplete.find(({ id }) => id === 'color-contrast')?.nodes ?? []) {
-    if (!isShort(node) && !(await isCut(page, node))) unsure.push(node.html)
+  for (const { id, nodes } of incomplete.filter(({ id }) => COLOR_RULES.includes(id))) {
+    for (const node of nodes) if (!isShort(node) && !(await isCut(page, node))) unsure.push(`${id}: ${node.html}`)
   }
   expect(unsure).toEqual([])
 }

@@ -3526,7 +3526,7 @@ fn while_a_window_is_in_front_the_page_says_it() {
     assert!(
         real.as_f64()
             .is_some_and(|seconds| seconds.is_finite() && seconds >= 0.0),
-        "mac::last_input gave no finite duration: {real}"
+        "the Mac gave no time since the last input: {real}"
     );
     listen(&app, &page);
     mac_says(&app, "allowed", "allowed");

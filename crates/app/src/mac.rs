@@ -298,7 +298,7 @@ fn if_it_answers<T: Send + 'static>(
     answer
 }
 
-fn ask_for_the_last_input() -> Duration {
+pub(crate) fn ask_for_the_last_input() -> Duration {
     // `kCGAnyInputEventType` in Apple's `CGEventTypes.h`. It has no name in the package.
     const ANY: CGEventType = CGEventType(!0);
     let real = CGEventSourceStateID::HIDSystemState;

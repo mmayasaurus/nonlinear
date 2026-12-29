@@ -233,20 +233,24 @@ fn without_tests(code: &str) -> String {
     ];
     let mut out = String::with_capacity(code.len());
     let mut rest = code;
+    // The last letter before this row of marks.
+    let mut ahead = None;
     while let Some(at) = rest.find("#[") {
         let (before, mark) = rest.split_at(at);
         out.push_str(before);
-        let end = end_of(mark, b']');
+        ahead = before.trim_end().chars().last().or(ahead);
+        let end = end_of(mark, b']').unwrap_or(mark.len());
         let mut item = mark[end..].trim_start();
         while item.starts_with("#[") {
-            item = item[end_of(item, b']')..].trim_start();
+            item = item[end_of(item, b']').unwrap_or(item.len())..].trim_start();
         }
         let first = item.split(|c: char| !c.is_alphanumeric()).next();
-        let is_item = first.is_some_and(|word| ITEMS.contains(&word));
-        let taken = if is_test_mark(&mark[..end]) && is_item {
-            mark.len() - item.len() + end_of(item, b'}')
-        } else {
-            end
+        // `const` can also stand in `fn f<const N: usize>`, and `pub` before a field.
+        let is_item = first.is_some_and(|word| ITEMS.contains(&word))
+            && !matches!(ahead, Some('<' | ',' | '('));
+        let taken = match end_of(item, b'}') {
+            Some(ends) if is_item && is_test_mark(&mark[..end]) => mark.len() - item.len() + ends,
+            _ => end,
         };
         if taken == end {
             out.push_str(&mark[..end]);
@@ -260,23 +264,23 @@ fn without_tests(code: &str) -> String {
 }
 
 /// Where this ends: behind the bracket `last` that closes the first one of its kind, or behind a
-/// `;` that stands in no bracket.
-fn end_of(code: &str, last: u8) -> usize {
-    let mut depth = 0;
+/// `;` that stands in no bracket. Nowhere, if what is around it ends first.
+fn end_of(code: &str, last: u8) -> Option<usize> {
+    let mut depth = 0_usize;
     for (at, byte) in code.bytes().enumerate() {
         match byte {
             b'(' | b'[' | b'{' => depth += 1,
             b')' | b']' | b'}' => {
-                depth -= 1;
+                depth = depth.checked_sub(1)?;
                 if depth == 0 && byte == last {
-                    return at + 1;
+                    return Some(at + 1);
                 }
             }
-            b';' if depth == 0 => return at + 1,
+            b';' if depth == 0 => return Some(at + 1),
             _ => {}
         }
     }
-    code.len()
+    None
 }
 
 fn is_test_mark(mark: &str) -> bool {
@@ -316,7 +320,7 @@ fn function_at(code: &str, at: usize) -> String {
             .chars()
             .take_while(|c| c.is_alphanumeric() || *c == '_')
             .collect();
-        let end = start + end_of(&code[start..], b'}');
+        let end = end_of(&code[start..], b'}').map_or(code.len(), |ends| start + ends);
         if (start == 0 || !is_ident(code.as_bytes()[start - 1])) && !name.is_empty() {
             if at < end {
                 return name;
@@ -599,11 +603,19 @@ impl Store {
     fn one(&self, #[cfg(test)] _quick: bool) { self.without_history(|tx| Ok(())); }
     fn without_history(&self) { self.write(1); write(2); }
 }
+fn sized<#[cfg(test)] const N: usize>() { kept_a(); }
+fn sizes<T, #[allow(unused)] #[cfg(test)] const N: usize>() { kept_b(); }
+struct Seen { #[cfg(test)] pub looked: u8, pub at: u8 }
+fn after() { kept_c(); }
 "##;
     let code = without_tests(&strip_comments(sample, false));
     assert_eq!(uses(&code, "without_history"), [(19, "one".to_owned())]);
     assert!(!has(&code, "Command") && !has(&code, "copy"), "{code}");
     assert_eq!(calls(&code, "write"), [20]);
+    // The mark stands before no item there, so nothing behind it goes.
+    for (kept, line) in [("kept_a", 22), ("kept_b", 23), ("kept_c", 25)] {
+        assert_eq!(calls(&code, kept), [line], "{code}");
+    }
     assert_eq!(code.lines().count(), sample.lines().count());
     assert!(!is_for_tests("crates/server/src/hooks.rs"));
     assert!(is_for_tests("crates/server/src/hooks_tests.rs"));
