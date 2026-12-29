@@ -507,6 +507,9 @@ test.describe('as text', () => {
     await button(page, 'New page').focus()
     await expect(page.getByRole('alert')).toContainText('What you wrote isn’t saved yet.')
     await more(page, 'Show as a page')
+    // The first menu is quite gone, or the next key would find it still closing.
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(button(page, 'More about this page')).toBeFocused()
     await meanwhile(page, 'writes')
     await enter(page, 'More about this page')
     await page.keyboard.press('Enter')
