@@ -576,3 +576,34 @@ test('beside something else the talk is 320 pixels wide', async ({ page }) => {
   await field(page).pressSequentially('@')
   await expect(names(page)).toBeInViewport()
 })
+
+test('a room with 1,000 messages in sight opens within a second, and a letter in the field takes no time', async ({ page }) => {
+  await open(page, 'TST-21', { many: '1000', first: '1000' })
+  const took = await page.evaluate(async () => {
+    const drawn = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+    const began = performance.now()
+    window.location.hash = 'room-everyone'
+    while (document.querySelectorAll('.room-lines > li[data-key]').length < 900) await drawn()
+    return performance.now() - began
+  })
+  await expect(lines(page)).toHaveCount(1000)
+  await field(page).focus()
+  const letters = await page.evaluate(async () => {
+    const one = document.querySelector<HTMLTextAreaElement>('.room-write textarea')
+    const all: number[] = []
+    for (const text of ['H', 'He', 'Hel', 'Hell', 'Hello']) {
+      const began = performance.now()
+      // Past React, which notes what it has set itself, as a real letter is.
+      if (one) Reflect.set(HTMLTextAreaElement.prototype, 'value', text, one)
+      one?.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+      all.push(performance.now() - began)
+    }
+    return all.toSorted((a, b) => a - b)
+  })
+  await expect(field(page)).toHaveValue('Hello')
+  test.info().annotations.push({ type: 'milliseconds', description: JSON.stringify({ opens: took, letters }) })
+  expect(took).toBeLessThan(1000)
+  // The middle one of five: another program can take the Mac for a moment.
+  expect(letters[2]).toBeLessThan(100)
+})

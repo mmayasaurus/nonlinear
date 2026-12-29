@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useDeferredValue, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
@@ -32,11 +32,39 @@ import './rooms.css'
 /** What was said in a room, and the line to write in. It is the same in the list of rooms, in the
     tab of a project and beside anything else: `small` for a narrow column. */
 export function RoomTalk(props: TalkProps & { small?: boolean }) {
-  const { here, others, page, circle, writing, saying, files, off, hidesSettled = false, isLoading = false, small = false } = props
+  const { here, others, page, writing, saying, files, off, small = false } = props
   const field = useRef<HTMLTextAreaElement>(null)
+  const [toField] = useState(() => () => field.current)
   const can = useMemo(() => whoCanBeNamed(here.room, here.agents, others), [here.room, here.agents, others])
   const both = typeof here.room === 'object' && 'pair' in here.room ? here.room.pair : null
+  // A letter in the field is a change of the drafts, and all messages would be drawn anew before it
+  // shows. So they follow a moment later, and the next letter goes before them.
+  const later = useDeferredValue(props)
+  return (
+    <section className={small ? 'room-talk room-talk-small' : 'room-talk'} aria-label="What was said" aria-busy={page === null || undefined}>
+      <AllThatWasSaid {...later} toField={toField} />
+      <Write
+        here={here}
+        can={can}
+        writing={writing}
+        saying={saying}
+        files={files}
+        off={off}
+        field={field}
+        onAddFiles={props.onAddFiles}
+        onLeaveOut={props.onLeaveOut}
+        onSay={(text, names, then) => {
+          // Both of the two hear what is written in their talk.
+          const all: Name[] = both ? both.map((crew) => ({ crew })) : names
+          props.onSay({ room: here.room, text, names: all, answers: null }, then)
+        }}
+      />
+    </section>
+  )
+}
 
+const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField: () => HTMLElement | null }) {
+  const { here, page, circle, writing, off, hidesSettled = false, isLoading = false, toField } = props
   const entries = useMemo(() => talksOf(page?.lines ?? []), [page])
   const shown = hidesSettled ? entries.filter((one) => !isSettled(one)) : entries
   const newest = page?.lines.findLast((line) => 'said' in line)
@@ -51,10 +79,8 @@ export function RoomTalk(props: TalkProps & { small?: boolean }) {
   const list = useNextLine()
   const keys = new Set(page?.lines.flatMap((line) => ('said' in line ? [saidKey(line.said.id)] : [])))
   const news = useNews(page === null ? null : entries)
-  const toField = () => field.current
-
   return (
-    <section className={small ? 'room-talk room-talk-small' : 'room-talk'} aria-label="What was said" aria-busy={page === null || undefined}>
+    <>
       <p className="unseen" role="status">{news !== null && <Words>{news}</Words>}</p>
       <p className="unseen" role="status">{circle && <Words>{circleSaid(circle)}</Words>}</p>
       {/* Tab reaches it, and then the arrows scroll it: WebKit doesn't see to that by itself. */}
@@ -77,25 +103,9 @@ export function RoomTalk(props: TalkProps & { small?: boolean }) {
       <div className="room-lost">
         <YouWereWriting {...writing} gone={(name) => (name.startsWith('become ') && page !== null && !keys.has(name.slice(7)) ? 'about a message that isn’t on this page' : null)} />
       </div>
-      <Write
-        here={here}
-        can={can}
-        writing={writing}
-        saying={saying}
-        files={files}
-        off={off}
-        field={field}
-        onAddFiles={props.onAddFiles}
-        onLeaveOut={props.onLeaveOut}
-        onSay={(text, names, then) => {
-          // Both of the two hear what is written in their talk.
-          const all: Name[] = both ? both.map((crew) => ({ crew })) : names
-          props.onSay({ room: here.room, text, names: all, answers: null }, then)
-        }}
-      />
-    </section>
+    </>
   )
-}
+})
 
 /** What VoiceOver says when something happens here, until something else does. */
 function useNews(entries: readonly Entry[] | null): string | null {

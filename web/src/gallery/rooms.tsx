@@ -47,7 +47,8 @@ const holders: Record<string, AgentNow> = { 'TST-21': crew.c, 'TST-34': { ...cre
 
 /** "Rooms" with made-up agents, as big as the window: `gallery.html?only=rooms#TST-21`. The room
     stands behind the #, and without one none was chosen. `&small=1` is the talk alone, 320 pixels
-    wide. `&many=200` puts so many messages into "Everyone", `&away` is a server that doesn't
+    wide. `&many=200` puts so many messages into "Everyone", and `&first=200` shows so many of
+    them at once, `&away` is a server that doesn't
     answer, `&fails` one that says no, `&slow` one that takes its time. A test says what somebody
     else does with the event `gallery-do`. */
 export function RoomsGallery() {
@@ -107,7 +108,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
   const [hides, setHides] = useState(false)
   const [search, setSearch] = useState('')
   const [files, setFiles] = useState<readonly GoingAlong[]>([])
-  const [first, setFirst] = useState(50)
+  const [first, setFirst] = useState(howMany(asked.get('first')) || 50)
   const [making, setMaking] = useState<{ kind: 'decision' | 'fact'; said: SaidView } | null>(null)
   const [retired, setRetired] = useState<readonly number[]>([])
   const { all: sendings, send } = useSendings(store)

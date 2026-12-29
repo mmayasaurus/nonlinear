@@ -162,6 +162,11 @@
     max-width: 320px;
   }
 
+  /* Blue words can't be read on every ground of a line that somebody is at. */
+  .there-row:is(:hover, [data-chosen], :has([aria-expanded='true'])) .button-text {
+    color: var(--ink);
+  }
+
   .there-talk {
     display: flex;
     align-items: center;
@@ -279,7 +284,7 @@
       width: 90px;
       height: 7px;
       border-radius: 3.5px;
-      background: color-mix(in srgb, var(--stuck) 18%, var(--card));
+      background: color-mix(in srgb, var(--stuck) 18%, var(--panel));
       fill: var(--stuck);
     }
     strong {

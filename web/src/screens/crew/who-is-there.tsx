@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useRef, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -145,32 +145,6 @@ const marks: Record<Exclude<GroupId, 'ended'>, [IconName, Color]> = {
   shift: ['sun', 'prog'], resting: ['away', 'mut'], out: ['blocked', 'stuck'], free: ['moon', 'mut'], off: ['moon', 'mut'], asked: ['away', 'mut'], idle: ['moon', 'mut'],
 }
 
-/** Gives the focus back to what had it in a line that has moved. An agent that goes from one group
-    to another stays the same line, but WebKit takes the focus from whatever moves. */
-function useKeepsFocus(list: RefObject<HTMLElement | null>, order: string) {
-  const had = useRef<Element | null>(null)
-  useLayoutEffect(() => {
-    const box = list.current
-    if (!box) return
-    const onIn = ({ target }: FocusEvent) => { had.current = target instanceof Element ? target : null }
-    const onOut = ({ target, relatedTarget }: FocusEvent) => {
-      if (relatedTarget) had.current = null
-      // Nothing has it now. If the line only moved, the effect below has given it back by then.
-      else queueMicrotask(() => { if (document.activeElement !== target && target instanceof Element && target.isConnected) had.current = null })
-    }
-    box.addEventListener('focusin', onIn)
-    box.addEventListener('focusout', onOut)
-    return () => {
-      box.removeEventListener('focusin', onIn)
-      box.removeEventListener('focusout', onOut)
-    }
-  }, [list])
-  useLayoutEffect(() => {
-    const one = had.current
-    if (one instanceof HTMLElement && one.isConnected && document.activeElement === document.body) one.focus()
-  }, [order])
-}
-
 interface GroupsProps extends WhoIsThereProps {
   groups: readonly Group[]
   stopped: StoppedView | null
@@ -180,9 +154,8 @@ interface GroupsProps extends WhoIsThereProps {
 }
 
 function Groups(props: GroupsProps) {
-  const { groups, stopped, list } = props
+  const { groups, stopped } = props
   const next = useNextLine()
-  useKeepsFocus(list, groups.map(({ rows }) => rows.map(({ member }) => member.crew.id).join()).join(' '))
   return (
     <>
       <div className="there-titles there-columns" aria-hidden="true">
@@ -191,7 +164,7 @@ function Groups(props: GroupsProps) {
         <span>Runs on</span>
         <span>{stopped ? '' : 'Last heard from'}</span>
       </div>
-      {/* One list for all groups, so that an agent keeps its line when it goes to another one. */}
+      {/* One list for all groups, so that an agent keeps its line, and the focus with it, when it goes to another one. */}
       <ul className="there-list" ref={next}>
         {groups.flatMap(({ id, title: called, note, rows }) => [
           <li key={id} className="there-head">
