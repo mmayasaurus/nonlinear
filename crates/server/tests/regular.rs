@@ -294,21 +294,25 @@ fn the_rounds_go_on_while_their_own_backup_hangs() {
     // Apart, or a round that waits would keep this waiting too.
     thread::spawn(move || {
         assert_eq!(b.jobs.round(), Folder::InPlace);
-        let first = b.jobs.last_backup().unwrap();
-        assert!(first.try_recv().is_err());
+        let mut hanging: Vec<_> = b.jobs.last_backup().into_iter().collect();
+        assert!(hanging[0].try_recv().is_err());
         for _ in 0..=3 * HOUR / MINUTE {
             b.clock.clock.advance(MINUTE);
             assert_eq!(b.jobs.round(), Folder::InPlace);
+            hanging.extend(b.jobs.last_backup());
         }
-        done.send((b, first)).unwrap();
+        done.send((b, hanging)).unwrap();
     });
-    let (mut b, first) = wait.recv_timeout(Duration::from_secs(60)).unwrap();
+    let (mut b, hanging) = wait.recv_timeout(Duration::from_secs(60)).unwrap();
     let told = b.notices();
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].starts_with(LATE), "{told:?}");
 
     drop(stuck);
-    let _ = first.recv().unwrap();
+    // One was tried each hour. Whichever comes first now makes its backup and refuses those
+    // that come meanwhile, so only all of them together say that there is one.
+    let made = hanging.into_iter().map(|one| one.recv().unwrap());
+    assert!(made.filter(Result::is_ok).count() > 0);
     b.pass(2 * HOUR);
     assert_eq!(b.notices(), [] as [&str; 0]);
 }

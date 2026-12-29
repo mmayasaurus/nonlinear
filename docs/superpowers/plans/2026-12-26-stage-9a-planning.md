@@ -216,6 +216,9 @@ beginning_a_draft_offers_its_issues_at_once()
 - [ ] **Step 3: Commit.** `git commit -m "core, non: put estimates on a scale and hold back drafts and paused projects"`
 
 ### Task 3: Core and `non`: templates and forms
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 22 adds templates for pages, as a fourth kind.*
+
 **Files:** Create: `crates/core/src/{templates,template_fill}.rs`, `crates/wire/src/template.rs`, `crates/non/src/plan.rs`, `NNNN_templates.sql`. Modify: `issues.rs`, `trash.rs`, `crates/non/src/{args,mcp}.rs`. Test: `crates/core/tests/templates.rs`, `crates/non/tests/templates.rs`. **Waits for:** Task 2
 
 **Interfaces. Produces:**

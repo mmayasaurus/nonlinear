@@ -355,6 +355,8 @@ Waits for stage 2, 11a's Task 8, Task 7, and decision 4; what needs the level `A
 
 ### Task 11: What Linear has for teams (last)
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 18 gives agents a name of their own on GitHub, which approving by itself waits for.*
+
 None of this helps one person. It is here so that nothing of Linear is missing. One builder can take the rows one by one, each with a pull request of its own.
 
 | What | Files | Test | Waits for |

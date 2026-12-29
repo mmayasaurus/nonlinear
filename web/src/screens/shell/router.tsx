@@ -72,6 +72,10 @@ export function readEntry(name: string): unknown {
   return (state as Record<string, unknown>)[name]
 }
 
+/** The entry that the window is at. `useAddress` says which one was drawn, and that comes a
+    moment later. */
+export const entryNow = () => readEntry('key') ?? 'default'
+
 /** Keeps a small value on the current history entry without making a new step or disturbing
     the router's own keys (`idx`, `key`, `usr`). */
 export function keepInEntry(name: string, value: unknown) {
