@@ -1,0 +1,162 @@
+@layer screens {
+  .phone-issues {
+    /* A phone holds some hundred issues. What is far out of sight isn't laid out. */
+    > .group-name {
+      padding: 7px 20px;
+      background: var(--well);
+
+      span {
+        color: var(--mut);
+      }
+    }
+    > [data-key] {
+      border-top: 1px solid var(--line);
+      content-visibility: auto;
+      contain-intrinsic-block-size: auto 74px;
+    }
+  }
+  .phone-screen:has(.phone-issues, .nothing-here) .screen-goes-on {
+    padding-top: 0;
+  }
+  .phone-issue {
+    min-height: 62px;
+    padding: 8px 20px 9px;
+  }
+  .issue-says,
+  .row-words > .issue-says {
+    display: block;
+    font-size: 0.88rem;
+
+    &[data-loud] {
+      font-weight: 600;
+    }
+  }
+
+  /* "Overdue by 2 days" inside a sentence. */
+  .inside {
+    display: inline-block;
+
+    &::first-letter {
+      text-transform: lowercase;
+    }
+  }
+
+  .filtered {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 12px 0 20px;
+  }
+  .nothing-here {
+    padding: 30px 20px;
+  }
+
+  .find-or-new {
+    display: flex;
+    gap: 10px;
+  }
+  .find {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 52px;
+    padding: 0 18px;
+    border: 1px solid var(--line);
+    border-radius: 26px;
+    background: var(--card);
+    color: var(--mut);
+    font-size: 1rem;
+    --ko: var(--card);
+  }
+  .new {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    border-radius: 26px;
+    background: var(--acc);
+    color: var(--onacc);
+    --ko: var(--acc);
+  }
+  .find,
+  .new {
+    &[data-pressed] {
+      filter: brightness(0.92);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+
+  /* ---------- Choosing ---------- */
+
+  .pick {
+    outline: none;
+
+    .pick-line {
+      border-top: 1px solid var(--line);
+      outline: none;
+
+      &[data-focus-visible],
+      &[data-press-held] {
+        outline: 2px solid var(--acc);
+        outline-offset: -3px;
+      }
+    }
+    > .pick-line:first-child,
+    .pick-group + .pick-line {
+      border-top: 0;
+    }
+    .small {
+      display: block;
+    }
+  }
+  .pick-group {
+    padding: 8px 0 2px;
+    color: var(--mut);
+    font-size: 0.88rem;
+    font-weight: 600;
+  }
+  .pick-mark {
+    flex: none;
+    display: grid;
+    width: 21px;
+  }
+
+  .due-other {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    font-weight: 500;
+
+    input {
+      min-width: min(9rem, 100%);
+      max-width: 100%;
+      min-height: 44px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--card);
+
+      &[data-focused] {
+        border-color: var(--acc);
+        outline: 1px solid var(--acc);
+      }
+    }
+  }
+
+  @container phone (width < 350px) {
+    .phone-issues > .group-name,
+    .phone-issue {
+      padding-inline: 14px;
+    }
+  }
+}
