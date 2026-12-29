@@ -22,12 +22,12 @@ use nonlinear_wire::{
     ChangedSince, Changes, ClaimReply, Cloud, CommentView, CopyKind, CrewMember, DraftView, Edit,
     Emptied, Field, Filed, GO_BACK_PAGE, GhState, GitHubNow, Had, HeldIssue, HistoryBy,
     HistoryLine, Hit, HookChange, HookDoes, HookPlace, HowMany, InSettings, IssueRow, IssueView,
-    Joining, KeptCopies, ListFilter, MacShows, Me, MovedToTeam, NewAccount, NewAsk, NewCrew,
-    NewFile, NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice, Op,
-    Outcome, OwnerOp, Part, PlaceKind, PlaceState, ProjectLine, ProofFile, RepoChoice, Report,
-    Reported, Role, Rows, RowsPage, RunsOn, Saved, SecondPlace, SessionFolder, ShownInTrash, Sign,
-    SignInTo, Since, Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem, TrashKind, Undone,
-    What, WhichAccount, WindowOp, WorkStats,
+    Joining, KeptCopies, ListFilter, MacShows, Me, MovedToTeam, NameCounts, NameFolders,
+    NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject, Newest,
+    NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, PlaceKind, PlaceState, ProjectLine,
+    ProofFile, RepoChoice, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, SecondPlace,
+    SessionFolder, ShownInTrash, Sign, SignInTo, Since, Spent, Start, ToTrash, Tokens, Trash,
+    TrashId, TrashItem, TrashKind, Undone, What, WhichAccount, WindowOp, WorkStats,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -63,6 +63,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Run(_) => what_is_said_about_a_run,
         Op::WhoseRun => whose_run_it_is,
         Op::Retired { .. } => who_was_retired,
+        Op::NameInFolder { .. } => whether_a_name_in_a_folder_counts,
         Op::Edit(_) => what_is_changed,
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
@@ -105,6 +106,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::Hooks
             | WindowOp::HookChange { .. }
             | WindowOp::ChangeHooks { .. } => which_account_and_which_hooks,
+            WindowOp::NameFolders
+            | WindowOp::AskAboutFolders { .. }
+            | WindowOp::AnswerNameFolder { .. } => whether_a_name_in_a_folder_counts,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
             WindowOp::Brain { .. }
             | WindowOp::Alike { .. }
@@ -899,6 +903,153 @@ async fn whose_run_it_is() {
     assert_eq!(whose, json!("agent-b"));
     let whose = inside(&wrapper, "program-2", Op::WhoseRun).await;
     assert_eq!(whose, Value::Null);
+}
+
+/// Whoever asks has no name yet, so the key that only looks has to be enough. It is enough to
+/// ask, and never to say yes.
+#[tokio::test]
+async fn whether_a_name_in_a_folder_counts() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let folder = s.folder("somebody-elses");
+    let reader = s.reader().at(&folder).run("run-1");
+    let name_in = |name: &str| Op::NameInFolder {
+        name: name.into(),
+        folder: folder.clone(),
+        repo: Some(folder.join(".git")),
+        repo_unknown: false,
+    };
+    let counts = async |who: &Agent| -> NameCounts { ask(&s, who, name_in("agent-a")).await };
+    let folders =
+        async || -> NameFolders { ask(&s, &window, Op::Window(WindowOp::NameFolders)).await };
+    let turned = |on| Op::Window(WindowOp::AskAboutFolders { on });
+    // Off until the owner turns it on.
+    assert!(!folders().await.ask);
+    assert_eq!(counts(&reader).await, NameCounts::Yes);
+    let () = ask(&s, &window, turned(true)).await;
+    assert_eq!(counts(&reader).await, NameCounts::Asked);
+    // Also with somebody else's key, and that is no work of theirs: nobody comes on shift.
+    assert_eq!(counts(&b.at(&folder)).await, NameCounts::Asked);
+    assert_eq!(s.sessions(), 0);
+    // Nor is it refused as another run of somebody who is at work there.
+    let _: String = ask(&s, &b.run("run-8"), sign_on()).await;
+    assert_eq!(counts(&b.run("run-9")).await, NameCounts::Asked);
+
+    // The page gets the question like any other, with what it is about.
+    let open: Vec<AskView> = ask(&s, &window, Op::AskList).await;
+    let [asked] = open.as_slice() else {
+        panic!("{open:?}");
+    };
+    let answers = asked.choices.iter().map(|choice| choice.lines().next());
+    assert!(answers.eq([Some("Yes, that is them"), Some("No")]));
+    let now = folders().await;
+    assert!(now.ask);
+    assert_eq!(asked.folder.as_ref(), now.folders.first());
+    let its = &now.folders[0];
+    assert_eq!(
+        (&*its.name, &*its.folder, its.repo.as_deref(), its.counts),
+        (
+            "agent-a",
+            folder.to_str().unwrap(),
+            folder.join(".git").to_str(),
+            None
+        )
+    );
+
+    // Nobody but the owner can answer, with whatever call. The agent that is named least of all.
+    let yes = "Yes, that is them".to_owned();
+    let say = |counts| Op::Window(WindowOp::AnswerNameFolder { id: its.id, counts });
+    let answer = |answer: &str| {
+        Op::Owner(OwnerOp::Answer {
+            ask: asked.id,
+            answer: answer.into(),
+        })
+    };
+    let passed_on = Op::AskAnswered {
+        issue: asked.id.to_string(),
+        answer: Some(yes.clone()),
+    };
+    let off = turned(false);
+    for who in [&reader, &a.at(&folder), &b] {
+        for op in [say(true), answer(&yes), off.clone()] {
+            assert_eq!(refused(&s, who, op).await, "403");
+        }
+        refused(&s, who, passed_on.clone()).await;
+    }
+    // Nor is the owner's key in a script the window. It answers questions, and no more.
+    assert_eq!(refused(&s, &s.owner(), say(true)).await, "403");
+    assert_eq!(refused(&s, &window, answer("You closed it.")).await, "400");
+    assert_eq!(counts(&reader).await, NameCounts::Asked);
+
+    let () = ask(&s, &window, answer(&yes)).await;
+    assert_eq!(counts(&reader).await, NameCounts::Yes);
+    let () = ask(&s, &window, say(false)).await;
+    assert_eq!(counts(&reader).await, NameCounts::No);
+    let other: NameCounts = ask(&s, &reader, name_in("agent-b")).await;
+    assert_eq!(other, NameCounts::Asked);
+    let () = ask(&s, &window, off).await;
+    let now = folders().await;
+    assert!(!now.ask);
+    let said: Vec<_> = now
+        .folders
+        .iter()
+        .map(|one| (&*one.name, one.counts))
+        .collect();
+    assert_eq!(said, [("agent-b", None), ("agent-a", Some(false))]);
+    let open: Vec<AskView> = ask(&s, &window, Op::AskList).await;
+    assert_eq!(open, []);
+}
+
+#[tokio::test]
+async fn when_the_repository_is_unknown_only_a_no_carries_over() {
+    for (on, usual) in [(false, "yes"), (true, "asked")] {
+        for elsewhere in [None, Some(true), Some(false)] {
+            let (s, window, _) = with_a_window(CopyKind::Test);
+            s.agent("agent-a").await;
+            let turn = |on| Op::Window(WindowOp::AskAboutFolders { on });
+            let () = ask(&s, &window, turn(true)).await;
+            let there = s.folder("there");
+            let reader = s.reader();
+            if let Some(counts) = elsewhere {
+                let op = json!({"name_in_folder": {
+                    "name": "agent-a", "folder": there, "repo": there.join(".git")
+                }});
+                assert_eq!(s.call(&reader, op).await.ok(), "asked");
+                let id = s.store.name_folders().unwrap().folders[0].id;
+                let say = WindowOp::AnswerNameFolder { id, counts };
+                let () = ask(&s, &window, Op::Window(say)).await;
+            }
+            let () = ask(&s, &window, turn(on)).await;
+            let here = s.folder("here");
+            let op = json!({"name_in_folder": {
+                "name": "AGENT-A", "folder": here, "repo_unknown": true
+            }});
+            let answer = s.call(&reader.at(&here), op).await.ok();
+            let expected = if elsewhere == Some(false) {
+                "no"
+            } else {
+                usual
+            };
+            assert_eq!(answer, expected, "asking: {on}, elsewhere: {elsewhere:?}");
+            let folders = s.store.name_folders().unwrap().folders;
+            let new = folders.iter().find(|f| Path::new(&f.folder) == here);
+            assert_eq!(new.is_some(), expected == "asked");
+            assert!(new.is_none_or(|f| f.repo.is_none()));
+            // An older program can leave the field out. A known other repository
+            // and a folder outside any repository both stand on their own.
+            let other = s.folder("other");
+            for (folder, repo) in [
+                (s.folder("plain"), None),
+                (other.clone(), Some(other.join(".git"))),
+            ] {
+                let op = json!({"name_in_folder": {
+                    "name": "agent-a", "folder": folder, "repo": repo
+                }});
+                let answer = s.call(&reader.at(&folder), op).await.ok();
+                assert_eq!(answer, usual);
+            }
+        }
+    }
 }
 
 /// The key that only looks is enough to ask: whoever was retired has no other.

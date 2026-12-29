@@ -5,7 +5,7 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::slice;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -25,8 +25,8 @@ use common::{
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     AccountMove, Actor, AiProgram, Change, Changes, CoreError, Ctx, Edit, Field, HistoryLine, Home,
-    IssueRow, NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows,
-    Sign, SignOn, Spot, Start, Store, TrashKind, Trouble, What, WhichAccount,
+    IssueRow, NameCounts, NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET,
+    Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind, Trouble, What, WhichAccount,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -1189,6 +1189,45 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     says(
         &|| b.store.count_tokens(&owner(), true).unwrap(),
         &[("owner", "tokens.count", off, on)],
+    );
+    // Whether a name in the file of a folder counts.
+    let nobody = Place {
+        program: "claude".into(),
+        folder: elsewhere.path().into(),
+        worktree: None,
+        session: None,
+        program_run: None,
+        settings: None,
+    };
+    let (on, off) = (
+        "You are asked about new folders",
+        "You aren't asked about new folders",
+    );
+    says(
+        &|| b.store.ask_about_folders(&owner(), true).unwrap(),
+        &[("owner", "folders.ask", off, on)],
+    );
+    let asked = b
+        .store
+        .name_in_folder("agent-b", Path::new("/work"), None, false, &nobody);
+    assert_eq!(asked.unwrap(), NameCounts::Asked);
+    let folder = b.store.name_folders().unwrap().folders.remove(0).id;
+    for (counts, before, after) in [
+        (true, "", "agent-b in /work: yes"),
+        (false, "agent-b in /work: yes", "agent-b in /work: no"),
+    ] {
+        says(
+            &|| {
+                b.store
+                    .answer_name_folder(&owner(), folder, counts)
+                    .unwrap()
+            },
+            &[("owner", "folder.name", before, after)],
+        );
+    }
+    says(
+        &|| b.store.ask_about_folders(&owner(), false).unwrap(),
+        &[("owner", "folders.ask", on, off)],
     );
     // Other windows need to hear about drafts, but they leave no line in the history.
     for value in [json!({ "from": "", "text": "A secret plan" }), json!(null)] {
