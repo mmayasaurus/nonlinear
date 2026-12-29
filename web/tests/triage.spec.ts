@@ -1229,3 +1229,32 @@ test('if the status that was chosen for “Take it” goes, that is said before 
   await expect(page.locator('.triage-to')).toContainText('You chose Backlog, which this team doesn’t show any more.')
   await expect(page.locator('.triage-to')).toContainText('To do')
 })
+
+for (const how of ['declined', 'called a duplicate', 'put away'] as const) {
+  test(`what was chosen for “Take it” ${how === 'put away' ? 'stays with an issue that is put away' : `goes with an issue that the owner ${how}`}`, async ({ page }) => {
+    await openStill(page, 'Triage', { needs: 'priority' })
+    await pause(page)
+    await page.keyboard.press('1')
+    await page.clock.runFor(100)
+    await level(page, 'Low').press('Enter')
+    await close(page)
+    await pause(page)
+    await page.keyboard.press(how === 'declined' ? '2' : how === 'put away' ? 'h' : '3')
+    await page.clock.runFor(200)
+    if (how === 'declined') {
+      await page.keyboard.type('Not now')
+      await page.keyboard.press('Meta+Enter')
+    } else await page.getByRole('menuitem', { name: how === 'put away' ? /^Tomorrow/ : /TST-21/ }).click()
+    await answered(page)
+    await answered(page)
+    await expect(sent(page)).toHaveCount(1)
+    await expect(lost(page)).toHaveCount(0)
+    if (how !== 'put away') return
+    await button(page, /^Put away \d/).press('Enter')
+    await line(page, 'TST-53').click()
+    await pause(page)
+    await button(page, 'Take it').press('Enter')
+    await page.clock.runFor(100)
+    await expect(level(page, 'Low')).toHaveAttribute('aria-checked', 'true')
+  })
+}

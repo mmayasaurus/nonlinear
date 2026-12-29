@@ -67,7 +67,9 @@ export function Answers(props: ShownProps) {
     then?.()
     if (begun && !hasGiven(taking)) writing.putAway(TAKE, begun.text)
   }
-  const taken = () => {
+  /** The same for an answer that ends the waiting: what was chosen for "Take it" is over with it. */
+  const isAnswered = (then?: () => void) => () => {
+    then?.()
     if (begun) writing.putAway(TAKE, begun.text)
   }
   const to = ways.find((one) => one.name === taking.to) ?? ways.find(({ kind }) => kind === 'todo') ?? ways[0]
@@ -76,7 +78,7 @@ export function Answers(props: ShownProps) {
     // Only the way to To do asks. What waits in the backlog needn't be complete.
     // What was chosen for it before is shown first: it goes along.
     if (to.kind === 'todo' && (missing(issue, settings.needs).length > 0 || hasGiven(taking))) setAsking('take')
-    else onAnswer({ take: { to: to.name } }, isOver())
+    else onAnswer({ take: { to: to.name } }, isAnswered())
   }
 
   useKeys(
@@ -114,7 +116,7 @@ export function Answers(props: ShownProps) {
           act="Decline it"
           button={<Button ref={declineButton} keys="2" off={off}>{isWritten(WHY) ? 'Go on declining…' : 'Decline…'}</Button>}
           onSay={(why, then) => {
-            onAnswer({ decline: { why } }, isOver(then))
+            onAnswer({ decline: { why } }, isAnswered(then))
           }}
         />
         <Menu
@@ -141,7 +143,7 @@ export function Answers(props: ShownProps) {
                   text={`${one.id} ${one.title}`}
                   icon={foundMark(one)}
                   onAction={() => {
-                    onAnswer({ duplicate: { of: one.id } }, isOver())
+                    onAnswer({ duplicate: { of: one.id } }, isAnswered())
                   }}
                 >
                   <FoundLine issue={one} typed={typed} />
@@ -233,7 +235,7 @@ export function Answers(props: ShownProps) {
             opens('take').onOpenChange(false)
           }}
           onTake={(changes) => {
-            onAnswer({ take: { to: to.name } }, taken, changes)
+            onAnswer({ take: { to: to.name } }, isAnswered(), changes)
           }}
         />
       )}
