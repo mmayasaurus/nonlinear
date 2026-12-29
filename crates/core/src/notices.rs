@@ -532,7 +532,8 @@ fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>
              UNION ALL
              SELECT a.id, a.issue_id, a.crew_id, w.session_id, a.closed_at, a.reopened_at,
                  a.answered_at
-             FROM ask_shifts w JOIN asks a ON a.id = w.ask_id
+             -- CROSS keeps the order: `asks` only grows, and every reply looks here.
+             FROM ask_shifts w CROSS JOIN asks a ON a.id = w.ask_id
              WHERE a.crew_id = ?1 AND w.told_at IS NULL
          ) a
          LEFT JOIN {SHIFTS} s ON s.id = a.session_id

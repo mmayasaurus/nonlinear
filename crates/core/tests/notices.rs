@@ -1327,3 +1327,55 @@ fn a_question_asked_again_reaches_both_the_later_shift_and_an_earlier_shift_stil
         );
     }
 }
+
+/// How many steps SQLite takes to look for what an agent hasn't heard.
+fn steps_of_a_look(b: &Bench, a: &Agent) -> usize {
+    let steps = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&steps);
+    b.store
+        .with_reader(|c| {
+            c.progress_handler(
+                1,
+                Some(move || {
+                    count.fetch_add(1, Ordering::Relaxed);
+                    false
+                }),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(due(b, a), None);
+    b.store
+        .with_reader(|c| {
+            c.progress_handler(0, None::<fn() -> bool>)?;
+            Ok(())
+        })
+        .unwrap();
+    steps.load(Ordering::Relaxed)
+}
+
+/// Every answer to an agent looks for news about its questions. Those that it heard about long
+/// ago are only ever more.
+#[test]
+fn what_every_answer_looks_up_doesnt_grow_with_the_questions_of_long_ago() {
+    let [few, many] = [0_i64, 20_000].map(|old| {
+        let (b, a, _) = two();
+        b.store
+            .write(&owner_ctx(), "seed", &(), |tx| {
+                tx.conn.execute(
+                    "WITH RECURSIVE n(at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < ?1)
+                     INSERT INTO asks(issue_id, crew_id, question, asked_at, answer, answered_at,
+                         told_at, closed_at)
+                     SELECT 1, ?2, 'Old?', at, 'Yes', at, at, at FROM n WHERE ?1 > 0",
+                    [old, a.id],
+                )?;
+                tx.event("seed", None, Value::Null, Value::Null)
+            })
+            .unwrap();
+        steps_of_a_look(&b, &a)
+    });
+    assert!(
+        many < few + 1_000,
+        "{few} steps without any, {many} with 20,000"
+    );
+}
