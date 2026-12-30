@@ -22,6 +22,37 @@ use crate::{AccountMove, HookDoes, InboxFilter, NewAccount, Newest, Rows, TrashI
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum WindowOp {
+    /// Answers CompanyKeys. Never contacts a service.
+    CompanyKeys,
+    /// Answers the row number. An address belongs to one row for its whole life.
+    SaveCompanyKey {
+        id: Option<i64>,
+        settings: crate::KeySettings,
+        seen: Option<crate::Ms>,
+    },
+    /// Opens the Mac's password field. Answers a sentence, or null on Cancel.
+    AskCompanyKey {
+        id: i64,
+        seen: crate::Ms,
+    },
+    ForgetCompanyKey {
+        id: i64,
+        seen: crate::Ms,
+    },
+    AllKeysLimit {
+        month: crate::KeyLimit,
+        seen: crate::Ms,
+    },
+    /// Answers KeyModels, with the last list and a problem if the service is away.
+    KeyModels {
+        id: i64,
+        refresh: bool,
+    },
+    /// Answers a ModelView for the chat picker. A name can also be typed.
+    PickKeyModel {
+        id: i64,
+        name: String,
+    },
     /// Only a window can see a chat or send a message.
     Chats(crate::ChatOp),
     /// Put a web link on an issue. Answers its number.

@@ -252,7 +252,26 @@ fn is_from_the_backup(store: &Store) {
 #[test]
 fn going_back_puts_the_backup_in_the_place_of_the_data_folder_and_keeps_what_was_there() {
     let mut p = place();
+    let settings = serde_json::from_value(json!({
+        "name":"Personal","company":"service","limits":{"day":"no","month":"no","month_day":31}
+    }))
+    .unwrap();
+    let key = p
+        .store
+        .save_company_key(&owner_ctx(), None, &settings, None)
+        .unwrap();
+    let seen = p.store.company_key(key).unwrap().row.changed_at;
+    p.store
+        .company_key_state(&owner_ctx(), key, seen, false, None)
+        .unwrap();
+    p.store
+        .pick_key_model(&owner_ctx(), key, "model-a")
+        .unwrap();
     let snapshot = worked(&p.store, p.top.path());
+    let seen = p.store.company_key(key).unwrap().row.changed_at;
+    p.store
+        .company_key_state(&owner_ctx(), key, seen, true, None)
+        .unwrap();
     p.clock.advance(61_000);
 
     let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
@@ -294,6 +313,12 @@ fn going_back_puts_the_backup_in_the_place_of_the_data_folder_and_keeps_what_was
     p.again();
     assert_eq!(p.store.after_going_back().unwrap(), Some(went.clone()));
     is_from_the_backup(&p.store);
+    // A choice in the backup must not revive permission to spend.
+    assert!(p.store.key_picks().unwrap().is_empty());
+    assert_eq!(
+        p.store.company_key(key).unwrap().row.state,
+        nonlinear_wire::KeyState::Paused
+    );
     let told = notices(&p.store);
     let about: Vec<&String> = told
         .iter()

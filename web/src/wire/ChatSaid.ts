@@ -11,4 +11,4 @@ export type ChatSaid = { bill?: ChatBill, id: number, by: SaidBy, words: string,
 /**
  * The model that answered, by the name that its program gives it.
  */
-model: string | null, at: number, };
+model: string | null, at: number, bill?: ChatBill, };

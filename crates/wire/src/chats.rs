@@ -19,6 +19,9 @@ pub const BY_ITSELF: &str = "by_itself";
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ChatPlace {
+    Key {
+        id: i64,
+    },
     /// On an AI account, as in `SignInTo::Ai`: `account` is the number of an account that
     /// Nonlinear knows, or `null` for the program's usual one.
     Account {
@@ -26,7 +29,9 @@ pub enum ChatPlace {
         account: Option<i64>,
     },
     /// On this Mac. `model` is the number of one that was set up here.
-    Mac { model: i64 },
+    Mac {
+        model: i64,
+    },
 }
 
 /// A chat to begin. It gets the usual settings of its model.
@@ -129,6 +134,9 @@ pub struct ChatSaid {
     /// The model that answered, by the name that its program gives it.
     pub model: Option<String>,
     pub at: Ms,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub bill: Option<crate::ChatBill>,
 }
 
 /// Who said something.

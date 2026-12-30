@@ -771,6 +771,11 @@ fn words(
             format!("Nothing of it is left{but}")
         }),
         // ---- Chats with AI models: which one, and never a word of it. ----
+        "company_key.change" => number("key_id").map(|id| format!("API key {id}")),
+        "company_key.limit" => Some("Monthly limit for all API keys".into()),
+        "company_key.pick" => {
+            number("key_id").map(|id| format!("Selected a model for API key {id}"))
+        }
         "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {
             number("chat").map(chat_number)
         }

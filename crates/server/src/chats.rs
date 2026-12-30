@@ -148,12 +148,13 @@ impl Talks {
             None => Some(Vec::new()),
         };
         let own = app.own.offered(&app.store).ok();
-        if of_accounts.is_none() && own.is_none() {
+        let keyed = crate::keys::offered(&app.store);
+        if of_accounts.is_none() && own.is_none() && keyed.is_err() {
             return;
         }
         let mut book = self.book();
         // One that didn't answer is asked again with the next look.
-        let is_whole = of_accounts.is_some() && own.is_some();
+        let is_whole = of_accounts.is_some() && own.is_some() && keyed.is_ok();
         let last = book.looked_at;
         let mut offered = Vec::new();
         for (is_own, new) in [(false, of_accounts), (true, own)] {
@@ -162,10 +163,28 @@ impl Talks {
                 last.cloned().collect()
             }));
         }
+        offered.retain(|m| !matches!(m.place, ChatPlace::Key { .. }));
+        if let Ok(keyed) = keyed {
+            offered.extend(keyed);
+        }
         book.offer(offered);
         if !is_whole {
             book.looked_at = last;
         }
+    }
+
+    pub(crate) fn picked(&self, app: &App, id: i64, name: &str) -> Result<ModelView, Refusal> {
+        self.look_again();
+        self.refresh(app, None);
+        let mut picked = self
+            .book()
+            .models
+            .iter()
+            .find(|m| m.place == ChatPlace::Key { id } && m.name == name)
+            .cloned()
+            .ok_or_else(|| Refusal::invalid(CHOOSE))?;
+        picked.usual = app.store.tuning_usual(&picked.place, name)?;
+        Ok(picked)
     }
 
     /// After a change to the owner's own models.
@@ -908,7 +927,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         clock?;
         let mut run = app.store.chat_to_run(chat).map_err(|_| problem())?;
         let provider = app.settings.talk_with.as_ref();
-        if provider.is_none() && !is_an_own(&run.place) {
+        if provider.is_none() && matches!(run.place, ChatPlace::Account { .. }) {
             return Err(ChatWait::NoProgram);
         }
         if !new {
@@ -928,7 +947,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             .map_err(|_| ChatWait::Problem(CHOOSE.into()))?;
         check(&model, &run.tuning).map_err(|_| ChatWait::Problem(CHOOSE.into()))?;
         let account = match run.place {
-            ChatPlace::Mac { .. } => None,
+            ChatPlace::Mac { .. } | ChatPlace::Key { .. } => None,
             ChatPlace::Account { program, account } => {
                 let find = || {
                     app.store
@@ -972,6 +991,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                 return Err(TalkError::Failed);
             }
             match (run.place, provider) {
+                (ChatPlace::Key { id }, _) => crate::talk::keyed::talk(id, run),
                 (ChatPlace::Mac { model }, _) => app.own.talk(app, chat, model, run),
                 (_, Some(provider)) => provider.start(chat, &folder, run, account.as_ref()),
                 (_, None) => Err(TalkError::NoProgram),
@@ -1068,8 +1088,7 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
         .ok_or_else(problem)?
         .spoke;
     // One of the owner's own models is told everything each time, so no copy goes ahead.
-    let is_an_own = is_an_own(&run.place);
-    if run.their_id.is_none() && !spoke && !is_an_own {
+    if run.their_id.is_none() && !spoke && matches!(run.place, ChatPlace::Account { .. }) {
         let prior = match request {
             Request::Again { go_on: false, .. } => store.chat_before(chat, owner.id, MAX_TEXT),
             _ => store.chat_so_far(chat, MAX_TEXT),

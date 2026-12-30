@@ -79,15 +79,15 @@ impl Store {
                 return Ok(());
             }
             let about = match place {
-                ChatPlace::Account { program, .. } => {
+                place @ (ChatPlace::Account { .. } | ChatPlace::Key { .. }) => {
                     tx.conn.execute(
                         "INSERT INTO tuning_usual(program, model, tuning, updated_at)
                          VALUES(?1, ?2, ?3, ?4)
                          ON CONFLICT(program, model) DO UPDATE SET tuning = excluded.tuning,
                              updated_at = excluded.updated_at",
-                        params![program_name(*program), model, text, tx.now],
+                        params![tuning_name(place), model, text, tx.now],
                     )?;
-                    json!({ "program": program })
+                    json!({ "program": tuning_name(place) })
                 }
                 ChatPlace::Mac { model } => {
                     let sql = "UPDATE mac_models SET usual = ?1 WHERE id = ?2";
@@ -104,6 +104,14 @@ impl Store {
     pub fn tuning_usual(&self, place: &ChatPlace, model: &str) -> Result<Tuning, CoreError> {
         let model = model_name(model)?;
         self.read(|conn| usual_of(conn, place, &model))
+    }
+}
+
+pub(crate) fn tuning_name(place: &ChatPlace) -> String {
+    match place {
+        ChatPlace::Key { id } => format!("key:{id}"),
+        ChatPlace::Account { program, .. } => program_name(*program),
+        ChatPlace::Mac { .. } => unreachable!(),
     }
 }
 
@@ -165,10 +173,10 @@ pub(crate) fn usual_of(
     model: &str,
 ) -> Result<Tuning, CoreError> {
     let kept: Option<String> = match place {
-        ChatPlace::Account { program, .. } => conn
+        ChatPlace::Account { .. } | ChatPlace::Key { .. } => conn
             .query_row(
                 "SELECT tuning FROM tuning_usual WHERE program = ?1 AND model = ?2",
-                params![program_name(*program), model],
+                params![tuning_name(place), model],
                 |r| r.get(0),
             )
             .optional()?,

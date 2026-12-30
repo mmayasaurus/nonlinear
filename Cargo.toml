@@ -42,7 +42,7 @@ clap = { version = "4.6", default-features = false, features = [
     "suggestions",
     "usage",
 ] }
-# Only Linear turns on TLS. Its native-tls-no-default feature needs this exact version.
+# Linear and company chats turn on TLS. Its native-tls-no-default feature needs this exact version.
 ureq = { version = "=3.6.0", default-features = false }
 # Already used by ureq. Its trace output includes the bytes on the wire.
 log = "0.4"
