@@ -381,6 +381,42 @@ export function wasPressedOn(line: string): boolean {
   return wasLately() && pressed?.line === line
 }
 
+// Whether a button of the mouse or a finger is down. Nothing may scroll by itself under it.
+
+let isMouseDown = false
+let isDragged = false
+let fingers = 0
+const afterwards = new Map<object, () => void>()
+
+/** Whether somebody holds a button of the mouse down, or a finger on the page, or drags something. */
+export function isPressing(): boolean {
+  return isMouseDown || isDragged || fingers > 0
+}
+
+/** Does this once nothing is held down any more. For each `whose` only the latest counts, and
+    `undefined` takes it back. Whoever puts something off looks then whether it is still right. */
+export function afterPress(whose: object, then: (() => void) | undefined) {
+  if (then) afterwards.set(whose, then)
+  else afterwards.delete(whose)
+}
+
+/** The browser doesn't always say that a button was let go: not after a drag, and not after a menu
+    of the system. The next time the pointer moves, it says which buttons are down. */
+function onHolding(event: PointerEvent | DragEvent | TouchEvent) {
+  const was = isPressing()
+  if ('touches' in event) fingers = event.touches.length
+  else if (event.type === 'dragstart') isDragged = true
+  else if (event.type === 'dragend' || event.type === 'drop') isDragged = isMouseDown = false
+  else if (event.type === 'pointerdown') isMouseDown = (event as PointerEvent).pointerType !== 'touch'
+  // A drag of the browser begins with this, and the button stays down.
+  else if (event.type === 'pointercancel') isMouseDown = false
+  else if (event.buttons === 0) isMouseDown = isDragged = false
+  if (!was || isPressing()) return
+  const all = [...afterwards.values()]
+  afterwards.clear()
+  for (const then of all) then()
+}
+
 const ON = Symbol.for('nonlinear.press')
 
 function watch() {
@@ -390,6 +426,10 @@ function watch() {
   const listening = new AbortController()
   there[ON] = listening
   const always = { capture: true, signal: listening.signal }
+  // Before the others, which hold some presses back: the button is down all the same.
+  for (const kind of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'dragstart', 'dragend', 'drop', 'touchstart', 'touchend', 'touchcancel'] as const) {
+    window.addEventListener(kind, onHolding, { ...always, passive: true })
+  }
   window.addEventListener('pointerover', onPointer, { ...always, passive: true })
   window.addEventListener('pointermove', onPointer, { ...always, passive: true })
   window.addEventListener('wheel', onWheel, { ...always, passive: true })

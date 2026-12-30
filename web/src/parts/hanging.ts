@@ -2,6 +2,7 @@ import { use, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useStat
 import { isComposing } from './composing.ts'
 import { AllOff, type CanBeOff } from './off.tsx'
 import { lineOf, wasPressedIn } from './press.ts'
+import { bringIntoSight } from './scrolled.ts'
 
 export { lineOf }
 
@@ -179,7 +180,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   const isBrought = useEffectEvent(() => {
     if (bring) return bring()
     const its = on()
-    its?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (its) bringIntoSight(its)
     return its?.isConnected ?? false
   })
 

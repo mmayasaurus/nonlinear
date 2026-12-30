@@ -1,0 +1,254 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { openGallery } from './gallery.ts'
+
+// Agents change a list while somebody scrolls it or holds something down. Their own scrolling
+// always wins, and nothing moves under a press. The same in every kind of list: see
+// `src/parts/scrolled.ts`.
+
+test.use({ viewport: { width: 1194, height: 700 } })
+
+interface Kind {
+  open: (page: Page) => Promise<unknown>
+  list: (page: Page) => Locator
+  line: string
+  /** Many new lines come above the one that has the focus, in this very moment. */
+  above: string
+}
+/** So many as in the list and on the board of the issues. */
+const issues = (layout: 'list' | 'board'): Kind => ({
+  open: (page) => openGallery(page, { only: 'issues', layout, rows: '200' }),
+  list: (page) => page.locator(layout === 'list' ? '.issue-list' : '.issue-cards').first(),
+  line: '[data-issue]',
+  above: 'issues',
+})
+/** A screen alone, as it stands in the window. */
+const openScreen = async (page: Page, only: string, more = '') => {
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?mode=light&only=${only}${more}`)
+  await page.evaluate(() => document.fonts.ready)
+}
+const kinds: Record<string, Kind> = {
+  'the list of issues': issues('list'),
+  'the board': issues('board'),
+  'the inbox': {
+    open: (page) => openScreen(page, 'Inbox', '&many=60'),
+    list: (page) => page.getByRole('listbox'),
+    line: '.pane-item',
+    above: 'lines-above',
+  },
+  'My issues': {
+    open: async (page) => {
+      await page.setViewportSize({ width: 1194, height: 420 })
+      await openScreen(page, 'MyIssues')
+    },
+    list: (page) => page.getByRole('grid', { name: 'My issues' }),
+    line: '[data-issue]',
+    above: 'mine-above',
+  },
+}
+
+/** Longer than a list puts a line into sight again. */
+const pictures = (page: Page) =>
+  page.evaluate(async () => {
+    for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame)
+  })
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-key]')?.getAttribute('data-key') ?? document.activeElement?.tagName)
+const top = (list: Locator) => list.evaluate((one) => Math.round(one.scrollTop))
+/** How much of the line with the focus shows in its list, in pixels. */
+const shows = (list: Locator) =>
+  list.evaluate((one) => {
+    const [its, box] = [document.activeElement?.getBoundingClientRect(), one.getBoundingClientRect()]
+    return its && one.contains(document.activeElement) ? Math.round(Math.min(its.bottom, box.bottom) - Math.max(its.top, box.top)) : -1
+  })
+
+/** Everything in one turn, so the browser can't say yet that something was scrolled. */
+const inOneTurn = (list: Locator, what: { above: string; to?: number; by?: 'wheel' | 'touchmove' | 'scrollbar' }) =>
+  list.evaluate((one, { above, to, by }) => {
+    if (by === 'wheel') one.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 100 }))
+    if (by === 'touchmove') one.dispatchEvent(new Event('touchmove', { bubbles: true }))
+    if (to !== undefined) one.scrollTop = to < 0 ? one.scrollHeight : to
+    if (above !== 'issues') {
+      window.dispatchEvent(new CustomEvent('gallery-do', { detail: above }))
+      return
+    }
+    const { rows, give } = window.gallery
+    // Of the same group as the first one, and before it.
+    const like = rows.find(({ id }) => id === one.querySelector('[aria-rowindex="1"] [data-issue], [data-issue][aria-rowindex="1"], [data-issue][aria-rowindex="2"]')?.getAttribute('data-issue'))
+    if (!like) throw new Error('The first issue isn’t drawn.')
+    give({ rows: [...Array.from({ length: 30 }, (_, i) => ({ ...like, id: `NEW-${String(i)}`, order: -1000 - i })), ...rows] })
+  }, what)
+
+for (const [name, { open, list, line, above }] of Object.entries(kinds)) {
+  const start = async (page: Page) => {
+    await open(page)
+    const its = list(page)
+    // The second one, so that something is above it.
+    await its.locator(line).nth(1).focus()
+    await pictures(page)
+    return { its, id: await focused(page) }
+  }
+
+  test(`${name}: a line that others push out of sight comes back into sight`, async ({ page }) => {
+    const { its, id } = await start(page)
+    await inOneTurn(its, { above })
+    await expect.poll(() => its.evaluate((one) => one.scrollTop)).toBeGreaterThan(100)
+    await pictures(page)
+    expect(await focused(page)).toBe(id)
+    expect(await shows(its)).toBeGreaterThan(20)
+  })
+
+  for (const by of ['wheel', 'touchmove', 'scrollbar'] as const) {
+    test(`${name}: whoever scrolls away by ${by} in the moment of a change stays there`, async ({ page }) => {
+      const { its, id } = await start(page)
+      await inOneTurn(its, { above, to: -1, by })
+      const there = await top(its)
+      expect(there).toBeGreaterThan(50)
+      await pictures(page)
+      expect(await top(its)).toBe(there)
+      expect(await focused(page)).toBe(id)
+      // The next change doesn't bring them back either.
+      if (above === 'issues') await page.evaluate(() => { window.gallery.give({ rows: window.gallery.rows.slice(1) }) })
+      await pictures(page)
+      expect(await top(its)).toBe(there)
+    })
+  }
+
+  test(`${name}: nothing moves while a button of the mouse is down, and after that the line comes back into sight`, async ({ page }) => {
+    const { its, id } = await start(page)
+    await page.mouse.move(1, 1)
+    await page.mouse.down()
+    // The press is on an empty place, and takes the focus along.
+    await its.locator(`[data-key="${id ?? ''}"]`).focus()
+    await pictures(page)
+    await inOneTurn(its, { above })
+    await pictures(page)
+    expect(await top(its)).toBe(0)
+    await page.mouse.up()
+    await expect.poll(() => shows(its)).toBeGreaterThan(20)
+    expect(await focused(page)).toBe(id)
+  })
+
+  test(`${name}: whoever scrolls away while a button is down stays there after it`, async ({ page }) => {
+    const { its, id } = await start(page)
+    await page.mouse.move(1, 1)
+    await page.mouse.down()
+    await its.locator(`[data-key="${id ?? ''}"]`).focus()
+    await pictures(page)
+    await inOneTurn(its, { above })
+    await pictures(page)
+    await its.evaluate((one) => { one.scrollTop = one.scrollHeight })
+    // Its end can still move until the list has measured the lines there.
+    await pictures(page)
+    const there = await top(its)
+    expect(there).toBeGreaterThan(50)
+    await page.mouse.up()
+    await pictures(page)
+    expect(await top(its)).toBe(there)
+  })
+}
+
+test('nothing moves while something is dragged, also after the browser has taken the pointer for it', async ({ page }) => {
+  await openGallery(page, { only: 'issues', layout: 'board', rows: '200' })
+  const its = page.locator('.issue-cards').first()
+  await its.locator('[data-issue]').nth(1).focus()
+  await pictures(page)
+  // As WebKit tells of a drag: the pointer is gone, and only the end of the drag is said.
+  await page.evaluate(() => {
+    const { body } = document
+    body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, buttons: 1, pointerType: 'mouse' }))
+    body.dispatchEvent(new DragEvent('dragstart', { bubbles: true }))
+    body.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerType: 'mouse' }))
+  })
+  await inOneTurn(its, { above: 'issues' })
+  await pictures(page)
+  expect(await top(its)).toBe(0)
+  await page.evaluate(() => document.body.dispatchEvent(new DragEvent('dragend', { bubbles: true })))
+  await expect.poll(() => shows(its)).toBeGreaterThan(20)
+})
+
+test('a finger that stays on the page holds everything still, too', async ({ page }) => {
+  await openGallery(page, { only: 'issues', layout: 'board', rows: '200' })
+  const its = page.locator('.issue-cards').first()
+  await its.locator('[data-issue]').nth(1).focus()
+  await pictures(page)
+  const finger = (kind: string, touches: number) =>
+    page.evaluate(([type, count]) => {
+      // The Mac's WebKit has no fingers of its own.
+      document.body.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches: Array.from({ length: count }) }))
+    }, [kind, touches] as const)
+  await finger('touchstart', 1)
+  await inOneTurn(its, { above: 'issues' })
+  await pictures(page)
+  expect(await top(its)).toBe(0)
+  await finger('touchend', 0)
+  await expect.poll(() => shows(its)).toBeGreaterThan(20)
+})
+
+test.describe('a line that agents move or take away', () => {
+  const list = (page: Page, name: 'Open lines' | 'Done lines') => page.getByRole('grid', { name })
+  const agent = (page: Page, id: string, to: 'open' | 'done' | null) =>
+    page.evaluate((detail) => {
+      window.dispatchEvent(new CustomEvent('gallery-line', { detail }))
+    }, { id, to })
+  const start = async (page: Page) => {
+    await openGallery(page, { only: 'lines' })
+    await page.locator('.gallery-line[data-key="LIN-2"]').focus()
+    await pictures(page)
+  }
+
+  test('to another list, while somebody has scrolled away from it: neither list moves', async ({ page }) => {
+    await start(page)
+    await list(page, 'Open lines').evaluate((one) => { one.scrollTop = 700 })
+    await pictures(page)
+    await agent(page, 'LIN-2', 'done')
+    // Longer than it looks for a line that isn't drawn.
+    for (let i = 0; i < 5; i++) await pictures(page)
+    expect([await top(list(page, 'Open lines')), await top(list(page, 'Done lines'))]).toEqual([700, 0])
+    // The line is far down there. The page has the keyboard, and no other line got it.
+    expect(await focused(page)).toBe('MAIN')
+  })
+
+  test('for good, while somebody has scrolled away from it: the list stays, and the next one has the focus', async ({ page }) => {
+    await start(page)
+    await list(page, 'Open lines').evaluate((one) => { one.scrollTop = 700 })
+    await pictures(page)
+    await agent(page, 'LIN-2', null)
+    await expect.poll(() => focused(page)).toBe('LIN-3')
+    await pictures(page)
+    expect(await top(list(page, 'Open lines'))).toBe(700)
+  })
+
+  test('to another list, while a button of the mouse is down: it comes into sight after that', async ({ page }) => {
+    await start(page)
+    await page.mouse.move(1, 1)
+    await page.mouse.down()
+    await page.locator('.gallery-line[data-key="LIN-2"]').focus()
+    await pictures(page)
+    await agent(page, 'LIN-2', 'done')
+    for (let i = 0; i < 5; i++) await pictures(page)
+    expect(await top(list(page, 'Done lines'))).toBe(0)
+    await page.mouse.up()
+    await expect(list(page, 'Done lines').locator('[data-key="LIN-2"]')).toBeFocused()
+    await expect.poll(() => shows(list(page, 'Done lines'))).toBeGreaterThan(20)
+  })
+
+  test('in a plain list: whoever has scrolled away stays there', async ({ page }) => {
+    await page.setViewportSize({ width: 1194, height: 420 })
+    await openGallery(page, { only: 'shared' })
+    const files = page.getByRole('list', { name: 'Files on their way' })
+    await files.getByRole('listitem', { name: 'board.png', exact: true }).getByRole('button').focus()
+    await pictures(page)
+    // Not quite to the end: the page gets shorter by a line.
+    await page.evaluate(() => { window.scrollTo(0, document.documentElement.scrollHeight - window.innerHeight - 200) })
+    await expect(files).not.toBeInViewport()
+    await pictures(page)
+    // What stands in the middle of the window, and where. The line that goes is above it, and WebKit
+    // keeps in place what is in sight, so the number of the scroll place says nothing.
+    const middle = await page.evaluateHandle(() => document.elementFromPoint(400, 210))
+    const where = () => middle.evaluate((one) => Math.round(one?.getBoundingClientRect().top ?? Number.NaN))
+    const before = await where()
+    await page.evaluate(() => { window.dispatchEvent(new CustomEvent('gallery-file-goes', { detail: 'board.png' })) })
+    await expect(files.getByRole('listitem', { name: 'claims.rs', exact: true })).toBeFocused()
+    await pictures(page)
+    expect(await where()).toBe(before)
+  })
+})

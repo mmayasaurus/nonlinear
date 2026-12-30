@@ -22,6 +22,11 @@ const inSight = (page: Page, id: string) =>
     return box !== undefined && me.top >= box.top - 1 && me.bottom <= box.bottom + 1
   })
 const pop = (page: Page) => page.locator('.pop')
+/** Longer than a list puts a line into sight again. */
+const pictures = (page: Page) =>
+  page.evaluate(async () => {
+    for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame)
+  })
 
 test('a line that an agent moves to another list keeps the focus, also far down there', async ({ page }) => {
   await open(page)
@@ -629,7 +634,7 @@ test('that is so from the first moment, before a picture has shown it', async ({
     const list = one.closest('[role=grid]')
     if (!list) return false
     const isOpen = document.querySelector('.pop') !== null
-    // Only for a moment: the focus goes back to the line of the menu, and the list goes along.
+    // The focus goes back to the line of the menu, but whoever has scrolled stays there.
     const isAway = new Promise<void>((done) => {
       new MutationObserver((_, watch) => {
         if (!list.querySelector('[data-key="LIN-90"]')) return
@@ -644,7 +649,8 @@ test('that is so from the first moment, before a picture has shown it', async ({
   expect(wasOpen).toBe(true)
   await expect(pop(page)).toHaveCount(0)
   await expect(line(page, 'LIN-61')).toBeFocused()
-  await expect.poll(() => inSight(page, 'LIN-61')).toBe(true)
+  await pictures(page)
+  expect(await list(page, 'Done lines').evaluate((one) => one.scrollTop)).toBe(1000)
 })
 
 test('what somebody has written stays, and its line comes back into sight', async ({ page }) => {
