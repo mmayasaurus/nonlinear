@@ -316,6 +316,9 @@ test.describe('projects', () => {
     await expect(heading(page, 'Look and feel')).toBeVisible()
     await expect(page.locator(`[data-issue="${own}"]`)).toBeVisible()
     await expect(page.locator('[data-issue]')).toHaveCount(1)
+    await page.getByRole('main').getByRole('button', { name: 'New issue', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'New issue' }).getByRole('button', { name: /Project/ })).toContainText('Look and feel')
+    await page.keyboard.press('Escape')
     // What an agent files in it comes by itself, and what goes somewhere else goes from here.
     const agent = await nonlinear.asAgent('agent-a')
     await file(agent.call, 'Card the fleece', { project: id })
@@ -1103,6 +1106,9 @@ test.describe('teams', () => {
     await page.keyboard.press('Enter')
     await expect(page.locator('.team-group').filter({ hasText: 'Area' })).toBeVisible()
     expect((await basics(nonlinear)).labels.find(({ name }) => name === 'Screens')).toMatchObject({ group: 'Area', pick_one: true })
+    const shared = await nonlinear.call({ owner: { add_label_to_team: { team: null, group: 'Area', name: 'Tools', color: null } } })
+    await page.locator('.team-group', { hasText: 'For every team' }).locator('.switch').click()
+    await expect.poll(async () => (await labelNow(nonlinear, shared))?.pick_one).toBe(false)
   })
 
   test('two labels are joined, and one goes into the trash, and both come back', async ({ nonlinear, openWindow }) => {

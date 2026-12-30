@@ -796,6 +796,9 @@
       right: var(--guide-edge);
       z-index: 2;
     }
+    &:has(.page-head) > [data-guide-sign] {
+      display: none;
+    }
     &:has(> .issue) {
       --guide-corner: 8px;
     }
