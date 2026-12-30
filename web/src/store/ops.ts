@@ -355,7 +355,7 @@ export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(f
 /** Where a call has something that was picked and not written. Whatever isn't in here counts as
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
-  'id', 'ids', 'issue', 'team', 'teams', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
+  'id', 'ids', 'issue', 'team', 'teams', 'like', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
   'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'seen', 'crew', 'held_by', ...ties,
 ])
 

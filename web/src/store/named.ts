@@ -94,6 +94,7 @@ const calls: Record<string, (id: string) => string> = {
   resolve: (id) => `What was found out about ${id}`,
   learn: () => 'A fact for the shared brain',
   add_team: () => 'A new team',
+  add_team_like: () => 'A new team',
   add_project: () => 'A new project',
   add_status: () => 'A new status',
   add_label_to_team: () => 'A new label',

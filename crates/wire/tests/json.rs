@@ -49,6 +49,7 @@ fn a_call_reads_as_it_is_written() {
         } } }),
         json!({ "window": { "set_draft": { "key": "draft.TST-1.comment", "there": null, "value": null } } }),
         json!({ "owner": { "add_team": { "prefix": "TST", "name": "Test" } } }),
+        json!({ "owner": { "add_team_like": { "prefix": "TSU", "name": "Next", "like": "TST" } } }),
         json!({ "edit": [
             { "what": { "issue": "TST-1" }, "changes": [
                 { "field": "priority", "from": 0, "to": 2 },
@@ -183,6 +184,10 @@ fn what_can_be_left_out_means_no() {
 fn what_the_server_does_not_know_is_never_ignored() {
     for op in [
         json!("launch"),
+        json!({ "owner": { "add_team": { "prefix": "TSU", "name": "Next", "like": "TST" } } }),
+        json!({ "owner": { "add_team_like": {
+            "prefix": "TSU", "name": "Next", "like": "TST", "repos": ["a/b"]
+        } } }),
         json!({ "claim": { "id": "TST-1", "force": true } }),
         json!({ "list": { "limit": 5, "colour": "red" } }),
         json!({ "create": { "issue": { "title": "x", "secret": true } } }),

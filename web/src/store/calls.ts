@@ -31,6 +31,7 @@ import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
 import type { MacShows } from '../wire/MacShows.ts'
+import type { MadeLike } from '../wire/MadeLike.ts'
 import type { Me } from '../wire/Me.ts'
 import type { ModelView } from '../wire/ModelView.ts'
 import type { MovedToTeam } from '../wire/MovedToTeam.ts'
@@ -109,6 +110,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   add_team: number
+  add_team_like: MadeLike
   add_project: number
   add_status: number
   add_label_to_team: number
@@ -270,6 +272,7 @@ const kinds = {
 
 const ownerKinds = {
   add_team: 'changes',
+  add_team_like: 'changes',
   add_project: 'changes',
   add_status: 'changes',
   add_label_to_team: 'changes',
