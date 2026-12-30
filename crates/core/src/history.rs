@@ -488,6 +488,7 @@ fn words(
         "repo.name" => text("name"),
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
+        "issue.not_related" => text("name"),
         "issue.relate" | "issue.unrelate" => relation(side),
         "issue.team" => text("issue"),
         "label.create" => text("name").map(|name| in_group(text("group").as_deref(), &name)),

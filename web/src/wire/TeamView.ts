@@ -21,4 +21,4 @@ who_checks: Array<WhoChecksLine>,
 /**
  * The repositories that are linked to it.
  */
-repos: Array<string>, };
+repos: Array<string>, related_by_name: boolean, };

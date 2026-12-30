@@ -111,6 +111,7 @@ function useCounts(team: string) {
 }
 
 function GeneralPage({ team }: { team: TeamView }) {
+  const edit = useNotedEdit()
   const go = useGo()
   const off = useNotNow()
   const [isAsking, setAsking] = useState(false)
@@ -119,7 +120,7 @@ function GeneralPage({ team }: { team: TeamView }) {
   }
   return (
     <>
-      <General {...{ team, off, useUnsaved }} useField={useNotedField} onTrash={() => { setAsking(true) }} />
+      <General {...{ team, off, useUnsaved, edit }} useField={useNotedField} onTrash={() => { setAsking(true) }} />
       {isAsking && (
         <PuttingInTrash
           what={{ kind: 'team', id: team.prefix }}

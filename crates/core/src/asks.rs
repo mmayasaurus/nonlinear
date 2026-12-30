@@ -919,6 +919,7 @@ fn record(
 ) -> Result<(), CoreError> {
     if let Some(issue) = question.issue_id() {
         touch(tx, issue)?;
+        crate::named_in::issue(tx.conn, issue)?;
     }
     tx.event(kind, question.issue_id(), before, after)
 }

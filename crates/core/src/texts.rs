@@ -160,7 +160,9 @@ pub(crate) fn set_comment(
     }
     if comment.set_column(tx, rule.event, change.field, "body", change.to.clone())? {
         search::refresh_comment(tx.conn, comment.id, body)?;
-        touch(tx, comment.issue.unwrap_or_default())?;
+        let issue = comment.issue.unwrap_or_default();
+        crate::named_in::comment(tx.conn, issue, comment.id, body, tx.now)?;
+        touch(tx, issue)?;
     }
     Ok(())
 }

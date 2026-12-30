@@ -83,6 +83,7 @@ fn team_column(field: Field) -> Option<&'static str> {
         Field::Name => "name",
         Field::ProofRules => "proof_rules",
         Field::Repos => "repos",
+        Field::RelatedByName => "related_by_name",
         _ => return None,
     })
 }
@@ -92,7 +93,7 @@ fn team_column(field: Field) -> Option<&'static str> {
 pub(crate) fn goes_along(setting: Field) -> bool {
     use Field::*;
     match setting {
-        ProofRules => true,
+        ProofRules | RelatedByName => true,
         Name | WhoChecks | Repos => false,
         // Fields of other things, not settings on the team.
         Title | Description | Type | Area | Status | Priority | Estimate | DueOn | Project
@@ -143,6 +144,7 @@ pub(crate) fn team_now(conn: &Connection, team: &Thing, field: Field) -> Result<
         Field::Name => team.column(conn, "name"),
         Field::ProofRules => stored("proof_rules"),
         Field::Repos => stored("repos"),
+        Field::RelatedByName => Ok(json!(team.column(conn, "related_by_name")? == json!(1))),
         // Whoever asks for no line gets the team's own.
         Field::WhoChecks => who_checks_line(conn, team, &json!({})),
         _ => Err(nobody_knows(team, field)),
@@ -155,6 +157,7 @@ pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreErro
         Field::Name => json!(readable_name(to.as_str().unwrap_or_default())?),
         Field::ProofRules => clean_rules(to)?,
         Field::Repos => clean_repos(to)?,
+        Field::RelatedByName => to.clone(),
         Field::WhoChecks => clean_line(to)?,
         _ => return Ok(None),
     }))
