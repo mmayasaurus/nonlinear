@@ -325,6 +325,37 @@ test.describe('a line that agents move or take away', () => {
     await expect.poll(() => shows(list(page, 'Done lines'))).toBeGreaterThan(20)
   })
 
+  test('in a plain list: nothing moves under a press, and whoever scrolls away meanwhile stays there', async ({ page }) => {
+    await page.setViewportSize({ width: 1194, height: 420 })
+    await openGallery(page, { only: 'shared' })
+    const files = page.getByRole('list', { name: 'Files on their way' })
+    const y = () => page.evaluate(() => Math.round(window.scrollY))
+    for (const isAway of [false, true]) {
+      const gone = isAway ? 'claims.rs' : 'board.png'
+      const next = isAway ? 'film.mov' : 'claims.rs'
+      await files.getByRole('listitem', { name: gone, exact: true }).getByRole('button').focus()
+      // The line stands at the lower edge, and the next one is below it.
+      await files.getByRole('listitem', { name: gone, exact: true }).evaluate((one) => { window.scrollBy(0, one.getBoundingClientRect().bottom - window.innerHeight) })
+      await pictures(page)
+      await page.mouse.move(1, 1)
+      await page.mouse.down()
+      await files.getByRole('listitem', { name: gone, exact: true }).getByRole('button').focus()
+      await pictures(page)
+      const before = await y()
+      await page.evaluate((name) => { window.dispatchEvent(new CustomEvent('gallery-file-goes', { detail: name })) }, gone)
+      await expect(files.getByRole('listitem', { name: next, exact: true })).toBeFocused()
+      await pictures(page)
+      expect(await y()).toBe(before)
+      if (isAway) await page.evaluate(() => { window.scrollTo(0, 0) })
+      // Longer than a hand counts as moving.
+      await page.waitForFunction((since) => performance.now() - since > 400, await page.evaluate(() => performance.now()))
+      await page.mouse.up()
+      await pictures(page)
+      if (isAway) expect(await y()).toBe(0)
+      else await expect(files.getByRole('listitem', { name: next, exact: true })).toBeInViewport()
+    }
+  })
+
   test('in a plain list: whoever has scrolled away stays there', async ({ page }) => {
     await page.setViewportSize({ width: 1194, height: 420 })
     await openGallery(page, { only: 'shared' })
@@ -342,6 +373,11 @@ test.describe('a line that agents move or take away', () => {
     const before = await where()
     await page.evaluate(() => { window.dispatchEvent(new CustomEvent('gallery-file-goes', { detail: 'board.png' })) })
     await expect(files.getByRole('listitem', { name: 'claims.rs', exact: true })).toBeFocused()
+    await pictures(page)
+    expect(await where()).toBe(before)
+    // And when the next one goes, too.
+    await page.evaluate(() => { window.dispatchEvent(new CustomEvent('gallery-file-goes', { detail: 'claims.rs' })) })
+    await expect(files.getByRole('listitem', { name: 'film.mov', exact: true })).toBeFocused()
     await pictures(page)
     expect(await where()).toBe(before)
   })

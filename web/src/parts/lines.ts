@@ -608,6 +608,8 @@ export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLE
     /** The line that somebody is in, and those that come after it if it goes. */
     let at: { key: string; next: readonly string[] } | null = null
     const scrolling = watchScrolling()
+    /** This gives the focus itself right now. Nobody went to that line. */
+    let isGiving = false
     const lines = () => [...box.querySelectorAll<HTMLElement>('[data-key]')].filter((one) => one.isConnected)
     const find = (key: string) => lines().find((one) => one.dataset['key'] === key)
     const look = () => {
@@ -620,8 +622,9 @@ export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLE
       at = { key, next: [...keys.slice(i + 1), ...keys.slice(0, i).reverse()] }
       const its = find(key)
       if (its) scrolling.on(its)
-      if (isOther) scrolling.begin()
-      else if (!scrolling.isAway()) scrolling.note()
+      // Whoever had scrolled away is still away then.
+      if (isOther && !(isGiving && scrolling.isAway())) scrolling.begin()
+      else scrolling.note()
     }
     const give = (to: HTMLElement | null | undefined) => {
       if (!to) return
@@ -629,11 +632,13 @@ export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLE
       if (to.tabIndex < 0 && !to.hasAttribute('tabindex')) to.tabIndex = -1
       // Whoever has scrolled away stays there, and nothing moves while something is held down.
       scrolling.look()
-      const isAway = scrolling.isAway()
       const show = () => {
-        if (document.activeElement === to && !isAway && !scrolling.isMoving()) to.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        if (document.activeElement === to && !scrolling.isAway() && !scrolling.isMoving()) to.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        scrolling.note()
       }
+      isGiving = true
       to.focus({ preventScroll: true })
+      isGiving = false
       if (isHoldingDown()) afterPress(box, show)
       else show()
     }
@@ -670,6 +675,7 @@ export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLE
       changes.disconnect()
       window.removeEventListener('scroll', onScroll, true)
       afterPress(box, undefined)
+      scrolling.end()
       box.removeEventListener('focusin', look)
       box.removeEventListener('focusout', onFocusOut)
       // The whole list goes, with its last line. It is still on the page at this moment.
