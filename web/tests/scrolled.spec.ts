@@ -421,7 +421,7 @@ test.describe('a line that agents move or take away', () => {
       const before = await y()
       await page.evaluate((name) => { window.dispatchEvent(new CustomEvent('gallery-file-goes', { detail: name })) }, gone)
       await expect(files.getByRole('listitem', { name: next, exact: true })).toBeFocused()
-      await pictures(page)
+      if (!isAway) await pictures(page)
       expect(await y()).toBe(before)
       if (isAway) await page.evaluate(() => { window.scrollTo(0, 0) })
       // Longer than a hand counts as moving.

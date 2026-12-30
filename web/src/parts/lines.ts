@@ -171,7 +171,7 @@ export function useLines({ around, shown, isOwn, takes: given, nearest }: LinesP
   /** Scrolls to it, or near it. It may take a few times until it is drawn. */
   const bring = (key: string) => {
     const its = find(key)
-    if (its) its.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (its) takes(its).scrollIntoView({ block: 'nearest', inline: 'nearest' })
     else scrollNear(key, listOf(now.current, key)?.keys ?? [], drawn())
     scrolling.note()
   }
@@ -217,8 +217,8 @@ export function useLines({ around, shown, isOwn, takes: given, nearest }: LinesP
     }
     const look = () => {
       scrolling.look()
-      if (!isNowhere()) {
-        // Somebody went somewhere else meanwhile.
+      if (!around.current || !isNowhere()) {
+        // The list went away, or somebody went somewhere else meanwhile.
         leave()
         return
       }
@@ -348,15 +348,16 @@ export function useLines({ around, shown, isOwn, takes: given, nearest }: LinesP
       const isAway = scrolling.isAway()
       const had = { list: list.id, box: (target as Element).closest(LIST), one: target }
       at.current = { key, list: list.id, next: after(shown, key, nearest), hasFocus: true, had }
-      const its = (target as Element).closest('[data-key]')
-      // Whoever goes to another line, or presses this one, sees it. If only the focus comes back,
-      // whoever had scrolled away stays there.
-      const isBack = isGiving.current || line?.key === key
-      if (its) scrolling.on(its)
-      if (!isAway || !isBack || !scrolling.isOut()) scrolling.begin()
       // React puts the lines into their order, and the one with the focus loses it by that and has
       // it back in the same moment. Nobody went there, and whoever is scrolling away goes on.
       if (line?.hasFocus && line.key === key && line.had.one === target) return
+      const its = (target as Element).closest('[data-key]')
+      // Whoever goes to another line or cell, or presses this one, sees it. If only the focus comes back,
+      // whoever had scrolled away stays there.
+      const isWithin = relatedTarget instanceof Element && relatedTarget !== target && lineOf(relatedTarget) === key
+      const isBack = isGiving.current || (line?.key === key && !isWithin)
+      if (its) scrolling.on(its)
+      if (!isAway || !isBack || !scrolling.isOut()) scrolling.begin()
       if (isAway && isBack) {
         // React Aria scrolls to a line that the focus comes back to, right after this.
         queueMicrotask(scrolling.hold())
@@ -641,7 +642,7 @@ export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLE
       const its = find(key)
       if (its) scrolling.on(its)
       // Whoever had scrolled away is still away then.
-      if (isOther && !(isGiving && scrolling.isAway())) scrolling.begin()
+      if (isOther && !isGiving) scrolling.begin()
       else scrolling.note()
     }
     const give = (to: HTMLElement | null | undefined) => {
@@ -674,6 +675,7 @@ export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLE
     }
     const goOn = () => {
       if (!at) return
+      scrolling.look()
       if (find(at.key)) {
         look()
         return

@@ -26,7 +26,8 @@ function scrollersOf(line: Element | null | undefined): Element[] {
   for (let one = line?.parentElement; one; one = one.parentElement) {
     const { overflowX, overflowY } = getComputedStyle(one)
     if (overflowY === 'clip') return all
-    if ((scrolls(overflowY) && one.scrollHeight > one.clientHeight) || (scrolls(overflowX) && one.scrollWidth > one.clientWidth)) all.push(one)
+    // A list that fits now can start scrolling when the window gets smaller.
+    if (one.clientWidth > 0 && one.clientHeight > 0 && (scrolls(overflowY) || scrolls(overflowX))) all.push(one)
   }
   const page = document.scrollingElement
   return page && !all.includes(page) ? [...all, page] : all
@@ -109,7 +110,7 @@ export function watchScrolling() {
     // further down again, when the heights of the lines are known.
     const end = box.scrollHeight - box.clientHeight
     if (y < before.y && y >= end - 1) return true
-    if (y < before.y && changing > 0 && before.y > end - box.clientHeight && !isMoving() && !hasGoneUp) {
+    if (y < before.y && changing > 0 && y > end - box.clientHeight && now !== undefined && !isOutOf(now) && !isMoving() && !hasGoneUp) {
       hasGoneUp = true
       return true
     }
@@ -171,7 +172,9 @@ export function watchScrolling() {
     isAbout: (event: Event) => {
       const { target } = event
       const isSideways = event instanceof WheelEvent && Math.abs(event.deltaX) > Math.abs(event.deltaY)
-      return target instanceof Node && (isSideways ? stood : stood.slice(0, 1)).some(({ box }) => box.contains(target))
+      if (!(target instanceof Node)) return false
+      if (isSideways) return stood.some(({ box }) => box.contains(target))
+      return stood.find(({ box }) => box.scrollHeight > box.clientHeight)?.box.contains(target) ?? false
     },
     /** Whether this is what scrolls the line. */
     isIn: (target: EventTarget | null) => stood.some(({ box }) => box === (target === document ? document.scrollingElement : target)),
