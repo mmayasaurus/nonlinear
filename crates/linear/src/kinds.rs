@@ -41,6 +41,43 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub(crate) fn originals_only(self) -> bool {
+        // A new kind needs a place in the local count, or an explicit decision
+        // to keep only its original records.
+        match self {
+            Kind::File
+            | Kind::Team
+            | Kind::State
+            | Kind::Label
+            | Kind::ProjectLabel
+            | Kind::User
+            | Kind::ExternalUser
+            | Kind::Issue
+            | Kind::Project
+            | Kind::Comment
+            | Kind::History
+            | Kind::Relation
+            | Kind::Link => false,
+            Kind::TeamMembership
+            | Kind::Emoji
+            | Kind::ProjectLink
+            | Kind::ProjectRelation
+            | Kind::InitiativeUpdate
+            | Kind::ProjectStatus
+            | Kind::Milestone
+            | Kind::Cycle
+            | Kind::Document
+            | Kind::ProjectUpdate
+            | Kind::Initiative
+            | Kind::InitiativeLabel
+            | Kind::InitiativeProject
+            | Kind::Template
+            | Kind::View
+            | Kind::Customer
+            | Kind::CustomerNeed => true,
+        }
+    }
+
     pub(crate) const ALL: &[Kind] = &[
         Kind::TeamMembership,
         Kind::Emoji,

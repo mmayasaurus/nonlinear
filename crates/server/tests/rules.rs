@@ -606,7 +606,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("notices.rs", "notice_to_send"),
         ("pulls.rs", "saw_pulls"),
         // Which process `non run` started, and when to forget it. The shift's end has history.
-        ("runs.rs", "ends_without_a_word runs_as"),
+        ("runs.rs", "ends_without_a_word runs_as runs_with"),
         ("sent.rs", "forget_unattached note_sent"),
         ("store.rs", "keep_word"),
         // The words of an answer in a chat as they come, and lines of Nonlinear's own there.

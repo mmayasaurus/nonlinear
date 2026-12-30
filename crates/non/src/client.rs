@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
     CHALLENGE_HEADER, Call, ErrorBody, FolderId, NoServer, Notice, Op, PLACE_HEADER, Place, Reply,
-    ServerFile, name_key, quoted,
+    RunsWith, ServerFile, name_key, quoted,
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -83,6 +83,18 @@ impl ClientError {
             ClientError::Refused(_) => Some(self),
             ClientError::Later(why) => why.refusal(),
             _ => None,
+        }
+    }
+
+    /// Whether the server couldn't read the call because of a field that it doesn't know.
+    fn is_a_field_too_much(&self) -> bool {
+        match self {
+            ClientError::Refused(body) => {
+                let why = body.detail["why"].as_str();
+                why.is_some_and(|why| why.contains("unknown field"))
+            }
+            ClientError::Later(why) => why.is_a_field_too_much(),
+            _ => false,
         }
     }
 
@@ -159,6 +171,10 @@ pub(crate) struct Client {
     pub(crate) run_key: Option<String>,
     /// Never repeat a request in the database that replaced this one.
     pub(crate) folder: Option<FolderId>,
+    /// With which model the run works that the next call speaks of, if it is said.
+    pub(crate) with: Option<RunsWith>,
+    /// The server is older than `with` and refuses a call that has it.
+    pub(crate) knows_no_with: bool,
     open: Option<Open>,
 }
 
@@ -244,6 +260,8 @@ impl Client {
             inherited: false,
             run_key: None,
             folder: None,
+            with: None,
+            knows_no_with: false,
             open: None,
         }
     }
@@ -363,7 +381,10 @@ impl Client {
         let starting = matches!(op, Op::RunsOn | Op::SignOn { wrapped: true, .. });
         let mut can_retry = starting;
         let mut lost = false;
-        let call = written(place, op, is_read && !self.may_discard)?;
+        let is_read = is_read && !self.may_discard;
+        let with = self.with.take().filter(|_| !self.knows_no_with);
+        let mut without = with.is_some().then(|| op.clone());
+        let mut call = written(place, op, is_read, with)?;
         loop {
             let mut rejected = false;
             let mut result = self.again(wait, |agent, open, patience| {
@@ -387,6 +408,14 @@ impl Client {
                 result = result.map_err(ClientError::after_a_loss);
             }
             lost = result.as_ref().is_err_and(ClientError::is_unsure);
+            // Nothing was done then, and what matters is the call itself.
+            if result.as_ref().is_err_and(ClientError::is_a_field_too_much)
+                && let Some(op) = without.take()
+            {
+                self.knows_no_with = true;
+                call = written(place, op, is_read, None)?;
+                continue;
+            }
             let after = |error: ClientError| if lost { error.after_a_loss() } else { error };
             if !rejected || (!can_retry && self.crew.is_none()) {
                 // Even a reply from the old server can arrive after a restore.
@@ -477,7 +506,7 @@ impl Client {
         let op = Op::Told {
             notice: notice.clone(),
         };
-        let (Some(open), Ok(call)) = (&self.open, written(place, op, false)) else {
+        let (Some(open), Ok(call)) = (&self.open, written(place, op, false, None)) else {
             return;
         };
         let _ = self
@@ -780,11 +809,17 @@ fn shortened(patience: Duration, until: Option<Instant>) -> Duration {
 }
 
 /// A new request as it goes out, however often that is.
-fn written(place: &Place, op: Op, is_read: bool) -> Result<Vec<u8>, ClientError> {
+fn written(
+    place: &Place,
+    op: Op,
+    is_read: bool,
+    with: Option<RunsWith>,
+) -> Result<Vec<u8>, ClientError> {
     let call = Call {
         request_id: Uuid::new_v4(),
         place: place.clone(),
         is_read,
+        with,
         op,
     };
     serde_json::to_vec(&call).map_err(|error| {

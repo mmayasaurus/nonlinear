@@ -415,7 +415,9 @@ impl Store {
         self.read(|conn| {
             let mut stmt = conn.prepare_cached(
                 "SELECT a.id,a.name FROM imported_ids m JOIN attachments a ON a.issue_id=m.ours
-                 WHERE m.source=?1 AND m.kind='issue' AND m.theirs=?2 AND a.trashed_at IS NULL",
+                 JOIN issues i ON i.id=a.issue_id JOIN teams t ON t.id=i.team_id
+                 WHERE m.source=?1 AND m.kind='issue' AND m.theirs=?2 AND a.trashed_at IS NULL
+                   AND i.trashed_at IS NULL AND t.trashed_at IS NULL AND a.emptied_at IS NULL",
             )?;
             Ok(stmt
                 .query_map((source, issue), |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -511,6 +513,7 @@ impl Copying<'_> {
         save: impl FnOnce() -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
         let warnings = self.stays.borrow().len();
+        let notes = self.notes.borrow().len();
         let result = self.tx.try_record(save);
         // After a full rollback even a constraint failure ends the batch.
         if self.tx.conn.is_autocommit() {
@@ -522,6 +525,7 @@ impl Copying<'_> {
             Err(CoreError::Invalid(why)) => {
                 let mut lines = self.stays.borrow_mut();
                 lines.truncate(warnings);
+                self.notes.borrow_mut().truncate(notes);
                 lines.push((
                     Omitted,
                     format!("The {kind} was left out. {}", at_record(kind, id, &why)),
@@ -1121,7 +1125,14 @@ impl Copying<'_> {
             .as_ref()
             .map(|t| self.known("team", t).map(|v| v.0))
             .transpose()?;
-        Ok(self
+        let warnings = self.stays.borrow().len();
+        let group_note = || {
+            let id = crate::given_back(&search::one_line(&l.theirs));
+            format!(
+                "Label {id:?} has a different group or limit here. Check which labels can go together."
+            )
+        };
+        let saved = self
             .save("label", &l.theirs, team, l, |old| {
                 let (group, name) = crate::label_names::clean_label(l.group.as_deref(), &l.name)?;
                 let color = imported_color(l.color.as_deref())?;
@@ -1146,10 +1157,7 @@ impl Copying<'_> {
                         } else {
                             pick_one = false;
                         }
-                        let id = crate::given_back(&search::one_line(&l.theirs));
-                        self.warn(Omitted, format!(
-                            "Label {id:?} was kept without limiting its group to one label. Something here already has more than one label of that group."
-                        ));
+                        self.warn(Omitted, group_note());
                     }
                 }
                 let chosen = self.free_label_name(team, final_group.as_deref(), name, old)?;
@@ -1166,8 +1174,33 @@ impl Copying<'_> {
                     params![old, team, final_group, pick_one, chosen, color],
                     |r| r.get(0),
                 )?)
-            })?
-            .is_some())
+            })?.is_some();
+        // The hash describes the request, even when the group had to stay as it was.
+        if !saved
+            && self.stays.borrow().len() == warnings
+            && let Some(group) = &l.group
+            && self
+                .tx
+                .conn
+                .prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM imported_ids m JOIN labels l ON l.id=m.ours
+                 WHERE m.source=?1 AND m.kind='label' AND m.theirs=?2 AND m.team_id IS ?3
+                   AND l.emptied_at IS NULL AND (l.grp IS NOT ?4 OR l.pick_one != ?5))",
+                )?
+                .query_row(
+                    (self.source, &l.theirs, team, group.trim(), l.pick_one),
+                    |r| r.get::<_, bool>(0),
+                )?
+        {
+            self.notes.borrow_mut().push(ImportNote {
+                kind: "label".into(),
+                theirs: l.theirs.clone(),
+                why: group_note(),
+                left_out: false,
+                effect: Omitted,
+            });
+        }
+        Ok(saved)
     }
 
     fn free_label_name(

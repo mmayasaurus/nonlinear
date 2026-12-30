@@ -3507,6 +3507,17 @@ fn a_removed_label_warns_once_while_a_project_waits_for_put_back() {
     assert_eq!(r.warnings.len(), 2, "{r:?}");
     quiet_copy(&b, &d);
     common::bin::put_back(&b, TrashKind::Project, p);
+    // Refuse the project after the copy has already noted the removed label.
+    common::seed(
+        &b,
+        "test",
+        "CREATE TEMP TRIGGER refuse_project BEFORE UPDATE OF project_id ON issues
+         BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+    );
+    let failed = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!(failed.notes.len(), 1, "{failed:?}");
+    assert!(failed.notes[0].left_out);
+    common::seed(&b, "test", "DROP TRIGGER refuse_project");
     let r = s.import(&owner_ctx(), d.clone()).unwrap();
     assert!(r.warnings.is_empty(), "{r:?}");
     assert_eq!(s.view_issue(ID).unwrap().project, Some(p));
@@ -5912,7 +5923,15 @@ fn colliding_imported_labels_disambiguate_and_pick_one_keeps_existing_pairs() {
     assert_eq!(s2.view_issue(ID).unwrap().labels.len(), 2);
 
     d2.labels[0].pick_one = true;
-    let r2 = s2.import(&owner_ctx(), d2).unwrap();
+    let r2 = s2.import(&owner_ctx(), d2.clone()).unwrap();
+    let again = s2.import(&owner_ctx(), d2).unwrap();
+    assert!(
+        again
+            .notes
+            .iter()
+            .any(|n| n.effect == ImportEffect::Omitted),
+        "{again:?}"
+    );
     assert!(
         !r2.warnings.is_empty(),
         "expected warning when pick_one conflicts with existing wearers: {r2:?}"

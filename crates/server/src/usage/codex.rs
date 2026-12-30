@@ -3,7 +3,9 @@
 //! Where the knowledge of the form comes from, on 2026-12-27. No real file was looked at:
 //! - What a line has in it: the source of Codex (github.com/openai/codex, Apache-2.0,
 //!   `codex-rs/protocol` and `codex-rs/rollout`). `session_meta` begins a file, `turn_context`
-//!   names the model. A `token_usage_record` is one answer with its own name. A `token_count`
+//!   names the model and how hard it thinks (`effort`). `thread_settings_applied` says with which
+//!   tier the thread asks from then on (`service_tier`); nothing that stands beside the tokens
+//!   does, and whether it was given isn't said (2026-12-30). A `token_usage_record` is one answer with its own name. A `token_count`
 //!   has the sum of the whole session and what the last request took; older versions write
 //!   only that. What the program's own reviewer took is a `raw_response_completed` with a
 //!   `guardian`, and is in none of these sums. What was kept from before, and what is kept for
@@ -24,7 +26,9 @@
 //! the total. If not, the line is said to be odd.
 
 use jiff::Timestamp;
-use nonlinear_core::{Answer, MOST_IN_ONE, Used, is_a_runs_name};
+use nonlinear_core::{
+    Answer, MOST_IN_ONE, Priced, Thinks, Used, is_a_runs_name, plain_word, rate_of,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -49,6 +53,9 @@ pub(super) struct Codex {
     /// The session that this belongs to: that thread, or the one that it works for.
     run: String,
     model: Option<String>,
+    /// The tier that it asks for, as a word that can be kept. Nothing if it isn't said.
+    #[serde(default)]
+    tier: Option<String>,
     /// The lines here were copied from another session, and count there.
     is_copied: bool,
     /// Whoever wrote these copied lines left out what shows where the copy ends.
@@ -162,6 +169,9 @@ struct Meta {
 struct Turn {
     model: Option<String>,
     turn_id: Option<String>,
+    /// If it is no word one day, the turn still counts.
+    #[serde(default)]
+    effort: Value,
 }
 
 /// One answer.
@@ -196,6 +206,9 @@ struct Event {
     thread_id: Option<String>,
     /// Not there if it only says how full the plan is.
     info: Option<Info>,
+    /// Only with `thread_settings_applied`.
+    #[serde(default)]
+    thread_settings: Value,
 }
 
 #[derive(Deserialize)]
@@ -286,7 +299,18 @@ impl Codex {
                 _ => self.is_unclear = true,
             }
         }
-        Said::nothing()
+        // What a helper thinks says nothing about the session that it works for.
+        let is_own = self.thread.as_ref() == Some(&self.run) && !self.is_copied && !self.is_unclear;
+        let at = line.timestamp.and_then(|at| at.parse::<Timestamp>().ok());
+        let thinks = at.zip(turn.effort.as_str()).filter(|_| is_own);
+        Said {
+            thinks: thinks.map(|(at, effort)| Thinks {
+                run: self.run.clone(),
+                at: at.as_millisecond(),
+                effort: effort.to_owned(),
+            }),
+            ..Said::default()
+        }
     }
 
     /// An answer with its own name, by which it counts once, in whatever file it stands. A
@@ -315,7 +339,9 @@ impl Codex {
             push(&mut self.named, named, NAMED);
         }
         let model = model(answer.model).or_else(|| self.model.clone());
-        said(&names, run, at, model, used)
+        let is_own = self.thread.as_ref() == Some(&answer.thread_id);
+        let tier = self.tier.as_deref().filter(|_| is_own);
+        said(&names, run, at, model, tier, used)
     }
 
     /// Whether a sum is about an answer that was counted by its name: `all` is the sum, `last`
@@ -390,6 +416,7 @@ impl Codex {
             self.run.clone(),
             at,
             model(Some(name)),
+            None,
             used,
         )
     }
@@ -399,8 +426,16 @@ impl Codex {
             kind,
             thread_id,
             info,
+            thread_settings,
         } = line.payload;
         self.is_past(line.ordinal, thread_id.as_deref());
+        let is_ours = !self.is_copied && (thread_id.is_none() || thread_id == self.thread);
+        if is_ours && kind.as_deref() == Some("thread_settings_applied") {
+            self.tier = match &thread_settings["service_tier"] {
+                Value::Null => None,
+                tier => Some(plain_word(tier.as_str().unwrap_or("?")).to_owned()),
+            };
+        }
         let (Some("token_count"), Some(info)) = (kind.as_deref(), info) else {
             return Said::nothing();
         };
@@ -460,7 +495,8 @@ impl Codex {
         if let Some(full) = &full {
             names.push(full);
         }
-        said(&names, self.run.clone(), at, self.model.clone(), last)
+        let tier = self.tier.as_deref();
+        said(&names, self.run.clone(), at, self.model.clone(), tier, last)
     }
 
     fn remember(&mut self, sum: Sum) {
@@ -483,22 +519,38 @@ fn session(session: Option<String>, thread: &str) -> String {
     session.unwrap_or_else(|| thread.to_owned())
 }
 
-fn said(names: &[&str], run: String, at: Timestamp, model: Option<String>, used: Sum) -> Said {
+fn said(
+    names: &[&str],
+    run: String,
+    at: Timestamp,
+    model: Option<String>,
+    tier: Option<&str>,
+    used: Sum,
+) -> Said {
     if used.iter().any(|one| *one > MOST_IN_ONE) {
         return Said::odd();
     }
     let [read, kept, keeps, written] = used;
+    let used = Used {
+        input: read - kept - keeps,
+        output: written,
+        cache_read: kept,
+        cache_write: keeps,
+        cache_write_long: 0,
+    };
     Said::answer(Answer {
         id: number(names),
         run,
         at: at.as_millisecond(),
         model,
-        used: Used {
-            input: read - kept - keeps,
-            output: written,
-            cache_read: kept,
-            cache_write: keeps,
-        },
+        rate: rate_of(
+            Priced {
+                tier,
+                ..Priced::default()
+            },
+            &used,
+        ),
+        used,
     })
 }
 

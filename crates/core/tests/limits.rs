@@ -8,7 +8,7 @@ use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use nonlinear_core::testing::Bench;
 use nonlinear_core::{
-    AiProgram, Allowance, AllowanceLeft, Clock, CoreError, Limit, Reading, runs_out,
+    AiProgram, Allowance, AllowanceLeft, Clock, CoreError, Limit, NotKnownWhy, Reading, runs_out,
 };
 
 const HOUR: i64 = 60 * MINUTE;
@@ -311,8 +311,47 @@ fn after_eight_days_the_last_reading_of_each_day_stays() {
     let start = start.to_zoned_datetime(zone.clone()).unwrap();
     let start = start.timestamp().as_millisecond();
     b.clock.advance(start - b.clock.now());
+    // At seven in the evening of the second day this one begins anew, and is empty by ten.
+    let anew = start + 21 * HOUR;
+    // Three that began anew by the reading at ten in the evening, of which the last full one is
+    // that at four in the afternoon: its clock was a moment behind ours, or ahead of it, or nobody
+    // could read what came after it. The fourth never says when it does.
+    let four = start + 18 * HOUR;
+    let odd = |name: &str, now: i64| {
+        let mut one = limit(name, 95.0);
+        one.starts_anew = Some(match name {
+            "Behind" => four - 15_000,
+            "Ahead" => start + 30 * HOUR,
+            _ => start + 19 * HOUR,
+        });
+        if now > four {
+            one = limit(name, 1.0);
+            one.starts_anew = Some(four + 7 * DAY);
+        }
+        if name == "Without a time" {
+            one.starts_anew = None;
+        }
+        if ["Unreadable", "Without a time"].contains(&name) && now == four + 6 * HOUR {
+            one.left = AllowanceLeft::NotKnown(NotKnownWhy::NoAnswer("Nothing".into()));
+            one.starts_anew = None;
+        }
+        one
+    };
     for _ in 0..40 {
-        let limits = [limit("This week", 5.0), limit("5 hours", 4.0)];
+        let mut ends = limit("Until seven", 95.0);
+        ends.starts_anew = Some(anew);
+        if b.clock.now() > anew {
+            ends = limit("Until seven", 0.0);
+            ends.starts_anew = Some(anew + 7 * DAY);
+        }
+        // Nobody uses this one, and it always begins anew seven hours from now.
+        let mut unused = limit("Unused", 0.0);
+        unused.starts_anew = Some(b.clock.now() + 7 * HOUR);
+        let mut limits = vec![limit("This week", 5.0), limit("5 hours", 4.0), ends, unused];
+        limits.extend(
+            ["Behind", "Ahead", "Unreadable", "Without a time"]
+                .map(|name| odd(name, b.clock.now())),
+        );
         (b.store)
             .save_allowances_in(&zone, AiProgram::Claude, None, &limits)
             .unwrap();
@@ -336,6 +375,15 @@ fn after_eight_days_the_last_reading_of_each_day_stays() {
     let old: Vec<i64> = old.map(|at| (at - start) / HOUR).collect();
     assert_eq!(old, [0, 24], "the last one of each day");
     assert_eq!(of("5 hours"), kept);
+    // How full it was in the end stood only in the one at four.
+    let old = of("Until seven").into_iter().map(|at| (at - start) / HOUR);
+    let old: Vec<i64> = old.take(3).collect();
+    assert_eq!(old, [0, 18, 24], "and the last one before it began anew");
+    for name in ["Behind", "Ahead", "Unreadable", "Without a time"] {
+        let kept = of(name);
+        assert!(kept.contains(&four), "{name}: {kept:?}");
+    }
+    assert_eq!(of("Unused"), of("This week"), "no window ended in between");
 }
 
 #[test]

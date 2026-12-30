@@ -1,6 +1,5 @@
--- Nothing has been released yet, so this file is still changed in place. A test database made by an older version
--- won't work, and Nonlinear refuses it: start a new one. From the first release on, this file never changes: add a new
--- numbered file instead. crates/core/src/shape.rs says how that is held.
+-- This file was released. Never change it, not even a comment: add a new numbered file instead. A test holds that,
+-- see `FROZEN` in crates/core/src/shape.rs.
 --
 -- AUTOINCREMENT is on the tables whose numbers stand in other places too, such as the history. Without it SQLite gives
 -- the number of the newest row out again once that row is gone. It keeps the highest ones in sqlite_sequence.
@@ -66,6 +65,7 @@ CREATE INDEX inside_areas ON issues(team_id, created_at) WHERE area IS NOT NULL 
 CREATE INDEX issues_by_parent ON issues(parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX issues_by_column ON issues(status_id, board_order);  -- where the top of a column is
 CREATE INDEX issues_by_finish ON issues(finished_at);         -- the open ones, and those finished last
+CREATE INDEX issues_by_filer ON issues(created_by);            -- whose rows say another name after a rename
 CREATE TABLE issue_owners(issue_id INTEGER NOT NULL REFERENCES issues, crew_id INTEGER REFERENCES crew,
   UNIQUE(issue_id, crew_id)) STRICT;                          -- crew_id NULL means the owner
 CREATE UNIQUE INDEX one_owner_row ON issue_owners(issue_id) WHERE crew_id IS NULL;  -- UNIQUE lets NULLs repeat
@@ -180,6 +180,7 @@ CREATE INDEX asks_by_issue ON asks(issue_id);                 -- also looked up 
 CREATE INDEX asks_open ON asks(closed_at) WHERE closed_at IS NULL;  -- what lists the open ones
 CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every reply looks up
 CREATE INDEX asks_closed ON asks(closed_at) WHERE closed_at IS NOT NULL;  -- what was answered lately
+CREATE INDEX asks_by_decision ON asks(decision_id) WHERE decision_id IS NOT NULL;  -- the question behind a decision
 -- Later shifts of the same agent that asked an already-open question, so each hears its answer.
 CREATE TABLE ask_shifts(ask_id INTEGER NOT NULL REFERENCES asks,
   session_id TEXT NOT NULL REFERENCES sessions, told_at INTEGER,
@@ -195,7 +196,8 @@ CREATE TABLE brain(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER REFEREN
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
   at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT,
   last_used_at INTEGER, last_used_by TEXT,                    -- when a brief last held it, and whose brief that was
-  trashed_at INTEGER, emptied_at INTEGER) STRICT;
+  trashed_at INTEGER, emptied_at INTEGER,
+  checked_at INTEGER) STRICT;                                 -- when checked_by said that it still holds
 CREATE TABLE attachments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, name TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER, emptied_at INTEGER) STRICT;  -- outside: somebody outside added it
 CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they were saved in, whatever the clock said
@@ -209,11 +211,6 @@ CREATE TABLE file_states(id INTEGER PRIMARY KEY AUTOINCREMENT, folder TEXT NOT N
   at INTEGER NOT NULL, why TEXT NOT NULL CHECK(why IN ('first','before','after','now')), chat INTEGER, said INTEGER,
   list_sha TEXT NOT NULL, list BLOB NOT NULL, whole INTEGER NOT NULL CHECK(whole IN (0,1)), gone_at INTEGER,
   UNIQUE(folder, number)) STRICT;
--- For what the screens read. These lines stand apart from the tables that they are about, because several branches
--- change those at the same time. Fold them into the tables before the first release.
-CREATE INDEX issues_by_filer ON issues(created_by);            -- whose rows say another name after a rename
-ALTER TABLE brain ADD COLUMN checked_at INTEGER;               -- when checked_by said that it still holds
-CREATE INDEX asks_by_decision ON asks(decision_id) WHERE decision_id IS NOT NULL;  -- the question behind a decision
 CREATE TABLE sent_files(sha TEXT PRIMARY KEY,                  -- sent, and not attached yet
   at INTEGER NOT NULL, written INTEGER NOT NULL) STRICT;       -- written: when the file was, in nanoseconds
 -- No number is above 2 to the power of 53, because the page can't tell two such numbers apart. SQLite would give the one
@@ -401,6 +398,13 @@ CREATE TRIGGER runs_of_known AFTER UPDATE OF external_id, program_run ON session
   INSERT OR IGNORE INTO session_runs(run, session_id) SELECT NEW.external_id, NEW.id WHERE NEW.external_id IS NOT NULL;
   INSERT OR IGNORE INTO session_runs(run, session_id) SELECT NEW.program_run, NEW.id WHERE NEW.program_run IS NOT NULL;
 END;
+-- With which model a run worked and how hard it thought, for whoever counts later which did what. A row only when one of
+-- them has changed. run: the program's own name for it, or the one that non run gave it. said_by: hook, if the program
+-- said it while it ran, start, if somebody asked for it in the command that non run started (that can be a short name such
+-- as opus), or file, if it was read in the program's own session file afterwards. What wasn't said is empty.
+CREATE TABLE run_models(id INTEGER PRIMARY KEY, run TEXT NOT NULL, at INTEGER NOT NULL, model TEXT, effort TEXT,
+  said_by TEXT NOT NULL, CHECK(model IS NOT NULL OR effort IS NOT NULL)) STRICT;
+CREATE INDEX models_of_run ON run_models(run, id);
 -- The folders in which an AI program keeps its session files. account: as in limit_readings. key: a hash of the path.
 CREATE TABLE token_folders(id INTEGER PRIMARY KEY, program TEXT NOT NULL, account TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
   read_at INTEGER,                                            -- when all of it was read the last time. None: not once yet
@@ -420,12 +424,15 @@ CREATE TABLE token_files(folder_id INTEGER NOT NULL REFERENCES token_folders, fi
 CREATE TABLE token_odd(id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES token_folders) STRICT;
 -- What a run read and wrote on a day, by the owner's calendar. account: as in limit_readings, also once it was removed.
 -- folder_id: where it was read. model: empty if it isn't known. crew_id and issue_id: who it was and what they had claimed
--- then, or 0.
+-- then, or 0. cache_write_long: how much of cache_write is kept for an hour and not for five minutes. rate: what else the
+-- price goes by, as far as the file says it, such as "fast". prices.rs has the words and reads them. Whatever has another
+-- price has a row of its own, because a sum can't be taken apart again, and the program removes its files after a month.
 CREATE TABLE token_days(id INTEGER PRIMARY KEY, program TEXT NOT NULL, run TEXT NOT NULL, day TEXT NOT NULL,
   account TEXT NOT NULL, folder_id INTEGER NOT NULL REFERENCES token_folders, model TEXT NOT NULL,
-  crew_id INTEGER NOT NULL, issue_id INTEGER NOT NULL,
+  crew_id INTEGER NOT NULL, issue_id INTEGER NOT NULL, rate TEXT NOT NULL,
   input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL,
-  UNIQUE(program, run, day, account, folder_id, model, crew_id, issue_id)) STRICT;
+  cache_write_long INTEGER NOT NULL,
+  UNIQUE(program, run, day, account, folder_id, model, crew_id, issue_id, rate)) STRICT;
 CREATE INDEX token_days_by_day ON token_days(day);
 -- Days with an answer that came so late that nobody can tell whether it was counted before. So their sums aren't known.
 CREATE TABLE token_gaps(day TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
@@ -433,5 +440,5 @@ CREATE TABLE token_gaps(day TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
 -- gave the answer.
 CREATE TABLE token_answers(id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES token_folders, at INTEGER NOT NULL,
   counted_in INTEGER NOT NULL REFERENCES token_days, input INTEGER NOT NULL, output INTEGER NOT NULL,
-  cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL) STRICT;
+  cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL, cache_write_long INTEGER NOT NULL) STRICT;
 CREATE INDEX answers_by_folder_and_time ON token_answers(folder_id, at);  -- old names go one folder at a time
