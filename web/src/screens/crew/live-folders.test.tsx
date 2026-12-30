@@ -27,7 +27,7 @@ const folder = (id: number, counts: boolean | null = null, more: Partial<NameFol
 /** The question about it as the server has it, with its own words. */
 const ask = (its: NameFolder): FolderAskView => ({
   id: its.ask, issue: null, crew: null, question: `Is this one of your agents?\n\n> ${its.name}\n> ${its.folder}`, choices: [`${YES}\nIt goes on.`, `${NO}\nNobody does.`],
-  pick: null, reason: null, meanwhile: null, asked_at: its.asked_at, answer: null, answered_at: null, reported_by: null, reopened_at: null, folder: its,
+  pick: null, reason: null, meanwhile: null, asked_at: its.asked_at, answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false, folder: its,
 })
 const another: AskView = { ...ask(folder(9)), id: 5, issue: 'TST-5', crew: 'agent-b', question: 'Thin or medium?', folder: null }
 
