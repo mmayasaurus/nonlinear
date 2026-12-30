@@ -123,8 +123,8 @@ fn joining(
             wrong.extend(places::inspect(pages, &joined.places, &sources));
             wrong.extend(law::wrong(pages, &joined.places, &sources));
         }
-        let doubled = places::doubled(pages);
-        if wrong.is_empty() && doubled.is_empty() {
+        let mut together = places::doubled(pages);
+        if wrong.is_empty() && together.is_empty() {
             return joined;
         }
         let sections = &mut work.sections;
@@ -135,6 +135,7 @@ fn joining(
         };
         for w in wrong {
             match w {
+                Wrong::Together(parts) => together.push(parts),
                 Wrong::OfBase(at) => ask(0, at),
                 Wrong::OfFirst(at) => ask(1, at),
                 Wrong::OfSecond(at) => ask(2, at),
@@ -149,8 +150,8 @@ fn joining(
                 }
             }
         }
-        if !doubled.is_empty() {
-            changed |= sections.link_copies(doubled);
+        if !together.is_empty() {
+            changed |= sections.link_copies(together);
         }
         if !changed {
             break;

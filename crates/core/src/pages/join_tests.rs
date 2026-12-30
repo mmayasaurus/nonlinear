@@ -943,6 +943,61 @@ fn check_order(base: &str, first: &str, second: &str, draft: Joined, order: &[us
 
 #[test]
 fn the_last_check_catches_a_lost_move_and_a_reversed_pair() {
+    // Choosing the second answer above and the first below would lose
+    // the invoice, even though both writers kept it.
+    for (base, edited) in [
+        (
+            "## A\n\nsend the invoice\n\n## B\n",
+            "## A\n\ncheck the post\n\n## B\n\ninvoice later\n",
+        ),
+        (
+            "## A\n- send the invoice\n## B\n- send the receipt\n- pay invoice\n",
+            "## A\n- collect stamps\n## B\n- send the invoice later\n- send the receipt\n- pay invoice\n",
+        ),
+    ] {
+        let (old, changed) = (Side::of(base), Side::of(edited));
+        let draft = Joined {
+            text: base.into(),
+            places: vec![
+                Place {
+                    piece: Some(old.parts[1].piece),
+                    parts: [vec![1], vec![1]],
+                    was: Some(old.parts[1].words.into()),
+                    first: Some(old.parts[1].words.into()),
+                    second: Some(changed.parts[1].words.into()),
+                },
+                Place {
+                    piece: None,
+                    parts: [vec![], vec![3]],
+                    was: None,
+                    first: None,
+                    second: Some(changed.parts[3].words.into()),
+                },
+            ],
+            second: vec![],
+        };
+        assert!(
+            !super::check::look([&old, &old, &changed], &draft, &old).is_empty(),
+            "{draft:?}"
+        );
+    }
+
+    // The two versions of a line must be in the same question. Otherwise
+    // taking one answer here and the other there can lose both versions.
+    let base = "# h0h\n- [ ] same words\n## h1h\n- [ ] same words\n- [ ] write the w1w\n# h2h\n- [ ] check w2w today\n## h3h\n- [x] check the w0w\n";
+    let a = "## h1h\n- [x] same words\n# h0h\n- [ ] same words\n- [ ] write the w1w\n# h2h\n- [ ] today w2w\n## h3h\n- [x] check the w3w\n- [x] check the w0w\n";
+    let b = "# h0h\n- [ ] same words\n## h1h\n- [ ] same words\n- [x] check the w4w\n# h2h\n- [x] check w2w today\n## h3h\n- [ ] later w1w\n";
+    for (first, second) in [(a, b), (b, a)] {
+        let joined = join(base, first, second);
+        assert!(
+            joined.places.iter().any(|p| [&p.first, &p.second]
+                .iter()
+                .all(|s| s.as_ref().is_some_and(|s| s.contains("w1w")))),
+            "{joined:?}"
+        );
+        assert!(joined.text.contains("- [x] today w2w"), "{joined:?}");
+    }
+
     let base = "## A\n\nfirst\n\nsecond\n\nthird\n\n## B\n\nlast\n";
     let a = base.replace("last", "changed");
     let b = base
@@ -3204,6 +3259,12 @@ fn heading_of_a_point_beside_one_moved_to_a_new_section() {
     let added = "# h0h\n- [ ] check w5w today\n## h1h\n- [ ] w2w\n# h2h\n- [ ] w1w\n## h3h\n- [x] write the w3w\n";
     under_or_asked(base, moved, added, "# h0h", "- [ ] check w5w today");
     under_or_asked(base, added, moved, "# h2h", "- write the w0w");
+
+    let base = "# h0h\n- [ ] same words\n- [x] w1w box\n## h1h\n- [ ] same words\n- [x] w0w\n# h2h\n- [ ] box w2w\n- [x] box w3w\n- w4w box\n";
+    let moved = "# h0h\n- [ ] same words\n- [ ] w1w box\n# h2h\n- [x] w0w\n- box w2w\n- box w3w\n## h1h\n- [x] same words\n";
+    let added = "# h0h\n- [ ] same words\n- [x] w1w box later\n- [ ] w5w\n## h1h\n- [ ] same words\n- [x] check the w6w\n# h2h\n- [ ] box w2w\n- [x] w4w box\n- [ ] check the w7w\n";
+    under_or_asked(base, added, moved, "# h2h", "- [x] w0w");
+    under_or_asked(base, moved, added, "## h1h", "- [x] check the w6w");
 }
 
 #[test]
@@ -4156,6 +4217,11 @@ fn two_orders_leave_one_question_with_both_versions_whole() {
         repeated,
         destinations,
         paragraph,
+        [
+            "# List\n  - w1w 請求 agent after until\n- [x] owner claim owner the w2w agent ends\n- what نص w3w has 一\n",
+            "# List\n  - w1w 請求 agent after until\n- [x] owner claim owner the w2w agent ends\n- what نص w3w w4w has 一\n- [ ] the says minutes what page w6w so\n",
+            "# List\n  - w1w 請求 agent after until\n- [x] owner claim owner the w2w agent ends\n- [ ] w8w what everybody page 一 so until claim it has نص\n- what نص w3w w7w has 一\n",
+        ].map(str::to_owned),
         [
             "# h0h\n- box w0w\n## h3h\n- write the w1w\n",
             "# h0h\n- box w0w\n- today write the w1w today\n## h3h\n",

@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use super::compare::{Part, Side, label, same_box, says, says_enough, tick};
 use super::join::{Joined, LONG};
 use super::pieces::PieceKind;
-use super::words::words_of;
+use super::words::{number_of, runs_of, words_of};
 
 /// Where something is wrong: a part of the joined text, or one of a side that isn't in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +19,7 @@ pub(super) enum Wrong {
     OfBase(usize),
     OfFirst(usize),
     OfSecond(usize),
+    Together([usize; 3]),
 }
 
 impl Wrong {
@@ -33,6 +34,11 @@ type Key<'t> = (Cow<'t, str>, Option<bool>);
 
 fn key<'t>(part: &Part<'t>) -> Key<'t> {
     (says(part), tick(part.kind))
+}
+
+// A phrase can belong to one line even when each word occurs elsewhere.
+fn clues(text: &str) -> impl Iterator<Item = u64> {
+    words_of(text).map(number_of).chain(runs_of(text))
 }
 
 /// The base, the first, the second and the joined text.
@@ -61,7 +67,7 @@ pub(super) fn look<'t>(sides: [&Side<'t>; 3], joined: &Joined, now: &Side<'t>) -
     let named = Named::of(&four, joined);
     let known = four.known_by_place(&still, &named);
     let mut wrong = four.miscounted(&still, &named, &known);
-    wrong.extend(four.doubled_points(joined, &named));
+    wrong.extend(four.lost_or_doubled(joined, &named));
     wrong.extend(four.out_of_order(&still));
     wrong.extend(four.out_of_place(&still, &named));
     wrong
@@ -190,13 +196,15 @@ impl<'s, 't> Four<'s, 't> {
     }
 
     /// Where each word occurs. Several uses in one point count once.
-    fn points(&self) -> HashMap<&str, [Option<usize>; TEXTS]> {
+    fn points(&self) -> HashMap<u64, [Option<usize>; TEXTS]> {
         let mut points = HashMap::new();
         for ((words, _), &key) in &self.numbers {
-            if !matches!(self.part(key).kind, PieceKind::Item { .. }) {
-                continue;
-            }
-            words_of(label(words)).for_each(|word| {
+            let text = match self.part(key).kind {
+                PieceKind::Item { .. } => label(words),
+                PieceKind::Text => words.as_ref(),
+                _ => continue,
+            };
+            clues(text).for_each(|word| {
                 let at = points.entry(word).or_insert([None; TEXTS]);
                 for (text, positions) in self.places[key].iter().enumerate() {
                     for &pos in positions {
@@ -210,15 +218,18 @@ impl<'s, 't> Four<'s, 't> {
         points
     }
 
-    /// A word alone can't say which point got a tick. But if it belongs
-    /// to just one point in each text, two copies are a reason to ask.
-    fn doubled_points(&self, joined: &Joined, named: &Named) -> Vec<Wrong> {
+    /// A word that belongs to one line on each page must survive either
+    /// answer. Two separate questions can lose it just as easily as a bad join.
+    fn lost_or_doubled(&self, joined: &Joined, named: &Named) -> Vec<Wrong> {
         let boxes = self.samples.iter().any(|p| tick(p.kind).is_some());
-        if !boxes && joined.places.is_empty() {
-            return Vec::new();
-        }
+        let mut asked = [FIRST, SECOND].map(|i| vec![None; self.parts[i].len()]);
         let mut settled = HashMap::<_, Vec<_>>::new();
-        for place in &joined.places {
+        for (n, place) in joined.places.iter().enumerate() {
+            for (page, parts) in asked.iter_mut().zip(&place.parts) {
+                for &at in parts {
+                    page[at] = Some(n);
+                }
+            }
             if let Some(was) = place.was.as_deref()
                 && place.first.is_some()
                 && place.second.is_some()
@@ -226,23 +237,68 @@ impl<'s, 't> Four<'s, 't> {
                 settled.entry(was).or_default().push(&place.parts);
             }
         }
+        let homes = [BASE, FIRST, SECOND].map(|i| {
+            let mut heading = None;
+            self.parts[i]
+                .iter()
+                .map(|&key| {
+                    if matches!(self.part(key).kind, PieceKind::Heading(_)) {
+                        heading = Some(key);
+                    }
+                    heading
+                })
+                .collect::<Vec<_>>()
+        });
         let mut doubts = HashMap::<_, Vec<_>>::new();
-        for (word, positions) in self.points() {
-            let [Some(was), Some(first), Some(second), now] = positions else {
+        let mut certain = HashMap::new();
+        for (word, [was, a, b, now]) in self.points() {
+            let Some(was) = was.filter(|&n| n != usize::MAX) else {
                 continue;
             };
-            if [was, first, second].contains(&usize::MAX) {
-                continue;
-            }
-            let old = self.sides[BASE].parts[was].words;
-            // Choosing either answer must leave the point there once.
-            // It can be in the question on one page and outside it on the other.
-            let split = settled.contains_key(old)
-                && named.first[self.parts[FIRST][first]]
-                    != named.second[self.parts[SECOND][second]];
-            if split || now == Some(usize::MAX) && (boxes || named.removed.contains(old)) {
-                doubts.entry(was).or_default().push((word, second));
-            }
+            let old = &self.sides[BASE].parts[was];
+            let kept = |i: usize, n: usize| {
+                self.parts[i][n] == self.parts[BASE][was]
+                    || says(old) == says(&self.sides[i].parts[n])
+            };
+            let wrong = match (a, b) {
+                (Some(a), Some(b)) if a != usize::MAX && b != usize::MAX => {
+                    let split = asked[0][a] != asked[1][b];
+                    let missing = (now.is_none() || split) && (kept(FIRST, a) || kept(SECOND, b));
+                    let doubled =
+                        now == Some(usize::MAX) && (boxes || named.removed.contains(old.words));
+                    if !missing && !doubled && !(split && settled.contains_key(old.words)) {
+                        continue;
+                    }
+                    let places = [was, a, b];
+                    // A third, similar point can't explain away two edits of this one.
+                    if doubled || split {
+                        certain.entry(places).or_insert_with(|| {
+                            same_box(old, &self.sides[FIRST].parts[a])
+                                && same_box(old, &self.sides[SECOND].parts[b])
+                        });
+                    }
+                    Wrong::Together(places)
+                }
+                // A deletion in place is fine. A move to another existing
+                // list must be shown to the writer who made it.
+                (Some(at), None) | (None, Some(at)) if at != usize::MAX && now.is_none() => {
+                    let writer = if a.is_some() { FIRST } else { SECOND };
+                    let from = homes[BASE][was];
+                    let to = homes[writer][at];
+                    if !matches!(old.kind, PieceKind::Item { .. })
+                        || !kept(writer, at)
+                        || asked[writer - 1][at].is_some()
+                        || from == to
+                        || from.is_some_and(|key| self.places[key][writer].len() != 1)
+                        || to.is_some_and(|key| self.places[key][BASE].len() != 1)
+                    {
+                        continue;
+                    }
+                    Wrong::at(writer, at)
+                }
+                _ => continue,
+            };
+            doubts.entry(was).or_default().push((word, wrong));
         }
         if doubts.is_empty() {
             return Vec::new();
@@ -254,7 +310,7 @@ impl<'s, 't> Four<'s, 't> {
         parts.sort_unstable();
         let mut account = |was, part: &Part| {
             let text = says(part);
-            let kept: HashSet<_> = words_of(label(&text)).collect();
+            let kept: HashSet<_> = clues(label(&text)).collect();
             if let Some(words) = doubts.get_mut(&was) {
                 words.retain(|(word, _)| kept.contains(word));
             }
@@ -280,7 +336,12 @@ impl<'s, 't> Four<'s, 't> {
         doubts
             .into_values()
             .flatten()
-            .map(|(_, second)| Wrong::OfSecond(second))
+            .map(|(_, wrong)| wrong)
+            .chain(
+                certain
+                    .into_iter()
+                    .filter_map(|(at, both)| both.then_some(Wrong::Together(at))),
+            )
             .collect()
     }
 
