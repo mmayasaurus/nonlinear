@@ -10,7 +10,7 @@ gallery: [prefs?show=Preferences, prefs?show=PreferencesUnasked, prefs?show=Pref
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-This screen sets what agents call you, whether Nonlinear starts when you log in to your Mac, and which events show notices on your Mac. Open it from **Preferences** at the bottom of the sidebar.
+This screen sets what agents call you, whether Nonlinear starts when you log in to your Mac, and which events show notices on your Mac. Open it from **Preferences** at the bottom of the sidebar. Under `screen:/preferences/practice` you can copy teams from Linear and try changes in a separate window.
 
 ## Good to know
 

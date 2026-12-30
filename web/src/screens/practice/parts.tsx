@@ -1,0 +1,98 @@
+import { useRef, useState, type ReactNode } from 'react'
+import { FromOutside } from '../../icons/marks.tsx'
+import { When } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Tick } from '../../parts/tick.tsx'
+import { useBelowToasts } from '../../parts/toast.tsx'
+import type { Choices } from '../../wire/Choices.ts'
+import type { LinearKey } from '../../wire/LinearKey.ts'
+import type { PracticeLook } from '../../wire/PracticeLook.ts'
+import type { PracticeProgress } from '../../wire/PracticeProgress.ts'
+import type { PracticeTeam } from '../../wire/PracticeTeam.ts'
+import { copyLater } from '../copying.ts'
+import { counted, sizeInWords } from '../said/said.ts'
+import { addressOf } from '../shell/screen.ts'
+import './practice.css'
+
+export const general = addressOf('/preferences/:page?')
+export const practice = addressOf('/preferences/:page?', { page: 'practice' })
+export const security = 'https://linear.app/settings/account/security'
+
+export interface Snapshot {
+  saved: LinearKey | null
+  look: PracticeLook | null
+  progress: PracticeProgress | null
+}
+
+export type Action = 'ask_linear_key' | 'forget_linear_key' | 'practice_open' | 'practice_stop'
+  | { practice_start: { teams: string[] } } | { practice_choose: Choices } | { practice_agents: boolean }
+  | { away: boolean }
+
+export interface PracticeProps extends Snapshot {
+  crew: string[]
+  off: string | undefined
+  pending: boolean
+  error?: { message: string; theirs?: string } | undefined
+  report?: string | undefined
+  send: (action: Action, then?: (cancelled: boolean) => void) => void
+  teams: (then: (teams: PracticeTeam[]) => void) => void
+}
+
+export function Problem({ error }: Pick<PracticeProps, 'error'>) {
+  if (!error) return null
+  return (
+    <div className="practice-error" role="alert">
+      <Words>{error.message}</Words>
+      {error.theirs && <>
+        <div className="practice-line">
+          <strong>What Linear answered</strong>
+          <Button size="small" onPress={() => { copyLater('The answer', Promise.resolve(error.theirs ?? '')) }}>Copy</Button>
+        </div>
+        <FromOutside /> <Words>{error.theirs}</Words>
+      </>}
+    </div>
+  )
+}
+
+export function Foot({ children, note }: { children: ReactNode; note?: ReactNode }) {
+  const bar = useRef<HTMLElement>(null)
+  useBelowToasts(bar)
+  return <footer className="practice-foot" ref={bar}><div role="status">{note}</div>{children}</footer>
+}
+
+export function Loss({ look, again, close, act, off, pending, saved, error }: Pick<PracticeProps, 'off' | 'pending' | 'saved' | 'error'> & {
+  look: PracticeLook
+  again: boolean
+  close: () => void
+  act: (forget: boolean) => void
+}) {
+  const [forget, setForget] = useState(false)
+  return (
+    <Dialog isOpen title={again ? 'Fill Practice anew?' : 'Throw Practice away?'} onClose={close}
+      actions={<>
+        <Button autoFocus onPress={close}>Cancel</Button>
+        <Button look="danger" off={off} isPending={pending} onPress={() => { act(forget && saved !== null) }}>
+          {again ? 'Fill Practice anew' : 'Throw it away'}
+        </Button>
+      </>}>
+      <div className="practice-stack">
+        <p>Filled <When at={look.since} form="at" />{look.bytes !== null && <> · {sizeInWords(look.bytes)} on this Mac</>}</p>
+        <div className="practice-box">
+          <strong>What you’ll lose in Practice</strong>
+          <p>{counted(look.issues, 'new issue')} · {counted(look.changes, 'change')} · {counted(look.comments, 'comment')}</p>
+        </div>
+        <p>{again ? 'You can use this copy until the new one is complete. Then the old folder goes to your Mac’s Trash. Agents can only look in the new copy at first.' :
+          'Practice’s folder goes to your Mac’s Trash. You can rescue it until you empty the Trash.'}</p>
+        <p>Your comparison marks and notes go with the copy. Nothing changes in Linear or on your real board.</p>
+        {!again && saved && <>
+          <Tick label="Also forget the Linear key from this Mac’s Keychain" isSelected={forget} onChange={setForget} />
+          <p>At Linear the key stays until you remove it there.</p>
+          <Button look="text" href={security}>Open Linear’s Security &amp; Access</Button>
+        </>}
+        <Problem error={error} />
+      </div>
+    </Dialog>
+  )
+}

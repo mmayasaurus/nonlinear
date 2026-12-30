@@ -118,6 +118,13 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, openGuide }: Al
   const places = reach.map(({ name, address, line }): Reached & { makes: boolean; isSearch: boolean } => ({
     name, address, icon: line.icon ?? icons[line.address] ?? 'point', key: line.key, makes: line.makes === true, isSearch: line.key === 'search',
   }))
+  if (isBuilt('/preferences/:page?', 'practice') && (typeof basics.copy !== 'object' || 'practice' in basics.copy)) {
+    places.push({
+      name: typeof basics.copy === 'object' ? 'Compare 20 in Practice' : 'Practice from Linear',
+      address: addressOf('/preferences/:page?', { page: 'practice' }),
+      icon: 'cloud', key: undefined, makes: false, isSearch: false,
+    })
+  }
   const search = places.find(({ isSearch }) => isSearch)
   const canMake = places.some(({ key }) => key === 'new')
 

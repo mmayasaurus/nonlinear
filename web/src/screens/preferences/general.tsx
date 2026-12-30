@@ -51,6 +51,7 @@ export interface PreferencesProps {
   onAtLogin: (on: boolean) => void
   /** The keys that open the small window: a `QuickShortcut`. */
   quick?: ReactNode
+  practice?: ReactNode
   /** The fixed place for the link, or why it can't be checked. */
   non: NonLink | string
   nonFailure?: string | undefined
@@ -67,7 +68,7 @@ export interface PreferencesProps {
 
 /** Preferences, the first page. */
 export function Preferences({
-  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, non, nonFailure, onLinkNon, isLinking, tells, onTell, mac, onMac, off,
+  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, practice, non, nonFailure, onLinkNon, isLinking, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
   const command = useRef<HTMLDivElement>(null)
   const trouble = typeof non === 'string' ? undefined : non.problem ?? nonFailure
@@ -133,6 +134,7 @@ export function Preferences({
             ))}
           </div>
         </Setting>
+        {practice}
       </PreferencesColumn>
     </div>
   )
