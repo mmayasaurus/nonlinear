@@ -82,6 +82,12 @@ test('an account without an answer says what to do, and never shows a number as 
   await expect(first).toContainText('Claude answered in a way Nonlinear doesn’t know yet')
   await expect(first).toContainText('So there is no number here, instead of a wrong one. In Claude itself, /usage shows it.')
   await expect(first.locator('.limit')).toHaveCount(0)
+
+  // Another window removes the last account while the top button has focus.
+  await open(page, 'UsageEmpty')
+  await button(page, 'Ask again').focus()
+  await goOn(page)
+  await expect(plans(page)).toBeFocused()
 })
 
 test('one model that is used up, an answer that used a model, and a press that comes too early', async ({ page }) => {
@@ -115,7 +121,7 @@ test('what isn’t known says so: a limit over 100, one that began again, a pric
   await open(page, 'UsageLong')
   const [over, again] = [page.locator('.plan').nth(1).locator('.limit').first(), page.locator('.plan').nth(1).locator('.limit').nth(1)]
   await expect(over).toContainText('A limit that nobody knew before')
-  await expect(over).toContainText('104% used')
+  await expect(over).toContainText('Used up')
   await expect(over).toContainText('It didn’t say when it is full again')
   await expect(again).toContainText('Not known')
   await expect(again.locator('rect')).toHaveCount(0)
