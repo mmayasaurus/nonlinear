@@ -22,9 +22,11 @@ import { doingNow } from './words.ts'
 import './work-strip.css'
 
 interface WorkStripProps {
-  /** The crew list brings about 20 issues of each agent. `WindowOp::WorkOf` brings all of them, so
-      ask that for the one whose strip is open. As long as some are missing, the strip says so. */
+  /** The crew list brings only what an agent does now. `WindowOp::WorkOf` brings all of its work, so
+      ask that for the one whose strip is open. */
   member: CrewMember
+  /** All of its work isn't there: it is on its way, or why it couldn't be loaded. */
+  missing?: 'loading' | { problem: string } | undefined
   links: Pick<CrewLinks, 'issue' | 'pull' | 'questions'>
   /** What GitHub says about a pull request. Without it only how far along it is shows. A pull
       request goes with its issue, never with a name at GitHub. */
@@ -47,7 +49,7 @@ export function WorkStrip(props: WorkStripProps) {
   return <Strip key={props.member.crew.id} {...props} />
 }
 
-function Strip({ member, links, saidOf, statusName, isAskedToStop, onClose, place }: WorkStripProps) {
+function Strip({ member, missing, links, saidOf, statusName, isAskedToStop, onClose, place }: WorkStripProps) {
   const { crew, last_heard, work } = member
   const now = doingNow(work, crew.on_shift, isAskedToStop)
   const line = (row: IssueRow, note: ReactNode, some: Partial<LineProps> = {}) => (
@@ -100,6 +102,11 @@ function Strip({ member, links, saidOf, statusName, isAskedToStop, onClose, plac
             <Fragment key={`${row.id} ${what} ${String(at)}`}>{line(row, <Became what={what} at={at} />, { isOver: true })}</Fragment>
           ))}
         </Part>
+        {/* It is there before it says something, or VoiceOver wouldn't read it. */}
+        <div role="status">
+          {missing === 'loading' && <p className="work-rest work-soon">Looking up what else it owns and did…</p>}
+          {typeof missing === 'object' && <p className="work-rest"><Words>{`What else it owns and did couldn’t be loaded. ${missing.problem}`}</Words></p>}
+        </div>
       </Scroller>
     </aside>
   )
