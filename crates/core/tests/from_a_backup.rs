@@ -1407,3 +1407,57 @@ fn putting_back_by_hand_raises_crew_numbers_above_old_keys_and_backups() {
     let s3 = starts(&dir3, &p.clock);
     assert_eq!(add_agent(&s3, "agent-d"), 3, "newer backup in backups/");
 }
+
+/// Who checks an agent's work is a part of the data like any other: a backup has the lines of
+/// its day, and going back to it brings those, whatever was chosen since.
+#[test]
+fn who_checks_an_agents_work_is_as_the_backup_has_it() {
+    let mut p = place();
+    let project = p
+        .store
+        .add_project(&owner_ctx(), new_project("Website"))
+        .unwrap();
+    let line = |project: Option<i64>, kind: Option<&str>, issues: Option<&str>| json!({ "project": project, "type": kind, "issues": issues, "pulls": null });
+    let set = |store: &Store, from: serde_json::Value, to: serde_json::Value| {
+        let change = Change {
+            field: Field::WhoChecks,
+            from,
+            to,
+        };
+        let edit = Edit {
+            what: What::Team("TST".into()),
+            changes: vec![change],
+        };
+        store.edit(&owner_ctx(), &[edit]).unwrap();
+    };
+    let lines = |store: &Store| {
+        let basics = store.basics(nonlinear_core::CopyKind::Test).unwrap();
+        serde_json::to_value(&basics.teams[0].who_checks).unwrap()
+    };
+    let own = |issues| line(None, None, Some(issues));
+    let site = |issues| line(Some(project), None, issues);
+    set(&p.store, own("other_kind"), own("owner"));
+    set(&p.store, site(None), site(Some("nobody")));
+    let then = lines(&p.store);
+    assert_eq!(then, json!([own("owner"), site(Some("nobody"))]));
+    let snapshot = p.store.back_up().unwrap();
+
+    // Another choice, a line less and a line more since.
+    set(&p.store, own("owner"), own("any_other"));
+    set(&p.store, site(Some("nobody")), site(None));
+    let docs = line(None, Some("docs"), Some("owner"));
+    set(&p.store, line(None, Some("docs"), None), docs);
+    assert_ne!(lines(&p.store), then);
+    p.clock.advance(61_000);
+    goes_back(&mut p, &snapshot);
+    assert_eq!(lines(&p.store), then);
+    let asked = |project, kind| {
+        let what = nonlinear_core::proof::What::Issue;
+        p.store.who_checks("TST", project, kind, what).unwrap().0
+    };
+    assert_eq!(
+        asked(Some(project), None),
+        nonlinear_core::WhoChecks::Nobody
+    );
+    assert_eq!(asked(None, Some("docs")), nonlinear_core::WhoChecks::Owner);
+}
