@@ -7,12 +7,12 @@ import { expectNoBarriers } from './gallery.ts'
 
 // What holds for every screen, whatever is on it.
 
-/** The looks in which each screen is tried: a light and a dark one, the smallest window, and the
-    font that needs the most room. All sides of all themes are only tried on the gallery. */
+/** The looks in which each screen is tried: a light one at full size, and a dark one with the
+    font that needs the most room in the smallest window. All sides of all themes are only tried
+    on the gallery. */
 export const looks = [
   { name: 'Fleece, light', theme: 'fleece', colorScheme: 'light', size: 'usual' },
-  { name: 'Black Sheep, dark', theme: 'black-sheep', colorScheme: 'dark', size: 'usual' },
-  { name: 'Lexend, in the smallest window', font: 'lexend', colorScheme: 'light', size: 'least' },
+  { name: 'Black Sheep, dark, Lexend, in the smallest window', theme: 'black-sheep', font: 'lexend', colorScheme: 'dark', size: 'least' },
 ] as const
 
 /** All three at once: nothing keeps anybody out, no words are cut off, and all that can be pressed

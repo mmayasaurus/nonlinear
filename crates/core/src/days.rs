@@ -3,7 +3,7 @@
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use jiff::{Timestamp, ToSpan};
+use jiff::{Span, Timestamp, ToSpan};
 
 use crate::Ms;
 
@@ -24,9 +24,11 @@ pub(crate) fn each_day(from: Date, to: Date) -> impl Iterator<Item = Date> {
     from.series(1.day()).take_while(move |day| *day <= to)
 }
 
-/// When the first of the last so many days began. Today is one of them.
+/// When the first of the last so many days began. Today is one of them. Nothing if no calendar
+/// goes back that far.
 pub(crate) fn last_days(days: u32, now: Ms, zone: &TimeZone) -> Option<Ms> {
     let back = i64::from(days.max(1)) - 1;
-    let first = day_of(now, zone)?.checked_sub(back.days()).ok()?;
+    let back = Span::new().try_days(back).ok()?;
+    let first = day_of(now, zone)?.checked_sub(back).ok()?;
     beginning_of(first, zone)
 }

@@ -4,7 +4,8 @@
 use super::check::look;
 use super::compare::Side;
 use super::join::{Joined, Place, join};
-use super::samples::SAMPLES;
+use super::pieces::{PieceKind, pieces};
+use super::random_tests::pairs;
 
 /// Whether something is wrong with this text, if these places are named with it.
 fn is_wrong([base, first, second]: [&str; 3], text: &str, places: &[Place]) -> bool {
@@ -201,10 +202,14 @@ fn a_place_has_to_name_the_whole_piece() {
 
 #[test]
 fn what_the_join_makes_passes() {
-    for base in SAMPLES {
-        for second in SAMPLES {
-            let first = format!("{base}\n\nMine.\n");
+    for (base, second) in pairs() {
+        for first in [format!("{base}\n\nMine.\n"), format!("new\n\n{base}")] {
             let joined = join(base, &first, second);
+            let all = pieces(&joined.text);
+            let named = joined.places.iter().filter_map(|place| place.piece);
+            for number in joined.second.iter().copied().chain(named) {
+                assert_ne!(all[number as usize].kind, PieceKind::Gap);
+            }
             // If everything was given up, the text is the first one's.
             assert!(
                 joined.text == first

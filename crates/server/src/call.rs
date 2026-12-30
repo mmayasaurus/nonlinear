@@ -175,6 +175,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ReadList { .. }) => ("read_list", Shows),
         Op::Window(WindowOp::TimeSpent { .. }) => ("time spent", Shows),
         Op::Window(WindowOp::AsText { .. }) => ("as text", Shows),
+        Op::Window(WindowOp::InSettings { .. }) => ("in settings", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
@@ -184,6 +185,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::DraftsNamed { .. }) => ("drafts named", Shows),
         Op::Window(WindowOp::GitHub) => ("github", Shows),
         Op::Window(WindowOp::ReposToChoose) => ("repos to choose", Shows),
+        Op::Window(WindowOp::Fit { .. }) => ("fit", Shows),
         Op::Window(WindowOp::Crew) => ("crew", Shows),
         Op::Window(WindowOp::WorkOf { .. }) => ("work of", Shows),
         Op::Window(WindowOp::Accounts) => ("accounts", Shows),
@@ -207,6 +209,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
         Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
         Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
+        Op::Window(WindowOp::Limits) => ("limits", Shows),
+        Op::Window(WindowOp::Tokens { .. }) => ("tokens", Shows),
+        Op::Window(WindowOp::SessionFolders) => ("session folders", Shows),
+        Op::Window(WindowOp::CountTokens { .. }) => ("count tokens", Sets),
+        Op::Window(WindowOp::WorkStats { .. }) => ("work stats", Shows),
         // A copy beside the data folder is made for it, so not from inside such a copy.
         Op::Window(WindowOp::LookInside { .. }) => ("look inside", Sets),
         Op::Window(WindowOp::KeptInCopies) => ("kept in copies", Shows),
@@ -897,12 +904,16 @@ impl Asked<'_> {
                 issue,
                 name,
                 sha,
+                file,
                 from,
             } => {
                 if self.caller != Caller::Window {
                     store.outside_chats(&sha, Some(ctx.actor))?;
                 }
-                value(store.attach_from(ctx, &issue, &name, &sha, from.as_deref()))
+                value(match file {
+                    Some(file) => store.attach_to(ctx, &issue, file, &sha, from.as_deref()),
+                    None => store.attach_from(ctx, &issue, &name, &sha, from.as_deref()),
+                })
             }
             Op::Prove {
                 id,

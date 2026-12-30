@@ -64,12 +64,7 @@ export function DropFiles({ issue, children, onAttach, off }: DropFilesProps) {
 
   /** The same for a drop and a paste: nothing while the server is away, never a folder. */
   const attach = ({ files, folders }: ReturnType<typeof taken>, pasted = false) => {
-    if (off !== undefined) {
-      toast({ text: 'Nothing was attached', note: off, wrong: true })
-      return
-    }
-    if (folders > 0) sayNoFolder()
-    if (files.length > 0) onAttach(pasted ? pastedFiles(files) : files)
+    if (mayAttach(files, folders, off)) onAttach(pasted ? pastedFiles(files) : files)
   }
 
   const paste = useEffectEvent((event: ClipboardEvent) => {

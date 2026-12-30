@@ -771,6 +771,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 issue: id(),
                 name: "a.txt".into(),
                 sha: "0".repeat(64),
+                file: None,
                 from: None,
             },
             false,
@@ -3341,6 +3342,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::SignIn { .. }
         | WindowOp::AtLogin { on: Some(_) }
         | WindowOp::AskForNotices
+        | WindowOp::CountTokens { .. }
         | WindowOp::LookInside { .. }
         | WindowOp::TakeAwayLeftover
         | WindowOp::GoBack { .. } => true,
@@ -3361,16 +3363,25 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::NameFolders
         | WindowOp::Hooks
         | WindowOp::HookChange { .. }
-        | WindowOp::AtLogin { on: None }
         | WindowOp::Trash
         | WindowOp::BeforeTrash(_)
         | WindowOp::BeforeJoin { .. }
         | WindowOp::GitHub
         | WindowOp::ReposToChoose
+        | WindowOp::Fit { .. }
         | WindowOp::Drafts
         | WindowOp::DraftsNamed { .. }
         | WindowOp::MacShows
         | WindowOp::OpenNoticeSettings
+        | WindowOp::Alike { .. }
+        | WindowOp::TimeSpent { .. }
+        | WindowOp::AsText { .. }
+        | WindowOp::Brain { .. }
+        | WindowOp::HasEvent(_)
+        | WindowOp::Limits
+        | WindowOp::Tokens { .. }
+        | WindowOp::SessionFolders
+        | WindowOp::WorkStats { .. }
         | WindowOp::KeptInCopies
         | WindowOp::CloseCopy
         | WindowOp::AskToGoBack
@@ -3379,12 +3390,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ShowBackups
         | WindowOp::ShowFromBefore { .. }
         | WindowOp::BeforeGoingBack { .. }
-        | WindowOp::Alike { .. }
-        | WindowOp::ReadList { .. }
-        | WindowOp::TimeSpent { .. }
-        | WindowOp::AsText { .. }
-        | WindowOp::Brain { .. }
-        | WindowOp::HasEvent(_) => false,
+        | WindowOp::InSettings { .. }
+        | WindowOp::AtLogin { on: None }
+        | WindowOp::ReadList { .. } => false,
     }
 }
 

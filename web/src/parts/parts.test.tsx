@@ -125,7 +125,7 @@ test('a head in the window has one guide button that says whether the guide is o
   expect(renderToStaticMarkup(head)).not.toContain('<button')
   for (const isOpen of [false, true]) {
     const guide = { isOpen, toggle: nothing }
-    const around = { entry: 'here', instead: false, takeKeys: () => nothing, isBuilt: () => true, guide }
+    const around = { entry: 'here', instead: false, takeKeys: () => nothing, isBuilt: () => true, team: undefined, guide }
     const html = renderToStaticMarkup(<Around value={around}>{head}</Around>)
     expect(html.match(/<button /g)).toHaveLength(1)
     expect(html).toContain(`aria-label="${isOpen ? 'Close guide' : 'Open guide for this screen'}"`)

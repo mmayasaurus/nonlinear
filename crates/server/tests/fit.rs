@@ -1,0 +1,874 @@
+//! What the window learns about a project without trying any of its commands.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::symlink;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use common::open::{Open, Sender, until};
+use nonlinear_core::testing::stand_in;
+use std::process::{Command, Stdio};
+use tempfile::TempDir;
+
+use common::{Agent, Server, talking};
+use serde_json::{Value, json};
+
+fn command(folder: &Path) -> Command {
+    let mut git = Command::new("git");
+    git.arg("-C")
+        .arg(folder)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env("GIT_AUTHOR_NAME", "agent-a")
+        .env("GIT_AUTHOR_EMAIL", "agent-a@example.com")
+        .env("GIT_COMMITTER_NAME", "agent-a")
+        .env("GIT_COMMITTER_EMAIL", "agent-a@example.com");
+    git
+}
+
+fn git(folder: &Path, args: &[&str]) -> String {
+    let result = command(folder).args(args).output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    String::from_utf8(result.stdout).unwrap().trim().into()
+}
+
+fn commit(folder: &Path) -> String {
+    git(folder, &["add", "."]);
+    git(folder, &["commit", "-qm", "one", "--allow-empty"]);
+    git(folder, &["rev-parse", "HEAD"])
+}
+
+async fn look(s: &Server, who: &Agent, folder: &Path) -> Value {
+    s.call(who, json!({"window": {"fit": {"folder": folder}}}))
+        .await
+        .ok()
+}
+
+#[tokio::test]
+async fn no_model_is_asked() {
+    let (s, who, model) = talking();
+    let tree = s.folder("tree");
+    git(&tree, &["init", "-q"]);
+    fs::write(tree.join("AGENTS.md"), "Ask a model to explain this.").unwrap();
+    commit(&tree);
+    let answer = look(&s, &who, &tree).await;
+    assert_eq!(answer["points"].as_array().unwrap().len(), 8);
+    assert_eq!(model.looks(), 0);
+    assert!(model.begun().is_empty() && model.sent().is_empty());
+}
+
+fn point<'a>(answer: &'a Value, what: &str) -> &'a Value {
+    answer["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["what"] == what)
+        .unwrap()
+}
+
+#[tokio::test]
+async fn each_point_is_there_not_there_or_not_known() {
+    let (s, who, _) = talking();
+    let tree = s.folder("tree");
+    git(&tree, &["init", "-q"]);
+    fs::write(tree.join("README.md"), "All tests pass. Main is protected.").unwrap();
+    commit(&tree);
+    let first = look(&s, &who, &tree).await;
+    assert_eq!(first.as_object().unwrap().len(), 3);
+    let files = ["a_guide_for_agents", "checks_on_github", "a_ready_file"];
+    for what in files {
+        assert_eq!(point(&first, what)["there"], false, "{what}");
+    }
+    for what in ["tests", "one_command_builds"] {
+        assert_eq!(point(&first, what)["there"], Value::Null);
+    }
+
+    for (file, body) in [
+        ("src/tests/smoke.rs", "#[test] fn it_works() {}"),
+        ("package.json", r#"{"scripts":{"build":"touch ran"}}"#),
+        ("AGENTS.md", "outside words"),
+        (".github/workflows/checks.yml", CHECK),
+        (".nonlinear/ready.json", r#"{"v":1,"ready":["touch ran"]}"#),
+    ] {
+        let path = tree.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    }
+    commit(&tree);
+    let next = look(&s, &who, &tree).await;
+    assert_eq!(next["points"].as_array().unwrap().len(), 8);
+    for what in files.into_iter().chain(["tests", "one_command_builds"]) {
+        assert_eq!(point(&next, what)["there"], true, "{what}");
+    }
+    for what in [
+        "main_is_protected",
+        "what_the_tests_need",
+        "done_means_that_can_be_tested",
+    ] {
+        assert_eq!(point(&next, what)["there"], Value::Null);
+    }
+    for p in next["points"].as_array().unwrap() {
+        assert_eq!(p.as_object().unwrap().len(), 3);
+        assert!(!p["good_for"].as_str().unwrap().is_empty());
+        assert_eq!(
+            point(&first, p["what"].as_str().unwrap())["good_for"],
+            p["good_for"]
+        );
+    }
+    assert!(!tree.join("ran").exists());
+    assert!(!next.to_string().contains("outside words"));
+    assert!(!next.to_string().contains("touch ran"));
+}
+
+#[tokio::test]
+async fn it_says_of_which_commit_and_when() {
+    let (s, who, _) = talking();
+    let tree = s.folder("tree");
+    git(&tree, &["init", "-q"]);
+    let first = commit(&tree);
+    let copy = s.folder("other copy");
+    git(
+        &tree,
+        &["worktree", "add", "-q", "--detach", copy.to_str().unwrap()],
+    );
+    fs::write(tree.join("AGENTS.md"), "A guide").unwrap();
+    let second = commit(&tree);
+    fs::write(copy.join("AGENTS.md"), "Not committed").unwrap();
+    for (folder, hash, there) in [(&tree, second, true), (&copy, first, false)] {
+        let at = s.store.now();
+        let answer = look(&s, &who, folder).await;
+        assert_eq!(answer["at"], at);
+        assert_eq!(answer["commit"], hash);
+        assert_eq!(point(&answer, "a_guide_for_agents")["there"], there);
+        s.clock.advance(1000);
+    }
+}
+
+#[tokio::test]
+async fn a_missing_point_becomes_an_issue_with_one_press() {
+    let (s, who, _) = talking();
+    let tree = s.folder("tree");
+    git(&tree, &["init", "-q"]);
+    commit(&tree);
+    let answer = look(&s, &who, &tree).await;
+    let guide = point(&answer, "a_guide_for_agents");
+    assert_eq!(guide["there"], false);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM issues"), 0);
+    let create = json!({"create": {"issue": {
+        "team": "TST", "title": "Add a guide for agents", "description": guide["good_for"]
+    }, "anyway": true}});
+    let press = uuid::Uuid::new_v4();
+    for _ in 0..2 {
+        assert_eq!(s.repeat(&who, press, create.clone()).await.ok(), "TST-1");
+    }
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM issues"), 1);
+    assert_eq!(
+        s.one::<String>("SELECT description FROM issues"),
+        guide["good_for"]
+    );
+}
+
+#[tokio::test]
+async fn it_changes_no_file() {
+    let (s, who, _) = talking();
+    let tree = s.folder("tree");
+    git(&tree, &["init", "-q"]);
+    fs::write(tree.join("AGENTS.md"), "outside words").unwrap();
+    fs::write(tree.join(".gitattributes"), "* filter=try").unwrap();
+    let head = commit(&tree);
+    fs::write(tree.join("AGENTS.md"), "still writing").unwrap();
+    let script = tree.join("monitor");
+    stand_in(&script, "touch ran");
+    let config = tree.join(".git/config");
+    let mut setup = fs::read_to_string(&config).unwrap();
+    setup.push_str("[include]\npath = ../other\n");
+    fs::write(&config, setup).unwrap();
+    fs::write(
+        tree.join("other"),
+        "\
+[core]
+    fsmonitor = ./monitor
+    hooksPath = .
+[filter \"try\"]
+    clean = ./monitor
+    smudge = ./monitor
+[alias]
+    ls-tree = !./monitor
+    rev-parse = !./monitor
+",
+    )
+    .unwrap();
+    fs::hard_link(&script, tree.join("post-index-change")).unwrap();
+    let before = contents(&tree);
+    let answer = look(&s, &who, &tree).await;
+    assert_eq!(answer["commit"], head);
+    assert_eq!(contents(&tree), before);
+    assert!(!s.lines.all().join(" ").contains("outside words"));
+}
+
+fn contents(folder: &Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut files = std::collections::BTreeMap::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(contents(&path));
+        } else {
+            files.insert(path.clone(), fs::read(path).unwrap());
+        }
+    }
+    files
+}
+
+#[tokio::test]
+async fn no_worktree_or_no_commit_means_nothing_is_known() {
+    let (s, who, _) = talking();
+    let plain = s.folder("plain");
+    let bare = s.folder("bare");
+    let empty = s.folder("empty");
+    git(&bare, &["init", "--bare", "-q"]);
+    git(&empty, &["init", "-q"]);
+    for tree in [&plain, &bare, &empty] {
+        fs::write(tree.join("AGENTS.md"), "Not in a commit").unwrap();
+        let answer = look(&s, &who, tree).await;
+        assert_eq!(answer["commit"], "");
+        assert_eq!(answer["points"].as_array().unwrap().len(), 8);
+        for p in answer["points"].as_array().unwrap() {
+            assert_eq!(p["there"], Value::Null);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_link_or_an_unreadable_file_is_not_a_no() {
+    let (s, who, _) = talking();
+    let tree = s.folder("tree");
+    git(&tree, &["init", "-q"]);
+    let outside = s.folder("outside");
+    fs::write(outside.join("ready.json"), r#"{"v":1,"ready":["one"]}"#).unwrap();
+    fs::create_dir(outside.join("workflows")).unwrap();
+    fs::write(outside.join("workflows/ci.yml"), CHECK).unwrap();
+    fs::write(outside.join("guide"), "A real guide").unwrap();
+    symlink(&outside, tree.join(".nonlinear")).unwrap();
+    symlink(&outside, tree.join(".github")).unwrap();
+    symlink(outside.join("guide"), tree.join("AGENTS.md")).unwrap();
+    fs::write(tree.join("one.test.ts"), "test()").unwrap();
+    fs::write(
+        tree.join("package.json"),
+        r#"{"scripts":{"build":"outside words"}}"#,
+    )
+    .unwrap();
+    let head = commit(&tree);
+    hide_blob(&tree, "package.json");
+    let answer = look(&s, &who, &tree).await;
+    assert_eq!(answer["commit"], head);
+    assert_eq!(point(&answer, "tests")["there"], true);
+    for what in [
+        "a_ready_file",
+        "a_guide_for_agents",
+        "checks_on_github",
+        "one_command_builds",
+    ] {
+        assert_eq!(point(&answer, what)["there"], Value::Null, "{what}");
+    }
+}
+
+#[tokio::test]
+async fn a_test_after_fifty_thousand_files_is_seen() {
+    let (s, who, _) = talking();
+    let tree = s.folder("tree");
+    git(&tree, &["init", "-q"]);
+    // The same file under many names, without writing 50,000 copies on the disk.
+    fs::write(tree.join("one"), "one").unwrap();
+    let hash = git(&tree, &["hash-object", "-w", "one"]);
+    let mut add = command(&tree)
+        .args(["update-index", "--index-info"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = std::io::BufWriter::new(add.stdin.take().unwrap());
+    for n in 0..50_000 {
+        writeln!(lines, "100644 {hash}\tfiles/{n}").unwrap();
+    }
+    writeln!(lines, "100644 {hash}\tlast/one.test.ts").unwrap();
+    lines.flush().unwrap();
+    drop(lines);
+    assert!(add.wait().unwrap().success());
+    git(&tree, &["commit", "-qm", "many"]);
+    let start = std::time::Instant::now();
+    let answer = look(&s, &who, &tree).await;
+    assert_eq!(point(&answer, "tests")["there"], true);
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_readme_in_tests_and_an_empty_guide_are_not_evidence() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::create_dir(tree.join("tests")).unwrap();
+    fs::create_dir_all(tree.join(".github/workflows")).unwrap();
+    fs::write(tree.join(".github/workflows/empty.yml"), "").unwrap();
+    fs::write(tree.join("tests/README.md"), "Write tests here").unwrap();
+    fs::write(tree.join("AGENTS.md"), "  \n").unwrap();
+    fs::create_dir(tree.join(".nonlinear")).unwrap();
+    fs::write(tree.join(".nonlinear/ready.json"), "not json").unwrap();
+    fs::write(tree.join("Cargo.toml"), "[package]\nname = 'one'").unwrap();
+    let head = commit(tree);
+    let answer = json!(nonlinear_server::fit::look(tree));
+    assert_eq!(answer["commit"], head);
+    assert_eq!(point(&answer, "one_command_builds")["there"], true);
+    let seen = [
+        "tests",
+        "a_guide_for_agents",
+        "a_ready_file",
+        "checks_on_github",
+    ]
+    .map(|what| point(&answer, what)["there"].clone());
+    assert_eq!(seen, [Value::Null, Value::Null, Value::Null, json!(false)]);
+}
+
+#[test]
+fn a_build_can_be_declared_without_a_package_script() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::write(
+        tree.join("Cargo.toml"),
+        "[package]\nname = 'one'\nversion = '0.1.0'\n",
+    )
+    .unwrap();
+    fs::create_dir(tree.join("src")).unwrap();
+    fs::write(tree.join("src/main.rs"), "fn main() {}").unwrap();
+    commit(tree);
+    let answer = json!(nonlinear_server::fit::look(tree));
+    assert_eq!(point(&answer, "one_command_builds")["there"], true);
+}
+
+const CHECK: &str =
+    "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test";
+
+fn hide_blob(tree: &Path, name: &str) {
+    let hash = git(tree, &["rev-parse", &format!("HEAD:{name}")]);
+    let blob = tree.join(".git/objects").join(&hash[..2]).join(&hash[2..]);
+    fs::rename(blob, tree.join(&hash)).unwrap();
+}
+
+#[test]
+fn a_missing_blob_is_unknown_and_keeps_the_other_answers() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::write(tree.join("AGENTS.md"), "A real guide").unwrap();
+    fs::write(tree.join("one.test.ts"), "test()").unwrap();
+    fs::create_dir_all(tree.join(".github/workflows")).unwrap();
+    fs::write(tree.join(".github/workflows/ci.yml"), CHECK).unwrap();
+    fs::create_dir(tree.join(".nonlinear")).unwrap();
+    fs::write(
+        tree.join(".nonlinear/ready.json"),
+        r#"{"v":1,"ready":["one"]}"#,
+    )
+    .unwrap();
+    let head = commit(tree);
+    for name in [
+        "AGENTS.md",
+        ".github/workflows/ci.yml",
+        ".nonlinear/ready.json",
+    ] {
+        hide_blob(tree, name);
+    }
+    let answer = json!(nonlinear_server::fit::look(tree));
+    assert_eq!(answer["commit"], head);
+    assert_eq!(point(&answer, "tests")["there"], true);
+    for what in ["a_guide_for_agents", "a_ready_file", "checks_on_github"] {
+        assert_eq!(point(&answer, what)["there"], Value::Null, "{what}");
+    }
+}
+
+#[test]
+fn a_replacement_cannot_change_the_commit_we_report() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let empty = commit(tree);
+    fs::write(tree.join("AGENTS.md"), "A guide").unwrap();
+    let head = commit(tree);
+    git(tree, &["replace", &head, &empty]);
+    assert!(git(tree, &["ls-tree", "HEAD"]).is_empty());
+    let answer = json!(nonlinear_server::fit::look(tree));
+    assert_eq!(answer["commit"], head);
+    assert_eq!(point(&answer, "a_guide_for_agents")["there"], true);
+}
+
+#[test]
+fn a_missing_guide_never_starts_a_fetch() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::write(tree.join("AGENTS.md"), "A guide").unwrap();
+    let head = commit(tree);
+    hide_blob(tree, "AGENTS.md");
+    let fetch = tree.join("fetch");
+    let ran = tree.join("ran");
+    stand_in(&fetch, &format!("touch '{}'\nexit 1", ran.display()));
+    for (key, value) in [
+        ("core.repositoryFormatVersion", "1"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.promisor", "true"),
+        ("remote.origin.url", tree.to_str().unwrap()),
+        ("remote.origin.uploadpack", fetch.to_str().unwrap()),
+        ("protocol.file.allow", "always"),
+    ] {
+        git(tree, &["config", key, value]);
+    }
+    let answer = json!(nonlinear_server::fit::look(tree));
+    assert!(!ran.exists());
+    assert_eq!(answer["commit"], head);
+    assert_eq!(point(&answer, "a_guide_for_agents")["there"], Value::Null);
+}
+
+#[test]
+fn every_git_read_has_its_own_settings_and_both_fetch_guards() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::write(tree.join("AGENTS.md"), "A guide").unwrap();
+    let head = commit(tree);
+    let script = tree.join("ask");
+    stand_in(
+        &script,
+        r#"
+        [ "$GIT_CONFIG_GLOBAL" = /dev/null ] || exit 1
+        [ "$GIT_CONFIG_SYSTEM" = /dev/null ] || exit 1
+        [ "$GIT_NO_LAZY_FETCH" = 1 ] || exit 1
+        [ "$GIT_ALLOW_PROTOCOL" = none ] || exit 1
+        exec git "$@"
+    "#,
+    );
+    let s = Open::with(|settings| settings.watching.git = script);
+    let answer = s.asks(&json!({"fit":{"folder":tree}})).ok();
+    assert_eq!(answer["commit"], head);
+    assert_eq!(point(&answer, "a_guide_for_agents")["there"], true);
+}
+
+#[test]
+fn a_test_script_must_do_more_than_print_an_error() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    for (script, expected) in [
+        (r#"echo "Error: no test specified" && exit 1"#, Value::Null),
+        ("echo 'NO TEST SPECIFIED' && exit 1", Value::Null),
+        ("  printf 'later' ; exit 2  ", Value::Null),
+        ("echo 'later' && exit 1", Value::Null),
+        ("echo 'later'; exit 1;", Value::Null),
+        ("printf 'later'\nexit 1", Value::Null),
+        ("echo testing && npm run unit", json!(true)),
+        ("node --test", json!(true)),
+    ] {
+        let package = json!({"scripts":{"test":script}});
+        fs::write(tree.join("package.json"), package.to_string()).unwrap();
+        let head = commit(tree);
+        let report = json!(nonlinear_server::fit::look(tree));
+        assert_eq!(report["commit"], head);
+        assert_eq!(point(&report, "tests")["there"], expected, "{script}");
+    }
+}
+
+#[test]
+fn a_link_with_a_slash_or_a_dot_still_leads_outside() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path().join("tree");
+    fs::create_dir(&tree).unwrap();
+    git(&tree, &["init", "-q"]);
+    commit(&tree);
+    symlink(&tree, dir.path().join("link")).unwrap();
+    for path in ["link/", "link/.", "link", "tree/../tree"] {
+        let report = nonlinear_server::fit::look(&dir.path().join(path));
+        assert!(report.commit.is_empty(), "{path}");
+        assert!(report.points.iter().all(|p| p.there.is_none()));
+    }
+}
+
+fn checks(tree: &Path) -> Value {
+    let report = json!(nonlinear_server::fit::look(tree));
+    assert_eq!(report["commit"], git(tree, &["rev-parse", "HEAD"]));
+    point(&report, "checks_on_github")["there"].clone()
+}
+
+#[test]
+fn only_workflows_on_push_or_pull_request_count() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let flows = tree.join(".github/workflows");
+    fs::create_dir_all(&flows).unwrap();
+    for (on, expected) in [
+        ("on: workflow_dispatch # push", false),
+        ("# on: push\non: schedule", false),
+        ("on:\n  workflow_dispatch:\n    inputs:\n      push:", false),
+        ("on: [workflow_dispatch, 'pull_request']", true),
+        ("on: [workflow_dispatch,\n  push]", true),
+        ("\"on\":\n  'push':\n    branches: [main]", true),
+        ("on:\n  - pull_request", true),
+        ("on: pull_request_target", true),
+        ("on: [workflow_call, merge_group]", true),
+        ("on: { push: {branches: [main]} }", true),
+        ("on: {push: {branches: [main, feat#1]}}", true),
+        ("on:\n  push: {\n    branches: [main]\n  }", true),
+        (
+            "on:\n  workflow_dispatch: {\n    inputs: {}\n  }\n  push:",
+            true,
+        ),
+        ("on:\n  schedule:\n  - { cron: '0 0 * * *' }\n  push:", true),
+    ] {
+        let body = format!("{on}\n'jobs':\n  check:\n    steps:\n      - run: echo push");
+        fs::write(flows.join("one.yaml"), body).unwrap();
+        commit(tree);
+        assert_eq!(checks(tree), expected, "{on}");
+    }
+}
+
+#[test]
+fn workflow_events_can_start_on_the_next_line_or_after_a_byte_order_mark() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let flows = tree.join(".github/workflows");
+    fs::create_dir_all(&flows).unwrap();
+    for (on, expected) in [
+        ("on:\n  [push, pull_request]", Some(true)),
+        ("on: {\n  push: {}\n}", Some(true)),
+        (
+            "on:\n  { workflow_dispatch: {},\n    pull_request: {} }",
+            Some(true),
+        ),
+        ("\u{feff}on: push", Some(true)),
+        (
+            "on: {\n  workflow_dispatch: {\n    inputs: {push: {}}\n  }\n}",
+            Some(false),
+        ),
+        ("events: &events [push]\non: *events", Some(true)),
+        ("on: push\non: workflow_dispatch", None),
+        ("on: *events", None),
+        ("on: 'workflow_dispatch", None),
+        ("on: [[push]]", None),
+        ("on: [push,", None),
+        ("on: { workflow_dispatch: {}", None),
+    ] {
+        fs::write(flows.join("one.yml"), format!("{on}\njobs: {{a: b}}\n")).unwrap();
+        commit(tree);
+        assert_eq!(checks(tree), json!(expected), "{on}");
+    }
+    fs::write(flows.join("two.yml"), CHECK).unwrap();
+    commit(tree);
+    assert_eq!(checks(tree), true);
+}
+
+fn workflow_answer(body: &str) -> Value {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::create_dir_all(tree.join(".github/workflows")).unwrap();
+    fs::write(tree.join(".github/workflows/one.yml"), body).unwrap();
+    // This comes later in the tree. A timeout or a crashed worker would miss it.
+    fs::write(tree.join("one.test.ts"), "test()").unwrap();
+    let head = commit(tree);
+    let report = json!(nonlinear_server::fit::look(tree));
+    assert_eq!(report["commit"], head);
+    assert_eq!(point(&report, "tests")["there"], true);
+    point(&report, "checks_on_github")["there"].clone()
+}
+
+#[test]
+fn quotes_and_hashes_in_a_workflow_do_not_hide_a_push() {
+    let workflow = "on: {
+  workflow_dispatch: {inputs: {note: {description: NOTE}}},
+  push: {}
+}
+jobs:
+  test:
+    steps:
+      - run: echo }";
+    for note in [
+        r#""Issue #123""#,
+        "'use {'",
+        r#""say \"}\"""#,
+        "'it''s [a, b]'",
+    ] {
+        let body = workflow.replace("NOTE", note);
+        assert_eq!(workflow_answer(&body), true, "{note}");
+    }
+}
+
+#[test]
+fn a_workflow_can_be_written_as_a_single_mapping() {
+    for body in [
+        r#"{"on": "push", "jobs": {"a": {}}}"#,
+        "{\n  \"on\": [\"pull_request\"],\n  \"jobs\": {\"a\": {}}\n}",
+        "{on: push, jobs: {a: {}}}",
+    ] {
+        assert_eq!(workflow_answer(body), true, "{body}");
+    }
+    // GitHub refuses one without a job.
+    assert_eq!(workflow_answer("{on: push, jobs: {}}"), false);
+}
+
+fn limited_workflow(value: &str) {
+    let mut body = format!("on: push\njobs: {{a: b}}\nvalues: {value}\n#");
+    body.push_str(&"x".repeat(64 * 1024 - body.len()));
+    assert_eq!(workflow_answer(&body), Value::Null);
+}
+
+#[test]
+fn a_workflow_full_of_anchors_stays_within_the_limit() {
+    let anchors = (0..3000)
+        .map(|n| format!("&a{n} [one], *a{n}, "))
+        .collect::<String>();
+    limited_workflow(&format!("[{anchors}]"));
+}
+
+#[test]
+fn a_workflow_a_thousand_levels_deep_stays_within_the_limit() {
+    limited_workflow(&format!("{}push{}", "[".repeat(1000), "]".repeat(1000)));
+}
+
+#[test]
+fn a_later_check_counts_after_a_link_and_an_unreadable_workflow() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let flows = tree.join(".github/workflows");
+    fs::create_dir_all(&flows).unwrap();
+    symlink("elsewhere", flows.join("a.yml")).unwrap();
+    fs::write(flows.join("b.yml"), "on: workflow_dispatch\njobs: {}").unwrap();
+    fs::write(flows.join("c.yml"), "missing").unwrap();
+    commit(tree);
+    assert_eq!(checks(tree), Value::Null);
+    fs::write(flows.join("d.yml"), CHECK).unwrap();
+    commit(tree);
+    hide_blob(tree, ".github/workflows/c.yml");
+    assert_eq!(checks(tree), true);
+}
+
+#[test]
+fn sixteen_workflows_without_an_answer_leave_the_next_one_unknown() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let flows = tree.join(".github/workflows");
+    fs::create_dir_all(&flows).unwrap();
+    for n in 1..=16 {
+        fs::write(
+            flows.join(format!("{n:02}.yml")),
+            "on: workflow_dispatch\njobs: {}",
+        )
+        .unwrap();
+    }
+    commit(tree);
+    assert_eq!(checks(tree), false);
+    fs::write(flows.join("17.yml"), CHECK).unwrap();
+    commit(tree);
+    assert_eq!(checks(tree), Value::Null);
+    symlink("elsewhere", flows.join("00.yml")).unwrap();
+    fs::write(flows.join("16.yml"), CHECK).unwrap();
+    commit(tree);
+    assert_eq!(checks(tree), true);
+}
+
+#[test]
+fn everyone_waiting_for_the_same_folder_gets_the_whole_answer() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::write(tree.join("AGENTS.md"), "A guide").unwrap();
+    let head = commit(tree);
+    let script = tree.join("waiting");
+    let asked = tree.join("asked");
+    stand_in(
+        &script,
+        &format!(
+            r#"
+        case " $* " in
+          *" rev-parse "*) echo asked >> '{}'; sleep 4 ;;
+        esac
+        exec git "$@"
+    "#,
+            asked.display()
+        ),
+    );
+    let s = Open::with(|settings| settings.watching.git = script);
+    std::thread::scope(|scope| {
+        let ask = || s.asks(&json!({"fit":{"folder":tree}})).ok();
+        let first = scope.spawn(ask);
+        until("the look to start", || asked.exists());
+        let direct = scope.spawn(|| json!(nonlinear_server::fit::look(tree)));
+        let next = ask();
+        let report = first.join().unwrap();
+        assert_eq!(report["commit"], head);
+        assert_eq!(point(&report, "a_guide_for_agents")["there"], true);
+        assert_eq!(point(&report, "a_ready_file")["there"], false);
+        for other in [next, direct.join().unwrap()] {
+            assert_eq!(other, report);
+        }
+        assert_eq!(fs::read_to_string(asked).unwrap(), "asked\n");
+    });
+}
+
+#[test]
+fn one_deadline_keeps_what_was_found_and_starts_no_more_git() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::write(tree.join("AGENTS.md"), "A guide").unwrap();
+    fs::write(tree.join("Cargo.toml"), "[package]").unwrap();
+    fs::write(tree.join("package.json"), r#"{"scripts":{"test":"test"}}"#).unwrap();
+    let head = commit(tree);
+    let script = tree.join("slow");
+    let asked = tree.join("asked");
+    stand_in(
+        &script,
+        &format!(
+            r#"
+        case " $* " in
+          *" cat-file "*)
+            echo file >> '{0}'
+            case $(wc -l < '{0}') in
+              *1) sleep 2.1 ;;
+              *2) sleep 7 ;;
+            esac ;;
+        esac
+        exec git "$@"
+    "#,
+            asked.display()
+        ),
+    );
+    let s = Open::with(|settings| {
+        settings.watching.git = script;
+        settings.watching.patience = Duration::from_secs(8);
+    });
+    let start = Instant::now();
+    let report = s.asks(&json!({"fit":{"folder":tree}})).ok();
+    assert!(start.elapsed() < Duration::from_secs(14));
+    assert_eq!(report["commit"], head);
+    assert_eq!(point(&report, "a_guide_for_agents")["there"], true);
+    assert_eq!(point(&report, "one_command_builds")["there"], Value::Null);
+    assert_eq!(point(&report, "tests")["there"], Value::Null);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(fs::read_to_string(asked).unwrap(), "file\nfile\n");
+}
+
+#[test]
+fn two_looks_at_a_stalled_folder_start_only_one_worker() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let script = tree.join("waiting");
+    let asked = tree.join("asked");
+    stand_in(
+        &script,
+        &format!("echo asked >> '{}'\nexec sleep 20", asked.display()),
+    );
+    let s = Open::with(|settings| {
+        settings.watching.git = script;
+        settings.watching.patience = Duration::from_secs(8);
+    });
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| s.asks(&json!({"fit":{"folder":tree}})).ok());
+        until("the look to start", || asked.exists());
+        let next = s.asks(&json!({"fit":{"folder":tree.join(".")}})).ok();
+        assert_eq!(next["commit"], "");
+        assert_eq!(first.join().unwrap()["commit"], "");
+        assert_eq!(fs::read_to_string(asked).unwrap(), "asked\n");
+    });
+}
+
+#[test]
+fn quit_does_not_wait_for_a_look() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let script = tree.join("waiting");
+    let asked = tree.join("asked");
+    stand_in(
+        &script,
+        &format!("touch '{}'\nexec sleep 6", asked.display()),
+    );
+    let mut s = Open::with(|settings| {
+        settings.watching.git = script;
+        settings.grace = Duration::from_secs(12);
+    });
+    let key = s.key.clone();
+    let page = Sender {
+        port: s.port,
+        key: &key,
+        is_page: true,
+    };
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| page.asks(&json!({"fit":{"folder":tree}})));
+        until("the look to start", || asked.exists());
+        let elapsed = s.stop();
+        first.join().unwrap().refused(503);
+        assert!(elapsed < Duration::from_secs(4), "{elapsed:?}");
+    });
+}
+
+#[tokio::test]
+async fn a_fresh_look_still_has_time_after_the_window_clock_jumps() {
+    let (s, who, _) = talking();
+    let tree = s.folder("tree");
+    git(&tree, &["init", "-q"]);
+    let head = commit(&tree);
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(31)).await;
+    tokio::time::resume();
+    let report = look(&s, &who, &tree).await;
+    assert_eq!(report["commit"], head);
+}
+
+#[tokio::test]
+async fn the_window_can_time_out_while_the_worker_is_still_stuck() {
+    use nonlinear_server::{StandIn, Window};
+    use nonlinear_wire::CopyKind;
+    use std::sync::Arc;
+
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let script = tree.join("waiting");
+    let asked = tree.join("asked");
+    stand_in(
+        &script,
+        &format!("echo asked >> '{}'\nexec sleep 5", asked.display()),
+    );
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let key = window.key.clone();
+    let s = Server::with(|settings| {
+        settings.window = Some(window);
+        settings.watching.git = script;
+        settings.watching.patience = Duration::from_secs(30);
+    });
+    let who = Agent { key, ..s.owner() };
+    let first = look(&s, &who, tree);
+    tokio::pin!(first);
+    while !asked.exists() {
+        tokio::select! {
+            _ = &mut first => panic!("the look ended before git was asked"),
+            () = tokio::time::sleep(Duration::from_millis(10)) => {}
+        }
+    }
+    // Advance only the window's clock. The worker still waits on the real disk.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(31)).await;
+    tokio::time::resume();
+    let answer = tokio::time::timeout(Duration::from_secs(3), first)
+        .await
+        .unwrap();
+    assert_eq!(answer["commit"], "");
+    let next = look(&s, &who, tree).await;
+    assert_eq!(next["commit"], "");
+    assert_eq!(fs::read_to_string(asked).unwrap(), "asked\n");
+}

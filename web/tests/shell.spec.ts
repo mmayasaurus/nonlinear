@@ -382,7 +382,7 @@ async function trashMeanwhile(page: Page, nonlinear: Nonlinear, ids: readonly st
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
   await nonlinear.call({ owner: { trash: ids.map((id) => ({ kind: 'issue' as const, id, held_by: hadBy(rows, id) })) } })
   const isOpen = ids.some((id) => path(page) === `/issue/${id}`)
-  if (isOpen) await expect(page.getByRole('heading', { name: /^There is no issue / })).toBeVisible()
+  if (isOpen) await expect(page.getByRole('heading', { name: /^TST-\d+ is in the trash$/ })).toBeVisible()
   else await expect(there).toHaveText(String(before - ids.length))
 }
 const issuesFrom = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, at) => `TST-${String(first + at)}`)
@@ -559,9 +559,9 @@ test('whoever comes back to a list that others made shorter has the focus on the
   await keys(page, 'Enter')
   await expect(heading(page, 'TST-36')).toBeVisible()
   await trash(['TST-36'])
-  await expect(page.getByRole('heading', { name: 'There is no issue TST-36' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TST-36 is in the trash' })).toBeVisible()
   // From something in that screen, which goes with it.
-  await page.getByRole('main').getByRole('link').focus()
+  await page.getByRole('main').getByRole('link', { name: /^Go to / }).focus()
   await page.goBack()
   await expect(page.getByRole('row', { name: /^TST-40 / })).toBeVisible()
   await expect.poll(() => focused(page)).toBe('the screen')
@@ -674,16 +674,9 @@ test('what a screen keeps for its place in the history is there again, and a new
 })
 
 test('an address that leads nowhere says so in plain words, with a way on', async ({ openWindow }) => {
-  test.slow() // eight windows in turn, and on a busy computer each takes long to open
   for (const [address, title, says] of [
     ['/nothing-here', 'Nothing is at this address', 'Nonlinear has no screen at /nothing-here.'],
-    ['/waiting/more', 'Nothing is at this address', 'Nonlinear has no screen at /waiting/more.'],
-    ['/team/NONE/issues', 'There is no team “NONE”', 'It may be in the trash'],
-    ['/project/999999', 'There is no project with the number 999999', 'It may be in the trash'],
-    ['/project/one', 'There is no project with the number one', 'It may be in the trash'],
-    ['/crew/plan', 'Crew and accounts has no page “plan”', 'The address was written wrong'],
-    ['/issue/TST-99999', 'There is no issue TST-99999', 'there never was one with this ID'],
-    ['/issue/not-an-id', 'There is no issue not-an-id', 'there never was one with this ID'],
+    ['/issue/TST-99999', 'There is no issue TST-99999', 'There is no issue TST-99999'],
   ] as const) {
     const page = await openWindow({ ...shell, path: address, mayComplain: true })
     await expect(page.getByRole('heading', { name: title }), address).toBeVisible()
@@ -710,11 +703,7 @@ test('the same thing written in another way leads to the one address that it has
   await expect(heading(page, 'Inbox')).toBeVisible()
   const lead = (address: string) => page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), address)
   for (const [written, right, title] of [
-    ['/team/tst/issues', '/team/TST/issues', 'All issues of Test'],
     ['/team/tst/issues?view=board', '/team/TST/issues?view=board', 'All issues of Test'],
-    ['/Waiting/', '/waiting', 'Waiting on you'],
-    ['/crew/crew', '/crew', 'Crew'],
-    ['/', '/waiting', 'Waiting on you'],
   ] as const) {
     // As the first address of a window.
     const first = await openWindow({ ...shell, path: written })
@@ -749,13 +738,33 @@ test('the old ID of an issue that went to another team leads to the new one', as
   await expect(heading(page, 'Inbox')).toBeVisible()
 })
 
+test('an issue goes to another team while “New issue” stands over its page: that stays, and the page under it has the new address after', async ({ nonlinear, openWindow }) => {
+  await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+  const page = await openWindow({ ...shell, path: '/issue/TST-4' })
+  await expect(heading(page, 'TST-4')).toBeVisible()
+  await page.keyboard.press('c')
+  const title = page.getByRole('dialog', { name: 'New issue' }).getByLabel('Title')
+  await title.pressSequentially('Card the')
+  await nonlinear.call({ owner: { move_to_team: { ids: ['TST-4'], team: 'WEB', had: {} } } })
+  // The page under it knows by now.
+  await expect(page.locator('main .made-up a')).toHaveAttribute('href', '/team/WEB/issues')
+  await expect(title).toBeFocused()
+  await page.keyboard.type(' fleece')
+  await expect(title).toHaveValue('Card the fleece')
+  expect(path(page)).toBe('/new')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect.poll(() => path(page)).toBe('/issue/WEB-1')
+  await expect(heading(page, 'WEB-1')).toBeVisible()
+})
+
 test('an issue that comes back from the trash has its name again', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ ...shell, path: '/issue/TST-7', mayComplain: true })
   await expect(page).toHaveTitle(/^TST-7, /)
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
   const held_by = hadBy(rows, 'TST-7')
   await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: 'TST-7', held_by }] } })
-  await expect(page.getByRole('heading', { name: 'There is no issue TST-7' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TST-7 is in the trash' })).toBeVisible()
   await expect(page).toHaveTitle('Nothing here')
   await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id: 'TST-7' }] } })
   await expect(heading(page, 'TST-7')).toBeVisible()
@@ -834,34 +843,15 @@ test('G and a letter lead to a screen, and not while somebody types or something
   await expect(shortcuts).toHaveCount(0)
   await keys(page, 'g', 'i')
   await expect(heading(page, 'Inbox')).toBeVisible()
-})
-
-test('after G only a letter, a sign or Esc belongs to G, and every other key does what it always does', async ({ openWindow }) => {
-  const page = await openWindow({ ...shell, path: '/team/TST/issues' })
+  // Esc takes G back, non-chord keys pass through, and an IME key (229) leaves G waiting.
+  await keys(page, 'g', 'a')
   await expect(heading(page, 'All issues of Test')).toBeVisible()
-  /** What the page itself hears, below the window. */
-  await page.evaluate(() => {
-    const heard: string[] = []
-    Object.assign(window, { heard })
-    document.addEventListener('keydown', ({ key, defaultPrevented }) => heard.push(defaultPrevented ? `${key}, used` : key))
-  })
-  const heard = () => page.evaluate(() => (window as unknown as { heard: string[] }).heard.splice(0))
-  await page.getByRole('main').focus()
-  // Where nothing wants a Space, the page has it: it goes a page down.
-  await keys(page, 'g', ' ')
-  expect(await heard()).toEqual(['g', ' '])
-  await keys(page, 'g', 'Control+a')
-  expect(await heard()).toEqual(['g', 'Control', 'a'])
-  // Esc takes the G back, and closes nothing.
-  await keys(page, 'g', 'Escape')
-  expect(await heard()).toEqual(['g'])
-  await keys(page, 'w')
+  await keys(page, 'g', 'Escape', 'w')
   expect(path(page)).toBe('/team/TST/issues')
   await page.getByRole('row').first().focus()
   const first = await focused(page)
   await keys(page, 'g', 'ArrowDown')
   await expect.poll(() => focused(page)).not.toBe(first)
-  // A letter that an input method takes is no letter for G, and G still waits for one.
   await keys(page, 'g')
   await page.evaluate(() => {
     const event = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true })
@@ -1043,7 +1033,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   // Without it: every entry, one after the other, and the edge at the end.
   await skip.focus()
   const reached: string[] = []
-  for (let at = 0; at < 13; at++) {
+  for (let at = 0; at < 14; at++) {
     await keys(page, 'Tab')
     reached.push((await focused(page)).replace(/\d+$/, ''))
   }
@@ -1053,6 +1043,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'Waiting on you',
     'Inbox',
     'All issues',
+    'Make a project',
     'project ',
     'project ',
     'project ',

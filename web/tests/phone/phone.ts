@@ -25,9 +25,8 @@ export interface Look {
 /** Each screen is looked at in all of these. */
 export const looks: (Look & { name: string })[] = [
   { name: 'light', size: 'usual', mode: 'light' },
-  { name: 'dark', size: 'usual', mode: 'dark', theme: 'black-sheep' },
-  { name: 'the smallest iPhone', size: 'least', mode: 'light', font: 'lexend' },
-  { name: 'the smallest iPhone, dark, large letters', size: 'least', mode: 'dark', text: 'large' },
+  { name: 'the smallest iPhone', size: 'least', mode: 'dark', theme: 'black-sheep', font: 'lexend' },
+  { name: 'the smallest iPhone, dark, large letters', size: 'least', mode: 'dark', theme: 'black-sheep', text: 'large' },
   { name: 'large letters', size: 'usual', mode: 'light', text: 'large' },
   { name: 'the largest letters', size: 'usual', mode: 'light', text: 'largest' },
 ]

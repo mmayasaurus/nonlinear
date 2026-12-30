@@ -450,34 +450,6 @@ fn an_unmarked_heading_before_several_bullets_is_kept() {
 }
 
 #[test]
-#[ignore = "measure a paste on an empty team"]
-fn time_to_preview_and_file_a_list() {
-    use std::time::Instant;
-    for count in [200, 2000] {
-        let b = Bench::quick();
-        let titles: Vec<_> = (0..count).map(|i| format!("Repair gate {i}")).collect();
-        let text = titles.join("\n");
-        let issues = titles.iter().map(|s| new_issue(s)).collect();
-        let start = Instant::now();
-        let preview = b.store.read_list("TST", &text);
-        let elapsed = start.elapsed();
-        let start = Instant::now();
-        let made = b
-            .store
-            .create_many(&owner_ctx(), issues, vec![None; count], false);
-        eprintln!(
-            "{count} lines, preview {elapsed:?}, file {:?}",
-            start.elapsed()
-        );
-        assert_eq!(
-            preview.map(|p| p.len()).ok(),
-            (count <= 1000).then_some(count)
-        );
-        assert_eq!(made.ok().map(|m| m.len()), (count <= 1000).then_some(count));
-    }
-}
-
-#[test]
 fn copied_lines_make_readable_titles() {
     let b = Bench::quick();
     let lines = read(

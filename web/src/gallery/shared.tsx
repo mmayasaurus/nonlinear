@@ -333,7 +333,7 @@ export function Shared() {
       </Part>
 
       <Part name="The head of a screen">
-        <Around value={{ entry: 'gallery', instead: false, isBuilt: () => false, takeKeys: () => () => undefined, guide: { isOpen: false, toggle: () => undefined } }}>
+        <Around value={{ entry: 'gallery', instead: false, isBuilt: () => false, team: undefined, takeKeys: () => () => undefined, guide: { isOpen: false, toggle: () => undefined } }}>
           <PageHead title="Usage and stats" tabs={tabs} page="work">
             <Button look="primary" icon="plus">
               New issue
