@@ -553,6 +553,8 @@ function Writing({
                   className="new-issue-list"
                   selectionMode="multiple"
                   selectionBehavior="toggle"
+                  // Esc closes the window. It doesn't take the ticks away.
+                  escapeKeyBehavior="none"
                   selectedKeys={selectedKeys}
                   onSelectionChange={onListSelection}
                   items={listItems}
@@ -571,7 +573,7 @@ function Writing({
                     return (
                       <GridListItem id={id} textValue={textValue} className="new-issue-list-row" data-depth={depth}>
                         {({ isSelected }) => (
-                          <div className="new-issue-list-inside" style={{ paddingInlineStart: `${String(Math.min(depth, 4) * 24)}px` }}>
+                          <div className="new-issue-list-inside" style={{ paddingInlineStart: `${String(8 + Math.min(depth, 4) * 24)}px` }}>
                             <span className="new-issue-list-tick">
                               <TickBox on={isSelected} />
                             </span>

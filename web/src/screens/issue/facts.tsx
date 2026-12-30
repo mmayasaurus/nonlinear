@@ -402,7 +402,7 @@ function StatusTime({ since, today, teamStatuses, currentStatusId, statusTimes }
       <AllOff value={undefined}>
         <Popup
           label="Time in each status"
-          side={BESIDE}
+          side="bottom end"
           width={280}
           {...(statusTimes.isOpen !== undefined && { isOpen: statusTimes.isOpen })}
           onOpenChange={statusTimes.onOpenChange}

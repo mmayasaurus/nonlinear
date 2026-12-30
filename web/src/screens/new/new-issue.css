@@ -265,7 +265,7 @@
     max-height: min(420px, 46vh);
     overflow: auto;
     margin: 0 -8px;
-    padding: 2px 8px;
+    padding: 2px 0;
   }
 
   .new-issue-list {

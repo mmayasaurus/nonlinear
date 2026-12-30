@@ -15,7 +15,7 @@ This dialog adds a new team with its own projects, statuses, labels, proof rules
 ## Good to know
 
 - Choose the issue prefix carefully: it takes 1 to 7 letters or digits starting with a letter and cannot be changed once the team exists.
-- When another team already exists, **Like** lets you copy its statuses, labels, proof rules, checks by type, and named-issue setting. Repositories, projects, people, and team permissions stay separate.
+- When there is another team already, **Like** gives the new one its statuses, labels and proof rules, and who checks each type of work.
 - Closing the dialog with `button:Cancel` or `key:back` keeps your unfinished text as a draft in `screen:/drafts`.
 - Once created, Nonlinear switches straight to the new team’s board (`screen:/team/:team/issues`).
 - This dialog is not offered while looking inside a read-only backup.

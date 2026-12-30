@@ -4,6 +4,7 @@ import { oneLine } from '../src/screens/new/draft.ts'
 import { LIKE_NOTE } from '../src/screens/team/new.tsx'
 import { expect, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { selectAll } from './keys.ts'
+import { statusNamed } from './real-parts.ts'
 
 // Stage 9h tasks 3, 8 and 11 against the real server, each driven end-to-end by keyboard.
 
@@ -107,15 +108,12 @@ test('pasting a list into New issue lets you toggle parents and parts, keep a dr
 })
 
 test('status time on an issue page fetches lazily and opens the breakdown in team order with keyboard', async ({ nonlinear, openWindow }) => {
-  const { teams } = await nonlinear.call({ window: 'basics' })
-  const statuses = teams.find(({ prefix }) => prefix === 'TST')?.statuses ?? []
-  const statusId = (name: string) => statuses.find((one) => one.name === name)?.id ?? 0
+  const id = await file(nonlinear.call, 'Card the fleece', { status: await statusNamed(nonlinear, 'To do') })
+  for (const [from, to] of [['To do', 'In progress'], ['In progress', 'In review']] as const) {
+    await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'status', from: await statusNamed(nonlinear, from), to: await statusNamed(nonlinear, to) }] }] })
+  }
 
-  const id = await file(nonlinear.call, 'Card the fleece')
-  await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'status', from: null, to: statusId('In progress') }] }] })
-  await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'status', from: null, to: statusId('In review') }] }] })
-
-  const page = await openWindow({ path: `/issue/${id}` })
+  const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
   let asked = 0
   page.on('request', (req) => {
     if ((req.postData() ?? '').includes('"in_statuses"')) asked += 1
@@ -162,7 +160,7 @@ test('Add a team lets you start Like another team by keyboard and copies its sta
   const command = page.getByRole('dialog', { name: 'Command menu' })
   await expect(command).toBeVisible()
   await page.keyboard.type('Add a team')
-  await expect(command.getByRole('menuitem', { name: 'Add a team' })).toBeVisible()
+  await expect(command.getByRole('menuitem', { name: 'Add a team', exact: true })).toBeVisible()
   await page.keyboard.press('Enter')
 
   const dialog = page.getByRole('dialog', { name: 'Add a team' })
