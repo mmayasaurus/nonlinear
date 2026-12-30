@@ -32,7 +32,8 @@ const TRASHED_FILE: &str = "a file that is in the trash";
 const REMOVED_FILE: &str = "a file that was removed for good";
 
 impl Store {
-    /// The history of one issue or all of it, newest first, leaving out draft saves.
+    /// The history of one issue or all of it, newest first. It leaves out draft saves, and that
+    /// somebody looked at the Inbox: a window notes that by itself, and nobody chose it.
     /// `before` is the number of an event. Only earlier lines are given.
     pub fn history(
         &self,
@@ -129,7 +130,8 @@ impl Store {
                             AND m.kind='issue.outside' AND m.step <= events.id)",
                         "step",
                         "undoes",
-                        "AND events.kind <> 'draft.set' AND NOT (kind='issue.outside' AND before=after
+                        "AND events.kind <> 'draft.set'
+                            AND NOT (kind='pref.set' AND iif(json_valid(after), after ->> 'pref' = 'inbox.visited', 0)) AND NOT (kind='issue.outside' AND before=after
                             AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))",
                     )
                 };
