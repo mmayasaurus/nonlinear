@@ -13,7 +13,7 @@ Open **Nonlinear** in Applications. It asks four things, one after the other.
 | What should your agents call you? | Write your name. Press **Continue** |
 | Your first team | Write `Nonlinear`. The letters below it fill in by themselves. Press **Continue** |
 | A second backup folder | Press **Choose a folder…** and pick one that isn't on this Mac: another disk, or iCloud Drive. Then **Use this folder** |
-| Your first agent | Pick a face, write a name, choose the AI. If there is a box **Let your agents find Nonlinear**, leave it ticked. Press **Add** |
+| Your first agent | Pick a face, write a name, choose the AI. If there is a box **Let your agents find Nonlinear**, leave it ticked. Press **Add** with its name |
 
 Then you see **Waiting on you**, and a message with the button **Go there**. Press it.
 
@@ -21,7 +21,7 @@ Then you see **Waiting on you**, and a message with the button **Go there**. Pre
 
 You are in **Crew** now. Press **Add an agent** and add a second one. It checks what the first one did, so best with another AI.
 
-Then a text comes up. Press **Copy the text**, open a new session of that AI in the folder of Nonlinear's code, and paste it. For the first agent, press the three dots beside its name, then **Show how to sign on**.
+Then a text comes up. Press **Copy the text**, open a new session of that AI in the folder of Nonlinear's code, and paste it. For the first agent, move the pointer over its line. Press the three dots at the right end, then **Show how to sign on**.
 
 Beside each name, **Not on shift** turns into **Has nothing now**. Then it is ready. If an agent says that it can't find `non`: **Preferences**, **General**, **The command non**.
 
@@ -42,7 +42,7 @@ You see about 600 issues under **All issues**. You never have to read them all. 
 
 ## 5. Answer what waits (5 minutes, or tomorrow)
 
-Press **Waiting on you**. There are about 4 questions. One answer is marked as the agent's pick. Press the answer that you want, and it is sent. Or write your own words below and press **Answer**. Whatever you don't answer today waits.
+Press **Waiting on you**. There are about 4 questions. One answer is marked as the agent's pick. Read first, because **one press on an answer sends it,** and it can't be taken back. (If it was wrong, leave a comment on the issue.) Or write your own words below and press **Answer**. Whatever you don't answer today waits.
 
 **This page is all you need each day.** What needs you comes here by itself.
 
@@ -56,12 +56,13 @@ That was the first day.
 
 Each of these needs a real person at a real Mac. No order, no hurry. If something looks odd, tell an agent.
 
+- [ ] **The app in Applications:** quit it (⌘Q), open it from there, and see that no warning comes.
 - [ ] **Sleep:** let the Mac sleep for ten minutes, wake it, and see that Nonlinear still answers.
 - [ ] **Log out** and in again, open Nonlinear, and see that all is there.
 - [ ] **Start by itself:** in Preferences, General, turn on "When you log in to this Mac", then log out and in.
 - [ ] **Notices:** in Preferences, General, press "Let my Mac ask…", say yes, and wait for an agent's next question.
 - [ ] **Closing:** press the red button, then open Nonlinear again from the menu bar, the Dock and Spotlight.
 - [ ] **The backup disk:** pull it out, press "Back up now", and read what the page says. Then plug it in again.
-- [ ] **Look inside** a backup in Preferences, Backups, and close that window again.
+- [ ] **A backup is whole:** in Preferences, Backups, press "Look inside" beside the newest one. See that your projects and issues are there, then close that window.
 - [ ] **The Keychain:** if the Mac asks whether Nonlinear may use its own key, see that the question names Nonlinear.
 - [ ] **VoiceOver for a minute:** press ⌘F5, go through "Waiting on you" with the arrow keys, and press ⌘F5 again.
