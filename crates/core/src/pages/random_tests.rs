@@ -591,6 +591,50 @@ fn heading_or_order_dispute([base, a, b]: [&str; 3], draft: &Joined) -> bool {
     })
 }
 
+// Between the same two headings, compare the order of the surviving
+// lines by their original numbers. A changed boundary touches both sides.
+fn rearranged_together(page: &[Line], first: &[Line], second: &[Line]) -> bool {
+    let heading = |line: &Line| line.text.starts_with("## ");
+    let surviving = |lines: &[Line], other: &[Line]| {
+        let mut ids: Vec<_> = lines
+            .iter()
+            .map(|l| l.id)
+            .filter(|&id| other.iter().any(|l| l.id == id))
+            .collect();
+        ids.dedup(); // A paragraph can be cut in two.
+        ids
+    };
+    let mut start = 0;
+    for end in (0..page.len())
+        .filter(|&i| heading(&page[i]))
+        .chain([page.len()])
+    {
+        let rearranged = |side: &[Line]| {
+            let position = |at: usize| side.iter().position(|l| l.text == page[at].text);
+            let from = if start == 0 {
+                Some(0)
+            } else {
+                position(start - 1).map(|n| n + 1)
+            };
+            let to = if end == page.len() {
+                Some(side.len())
+            } else {
+                position(end)
+            };
+            let Some(lines) = from.zip(to).and_then(|(a, b)| side.get(a..b)) else {
+                return true;
+            };
+            lines.iter().any(heading)
+                || surviving(lines, page) != surviving(&page[start..end], side)
+        };
+        if rearranged(first) && rearranged(second) {
+            return true;
+        }
+        start = end + 1;
+    }
+    false
+}
+
 #[test]
 fn nothing_is_ever_lost_or_doubled() {
     let mut dice = Dice::new("nothing_is_ever_lost_or_doubled");
@@ -612,23 +656,7 @@ fn nothing_is_ever_lost_or_doubled() {
         let touched = writer.change(&mut first);
         let also = writer.change(&mut second);
         let is_halved = writer.is_halved;
-        // The generator knows where each original line went, even after an edit.
-        let rearranged = |side: &[Line]| {
-            let headings = |lines: &[Line]| {
-                lines
-                    .iter()
-                    .filter(|l| l.text.starts_with("## "))
-                    .map(|l| l.text.clone())
-                    .collect::<Vec<_>>()
-            };
-            headings(side) != headings(&page)
-                || !side
-                    .iter()
-                    .filter(|line| page.iter().any(|old| old.id == line.id))
-                    .map(|line| line.id)
-                    .is_sorted()
-        };
-        let both_moved = rearranged(&first) && rearranged(&second);
+        let both_moved = rearranged_together(&page, &first, &second);
         let (page, first, mut second) = (write(&page), write(&first), write(&second));
         if dice.one_in(10) {
             // From a program that writes other line ends.

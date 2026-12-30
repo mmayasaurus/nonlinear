@@ -120,13 +120,13 @@ fn each_works_in_other_sections() {
 /// several headings, so check each line together with its heading.
 #[test]
 fn lines_stay_with_their_sections_as_both_move() {
-    fn homes(page: &str) -> Vec<(&str, &str)> {
+    fn homes(page: &str, include: impl Fn(usize) -> bool) -> Vec<(&str, &str)> {
         let mut lines = Vec::new();
         let mut heading = "";
-        for line in page.lines().filter(|s| !s.is_empty()) {
+        for (at, line) in page.lines().filter(|s| !s.is_empty()).enumerate() {
             if line.starts_with('#') {
                 heading = line.trim_end_matches(" today");
-            } else {
+            } else if include(at) {
                 lines.push((heading, line));
             }
         }
@@ -207,7 +207,7 @@ fn lines_stay_with_their_sections_as_both_move() {
             order.insert(if to < 2 { to } else { to + 1 }, 2);
         }
         let second = write(&b, &order, rename);
-        let [old, left, right] = [&base, &first, &second].map(|s| homes(s));
+        let [old, left, right] = [&base, &first, &second].map(|s| homes(s, |_| true));
         // Only one writer moves any given line. Start with its new home,
         // or keep the old one if neither moved it.
         let mut wanted = left.clone();
@@ -220,27 +220,29 @@ fn lines_stay_with_their_sections_as_both_move() {
         for (one, other) in [(&first, &second), (&second, &first)] {
             let joined = join(&base, one, other);
             asked += u64::from(!joined.places.is_empty());
-            let named = |line: &str| {
-                joined.places.iter().any(|p| {
-                    [&p.first, &p.second]
-                        .into_iter()
-                        .flatten()
-                        .any(|s| s.lines().any(|s| s == line))
-                })
-            };
-            let saved = homes(&joined.text);
+            // Each nonempty line here is one part. Read its heading from
+            // the source page even when only the line was quoted.
+            let mut named = Vec::new();
+            for (i, page) in [one, other].into_iter().enumerate() {
+                named.extend(homes(page, |at| {
+                    joined.places.iter().any(|p| p.parts[i].contains(&at))
+                }));
+            }
+            let saved = homes(&joined.text, |_| true);
             let missing = wanted.iter().any(|p| {
                 wanted.iter().filter(|q| *q == p).count()
                     != saved.iter().filter(|q| *q == p).count()
-                    && !named(p.1)
+                    && !named.contains(p)
             });
-            let misplaced = saved.iter().any(|p| !wanted.contains(p) && !named(p.1));
+            let misplaced = saved
+                .iter()
+                .any(|p| !wanted.contains(p) && !named.contains(p));
             // Try every pair here. The generated sections are short.
             let reversed = saved.iter().enumerate().any(|(i, a)| {
                 saved[..i].iter().any(|b| {
                     a.0 == b.0
-                        && !named(a.1)
-                        && !named(b.1)
+                        && !named.contains(a)
+                        && !named.contains(b)
                         && [&old, &left, &right].iter().all(|page| {
                             let last_a = page.iter().rposition(|p| p == a);
                             let first_b = page.iter().position(|p| p == b);

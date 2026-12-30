@@ -64,7 +64,7 @@ pub(super) fn wrong(pages: [&Side; 4], questions: &[Place], sources: &Sources) -
                     if pos.is_some_and(|p| heading(3, p)) {
                         home = pos;
                     } else if i != 0 && named[i - 1][at] {
-                        // A disputed heading isn't a deletion. Its new lines
+                        // A disputed heading isn't a deletion. Its lines
                         // mustn't silently fall under the previous heading.
                         home = Some(now.parts.len());
                     }
@@ -153,13 +153,7 @@ pub(super) fn wrong(pages: [&Side; 4], questions: &[Place], sources: &Sources) -
             continue;
         }
         let old = was.map(|p| homes[0][p]);
-        let homes = [a.map(|p| homes[1][p]), b.map(|p| homes[2][p])].map(|home| {
-            if old.is_some() && home == Some(Some(now.parts.len())) {
-                old
-            } else {
-                home
-            }
-        });
+        let homes = [a.map(|p| homes[1][p]), b.map(|p| homes[2][p])];
         // Look past a heading only the other writer added. When a line
         // changed sections, the writer who moved it chooses its new home.
         let moved = homes.map(|h| h.is_some() && old.is_some() && h != old);

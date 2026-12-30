@@ -3234,6 +3234,11 @@ fn heading_of_a_list_after_prose() {
 
 #[test]
 fn heading_of_a_point_beside_one_moved_to_a_new_section() {
+    let base = "## A\n\nold note\n\nwait\n\nsend the invoice\n";
+    let first = base.replace("old note", "changed note");
+    let second = "## A\n\n## C\n\nsend the invoice\n\nwait\n";
+    under_or_asked(base, &first, second, "## C", "send the invoice");
+
     let base = "# Now\n- [ ] one\n## Later\n- [ ] two\n- [ ] three\n";
     let moved = "# Now\n- [ ] one\n## Later\n- [ ] three\n# Archive\n- [ ] two\n";
     let added = base.replace("- [ ] three", "- [ ] new\n- [ ] three");
