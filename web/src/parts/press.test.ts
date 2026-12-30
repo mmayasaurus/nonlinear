@@ -161,6 +161,7 @@ async function harness() {
   // Observers fire in creation order, just as the DOM specifies.
   interface Watched { target: FakeNode; options: MutationObserverInit }
   const observers: FakeObserver[] = []
+  let deliveries = 0
   let microtaskScheduled = false
   const drainObservers = () => {
     microtaskScheduled = false
@@ -178,6 +179,8 @@ async function harness() {
     }
 
     observe(target: FakeNode, options: MutationObserverInit = {}) {
+      // A second observe on the same node replaces the first set of options.
+      this.watched = this.watched.filter((watch) => watch.target !== target)
       this.watched.push({ target, options })
     }
 
@@ -186,8 +189,8 @@ async function harness() {
       this.records = []
     }
 
-    watches(target: FakeNode): boolean {
-      return this.watched.some(({ target: root }) => root === target)
+    optionsFor(target: FakeNode) {
+      return this.watched.find(({ target: root }) => root === target)?.options
     }
 
     takeRecords(): MutationRecord[] {
@@ -215,6 +218,7 @@ async function harness() {
 
     deliver() {
       if (this.records.length === 0) return
+      deliveries++
       const batch = this.takeRecords()
       this.callback(batch, this as unknown as MutationObserver)
     }
@@ -378,7 +382,9 @@ async function harness() {
     root, doc, held, makeList, pointer, wheel, scroll, scrollEnd, notify, setText,
     flushFrame, flushMessages, deliverOneMessage, flushMicrotasks,
     measures: () => measures,
-    isObserving: (target: FakeNode) => observers.some((obs) => obs.watches(target)),
+    deliveries: () => deliveries,
+    isObserving: (target: FakeNode) => observers.some((obs) => obs.optionsFor(target)),
+    observations: (target: FakeNode) => observers.flatMap((obs) => obs.optionsFor(target) ?? []),
     advance: (ms: number) => {
       now += ms
       vi.advanceTimersByTime(ms)
@@ -765,6 +771,24 @@ for (const where of ['dialog', 'menu', 'toast', 'page'] as const) {
   }
 }
 
+test('a removed inner list cannot hide an unheard page scroll', async () => {
+  const h = await harness()
+  const { list, at } = h.makeList('line', 6)
+  list.scrollTop = 40
+  h.scroll(list)
+  h.pointer('pointerover', at(1), 50, 60)
+  const next = h.root.append(new h.Element('button', 'Next'))
+  next.rect = { left: 0, right: 200, top: 120, bottom: 160 }
+  h.wheel(list)
+  list.remove()
+  list.scrollTop = 0
+  h.notify(h.root, 'childList')
+  await h.flushMicrotasks()
+  h.root.scrollTop = 80
+  next.rect = { ...next.rect, top: 40, bottom: 80 }
+  expect(h.pointer('pointerdown', next, 50, 60)).toBe(true)
+})
+
 test('a menu can bring its own line before the scroll is heard', async () => {
   const h = await harness()
   const { list, at, shift } = h.makeList('line', 6)
@@ -959,6 +983,49 @@ for (const attribute of ['aria-label', 'data-key'] as const) {
   })
 }
 
+for (const removed of [true, false]) {
+  test(`a small move across a gap ${removed ? 'after the button disappears waits' : 'from bare ground counts'}`, async () => {
+    const h = await harness()
+    const first = h.root.append(new h.Element('button', 'First'))
+    const next = h.root.append(new h.Element('button', 'Next'))
+    first.rect = { left: 0, right: 60, top: 40, bottom: 80 }
+    next.rect = { left: 61, right: 120, top: 40, bottom: 80 }
+    if (!removed) first.remove()
+    h.pointer('pointerover', removed ? first : h.root, 58, 60)
+    if (removed) {
+      first.remove()
+      h.notify(h.root, 'childList')
+      await h.flushMicrotasks()
+      expect(h.isObserving(first)).toBe(false)
+    }
+    expect(h.doc.elementFromPoint(58, 60)).toBeNull()
+    h.pointer('pointerover', next, 62, 60)
+    expect(h.pointer('pointerdown', next, 62, 60)).toBe(!removed)
+  })
+}
+
+test('watching a button ignores changes inside another row', async () => {
+  const h = await harness()
+  const { at } = h.makeList('line', 6, 'row')
+  const button = at(1).append(new h.Element('button', 'Open'))
+  h.pointer('pointerover', button, 50, 60)
+  at(2).append(new h.Element('span', 'Later'))
+  h.notify(at(2), 'childList')
+  await h.flushMicrotasks()
+  expect(h.deliveries()).toBe(0)
+
+  // The same parent tells of a changed key and of a button taken away.
+  at(1).setAttribute('data-key', 'line-8')
+  h.notify(at(1), 'attributes', 'data-key')
+  await h.flushMicrotasks()
+  expect(h.deliveries()).toBe(1)
+  expect(h.pointer('pointerdown', button, 50, 60)).toBe(false)
+  button.remove()
+  h.notify(at(1), 'childList')
+  await h.flushMicrotasks()
+  expect(h.isObserving(button)).toBe(false)
+})
+
 test('a removed target loses its observer without another pointer event', async () => {
   const h = await harness()
   const { list, at } = h.makeList('line', 6)
@@ -985,7 +1052,7 @@ test('a noted list is forgotten one second after its last roll, even if removed 
   await h.flushMicrotasks()
 
   h.advance(500)
-  expect(h.isObserving(list)).toBe(true)
+  expect(h.observations(list)).toContainEqual(expect.objectContaining({ subtree: true }))
   h.advance(500)
   expect(h.isObserving(list)).toBe(false)
   expect(h.isObserving(at(1))).toBe(false)
@@ -1019,7 +1086,7 @@ test('another wheel turn renews the note before the scroll is heard', async () =
   list.scrollTop += 3
   shift(-3)
   h.advance(21)
-  expect(h.isObserving(list)).toBe(true)
+  expect(h.observations(list)).toContainEqual(expect.objectContaining({ subtree: true }))
   expect(h.pointer('pointerdown', at(0), 50, 60)).toBe(false)
 })
 
@@ -1039,7 +1106,8 @@ test('a known hold outlives the note and ends at its original time', async () =>
   h.notify(list, 'childList')
   await h.flushMicrotasks()
   h.advance(101)
-  expect(h.isObserving(list)).toBe(false)
+  // Only the watch for removal remains, not the note about the whole list.
+  expect(h.observations(list)).toEqual([{ childList: true }])
   expect(h.pointer('pointerdown', at(0), 50, 60)).toBe(false)
   h.advance(299)
   expect(h.pointer('pointerdown', at(0), 50, 60)).toBe(true)
@@ -1069,6 +1137,49 @@ test('a known hold survives expiry while the lines still let the pointer through
   expect(h.pointer('pointerdown', at(0), 50, 60)).toBe(false)
   h.advance(299)
   expect(h.pointer('pointerdown', at(0), 50, 60)).toBe(true)
+})
+
+for (const when of ['before scroll', 'before the snapshot', 'after drawing'] as const) {
+  test(`a screen wait after the wheel survives a late arrival: ${when}`, async () => {
+    const h = await harness()
+    const { list, at, shift } = h.makeList('line', 6)
+    h.pointer('pointerover', at(1), 50, 60)
+    h.wheel(list)
+    list.scrollTop = 40
+    shift(-40)
+    if (when !== 'before scroll') h.scroll(list)
+    if (when === 'after drawing') {
+      h.flushMessages()
+      h.pointer('pointerover', list, 50, 60)
+      h.flushFrame()
+      h.flushFrame()
+      h.advance(300)
+    }
+    h.restPresses()
+    if (when === 'before the snapshot') h.flushMessages()
+    h.advance(10)
+    expect(h.pointer('pointerdown', at(2), 50, 60)).toBe(false)
+    h.advance(1490)
+    expect(h.pointer('pointerdown', at(2), 50, 60)).toBe(true)
+  })
+}
+
+test('the wheel ends an earlier screen wait even when the note expires before hover', async () => {
+  const h = await harness()
+  const { list, at, shift } = h.makeList('line', 6)
+  h.pointer('pointerover', at(1), 50, 60)
+  // The clock hasn't ticked between the two. Their order still counts.
+  h.restPresses()
+  h.wheel(list)
+  list.scrollTop = 40
+  shift(-40)
+  h.scroll(list)
+  h.flushMessages()
+  h.pointer('pointerover', list, 50, 60)
+  h.flushFrame()
+  h.flushFrame()
+  h.advance(1200)
+  expect(h.pointer('pointerdown', at(2), 50, 60)).toBe(true)
 })
 
 test('expiry cannot clear a screen wait that began after the scroll', async () => {
@@ -1103,7 +1214,7 @@ test('each roll begins the one-second note timer anew', async () => {
   h.flushMessages()
 
   h.advance(600)
-  expect(h.isObserving(list)).toBe(true)
+  expect(h.observations(list)).toContainEqual(expect.objectContaining({ subtree: true }))
 
   // A second roll restarts the timer.
   h.wheel(list)
@@ -1113,9 +1224,9 @@ test('each roll begins the one-second note timer anew', async () => {
   h.flushMessages()
 
   h.advance(600)
-  expect(h.isObserving(list)).toBe(true)
+  expect(h.observations(list)).toContainEqual(expect.objectContaining({ subtree: true }))
   h.advance(400)
-  expect(h.isObserving(list)).toBe(false)
+  expect(h.observations(list)).toEqual([{ childList: true }])
 })
 
 test('once nothing is drawn, a pointer event on the same control ends the list note so later changes measure nothing', async () => {
@@ -1133,7 +1244,7 @@ test('once nothing is drawn, a pointer event on the same control ends the list n
   h.flushFrame()
 
   h.pointer('pointermove', at(1), 52, 60)
-  expect(h.isObserving(list)).toBe(false)
+  expect(h.observations(list)).toEqual([{ childList: true }])
 
   const before = h.measures()
   list.append(new h.Element('button', 'far below'))
@@ -1184,7 +1295,7 @@ test('a pointer move on blank ground after drawing ends keeps the note until a l
 
   // Hand trembles slightly on the ground before the rows take the pointer again.
   h.pointer('pointermove', list, 52, 60)
-  expect(h.isObserving(list)).toBe(true)
+  expect(h.observations(list)).toContainEqual(expect.objectContaining({ subtree: true }))
 
   h.pointer('pointerover', at(2), 52, 60)
   expect(h.pointer('pointerdown', at(2), 52, 60)).toBe(true)

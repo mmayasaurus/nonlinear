@@ -84,6 +84,8 @@ interface Under {
   address: string | null
 }
 const NOTHING: Under = { one: null, line: null, words: '', address: null }
+/** A small move across empty ground counts only if it was empty before. */
+const GONE: Under = { ...NOTHING }
 
 interface Place {
   x: number
@@ -95,7 +97,10 @@ let last: Place | undefined
 let under = NOTHING
 /** What came up, where the pointer was then and until when the wait lasts. Without a
     place it counts everywhere. */
-let came: { until: number; place: Place | undefined; what: Under } | undefined
+let came: { until: number; place: Place | undefined; what: Under; wheel: number } | undefined
+/** Number the turns as they come. A wait can begin in the same clock tick, before the
+    page hears of the scroll or sees what it brought. */
+let wheel = 0
 /** One turn of the wheel. All that is known of it is in here, and goes with it. */
 interface Turn {
   /** When the page last heard of the wheel, or of what it rolls. */
@@ -127,8 +132,8 @@ interface Note {
 interface Lay {
   what: Under
   box: DOMRect
-  /** Aiming anew ends this wait but says nothing about a later one from the screen. */
-  brought: 'wheel' | 'aimed' | { until: number; place: Place }
+  /** The number of the turn that brought it, or a wait that aiming anew can end. */
+  brought: number | 'aimed' | { until: number; place: Place; wheel: number }
 }
 let note: Note | undefined
 /** Sees the lines of that list change. */
@@ -173,7 +178,7 @@ function whatTakes(target: EventTarget | null): Under {
     leads to the same place: "Waiting on you 3" says 4 a moment later. Everything else is
     what it says: "Stop run 3" and "Stop run 4" are two things. */
 function isSame(a: Under, b: Under): boolean {
-  if (a.one !== b.one) return false
+  if (a === GONE || b === GONE || a.one !== b.one) return false
   if (a.one?.closest('[data-again]')) return true
   if (a.line !== b.line) return false
   return a.address !== null || b.address !== null ? a.address === b.address : a.words === b.words
@@ -197,6 +202,7 @@ function onWheel(event: WheelEvent) {
     hearBefore(path)
     turn = undefined
   }
+  wheel++
   const its = (turn ??= { at: 0, picture: undefined, around: [], rolls: undefined })
   its.at = performance.now()
   its.around = path
@@ -250,7 +256,7 @@ function scrolledBy(list: Element | Document): Place {
 function rolledUnheard(): Element | undefined {
   if (!turn || !isByWheel()) return
   for (const one of turn.around) {
-    if (!(one instanceof Element)) continue
+    if (!(one instanceof Element) || !one.isConnected) continue
     if (one.matches(MAP)) return one
     const [now, before] = [scrolledBy(one), heard.get(one) ?? { x: 0, y: 0 }]
     if (now.x !== before.x || now.y !== before.y) return one
@@ -308,12 +314,8 @@ function renew(its: Note) {
 function expire() {
   if (last && note?.list.isConnected) {
     const now = whatTakes(document.elementFromPoint(last.x, last.y))
-    const lay = layOf(now)
-    if (lay) {
-      // A timer can't end a newer wait from the screen.
-      see(now)
-      if (typeof lay.brought === 'object') holdFor({ ...lay.brought, what: now })
-    } else if (!now.one) {
+    if (layOf(now)) comeUp(now)
+    else if (!now.one) {
       const time = performance.now()
       for (const { what, box, brought } of note.lay.values()) {
         if (typeof brought === 'object' && time < brought.until && isIn(box, last) && what.one?.isConnected) {
@@ -342,13 +344,13 @@ function roll(list: Element | Document) {
   its.rolling = ++rolls
   if (!rolled) {
     rolled = new MessageChannel()
-    rolled.port1.onmessage = ({ data }: MessageEvent<unknown>) => {
-      if (!note || data !== note.rolling) return
+    rolled.port1.onmessage = ({ data }: MessageEvent<{ id: number; wheel: number }>) => {
+      if (!note || data.id !== note.rolling) return
       note.rolling = undefined
-      writeDown('wheel')
+      writeDown(data.wheel)
     }
   }
-  rolled.port2.postMessage(its.rolling)
+  rolled.port2.postMessage({ id: its.rolling, wheel })
 }
 
 function isIn({ left, right, top, bottom }: DOMRect, { x, y }: Place): boolean {
@@ -358,10 +360,10 @@ function isIn({ left, right, top, bottom }: DOMRect, { x, y }: Place): boolean {
 /** Writes down anew what lies where, after the wheel or the page has scrolled the list, or after an
     agent has changed it. What comes under the pointer by that was brought by them. But nobody
     brought what lay there before and still does, also if WebKit had to scroll the list for that. */
-function writeDown(by: 'wheel' | 'page' | 'agent') {
+function writeDown(by: number | 'page' | 'agent') {
   if (!note) return
   const { list, lay, drawing } = note
-  const now: Lay['brought'] = by === 'wheel' || !last ? 'wheel' : { until: performance.now() + (drawing === undefined ? SEEN : LOOKED), place: last }
+  const now: Lay['brought'] = typeof by === 'number' ? by : !last ? wheel : { until: performance.now() + (drawing === undefined ? SEEN : LOOKED), place: last, wheel }
   note.lay = new Map([...list.querySelectorAll(TAKES)].map((one) => {
     const [what, before] = [whatTakes(one), lay.get(one)]
     const wasThere = before && last && isSame(before.what, what) && isIn(before.box, last)
@@ -397,7 +399,7 @@ function see(now: Under) {
   if (!one) return
   watching ??= new MutationObserver((records) => {
     if (!under.one?.isConnected) {
-      see(NOTHING)
+      see(GONE)
       return
     }
     if (!records.some((change) => change.type !== 'childList' || under.one?.contains(change.target))) return
@@ -410,16 +412,17 @@ function see(now: Under) {
     if (note?.rolling !== undefined && inList(note.list, under.one) && again.line !== under.line) see(again)
     else comeUp(again)
   })
-  // Removing the button or any of its parents says nothing to an observer on the button.
-  watching.observe(document, { childList: true, subtree: true })
-  watching.observe(one, { subtree: true, characterData: true, attributes: true, attributeFilter: WATCHED })
+  watching.observe(one, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: WATCHED })
+  // Only a direct child has to go for the button to disappear. Leave other branches alone.
   const line = one.closest('[role=row][data-key]') ?? one.closest('[data-key]')
-  if (line && line !== one) watching.observe(line, { attributes: true, attributeFilter: ['data-key'] })
+  for (let at = one.parentElement; at; at = at.parentElement) {
+    watching.observe(at, at === line ? { childList: true, attributes: true, attributeFilter: ['data-key'] } : { childList: true })
+  }
 }
 
 /** The wheel brought this. So what came up before that has gone by, unless it is this. */
-function seeByWheel(now: Under) {
-  if (now.one && came && !isSame(now, came.what)) came = undefined
+function seeByWheel(now: Under, by = wheel) {
+  if (now.one && came && by > came.wheel && !isSame(now, came.what)) came = undefined
   see(now)
 }
 
@@ -436,15 +439,15 @@ function holdFor(next: NonNullable<typeof came>) {
 
 function comeUp(now: Under, place = last) {
   const brought = layOf(now)?.brought
-  if (brought === 'wheel') {
-    seeByWheel(now)
+  if (typeof brought === 'number') {
+    seeByWheel(now, brought)
     return
   }
   see(now)
   if (brought === 'aimed') return
   if (brought) holdFor({ ...brought, what: now })
   // Nothing that takes a press: then there is nothing to hold back either.
-  else if (now.one) holdFor({ until: performance.now() + SEEN, place, what: now })
+  else if (now.one) holdFor({ until: performance.now() + SEEN, place, what: now, wheel })
 }
 
 /** Whoever turns the wheel moves the page under the pointer by hand, and looks at it. But where it
@@ -585,7 +588,7 @@ function onRest(event: Event) {
     press until the pointer has moved, or 1.5 seconds have gone by. The keys go on at once:
     for those there is `restKeys`. */
 export function restPresses() {
-  holdFor({ until: performance.now() + SEEN, place: last, what: under })
+  holdFor({ until: performance.now() + SEEN, place: last, what: under, wheel })
 }
 
 // Whose doing it was that something went away: whoever sits here, or somebody else. After
