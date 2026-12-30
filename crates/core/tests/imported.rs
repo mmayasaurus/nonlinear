@@ -3326,6 +3326,7 @@ fn removed_labels_are_reported_once_on_issues_and_projects() {
             .labels
             .is_empty()
     );
+    assert_eq!(s.import(&owner_ctx(), d.clone()).unwrap().notes.len(), 2);
     quiet_copy(&b, &d);
 }
 

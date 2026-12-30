@@ -88,7 +88,7 @@ fn the_copy_and_a_second_read_of_the_same_pages() {
             json!({"id":"me","isMe":true,"name":"Captain","url":"https://linear.app/test/profiles/captain"}),
             json!({"id":"a","name":"Same"}),
             json!({"id":"b","name":"Same"}),
-            json!({"id":"c","name":" ","displayName":"agent-a","url":"https://linear.app/test/profiles/guest"}),
+            json!({"id":"c","name":"\u{200b}","displayName":"agent-a","url":"https://linear.app/test/profiles/guest"}),
             json!({"id":"long","name":"長".repeat(1001)}),
         ],
     );
@@ -126,13 +126,13 @@ fn the_copy_and_a_second_read_of_the_same_pages() {
     let mut first = issue("TST", 1);
     first.as_object_mut().unwrap().append(json!({
         "title":" Deck\n\t\u{202e}one ","description":"  [@me](https://linear.app/test/profiles/captain)\r\n[TST-2](https://linear.app/test/issue/TST-2/test) https://linear.app/test/issue/XYZ-3 ",
-        "number":1,"previousIdentifiers":["OLD-7","tst-02","bad-!","OVERLONG-2"],"parent":{"id":"i-TST-2"},
+        "number":1,"previousIdentifiers":["OLD-7","OLD-0","tst-02","bad-!","OVERLONG-2"],"parent":{"id":"i-TST-2"},
         "assignee":{"id":"a"},"delegate":{"id":"b"},"priority":2,"estimate":2.5,"sortOrder":-4.25,
         "dueDate":"2027-01-01","labelIds":["type","area"],"state":{"id":"review"},"newKey":"only here",
         "createdAt":"1969-12-31T23:59:59.500Z"
     }).as_object_mut().unwrap());
     let mut second = issue("TST", 2);
-    second["botActor"] = json!({"type":"app","name":"","userDisplayName":"Helper"});
+    second["botActor"] = json!({"type":"app","name":"\u{200b}","userDisplayName":"Helper"});
     second["assignee"] = json!({"id":"c"});
     second["newKey"] = json!(true);
     second["newEmptyKey"] = json!([]);
@@ -151,7 +151,7 @@ fn the_copy_and_a_second_read_of_the_same_pages() {
     );
     let mut rejected = issue("TST", 5);
     rejected["state"] = json!({"id":"unusable"});
-    rejected["previousIdentifiers"] = json!(["OLD-5"]);
+    rejected["previousIdentifiers"] = json!(["OLD-5", "OLD-8"]);
     let mut changed = issue("TST", 6);
     changed["previousIdentifiers"] = json!(["OLD-8"]);
     let mut relabeled = issue("TST", 7);
@@ -302,6 +302,7 @@ fn the_copy_and_a_second_read_of_the_same_pages() {
     ] {
         assert!(report.odd.iter().any(|o| o.what == field), "{field}");
     }
+    assert!(s.view_issue("OLD-0").is_err());
     assert_eq!(s.view_issue("OLD-8").unwrap().id, "TST-6");
     let changed = s.view_issue("TST-6").unwrap();
     assert!(changed.outside && changed.comments[0].outside);
@@ -333,7 +334,7 @@ fn the_copy_and_a_second_read_of_the_same_pages() {
     assert_eq!(
         (&*p.goal, &*p.state, p.lead.as_deref(), p.priority),
         (
-            " Goal\n [TST-1](/issue/TST-1) [TST-5](https://linear.app/test/issue/TST-5/a) ",
+            " Goal\n TST-1 [TST-5](https://linear.app/test/issue/TST-5/a) ",
             "planned",
             Some("agent-a"),
             3
@@ -392,7 +393,7 @@ fn the_copy_and_a_second_read_of_the_same_pages() {
     );
     assert_eq!(
         i.description,
-        "  @Captain\r\n[TST-2](/issue/TST-2) https://linear.app/test/issue/XYZ-3 "
+        "  @Captain\r\nTST-2 https://linear.app/test/issue/XYZ-3 "
     );
     assert_eq!(
         (
@@ -493,16 +494,37 @@ fn a_project_can_come_alone_and_a_file_can_be_missing() {
         ctx: &owner_ctx(),
     };
     team(&raw, "TST");
-    keep(&raw, Kind::Project, vec![project()]);
+    keep(
+        &raw,
+        Kind::Label,
+        vec![
+            json!({"id":"pl","name":"Small"}),
+            json!({"id":"old","name":"Old"}),
+        ],
+    );
+    translate(&raw, &Default::default(), s, &|_| {}).unwrap();
+    for label in s.basics(CopyKind::Test).unwrap().labels {
+        s.trash(
+            &owner_ctx(),
+            nonlinear_core::TrashKind::Label,
+            &label.id.to_string(),
+        )
+        .unwrap();
+    }
+    let mut shared = project();
+    let url = "https://linear.app/test/issue/TST-2/test";
+    shared["description"] = json!(format!("[Issue 2]({url}) [{url}]({url}) [the bug]({url})"));
+    keep(&raw, Kind::Project, vec![shared]);
     let mut i = issue("TST", 1);
     i["description"] = json!(
-        "![Deck](https://uploads.linear.app/a/one.png)\n![Lost](https://uploads.linear.app/a/lost.png)\n![Second](https://uploads.linear.app/a/sub/one.png)\n![Gone][p]\n\n[p]: https://uploads.linear.app/a/lost.png"
+        "https://uploads.linear.app/a/late/one.png\n![Deck](https://uploads.linear.app/a/one.png)\n![Lost](https://uploads.linear.app/a/lost.png)\n![Second](https://uploads.linear.app/a/sub/one.png)\n![Gone][p] ![Again][p]\n\n[p]: https://uploads.linear.app/a/lost.png"
     );
     let mut another = issue("TST", 2);
     another["description"] = json!(
         "日本語[![pic](https://uploads.linear.app/a/two.png)](https://linear.app/test/issue/TST-1 \"a ]( b\")\n<https://linear.app/test/issue/TST-1>"
     );
     let mut full = issue("TST", 3);
+    full["labelIds"] = json!(["pl", "old"]);
     let picture = "![Lost](https://uploads.linear.app/a/lost.png)";
     full["description"] = json!(format!(
         "{}{}",
@@ -519,8 +541,9 @@ fn a_project_can_come_alone_and_a_file_can_be_missing() {
             json!({"id":"c","issueId":"i-TST-1","body":"[https://uploads.linear.app/a/one.png](https://uploads.linear.app/a/one.png)"}),
         ],
     );
-    let saved =
-        |url: &str| Ok((url != "https://uploads.linear.app/a/lost.png").then(|| sha.clone()));
+    let saved = |url: &str| {
+        Ok((!url.contains("/late/") && !url.ends_with("/lost.png")).then(|| sha.clone()))
+    };
     let batches = std::cell::Cell::new(0);
     let report = translate_with_files(
         &raw,
@@ -535,6 +558,19 @@ fn a_project_can_come_alone_and_a_file_can_be_missing() {
     )
     .unwrap();
     assert_eq!(batches.get(), 1);
+    for (kind, expected) in [(Kind::Issue, 2), (Kind::Project, 1)] {
+        let omitted: Vec<_> = report
+            .odd
+            .iter()
+            .filter(|note| note.kind == kind && note.why.contains("trash"))
+            .collect();
+        assert_eq!(omitted.len(), expected);
+        assert!(omitted.iter().all(|note| note.count == 1));
+    }
+    assert_eq!(
+        s.basics(CopyKind::Test).unwrap().projects[0].goal,
+        "TST-2 TST-2 [the bug](/issue/TST-2)"
+    );
     assert_eq!(report.made[&Kind::File], 3);
     let full = s.view_issue("TST-3").unwrap();
     assert!(full.description.ends_with(picture));
@@ -566,7 +602,10 @@ fn a_project_can_come_alone_and_a_file_can_be_missing() {
         .iter()
         .find(|file| file.name == "one.png")
         .unwrap();
-    assert!(i.description.contains("Lost") && i.description.contains("missing"));
+    assert!(
+        i.description
+            .contains("![Gone][p] (file missing) ![Again][p] (file missing)")
+    );
     assert!(
         i.description
             .ends_with("[p]: https://uploads.linear.app/a/lost.png")
@@ -596,4 +635,26 @@ fn a_project_can_come_alone_and_a_file_can_be_missing() {
     assert_eq!(again, report);
     assert_eq!(s.basics(CopyKind::Test).unwrap(), before);
     assert_eq!(s.view_issue("TST-1").unwrap(), i);
+
+    // A later fetch supplied the first of three pictures called one.png.
+    translate_with_files(&raw, &Default::default(), s, &|_| {}, &|url| {
+        Ok((!url.ends_with("/lost.png")).then(|| sha.clone()))
+    })
+    .unwrap();
+    let after = s.view_issue("TST-1").unwrap();
+    assert!(
+        i.attachments
+            .iter()
+            .all(|old| after.attachments.contains(old))
+    );
+    let new = after
+        .attachments
+        .iter()
+        .find(|a| a.name == "one-3.png")
+        .unwrap();
+    assert!(
+        after
+            .description
+            .starts_with(&format!("[File](/issue/TST-1/file/{})", new.id))
+    );
 }

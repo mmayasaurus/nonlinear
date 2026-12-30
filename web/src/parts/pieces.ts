@@ -1,5 +1,8 @@
 import { plain } from './plain.ts'
 
+/** A whole issue ID in a window address. */
+export const anId = /^[A-Za-z][A-Za-z0-9]{0,6}-[1-9]\d{0,15}$/
+
 /** An issue's ID as a word of its own: not in a branch's name, a path or an address. */
 export const issueId = /(?<![\w/.#-])[A-Z][A-Z0-9]{0,6}-[1-9]\d{0,8}(?![\w/-])/g
 

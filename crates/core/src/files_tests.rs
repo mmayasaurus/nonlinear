@@ -971,3 +971,16 @@ fn a_state_copy_never_removes_the_next_runs_temporary_file() {
     assert!(matches!(result, Err(CoreError::Stopping)), "{result:?}");
     assert_eq!(fs::read(other.unwrap()).unwrap(), b"another run");
 }
+
+#[test]
+fn an_import_numbers_the_file_inside_its_folder() {
+    use crate::FileIn;
+    for path in ["dir.v1/file", r"dir.v1\file"] {
+        assert_eq!(FileIn::numbered_name(path, 2), "file-2");
+    }
+    for path in ["", ".", ".."] {
+        assert_eq!(FileIn::numbered_name(path, 2), "File-2");
+    }
+    let name = FileIn::numbered_name(&format!("日.{}", "b".repeat(250)), 2);
+    assert!(name.starts_with('日') && name.ends_with("-2") && name.len() <= 255);
+}
