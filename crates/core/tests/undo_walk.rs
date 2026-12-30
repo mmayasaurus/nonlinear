@@ -1125,6 +1125,7 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
                     || cant_go_along(all[2], all[3], &key[1])
             }
             ["done_means", ..] => over(Field::DoneMeans),
+            ["who_checks", ..] => over(Field::WhoChecks),
             ["crew_teams", ..] => over(Field::Teams),
             // It isn't in the project any more that the call was about, so it doesn't go where
             // that goes. Or it is in there since, and the owner was asked whether it goes too.
