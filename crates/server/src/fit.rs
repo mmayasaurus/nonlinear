@@ -389,7 +389,8 @@ fn checks_changes(file: &str, until: Instant) -> Option<bool> {
     let mut anchors = BTreeMap::new();
     let mut bytes_left = MAX_TEXT;
     // A line like "%TAG ! long:" gives each "!" in the file a long name. No workflow needs one.
-    if file.lines().any(|line| line.starts_with('%')) {
+    let is_order = |line: &str| line.trim_start_matches('\u{feff}').starts_with('%');
+    if file.lines().any(is_order) {
         return None;
     }
     for item in Parser::new_from_str(file) {
@@ -455,15 +456,17 @@ fn checks_changes(file: &str, until: Instant) -> Option<bool> {
     };
     let mut keys = BTreeSet::new();
     let mut root = children(0);
-    let mut on = None;
+    let (mut on, mut jobs) = (None, None);
     while let Some(key) = root.next() {
         let key = word(key)?;
         let value = root.next()?;
         if !keys.insert(key) || key == "<<" {
             return None;
         }
-        if key == "on" {
-            on = Some(value);
+        match key {
+            "on" => on = Some(value),
+            "jobs" => jobs = Some(value),
+            _ => {}
         }
     }
     let Some(on) = on else { return Some(false) };
@@ -473,7 +476,13 @@ fn checks_changes(file: &str, until: Instant) -> Option<bool> {
         _ => Some(i),
     };
     let trigger = resolve(on)?;
-    let changes = |name: &str| matches!(name, "push" | "pull_request");
+    // The last two also run for a change: from somebody's copy, and right before it goes in.
+    let changes = |name: &str| {
+        matches!(
+            name,
+            "push" | "pull_request" | "pull_request_target" | "merge_group"
+        )
+    };
     let mut found = false;
     match nodes[trigger].0 {
         Scalar(..) => found = changes(word(trigger)?),
@@ -494,14 +503,18 @@ fn checks_changes(file: &str, until: Instant) -> Option<bool> {
         }
         _ => return None,
     }
-    Some(found && keys.contains("jobs"))
+    // GitHub refuses a workflow without a job, so that one checks nothing.
+    let Some(jobs) = jobs else { return Some(false) };
+    let jobs = resolve(jobs)?;
+    let has_job = matches!(nodes[jobs].0, MappingStart(..)) && nodes[jobs].1 > jobs + 1;
+    Some(found && has_job)
 }
 
 #[test]
 fn decoded_workflow_text_has_the_same_size_limit_as_the_file() {
     // Each two-byte escape becomes a three-byte line separator.
     let escapes = "\\L".repeat(MAX_TEXT / 3 + 1);
-    let file = format!("on: push\njobs: {{}}\nname: \"{escapes}\"");
+    let file = format!("on: push\njobs: {{a: b}}\nname: \"{escapes}\"");
     assert!(file.len() < MAX_TEXT);
     let until = Instant::now() + Watching::default().patience;
     assert_eq!(checks_changes(&file, until), None);
@@ -528,8 +541,9 @@ fn a_workflow_follows_an_event_alias_only_once() {
         ("--- &all\non: *all\npush: {}", None),
         ("on: push\nenv: {a: *nobody}", None),
         ("%TAG ! tag:long,2025:\n---\non: push", None),
+        ("\u{feff}%TAG ! tag:long,2025:\n---\non: push", None),
     ] {
-        let file = format!("{events}\njobs: {{}}");
+        let file = format!("{events}\njobs: {{a: b}}");
         let until = Instant::now() + Watching::default().patience;
         assert_eq!(checks_changes(&file, until), expected, "{events}");
     }

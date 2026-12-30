@@ -514,6 +514,8 @@ fn only_workflows_on_push_or_pull_request_count() {
         ("on: [workflow_dispatch,\n  push]", true),
         ("\"on\":\n  'push':\n    branches: [main]", true),
         ("on:\n  - pull_request", true),
+        ("on: pull_request_target", true),
+        ("on: [workflow_call, merge_group]", true),
         ("on: { push: {branches: [main]} }", true),
         ("on: {push: {branches: [main, feat#1]}}", true),
         ("on:\n  push: {\n    branches: [main]\n  }", true),
@@ -557,7 +559,7 @@ fn workflow_events_can_start_on_the_next_line_or_after_a_byte_order_mark() {
         ("on: [push,", None),
         ("on: { workflow_dispatch: {}", None),
     ] {
-        fs::write(flows.join("one.yml"), format!("{on}\njobs: {{}}\n")).unwrap();
+        fs::write(flows.join("one.yml"), format!("{on}\njobs: {{a: b}}\n")).unwrap();
         commit(tree);
         assert_eq!(checks(tree), json!(expected), "{on}");
     }
@@ -605,16 +607,18 @@ jobs:
 #[test]
 fn a_workflow_can_be_written_as_a_single_mapping() {
     for body in [
-        r#"{"on": "push", "jobs": {}}"#,
-        "{\n  \"on\": [\"pull_request\"],\n  \"jobs\": {}\n}",
-        "{on: push, jobs: {}}",
+        r#"{"on": "push", "jobs": {"a": {}}}"#,
+        "{\n  \"on\": [\"pull_request\"],\n  \"jobs\": {\"a\": {}}\n}",
+        "{on: push, jobs: {a: {}}}",
     ] {
         assert_eq!(workflow_answer(body), true, "{body}");
     }
+    // GitHub refuses one without a job.
+    assert_eq!(workflow_answer("{on: push, jobs: {}}"), false);
 }
 
 fn limited_workflow(value: &str) {
-    let mut body = format!("on: push\njobs: {{}}\nvalues: {value}\n#");
+    let mut body = format!("on: push\njobs: {{a: b}}\nvalues: {value}\n#");
     body.push_str(&"x".repeat(64 * 1024 - body.len()));
     assert_eq!(workflow_answer(&body), Value::Null);
 }
