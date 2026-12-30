@@ -566,10 +566,35 @@ test('a run of entities and semicolons just below or at the limit does not hold 
     ['semicolons before a long entity ending in a semicolon', `https://a.com/${';'.repeat(997)}&${'a'.repeat(48_900)};a`, true],
     ['semicolons before a long unclosed entity', `https://a.com/${';'.repeat(998)}&${'a'.repeat(48_900)}`, true],
     ['short entities before a long entity', `https://a.com/${'&a;'.repeat(498)}&${'a'.repeat(47_000)};a`, true],
+    ['repeated semicolon-and-entity chunks in one address', `https://a.com/${(`${';'.repeat(998)}&${'a'.repeat(1_003)}0`).repeat(24)}${';'.repeat(998)}&${'a'.repeat(915)}`, true],
+    ['repeated bounded semicolon runs in one address', `https://a.com/${`${';'.repeat(999)}a`.repeat(49)}`, true],
+    // Near the cumulative work limit without spaces: still stays quick and keeps its format.
+    ['mixed brackets and semicolons near the work limit in one address', `https://a.com/${`${']'.repeat(265)}a`.repeat(56)}${';a'.repeat(13_140)}${'a'.repeat(8_810)}`, false],
+    ['short semicolon runs near the work limit in one address', `https://a.com/${`${';'.repeat(80)}a`.repeat(617)}`, false],
     // What people write (and bounded runs) keeps its format and stays quick.
     ['a lone long query parameter after `&`', `https://a.com/?&${'a'.repeat(48_900)};a`, false],
     ['a long URL with many query parameters', `https://example.com/search?${Array.from({ length: 100 }, (_, i) => `param_${String(i)}=value-${String(i)}`).join('&')}`, false],
     ['a URL with many valueless query flags', `https://example.com/api?${'&featureFlag'.repeat(100)}`, false],
+    [
+      'a long search address with filters and quotes',
+      `https://search.example.com/search?q=performance+%22autolink+literal%22+OR+%28trailing+punctuation%29&filter=status:open,type:bug,area:markdown&sort=updated_desc&${Array.from({ length: 40 }, (_, i) => `facet_${String(i)}=value_${String(i)}.alpha:beta`).join('&')}`,
+      false,
+    ],
+    [
+      'a signed cloud storage address with a long token',
+      `https://bucket.storage.example.com/builds/2026/12/archive_v1.2.3.tar.gz?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=TESTCREDENTIAL000000%2F20261229%2Feu-west-1%2Fs3%2Faws4_request&X-Amz-Date=20261229T213726Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Security-Token=${'IQoJb3JpZ2luX2VjEF~a_b.c%2F%2B%3D'.repeat(60)}&X-Amz-Signature=${'a1b2c3d4'.repeat(8)}`,
+      false,
+    ],
+    [
+      'a tracking link with sixty parts',
+      `https://example.com/r/campaign/2026/launch?${Array.from({ length: 60 }, (_, i) => `utm_part_${String(i + 1)}=campaign.group_${String(i + 1)}:slot_${String(i + 1)}`).join('&')}`,
+      false,
+    ],
+    [
+      'addresses in other alphabets',
+      'https://example.org/wiki/אלגוריתם?סעיף=1&הערה=בדיקה https://example.org/مقالة/بحث?استعلام=اختبار&صفحة=2 https://example.org/記事/日本語の検索?条件=テスト&順序=新しい順 https://example.org/статья/поиск?запрос=тест&страница=3 https://example.org/wiki/%E6%97%A5%E6%9C%AC%E8%AA%9E?q=%CE%B1%CE%BB%CF%86%CE%AC%CE%B2%CE%B7%CF%84%CE%BF&lang=el',
+      false,
+    ],
     ['prose with entities and punctuation', 'Wait... &ldquo;hello&rdquo; &mdash; &amp; more?! '.repeat(50), false],
     ['hundreds of consecutive `&amp;` entities', '&amp;'.repeat(400), false],
     ['many alphanumeric entity-like pieces in one URL', `https://a.com/${'&a1;'.repeat(12_000)}a`, false],
@@ -579,6 +604,17 @@ test('a run of entities and semicolons just below or at the limit does not hold 
     const took = performance.now() - began
     expect(took, `${name}: ${String(took)} ms`).toBeLessThan(atMost(1_000))
     expect(html.includes('class="markdown-written"'), name).toBe(tooMuch)
+    if (!tooMuch && text.startsWith('https://')) expect(html, name).toContain('role="link"')
+  }
+  // Space-free mixes that reset work on `<` or fail domain checks are still bounded by the clock.
+  for (const [name, text] of [
+    ['many addresses separated by < near the work limit', `<http://a/${';'.repeat(998)}&${'a'.repeat(1_500)}0`.repeat(19)],
+    ['many failed www prefixes before dot runs', `${'_www.'.repeat(1_000)}${`${'.'.repeat(80)}a`.repeat(550)}_a`],
+  ] as const) {
+    const began = performance.now()
+    drawn(text)
+    const took = performance.now() - began
+    expect(took, `${name}: ${String(took)} ms`).toBeLessThan(atMost(1_000))
   }
 })
 
@@ -601,7 +637,40 @@ test('hasLongRun agrees with the old grammar on every short text and bounds long
     for (let at = 0; at <= text.length; at++) if (from(at, limit)) return true
     return false
   }
-  // Check the reference matcher itself on the entity-splitting edge cases.
+  // Independent quadratic oracle for cumulative trailing-walk work within each word (split only
+  // on control characters, spaces, and `<`): sums every walk from each trigger in a run up to
+  // each later item, and flags any step with `run > 1` once word work passes `2 * limit * limit`.
+  const exceedsWordWork = (text: string, limit: number): boolean => {
+    const mostWork = 2 * limit * limit
+    for (const word of text.split(/[\0- <]+/)) {
+      let wordWork = 0
+      for (let at = 0; at < word.length; ) {
+        const items: number[] = []
+        while (at < word.length) {
+          const sign = word.charAt(at)
+          if (trailing.includes(sign)) {
+            items.push(1)
+            at++
+          } else if (sign === '&') {
+            const before = at++
+            while (at < word.length && isLetter(word.charCodeAt(at))) at++
+            items.push(at - before)
+          } else {
+            at++
+            break
+          }
+        }
+        for (let end = 0; end < items.length; end++) {
+          let added = 0
+          for (let start = 0; start <= end; start++) added += items[end] ?? 0
+          wordWork += added
+          if (end >= 1 && wordWork > mostWork) return true
+        }
+      }
+    }
+    return false
+  }
+  // Check the reference matchers themselves on entity-splitting and work-bound edge cases.
   expect(matchesOldGrammar('', 0)).toBe(true)
   expect(matchesOldGrammar('', 1)).toBe(false)
   expect(matchesOldGrammar('&;', 2)).toBe(true)
@@ -609,37 +678,58 @@ test('hasLongRun agrees with the old grammar on every short text and bounds long
   expect(matchesOldGrammar('&a;', 3)).toBe(false)
   expect(matchesOldGrammar('&amp;;', 3)).toBe(true)
   expect(matchesOldGrammar('&ä;', 2)).toBe(false)
+  expect(matchesOldGrammar(';&aaaaaaaa', 3)).toBe(false)
+  expect(exceedsWordWork(';&aaaaaaaa', 3)).toBe(true)
 
   const pieces = [
     '!', '"', "'", ')', '*', ',', '.', ':', ';', '?', '_', '~', ']',
-    '&', '&;', '&a;', '&amp;', '&AMP;', '&a', '&Z', 'a', 'Z', '0', ' ', '-', '\n', '/',
+    '&', '&;', '&a;', '&amp;', '&AMP;', '&a', '&Z', 'a', 'Z', '0', ' ', '-', '\n', '/', '<',
   ]
+  const dense = [';', '&a', '&amp;', 'aaaa', '0', ' ', '<']
   const any = numbers(17)
-  for (const limit of [1, 2, 3, 5, 8]) {
-    for (let i = 0; i < 1_000; i++) {
-      const length = any(12)
-      let text = ''
-      for (let j = 0; j < length; j++) text += pieces[any(pieces.length)] ?? ''
-      expect(hasLongRun(text, limit), `${String(limit)}: ${JSON.stringify(text)}`).toBe(matchesOldGrammar(text, limit))
+  let hitWorkOnly = 0
+  for (const [alphabet, maxLen] of [[pieces, 12], [dense, 16]] as const) {
+    for (const limit of [1, 2, 3, 5, 8]) {
+      for (let i = 0; i < 1_000; i++) {
+        const length = any(maxLen)
+        let text = ''
+        for (let j = 0; j < length; j++) text += alphabet[any(alphabet.length)] ?? ''
+        const oldMatches = matchesOldGrammar(text, limit)
+        const overWork = exceedsWordWork(text, limit)
+        if (overWork && !oldMatches) hitWorkOnly++
+        expect(hasLongRun(text, limit), `${String(limit)}: ${JSON.stringify(text)}`).toBe(oldMatches || overWork)
+        if (!overWork) expect(hasLongRun(text, limit), `${String(limit)}: ${JSON.stringify(text)}`).toBe(oldMatches)
+      }
     }
   }
+  // Ensure the randomized loop actually exercises the work bound beyond the old run-length grammar.
+  expect(hitWorkOnly).toBeGreaterThan(0)
   // Edge cases: empty string, zero limit, non-ASCII letters after `&`, work bound, and 50 KB scan.
   expect(hasLongRun('', 1)).toBe(false)
   expect(hasLongRun('', 0)).toBe(true)
   expect(hasLongRun('&ä;', 2)).toBe(false)
   expect(hasLongRun('&a;', 2)).toBe(true)
   expect(hasLongRun('&a;', 3)).toBe(false)
-  // Work bound: `run * span > 2 * most * most` stops long-entity runs without tripping a lone `&`.
+  // Work bound: cumulative trailing-walk work past `2 * most * most` within one word stops
+  // long-entity and multi-run addresses, without tripping a lone `&` or runs separated by space / `<`.
   expect(hasLongRun(`;&${'a'.repeat(7)}`, 3)).toBe(false)
   expect(hasLongRun(`;&${'a'.repeat(8)}`, 3)).toBe(true)
   expect(hasLongRun(`&${'a'.repeat(100)}`, 3)).toBe(false)
+  expect(hasLongRun(';;;0'.repeat(5), 4)).toBe(false)
+  expect(hasLongRun(';;;0'.repeat(6), 4)).toBe(true)
+  expect(hasLongRun(';;; '.repeat(6), 4)).toBe(false)
+  expect(hasLongRun(';;;<'.repeat(6), 4)).toBe(false)
+  expect(hasLongRun(`${'&amp;0'.repeat(3)}&amp;`, 3)).toBe(true)
+  expect(hasLongRun('&amp;<'.repeat(10), 3)).toBe(false)
   expect(hasLongRun(`${';'.repeat(997)}&${'a'.repeat(48_900)};a`)).toBe(true)
   expect(hasLongRun(`${';'.repeat(998)}&${'a'.repeat(48_900)}`)).toBe(true)
   expect(hasLongRun(`?&${'a'.repeat(48_900)};a`)).toBe(false)
-  expect(hasLongRun(`https://a.com/${`${';'.repeat(999)}a`.repeat(49)}`)).toBe(false)
+  expect(hasLongRun(`https://a.com/${`${';'.repeat(999)}a`.repeat(49)}`)).toBe(true)
+  expect(hasLongRun(`https://a.com/${(`${';'.repeat(998)}&${'a'.repeat(1_003)}0`).repeat(24)}${';'.repeat(998)}&${'a'.repeat(915)}`)).toBe(true)
   const began = performance.now()
   expect(hasLongRun(`${'&a;'.repeat(499)} `.repeat(32))).toBe(false)
   expect(hasLongRun(`${';'.repeat(999)} `.repeat(50))).toBe(false)
+  expect(hasLongRun(`${';'.repeat(999)}<`.repeat(50))).toBe(false)
   expect(performance.now() - began).toBeLessThan(atMost(500))
 })
 

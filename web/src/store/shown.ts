@@ -109,7 +109,7 @@ export const plain = {
 } as const
 
 function changedRow(row: IssueRow, { field, to }: Change, rows: Rows, basics: Named, now: number, tops: Map<JsonValue, number>): IssueRow {
-  if (field in plain) return { ...row, [plain[field as keyof typeof plain]]: to }
+  if (Object.hasOwn(plain, field)) return { ...row, [plain[field as keyof typeof plain]]: to }
   switch (field) {
     case 'status': {
       const order = tops.get(to) ?? top(to, rows)
@@ -167,7 +167,7 @@ export function basicsWith(basics: Basics, { what, changes }: Edit): Basics {
   const withChanges = <T extends object>(item: T) => {
     const next = { ...item }
     for (const { field, to } of changes) {
-      if (!(field in item)) continue
+      if (!Object.hasOwn(item, field)) continue
       if (field === 'orchestrator') Object.assign(next, { shown_name: null })
       Object.assign(next, { [field]: field === 'labels' && 'labels' in next ? labels(next.labels as number[], to, basics) : to })
     }
@@ -220,7 +220,7 @@ function doneMeans(lines: readonly DoneMeans[], to: JsonValue, now: number): Don
 }
 
 function changedView(view: IssueView, { field, to }: Change, { teams, labels: all }: Named, now: number): IssueView {
-  if (field in plain) return { ...view, [plain[field as keyof typeof plain]]: to }
+  if (Object.hasOwn(plain, field)) return { ...view, [plain[field as keyof typeof plain]]: to }
   switch (field) {
     case 'description':
       return { ...view, description: typeof to === 'string' ? to : view.description }

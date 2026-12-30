@@ -161,6 +161,11 @@ const rows: Record<string, string> = {
   'semicolons before a long entity in an address': `https://a.com/${';'.repeat(998)}&${'a'.repeat(48_900)}`,
   'semicolons before a long closed entity in an address': `https://a.com/${';'.repeat(997)}&${'a'.repeat(48_900)};a`,
   'repeated bounded semicolon runs in an address': `https://a.com/${`${';'.repeat(999)}a`.repeat(49)}`,
+  'repeated semicolon-and-entity chunks in an address': `https://a.com/${(`${';'.repeat(998)}&${'a'.repeat(1_003)}0`).repeat(24)}${';'.repeat(998)}&${'a'.repeat(915)}`,
+  'mixed brackets and semicolons near the work limit in an address': `https://a.com/${`${']'.repeat(265)}a`.repeat(56)}${';a'.repeat(13_140)}${'a'.repeat(8_810)}`,
+  'short semicolon runs near the work limit in an address': `https://a.com/${`${';'.repeat(80)}a`.repeat(617)}`,
+  'many addresses separated by < near the work limit': `<http://a/${';'.repeat(998)}&${'a'.repeat(1_500)}0`.repeat(19),
+  'many failed www prefixes before dot runs': `${'_www.'.repeat(1_000)}${`${'.'.repeat(80)}a`.repeat(550)}_a`,
   'dots after an open bracket': `[${'. '.repeat(24_900)}`,
   'much to strike out, and much code': `${'~a '.repeat(990)}\`${'x'.repeat(43_000)}\` ${'a~ '.repeat(990)}`,
   'one word of many short ones': many('a.'),
@@ -619,6 +624,16 @@ test('entities and semicolons near the limit hold nothing up and cannot bypass t
   // A long `&aaaa...` entity after many semicolons is stopped, while a lone one after `?&` keeps its format.
   await expectSoon(page, 'semicolons before a long entity in an address', [`https://a.com/${';'.repeat(997)}&${'a'.repeat(48_900)};a`])
   await expect(written(page)).toHaveCount(1)
+  await expectSoon(page, 'repeated semicolon-and-entity chunks in an address', [
+    `https://a.com/${(`${';'.repeat(998)}&${'a'.repeat(1_003)}0`).repeat(24)}${';'.repeat(998)}&${'a'.repeat(915)}`,
+  ])
+  await expect(written(page)).toHaveCount(1)
+  await expectSoon(page, 'repeated bounded semicolon runs in an address', [`https://a.com/${`${';'.repeat(999)}a`.repeat(49)}`])
+  await expect(written(page)).toHaveCount(1)
+  await expectSoon(page, 'mixed brackets and semicolons near the work limit in an address', [
+    `https://a.com/${`${']'.repeat(265)}a`.repeat(56)}${';a'.repeat(13_140)}${'a'.repeat(8_810)}`,
+  ])
+  await expect(written(page)).toHaveCount(0)
   await expectSoon(page, 'a lone long query parameter after `&`', [`https://a.com/?&${'a'.repeat(48_900)};a`])
   await expect(written(page)).toHaveCount(0)
 })

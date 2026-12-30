@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
@@ -8,7 +9,7 @@ import type { Reply } from '../wire/Reply.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { fewBasics, filing, Listed, row, type Held } from './listed.ts'
 import { asKept, isKeptIn, prefOf, textOf, writtenIn } from './ops.ts'
-import { same } from './shown.ts'
+import { basicsWith, rowWith, same, viewWith } from './shown.ts'
 import { Store, type Patience, type PutAway } from './store.ts'
 import { words } from './words.ts'
 
@@ -6329,7 +6330,11 @@ test('issueValue ignores names inherited from Object.prototype', async () => {
 })
 
 test('valueNow ignores names inherited from Object.prototype', async () => {
-  const store = await open(one())
+  // Give the issue row an own property keyed by `String(Object.prototype.toString)` so
+  // reverting `Object.hasOwn(plain, field)` to `field in plain` leaks `'leaked'` instead of `undefined`.
+  const toStringKey = String(Object.getOwnPropertyDescriptor(Object.prototype, 'toString')?.value as () => string)
+  const leaked = { [toStringKey]: 'leaked' } as Partial<IssueRow>
+  const store = await open(new Listed([row('TST-1', leaked), row('TST-2')]))
   for (const what of [{ team: 'TST' }, { issue: 'TST-1' }] as const) {
     expect(store.valueNow(what, 'toString' as Field)).toBeUndefined()
     expect(store.valueNow(what, 'constructor' as Field)).toBeUndefined()
@@ -6338,4 +6343,31 @@ test('valueNow ignores names inherited from Object.prototype', async () => {
   }
   expect(store.valueNow({ team: 'TST' }, 'name')).toBe('Test')
   expect(store.valueNow({ issue: 'TST-1' }, 'title')).toBe('The issue TST-1')
+})
+
+test('rowWith, basicsWith, and viewWith ignore names inherited from Object.prototype', () => {
+  const inherited = [
+    { field: 'toString' as Field, from: null, to: 'leaked' },
+    { field: 'constructor' as Field, from: null, to: 'leaked' },
+    { field: 'valueOf' as Field, from: null, to: 'leaked' },
+    { field: '__proto__' as Field, from: null, to: 'leaked' },
+  ]
+  const beforeRow = row('TST-1')
+  const rows = new Map([[beforeRow.id, beforeRow]])
+  const nextRow = rowWith(beforeRow, { edit: [{ what: { issue: 'TST-1' }, changes: inherited }] }, rows, fewBasics, 0)
+  expect(nextRow).toEqual(beforeRow)
+  expect(rowWith(beforeRow, { edit: edit('TST-1', 'title', beforeRow.title, 'Updated') }, rows, fewBasics, 0).title).toBe('Updated')
+
+  const nextBasics = basicsWith(fewBasics, { what: { team: 'TST' }, changes: inherited })
+  expect(nextBasics.teams[0]).toEqual(fewBasics.teams[0])
+  for (const key of ['toString', 'constructor', 'valueOf', '__proto__']) {
+    expect(Object.hasOwn(nextBasics.teams[0] ?? {}, key), key).toBe(false)
+  }
+  const renamed = basicsWith(fewBasics, { what: { team: 'TST' }, changes: [{ field: 'name', from: 'Test', to: 'Renamed' }] })
+  expect(renamed.teams[0]?.name).toBe('Renamed')
+
+  const beforeView = { id: 'TST-1', team: 'TST', title: 'The issue TST-1', comments: [] } as unknown as IssueView
+  const nextView = viewWith(beforeView, { edit: [{ what: { issue: 'TST-1' }, changes: inherited }] }, fewBasics, 0)
+  expect(nextView).toEqual(beforeView)
+  expect(viewWith(beforeView, { edit: edit('TST-1', 'title', beforeView.title, 'Updated') }, fewBasics, 0).title).toBe('Updated')
 })
