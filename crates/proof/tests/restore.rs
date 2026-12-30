@@ -17,8 +17,8 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{
-    Actor, AiProgram, ChatFind, ChatPlace, Ctx, Home, Limit, NewChat, NewChatFile, SaidState,
-    Store, SystemClock, TrashKind, Tuning,
+    Actor, AiProgram, ChatFind, ChatPlace, Ctx, Home, Limit, NewChat, NewChatFile, OwnUse,
+    SaidState, Store, SystemClock, TrashKind, Tuning,
 };
 use nonlinear_server::{Source, read_session_files};
 use rusqlite::types::Value as Cell;
@@ -59,6 +59,7 @@ fn some_chats(place: &Place) {
             tx.event("seed", None, Value::Null, Value::Null)
         })
         .unwrap();
+    store.own_tokens_add(1, OwnUse::Chat, 10, 5).unwrap();
 
     let new = NewChat {
         place: ChatPlace::Account {
@@ -709,8 +710,10 @@ fn is_the_same(old: &Look, new: &Look) {
         let sql = match table {
             // The old key of each agent has ended, and it has a new one.
             "crew_keys" => "SELECT id, crew_id, hash, created_at FROM crew_keys ORDER BY id",
-            // When Nonlinear was last there.
-            "settings" => "SELECT * FROM settings WHERE key <> 'last_tick'",
+            // When Nonlinear was last there, and when it last read the files for its backups.
+            "settings" => {
+                "SELECT * FROM settings WHERE key NOT IN ('last_tick', 'backup.read_parts')"
+            }
             // It has only the one column.
             "token_gaps" => "SELECT day FROM token_gaps ORDER BY day",
             table => &format!("SELECT * FROM {table} ORDER BY 1, 2"),
@@ -792,9 +795,9 @@ fn is_the_same(old: &Look, new: &Look) {
             "crew_keys" => 2,
             // The notice, and its line in the inbox.
             "asks" | "inbox" => 1,
-            "events" => since.len(),
-            // GitHub restore baseline (`pulls.restore_event` and `pulls.github`).
+            // From when on GitHub's changes count again.
             "settings" => 2,
+            "events" => since.len(),
             _ => 0,
         };
         assert_eq!(is.len(), was.len() + more, "{table}");

@@ -159,6 +159,9 @@ impl Outside for Settings {
     fn choose_folder(&self, _: &str) -> Option<PathBuf> {
         unreachable!()
     }
+    fn choose_file(&self, _: &str) -> Option<PathBuf> {
+        unreachable!()
+    }
     fn choose_place(&self, _: &str) -> Option<PathBuf> {
         unreachable!()
     }

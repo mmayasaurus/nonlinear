@@ -4,12 +4,12 @@ use std::fs::File;
 use std::io::{self, IsTerminal, Read};
 use std::path::{Path, PathBuf};
 
-use nonlinear_wire::{MAX_CALL, MAX_TEXT, for_a_shell, quoted};
+use nonlinear_wire::{MAX_CALL, MAX_TEXT, quoted};
 
 use crate::args::{Asks, Command};
 use crate::from_where::{ReadFrom, may_be_read};
 use crate::output::{To, What, print};
-use crate::words::id_of;
+use crate::words::{attach_line, id_of};
 
 /// The one place where `-` stands for the text on standard input.
 const DASH: &str = "-";
@@ -94,8 +94,8 @@ fn from_file(command: &mut Command, home: &Path) -> Result<Option<Written>, Stri
     // A new one has no ID yet.
     let id = id_of(command).unwrap_or("ABC-12");
     Err(format!(
-        "It is too long for a description, so nothing was done. Attach it: non attach {id} {}",
-        for_a_shell(&path.to_string_lossy())
+        "It is too long for a description, so nothing was done. Attach it: {}",
+        attach_line(id, &path, "")
     ))
 }
 
@@ -135,7 +135,7 @@ fn hint(terminal: bool, quietly: bool) -> Option<&'static str> {
 }
 
 /// Every `-` that stands for a text.
-fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
+pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
     let (words, options): (Option<&mut Vec<String>>, Vec<&mut String>) = match command {
         Command::Comment { text, .. }
         | Command::Resolve { text, .. }
@@ -210,9 +210,9 @@ fn read(from: impl Read) -> Result<String, String> {
     let place = "standard input";
     let all = all_of(from, place)?.ok_or_else(|| {
         format!(
-            "There is more than {} MB on {place}, so nothing was done. Put a long text in a file, \
+            "There is more than {} on {place}, so nothing was done. Put a long text in a file, \
              and attach that: non attach ABC-12 PATH",
-            MAX_CALL / (1024 * 1024)
+            nonlinear_wire::size_down(MAX_CALL as u64)
         )
     })?;
     as_text(all, place)

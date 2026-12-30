@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { enter, expectNoBarriers, MOST, openGallery, openStill, palettes, until } from './gallery.ts'
+import { enter, expectNoBarriers, MOST, openGallery, openStill, twoPalettes, until } from './gallery.ts'
 import { toEndOfLine } from './keys.ts'
 import { expectBigEnough, expectNothingCutOff, looks } from './well-made.ts'
 
@@ -31,10 +31,10 @@ const states: Record<string, string>[] = [
   { add: '' }, { open: 'Work' }, { open: KEYS }, { open: IDEAS }, { open: CODE }, { changes: '' }, { open: COSTS }, { open: IDEAS, out: '' }, { away: '' },
   { open: 'Recipes', fails: '' }, { open: KEYS, agents: '' },
 ]
-for (const { theme, mode } of palettes) {
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the folders can be read, and have nothing to complain about`, async ({ page }) => {
     test.slow()
-    for (const state of theme === palettes[0]?.theme ? states : [{ open: COSTS }, { add: '' }]) {
+    for (const state of states) {
       const said = await open(page, { theme, mode, ...state })
       await expect(where(page)).toBeVisible()
       await expectNoBarriers(page)
@@ -48,7 +48,7 @@ for (const { name, size, ...look } of looks) {
     test.slow()
     if (size === 'least') await page.setViewportSize({ width: 960, height: 640 })
     for (const state of [...states, {}]) {
-      await open(page, { mode: look.colorScheme, ...('theme' in look && { theme: look.theme }), ...('font' in look && { font: look.font }), ...state })
+      await open(page, { mode: look.colorScheme, theme: look.theme, ...('font' in look && { font: look.font }), ...state })
       await expect(where(page)).toBeVisible()
       await expectNothingCutOff(page, `${name}, ${JSON.stringify(state)}`)
       expect(await expectBigEnough(page)).toBeGreaterThan(4)
@@ -160,6 +160,56 @@ test.describe('looking through a folder', () => {
     await open(page, { broken: '', open: 'Work\nOld' })
     await expect(page.getByRole('main').getByRole('table')).toContainText('Inside')
     await expect(sent(page)).toHaveText(['{"folder":{"id":1,"path":"Work\\nOld"}}'])
+  })
+
+  test('a folder that wasn’t looked into while its disk was away is looked into once the disk is back', async ({ page }) => {
+    await open(page, { fails: '' })
+    await meanwhile(page, 'disk-goes')
+    await page.evaluate(() => { window.location.hash = '#Recipes' })
+    const column = page.locator('.folder-column')
+    await expect(column.getByRole('alert')).toContainText('It wasn’t looked into.')
+    await meanwhile(page, 'works')
+    await expect(column.getByRole('alert')).toBeVisible()
+    await meanwhile(page, 'disk-back')
+    await expect(column.getByRole('link', { name: 'Bread' })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('if Nonlinear doesn’t answer when the disk comes back, that waits until it does', async ({ page }) => {
+    await open(page, { fails: '' })
+    await meanwhile(page, 'disk-goes')
+    await page.evaluate(() => { window.location.hash = '#Recipes' })
+    const column = page.locator('.folder-column')
+    await expect(column.getByRole('alert')).toContainText('It wasn’t looked into.')
+    await meanwhile(page, 'works')
+    const before = await sent(page).count()
+    await meanwhile(page, 'away')
+    await meanwhile(page, 'disk-back')
+    await page.waitForTimeout(200)
+    await expect(sent(page)).toHaveCount(before)
+    await meanwhile(page, 'back')
+    await expect(column.getByRole('link', { name: 'Bread' })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('so it is if the no of the disk that was away comes only once the disk is back', async ({ page }) => {
+    await open(page)
+    await meanwhile(page, 'disk-goes')
+    await meanwhile(page, 'holds')
+    await page.evaluate(() => { window.location.hash = '#Recipes' })
+    await expect(sent(page)).toHaveText(['{"folder":{"id":1,"path":"Recipes"}}'])
+    await meanwhile(page, 'disk-back')
+    // The answer is there, but nobody has given it yet.
+    await expect.poll(async () => {
+      await page.evaluate(() => {
+        for (const does of ['fails', 'answers', 'works', 'holds']) window.dispatchEvent(new CustomEvent('gallery-do', { detail: does }))
+      })
+      return sent(page).count()
+    }).toBe(2)
+    await meanwhile(page, 'answers')
+    await expect(page.locator('.folder-column').getByRole('link', { name: 'Bread' })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(sent(page)).toHaveCount(2)
   })
 
   test('if it can’t be looked into, that is said with the way to try again, and the list folds it', async ({ page }) => {
@@ -1360,7 +1410,7 @@ test.describe('a table', () => {
     await expect(lost(page)).toContainText('where you wrote something newer since')
   })
 
-  test('20,000 rows: only what is in sight is drawn, and a letter is drawn within a second', async ({ page }) => {
+  test('20,000 rows: only what is in sight is drawn, and a letter is drawn within a second', { tag: '@clock' }, async ({ page }) => {
     await open(page, { open: COSTS, rows: '20000' })
     const rows = page.locator('.grid-row')
     await expect(cell(page, 0, 1)).toBeVisible()
@@ -1568,13 +1618,16 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await meanwhile(page, 'disk-back')
     }, pane],
   ]
-  for (const [what, look, does, has] of goes) {
-    test(what, async ({ page }) => {
-      await open(page, look)
-      await does(page)
-      await expect(has(page)).toBeFocused()
-    })
-  }
+  test('every button, line and part hands focus on when it goes', async ({ page }) => {
+    test.slow()
+    for (const [what, look, does, has] of goes) {
+      await test.step(what, async () => {
+        await open(page, look)
+        await does(page)
+        await expect(has(page)).toBeFocused()
+      })
+    }
+  })
 
   test('a line that opens something in the smallest window, where the list goes then', async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 640 })

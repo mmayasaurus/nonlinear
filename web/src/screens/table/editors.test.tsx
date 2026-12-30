@@ -1,4 +1,4 @@
-import { type EffectCallback, type ReactNode } from 'react'
+import { useState, type EffectCallback, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { known } from '../../gallery/made-up.ts'
@@ -192,4 +192,157 @@ test('leaving a typed cell synchronously before switching saves it and reports n
   expect(asked.leave?.()).toBe('asked')
   for (const end of asked.cleanups) end()
   expect(captured.toasts).toEqual([])
+})
+
+/** One draw per letter. The row and the connection can change between letters. */
+function typeIn(id: string, letters: string[], last = row('TST-14'), off?: string, draft?: { text: string; from: string }) {
+  const col = column(id)
+  const change = col.change
+  const drafts = {
+    of: () => draft,
+    write: vi.fn((_issue: string, _column: string, text: string, from: string) => { draft = { text, from } }),
+    putAway: vi.fn((_issue: string, _column: string, text: string) => {
+      if (draft?.text === text) draft = undefined
+    }),
+  }
+  const onSave = vi.fn(() => 'sent' as const)
+  const onClose = vi.fn()
+  let leave: LeaveTyped | undefined
+  type Key = { key: string; preventDefault: () => void; stopPropagation: () => void }
+  let press: ((event: Key) => void) | undefined
+  function Harness() {
+    captured.effects.length = 0
+    const [step, setStep] = useState(0)
+    const its = step === 0 ? row('TST-14') : last
+    if (!change || change.as === 'one' || change.as === 'some') throw new Error('This needs a field to type in.')
+    const editor = Typed({
+      row: its, rows: [its], column: col, change, drafts, off: step === 0 ? undefined : off,
+      onSave, onClose, onLeaving: (fn) => { if (fn) leave = fn },
+    }) as ReactElement<{ children: ReactElement<{ onChange: (text: string) => void }>; onKeyDown: (event: Key) => void }>
+    press = editor.props.onKeyDown
+    const letter = letters[step]
+    if (letter !== undefined) {
+      editor.props.children.props.onChange(letter)
+      setStep(step + 1)
+    }
+    return editor
+  }
+  const html = renderToStaticMarkup(<Harness />)
+  const cleanups = captured.effects.map((start) => start()).filter((end) => typeof end === 'function')
+  const unmount = () => { for (const end of cleanups) end() }
+  const key = (key: string) => press?.({ key, preventDefault: vi.fn(), stopPropagation: vi.fn() })
+  return { html, drafts, onSave, onClose, leave: () => leave?.(), key, unmount }
+}
+
+test('passing through the original text after another edit keeps the words and their starting point', () => {
+  const changed = { ...row('TST-14'), fields: { 4: 'Another note' } }
+  const cleared = typeIn('own 4', ['Mine', ''], changed)
+  expect(cleared.html).toContain('value=""')
+  const continued = typeIn('own 4', ['Mine', '', 'New words'], changed)
+  continued.leave()
+  expect(continued.onSave).toHaveBeenCalledWith(expect.any(Function), 'New words', expect.objectContaining({ seen: new Map([['TST-14', '']]) }))
+})
+
+test('typing back to the starting value leaves no draft', () => {
+  const cell = typeIn('own 2', ['69', '6'])
+  expect(cell.leave()).toBe('done')
+  expect(cell.onSave).not.toHaveBeenCalled()
+  expect(cell.drafts.of()).toBeUndefined()
+})
+
+test('typing back to the starting value leaves no draft even if the row disappears before blur', () => {
+  const cell = typeIn('own 2', ['69', '6'])
+  cell.unmount()
+  expect(cell.drafts.of()).toBeUndefined()
+})
+
+test('leaving while the server is away closes the field and says where the words are', () => {
+  const cell = typeIn('own 2', ['9'], row('TST-14'), 'Not while Nonlinear doesn’t answer')
+  expect(cell.leave()).toBe('done')
+  expect(cell.onClose).toHaveBeenCalledOnce()
+  expect(cell.onSave).not.toHaveBeenCalled()
+  expect(cell.drafts.write).toHaveBeenCalledWith('TST-14', 'own 2', '9', '6')
+  expect(cell.drafts.putAway).not.toHaveBeenCalled()
+  expect(captured.toasts).toMatchObject([{ stays: true }])
+  expect(captured.toasts[0]?.note).toContain('kept as a draft')
+})
+
+test('leaving an unfinished address keeps the draft and the advice until dismissed', () => {
+  const cell = typeIn('own 6', ['https://example'])
+  expect(cell.leave()).toBe('done')
+  expect(cell.onClose).toHaveBeenCalledOnce()
+  expect(cell.onSave).not.toHaveBeenCalled()
+  expect(cell.drafts.putAway).not.toHaveBeenCalled()
+  expect(captured.toasts).toMatchObject([{
+    text: 'Write a whole address, such as https://example.com.',
+    note: 'Link of TST-14. Not saved yet. Your words are kept as a draft.',
+    stays: true,
+  }])
+})
+
+test('while the server is away Tab goes on with a draft and Escape leaves without one', () => {
+  const open = () => typeIn('own 2', ['9'], row('TST-14'), 'Not while Nonlinear doesn’t answer')
+  const tab = open()
+  tab.key('Tab')
+  expect(tab.onClose).toHaveBeenCalledWith('right')
+  expect(tab.onSave).not.toHaveBeenCalled()
+  expect(tab.drafts.putAway).not.toHaveBeenCalled()
+  const esc = open()
+  esc.key('Escape')
+  expect(esc.onClose).toHaveBeenCalledOnce()
+  expect(esc.drafts.putAway).toHaveBeenCalledWith('TST-14', 'own 2', '9')
+})
+
+for (const [title, off] of [['', undefined], ['   ', undefined], ['', 'Not while Nonlinear doesn’t answer']] as const) {
+  test(`leaving a title with ${String(title.length)} spaces gives it up${off ? ' while offline' : ''}`, () => {
+    const cell = typeIn('title', [title], row('TST-14'), off)
+    expect(cell.leave()).toBe('done')
+    cell.unmount()
+    expect(cell.onSave).not.toHaveBeenCalled()
+    expect(cell.drafts.of()).toBeUndefined()
+    expect(captured.toasts).toEqual([{
+      text: 'A title needs at least one word.', note: 'The title of TST-14 is unchanged.', wrong: true,
+    }])
+  })
+}
+
+for (const [id, text, from] of [['own 2', '9', '6'], ['title', '', row('TST-14').title]] as const) {
+  test(`replaying effects in Strict Mode leaves the reopened ${id} draft alone`, async () => {
+    const draft = { text, from }
+    const cell = typeIn(id, [], row('TST-14'), undefined, draft)
+    cell.unmount()
+    for (const start of captured.effects) start()
+    await Promise.resolve()
+    expect(cell.drafts.of()).toEqual(draft)
+    expect(captured.toasts).toEqual([])
+  })
+}
+
+for (const [text, off] of [['9', undefined], ['many', undefined], ['9', 'Not while Nonlinear doesn’t answer']] as const) {
+  test(`a press that took the field away cannot save or report “${text}” again${off ? ' while offline' : ''}`, async () => {
+    const cell = typeIn('own 2', [text], row('TST-14'), off)
+    cell.unmount()
+    // The blur waits for the end of the press that took the field away.
+    cell.leave()
+    await Promise.resolve()
+    expect(captured.toasts).toMatchObject([text === 'many' ? {
+      text: 'Write a number, such as 12 or 3.5.',
+      note: 'Hours saved of TST-14. Not saved yet. Your words are kept as a draft.',
+      stays: true,
+    } : { text: 'What you wrote in Hours saved of TST-14 wasn’t saved.', stays: true }])
+    expect(cell.onSave).not.toHaveBeenCalled()
+    expect(cell.onClose).not.toHaveBeenCalled()
+    expect(cell.drafts.of()?.text).toBe(text)
+  })
+}
+
+test('an empty title leaves no draft if the press removes the field before blur', async () => {
+  const cell = typeIn('title', [''])
+  cell.unmount()
+  await Promise.resolve()
+  expect(cell.drafts.of()).toBeUndefined()
+  expect(captured.toasts).toMatchObject([{ note: 'The title of TST-14 is unchanged.' }])
+  cell.leave()
+  expect(captured.toasts).toHaveLength(1)
+  expect(cell.onSave).not.toHaveBeenCalled()
 })

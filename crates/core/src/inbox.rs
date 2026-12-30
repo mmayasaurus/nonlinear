@@ -557,17 +557,21 @@ pub(crate) fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>
     Ok(waiting)
 }
 
-/// The one place that says how many things need the owner.
-fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
-    let questions: u32 = conn.query_row(
+/// The one place that says how many things need the owner. Questions count, not issues: two
+/// questions on one issue need two answers. A notice needs one too.
+pub(crate) fn waiting(conn: &Connection) -> Result<u32, CoreError> {
+    let sql = format!(
         "SELECT count(*) FROM asks a
          LEFT JOIN issues i ON i.id = a.issue_id
-         LEFT JOIN teams t ON t.id = i.team_id
-         WHERE a.closed_at IS NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
-        [],
-        |r| r.get(0),
-    )?;
+         LEFT JOIN teams t ON t.id = i.team_id WHERE {}",
+        crate::asks::OPEN
+    );
+    let questions: u32 = conn.query_row(&sql, [], |r| r.get(0))?;
     let checks = u32::try_from(to_check(conn, true)?.len()).unwrap_or(u32::MAX);
+    Ok(questions.saturating_add(checks))
+}
+
+fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
     // All that weren't read, less those of what is in the trash, which are few.
     let happened = kinds_of(InboxFilter::Happened);
     let unread: u32 = conn.query_row(
@@ -588,7 +592,7 @@ fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
         |r| r.get(0),
     )?;
     Ok(Numbers {
-        waiting: questions.saturating_add(checks),
+        waiting: waiting(conn)?,
         unread,
     })
 }

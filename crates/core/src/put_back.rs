@@ -22,7 +22,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::backup_files::Lacking;
+use crate::backup_files::{Lacking, ReadParts};
 use crate::backup_keep::BACKUPS;
 use crate::backup_make::{DATABASE, open_as_it_is};
 use crate::backup_notices::{About, raise};
@@ -161,6 +161,7 @@ pub(crate) fn note(
     )?;
     // A pending second copy from the backup's day is not under way after this restore.
     Lacking::clear_pending(&tx)?;
+    ReadParts::forget(&tx)?;
     // Leave backup's removed account folders alone immediately so `removed::once_more` can't
     // touch them even if `settle` fails at start.
     let left_folders = crate::accounts::leave_folders_alone(&tx)?;
@@ -281,11 +282,14 @@ pub(crate) fn highest_known(
                 let log = db.with_file_name("nonlinear.db-wal");
                 match fs::symlink_metadata(&log) {
                     Ok(m) if m.is_file() && m.len() > 0 => {
-                        numbers =
-                            crate::backup_needs::Reader::through_a_copy(&top, &db, &log, |conn| {
-                                Ok(read(conn))
-                            })
-                            .ok();
+                        numbers = crate::backup_needs::Reader::through_a_copy(
+                            &top,
+                            &db,
+                            &log,
+                            &|| true,
+                            |conn| Ok(read(conn)),
+                        )
+                        .ok();
                         complete &= numbers.is_some();
                     }
                     Ok(m) if m.is_file() => {}
@@ -476,6 +480,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
         )?;
         // A pending second copy from the backup's day is not under way after this restore.
         Lacking::set_pending(&step_tx, None)?;
+        ReadParts::forget(step_tx.conn)?;
     }
     settled.left_folders = match &way {
         Way::GoBack { .. } => {

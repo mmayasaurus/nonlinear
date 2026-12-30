@@ -402,7 +402,9 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("chat_said", &[], "id"),
         ("chat_files", &[], "id"),
         ("tuning_usual", &[], "program, model"),
+        ("mac_engines", &[], "id"),
         ("mac_models", &[], "id"),
+        ("own_tokens", &[], "day, mac_model, what"),
         ("search", &[], "rowid"),
         ("search_chats", &[], "rowid"),
     ] {

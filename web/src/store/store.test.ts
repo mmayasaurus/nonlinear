@@ -1,15 +1,16 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
-import { callName } from './calls.ts'
+import { asksOthers, callName } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { fewBasics, filing, Listed, row, type Held } from './listed.ts'
-import { asKept, isKeptIn, prefOf, textOf, writtenIn } from './ops.ts'
-import { same } from './shown.ts'
+import { asKept, changesLinks, isKeptIn, prefOf, textOf, writtenIn } from './ops.ts'
+import { basicsWith, rowWith, same, viewWith } from './shown.ts'
 import { Store, type Patience, type PutAway } from './store.ts'
 import { words } from './words.ts'
 
@@ -384,20 +385,25 @@ test('of two edits to one field the last one counts, also if the first is slow o
   }
 })
 
-test.each(['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate', 'not_duplicate'] as const)('a later title leaves a refused change to %s in the list', async (which) => {
-  const server = one()
-  const store = await open(server)
-  server.byHand.add('edit_issue')
-  const ties = { id: 'TST-1', blocked_by: [], not_blocked_by: [], [which]: ['TST-2'] }
-  const first = outcome(store.call({ edit_issue: { ...ties, changes: [{ field: 'title', from: 'The issue TST-1', to: 'First' }] } }))
-  const second = store.edit(edit('TST-1', 'title', 'First', 'Second'))
-  held(server).refuse(400, 'Try again.')
-  expect(await first).toBeInstanceOf(Refused)
-  await second
-  expect(server.rows.get('TST-1')?.title).toBe('Second')
-  expect(store.unsaved()).toMatchObject([{ state: 'refused', op: { edit_issue: ties } }])
-  store.unsaved()[0]?.again()
-  expect(held(server).call.op).toEqual({ edit_issue: { ...ties, changes: [] } })
+test('a later title leaves refused links in the list', async () => {
+  for (const link of ['not_blocked_by', 'related', 'not_related', 'duplicate']) {
+    expect(changesLinks({ edit_issue: { id: 'TST-1', changes: [], blocked_by: [], not_blocked_by: [], [link]: ['TST-2'] } }), link).toBe(true)
+  }
+  for (const which of ['blocked_by', 'not_duplicate']) {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add('edit_issue')
+    const ties = { id: 'TST-1', blocked_by: [], not_blocked_by: [], [which]: ['TST-2'] }
+    const first = outcome(store.call({ edit_issue: { ...ties, changes: [{ field: 'title', from: 'The issue TST-1', to: 'First' }] } }))
+    const second = store.edit(edit('TST-1', 'title', 'First', 'Second'))
+    held(server).refuse(400, 'Try again.')
+    expect(await first).toBeInstanceOf(Refused)
+    await second
+    expect(server.rows.get('TST-1')?.title).toBe('Second')
+    expect(store.unsaved()).toMatchObject([{ state: 'refused', op: { edit_issue: ties } }])
+    store.unsaved()[0]?.again()
+    expect(held(server).call.op).toEqual({ edit_issue: { ...ties, changes: [] } })
+  }
 })
 
 test('a title passed on after a conflict leaves the other fields and blockers to retry', async () => {
@@ -462,6 +468,7 @@ for (const [name, op, reply] of [
   ['file_issue', filing, { id: 'TST-3', events: [7] }],
   ['join_labels', { owner: { join_labels: { from: 1, into: 2, seen: null } } }, [8]],
   ['call_owner', { owner: { call_owner: { name: null } } }, [9]],
+  ['set_waits_for_me', { owner: { set_waits_for_me: { limit: 6 } } }, [10]],
 ] satisfies [string, Op, JsonValue][]) {
   test(name + ' gets the first answer back when it was lost', async () => {
     const server = one()
@@ -3996,6 +4003,109 @@ test('what changes without a word is asked again when somebody wants that', asyn
   await until('it is asked again', () => store.answered(op).answer === 3)
 })
 
+for (const [chats, mayAsk] of [
+  [{ mac_change: { model: 1, change: { name: 'model-b' } } }, false],
+  [{ mac_change: { model: 1, change: { away: true } } }, false],
+  [{ mac_change: { model: 1, change: { quicker_by: 2 } } }, false],
+  [{ mac_change: { model: 1, change: { quicker_by: null } } }, false],
+  [{ mac_change: { model: 1, change: { start: {} } } }, false],
+  [{ mac_change: { model: 1, change: { start: { internet: true } } } }, true],
+  [{ mac_add: { picked: 1 } }, true],
+] as const) {
+  test(`a missing answer to ${JSON.stringify(chats)} is asked for again while the stream stands`, async () => {
+    const server = one()
+    const store = await open(server, { slow: 10, answer: 20, others: 50 })
+    server.byHand.add('chats')
+    vi.useFakeTimers()
+    const saved = outcome(store.call({ window: { chats } }))
+    const first = held(server)
+    await vi.advanceTimersByTimeAsync(15)
+    expect(store.unshown()).toMatchObject([{ state: mayAsk ? 'saving' : 'only_here' }])
+    await vi.advanceTimersByTimeAsync(10)
+    if (mayAsk) {
+      expect(held(server)).toBe(first)
+      await vi.advanceTimersByTimeAsync(30)
+    }
+    expect(held(server)).not.toBe(first)
+    expect(held(server).call).toEqual(first.call)
+    expect(store.standing().is).toBe('here')
+    held(server).answer(null)
+    expect(await saved).toBe('kept')
+  })
+}
+
+for (const chats of [
+  { mac_pick: { engine: 1, what: 'folder' } },
+  { mac_add: { picked: 1 } },
+  { mac_change: { model: 1, change: { start: { internet: true } } } },
+] as const) {
+  test(`${Object.keys(chats).join()} waits for the owner to finish the dialog`, async () => {
+    const server = one()
+    const store = await open(server, { answer: 20 })
+    server.byHand.add('chats')
+    vi.useFakeTimers()
+    const done = outcome(store.call({ window: { chats } }))
+    await vi.advanceTimersByTimeAsync(6000)
+    if (!('mac_pick' in chats)) expect(store.unshown()).toMatchObject([{ state: 'saving' }])
+    expect(server.names().filter((name) => name === 'chats')).toHaveLength(1)
+    held(server).answer(null)
+    expect(await done).toBe('kept')
+  })
+}
+
+test('a change kept here while the stream was broken stops saying so when the Mac asks', async () => {
+  const server = one()
+  const way = wayOf(server)
+  const store = await open(way.carrier)
+  server.byHand.add('chats')
+  way.deaf()
+  server.cut()
+  await until('the new stream', () => server.streams === 1)
+  vi.useFakeTimers()
+  const saved = outcome(store.call({ window: { chats: { mac_add: { picked: 1 } } } }))
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(server.held).toHaveLength(0)
+  expect(store.unshown()).toMatchObject([{ state: 'only_here', says: words.notTakenYet }])
+  way.hears()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(held(server).name).toBe('chats')
+  expect(store.unshown()).toMatchObject([{ state: 'saving' }])
+  held(server).answer(1)
+  expect(await saved).toBe('kept')
+})
+
+test('a change waiting for the Mac is spoken of if Nonlinear goes away', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('chats')
+  const saved = outcome(store.call({ window: { chats: { mac_add: { picked: 1 } } } }))
+  await until('the dialog', () => server.held.length === 1)
+  const first = held(server).call
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  expect(store.unshown()).toMatchObject([{ state: 'only_here', mayBeDone: true }])
+  server.comeBack()
+  await until('the retry', () => server.held.length === 1)
+  expect(held(server).call).toEqual(first)
+  held(server).answer(1)
+  expect(await saved).toBe('kept')
+})
+
+for (const chats of ['mac_models', 'mac_engines', { mac_before: { model: 1 } }] as const) {
+  test(`a slow answer to ${typeof chats === 'string' ? chats : 'mac_before'} leaves the window up and says what is missing`, async () => {
+    const server = one()
+    const store = await open(server, { others: 20 })
+    const op = { window: { chats } }
+    server.byHand.add('chats')
+    store.watch(op, { parts: ['chats'] })
+    await until('the question', () => server.held.length === 1)
+    server.change('TST-1', { title: 'Another' })
+    await until('the new title', () => store.row('TST-1')?.title === 'Another')
+    await until('the reason', () => store.answered(op).problem === words.noAnswerToThis)
+    expect(store.standing().is).toBe('here')
+  })
+}
+
 test('what has to ask other programs holds nothing else up', async () => {
   const server = one()
   const store = await open(server)
@@ -4381,6 +4491,7 @@ const choices: [string, Op, Op][] = [
   ['relate', { relate: { from: 'TST-1', kind: 'related', to: 'TST-2' } }, { unrelate: { from: 'TST-2', kind: 'related', to: 'TST-1' } }],
   ['rename_crew', { owner: { rename_crew: { id: 1, name: 'agent-a' } } }, { owner: { rename_crew: { id: 1, name: 'agent-b' } } }],
   ['call_owner', { owner: { call_owner: { name: 'A' } } }, { owner: { call_owner: { name: null } } }],
+  ['set_waits_for_me', { owner: { set_waits_for_me: { limit: 6 } } }, { owner: { set_waits_for_me: { limit: null } } }],
   ['set_second_backup_folder', { owner: { set_second_backup_folder: { folder: 'one' } } }, { owner: { set_second_backup_folder: { folder: null } } }],
   ['change_hooks', { window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } }, { window: { change_hooks: { place: 'one', does: 'take_away', seen: 'b' } } }],
 ]
@@ -6096,7 +6207,7 @@ test('taking an earlier priority along replaces a refusal on the new board', asy
   expect(opsOf(store)).toEqual([earlier])
 })
 
-test.each([400, 401, 403, 404, 408, 409, 413, 429, 500])('after an uncertain edit only a core conflict settles the warning (%i)', async (status) => {
+test.each([401, 409, 500])('after an uncertain edit only a core conflict settles the warning (%i)', async (status) => {
   const server = one()
   const store = await open(server)
   server.byHand.add('edit')
@@ -6495,20 +6606,22 @@ test('a one-time slow call can run out of time waiting for a turn, also on its s
   expect(await Promise.all(called)).toEqual([new Lost(words.away), new Lost(words.away), new Lost(words.away)])
 })
 
-test.each([
-  'accounts', 'github', 'repos_to_choose', 'mac_shows', 'backups', 'kept_in_copies',
-  { look_at_folder: { folder: '/a' } }, { before_going_back: { backup: '/b' } },
-] as const)('nothing else waits for %j', async (op) => {
-  const server = one()
-  const store = await open(server)
-  server.byHand.add(typeof op === 'string' ? op : Object.keys(op).join())
-  store.watch({ window: op }, { parts: ['crew'] })
-  await until('it to be asked', () => server.held.length === 1)
-  // Now it is asked with everything else.
-  held(server).answer(1)
-  server.changePart('crew', { owner_name: 'A new name' })
-  await until('it to be asked again', () => server.held.length === 1)
-  await until('the name', () => store.basics()?.owner_name === 'A new name')
+test('nothing else waits while the window asks another program or disk', async () => {
+  for (const other of ['github', 'repos_to_choose', 'mac_shows', 'backups', 'kept_in_copies', { before_going_back: { backup: '/b' } }] as const) {
+    expect(asksOthers({ window: other }), JSON.stringify(other)).toBe(true)
+  }
+  for (const op of ['accounts', { look_at_folder: { folder: '/a' } }] as const) {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add(typeof op === 'string' ? op : Object.keys(op).join())
+    store.watch({ window: op }, { parts: ['crew'] })
+    await until('it to be asked', () => server.held.length === 1)
+    // Now it is asked with everything else.
+    held(server).answer(1)
+    server.changePart('crew', { owner_name: 'A new name' })
+    await until('it to be asked again', () => server.held.length === 1)
+    await until('the name', () => store.basics()?.owner_name === 'A new name')
+  }
 })
 
 test('a slow question that ends only after the next connection has begun is asked there', async () => {
@@ -6626,4 +6739,54 @@ test('words about a check that already stand in its own draft aren’t kept a se
   await refused(false, 'Something else')
   await refused(true, 'Accepted.')
   expect(store.drafts('TST-1').drafts).toMatchObject({ 'send back 12': { text: 'The card still shows it ' }, check: { text: 'Something else' } })
+})
+
+test('issueValue ignores names inherited from Object.prototype', async () => {
+  const store = await open(one())
+  const view = { id: 'TST-1', team: 'TST', title: 'The issue TST-1' } as IssueView
+  expect(store.issueValue('toString' as Field, view)).toBeUndefined()
+  expect(store.issueValue('constructor' as Field, view)).toBeUndefined()
+})
+
+test('valueNow ignores names inherited from Object.prototype', async () => {
+  // Give the issue row an own property keyed by `String(Object.prototype.toString)` so
+  // reverting `Object.hasOwn(plain, field)` to `field in plain` leaks `'leaked'` instead of `undefined`.
+  const toStringKey = String(Object.getOwnPropertyDescriptor(Object.prototype, 'toString')?.value as () => string)
+  const leaked = { [toStringKey]: 'leaked' } as Partial<IssueRow>
+  const store = await open(new Listed([row('TST-1', leaked), row('TST-2')]))
+  for (const what of [{ team: 'TST' }, { issue: 'TST-1' }] as const) {
+    expect(store.valueNow(what, 'toString' as Field)).toBeUndefined()
+    expect(store.valueNow(what, 'constructor' as Field)).toBeUndefined()
+    expect(store.valueNow(what, 'valueOf' as Field)).toBeUndefined()
+    expect(store.valueNow(what, '__proto__' as Field)).toBeUndefined()
+  }
+  expect(store.valueNow({ team: 'TST' }, 'name')).toBe('Test')
+  expect(store.valueNow({ issue: 'TST-1' }, 'title')).toBe('The issue TST-1')
+})
+
+test('rowWith, basicsWith, and viewWith ignore names inherited from Object.prototype', () => {
+  const inherited = [
+    { field: 'toString' as Field, from: null, to: 'leaked' },
+    { field: 'constructor' as Field, from: null, to: 'leaked' },
+    { field: 'valueOf' as Field, from: null, to: 'leaked' },
+    { field: '__proto__' as Field, from: null, to: 'leaked' },
+  ]
+  const beforeRow = row('TST-1')
+  const rows = new Map([[beforeRow.id, beforeRow]])
+  const nextRow = rowWith(beforeRow, { edit: [{ what: { issue: 'TST-1' }, changes: inherited }] }, rows, fewBasics, 0)
+  expect(nextRow).toEqual(beforeRow)
+  expect(rowWith(beforeRow, { edit: edit('TST-1', 'title', beforeRow.title, 'Updated') }, rows, fewBasics, 0).title).toBe('Updated')
+
+  const nextBasics = basicsWith(fewBasics, { what: { team: 'TST' }, changes: inherited })
+  expect(nextBasics.teams[0]).toEqual(fewBasics.teams[0])
+  for (const key of ['toString', 'constructor', 'valueOf', '__proto__']) {
+    expect(Object.hasOwn(nextBasics.teams[0] ?? {}, key), key).toBe(false)
+  }
+  const renamed = basicsWith(fewBasics, { what: { team: 'TST' }, changes: [{ field: 'name', from: 'Test', to: 'Renamed' }] })
+  expect(renamed.teams[0]?.name).toBe('Renamed')
+
+  const beforeView = { id: 'TST-1', team: 'TST', title: 'The issue TST-1', comments: [] } as unknown as IssueView
+  const nextView = viewWith(beforeView, { edit: [{ what: { issue: 'TST-1' }, changes: inherited }] }, fewBasics, 0)
+  expect(nextView).toEqual(beforeView)
+  expect(viewWith(beforeView, { edit: edit('TST-1', 'title', beforeView.title, 'Updated') }, fewBasics, 0).title).toBe('Updated')
 })

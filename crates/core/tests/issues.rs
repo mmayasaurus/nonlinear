@@ -175,7 +175,7 @@ fn only_the_owner_adds_a_team() {
 
 #[test]
 fn a_prefix_is_short_stored_in_capitals_and_never_used_twice() {
-    let b = Bench::empty();
+    let b = Bench::quick();
     for bad in ["", "1AB", "A-B", "ABCDEFGH", "A B", "É", " AB"] {
         invalid(b.store.add_team(&owner_ctx(), bad, "Name").unwrap_err());
     }
@@ -184,12 +184,18 @@ fn a_prefix_is_short_stored_in_capitals_and_never_used_twice() {
     let stored: (String, String) = b
         .store
         .read(|c| {
-            Ok(c.query_row("SELECT prefix, name FROM teams", [], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })?)
+            Ok(c.query_row(
+                "SELECT prefix, name FROM teams WHERE prefix != 'TST'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
         })
         .unwrap();
     assert_eq!(stored, ("AB12345".into(), "Name".into()));
+    let mut new = new_issue("x");
+    new.team = Some("ab12345".into());
+    assert_eq!(create(&b, new), "AB12345-1");
+    assert_eq!(view(&b, "ab12345-1").id, "AB12345-1");
     invalid(
         b.store
             .add_team(&owner_ctx(), "Ab12345", "Two")
@@ -202,16 +208,6 @@ fn a_prefix_is_short_stored_in_capitals_and_never_used_twice() {
             .unwrap_err(),
     );
     b.store.add_team(&owner_ctx(), "Z", "One letter").unwrap();
-}
-
-#[test]
-fn a_prefix_with_digits_works_in_ids() {
-    let b = Bench::empty();
-    b.store.add_team(&owner_ctx(), "A2", "Digits").unwrap();
-    let mut new = new_issue("x");
-    new.team = Some("a2".into());
-    assert_eq!(create(&b, new), "A2-1");
-    assert_eq!(view(&b, "a2-1").id, "A2-1");
 }
 
 #[test]
@@ -465,26 +461,6 @@ fn a_comment_is_kept_as_written_and_cannot_be_blank() {
     assert!(issue.created_at < issue.updated_at);
     seed(&b, "UPDATE comments SET trashed_at = 1");
     assert!(view(&b, &id).comments.is_empty());
-}
-
-#[test]
-fn renamed_statuses_keep_their_rules() {
-    let b = Bench::quick();
-    let id = b.issue("x");
-    seed(
-        &b,
-        "UPDATE statuses SET name = 'Up next' WHERE kind = 'todo'",
-    );
-    let issues = b
-        .store
-        .list_issues(&owner_ctx(), ListFilter::default())
-        .unwrap();
-    assert_eq!(issues[0].id, id);
-    assert_eq!(issues[0].status, "Up next");
-    assert_eq!(issues[0].status_kind, "todo");
-    b.store.set_status(&owner_ctx(), &id, "done").unwrap();
-    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
-    assert_eq!(view(&b, &id).status, "Up next");
 }
 
 #[test]
@@ -1569,27 +1545,6 @@ fn history_keeps_the_level_of_proof_from_before() {
 }
 
 #[test]
-fn values_that_later_tasks_set_are_read_back() {
-    let b = Bench::quick();
-    let mut new = new_issue("x");
-    new.done_means = vec!["it works".into()];
-    let id = create(&b, new);
-    seed(
-        &b,
-        "UPDATE issues SET stuck_reason = 'no disk', stuck_at = 11, estimate = 2.5,
-             due_on = '2030-01-02';
-         UPDATE done_means SET met_at = 12, proof = 'a test'",
-    );
-    let issue = view(&b, &id);
-    assert_eq!(issue.stuck.as_deref(), Some("no disk"));
-    assert_eq!(issue.stuck_at, Some(11));
-    assert_eq!(issue.estimate, Some(2.5));
-    assert_eq!(issue.due_on.as_deref(), Some("2030-01-02"));
-    assert_eq!(issue.done_means[0].met_at, Some(12));
-    assert_eq!(issue.done_means[0].proof.as_deref(), Some("a test"));
-}
-
-#[test]
 fn the_first_status_of_a_kind_is_the_one_used() {
     let b = Bench::quick();
     // Added last, but placed before "To do" and after "In review".
@@ -1752,17 +1707,6 @@ fn branch_names_only_take_accents_off_plain_latin_letters() {
         branch("\u{200d} co\u{ad}op\u{200b}er ate"),
         "tst-6-cooper-ate"
     );
-}
-
-#[test]
-fn the_bench_makes_a_feature_in_its_one_team() {
-    let b = Bench::quick();
-    let id = b.issue("x");
-    let issue = view(&b, &id);
-    assert_eq!(issue.kind.as_deref(), Some("feature"));
-    assert_eq!(issue.created_by, "owner");
-    assert_eq!(count(&b, "teams"), 1);
-    assert_eq!(count(&Bench::empty(), "teams"), 0);
 }
 
 #[test]

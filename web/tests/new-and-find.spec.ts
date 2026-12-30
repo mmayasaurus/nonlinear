@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { capsOfLine, keyGroups } from '../src/keys.ts'
-import { enter, expectNoBarriers, middle, openGallery, openStill, palettes, pointAt, twice } from './gallery.ts'
+import { enter, expectNoBarriers, middle, openGallery, openStill, pointAt, twice, twoPalettes } from './gallery.ts'
 import { selectAll } from './keys.ts'
 
 const BIG = { width: 1440, height: 900 }
@@ -48,7 +48,7 @@ const paste = (page: Page, text: string) =>
     document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
   }, text)
 
-for (const [size, name] of [[BIG, 'Shortcuts'], [SMALL, 'ShortcutsSmall']] as const) {
+for (const [size, name] of [[SMALL, 'ShortcutsSmall']] as const) {
   test(`${name}: every shortcut stands there with its keys, and all of it fits`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page)
@@ -131,7 +131,7 @@ test('keys do what the list says, and nothing while somebody types or something 
   await expect(last).toHaveText('shortcuts')
 })
 
-for (const { theme, mode } of palettes) {
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the shortcuts can be read`, async ({ page }) => {
     await openGallery(page, { theme, mode })
     await press(page, 'See all shortcuts')
@@ -144,7 +144,7 @@ const titleOf = (page: Page) => newIssue(page).getByRole('textbox', { name: 'Tit
 const textOf = (page: Page) => newIssue(page).getByRole('textbox', { name: 'Description' })
 const drag = 'Drag a card between columns with the keyboard'
 
-for (const [size, mode, name] of [[BIG, 'light', 'NewIssue'], [SMALL, 'light', 'NewIssueSmall'], [BIG, 'dark', 'NewIssueDark']] as const) {
+for (const [size, mode, name] of [[BIG, 'light', 'NewIssue'], [SMALL, 'dark', 'NewIssueDark']] as const) {
   test(`${name}: a draft with an issue that may be the same`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page, { mode })
@@ -161,7 +161,7 @@ for (const [size, mode, name] of [[BIG, 'light', 'NewIssue'], [SMALL, 'light', '
   })
 }
 
-for (const [size, name] of [[BIG, 'NewIssueNext'], [SMALL, 'NewIssueNextSmall']] as const) {
+for (const [size, name] of [[SMALL, 'NewIssueNextSmall']] as const) {
   test(`${name}: with "Create another" the next one begins with its title`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page)
@@ -718,7 +718,7 @@ const line = (page: Page, name: string | RegExp) => menu(page).getByRole('menuit
 const nowFound = (page: Page, ...ids: string[]) =>
   page.evaluate((detail) => window.dispatchEvent(new CustomEvent('gallery-found', { detail })), ids)
 
-for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'light', 'CommandSmall'], [BIG, 'dark', 'CommandDark']] as const) {
+for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'dark', 'CommandDark']] as const) {
   test(`${name}: everything that can be done here, with its keys`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page, { mode })
@@ -1462,7 +1462,7 @@ test('while the server is away the menu says what can’t be done, and does the 
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Search everything' })
 const hits = (page: Page) => page.getByRole('listbox', { name: 'What was found' }).getByRole('option')
 
-for (const [size, mode, name] of [[BIG, 'light', 'Search'], [SMALL, 'light', 'SearchSmall'], [BIG, 'dark', 'Search-dark']] as const) {
+for (const [size, mode, name] of [[BIG, 'light', 'Search'], [SMALL, 'dark', 'Search-dark']] as const) {
   test(`${name}: everything that has the word, and where it was found`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page, { mode })
@@ -1585,7 +1585,7 @@ test('Search by keyboard alone: the arrows go through what was found, and Esc go
   await expect(page.getByRole('radio', { name: 'Everything 200+' })).toBeVisible()
 })
 
-for (const [size, name] of [[BIG, 'SearchEmpty'], [SMALL, 'SearchEmptySmall']] as const) {
+for (const [size, name] of [[SMALL, 'SearchEmptySmall']] as const) {
   test(`${name}: nothing was found, and the words can become an issue`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page)

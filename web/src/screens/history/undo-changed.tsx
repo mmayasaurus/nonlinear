@@ -154,7 +154,8 @@ function markOf(field: Field | null, value: string | null): { icon?: ReactElemen
 
 const isClaim = ({ field, called }: ChangedSince) => field === null && called === 'claim'
 /** It has a value that would be written over. */
-const isValue = ({ field, by }: ChangedSince) => field !== null && by !== null
+const isValue = (one: ChangedSince) =>
+  !isClaim(one) && one.by !== null && (one.field !== null || one.now !== null || one.back !== null)
 
 /** What is there now and what would be there again, if those can be said side by side. */
 function valuesOf(one: ChangedSince): string | undefined {
@@ -230,7 +231,7 @@ function Several({
           return (
             <li key={`${one.what} ${one.called}`}>
               <strong>
-                <Words>{`${one.what}, ${one.called}`}</Words>
+                <Words>{`${one.what.charAt(0).toUpperCase()}${one.what.slice(1)}, ${one.called}`}</Words>
               </strong>
               {values !== undefined && (
                 <span>

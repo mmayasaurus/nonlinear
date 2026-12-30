@@ -10,6 +10,7 @@ use crate::before_start::how_many;
 use crate::chats::copy_with;
 use crate::claims::{holding, team_prefix};
 use crate::crew_settings::teams;
+use crate::disk_look::ask_disk;
 use crate::emptying::{files_that_stay, is_unfinished};
 use crate::issues::issue_name;
 use crate::label_names::in_group;
@@ -28,17 +29,35 @@ const HOUR: Ms = 60 * 60_000;
 /// How much is shown of a text that has no title.
 const BEGINNING: usize = 120;
 
+/// Goes after "Files may stay longer:", as what the backups say about their files.
+const SILENT: &str = "the second backup folder can't be looked at now, because its disk doesn't \
+                      answer or doesn't let Nonlinear read it. What is there stays until it \
+                      does. Take the disk off the Mac and connect it again.";
+
+/// The backups that there are.
+#[derive(Default)]
+struct BackupsMade {
+    times: Vec<Ms>,
+    /// The first folder could not be read.
+    first_unreadable: bool,
+    /// The disk with the second folder doesn't say which are there.
+    is_silent: bool,
+    /// It isn't connected, and had some when it was.
+    is_away: bool,
+}
+
 impl Store {
     /// Everything that is in the trash by itself, the newest first. What only went along with
     /// something is counted there. Those who are retired are in `basics`.
     pub fn trashed(&self) -> Result<Trash, CoreError> {
         // Before the look, because it looks at the disk.
-        let (backups, complete) = self.backups_made()?;
-        // A file that no backup needs any more stays set aside for a day,
-        // until the backup of the hour after that takes it away.
-        let in_backups_until =
-            all_gone_by(&backups, self.now()).map(|gone| gone + ASIDE_FOR + HOUR);
+        let made = self.backups_made()?;
+        let in_backups_until = self.gone_from_backups(&made.times);
         let other_copies = self.other_copies();
+        let mut files_may_stay_longer = self.files_may_stay_longer();
+        if made.is_silent {
+            files_may_stay_longer.push(SILENT.into());
+        }
         self.read(|conn| {
             let by = who_put_it_there(conn)?;
             let mut items = Vec::new();
@@ -55,11 +74,11 @@ impl Store {
             Ok(Trash {
                 items,
                 in_backups_until,
-                backup_folder_unreadable: !complete,
+                backup_folder_unreadable: made.first_unreadable || made.is_silent,
                 other_copies: u32::try_from(other_copies).unwrap_or(u32::MAX),
                 unfinished: is_unfinished(conn)?,
                 files_that_stay: files_that_stay(conn, self.dir())?,
-                files_may_stay_longer: self.files_may_stay_longer(),
+                files_may_stay_longer,
             })
         })
     }
@@ -72,25 +91,47 @@ impl Store {
     /// Whether there is a backup, or another copy of the database, that can still have what was
     /// there until this moment. Also if nobody can tell.
     pub(crate) fn has_copies_from(&self, at: Ms) -> bool {
-        let is_from_before =
-            |(all, complete): (Vec<Ms>, bool)| !complete || all.iter().any(|made| *made <= at);
-        self.other_copies() > 0 || self.backups_made().map_or(true, is_from_before)
+        let may_have = |made: BackupsMade| {
+            made.first_unreadable
+                || made.is_silent
+                || made.is_away
+                || made.times.iter().any(|made| *made <= at)
+        };
+        self.other_copies() > 0 || self.backups_made().map_or(true, may_have)
     }
 
-    /// When each backup was made that is there now, and whether every present backup folder
-    /// could be read. Those in a second folder count if its disk is there.
-    fn backups_made(&self) -> Result<(Vec<Ms>, bool), CoreError> {
-        let mut all = Vec::new();
-        let mut complete = true;
-        for folder in std::iter::once(self.backups()).chain(self.second_choice()?.folder) {
-            match snapshots_in(&folder) {
-                Ok(there) => all.extend(there.iter().map(|one| one.at)),
-                // What can't be read there says nothing about the others,
-                // but callers asking if any copy may remain must assume yes.
-                Err(_) => complete = false,
-            }
+    /// When the last of it is gone that the backups have which are there now: the day on
+    /// which the last of them goes, and then the time for which a file that no backup needs
+    /// any more is set aside, until the backup of the hour after that takes it away.
+    fn gone_from_backups(&self, made: &[Ms]) -> Option<Ms> {
+        let last = all_gone_by(made, self.now());
+        last.map(|gone| gone + ASIDE_FOR + HOUR)
+    }
+
+    /// When each backup was made that is there now. Those in a second folder count if its disk
+    /// is there. Never waits long for that disk.
+    fn backups_made(&self) -> Result<BackupsMade, CoreError> {
+        let mut made = BackupsMade::default();
+        match self.snapshots() {
+            Ok(there) => made.times.extend(there.iter().map(|one| one.at)),
+            Err(_) => made.first_unreadable = true,
         }
-        Ok((all, complete))
+        let Some(second) = self.second_folder()? else {
+            return Ok(made);
+        };
+        let folder = second.own.clone();
+        let there = ask_disk(&second.own, move || {
+            crate::files::look(&folder, &folder)?
+                .map(|_| snapshots_in(&folder))
+                .transpose()
+        });
+        match there {
+            None | Some(Err(_)) => made.is_silent = true,
+            // What was copied there is still on that disk, wherever it is.
+            Some(Ok(None)) => made.is_away = second.last_copy.is_some(),
+            Some(Ok(Some(there))) => made.times.extend(there.iter().map(|one| one.at)),
+        }
+        Ok(made)
     }
 
     /// What goes along if something goes into the trash, and who stands in the way.

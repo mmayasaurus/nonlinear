@@ -1,94 +1,11 @@
-import type { DependencyList, EffectCallback, KeyboardEvent as ReactKeyboardEvent, ReactElement, RefObject } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderHooks, resetHooks, runEffects, runLayouts } from '../../../scripts/hooks.tsx'
+import type { KeyboardEvent as ReactKeyboardEvent, ReactElement, RefObject } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { PAUSE } from '../../parts/hanging.ts'
 import { lineOf } from '../../parts/press.ts'
 import { Grid } from './grid.tsx'
 import type { CellChange } from './made-of.ts'
 import type { Rows } from './rows.ts'
-
-// Run React hooks and effects directly in Node against a minimal DOM tree matching React Aria Table.
-const states: unknown[] = []
-const refs: { current: unknown }[] = []
-const memos: { value: unknown; deps: DependencyList | undefined }[] = []
-const effects: { deps: DependencyList | undefined; cleanup: (() => void) | undefined }[] = []
-const layoutEffects: { deps: DependencyList | undefined; cleanup: (() => void) | undefined }[] = []
-const queuedEffects: (() => void)[] = []
-const queuedLayouts: (() => void)[] = []
-const effectEvents: { current: (...args: never[]) => unknown }[] = []
-let indices = { state: 0, ref: 0, memo: 0, effect: 0, layout: 0, event: 0 }
-let isDrawing = false
-let needsRedraw = false
-let rerender: (() => void) | undefined
-
-const depsChanged = (before: DependencyList | undefined, now: DependencyList | undefined) =>
-  before === undefined || now === undefined || before.length !== now.length || now.some((one, i) => !Object.is(one, before[i]))
-
-vi.mock('react', async (original) => ({
-  ...await original<typeof import('react')>(),
-  useState: (init: unknown) => {
-    const i = indices.state++
-    if (!(i in states)) states[i] = typeof init === 'function' ? (init as () => unknown)() : init
-    return [
-      states[i],
-      (next: unknown) => {
-        const value = typeof next === 'function' ? (next as (prev: unknown) => unknown)(states[i]) : next
-        if (!Object.is(states[i], value)) {
-          states[i] = value
-          if (isDrawing) needsRedraw = true
-          else rerender?.()
-        }
-      },
-    ]
-  },
-  useRef: (init: unknown) => {
-    const i = indices.ref++
-    if (!(i in refs)) refs[i] = { current: init }
-    return refs[i]
-  },
-  useMemo: (make: () => unknown, deps?: DependencyList) => {
-    const i = indices.memo++
-    const prev = memos[i]
-    const slot = !prev || depsChanged(prev.deps, deps) ? (memos[i] = { value: make(), deps }) : prev
-    return slot.value
-  },
-  useEffect: (start: EffectCallback, deps?: DependencyList) => {
-    const i = indices.effect++
-    const prev = effects[i]
-    if (!prev || depsChanged(prev.deps, deps)) {
-      const slot = prev ?? { deps, cleanup: undefined }
-      slot.deps = deps
-      effects[i] = slot
-      queuedEffects.push(() => {
-        slot.cleanup?.()
-        slot.cleanup = start() ?? undefined
-      })
-    }
-  },
-  useLayoutEffect: (start: EffectCallback, deps?: DependencyList) => {
-    const i = indices.layout++
-    const prev = layoutEffects[i]
-    if (!prev || depsChanged(prev.deps, deps)) {
-      const slot = prev ?? { deps, cleanup: undefined }
-      slot.deps = deps
-      layoutEffects[i] = slot
-      queuedLayouts.push(() => {
-        slot.cleanup?.()
-        slot.cleanup = start() ?? undefined
-      })
-    }
-  },
-  useEffectEvent: (act: (...args: never[]) => unknown) => {
-    const i = indices.event++
-    const slot = effectEvents[i]
-    if (slot) {
-      slot.current = act
-    } else {
-      effectEvents[i] = { current: act }
-    }
-    return (...args: never[]) => effectEvents[i]?.current(...args)
-  },
-}))
 
 class FakeNode extends EventTarget {
   parentElement: FakeNode | null = null
@@ -152,6 +69,7 @@ class FakeNode extends EventTarget {
   hasAttribute() { return false }
   getAttribute() { return null }
   scrollIntoView() { /* noop */ }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 } }
   focus() {
     const prev = fakeDoc.activeElement
     fakeDoc.activeElement = this
@@ -211,6 +129,10 @@ function setupGlobals() {
   vi.stubGlobal('document', fakeDoc)
   vi.stubGlobal('Element', FakeNode)
   vi.stubGlobal('HTMLElement', FakeNode)
+  // The rows of this table are never drawn in the element of another one.
+  vi.stubGlobal('MutationObserver', class { observe() { /* noop */ } disconnect() { /* noop */ } })
+  // Nothing here scrolls.
+  vi.stubGlobal('getComputedStyle', () => ({ overflowX: 'visible', overflowY: 'visible' }))
   vi.stubGlobal('HTMLInputElement', FakeInput)
   vi.stubGlobal('HTMLTextAreaElement', class extends FakeNode {})
   vi.stubGlobal('requestAnimationFrame', () => 0)
@@ -245,19 +167,6 @@ function buildTable(box: FakeNode, ids: readonly string[], rows: Rows) {
   return cells
 }
 
-function resetHooks() {
-  for (const slot of [...layoutEffects, ...effects]) slot.cleanup?.()
-  states.length = 0
-  refs.length = 0
-  memos.length = 0
-  effects.length = 0
-  layoutEffects.length = 0
-  queuedEffects.length = 0
-  queuedLayouts.length = 0
-  effectEvents.length = 0
-  rerender = undefined
-}
-
 afterEach(() => {
   resetHooks()
   if (vi.isFakeTimers()) vi.advanceTimersByTime(PAUSE * 2)
@@ -275,26 +184,8 @@ test('lineOf identifies a table cell by its row data-key rather than the cell ke
 
 type GridTree = ReactElement<{ ref: RefObject<unknown>; onKeyDownCapture: (event: ReactKeyboardEvent) => void }>
 
-const takeRedraw = () => {
-  const dirty = needsRedraw
-  needsRedraw = false
-  return dirty
-}
-
-function renderGrid(rows: Rows, changes: readonly CellChange[], onChanges: (next: readonly CellChange[]) => void, off?: string): GridTree | undefined {
-  let tree: GridTree | undefined
-  do {
-    needsRedraw = false
-    isDrawing = true
-    indices = { state: 0, ref: 0, memo: 0, effect: 0, layout: 0, event: 0 }
-    function Host() {
-      tree = Grid({ name: 'costs.csv', heading: ['What', 'How much'], rows, changes, onChanges, off }) as GridTree
-      return null
-    }
-    renderToStaticMarkup(<Host />)
-    isDrawing = false
-  } while (takeRedraw())
-  return tree
+function renderGrid(rows: Rows, changes: readonly CellChange[], onChanges: (next: readonly CellChange[]) => void, draw: () => void) {
+  return renderHooks(() => Grid({ name: 'costs.csv', heading: ['What', 'How much'], rows, changes, onChanges }) as GridTree, draw)
 }
 
 test('removing the focused row while no editor is open rests keys that would clear or edit the neighbor', () => {
@@ -311,15 +202,12 @@ test('removing the focused row while no editor is open rests keys that would cle
   let cells = buildTable(box, ['r0', 'r1', 'r2'], initial)
 
   const draw = () => {
-    const tree = renderGrid(currentRows, currentChanges, onChanges)
-    if (tree) {
-      tree.props.ref.current = box
-      onKeyDownCapture = tree.props.onKeyDownCapture
-    }
-    for (const run of queuedLayouts.splice(0)) run()
-    for (const run of queuedEffects.splice(0)) run()
+    const tree = renderGrid(currentRows, currentChanges, onChanges, draw)
+    tree.props.ref.current = box
+    onKeyDownCapture = tree.props.onKeyDownCapture
+    runLayouts()
+    runEffects()
   }
-  rerender = draw
   draw()
 
   // Focus Phone's cell (1:1) and wait longer than PAUSE so it is seen.
@@ -383,15 +271,12 @@ test('inserting a row above rests keys on a newly arrived cell for PAUSE, while 
   let cells = buildTable(box, ['r0', 'r1', 'r2'], initial)
 
   const draw = () => {
-    const tree = renderGrid(currentRows, currentChanges, onChanges)
-    if (tree) {
-      tree.props.ref.current = box
-      onKeyDownCapture = tree.props.onKeyDownCapture
-    }
-    for (const run of queuedLayouts.splice(0)) run()
-    for (const run of queuedEffects.splice(0)) run()
+    const tree = renderGrid(currentRows, currentChanges, onChanges, draw)
+    tree.props.ref.current = box
+    onKeyDownCapture = tree.props.onKeyDownCapture
+    runLayouts()
+    runEffects()
   }
-  rerender = draw
   draw()
 
   cells.get('1:1')?.focus()
@@ -451,15 +336,12 @@ test('when useLines moves focus after a focused row disappears, it keeps the sam
   let cells = buildTable(box, ['r0', 'r1', 'r2'], initial)
 
   const draw = () => {
-    const tree = renderGrid(currentRows, [], onChanges)
-    if (tree) {
-      tree.props.ref.current = box
-      onKeyDownCapture = tree.props.onKeyDownCapture
-    }
-    for (const run of queuedLayouts.splice(0)) run()
-    for (const run of queuedEffects.splice(0)) run()
+    const tree = renderGrid(currentRows, [], onChanges, draw)
+    tree.props.ref.current = box
+    onKeyDownCapture = tree.props.onKeyDownCapture
+    runLayouts()
+    runEffects()
   }
-  rerender = draw
   draw()
 
   // Focus column 1 of Phone (r1), then remove Phone before focus has moved to the neighbor.
@@ -560,29 +442,18 @@ test('if the table goes off mid-edit, the field becomes readOnly, keeps what was
   const cells = buildTable(box, ['r0', 'r1', 'r2'], rows)
 
   const draw = () => {
-    let tree: GridTree | undefined
-    do {
-      needsRedraw = false
-      isDrawing = true
-      indices = { state: 0, ref: 0, memo: 0, effect: 0, layout: 0, event: 0 }
-      function Host() {
-        tree = Grid({ name: 'costs.csv', heading: ['What', 'How much'], rows, changes: currentChanges, onChanges, off: currentOff }) as GridTree
-        const body = findBody(tree)
-        writesEl = body ? findWrites(body({ id: 'r1', row: 1 })) : undefined
-        inputProps = writesEl ? findInput(writesEl.type(writesEl.props)) : undefined
-        return null
-      }
-      renderToStaticMarkup(<Host />)
-      isDrawing = false
-    } while (takeRedraw())
-    if (tree) {
-      tree.props.ref.current = box
-      onKeyDownCapture = tree.props.onKeyDownCapture
-    }
-    for (const run of queuedLayouts.splice(0)) run()
-    for (const run of queuedEffects.splice(0)) run()
+    const tree = renderHooks(() => {
+      const grid = Grid({ name: 'costs.csv', heading: ['What', 'How much'], rows, changes: currentChanges, onChanges, off: currentOff }) as GridTree
+      const body = findBody(grid)
+      writesEl = body ? findWrites(body({ id: 'r1', row: 1 })) : undefined
+      inputProps = writesEl ? findInput(writesEl.type(writesEl.props)) : undefined
+      return grid
+    }, draw)
+    tree.props.ref.current = box
+    onKeyDownCapture = tree.props.onKeyDownCapture
+    runLayouts()
+    runEffects()
   }
-  rerender = draw
   draw()
 
   // Focus cell 1:1 and begin editing by typing '9'.

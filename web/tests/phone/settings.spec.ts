@@ -12,12 +12,19 @@ for (const { name, ...look } of looks) {
     test.slow() // axe looks at six pages
     const said = await open(page, 'PhoneSettingsUnasked', look)
     await expectMadeForAPhone(page, look)
-    for (const line of [/^Everything else/, /^Looks/, /^What stays on this phone/, /^Disconnect this phone/]) {
+    said.push(...(await open(page, 'PhoneSettings', look)))
+    for (const [line, close] of [
+      [/^Everything else/, 'Done'],
+      [/^Looks/, 'Done'],
+      [/^What stays on this phone/, 'Close'],
+      [/^Disconnect this phone/, 'Close'],
+    ] as const) {
       await test.step(String(line), async () => {
-        said.push(...(await open(page, 'PhoneSettings', look)))
         await tap(page, button(page, line))
         if (String(line).includes('stays')) await tap(page, button(page, 'More options'))
         await expectMadeForAPhone(page, look, '.sheet-frame')
+        await tap(page, page.locator('.sheet').getByRole('button', { name: close, exact: true }))
+        await expect(page.locator('.sheet')).toHaveCount(0)
       })
     }
     expect(said).toEqual([])

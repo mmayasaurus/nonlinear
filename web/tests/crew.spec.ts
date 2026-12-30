@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, palettes, pointAt, twice, until } from './gallery.ts'
+import { expectNoBarriers, heldIn, palettes, pointAt, twice, twoPalettes, until } from './gallery.ts'
 import { isOnlySlow } from './said.ts'
 
 // "Crew and accounts" with made-up agents and no server: `gallery.html?only=crew`. Everything
@@ -97,8 +97,7 @@ const windows: [name: string, hash: string, open: (page: Page) => Promise<void>,
 ]
 
 // One light and one dark palette. `PALETTES=all` looks at every one.
-const looked = process.env['PALETTES'] === 'all' ? palettes : palettes.filter(({ theme, mode }) =>
-  ['fleece light', 'black-sheep dark'].includes(`${theme} ${mode}`))
+const looked = process.env['PALETTES'] === 'all' ? palettes : twoPalettes
 for (const { theme, mode } of looked) {
   test(`${theme}, ${mode}: everything can be read, and the page has nothing to complain about`, async ({ page }) => {
     test.slow() // axe looks many times
@@ -456,6 +455,33 @@ test('words typed while saving an agent go on from what was saved, even after an
   expect((await did(page)).at(-1)).toEqual(['change', [{ field: 'strengths', from: 'Quiet work', to: 'Quiet work and more' }]])
   await tell(page, 'gallery-changed', 'Whatever comes')
   await expect(page.getByRole('alertdialog')).toContainText('It was “Quiet work” when you began.')
+})
+
+test('a form that went with its page takes nobody back who has opened another one since', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'crew', { wait: '1' })
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const name = dialog(page).getByRole('textbox', { name: 'Name' })
+  const change = async (agent: string) => {
+    await press(page, `More about ${agent}`)
+    await page.getByRole('menuitem', { name: 'Change it' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(name).toHaveValue(agent)
+  }
+  await change('agent-a')
+  await until(page, () => expect(name).toBeFocused({ timeout: 100 }))
+  await page.clock.runFor(50)
+  // From here no picture comes, as on a Mac that is very busy. React Aria gives the focus back only
+  // with the next one, and that is for both forms at once then.
+  await page.evaluate(() => { window.location.hash = 'accounts' })
+  await expect(line(page, 'Codex')).toBeVisible()
+  await page.goBack()
+  await change('agent-b')
+  await page.keyboard.press('Escape')
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(page.locator('.pop')).toHaveCount(0)
+  await page.clock.runFor(100)
+  await expect(button(page, 'More about agent-b')).toBeFocused()
 })
 
 test('changing an agent asks only for what was changed here, and says so if somebody else was faster', async ({ page }) => {

@@ -16,6 +16,23 @@ export const palettes = themes.flatMap(({ id }) =>
   (['light', 'dark'] as const).map((mode) => ({ theme: id, mode })),
 )
 
+/** One light and one dark palette, for screens that have no colors of their own. */
+export const twoPalettes = palettes.filter(({ theme, mode }) =>
+  (theme === 'fleece' && mode === 'light') || (theme === 'black-sheep' && mode === 'dark'),
+)
+
+/** Puts another palette on a gallery page that is open already, and updates its address too. */
+export async function wear(page: Page, theme: string, mode: 'light' | 'dark') {
+  await page.evaluate(([theme, mode]) => {
+    const url = new URL(location.href)
+    url.searchParams.set('theme', theme)
+    url.searchParams.set('mode', mode)
+    history.replaceState(null, '', url)
+    document.documentElement.dataset['theme'] = `${theme}-${mode}`
+  }, [theme, mode] as const)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', `${theme}-${mode}`)
+}
+
 /** What the page prints when a press was held back, see src/parts/press.ts. */
 export const HELD = 'A press was held back'
 
@@ -48,17 +65,29 @@ export function heldIn(said: readonly string[]): string[] {
   return said.flatMap((line) => (line.includes(HELD) ? [line.slice(line.indexOf('(') + 1).replace('): ', ': ')] : []))
 }
 
+/** The current log sink for a page that opens the gallery more than once. */
+const galleryListening = new WeakMap<Page, { said: string[]; quiet: boolean }>()
+
 /** Opens the gallery, and gives back everything that the page complains about. */
 export async function openGallery(page: Page, look: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
-  await sayHeld(page)
-  page.on('console', (message) => {
-    if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`)
-    // Where held presses are what is tried, nobody has to read each one.
-    if (message.text().startsWith(HELD) && look['only'] !== 'press') console.log(`    ${message.text()}`)
-  })
-  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
-  page.on('requestfailed', (request) => said.push(`failed: ${request.url()}`))
+  const quiet = look['only'] === 'press'
+  const existing = galleryListening.get(page)
+  if (existing) {
+    existing.said = said
+    existing.quiet = quiet
+  } else {
+    const state = { said, quiet }
+    galleryListening.set(page, state)
+    await sayHeld(page)
+    page.on('console', (message) => {
+      if (!isOnlySlow(message)) state.said.push(`${message.type()}: ${message.text()}`)
+      // Where held presses are what is tried, nobody has to read each one.
+      if (message.text().startsWith(HELD) && !state.quiet) console.log(`    ${message.text()}`)
+    })
+    page.on('pageerror', (error) => state.said.push(`error: ${error.message}`))
+    page.on('requestfailed', (request) => state.said.push(`failed: ${request.url()}`))
+  }
   const query = new URLSearchParams({ mode: 'light', ...look })
   await page.goto(
     `http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`,
@@ -215,4 +244,22 @@ export async function twice(page: Page, gap: number) {
   await press(page)
   await page.clock.runFor(gap)
   await press(page, gap <= DOUBLE ? 2 : 1)
+}
+
+/** Whether the page still draws. One that goes round without end never answers, and everything
+    that asks it would wait until the test is over. So this waits for five seconds at most. */
+export async function goesOn(page: Page): Promise<boolean> {
+  let limit: NodeJS.Timeout | undefined
+  const never = new Promise<false>((done) => {
+    limit = setTimeout(done, 5000, false)
+  })
+  const draws = page.evaluate(() => new Promise<true>((done) => {
+    requestAnimationFrame(() => {
+      done(true)
+    })
+  }))
+  // It is only asked for once. If the page is closed while it goes round, nobody needs the answer.
+  const isSo = await Promise.race([draws.catch(() => false), never])
+  clearTimeout(limit)
+  return isSo
 }

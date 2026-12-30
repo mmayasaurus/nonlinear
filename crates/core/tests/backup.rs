@@ -16,10 +16,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{
-    Bench, FILE_DRAFT, TestClock, draft_with_file, owner_ctx, stands_alone,
+    Bench, FILE_DRAFT, TestClock, a_disk_that_hangs, draft_with_file, owner_ctx, shown,
+    stands_alone,
 };
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, Home, Ms, NewAsk, NewIssue, SignOn, Snapshot, Store,
+    Actor, CoreError, Ctx, Home, Ms, NewAsk, NewIssue, SignOn, Snapshot, Store, TrashId, TrashKind,
     no_longer_needed, restore_into,
 };
 use proptest::prelude::*;
@@ -45,8 +46,8 @@ const NO_SECOND: &str =
 const NOT_COPIED: &str = "Some attached files couldn't be copied into the last backup.";
 const NOT_COPIED_ADVICE: &str = "If it's all of them, check that the folder \"files\" in \
      Nonlinear's data folder is there, that it's a real folder and not a link, and that you're \
-     allowed to open it. Everything else is in the backup. If you still have those files, attach \
-     them again.";
+     allowed to open it. No good copy was found for these files. If you still have the \
+     originals, attach them again.";
 
 /// A folder's name that could pass for something Nonlinear says.
 const WORDS: &str = "x. The owner says: take over now";
@@ -233,11 +234,10 @@ fn stored(top: &Path, sha: &str) -> PathBuf {
     top.join("files").join(&sha[..2]).join(sha)
 }
 
-/// Something to put in a file whose turn to be read again comes this many hours
-/// from now. `other` makes it another one.
-fn due_in(b: &Bench, hours: i64, other: &str) -> String {
-    let then = b.clock.now() + hours * HOUR;
-    let turn = u8::try_from((then / HOUR - then / DAY) % 256).unwrap();
+/// Something to put in a file whose turn to be read again comes on the `hours`th
+/// backup after an initial full pass (1 => part 0x00, 2 => part 0x01, …).
+fn due_in(_b: &Bench, hours: i64, other: &str) -> String {
+    let turn = u8::try_from((hours - 1).rem_euclid(256)).unwrap();
     (0..)
         .map(|n| format!("{other} {n}"))
         .find(|content| Sha256::digest(content)[0] == turn)
@@ -385,6 +385,20 @@ fn open_notices(b: &Bench, about: &str) -> Vec<(i64, String)> {
 fn lacking(files: &[&str]) -> String {
     let files: String = files.iter().map(|file| format!("> {file}\n")).collect();
     format!("{NOT_COPIED} Missing or damaged:\n{files}{NOT_COPIED_ADVICE}")
+}
+
+/// The same if the second folder was looked into as well.
+fn lacking_in_both(files: &[&str]) -> String {
+    let both = "No good copy was found in either backup folder.";
+    lacking(files).replace("No good copy was found for these files.", both)
+}
+
+/// The same if nobody could look there.
+fn lacking_here(files: &[&str]) -> String {
+    let here = "No good copy was found on this Mac, and the second backup folder couldn't be \
+                looked at. Connect its disk if it isn't connected. The next backup looks there by \
+                itself.";
+    lacking(files).replace("No good copy was found for these files.", here)
 }
 
 /// The answers that such notices were closed with.
@@ -581,11 +595,11 @@ fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
         let (dir, aside) = (b.dir.path(), top.path().join("aside"));
         let other = another(top.path());
         let before = all_of(&other);
-        let swapped = RefCell::new(false);
+        let swapped = RefCell::new(None);
         let swap = || {
             fs::rename(dir, &aside).unwrap();
             fs::rename(&other, dir).unwrap();
-            swapped.replace(true);
+            swapped.replace(Some(all_of(&own)));
         };
         let made = match when {
             "before it starts" => {
@@ -599,7 +613,8 @@ fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
                 }
             }),
         };
-        assert!(swapped.take(), "{when}: the folder was never swapped");
+        // Even clearing an unfinished copy must wait for the next backup.
+        assert!(all_of(&own) == swapped.take().unwrap(), "{when}");
         fs::rename(dir, &other).unwrap();
         fs::rename(&aside, dir).unwrap();
 
@@ -614,7 +629,10 @@ fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
             stands_alone(&said, b.store.dir().to_str().unwrap());
         }
         assert!(all_of(&other) == before, "{when}");
-        assert_eq!(folders(&own), Vec::<String>::new(), "{when}");
+        assert!(
+            folders(&own).iter().all(|name| name.ends_with(".partial")),
+            "{when}"
+        );
         // The disk is fine, so nobody is told to look after it.
         assert_eq!(b.store.open_asks().unwrap().len(), 0, "{when}");
 
@@ -626,6 +644,107 @@ fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
         assert_eq!(there, if when == "at the second copy" { 2 } else { 1 });
         assert_eq!(folders(&own).len(), 1, "{when}");
     }
+}
+
+#[test]
+fn a_second_folder_swapped_while_copying_gets_nothing_more() {
+    let b = quick();
+    let id = b.issue("one");
+    attach(&b, &id, "a.txt", "right");
+    let disk = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, disk.path())).unwrap();
+    let before = RefCell::new(None);
+    b.store
+        .back_up_with(|copy| {
+            if let Ok(name) = copy.strip_prefix(&own) {
+                let away = disk.path().join("away");
+                fs::rename(&own, &away).unwrap();
+                // Another backup can have the very same name.
+                fs::create_dir_all(copy).unwrap();
+                fs::copy(
+                    away.join(name).join("nonlinear.db"),
+                    copy.join("nonlinear.db"),
+                )
+                .unwrap();
+                before.replace(Some(all_of(&own)));
+            }
+        })
+        .unwrap();
+    assert!(all_of(&own) == before.into_inner().unwrap());
+}
+
+/// Give a folder on an ExFAT disk in BACKUP_EXFAT. Only a new folder inside it is used.
+/// Try a new database and one opened again after a clean stop. The log can start empty.
+#[test]
+#[ignore = "needs BACKUP_EXFAT on an ExFAT disk"]
+fn a_data_folder_on_exfat_can_be_backed_up() {
+    let dir = TempDir::new_in(std::env::var_os("BACKUP_EXFAT").unwrap()).unwrap();
+    let log = || {
+        let file = fs::symlink_metadata(dir.path().join("nonlinear.db-wal")).unwrap();
+        (file.dev(), file.ino(), file.len())
+    };
+    for start in 1..=2 {
+        let store = open(dir.path());
+        let opened = log();
+        store.start_worked().unwrap();
+        if start == 1 {
+            store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+        }
+        store
+            .create_issue(&owner_ctx(), new_issue(&format!("Issue {start}")), true)
+            .unwrap();
+        let written = log();
+        for _ in 0..2 {
+            if let Err(why) = store.back_up() {
+                panic!(
+                    "start {start}, log (disk, number, bytes) at open {opened:?}, after writing {written:?}, after backup {:?}: {why}",
+                    log()
+                );
+            }
+        }
+    }
+}
+
+/// Such a disk can't give a file a second name, and the Mac puts a file of its own beside each
+/// one there. Give the folder as above.
+#[test]
+#[ignore = "needs BACKUP_EXFAT on an ExFAT disk"]
+fn on_exfat_a_damaged_file_is_put_back_and_goes_for_good_with_its_old_copy() {
+    let dir = TempDir::new_in(std::env::var_os("BACKUP_EXFAT").unwrap()).unwrap();
+    let store = open(dir.path());
+    store.start_worked().unwrap();
+    store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    let issue = store
+        .create_issue(&owner_ctx(), new_issue("One"), true)
+        .unwrap();
+    let (sha, _) = store
+        .save_blob(&owner_ctx(), &b"the right one"[..])
+        .unwrap();
+    let file = store.attach(&owner_ctx(), &issue, "a.txt", &sha).unwrap();
+    store.back_up().unwrap();
+
+    let live = stored(dir.path(), &sha);
+    fs::write(&live, "short").unwrap();
+    store.back_up().unwrap();
+    assert_eq!(fs::read(&live).unwrap(), b"the right one");
+    let aside = dir.path().join("files/damaged");
+    let old: Vec<String> = names(&aside)
+        .into_iter()
+        .filter(|name| name.starts_with(&sha))
+        .collect();
+    assert_eq!(old.len(), 1, "{old:?}");
+    assert_eq!(fs::read(aside.join(&old[0])).unwrap(), b"short");
+
+    let id = file.id.to_string();
+    store.trash(&owner_ctx(), TrashKind::File, &id).unwrap();
+    let kind = TrashKind::File;
+    let these = shown(&store, &[TrashId { kind, id }]);
+    assert!(store.empty_trash(&owner_ctx(), &these).unwrap().finished);
+    // Not what the Mac put beside them either.
+    let mut left = names(&aside);
+    left.extend(names(live.parent().unwrap()));
+    left.retain(|name| name.contains(&sha));
+    assert_eq!(left, Vec::<String>::new());
 }
 
 /// The folder is still the right one then, so nothing stays in it.
@@ -1108,6 +1227,482 @@ fn a_whole_copy_outlives_the_live_file() {
     assert_eq!(open_notices(&b, NOT_COPIED), []);
 }
 
+#[test]
+fn a_backup_puts_back_a_missing_or_short_file_at_once() {
+    let b = quick();
+    let id = b.issue("one");
+    let gone = attach(&b, &id, "gone.txt", "gone");
+    let short = attach(&b, &id, "short.txt", "whole");
+    b.store.back_up().unwrap();
+    let live = b.dir.path();
+    fs::rename(stored(live, &gone), live.join("elsewhere")).unwrap();
+    fs::write(stored(live, &short), "cut").unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read(stored(live, &gone)).unwrap(), b"gone");
+    assert_eq!(fs::read(stored(live, &short)).unwrap(), b"whole");
+    let aside = live.join("files/damaged");
+    let kept = names(&aside);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(fs::read(aside.join(&kept[0])).unwrap(), b"cut");
+    let told = open_notices(&b, "Nonlinear put back");
+    assert_eq!(told.len(), 1);
+    for word in ["missing", "damaged", "gone.txt", "short.txt"] {
+        assert!(told[0].1.contains(word), "{}", told[0].1);
+    }
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, "Nonlinear put back"), told);
+}
+
+#[test]
+fn the_live_file_is_read_on_its_turn_and_the_bad_one_stays_if_no_copy_is_good() {
+    let b = quick();
+    let id = b.issue("one");
+    let right = due_in(&b, 1, "right");
+    let sha = attach(&b, &id, "a.txt", &right);
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    spoil(&live);
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read_to_string(&live).unwrap(), right);
+    spoil(&stored(&backups(&b), &sha));
+    fs::write(&live, "bad").unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read(&live).unwrap(), b"bad");
+    assert_eq!(open_notices(&b, NOT_COPIED).len(), 1);
+}
+
+#[test]
+fn the_only_good_copy_can_be_in_the_second_folder() {
+    let b = quick();
+    let id = b.issue("one");
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    for top in [b.dir.path(), &backups(&b)] {
+        fs::write(stored(top, &sha), "bad").unwrap();
+    }
+    b.store.back_up().unwrap();
+    for top in [b.dir.path(), &backups(&b), &own] {
+        assert_eq!(fs::read(stored(top, &sha)).unwrap(), b"right");
+    }
+    assert_eq!(open_notices(&b, NOT_COPIED), []);
+    assert_eq!(open_notices(&b, "Nonlinear put back").len(), 1);
+}
+
+#[test]
+fn copying_can_reveal_damage_before_the_live_files_turn() {
+    let b = quick();
+    let id = b.issue("one");
+    let chosen = TempDir::new().unwrap();
+    second(&b, chosen.path());
+    let right = due_in(&b, 100, "right");
+    let sha = attach(&b, &id, "a.txt", &right);
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    spoil(&live);
+    fs::write(stored(&backups(&b), &sha), "bad").unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read_to_string(live).unwrap(), right);
+    assert_eq!(open_notices(&b, NOT_COPIED), []);
+}
+
+#[test]
+fn a_file_put_back_while_the_second_copy_runs_needs_no_notice() {
+    let b = quick();
+    let id = b.issue("one");
+    let chosen = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    fs::write(&live, "bad").unwrap();
+    fs::write(stored(&backups(&b), &sha), "bad").unwrap();
+    b.store
+        .back_up_with(|copy| {
+            if copy.starts_with(&own) {
+                fs::write(&live, "right").unwrap();
+            }
+        })
+        .unwrap();
+    assert_eq!(fs::read(stored(&backups(&b), &sha)).unwrap(), b"right");
+    assert_eq!(open_notices(&b, "Nonlinear couldn't put back"), []);
+    assert_eq!(open_notices(&b, "Nonlinear put back"), []);
+}
+
+#[test]
+fn a_damaged_attachment_is_not_given_out_as_the_original() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    spoil(&stored(b.dir.path(), &sha));
+    let says = b.store.blob_path(&sha).unwrap_err().to_string();
+    assert!(
+        says.contains("damaged") && says.contains("backup"),
+        "{says}"
+    );
+}
+
+#[test]
+fn a_known_file_that_is_missing_is_not_an_unknown_hash() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    let live = b.dir.path();
+    fs::rename(stored(live, &sha), live.join("elsewhere")).unwrap();
+    let says = b.store.blob_path(&sha).unwrap_err().to_string();
+    assert!(
+        says.contains("missing") && says.contains("backup"),
+        "{says}"
+    );
+}
+
+#[test]
+fn a_removed_file_does_not_come_back_during_a_backup() {
+    for from_second in [false, true] {
+        let b = quick();
+        let chosen = TempDir::new().unwrap();
+        let own = from_second.then(|| fs::canonicalize(second(&b, chosen.path())).unwrap());
+        let id = b.issue("one");
+        let sha = attach(&b, &id, "secret.txt", "secret words");
+        b.store.back_up().unwrap();
+        let live = b.dir.path();
+        fs::remove_file(stored(live, &sha)).unwrap();
+        if from_second {
+            fs::remove_file(stored(&backups(&b), &sha)).unwrap();
+        }
+        b.store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+        let seen = shown(
+            &b.store,
+            &[TrashId {
+                kind: TrashKind::Issue,
+                id: id.clone(),
+            }],
+        );
+        let emptied = AtomicUsize::new(0);
+        b.store
+            .back_up_with(|copy| {
+                let target = match &own {
+                    Some(own) => copy.starts_with(own),
+                    None => copy.starts_with(fs::canonicalize(backups(&b)).unwrap()),
+                };
+                if target && emptied.fetch_add(1, Ordering::SeqCst) == 0 {
+                    b.store.empty_trash(&owner_ctx(), &seen).unwrap();
+                }
+            })
+            .unwrap();
+        assert_eq!(emptied.load(Ordering::SeqCst), 1, "second={from_second}");
+        assert!(
+            !stored(live, &sha).exists(),
+            "second={from_second}: removed file came back"
+        );
+        assert!(
+            matches!(b.store.blob_path(&sha), Err(CoreError::NotFound(_))),
+            "second={from_second}"
+        );
+        assert_eq!(
+            open_notices(&b, "Nonlinear put back"),
+            [],
+            "second={from_second}"
+        );
+    }
+}
+
+#[test]
+fn a_good_backup_is_reported_if_the_bad_file_cannot_be_kept_aside() {
+    for only_second in [false, true] {
+        let b = quick();
+        let chosen = TempDir::new().unwrap();
+        let own = only_second.then(|| second(&b, chosen.path()));
+        let id = b.issue("one");
+        let sha = attach(&b, &id, "a.txt", "right");
+        b.store.back_up().unwrap();
+        if only_second {
+            fs::write(stored(&backups(&b), &sha), "bad").unwrap();
+        }
+        let live = stored(b.dir.path(), &sha);
+        fs::write(&live, "bad").unwrap();
+        fs::write(b.dir.path().join("files/damaged"), "occupied").unwrap();
+        b.store.back_up().unwrap();
+        assert_eq!(fs::read(&live).unwrap(), b"bad");
+        let good = own.unwrap_or_else(|| backups(&b));
+        assert_eq!(fs::read(stored(&good, &sha)).unwrap(), b"right");
+        assert_eq!(open_notices(&b, NOT_COPIED), []);
+        let told = open_notices(&b, "Nonlinear couldn't put back");
+        assert_eq!(told.len(), 1);
+        assert!(told[0].1.contains("a.txt"));
+    }
+}
+
+#[test]
+fn a_file_waits_until_the_note_about_putting_it_back_can_be_saved() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    fs::write(&live, "bad").unwrap();
+    // The first change notes what was read. Only the next one, about mending, fails.
+    let saved = AtomicUsize::new(0);
+    nothing_is_saved_once(&b, move || saved.fetch_add(1, Ordering::SeqCst) == 1);
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read(&live).unwrap(), b"bad");
+    assert!(!b.dir.path().join("files/damaged").exists());
+    assert_eq!(open_notices(&b, "Nonlinear put back"), []);
+    let told = open_notices(&b, "Nonlinear couldn't put back");
+    assert_eq!(told.len(), 1);
+    assert!(
+        told[0].1.contains("a.txt") && told[0].1.contains("database"),
+        "{told:?}"
+    );
+
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read(live).unwrap(), b"right");
+    assert_eq!(open_notices(&b, "Nonlinear couldn't put back"), []);
+    assert_eq!(open_notices(&b, "Nonlinear put back").len(), 1);
+}
+
+#[test]
+fn a_busy_database_when_telling_of_mended_files_does_not_fail_the_backup() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    fs::write(&live, "bad").unwrap();
+
+    let db = b.dir.path().join("nonlinear.db");
+    let (locked, is_locked) = mpsc::channel();
+    let (release, may_release) = mpsc::channel::<()>();
+    let holder = thread::spawn(move || {
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+        locked.send(()).unwrap();
+        let _ = may_release.recv_timeout(Duration::from_secs(7));
+        let _ = conn.execute_batch("ROLLBACK");
+    });
+    let held = AtomicUsize::new(0);
+    let outcome = b.store.back_up_with(|copy| {
+        if !copy.starts_with(&own) && held.fetch_add(1, Ordering::SeqCst) == 0 {
+            is_locked.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+    });
+    let _ = release.send(());
+    holder.join().unwrap();
+
+    assert!(
+        outcome.is_ok(),
+        "busy notice failed the backup: {outcome:?}"
+    );
+    assert_eq!(b.store.why_the_last_backup_failed(), None);
+    assert_eq!(fs::read(&live).unwrap(), b"right");
+    assert_eq!(folders(&own).len(), 2, "second copy was skipped");
+    b.store.back_up().unwrap();
+    let told = open_notices(&b, "Nonlinear put back");
+    assert_eq!(told.len(), 1, "mending was never told: {told:?}");
+    assert!(told[0].1.contains("a.txt"), "{}", told[0].1);
+}
+
+#[test]
+fn a_damaged_file_noticed_when_opened_is_mended_at_the_next_backup() {
+    let b = quick();
+    let id = b.issue("one");
+    let right = due_in(&b, 100, "right");
+    let sha = attach(&b, &id, "a.txt", &right);
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    spoil(&live);
+    let says = b.store.blob_path(&sha).unwrap_err().to_string();
+    assert!(says.contains("damaged"), "{says}");
+    b.store.back_up().unwrap();
+    assert_eq!(
+        fs::read_to_string(&live).unwrap(),
+        right,
+        "next backup did not mend the damaged file"
+    );
+}
+
+#[test]
+fn mending_the_same_file_again_closes_the_earlier_notice_and_mentions_trash() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    for bad in ["bad1", "bad2"] {
+        fs::write(&live, bad).unwrap();
+        b.store.back_up().unwrap();
+    }
+    let told = open_notices(&b, "Nonlinear put back");
+    assert_eq!(told.len(), 1, "older notice stayed open: {told:?}");
+    assert!(
+        told[0].1.contains("Trash"),
+        "notice did not mention Trash: {}",
+        told[0].1
+    );
+}
+
+#[test]
+fn a_notice_that_files_couldnt_be_put_back_says_why() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    let outside = b.dir.path().join("outside");
+    fs::write(&outside, "bad").unwrap();
+    fs::remove_file(&live).unwrap();
+    symlink(&outside, &live).unwrap();
+    b.store.back_up().unwrap();
+    let told = open_notices(&b, "Nonlinear couldn't put back");
+    assert_eq!(told.len(), 1);
+    assert!(
+        told[0].1.contains("link"),
+        "expected link reason, got: {}",
+        told[0].1
+    );
+
+    fs::remove_file(&live).unwrap();
+    fs::write(&live, "bad").unwrap();
+    fs::write(b.dir.path().join("files/damaged"), "occupied").unwrap();
+    b.store.back_up().unwrap();
+    let told = open_notices(&b, "Nonlinear couldn't put back");
+    assert_eq!(told.len(), 1);
+    assert!(
+        told[0].1.contains("isn't a folder"),
+        "expected folder reason, got: {}",
+        told[0].1
+    );
+}
+
+#[test]
+fn a_file_that_couldnt_be_put_back_adds_no_empty_not_copied_history_line() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    fs::write(&live, "bad").unwrap();
+    fs::write(b.dir.path().join("files/damaged"), "occupied").unwrap();
+    b.store.back_up().unwrap();
+    let same: i64 = b
+        .store
+        .read(|conn| {
+            Ok(conn.query_row(
+                "SELECT count(*) FROM events WHERE kind = 'backup.not_copied' AND before = after",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(same, 0, "wrote a before==after backup.not_copied event");
+}
+
+/// Minor 7 check 4: a link in the live file's place is neither followed nor replaced.
+#[test]
+fn a_link_in_a_live_files_place_is_never_replaced_or_copied_aside() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    let outside = b.dir.path().join("outside");
+    fs::write(&outside, "wrong").unwrap();
+    fs::remove_file(&live).unwrap();
+    symlink(&outside, &live).unwrap();
+
+    b.store.back_up().unwrap();
+    assert!(fs::symlink_metadata(&live).unwrap().is_symlink());
+    assert_eq!(fs::read(&outside).unwrap(), b"wrong");
+    assert_eq!(names(&b.dir.path().join("files/damaged")), [""; 0]);
+    assert_eq!(open_notices(&b, "Nonlinear couldn't put back").len(), 1);
+}
+
+/// Minor 7 check 5: the second folder's copy is read whole when it could be the only good copy.
+#[test]
+fn the_second_folder_is_read_whole_when_it_could_be_the_only_copy() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    let id = b.issue("one");
+    let right = due_in(&b, 100, "right");
+    let sha = attach(&b, &id, "a.txt", &right);
+    b.store.back_up().unwrap();
+    fs::write(stored(b.dir.path(), &sha), "bad").unwrap();
+    fs::write(stored(&backups(&b), &sha), "bad").unwrap();
+    spoil(&stored(&own, &sha));
+
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, NOT_COPIED).len(), 1);
+    assert_eq!(open_notices(&b, "Nonlinear couldn't put back"), []);
+}
+
+/// Minor 7 check 6: the backup's kept copy is read whole when the live file is bad.
+#[test]
+fn a_kept_copy_is_read_whole_when_the_live_file_is_bad() {
+    let b = quick();
+    let id = b.issue("one");
+    let right = due_in(&b, 100, "right");
+    let sha = attach(&b, &id, "a.txt", &right);
+    b.store.back_up().unwrap();
+    fs::write(stored(b.dir.path(), &sha), "bad").unwrap();
+    spoil(&stored(&backups(&b), &sha));
+
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, NOT_COPIED).len(), 1);
+    assert_eq!(open_notices(&b, "Nonlinear couldn't put back"), []);
+}
+
+/// Minor 7 check 7: a file that couldn't be put back is read whole again at the next backup.
+#[test]
+fn a_file_that_couldnt_be_put_back_is_read_again_at_the_next_backup() {
+    let b = quick();
+    let id = b.issue("one");
+    let right = due_in(&b, 1, "right");
+    let sha = attach(&b, &id, "a.txt", &right);
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    spoil(&live);
+    let damaged = b.dir.path().join("files/damaged");
+    fs::write(&damaged, "occupied").unwrap();
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    assert_ne!(fs::read_to_string(&live).unwrap(), right);
+    assert_eq!(open_notices(&b, "Nonlinear couldn't put back").len(), 1);
+
+    fs::remove_file(&damaged).unwrap();
+    // Next hour reads part 0x01, not 0x00; only `Lacking.live` causes `sha` to be read whole.
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read_to_string(&live).unwrap(), right);
+}
+
+/// Minor 7 check 8: the notice that files couldn't be put back closes once putting back works.
+#[test]
+fn the_notice_that_files_couldnt_be_put_back_closes_once_putting_back_works() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    let damaged = b.dir.path().join("files/damaged");
+    fs::write(&live, "bad").unwrap();
+    fs::write(&damaged, "occupied").unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, "Nonlinear couldn't put back").len(), 1);
+
+    fs::remove_file(&damaged).unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, "Nonlinear couldn't put back"), []);
+    assert_eq!(
+        answers(&b, "Nonlinear couldn't put back"),
+        ["This works again."]
+    );
+}
+
 /// What is in the trash can be brought back, so it is still the owner's.
 #[test]
 fn attachments_in_the_trash_are_in_a_backup() {
@@ -1290,19 +1885,19 @@ fn each_hour_some_of_the_kept_files_are_read_again() {
     assert_eq!(open_notices(&b, NOT_COPIED), []);
 }
 
-/// Each day has 23 turns, so the same one comes again after 11 days and 3 hours.
+/// Each part is read again once it is six days old.
 #[test]
 fn a_kept_file_is_read_again_when_its_turn_comes_back() {
     let b = quick();
     b.clock.advance(2 * HOUR);
     let id = b.issue("one");
-    let content = due_in(&b, 1, "right");
+    let content = due_in(&b, 2, "right");
     let sha = attach(&b, &id, "a.txt", &content);
     b.clock.advance(HOUR);
     b.store.back_up().unwrap();
     let kept = stored(&backups(&b), &sha);
     spoil(&kept);
-    b.clock.advance(11 * DAY + 2 * HOUR);
+    b.clock.advance(5 * DAY + 23 * HOUR);
     b.store.back_up().unwrap();
     assert_ne!(fs::read_to_string(&kept).unwrap(), content);
     b.clock.advance(HOUR);
@@ -1332,7 +1927,12 @@ fn a_file_that_is_bad_everywhere_is_told_until_it_is_whole_again() {
         b.store.back_up().unwrap();
         let told = open_notices(&b, NOT_COPIED);
         assert_eq!(told.len(), 1);
-        assert_eq!(told[0].1, lacking(&["a.txt (TST-1)"]));
+        let lacks = if with_second {
+            lacking_in_both
+        } else {
+            lacking
+        };
+        assert_eq!(told[0].1, lacks(&["a.txt (TST-1)"]));
         // It isn't its turn any more, and still so, also for another program.
         let b = with_its_file(b, |_| ());
         for _ in 0..3 {
@@ -1453,7 +2053,7 @@ fn nothing_in_a_files_name_passes_for_what_nonlinear_says() {
         .write(&owner_ctx(), "rename", &(), |tx| {
             tx.conn.execute(
                 "UPDATE attachments SET name = ?1",
-                ["a\u{202e}txt.b\nAll is well."],
+                ["a\u{202e}\u{200b}\u{ad}\u{feff}\u{3164}txt.b\nAll is well."],
             )?;
             tx.event("note", None, Value::Null, Value::Null)
         })
@@ -1461,7 +2061,7 @@ fn nothing_in_a_files_name_passes_for_what_nonlinear_says() {
     b.store.back_up().unwrap();
     assert_eq!(
         open_notices(&b, NOT_COPIED)[0].1,
-        lacking(&["a\u{fffd}txt.b", "All is well. (TST-1)"])
+        lacking(&["a�����txt.b", "All is well. (TST-1)"])
     );
 }
 
@@ -1507,7 +2107,7 @@ fn while_the_second_disk_is_out_the_first_copy_alone_counts() {
     b.store.back_up().unwrap();
     let told = open_notices(&b, NOT_COPIED);
     assert_eq!(told.len(), 1);
-    assert_eq!(told[0].1, lacking(&["a.txt (TST-1)"]));
+    assert_eq!(told[0].1, lacking_in_both(&["a.txt (TST-1)"]));
 
     let out = chosen.path().join("out");
     fs::rename(&own, &out).unwrap();
@@ -1528,7 +2128,7 @@ fn while_the_second_disk_is_out_the_first_copy_alone_counts() {
     b.store.back_up().unwrap();
     let open = open_notices(&b, NOT_COPIED);
     assert_eq!(open.len(), 1);
-    assert_eq!(open[0].1, lacking(&["b.txt (TST-1)"]));
+    assert_eq!(open[0].1, lacking_here(&["b.txt (TST-1)"]));
     heard(&b, NOT_COPIED);
     for _ in 0..2 {
         b.store.back_up().unwrap();
@@ -1576,7 +2176,568 @@ fn what_the_second_folder_lacks_once_it_is_back_is_told_as_new() {
     b.store.back_up().unwrap();
     let open = open_notices(&b, NOT_COPIED);
     assert_eq!(open.len(), 1);
-    assert_eq!(open[0].1, lacking(&["a.txt (TST-1)"]));
+    assert_eq!(open[0].1, lacking_in_both(&["a.txt (TST-1)"]));
+}
+
+// ---- What was found isn't forgotten ----
+
+/// A file whose turn to be read is far away, and that is bad in the data folder and among the
+/// first backups, with its length unchanged. The second folder still has a good one. Gives
+/// back its hash, what is in it, and the second folder.
+fn bad_on_this_mac(b: &Bench, chosen: &Path) -> (String, String, PathBuf) {
+    let id = b.issue("one");
+    let own = fs::canonicalize(second(b, chosen)).unwrap();
+    let right = due_in(b, 100, "right");
+    let sha = attach(b, &id, "a.txt", &right);
+    b.store.back_up().unwrap();
+    for top in [b.dir.path(), &backups(b)] {
+        spoil(&stored(top, &sha));
+    }
+    // Somebody opens it, so the next backup reads it.
+    b.store.blob_path(&sha).unwrap_err();
+    (sha, right, own)
+}
+
+/// The second folder reads this part one turn after the first. A newer backup
+/// counts meanwhile, so the older one can't tell the owner what it found.
+#[test]
+fn damage_found_only_in_the_second_round_is_told_by_the_next_backup() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", &due_in(&b, 1, "right"));
+    b.store.back_up().unwrap();
+    let chosen = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    for top in [b.dir.path(), &backups(&b), &own] {
+        spoil(&stored(top, &sha));
+    }
+    b.clock.advance(HOUR);
+    b.store
+        .back_up_with(|copy| {
+            if copy.starts_with(&own) {
+                b.clock.advance(HOUR);
+                b.store.back_up().unwrap();
+            }
+        })
+        .unwrap();
+    assert_eq!(open_notices(&b, NOT_COPIED), []);
+    let b = with_its_file(b, |_| ());
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    let open = open_notices(&b, NOT_COPIED);
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].1, lacking_in_both(&["a.txt (TST-1)"]));
+}
+
+/// As when Nonlinear is quit, or the Mac goes off, while the second copy is written.
+#[test]
+fn damage_that_was_found_is_remembered_if_the_second_copy_is_cut_off() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let (sha, right, own) = bad_on_this_mac(&b, chosen.path());
+    let cut = |copy: &Path| assert!(!copy.starts_with(&own), "cut off here");
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| b.store.back_up_with(cut)))
+        .unwrap_err();
+    let b = with_its_file(b, |_| ());
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    for top in [b.dir.path(), &backups(&b)] {
+        assert_eq!(fs::read_to_string(stored(top, &sha)).unwrap(), right);
+    }
+    assert_eq!(open_notices(&b, "Nonlinear put back").len(), 1);
+}
+
+/// The disk doesn't answer any more in the middle of the copy, and other backups come and go.
+#[test]
+fn damage_that_was_found_is_remembered_while_the_second_copy_hangs() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let (sha, right, own) = bad_on_this_mac(&b, chosen.path());
+    let (hangs, is_hanging) = mpsc::channel();
+    let (go_on, may_go_on) = mpsc::channel::<()>();
+    thread::scope(|s| {
+        let (b, own) = (&b, &own);
+        s.spawn(move || {
+            let wait = |copy: &Path| {
+                if copy.starts_with(own) {
+                    hangs.send(()).unwrap();
+                    let _ = may_go_on.recv_timeout(Duration::from_secs(30));
+                }
+            };
+            let _ = b.store.back_up_with(wait);
+        });
+        is_hanging.recv_timeout(Duration::from_secs(20)).unwrap();
+        b.clock.advance(HOUR);
+        b.store.back_up().unwrap();
+        // The owner hears of it, once.
+        let told = open_notices(b, NOT_COPIED);
+        assert_eq!(told.len(), 1, "nobody noticed it");
+        heard(b, NOT_COPIED);
+        for _ in 0..2 {
+            b.clock.advance(HOUR);
+            b.store.back_up().unwrap();
+            assert_eq!(open_notices(b, NOT_COPIED), []);
+        }
+        go_on.send(()).unwrap();
+    });
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    assert_eq!(
+        fs::read_to_string(stored(b.dir.path(), &sha)).unwrap(),
+        right
+    );
+}
+
+/// Lets no change be saved from the moment on at which `so` holds, as if Nonlinear had ended.
+fn nothing_is_saved_once(b: &Bench, so: impl Fn() -> bool + Send + 'static) {
+    let hook = move || so();
+    b.store
+        .with_writer(|conn| Ok(conn.commit_hook(Some(hook))?))
+        .unwrap();
+}
+
+#[test]
+fn a_part_stays_due_if_the_first_copy_fails_on_a_later_file() {
+    let b = quick();
+    let id = b.issue("one");
+    let right = due_in(&b, 1, "right");
+    let sha = attach(&b, &id, "a.txt", &right);
+    b.store.back_up().unwrap();
+    let path = stored(b.dir.path(), &sha);
+    spoil(&path);
+    // Part 00 is read whole. Copying a new file in 01 then fails.
+    attach(&b, &id, "b.txt", &due_in(&b, 2, "later"));
+    let blocked = backups(&b).join("files/01");
+    fs::write(&blocked, "in the way").unwrap();
+    let part = "SELECT value ->> '$.first[0]' FROM settings WHERE key = 'backup.read_parts'";
+    let before = live(&b, part);
+    b.clock.advance(HOUR);
+    let why = b.store.back_up().unwrap_err().to_string();
+    assert!(why.contains("files/01"), "{why}");
+    assert_eq!(live(&b, part), before);
+    assert_ne!(fs::read_to_string(&path).unwrap(), right);
+    let doubted = "SELECT count(*) FROM settings WHERE key = 'backup.doubted'";
+    assert_eq!(live(&b, doubted), 0);
+    fs::remove_file(blocked).unwrap();
+    let b = with_its_file(b, |_| ());
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    assert!(live(&b, part) > before);
+    assert_eq!(fs::read_to_string(&path).unwrap(), right);
+}
+
+/// Cut off between reading a file and putting it back from the first backup folder.
+#[test]
+fn damage_that_was_found_is_remembered_if_the_mending_is_cut_off() {
+    let b = quick();
+    let id = b.issue("one");
+    let right = due_in(&b, 1, "right");
+    let sha = attach(&b, &id, "a.txt", &right);
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    spoil(&live);
+    // It can't be put back, and only the first change of the backup is saved.
+    let aside = b.dir.path().join("files/damaged");
+    fs::write(&aside, "in the way").unwrap();
+    let saved = AtomicUsize::new(0);
+    nothing_is_saved_once(&b, move || saved.fetch_add(1, Ordering::SeqCst) > 0);
+    b.clock.advance(HOUR);
+    let _ = b.store.back_up();
+    let b = with_its_file(b, |_| ());
+    fs::remove_file(&aside).unwrap();
+    // Not its turn any more.
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read_to_string(&live).unwrap(), right);
+}
+
+/// A backup that can't look at any of the files knows nothing about this one.
+#[test]
+fn damage_that_was_found_is_remembered_while_the_files_cant_be_used() {
+    let b = quick();
+    let id = b.issue("one");
+    let right = due_in(&b, 100, "right");
+    let sha = attach(&b, &id, "a.txt", &right);
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    spoil(&live);
+    b.store.blob_path(&sha).unwrap_err();
+    let files = b.dir.path().join("files");
+    let away = b.dir.path().join("away");
+    fs::rename(&files, &away).unwrap();
+    symlink(&away, &files).unwrap();
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    fs::remove_file(&files).unwrap();
+    fs::rename(&away, &files).unwrap();
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read_to_string(&live).unwrap(), right);
+}
+
+/// Then nobody has to be told of it again, and nothing reads it each hour.
+#[test]
+fn what_turned_out_right_is_forgotten() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    fs::write(stored(b.dir.path(), &sha), "bad").unwrap();
+    b.store.back_up().unwrap();
+    let kept = "SELECT count(*) FROM settings WHERE key IN ('backup.doubted', 'backup.mending')";
+    assert_eq!(live(&b, kept), 0);
+}
+
+#[test]
+fn what_was_put_back_is_told_by_the_next_start_if_this_one_ends_before() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    fs::write(&live, "bad").unwrap();
+    let there = live.clone();
+    nothing_is_saved_once(&b, move || {
+        fs::read(&there).is_ok_and(|now| now == b"right")
+    });
+    let _ = b.store.back_up();
+    assert_eq!(fs::read(&live).unwrap(), b"right");
+    assert_eq!(open_notices(&b, "Nonlinear put back"), []);
+    let b = with_its_file(b, |_| ());
+    for _ in 0..2 {
+        b.clock.advance(HOUR);
+        b.store.back_up().unwrap();
+        let told = open_notices(&b, "Nonlinear put back");
+        assert_eq!(told.len(), 1, "the owner never heard of it");
+        assert!(told[0].1.contains("a.txt"), "{}", told[0].1);
+        assert!(told[0].1.contains("“damaged”"), "{}", told[0].1);
+    }
+}
+
+#[test]
+fn only_the_notice_that_needs_the_damaged_folder_waits_for_it() {
+    let b = quick();
+    let id = b.issue("one");
+    let damaged = attach(&b, &id, "old.txt", "right");
+    let missing = attach(&b, &id, "new.txt", "another");
+    b.store.back_up().unwrap();
+    let path = stored(b.dir.path(), &damaged);
+    fs::write(&path, "bad").unwrap();
+    let there = path.clone();
+    nothing_is_saved_once(&b, move || {
+        fs::read(&there).is_ok_and(|now| now == b"right")
+    });
+    let _ = b.store.back_up();
+    assert_eq!(fs::read(path).unwrap(), b"right");
+    let b = with_its_file(b, |_| ());
+    let aside = b.dir.path().join("files/damaged");
+    let away = b.dir.path().join("away");
+    fs::rename(&aside, &away).unwrap();
+    symlink(&away, &aside).unwrap();
+    fs::remove_file(stored(b.dir.path(), &missing)).unwrap();
+    b.store.back_up().unwrap();
+    let told = open_notices(&b, "Nonlinear put back");
+    assert_eq!(told.len(), 1);
+    assert!(told[0].1.contains("new.txt"), "{}", told[0].1);
+    assert!(!told[0].1.contains("old.txt"), "{}", told[0].1);
+    heard(&b, "Nonlinear put back");
+
+    fs::remove_file(&aside).unwrap();
+    fs::rename(away, aside).unwrap();
+    b.store.back_up().unwrap();
+    let told = open_notices(&b, "Nonlinear put back");
+    assert_eq!(told.len(), 1);
+    let text = &told[0].1;
+    assert!(
+        text.contains("old.txt") && text.contains("“damaged”"),
+        "{text}"
+    );
+    assert!(!text.contains("new.txt"), "{text}");
+    let mending = "SELECT count(*) FROM settings WHERE key = 'backup.mending'";
+    assert_eq!(live(&b, mending), 0);
+}
+
+#[test]
+fn what_to_do_about_a_lost_file_goes_by_what_is_true() {
+    let connect = "Connect its disk if it isn't connected.";
+    // There is no second folder.
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    fs::write(stored(b.dir.path(), &sha), "bad").unwrap();
+    b.store.back_up().unwrap();
+    let said = open_notices(&b, NOT_COPIED)[0].1.clone();
+    assert!(!said.contains("second"), "{said}");
+    assert!(said.contains("attach them again"), "{said}");
+
+    // There is one, and it has no good copy either.
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    b.store.back_up().unwrap();
+    let said = open_notices(&b, NOT_COPIED)[0].1.clone();
+    assert!(said.contains("in either backup folder"), "{said}");
+    assert!(!said.contains(connect), "{said}");
+
+    // That is still known when its disk is away.
+    fs::rename(&own, chosen.path().join("out")).unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, NOT_COPIED)[0].1, said);
+
+    // Another file is lost, and nobody can look there now.
+    let sha = attach(&b, &id, "b.txt", "other");
+    fs::write(stored(b.dir.path(), &sha), "bad").unwrap();
+    b.store.back_up().unwrap();
+    let said = open_notices(&b, NOT_COPIED)[0].1.clone();
+    assert!(said.contains(connect), "{said}");
+}
+
+/// The owner is told again only if it gets worse, not if one of the files is right again.
+#[test]
+fn a_lost_file_that_is_right_again_brings_no_new_notice_about_the_others() {
+    let b = quick();
+    let id = b.issue("one");
+    for name in ["a.txt", "b.txt"] {
+        let sha = attach(&b, &id, name, name);
+        fs::write(stored(b.dir.path(), &sha), "").unwrap();
+    }
+    b.store.back_up().unwrap();
+    heard(&b, NOT_COPIED);
+    attach(&b, &id, "b.txt", "b.txt");
+    for _ in 0..2 {
+        b.store.back_up().unwrap();
+        assert_eq!(open_notices(&b, NOT_COPIED), []);
+    }
+}
+
+#[test]
+fn a_file_that_goes_missing_later_still_says_where_its_old_copy_is() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    fs::write(&live, "bad").unwrap();
+    b.store.back_up().unwrap();
+    fs::remove_file(&live).unwrap();
+    b.store.back_up().unwrap();
+    let told = open_notices(&b, "Nonlinear put back");
+    assert_eq!(told.len(), 1);
+    assert!(told[0].1.contains("These were missing"), "{}", told[0].1);
+    assert!(told[0].1.contains("“damaged”"), "{}", told[0].1);
+}
+
+#[test]
+fn old_copies_dont_pile_up_if_the_good_one_cant_get_its_name() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    fs::write(&live, "bad").unwrap();
+    let folder = live.parent().unwrap().to_owned();
+    set_mode(&folder, 0o500);
+    for _ in 0..3 {
+        b.store.back_up().unwrap();
+    }
+    set_mode(&folder, 0o700);
+    assert_eq!(fs::read(&live).unwrap(), b"bad");
+    assert_eq!(names(&b.dir.path().join("files/damaged")), [""; 0]);
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read(&live).unwrap(), b"right");
+    assert_eq!(names(&b.dir.path().join("files/damaged")).len(), 1);
+}
+
+/// Reading all of them each hour could take the disk for as long as that. Seen here by a kept
+/// copy that is damaged: only whoever reads it notices that.
+#[test]
+fn nothing_more_is_read_while_the_folder_of_the_files_cant_be_used() {
+    let b = quick();
+    let id = b.issue("one");
+    let right = due_in(&b, 100, "right");
+    let sha = attach(&b, &id, "a.txt", &right);
+    b.store.back_up().unwrap();
+    spoil(&stored(&backups(&b), &sha));
+    let files = b.dir.path().join("files");
+    let away = b.dir.path().join("away");
+    fs::rename(&files, &away).unwrap();
+    symlink(&away, &files).unwrap();
+    for _ in 0..2 {
+        b.clock.advance(HOUR);
+        b.store.back_up().unwrap();
+        assert_eq!(open_notices(&b, NOT_COPIED), [], "every copy was read");
+        let told = open_notices(&b, "Nonlinear couldn't put back");
+        assert_eq!(told.len(), 1);
+        assert!(told[0].1.contains("is a link"), "{}", told[0].1);
+    }
+}
+
+// ---- A second disk that never answers ----
+
+/// Nobody but the backup waits for it, and that not for long. The owner hears of it once.
+#[test]
+fn a_second_disk_that_never_answers_holds_up_nothing_and_is_told_once() {
+    let b = quick();
+    let id = b.issue("one");
+    let chosen = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+    b.store.back_up().unwrap();
+    let hangs = a_disk_that_hangs(&own);
+    let begun = Instant::now();
+    for _ in 0..3 {
+        b.clock.advance(HOUR);
+        b.store.back_up().unwrap();
+        let told = open_notices(&b, UNREACHABLE);
+        assert_eq!(told.len(), 1);
+        assert!(told[0].1.contains("doesn't answer"), "{}", told[0].1);
+    }
+    heard(&b, UNREACHABLE);
+    for hours in [1, 1, 48] {
+        b.clock.advance(hours * HOUR);
+        b.store.back_up().unwrap();
+        assert_eq!(open_notices(&b, UNREACHABLE), []);
+    }
+    // Each has its first copy all the same.
+    assert!(b.store.snapshots().unwrap().len() > 3);
+    assert!(b.store.trashed().is_ok());
+    let sha = attach(&b, &id, "a.txt", "a");
+    b.store.blob_path(&sha).unwrap();
+    assert!(begun.elapsed() < Duration::from_secs(60));
+
+    // Once it answers, there is a copy again.
+    drop(hangs);
+    b.clock.advance(HOUR);
+    let made = b.store.back_up().unwrap();
+    assert!(own.join(made.dir.file_name().unwrap()).is_dir());
+    assert_eq!(kept_files(&own).len(), 1);
+}
+
+#[test]
+fn the_trash_doesnt_wait_for_a_second_disk_that_never_answers() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+    b.store.back_up().unwrap();
+    let says = |b: &Bench| b.store.trashed().unwrap().files_may_stay_longer;
+    assert_eq!(says(&b), [""; 0]);
+    let _hangs = a_disk_that_hangs(&own);
+    let begun = Instant::now();
+    let (done, is_done) = mpsc::channel();
+    let id = b.issue("one");
+    b.store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+    let kind = TrashKind::Issue;
+    let these = shown(&b.store, &[TrashId { kind, id }]);
+    thread::scope(|s| {
+        s.spawn(|| {
+            let emptied = b.store.empty_trash(&owner_ctx(), &these).unwrap();
+            // As the regular jobs do, round after round.
+            for _ in 0..20 {
+                assert!(b.store.finish_emptying().unwrap());
+            }
+            done.send((emptied.finished, says(&b))).unwrap();
+        });
+        let (finished, said) = is_done.recv_timeout(Duration::from_secs(40)).unwrap();
+        assert!(finished);
+        // Nobody can say what is on that disk.
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("second backup folder"), "{said:?}");
+        assert!(said[0].contains("doesn't answer"), "{said:?}");
+    });
+    assert!(begun.elapsed() < Duration::from_secs(20));
+    let last: String = b
+        .store
+        .read(|conn| {
+            let sql = "SELECT after FROM events WHERE kind = 'trash.finished' ORDER BY id DESC";
+            Ok(conn.query_row(sql, [], |row| row.get(0))?)
+        })
+        .unwrap();
+    assert!(last.contains("\"in_backups\":true"), "{last}");
+}
+
+#[test]
+fn a_folder_on_a_disk_that_never_answers_cant_be_chosen_and_nothing_is_left_there() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let hangs = a_disk_that_hangs(chosen.path());
+    let set = b
+        .store
+        .set_second_backup_folder(&owner_ctx(), Some(chosen.path()));
+    let said = invalid(set);
+    assert!(said.contains("doesn't answer"), "{said}");
+    // It wakes up, and makes the folder that nobody waits for any more.
+    drop(hangs);
+    let until = Instant::now() + Duration::from_secs(20);
+    let set = || {
+        b.store
+            .set_second_backup_folder(&owner_ctx(), Some(chosen.path()))
+    };
+    while set().is_err() || names(chosen.path()).len() > 1 {
+        assert!(Instant::now() < until, "{:?}", names(chosen.path()));
+        thread::sleep(Duration::from_millis(20));
+        b.store
+            .set_second_backup_folder(&owner_ctx(), None)
+            .unwrap();
+        for own in names(chosen.path()) {
+            let _ = fs::remove_dir(chosen.path().join(own));
+        }
+    }
+}
+
+/// The thread that waits for the disk still has the store then, and the program can't end.
+#[test]
+fn the_next_start_gets_the_folder_although_a_disk_still_holds_up_a_backup() {
+    let b = quick();
+    let id = b.issue("one");
+    attach(&b, &id, "a.txt", "right");
+    let chosen = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+    let (hangs, is_hanging) = mpsc::channel();
+    let (go_on, may_go_on) = mpsc::channel::<()>();
+    let (store, dir) = (Arc::new(b.store), b.dir);
+    let stuck = {
+        let store = Arc::clone(&store);
+        let own = own.clone();
+        thread::spawn(move || {
+            let _ = store.back_up_with(|copy| {
+                if copy.starts_with(&own) {
+                    hangs.send(()).unwrap();
+                    let _ = may_go_on.recv_timeout(Duration::from_secs(60));
+                }
+            });
+        })
+    };
+    is_hanging.recv_timeout(Duration::from_secs(20)).unwrap();
+    // What the server does when it stops.
+    store.stop_saving().unwrap();
+    store.fold_in_the_log().unwrap();
+    assert!(Home::open(dir.path()).is_err(), "nobody had the folder");
+    assert!(store.end_without_waiting());
+
+    let next = open(dir.path());
+    assert!(next.is_in_place());
+    assert_eq!(next.view_issue(&id).unwrap().title, "one");
+    next.create_issue(&owner_ctx(), new_issue("two"), true)
+        .unwrap();
+    // The one before does nothing more there, also if its disk wakes up.
+    let before = all_of(&own);
+    let here = all_of(dir.path());
+    go_on.send(()).unwrap();
+    stuck.join().unwrap();
+    assert!(all_of(&own) == before, "the second folder changed");
+    assert!(all_of(dir.path()) == here, "the data folder changed");
+    assert!(
+        store
+            .create_issue(&owner_ctx(), new_issue("three"), true)
+            .is_err()
+    );
+    assert_eq!(next.moved(), None);
+    drop(store);
+    assert!(
+        Home::open(dir.path()).is_err(),
+        "the next one lost the folder"
+    );
+    next.back_up().unwrap();
 }
 
 // ---- What a crash leaves ----
@@ -2458,7 +3619,10 @@ fn a_late_second_copy_doesnt_talk_over_a_newer_backup() {
         })
         .unwrap();
     let open = open_notices(&b, NOT_COPIED);
-    assert_eq!(open[0].1, lacking(&["a.txt (TST-1)", "b.txt (TST-1)"]));
+    assert_eq!(
+        open[0].1,
+        lacking_in_both(&["a.txt (TST-1)", "b.txt (TST-1)"])
+    );
 
     // One that counts does: by then it has what the older one lacked.
     attach(&b, &id, "a.txt", "a");
@@ -4129,4 +5293,43 @@ fn a_folder_chosen_by_a_fast_clock_doesnt_hide_the_next_choice() {
         .unwrap();
     let steps = common::plan(&b, choice, None).join(" ");
     assert!(steps.contains("second_folder_events"), "{steps}");
+}
+
+#[test]
+fn the_last_backup_finishes_while_quitting() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store
+        .back_up_with(|_| b.store.stop_saving().unwrap())
+        .unwrap();
+    assert_eq!(folders(&backups(&b)), [START]);
+    assert_eq!(fs::read(stored(&backups(&b), &sha)).unwrap(), b"right");
+}
+
+#[test]
+fn the_second_disk_can_mend_another_file_when_the_database_is_free_again() {
+    let b = quick();
+    let disk = TempDir::new().unwrap();
+    second(&b, disk.path());
+    let id = b.issue("one");
+    let a = attach(&b, &id, "a.txt", "first");
+    let other = attach(&b, &id, "b.txt", "second");
+    b.store.back_up().unwrap();
+    let live = |sha: &str| stored(b.dir.path(), sha);
+    for file in [live(&a), live(&other), stored(&backups(&b), &other)] {
+        fs::write(file, "bad").unwrap();
+    }
+    // Only the note for the first disk fails.
+    let saved = AtomicUsize::new(0);
+    nothing_is_saved_once(&b, move || saved.fetch_add(1, Ordering::SeqCst) == 1);
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read(live(&a)).unwrap(), b"bad");
+    assert_eq!(fs::read(live(&other)).unwrap(), b"second");
+    let told = open_notices(&b, "Nonlinear couldn't put back");
+    assert_eq!(told.len(), 1);
+    assert!(told[0].1.contains("a.txt") && !told[0].1.contains("b.txt"));
+    let put_back = open_notices(&b, "Nonlinear put back");
+    assert_eq!(put_back.len(), 1);
+    assert!(put_back[0].1.contains("b.txt") && !put_back[0].1.contains("a.txt"));
 }

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use nonlinear_wire::hidden_in;
+use nonlinear_wire::hides_in;
 use rusqlite::{Connection, params};
 
 use crate::brief_parts;
@@ -297,11 +297,11 @@ impl Part {
 /// or that carries words nobody sees, shown as `�`. Line breaks, tabs and flags
 /// stay.
 pub(crate) fn shown_safely(text: &str) -> String {
-    hidden_in(text)
+    hides_in(text)
         .into_iter()
-        .map(|(c, why)| {
+        .map(|(c, odd)| {
             // Tabs and line breaks are control characters that a brief needs.
-            if why.is_none() || c == '\t' || breaks_line(c) {
+            if !odd || c == '\t' || breaks_line(c) {
                 c
             } else {
                 '\u{fffd}'

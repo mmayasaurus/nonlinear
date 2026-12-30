@@ -135,7 +135,22 @@ pub(crate) const SPELLING: &str =
 /// Adds an option to a command that somebody may copy.
 pub(crate) fn with_option(command: &mut String, name: &str, value: Option<&str>) {
     if let Some(value) = value {
-        command.push_str(&format!(" {name} {}", for_a_shell(value)));
+        if value.starts_with('-') {
+            command.push_str(&format!(" {name}={}", for_a_shell(value)));
+        } else {
+            command.push_str(&format!(" {name} {}", for_a_shell(value)));
+        }
+    }
+}
+
+/// Options must come before the -- that protects a file name beginning with a dash.
+pub(crate) fn attach_line(id: &str, path: &std::path::Path, options: &str) -> String {
+    let path = path.to_string_lossy();
+    let file = for_a_shell(&path);
+    if path.starts_with('-') {
+        format!("non attach {id}{options} -- {file}")
+    } else {
+        format!("non attach {id} {file}{options}")
     }
 }
 
@@ -240,6 +255,45 @@ pub(crate) fn asked_for_a_handoff(issues: &[HeldIssue]) -> String {
          --tried TEXT --works TEXT --next TEXT\nIt stays yours, and this is asked once for each.",
         named(issues)
     )
+}
+
+/// A hold is a successful answer, including when there is nothing to do.
+pub(crate) fn held_for_owner(
+    show: &Show,
+    items: &[nonlinear_wire::NextItem],
+    held: &nonlinear_wire::HeldForOwner,
+    in_an_area: bool,
+) -> String {
+    let mut text = nonlinear_wire::waiting_for_owner(held.waiting);
+    if let Some(first) = items.first() {
+        let id = &first.issue.id;
+        let why = match first.why {
+            nonlinear_wire::NextKind::Check => "needs a check",
+            nonlinear_wire::NextKind::Answered => "has an answer",
+            nonlinear_wire::NextKind::Work => "can continue",
+        };
+        if held.waiting > 0 {
+            text.push_str(" Until they have looked:");
+        }
+        text.push_str(&format!(" {id} {why}."));
+        text.push_str(&format!(
+            " To take it: non claim {id}\n\n{}",
+            show.next(items)
+        ));
+    }
+    for row in &held.still_open {
+        text.push_str(&format!(
+            "\nYou still have {}. To continue: non brief {}",
+            row.id, row.id
+        ));
+    }
+    text.push_str("\nTake no new work. Work that has begun goes on. ");
+    if in_an_area && items.is_empty() {
+        text.push_str(&nothing_next(true));
+    } else {
+        text.push_str("If nothing here needs you, stop until the owner lifts the hold.");
+    }
+    text
 }
 
 pub(crate) fn nothing_next(in_an_area: bool) -> String {
@@ -434,7 +488,7 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
     let hint = match (failed.stand_down.as_deref()?, command) {
         ("name_in_use", _) if failed.message.contains("--take-over") => return None,
         // There is nothing else for it to do.
-        (nonlinear_wire::RETIRED, _) => return None,
+        (nonlinear_wire::RETIRED | "waits_for_me", _) => return None,
         // What costs nothing first. An agent that is only in another folder shouldn't
         // take over from anybody.
         ("name_in_use", _) if failed.detail["started_this"] == true => {

@@ -17,7 +17,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { asksOthers, kindOf, takesItsTime, type AnswerTo, type Look } from './calls.ts'
+import { asksOthers, dialogFor, kindOf, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
 import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
@@ -945,7 +945,9 @@ export class Store {
     const isSlow = asksOthers(op)
     const watched = isSlow && ends !== undefined
     // A one-time call counts the wait too. A watched question gets its whole turn.
-    let timer = takesItsTime(op) || watched ? undefined : setTimeout(giveUp, this.#patience.answer)
+    const dialog = dialogFor(op)
+    const wait = dialog === 'maybe' ? this.#patience.others : this.#patience.answer
+    let timer = dialog === 'always' || watched ? undefined : setTimeout(giveUp, wait)
     // `ends`: whoever asked doesn't want the answer after that.
     if (ends?.aborted === true) giveUp()
     ends?.addEventListener('abort', giveUp, { once: true })
@@ -1211,7 +1213,7 @@ export class Store {
 
   /** What the question shows and its answer expects, without any changes still on their way. */
   readonly issueValue = (field: Field, view: IssueView): JsonValue | undefined =>
-    field in issueValues ? issueValues[field as IssueField](view, this.#rows.get(view.id), this.#basics) : undefined
+    Object.hasOwn(issueValues, field) ? issueValues[field as IssueField](view, this.#rows.get(view.id), this.#basics) : undefined
 
   /** What a field of a row is now, in the form in which an edit names it. Nothing for what a row
       doesn't have, such as the description. */
@@ -1223,7 +1225,7 @@ export class Store {
     if (!row) return undefined
     if (field === 'status') return statusSeen(row.status, row.claim)
     if (field === 'order') return row.order
-    return field in plain ? row[plain[field as keyof typeof plain]] : undefined
+    return Object.hasOwn(plain, field) ? row[plain[field as keyof typeof plain]] : undefined
   }
 
   /** The same for what is no issue. A comment is on the page of its issue, if a screen shows
@@ -1238,7 +1240,7 @@ export class Store {
       return undefined
     }
     const thing = this.#basics && thingOf(this.#basics, what)
-    const value = thing && field in thing ? (thing as unknown as Record<string, JsonValue>)[field] : undefined
+    const value = thing && Object.hasOwn(thing, field) ? (thing as unknown as Record<string, JsonValue>)[field] : undefined
     return typeof value === 'object' && value !== null ? undefined : value
   }
 

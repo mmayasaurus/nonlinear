@@ -5,9 +5,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{
-    AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NameCounts,
-    NewAsk, NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile, Reply,
-    Saved, for_a_shell, quoted, quoted_from,
+    AskView, Attached, AttachedFile, CommentView, HeldForOwner, Hit, IssueView, ListFilter, Me,
+    NameCounts, NewAsk, NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile,
+    Reply, Saved, for_a_shell, quoted, quoted_from,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -39,6 +39,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
                 text,
                 notice: None,
                 more: None,
+                held: None,
             };
             return Ending::new(json, false).end(Ok(done), None);
         }
@@ -74,6 +75,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
                 text: shown.text,
                 notice: None,
                 more: None,
+                held: None,
             };
             return ending.end(Ok(done), None);
         }
@@ -445,6 +447,7 @@ impl Ready {
             text,
             notice,
             more: None,
+            held: None,
         })
     }
 
@@ -455,13 +458,18 @@ impl Ready {
         command: &Command,
         (limit, all): (usize, String),
         op: impl FnOnce(usize) -> Op,
-        words: impl FnOnce(&Show, Vec<T>) -> String,
+        words: impl FnOnce(&Show, Vec<T>, Option<&HeldForOwner>) -> String,
     ) -> Result<Done, Failed> {
         let one_more = match limit {
             0 => 0,
             limit => limit.saturating_add(1),
         };
-        let Reply { mut ok, notice, .. } = self.call(command, op(one_more))?;
+        let Reply {
+            mut ok,
+            notice,
+            held,
+            ..
+        } = self.call(command, op(one_more))?;
         let mut more = None;
         if let Some(list) = ok.as_array_mut()
             && limit > 0
@@ -470,7 +478,7 @@ impl Ready {
             list.pop();
             more = Some(all);
         }
-        let mut text = words(&self.show, found(&ok, notice.as_ref())?);
+        let mut text = words(&self.show, found(&ok, notice.as_ref())?, held.as_ref());
         if let Some(all) = &more {
             text.push_str(&format!(
                 "\n\nThere are more than these {limit}. All of them: {all}"
@@ -481,6 +489,7 @@ impl Ready {
             text,
             notice,
             more,
+            held,
         })
     }
 
@@ -504,6 +513,7 @@ impl Ready {
             text,
             notice,
             more: None,
+            held: None,
         })
     }
 
@@ -523,15 +533,28 @@ impl Ready {
                     area: area.clone(),
                     limit,
                 };
-                self.look_at_some(command, (*limit, all), op, |show, items: Vec<NextItem>| {
-                    if items.is_empty() {
-                        return nothing_next(area.is_some());
-                    }
-                    format!(
-                        "{}\n\nTo take one: non claim ID. To read about it first: non brief ID",
-                        show.next(&items)
-                    )
-                })
+                self.look_at_some(
+                    command,
+                    (*limit, all),
+                    op,
+                    |show, items: Vec<NextItem>, held| {
+                        if let Some(held) = held {
+                            return crate::words::held_for_owner(
+                                show,
+                                &items,
+                                held,
+                                area.is_some(),
+                            );
+                        }
+                        if items.is_empty() {
+                            return nothing_next(area.is_some());
+                        }
+                        format!(
+                            "{}\n\nTo take one: non claim ID. To read about it first: non brief ID",
+                            show.next(&items)
+                        )
+                    },
+                )
             }
             Command::List {
                 team,
@@ -559,7 +582,7 @@ impl Ready {
                     command,
                     (*limit, all),
                     op,
-                    |show, issues: Vec<IssueView>| match (issues.is_empty(), narrowed) {
+                    |show, issues: Vec<IssueView>, _| match (issues.is_empty(), narrowed) {
                         (false, _) => show.list(&issues),
                         (true, true) => {
                             "No open issue is like that. To see every open one: non list".into()
@@ -631,7 +654,7 @@ impl Ready {
                     words: words.join(" "),
                     limit,
                 };
-                self.look_at_some(command, (*limit, all), op, |show, hits: Vec<Hit>| {
+                self.look_at_some(command, (*limit, all), op, |show, hits: Vec<Hit>, _| {
                     if hits.is_empty() {
                         return "Nothing was found. Every word has to be there, so try fewer, or \
                                 other ones."
@@ -1025,9 +1048,9 @@ impl Ready {
         name: Option<&str>,
     ) -> Result<Done, Failed> {
         let all_the_same = || {
-            let mut all = format!("non attach {id} {}", for_a_shell(&path.to_string_lossy()));
-            with_option(&mut all, "--name", name);
-            all + " --anyway"
+            let mut options = String::new();
+            with_option(&mut options, "--name", name);
+            crate::words::attach_line(id, path, &(options + " --anyway"))
         };
         let (works, on_shift) = self.works_in()?;
         let mut file = from_where::look(path, &works, &home()?, anyway, all_the_same)?;
@@ -1108,6 +1131,7 @@ impl Ready {
             text,
             notice,
             more: None,
+            held: None,
         })
     }
 

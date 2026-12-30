@@ -49,6 +49,7 @@ enum Call {
     Join(Index, Index),
     /// What the agents call the owner.
     OwnerNamed(usize),
+    WaitsForMe(Option<u32>),
 }
 
 fn call() -> impl Strategy<Value = Call> {
@@ -85,6 +86,7 @@ fn call() -> impl Strategy<Value = Call> {
             .prop_map(|(status, other, owner, day, files)| Call::File(status, other, owner, day, files)),
         2 => (one(), one()).prop_map(|(from, into)| Call::Join(from, into)),
         1 => (0..3_usize).prop_map(Call::OwnerNamed),
+        1 => prop::option::of(0..7_u32).prop_map(Call::WaitsForMe),
     ]
 }
 
@@ -510,6 +512,9 @@ impl Walk {
                 let seen = seen.as_ref().map(|seen| seen.mark.as_str());
                 let _ = b.store.join_labels(&owner, from.id, into.id, seen);
             }
+            Call::WaitsForMe(limit) => {
+                b.store.set_waits_for_me(&owner, *limit).unwrap();
+            }
             Call::OwnerNamed(name) => {
                 let name = [None, Some("Skipper"), Some("Captain")][*name];
                 let _ = b.store.call_owner(&owner, name, None);
@@ -674,6 +679,8 @@ fn values(b: &Bench) -> Values {
     // What the agents call the owner is in no table of its own.
     let called = ["owner", "1", "name"].map(Into::into);
     found.insert(called, json!(b.store.owner_name().unwrap()));
+    let limit = ["owner", "1", "waits_for_me"].map(Into::into);
+    found.insert(limit, json!(b.store.waiting_on_you().unwrap().waits_for_me));
     found
 }
 
@@ -2240,13 +2247,13 @@ enum Turn {
 
 /// Follow each original label through the joins that still hold. Check after every turn:
 /// the last undo can hide a loss in the middle.
-fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
-    let b = Bench::quick();
+fn joined_walk(b: &Bench, chain: bool, three: bool, turns: &[Turn]) {
+    let start = newest_event(b);
     let [a, middle, c, d] = ["A", "B", "C", "D"].map(|name| {
         let new = NewLabel {
             team: Some("TST".into()),
             group: None,
-            name: name.into(),
+            name: format!("{name} {start}"),
             color: None,
         };
         b.store.add_label_to_team(&owner_ctx(), new).unwrap()
@@ -2261,10 +2268,10 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
     ];
     let both = b.issue("Both");
     for (id, labels) in &untouched {
-        common::edits::set(&b, id, Field::Labels, json!(null), add(json!(labels))).unwrap();
+        common::edits::set(b, id, Field::Labels, json!(null), add(json!(labels))).unwrap();
     }
     common::edits::set(
-        &b,
+        b,
         &both,
         Field::Labels,
         json!(null),
@@ -2288,11 +2295,11 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
         };
         for (id, labels) in &untouched {
             let expected: BTreeSet<_> = labels.iter().copied().map(became).collect();
-            let actual: BTreeSet<_> = row(&b, id).labels.into_iter().collect();
+            let actual: BTreeSet<_> = row(b, id).labels.into_iter().collect();
             assert_eq!(actual, expected, "{id} {when}, {holds:?}");
         }
         assert!(
-            row(&b, &both).labels.contains(&became(a)),
+            row(b, &both).labels.contains(&became(a)),
             "lost A {when}, {holds:?}"
         );
     };
@@ -2304,10 +2311,10 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
                     continue;
                 }
                 let from = joins[n].0;
-                if !basics(&b).labels.iter().any(|label| label.id == from) {
-                    common::bin::put_back(&b, TrashKind::Label, from);
+                if !basics(b).labels.iter().any(|label| label.id == from) {
+                    common::bin::put_back(b, TrashKind::Label, from);
                 } else {
-                    common::bin::trash(&b, TrashKind::Label, from);
+                    common::bin::trash(b, TrashKind::Label, from);
                 }
             }
             Turn::Wear(on) => {
@@ -2320,7 +2327,7 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
                 } else {
                     common::edits::remove(json!([middle]))
                 };
-                common::edits::set(&b, &both, Field::Labels, json!(null), to).unwrap();
+                common::edits::set(b, &both, Field::Labels, json!(null), to).unwrap();
             }
             Turn::Undo(n, original) => {
                 let n = n % joins.len();
@@ -2329,7 +2336,7 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
                 } else {
                     next[n]
                 };
-                let mut answer = undo(&b, event);
+                let mut answer = undo(b, event);
                 if let Err(CoreError::ChangedSince { shown, .. }) = &answer {
                     answer = b.store.undo(&owner_ctx(), event, Some(shown));
                 }
@@ -2339,7 +2346,7 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
                         holds[n] = !holds[n];
                     }
                     Err(why) => {
-                        assert!(is_in_the_way(&b, event, &why.to_string()), "{why}");
+                        assert!(is_in_the_way(b, event, &why.to_string()), "{why}");
                         // If a new join would do, only one that was made later can stand in
                         // the way of doing this one again.
                         let (from, into) = joins[n];
@@ -2355,11 +2362,11 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
     // Wherever that ended: all of it goes back, is done again in the order in which it was made,
     // and goes back once more. Nothing else stands in the way of that.
     for (&(from, _), &active) in joins.iter().zip(&holds) {
-        if active && basics(&b).labels.iter().any(|label| label.id == from) {
-            common::bin::trash(&b, TrashKind::Label, from);
+        if active && basics(b).labels.iter().any(|label| label.id == from) {
+            common::bin::trash(b, TrashKind::Label, from);
         }
     }
-    let turn_around = |event: i64| match undo(&b, event) {
+    let turn_around = |event: i64| match undo(b, event) {
         Err(CoreError::ChangedSince { shown, .. }) => {
             b.store.undo(&owner_ctx(), event, Some(&shown))
         }
@@ -2383,28 +2390,20 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
 }
 
 #[test]
-fn joined_walk_after_taking_the_second_label_off() {
+fn undoing_joins_after_hand_edits_and_restores() {
     use Turn::*;
-    joined_walk(
-        false,
-        false,
-        &[Undo(1, false), Undo(0, false), Wear(false), Undo(0, false)],
-    );
-}
-
-#[test]
-fn joined_walk_after_restoring_the_middle_label() {
-    use Turn::*;
-    joined_walk(
-        true,
-        false,
-        &[Restore(1), Restore(1), Restore(1), Undo(0, false)],
-    );
-}
-
-#[test]
-fn joined_walk_with_a_shared_destination() {
-    joined_walk(false, false, &[Turn::Undo(0, false)]);
+    let b = Bench::quick();
+    let cases: &[(bool, &[Turn])] = &[
+        (
+            false,
+            &[Undo(1, false), Undo(0, false), Wear(false), Undo(0, false)],
+        ),
+        (true, &[Restore(1), Restore(1), Restore(1), Undo(0, false)]),
+        (false, &[Undo(0, false)]),
+    ];
+    for &(chain, turns) in cases {
+        joined_walk(&b, chain, false, turns);
+    }
 }
 
 proptest! {
@@ -2418,7 +2417,7 @@ proptest! {
             2 => any::<bool>().prop_map(Turn::Wear),
         ], 5..20),
     ) {
-        joined_walk(chain,three,&turns);
+        joined_walk(&Bench::quick(), chain, three, &turns);
     }
 }
 
@@ -2550,4 +2549,21 @@ fn a_waiting_verdict_and_the_owners_choice_are_independent() {
             verify(&id, held, needs_check, level);
         }
     }
+}
+
+#[test]
+fn the_walk_sees_the_limit_change_and_go_back() {
+    let mut walk = Walk::new(false);
+    let before = shown(&walk.world.b);
+    let old = values(&walk.world.b);
+    walk.call(&Call::WaitsForMe(Some(6)));
+    let b = &walk.world.b;
+    let event = walk.can(&lines_after(b, before.at))[0];
+    let now = shown(b);
+    assert!(!another(&old, &values(b), false).is_empty());
+    assert_ne!(before.parts[&Part::Asks], now.parts[&Part::Asks]);
+    all_of_it_is_told(b, &before, &now);
+    undo(b, event).unwrap();
+    assert!(another(&old, &values(b), false).is_empty());
+    assert_eq!(before.parts[&Part::Asks], shown(b).parts[&Part::Asks]);
 }

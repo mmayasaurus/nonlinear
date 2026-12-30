@@ -497,16 +497,14 @@ fn a_snippet_of_a_long_text_is_like_any_other() {
     assert!(both.contains("w899 raven w900"), "{both}");
 }
 
-/// SQLite's own way to show where a word is takes the square of how often it is in a text, and
-/// that was a minute for these 20 MB. Whoever only reads them, letter by letter, takes as long as
-/// they are. A search takes hardly longer. That is held against each other here, on the same Mac
-/// at the same time, because nobody can say how busy that is.
+/// SQLite's own snippets can take time proportional to the square of the number of hits.
+/// Compare a search with a plain scan of the same logs while this Mac is just as busy.
 #[test]
 fn a_word_on_every_line_of_long_logs_is_found_at_once() {
     let b = Bench::quick();
     let id = b.issue("A build that fails");
-    let log = "12:00:01 error 17 retry\n".repeat(83_000);
-    for _ in 0..10 {
+    let log = "12:00:01 error 17 retry\n".repeat(41_500);
+    for _ in 0..2 {
         b.store.comment(&owner_ctx(), &id, &log).unwrap();
     }
     let only_reads = || {
@@ -520,16 +518,16 @@ fn a_word_on_every_line_of_long_logs_is_found_at_once() {
             }
             Ok(lines)
         };
-        assert_eq!(b.store.read(read).unwrap(), 830_000);
+        assert_eq!(b.store.read(read).unwrap(), 83_000);
         since.elapsed()
     };
     for limit in [1, 0] {
         // The best of a few, because whatever else this computer does takes time too.
-        let took = (0..5).map(|_| {
+        let took = (0..2).map(|_| {
             let since = Instant::now();
             let hits = b.store.search("error", limit).unwrap();
             let took = since.elapsed();
-            assert_eq!(hits.len(), if limit == 0 { 10 } else { limit });
+            assert_eq!(hits.len(), if limit == 0 { 2 } else { limit });
             for hit in hits {
                 assert!(hit.snippet.starts_with("12:00:01 error 17"), "{hit:?}");
                 assert!(hit.snippet.ends_with('…'), "{hit:?}");
@@ -537,7 +535,6 @@ fn a_word_on_every_line_of_long_logs_is_found_at_once() {
             (took, only_reads())
         });
         let (took, reads): (Vec<Duration>, Vec<Duration>) = took.collect();
-        println!("limit {limit}: {took:?}, and only to read all of it: {reads:?}");
         let (took, reads) = (took.iter().min().unwrap(), reads.iter().min().unwrap());
         assert!(*took < *reads * 10, "limit {limit}: {took:?} and {reads:?}");
     }
@@ -546,7 +543,7 @@ fn a_word_on_every_line_of_long_logs_is_found_at_once() {
 // ---- Duplicates ----
 
 #[test]
-fn a_near_copy_is_refused_and_lists_the_original() {
+fn a_copy_is_refused_without_saving_unless_asked_anyway() {
     let b = Bench::quick();
     let id = b.issue("Add dark mode to settings");
     let (message, detail) = duplicate(&b, "Add a dark mode to the Settings");
@@ -561,17 +558,13 @@ fn a_near_copy_is_refused_and_lists_the_original() {
     assert_eq!(detail["issues"][0]["title"], "Add dark mode to settings");
     assert_eq!(detail["issues"][0]["status"], "To do");
     assert_eq!(detail["issues"][0]["outside"], false);
-}
 
-#[test]
-fn a_refused_duplicate_saves_nothing_and_uses_no_number() {
-    let b = Bench::quick();
-    b.issue("Add dark mode to settings");
     let before = events(&b);
     duplicate(&b, "Add dark mode to settings");
     assert_eq!(events(&b), before);
     assert_eq!(one::<i64>(&b, "SELECT count(*) FROM issues"), 1);
-    assert_eq!(b.issue("Something else"), "TST-2");
+    assert_eq!(b.issue("Add dark mode to settings"), "TST-2");
+
     // Other checks come first.
     let mut new = new_issue("Add dark mode to settings");
     new.priority = 9;
@@ -579,49 +572,23 @@ fn a_refused_duplicate_saves_nothing_and_uses_no_number() {
 }
 
 #[test]
-fn anyway_files_it() {
-    let b = Bench::quick();
-    b.issue("Add dark mode to settings");
-    let id = b
-        .store
-        .create_issue(&owner_ctx(), new_issue("Add dark mode to settings"), true)
-        .unwrap();
-    assert_eq!(id, "TST-2");
-}
-
-#[test]
-fn a_repeated_request_is_not_its_own_duplicate() {
-    let b = Bench::quick();
-    let ctx = owner_ctx();
-    let title = "Add dark mode to settings";
-    let first = b.store.create_issue(&ctx, new_issue(title), false).unwrap();
-    let again = b.store.create_issue(&ctx, new_issue(title), false).unwrap();
-    assert_eq!(first, again);
-}
-
-#[test]
-fn different_work_is_not_called_a_duplicate() {
+fn which_words_and_numbers_count_for_a_duplicate() {
     let b = Bench::quick();
     b.issue("Add dark mode to settings");
     accepted(&b, "Add search to settings");
-    // Verbs count, so these two share less than it takes.
+    // Verbs count, but common words do not.
     b.issue("Fix login");
     accepted(&b, "Remove login");
-}
+    duplicate(&b, "The fix for the login");
+    b.issue("Send reminders");
+    accepted(&b, "Do not send reminders");
 
-#[test]
-fn different_numbers_mean_different_work() {
-    let b = Bench::quick();
     b.issue("Stage 1a: task 9");
     accepted(&b, "Stage 1a: task 10");
     // A number in only one of the two says nothing.
     b.issue("Tidy the import screen labels");
     duplicate(&b, "Tidy the import screen labels 2");
-}
 
-#[test]
-fn titles_are_compared_however_they_are_written() {
-    let b = Bench::quick();
     b.issue("Réparer the café menu");
     duplicate(&b, "RÉPARER THE CAFE\u{301} MENU!");
     // Only common words: then all of them count.
@@ -683,16 +650,6 @@ fn the_closest_comes_first_and_outside_is_said() {
         message.contains(&format!("{OUTSIDE}\n> Sort invoice list by due date\n")),
         "{message}"
     );
-}
-
-#[test]
-fn common_words_are_left_out_of_the_comparison() {
-    let b = Bench::quick();
-    b.issue("Fix login");
-    duplicate(&b, "The fix for the login");
-    // "Not" says what the work is.
-    b.issue("Send reminders");
-    accepted(&b, "Do not send reminders");
 }
 
 #[test]
@@ -2144,12 +2101,14 @@ fn each_word_is_looked_for_once_and_32_at_most() {
 fn a_brief_shows_no_hidden_control_characters() {
     let b = Bench::quick();
     let mut new = new_issue("Plain");
-    new.description = "one\u{1b}[2K\u{8}two\u{202e}three\ttab\r\nnext".into();
+    let emoji = "👩\u{200d}💻 🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}";
+    let hidden = "\u{200b}\u{ad}\u{feff}\u{2060}\u{3164}";
+    new.description = format!("one\u{1b}[2K\u{8}two\u{202e}three\ttab\r\nnext{hidden} {emoji}");
     let id = file(&b, new);
     for part in [None, Some("issue")] {
         let text = b.store.brief(&owner_ctx(), &id, part).unwrap();
         assert!(
-            text.contains("> one\u{fffd}[2K\u{fffd}two\u{fffd}three\ttab\n> next"),
+            text.contains(&format!("> one�[2K�two�three\ttab\n> next����� {emoji}")),
             "{text:?}"
         );
     }

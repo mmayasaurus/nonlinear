@@ -2,16 +2,18 @@
 //! there is an app. It sends one call and prints the answer.
 
 use std::ffi::OsStr;
-use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
 use nonlinear_core::CoreError;
-use nonlinear_wire::{CHALLENGE_HEADER, Call, NoServer, Op, OwnerOp, Place, ServerFile};
+use nonlinear_wire::{
+    CHALLENGE_HEADER, Call, NoServer, Op, OwnerOp, Place, ServerFile, text_shown,
+};
 use ureq::Agent;
 use uuid::Uuid;
 
 use crate::keyring;
+use crate::program::{say, say_json};
 
 /// Longer than the server waits for anything.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -86,9 +88,15 @@ pub(crate) fn ask(home: &Path, call: &OsStr) -> Result<(), CoreError> {
         .send(serde_json::to_vec(&call)?)
         .map_err(lost)?;
     let text = answer.body_mut().read_to_string().map_err(lost)?;
-    writeln!(io::stdout().lock(), "{text}").map_err(|_| {
-        CoreError::Internal("The answer couldn't be written out, but the server gave one.".into())
-    })?;
+    // As it came: a server of another version can say more than this one knows.
+    serde_json::from_str::<serde_json::Value>(&text)
+        .map(|value| say_json(&value))
+        .unwrap_or_else(|_| say(text_shown(&text)))
+        .map_err(|_| {
+            CoreError::Internal(
+                "The answer couldn't be written out, but the server gave one.".into(),
+            )
+        })?;
     if answer.status().is_success() {
         Ok(())
     } else {

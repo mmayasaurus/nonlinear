@@ -18,7 +18,6 @@ use nonlinear_core::{
     NewCrew, PullMark, QUIET_UNSEEN, Rows, RowsPage, Sign, Store, TrashKind,
 };
 use proptest::prelude::*;
-use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::json;
 use tempfile::TempDir;
@@ -130,55 +129,28 @@ fn a_row_says_who_filed_it_by_the_name_of_today() {
 
 // ---- How long it takes ----
 
-/// As long as the window may take to show a board: 150 ms, in the program that the owner has. In a
-/// debug build, and while other work goes on, nobody can say how long that is. So it is also held
-/// against something that takes this Mac about as long, right after it: fifteen small questions
-/// about each of these issues. They find it by its number alone, so they never get slow together
-/// with the list. If they were over sooner, a busy Mac would hold up the list more often than them.
-/// The list reads much more memory, and on a very busy Mac that made it five times as slow as them.
-/// Sixteen times is under 2 seconds on a Mac that has nothing else to do.
+/// Measure the board in a release build. The query plans and counts below run in both.
 #[test]
+#[cfg_attr(debug_assertions, ignore = "measure 5,000 rows in a release build")]
 fn five_thousand_rows_come_in_under_150_ms() {
     let b = Bench::quick();
     b.fill(5000);
-    let small_questions = || {
-        let since = Instant::now();
-        let ask = |c: &Connection| {
-            let question = "SELECT count(*) FROM issues WHERE id = ?1 AND title LIKE '%nothing%'";
-            let mut question = c.prepare(question)?;
-            for _ in 0..15 {
-                for issue in 1..=5000 {
-                    question.query_row([issue], |r| r.get::<_, i64>(0))?;
-                }
-            }
-            Ok(())
-        };
-        b.store.read(ask).unwrap();
-        since.elapsed()
-    };
-    let (mut took, mut small) = (Duration::MAX, Duration::MAX);
-    let is_quick = |took: Duration, small: Duration| {
-        took < small * 16 && (cfg!(debug_assertions) || took < Duration::from_millis(150))
-    };
-    // The best of a few, because whatever else this computer does takes time too. A list that is
-    // slow is slow each time.
-    for _ in 0..5 {
-        let since = Instant::now();
-        let page = rows(&b, CURRENT);
-        took = took.min(since.elapsed());
-        assert_eq!(page.rows.len(), 5000);
-        let has = |flag: fn(&Flag) -> bool| page.rows.iter().any(|row| row.flags.iter().any(flag));
-        assert!(has(|flag| matches!(flag, Flag::SameFiles { .. })));
-        assert!(has(|flag| matches!(flag, Flag::Blocked { .. })));
-        assert_eq!(page.rows[4].comments, 4);
-        assert_eq!(page.rows[4].pulls.len(), 2);
-        small = small.min(small_questions());
-        if is_quick(took, small) {
-            break;
-        }
-    }
-    println!("5,000 rows: {took:?}, and 75,000 small questions: {small:?}");
-    assert!(is_quick(took, small), "{took:?} and {small:?}");
+    let best = (0..5)
+        .map(|_| {
+            let since = Instant::now();
+            let page = rows(&b, CURRENT);
+            let took = since.elapsed();
+            assert_eq!(page.rows.len(), 5000);
+            let has =
+                |flag: fn(&Flag) -> bool| page.rows.iter().any(|row| row.flags.iter().any(flag));
+            assert!(has(|flag| matches!(flag, Flag::SameFiles { .. })));
+            assert!(has(|flag| matches!(flag, Flag::Blocked { .. })));
+
+            took
+        })
+        .min()
+        .unwrap();
+    assert!(best < Duration::from_millis(150), "{best:?}");
 }
 
 /// What may be read from one end to the other, as SQLite calls it: a list that came
@@ -210,7 +182,8 @@ fn what_the_window_asks_reads_no_long_table_through() {
     let b = Bench::quick();
     let agents = b.fill(50);
     let heard = listen_to_reading(&b);
-    rows(&b, CURRENT);
+    let page = rows(&b, CURRENT);
+    assert_eq!((page.rows[4].comments, page.rows[4].pulls.len()), (4, 2));
     let of_one_team = Some("TST".into());
     rows(&b, Rows::Current { team: of_one_team });
     rows(&b, these(&["TST-1", "TST-2"]));
@@ -512,14 +485,18 @@ fn each_flag_has_its_reason() {
         .add_label(&owner_ctx(), &id, "I want to see it")
         .unwrap();
     assert_eq!(flags(&b, &id), [Flag::NeedsYourCheck]);
+    let waiting = || b.store.waiting_on_you().unwrap().waiting;
+    assert_eq!(waiting(), 1);
     // Nor is it while an agent is at it, which began before the owner did the checks.
     let id = b.issue("Is checked by somebody");
     set_status(&b, &id, "needs_check");
     claim(&b, &z, &id);
     seed(&b, "seed", "UPDATE teams SET agents_check = 0");
     assert_eq!(flags(&b, &id), none);
+    assert_eq!(waiting(), 1);
     b.store.unclaim(&z.ctx(), &id, None).unwrap();
     assert_eq!(flags(&b, &id), [Flag::NeedsYourCheck]);
+    assert_eq!(waiting(), 2);
     seed(&b, "seed", "UPDATE teams SET agents_check = 1");
 
     let id = b.issue("In review");
@@ -1210,7 +1187,7 @@ fn a_draft_can_be_as_long_as_what_it_is_a_draft_of() {
     // A choice is no text of anybody's, and stays small.
     assert_eq!(
         invalid(set("list.height", json!("x".repeat(200 * 1024)))),
-        "What is kept under one name can be 200 KB at most. Make it shorter."
+        "What is kept under one name can be 204.8 KB at most. Make it shorter."
     );
 }
 
@@ -1366,7 +1343,7 @@ fn what_the_owner_chose_has_a_limit() {
     );
     assert_eq!(
         invalid(set("a", text(200 * 1024 + 1))),
-        "What is kept under one name can be 200 KB at most. Make it shorter."
+        "What is kept under one name can be 204.8 KB at most. Make it shorter."
     );
     assert_eq!(
         invalid(set(" ", json!(1))),

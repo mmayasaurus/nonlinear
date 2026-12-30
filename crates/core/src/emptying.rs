@@ -26,7 +26,7 @@ use crate::asks::close_notice;
 use crate::backup_files::without_name;
 use crate::claims::without_quotes;
 use crate::emptying_ties::Gone;
-use crate::files::{take_away, written_at};
+use crate::files::{damaged_copies, take_away, take_away_damaged, written_at};
 use crate::issues::issue_name;
 use crate::moved_issues::old_ids;
 use crate::name_folders::question;
@@ -67,6 +67,9 @@ struct Unfinished {
     /// By their hashes, the files of what was removed, each with when it was written. One that
     /// is sent again after this is another one.
     files: BTreeMap<String, i64>,
+    /// Hashes of removed files whose set-aside copies in `files/damaged` have to go too.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    damaged: BTreeSet<String>,
     /// Only until the server has taken the folders away. Another database can
     /// later leave a new folder under the same number.
     chats: BTreeSet<i64>,
@@ -401,6 +404,15 @@ impl Store {
     }
 
     fn finish_before_pause(&self, check: BeforePause<'_>) -> Result<bool, CoreError> {
+        self.finish_with(check, |todo| self.take_files_away(todo, check))
+    }
+
+    /// The same with the step that takes the files away given separately.
+    fn finish_with(
+        &self,
+        check: BeforePause<'_>,
+        take_files_away: impl FnOnce(&Unfinished) -> Result<(), CoreError>,
+    ) -> Result<bool, CoreError> {
         // Even a saved reply can bring us here again.
         check()?;
         let Some(todo) = self.read(Unfinished::of)? else {
@@ -418,7 +430,7 @@ impl Store {
             return Ok(true);
         }
         // Whatever comes of the files: one that is locked holds up nothing else.
-        let files = self.take_files_away(&todo, check);
+        let files = take_files_away(&todo);
         check()?;
         if !todo.only_files {
             if !todo.written_anew && !self.leaves_no_words(&todo, check)? {
@@ -432,7 +444,22 @@ impl Store {
         }
         // Until they are gone, nobody is told that they are.
         let stay = self.read(|conn| those_that_stay(conn, self.dir(), todo.files.iter()))?;
-        if !todo.chats.is_empty() || files.is_err() || stay != FilesThatStay::default() {
+        let damaged_stay = self.read(|conn| {
+            if todo.damaged.is_empty() {
+                return Ok(false);
+            }
+            let needed = needed(conn, self.now())?;
+            let Ok(there) = damaged_copies(self.dir()) else {
+                return Ok(true);
+            };
+            let mut stay = todo.damaged.iter().filter(|sha| !needed.contains(*sha));
+            Ok(stay.any(|sha| there.contains(sha)))
+        })?;
+        if !todo.chats.is_empty()
+            || files.is_err()
+            || stay != FilesThatStay::default()
+            || damaged_stay
+        {
             if !todo.only_files {
                 self.note(&todo, check, |now| {
                     now.only_files = true;
@@ -440,6 +467,9 @@ impl Store {
                     let all = now.files.len();
                     now.files
                         .retain(|sha, _| written_at(self.dir(), sha).is_some());
+                    if let Ok(there) = damaged_copies(self.dir()) {
+                        now.damaged.retain(|sha| there.contains(sha));
+                    }
                     now.gone += all - now.files.len();
                 })?;
             }
@@ -463,6 +493,7 @@ impl Store {
             let at_work = !now.sessions.is_empty();
             if at_work {
                 now.files.clear();
+                now.damaged.clear();
                 now.gone = 0;
                 (now.only_files, now.only_folders) = (true, true);
                 now.save(tx.conn)?;
@@ -599,18 +630,22 @@ impl Store {
     fn take_files_away(&self, todo: &Unfinished, check: BeforePause<'_>) -> Result<(), CoreError> {
         // Nobody has to wait for a file that is another one by now, or gone.
         let is_there = |(sha, at): (&String, &i64)| written_at(self.dir(), sha) == Some(*at);
-        if !todo.files.iter().any(is_there) {
+        if !todo.files.iter().any(is_there) && todo.damaged.is_empty() {
             return Ok(());
         }
         self.while_nobody_writes(|conn| {
             check()?;
             let needed = needed(conn, self.now())?;
             let files = todo.files.iter().filter(|(sha, _)| !needed.contains(*sha));
-            take_away(
+            let live = take_away(
                 self,
                 files.map(|(sha, written)| (sha.as_str(), *written)),
                 check,
-            )
+            );
+            check()?;
+            let damaged = todo.damaged.iter().filter(|sha| !needed.contains(*sha));
+            let aside = take_away_damaged(self, damaged.map(String::as_str), check);
+            live.and(aside)
         })
     }
 }
@@ -827,12 +862,18 @@ fn empty(
         ],
     )?;
     // A missing file had a sender too. Only files still here need to be taken away.
-    todo.files.extend(hashes.into_iter().filter_map(|sha| {
-        let written = written_at(dir, &sha)?;
-        Some((sha, written))
-    }));
-    if going.of(TrashKind::Team).next().is_some() {
-        repositories_of_nobody(tx.conn)?;
+    // Look once for all the damaged copies. If the folder can't be read, any file may have one.
+    let damaged = damaged_copies(dir).ok();
+    for sha in hashes {
+        if damaged.as_ref().is_none_or(|there| there.contains(&sha)) {
+            todo.damaged.insert(sha.clone());
+        }
+        if let Some(written) = written_at(dir, &sha) {
+            todo.files.insert(sha, written);
+        }
+    }
+    if going.of(TrashKind::Team).next().is_some() || going.of(TrashKind::Issue).next().is_some() {
+        repositories_of_nobody(tx.conn, &going.list(TrashKind::Team))?;
     }
     for (kind, of) in [
         (TrashKind::Issue, "issue"),
@@ -919,7 +960,7 @@ const BLANK: &[(TrashKind, &str)] = &[
          WHERE id IN (SELECT pull_id FROM issue_pulls
                  WHERE issue_id IN (SELECT value FROM json_each(:these)))
              AND id NOT IN (SELECT pull_id FROM issue_pulls
-                 WHERE issue_id NOT IN (SELECT value FROM json_each(:these)))",
+                 WHERE kind <> 'not' AND issue_id NOT IN (SELECT value FROM json_each(:these)))",
     ),
     (
         TrashKind::Issue,
@@ -1045,10 +1086,6 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::Chat,
         "DELETE FROM chat_said WHERE chat_id IN (SELECT value FROM json_each(:these))",
-    ),
-    (
-        TrashKind::Team,
-        "DELETE FROM repo_teams WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
 ];
 
@@ -1469,37 +1506,67 @@ fn names_in_notices(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// A repository that no team has any more goes with its team, and with it what was known of its
-/// pull requests: all of that is on GitHub. If an issue that stays has one of them, the
-/// repository stays too.
-fn repositories_of_nobody(conn: &Connection) -> Result<(), CoreError> {
+/// The last team takes the words with it. A choice on a surviving issue needs only
+/// GitHub's two numbers, until the issue itself goes too.
+fn repositories_of_nobody(conn: &Connection, teams: &str) -> Result<(), CoreError> {
     let mut statement = conn.prepare(
         "SELECT id FROM repos
-         WHERE NOT EXISTS(SELECT 1 FROM repo_teams
-                 WHERE repo_id = repos.id AND linked_at IS NOT NULL)
-             AND NOT EXISTS(SELECT 1 FROM pull_requests JOIN issue_pulls ON pull_id = pull_requests.id
-                 WHERE repo_id = repos.id)",
+         WHERE name = '' OR (?1 <> '[]'
+             AND NOT EXISTS(SELECT 1 FROM repo_teams WHERE repo_id = repos.id
+                 AND linked_at IS NOT NULL AND team_id NOT IN (SELECT value FROM json_each(?1)))
+             AND (EXISTS(SELECT 1 FROM repo_teams WHERE repo_id = repos.id
+                     AND team_id IN (SELECT value FROM json_each(?1)))
+                 OR NOT EXISTS(SELECT 1 FROM pull_requests JOIN issue_pulls ON pull_id = pull_requests.id
+                     WHERE repo_id = repos.id AND issue_pulls.kind <> 'not')))",
     )?;
     let repos = statement
-        .query_map([], |r| r.get(0))?
+        .query_map([teams], |r| r.get(0))?
         .collect::<Result<Vec<i64>, _>>()?;
     let repos = json!(repos).to_string();
-    // Those that other teams once had.
+    // A surviving issue's team may have taken the repository off its list.
+    // Keep that fact with its finishing link if another team links it again.
     conn.execute(
-        "DELETE FROM repo_teams WHERE repo_id IN (SELECT value FROM json_each(?1))",
-        [&repos],
+        "DELETE FROM repo_teams WHERE team_id IN (SELECT value FROM json_each(?2))
+             OR (repo_id IN (SELECT value FROM json_each(?1))
+                 AND NOT EXISTS(SELECT 1 FROM pull_requests JOIN issue_pulls ON pull_id = pull_requests.id
+                     JOIN issues ON issues.id = issue_id
+                     WHERE pull_requests.repo_id = repo_teams.repo_id AND issues.team_id = repo_teams.team_id
+                         AND kind = 'finishes' AND by IS NOT NULL))",
+        [&repos, teams],
     )?;
+    if repos == "[]" {
+        return Ok(());
+    }
     conn.execute(
         "DELETE FROM pull_commits WHERE pull_id IN (SELECT id FROM pull_requests
              WHERE repo_id IN (SELECT value FROM json_each(?1)))",
         [&repos],
     )?;
     conn.execute(
-        "DELETE FROM pull_requests WHERE repo_id IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM issue_pulls WHERE by IS NULL AND pull_id IN (SELECT id FROM pull_requests
+             WHERE repo_id IN (SELECT value FROM json_each(?1)))",
         [&repos],
     )?;
     conn.execute(
-        "DELETE FROM repos WHERE id IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM pull_requests WHERE repo_id IN (SELECT value FROM json_each(?1))
+             AND NOT EXISTS(SELECT 1 FROM issue_pulls WHERE pull_id = pull_requests.id)",
+        [&repos],
+    )?;
+    conn.execute(
+        "DELETE FROM repos WHERE id IN (SELECT value FROM json_each(?1))
+             AND NOT EXISTS(SELECT 1 FROM pull_requests WHERE repo_id = repos.id)",
+        [&repos],
+    )?;
+    conn.execute(
+        "UPDATE repos SET name = '', default_branch = NULL, private = 1
+         WHERE id IN (SELECT value FROM json_each(?1))",
+        [&repos],
+    )?;
+    conn.execute(
+        "UPDATE pull_requests SET title = '', branch = '', commit_id = '', state = 'closed',
+             into_default = 0, stacked = 0, from_outside = 0, by_a_person = 0, updated_at = 0,
+             ready_at = NULL, merged_at = NULL, github_ready = NULL, github_merged = NULL
+         WHERE repo_id IN (SELECT value FROM json_each(?1))",
         [&repos],
     )?;
     // Every other event has only its number.

@@ -980,7 +980,7 @@ fn a_file_goes_there_and_back() {
 
     let said = b.does(&["save", &number, "--to", "copy.png", "--version", "1"]);
     let expected =
-        format!("File number {number} of TST-1, version 1, 292 KB, is saved here:\n> copy.png\n");
+        format!("File number {number} of TST-1, version 1, 300 KB, is saved here:\n> copy.png\n");
     assert!(said.starts_with(&expected), "{said}");
     assert!(said.ends_with(" Version 2 is newer.\n"), "{said}");
     let copy = b.folder.join("copy.png");
@@ -1241,6 +1241,58 @@ fn done_does_not_require_another_agent_when_own_checks_are_allowed() {
 }
 
 #[test]
+fn it_says_so_to_the_agent_and_exits_0() {
+    // The limit is for everybody, so this server can't be shared.
+    let team = Team::on(std::sync::Arc::new(common::Server::start()));
+    let a = team.agent("agent-a");
+    let b = team.agent("agent-b");
+    for title in ["One", "Two", "Three", "Four"] {
+        team.issue(title);
+    }
+    b.does(&["claim", "TST-4"]);
+    b.does(&["done", "TST-4", "Look at it."]);
+    b.does(&["claim", "TST-3"]);
+    b.does(&["unclaim", "TST-3", "Half done."]);
+    // The server itself can have a notice open already.
+    for n in team.server.store.open_asks().unwrap().len()..7 {
+        team.server
+            .store
+            .system_notice(&format!("Please look at {n}."))
+            .unwrap();
+    }
+    team.owner(json!({"owner":{"set_waits_for_me":{"limit":6}}}));
+    a.does(&["sign-on"]);
+    let said = a.does(&["next"]);
+    assert!(
+        said.contains("7 things wait for the owner. Until they have looked: TST-4 needs a check."),
+        "{said}"
+    );
+    assert!(
+        said.contains("non claim TST-4") && !said.contains("TST-1"),
+        "{said}"
+    );
+    let (code, reply) = a.json(&["next"]);
+    assert_eq!(code, 0);
+    assert_eq!(reply["ok"][0]["issue"]["id"], "TST-4", "{reply}");
+    assert_eq!(reply["held"]["waiting"], 7);
+    a.does(&["claim", "TST-4"]);
+    let said = a.does(&["next"]);
+    assert!(
+        said.contains("TST-4") && !said.contains("non next"),
+        "{said}"
+    );
+    assert!(said.contains("TST-3 can continue."), "{said}");
+    assert!(said.contains("Work that has begun goes on."), "{said}");
+    let why = a.fails(2, &["claim", "TST-1"]);
+    assert!(
+        why.contains("7 things wait for the owner")
+            && why.contains("Work that has begun goes on.")
+            && !why.contains("non next"),
+        "{why}"
+    );
+}
+
+#[test]
 fn both_guides_explain_when_a_pass_waits() {
     let owner = include_str!("../../../docs/guide/for-you.md");
     let agent = include_str!("../../../docs/guide/for-agents.md");
@@ -1249,4 +1301,27 @@ fn both_guides_explain_when_a_pass_waits() {
         assert!(text.contains("same run") && text.contains("own work") && text.contains("helpers"));
         assert!(!text.contains("checks and proof can't be undone"));
     }
+}
+
+#[test]
+fn a_hold_in_an_empty_area_points_to_checks_elsewhere() {
+    let team = Team::on(std::sync::Arc::new(common::Server::start()));
+    let a = team.agent("agent-a");
+    let b = team.agent("agent-b");
+    let id = team.issue("Needs a check");
+    b.does(&["claim", &id]);
+    b.does(&["done", &id, "Please check."]);
+    team.owner(json!({"owner":{"set_waits_for_me":{"limit":0}}}));
+    a.does(&["sign-on"]);
+    let said = a.does(&["next", "--area", "Elsewhere"]);
+    assert!(
+        said.contains("There is nothing in that area that you could claim now. Anywhere: non next"),
+        "{said}"
+    );
+    assert!(!said.contains("stop until"), "{said}");
+    let all = a.does(&["next"]);
+    assert!(
+        all.contains(&id) && !all.contains("Anywhere: non next"),
+        "{all}"
+    );
 }

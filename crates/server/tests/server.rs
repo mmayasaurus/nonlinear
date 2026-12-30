@@ -635,6 +635,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             like: "TST".into(),
         },
         OwnerOp::MarkRead(ReadLines::All { page_at: 1 }),
+        OwnerOp::SetWaitsForMe { limit: Some(6) },
     ]
 }
 
@@ -2074,7 +2075,7 @@ async fn a_call_that_is_too_long_is_refused() {
                 answer.ok();
             } else {
                 let why = answer.refused(413);
-                assert!(why.contains("too long"), "{why}");
+                assert!(why.contains("A call can be 2 KB at most."), "{why}");
             }
         }
     }
@@ -3292,6 +3293,15 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             WindowOp::BeforeJoin { .. }
             | WindowOp::Chats(ChatOp::Open { .. })
             | WindowOp::AnswerNameFolder { .. } => 404,
+            // No model of the owner's own is there, and nothing was picked for one.
+            WindowOp::Chats(
+                ChatOp::MacChange { .. }
+                | ChatOp::MacStart { .. }
+                | ChatOp::MacStop { .. }
+                | ChatOp::MacBefore { .. }
+                | ChatOp::MacKey { .. },
+            ) => 404,
+            WindowOp::Chats(ChatOp::MacAdd { .. }) => 400,
             // Nobody has seen the file that this one is about.
             WindowOp::ChangeHooks { .. } => 409,
             _ => 200,
@@ -3308,7 +3318,14 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
 fn sets_something(op: &WindowOp) -> bool {
     match op {
         WindowOp::Chats(chat) => match chat {
-            ChatOp::Models | ChatOp::List(_) | ChatOp::Open { .. } | ChatOp::WhoWorks => false,
+            ChatOp::Models
+            | ChatOp::List(_)
+            | ChatOp::Open { .. }
+            | ChatOp::WhoWorks
+            | ChatOp::MacEngines
+            | ChatOp::MacModels
+            | ChatOp::MacBefore { .. }
+            | ChatOp::MacKey { .. } => false,
             ChatOp::New { .. }
             | ChatOp::Say { .. }
             | ChatOp::GoOn { .. }
@@ -3317,7 +3334,12 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::Tune { .. }
             | ChatOp::Model { .. }
             | ChatOp::Rename { .. }
-            | ChatOp::Usual { .. } => true,
+            | ChatOp::Usual { .. }
+            | ChatOp::MacPick { .. }
+            | ChatOp::MacAdd { .. }
+            | ChatOp::MacChange { .. }
+            | ChatOp::MacStart { .. }
+            | ChatOp::MacStop { .. } => true,
         },
         WindowOp::SetPref { .. }
         | WindowOp::AddLink { .. }
@@ -3342,6 +3364,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Numbers
         | WindowOp::MacNotices
         | WindowOp::Basics
+        | WindowOp::WaitingOnYou
         | WindowOp::History { .. }
         | WindowOp::HasEvent(_)
         | WindowOp::ChangesSince { .. }
@@ -3593,7 +3616,10 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         let changes = sets_something(&op);
         // Looking at what a join would do is looking, also where there are no labels.
         let expected = match op {
-            WindowOp::BeforeJoin { .. } | WindowOp::Chats(ChatOp::Open { .. }) => 404,
+            WindowOp::BeforeJoin { .. }
+            | WindowOp::Chats(
+                ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. },
+            ) => 404,
             _ => 200,
         };
         let answer = s.call(&window, json!({ "window": op })).await;

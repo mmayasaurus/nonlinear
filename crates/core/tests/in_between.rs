@@ -3619,14 +3619,11 @@ fn taking_back_a_label_return_after_taking_back_the_later_choice_needs_no_questi
     assert_eq!(pair(&b, &id), by_the_owner());
 }
 
-/// The label went into the trash a long time ago. Nobody has changed
-/// the levels since, so only the time to look that up counts here.
+/// Looking up later choices must not read the whole history for each issue.
 #[test]
-fn bringing_back_one_label_on_five_hundred_issues() {
-    use std::time::{Duration, Instant};
-
+fn bringing_back_a_label_looks_up_each_issues_own_history() {
     let b = Bench::quick();
-    b.fill(500);
+    b.fill(5);
     let label = NewLabel {
         team: Some("TST".into()),
         group: None,
@@ -3634,26 +3631,28 @@ fn bringing_back_one_label_on_five_hundred_issues() {
         color: None,
     };
     let label = b.store.add_label_to_team(&owner_ctx(), label).unwrap();
-    seed(&b, "worn", &format!(
-        "INSERT INTO issue_labels(issue_id, label_id) SELECT id, {label} FROM issues WHERE id <= 500;
-         UPDATE issues SET proof_level = 'agent' WHERE id <= 500"
-    ));
-    trash(&b, TrashKind::Label, label);
     seed(
         &b,
-        "later",
-        "WITH RECURSIVE n(i) AS (
-             SELECT max(id) + 1 FROM events UNION ALL SELECT i + 1 FROM n WHERE i < 49999)
-         INSERT INTO events(id, at, actor, kind, issue_id, before, after)
-         SELECT i, i, 'owner', 'issue.status', i % 500 + 1, '{}', '{}' FROM n",
+        "worn",
+        &format!(
+            "INSERT INTO issue_labels(issue_id, label_id) SELECT id, {label} FROM issues WHERE id <= 5;
+             UPDATE issues SET proof_level = 'agent' WHERE id <= 5"
+        ),
     );
-    assert_eq!(newest_event(&b), 50_000);
-    let since = Instant::now();
+    trash(&b, TrashKind::Label, label);
+    let heard = common::listen_to_writing(&b);
     put_back(&b, TrashKind::Label, label);
-    let took = since.elapsed();
-    assert_eq!(pair(&b, "TST-500"), (true, Some("agent".into())));
-    let limit = Duration::from_millis(if cfg!(debug_assertions) { 2000 } else { 100 });
-    assert!(took < limit, "{took:?}");
+    assert_eq!(pair(&b, "TST-5"), (true, Some("agent".into())));
+    let asked = heard.lock().unwrap();
+    let sql = asked
+        .iter()
+        .find(|sql| sql.contains("FROM events") && sql.contains("own_look"))
+        .unwrap();
+    let plan = common::plan(&b, sql, Some(1)).join("\n");
+    assert!(
+        plan.contains("events_by_issue (issue_id=? AND rowid>? AND rowid<?)"),
+        "{plan}"
+    );
 }
 
 /// The other team's label was hidden when the move went back. It shows by the time

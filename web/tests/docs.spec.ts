@@ -1,5 +1,5 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test'
-import { enter, expectNoBarriers, heldIn, MOST, openGallery, openStill, palettes, press, pointAt, twice, until } from './gallery.ts'
+import { enter, expectNoBarriers, heldIn, MOST, openGallery, openStill, press, pointAt, twice, twoPalettes, until } from './gallery.ts'
 import { letters, words } from './texts.ts'
 import { expectBigEnough, expectNothingCutOff, looks } from './well-made.ts'
 
@@ -34,11 +34,10 @@ const states: Record<string, string>[] = [
   { page: '1' }, { page: 'changed', about: '' }, { empty: '' }, { home: '' }, { page: 'both' }, { page: 'out' }, { page: '4' }, { page: 'private' }, { page: '1', versions: '' },
   { page: 'private', due: '' }, { page: 'both', due: '' },
 ]
-for (const { theme, mode } of palettes) {
-  // The usual theme with every state, and the one with the most colors in all the others.
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the pages can be read, and have nothing to complain about`, async ({ page }) => {
     test.slow()
-    for (const state of theme === palettes[0]?.theme ? states : states.slice(1, 2)) {
+    for (const state of states) {
       const said = await open(page, { theme, mode, ...state })
       await expectNoBarriers(page)
       expect(said).toEqual([])
@@ -52,7 +51,7 @@ for (const { name, size, ...look } of looks) {
     if (size === 'least') await page.setViewportSize({ width: 960, height: 640 })
     for (const state of [...states, {}]) {
       await openGallery(page, {
-        only: 'docs', mode: look.colorScheme, ...('theme' in look && { theme: look.theme }), ...('font' in look && { font: look.font }), ...state,
+        only: 'docs', mode: look.colorScheme, theme: look.theme, ...('font' in look && { font: look.font }), ...state,
       })
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       await expectNothingCutOff(page, `${name}, ${JSON.stringify(state)}`)
@@ -154,6 +153,30 @@ test.describe('the list', () => {
     await tree(page).evaluate((one) => { one.scrollTop = one.scrollHeight })
     await expect(line(page, 'Page number 5000')).toBeVisible()
     expect(await drawn.count()).toBeLessThan(80)
+  })
+
+  // See `src/parts/list-layout.ts`.
+  test('far down in many pages, End leads to the last one', async ({ page }) => {
+    await open(page, { rows: '300', page: '1' })
+    await tree(page).evaluate(async (one) => {
+      const picture = () => new Promise(requestAnimationFrame)
+      // Bit by bit, as somebody scrolls.
+      for (let step = 1; step <= 12; step++) {
+        one.scrollTop = ((one.scrollHeight - one.clientHeight) * 0.8 * step) / 12
+        await picture()
+        await picture()
+      }
+      const { top, bottom } = one.getBoundingClientRect()
+      const seen = [...one.querySelectorAll<HTMLElement>('[role=row]')].find((it) => it.getBoundingClientRect().top >= top && it.getBoundingClientRect().bottom <= bottom)
+      seen?.focus()
+      for (let i = 0; i < 8; i++) await picture()
+    })
+    const before = Number(await hasFocus(page))
+    expect(before).toBeGreaterThan(200)
+    expect(before).toBeLessThan(299)
+    await page.keyboard.press('End')
+    await expect.poll(() => hasFocus(page)).toBe('300')
+    await expect(line(page, 'Page number 300')).toBeInViewport()
   })
 })
 
@@ -1043,13 +1066,16 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await meanwhile(page, 'open-goes')
     }, (page) => page.locator('.docs-open')],
   ]
-  for (const [what, look, does, has] of goes) {
-    test(what, async ({ page }) => {
-      await open(page, look)
-      await does(page)
-      await expect(has(page)).toBeFocused()
-    })
-  }
+  test('every button, link and part hands focus on when it goes', async ({ page }) => {
+    test.slow()
+    for (const [what, look, does, has] of goes) {
+      await test.step(what, async () => {
+        await open(page, look)
+        await does(page)
+        await expect(has(page)).toBeFocused()
+      })
+    }
+  })
 })
 
 test('the versions close when their page goes, and the next page shows itself', async ({ page }) => {
@@ -1288,6 +1314,18 @@ test('a page that is opened by its address takes no focus by itself', async ({ p
 test.describe('Docs, all projects together', () => {
   const rows = (page: Page) => page.getByRole('table').getByRole('row')
 
+  test('the test page opens a page in its own project, and the same one once more', async ({ page }) => {
+    await open(page, { home: '' })
+    for (const time of ['first', 'second']) {
+      await rows(page).filter({ hasText: 'Working without internet' }).getByRole('link').click()
+      await expect(page.getByRole('heading', { level: 1 })).toContainText('Phone app')
+      await expect(title(page, 'Working without internet'), time).toBeVisible()
+      await expect(line(page, 'Working without internet')).toBeVisible()
+      await button(page, 'Docs').click()
+      await expect(page.getByRole('heading', { level: 1 })).not.toContainText('Phone app')
+    }
+  })
+
   test('shows each project with its first pages, and every page with whose it is and how far it can be trusted', async ({ page }) => {
     await open(page, { home: '' })
     await expect(page.getByRole('heading', { level: 1, name: 'Docs' })).toBeVisible()
@@ -1335,7 +1373,7 @@ test('no press of these tests was held back but the ones that are meant to be', 
 // A page is shown in another size than a comment, its lines are broken with more care, and the
 // marks add pieces of their own. So what was measured for comments has to be measured here again.
 for (const as of ['page', 'changed']) {
-  test(`no text holds the window up as the text of a page, ${as === 'page' ? 'as it is' : 'with marks in it'}`, async ({ page }) => {
+  test(`no text holds the window up as the text of a page, ${as === 'page' ? 'as it is' : 'with marks in it'}`, { tag: '@clock' }, async ({ page }) => {
     test.slow()
     const show = async (on: Page, text: string, width: number) => {
       return await on.evaluate(

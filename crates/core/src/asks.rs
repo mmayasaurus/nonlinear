@@ -22,6 +22,10 @@ use crate::store::SYSTEM;
 use crate::{Actor, AskView, CoreError, Ctx, InboxKind, Ms, NewAsk, Store, Tx};
 use nonlinear_wire::{is_invisible, quoted_choice};
 
+/// Open questions and notices that the owner can see.
+pub(crate) const OPEN: &str =
+    "a.closed_at IS NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL";
+
 /// The answer of a report that doesn't say what was said.
 const ANSWERED_IN_CHAT: &str = "Answered in chat";
 
@@ -191,12 +195,7 @@ impl Store {
     /// The questions that wait for an answer, oldest first.
     pub fn open_asks(&self) -> Result<Vec<AskView>, CoreError> {
         self.read(|conn| {
-            views(
-                conn,
-                "a.closed_at IS NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
-                [],
-            )
-            .map(|found| found.into_iter().map(|(view, _)| view).collect())
+            views(conn, OPEN, []).map(|found| found.into_iter().map(|(view, _)| view).collect())
         })
     }
 

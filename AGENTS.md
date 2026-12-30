@@ -26,10 +26,22 @@ Read these before you change anything. The project owner is "the owner".
   keeps of an attached file once no backup, no other copy of the database and the
   database itself needs it any more. That is set aside in the backup folder first, in `set-aside`, and goes a
   day later, together with the `._` file that the Mac puts beside it on some
-  disks. Every start also clears what was left unfinished in `before-start/`. `crates/core/src/backup_let_go.rs` is the only code that does it,
+  disks. Every start also clears what was left unfinished in `before-start/`. When a backup replaces
+  a damaged attached file in `files/`, the old file is kept in `files/damaged/` and is never
+  cleared by itself; emptying the trash takes away the copies in `files/damaged/` of what it
+  removes, and only of that. The server gives the owner a damaged file with `as_it_is`, but no
+  page has a button for that yet, so the words in `files.rs` don't offer it. Whoever adds the
+  buttons changes the words too. `crates/core/src/backup_let_go.rs` is the only code that does it,
   and `crates/core/src/backup_needs.rs` says what is needed. Whoever keeps a
   copy of the database in a new place, or lets a database name a file in a new
   way, changes that file too.
+- **Nobody waits for the disk with the second backup folder.** It may never answer, and a thread
+  that waits for it can't be stopped. So whatever asks it something goes through `ask_disk` in
+  `crates/core/src/disk_look.rs`, which gives up after 3 seconds, and at once while an earlier
+  question is still out. Only the copying itself waits, in a thread of its own. A test uses
+  `a_disk_that_hangs`, never a real disk image: one that hung inside macOS once slowed down the
+  whole Mac until it was restarted. What still has the store at the end of the program is left
+  behind with `Store::end_without_waiting`.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **The table files** in `crates/core/src/migrations/` are still changed in place, and a start
@@ -73,15 +85,20 @@ Read these before you change anything. The project owner is "the owner".
   an `events` row. Five exceptions, because they would bury the real history:
   "last heard from" times, with when a brief last held a line of the shared brain
   and whose brief it was, readings of usage (how much of an AI plan is used,
-  and tokens by day), when the newest second copy of a backup was made,
+  and tokens by day, also those of the owner's own models), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
-  going back, which process it is that `non run` started, which files were
-  sent, that its database was put back from a backup until the owner is told,
-  and that no key from before opens anything then, that the numbers in the copy
-  of a backup go on above those given out (one line in the history says that all
-  the same), from which number on a team goes on that a backup doesn't have,
-  which table files built it, how far the emptying of the trash has come, that
-  the name of a folder goes with that once its agent has left,
+  going back, which process it is that `non run` started, how long each of the
+  owner's own models took to start last time, when each of the 256 parts of the
+  attached files was read last for backups, which files were found damaged or
+  missing until they are right again, which are being put back until the owner
+  has heard of it, which attached files couldn't be put back without changing
+  the backup counts, which files were sent, that its database was put back from
+  a backup until the owner is told, and that no key from before opens anything
+  then, that the numbers in the copy of a backup go on above those given out
+  (one line in the history says that all the same), from which number on a team
+  goes on that a backup doesn't have, which table files built it, how far the
+  emptying of the trash has come, that the name of a folder goes with that once
+  its agent has left,
   that an answer told an agent of an issue that it was given,
   that another shift asked an already-open question,
   what is left of a removed account’s folder, what it knows of a repository
@@ -125,6 +142,9 @@ Read these before you change anything. The project owner is "the owner".
   documentation. The pinned versions are in `Cargo.toml` and `web/package.json`.
   Don't move `rusqlite` past 0.43 until `rusqlite_migration` accepts the newer
   version.
+- Until the first release, a change to the tables goes into `0001_init.sql` or
+  `0002_chats.sql` itself. Nobody has a database yet that was made with an older
+  one. From the first release on, each change is a new file.
 
 ## Checks to run
 
@@ -159,15 +179,41 @@ It builds a temporary copy and tries one fault at a time.
 cargo test -p nonlinear-carry-kit -j 4 --locked --test kit the_kit_notices_each_break_on_a_line -- --ignored
 ```
 
-On GitHub, pull requests run the guards, licenses, holes, web checks, the seven Linux Rust
-parts (`scripts/rust-part.sh`), and all browser tests in eight Linux shards. On Macs, pull
-requests run workspace clippy, `nonlinear-app`, and the Mac-specific tests (`mac`), the app
-build (`app`), the page tries (`page`), and `look.spec` and `texts.spec` (`look`). Pushes to
-`main` run all of that plus the full Rust suite (`checks`) and the full Mac browser suite
-(`e2e (1)`, `e2e (2)`), and a newer push to `main` stops an older run. Pushing a `try/` branch
-or starting `.github/workflows/try.yml` runs the Linux Rust and browser parts before a pull
-request. `scripts/rust-part.sh --check` runs in `guards` to verify every non-app crate and test
-file lands in the seven parts once.
+On GitHub, every pull request runs the guards. One that isn't only plans and notes also runs the licenses,
+holes and web checks. Of the longer jobs it gets only those in which its files can change something: the seven Linux Rust parts (`scripts/rust-part.sh`),
+all browser tests in eight Linux shards, and four jobs on Macs, of which GitHub gives five at a time for
+all pull requests together: workspace clippy, `nonlinear-app` and what goes by the Mac (`mac`), the
+finished app (`app`), the page tries (`page`), and how long the Mac's own letters hold a page up
+(`texts`). `scripts/what-changed.sh` says which. A file that it doesn't know runs all of them, so a new
+kind of file belongs in it.
+
+`scripts/browser-part.sh` runs a part of the browser tests: two at a time, and one at a time those that look
+at the clock. Give a test that measures time the tag `@clock`: `test('…', { tag: '@clock' }, …)`. The tests
+of very long texts run on Linux only if something changes that lays them out. On a pull request a browser
+test that fails is tried once more, and the list at the end calls it "flaky" if it passes then. That is for
+a busy computer, not for a mistake that comes and goes: `main` and the night try nothing twice, and what
+they find gets its cause looked for.
+
+**What is left out isn't lost.** Each push to `main` runs all Linux jobs. If `main` has changed, it also
+gets a full round on Macs every four hours, with the whole Rust suite (`checks`), the whole browser suite
+(`e2e (1)`, `e2e (2)`), `app` and `page`. "Run workflow" at the workflow "CI" does that for any branch at
+once. A red round on `main` comes before everything else.
+
+**A mend needs no test of its own, and neither does a new piece for each of its cases.** Write a new test
+only if the mistake could come back without anybody noticing, and no test that is there would catch it.
+One more line in a test that is there is better than a new one. Not for wording, for each value of a
+list, or for what the types hold already. How you know that it works belongs in the pull request, not in
+a test for each sentence of it. A test that never caught anything another one doesn't catch too can go.
+This goes before a plan's "write the failing test" and before a bot that asks for more tests.
+
+**The checks have a budget.** From the upload to the last check a pull request takes at most 25
+minutes, and a usual one at most 10 minutes on Macs. If three in a row take longer, the next piece of
+work is to look through the checks: what runs twice, what the change can't touch, and which tests take
+longest and whether they still earn it.
+
+Pushing a `try/` branch or starting `.github/workflows/try.yml` runs the Linux Rust and browser
+parts before a pull request. `scripts/rust-part.sh --check` runs in `guards` to verify every
+non-app crate and test file lands in the seven parts once.
 
 On pull requests and on `main`, `guards` checks addresses in the source and `crates/app/pages`,
 and `web` checks `web/dist`. Three Linux Rust parts check the programs their tests build:
@@ -331,6 +377,47 @@ nowhere else: in no file, database, log, answer or message.
   those are, before the owner says yes.
 - The app adds commands only, never the hook with `mcp_tool` that `non hooks show` has too: a Codex
   before 0.148.0 that finds one runs no hook in that file.
+
+## The owner's own models
+
+They belong to no AI account, and another program runs them: Splash, which Nonlinear starts, and
+later others. `crates/server/src/talk/engine.rs` says what each has to give. Its own file has only
+what is different.
+
+- **Never start the real one,** not even for its version. `crates/server/tests/common/engine.rs`
+  stands in its place: a script called `splash` that runs the test program again. With
+  `nonlinear-server --window-for-tests` that is a `splash` in `.local/bin` of the folder that
+  `NONLINEAR_PRETENDS` names. These tests make socket files, so run them outside a command sandbox:
+  `cargo test -p nonlinear-server --test talk_splash --test talk_own`.
+- What a page may name is a number, a setting of the server's own list, and the owner's words. A
+  file or folder is chosen in the Mac's own window (`MacPick`), for the program whose number goes
+  along, and its path stays in the server.
+- **Before sending a request to a model at a port on this Mac, check who took the connection.**
+  `reach.rs` asks `who.rs` on each connection, even before asking whether the model is ready.
+  A socket file in a folder of our own is better, wherever an engine has one.
+- **No test listens at an address that other computers can reach,** only at 127.0.0.1 or ::1. The
+  Mac's firewall asks the owner otherwise, and the test waits for that.
+- What opens something (the internet, a port, a page, a file by its path) and any option that nobody
+  has looked at needs `Desk::yes`. What it opens stands there first, with every file, folder,
+  address and unknown option whole (`Opens::with`). If that is too much for one question, it isn't
+  asked and nothing is changed. Only the line behind it is cut. It has a switch of its own, and the free
+  line refuses it. A new option goes into `OPTIONS` in `splash_options.rs`, by the maker's own pages,
+  and only one that lets nobody in or out is `Fine`.
+- The key is made at each start. It goes in by the environment and is in no line, log, note or
+  database. What such a program prints is kept only until it is ready, without the key and with
+  every path cut to its last name: after that its lines could be about what somebody wrote.
+- Of the owner's environment it gets only the names in `PASSED_ON` in `run.rs`, and beside them its
+  key and a `HOME` that we set. Never pass on all of the owner's: a variable there could open what is
+  shut.
+- **A conversation isn't the program.** Stop, ten quiet minutes and another setting end the first and
+  never the second.
+- `run.rs` begins and ends such a program, and finds it again after a hard stop by a lock that only
+  the program and Nonlinear can hold. Never end a process by a number alone.
+- Where a model runs (`RunsWhere`) decides what is said and whether this Mac's memory is asked
+  about, and never what the model may do.
+- An answer is whole only if its engine said why it ended. `[DONE]` comes after an error, too. Once
+  it is over nobody waits for the engine to close the connection.
+- No tool is ever sent, also not in the free line of a chat (`free_fields` in `forms.rs`).
 
 ## The Mac app
 

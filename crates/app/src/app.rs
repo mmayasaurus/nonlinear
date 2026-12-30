@@ -590,7 +590,8 @@ impl Nonlinear {
             Now::Starting { .. } | Now::Stopped(_) | Now::NotYet => (true, TO_LET_GO),
         };
         // A server closes its database last. That goes for one that ended by itself too.
-        if !(is_over && self.hold.end(to_let_go)) {
+        let within = if is_over { to_let_go } else { Duration::ZERO };
+        if !(self.hold.end(within) && is_over) {
             self.log
                 .line("ended without waiting any longer for the disk");
         }
@@ -1469,6 +1470,10 @@ struct Windows {
 }
 
 impl Front for Windows {
+    fn asks(&self, question: Question) -> Option<Answer> {
+        Nonlinear::of(&self.app).ask(question)
+    }
+
     fn new_window(&self, address: &str) -> Result<(), String> {
         let (say, said) = mpsc::channel();
         let address = address.to_owned();
