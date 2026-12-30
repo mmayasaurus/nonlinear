@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { issueViews } from '../../keys.ts'
-import { usePref } from '../../store/hooks.tsx'
+import { useNotNow, usePref } from '../../store/hooks.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useChoice } from '../shell/router.tsx'
 import { dues, shows, sorts, usualView, type Condition, type FilterBy, type GroupBy, type View } from './view.ts'
@@ -54,20 +54,32 @@ export function viewFrom(kept: JsonValue, usual: View = usualView): View {
   }
 }
 
-/** What is kept is looked at in `viewFrom`, piece by piece. */
+/** Each choice checks the saved value when the window first needs it. */
 const isAnything = (value: JsonValue): value is JsonValue => value !== null
 
 /** The views of this window, by their place. */
-const mine = new Map<string, View>()
+const mine = new Map<string, unknown>()
+
+export function useViewPref<T>(key: string, read: (value: JsonValue) => T): [T, (next: T) => void] {
+  const [kept, keep] = usePref<JsonValue>(key, null, isAnything)
+  const notNow = useNotNow()
+  const [own, setOwn] = useState(() => {
+    if (mine.has(key)) return mine.get(key) as T
+    const value = read(kept)
+    mine.set(key, value)
+    return value
+  })
+  return [own, (next) => {
+    mine.set(key, next)
+    setOwn(next)
+    const { v } = named(kept)
+    if (notNow === undefined && (typeof v !== 'number' || v <= usualView.v)) keep(next as JsonValue)
+  }]
+}
 
 /** `place` is a name that stays, such as `team-3`. */
 export function useKeptView(place: string, usual: View = usualView): [View, (view: View) => void] {
-  const [kept, keep] = usePref<JsonValue>(`view.${place}`, null, isAnything)
-  const [own, setOwn] = useState(() => {
-    const view = mine.get(place) ?? viewFrom(kept, usual)
-    mine.set(place, view)
-    return view
-  })
+  const [own, setOwn] = useViewPref(`view.${place}`, (value) => viewFrom(value, usual))
   const [layout, setLayout] = useChoice('view', own.layout, layouts)
   // The very object that was chosen, as long as the address says the same: by that the list
   // knows that what shows now was changed here.
@@ -75,10 +87,7 @@ export function useKeptView(place: string, usual: View = usualView): [View, (vie
   return [
     view,
     (next) => {
-      mine.set(place, next)
       setOwn(next)
-      const { v } = named(kept)
-      if (typeof v !== 'number' || v <= usualView.v) keep(next as unknown as JsonValue)
       if (next.layout !== layout) setLayout(next.layout)
     },
   ]

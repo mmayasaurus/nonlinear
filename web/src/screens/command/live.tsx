@@ -17,8 +17,8 @@ import { useNewIssues } from '../new/live.tsx'
 import { counted } from '../said/said.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
-import { useAddress, useGo } from '../shell/router.tsx'
-import { addressOf, type AlwaysProps } from '../shell/screen.ts'
+import { find, useAddress, useGo } from '../shell/router.tsx'
+import { addressOf, lookUp, type AlwaysProps } from '../shell/screen.ts'
 import { useLastChange, useUndoing } from '../shell/undoing.tsx'
 import { aboutNow, issueAt, type About } from './about.ts'
 import { CommandMenu } from './command-menu.tsx'
@@ -64,6 +64,10 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   // One that was finished long ago isn't among those that the window has by itself. If its page is
   // open, or it is in "Lately", ask for it at once and not only from ⌘K on.
   const here = issueAt(path)
+  const at = offered && find(offered, path)
+  const place = at && lookUp(at.screen, at.parts, basics, path)
+  const canSwitch = place?.to === 'screen' && (place.screen.address === '/team/:team/issues' ||
+    (place.screen.address === '/project/:project/:page?' && place.at.page === 'issues'))
   const latelyIds = useMemo(
     () => (lately ? latelyIssueIds(lately.addresses, store.calledNow) : []),
     [lately, store],
@@ -216,7 +220,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         groups={[
           ...latelyGroup,
           ...its,
-          ...(/^\/(?:team\/[^/]+\/issues|project\/\d+(?:\/issues)?)$/.test(path) ? [{
+          ...(canSwitch ? [{
             title: 'Switch view',
             commands: issueViews.map(({ name, icon, key }) => ({
               id: key, words: `Show ${name} view`, icon, caps: capsFor(key), onDo: () => { press(key) },

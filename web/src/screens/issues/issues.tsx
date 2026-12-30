@@ -27,7 +27,7 @@ import { SeveralBar } from './several.tsx'
 import type { View } from './view.ts'
 import { groupHead } from './words.tsx'
 import { SnoozeRow } from '../yours/snoozed-row.tsx'
-import { SearchNote, ViewSearch } from './view-search.tsx'
+import { NoHits, NoMatches, SearchNote, ViewSearch } from './view-search.tsx'
 import './issues.css'
 
 export interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
@@ -349,12 +349,12 @@ export function Issues(props: IssuesProps) {
       <Empty title="Nothing here is snoozed" icon="moon" actions={<Button onPress={() => { onView({ ...view, snoozed: 'hide' }) }}>Show all</Button>} />
     )
   } else if (found === 0 && word !== '') {
-    instead = <Empty title={`No issue here has “${word}” in it`} icon="search" actions={searchEverything && <Button onPress={searchEverything}>Search everything</Button>} />
+    instead = <NoHits word={word} onEverything={searchEverything} />
   } else if (found === 0 && view.filter.length > 0) {
     const showAll = () => {
       onView({ ...view, filter: [] })
     }
-    instead = <Empty title="No issue fits these filters" icon="filter" actions={<Button onPress={showAll}>Show all</Button>} />
+    instead = <NoMatches onShowAll={showAll} />
   } else if (found === 0 && !(isBoard && view.groupBy === 'status') && (rows.length === 0 || all.some(({ id, finished_at: at }) => at === null && snoozing?.of.has(id)))) {
     // Something still waits here, so it isn't finished.
     instead = (

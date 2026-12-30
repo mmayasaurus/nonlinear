@@ -65,9 +65,9 @@ test.describe('the list and the board', () => {
     await card.focus()
     await page.keyboard.press('d')
     await expect(page.getByRole('dialog', { name: `Due date of ${first}` })).toBeVisible()
-    await page.keyboard.type('tomorrow')
-    await page.keyboard.press('Enter')
     const tomorrow = later(day, { days: 1 })
+    await page.keyboard.type(tomorrow)
+    await page.keyboard.press('Enter')
     await has(nonlinear, first).toBe({ due_on: tomorrow })
 
     await page.keyboard.press('Control+Meta+5')

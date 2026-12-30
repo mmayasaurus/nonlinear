@@ -1,9 +1,10 @@
-import { useEffect, useEffectEvent, useMemo, useRef, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Icon } from '../../icons/icon.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { Empty } from '../../parts/empty.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { arrange } from './arrange.ts'
 import type { IssuesProps } from './issues.tsx'
@@ -26,6 +27,13 @@ export function ViewSearch({ typed, opener, onType, onClose, onFirst }: {
   onFirst: () => void
 }) {
   const field = useRef<HTMLInputElement>(null)
+  // Switching views can mount a new field for a search that's already open.
+  const isOpen = typed !== null
+  const wasOpen = useRef(isOpen)
+  useLayoutEffect(() => {
+    if (isOpen && !wasOpen.current) field.current?.focus()
+    wasOpen.current = isOpen
+  }, [isOpen])
   const open = useEffectEvent((event: KeyboardEvent) => {
     if (!isKeyFor('search-here', event)) return
     // What lies over the screen has the keys.
@@ -66,7 +74,7 @@ export function ViewSearch({ typed, opener, onType, onClose, onFirst }: {
         }
       }}
     >
-      <SearchField aria-label={NAME} className="issue-search-field" autoFocus value={typed} onChange={onType}>
+      <SearchField aria-label={NAME} className="issue-search-field" value={typed} onChange={onType}>
         <Icon name="search" size={16} />
         <Input ref={field} />
       </SearchField>
@@ -107,6 +115,14 @@ export function SearchNote({ typed, found, of, folded, onEverything }: {
   )
 }
 
+export function NoHits({ word, onEverything }: { word: string; onEverything: (() => void) | undefined }) {
+  return <Empty title={`No issue here has “${word}” in it`} icon="search" actions={onEverything && <Button onPress={onEverything}>Search everything</Button>} />
+}
+
+export function NoMatches({ onShowAll }: { onShowAll: () => void }) {
+  return <Empty title="No issue fits these filters" icon="filter" actions={<Button onPress={onShowAll}>Show all</Button>} />
+}
+
 export type SearchHere = Pick<IssuesProps, 'searchHere' | 'onSearchEverything'>
 
 /** Calendar, timeline and map group the results themselves. Keep the full set of rows
@@ -123,9 +139,11 @@ export function useViewSearch({ rows, view, today, known, searchHere, onOpen, on
   const count = useMemo(() => word ? arrange(rows, plain, today, known).reduce((sum, group) => sum + group.rows.length, 0) : matches.length, [word, matches, rows, plain, today, known])
   const control = searchHere && (
     <ViewSearch typed={typed} opener={opener} onType={searchHere[1]}
-      onClose={() => { searchHere[1](null); opener.current?.focus() }}
+      onClose={() => { searchHere[1](null); queueMicrotask(() => opener.current?.focus()) }}
       onFirst={() => { if (matches[0]) onOpen(matches[0].id) }} />
   )
-  const note = word && <SearchNote typed={word} found={matches.length} of={count} onEverything={onSearchEverything && (() => { onSearchEverything(word) })} />
-  return { groups, matches, inPlace, count, control, note, word }
+  const onEverything = onSearchEverything && (() => { onSearchEverything(word) })
+  const note = word && <SearchNote typed={word} found={matches.length} of={count} onEverything={onEverything} />
+  const noHits = word && matches.length === 0 ? <NoHits word={word} onEverything={onEverything} /> : null
+  return { groups, matches, inPlace, count, control, note, word, noHits }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { issueViews } from '../../keys.ts'
 import { Segments } from '../../parts/segments.tsx'
 import { useClock } from '../../parts/ago.tsx'
@@ -121,7 +121,20 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
     undoing.sent(store.send({ owner: { trash: ids.map((id) => ({ kind: 'issue', id, held_by: has.get(id) ?? null })) } }, then).answer)
   }
   const searchHere = useState<string | null>(null)
-  const changeView = (layout: typeof view.layout) => { onView({ ...view, layout }) }
+  const focusAfterSwitch = useRef<'segment' | 'main' | null>(null)
+  const switcher = '.issues-bar > .segments-medium'
+  const changeView = (layout: typeof view.layout) => {
+    if (layout === view.layout) return
+    focusAfterSwitch.current = document.activeElement?.closest(switcher) ? 'segment' : 'main'
+    onView({ ...view, layout })
+  }
+  useLayoutEffect(() => {
+    if (!focusAfterSwitch.current) return
+    const main = document.querySelector('main')
+    const selected = focusAfterSwitch.current === 'segment' && main?.querySelector<HTMLElement>(`${switcher} .segment[data-selected]`)
+    focusAfterSwitch.current = null
+    ;(selected || main)?.focus({ preventScroll: true })
+  }, [view.layout])
   useScreenKeys(
     () => (document.activeElement?.closest('[data-issue]') ? 'list' : 'views'),
     (does) => {

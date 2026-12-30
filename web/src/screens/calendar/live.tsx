@@ -1,7 +1,7 @@
-import { usePref } from '../../store/hooks.tsx'
+import { useViewPref } from '../issues/kept-view.ts'
 import { Calendar, type CalendarProps } from './calendar.tsx'
 
 export function LiveCalendar({ place, ...props }: CalendarProps & { place: string }) {
-  const [zoom, keep] = usePref<string>(`calendar.zoom.${place}`, 'month')
-  return <Calendar {...props} zoom={zoom === 'week' ? zoom : 'month'} onZoom={keep} />
+  const [zoom, keep] = useViewPref(`calendar.zoom.${place}`, (value) => value === 'week' ? value : 'month')
+  return <Calendar {...props} zoom={zoom} onZoom={keep} />
 }

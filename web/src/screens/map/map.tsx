@@ -11,7 +11,7 @@ import { Segments } from '../../parts/segments.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { Op } from '../../wire/Op.ts'
-import { useViewSearch, type SearchHere } from '../issues/view-search.tsx'
+import { NoMatches, useViewSearch, type SearchHere } from '../issues/view-search.tsx'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { FilterBar, FilterMenu } from '../issues/filter.tsx'
@@ -94,7 +94,8 @@ export function IssueMap(props: IssueMapProps) {
 
   // ---------- What shows ----------
 
-  const { matches, word, inPlace, count, control, note } = useViewSearch(props)
+  const unfinished = useMemo(() => ({ ...view, finished: 'none' } as const), [view])
+  const { matches, word, inPlace, count, control, note, noHits } = useViewSearch({ ...props, view: unfinished })
   const inView = useMemo(() => [...matches].sort((one, other) => inOrder(one.id, other.id)), [matches])
   const [opened, setOpened] = useState<readonly string[]>([])
   const [isAll, setIsAll] = useState(false)
@@ -149,11 +150,11 @@ export function IssueMap(props: IssueMapProps) {
       of steps, or more of it. An agent's change always brings new rows, and an issue in the trash
       goes before the next map is there. And the first map is no change at all. */
   const wasHere = useRef(false)
-  const was = useRef({ all, order, now, view, wanted })
+  const was = useRef({ all, order, now, view, word, wanted })
   useLayoutEffect(() => {
     const before = was.current
     if (before.now === now && before.order === order) return
-    wasHere.current = before.now === null || (all === before.all && (view !== before.view || wanted !== before.wanted))
+    wasHere.current = before.now === null || (all === before.all && (view !== before.view || word !== before.word || wanted !== before.wanted))
     // Only the map on which the line came or went was our doing. Either end can go
     // into the trash even before the worker answers.
     ownEnds.current.clear()
@@ -169,7 +170,7 @@ export function IssueMap(props: IssueMapProps) {
       ownEnds.current.add(from)
       ownEnds.current.add(to)
     }
-    was.current = { all, order, now, view, wanted }
+    was.current = { all, order, now, view, word, wanted }
   })
   const isOwn = (id: string) => {
     if (wasHere.current) return true
@@ -482,15 +483,19 @@ export function IssueMap(props: IssueMapProps) {
 
   // ---------- The page ----------
 
-  const filtering = { view, onView, rows, known: props.known, today, showsProject }
-  const showAll = <Button onPress={() => { onView({ ...view, filter: [] }) }}>Show all</Button>
+  const filtering = {
+    view: unfinished, rows, known: props.known, today, showsProject,
+    onView: (next: View) => { onView({ ...next, finished: view.finished }) },
+  }
+  const showAll = () => { onView({ ...view, filter: [] }) }
   const alone = aloneSaid(map?.alone ?? 0)
   let instead: ReactNode = null
   if (rows.length === 0) instead = empty
+  else if (noHits) instead = noHits
   else if (failed) instead = <Empty title="The map couldn’t be drawn" icon="map" actions={<Button onPress={again}>Try again</Button>}>Your issues are all there. Only this way to look at them doesn’t work now.</Empty>
   else if (word && map && !hasFlow) instead = <Empty title="No matching issues have dependencies" icon="search" />
-  else if (inView.length === 0 && view.filter.length > 0) instead = <Empty title="No issue fits these filters" icon="filter" actions={showAll} />
-  else if (map && !hasFlow && view.filter.length > 0) instead = <Empty title="Nothing that fits these filters waits for anything" icon="filter" actions={showAll} />
+  else if (inView.length === 0 && view.filter.length > 0) instead = <NoMatches onShowAll={showAll} />
+  else if (map && !hasFlow && view.filter.length > 0) instead = <Empty title="Nothing that fits these filters waits for anything" icon="filter" actions={<Button onPress={showAll}>Show all</Button>} />
   else if (map && !hasFlow) {
     instead = (
       <Empty

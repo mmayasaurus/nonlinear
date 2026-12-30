@@ -1,5 +1,7 @@
-import { usePref, useStore } from '../../store/hooks.tsx'
+import { useStore } from '../../store/hooks.tsx'
+import { asKept } from '../../store/ops.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { useViewPref } from '../issues/kept-view.ts'
 import { Issues, type IssuesProps } from '../issues/issues.tsx'
 import type { TableChoice } from './order.ts'
 import { useTable } from './use-table.tsx'
@@ -21,8 +23,8 @@ function isTable(value: JsonValue): value is JsonValue & TableChoice {
 
 export function LiveTable({ place, ...props }: IssuesProps & { place: string }) {
   const store = useStore()
-  const [table, keep] = usePref<JsonValue & TableChoice>(`table.${place}`, {}, isTable)
-  const [folded, fold] = usePref<string[]>(`table.folded.${place}`, none, strings)
+  const [table, keep] = useViewPref(`table.${place}`, (value) => asKept(value, {}, isTable))
+  const [folded, fold] = useViewPref(`table.folded.${place}`, (value) => asKept(value, none, strings))
   const another = useTable({
     view: props.view, onView: props.onView, fields, table, onTable: (next) => { keep(next as JsonValue & TableChoice) },
     folded, onFolded: (next) => { fold([...next]) },
