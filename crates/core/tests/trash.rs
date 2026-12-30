@@ -1932,6 +1932,8 @@ fn every_column_with_a_text_is_thought_of() {
             "account external_id id program program_run run_before",
         ),
         ("name_folders", "folder name name_key repo"),
+        // The owner keeps a folder's states even after a chat is gone.
+        ("file_states", "folder why list_sha"),
         // One of four words that Nonlinear knows. The line goes with its team all the same.
         ("who_checks", "issues pulls"),
         ("work_places", "run session_id wrapper"),

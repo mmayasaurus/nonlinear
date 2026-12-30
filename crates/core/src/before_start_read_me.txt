@@ -155,6 +155,9 @@ To try another folder, begin again at 1. Keep what you moved out, each time. To
 undo this, do the same steps with the files that you moved out first. If you
 moved out the folder "files" too, change it back in the same way.
 
+Leave the folder "states" in place. It holds copies of work folders.
+When Nonlinear starts, it clears unfinished copies in states/files/tmp.
+
 Apart from that, leave everything else in the data folder where it is. If an
 agent is turned away after that, its new key is in keys.json there.
 
@@ -163,6 +166,9 @@ IN A NEW FOLDER
 
 This is for another Mac, or for when the data folder is gone. It takes nothing
 but a backup, so what was done after that isn't in it.
+
+A backup has the lists of saved work folders. Their files are in "states" in
+the original data folder. Keep that folder if you still have it.
 
 The backups are in the folder "backups" of the data folder, and in the second
 backup folder, in the folder whose name begins with nonlinear-backup-. If there

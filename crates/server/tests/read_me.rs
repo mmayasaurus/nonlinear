@@ -1309,3 +1309,9 @@ fn with_the_right_log_nobody_gets_to_a_folder_that_is_too_old() {
         assert!(looks_whole, "{what:?}: the order would make no difference");
     }
 }
+
+#[test]
+fn the_copies_of_work_folders_stay_in_place() {
+    says("Leave the folder \"states\" in place.");
+    says("When Nonlinear starts, it clears unfinished copies in states/files/tmp.");
+}
