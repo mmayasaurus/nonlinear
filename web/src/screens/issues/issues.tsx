@@ -10,7 +10,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AnotherWay, ShownIssues } from './another.ts'
 import { useSelected } from '../command/selected.ts'
 import { arrange, withHidden, type Group } from './arrange.ts'
-import { IssueBoard, isColumnOpen, type OpenColumns } from './board.tsx'
+import { IssueBoard, isColumnOpen, onlyOpen, type OpenColumns, type Room } from './board.tsx'
 import { ChangeMenu } from './change-menu.tsx'
 import { ClaimQuestion } from './claim-question.tsx'
 import { DisplayMenu } from './display.tsx'
@@ -55,6 +55,8 @@ interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
       usual. Without these two it is forgotten when the screen goes. */
   open?: OpenColumns | undefined
   onOpenColumns?: ((open: OpenColumns) => void) | undefined
+  /** The issues that something beside the board has just changed. Their cards have an edge. */
+  lit?: readonly string[] | undefined
   /** At the right edge, beside the issues: the strip with an agent's work. */
   beside?: ReactNode
   /** Above the issues, where they are: what moved on from a finished cycle. */
@@ -77,6 +79,8 @@ interface Sent {
 
 /** Less than this, in pixels, and only the columns where the work is are open. */
 const NARROW = 1000
+/** And less than this, only one of them. */
+const LEAST = 420
 /** For so long, in milliseconds, what was sent from here counts as one’s own when it comes. */
 const OWN = 1_000
 
@@ -86,7 +90,7 @@ interface Picture {
   asleep?: ReadonlyMap<string, unknown> | undefined
   known: RowsLook['known']
   today: string
-  isNarrow: boolean
+  room: Room
   view: View
   columns: OpenColumns
   movedOn: ReadonlyMap<string, number> | undefined
@@ -100,7 +104,7 @@ const sameMoved = (a: ReadonlyMap<string, number> | undefined, b: ReadonlyMap<st
 export function isOwnPicture(before: Picture, now: Picture, asked: { view?: View; columns?: OpenColumns }): boolean {
   return (
     now.rows === before.rows && now.asleep === before.asleep && now.known === before.known && now.today === before.today &&
-    now.isNarrow === before.isNarrow && sameMoved(now.movedOn, before.movedOn) &&
+    now.room === before.room && sameMoved(now.movedOn, before.movedOn) &&
     (now.view === before.view || now.view === asked.view) && (now.columns === before.columns || now.columns === asked.columns)
   )
 }
@@ -123,7 +127,8 @@ export function Issues(props: IssuesProps) {
   const mine = useRef({ sent: new Map<string, { before: IssueRow; edits: Sent[] }>(), trashed: new Map<string, number>(), placed: new Map<string, number>() })
   const [ownColumns, setOwnColumns] = useState<OpenColumns>({})
   const columns = props.open ?? ownColumns
-  const isNarrow = useNarrow(place)
+  const room = useRoom(place)
+  const isNarrow = room !== 'enough'
   /** The view and the columns that were asked for here last. When they come back as they were
       asked for, what shows was changed here, and by nobody else. */
   const asked = useRef<{ view?: View; columns?: OpenColumns }>({})
@@ -177,10 +182,11 @@ export function Issues(props: IssuesProps) {
   // What is folded or filtered away isn't there for anything here: it can't be chosen, and
   // nothing changes it. What is only scrolled away is.
   const isGroupOpen = another?.isOpen
+  const only = useMemo(() => (isBoard && room === 'least' ? onlyOpen(groups) : undefined), [isBoard, room, groups])
   const seen = useMemo(() => {
     if (isGroupOpen) return groups.filter(isGroupOpen)
-    return isBoard ? held.filter((group) => isColumnOpen(group, openNow, isNarrow)) : groups
-  }, [groups, held, isBoard, openNow, isNarrow, isGroupOpen])
+    return isBoard ? held.filter((group) => isColumnOpen(group, openNow, room, only)) : groups
+  }, [groups, held, isBoard, openNow, room, only, isGroupOpen])
   const shown = useMemo(() => seen.flatMap((group) => group.rows), [seen])
   const lines = useMemo(
     () =>
@@ -192,10 +198,10 @@ export function Issues(props: IssuesProps) {
   /** Whether all that changed since the last picture was changed here: the view, the columns
       or what is searched for, and nothing else. An agent's change always brings new rows. */
   const wasHere = useRef(false)
-  const was = useRef<Picture>({ rows: all, asleep: snoozing?.of, known, today, isNarrow, view, columns, movedOn })
+  const was = useRef<Picture>({ rows: all, asleep: snoozing?.of, known, today, room, view, columns, movedOn })
   // Before the lists and what is chosen look at what shows now.
   useLayoutEffect(() => {
-    const now: Picture = { rows: all, asleep: snoozing?.of, known, today, isNarrow, view, columns, movedOn }
+    const now: Picture = { rows: all, asleep: snoozing?.of, known, today, room, view, columns, movedOn }
     wasHere.current = isOwnPicture(was.current, now, asked.current)
     was.current = now
   })
@@ -275,8 +281,8 @@ export function Issues(props: IssuesProps) {
   })
   /** Hits of the search that a folded column keeps out of sight. */
   const folded = useMemo(
-    () => (isBoard && word !== '' ? groups.filter((group) => group.rows.length > 0 && !isColumnOpen(group, columns, isNarrow)) : []),
-    [isBoard, word, groups, columns, isNarrow],
+    () => (isBoard && word !== '' ? groups.filter((group) => group.rows.length > 0 && !isColumnOpen(group, columns, room, only)) : []),
+    [isBoard, word, groups, columns, room, only],
   )
   // The bar takes some of the room. What was chosen last may not be in sight then.
   const wasChosen = useRef(false)
@@ -404,7 +410,8 @@ export function Issues(props: IssuesProps) {
             ) : isBoard ? (
               <IssueBoard
                 {...showing}
-                isNarrow={isNarrow}
+                lit={props.lit ?? []}
+                room={room}
                 open={openNow}
                 onOpenColumns={onOpenColumns}
                 {...{ focusOn, hidden }}
@@ -470,18 +477,18 @@ function Another({ show, its }: { show: AnotherWay['show']; its: ShownIssues }) 
   return show(its)
 }
 
-function useNarrow(box: RefObject<HTMLElement | null>): boolean {
-  const [isNarrow, setIsNarrow] = useState(false)
+function useRoom(box: RefObject<HTMLElement | null>): Room {
+  const [room, setRoom] = useState<Room>('enough')
   useEffect(() => {
     if (!box.current) return
     // It tells the first time too, before anything is seen.
     const watching = new ResizeObserver(([one]) => {
-      if (one) setIsNarrow(one.contentRect.width < NARROW)
+      if (one) setRoom(one.contentRect.width < LEAST ? 'least' : one.contentRect.width < NARROW ? 'little' : 'enough')
     })
     watching.observe(box.current)
     return () => {
       watching.disconnect()
     }
   }, [box])
-  return isNarrow
+  return room
 }

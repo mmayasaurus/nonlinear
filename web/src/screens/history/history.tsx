@@ -7,7 +7,7 @@ import { differing } from '../../parts/both-values.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
-import { restKeys, useGoesAway } from '../../parts/hanging.ts'
+import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
@@ -289,11 +289,15 @@ interface UndoAllProps {
   onClose: () => void
   onUndo: () => void
   off: string | undefined
+  /** Where the focus goes. Without it: the line in the history. */
+  returnTo?: ReturnTo
+  /** Neither answer is pushed, as beside a chat. */
+  isPlain?: boolean
 }
 
 /** Before an undo that takes back more than the line that was pressed: how many changes, and
     which issues they are about, as far as anybody knows. Most of them aren't on the page. */
-function UndoAll({ isOpen, line, goes: { others, isCut }, issues, isWhole, isOfOne, onClose, onUndo, off }: UndoAllProps) {
+export function UndoAll({ isOpen, line, goes: { others, isCut }, issues, isWhole, isOfOne, onClose, onUndo, off, returnTo = () => pastLine(line.event), isPlain = false }: UndoAllProps) {
   const all = isCut ? 'all' : `all ${String(others + 1)}`
   // The page of one issue names no other one, and what goes back there too comes first.
   const alsoOthers = isOfOne && isCut
@@ -308,13 +312,13 @@ function UndoAll({ isOpen, line, goes: { others, isCut }, issues, isWhole, isOfO
       width={480}
       isOpen={isOpen}
       onClose={onClose}
-      returnTo={() => pastLine(line.event)}
+      returnTo={returnTo}
       role="alertdialog"
       stays
       actions={
         <>
           <Button onPress={onClose}>Cancel</Button>
-          <Button look="primary" onPress={onUndo} isDisabled={issues === undefined} off={off}>
+          <Button look={isPlain ? 'secondary' : 'primary'} onPress={onUndo} isDisabled={issues === undefined} off={off}>
             {`Undo ${all}`}
           </Button>
         </>

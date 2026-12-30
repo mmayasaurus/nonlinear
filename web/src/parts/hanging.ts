@@ -3,6 +3,7 @@ import { isComposing } from './composing.ts'
 import { AllOff, type CanBeOff } from './off.tsx'
 import { lineOf, wasPressedIn } from './press.ts'
 import { bringIntoSight } from './scrolled.ts'
+import { ifShown, isShown } from './stays-shown.ts'
 
 export { lineOf }
 
@@ -24,10 +25,10 @@ let resting: ReturnType<typeof setTimeout> | undefined
 
 /** Gives this back as long as it is what it is now. A list that draws only what is in sight
     uses the element of a line again for another one. So it isn't enough that it is still on
-    the page. */
+    the page. What a narrower window has hidden meanwhile can't have the focus. */
 function asItIs(one: Element | null | undefined): () => HTMLElement | null {
   const line = lineOf(one)
-  return () => (one instanceof HTMLElement && one !== document.body && one.isConnected && lineOf(one) === line ? one : null)
+  return () => (one instanceof HTMLElement && one !== document.body && one.isConnected && isShown(one) && lineOf(one) === line ? one : null)
 }
 
 /** To call when something closes by itself. Somebody may be typing into it, and the rest of the
@@ -332,7 +333,7 @@ export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
 /** While a window is open, nothing behind it can take the focus: React Aria sets `inert` there. It
     gives the focus back in the next picture, but takes `inert` away in an effect, and on a slow
     computer that comes later. Then the focus would be nowhere. */
-function focusOnceFree(to: HTMLElement) {
+export function focusOnceFree(to: HTMLElement) {
   if (!to.closest('[inert]')) return
   const stop = () => {
     looking.disconnect()
@@ -341,8 +342,8 @@ function focusOnceFree(to: HTMLElement) {
   const looking = new MutationObserver(() => {
     if (to.isConnected && to.closest('[inert]')) return
     stop()
-    // It may have gone meanwhile.
-    ;(to.isConnected ? to : document.querySelector('main'))?.focus()
+    // It may have gone or been hidden meanwhile.
+    ;(ifShown(to) ?? document.querySelector('main'))?.focus()
   })
   // Whoever goes somewhere else meanwhile stays there. It can also be the next window, which opened
   // in the place of this one, and knows by itself where the focus goes from there.
@@ -388,7 +389,7 @@ function backFromAround(had: () => HTMLElement | null) {
 export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElement | null = () => null) {
   return ({ defaultTarget }: { defaultTarget: Element | null }): HTMLElement | null => {
     const beside = defaultTarget instanceof HTMLElement ? defaultTarget : null
-    const to = had() ?? (returnTo ? returnTo() : beside) ?? document.querySelector('main')
+    const to = had() ?? ifShown(returnTo ? returnTo() : beside) ?? document.querySelector('main')
     // To a line of a list React Aria doesn't give it at once. It tells the list, and that takes it
     // when it is drawn next, also from another line that somebody has gone to by then. A line that
     // has the focus now loses it as usual when somebody goes on.
@@ -424,7 +425,7 @@ export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo, isOwn?: 
         if (it.isConnected) return
         if (!isTheirs) restKeys()
         const has = document.activeElement
-        if (!has || has === document.body) (where() ?? document.querySelector('main'))?.focus()
+        if (!has || has === document.body) (ifShown(where()) ?? document.querySelector('main'))?.focus()
       })
     }
   }, [])

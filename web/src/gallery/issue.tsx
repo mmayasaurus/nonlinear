@@ -82,6 +82,10 @@ interface OneIssueProps {
   onLook?: (look: Look) => void
   /** What stands around the page. Without it that is the gallery's own window. */
   around?: (page: ReactNode) => ReactNode
+  /** What the window puts into the page: the chat with an orchestrator. */
+  given?: Pick<IssuePageProps, 'ask' | 'panel'>
+  /** Hears everything that the page asks for. */
+  onCall?: (...call: unknown[]) => void
   /** What makes it one's own. `does` sends it from a place, as far as `save` lets it come. */
   yours?: (tools: YoursTools) => IssueYours
   /** What planning adds to it. It writes into the same drafts. */
@@ -100,7 +104,7 @@ const noLook = () => undefined
 type Drafts = Readonly<Record<string, Draft>>
 const without = <T,>(all: Readonly<Record<string, T>>, name: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([key]) => key !== name))
 
-export function OneIssue({ onLook = noLook, around, yours, planning, sample: begins = samples[first] ? first : 'page' }: OneIssueProps) {
+export function OneIssue({ onLook = noLook, around, given, onCall, yours, planning, sample: begins = samples[first] ? first : 'page' }: OneIssueProps) {
   const [show, setShow] = useState<string | null>(begins)
   const [issues, setIssues] = useState<Record<string, IssueView>>(() => Object.fromEntries(Object.entries(samples).map(([name, { issue }]) => [name, issue])))
   const [flagsOf, setFlagsOf] = useState<Record<string, Flag[]>>(() => Object.fromEntries(Object.entries(samples).map(([name, { flags }]) => [name, flags])))
@@ -190,6 +194,7 @@ export function OneIssue({ onLook = noLook, around, yours, planning, sample: beg
   }, [])
 
   const note = (...call: unknown[]) => {
+    onCall?.(...call)
     setCalls((now) => [...now, call.filter((one) => typeof one !== 'function')])
   }
   const noted = (name: string) => (key?: string) => {
@@ -390,7 +395,7 @@ export function OneIssue({ onLook = noLook, around, yours, planning, sample: beg
       setIssue(() => ({ claim: null, status: 'To do', status_kind: 'todo' }))
     },
   }
-  const whole = { ...props, planning: planning?.(drafting) }
+  const whole = { ...props, ...given, planning: planning?.(drafting) }
   const page = yours ? <WithYours props={whole} yours={yours} tools={tools} /> : <IssuePage {...whole} />
   if (around) {
     return (

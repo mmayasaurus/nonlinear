@@ -8,7 +8,7 @@ test('a change of Moved on counts as a change by others, even when the rows stay
     rows: madeUp,
     known,
     today: '2026-12-16',
-    isNarrow: false,
+    room: 'enough' as const,
     view: usualView,
     columns: {},
     movedOn: new Map([['TST-15', 2]]),

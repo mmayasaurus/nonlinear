@@ -256,6 +256,10 @@ export interface IssuePageProps {
   onCopyMarkdown: () => void
   onCopyBranch: () => void
   onTrash: () => void
+  /** In the head: `AskAbout`, which opens the chat with the project's orchestrator. */
+  ask?: ReactNode
+  /** That chat, beside the issue, as long as it is open: a `Talk`. */
+  panel?: ReactNode
 }
 
 /** The places of an issue page for estimates, votes, steps and cycles. */

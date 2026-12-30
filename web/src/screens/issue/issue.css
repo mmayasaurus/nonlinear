@@ -63,7 +63,12 @@
   .issue-head-more {
     flex: none;
     display: flex;
+    align-items: center;
+    gap: 8px;
     margin-left: auto;
+  }
+  .issue-head-menu {
+    display: flex;
   }
 
   .issue-both,

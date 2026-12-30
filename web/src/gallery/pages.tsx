@@ -13,6 +13,7 @@ import { GuideArticles } from './guide.tsx'
 import { IconSets } from './icon-sets.tsx'
 import { IssueGallery } from './issue.tsx'
 import { Issues } from './issues.tsx'
+import { LeadScreens } from './lead.tsx'
 import { Lines } from './lines.tsx'
 import { MapPage } from './map.tsx'
 import { NewAndFindAlone } from './new-and-find.tsx'
@@ -49,6 +50,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   docs: { about: 'The pages of a project, one page with what an agent changed, and Docs', show: () => <DocsScreens /> },
   folders: { about: 'A folder of the Mac in Docs, its files, adding one, and the way back', show: () => <FolderScreens /> },
   chats: { about: 'Chats: one or several, a new one, finding one, and how a model is set', show: () => <ChatScreens /> },
+  lead: { about: 'A project’s orchestrator: talking with it, its plan and its goals', show: () => <LeadScreens /> },
   settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
   planning: { about: 'A project’s overview, a cycle and the roadmap', show: () => <Planning /> },
