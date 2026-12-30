@@ -25,6 +25,7 @@ import { Broke } from './broke.tsx'
 import { Nowhere, titleOf } from './nowhere.tsx'
 import { FromTheMac } from './from-the-mac.tsx'
 import { GoneIssue } from './gone-issue.tsx'
+import { useListKeys } from './list-keys.ts'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, entryNow, find, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
@@ -343,6 +344,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }, [])
   const newWindow = useCallback((to: string) => store.call({ window: { new_window: { address: to } } }), [store])
   useOwnKeys({ ...go, newWindow })
+  useListKeys(main)
   const press = (does: Does) => {
     if (!isInGuide() && keys.current?.act(does) === true) return true
     if (does === 'guide') {

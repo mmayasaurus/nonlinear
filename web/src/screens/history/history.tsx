@@ -171,7 +171,7 @@ export function History({
         </div>
       )}
       <Scroller label="History" className="past-scroll" place="history">
-        <div className="past-all" data-wide={shown.some((line) => goesWithOthers(goesWith(line))) || undefined}>
+        <div className="past-all" data-lines data-wide={shown.some((line) => goesWithOthers(goesWith(line))) || undefined}>
           {/* A day keeps its place in the page when its name changes at midnight, so its lines
               stay the same ones, and whoever is on one of them stays there. */}
           {days.map(({ key, day, lines: its }) => (
