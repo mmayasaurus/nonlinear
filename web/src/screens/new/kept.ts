@@ -22,6 +22,10 @@ export type Begins = Pick<IssueDraft, 'team' | 'project' | 'priority' | 'parent'
 
 const LINE = '- '
 
+// The core keeps the file as long as the draft. After a reload the window looks for the same
+// line as `file_in` in crates/core/src/prefs.rs, with the name as well as the hash.
+export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
+
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
 function picksOf({ team, project, parent, status, priority, labels, owners, dueOn, files }: IssueDraft): string {
   return [
@@ -33,9 +37,7 @@ function picksOf({ team, project, parent, status, priority, labels, owners, dueO
     dueOn !== null && `due ${dueOn}`,
     ...labels.map((label) => `label ${String(label)}`),
     ...owners.map((owner) => `owner ${owner}`),
-    // The core finds the file by its hash, and keeps it as long as the draft. A backup has it too,
-    // and says if it is missing: `file_in` in crates/core/src/prefs.rs reads this very line.
-    ...files.map(({ sha, name }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`),
+    ...files.map(fileLine),
   ].filter((line) => line !== false).join('\n')
 }
 

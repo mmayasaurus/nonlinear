@@ -1,16 +1,27 @@
 import { useState, type ReactNode } from 'react'
 import { useBasics, useNotNow, useRows } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { isAt, useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { PuttingInTrash } from '../trash/putting.tsx'
 import { ProjectScreen } from './top.tsx'
 
+// The button at the head and the one in an empty list begin in the same place.
+export function useNewIssueIn(project?: ProjectView) {
+  const go = useGo()
+  const newIssues = useNewIssues()
+  return () => {
+    if (project) newIssues.opens(null, { team: project.team, project: project.id })
+    go.to('/new')
+  }
+}
+
 /** A page of a project below its head, which is the same on all of them. */
 export function ProjectPlace({ project, page, children }: { project: ProjectView; page: 'issues' | 'brain'; children: ReactNode }) {
   const isBuilt = useIsBuilt()
-  const go = useGo()
+  const onNew = useNewIssueIn(project)
   const off = useNotNow()
   const { crew } = useBasics()
   const rows = useRows({ team: project.team })
@@ -31,7 +42,7 @@ export function ProjectPlace({ project, page, children }: { project: ProjectView
         setAsking(true)
       }}
       crew={here}
-      onNew={isBuilt('/new') ? () => { go.to('/new') } : undefined}
+      onNew={isBuilt('/new') ? onNew : undefined}
       off={off}
     >
       {children}
