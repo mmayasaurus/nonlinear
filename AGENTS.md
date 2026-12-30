@@ -51,9 +51,12 @@ Read these before you change anything. The project owner is "the owner".
   `a_frozen_table_file_never_changes` holds it from then on. Such a file may build a table anew. SQLite doesn't watch what points to it meanwhile, and
   all of that is looked at before anything is saved. It has to keep the highest number that the
   table ever gave out, or an old number comes to mean something new: a table made anew counts on
-  from the rows that are left. So with `x_new` filled and `x` still there, the file also says
-  `UPDATE sqlite_sequence SET seq = (SELECT seq FROM sqlite_sequence WHERE name = 'x') WHERE name = 'x_new';`
-  before `x` goes.
+  from the rows that are left. So with `x_new` filled and `x` still there, the file also says these
+  two, before `x` goes. The first is for an `x_new` that nothing was put into:
+  `INSERT INTO sqlite_sequence(name, seq) SELECT 'x_new', 0 WHERE NOT EXISTS(SELECT 1 FROM sqlite_sequence WHERE name = 'x_new');`
+  `UPDATE sqlite_sequence SET seq = coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'x'), 0) WHERE name = 'x_new';`
+  Never `INSERT OR REPLACE`: nothing in that table is unique, so it adds a second line, and SQLite
+  goes on from the first, which gives old numbers out again.
   **The history has no mark of its form.** Whoever changes what `before` and `after` of a `kind`
   look like either takes a new `kind`, or does it with a table file that notes the number of the
   last event in the old form. A new column of `events` goes into the guard `events_no_update` too,
