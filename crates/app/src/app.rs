@@ -26,7 +26,7 @@ use crate::link::{self, Link};
 use crate::mac;
 use crate::menu::{self, Bar, Entry};
 use crate::note::{self, Note};
-use crate::notices::{Center, Later, Notices, Page};
+use crate::notices::{Center, Later, Notices};
 use crate::outside::Outside;
 #[cfg(not(feature = "trial"))]
 use crate::outside::TheMac;

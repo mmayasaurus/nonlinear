@@ -37,13 +37,18 @@
 
     &[data-react-aria-top-layer] {
       position: fixed;
-      /* Keep both buttons of the dialog within reach, even in the smallest window. */
+      /* Keep both buttons of the dialog within reach, even in the smallest window. Where there is
+         room the dialog moves aside instead, see `.veil`. */
       top: calc(13vh + 56px);
       right: 8px;
       bottom: max(8px, var(--stays-below, 0px));
       z-index: 101;
       border: 1px solid var(--line);
       border-radius: 10px;
+
+      @media (width >= 1140px) {
+        top: 13vh;
+      }
     }
     &[data-react-aria-top-layer],
     [data-guide='over'] > & {

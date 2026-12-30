@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { articleById, articles, type Article as Written } from '../../guide/articles.ts'
 import { chapters } from '../../guide/chapters.ts'
 import type { Here } from '../../guide/names.ts'
@@ -11,6 +11,7 @@ import { useGoesAway } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
+import { useVeilIsGone } from '../../parts/veil-is-gone.ts'
 import { counted } from '../said/said.ts'
 import { Article } from './article.tsx'
 import { findArticles, wordsOf } from './search.ts'
@@ -87,6 +88,10 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
           close()
         }}
       >
+        {guide.takesFocus && <TakesFocus onFree={() => {
+          panel.current?.querySelector('h2')?.focus()
+          guide.tookFocus()
+        }} />}
         <div className="guide-top">
           <Field
             type="search"
@@ -226,4 +231,14 @@ function ArticleList({ list, choose, related = false }: { list: Written[]; choos
       ))}
     </ul>
   )
+}
+
+/** The command menu and the list of shortcuts hold the focus until they have left the page. */
+function TakesFocus({ onFree }: { onFree: () => void }) {
+  const isFree = useVeilIsGone()
+  const free = useEffectEvent(onFree)
+  useEffect(() => {
+    if (isFree) free()
+  }, [isFree])
+  return null
 }

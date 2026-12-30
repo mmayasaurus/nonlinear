@@ -463,7 +463,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           }
           return (
             <Broke key={piece} as="piece" name={piece} onBroke={onClose}>
-              <Piece isOpen={open === piece} onClose={onClose} press={press} reach={reach} openGuide={openGuide} />
+              <Piece isOpen={open === piece} onClose={onClose} press={press} reach={reach} openGuide={(id) => { openGuide(id, true) }} />
             </Broke>
           )
         })}

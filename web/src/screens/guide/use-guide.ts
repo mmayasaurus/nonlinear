@@ -29,19 +29,23 @@ export function useGuide(shown: Leads) {
   const from = shown.to === 'screen' ? articleFor(shown.screen.address, shown.at.page, articles) : undefined
   const [isOpen, setOpen] = useState(false)
   const [turn, setTurn] = useState(0)
+  // Chosen in a small window that is gone afterwards, the guide has to hold the focus itself.
+  const [takesFocus, setTakesFocus] = useState(false)
   // Reading in a dialog leaves the article of the screen below it in place.
   const [pageId, setPageId] = useState<string>()
   const [dialogId, setDialogId] = useState<string>()
   if (!dialog && dialogId) setDialogId(undefined)
   const id = dialog ? dialogId : pageId
-  const open = useCallback((article?: string) => {
+  const open = useCallback((article?: string, takes = false) => {
     if (dialog) setDialogId(article)
     else setPageId(article)
     setOpen(true)
     setTurn((count) => count + 1)
+    setTakesFocus(takes)
   }, [dialog])
   const close = useCallback(() => {
     setOpen(false)
+    setTakesFocus(false)
     setPageId(undefined)
     setDialogId(undefined)
   }, [])
@@ -50,5 +54,8 @@ export function useGuide(shown: Leads) {
     else open()
   }, [isOpen, close, open])
   const article = id ? articleById(id) : from
-  return { isOpen, dialog, article, from, follows: !id, turn, open, close, toggle, back: () => { open() } }
+  return {
+    isOpen, dialog, article, from, follows: !id, turn, open, close, toggle, back: () => { open() },
+    takesFocus, tookFocus: () => { setTakesFocus(false) },
+  }
 }

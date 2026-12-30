@@ -18,6 +18,19 @@
     &[data-entering] {
       opacity: 0;
     }
+
+    /* Beside the guide it moves to the left, but only as far as it has to: 16 px stay between
+       them. In a window without that room the guide lies over it. */
+    @media (width >= 1140px) {
+      body:has(.guide[data-react-aria-top-layer]) & {
+        grid-template-columns: minmax(24px, 1fr) minmax(0, auto) minmax(396px, 1fr);
+        padding: 0;
+
+        > * {
+          grid-column: 2;
+        }
+      }
+    }
   }
 
   .dialog-frame {
