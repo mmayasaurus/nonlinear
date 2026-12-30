@@ -87,37 +87,7 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
             }
         }
     }
-    let files = from.join(FILES);
-    if is_real_folder(&files) {
-        make_folder(&coming, &coming.join(FILES)).map_err(io::Error::other)?;
-        for part in fs::read_dir(&files)? {
-            let part = part?;
-            let named = part
-                .file_name()
-                .to_str()
-                .is_some_and(|name| is_hex(name, 2));
-            if !named || !is_real_folder(&part.path()) {
-                continue;
-            }
-            let to = coming.join(FILES).join(part.file_name());
-            make_folder(&coming, &to).map_err(io::Error::other)?;
-            for file in fs::read_dir(part.path())? {
-                let file = file?;
-                let named = file
-                    .file_name()
-                    .to_str()
-                    .is_some_and(|name| is_hex(name, 64));
-                if named && is_plain_file(&file.path()) {
-                    let path = to.join(file.file_name());
-                    if !made.unchanged(&coming, &path) {
-                        copy_plain(&file.path(), &path, &coming, made)?;
-                    }
-                }
-            }
-            sync_folder(&to)?;
-        }
-        sync_folder(&coming.join(FILES))?;
-    }
+    bring_files(from, &coming, made)?;
     sync_folder(&coming)?;
     // From here on they count.
     use rustix::fs::{CWD, RenameFlags, renameat_with};
@@ -135,6 +105,84 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
     } else {
         unchecked
     })
+}
+
+fn bring_files(from: &Path, coming: &Path, made: &mut Made) -> io::Result<()> {
+    let files = from.join(FILES);
+    if is_real_folder(&files) {
+        make_folder(coming, &coming.join(FILES)).map_err(io::Error::other)?;
+        for part in fs::read_dir(&files)? {
+            let part = part?;
+            let named = part
+                .file_name()
+                .to_str()
+                .is_some_and(|name| is_hex(name, 2));
+            if named && coming.ends_with(STATES_COMING) && !is_real_folder(&part.path()) {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            if !named || !is_real_folder(&part.path()) {
+                continue;
+            }
+            let to = coming.join(FILES).join(part.file_name());
+            make_folder(coming, &to).map_err(io::Error::other)?;
+            for file in fs::read_dir(part.path())? {
+                let file = file?;
+                let named = file
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| is_hex(name, 64));
+                if named && (coming.ends_with(STATES_COMING) || is_plain_file(&file.path())) {
+                    // For states, copy_plain must report a link as an error.
+                    // Otherwise a partial folder would look like a whole one.
+                    let path = to.join(file.file_name());
+                    if !made.unchanged(coming, &path) {
+                        copy_plain(&file.path(), &path, coming, made)?;
+                    }
+                }
+            }
+            sync_folder(&to)?;
+        }
+        sync_folder(&coming.join(FILES))?;
+    }
+    Ok(())
+}
+
+pub(crate) const STATES_COMING: &str = "states-not-whole";
+
+/// The saved files live apart from attachments. Only a finished copy of
+/// the entire store can get the name that a reader knows.
+pub(crate) fn bring_states(from: &Path, copy: &Path, made: &mut Made) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    let states = from.join("states");
+    match fs::symlink_metadata(&states) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Ok(info) if info.is_dir() && is_real_folder(&states.join(FILES)) => (),
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    }
+    let coming = copy.join(STATES_COMING);
+    DirBuilder::new().mode(0o700).create(&coming)?;
+    bring_files(&states, &coming, made)?;
+    sync_folder(&coming)?;
+    renameat_with(
+        CWD,
+        &coming,
+        CWD,
+        copy.join("states"),
+        RenameFlags::NOREPLACE,
+    )?;
+    sync_folder(copy)
+}
+
+/// Only for a copy being prepared. The marks in its note say which
+/// files were ours and haven't changed since we made them.
+pub(crate) fn take_brought_states(copy: &Path, made: &Made) {
+    for name in [STATES_COMING, "states"] {
+        let top = copy.join(name);
+        if is_real_folder(&top) {
+            take_kept_files(&top, made);
+            let _ = fs::remove_dir(&top);
+        }
+    }
 }
 
 /// Refuses a link at either end when checked. Another process of the same user

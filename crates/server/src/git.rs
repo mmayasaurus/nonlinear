@@ -63,18 +63,24 @@ pub(crate) struct Ignored {
 impl Git<'_> {
     /// Whether git answers at all for this worktree.
     pub(crate) fn answers(&self) -> bool {
-        self.can_start() && self.ask(By::RulesAndIndex, b"./a\0".to_vec()).is_ok()
+        self.ask(By::RulesAndIndex, b"./a\0".to_vec()).is_ok()
     }
 
     pub(crate) fn can_start(&self) -> bool {
         #[cfg(target_os = "macos")]
         {
-            let path = env::var_os("PATH").unwrap_or_default();
-            if !can_be_started(self.program, &path, Path::new(FINDS_TOOLS)) {
-                return false;
-            }
+            self.can_start_with(Path::new(FINDS_TOOLS))
         }
-        true
+        #[cfg(not(target_os = "macos"))]
+        {
+            true
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn can_start_with(&self, finds_tools: &Path) -> bool {
+        let path = env::var_os("PATH").unwrap_or_default();
+        can_be_started(self.program, &path, finds_tools)
     }
 
     /// Which of these files and folders git ignores. All are named from the top of the
@@ -167,6 +173,24 @@ impl Git<'_> {
     /// Gives git a list of names, each with a zero behind it, and gives back those that
     /// it ignores.
     fn ask(&self, by: By, question: Vec<u8>) -> Result<Vec<u8>, NoAnswer> {
+        self.ask_with(
+            by,
+            question,
+            #[cfg(target_os = "macos")]
+            Path::new(FINDS_TOOLS),
+        )
+    }
+
+    fn ask_with(
+        &self,
+        by: By,
+        question: Vec<u8>,
+        #[cfg(target_os = "macos")] finds_tools: &Path,
+    ) -> Result<Vec<u8>, NoAnswer> {
+        #[cfg(target_os = "macos")]
+        if !self.can_start_with(finds_tools) {
+            return Err(NoAnswer::Silent);
+        }
         self.run(
             self.command(by),
             Some(question),
