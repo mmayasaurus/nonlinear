@@ -15,6 +15,7 @@ import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
 import { ProjectSettings } from '../screens/project/settings.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
 import { TeamSwitch } from '../screens/team/switch.tsx'
+import { countWaiting } from '../screens/waiting/sort.ts'
 import { Waiting } from '../screens/waiting/waiting.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { AskView } from '../wire/AskView.ts'
@@ -245,6 +246,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     <Waiting
       {...store}
       off={off}
+      summary={{ waiting: countWaiting(all, checks), waits_for_me: null, held_agents: 0 }}
       asks={all}
       checks={checks}
       knowsAll={knowsAll}
