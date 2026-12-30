@@ -1,17 +1,17 @@
-//! Look only at the four pages. Nothing here knows which pieces were paired.
+//! Count labels and ticks under each heading, including repeated points.
 //! Code blocks aren't list points. When neither writer kept the old words
 //! there is no way to follow that point through the two rewrites.
 
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 
-use super::compare::{Side, label, says};
+use super::check::Wrong;
+use super::compare::{Side, label, same_box, says};
 use super::join::Place;
 use super::pieces::PieceKind;
 use super::words::words_of;
 
 // None stands for the text before the first heading.
-type Heading<'t> = Option<(&'t str, u8, usize)>;
+type Heading = Option<(usize, usize)>;
 
 pub(super) fn words(part: &super::compare::Part) -> String {
     label(&says(part))
@@ -20,30 +20,25 @@ pub(super) fn words(part: &super::compare::Part) -> String {
         .join(" ")
 }
 
-fn title(words: &str) -> &str {
-    words
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .trim_start_matches([' ', '>', '#'])
-        .trim()
-}
-
 #[derive(Default, Clone, Copy)]
 struct Count {
     points: usize,
     ticks: usize,
 }
 
-struct Point<'t> {
-    heading: Heading<'t>,
+struct Point {
+    at: usize,
+    heading: Heading,
     words: String,
     ticked: bool,
 }
 
 /// Only settle a doubt if all four pages account for that point exactly
 /// once. The saved words, heading and tick must already be right.
-fn transfers<'a>(pages: &'a [Vec<Point>; 4]) -> (HashSet<&'a str>, HashSet<&'a str>) {
+fn transfers<'a>(
+    pages: &'a [Vec<Point>; 4],
+    sides: [&Side; 4],
+) -> (HashSet<&'a str>, HashSet<&'a str>) {
     let mut copies = HashMap::new();
     let mut lists = HashMap::new();
     for (i, page) in pages.iter().enumerate() {
@@ -106,6 +101,17 @@ fn transfers<'a>(pages: &'a [Vec<Point>; 4]) -> (HashSet<&'a str>, HashSet<&'a s
                 let [[], [changed], [], [saved]] = order.map(|n| copies[new][n].as_slice()) else {
                     return false;
                 };
+                // A lone point has no neighbors to identify it. Its replacement
+                // can only follow a move if the words still match.
+                if original.heading != kept.heading
+                    && neighbors == (None, None)
+                    && !same_box(
+                        &sides[0].parts[original.at],
+                        &sides[writer].parts[changed.at],
+                    )
+                {
+                    return false;
+                }
                 // Neither transfer a tick to the wrong heading nor put
                 // back a tick that one writer explicitly took off.
                 if original.ticked && changed.ticked != kept.ticked {
@@ -135,91 +141,128 @@ pub(super) fn bounds(old: usize, a: usize, b: usize) -> (usize, usize) {
     (separate.min(a.max(b)), separate.max(a.min(b)))
 }
 
-/// Compare the words on the pages themselves. Each writer can rename
-/// one heading in an otherwise unchanged sequence of headings.
-pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<String> {
-    let titles = pages.map(|page| {
-        page.parts
+#[cfg(test)]
+pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> Vec<Wrong> {
+    // These tests supply an arbitrary fourth page, without a draft.
+    // Compare it with each input to give the headings their numbers.
+    use super::compare::{Fate, Names, compare};
+    let mut names = Names::default();
+    let keys = pages.map(|p| names.of(p));
+    let mut sources = super::law::Sources {
+        rows: vec![[None; 3]; pages[3].parts.len()],
+        ..Default::default()
+    };
+    for i in 0..3 {
+        let by = compare(pages[3], &keys[3], pages[i], &keys[i]);
+        for (row, fate) in sources.rows.iter_mut().zip(by.fates) {
+            row[i] = match fate {
+                Fate::Same(at) | Fate::Moved(at) => Some(at),
+                Fate::Changed(c) => by.changes[c].now.first().copied(),
+            };
+        }
+    }
+    inspect(pages, questions, &sources)
+}
+
+pub(super) fn inspect(
+    pages: [&Side; 4],
+    questions: &[Place],
+    sources: &super::law::Sources,
+) -> Vec<Wrong> {
+    if !pages.iter().any(|p| {
+        p.parts
             .iter()
-            .filter(|p| matches!(p.kind, PieceKind::Heading(_)))
-            .map(|p| title(p.words))
+            .any(|part| matches!(part.kind, PieceKind::Item { .. }))
+    }) {
+        return Vec::new();
+    }
+    let mut homes = [0, 1, 2, 3].map(|i| {
+        pages[i]
+            .parts
+            .iter()
+            .enumerate()
+            .map(|(at, part)| matches!(part.kind, PieceKind::Heading(_)).then_some((i, at)))
             .collect::<Vec<_>>()
     });
+    // Keep the old section separate if removing a heading would mix
+    // two lists with the same label.
+    let mut labels = HashSet::new();
+    let distinct = pages[0]
+        .parts
+        .iter()
+        .filter(|p| matches!(p.kind, PieceKind::Item { .. }))
+        .all(|p| labels.insert(words(p)));
+    let title = |i: usize, n: usize| super::compare::title(&pages[i].parts[n]);
+    // With repeated labels a single changed title can still identify
+    // a list. The base can differ twice if each writer changed one.
+    let aligns = |i: usize, both: bool| {
+        let mut headings = homes[i].iter().flatten();
+        let mut edited = false;
+        homes[3].iter().flatten().all(|&(_, n)| {
+            let Some(&(_, at)) = headings.next() else {
+                return false;
+            };
+            let changed = title(i, at) != title(3, n);
+            let same = sources.rows.get(n).is_some_and(|row| row[i] == Some(at))
+                && (both || !edited || !changed);
+            edited |= changed;
+            same
+        }) && headings.next().is_none()
+    };
+    let [a, b] = [1, 2].map(|i| aligns(i, false));
+    let matched = [aligns(0, a && b), a, b];
+    if distinct {
+        for (n, &[a, b]) in sources.old.iter().enumerate() {
+            if matches!(pages[0].parts[n].kind, PieceKind::Heading(_)) {
+                for (i, at) in [Some(n), a, b].into_iter().enumerate() {
+                    if let Some(at) = at {
+                        homes[i][at] = None;
+                    }
+                }
+            }
+        }
+    }
+    for (n, row) in sources.rows.iter().enumerate() {
+        if homes[3].get(n).is_some_and(Option::is_some) {
+            for (i, &at) in row.iter().enumerate() {
+                if let Some(at) = at
+                    && let Some(home) = homes[i].get_mut(at)
+                    && (distinct || matched[0] && matched[i] || title(3, n) == title(i, at))
+                {
+                    *home = Some((3, n));
+                }
+            }
+        }
+    }
     let mut lines = [const { Vec::new() }; 4];
-    let renamed = titles.each_ref().map(|names| {
-        let mut changes = names.iter().zip(&titles[3]).filter(|(a, b)| a != b);
-        match (changes.next(), changes.next()) {
-            (Some((&from, &to)), None)
-                if names.len() == titles[3].len()
-                    && names.len() == titles[0].len()
-                    && !(titles[0].contains(&from) && titles[0].contains(&to))
-                    && !names.contains(&to)
-                    && !titles[3].contains(&from)
-                    && names.iter().filter(|&&n| n == from).count() == 1
-                    && titles[3].iter().filter(|&&n| n == to).count() == 1 =>
-            {
-                Some((from, to))
-            }
-            _ => None,
-        }
-    });
-    // The base can differ twice when each writer renamed a different
-    // heading. Both changes must be visible separately on the two sides.
-    let both = titles[0].len() == titles[3].len()
-        && titles[0]
-            .iter()
-            .zip(&titles[3])
-            .all(|(&from, &to)| from == to || renamed[1..3].contains(&Some((from, to))));
-    let mut homes = [const { Vec::new() }; 4];
-    for (text, page) in pages.iter().enumerate() {
-        let names = if renamed[text].is_some() || text == 0 && both {
-            &titles[3]
-        } else {
-            &titles[text]
-        };
-        // A heading can change level. Only repeated titles need the level
-        // and their order within that level to tell their lists apart.
-        let mut counts = HashMap::new();
-        for &name in names {
-            *counts.entry(name).or_insert(0) += 1;
-        }
-        let mut seen = HashMap::new();
-        let mut names = names.iter().copied();
+    for (i, page) in pages.iter().enumerate() {
         let mut heading = None;
-        for part in &page.parts {
-            match part.kind {
-                PieceKind::Heading(level) => {
-                    heading = names.next().map(|name| {
-                        if counts[name] == 1 {
-                            return (name, 0, 0);
-                        }
-                        let n = seen.entry((name, level)).or_insert(0);
-                        *n += 1;
-                        (name, level, *n)
-                    });
-                }
-                PieceKind::Item { tick, .. } => {
-                    lines[text].push(Point {
-                        heading,
-                        words: words(part),
-                        ticked: tick == Some(true),
-                    });
-                }
-                _ => {}
-            }
-            if !questions.is_empty() {
-                homes[text].push(heading);
+        for (at, part) in page.parts.iter().enumerate() {
+            heading = homes[i][at].or(heading);
+            homes[i][at] = heading;
+            if let PieceKind::Item { tick, .. } = part.kind {
+                lines[i].push(Point {
+                    at,
+                    heading,
+                    words: words(part),
+                    ticked: tick == Some(true),
+                });
             }
         }
     }
     let mut points = HashMap::new();
+    let mut ticks = HashMap::new();
     for (text, page) in lines.iter().enumerate() {
         for point in page {
-            let counts = points
-                .entry((point.heading, point.words.as_str()))
-                .or_insert([Count::default(); 4]);
+            let key = (point.heading, point.words.as_str());
+            let counts = points.entry(key).or_insert([Count::default(); 4]);
             counts[text].points += 1;
             counts[text].ticks += usize::from(point.ticked);
+            if !distinct && point.ticked {
+                ticks
+                    .entry((key, counts[text].points))
+                    .or_insert([false; 4])[text] = true;
+            }
         }
     }
     // The question can stand under a different heading from the point it quotes.
@@ -246,8 +289,22 @@ pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<Stri
             (old > a && old > b).then_some(*words)
         })
         .collect();
-    let (clear, restored) = transfers(&lines);
+    let (clear, restored) = transfers(&lines, pages);
     let mut wrong = HashSet::new();
+    // A tick can't tell two equal boxes apart. If all copies stayed,
+    // matching them in order must account for each tick as well.
+    for ((key, _), [old, a, b, now]) in ticks {
+        let counts = points[&key];
+        if counts[0].points > 1
+            && counts.iter().all(|c| c.points == counts[0].points)
+            && now != if a == old { b } else { a }
+            && !named
+                .iter()
+                .any(|side| side.contains_key(&(key.0, key.1.to_owned())))
+        {
+            wrong.insert(key);
+        }
+    }
     for ((heading, words), [old, a, b, now]) in points {
         if clear.contains(words) {
             continue;
@@ -285,10 +342,18 @@ pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<Stri
             extra = extra.saturating_sub(said.points);
         }
         if short || extra > 0 {
-            wrong.insert(key.1);
+            wrong.insert((heading, words));
         }
     }
-    wrong
+    let mut bad = Vec::new();
+    for (i, page) in lines.iter().enumerate() {
+        for point in page {
+            if wrong.contains(&(point.heading, point.words.as_str())) {
+                bad.push(Wrong::at(i, point.at));
+            }
+        }
+    }
+    bad
 }
 
 /// In some languages a word is one letter. Keep going until the
@@ -308,7 +373,7 @@ fn passages<'a, 't>(words: &'a [&'t str]) -> impl Iterator<Item = &'a [&'t str]>
 
 /// A passage that both writers kept once must not end up in two places.
 /// Look within each piece, including across line breaks in a paragraph.
-pub(super) fn doubled(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
+pub(super) fn doubled(pages: [&Side; 4]) -> Vec<[usize; 3]> {
     // For each writer, at least one copy must be in a piece that occurs
     // more often in the join. Usually those pieces share no runs at all.
     let mut copies = HashMap::new();
@@ -341,7 +406,7 @@ pub(super) fn doubled(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
     let mut words = Vec::new();
     for (i, page) in pages.iter().enumerate() {
         if found.is_empty() {
-            return None;
+            return Vec::new();
         }
         for (at, part) in page.parts.iter().enumerate() {
             words.clear();
@@ -360,21 +425,18 @@ pub(super) fn doubled(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
             }
         });
     }
-    let mut spans = pages.map(|page| page.parts.len()..0);
-    for places in found.values() {
-        for (span, at) in spans.iter_mut().zip(places) {
-            span.start = span.start.min(at[0]);
-            span.end = span.end.max(at[at.len() - 1] + 1);
-        }
-    }
-    (!found.is_empty()).then_some(spans)
+    // The two ends of a copied passage belong to the same question.
+    found
+        .values()
+        .map(|at| [at[0][0], at[1][0], at[2][0]])
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn check(pages: [&Side; 4]) -> HashSet<String> {
+    fn check(pages: [&Side; 4]) -> Vec<Wrong> {
         unanswered(pages, &[])
     }
 
@@ -415,12 +477,12 @@ mod tests {
         let once = "one two three four five six";
         let twice = "one two three\nfour five six and one two three four five six";
         let pages = [once, once, once, twice].map(Side::of);
-        assert_eq!(doubled(pages.each_ref()), Some([0..1, 0..1, 0..1, 0..1]));
+        assert_eq!(doubled(pages.each_ref()), [[0, 0, 0]]);
         for i in 0..3 {
             for other in [twice, "one two three\n\nfour five six"] {
                 let mut texts = [once, once, once, twice];
                 texts[i] = other;
-                assert!(doubled(texts.map(Side::of).each_ref()).is_none());
+                assert!(doubled(texts.map(Side::of).each_ref()).is_empty());
             }
         }
         for short in [
@@ -430,7 +492,7 @@ mod tests {
         ] {
             let both = format!("{short}\n\n{short}");
             let pages = [short, short, short, &both].map(Side::of);
-            assert!(doubled(pages.each_ref()).is_none());
+            assert!(doubled(pages.each_ref()).is_empty());
         }
     }
 
