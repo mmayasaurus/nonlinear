@@ -12,11 +12,15 @@ use serde_json::ser::{Formatter, Serializer};
 use crate::{as_seen, hidden_in, is_hidden, is_invisible};
 
 fn marked(text: &str) -> impl Iterator<Item = (char, bool)> {
-    hidden_in(text).into_iter().map(|(c, why)| {
-        // These two break a line without being control characters.
-        let breaks = matches!(c, '\u{2028}' | '\u{2029}');
-        (c, why.is_some() || is_hidden(c) || breaks)
-    })
+    // A leading selector or joiner has no letter of its own before it.
+    hidden_in(&format!("x{text}"))
+        .into_iter()
+        .skip(1)
+        .map(|(c, why)| {
+            // These two break a line without being control characters.
+            let breaks = matches!(c, '\u{2028}' | '\u{2029}');
+            (c, why.is_some() || is_hidden(c) || breaks)
+        })
 }
 
 /// Whether a whole line can be taken for what it looks like.
@@ -28,7 +32,7 @@ pub fn is_readable_line(text: &str) -> bool {
 /// piece out of the middle of a line, so a joiner at its beginning counts as one that
 /// nothing needs.
 pub fn hides_in(text: &str) -> Vec<(char, bool)> {
-    marked(&format!("x{text}")).skip(1).collect()
+    marked(text).collect()
 }
 
 /// What shows of a name on one line. Between backticks, omit backticks too and put
@@ -42,14 +46,7 @@ pub fn stripped(text: &str, between_ticks: bool) -> String {
     // Removing a character can leave the next joiner beside a different letter.
     // Stop after four passes even if each takes out only one character.
     for _ in 0..4 {
-        let quoted;
-        let source = if between_ticks {
-            quoted = format!("`{words}");
-            &quoted
-        } else {
-            &words
-        };
-        let mut seen: String = marked(source)
+        let mut seen: String = marked(&words)
             .filter_map(|(c, odd)| {
                 if between_ticks && (c.is_control() || c.is_whitespace()) {
                     Some(' ')
@@ -131,6 +128,28 @@ impl Formatter for Escaped {
                 to.write_all(c.encode_utf8(&mut [0; 4]).as_bytes())?;
             }
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_selector_at_the_start_has_no_letter_to_go_with() -> serde_json::Result<()> {
+        let text = "\u{fe0f}a";
+        assert_eq!(hides_in(text), [('\u{fe0f}', true), ('a', false)]);
+        assert_eq!(line_shown(text), "�a");
+        assert_eq!(text_shown(text), "�a");
+        assert!(!is_readable_line(text));
+        assert_eq!(stripped(text, true), "a");
+        assert_eq!(stripped(text, false), "a");
+
+        let mut json = Vec::new();
+        write_json(&text, &mut json, hides_in)?;
+        assert_eq!(json, br#""\ufe0fa""#);
+        assert_eq!(serde_json::from_slice::<String>(&json)?, text);
         Ok(())
     }
 }

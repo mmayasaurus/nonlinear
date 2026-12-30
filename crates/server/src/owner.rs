@@ -93,6 +93,7 @@ pub(crate) fn ask(home: &Path, call: &OsStr) -> Result<(), CoreError> {
         serde_json::from_str::<ErrorBody>(&text).map(|error| say_json(&error))
     };
     printed
+        .or_else(|_| serde_json::from_str::<serde_json::Value>(&text).map(|value| say_json(&value)))
         .unwrap_or_else(|_| say(text_shown(&text)))
         .map_err(|_| {
             CoreError::Internal(

@@ -587,7 +587,12 @@ fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
     server.signal("-KILL");
     server.ends_with();
     let (port, folder) = (there.port, there.folder);
+    let answer = json!({"other": "a\u{200b}b"});
+    let body = answer.to_string();
     let (_, hears) = listens(port, move |asked| {
+        if asked.starts_with("POST ") {
+            return body.clone();
+        }
         let asked = asked.to_lowercase();
         let mut lines = asked.lines();
         let challenge = lines.find_map(|line| line.strip_prefix("nonlinear-challenge: "));
@@ -600,11 +605,16 @@ fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
     // It would have got the key if there were no such copy.
     drop(copied);
     assert_eq!(FolderId::of(&original.data).unwrap(), folder);
-    original.owner(&add("CPY"));
+    let asked = original.owner(&add("CPY"));
     let heard: Vec<String> = hears.try_iter().collect();
     let key = fs::read_to_string(original.data.join("owner.key")).unwrap();
     assert_eq!(heard.len(), 2, "{heard:?}");
     assert!(heard[1].contains(&key));
+
+    // Even an answer of an unfamiliar shape must reach a program whole.
+    let printed: Value = serde_json::from_slice(&asked.stdout).unwrap();
+    assert_eq!(printed, answer);
+    assert!(text(&asked.stdout).contains(r"a\u200bb"));
 
     // And the original is as it was.
     let _server = original.start();
