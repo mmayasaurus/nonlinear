@@ -519,6 +519,8 @@ test('the last chat on the page keeps everything when it is put away, as every o
   const now = await kept(page) as { last: string[] }
   await tell(page, 'gallery-kept', JSON.stringify({ ...now, windows: [2], last: [...now.last, 'in a window'] }))
   await expect(all).toHaveCount(0)
+  // The keys rest for a moment after something went away by itself.
+  await page.waitForTimeout(500)
   await tab(page, WRITES).click()
   await expect(all).toHaveCount(1)
   await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).click()

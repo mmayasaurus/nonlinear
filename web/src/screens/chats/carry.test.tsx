@@ -293,7 +293,10 @@ test('a floating chat carried by its head over the tabs or outside the room show
   unmount()
 })
 
-test('a dragged chat that goes to the trash ends the drag at once, rests keys, says so, and moves nothing on release', () => {
+/** What the drag tidies up right after a picture. */
+const settled = () => Promise.resolve()
+
+test('a dragged chat that goes to the trash ends the drag at once, rests keys, says so, and moves nothing on release', async () => {
   vi.useFakeTimers()
   const three = [bringUp(1, null), beside(2, { side: 'right', of: [1] }), beside(3, { side: 'right', of: [2] })].reduce((p, fn) => fn(p), empty)
   const { begin, carried, dispatch, dropped, gone, setKnown, unmount } = mountCarry(three)
@@ -305,6 +308,7 @@ test('a dragged chat that goes to the trash ends the drag at once, rests keys, s
 
   // Another window trashes chat 1 before release.
   setKnown(new Set([2, 3]))
+  await settled()
   expect(carried()).toBeNull()
   expect(gone).toEqual([1])
 
@@ -363,13 +367,14 @@ test('a chat trashed before the pointer moves far enough cancels quietly, and tr
   unmount()
 })
 
-test('a floating chat resized by its corner or a tab dragged ends at once if that chat disappears', () => {
+test('a floating chat resized by its corner or a tab dragged ends at once if that chat disappears', async () => {
   vi.useFakeTimers()
   const { begin, carried, dispatch, dropped, gone, setKnown, unmount } = mountCarry(withFloat)
   begin(2, { clientX: 600, clientY: 500, button: 0 }, 'corner')
   dispatch('pointermove', { clientX: 650, clientY: 540, shiftKey: false })
   expect(carried()?.chat).toBe(2)
   setKnown(new Set([1, 3]))
+  await settled()
   expect(carried()).toBeNull()
   expect(gone).toEqual([2])
   dispatch('pointerup', { clientX: 650, clientY: 540, shiftKey: false })

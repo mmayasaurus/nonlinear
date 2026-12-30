@@ -132,7 +132,15 @@ export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Ca
     onGone?.(chat)
   })
   useEffect(() => {
-    if (isGone) lost()
+    if (!isGone) return
+    // Nothing is shown in the hand from the first picture on (`isGone` below). This only tidies up.
+    let isStill = true
+    queueMicrotask(() => {
+      if (isStill) lost()
+    })
+    return () => {
+      isStill = false
+    }
   }, [isGone])
   // The window gets smaller, or another one changes the page, while the pointer stands still.
   const again = useEffectEvent(() => {
