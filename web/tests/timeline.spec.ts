@@ -345,7 +345,9 @@ test('bars, marks and ends that can be dragged hold touch-action none', async ({
   expect(await touch(end(page, 'TST-14'))).toBe('none')
 })
 
-/** How long it takes to open, and until the next picture is made, standing still and scrolling. */
+/** How long it takes to open, and until the next picture is made, standing still and scrolling. A
+    time with scrolling is that of standing still, about 17 ms, and on top of it what the page has
+    to do for new lines. So it isn't counted in whole pictures. */
 async function speed(page: Page) {
   await expect(page.locator('.timeline-line').first()).toBeVisible()
   const took = await page.evaluate(async () => {
@@ -364,17 +366,22 @@ async function speed(page: Page) {
     /** How long it takes until the next picture is made, with all that the page has to do for it. */
     const pictures = async (by: number) => {
       const frames: number[] = []
+      let moved = 0
       for (let i = 0; i < 60 && list; i++) {
         await new Promise(requestAnimationFrame)
-        const began = performance.now()
+        const [began, top] = [performance.now(), list.scrollTop]
         list.scrollTop += by
+        if (list.scrollTop !== top) moved++
         await picture()
         frames.push(Math.round(performance.now() - began))
       }
-      return frames.sort((a, b) => a - b)
+      return { moved, frames: frames.sort((a, b) => a - b) }
     }
-    return { opens, still: await pictures(0), frames: await pictures(200) }
+    const still = await pictures(0)
+    return { opens, still: still.frames, ...(await pictures(200)) }
   })
+  // At its end a list only stands still, however often it is scrolled.
+  expect(took.moved, 'so many times the list moved').toBe(60)
   const [half, still] = [took.frames[30] ?? Infinity, took.still[30] ?? Infinity]
   test.info().annotations.push({ type: 'milliseconds', description: JSON.stringify(took) })
   console.log(`    opens ${JSON.stringify(took.opens)}, a picture ${String(half)} and ${String(still)} standing still, the slowest ${String(took.frames.at(-1))} ms`)
@@ -382,16 +389,17 @@ async function speed(page: Page) {
   return { opens: Math.min(...took.opens), half, still }
 }
 
-test('5,000 issues open within a second, and scrolling holds up no picture for more than 32 ms', async ({ page }) => {
-  await open(page, { rows: '200' })
+test('5,000 issues open within a second, and scroll as smoothly as 1,000', async ({ page }) => {
+  // Enough for 60 times 200 pixels. A list of 200 is at its end after 20.
+  await open(page, { rows: '1000' })
   const few = await speed(page)
   await open(page, { rows: '5000' })
   const many = await speed(page)
   expect(many.opens).toBeLessThan(1000)
-  // Some computers make only 30 pictures a second, whatever the page does, and a slow one takes
-  // longer for a few issues too. There one picture more is let through: 16.7 ms, and up to 1 ms that
-  // the two rounded numbers are off.
-  expect(many.half).toBeLessThan(Math.max(32, many.still + 18, few.half + 18))
+  // Up to 32 ms is fine on any computer. A slow one needs longer for any list, and leaves out
+  // pictures then. That is no fault of the long list. Its fault would be that it has more to do for
+  // the same new lines, so the waiting for the picture, which is the same for all, is left out.
+  expect(many.half).toBeLessThan(Math.max(32, many.still + 2 * (few.half - few.still)))
   expect(await page.locator('.timeline-line').count()).toBeLessThan(60)
 })
 
