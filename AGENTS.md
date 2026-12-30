@@ -101,6 +101,7 @@ Read these before you change anything. The project owner is "the owner".
   its agent has left,
   that an answer told an agent of an issue that it was given,
   that another shift asked an already-open question,
+  up to which line of the inbox the Mac was told,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move

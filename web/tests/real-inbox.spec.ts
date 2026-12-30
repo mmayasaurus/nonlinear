@@ -39,11 +39,11 @@ test('what agents did stands there, is read by looking at it, and an issue leads
   await expect(heading(page, 'Inbox')).toBeVisible()
   await expect(news(page)).toHaveCount(3)
   await expect(list(page)).toContainText('May need a look')
-  await expect(line(page, 'Card the fleece')).toContainText('agent-b checked it, and it is done')
+  await expect(line(page, 'Card the fleece')).toContainText('agent-b checked it, and it passed')
   await expect(list(page)).toContainText('Went well')
   await picture(page, testInfo.outputPath('inbox.png'))
 
-  await line(page, 'agent-a is stuck').click()
+  await line(page, 'agent-a got stuck').click()
   await expect(opened(page)).toContainText('There is no indigo left.')
   // Whoever goes on has read the one that opened by itself, too.
   await expect(entry(page)).toHaveAccessibleName('Inbox 1')
@@ -51,7 +51,7 @@ test('what agents did stands there, is read by looking at it, and an issue leads
   await expect.poll(() => pathOf(page)).toBe(`/issue/${stuck}`)
   await page.goBack()
   await expect(opened(page)).toContainText('There is no indigo left.')
-  await expect(line(page, 'agent-a is stuck')).toHaveAttribute('aria-selected', 'true')
+  await expect(line(page, 'agent-a got stuck')).toHaveAttribute('aria-selected', 'true')
 
   // Something new comes in by itself, and stays new until somebody looks at it.
   await agent.call({ stuck: { id: stuck, why: null } })
@@ -62,11 +62,16 @@ test('what agents did stands there, is read by looking at it, and an issue leads
   await expect(news(page)).toHaveCount(0)
 })
 
-test('what was there at the last visit stands below what came since', async ({ nonlinear, openWindow }) => {
+test('what was read stands below at the next visit, and what is new stays above', async ({ nonlinear, openWindow }) => {
   const { agent, stuck } = await happened(nonlinear)
   const page = await openWindow({ path: '/inbox' })
   await expect(list(page)).toContainText('While you were away')
-  await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs['inbox.visited']).toBeGreaterThan(0)
+  // Nobody has read them yet, so they stay up there, also in a page that is loaded anew.
+  await page.reload()
+  await expect(list(page)).toContainText(/While you were away.*May need a look 2.*Went well 1/s)
+  await expect(list(page)).not.toContainText('Before that')
+  await button(page, 'Mark all as read').click()
+  await expect(news(page)).toHaveCount(0)
   await page.close()
   await agent.call({ stuck: { id: stuck, why: null } })
   await agent.call({ stuck: { id: stuck, why: 'The vat leaks.' } })
@@ -86,7 +91,7 @@ for (const { name, ...look } of looks) {
   test(`the Inbox with real lines: ${name}`, async ({ nonlinear, openWindow }) => {
     await happened(nonlinear)
     const page = await openWindow({ path: '/inbox', ...look })
-    await expect(line(page, 'agent-a is stuck')).toBeVisible()
+    await expect(line(page, 'agent-a got stuck')).toBeVisible()
     await expectWellMade(page)
   })
 }

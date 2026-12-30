@@ -711,6 +711,27 @@ impl Store {
         self.read(mac_notice_kinds)
     }
 
+    /// The last line that the Mac was told of, also before a restart. 0 if there was none.
+    pub fn told_on_the_mac(&self) -> Result<i64, CoreError> {
+        self.read(|conn| {
+            let sql = "SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?1";
+            let told = conn.query_row(sql, [TOLD_ON_THE_MAC], |r| r.get(0));
+            Ok(told.optional()?.unwrap_or(0))
+        })
+    }
+
+    /// Notes that. Nobody decides it, so the history has no line about it.
+    pub fn note_told_on_the_mac(&self, line: i64) -> Result<(), CoreError> {
+        self.without_history(|tx| {
+            tx.conn.execute(
+                "INSERT INTO settings(key, value) VALUES(?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [TOLD_ON_THE_MAC, &line.to_string()],
+            )?;
+            Ok(())
+        })
+    }
+
     /// What is worth a notice on the Mac and came after the line with this number, the
     /// oldest first: of the kinds that the owner wants one for, unread, and still so.
     pub fn worth_a_notice(&self, after: i64, limit: u32) -> Result<Vec<WorthNotice>, CoreError> {
@@ -731,6 +752,10 @@ impl Store {
                      AND l.done_at IS NULL
                      AND (l.kind <> 'needs_your_check'
                           OR l.issue_id IN (SELECT value FROM json_each(?4)))
+                     AND (l.kind <> 'stuck' OR i.stuck_reason IS NOT NULL)
+                     AND (l.kind <> 'needs_somebody' OR NOT EXISTS(
+                         SELECT 1 FROM claims
+                         WHERE claims.issue_id = i.id AND claims.ended_at IS NULL))
                  ORDER BY l.id LIMIT ?3",
                 list_of(kinds.into_iter())
             );
@@ -759,6 +784,9 @@ impl Store {
         })
     }
 }
+
+/// The setting with the number of the last line that the Mac was told of.
+const TOLD_ON_THE_MAC: &str = "told_on_the_mac";
 
 fn mac_notice_kinds(conn: &Connection) -> Result<Vec<InboxKind>, CoreError> {
     let mut kinds = Vec::new();

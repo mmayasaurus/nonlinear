@@ -23,7 +23,7 @@ import type { Op } from '../../wire/Op.ts'
 import { flagsOf } from '../issues/flags.ts'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
-import { sayInbox, sortInbox } from './lines.ts'
+import { sayInbox, sayNow, sortInbox } from './lines.ts'
 import './inbox.css'
 
 /** The name of the draft of a comment, among the drafts of its issue. */
@@ -31,9 +31,11 @@ export const COMMENT = 'comment'
 
 export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useAllDrafts' | 'write'> {
   lines: readonly InboxLine[]
-  /** When the owner was here before. It has to stay the same for as long as this visit lasts,
-      or the lines would go to another place while they are read. `null`: never. */
+  /** When the owner was here before. `null`: never. */
   since: number | null
+  /** When this visit began. It has to stay the same for as long as the visit lasts, or the lines
+      would go to another place while they are read. */
+  began: number
   crew: readonly CrewView[]
   /** The issue as it is now. */
   row: (issue: string) => IssueRow | undefined
@@ -60,8 +62,8 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
 
 /** "Inbox": what happened. Nothing in it needs an answer. */
 export function Inbox(props: InboxProps) {
-  const { lines, since, open, onOpen, onRead, onReadAll, hasMore = false, onMore, isLoading = false, off } = props
-  const { look, well, before } = sortInbox(lines, since ?? 0)
+  const { lines, since, began, open, onOpen, onRead, onReadAll, hasMore = false, onMore, isLoading = false, off } = props
+  const { look, well, before } = sortInbox(lines, began)
   const all = [...look, ...well, ...before]
   const isOpen = useStaysOpen(open === null ? null : String(open), all[0] && String(all[0].id))
   const shown = all.find(({ id }) => String(id) === isOpen)
@@ -86,7 +88,9 @@ export function Inbox(props: InboxProps) {
     some.length === 0
       ? []
       : [{ key, title, note: some.length, ...more, items: some.map((line) => ({ key: String(line.id), said: lineSaid(line, props), content: <Line line={line} row={rowOf(line, props)} /> })) }]
-  const awayPart = <>While you were away{since !== null && <small>Since <When at={since} /></small>}</>
+  // A line that nobody read yet can be older than that.
+  const isSince = since !== null && [...look, ...well].every(({ at }) => at >= since)
+  const awayPart = <>While you were away{isSince && <small>Since <When at={since} /></small>}</>
   const groups = [
     ...group('look', 'May need a look', look, { part: awayPart }),
     ...group('well', 'Went well', well, look.length === 0 ? { part: awayPart } : {}),
@@ -175,11 +179,13 @@ function Lost({ lines, useAllDrafts, write }: InboxProps) {
 const rowOf = ({ issue }: InboxLine, { row }: Pick<InboxProps, 'row'>) => (issue === null ? undefined : row(issue))
 
 function lineSaid(line: InboxLine, props: InboxProps) {
-  return [line.read_at === null ? 'New' : '', sayInbox(line), line.issue, rowOf(line, props)?.title].filter(Boolean).join(', ')
+  const row = rowOf(line, props)
+  return [line.read_at === null ? 'New' : '', sayInbox(line), line.issue, row?.title, sayNow(line, row)].filter(Boolean).join(', ')
 }
 
 function Line({ line, row }: { line: InboxLine; row: IssueRow | undefined }) {
   const isNew = line.read_at === null
+  const now = sayNow(line, row)
   return (
     <>
       <span className="news-mark"><NewsMark line={line} /></span>
@@ -190,6 +196,7 @@ function Line({ line, row }: { line: InboxLine; row: IssueRow | undefined }) {
         </span>
         <span className="news-second">
           <span className="news-about"><Title>{row ? `${row.id}, ${row.title}` : (line.issue ?? 'No issue')}</Title></span>
+          {now !== null && <span className="news-now"><Words>{now}</Words></span>}
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
       </span>
@@ -213,6 +220,7 @@ function Shown({ line, crew, row: rowNamed, hrefOf, today, onGive, off, useSend,
   // The server has the ID of today, and the window can have a newer one.
   const issue = row?.id ?? line.issue
   const says = sayInbox(line)
+  const now = sayNow(line, row)
   // Only who has the issue is told about a comment on it.
   const has = row?.claim?.crew
   // What the line itself says needn't be said twice.
@@ -234,6 +242,7 @@ function Shown({ line, crew, row: rowNamed, hrefOf, today, onGive, off, useSend,
           <p className="opened-note">{line.by && <><Words>{line.by}</Words>, </>}<When at={line.at} form="at" /></p>
         </div>
       )}
+      {now !== null && <p className="opened-note"><Words>{now}</Words></p>}
       {flags.length > 0 && (
         <div className="news-flags">
           {flags.map((kind) => {

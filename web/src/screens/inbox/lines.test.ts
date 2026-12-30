@@ -8,11 +8,11 @@ const line = (id: number, kind: InboxKind, more: Partial<InboxLine> = {}): Inbox
 })
 const ids = (lines: InboxLine[]) => lines.map(({ id }) => id)
 
-test('what may need a look comes first, and what was there before stands below', () => {
-  const lines = [line(1, 'finished'), line(5, 'stuck'), line(6, 'pull_merged'), line(7, 'sent_back'), line(8, 'finished'), line(9, 'needs_somebody')]
+test('what may need a look comes first, and only what was read before this visit stands below', () => {
+  const lines = [line(1, 'finished', { read_at: 2 }), line(2, 'finished'), line(5, 'stuck', { read_at: 6 }), line(6, 'pull_merged'), line(7, 'sent_back'), line(8, 'finished'), line(9, 'needs_somebody')]
   const { look, well, before } = sortInbox(lines, 5)
   expect(ids(look)).toEqual([9, 7, 5])
-  expect(ids(well)).toEqual([8, 6])
+  expect(ids(well)).toEqual([8, 6, 2])
   expect(ids(before)).toEqual([1])
 })
 
@@ -22,13 +22,13 @@ test('what waits for the owner is never here as well', () => {
 })
 
 test('several of the same are one line that says how many', () => {
-  expect(sayInbox(line(1, 'stuck', { count: 3 }))).toBe('agent-a is stuck, 3 times')
-  expect(sayInbox(line(1, 'pull_merged', { pull: 29 }))).toBe('Pull request 29 is merged')
-  expect(sayInbox(line(1, 'finished', { by: null }))).toBe('Somebody finished it')
+  expect(sayInbox(line(1, 'stuck', { count: 3 }))).toBe('agent-a got stuck, 3 times')
+  expect(sayInbox(line(1, 'pull_merged', { pull: 29 }))).toBe('Pull request 29 was merged')
+  expect(sayInbox(line(1, 'finished', { by: null }))).toBe('Somebody finished an issue')
 })
 
 test('an issue that an agent checked and that is done went well, and says who checked it', () => {
   const checked = line(4, 'finished', { by: 'agent-d', checked: true })
-  expect(sayInbox(checked)).toBe('agent-d checked it, and it is done')
+  expect(sayInbox(checked)).toBe('agent-d checked it, and it passed')
   expect(ids(sortInbox([checked], 0).well)).toEqual([4])
 })

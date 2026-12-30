@@ -48,12 +48,14 @@ function useLines(count: number) {
   return now
 }
 
-/** When the owner was here before, and notes that they are here now. It stays the same for this
-    visit, also when somebody goes to an issue and comes back. */
-function useVisit(newest: number | undefined, isOff: boolean): number | null {
+/** When the owner was here before and when this visit began, and notes that they are here now. Both
+    stay the same for this visit, also when somebody goes to an issue and comes back. */
+function useVisit(newest: number | undefined, isOff: boolean): { since: number | null; began: number } {
   const [last, setLast] = usePref<number>('inbox.visited', 0)
   const [since, setSince] = useKept<number | null | undefined>('since', undefined)
+  const [keptBegan, setBegan] = useKept<number | undefined>('began', undefined)
   const [first] = useState(last === 0 ? null : last)
+  const [now] = useState(() => Date.now())
   const isHere = useEffectEvent(() => {
     // A window that nobody looks at shows nothing to anybody.
     if (!isOff && document.hasFocus()) setLast(Date.now())
@@ -61,14 +63,15 @@ function useVisit(newest: number | undefined, isOff: boolean): number | null {
   useEffect(() => {
     if (newest === undefined) return
     if (since === undefined) setSince(first)
+    if (keptBegan === undefined) setBegan(now)
     isHere()
     const again = new AbortController()
     window.addEventListener('focus', () => { isHere() }, again)
     return () => {
       again.abort()
     }
-  }, [newest, since, setSince, first])
-  return since === undefined ? first : since
+  }, [newest, since, setSince, first, keptBegan, setBegan, now])
+  return { since: since === undefined ? first : since, began: keptBegan ?? now }
 }
 
 export function WhatHappened() {
@@ -82,7 +85,7 @@ export function WhatHappened() {
   const isThere = answers.length > 0
   // The number of the event that each page is of. What came to a line after that stays new.
   const pageAt = Math.min(...answers.map(({ at }) => at))
-  const since = useVisit(isThere ? Math.max(0, ...lines.map(({ at }) => at)) : undefined, off !== undefined)
+  const { since, began } = useVisit(isThere ? Math.max(0, ...lines.map(({ at }) => at)) : undefined, off !== undefined)
   const [open, setOpen] = useChoice('open', '', ['', ...lines.map(({ id }) => String(id))])
 
   // An issue that was finished more than 14 days ago isn't among those that the window has.
@@ -93,8 +96,9 @@ export function WhatHappened() {
     return store.row(now) ?? asked?.rows.find(({ id }) => id === now || id === issue)
   }
 
-  /** What was said to be read already, as it stood then: a press and the choice that comes of it
-      are two, and the answer can take a moment. */
+  /** What is being said to be read, as it stands: a press and the choice that comes of it are
+      two, and the answer can take a moment. Once that is there, a press counts anew: the core
+      leaves a line alone that changed after this page was read. */
   const said = useRef(new Set<string>())
   const read = (ids: readonly number[]) => {
     const name = ({ id, at }: InboxLine) => `${String(id)} ${String(at)}`
@@ -103,6 +107,7 @@ export function WhatHappened() {
     for (const line of some) said.current.add(name(line))
     store.call({ owner: { mark_read: { these: { lines: some.map(({ id }) => id), page_at: pageAt } } } }).catch(() => {
       // The window says what was refused, and why.
+    }).finally(() => {
       for (const line of some) said.current.delete(name(line))
     })
   }
@@ -110,7 +115,7 @@ export function WhatHappened() {
   if (!isThere) return <Screen title="Inbox"><Problem>{problem}</Problem></Screen>
   return (
     <Inbox
-      {...{ lines, since, crew, row, today, hasMore, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
+      {...{ lines, since, began, crew, row, today, hasMore, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
       write={store.write}
       hrefOf={(issue) => addressOf('/issue/:issue', { issue })}
       open={open === '' ? null : Number(open)}

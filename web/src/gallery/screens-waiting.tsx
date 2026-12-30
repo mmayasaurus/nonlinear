@@ -330,7 +330,7 @@ const happened: InboxLine[] = [
 ]
 
 /** So many more lines of what went well, for a list that is long. */
-const many = (count: number) => Array.from({ length: Math.max(0, count - happened.length) }, (_, i) => news(1000 + i, 'finished', 24, 120 + i, { by: 'agent-a', read_at: now }))
+const many = (count: number) => Array.from({ length: Math.max(0, count - happened.length) }, (_, i) => news(1000 + i, 'finished', 24, 120 + i, { by: 'agent-a', read_at: i > 72 ? now - DAY : now }))
 
 function InboxNow({ from }: { from: InboxLine[] }) {
   const [lines, setLines] = useState(from)
@@ -365,6 +365,7 @@ function InboxNow({ from }: { from: InboxLine[] }) {
       off={off}
       lines={lines}
       since={now - 192 * MIN}
+      began={now}
       crew={crew}
       row={(id) => {
         const one = rowOf(id)

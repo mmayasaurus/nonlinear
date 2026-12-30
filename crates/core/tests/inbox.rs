@@ -6,12 +6,12 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::bin::{empty, put_back, trash};
-use common::edits::{drag, invalid, new_project, row, status};
+use common::edits::{drag, invalid, new_project, row, set, status};
 use common::{MINUTE, create, new_issue, newest_event, question, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Clock, CoreError, Flag, InboxFilter, InboxKind, InboxLine, NewAsk, Numbers, Part, ReadLines,
-    Rows, SignOn, TrashKind, Trouble,
+    Clock, CoreError, Field, Flag, InboxFilter, InboxKind, InboxLine, NewAsk, Numbers, Part,
+    ReadLines, Rows, SignOn, TrashKind, Trouble,
 };
 use proptest::prelude::*;
 use serde_json::json;
@@ -1074,6 +1074,14 @@ fn a_line_goes_with_an_undo_and_comes_back_when_that_is_taken_back() {
     );
     assert_eq!(numbers(&b).1, 1);
     assert_eq!(row(&b, &id).flags, [Flag::Stuck]);
+
+    // `mark_read` leaves its lines alone until the page was read anew, so the page has to hear
+    // of any undo.
+    let title = set(&b, &id, Field::Title, json!("One"), json!("Two")).unwrap()[0];
+    let at = newest_event(&b);
+    b.store.undo(&owner_ctx(), title, None).unwrap();
+    let parts = b.store.changes_since(at).unwrap().parts;
+    assert!(parts.contains(&Part::Inbox), "{parts:?}");
 }
 
 /// A decision can be taken back and done again by several lines of the history. Whichever the

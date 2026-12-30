@@ -68,6 +68,12 @@
     font-size: 13px;
   }
 
+  .news-now {
+    flex: none;
+    max-width: 50%;
+    margin-left: auto;
+  }
+
   .news-dot {
     flex: none;
     width: 8px;

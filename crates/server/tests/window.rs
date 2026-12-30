@@ -1788,4 +1788,11 @@ fn the_mac_hears_of_each_line_once_and_when_it_is_over() {
     until("the kind is told from now on", || told().len() == 4);
     let last = told().pop().unwrap();
     assert_eq!(last.2.as_deref(), Some("Card the fleece"));
+
+    // Work that goes on again takes its notice along, although nobody has read the line.
+    let left = || s.desk.notices_there().len();
+    let before = left();
+    ok(json!({ "claim": { "id": id, "anyway": false, "with": [] } }));
+    ok(json!({ "stuck": { "id": id, "why": null } }));
+    until("nothing says any more that it is stuck", || left() < before);
 }

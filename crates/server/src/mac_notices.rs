@@ -2,8 +2,9 @@
 //! app's icon.
 //!
 //! The core says which lines are worth a notice, by the kinds that the owner chose. Each line is
-//! told once. What was read, answered or put in the trash takes its notice along. The app decides
-//! how one is shown: on the Mac, in the page if that is in front, or together with others.
+//! told once, also over a restart, unless it was over in between and is so again. What was read,
+//! answered or put in the trash takes its notice along, and so does an issue that goes on. The app
+//! decides how one is shown: on the Mac, in the page if that is in front, or together with others.
 //!
 //! The Mac can take many seconds, or hang. So whatever asks it holds neither the store nor the
 //! server: a server that stops doesn't wait for it.
@@ -18,7 +19,7 @@ use tokio::sync::Notify;
 use tokio::task;
 use tokio::time::sleep;
 
-use crate::desk::{Desk, MacNotice};
+use crate::desk::{self, Desk, MacNotice};
 use crate::door::App;
 use crate::log::Log;
 
@@ -36,14 +37,18 @@ struct Now {
     /// Every open line of these kinds, the oldest first.
     open: Vec<MacNotice>,
     waiting: u32,
+    /// The last line that was told, also before this run.
+    told: i64,
 }
 
-/// What the owner has been told in this run.
+/// What the owner has been told.
 #[derive(Default)]
 struct Told {
     /// Empty until the first look: then nothing is known of what still stands from before.
     kinds: Option<BTreeSet<InboxKind>>,
     lines: BTreeSet<i64>,
+    /// The last of them, for after a restart.
+    last: i64,
     /// The number on the icon. An app that has just started has none.
     waiting: u32,
 }
@@ -71,13 +76,21 @@ pub(crate) async fn follow(app: Arc<App>) {
         match looked {
             Ok(Some(now)) => {
                 has_failed = false;
-                let (desk, log) = (Arc::clone(&desk), app.settings.log.clone());
+                let (desk, log, before) = (Arc::clone(&desk), app.settings.log.clone(), now.told);
                 let telling = task::spawn_blocking(move || {
                     told.goes_by(&now, &*desk, &log);
                     told
                 });
                 // After a crash it is as after a start: what stands there is asked for anew.
                 told = telling.await.unwrap_or_default();
+                if told.last > before {
+                    let (store, last) = (Arc::clone(&app.store), told.last);
+                    let note = move || store.note_told_on_the_mac(last);
+                    if !matches!(task::spawn_blocking(note).await, Ok(Ok(()))) {
+                        let log = &app.settings.log;
+                        log.line("couldn't note what the Mac was told, so it may be told again");
+                    }
+                }
             }
             // Nonlinear is going back to a backup. Whatever stands there is looked at after that.
             Ok(None) => {}
@@ -107,11 +120,13 @@ fn look(store: &Store) -> Result<Option<Now>, CoreError> {
         }
     }
     let waiting = store.numbers()?.waiting;
+    let told = store.told_on_the_mac()?;
     // Asked last: then nothing of the above was left out because of it.
     Ok((!store.is_going_back()).then_some(Now {
         kinds,
         open,
         waiting,
+        told,
     }))
 }
 
@@ -119,6 +134,7 @@ impl Told {
     fn goes_by(&mut self, now: &Now, desk: &dyn Desk, log: &Log) {
         let open: BTreeSet<i64> = now.open.iter().map(|one| one.line).collect();
         let before = self.kinds.replace(now.kinds.clone());
+        self.last = self.last.max(now.told);
         // At first also what stands there from before the start. Later only if something that
         // was told is over: this asks the Mac.
         if before.is_none() || !self.lines.is_subset(&open) {
@@ -129,6 +145,7 @@ impl Told {
             }
             if before.is_none() {
                 self.lines = there;
+                self.lines.extend(open.range(..=now.told));
             }
             self.lines.retain(|line| open.contains(line));
         }
@@ -140,12 +157,16 @@ impl Told {
             // that is there already.
             let is_new_kind = |kinds: &BTreeSet<InboxKind>| !kinds.contains(&one.kind);
             if before.as_ref().is_some_and(is_new_kind) {
+                self.last = self.last.max(one.line);
                 continue;
             }
             // It stands in the inbox in any case, so nothing is lost. What the Mac says to it can
             // have names in it, and the app has written down what it may of that.
-            if desk.tell(one).is_err() {
-                log.line("a notice wasn't shown");
+            match desk.tell(one) {
+                // Nobody was told, and the page offers it. After a restart it does so again.
+                Ok(desk::Told::Unasked) => {}
+                Ok(_) => self.last = self.last.max(one.line),
+                Err(_) => log.line("a notice wasn't shown"),
             }
         }
         if self.waiting != now.waiting {
