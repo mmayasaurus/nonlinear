@@ -257,6 +257,45 @@ pub(crate) fn asked_for_a_handoff(issues: &[HeldIssue]) -> String {
     )
 }
 
+/// A hold is a successful answer, including when there is nothing to do.
+pub(crate) fn held_for_owner(
+    show: &Show,
+    items: &[nonlinear_wire::NextItem],
+    held: &nonlinear_wire::HeldForOwner,
+    in_an_area: bool,
+) -> String {
+    let mut text = nonlinear_wire::waiting_for_owner(held.waiting);
+    if let Some(first) = items.first() {
+        let id = &first.issue.id;
+        let why = match first.why {
+            nonlinear_wire::NextKind::Check => "needs a check",
+            nonlinear_wire::NextKind::Answered => "has an answer",
+            nonlinear_wire::NextKind::Work => "can continue",
+        };
+        if held.waiting > 0 {
+            text.push_str(" Until they have looked:");
+        }
+        text.push_str(&format!(" {id} {why}."));
+        text.push_str(&format!(
+            " To take it: non claim {id}\n\n{}",
+            show.next(items)
+        ));
+    }
+    for row in &held.still_open {
+        text.push_str(&format!(
+            "\nYou still have {}. To continue: non brief {}",
+            row.id, row.id
+        ));
+    }
+    text.push_str("\nTake no new work. Work that has begun goes on. ");
+    if in_an_area && items.is_empty() {
+        text.push_str(&nothing_next(true));
+    } else {
+        text.push_str("If nothing here needs you, stop until the owner lifts the hold.");
+    }
+    text
+}
+
 pub(crate) fn nothing_next(in_an_area: bool) -> String {
     let first = if in_an_area {
         "There is nothing in that area that you could claim now. Anywhere: non next"
@@ -441,7 +480,7 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
     let hint = match (failed.stand_down.as_deref()?, command) {
         ("name_in_use", _) if failed.message.contains("--take-over") => return None,
         // There is nothing else for it to do.
-        (nonlinear_wire::RETIRED, _) => return None,
+        (nonlinear_wire::RETIRED | "waits_for_me", _) => return None,
         // What costs nothing first. An agent that is only in another folder shouldn't
         // take over from anybody.
         ("name_in_use", _) if failed.detail["started_this"] == true => {

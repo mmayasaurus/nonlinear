@@ -226,6 +226,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Chats(ChatOp::MacStop { model: 1 }),
         WindowOp::Chats(ChatOp::MacBefore { model: 1 }),
         WindowOp::Chats(ChatOp::MacKey { model: 1 }),
+        WindowOp::WaitingOnYou,
         WindowOp::ReadList {
             team: "TST".into(),
             text: word.into(),

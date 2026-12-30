@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Button } from '../parts/button.tsx'
 import { later } from '../parts/days.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
@@ -160,7 +161,9 @@ export function DocsScreens() {
   // The links are those of the app: they lead to a page by its address.
   const goTo = useEffectEvent(() => {
     const [, id] = /^#page-(\d+)$/.exec(window.location.hash) ?? []
-    if (id !== undefined) setOpen(Number(id))
+    if (id === undefined) return
+    setHome(false)
+    setOpen(Number(id))
   })
   useEffect(() => {
     window.addEventListener('hashchange', goTo)
@@ -196,8 +199,15 @@ export function DocsScreens() {
     const page = all.find((one) => one.id === id)
     return { versions: page && about.versions, compare: version === null || from.has('looking') ? undefined : compared(version) }
   }
-  const [project] = projects
-  const own = count > 0 ? all : all.filter(({ project }) => project === 1)
+  // A page is shown in its own project. One without a project stands with the first.
+  const its = all.find(({ id }) => id === open)?.project ?? null
+  const project = projects.find(({ id }) => id === its) ?? projects[0]
+  const own = count > 0 ? all : all.filter((page) => page.project === project?.id || page.id === open)
+  const toDocs = () => {
+    // The same page can be opened again from there: that needs another address before.
+    if (!isHome) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    setHome(!isHome)
+  }
   const rest = { ownerName: 'Owner', faceOf, off }
   return (
     <LinksProvider openLink={() => undefined} issue={(id) => (issues[id] === undefined ? undefined : { title: issues[id], href: `#${id}` })}>
@@ -205,7 +215,7 @@ export function DocsScreens() {
         <nav aria-label="Where the sidebar is">
           <h2 className="unseen">Gallery: pages</h2>
           <TextLink href="/gallery.html">Back to the gallery</TextLink>
-          <Button size="small" again onPress={() => { setHome(!isHome) }}>{isHome ? 'One project' : 'Docs'}</Button>
+          <Button size="small" again onPress={toDocs}>{isHome ? 'One project' : 'Docs'}</Button>
           <Button size="small" again onPress={() => { setOpen(null) }}>No page in the address</Button>
           <Said store={store} />
         </nav>
@@ -360,8 +370,11 @@ export function useAgents(store: MadeUp, does: Record<string, () => void>) {
     else toast({ text: `Nobody here can do “${what}”`, wrong: true })
   })
   useEffect(() => {
+    // It is drawn at once, or whatever a test does next can come before it.
     const hear = (event: Event) => {
-      take((event as CustomEvent<string>).detail)
+      flushSync(() => {
+        take((event as CustomEvent<string>).detail)
+      })
     }
     window.addEventListener('gallery-do', hear)
     return () => {

@@ -1,0 +1,109 @@
+@layer screens {
+  .size {
+    flex: none;
+    display: inline-block;
+    min-width: 24px;
+    height: 22px;
+    padding: 0 6px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .size-none {
+    color: var(--mut);
+    font-weight: 400;
+
+    /* In the line with the values that are buttons. */
+    .issue-value > & {
+      padding-left: 9px;
+      line-height: 28px;
+    }
+  }
+
+  .size-pick {
+    padding: 12px;
+
+    h3 {
+      margin-bottom: 9px;
+      font-size: 14px;
+    }
+  }
+  .size-more {
+    margin: 11px -6px -6px;
+    padding-top: 4px;
+    border-top: 1px solid var(--line);
+  }
+  .size-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 32px;
+    padding: 0 9px;
+    border-radius: 6px;
+    font-weight: 500;
+    text-align: left;
+
+    > svg {
+      flex: none;
+      width: 17px;
+    }
+    &[data-hovered] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+  }
+  .size-any {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+
+    .field {
+      flex: 1;
+    }
+  }
+
+  .size-odd,
+  .size-big {
+    display: flex;
+    gap: 13px;
+    line-height: 1.5;
+
+    p {
+      margin-top: 3px;
+      color: var(--mut);
+    }
+  }
+  .size-odd {
+    margin-bottom: 12px;
+
+    h3 {
+      margin: 0;
+      font-size: 14px;
+    }
+    p {
+      font-size: 13px;
+    }
+  }
+  .size-big {
+    margin-bottom: 14px;
+
+    h2 {
+      font-size: 15px;
+      line-height: 1.5;
+    }
+    p {
+      max-width: 56ch;
+    }
+  }
+  .size-ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 13px;
+  }
+}

@@ -71,6 +71,8 @@ export function WaitingOnYou() {
   return (
     <Waiting
       {...{ asks, checks, count, knowsAll, crew, teams, about, helpWith, fileHref, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
+      // Nobody asks the server for it here yet, so the page goes by `count`.
+      summary={undefined}
       write={store.write}
       open={open === '' ? null : open}
       onOpen={setOpen}

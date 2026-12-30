@@ -59,6 +59,7 @@ import type { Spent } from '../wire/Spent.ts'
 import type { Tokens } from '../wire/Tokens.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
+import type { WaitingOnYou } from '../wire/WaitingOnYou.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { WorkStats } from '../wire/WorkStats.ts'
 
@@ -139,6 +140,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
+  set_waits_for_me: number[]
   set_second_backup_folder: null
   back_up_now: BackedUp
 }
@@ -173,6 +175,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   chats: ChatAnswers
   rows: RowsPage
   basics: Basics
+  waiting_on_you: WaitingOnYou
   history: HistoryLine[]
   has_event: boolean
   changes_since: Changes
@@ -317,6 +320,7 @@ const ownerKinds = {
   join_labels: 'changes',
   file_issue: 'changes',
   call_owner: 'changes',
+  set_waits_for_me: 'changes',
   set_second_backup_folder: 'changes',
   back_up_now: 'once',
 } as const satisfies Record<Name<OwnerOp>, Kind>
@@ -351,6 +355,7 @@ const windowKinds = {
   },
   rows: 'looks',
   basics: 'looks',
+  waiting_on_you: 'looks',
   history: 'looks',
   has_event: 'looks',
   changes_since: 'looks',

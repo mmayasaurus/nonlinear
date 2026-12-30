@@ -64,7 +64,7 @@ pub use own_models::{
 pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
 pub use path::plain;
 pub use process::Process;
-pub use pulls::{GhState, GitHubNow, PullMark, PullState, PullView, RepoChoice, RepoNow};
+pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{
     OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_from,
 };
@@ -80,9 +80,11 @@ pub use server_file::{
     hex,
 };
 pub use shell::for_a_shell;
-pub use show::{Show, counted, size};
-pub use shown::{hides_in, is_plain, line_shown, text_shown};
-pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
+pub use show::{Show, counted, size, size_down};
+pub use shown::{
+    hides_in, is_plain, is_readable_line, line_shown, stripped, text_shown, write_json,
+};
+pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, name_key};
 pub use time::Times;
 pub use trash::{
     BeforeTrash, CameBack, ChatFolder, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds,
@@ -97,19 +99,22 @@ pub use usage::{
 };
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
-    FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
-    NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
+    FileView, Handoff, HeldForOwner, HeldIssue, Hit, IssueView, Link, Me, Next, NextItem, NextKind,
+    Notice, NoticeAsk, NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot,
+    VersionView,
 };
 pub use walk::{
     Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,
 };
 pub use window::{
     AiProgram, BackupsView, BeforeGoingBack, Cloud, FromBefore, GO_BACK_PAGE, KeptCopies, Leftover,
-    MacShows, PlaceKind, PlaceState, SecondPlace, SignInTo, Since, ToldInPage, WindowOp,
+    MacShows, PlaceKind, PlaceState, SecondPlace, SignInTo, Since, ToldInPage, WaitingOnYou,
+    WindowOp,
 };
 // What the screens asked for.
 pub use asked::{Filed, NewFile};
 pub use edit::{Had, Joining};
+pub use words::waiting_for_owner;
 pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK, RETIRED, retired};
 
 /// UTC milliseconds.
