@@ -37,7 +37,7 @@ struct Now {
     /// Every open line of these kinds, the oldest first.
     open: Vec<MacNotice>,
     waiting: u32,
-    /// Nobody is in the crew yet, so the owner is still answering the first questions.
+    /// The owner is still answering the first questions.
     is_setting_up: bool,
     /// The last line that was told, also before this run.
     told: i64,
@@ -138,7 +138,7 @@ fn look(store: &Store) -> Result<Option<Now>, CoreError> {
         }
     }
     let waiting = store.numbers()?.waiting;
-    let is_setting_up = !store.has_had_crew()?;
+    let is_setting_up = store.is_being_set_up()?;
     let (told, pending) = store.told_on_the_mac()?;
     // Asked last: then nothing of the above was left out because of it.
     Ok((!store.is_going_back()).then_some(Now {
