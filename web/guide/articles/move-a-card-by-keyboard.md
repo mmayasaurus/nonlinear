@@ -4,7 +4,7 @@ chapter: Issues and the board
 words: [keyboard, reorder, column, option, arrows, accessible]
 files: [web/src/screens/issues/board.tsx, web/src/screens/issues/carry.ts, web/src/keys.ts]
 gallery: [issues?layout=board]
-checked: 2026-12-30 7046526b4
+checked: 2026-12-30 7cdcd0371
 tried: not yet
 ---
 You can move any card on a board that is grouped by status with the keyboard alone, to another column or to another place in its own. The card goes along for as long as you hold Option, and nothing is saved until you let go.

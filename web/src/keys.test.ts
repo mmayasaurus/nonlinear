@@ -204,7 +204,7 @@ test('every line of the list says something, once, and each of its keys works', 
     for (const key of keys) {
       const [, sign = '', cap = ''] = /^(⌥?⇧?⌘?)(.+)$/u.exec(key) ?? []
       const said = sign + (names[cap] ?? (cap.length === 1 ? cap.toLowerCase() : cap))
-      const where = area === 'anywhere' || area === 'go' ? 'page' : area
+      const where = area === 'anywhere' || area === 'go' ? 'page' : area === 'board' ? 'list' : area
       const begun = area === 'go' ? 900 : undefined
       expect(readKey(press(said), at(where, { begun })), `${id}: ${key}`).toEqual(area === 'go' ? { does: id, took: true } : { does: id })
     }

@@ -1,8 +1,9 @@
 // Every shortcut of the window, in one list. What a key does, the list on the screen and the
 // keys in the command menu all come from here, so they can't say different things.
 
-/** A key counts in one of these. `go` is what comes after G. */
-type Area = 'anywhere' | 'go' | 'list' | 'issue' | 'triage' | 'chat'
+/** A key counts in one of these. `go` is what comes after G. `board`: only where the issues of a team
+    or a project stand, and not in "My issues". The guide lists the keys of a screen by these. */
+type Area = 'anywhere' | 'go' | 'list' | 'board' | 'issue' | 'triage' | 'chat'
 
 /** Where the keyboard is. `list`: at an issue in a list or on the board, or some are selected.
     `issue`: the page of an issue. `triage`: in Triage, while an issue is open there. `chat`: the
@@ -13,7 +14,7 @@ export type Where = 'page' | 'list' | 'issue' | 'triage' | 'chat' | 'dialog'
 /** Which areas count there. Behind a dialog nothing does: it has keys of its own. */
 export const areas: Record<Where, readonly Area[]> = {
   page: ['anywhere'],
-  list: ['anywhere', 'list', 'issue'],
+  list: ['anywhere', 'list', 'board', 'issue'],
   issue: ['anywhere', 'issue'],
   triage: ['anywhere', 'triage'],
   chat: ['anywhere', 'chat'],
@@ -99,13 +100,13 @@ const all = [
       {
         words: 'Move a card',
         does: [
-          { id: 'move-left', area: 'list', keys: ['⌥←'], held: true },
-          { id: 'move-up', area: 'list', keys: ['⌥↑'], held: true },
-          { id: 'move-down', area: 'list', keys: ['⌥↓'], held: true },
-          { id: 'move-right', area: 'list', keys: ['⌥→'], held: true },
+          { id: 'move-left', area: 'board', keys: ['⌥←'], held: true },
+          { id: 'move-up', area: 'board', keys: ['⌥↑'], held: true },
+          { id: 'move-down', area: 'board', keys: ['⌥↓'], held: true },
+          { id: 'move-right', area: 'board', keys: ['⌥→'], held: true },
         ],
       },
-      { words: 'Search in this view', does: [{ id: 'search-here', area: 'list', keys: ['⌘F'], typing: true }] },
+      { words: 'Search in this view', does: [{ id: 'search-here', area: 'board', keys: ['⌘F'], typing: true }] },
     ],
   },
   {

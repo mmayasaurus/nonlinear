@@ -125,6 +125,38 @@ test('it never goes over to another issue by itself, and no key counts on a line
   await isGone(page)
 })
 
+test('where a card can’t go by keys a message says why, once', async ({ page }) => {
+  await openStill(page, { only: 'issues', layout: 'board', hand: '' })
+  const view = (now: Record<string, unknown>) => page.evaluate((next) => {
+    window.gallery.give({ view: next })
+  }, now)
+  const says = async (words: string) => {
+    await until(page, () => expect(page.getByText(words)).toHaveCount(1, { timeout: 100 }))
+    await hasFocus(page, 'TST-17')
+  }
+  await view({ sortBy: 'priority' })
+  await row(page, 'TST-17').focus()
+  await page.clock.runFor(500)
+  await page.keyboard.down('Alt')
+  await page.keyboard.down('ArrowDown')
+  await page.keyboard.down('ArrowDown')
+  await says('The most urgent ones come first')
+  // Also while it is held, and it still goes to another column.
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowUp')
+  await says('The most urgent ones come first')
+  expect(await sent(page)).toEqual([])
+  await page.keyboard.up('Alt')
+  expect(await sent(page)).toHaveLength(1)
+  await view({ groupBy: 'priority' })
+  await until(page, () => expect(row(page, 'TST-17')).toBeVisible({ timeout: 100 }))
+  await row(page, 'TST-17').focus()
+  await page.clock.runFor(500)
+  await page.keyboard.press('Alt+ArrowRight')
+  await says('Cards move when they are grouped by status.')
+  expect(await sent(page)).toHaveLength(1)
+})
+
 for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: in the smallest window it stands in sight, reads well, and never over its row`, async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 640 })

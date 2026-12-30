@@ -133,9 +133,30 @@ test.describe('the list and the board', () => {
     // Not let go: on a busy computer that can come late, and then it counts as held.
     await page.keyboard.down('Space')
     await expect(look).toContainText('The second one is on.')
-    await page.keyboard.press('Escape')
-    await expect(look).toHaveCount(0)
+    // The guide opens beside it, and gives the keyboard back to the same line.
+    const guide = page.getByRole('complementary', { name: 'Guide' })
+    await page.keyboard.press('Meta+?')
+    await expect(guide.getByRole('heading', { name: 'My issues', exact: true })).toBeFocused()
+    await expect(look).toBeVisible()
+    await page.keyboard.press('Meta+?')
+    await expect(guide).toHaveCount(0)
     await expect(row(page, id)).toBeFocused()
+    await expect(look).toBeVisible()
+    // While some are selected, Esc closes the look first.
+    await page.keyboard.press('x')
+    await row(page, other).click({ modifiers: ['Meta'] })
+    const bar = page.getByRole('toolbar', { name: '2 issues selected' })
+    await expect(bar).toBeVisible()
+    await seen(page)
+    await page.keyboard.up('Space')
+    await page.keyboard.down('Space')
+    await expect(page.locator('.look')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.look')).toHaveCount(0)
+    await expect(bar).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(bar).toHaveCount(0)
+    await expect(row(page, other)).toBeFocused()
   })
 
   test('a card goes to another column, by the pointer and by the keys, and into a folded one', async ({ nonlinear, openWindow }) => {

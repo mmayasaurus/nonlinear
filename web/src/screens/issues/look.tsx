@@ -189,8 +189,9 @@ interface PanelProps extends Omit<LookedAt, 'onSay'> {
   returnTo: ReturnTo
 }
 
-/** What hangs on a row or lies over the page. While somebody is in there, the look waits below. */
-export const OVER = '.pop, .veil, [role=dialog], [role=alertdialog]'
+/** What hangs on a row or lies over the page, and the guide. While somebody is in there, the look
+    waits below. */
+export const OVER = '.pop, .veil, .guide, [role=dialog], [role=alertdialog]'
 
 /** The panel with the look. It never takes the focus by itself. */
 export function LookPanel({ looks: Inside, words, line, around, isCard = false, onGo, onClose, isShut, returnTo, ...its }: PanelProps) {
@@ -202,7 +203,7 @@ export function LookPanel({ looks: Inside, words, line, around, isCard = false, 
     targetRef: line, overlayRef: box, placement: placements[stands.side],
     offset: GAP, containerPadding: EDGE, maxHeight: HIGH, shouldFlip: false, isOpen: true, onClose: null,
   })
-  const before = useRef<{ x: number; y: number; wide: number; high: number } | null>(null)
+  const before = useRef<{ x: number; y: number; wide: number; high: number; end: number } | null>(null)
   const away = useRef(0)
   /** Whether not all of it fits, and whether it goes on below. */
   const [scrolls, setScrolls] = useState(false)
@@ -239,10 +240,12 @@ export function LookPanel({ looks: Inside, words, line, around, isCard = false, 
     away.current = 0
     const { x, y } = rect
     const [wide, high] = [rect.width, rect.height]
+    // The guide takes its place from the page if there is enough.
+    const end = document.querySelector('[data-guide=beside] > .guide')?.getBoundingClientRect().left ?? window.innerWidth
     const { current: was } = before
-    if (was?.x === x && was.y === y && was.wide === wide && was.high === high) return
-    before.current = { x, y, wide, high }
-    const next = standsAt(rect, isCard, window, was ? stands.side : undefined)
+    if (was?.x === x && was.y === y && was.wide === wide && was.high === high && was.end === end) return
+    before.current = { x, y, wide, high, end }
+    const next = standsAt(rect, isCard, { innerWidth: end, innerHeight: window.innerHeight }, was ? stands.side : undefined)
     // On another side it is placed when that is drawn.
     if (next.side !== stands.side || next.width !== stands.width) setStands(next)
     else placed.updatePosition()

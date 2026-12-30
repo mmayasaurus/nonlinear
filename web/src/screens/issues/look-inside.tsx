@@ -17,7 +17,7 @@ import { finishedBy } from '../issue/holder.tsx'
 import { quotedText } from '../issue/pieces.tsx'
 import { flagsOf } from './flags.ts'
 import type { Known } from './view.ts'
-import { Face, FlagWords, OWNER, statusOf, whoName } from './words.tsx'
+import { Face, FlagWords, OWNER, statusOf, waited, waitedSaid, whoName } from './words.tsx'
 
 /** What a look is about, as its list knows it. */
 export interface LookedAt {
@@ -64,6 +64,7 @@ export function LookInside({ row, known, today, issue, problem, onSay }: LookIns
   // The question itself says that somebody waits, once it is there.
   const flags = flagsOf(row, today).filter((kind) => kind !== 'waiting_on_you' || asks.length === 0)
   const said = issue ? lookSaid(issue, asks) : problem === undefined ? '' : `A look at ${id}. ${problem}`
+  const waits = waitedSaid(row, today)
   const say = useEffectEvent(onSay)
   useEffect(() => {
     say(id, said)
@@ -79,6 +80,7 @@ export function LookInside({ row, known, today, issue, problem, onSay }: LookIns
         <h2><Title lines={3}>{title}</Title></h2>
         <p className="look-facts">
           <span className="issue-fact"><StatusMark kind={row.status_kind} size={16} silent /><span><Words>{statusOf(row, known)}</Words></span></span>
+          <span className="issue-fact" role="img" aria-label={waits} title={waits}><Icon name="away" size={15} /><span>{waited(row.status_since, today)}</span></span>
           {priority > 0 && <span className="issue-fact"><PriorityMark level={priority} size={15} silent /><span>{priorityName(priority)}</span></span>}
           {labels.map((label) => <span key={label.id} className="issue-fact"><LabelDot color={label.color} /><span><Words>{labelName(label)}</Words></span></span>)}
           {due !== null && <span className="issue-fact"><Icon name="calendar" size={15} /><span>Due <Day on={due} /></span></span>}

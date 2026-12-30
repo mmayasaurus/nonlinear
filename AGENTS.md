@@ -917,8 +917,10 @@ What the window does for a screen, and what the screen does itself:
   "My issues" have it. `Issues` takes `looks={LiveLook}`, and another list takes `useLooking`,
   `LookPanel` and `LookSaid`, as `mine.tsx` does. The focus stays on the row, so every key there is for the issue that
   shows. Never make a `Popup` of it: that takes the focus, and no shortcut counts while one is open.
+  It stays open beside or below the guide, a menu and a question.
 - **A card moves by keyboard** for as long as ⌥ is held, and is put down when that is let go. So a way
-  over three columns is one change, and only the last column asks about a claim.
+  over three columns is one change, and only the last column asks about a claim. Where a card can't
+  go, a message says why (`whyNoMove`, `orderWhy`).
 - Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
 
 **Where the real data comes in.** Each folder of screens has a `screen.tsx`, such as

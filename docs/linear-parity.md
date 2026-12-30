@@ -51,7 +51,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Search, including search inside a view and by issue number | 1b |
 | Search by meaning, not only by words | [Finding things](superpowers/plans/2026-12-27-finding-things.md), part A, planned. In the [trial](notes/finding-trial.md) today's words with EmbeddingGemma 2 found 40 of 50 instead of 15. By words alone the new search found 19 |
 | Command menu and keyboard shortcuts | 1b |
-| A quick look at an issue with the space bar | 9h, Task 7 |
+| A quick look at an issue with the space bar | **done**: 9h, Task 7, in a list, on the board and in "My issues" |
 | Jumping back to what you opened lately | 9h, Task 9 |
 | Acting on many issues at once | 1b |
 | My issues | 1b |
