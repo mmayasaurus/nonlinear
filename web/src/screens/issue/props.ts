@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
 import type { UnsavedOp } from '../../parts/on-its-way.ts'
 import type { Change } from '../../wire/Change.ts'
@@ -212,6 +213,9 @@ export interface IssuePageProps {
   /** Issues to tie it to. `null` while they are looked for. */
   found: readonly FoundIssue[] | null
 
+  /** What planning adds, if the team has it on. */
+  planning?: PlanningOfIssue | undefined
+
   /** One field of the issue, as `Edit` takes it. `then`: see `Writing`. */
   onEdit: (change: Change, then: () => void) => void
   onMeans: (change: MeansChange, then: () => void) => void
@@ -241,6 +245,18 @@ export interface IssuePageProps {
   onCopyMarkdown: () => void
   onCopyBranch: () => void
   onTrash: () => void
+}
+
+/** The places of an issue page for estimates, votes, steps and cycles. */
+export interface PlanningOfIssue {
+  /** Lines of the column: `PlanFacts`. */
+  facts?: ReactNode
+  /** Above everything in the column: a vote that runs. */
+  beside?: ReactNode
+  /** Below the title: how a vote ended, or that the issue is too big. */
+  top?: ReactNode
+  /** The number of the vote that runs. What was written for another one is shown as lost. */
+  vote?: number | null
 }
 
 /** The newest version, and who added it. */

@@ -46,6 +46,8 @@ interface SettingsLineProps {
   /** For a line that can go away: `useNextLine` around the list gives the focus to the next one by
       this. */
   id?: string
+  /** Right behind the name: what the word means, behind a little "i". */
+  beside?: ReactNode
   /** How it is, in a few words. */
   state?: ReactNode
   /** Loud only if something has to be done. */
@@ -61,13 +63,14 @@ interface SettingsLineProps {
 }
 
 /** One line of `Settings`: what it is, how it is, and the one thing to do about it. */
-export function SettingsLine({ mark, name, id, state, tone = 'mut', children, faces, action, isNow = false }: SettingsLineProps) {
+export function SettingsLine({ mark, name, id, beside, state, tone = 'mut', children, faces, action, isNow = false }: SettingsLineProps) {
   return (
     <li className="settings-line" data-key={id} data-now={isNow || undefined}>
       {mark !== undefined && <span className="settings-mark">{mark}</span>}
       <div className="settings-words">
         <h2>
           <Words>{name}</Words>
+          {beside !== undefined && <> <AnyWords inRow>{beside}</AnyWords></>}
         </h2>
         {state !== undefined && (
           <p className="settings-state" data-tone={tone}>

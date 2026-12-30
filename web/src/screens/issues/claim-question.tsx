@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Ago, Lasting } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
@@ -67,6 +67,10 @@ export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, child
     if (news.says !== null) toast({ text: news.says })
   }, [news])
 
+  const latest = useRef(asked)
+  useLayoutEffect(() => {
+    latest.current = asked
+  }, [asked])
   const then = asked?.then
   useEffect(() => then, [then])
 
@@ -85,6 +89,9 @@ export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, child
           count={asked.edits.length}
           on={asked.on}
           onAnswer={(isYes) => {
+            // An old popup can close after its row went and the question was asked anew. Its answer
+            // is about nothing any more.
+            if (latest.current !== asked) return
             setAsked(null)
             if (isYes) (asked.send ?? onEdit)(confirmed(edits, ends))
           }}

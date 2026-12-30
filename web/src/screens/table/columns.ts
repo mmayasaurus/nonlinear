@@ -234,7 +234,11 @@ function ownColumn(field: OwnField): Column {
       }
     case 'some_of':
       return {
-        ...column, compare: by((row) => ids(row).reduce<number | null>((least, id) => Math.min(least ?? Infinity, place.get(id) ?? Infinity), null)),
+        ...column,
+        compare: by((row) => ids(row).reduce<number | null>((least, id) => {
+          const position = place.get(id)
+          return position === undefined ? least : Math.min(least ?? position, position)
+        }, null)),
         change: {
           as: 'some', canAdd: true, choices: () => ownChoices(field), value: (row) => ids(row).map(String),
           edits: (rows, turned) =>

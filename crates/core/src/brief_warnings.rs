@@ -7,6 +7,7 @@ use crate::brief::Entry;
 use crate::brief_parts::About;
 use crate::claims::{NEEDS_CHECK, holder, may_work_in};
 use crate::teams::finishes;
+use crate::waits_for_me;
 use crate::{Actor, CoreError, Overlap};
 
 /// How many blockers, or issues with the same files, are named.
@@ -23,7 +24,7 @@ pub(crate) fn warnings(about: &About, overlaps: &[Overlap]) -> Result<Vec<Entry>
     let has_it = claim
         .as_ref()
         .is_some_and(|claim| reader == Some(claim.crew));
-    if let Some(claim) = claim.filter(|_| !has_it) {
+    if let Some(claim) = claim.as_ref().filter(|_| !has_it) {
         let what = if claim.check { " to check it" } else { "" };
         warnings.push(format!(
             "\"{}\" has it{what}, claimed {} and last heard from {}.",
@@ -41,10 +42,27 @@ pub(crate) fn warnings(about: &About, overlaps: &[Overlap]) -> Result<Vec<Entry>
             view.team
         ));
     }
-    if finishes(&view.status_kind) {
+    let finished = finishes(&view.status_kind);
+    if finished {
         warnings.push(format!("It is finished: {}.", view.status));
     } else if view.owner_accepts {
         warnings.push("Only the owner can accept this work.".into());
+    }
+    if let Some(reader) = reader
+        && claim.is_none()
+        && !finished
+        && view.status_kind != NEEDS_CHECK
+        && let Some(waiting) = waits_for_me::held_back(
+            about.conn,
+            about.issue.id,
+            reader,
+            waits_for_me::limit(about.conn)?,
+        )?
+    {
+        warnings.push(format!(
+            "{} Take no new work, so you can't claim it.",
+            nonlinear_wire::waiting_for_owner(waiting)
+        ));
     }
     if view.waiting {
         warnings.push("It waits for the owner's answer to a question.".into());

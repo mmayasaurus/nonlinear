@@ -3,8 +3,10 @@
 
 use std::time::{Duration, SystemTime};
 
-use super::{is_attached, is_named_from_now, set_time};
-use crate::files::{kept_at, written_at};
+use rusqlite::Connection;
+
+use super::{is_attached, is_named, is_named_from_now, set_time};
+use crate::files::{FILE_TABLES, kept_at, written_at};
 use crate::testing::{Bench, owner_ctx};
 
 #[test]
@@ -20,6 +22,28 @@ fn a_note_stays_until_the_file_is_attached() {
     let id = b.issue("An issue");
     b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
     assert_eq!(notes().unwrap(), 0);
+}
+
+#[test]
+fn a_file_named_in_any_one_table_counts_as_attached() -> rusqlite::Result<()> {
+    let conn = Connection::open_in_memory()?;
+    for source in FILE_TABLES {
+        let (table, _) = source.names();
+        conn.execute(&format!("CREATE TABLE {table}(sha TEXT)"), [])?;
+        conn.execute(&format!("INSERT INTO {table} VALUES (?1)"), [table])?;
+    }
+    let named = |sha: &str| is_named(&conn, sha);
+    assert!(!named("unattached")?);
+    for source in FILE_TABLES {
+        let (table, _) = source.names();
+        assert!(named(table)?, "{table}");
+        // A second list would still pass today, until somebody added a table.
+        assert!(
+            !include_str!("sent.rs").contains(table),
+            "{table} is listed twice"
+        );
+    }
+    Ok(())
 }
 
 /// When the kept file was written, and what its note says about that.

@@ -23,6 +23,7 @@ test('filing, joining labels and the owner’s name have names of their own', ()
   expect(name(filing)).toBe('A new issue')
   expect(name({ owner: { join_labels: { from: 1, into: 2, seen: null } } })).toBe('Joining two labels')
   expect(name({ owner: { call_owner: { name: null } } })).toBe('Your name')
+  expect(name({ owner: { set_waits_for_me: { limit: 6 } } })).toBe('The limit on new work')
 })
 
 test('what a change is about, in words', () => {
@@ -157,4 +158,17 @@ test('the two issues of a tie, the proof line and a change of hooks have names',
   expect(name({ unrelate: tie })).toBe('Removing the link between TST-1 and TST-2')
   expect(name({ prove: { id: 'TST-1', line: 2, text: 'Done', attachment: null } })).toBe('The proof for line 2 of TST-1')
   expect(name({ window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } })).toBe('Adding hooks')
+})
+
+test('an unknown call name inherited from Object.prototype falls back to a plain name', () => {
+  expect(name({ toString: {} } as unknown as Op)).toBe('A change')
+  expect(name({ constructor: { id: 'TST-1' } } as unknown as Op)).toBe('A change to TST-1')
+})
+
+test('nameOfKey ignores names inherited from Object.prototype', () => {
+  expect(nameOfKey('toString')).toBe('toString')
+  expect(nameOfKey('constructor')).toBe('constructor')
+  expect(nameOfKey('valueOf')).toBe('valueOf')
+  expect(nameOfKey('__proto__')).toBe('  proto  ')
+  expect(nameOfKey('done_means')).toBe('list of what done means')
 })
