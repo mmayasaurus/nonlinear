@@ -400,7 +400,9 @@ fn a_finishing_word_that_comes_later_moves_nothing_that_it_couldnt_from_the_star
         look(&b, slice::from_ref(&pull));
         b.clock.advance(2000);
         set_status(&b, &id, chosen);
-        assert_eq!(look(&b, &[now(&fixes(&pull), Open, begins + 2)]), []);
+        // The word comes after that, but it was ready to be looked at before.
+        let comes = later(&b) + 1;
+        assert_eq!(look(&b, &[now(&fixes(&pull), Open, comes)]), []);
         assert_eq!(status(&b, &id), chosen);
     }
 }
