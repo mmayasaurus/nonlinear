@@ -3414,7 +3414,6 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::NameFolders
         | WindowOp::Hooks
         | WindowOp::HookChange { .. }
-        | WindowOp::AtLogin { on: None }
         | WindowOp::Trash
         | WindowOp::BeforeTrash(_)
         | WindowOp::BeforeJoin { .. }
@@ -3442,12 +3441,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ShowFromBefore { .. }
         | WindowOp::BeforeGoingBack { .. }
         | WindowOp::InSettings { .. }
-        | WindowOp::Alike { .. }
-        | WindowOp::ReadList { .. }
-        | WindowOp::TimeSpent { .. }
-        | WindowOp::AsText { .. }
-        | WindowOp::Brain { .. }
-        | WindowOp::HasEvent(_) => false,
+        | WindowOp::AtLogin { on: None }
+        | WindowOp::ReadList { .. } => false,
     }
 }
 
