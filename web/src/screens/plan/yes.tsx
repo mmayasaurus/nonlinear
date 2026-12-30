@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, us
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
-import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker, type PickerChoice } from '../../parts/picker.tsx'
@@ -11,6 +11,7 @@ import { Refused } from '../../parts/refused.tsx'
 import { useStaysShown } from '../../parts/stays-shown.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { inWords } from '../crew/words.ts'
+import { Goes } from '../goes.tsx'
 import { SheetHead, toTheTop } from './frame.tsx'
 import type { Covers, Doer, GoalView, PieceView, PlanShown } from './made-of.ts'
 import { sideBySide, waves } from './waves.ts'
@@ -202,7 +203,7 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
               ))}
             </p>
             {needsUnfold ? (
-              <Folds returnTo={() => stepsBox.current}>
+              <Goes to={stepsBox} className="lead-yes-means">
                 <Button
                   look="text"
                   icon="chevron"
@@ -225,7 +226,7 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
                     ))}
                   </ul>
                 )}
-              </Folds>
+              </Goes>
             ) : goal.done_means.length > 0 && (
               <div className="lead-yes-means">
                 <p><span>Done means: </span><Words>{goal.done_means.map(({ text }) => allInSight(text)).join('; ')}</Words></p>
@@ -267,13 +268,6 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
       </footer>
     </section>
   )
-}
-
-/** Around the lines that can be unfolded. With fewer lines there is nothing to press any more, and
-    `returnTo` has the focus then. */
-function Folds({ returnTo, children }: { returnTo: ReturnTo; children: ReactNode }) {
-  const box = useGoesAway<HTMLDivElement>(returnTo)
-  return <div ref={box} className="lead-yes-means">{children}</div>
 }
 
 function Step({ piece: { number, title, done_means: means, who, checked_by: by = null }, crew, ownerName }: Everybody & { piece: PieceView & { number: number } }) {

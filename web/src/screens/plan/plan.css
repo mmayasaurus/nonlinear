@@ -1451,6 +1451,7 @@
     }
   }
   .lead-yes-means {
+    display: block;
     margin: -6px 0 12px;
     color: var(--mut);
     font-size: 13px;
