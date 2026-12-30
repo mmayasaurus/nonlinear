@@ -419,7 +419,7 @@ impl Lacking {
         }
         // The same goes for a file of a draft.
         let drafts = files_in_drafts(conn, "prefs")?;
-        if self.told.iter().any(|sha| drafts.get(sha) == Some(&true)) {
+        if hashes.iter().any(|sha| drafts.get(sha) == Some(&true)) {
             names.push((FILE_OF_A_DRAFT.into(), false));
         }
         Ok(names)
