@@ -543,6 +543,71 @@ fn an_answer_of_claude_with_several_lines_counts_once() {
     assert_eq!(models[0].name.as_deref(), Some("claude-opus-5-6"));
 }
 
+/// The program removes its files after a month, and then nobody can look this up any more.
+#[test]
+fn what_an_answer_of_claude_says_about_its_price_is_kept() {
+    let w = World::new();
+    let line = |id: &str, used, change: &dyn Fn(&mut Value)| {
+        let mut line = w.answer(RUN, id, used);
+        change(&mut line["message"]["usage"]);
+        line
+    };
+    let parts = |short: i64, long: i64| json!({ "ephemeral_5m_input_tokens": short, "ephemeral_1h_input_tokens": long });
+    write(
+        &w.claude("one.jsonl"),
+        &[
+            line("msg_1", [1, 0, 0, 0], &|_| ()),
+            line("msg_2", [2, 0, 0, 50], &|usage| {
+                usage["speed"] = json!("fast");
+                usage["cache_creation"] = parts(20, 30);
+            }),
+            // Which part of it is kept for how long isn't said, or not in a way that adds up.
+            line("msg_3", [3, 0, 0, 50], &|usage| {
+                usage["cache_creation"] = json!(null);
+            }),
+            line("msg_4", [4, 0, 0, 50], &|usage| {
+                usage["cache_creation"] = parts(20, 31);
+            }),
+            // A long request, and one that ran only in one country.
+            line("msg_5", [5, 0, 100_000, 0], &|usage| {
+                usage["speed"] = json!("standard");
+            }),
+            line("msg_6", [6, 0, 0, 0], &|usage| {
+                usage["speed"] = json!("standard");
+                usage["service_tier"] = json!("priority");
+                usage["inference_geo"] = json!("us");
+            }),
+            // What is no word is nobody's price, and nothing of it is kept.
+            line("msg_8", [8, 0, 0, 0], &|usage| {
+                usage["speed"] = json!({ "is": 2 });
+            }),
+            line("msg_7", [7, 0, 0, 0], &|usage| {
+                usage["speed"] = json!(format!("As {SECRET}"));
+            }),
+        ],
+    );
+    w.look();
+    let rows = "SELECT rate || ' ' || input || ' ' || cache_write || ' ' || cache_write_long
+                FROM token_days ORDER BY rate";
+    let rows = w.b.store.read(|c| {
+        let mut rows = c.prepare(rows)?;
+        let rows = rows.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<Result<Vec<String>, _>>()?)
+    });
+    assert_eq!(
+        rows.unwrap(),
+        [
+            " 1 0 0",
+            "fast 2 50 30",
+            "kept-unsaid 7 100 0",
+            "other 15 0 0",
+            "standard over-100k 5 0 0",
+            "standard tier-priority geo-us 6 0 0",
+        ]
+    );
+    assert_eq!(w.not_understood(0), 0);
+}
+
 #[test]
 fn what_tools_have_written_beside_a_session_isnt_one() {
     let w = World::new();

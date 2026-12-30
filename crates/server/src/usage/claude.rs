@@ -26,7 +26,7 @@
 //! - Some versions write a small number for `input_tokens` before the real one is known.
 
 use jiff::Timestamp;
-use nonlinear_core::{Answer, MOST_IN_ONE, Used, is_a_runs_name};
+use nonlinear_core::{Answer, MOST_IN_ONE, Priced, Used, is_a_runs_name, rate_of};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -146,6 +146,14 @@ struct Usage {
     cache_creation_input_tokens: Option<i64>,
     /// The same as the last one, by how long it is kept.
     cache_creation: Option<CacheCreation>,
+    /// What the price goes by beside that. `prices.rs` in the core says where this is from.
+    /// Words, or nothing. If one is something else one day, the answer still counts.
+    #[serde(default)]
+    speed: Value,
+    #[serde(default)]
+    service_tier: Value,
+    #[serde(default)]
+    inference_geo: Value,
     /// The parts of the answer one by one, and what else was asked for it. Only numbers and
     /// names of models.
     #[serde(default)]
@@ -197,11 +205,13 @@ impl Line {
         let first = self.copied_from.get("sessionId").and_then(Value::as_str);
         let first = first.filter(|run| is_a_runs_name(run));
         let run = first.unwrap_or(&self.run);
-        let answer = |names: &[&str], model: Option<String>, used| Answer {
+        let rate = usage.rate(&used);
+        let answer = |names: &[&str], model: Option<String>, used, rate| Answer {
             id: number(names),
             run: run.to_owned(),
             at: at.as_millisecond(),
             model: super::model(model),
+            rate,
             used,
         };
         let mut said = Said::nothing();
@@ -217,7 +227,7 @@ impl Line {
         for (nr, part) in parts.into_iter().enumerate() {
             let read = serde_json::from_value(part).ok();
             let read = read.and_then(|part: Part| Some((part.usage.used()?, part)));
-            let Some((used, part)) = read else {
+            let Some((used, mut part)) = read else {
                 said.is_odd = true;
                 continue;
             };
@@ -227,9 +237,21 @@ impl Line {
                 "message" if is_empty && used != Used::default() => return Said::nothing(),
                 "message" => continue,
                 // Another model that this one asked.
-                "advisor_message" => part.model,
+                "advisor_message" => part.model.take(),
                 // The same model wrote a summary of what came before.
-                "compaction" => model.clone(),
+                "compaction" => {
+                    // It is one request, and only the whole of it says how fast that was.
+                    let Usage {
+                        speed,
+                        service_tier,
+                        inference_geo,
+                        ..
+                    } = &usage;
+                    part.usage.speed.clone_from(speed);
+                    part.usage.service_tier.clone_from(service_tier);
+                    part.usage.inference_geo.clone_from(inference_geo);
+                    model.clone()
+                }
                 _ => {
                     said.is_odd = true;
                     continue;
@@ -237,11 +259,13 @@ impl Line {
             };
             if used != Used::default() {
                 let names = ["claude", &id, &part.kind, &nr.to_string()];
-                said.answers.push(answer(&names, model, used));
+                let rate = part.usage.rate(&used);
+                said.answers.push(answer(&names, model, used, rate));
             }
         }
         if !is_empty {
-            said.answers.push(answer(&["claude", &id], model, used));
+            said.answers
+                .push(answer(&["claude", &id], model, used, rate));
         }
         said
     }
@@ -250,30 +274,60 @@ impl Line {
 impl Usage {
     /// Nothing if one of the numbers can't be one.
     fn used(&self) -> Option<Used> {
+        let (cache_write, long) = self.kept()?;
         let used = Used {
             input: self.input_tokens,
             output: self.output_tokens,
             cache_read: self.cache_read_input_tokens.unwrap_or(0),
-            cache_write: self.kept()?,
+            cache_write,
+            cache_write_long: long.unwrap_or(0),
         };
         let all = [used.input, used.output, used.cache_read, used.cache_write];
         let counts = all.iter().all(|one| (0..=MOST_IN_ONE).contains(one));
         counts.then_some(used)
     }
 
-    /// What is kept for later. Nothing if it is said only in two parts that can't be numbers.
-    fn kept(&self) -> Option<i64> {
-        let parts = match (self.cache_creation_input_tokens, &self.cache_creation) {
-            (None, Some(parts)) => parts,
-            (all, _) => return Some(all.unwrap_or(0)),
-        };
-        let (short, long) = (
-            parts.ephemeral_5m_input_tokens.unwrap_or(0),
-            parts.ephemeral_1h_input_tokens.unwrap_or(0),
-        );
-        if short < 0 || long < 0 {
-            return None;
+    /// What is kept for later, and how much of it for an hour, if it says so in two parts that
+    /// come to the whole. Nothing if it is said only in two parts that can't be numbers.
+    fn kept(&self) -> Option<(i64, Option<i64>)> {
+        let parts = self.cache_creation.as_ref().map(|parts| {
+            let (short, long) = (
+                parts.ephemeral_5m_input_tokens.unwrap_or(0),
+                parts.ephemeral_1h_input_tokens.unwrap_or(0),
+            );
+            let is_real = short >= 0 && long >= 0;
+            let all = is_real.then(|| short.checked_add(long)).flatten()?;
+            Some((all, long))
+        });
+        match (self.cache_creation_input_tokens, parts) {
+            (None, None) => Some((0, Some(0))),
+            (None, Some(parts)) => parts.map(|(all, long)| (all, Some(long))),
+            (Some(all), parts) => {
+                let long = parts.flatten().filter(|(sum, _)| *sum == all);
+                Some((all, long.map(|(_, long)| long)))
+            }
         }
-        short.checked_add(long)
+    }
+
+    /// What the price goes by. The usual ones have a word too, and those say nothing new.
+    fn rate(&self, used: &Used) -> String {
+        let (speed, tier) = (word(&self.speed), word(&self.service_tier));
+        let geo = word(&self.inference_geo);
+        let said = Priced {
+            speed,
+            tier: tier.filter(|tier| *tier != "standard"),
+            geo: geo.filter(|geo| !["", "global", "not_available"].contains(geo)),
+            says_how_long: self.kept().is_some_and(|(_, long)| long.is_some()),
+        };
+        rate_of(said, used)
+    }
+}
+
+/// What a field says. Something that is no text is no word that anybody knows.
+fn word(field: &Value) -> Option<&str> {
+    match field {
+        Value::Null => None,
+        Value::String(word) => Some(word),
+        _ => Some("?"),
     }
 }

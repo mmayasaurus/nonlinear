@@ -8,7 +8,7 @@
 //! command that named no run began it or took it over. A program whose commands always
 //! name their run does neither where somebody else is at work.
 
-use nonlinear_wire::{HeldIssue, Process, Report, Reported, Start};
+use nonlinear_wire::{HeldIssue, Process, Report, Reported, RunsWith, Start};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
@@ -19,7 +19,7 @@ use crate::crew::{
 };
 use crate::issues::issue_name;
 use crate::store::SYSTEM;
-use crate::{Actor, CoreError, Ctx, Limits, Ms, Sign, SignOn, Spot, Store, Tx};
+use crate::{Actor, CoreError, Ctx, Limits, Ms, Sign, SignOn, Spot, Store, Tx, is_a_models_name};
 
 /// How long after a run has ended a hook of it can still arrive that was sent before.
 /// A hook gives up after 1.5 seconds.
@@ -43,10 +43,25 @@ pub struct Launched {
     pub process: Process,
 }
 
+/// Who said with which model a run works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToldBy {
+    /// The program itself, by one of its hooks.
+    Hook,
+    /// Whoever started it: it stands in the command that `non run` was given.
+    Start,
+}
+
 impl Nameless {
     pub fn is_run_of(&self, crew: i64, run: &str) -> bool {
         self.crew == crew && self.run == run
     }
+}
+
+/// Whether this can be a word for how hard a model thinks, such as `high`.
+fn is_an_effort(word: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
+    !word.is_empty() && word.len() <= 30 && word.bytes().all(plain)
 }
 
 impl Store {
@@ -62,6 +77,45 @@ impl Store {
                 params![process.pid, process.began, run, crew],
             )?;
             Ok(noted > 0)
+        })
+    }
+
+    /// Notes with which model a run works and how hard it thinks, if one of them has changed. Only
+    /// for a run of somebody in the crew. What can't be either is taken for not said.
+    pub fn runs_with(&self, at: &Spot, with: &RunsWith, by: ToldBy) -> Result<(), CoreError> {
+        // The files with the tokens go by the program's own name too.
+        let Some(run) = at.program_run.as_ref().or(at.run.as_ref()) else {
+            return Ok(());
+        };
+        let model = with.model.as_deref().filter(|name| is_a_models_name(name));
+        let effort = with.effort.as_deref().filter(|effort| is_an_effort(effort));
+        let is_new = |conn: &Connection| -> Result<bool, CoreError> {
+            // What was said last of each. A sign can leave one of them out.
+            let sql = "SELECT EXISTS(SELECT 1 FROM session_runs WHERE run = ?1) AND (
+                 ?2 IS NOT NULL AND ?2 IS NOT (SELECT model FROM run_models
+                     WHERE run = ?1 AND model IS NOT NULL ORDER BY id DESC LIMIT 1)
+                 OR ?3 IS NOT NULL AND ?3 IS NOT (SELECT effort FROM run_models
+                     WHERE run = ?1 AND effort IS NOT NULL ORDER BY id DESC LIMIT 1))";
+            let mut statement = conn.prepare_cached(sql)?;
+            Ok(statement.query_row(params![run, model, effort], |r| r.get(0))?)
+        };
+        // Most often it is as before, and then nobody waits for a turn to write.
+        if !self.read(is_new)? {
+            return Ok(());
+        }
+        self.without_history(|tx| {
+            if is_new(tx.conn)? {
+                let by = match by {
+                    ToldBy::Hook => "hook",
+                    ToldBy::Start => "start",
+                };
+                tx.conn.execute(
+                    "INSERT INTO run_models(run, at, model, effort, said_by)
+                     VALUES(?1, ?2, ?3, ?4, ?5)",
+                    params![run, tx.now, model, effort, by],
+                )?;
+            }
+            Ok(())
         })
     }
 

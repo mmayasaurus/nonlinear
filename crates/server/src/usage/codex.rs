@@ -24,7 +24,7 @@
 //! the total. If not, the line is said to be odd.
 
 use jiff::Timestamp;
-use nonlinear_core::{Answer, MOST_IN_ONE, Used, is_a_runs_name};
+use nonlinear_core::{Answer, MOST_IN_ONE, Priced, Used, is_a_runs_name, rate_of};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -488,17 +488,21 @@ fn said(names: &[&str], run: String, at: Timestamp, model: Option<String>, used:
         return Said::odd();
     }
     let [read, kept, keeps, written] = used;
+    let used = Used {
+        input: read - kept - keeps,
+        output: written,
+        cache_read: kept,
+        cache_write: keeps,
+        cache_write_long: 0,
+    };
     Said::answer(Answer {
         id: number(names),
         run,
         at: at.as_millisecond(),
         model,
-        used: Used {
-            input: read - kept - keeps,
-            output: written,
-            cache_read: kept,
-            cache_write: keeps,
-        },
+        // These files say nothing of a price, but how long a request was.
+        rate: rate_of(Priced::default(), &used),
+        used,
     })
 }
 

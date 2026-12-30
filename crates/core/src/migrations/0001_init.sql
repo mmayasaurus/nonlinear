@@ -398,6 +398,13 @@ CREATE TRIGGER runs_of_known AFTER UPDATE OF external_id, program_run ON session
   INSERT OR IGNORE INTO session_runs(run, session_id) SELECT NEW.external_id, NEW.id WHERE NEW.external_id IS NOT NULL;
   INSERT OR IGNORE INTO session_runs(run, session_id) SELECT NEW.program_run, NEW.id WHERE NEW.program_run IS NOT NULL;
 END;
+-- With which model a run worked and how hard it thought, for whoever counts later which did what. A row only when one of
+-- them has changed. run: the program's own name for it, or the one that non run gave it. said_by: hook, if the program
+-- said it while it ran, or start, if somebody asked for it in the command that non run started. That can be a short name
+-- such as opus. What wasn't said is empty.
+CREATE TABLE run_models(id INTEGER PRIMARY KEY, run TEXT NOT NULL, at INTEGER NOT NULL, model TEXT, effort TEXT,
+  said_by TEXT NOT NULL, CHECK(model IS NOT NULL OR effort IS NOT NULL)) STRICT;
+CREATE INDEX models_of_run ON run_models(run, id);
 -- The folders in which an AI program keeps its session files. account: as in limit_readings. key: a hash of the path.
 CREATE TABLE token_folders(id INTEGER PRIMARY KEY, program TEXT NOT NULL, account TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
   read_at INTEGER,                                            -- when all of it was read the last time. None: not once yet
@@ -417,12 +424,15 @@ CREATE TABLE token_files(folder_id INTEGER NOT NULL REFERENCES token_folders, fi
 CREATE TABLE token_odd(id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES token_folders) STRICT;
 -- What a run read and wrote on a day, by the owner's calendar. account: as in limit_readings, also once it was removed.
 -- folder_id: where it was read. model: empty if it isn't known. crew_id and issue_id: who it was and what they had claimed
--- then, or 0.
+-- then, or 0. cache_write_long: how much of cache_write is kept for an hour and not for five minutes. rate: what else the
+-- price goes by, as far as the file says it, such as "fast". prices.rs has the words and reads them. Whatever has another
+-- price has a row of its own, because a sum can't be taken apart again, and the program removes its files after a month.
 CREATE TABLE token_days(id INTEGER PRIMARY KEY, program TEXT NOT NULL, run TEXT NOT NULL, day TEXT NOT NULL,
   account TEXT NOT NULL, folder_id INTEGER NOT NULL REFERENCES token_folders, model TEXT NOT NULL,
-  crew_id INTEGER NOT NULL, issue_id INTEGER NOT NULL,
+  crew_id INTEGER NOT NULL, issue_id INTEGER NOT NULL, rate TEXT NOT NULL,
   input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL,
-  UNIQUE(program, run, day, account, folder_id, model, crew_id, issue_id)) STRICT;
+  cache_write_long INTEGER NOT NULL,
+  UNIQUE(program, run, day, account, folder_id, model, crew_id, issue_id, rate)) STRICT;
 CREATE INDEX token_days_by_day ON token_days(day);
 -- Days with an answer that came so late that nobody can tell whether it was counted before. So their sums aren't known.
 CREATE TABLE token_gaps(day TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
@@ -430,5 +440,5 @@ CREATE TABLE token_gaps(day TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
 -- gave the answer.
 CREATE TABLE token_answers(id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES token_folders, at INTEGER NOT NULL,
   counted_in INTEGER NOT NULL REFERENCES token_days, input INTEGER NOT NULL, output INTEGER NOT NULL,
-  cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL) STRICT;
+  cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL, cache_write_long INTEGER NOT NULL) STRICT;
 CREATE INDEX answers_by_folder_and_time ON token_answers(folder_id, at);  -- old names go one folder at a time

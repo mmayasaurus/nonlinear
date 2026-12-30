@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
     ACCOUNTS_FOLDER, AiProgram, FolderId, NO_PROFILES, NameCounts, Op, PAID, Place, RunsOn,
-    SettingsOf, before_the_folder, is_readable_line, paid, quoted, take_out_paid,
+    RunsWith, SettingsOf, before_the_folder, is_readable_line, paid, quoted, take_out_paid,
 };
 use uuid::Uuid;
 
@@ -234,6 +234,7 @@ impl Run<'_> {
         let (follow, runs_on) = loop {
             let mut client = Client::hurried(home.clone(), most);
             let mut follow = Follow::new(&place);
+            follow.with = asked_for(&place.program, words);
             // Whether the name that a file gives counts comes before everything that needs it: the
             // key, the environment of the program, and what its companion says.
             if let Some(file) = &file {
@@ -578,6 +579,7 @@ fn sign_on(
             wrapped: true,
             take_over: false,
         };
+        client.with.clone_from(&follow.with);
         let (back, answer) = ask(client, place.clone(), on, wait)?;
         if let Some(key) = back.signed_key() {
             follow.key = Some(key);
@@ -737,6 +739,39 @@ fn label(program: &str) -> String {
     };
     let name = name.filter(|name| fits(name));
     name.map_or_else(|| "a program".into(), |name| name.into_owned())
+}
+
+/// The model and the effort that the command asks for, which can be a short name such as `opus`.
+/// The options are from the pages of the three programs, read on 2026-12-30:
+/// code.claude.com/docs/en/cli-reference, learn.chatgpt.com/docs/developer-commands with
+/// `model_reasoning_effort` in its config reference, and antigravity.google/docs/cli/reference.
+fn asked_for(program: &str, words: &[String]) -> Option<RunsWith> {
+    let program = AiProgram::from_command(program)?;
+    let (mut model, mut effort) = (None, None);
+    // Behind it is what the agent gets to read.
+    let mut words = words.iter().take_while(|word| *word != "--");
+    while let Some(word) = words.next() {
+        let (name, value) = match word.split_once('=') {
+            Some((name, value)) if name.starts_with("--") => (name, Some(value)),
+            _ => (word.as_str(), None),
+        };
+        let mut value = || value.or_else(|| words.next().map(String::as_str));
+        match (program, name) {
+            (_, "--model") | (AiProgram::Codex, "-m") => model = value(),
+            (AiProgram::Claude | AiProgram::Antigravity, "--effort") => effort = value(),
+            (AiProgram::Codex, "-c" | "--config") => {
+                let (key, value) = value().and_then(|one| one.split_once('=')).unzip();
+                let value = value.map(|value| value.trim().trim_matches('"'));
+                match key.map(str::trim) {
+                    Some("model") => model = value,
+                    Some("model_reasoning_effort") => effort = value,
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    RunsWith::said(model, effort)
 }
 
 #[cfg(test)]

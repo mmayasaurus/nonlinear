@@ -26,7 +26,7 @@ use std::thread;
 use std::time::Duration;
 
 use nix::unistd::{close, setsid};
-use nonlinear_wire::{FolderId, NameCounts, Op, Place, Process, Report, SettingsOf};
+use nonlinear_wire::{FolderId, NameCounts, Op, Place, Process, Report, RunsWith, SettingsOf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -75,6 +75,8 @@ pub(crate) struct Follow {
     /// a backup before that, and what the owner has said is that of the backup then.
     #[serde(default)]
     pub(crate) waits_for: Option<InFile>,
+    /// With which model the program was started, if that was said.
+    pub(crate) with: Option<RunsWith>,
     /// How often it says that the program runs, in milliseconds.
     every: u64,
 }
@@ -88,6 +90,7 @@ impl Follow {
             place: place.clone(),
             signed_on: false,
             waits_for: None,
+            with: None,
             every: u64::try_from(EVERY.as_millis()).unwrap_or(60_000),
         }
     }
@@ -150,6 +153,7 @@ impl Follow {
         if matches!(op, Op::SignOn { .. }) {
             // The launcher may have learned the account before sign-on timed out.
             place.settings.get_or_insert(SettingsOf::Usual);
+            client.with.clone_from(&self.with);
         } else {
             // A report from a revoked key names just the run.
             place.settings = None;

@@ -64,6 +64,7 @@ fn answer(id: i64, run: &str, at: Ms) -> Answer {
         run: run.into(),
         at,
         model: Some("model-a".into()),
+        rate: String::new(),
         used: used(10, 1),
     }
 }
@@ -1089,6 +1090,7 @@ fn every_kind_of_token_stands_where_it_belongs() {
         output: 20,
         cache_read: 300,
         cache_write: 4000,
+        cache_write_long: 0,
     };
     let mut other = answer(2, "run", b.clock.now());
     (other.model, other.used) = (None, used(5, 5));
@@ -1109,6 +1111,87 @@ fn every_kind_of_token_stands_where_it_belongs() {
     assert_eq!(all.days.last().unwrap().tokens, Some(4031));
     assert_eq!(all.programs[1].program, AiProgram::Codex);
     assert_eq!(all.programs[1].counts, Counts::default());
+}
+
+/// Nobody can add these up again later: the program removes its files after a month. So what
+/// has another price stays apart from the start.
+#[test]
+fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
+    let b = counting();
+    let now = b.clock.now();
+    let one = |id, model: &str, rate: &str, used| Answer {
+        model: Some(model.into()),
+        rate: rate.into(),
+        used,
+        ..answer(id, "run", now)
+    };
+    let million = 1_000_000;
+    let kept = |long| Used {
+        cache_write: million,
+        cache_write_long: long,
+        ..Used::default()
+    };
+    let cost = |answers: &[Answer]| {
+        let b = counting();
+        save(&b, "f", answers);
+        let cost = tokens(&b).would_have_cost;
+        cost.map(|cost| (cost.micros, cost.without))
+    };
+    let opus = "claude-opus-5-5";
+    let dollars = |cents: i64| Some((cents * 10_000, vec![]));
+    // Anthropic's page, 2026-12-30: 5 dollars for five minutes and 8 for an hour.
+    assert_eq!(cost(&[one(1, opus, "standard", kept(0))]), dollars(500));
+    assert_eq!(
+        cost(&[one(1, opus, "standard", kept(million))]),
+        dollars(800)
+    );
+    assert_eq!(cost(&[one(1, opus, "fast", kept(million))]), dollars(1600));
+    let haiku = |rate| {
+        cost(&[one(
+            1,
+            "claude-haiku-5-5-20261001",
+            rate,
+            used(million, million),
+        )])
+    };
+    assert_eq!(haiku("standard"), dollars(60));
+    assert_eq!(haiku("standard over-100k"), dollars(300));
+    // Only in the USA it costs a tenth more.
+    let again = Used {
+        cache_read: million,
+        ..Used::default()
+    };
+    assert_eq!(cost(&[one(1, opus, "standard geo-us", again)]), dollars(22));
+
+    // What can't be told is no number: not how fast it was, not for how long something is kept,
+    // and no model that isn't in the list.
+    let known = one(1, opus, "standard", used(million, 0));
+    let some = |model: &str| Some((4_000_000, vec![Some(model.to_owned())]));
+    for (model, rate) in [
+        (opus, ""),
+        (opus, "standard kept-unsaid"),
+        (opus, "standard tier-other"),
+        ("gpt-5.5", ""),
+    ] {
+        let odd = one(2, model, rate, used(7, 7));
+        assert_eq!(cost(&[known.clone(), odd.clone()]), some(model), "{rate}");
+        assert_eq!(cost(&[odd]), None);
+    }
+
+    // The first line of an answer can say less than the last. Then all of it goes along.
+    let first = one(5, opus, "", used(10, 1));
+    save(&b, "f", std::slice::from_ref(&first));
+    let whole = one(5, opus, "fast", used(10, 500));
+    save(&b, "f", &[whole.clone(), first, whole]);
+    let rows = "SELECT group_concat(rate || ':' || input || ':' || output, ' ')
+                FROM (SELECT * FROM token_days ORDER BY rate)";
+    let rows = b
+        .store
+        .read(|c| Ok(c.query_row(rows, [], |r| r.get::<_, String>(0))?));
+    assert_eq!(rows.unwrap(), ":0:0 fast:10:500");
+    assert_eq!(tokens(&b).models[0].counts, counts(10, 500, 0, 1));
+    // 10 at 8 dollars a million, and 500 at 40.
+    assert_eq!(tokens(&b).would_have_cost.unwrap().micros, 20_080);
 }
 
 #[test]
@@ -1166,6 +1249,8 @@ fn what_is_no_count_is_refused_as_a_whole_and_not_repeated() {
         with(|one| one.model = Some("/Users/somebody/model".into())),
         with(|one| one.used.input = -1),
         with(|one| one.used.cache_read = 1_000_000_001),
+        with(|one| one.used.cache_write_long = 1),
+        with(|one| one.rate = "Please look at this".into()),
     ] {
         let answers = [good.clone(), odd.clone()];
         let mark = Mark::default();

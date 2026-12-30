@@ -10,7 +10,7 @@ import { Segments } from '../../parts/segments.tsx'
 import type { Agent, Counts, NotCounting, Span, Tokens as Counted } from '../usage-and-files.ts'
 import { Goes } from '../goes.tsx'
 import { Refused } from '../said/refused.tsx'
-import { listed } from '../../parts/listed.ts'
+import { few, listed } from '../../parts/listed.ts'
 import { DayChart } from './day-chart.tsx'
 import { dayNames } from './days.ts'
 import { Explained } from './explained.tsx'
@@ -95,7 +95,7 @@ export function Tokens({ tokens, span, onSpan, by, onBy, asTable, onAsTable, onC
           </div>
           <p className="usage-foot">
             The days leave out what was read again.
-            {counted.would_have_cost !== null && <> At the prices for paid keys this would have been {dollars(counted.would_have_cost)}. {paid(counted.paid_in_span)}</>}
+            {counted.would_have_cost !== null && <> At the prices for paid keys this would have been {dollars(counted.would_have_cost.dollars)}. {unpriced(counted.would_have_cost.without)}{paid(counted.paid_in_span)}</>}
           </p>
         </>
       )}
@@ -119,6 +119,11 @@ function inAll({ days, counted_programs, span, no_agent }: Counted): string {
 function dollars(much: number): string {
   if (much > 0 && much < 1) return 'less than $1'
   return `$${Math.round(much).toLocaleString('en-US')}`
+}
+
+/** What isn't in that sum. It can be only a part of what a model read and wrote. */
+function unpriced(models: readonly string[]): string {
+  return models.length === 0 ? '' : `Something of ${few(models)} isn’t in that, because its price isn’t known. `
 }
 
 /** Who was paid for at any time in the span. Who is paid for now says nothing about last week.

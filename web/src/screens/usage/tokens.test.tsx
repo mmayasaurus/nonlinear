@@ -26,7 +26,7 @@ const some: Counted = {
   other_issues: null,
   no_issue: null,
   counted_programs: ['Claude', 'Codex'],
-  would_have_cost: 198,
+  would_have_cost: { dollars: 198, without: [] },
   paid_in_span: [],
   is_reading: false,
   files: null,
@@ -77,6 +77,7 @@ test('what it would have cost: who was paid for at any time in the span, not who
   expect(unknown).toContain('this would have been $198.')
   expect(unknown).not.toContain('pay')
   expect(says({ ...some, would_have_cost: null })).not.toContain('$')
+  expect(says({ ...some, would_have_cost: { dollars: 198, without: ['model-b', 'model-c'] } })).toContain('$198. Something of model-b and model-c isn’t in that, because its price isn’t known. You didn’t pay')
 })
 
 test('read stands under Read and written under Written, and what is still coming is said', () => {

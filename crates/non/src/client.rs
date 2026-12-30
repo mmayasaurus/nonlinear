@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
     CHALLENGE_HEADER, Call, ErrorBody, FolderId, NoServer, Notice, Op, PLACE_HEADER, Place, Reply,
-    ServerFile, name_key, quoted,
+    RunsWith, ServerFile, name_key, quoted,
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -159,6 +159,8 @@ pub(crate) struct Client {
     pub(crate) run_key: Option<String>,
     /// Never repeat a request in the database that replaced this one.
     pub(crate) folder: Option<FolderId>,
+    /// With which model the run works that the next call speaks of, if it is said.
+    pub(crate) with: Option<RunsWith>,
     open: Option<Open>,
 }
 
@@ -225,6 +227,7 @@ impl Client {
             inherited: false,
             run_key: None,
             folder: None,
+            with: None,
             open: None,
         }
     }
@@ -344,7 +347,8 @@ impl Client {
         let starting = matches!(op, Op::RunsOn | Op::SignOn { wrapped: true, .. });
         let mut can_retry = starting;
         let mut lost = false;
-        let call = written(place, op, is_read && !self.may_discard)?;
+        let with = self.with.take();
+        let call = written(place, op, is_read && !self.may_discard, with)?;
         loop {
             let mut rejected = false;
             let mut result = self.again(wait, |agent, open, patience| {
@@ -458,7 +462,7 @@ impl Client {
         let op = Op::Told {
             notice: notice.clone(),
         };
-        let (Some(open), Ok(call)) = (&self.open, written(place, op, false)) else {
+        let (Some(open), Ok(call)) = (&self.open, written(place, op, false, None)) else {
             return;
         };
         let _ = self
@@ -761,11 +765,17 @@ fn shortened(patience: Duration, until: Option<Instant>) -> Duration {
 }
 
 /// A new request as it goes out, however often that is.
-fn written(place: &Place, op: Op, is_read: bool) -> Result<Vec<u8>, ClientError> {
+fn written(
+    place: &Place,
+    op: Op,
+    is_read: bool,
+    with: Option<RunsWith>,
+) -> Result<Vec<u8>, ClientError> {
     let call = Call {
         request_id: Uuid::new_v4(),
         place: place.clone(),
         is_read,
+        with,
         op,
     };
     serde_json::to_vec(&call).map_err(|error| {

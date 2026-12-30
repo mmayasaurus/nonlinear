@@ -1211,6 +1211,60 @@ fn a_hook_says_which_settings_its_program_was_given() {
     assert_eq!(says(codex("run-1"), &[scrub]), Some(json!("usual")));
 }
 
+/// Which model did the work and how hard it thought is said by the program's own hooks, and
+/// nowhere else once its files are gone. A row comes only when one of them changes.
+#[test]
+fn a_hook_says_with_which_model_its_program_works() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let noted = |session: Session| -> Vec<(Option<String>, Option<String>, String)> {
+        // The tests share a server, and each team has names of its own.
+        let sql = "SELECT model, effort, said_by FROM run_models
+                   JOIN session_runs USING(run) JOIN sessions ON sessions.id = session_id
+                   JOIN crew ON crew.id = crew_id
+                   WHERE run GLOB ?1 || '@*' AND crew.name = ?2 ORDER BY run_models.id";
+        let read = team.server.store.read(|c| {
+            let mut rows = c.prepare(sql)?;
+            let of = [session.name, &team.real("agent-a")];
+            let rows = rows.query_map(of, |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        });
+        read.unwrap()
+    };
+    let row = |model: &str, effort: Option<&str>| {
+        let effort = effort.map(str::to_owned);
+        (Some(model.to_owned()), effort, "hook".to_owned())
+    };
+    // Its start says neither. Codex never says how hard it thinks.
+    for (session, effort) in [(claude("run-1"), Some("high")), (codex("run-2"), None)] {
+        starts(&a, session);
+        assert_eq!(noted(session), []);
+        uses_a_tool(&a, session);
+        uses_a_tool(&a, session);
+        assert_eq!(noted(session), [row("a-model", effort)]);
+        hook(&a, session, &session.ends(&a.folder, "other"));
+    }
+    // The owner chooses another one in the middle, and a helper of the agent has its own.
+    let session = claude("run-3");
+    starts(&a, session);
+    uses_a_tool(&a, session);
+    let mut event = session.stops(&a.folder, false);
+    event["agent_id"] = json!("helper-1");
+    event["model"] = json!("a-small-model");
+    hook(&a, session, &event);
+    event["agent_id"] = json!(null);
+    event["model"] = json!("another-model");
+    event["effort"] = json!(null);
+    hook(&a, session, &event);
+    // What can be no name of a model isn't one, and no word of it is kept.
+    event["model"] = json!("What the owner has said");
+    hook(&a, session, &event);
+    assert_eq!(
+        noted(session),
+        [row("a-model", Some("high")), row("another-model", None)]
+    );
+}
+
 #[test]
 fn rubbish_input_is_harmless() {
     let team = Team::new();

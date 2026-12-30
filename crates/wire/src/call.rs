@@ -45,7 +45,34 @@ pub struct Call<O = Op> {
     // Whether the agent will see the notice that comes with the answer.
     #[serde(default)]
     pub is_read: bool,
+    /// Only beside what is said about a run: `Op::Run` of a hook, and `Op::SignOn` of `non run`.
+    /// Nobody gets to see it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with: Option<RunsWith>,
     pub op: O,
+}
+
+/// With which model a run works, and how hard it thinks. Each is what a program says by itself,
+/// and empty if it doesn't.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct RunsWith {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+impl RunsWith {
+    /// Nothing if neither is said.
+    pub fn said(model: Option<&str>, effort: Option<&str>) -> Option<RunsWith> {
+        let with = RunsWith {
+            model: model.map(str::to_owned),
+            effort: effort.map(str::to_owned),
+        };
+        (with != RunsWith::default()).then_some(with)
+    }
 }
 
 /// Where a call comes from.

@@ -1962,7 +1962,9 @@ fn every_column_with_a_text_is_thought_of() {
             "account name models left_kind left_note holds",
         ),
         ("session_runs", "began run session_id"),
-        ("token_days", "account day model program run"),
+        // The name of a model, and a word for how hard it thought.
+        ("run_models", "effort model run said_by"),
+        ("token_days", "account day model program rate run"),
         ("token_files", "file skipped state"),
         ("token_folders", "account key program sure_from"),
         ("token_gaps", "day"),
