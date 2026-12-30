@@ -19,7 +19,8 @@ use crate::{
     Handoff, IssueView, Link, ListFilter, Ms, Store, VersionView,
 };
 
-/// As in may_work_in, for the other issues shown on an issue's page.
+/// As in may_work_in, for the issues that name another one. Real ties are shown to everybody:
+/// an agent that isn't told what blocks its issue would begin too early.
 pub(crate) const VISIBLE_TEAMS: &str = "(NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?2)
     OR EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?2 AND team_id = i.team_id))";
 
@@ -274,17 +275,7 @@ pub(crate) fn issue_view_for(
     view.handoffs = handoffs(conn, issue)?;
     view.owners = owners(conn, issue)?;
     view.blocked_by = blockers(conn, issue)?;
-    view.links = links(conn, issue, crew)?;
-    if crew.is_some() {
-        // The same numbers are shown again in the header and the brief's warnings.
-        view.blocked_by
-            .retain(|id| view.links.iter().any(|link| link.issue == *id));
-        view.parent = view
-            .links
-            .iter()
-            .find(|link| link.kind == "parent")
-            .map(|link| link.issue.clone());
-    }
+    view.links = links(conn, issue)?;
     (view.named_in, view.named_in_total, view.related_by_name) =
         crate::named_in::read(conn, issue, crew, names)?;
     view.pulls = pulls_on(conn, issue)?;
@@ -512,8 +503,8 @@ pub(crate) fn blockers(conn: &Connection, issue: i64) -> Result<Vec<String>, Cor
 /// Every issue tied to this one that isn't in the trash: its parent and
 /// children, what blocks it and what it blocks, the related ones and the
 /// duplicates.
-fn links(conn: &Connection, issue: i64, crew: Option<i64>) -> Result<Vec<Link>, CoreError> {
-    let mut statement = conn.prepare(&format!(
+fn links(conn: &Connection, issue: i64) -> Result<Vec<Link>, CoreError> {
+    let mut statement = conn.prepare(
         "WITH ties(place, kind, other) AS (
              SELECT 0, 'parent', parent_id FROM issues WHERE id = ?1
              UNION ALL SELECT 1, 'child', id FROM issues WHERE parent_id = ?1
@@ -536,11 +527,10 @@ fn links(conn: &Connection, issue: i64, crew: Option<i64>) -> Result<Vec<Link>, 
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL
-           AND {VISIBLE_TEAMS}
          ORDER BY ties.place, t.prefix, i.number",
-    ))?;
+    )?;
     let links = statement
-        .query_map(params![issue, crew], |r| {
+        .query_map([issue], |r| {
             Ok(Link {
                 kind: r.get(0)?,
                 issue: r.get(1)?,

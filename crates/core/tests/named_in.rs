@@ -130,20 +130,15 @@ fn an_agent_sees_only_issues_of_its_teams() {
     on(&b);
     let shown = || b.store.view_issue_for(&a.ctx(), "TST-1").unwrap();
     assert_eq!(shown().named_in_total, 0);
-    for explicit in [false, true] {
-        if explicit {
-            b.store
-                .relate(&owner_ctx(), "TST-1", "related", "OTH-1")
-                .unwrap();
-        }
-        assert!(!json!(shown()).to_string().contains("OTH-1"));
-        assert!(
-            !b.store
-                .brief(&a.ctx(), "TST-1", None)
-                .unwrap()
-                .contains("OTH-1")
-        );
-    }
+    let brief = || b.store.brief(&a.ctx(), "TST-1", None).unwrap();
+    assert!(!json!(shown()).to_string().contains("OTH-1"));
+    assert!(!brief().contains("OTH-1"));
+    // What was tied on purpose is shown to everybody. Else nobody would know that it is blocked.
+    b.store
+        .relate(&owner_ctx(), "OTH-1", "blocks", "TST-1")
+        .unwrap();
+    assert_eq!(shown().blocked_by, ["OTH-1"]);
+    assert!(brief().contains("OTH-1"));
 }
 
 #[test]
