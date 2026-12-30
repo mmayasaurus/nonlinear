@@ -240,7 +240,7 @@ const kinds = {
   name_in_folder: 'looks',
   runs_on: 'looks',
   sign_on: 'changes',
-  runs_as: 'changes',
+  runs_as: 'once',
   sign_off: 'changes',
   next: 'looks',
   list: 'looks',
