@@ -55,6 +55,7 @@ impl Way {
 /// The calls whose changes can be taken back, and for all others why they can't.
 const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_label", Ok(())),
+    ("add_team_like", Ok(())),
     ("call_owner", Ok(())),
     ("join_labels", Ok(())),
     // Only by the owner who has just filed it, see `why_not_in_history`.
@@ -283,7 +284,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "owner.name" => Way::Called,
         "label.join" | "label.unjoin" => Way::Joined,
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
-        // happened to it. Nothing else is new in a way that the trash can take.
+        // happened to it.
         "issue.create" => Way::Trash,
         "attachment.trash" | "brain.trash" | "chat.trash" | "comment.trash" | "crew.retire"
         | "issue.trash" | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
@@ -374,7 +375,14 @@ impl Verdict {
             let call = CALLS.iter().find(|(name, _)| op.as_deref() == Some(*name));
             of_the_crew |= kind.starts_with("crew.");
             let along = row.get::<_, bool>(5)?;
-            let way = if along { Way::None } else { way(&kind) };
+            let way = if along {
+                Way::None
+            } else if kind == "team.add" && op.as_deref() == Some("add_team_like") {
+                // A plain add, including one from an older program, stays as it was.
+                Way::Trash
+            } else {
+                way(&kind)
+            };
             refused = refused.or(if row.get(4)? {
                 Some(REMOVED)
             } else {

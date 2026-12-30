@@ -114,6 +114,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Done { .. } => ("done", Works),
         Op::Learn { .. } => ("learn", Works),
         Op::Owner(OwnerOp::AddTeam { .. }) => ("add team", Owner),
+        Op::Owner(OwnerOp::AddTeamLike { .. }) => ("add team like", Owner),
         Op::Owner(OwnerOp::AddProject(_)) => ("add project", Owner),
         Op::Owner(OwnerOp::AddStatus { .. }) => ("add status", Owner),
         Op::Owner(OwnerOp::AddLabelToTeam(_)) => ("add label to team", Owner),
@@ -996,6 +997,9 @@ impl Asked<'_> {
         let keys = &self.app.keys;
         match op {
             OwnerOp::AddTeam { prefix, name } => value(store.add_team(ctx, &prefix, &name)),
+            OwnerOp::AddTeamLike { prefix, name, like } => {
+                value(store.add_team_like(ctx, &prefix, &name, &like))
+            }
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),
             OwnerOp::AddStatus { team, name, kind } => {
                 value(store.add_status(ctx, &team, &name, &kind))
