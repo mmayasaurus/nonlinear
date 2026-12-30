@@ -62,8 +62,8 @@ interface Sent extends Note<Texts> {
   likely?: readonly { id: string; title?: string }[]
 }
 
-/** What somebody hears when an issue is filed and New issue isn't there to show it. */
-type Tells = Pick<Undoing, 'changed' | 'sent'>
+/** What the window hears when an issue is filed. */
+type Tells = Pick<Undoing, 'changed' | 'noted' | 'sent'>
 
 const without = <T>(all: Readonly<Record<string, T>>, id: string) => Object.fromEntries(Object.entries(all).filter(([one]) => one !== id))
 
@@ -95,7 +95,7 @@ export class NewIssues {
   #data: number
   /** What closes New issue, while it is on the screen. */
   #screen: (() => void) | undefined
-  #undoing: Tells = { changed: (text, _events, _issues, note) => { this.#tell(text, note) }, sent: () => undefined }
+  #undoing: Tells = { changed: (text, _events, _issues, note) => { this.#tell(text, note) }, noted: () => undefined, sent: () => undefined }
 
   constructor(store: Store, notes = notesOfThisWindow<Texts>(), say = toast) {
     this.#store = store
@@ -213,19 +213,23 @@ export class NewIssues {
 
   /** "New issue" was asked for, or a sub-issue of `parent`. What is on its way isn't what somebody
       goes on writing, and neither is a draft that belongs somewhere else. A sub-issue in which
-      somebody has written or picked something stays: they go on with it. `place` is the parent's
-      team and project when the caller already has the issue, for one finished long ago or in the
-      trash. */
+      somebody has written or picked something stays: they go on with it. `place` comes from the
+      page of a project or from a parent that may no longer be among the current issues. */
   readonly opens = (parent: string | null = null, place?: ParentPlace) => {
     const { open } = this.#now
     const draft = this.draft(open)
     const { parent: its } = draft
+    const isSent = this.#sent.some(({ id }) => id === open)
     if (parent !== null) {
       const known = this.#knownOf(parent, place)
       if (known) this.#parents.set(parent, known)
       const isOutdated = its === parent && known !== undefined && this.#isAsBegun(its) && (draft.team !== known.team || draft.project !== known.project)
-      if (its !== parent || this.#sent.some(({ id }) => id === open) || isOutdated) this.begin('', this.#partOf(parent, known))
-    } else if (this.#sent.some(({ id }) => id === open) || (its !== null && this.#isAsBegun(its))) this.begin()
+      if (its !== parent || isSent || isOutdated) this.begin('', this.#partOf(parent, known))
+    } else if (place) {
+      if (its !== null || draft.team !== place.team || draft.project !== place.project || isSent) {
+        this.begin('', { ...place, priority: 0, parent: null })
+      }
+    } else if (isSent || (its !== null && this.#isAsBegun(its))) this.begin()
   }
 
   /** Where `parent` belongs, if known from the store or from an earlier `opens` call. */
@@ -562,8 +566,10 @@ export class NewIssues {
       close?.()
     }
     if (!filed) return
-    if (sent.another && this.#screen) this.#set({ filed: { id: filed.id, hasOwner: owners.length > 0 } })
-    else {
+    if (sent.another && this.#screen) {
+      this.#undoing.noted(filed.events, [filed.id])
+      this.#set({ filed: { id: filed.id, hasOwner: owners.length > 0 } })
+    } else {
       const [text, note] = [`${filed.id} is filed.`, isAsSent ? undefined : 'What you wrote since then is still a draft.']
       if (filed.events.length > 0) this.#undoing.changed(text, filed.events, [filed.id], note)
       else this.#tell(text, note)
