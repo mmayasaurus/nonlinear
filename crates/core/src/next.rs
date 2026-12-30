@@ -1,12 +1,12 @@
 //! What an agent should pick up next. It only offers what `claim` would take.
 
-use nonlinear_wire::name_key;
+use nonlinear_wire::{HeldForOwner, Next, name_key};
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::claims::{NEEDS_CHECK, awake_until, holder, may_work_in, own_session, quiet_before};
 use crate::issues::{Found, area_key};
 use crate::overlaps::overlaps;
-use crate::proof::may_take_check;
+use crate::proof::{begun, may_take_check};
 use crate::views::{BY_URGENCY, blockers, issue_view};
 use crate::{Actor, CoreError, Ctx, Ms, NextItem, NextKind, Store};
 
@@ -28,6 +28,16 @@ impl Store {
         area: Option<&str>,
         limit: usize,
     ) -> Result<Vec<NextItem>, CoreError> {
+        Ok(self.next_with_hold(ctx, area, limit)?.items)
+    }
+
+    /// The same offers with the reason why there may be no new work.
+    pub fn next_with_hold(
+        &self,
+        ctx: &Ctx,
+        area: Option<&str>,
+        limit: usize,
+    ) -> Result<Next, CoreError> {
         let Actor::Crew(crew) = ctx.actor else {
             return Err(CoreError::Invalid(
                 "Only an agent is offered what to do next. To see the open issues, list them."
@@ -37,13 +47,14 @@ impl Store {
         let area = area_key(area)?;
         self.read(|conn| {
             // As a claim asks it, so that the two can't disagree.
-            if own_session(conn, ctx)?.is_none() {
+            let Some((session, waits_for_me)) = own_session(conn, ctx, true)? else {
                 return Err(CoreError::Invalid(
                     "You're only offered work while you're on shift. Sign on first, then try \
                      again."
                         .into(),
                 ));
-            }
+            };
+            let waiting = crate::waits_for_me::held(conn, waits_for_me)?;
             // Time the computer slept doesn't count, as for a claim.
             let now = awake_until(conn, self.now(), self.limits())?;
             let mut offered = Vec::new();
@@ -52,6 +63,12 @@ impl Store {
                     continue;
                 }
                 if let Some(rank) = rank(conn, now, crew, &mut candidate)? {
+                    if waiting.is_some()
+                        && rank.0 == NextKind::Work
+                        && !begun(conn, candidate.issue.id)?
+                    {
+                        continue;
+                    }
                     offered.push((rank, candidate));
                 }
             }
@@ -60,7 +77,7 @@ impl Store {
             let wanted = if limit == 0 { usize::MAX } else { limit };
             let quiet_before = quiet_before(conn, self.now(), self.limits())?;
             // Only what is given back is read in full.
-            offered
+            let items = offered
                 .into_iter()
                 .take(wanted)
                 .map(|((why, _), candidate)| {
@@ -76,7 +93,23 @@ impl Store {
                         },
                     })
                 })
-                .collect()
+                .collect::<Result<_, CoreError>>()?;
+            let held = if let Some(waiting) = waiting {
+                let claims = crate::claims::held_by(conn, session)?;
+                let ids: Vec<_> = claims.iter().map(|claim| claim.issue).collect();
+                let still_open = if ids.is_empty() {
+                    Vec::new()
+                } else {
+                    crate::rows::rows_in_order(conn, &ids, quiet_before)?
+                };
+                Some(HeldForOwner {
+                    waiting,
+                    still_open,
+                })
+            } else {
+                None
+            };
+            Ok(Next { items, held })
         })
     }
 }
@@ -154,7 +187,7 @@ fn rank(
 /// Whether an answer on the issue is news: no claim on it has started or ended
 /// since the newest one. If so, says whether this agent asked the question that
 /// got it, and names whoever asked. Goes by the order of the history, never by the clock.
-fn news(
+pub(crate) fn news(
     conn: &Connection,
     issue: i64,
     crew: i64,

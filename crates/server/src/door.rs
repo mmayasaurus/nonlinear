@@ -24,7 +24,6 @@ use nonlinear_wire::{
     Place, Process, Reply, ServerFile, hex,
 };
 use serde::Serialize;
-use serde_json::Value;
 use tokio::sync::{Notify, RwLock, Semaphore};
 use tokio::task;
 use tokio::time::timeout;
@@ -192,7 +191,7 @@ struct Seen {
 pub(crate) enum Good {
     /// Goes into a `Reply`, which carries a notice for an agent. With it, what else the
     /// agent has to hear because of this answer.
-    Answer(Value, Option<String>, Option<Newest>),
+    Answer(call::Answered),
     /// As it is.
     Whole(Response),
 }
@@ -409,7 +408,7 @@ impl App {
                 // Before anything can go wrong with it.
                 seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
                 let answer = call::answer(self, caller, call?, link).await;
-                answer.map(|(ok, also, at)| Good::Answer(ok, also, at))
+                answer.map(Good::Answer)
             }
             (Address::SaveFile, Some(caller)) => blobs::save(self, caller, headers, body).await,
             (Address::FetchFile(sha), Some(caller)) => {
@@ -556,7 +555,7 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
     let mut trouble = String::new();
     let response = match answer {
         Ok(Good::Whole(response)) => response,
-        Ok(Good::Answer(ok, also, at)) => {
+        Ok(Good::Answer((ok, also, at, held))) => {
             let notice = and_also(also, app.notice(seen.caller).await);
             // A view and its history each name the event they actually saw.
             let newest = match life {
@@ -566,6 +565,7 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
             };
             let reply = Reply {
                 ok,
+                held,
                 notice,
                 life,
                 newest,

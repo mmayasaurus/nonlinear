@@ -49,6 +49,7 @@ enum Call {
     Join(Index, Index),
     /// What the agents call the owner.
     OwnerNamed(usize),
+    WaitsForMe(Option<u32>),
 }
 
 fn call() -> impl Strategy<Value = Call> {
@@ -84,6 +85,7 @@ fn call() -> impl Strategy<Value = Call> {
             .prop_map(|(status, other, owner, day, files)| Call::File(status, other, owner, day, files)),
         2 => (one(), one()).prop_map(|(from, into)| Call::Join(from, into)),
         1 => (0..3_usize).prop_map(Call::OwnerNamed),
+        1 => prop::option::of(0..7_u32).prop_map(Call::WaitsForMe),
     ]
 }
 
@@ -472,6 +474,9 @@ impl Walk {
                 let seen = seen.as_ref().map(|seen| seen.mark.as_str());
                 let _ = b.store.join_labels(&owner, from.id, into.id, seen);
             }
+            Call::WaitsForMe(limit) => {
+                b.store.set_waits_for_me(&owner, *limit).unwrap();
+            }
             Call::OwnerNamed(name) => {
                 let name = [None, Some("Skipper"), Some("Captain")][*name];
                 let _ = b.store.call_owner(&owner, name, None);
@@ -636,6 +641,8 @@ fn values(b: &Bench) -> Values {
     // What the agents call the owner is in no table of its own.
     let called = ["owner", "1", "name"].map(Into::into);
     found.insert(called, json!(b.store.owner_name().unwrap()));
+    let limit = ["owner", "1", "waits_for_me"].map(Into::into);
+    found.insert(limit, json!(b.store.waiting_on_you().unwrap().waits_for_me));
     found
 }
 
@@ -2384,3 +2391,20 @@ mod owners;
 
 #[path = "undo_walk/joins.rs"]
 mod joins;
+
+#[test]
+fn the_walk_sees_the_limit_change_and_go_back() {
+    let mut walk = Walk::new();
+    let before = shown(&walk.world.b);
+    let old = values(&walk.world.b);
+    walk.call(&Call::WaitsForMe(Some(6)));
+    let b = &walk.world.b;
+    let event = walk.can(&lines_after(b, before.at))[0];
+    let now = shown(b);
+    assert!(!another(&old, &values(b), false).is_empty());
+    assert_ne!(before.parts[&Part::Asks], now.parts[&Part::Asks]);
+    all_of_it_is_told(b, &before, &now);
+    undo(b, event).unwrap();
+    assert!(another(&old, &values(b), false).is_empty());
+    assert_eq!(before.parts[&Part::Asks], shown(b).parts[&Part::Asks]);
+}

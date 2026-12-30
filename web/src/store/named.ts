@@ -84,6 +84,7 @@ const calls: Record<string, (id: string) => string> = {
   join_labels: () => 'Joining two labels',
   empty_trash: () => 'Emptying the trash',
   call_owner: () => 'Your name',
+  set_waits_for_me: () => 'The limit on new work',
   handoff: (id) => `A handoff for ${id}`,
   attach: (id) => `A file for ${id}`,
   prove: (id) => `The proof for ${id}`,
