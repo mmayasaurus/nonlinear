@@ -226,6 +226,12 @@ jobs:
     env:
       SHARD: "${{ matrix.shard }}"
       SHARDS: "8"
+      # These computers have four processors, and a page needs about two.
+      WORKERS: "2"
+      # On a pull request a test that fails gets a second try. `main` has none, so what fails there
+      # by luck is found.
+      RETRIES: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+      NO_TEXTS: ${{ needs.guards.outputs.no_texts }}
     defaults: *web_directory
     steps: &browser_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -264,14 +270,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/webkit-debs
           key: ${{ steps.packages.outputs.cache-primary-key }}
-      # Playwright cuts its list of tests once, in the middle. The tests of the look stand one after
-      # the other there and take longest, so they are cut by themselves.
-      - run: npm run e2e -- look.spec --shard="$SHARD/$SHARDS"
-      # Each run empties its folder first, so this one has its own inside of the other.
-      - if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
-        run: npx --no -- playwright test --grep-invert look.spec --shard="$SHARD/$SHARDS" --output test-results/rest
-      # What a failed test left, with its trace: `npx playwright show-trace <the trace.zip>`.
-      - if: ${{ failure() }}
+      - run: npm run e2e:build
+      - run: ../scripts/browser-part.sh "$SHARD/$SHARDS"
+      # What a failed test left, also one that passed at its second try, with its trace: `npx playwright show-trace <the trace.zip>`.
+      - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ github.job }}-${{ env.SHARD }}-try-${{ github.run_attempt }}

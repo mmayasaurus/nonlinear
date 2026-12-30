@@ -1,6 +1,8 @@
 import { useRef } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
+import { Around } from '../screens/shell/around.ts'
+import { PageHead } from './page-head.tsx'
 import { BothValues, differing, whatDiffers } from './both-values.tsx'
 import { Button } from './button.tsx'
 import { Dialog } from './dialog.tsx'
@@ -116,4 +118,17 @@ test('two texts that differ only in spaces or lines are said to, and nothing is 
   expect(whatDiffers(blank)).toBe(' They differ only in spaces or line breaks.')
   // Too different to be marked: then nothing is said about marks.
   expect(whatDiffers(differing('One.', 'Something else.'))).toBe('')
+})
+
+test('a head in the window has one guide button that says whether the guide is open', () => {
+  const head = <PageHead title="History" />
+  expect(renderToStaticMarkup(head)).not.toContain('<button')
+  for (const isOpen of [false, true]) {
+    const guide = { isOpen, toggle: nothing }
+    const around = { entry: 'here', instead: false, takeKeys: () => nothing, isBuilt: () => true, team: undefined, guide }
+    const html = renderToStaticMarkup(<Around value={around}>{head}</Around>)
+    expect(html.match(/<button /g)).toHaveLength(1)
+    expect(html).toContain(`aria-label="${isOpen ? 'Close guide' : 'Open guide for this screen'}"`)
+    expect(html).toContain(`aria-expanded="${String(isOpen)}"`)
+  }
 })

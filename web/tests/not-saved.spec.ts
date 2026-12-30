@@ -152,7 +152,7 @@ test('a very long text comes in parts, and all of it can be reached', async ({ n
   expect(await text.evaluate((box) => box.textContent)).toBe(log)
 })
 
-test('no text holds the window up when the list opens', async ({ nonlinear, openWindow }) => {
+test('no text holds the window up when the list opens', { tag: '@clock' }, async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)
   const { title } = await issue(nonlinear)

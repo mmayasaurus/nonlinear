@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use nonlinear_core::testing::{Bench, fill, nothing_waits_for_the_disk};
+use nonlinear_core::testing::{Bench, fill, nothing_waits_for_the_disk, stand_in};
 use nonlinear_core::{Clock, Home, Store, SystemClock};
 use nonlinear_server::{
     Answers, Log, Places, Settings, StandIn, Window, close, listen, serve_until,
@@ -72,6 +72,20 @@ fn main() {
 }
 
 fn serve(folder: &Path, port: u16, key: Option<String>) {
+    // The browser can supply an answer before a restart. Only this test program
+    // ever looks in this home folder.
+    let home = folder.with_file_name("home");
+    if home.join("usage.json").is_file() {
+        let bin = home.join(".local/bin");
+        fs::create_dir_all(&bin).unwrap();
+        stand_in(
+            &bin.join("agy"),
+            r#"
+            [ "$*" = "usage --json" ] || exit 1
+            cat "$HOME/usage.json"
+        "#,
+        );
+    }
     let mac = Arc::new(a_mac(folder));
     tells_of_copies(Arc::clone(&mac), folder.with_file_name("copies.jsonl"));
     let mut window = Window::new(mac, CopyKind::Test).unwrap();

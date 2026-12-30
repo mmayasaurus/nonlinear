@@ -20,7 +20,7 @@ export function bigInWords(n: number): string {
 }
 
 /** "62% used". It says 100 only when it is, and 0 only when nothing is used. */
-export function percent(used: number): string {
+export function percent(used: number | null): string {
   if (!isNumber(used)) return 'Not known'
   if (used > 0 && used < 1) return 'Under 1%'
   return `${String(shown(used))}%`
@@ -80,15 +80,15 @@ export function capital(text: string): string {
 
 /** Whether a limit says something about now. One that has begun again since isn't known until
     the next answer, and neither is one whose number is none. */
-export function isKnown(limit: Limit, now: Ms): boolean {
+export function isKnown(limit: Limit, now: Ms): limit is Limit & { used: number } {
   return isNumber(limit.used) && (limit.full_again === null || limit.full_again > now)
 }
 
 /** When a limit is used up before it begins again. Nothing if it lasts, or if what was worked
     out is over by now. */
 export function runsOut(limit: Limit, now: Ms): Ms | undefined {
-  const { runs_out, full_again, used } = limit
-  if (!isKnown(limit, now) || runs_out === null || used >= 100 || runs_out <= now) return undefined
+  const { runs_out, full_again } = limit
+  if (!isKnown(limit, now) || runs_out === null || limit.used >= 100 || runs_out <= now) return undefined
   return full_again !== null && runs_out >= full_again ? undefined : runs_out
 }
 
@@ -109,8 +109,9 @@ export type Trouble = { limit: Limit; is: 'used_up' } | { limit: Limit; is: 'run
 /** The limits that are used up, then those that run out, the one that is over first before the
     others. */
 export function troubles(limits: readonly Limit[], now: Ms): Trouble[] {
-  const used = limits.filter((limit) => isUsedUp(limit, now)).map((limit) => ({ limit, is: 'used_up' as const }))
+  const used = limits.filter((limit) => !limit.allowance?.costs_money && isUsedUp(limit, now)).map((limit) => ({ limit, is: 'used_up' as const }))
   const out = limits.flatMap((limit) => {
+    if (limit.allowance?.costs_money) return []
     const at = runsOut(limit, now)
     return at === undefined ? [] : [{ limit, is: 'runs_out' as const, at }]
   })
@@ -130,7 +131,7 @@ function ofLimits(name: string, limits: readonly Limit[], now: Ms): { look: 'stu
     const which = first.limit.stops_all === true ? name : `${name}: ${quoted(first.limit.name)}`
     return { look: 'stuck', says: `${which} runs out ${around(first.at, now)}.` }
   }
-  const known = limits.filter((limit) => isKnown(limit, now))
+  const known = limits.filter((limit) => isKnown(limit, now)).filter((limit) => !limit.allowance?.costs_money)
   const [fullest] = known.filter(({ used: much }) => shown(much) >= NEARLY_FULL).sort((a, b) => b.used - a.used)
   if (fullest) return { look: 'prog', says: `${name}: ${quoted(fullest.name)} is ${percent(fullest.used)} used.` }
   // It has limits, and none of them is known now. Without any, the program says that there is none.
@@ -155,7 +156,7 @@ export function headline(accounts: readonly PlanAccount[], now: Ms): Headline {
   const said = [
     ...over,
     ...looked.filter(({ look }) => look === 'prog').map(({ says }) => says),
-    ...kind('no_answer').map(({ name }) => `${name} didn’t answer.`),
+    ...kind('no_answer').map(({ name, answer }) => answer.kind === 'no_answer' && answer.reason ? `Of ${name} nothing is known now.` : `${name} didn’t answer.`),
     ...kind('odd').map(({ name }) => `Of ${name} nothing is known now.`),
     ...kind('used_model').map(({ name }) => `Nonlinear has stopped asking ${name}.`),
     ...kind('paid_key').map(({ name }) => `${name} costs money right now.`),

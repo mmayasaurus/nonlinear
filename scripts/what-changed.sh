@@ -26,6 +26,8 @@ while IFS= read -r -d '' file; do
   case "$file" in
     docs/superpowers/*|docs/notes/*|docs/linear-parity.md) ;;
     docs/mockups/*) needs linux ;;
+    web/guide/articles/*.md) needs linux browser page ;;
+    web/guide/WRITING.md) needs linux ;;
     # Tests hold some of these against the program.
     *.md) needs linux rust ;;
 

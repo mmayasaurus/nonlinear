@@ -116,12 +116,14 @@ impl<'a> Leaving<'a> {
         let interrupted = || self.app.asked.is_over() || check().is_err();
         // The account is off the list. Only a check that began before that
         // can still write here. Let other accounts go while it finishes.
-        let quiet =
-            self.app
-                .asked
-                .wait_for_sign_ins(id, self.places.patience + LAST_WORDS, interrupted);
-        // Nobody else is asked anything meanwhile. A program that is still at it could write
-        // into the folder that has just gone, and make a new one.
+        // A plan check asks about the sign-in first, then about the plan.
+        let quiet = self.app.asked.wait_for_sign_ins(
+            id,
+            2 * (self.places.patience + LAST_WORDS),
+            interrupted,
+        );
+        // A chat or a check of the whole list could otherwise write into the
+        // folder after it has gone and make a new one.
         let alone = quiet
             .then(|| self.app.asked.alone(which, interrupted))
             .flatten();

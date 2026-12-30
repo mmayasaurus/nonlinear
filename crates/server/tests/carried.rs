@@ -126,6 +126,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::InSettings { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
             WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
+            WindowOp::Fit { .. } => what_the_window_shows,
             WindowOp::Limits
             | WindowOp::Tokens { .. }
             | WindowOp::SessionFolders
@@ -2013,6 +2014,13 @@ fn with_a_window(of: CopyKind) -> (Server, Agent, Arc<StandIn>) {
 #[tokio::test]
 async fn what_the_window_shows() {
     let (s, window, _) = with_a_window(CopyKind::Practice { since: 1234 });
+    let fit = WindowOp::Fit {
+        folder: s.folder("no repository"),
+    };
+    let report: Value = ask(&s, &window, Op::Window(fit)).await;
+    assert_eq!(report["at"], s.store.now());
+    assert_eq!(report["commit"], "");
+    assert_eq!(report["points"].as_array().unwrap().len(), 8);
     let team = OwnerOp::AddTeam {
         prefix: "OTH".into(),
         name: "The others".into(),
@@ -2810,52 +2818,40 @@ async fn which_account_and_which_hooks() {
 }
 
 #[tokio::test]
-async fn the_window_sees_the_claim_before_done() {
-    finish_from_the_window(None).await;
-}
-
-#[tokio::test]
-async fn the_window_sees_the_claim_before_passing_a_check() {
-    finish_from_the_window(Some(true)).await;
-}
-
-#[tokio::test]
-async fn the_window_sees_the_claim_before_failing_a_check() {
-    finish_from_the_window(Some(false)).await;
-}
-
-async fn finish_from_the_window(pass: Option<bool>) {
+async fn the_window_sees_the_claim_before_done_or_check() {
     let (s, window, _) = with_a_window(CopyKind::Test);
-    let id = s.issue("One").await;
     let a = s.agent("agent-a").await;
-    let mut op = if let Some(pass) = pass {
-        let b = s.agent("agent-b").await;
-        let _: String = ask(&s, &b, sign_on()).await;
-        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
-        s.call(&a, json!({"done":{"id":id,"text":"Done"}}))
-            .await
-            .ok();
+    let b = s.agent("agent-b").await;
+    let _: String = ask(&s, &b, sign_on()).await;
+    for pass in [None, Some(true), Some(false)] {
+        let id = s.issue("One").await;
+        let mut op = if let Some(pass) = pass {
+            let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+            s.call(&a, json!({"done":{"id":id,"text":"Done"}}))
+                .await
+                .ok();
+            assert!(view(&s, &id).await.claim.is_none());
+            let _: ClaimReply = ask(&s, &b, claim(&id)).await;
+            json!({"check":{"id":id,"pass":pass,"text":"Checked"}})
+        } else {
+            assert!(view(&s, &id).await.claim.is_none());
+            let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+            json!({"done":{"id":id,"text":"Done"}})
+        };
+        let before = view(&s, &id).await;
+        let reply = s.call(&window, op.clone()).await;
+        assert_eq!(reply.status, 409, "{op} {}", reply.body);
+        let now = &reply.body["detail"]["now"]["had"];
+        let held = before.claim.as_ref().unwrap();
+        assert_eq!(now, &json!({"crew":held.crew,"since":held.since}));
+        let call = if pass.is_some() { "check" } else { "done" };
+        op[call]["had"] = json!({"crew":held.crew,"since":held.since-1});
+        assert_eq!(s.call(&window, op.clone()).await.status, 409);
+        assert_eq!(view(&s, &id).await.claim, before.claim);
+        op[call]["had"] = now.clone();
+        s.call(&window, op).await.ok();
         assert!(view(&s, &id).await.claim.is_none());
-        let _: ClaimReply = ask(&s, &b, claim(&id)).await;
-        json!({"check":{"id":id,"pass":pass,"text":"Checked"}})
-    } else {
-        assert!(view(&s, &id).await.claim.is_none());
-        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
-        json!({"done":{"id":id,"text":"Done"}})
-    };
-    let before = view(&s, &id).await;
-    let reply = s.call(&window, op.clone()).await;
-    assert_eq!(reply.status, 409, "{op} {}", reply.body);
-    let now = &reply.body["detail"]["now"]["had"];
-    let held = before.claim.as_ref().unwrap();
-    assert_eq!(now, &json!({"crew":held.crew,"since":held.since}));
-    let call = if pass.is_some() { "check" } else { "done" };
-    op[call]["had"] = json!({"crew":held.crew,"since":held.since-1});
-    assert_eq!(s.call(&window, op.clone()).await.status, 409);
-    assert_eq!(view(&s, &id).await.claim, before.claim);
-    op[call]["had"] = now.clone();
-    s.call(&window, op).await.ok();
-    assert!(view(&s, &id).await.claim.is_none());
+    }
 }
 
 #[tokio::test]

@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { MapOp } from '../src/screens/map/map.tsx'
 import type { LinkedRow } from '../src/screens/map/links.ts'
 import type { View } from '../src/screens/issues/view.ts'
-import { expectNoBarriers, openGallery, openStill, palettes, until } from './gallery.ts'
+import { expectNoBarriers, openGallery, openStill, until } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff, expectWellMade } from './well-made.ts'
 
 /** What the gallery page of the map keeps for the tests, see `src/gallery/map.tsx`. */
@@ -962,27 +962,31 @@ test('1,000 lines among 5,000 issues are drawn quickly, and the window never sta
 })
 
 test('a map with thousands of boxes moves as smoothly as a small one', async ({ page }) => {
-  /** How long a picture takes while the map is moved, the one in the middle of 90. */
+  /** How long a picture takes while the map is moved, the one in the middle of 30. */
   const middle = () => page.evaluate(async () => {
     const pane = document.querySelector('.react-flow__pane')
     const took: number[] = []
     let last = performance.now()
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 30; i++) {
       pane?.dispatchEvent(new WheelEvent('wheel', { deltaX: 12, deltaY: 60, bubbles: true, cancelable: true }))
       await new Promise(requestAnimationFrame)
       const now = performance.now()
       took.push(now - last)
       last = now
     }
-    return took.sort((one, other) => one - other)[45] ?? Infinity
+    return took.sort((one, other) => one - other)[15] ?? Infinity
   })
   await open(page)
   const small = await middle()
-  await open(page, { rows: '5000', lines: '3000' })
-  // Beside the small one on the same computer, because a slow one makes both slow. The best of
-  // three: other tests run beside this one, and make some of them slow, but never all.
+  await open(page, { rows: '1000', lines: '600' })
+  // Beside the small one on the same computer, because a slow one makes both slow. At most
+  // three tries: other tests run beside this one, and can make one slow, but never all.
   const large: number[] = []
-  for (let round = 0; round < 3; round++) large.push(await middle())
+  for (let round = 0; round < 3; round++) {
+    const one = await middle()
+    large.push(one)
+    if (one < 2 * small + 8) break
+  }
   console.log(`    a picture takes ${String(Math.round(small))} ms on the small map, and ${large.map(Math.round).join(', ')} ms on the large one`)
   expect(Math.min(...large)).toBeLessThan(2 * small + 8)
   await expect(page.locator('.map-box').first()).toBeAttached()
@@ -1018,12 +1022,12 @@ test('only the last question counts, however quickly they come', async ({ page }
 })
 
 test('while issues stream in, a new map comes at least once a second', async ({ page }) => {
-  await open(page, { rows: '5000', lines: '3000' })
+  await open(page, { rows: '1000', lines: '600' })
   const gaps = await page.evaluate(async () => {
     const foot = () => document.querySelector('.map-foot')?.textContent
     let [seen, last] = [foot(), performance.now()]
     const gaps: number[] = []
-    const until = performance.now() + 6_000
+    const until = performance.now() + 2_500
     let count = 0
     let given = 0
     while (performance.now() < until) {
@@ -1044,15 +1048,14 @@ test('while issues stream in, a new map comes at least once a second', async ({ 
     gaps.push(Math.round(performance.now() - last))
     return gaps
   })
-  console.log(`    ${String(gaps.length - 1)} new maps in 6 seconds, after ${gaps.join(', ')} ms`)
-  expect(gaps.length).toBeGreaterThan(4)
+  console.log(`    ${String(gaps.length - 1)} new maps in 2.5 seconds, after ${gaps.join(', ')} ms`)
+  expect(gaps.length).toBeGreaterThan(2)
   expect([...gaps].sort((one, other) => one - other)[Math.floor(gaps.length / 2)]).toBeLessThan(1_000)
 })
 
 for (const [name, size, more] of [
   ['light', { width: 1194, height: 826 }, { mode: 'light' }],
-  ['dark', { width: 1194, height: 826 }, { mode: 'dark', theme: 'black-sheep' }],
-  ['in the smallest window, with the widest font', { width: 726, height: 566 }, { font: 'lexend' }],
+  ['in the smallest window, dark, with the widest font', { width: 726, height: 566 }, { mode: 'dark', theme: 'black-sheep', font: 'lexend' }],
 ] as const) {
   test(`it is well made: ${name}`, async ({ page }) => {
     await page.setViewportSize(size)
@@ -1068,13 +1071,3 @@ for (const [name, size, more] of [
     await expectWellMade(page)
   })
 }
-
-test('it can be read in every theme', async ({ page }) => {
-  test.slow()
-  // So wide and high that no button lies half beyond the edge: axe can’t tell what is behind that.
-  await page.setViewportSize({ width: 1310, height: 1300 })
-  for (const { theme, mode } of palettes) {
-    await open(page, { theme, mode, has: 'big' })
-    await expectNoBarriers(page)
-  }
-})

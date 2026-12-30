@@ -63,7 +63,7 @@ test('two windows change the page at the same moment, and nothing of either is l
 })
 
 test('that is so in whatever order the changes come', () => {
-  for (let seed = 1; seed < 1_000; seed++) {
+  for (let seed = 1; seed < (process.env['NIGHT'] === '1' ? 1_000 : 100); seed++) {
     let luck = seed * 7_919
     const up = (to: number) => (luck = (luck * 48_271) % 2_147_483_647) % to
     const all = server(saves(three))

@@ -157,10 +157,11 @@ pub use mac_models::{MacEngine, MacModel, MacModelChange, ModelAt, NewMacModel};
 // read them without this library.
 pub use moved::Moved;
 pub use nonlinear_wire::{
-    AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts,
-    FilesRead, HowLong, IssueTokens, KnownLimits, Lasted, Limit, LimitView, ModelTokens,
-    NoIssueTokens, OtherTokens, ProgramTokens, ProjectStats, SessionFolder, StuckTimes, TokenDay,
-    Tokens, Took, WorkDay, WorkStats,
+    AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Allowance, AllowanceHolds,
+    AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens,
+    KnownAllowances, KnownLimits, Lasted, Limit, LimitView, MayBegin, ModelTokens, NoIssueTokens,
+    NotKnownWhy, OtherTokens, ProgramTokens, ProjectStats, Reading, SessionFolder, StuckTimes,
+    TokenDay, Tokens, Took, WorkDay, WorkStats, may_begin, room_for_time_left, runs_out,
 };
 pub use nonlinear_wire::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AiProgram, AskView, AtWorkOn,

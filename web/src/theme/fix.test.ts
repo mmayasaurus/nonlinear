@@ -96,7 +96,8 @@ function tried({ name, base, own: was }: Given) {
   return { ...got, name, base, was, took, before: derive(base, was), after: derive(base, got.own) }
 }
 
-const fixed = sets(2000, 1).map(tried)
+const night = process.env['NIGHT'] === '1'
+const fixed = sets(night ? 2000 : 200, 1).map(tried)
 
 /** Here the text gets another shade on the backgrounds that follow it, and on those the first one
     again. So these backgrounds can be kept as they are: almost what would be worked out. */
@@ -166,7 +167,7 @@ describe('any colors at all', () => {
         expect(under({ ...after, [color]: before[color] }), `${color} in ${said({ name, own: was })}`).not.toEqual([])
       }
     }
-    expect(looked).toBeGreaterThan(1000)
+    expect(looked).toBeGreaterThan(fixed.length / 2)
   })
 
   test('if the accent moves, "waiting on you" goes along if they were one color', () => {
@@ -176,7 +177,7 @@ describe('any colors at all', () => {
       looked++
       expect(after.ask, said({ name, own: was })).toBe(after.acc)
     }
-    expect(looked).toBeGreaterThan(500)
+    expect(looked).toBeGreaterThan(fixed.length / 4)
   })
 
   test('a fixed color keeps its hue', () => {
@@ -189,7 +190,7 @@ describe('any colors at all', () => {
         expect(turned(before[color], after[color]), `${color} in ${said({ name, own: was })}`).toBeLessThan(3)
       }
     }
-    expect(looked).toBeGreaterThan(1000)
+    expect(looked).toBeGreaterThan(fixed.length / 2)
   })
 
   test('somebody goes on choosing after a fix, and it comes out readable again', () => {
@@ -356,14 +357,18 @@ describe('where nothing can be read at first', () => {
     expect(derive(base, got).side).toBe(base.side)
   })
 
-  test('every gray as page', () => {
+  test('grays across the scale as the page', () => {
     for (const name of ['fleece-light', 'fleece-dark']) {
       const base = block(name)
-      const pages = Array.from({ length: 256 }, (_, part) => gray(part))
-      const got = pages.map((panel) => ({ panel, ...fix(base, { panel }) }))
+      const pages = Array.from({ length: 256 }, (_, part) => part)
+        .filter((part) => night || part % 10 === 0 || part === 255)
+      const got = pages.map((part) => {
+        const panel = gray(part)
+        return { part, panel, ...fix(base, { panel }) }
+      })
       for (const { panel, own } of got) expect(under(derive(base, own)), panel).toEqual([])
       // Only near the middle, where neither black nor white is much better, does the page itself move.
-      const gone = got.flatMap(({ panel, own }, part) => (own.panel === panel ? [] : [part]))
+      const gone = got.flatMap(({ panel, own, part }) => (own.panel === panel ? [] : [part]))
       expect(Math.min(...gone)).toBeGreaterThan(90)
       expect(Math.max(...gone)).toBeLessThan(145)
       for (const { panel, own } of got) {
@@ -413,7 +418,7 @@ describe('the other side', () => {
 
   test.each([['light', 'dark'], ['dark', 'light']])('a %s side gets a %s one in the same colors, and it can be read', (from, side) => {
     const next = numbers(from === 'light' ? 3 : 4)
-    for (let i = 0; i < 500; i++) {
+    for (let i = 0; i < (night ? 500 : 50); i++) {
       const theme = themes[i % themes.length] ?? 'fleece'
       const some = chosen.filter(() => i % 2 === 0 || next() < 0.4)
       const own: Own = Object.fromEntries(some.map((color) => [color, anyColor(next)]))

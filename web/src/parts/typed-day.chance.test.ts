@@ -6,6 +6,7 @@ import { typedDay } from './typed-day.ts'
 // understood. So each of them has to give that day, and whatever is taken at all has to be
 // one of them.
 
+const night = process.env['NIGHT'] === '1'
 const DAY = 86_400_000
 const iso = (at: number) => new Date(at).toISOString().slice(0, 10)
 const utc = (day: string) => Date.parse(`${day}T00:00:00Z`)
@@ -188,7 +189,7 @@ function oneWay(any: (below: number) => number, ways: (() => string[])[]): strin
 
 test('every way to say a day gives that day, whichever day it is today', { timeout: 60_000 }, () => {
   const any = numbers(1)
-  for (let i = 0; i < 2000; i++) {
+  for (let i = 0; i < (night ? 2000 : 200); i++) {
     const today = someToday(any)
     const order = someOrder(any)
     const day = someDay(any, today)
@@ -211,7 +212,7 @@ test('whatever is taken is one of these ways, however the words are mixed', { ti
   ]
   const word = () => words[any(words.length)] ?? ''
   let taken = 0
-  for (let i = 0; i < 100_000; i++) {
+  for (let i = 0; i < (night ? 100_000 : 10_000); i++) {
     const today = someToday(any)
     const order = someOrder(any)
     let text = word()
@@ -230,7 +231,7 @@ test('whatever is taken is one of these ways, however the words are mixed', { ti
     expect(isOne, `“${text}” on ${today}, ${order}: ${day}`).toBe(true)
   }
   // It isn't quiet because nothing gets through.
-  expect(taken).toBeGreaterThan(5_000)
+  expect(taken).toBeGreaterThan(night ? 5_000 : 500)
 })
 
 test('a way to say a day with something before or behind it is none', { timeout: 60_000 }, () => {
@@ -240,7 +241,7 @@ test('a way to say a day with something before or behind it is none', { timeout:
     ' at noon', ' 17:00', ' to sunday', ' - jan 5', ' and 1 day', ' 2 days', ' or so', '?', ' utc', ' +02:00',
   ]
   const before = ['last ', 'past ', '1 week after ', '2 days before ', 'by ', 'before ', 'until ', 'about ', '+', '-', 'end of next ', 'the week of ']
-  for (let i = 0; i < 30_000; i++) {
+  for (let i = 0; i < (night ? 30_000 : 3_000); i++) {
     const today = someToday(any)
     const order = someOrder(any)
     const one = oneWay(any, waysToSay(someDay(any, today), today, order))
