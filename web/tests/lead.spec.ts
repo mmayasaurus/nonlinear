@@ -2030,7 +2030,7 @@ test('what a new size of the window hides never keeps or loses the focus, in bot
 test('what hangs on something that a narrower window hides gives the focus to something that is there', async ({ page }) => {
   const tune = '.lead-talk .chat-write button[aria-expanded]'
   for (const [show, hidden, by] of [
-    ['issue', '.issue-aside', '.issue-aside [data-fact=status] button'],
+    ['issue', '.issue-aside', '.issue-aside [data-fact=status] .picker-button'],
     ['plan', '.lead-piece-more', '.lead-piece-more button'],
     ['plan', '.lead-talk', tune],
   ] as const) {
