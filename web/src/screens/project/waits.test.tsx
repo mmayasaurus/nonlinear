@@ -1,33 +1,10 @@
+import { renderWithHooks, resetHooks, runLayouts } from '../../../scripts/hooks.tsx'
 import type { ComponentProps, ReactNode } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { claims, waiting } from '../../gallery/planning-samples.ts'
 import type { Button as RealButton } from '../../parts/button.tsx'
 import { overlap } from './overlap.ts'
 import { WaitsNote } from './waits.tsx'
-
-let slots: unknown[] = []
-let at = 0
-let layouts: (() => void)[] = []
-vi.mock('react', async (original) => ({
-  ...await original<typeof import('react')>(),
-  useState<T>(init: T | (() => T)): [T, (to: T | ((now: T) => T)) => void] {
-    const i = at++
-    if (i >= slots.length) slots.push(typeof init === 'function' ? (init as () => T)() : init)
-    return [
-      slots[i] as T,
-      (to) => { slots[i] = typeof to === 'function' ? (to as (now: T) => T)(slots[i] as T) : to },
-    ]
-  },
-  useRef<T>(init: T) {
-    const i = at++
-    if (i >= slots.length) slots.push({ current: init })
-    return slots[i] as { current: T }
-  },
-  useLayoutEffect(fn: () => void) {
-    layouts.push(fn)
-  },
-}))
 
 let isOwn: (() => boolean) | undefined
 vi.mock('../../parts/hanging.ts', async (original) => {
@@ -57,12 +34,8 @@ vi.mock('../../parts/button.tsx', async (original) => {
 })
 
 const draw = (element: ReactNode) => {
-  at = 0
-  layouts = []
   buttons.clear()
-  const html = renderToStaticMarkup(element)
-  for (const run of layouts) run()
-  return html
+  return renderWithHooks(element, runLayouts)
 }
 const press = (name: string) => {
   const onPress = buttons.get(name)
@@ -76,9 +49,7 @@ const flush = async () => {
 }
 
 beforeEach(() => {
-  slots = []
-  at = 0
-  layouts = []
+  resetHooks()
   isOwn = undefined
   buttons.clear()
 })

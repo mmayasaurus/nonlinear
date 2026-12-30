@@ -28,9 +28,15 @@ const ALL: [NoticeKind; 9] = [
 
 #[test]
 fn a_notice_says_what_happened_and_the_issue() {
+    let above = Some("A copy for tests");
+    assert_eq!(
+        Card::of(&[notice(4, NoticeKind::Asked)], "one", above).above,
+        above
+    );
     let titles = ALL.map(|kind| {
         let card = Card::of(&[notice(4, kind)], "one", None);
         assert_eq!(card.text, "TST-4, The issue 4");
+        assert_eq!(card.above, None);
         assert_eq!(card.address, "/issues/TST-4");
         assert_eq!(
             (&*card.name, &*card.lines),
@@ -165,6 +171,8 @@ fn without_an_issue_the_kind_says_where_a_notice_leads() {
             "/inbox"
         };
         assert_eq!(Card::of(&[one], "one", None).address, leads, "{kind:?}");
+        let pair = [notice(4, kind), notice(5, kind)];
+        assert_eq!(Card::of(&pair, "one", None).address, leads, "{kind:?}");
     }
 }
 
@@ -249,14 +257,6 @@ fn the_name_of_a_notice_doesnt_grow() {
     assert_eq!(card.lines.len(), 2_000);
 }
 
-#[test]
-fn a_copy_for_tests_says_so() {
-    let one = [notice(4, NoticeKind::Asked)];
-    assert_eq!(Card::of(&one, "one", None).above, None);
-    let above = Some("A copy for tests");
-    assert_eq!(Card::of(&one, "one", above).above, above);
-}
-
 /// The Mac shows much less of it, and whoever wrote it can write as much as they like.
 #[test]
 fn neither_a_title_nor_a_name_takes_more_than_its_place() {
@@ -266,23 +266,4 @@ fn neither_a_title_nor_a_name_takes_more_than_its_place() {
     let card = Card::of(&[one], "one", None);
     assert_eq!(card.text, format!("TST-4, {}…", "a".repeat(119)));
     assert_eq!(card.title, format!("{}… is stuck", "b".repeat(39)));
-}
-
-/// Only what stands under "Waiting on you" leads there.
-#[test]
-fn several_lead_to_the_list_that_has_them() {
-    for (kind, address) in [
-        (NoticeKind::Asked, "/waiting"),
-        (NoticeKind::Reported, "/waiting"),
-        (NoticeKind::NeedsYourCheck, "/waiting"),
-        (NoticeKind::FromNonlinear, "/waiting"),
-        (NoticeKind::Stuck, "/inbox"),
-        (NoticeKind::NeedsSomebody, "/inbox"),
-        (NoticeKind::SentBack, "/inbox"),
-        (NoticeKind::Finished, "/inbox"),
-        (NoticeKind::PullMerged, "/inbox"),
-    ] {
-        let card = Card::of(&[notice(4, kind), notice(5, kind)], "one", None);
-        assert_eq!(card.address, address, "{kind:?}");
-    }
 }

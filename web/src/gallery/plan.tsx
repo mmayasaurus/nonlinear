@@ -11,6 +11,7 @@ import { useLook } from '../theme/look.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { ProjectView } from '../wire/ProjectView.ts'
 import { asked, howMany } from './asked.ts'
+import { useEditsOfOthers } from './issues.tsx'
 import { known as usuallyKnown, manyPlanned, planned, projects as someProjects, today, undated } from './plan-samples.ts'
 import './issues.css'
 
@@ -131,19 +132,6 @@ function Plan({ what }: { what: 'calendar' | 'timeline' }) {
       </LinksProvider>
     </I18nProvider>
   )
-}
-
-function useEditsOfOthers(onEdits: (edits: Edit[]) => void) {
-  const take = useEffectEvent(onEdits)
-  useEffect(() => {
-    const onEvent = (event: Event) => {
-      take((event as CustomEvent<Edit[]>).detail)
-    }
-    window.addEventListener('gallery-edit', onEvent)
-    return () => {
-      window.removeEventListener('gallery-edit', onEvent)
-    }
-  }, [])
 }
 
 function useForTests(rows: readonly PlannedRow[], projects: readonly ProjectView[], onGiven: (given: Partial<Given>) => void): Tests {

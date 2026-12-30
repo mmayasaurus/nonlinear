@@ -160,9 +160,10 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
 }
 
 #[test]
-fn a_redo_on_an_older_branch_keeps_the_warning() {
+fn undo_and_redo_on_older_branches_keep_the_right_warning() {
+    let b = Bench::quick();
     let issue = walk(
-        &Bench::quick(),
+        &b,
         &[
             Priority { outside: true },
             Undo(0),
@@ -178,12 +179,9 @@ fn a_redo_on_an_older_branch_keeps_the_warning() {
     assert_eq!(issue.priority, 1);
     assert_eq!(issue.title, "Own title");
     assert!(issue.outside);
-}
 
-#[test]
-fn an_undo_on_an_older_branch_clears_the_warning() {
     let issue = walk(
-        &Bench::quick(),
+        &b,
         &[
             Priority { outside: true },
             Undo(0),
@@ -195,12 +193,9 @@ fn an_undo_on_an_older_branch_clears_the_warning() {
     );
     assert_eq!(issue.priority, 0);
     assert!(!issue.outside);
-}
 
-#[test]
-fn redoing_the_priority_restores_an_already_cleared_warning() {
     let issue = walk(
-        &Bench::quick(),
+        &b,
         &[
             Priority { outside: true },
             Undo(0),
@@ -216,21 +211,19 @@ fn redoing_the_priority_restores_an_already_cleared_warning() {
 }
 
 #[test]
-fn a_redone_label_still_marks_the_unchanged_description() {
+fn a_redone_label_restores_the_warning() {
+    let b = Bench::quick();
     let issue = walk(
-        &Bench::quick(),
+        &b,
         &[MarkAndLabel, Undo(0), Outside(Title), Undo(1), Undo(2)],
     );
     assert_eq!(issue.labels, ["bug"]);
     assert_eq!(issue.description, "Own description");
     assert_eq!(issue.title, "Own title");
     assert!(issue.outside);
-}
 
-#[test]
-fn redoing_the_label_alone_restores_its_warning() {
     let issue = walk(
-        &Bench::quick(),
+        &b,
         &[MarkAndLabel, Outside(Title), Undo(0), Undo(1), Undo(2)],
     );
     assert_eq!(issue.labels, ["bug"]);
@@ -238,29 +231,17 @@ fn redoing_the_label_alone_restores_its_warning() {
 }
 
 #[test]
-fn a_mark_taken_back_before_the_words_change_stays_off() {
+fn a_mark_follows_the_words_that_return() {
     let b = Bench::quick();
     for (mark, field) in [(Mark, Title), (MarkAndLabel, Description)] {
         let issue = walk(&b, &[mark, Undo(0), Own(field), Undo(2)]);
         assert!(!issue.outside);
-    }
-}
 
-#[test]
-fn taking_back_a_mark_depends_on_which_words_are_there() {
-    let b = Bench::quick();
-    for (mark, field) in [(Mark, Title), (MarkAndLabel, Description)] {
         let issue = walk(&b, &[mark, Own(field), Undo(1), Undo(0)]);
         assert!(!issue.outside);
         let issue = walk(&b, &[mark, Own(field), Undo(0), Undo(1)]);
         assert!(issue.outside);
-    }
-}
 
-#[test]
-fn the_last_time_a_mark_was_taken_back_decides() {
-    let b = Bench::quick();
-    for (mark, field) in [(Mark, Title), (MarkAndLabel, Description)] {
         let issue = walk(&b, &[mark, Own(field), Undo(0), Undo(2), Undo(1), Undo(0)]);
         assert!(!issue.outside);
         let issue = walk(&b, &[mark, Undo(0), Undo(1), Own(field), Undo(0), Undo(3)]);
@@ -269,9 +250,10 @@ fn the_last_time_a_mark_was_taken_back_decides() {
 }
 
 #[test]
-fn undoing_another_mark_keeps_the_warning_on_returned_words() {
+fn undo_restores_the_words_and_their_warnings() {
+    let b = Bench::quick();
     let issue = walk(
-        &Bench::quick(),
+        &b,
         &[
             Mark,
             Own(Title),
@@ -283,41 +265,24 @@ fn undoing_another_mark_keeps_the_warning_on_returned_words() {
     );
     assert_eq!(issue.title, "Own title");
     assert!(issue.outside);
-}
 
-#[test]
-fn undo_only_brings_back_a_mark_on_the_text_that_returns() {
-    let b = Bench::quick();
     for field in [Title, Description] {
         let issue = walk(&b, &[MarkAndLabel, Own(field), Undo(0), Undo(1)]);
         assert_eq!(issue.outside, field == Description);
     }
-}
 
-#[test]
-fn undoing_a_hand_edit_restores_the_warning() {
     let issue = walk(
-        &Bench::quick(),
+        &b,
         &[Outside(Description), Own(Description), Undo(0), Undo(1)],
     );
     assert_eq!(issue.description, "OUT 0");
-}
 
-#[test]
-fn a_later_title_doesnt_hide_the_warning_on_a_description() {
-    let b = Bench::quick();
     for first in [Outside(Description), Mark] {
         let issue = walk(&b, &[first, Undo(0), Outside(Title), Undo(2), Undo(1)]);
         assert!(issue.outside);
     }
-}
 
-#[test]
-fn the_first_undo_can_be_undone_again() {
-    let issue = walk(
-        &Bench::quick(),
-        &[Outside(Title), Undo(0), Undo(1), Undo(2), Undo(1)],
-    );
+    let issue = walk(&b, &[Outside(Title), Undo(0), Undo(1), Undo(2), Undo(1)]);
     assert_eq!(issue.title, "OUT 0");
 }
 
@@ -334,12 +299,9 @@ fn undoing_all_the_outside_edits_clears_the_warning() {
         let issue = walk(&b, &steps);
         assert!(!issue.outside, "{steps:?}");
     }
-}
 
-#[test]
-fn the_third_outside_edit_is_remembered_too() {
     let issue = walk(
-        &Bench::quick(),
+        &b,
         &[
             Outside(Title),
             Outside(Title),

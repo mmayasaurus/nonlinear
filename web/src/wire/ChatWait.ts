@@ -3,4 +3,4 @@
 /**
  * What a chat waits for before it can go on.
  */
-export type ChatWait = { "limit": { until: number | null, } } | "sign_in" | "no_program" | { "problem": string };
+export type ChatWait = { "limit": { until: number | null, } } | "sign_in" | "no_program" | { "start": { model: number, } } | { "turn": { before: number, } } | { "problem": string };

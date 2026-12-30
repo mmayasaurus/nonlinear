@@ -3,6 +3,7 @@ import { relative, resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
+import { guide } from './scripts/guide/plugin.ts'
 import { POLICY } from './scripts/policy.ts'
 
 // Every file that the page is made of, for scripts/licenses.ts. This is our own only
@@ -38,7 +39,7 @@ const writeParts = (): Plugin => ({
 })
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), noteParts(), writeParts()],
+  plugins: [react(), guide(), noteParts(), writeParts()],
   worker: { plugins: () => [noteParts()] },
   build: {
     // A small file stays a file. Put into the code as text, it would be in no list.

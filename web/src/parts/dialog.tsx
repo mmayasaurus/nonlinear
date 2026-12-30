@@ -1,7 +1,9 @@
-import type { ReactNode, Ref } from 'react'
+import { use, type ReactNode, type Ref } from 'react'
 import { Dialog as Box, Heading } from 'react-aria-components/Dialog'
 import { Modal, ModalOverlay } from 'react-aria-components/Modal'
 import { Text } from 'react-aria-components/Text'
+import { Around } from '../screens/shell/around.ts'
+import { GuideButton } from './guide-button.tsx'
 import { AnyWords } from './any-words.tsx'
 import { IconButton } from './button.tsx'
 import { useFocusBack, type ReturnTo } from './hanging.ts'
@@ -71,6 +73,7 @@ export function Dialog({
   role = 'dialog',
   stays = false,
 }: DialogProps) {
+  const guide = use(Around)?.guide?.dialog
   const restoreFocus = useFocusBack(isOpen, returnTo)
   return (
     <ModalOverlay
@@ -101,9 +104,10 @@ export function Dialog({
               )}
             </header>
           )}
-          {close && (
+          {(close || guide) && (
             <div className="dialog-close">
-              <IconButton icon="close" label={close} onPress={onClose} />
+              {guide && <GuideButton />}
+              {close && <IconButton icon="close" label={close} onPress={onClose} />}
             </div>
           )}
           {title ? (

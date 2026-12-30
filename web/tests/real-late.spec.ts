@@ -520,8 +520,11 @@ test.describe('⌘Z', () => {
   })
 
   test('a change from before a backup that is saved there is the last change there', async ({ nonlinear, openWindow }) => {
-    const { id, page } = await opened(nonlinear, openWindow)
+    const id = await file(nonlinear.call, 'Dye the wool')
+    // The server starts anew for the copy, so the window opens after that.
     const before = await nonlinear.copyData()
+    const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
     const title = await hold(page, '"field":"title"')
     await button(page, 'Dye the wool').click()
     await field(page, 'Title').fill('Dye it twice')

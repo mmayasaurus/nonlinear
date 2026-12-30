@@ -113,8 +113,13 @@ fn there_are_no_colors_whoever_asks_for_them() {
 
 #[test]
 fn help_and_the_version_are_no_errors() {
-    let team = Team::new();
     // Neither needs a name, a server or a data folder.
+    let dir = tempfile::TempDir::new().unwrap();
+    let ask = |words: &[&str]| {
+        let mut command = common::non(dir.path(), dir.path());
+        command.env_remove("NONLINEAR_HOME").args(words);
+        run(command, None)
+    };
     let mut help = Vec::new();
     for words in [
         &[][..],
@@ -124,9 +129,7 @@ fn help_and_the_version_are_no_errors() {
         &["--version"],
         &["help", "claim"],
     ] {
-        let mut command = team.nobody().command(words);
-        command.env_remove("NONLINEAR_HOME");
-        let said = run(command, None);
+        let said = ask(words);
         assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{words:?}");
         help.push(said.out);
     }
@@ -134,15 +137,14 @@ fn help_and_the_version_are_no_errors() {
     assert!(help[..4].iter().all(|text| *text == help[0]));
     assert_eq!(help[4], format!("non {}\n", env!("CARGO_PKG_VERSION")));
     assert!(help[5].contains("Usage: non claim"));
-    let help: Value = team.nobody().ok(&["claim", "--help"]);
-    assert!(help.as_str().unwrap().contains("Usage: non claim"));
     // Wherever JSON is asked for, the answer is a document.
     for (words, code, field) in [
-        (&["help", "claim", "--json"][..], 0, "ok"),
+        (&["--json", "claim", "--help"][..], 0, "ok"),
+        (&["help", "claim", "--json"], 0, "ok"),
         (&["help", "--json"], 0, "ok"),
         (&["help", "clam", "--json"], 1, "error"),
     ] {
-        let said = team.nobody().non(words);
+        let said = ask(words);
         assert_eq!(
             (said.code, said.err.as_str()),
             (Some(code), ""),
@@ -150,5 +152,13 @@ fn help_and_the_version_are_no_errors() {
         );
         let document: Value = serde_json::from_str(&said.out).unwrap();
         assert!(!document[field].is_null(), "{words:?}: {document}");
+        if words.contains(&"claim") {
+            assert!(
+                document[field]
+                    .as_str()
+                    .unwrap()
+                    .contains("Usage: non claim")
+            );
+        }
     }
 }

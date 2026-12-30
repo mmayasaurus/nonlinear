@@ -1,5 +1,5 @@
+import { renderWithHooks, resetHooks, runEffects } from '../../../scripts/hooks.tsx'
 import type { ComponentProps, ReactNode } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { known } from '../../gallery/made-up.ts'
 import { after, movedRows, overFlow, overRows, past, running } from '../../gallery/planning-samples.ts'
@@ -7,29 +7,6 @@ import type { Button as RealButton } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { usualView } from '../issues/view.ts'
 import { CycleOver } from './over.tsx'
-
-let slots: unknown[] = []
-let at = 0
-let effects: (() => void)[] = []
-vi.mock('react', async (original) => ({
-  ...await original<typeof import('react')>(),
-  useState<T>(init: T | (() => T)): [T, (to: T | ((now: T) => T)) => void] {
-    const i = at++
-    if (i >= slots.length) slots.push(typeof init === 'function' ? (init as () => T)() : init)
-    return [
-      slots[i] as T,
-      (to) => { slots[i] = typeof to === 'function' ? (to as (now: T) => T)(slots[i] as T) : to },
-    ]
-  },
-  useRef<T>(init: T) {
-    const i = at++
-    if (i >= slots.length) slots.push({ current: init })
-    return slots[i] as { current: T }
-  },
-  useEffect(fn: () => void) {
-    effects.push(fn)
-  },
-}))
 
 vi.mock('../issues/issues.tsx', () => ({
   Issues({ above }: { above?: ReactNode }) {
@@ -66,12 +43,8 @@ vi.mock('../../parts/button.tsx', async (original) => {
 
 const noop = () => undefined
 const draw = (element: ReactNode) => {
-  at = 0
-  effects = []
   buttons.clear()
-  const html = renderToStaticMarkup(element)
-  for (const run of effects) run()
-  return html
+  return renderWithHooks(element, runEffects)
 }
 const flush = async () => {
   await Promise.resolve()
@@ -80,9 +53,7 @@ const flush = async () => {
 }
 
 beforeEach(() => {
-  slots = []
-  at = 0
-  effects = []
+  resetHooks()
   isOwn = undefined
   buttons.clear()
 })

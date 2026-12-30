@@ -5,8 +5,18 @@ use std::time::Duration;
 
 use tokio::runtime::Builder;
 
-use super::{LONGEST, WORKED, apart};
+use super::{LONGEST, WORKED, apart, which_conversation};
 use crate::output::for_a_protocol;
+
+#[test]
+fn a_refused_tool_never_tells_you_to_use_the_tool() {
+    let said = which_conversation(None).text();
+    assert!(!said.contains("Use the tool"), "{said}");
+    assert!(
+        said.contains("Only the tool can send this text. Send it again once the tool works."),
+        "{said}"
+    );
+}
 
 /// Codex waits for a tool this long, if nothing else is in its settings.
 const CODEX_WAITS: Duration = Duration::from_secs(60);
