@@ -9,11 +9,15 @@ import { Field } from '../../parts/field.tsx'
 import type { NewAccount } from '../../wire/NewAccount.ts'
 import { No } from './no.tsx'
 import type { AccountView } from '../../wire/AccountView.ts'
-import { inWords } from './words.ts'
+import type { UsualSignIn } from '../../wire/UsualSignIn.ts'
+import { inWords, programs } from './words.ts'
 import './settings.css'
 
 export interface AccountAddProps {
   accounts: readonly AccountView[]
+  /** Each program's usual sign-in. One that was taken out of the list comes back before the
+      program gets another account. */
+  usual: readonly UsualSignIn[]
   /** The drafts of the page. The name and the program that somebody chose are kept in them,
       also after "Cancel". */
   writing: Drafting
@@ -23,7 +27,8 @@ export interface AccountAddProps {
   /** What the server said against it, in its own words. It may be about anything. Drop it when
       this closes and when it sends again. */
   refused?: string | undefined
-  /** Makes its folder. For one with a sign-in, the program's own then opens in Terminal. Call
+  /** Makes its folder. For one with a sign-in, the program's own then opens in Terminal. With
+      `usual` the sign-in that is there already comes back, and nothing has to be opened. Call
       `then` after the server's yes: it puts away what was written. */
   onAdd: (account: NewAccount, then: () => void) => void
   onClose: () => void
@@ -48,7 +53,7 @@ type Kind = (typeof kinds)[number]
 
 /** Adding another account, for a program that is there already or for a new one. What is
     written in it is a draft, so it can be closed at any time. */
-export function AccountAdd({ accounts, writing, isSaving = false, off, refused, onAdd, onClose }: AccountAddProps) {
+export function AccountAdd({ accounts, usual, writing, isSaving = false, off, refused, onAdd, onClose }: AccountAddProps) {
   const picked = writing.drafts[KIND]?.text ?? 'claude'
   /** Nothing as long as nobody has written one. Then it goes along with the kind. */
   const typed = writing.drafts[NAME]?.text
@@ -57,7 +62,8 @@ export function AccountAdd({ accounts, writing, isSaving = false, off, refused, 
   const countOf = ({ program, own_key }: Kind) =>
     accounts.filter((one) => one.program === program && one.own_key === own_key).length
   const kind = kinds.find(({ id }) => id === picked) ?? kinds[0]
-  const free = freeLabel(kind.name, countOf(kind), accounts)
+  const back = kind.own_key ? undefined : usual.find((one) => one.program === kind.program && !one.is_listed)
+  const free = back?.label ?? freeLabel(kind.name, countOf(kind), accounts)
   const label = typed ?? free
   const wanted = label.trim()
   const isTaken = accounts.some((one) => one.label.toLowerCase() === wanted.toLowerCase())
@@ -76,7 +82,7 @@ export function AccountAdd({ accounts, writing, isSaving = false, off, refused, 
   const save = () => {
     if (waits || isSaving || off !== undefined) return
     const sent = [[NAME, typed], [KIND, writing.drafts[KIND]?.text]] as const
-    onAdd({ label: wanted, program: kind.program, own_key: kind.own_key, usual: false }, () => {
+    onAdd({ label: wanted, program: kind.program, own_key: kind.own_key, usual: back !== undefined }, () => {
       for (const [name, text] of sent) if (text !== undefined) writing.putAway(name, text)
     })
   }
@@ -93,12 +99,14 @@ export function AccountAdd({ accounts, writing, isSaving = false, off, refused, 
       sub="Another account for the same program stays signed in beside the first."
       note={refused !== undefined && !isSaving
         ? <No>{refused}</No>
-        : 'It gets a folder of its own, which isn’t in your backups.'}
+        : back
+          ? `This is the sign-in that ${programs[back.program].name} itself uses on this Mac.`
+          : 'It gets a folder of its own, which isn’t in your backups.'}
       actions={
         <>
           <Button onPress={close}>Cancel</Button>
           <Button look="primary" isDisabled={waits} isPending={isSaving} off={off} type="submit" form={form}>
-            {kind.own_key ? 'Add it' : 'Add and sign in…'}
+            {kind.own_key || back ? 'Add it' : 'Add and sign in…'}
           </Button>
         </>
       }

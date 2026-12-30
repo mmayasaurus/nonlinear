@@ -183,7 +183,7 @@ test.describe('projects', () => {
     expect(made).toMatchObject({ name: 'Night shift', goal: 'In the morning I see what they did.', color: 'done', lead: 'agent-b', team: 'TST' })
     await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBe(0)
     await away(page)
-    await page.getByRole('link', { name: 'Make a project' }).click()
+    await page.getByRole('link', { name: 'Add a project' }).click()
     await expect(field(page, 'Name')).toHaveValue('')
   })
 
@@ -202,7 +202,7 @@ test.describe('projects', () => {
     await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBe(0)
 
     const refuse = await refuseLate(page, 'add_project', 'The test said no.')
-    await page.getByRole('link', { name: 'Make a project' }).click()
+    await page.getByRole('link', { name: 'Add a project' }).click()
     await field(page, 'Name').fill('Day shift')
     await page.keyboard.press('Enter')
     await page.keyboard.press('Escape')
@@ -361,7 +361,7 @@ test.describe('projects', () => {
     await ask.getByRole('button', { name: 'Put it in the trash' }).click()
     await expect(ask).toHaveCount(0)
     await expect(heading(page, 'Look and feel')).toHaveCount(0)
-    expect(new URL(page.url()).pathname).not.toContain('/project/')
+    await expect.poll(() => new URL(page.url()).pathname).not.toContain('/project/')
     expect((await basics(nonlinear)).projects).toHaveLength(0)
   })
 })

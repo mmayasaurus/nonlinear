@@ -25,7 +25,7 @@ function screen(address: string, at: Here): Named | undefined {
     const page = Object.keys(line.pages ?? {}).find((id) =>
       line.address === address ? id === at.page : line.address.replace(/:page\??$/, id) === address)
     if (line.address !== address && line.address.replace(/\/:page\?$/, '') !== address && page === undefined) continue
-    const words = nameOf(line, { ...at, page, words: at.words ?? {} })
+    const words = nameOf({ ...line, ...(page !== undefined && { settings: true }) }, { ...at, page, words: at.words ?? {} })
     if (!isBuilt(line)) return { words }
     const parts: Record<string, string | number> = { ...at.words }
     if (at.issue) parts['issue'] = at.issue
@@ -54,8 +54,10 @@ export function named(form: Form, at: Here): Named | undefined {
     return flag && { words: flagName(flag), flag }
   }
   if ('word' in form) {
-    const entry = about.find((one) => one.word === form.word || one.was?.includes(form.word))
-    return entry && { words: entry.word, about: entry.says }
+    const [key = '', shown, extra] = form.word.split('|')
+    if (extra !== undefined || (shown !== undefined && shown.trim() === '')) return undefined
+    const entry = about.find((one) => one.word === key || one.was?.includes(key))
+    return entry && { words: shown ?? entry.word, about: entry.says }
   }
   if ('article' in form) {
     const article = articleById(form.article)

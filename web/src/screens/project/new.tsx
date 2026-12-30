@@ -63,6 +63,7 @@ function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDra
   /** The number under which somebody asked for it more than once. */
   const askedAgain = useRef<string>(undefined)
   const project: NewProject = { team, name: name.trim(), goal: goal.trim(), color, state: null, priority: 0, lead: lead === '' ? null : lead, starts_on: null, due_on: null }
+  const addLabel = name.trim() === '' ? 'Add it' : `Add ${name.trim()}`
   const op: Op = { owner: { add_project: project } }
   // Also if it was sent before this window went and came back.
   const isBusy = isOnItsWay(useUnsaved(), op) || sending.isSaving || isLooking || isTaken
@@ -121,7 +122,7 @@ function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDra
           },
           (why: unknown) => {
             // The words and the number stay.
-            setFound({ what: 'Nonlinear can’t tell yet whether it was made.', why: `${why instanceof Error ? why.message : String(why)} Press “Make it” again to find out. It is never made twice.` })
+            setFound({ what: 'Nonlinear can’t tell yet whether it was added.', why: `${why instanceof Error ? why.message : String(why)} Press “${addLabel}” again to find out. It is never added twice.` })
           },
         )
         .finally(() => {
@@ -131,7 +132,7 @@ function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDra
   }
   return (
     <Dialog
-      title="Make a project"
+      title="Add a project"
       isOpen
       // Also while it is being made: that goes on, and if the server says no, the window says so.
       onClose={onClose}
@@ -140,7 +141,7 @@ function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDra
       actions={
         <>
           <Button onPress={onClose}>{isBusy ? 'Close' : 'Cancel'}</Button>
-          <Button look="primary" isDisabled={name.trim() === ''} isPending={isBusy} off={off} onPress={make}>Make it</Button>
+          <Button look="primary" isDisabled={name.trim() === ''} isPending={isBusy} off={off} onPress={make}>{addLabel}</Button>
         </>
       }
     >
@@ -202,7 +203,7 @@ function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDra
             <p className="opened-note">You can leave this empty.</p>
           </div>
         </div>
-        <Refused what={found?.what ?? 'Not made.'} isKept>{found?.why ?? sending.refused}</Refused>
+        <Refused what={found?.what ?? 'Not added.'} isKept>{found?.why ?? sending.refused}</Refused>
       </div>
     </Dialog>
   )

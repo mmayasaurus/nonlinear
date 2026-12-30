@@ -60,7 +60,10 @@ function fieldOf(op: Op): string {
       // Whatever claims go along with it: it is the same question.
       if ('trash' in op.owner) return `trash ${op.owner.trash.map(({ kind, id }) => `${kind} ${id}`).join()}`
     }
-    if ('window' in op && typeof op.window === 'object' && 'add_account' in op.window) return 'account'
+    if ('window' in op && typeof op.window === 'object') {
+      if ('add_account' in op.window) return 'account'
+      if ('rename_account' in op.window) return `account ${op.window.rename_account.account.program} ${String(op.window.rename_account.account.id)}`
+    }
     // The form about an agent sends whatever was changed in it.
     if ('edit' in op) {
       const [one, ...more] = op.edit
@@ -71,7 +74,7 @@ function fieldOf(op: Op): string {
 }
 
 /** What is on its way from the same field: a comment, a rule, a new project or agent, a change of
-    an agent. For a call that comes from no such field, this very call. */
+    an agent, the name of an account. For a call that comes from no such field, this very call. */
 export function whatIsOnItsWay<T extends UnsavedOp>(unsaved: readonly T[], op: Op): T | undefined {
   const field = fieldOf(op)
   return unsaved.find((one) => isGoing(one) && fieldOf(one.op) === field)

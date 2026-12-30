@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useClock, when } from '../../parts/ago.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
@@ -14,7 +14,7 @@ import { Backups } from './backups.tsx'
 import { filesFound, secondOf, sinceOf, whyOf } from './from-server.ts'
 import { GoBack, type GoBackProps } from './go-back.tsx'
 import { failed, wordsOf } from './says.ts'
-import { useChooseSecond } from './second-folder.ts'
+import { sayStopped, useChooseSecond } from './second-folder.ts'
 
 // The page of the backups, with what the server knows.
 
@@ -82,6 +82,8 @@ function Real() {
   const { send, stateOf } = useSending()
   const second = useChooseSecond()
   const [opening, setOpening] = useState<Snapshot | null>(null)
+  const [stoppedPlace, setStoppedPlace] = useState<string | null>(null)
+  const closeUndo = useRef<(() => void) | null>(null)
   if (view === undefined) {
     return (
       <div className="prefs" aria-busy={problem === undefined || undefined}>
@@ -89,6 +91,19 @@ function Real() {
         <Problem>{problem}</Problem>
       </div>
     )
+  }
+  const stopSecond = async () => {
+    const before = view.second
+    if (before === null) return
+    const place = before.kind === 'cloud' ? before.name : `“${before.name}”`
+    try {
+      await store.call({ owner: { set_second_backup_folder: { folder: null } } })
+      setStoppedPlace(place)
+      closeUndo.current?.()
+      closeUndo.current = sayStopped(store, before, place, () => { setStoppedPlace(null) })
+    } catch (why) {
+      failed('Backups are still copied there.')(why)
+    }
   }
   const backUp = async () => {
     try {
@@ -136,6 +151,9 @@ function Real() {
         }}
         onChooseSecond={second.choose}
         isChoosing={second.isChoosing}
+        onStopSecond={() => { send('stop second', stopSecond) }}
+        isStoppingSecond={stateOf('stop second').isSending}
+        stoppedPlace={view.second === null ? stoppedPlace : null}
         onTakeAway={() => { send('leftover', takeAway) }}
         isTakingAway={stateOf('leftover').isSending}
         onLookInside={lookInside}

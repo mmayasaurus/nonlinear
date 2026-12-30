@@ -285,9 +285,9 @@ test('onShiftFrom lists only agents on shift with calm or loud states as drawn',
     makeMember(4, 'agent-d', false, { has: [makeRow(['stuck'])] }),
   ]
   expect(onShiftFrom(members, '/crew')).toEqual([
-    { id: 1, name: 'agent-a', portrait: 'sheep-white', state: 'Working', color: 'mut', loud: false, href: '/crew' },
-    { id: 2, name: 'agent-b', portrait: 'sheep-white', state: 'Stuck', color: 'stuck', loud: true, href: '/crew' },
-    { id: 3, name: 'agent-c', portrait: 'sheep-white', state: 'Waiting on you', color: 'ask', loud: true, href: '/crew' },
+    { id: 1, name: 'agent-a', portrait: 'sheep-white', state: 'Working', color: 'mut', loud: false, href: '/crew?agent=1' },
+    { id: 2, name: 'agent-b', portrait: 'sheep-white', state: 'Stuck', color: 'stuck', loud: true, href: '/crew?agent=2' },
+    { id: 3, name: 'agent-c', portrait: 'sheep-white', state: 'Waiting on you', color: 'ask', loud: true, href: '/crew?agent=3' },
   ])
 })
 

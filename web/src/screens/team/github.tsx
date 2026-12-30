@@ -159,7 +159,11 @@ function Choosing({ team, choices, problem, onChoosing, onRepos, off }: TeamGitH
               close()
             }}
           >
-            {more.length === 0 ? 'Link them' : `Link ${String(more.length)} more`}
+            {more.length === 0
+              ? 'Link them'
+              : team.repos.length > 0
+                ? `Link ${String(more.length)} more`
+                : `Link ${counted(more.length, 'repository', 'repositories')}`}
           </Button>
         </>
       }

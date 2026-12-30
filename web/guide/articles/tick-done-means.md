@@ -22,5 +22,5 @@ tried: not yet
 
 - If you reword a line that was already shown to work, Nonlinear asks whether the earlier proof still counts: choose `button:Yes, it still counts` or `button:No, show it again`.
 - A **Done means** line takes at most one attached file; attach extra files to the issue itself—see [Add a picture or a file as proof](guide:add-proof-file).
-- Closing the tick window with `button:Cancel` keeps any words you typed as a draft on that line.
+- Closing the dialog with `button:Cancel` keeps any words you typed as a draft on that line.
 - Editing, adding, moving, unticking, or removing lines can be undone with `key:undo`; proof attached to a line stays in the history—use `button:It has to be shown again` if it needs to be re-checked.

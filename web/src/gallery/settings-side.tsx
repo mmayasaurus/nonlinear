@@ -10,6 +10,7 @@ import { CrewPage } from '../screens/crew/crew-page.tsx'
 import { HooksPage } from '../screens/crew/hooks-page.tsx'
 import { crewSearch } from '../screens/crew/settings-search.ts'
 import type { CrewLinks } from '../screens/crew/types.ts'
+import { WorkStrip } from '../screens/crew/work-strip.tsx'
 import { Preferences } from '../screens/preferences/general.tsx'
 import { PreferencesLook } from '../screens/preferences/look.tsx'
 import { preferencesSearch } from '../screens/preferences/settings-search.ts'
@@ -19,7 +20,7 @@ import { SettingsSide } from '../screens/shell/settings-side.tsx'
 import { useSmallWindow } from '../screens/shell/sidebar.tsx'
 import { usualLook, useLook, type Look, type RowHeight } from '../theme/look.ts'
 import type { Snapshot } from '../wire/Snapshot.ts'
-import { accounts, hookPlaces, members, retired } from './crew-samples.ts'
+import { accounts, hookPlaces, members, retired, saidOf } from './crew-samples.ts'
 import { FoldersInSettings } from './screens-waiting.tsx'
 import '../screens/shell/shell.css'
 
@@ -127,10 +128,10 @@ const splitCrewGroups: readonly SettingsGroup[] = [
 const splitSearchGroups: readonly SettingsGroup[] = [...splitPrefsGroups, ...splitCrewGroups]
 
 const liveAgents: readonly OnShiftAgent[] = [
-  { id: 1, name: 'agent-a', portrait: 'sheep-white', state: 'Working', color: 'mut', loud: false, href: '/crew' },
-  { id: 2, name: 'agent-c', portrait: 'skein-red', state: 'Working', color: 'mut', loud: false, href: '/crew' },
-  { id: 3, name: 'agent-d', portrait: 'sheep-four-horns', state: 'Waiting on you', color: 'ask', loud: true, href: '/crew' },
-  { id: 4, name: 'agent-b', portrait: 'skein-yellow', state: 'Stuck', color: 'stuck', loud: true, href: '/crew' },
+  { id: 1, name: 'agent-a', portrait: 'sheep-white', state: 'Working', color: 'mut', loud: false, href: '/crew?agent=1' },
+  { id: 2, name: 'agent-c', portrait: 'skein-red', state: 'Working', color: 'mut', loud: false, href: '/crew?agent=3' },
+  { id: 3, name: 'agent-d', portrait: 'sheep-four-horns', state: 'Waiting on you', color: 'ask', loud: true, href: '/crew?agent=4' },
+  { id: 4, name: 'agent-b', portrait: 'skein-yellow', state: 'Stuck', color: 'stuck', loud: true, href: '/crew?agent=2' },
 ]
 
 const now = new Date().setHours(14, 30, 0, 0)
@@ -142,7 +143,7 @@ const snapshots: Snapshot[] = [
 const crewLinks: CrewLinks = {
   issue: (id) => `/issue/${id}`,
   pull: ({ number }) => `https://example.com/pull/${String(number)}`,
-  agent: (id) => `/crew/${String(id)}`,
+  agent: (id) => `/crew?agent=${String(id)}`,
   questions: ({ name }) => `/waiting?agent=${name}`,
   accounts: '/crew/accounts',
 }
@@ -278,7 +279,9 @@ export function SettingsSideGallery() {
         />
       )
     }
-    if (where === '/crew') {
+    if (where === '/crew' || where.startsWith('/crew?')) {
+      const agent = new URLSearchParams(where.split('?')[1] ?? '').get('agent')
+      const chosen = members.find((one) => String(one.crew.id) === agent)
       return (
         <CrewPage
           members={members}
@@ -286,6 +289,8 @@ export function SettingsSideGallery() {
           accounts={accounts}
           links={crewLinks}
           writing={emptyDrafting}
+          chosen={chosen?.crew.id ?? null}
+          beside={chosen && <WorkStrip member={chosen} links={crewLinks} saidOf={saidOf} onClose={() => { setWhere('/crew') }} />}
           onAdd={() => {
             toast({ text: 'Add an agent.' })
           }}
@@ -347,7 +352,7 @@ export function SettingsSideGallery() {
               title={title}
               groups={groups}
               searchGroups={searchGroups}
-              current={where}
+              current={where.split('?')[0] ?? where}
               other={other}
               initialQuery={asked.get('find') ?? ''}
               onBack={() => {

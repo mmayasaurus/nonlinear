@@ -4,7 +4,7 @@ chapter: Getting started
 words: [intro, overview, beginner, getting started, basics, first]
 files: [web/src/screens/welcome/welcome.tsx, web/src/screens/welcome/live.tsx, web/src/screens/all.ts, web/src/screens/shell/sidebar.tsx]
 gallery: [prefs?show=StartYou, prefs?show=StartTeam]
-checked: 2026-12-30 c4bf7a38b9
+checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
 Nonlinear is a workspace on your Mac that keeps track of work for you and your AI agents, so no two agents do the same job at once. Everything stays on your Mac and costs nothing.
@@ -26,4 +26,4 @@ Nonlinear is a workspace on your Mac that keeps track of work for you and your A
 ## Finding your way around
 
 - Press `key:command` anywhere to open the [command menu](guide:command-menu) and jump to any screen or issue.
-- Press `key:shortcuts` when not typing to see all keyboard shortcuts, or press `key:guide` or the **?** at the right end of any screen’s head to open this guide.
+- Press `key:shortcuts` when not typing to see all keyboard shortcuts (see [How keyboard shortcuts work](guide:shortcuts)), or press `key:guide` or the **?** at the right end of any screen’s head to open this guide.

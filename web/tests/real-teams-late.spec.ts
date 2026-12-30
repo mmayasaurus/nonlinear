@@ -220,7 +220,7 @@ test.describe('what was sent once isn’t sent again', () => {
     await allIsSaved(of)
 
     // The next one of that name is another one: this one is there, and somebody saw it.
-    await of.getByRole('link', { name: 'Make a project' }).click()
+    await of.getByRole('link', { name: 'Add a project' }).click()
     await field(of, 'Name').fill('Night shift')
     await of.keyboard.press('Enter')
     await expect.poll(() => projects(nonlinear)).toHaveLength(2)
@@ -236,7 +236,7 @@ test.describe('what was sent once isn’t sent again', () => {
     await of.keyboard.press('Escape')
     await expect(dialog(of)).toHaveCount(0)
     await away(of)
-    await of.getByRole('link', { name: 'Make a project' }).click()
+    await of.getByRole('link', { name: 'Add a project' }).click()
     await field(of, 'Name').press('Enter')
     await expect(dialog(of)).toHaveCount(0)
     expect(await projects(nonlinear)).toEqual(['Night shift'])
@@ -309,7 +309,7 @@ test.describe('what was sent once isn’t sent again', () => {
         await of.getByRole('link', { name: 'Add a project' }).click()
       } else await expect(dialog(of)).toContainText('Night shift is in the trash. What you wrote is still here.')
       await expect(field(of, 'Name')).toHaveValue('Night shift')
-      await expect(button(of, 'Make it')).toBeEnabled()
+      await expect(button(of, 'Add Night shift')).toBeEnabled()
       expect(await projects(nonlinear)).toEqual([])
       expect(sent).toHaveLength(before + 1)
       await allIsSaved(of)
@@ -350,9 +350,9 @@ test.describe('what was sent once isn’t sent again', () => {
       await route.fulfill({ status: 500, json: { stand_down: null, message: 'It broke.', detail: null, notice: null } })
     })
     held.go('on')
-    const says = dialog(of).getByText('Nonlinear can’t tell yet whether it was made.')
+    const says = dialog(of).getByText('Nonlinear can’t tell yet whether it was added.')
     await expect(says).toBeVisible()
-    await expect(dialog(of)).toContainText('It broke. Press “Make it” again to find out. It is never made twice. What you wrote is still here.')
+    await expect(dialog(of)).toContainText('It broke. Press “Add Night shift” again to find out. It is never added twice. What you wrote is still here.')
     isBroken = false
     await expect(async () => {
       await field(of, 'Name').press('Enter')

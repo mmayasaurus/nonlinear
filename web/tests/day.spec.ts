@@ -801,19 +801,15 @@ test('an end that comes before the beginning stays in its field too', async ({ p
   await expect(picked(page, '2026-11-20 to 2026-11-30')).toBeFocused()
 })
 
-/** Presses twice as somebody does out of habit, and says in milliseconds how fast. */
-async function pressTwice(page: Page, on: Locator): Promise<number> {
-  const { x = 0, y = 0, width = 0, height = 0 } = (await on.boundingBox()) ?? {}
-  await page.evaluate(() => {
-    const began: number[] = []
-    Object.assign(window, { began })
-    window.addEventListener('pointerdown', () => began.push(performance.now()), true)
-    // A press that is held back never gets as far as the line above.
-    window.addEventListener('nonlinear-press-held', () => began.push(performance.now()))
-  })
-  for (let i = 0; i < 2; i++) await page.mouse.click(x + width / 2, y + height / 2)
-  const [first = 0, second = Infinity] = await page.evaluate(() => (window as unknown as { began: number[] }).began)
-  return second - first
+/** Presses twice as somebody does out of habit, 120 ms apart by the page's clock. It needs `page.clock.install` first. */
+async function pressTwice(page: Page, on: Locator) {
+  await on.hover()
+  await page.clock.pauseAt(new Date('2026-12-26T13:00:00'))
+  for (const wait of [120, 1000]) {
+    await page.mouse.down()
+    await page.mouse.up()
+    await page.clock.runFor(wait)
+  }
 }
 
 for (const [what, open_, press, then] of [
@@ -825,16 +821,15 @@ for (const [what, open_, press, then] of [
   ['a day of the next month', 'From, to', (page: Page) => day(page, 'Tuesday, January 5, 2027'), 'From 2027-01-05'],
 ] as const) {
   test(`a double press takes a beginning, and no end that nobody chose: ${what}`, async ({ page }) => {
-    // On a busy computer two presses can be too far apart to be a double one.
-    await expect(async () => {
-      await openGallery(page)
-      await open(page, open_)
-      await from(page).focus()
-      await expect(choices(page).last()).toHaveText('No start yet')
-      expect(await pressTwice(page, press(page))).toBeLessThan(300)
-    }).toPass()
+    await page.clock.install({ time: new Date('2026-12-26T12:00:00') })
+    await openGallery(page)
+    await open(page, open_)
+    await from(page).focus()
+    await expect(choices(page).last()).toHaveText('No start yet')
+    await pressTwice(page, press(page))
     await expect(page.getByRole('dialog')).toBeVisible()
     await expect(to(page)).toBeFocused()
+    await page.clock.resume()
     await keys(page, 'Escape')
     await expect(picked(page, then).last()).toBeFocused()
   })
