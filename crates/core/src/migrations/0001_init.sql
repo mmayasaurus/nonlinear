@@ -1,6 +1,5 @@
--- Nothing has been released yet, so this file is still changed in place. A test database made by an older version
--- won't work, and Nonlinear refuses it: start a new one. From the first release on, this file never changes: add a new
--- numbered file instead. crates/core/src/shape.rs says how that is held.
+-- This file was released. Never change it, not even a comment: add a new numbered file instead. A test holds that,
+-- see `FROZEN` in crates/core/src/shape.rs.
 --
 -- AUTOINCREMENT is on the tables whose numbers stand in other places too, such as the history. Without it SQLite gives
 -- the number of the newest row out again once that row is gone. It keeps the highest ones in sqlite_sequence.
@@ -66,6 +65,7 @@ CREATE INDEX inside_areas ON issues(team_id, created_at) WHERE area IS NOT NULL 
 CREATE INDEX issues_by_parent ON issues(parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX issues_by_column ON issues(status_id, board_order);  -- where the top of a column is
 CREATE INDEX issues_by_finish ON issues(finished_at);         -- the open ones, and those finished last
+CREATE INDEX issues_by_filer ON issues(created_by);            -- whose rows say another name after a rename
 CREATE TABLE issue_owners(issue_id INTEGER NOT NULL REFERENCES issues, crew_id INTEGER REFERENCES crew,
   UNIQUE(issue_id, crew_id)) STRICT;                          -- crew_id NULL means the owner
 CREATE UNIQUE INDEX one_owner_row ON issue_owners(issue_id) WHERE crew_id IS NULL;  -- UNIQUE lets NULLs repeat
@@ -180,6 +180,7 @@ CREATE INDEX asks_by_issue ON asks(issue_id);                 -- also looked up 
 CREATE INDEX asks_open ON asks(closed_at) WHERE closed_at IS NULL;  -- what lists the open ones
 CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every reply looks up
 CREATE INDEX asks_closed ON asks(closed_at) WHERE closed_at IS NOT NULL;  -- what was answered lately
+CREATE INDEX asks_by_decision ON asks(decision_id) WHERE decision_id IS NOT NULL;  -- the question behind a decision
 -- Later shifts of the same agent that asked an already-open question, so each hears its answer.
 CREATE TABLE ask_shifts(ask_id INTEGER NOT NULL REFERENCES asks,
   session_id TEXT NOT NULL REFERENCES sessions, told_at INTEGER,
@@ -195,7 +196,8 @@ CREATE TABLE brain(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER REFEREN
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
   at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT,
   last_used_at INTEGER, last_used_by TEXT,                    -- when a brief last held it, and whose brief that was
-  trashed_at INTEGER, emptied_at INTEGER) STRICT;
+  trashed_at INTEGER, emptied_at INTEGER,
+  checked_at INTEGER) STRICT;                                 -- when checked_by said that it still holds
 CREATE TABLE attachments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, name TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER, emptied_at INTEGER) STRICT;  -- outside: somebody outside added it
 CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they were saved in, whatever the clock said
@@ -209,11 +211,6 @@ CREATE TABLE file_states(id INTEGER PRIMARY KEY AUTOINCREMENT, folder TEXT NOT N
   at INTEGER NOT NULL, why TEXT NOT NULL CHECK(why IN ('first','before','after','now')), chat INTEGER, said INTEGER,
   list_sha TEXT NOT NULL, list BLOB NOT NULL, whole INTEGER NOT NULL CHECK(whole IN (0,1)), gone_at INTEGER,
   UNIQUE(folder, number)) STRICT;
--- For what the screens read. These lines stand apart from the tables that they are about, because several branches
--- change those at the same time. Fold them into the tables before the first release.
-CREATE INDEX issues_by_filer ON issues(created_by);            -- whose rows say another name after a rename
-ALTER TABLE brain ADD COLUMN checked_at INTEGER;               -- when checked_by said that it still holds
-CREATE INDEX asks_by_decision ON asks(decision_id) WHERE decision_id IS NOT NULL;  -- the question behind a decision
 CREATE TABLE sent_files(sha TEXT PRIMARY KEY,                  -- sent, and not attached yet
   at INTEGER NOT NULL, written INTEGER NOT NULL) STRICT;       -- written: when the file was, in nanoseconds
 -- No number is above 2 to the power of 53, because the page can't tell two such numbers apart. SQLite would give the one
