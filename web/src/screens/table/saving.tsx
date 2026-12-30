@@ -164,10 +164,16 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
     const [first] = ends
     if (edits.length === 0) then?.()
     else if (first) {
-      const id = ends.some(({ row }) => row.id === cell.id) ? cell.id : first.row.id
-      onAsk(id)
-      setClaimOf(id)
-      change(edits, anchorOf(() => find({ row: id, column: cell.column })), () => { setClaimOf(undefined) })
+      // Choose once. A claim can be far outside the rows the table draws.
+      const here = find(at(cell))
+      const claimed = here && ends.some(({ row }) => row.id === cell.id)
+        ? cell.id
+        : ends.find(({ row }) => find({ row: row.id, column: cell.column }))?.row.id
+      const id = claimed ?? (here ? cell.id : undefined)
+      const held = id ?? first.row.id
+      onAsk(held)
+      setClaimOf(held)
+      change(edits, anchorOf(() => id === undefined ? heading(cell.column) : find({ row: id, column: cell.column })), () => { setClaimOf(undefined) })
     } else onEdit(edits, then)
   }
 

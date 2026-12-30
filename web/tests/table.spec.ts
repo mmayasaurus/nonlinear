@@ -616,6 +616,37 @@ test('what can’t be kept says why, and the field stays open with the words in 
 
 const drafts = (page: Page) => page.evaluate(() => (window as unknown as Page_).table.drafts)
 
+test('leaving an empty title restores the old title without a draft', async ({ page }) => {
+  await open(page)
+  const title = cell(page, 'TST-14', 'title')
+  const before = await title.innerText()
+  await goTo(page, 'TST-14', 'title')
+  await page.keyboard.press('Enter')
+  const writing = field(page, 'Issue of TST-14')
+  await writing.fill('   ')
+  await page.locator('.table-foot').click()
+  await expect(writing).toHaveCount(0)
+  await expect(page.getByText('The title of TST-14 is unchanged.')).toBeVisible()
+  expect(await drafts(page)).toEqual([])
+  await goTo(page, 'TST-14', 'title')
+  await page.keyboard.press('Enter')
+  await expect(writing).toHaveValue(before)
+  expect(await sent(page)).toEqual([])
+})
+
+test('switching to List while typing leaves one draft and one notice without sending', async ({ page }) => {
+  await open(page)
+  await cell(page, 'TST-14', 'own 2').click()
+  await field(page, 'Hours saved of TST-14').fill('9')
+  await page.getByRole('radio', { name: 'List', exact: true }).click()
+  await expect(page.locator('.table')).toHaveCount(0)
+  await pictures(page)
+  expect(await sent(page)).toEqual([])
+  expect(await drafts(page)).toEqual(['TST-14 own 2: 9'])
+  await expect(page.locator('.toast[data-stays]')).toHaveCount(1)
+  await expect(page.getByText('It is kept as a draft. You wrote: “9”')).toBeVisible()
+})
+
 test('an unfinished address stays in the cell as a draft when another issue opens', async ({ page }) => {
   await open(page, { all: '' })
   await goTo(page, 'TST-14', 'own 6')
@@ -1005,6 +1036,35 @@ test('while it is asked, the cell shows what it would say, and the second answer
   expect(await sent(page)).toEqual([['TST-15 own {"1":10}']])
   await isAt(page, 'TST-15 own 1')
   await expect(page.getByText('Drag the edge of a heading to make a column wider.')).toBeVisible()
+})
+
+test('the claim question stays open when the only claimed row is far above the table', async ({ page }) => {
+  await open(page, { rows: '200' })
+  await page.evaluate(() => {
+    const { table } = window as unknown as Page_
+    const claim = table.rows.find((one) => one.claim)?.claim
+    if (!claim) throw new Error('This needs a claim.')
+    table.give({ rows: table.rows.map((one, i) => ({
+      ...one, status: 4, status_kind: 'progress', finished_at: null, flags: [],
+      claim: i === 0 ? claim : null, due_on: i === 0 ? '2020-01-01' : null,
+    })) })
+  })
+  await expect(row(page, 'TST-1')).toBeInViewport()
+  await page.locator('.table').evaluate((box) => { box.scrollTop = box.scrollHeight })
+  await expect(row(page, 'TST-1')).toHaveCount(0)
+  const last = (await asSeen(page)).at(-1) ?? ''
+  await goTo(page, last, 'status')
+  await page.keyboard.press(selectAll)
+  await expect(page.getByText('200 of 200 picked')).toBeVisible()
+  await cell(page, last, 'status').click()
+  await menu(page).getByRole('menuitemradio', { name: 'Done', exact: true }).click()
+  await pictures(page)
+  const question = page.getByRole('dialog', { name: /has one of these 200/ })
+  await expect(question).toBeInViewport()
+  await expect(question).toContainText('TST-1,')
+  expect(await sent(page)).toEqual([])
+  await question.getByRole('button', { name: 'Move all 200, end the claim' }).click()
+  expect((await sent(page))[0]).toHaveLength(200)
 })
 
 test('a status changed meanwhile leaves each question with its own issue', async ({ page }) => {

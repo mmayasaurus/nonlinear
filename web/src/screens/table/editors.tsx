@@ -238,12 +238,32 @@ export function Typed({ row, rows, column, change, drafts, off, onSave, onClose,
   const hasTyped = useRef(false)
   const { text, from, seen } = typed
 
+  const { needed } = change
+  const emptyTitle = needed !== undefined && text.trim() === ''
+  const leftUnsaved = () => {
+    if (emptyTitle) {
+      drafts?.putAway(row.id, column.id, text)
+      toast({ text: needed, note: `The title of ${row.id} is unchanged.`, wrong: true })
+    } else sayNotSaved(column.name, row.id, text, drafts !== undefined)
+  }
+  /** What can't be saved as it stands says why. */
+  const leftWrong = (why: string) => {
+    const note = drafts ? 'Not saved yet. Your words are kept as a draft.' : `You wrote: “${text}”`
+    toast({ text: why, note: `${column.name} of ${row.id}. ${note}`, wrong: true, stays: true })
+  }
   const lost = useEffectEvent(() => {
-    if (!isOver.current && text !== from) sayNotSaved(column.name, row.id, text, drafts !== undefined)
+    if (isOver.current || text === from) return
+    const read = readTyped(text, change)
+    if (!emptyTitle && 'wrong' in read) leftWrong(read.wrong)
+    else leftUnsaved()
   })
-  // Somebody took the issue away, or the table goes.
-  useEffect(() => () => {
-    lost()
+  // The press that takes the field away can still have a blur waiting for it.
+  useLayoutEffect(() => {
+    isOver.current = false
+    return () => {
+      lost()
+      isOver.current = true
+    }
   }, [])
 
   const giveUp = (way?: Way) => {
@@ -259,9 +279,9 @@ export function Typed({ row, rows, column, change, drafts, off, onSave, onClose,
     }
     // Enter asks to save. Tab and a press elsewhere can leave a draft behind.
     if (by === 'enter' && off !== undefined) return 'stay'
-    if (by !== 'enter' && (off !== undefined || !hasTyped.current)) {
+    if (by !== 'enter' && (off !== undefined || !hasTyped.current || (by === 'leaving' && emptyTitle))) {
       isOver.current = true
-      sayNotSaved(column.name, row.id, text, drafts !== undefined)
+      leftUnsaved()
       onClose(way)
       return 'done'
     }
@@ -272,8 +292,7 @@ export function Typed({ row, rows, column, change, drafts, off, onSave, onClose,
         return 'stay'
       }
       isOver.current = true
-      const note = drafts ? 'Not saved yet. Your words are kept as a draft.' : `You wrote: “${text}”`
-      toast({ text: read.wrong, note: `${column.name} of ${row.id}. ${note}`, wrong: true, stays: true })
+      leftWrong(read.wrong)
       onClose()
       return 'done'
     }

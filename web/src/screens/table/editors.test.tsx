@@ -293,3 +293,40 @@ test('while the server is away Tab goes on with a draft and Escape leaves withou
   expect(esc.onClose).toHaveBeenCalledOnce()
   expect(esc.drafts.putAway).toHaveBeenCalledWith('TST-14', 'own 2', '9')
 })
+
+for (const [title, off] of [['', undefined], ['   ', undefined], ['', 'Not while Nonlinear doesn’t answer']] as const) {
+  test(`leaving a title with ${String(title.length)} spaces gives it up${off ? ' while offline' : ''}`, () => {
+    const cell = typeIn('title', [title], row('TST-14'), off)
+    expect(cell.leave()).toBe('done')
+    cell.unmount()
+    expect(cell.onSave).not.toHaveBeenCalled()
+    expect(cell.drafts.of()).toBeUndefined()
+    expect(captured.toasts).toEqual([{
+      text: 'A title needs at least one word.', note: 'The title of TST-14 is unchanged.', wrong: true,
+    }])
+  })
+}
+
+for (const [text, off] of [['9', undefined], ['many', undefined], ['9', 'Not while Nonlinear doesn’t answer']] as const) {
+  test(`a press that took the field away cannot save or report “${text}” again${off ? ' while offline' : ''}`, () => {
+    const cell = typeIn('own 2', [text], row('TST-14'), off)
+    cell.unmount()
+    expect(captured.toasts).toHaveLength(1)
+    // The blur waits for the end of the press that took the field away.
+    cell.leave()
+    expect(cell.onSave).not.toHaveBeenCalled()
+    expect(captured.toasts).toHaveLength(1)
+    expect(cell.onClose).not.toHaveBeenCalled()
+    expect(cell.drafts.of()?.text).toBe(text)
+  })
+}
+
+test('an empty title leaves no draft if the press removes the field before blur', () => {
+  const cell = typeIn('title', [''])
+  cell.unmount()
+  expect(cell.drafts.of()).toBeUndefined()
+  expect(captured.toasts).toMatchObject([{ note: 'The title of TST-14 is unchanged.' }])
+  cell.leave()
+  expect(captured.toasts).toHaveLength(1)
+  expect(cell.onSave).not.toHaveBeenCalled()
+})

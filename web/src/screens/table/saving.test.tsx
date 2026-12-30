@@ -507,3 +507,42 @@ test('when the first issue already has the status, the question stands at the cl
   expect(state.claim.mock.calls[0]?.[1].current).toBeNull()
   expect(find).toHaveBeenCalledWith({ row: b.id, column: 'status' })
 })
+
+for (const place of ['another claim', 'the edited cell', 'the heading']) {
+  test(`a claim outside the drawn rows is asked about once at ${place}`, () => {
+    const a = row('TST-14')
+    const b = row('TST-15')
+    const c = row('TST-33') // Nobody has this one.
+    const rows = [a, b, c]
+    const drawn = new Map<string, HTMLElement>()
+    const heading = {} as HTMLElement
+    const edited = {} as HTMLElement
+    const claim = {} as HTMLElement
+    if (place !== 'the heading') drawn.set(c.id, edited)
+    if (place === 'another claim') drawn.set(b.id, claim)
+    const onAsk = vi.fn()
+    const onEdit = vi.fn()
+    function Harness() {
+      const [first, setFirst] = useState(true)
+      const saving = useSaving({
+        its: makeIts(rows, rows.map(({ id }) => id), onEdit), rows, columns,
+        find: ({ row }) => drawn.get(row) ?? null, heading: () => heading, whereIs: () => '', onAsk,
+      })
+      if (first) {
+        saving.save({ id: c.id, column: 'status' }, finish, 'Done')
+        setFirst(false)
+      }
+      return <>{saving.asks}</>
+    }
+    renderToStaticMarkup(<Harness />)
+    expect(onEdit).not.toHaveBeenCalled()
+    expect(state.claim).toHaveBeenCalledOnce()
+    const anchor = state.claim.mock.calls[0]?.[1]
+    const expected = drawn.get(b.id) ?? drawn.get(c.id) ?? heading
+    expect(anchor?.current).toBe(expected)
+    if (expected !== heading) expect(onAsk).toHaveBeenCalledWith(expected === claim ? b.id : c.id)
+    // A row drawn later must not take the question away from its place.
+    drawn.set(a.id, {} as HTMLElement)
+    expect(anchor?.current).toBe(expected)
+  })
+}
