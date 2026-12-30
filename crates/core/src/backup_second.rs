@@ -37,6 +37,17 @@ struct Chosen {
     data_folder: String,
 }
 
+impl Chosen {
+    fn own_for(&self, data: &Path) -> Option<&Path> {
+        is_same(Path::new(&self.data_folder), data).then(|| Path::new(&self.folder))
+    }
+}
+
+/// The page shows the folder the owner chose, one above the one we made in it.
+pub(crate) fn chosen_folder(own: &Path) -> &Path {
+    own.parent().unwrap_or(own)
+}
+
 /// What a backup finds chosen when it wants to make its second copy.
 pub(crate) struct Choice {
     /// As it is kept. Each choice makes a folder with a name of its own, so this
@@ -50,11 +61,12 @@ impl Store {
     /// Chooses where backups are copied to as well, or with none, that they
     /// aren't. Each choice gets a new folder of its own inside the one given, so
     /// nothing that is there already is ever touched. Copies made before stay
-    /// where they are.
+    /// where they are. `from` is the folder the owner saw, or none.
     pub fn set_second_backup_folder(
         &self,
         ctx: &Ctx,
         folder: Option<&Path>,
+        from: Option<&Path>,
     ) -> Result<(), CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
@@ -68,10 +80,20 @@ impl Store {
             .map(|folder| make_in_time(self.dir(), folder, self.now()))
             .transpose();
         let own = made.as_ref().ok().cloned().flatten();
-        let asked = folder.map(Path::to_string_lossy);
+        let asked = (
+            folder.map(Path::to_string_lossy),
+            from.map(Path::to_string_lossy),
+        );
         let mut used = false;
         let set = self.write(ctx, "set_second_backup_folder", &asked, |tx| {
             let before = read_choice(kept_choice(tx.conn)?.as_deref())?;
+            let now = before
+                .as_ref()
+                .and_then(|one| one.own_for(self.dir()))
+                .map(chosen_folder);
+            if now != from {
+                return Err(CoreError::SecondFolderChanged(now.map(Path::to_owned)));
+            }
             let chosen = match made? {
                 Some(own) => Some(Chosen {
                     folder: text(&own)?,
@@ -116,8 +138,7 @@ impl Store {
     pub(crate) fn second_choice(&self) -> Result<Choice, CoreError> {
         let kept = self.read(kept_choice)?;
         let folder = read_choice(kept.as_deref())?
-            .filter(|chosen| is_same(Path::new(&chosen.data_folder), self.dir()))
-            .map(|chosen| PathBuf::from(chosen.folder));
+            .and_then(|chosen| chosen.own_for(self.dir()).map(Path::to_owned));
         Ok(Choice { kept, folder })
     }
 

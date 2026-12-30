@@ -83,7 +83,7 @@ impl Bench {
         let second = dir.path().join("second");
         fs::create_dir(&second).unwrap();
         store
-            .set_second_backup_folder(&owner_ctx(), Some(&second))
+            .set_second_backup_folder(&owner_ctx(), Some(&second), None)
             .unwrap();
         let lines = Lines::default();
         Bench {
