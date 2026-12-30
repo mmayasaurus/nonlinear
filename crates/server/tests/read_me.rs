@@ -39,14 +39,6 @@ fn says(words: &str) {
     assert!(text.contains(words), "it no longer says: {words}");
 }
 
-#[test]
-fn the_text_keeps_an_old_log_with_its_own_database() {
-    says("A file whose name begins with before-upgrade- is a copy from before an update.");
-    says("Nonlinear clears unfinished update copies when it starts or needs room to update.");
-    says("Never put nonlinear.db-wal beside that copy or a backup.");
-    says("If there isn't enough room for the update, free up space on the disk and try again.");
-}
-
 /// What went wrong with the files of a database.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum What {

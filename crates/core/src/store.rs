@@ -1206,9 +1206,9 @@ fn open_database(
     // Putting a backup back can already change rows before the switch to WAL.
     conn.pragma_update(None, "foreign_keys", true)?;
     // One from before there was such a mark. Every other one has it by now.
-    shape::note(&conn, &shape::mark_after(migrations)?)?;
+    shape::note(&conn, &shape::mark_after(migrations)?).map_err(|why| warn(why.into()))?;
     if version > 0 {
-        put_back::note(&mut conn, &home.dir, now, chats, found)?;
+        put_back::note(&mut conn, &home.dir, now, chats, found).map_err(warn)?;
     }
 
     let journal: String =
