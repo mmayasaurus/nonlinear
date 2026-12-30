@@ -133,8 +133,13 @@ for (const { name, ...look } of looks) {
       // The page lies under the shade there, so only the guide is looked at.
       await expectNoBarriers(page, '.guide')
       await expectNothingCutOff(page)
+      // What lies there takes no keys either. The head isn't covered.
+      const covered = page.locator('main [inert]')
+      await expect(covered.filter({ hasText: 'trash' })).toHaveCount(1)
+      await expect(page.locator('main [inert] .page-head')).toHaveCount(0)
       await page.locator('.guide-shade').click({ position: { x: 20, y: 30 } })
       await expect(guide).toHaveCount(0)
+      await expect(covered).toHaveCount(0)
     } else {
       await expectWellMade(page)
       await expect(page.locator('.guide-shade')).toBeHidden()

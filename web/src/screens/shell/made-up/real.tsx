@@ -6,6 +6,7 @@ import { accounts, members } from '../../../gallery/crew-samples.ts'
 import { OneIssue } from '../../../gallery/issue.tsx'
 import { dayAt } from '../../../parts/days.ts'
 import { Empty } from '../../../parts/empty.tsx'
+import { PageHead } from '../../../parts/page-head.tsx'
 import { toast } from '../../../parts/toast.tsx'
 import { useBasics, useRows } from '../../../store/hooks.tsx'
 import type { TrashItem } from '../../../wire/TrashItem.ts'
@@ -32,7 +33,7 @@ function RealList() {
   const go = useGo()
   return (
     <>
-      <h1 className="unseen">The real list</h1>
+      <PageHead title="The real list" />
       <Issues
         label="Real issues"
         kept="Kept for this team"

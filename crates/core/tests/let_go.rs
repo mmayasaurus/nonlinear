@@ -11,9 +11,9 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use common::bin::{attach, empty, open, trash};
+use common::bin::{attach, empty, open, these, trash};
 use nonlinear_core::testing::{
-    Bench, FILE_DRAFT, chat_with_file, draft_with_file, owner_ctx, put_draft_away,
+    Bench, FILE_DRAFT, chat_with_file, draft_with_file, owner_ctx, put_draft_away, shown,
 };
 use nonlinear_core::{
     BackupFolder, CopyOf, Doubt, LetGo, LetGoStep, Meddle, Ms, Snapshot, TrashKind, restore_into,
@@ -2264,7 +2264,11 @@ proptest! {
                 Step::Remove(which) if !files.is_empty() => {
                     let file = files.remove(which % files.len());
                     let _ = b.store.trash(&owner_ctx(), TrashKind::File, &file.to_string());
-                    empty(&b, &[(TrashKind::File, &file)]);
+                    // A draft can still name the same contents. Then they stay, and it isn't
+                    // finished before the draft is gone.
+                    let these = shown(&b.store, &these(&[(TrashKind::File, &file)]));
+                    let emptied = b.store.empty_trash(&owner_ctx(), &these).unwrap();
+                    prop_assert_eq!(emptied.removed, 1);
                 }
                 Step::Trash(_) | Step::Remove(_) => {}
                 Step::BackUp => {
