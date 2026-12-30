@@ -208,10 +208,10 @@ pub use nonlinear_wire::{
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
 pub use nonlinear_wire::{Filed, Had, Joining, MadeLike, NewFile};
-pub use prices::{Priced, rate_of};
+pub use prices::{BESIDE_FAST, Priced, plain_word, rate_of};
 pub use remains::{ENGINES, FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
-pub use runs::{Launched, Nameless, ToldBy};
+pub use runs::{Launched, Nameless, Thinks, ToldBy};
 pub use store::{Store, Tx};
 pub use to_tell::{Kept, ToTell};
 pub use tokens::{

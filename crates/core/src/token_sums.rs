@@ -125,11 +125,12 @@ fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
                 cache_write_long: r.get(11)?,
             };
             let model: String = r.get(4)?;
+            let day: String = r.get(2)?;
             Ok(Row {
-                cost: prices::cost(&model, &r.get::<_, String>(12)?, &used),
+                cost: prices::cost(&model, &r.get::<_, String>(12)?, &used, &day),
                 program: r.get(0)?,
                 run: r.get(1)?,
-                day: r.get(2)?,
+                day,
                 account: number_in(&r.get::<_, String>(3)?),
                 model,
                 crew: r.get(5)?,
@@ -362,16 +363,17 @@ fn by_model<'a>(rows: impl Iterator<Item = &'a Row>) -> Vec<ModelTokens> {
 
 /// At the prices for paid keys. Nothing if there is no price for anything.
 fn would_have_cost(rows: &[Row]) -> Option<WouldCost> {
-    let costs = rows.iter().filter_map(|row| row.cost);
-    let sum = costs.reduce(i64::saturating_add)?;
     // Without the rows that have no tokens left: the answer in them went to another rate.
-    let unknown =
-        (rows.iter()).filter(|row| row.cost.is_none() && row.tokens() + row.read_again > 0);
+    let rows = (rows.iter()).filter(|row| row.tokens() + row.read_again > 0);
+    let costs = rows.clone().filter_map(|row| row.cost);
+    let sum = costs.reduce(i64::saturating_add)?;
+    let unknown = rows.filter(|row| row.cost.is_none());
     let without: BTreeSet<Option<String>> = unknown
         .map(|row| (!row.model.is_empty()).then(|| row.model.clone()))
         .collect();
     Some(WouldCost {
-        micros: sum / 1_000,
+        // What is less than one is still something.
+        micros: sum.saturating_add(999) / 1_000,
         without: without.into_iter().collect(),
     })
 }

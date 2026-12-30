@@ -52,6 +52,34 @@ pub enum ToldBy {
     Start,
 }
 
+/// How hard a run thought from a moment on, as its program's own file says it. Codex says it
+/// nowhere else. `said_by` is `file` then.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Thinks {
+    pub run: String,
+    pub at: Ms,
+    pub effort: String,
+}
+
+impl Thinks {
+    /// Notes it if it was another one before that. A file can be read late, and more than once.
+    pub(crate) fn note(&self, conn: &Connection) -> Result<(), CoreError> {
+        if !is_an_effort(&self.effort) {
+            return Ok(());
+        }
+        conn.prepare_cached(
+            "INSERT INTO run_models(run, at, effort, said_by) SELECT ?1, ?2, ?3, 'file'
+             WHERE EXISTS(SELECT 1 FROM session_runs WHERE run = ?1)
+               AND NOT EXISTS(SELECT 1 FROM run_models WHERE run = ?1 AND at = ?2 AND effort = ?3)
+               AND ?3 IS NOT (SELECT effort FROM run_models
+                   WHERE run = ?1 AND effort IS NOT NULL AND at <= ?2
+                   ORDER BY at DESC, id DESC LIMIT 1)",
+        )?
+        .execute(params![self.run, self.at, self.effort])?;
+        Ok(())
+    }
+}
+
 impl Nameless {
     pub fn is_run_of(&self, crew: i64, run: &str) -> bool {
         self.crew == crew && self.run == run
@@ -89,6 +117,9 @@ impl Store {
         };
         let model = with.model.as_deref().filter(|name| is_a_models_name(name));
         let effort = with.effort.as_deref().filter(|effort| is_an_effort(effort));
+        if model.is_none() && effort.is_none() {
+            return Ok(());
+        }
         let is_new = |conn: &Connection| -> Result<bool, CoreError> {
             // What was said last of each. A sign can leave one of them out.
             let sql = "SELECT EXISTS(SELECT 1 FROM session_runs WHERE run = ?1) AND (

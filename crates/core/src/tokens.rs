@@ -26,8 +26,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
 use crate::days::day_of;
-use crate::prices::is_a_rate;
-use crate::{Actor, AiProgram, CoreError, Ctx, Ms, Store, Tx, limits};
+use crate::prices::{is_a_rate, joined};
+use crate::{Actor, AiProgram, CoreError, Ctx, Ms, Store, Thinks, Tx, limits};
 
 /// The setting that says whether tokens are counted. Off until the owner turns it on.
 const COUNTING: &str = "count_tokens";
@@ -84,7 +84,7 @@ pub struct Mark {
     /// When the file was changed the last time, as it was when all of it was read. In nanoseconds.
     pub changed_at: i64,
     /// What the lines after that go by. Whoever reads the files writes it, and only names of
-    /// runs and models, and numbers, may be in it.
+    /// runs and models, words that a price goes by, and numbers may be in it.
     pub state: String,
     /// It, or the rest of it, couldn't be read. What is missing is from before this moment, and
     /// after `changed_at`.
@@ -112,6 +112,8 @@ pub struct FilePart {
     /// How far that goes.
     pub mark: Mark,
     pub answers: Vec<Answer>,
+    /// How hard the run thought, each time that the file says it.
+    pub thinks: Vec<Thinks>,
     /// The lines that have a form that isn't known. A hash stands for each, so that it is said
     /// once, in whatever file it is found.
     pub odd: Vec<i64>,
@@ -233,6 +235,9 @@ impl Store {
                 {
                     too_old.insert(answer.id);
                 }
+            }
+            for thinks in parts.iter().flat_map(|part| &part.thinks) {
+                thinks.note(tx.conn)?;
             }
             let mut odd = tx.conn.prepare(
                 "INSERT INTO token_odd(id, folder_id) VALUES(?1, ?2) ON CONFLICT DO NOTHING",
@@ -513,10 +518,9 @@ fn add(
         None => (row_for(conn, folder, answer, day)?, Used::default()),
     };
     let used = had.most(answer.used);
-    // What it costs by can be known only once all of it is there. An older line of it says less.
     let counted_in = match known {
-        Some(_) if answer.used == used => with_its_rate(conn, was_in, &answer.rate, used != had)?,
-        _ => was_in,
+        Some(_) => with_its_rate(conn, was_in, had, answer, used)?,
+        None => was_in,
     };
     if known.is_some() && used == had && counted_in == was_in {
         return Ok(true);
@@ -571,13 +575,21 @@ fn count(conn: &Connection, row: i64, more: Used) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// The row that an answer belongs in which was counted in this one: the same with this rate. If
-/// nothing came to the answer since, it only moves from a row that says nothing of its rate.
-fn with_its_rate(conn: &Connection, row: i64, rate: &str, it_grew: bool) -> Result<i64, CoreError> {
-    let had: String = conn
+/// The row that an answer belongs in which was counted in this one: the same with the rate that
+/// comes of what was known and what this line says. `had` is what was counted, and `used` what
+/// it comes to now.
+fn with_its_rate(
+    conn: &Connection,
+    row: i64,
+    had: Used,
+    line: &Answer,
+    used: Used,
+) -> Result<i64, CoreError> {
+    let was: String = conn
         .prepare_cached("SELECT rate FROM token_days WHERE id = ?1")?
         .query_row([row], |r| r.get(0))?;
-    if had == rate || !it_grew && !had.is_empty() {
+    let rate = joined((&was, &had), (&line.rate, &line.used), &used);
+    if was == rate {
         return Ok(row);
     }
     conn.prepare_cached(

@@ -12,7 +12,8 @@ use jiff::tz::TimeZone;
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, AiProgram, Answer, Clock, CoreError, Counts, Ctx, FilePart, Mark, Ms, NewAccount,
-    NoIssueTokens, SignOn, TokenFolder, Tokens, TrashKind, Used, is_a_models_name, is_a_runs_name,
+    NoIssueTokens, Priced, SignOn, TokenFolder, Tokens, TrashKind, Used, is_a_models_name,
+    is_a_runs_name, rate_of,
 };
 
 const HOUR: Ms = 60 * MINUTE;
@@ -83,6 +84,7 @@ fn keep(b: &Bench, file: &str, mark: &Mark, answers: &[Answer]) -> Result<usize,
         file: file.into(),
         mark: mark.clone(),
         answers: answers.to_vec(),
+        thinks: Vec::new(),
         odd: Vec::new(),
     };
     let too_old = b.store.save_tokens(&folder(), &[part], &zone())?;
@@ -1178,6 +1180,93 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
         assert_eq!(cost(&[odd]), None);
     }
 
+    // Opus 4.6 could be fast until 2026-06-29. Whoever said nothing after that wasn't.
+    let old = "claude-opus-4-6";
+    assert_eq!(cost(&[one(1, old, "", used(million, 0))]), None);
+    let later = counting();
+    go_to(&later, "2026-06-30T09:00");
+    let mut line = one(1, old, "", used(million, 0));
+    line.at = later.clock.now();
+    save(&later, "f", &[line]);
+    assert_eq!(tokens(&later).would_have_cost.unwrap().micros, 5_000_000);
+    // What is less than the smallest number is still something.
+    let cents = |answers: &[Answer]| cost(answers).map(|(micros, _)| micros);
+    assert_eq!(
+        cents(&[one(1, "claude-haiku-5-5", "", used(1, 0))]),
+        Some(1)
+    );
+    // A rate with every word that there can be, each as long as it can be.
+    let long = "x".repeat(20);
+    let said = Priced {
+        speed: Some(&long),
+        tier: Some(&long),
+        geo: Some(&long),
+        ..Priced::default()
+    };
+    let longest = rate_of(said, &kept(0));
+    assert_eq!(cost(&[one(1, opus, &longest, kept(0))]), None);
+
+    // Two lines about one answer, whichever is read first: what one of them says of the price and
+    // the other doesn't is kept, and the row that it left is no row without a price.
+    let line = |rate: &str, used: Used| one(1, opus, rate, used);
+    let less = Used {
+        output: 1,
+        ..kept(0)
+    };
+    let more = Used { output: 2, ..less };
+    let long = Used {
+        input: 150_000,
+        ..Used::default()
+    };
+    for (lines, rate) in [
+        (
+            [line("over-100k", long), line("standard over-100k", long)],
+            "standard over-100k",
+        ),
+        (
+            [
+                line("standard kept-unsaid over-272k", more),
+                line("standard over-272k", more),
+            ],
+            "standard over-272k",
+        ),
+        (
+            [
+                line("fast geo-us kept-unsaid over-272k", less),
+                line("over-272k", more),
+            ],
+            "fast geo-us over-272k",
+        ),
+        (
+            [
+                line("fast over-272k", less),
+                line("kept-unsaid over-272k", more),
+            ],
+            "fast over-272k",
+        ),
+    ] {
+        for turned in [false, true] {
+            let mut lines = lines.clone();
+            if turned {
+                lines.reverse();
+            }
+            let b = counting();
+            save(&b, "f", &lines);
+            let rows =
+                "SELECT group_concat(rate, ', ') FROM token_days WHERE input + cache_write > 0";
+            let rows = b
+                .store
+                .read(|c| Ok(c.query_row(rows, [], |r| r.get::<_, String>(0))?));
+            assert_eq!(rows.unwrap(), rate, "{turned}");
+            let cost = tokens(&b).would_have_cost.unwrap();
+            assert_eq!(cost.without, []);
+        }
+    }
+
+    // Nothing is left at a price that is known, so there is no sum, and not one of nothing.
+    let lines = ["standard", "standard tier-priority"].map(|rate| line(rate, used(7, 7)));
+    assert_eq!(cost(&lines), None);
+
     // The first line of an answer can say less than the last. Then all of it goes along.
     let first = one(5, opus, "", used(10, 1));
     save(&b, "f", std::slice::from_ref(&first));
@@ -1210,6 +1299,7 @@ fn a_mark_comes_back_as_it_was_and_goes_with_its_file() {
             file: file.into(),
             mark: mark.clone(),
             answers: vec![answer(1, "run", b.clock.now())],
+            thinks: Vec::new(),
             odd: odd.to_vec(),
         };
         (b.store).save_tokens(&folder(), &[part], &zone()).unwrap();

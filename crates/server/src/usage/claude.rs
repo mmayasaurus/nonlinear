@@ -26,7 +26,7 @@
 //! - Some versions write a small number for `input_tokens` before the real one is known.
 
 use jiff::Timestamp;
-use nonlinear_core::{Answer, MOST_IN_ONE, Priced, Used, is_a_runs_name, rate_of};
+use nonlinear_core::{Answer, BESIDE_FAST, MOST_IN_ONE, Priced, Used, is_a_runs_name, rate_of};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -205,7 +205,6 @@ impl Line {
         let first = self.copied_from.get("sessionId").and_then(Value::as_str);
         let first = first.filter(|run| is_a_runs_name(run));
         let run = first.unwrap_or(&self.run);
-        let rate = usage.rate(&used);
         let answer = |names: &[&str], model: Option<String>, used, rate| Answer {
             id: number(names),
             run: run.to_owned(),
@@ -224,6 +223,9 @@ impl Line {
             }
         };
         let is_empty = used == Used::default();
+        // What each of its own questions took. It counts as one answer all the same: another line
+        // of it can leave the parts out, and then nobody could tell what was counted already.
+        let mut asked = Vec::new();
         for (nr, part) in parts.into_iter().enumerate() {
             let read = serde_json::from_value(part).ok();
             let read = read.and_then(|part: Part| Some((part.usage.used()?, part)));
@@ -235,9 +237,15 @@ impl Line {
                 // It is in the numbers of the whole answer. If those are 0, this is the copy
                 // of an answer that came before a summary.
                 "message" if is_empty && used != Used::default() => return Said::nothing(),
-                "message" => continue,
+                "message" => {
+                    asked.push(used);
+                    continue;
+                }
                 // Another model that this one asked.
-                "advisor_message" => part.model.take(),
+                "advisor_message" => {
+                    part.usage.is_asked_by(&usage);
+                    part.model.take()
+                }
                 // The same model wrote a summary of what came before.
                 "compaction" => {
                     // It is one request, and only the whole of it says how fast that was.
@@ -259,11 +267,12 @@ impl Line {
             };
             if used != Used::default() {
                 let names = ["claude", &id, &part.kind, &nr.to_string()];
-                let rate = part.usage.rate(&used);
+                let rate = part.usage.rate(&used, &[]);
                 said.answers.push(answer(&names, model, used, rate));
             }
         }
         if !is_empty {
+            let rate = usage.rate(&used, &asked);
             said.answers
                 .push(answer(&["claude", &id], model, used, rate));
         }
@@ -309,8 +318,32 @@ impl Usage {
         }
     }
 
+    /// Takes over what the answer says of its price that asked this one, as far as it is so for
+    /// both. That is said nowhere for all of it (platform.claude.com/docs, 2026-12-30: "Advisor
+    /// tool", "Fast mode", "Data residency" and "Pricing"):
+    /// - A tier that somebody pays for in advance isn't for the model that was asked.
+    /// - Where it runs is chosen for the whole request.
+    /// - Only the whole request can be asked to be fast. If it wasn't, this wasn't either. If it
+    ///   was, nobody says whether this was too.
+    fn is_asked_by(&mut self, whole: &Usage) {
+        let or = |own: &mut Value, of_all: &Value| {
+            if own.is_null() {
+                own.clone_from(of_all);
+            }
+        };
+        or(&mut self.inference_geo, &whole.inference_geo);
+        if whole.service_tier != "priority" {
+            or(&mut self.service_tier, &whole.service_tier);
+        }
+        match whole.speed == "fast" {
+            true => or(&mut self.speed, &BESIDE_FAST.into()),
+            false => or(&mut self.speed, &whole.speed),
+        }
+    }
+
     /// What the price goes by. The usual ones have a word too, and those say nothing new.
-    fn rate(&self, used: &Used) -> String {
+    /// `parts` are the questions that the answer came from, if it says them.
+    fn rate(&self, used: &Used, parts: &[Used]) -> String {
         let (speed, tier) = (word(&self.speed), word(&self.service_tier));
         let geo = word(&self.inference_geo);
         let said = Priced {
@@ -318,6 +351,7 @@ impl Usage {
             tier: tier.filter(|tier| *tier != "standard"),
             geo: geo.filter(|geo| !["", "global", "not_available"].contains(geo)),
             says_how_long: self.kept().is_some_and(|(_, long)| long.is_some()),
+            parts,
         };
         rate_of(said, used)
     }
