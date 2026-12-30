@@ -4,6 +4,8 @@
 //! Only the thing itself is marked. What is on it or in it can't be seen without it, so
 //! that comes and goes along. A project is another matter: an issue can be without one, so
 //! each of its issues is marked too, with the project that it went along with.
+//! A mention can be seen on another issue. named_in checks the comment, issue and team
+//! each time, so putting any of them back needs no new reading of the text.
 
 use std::cmp::Reverse;
 use std::collections::HashSet;

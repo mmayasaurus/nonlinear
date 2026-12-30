@@ -835,7 +835,7 @@
     &:has(.page-head) > [data-guide-sign] {
       display: none;
     }
-    &:has(> .issue) {
+    &:has(.issue-head) {
       --guide-corner: 8px;
     }
     &:has(> .start) {

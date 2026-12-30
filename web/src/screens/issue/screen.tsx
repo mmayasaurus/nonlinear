@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { lasting, useClock } from '../../parts/ago.tsx'
 import { clockNow } from '../../parts/clock.ts'
 import { restAfter } from '../../parts/drafts.ts'
@@ -7,13 +7,16 @@ import { toast } from '../../parts/toast.tsx'
 import { checkPlace, factKeys, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
-import type { Store } from '../../store/store.ts'
+import { askAgain } from '../crew/live-asks.ts'
+import type { NamedIn } from '../../wire/NamedIn.ts'
+import type { Answered, Store } from '../../store/store.ts'
 import type { Change } from '../../wire/Change.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { Op } from '../../wire/Op.ts'
+import type { OwnerOp } from '../../wire/OwnerOp.ts'
 import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
@@ -166,6 +169,15 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const flags = useLast(useRow(id))?.flags ?? noFlags
   const choices = useChoices(issue)
   const crew = useCrewNow(issue)
+  const [allNames, setAllNames] = useState(false)
+  const names = useMemo(() => ({ window: { named_in: { id } } }), [id])
+  const expanded = allNames && issue.named_in_total > issue.named_in.length
+  useEffect(() => {
+    return expanded ? store.watch(names, { issues: [id], parts: ['teams'] }) : undefined
+  }, [store, expanded, names, id])
+  const more = useSyncExternalStore(store.subscribe, () =>
+    expanded ? store.answered(names) as Answered<NamedIn[]> : undefined,
+  )
   const [lines, setLines] = useKept('history', PAGE)
   // While more of them come, those that are there stay.
   const past = useLast(useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] }).answer) ?? noLines
@@ -223,7 +235,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     send(checkPlace(checkedSince(issue)), text, { check: { id, had, pass, text } }, then)
   }
   /** It shows on this page, whichever of the two issues it is a change of. */
-  const changeTie = (op: Extract<Op, { edit: unknown } | { relate: unknown } | { unrelate: unknown }>) => {
+  const changeTie = (op: Extract<Op, { edit: unknown } | { relate: unknown } | { unrelate: unknown }> | { owner: Extract<OwnerOp, { not_related: unknown }> }) => {
     undoing.sent(send('ties', null, op, saved(nothing)).answer)
   }
   const parentOf = (child: string, from: string | null, to: string | null) => {
@@ -259,7 +271,11 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   return (
     <div className="issue-screen" onClickCapture={openFile}>
       <IssuePage
-        {...{ issue, name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact }}
+        {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact }}
+        issue={more?.answer ? { ...issue, named_in: more.answer } : issue}
+        moreMentions={more && { problem: more.problem, loading: !more.answer && !more.problem, again: () => { askAgain(store, names) } }}
+        onAllMentions={() => { setAllNames(true) }}
+        onNotRelated={(from) => { changeTie({ owner: { not_related: { from, to: id } } }) }}
         onOpenFact={setOpenFact}
         history={past}
         isMoreHistory={past.length >= lines}

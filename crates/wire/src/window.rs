@@ -35,6 +35,8 @@ pub enum WindowOp {
     WaitingOnYou,
     /// Answers `Basics`.
     Basics,
+    /// Up to 500 issues that name this one, with tied issues first.
+    NamedIn { id: String },
     /// Answers a list of `HistoryLine` for one issue or all, newest first, without draft saves.
     /// `before` is the number of an event. 1,000 at most. `by` says whose lines are wanted,
     /// and `limit` counts those only. Without it they are everybody's.
