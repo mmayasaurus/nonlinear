@@ -189,11 +189,11 @@ test('an old card doesn’t come back onto a page that has another color since',
 })
 
 test('a saved look that was put on since keeps its theme, rows, icons and fonts', () => {
-  const before = look({ theme: 'indigo', rows: 'compact', fonts: { head: { built: 'nunito' } }, own: { indigo: { light: { acc: violet }, dark: {} } } })
+  const before = look({ theme: 'indigo', rows: 'compact', icons: 'stamp', fonts: { head: { built: 'nunito' } }, own: { indigo: { light: { acc: violet }, dark: {} } } })
   const after = fleece({ acc: '#0a7a3c' })
   // Another one on the same theme.
   const now = fleece({ acc: '#123456' })
   expect(takeBack({ look: now, on: 5 }, step(before, after, [null, 1]))).toEqual({ look: look({ own: { ...now.own, indigo: { light: { acc: violet }, dark: {} } } }), on: 5 })
   // Without a saved one, each thing goes back by itself.
-  expect(takeBack({ look: now, on: null }, step(before, after, [null, 1])).look).toMatchObject({ theme: 'indigo', rows: 'compact', fonts: { head: { built: 'nunito' } } })
+  expect(takeBack({ look: now, on: null }, step(before, after, [null, 1])).look).toMatchObject({ theme: 'indigo', rows: 'compact', icons: 'stamp', fonts: { head: { built: 'nunito' } } })
 })

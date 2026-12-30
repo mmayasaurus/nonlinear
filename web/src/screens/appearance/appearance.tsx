@@ -61,13 +61,12 @@ export interface AppearanceProps {
 
 const none: readonly BadFont[] = []
 const nameOfTheme = (theme: string) => themes.find(({ id }) => id === theme)?.name ?? 'this theme'
-/** `theme`: the one that it was picked for, once it waits for the server. Until then it is for the one that is on. */
-type Waiting = Moved & { theme?: string }
-const withMoved = (look: WholeLook, all: readonly Waiting[]) => all.reduce((now, { side, color, hex, theme = look.theme }) => {
+/** Each color goes to the theme that it was picked for. Which one is on stays. */
+const withMoved = (look: WholeLook, all: readonly Moved[]) => all.reduce((now, { side, color, hex, theme }) => {
   const its = { ...now, theme }
   return { ...withOwn(its, side, changed(ownOf(its, side), color, hex)), theme: look.theme }
 }, look)
-const noneMoved: readonly Waiting[] = []
+const noneMoved: readonly Moved[] = []
 
 /** Preferences, Appearance: theme and colors, fonts, icons and rows, and the looks that were saved. */
 export function Appearance(props: AppearanceProps) {
@@ -86,15 +85,13 @@ export function Appearance(props: AppearanceProps) {
     setSeen({ look: props.look, saving })
     if (seen.look !== props.look || saving === 'failed') setDraft(null)
   }
-  // The server is away. Another window can put on another theme until it is back, and has its own colors there.
-  if (off !== undefined && moved.some(({ theme }) => theme === undefined)) setMoved(moved.map((one) => ({ theme: look.theme, ...one })))
   const set = (next: WholeLook, from: number | null = on) => {
     setDraft({ look: next, on: from })
     setMoved(noneMoved)
     props.onLook(next, from)
   }
   const move = (next: Moved) => {
-    const others = moved.filter(({ side: on, color, theme = look.theme }) => color !== next.color || on !== next.side || theme !== look.theme)
+    const others = moved.filter(({ side: on, color, theme }) => color !== next.color || on !== next.side || theme !== next.theme)
     // Another color begins: the one before is done.
     if (others.length > 0 && off === undefined) {
       set(look)

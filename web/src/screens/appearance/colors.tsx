@@ -26,6 +26,8 @@ export interface Moved {
   side: Side
   color: Color
   hex: string
+  /** The theme that it was picked for. Another window can put on another one before it is sent. */
+  theme: string
 }
 
 /** What somebody said to the note about colors that can't be read. It is kept by the page, so that it
@@ -72,7 +74,7 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
   const isPlain = Object.keys(own).length === 0
   const pick = (hex: string, isDone: boolean) => {
     if (isDone) onLook(withOwn(look, side, changed(own, at, hex)))
-    else onMove({ side, color: at, hex })
+    else onMove({ side, color: at, hex, theme: look.theme })
   }
   const picker = (
     <Picker
@@ -220,9 +222,9 @@ function Picker({ name, value, says, onPick, off }: PickerProps) {
       <div
         className="looks-number"
         onInput={({ target }) => { if (target instanceof HTMLInputElement) typed.current = target.value }}
-        // Both send it, or show the old one again.
+        // Both send it, or show the old one again. Only Enter does nothing while the server is away.
         onBlur={() => { typed.current = '' }}
-        onKeyDownCapture={({ key }) => { if (key === 'Enter') typed.current = '' }}
+        onKeyDownCapture={({ key }) => { if (key === 'Enter' && !isOff) typed.current = '' }}
       >
         <span className="looks-swatch" style={{ background: value }} />
         <ColorField

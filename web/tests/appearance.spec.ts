@@ -326,7 +326,7 @@ const STILL = new Date('2026-12-16T15:00:00+01:00')
 const color = (page: Page) => page.getByRole('slider', { name: /^Color/ })
 const lastLook = async (page: Page) => (await looks(page)).at(-1)
 
-test('what another window chooses while a color is moved comes in at once, and only that color goes on top', async ({ page }) => {
+test('what another window chooses while a color is moved comes in at once, and each theme gets the color that was picked for it', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
   await page.clock.pauseAt(STILL)
   await color(page).focus()
@@ -335,17 +335,19 @@ test('what another window chooses while a color is moved comes in at once, and o
   const mine = await wears(page, 'acc')
   await others(page, 'look', { theme: 'indigo', icons: 'yarn', rows: 'compact' })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'indigo-light')
-  await expect.poll(() => wears(page, 'acc')).toBe(mine)
-  // The hand is still on it.
+  await expect.poll(() => wears(page, 'acc')).not.toBe(mine)
+  const its = await wears(page, 'acc')
+  expect(await looks(page)).toEqual([])
+  // The hand is still on it. From here on it picks for the other theme, and the one before is done.
   await expect(color(page)).toBeFocused()
   await page.keyboard.press('ArrowRight')
-  await expect.poll(() => wears(page, 'acc')).not.toBe(mine)
+  await expect.poll(() => wears(page, 'acc')).not.toBe(its)
   const now = await wears(page, 'acc')
-  expect(await looks(page)).toEqual([])
+  const fleece = { light: { acc: mine }, dark: {} }
+  await expect.poll(() => lastLook(page)).toMatchObject({ theme: 'indigo', icons: 'yarn', rows: 'compact', own: { fleece } })
   await page.clock.runFor(1_000)
-  await expect.poll(() => lastLook(page)).toMatchObject({ theme: 'indigo', icons: 'yarn', rows: 'compact', own: { indigo: { light: { acc: now }, dark: {} } } })
-  expect(await looks(page)).toHaveLength(1)
-  expect((await lastLook(page))?.own['fleece']).toBeUndefined()
+  await expect.poll(() => lastLook(page)).toMatchObject({ theme: 'indigo', icons: 'yarn', rows: 'compact', own: { fleece, indigo: { light: { acc: now }, dark: {} } } })
+  expect(await looks(page)).toHaveLength(2)
 })
 
 test('two colors that are moved one right after the other are both kept', async ({ page }) => {
@@ -1038,7 +1040,7 @@ const waits = (page: Page) => page.getByRole('status').filter({ hasText: 'Your c
 /** Another window puts on another theme, which has an accent of its own. */
 const indigo = { theme: 'indigo', own: { indigo: { light: { acc: '#aa3300' }, dark: {} } } }
 
-for (const where of ['the page is left', 'the page stays open']) {
+for (const where of ['the page is left', 'the page stays open', 'the theme comes before the server goes']) {
   test(`a color that waits stays with its theme, whatever another window puts on: ${where}`, async ({ page }) => {
     await openYours(page, 'look', { theme: 'fleece' })
     await page.clock.pauseAt(STILL)
@@ -1046,12 +1048,14 @@ for (const where of ['the page is left', 'the page stays open']) {
     await page.keyboard.press('ArrowRight')
     await expect.poll(() => wears(page, 'acc')).not.toBe('#2e4a86')
     const mine = await wears(page, 'acc')
+    const isFirst = where.startsWith('the theme')
+    if (isFirst) await others(page, 'look', indigo)
     await others(page, 'away', true)
     if (where === 'the page is left') {
       await others(page, 'leave')
       await expect(waits(page)).toBeVisible()
     }
-    await others(page, 'look', indigo)
+    if (!isFirst) await others(page, 'look', indigo)
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'indigo-light')
     await expect.poll(() => wears(page, 'acc')).toBe('#aa3300')
     await others(page, 'away', false)
@@ -1102,6 +1106,18 @@ test('a number of a color that was typed and not sent is named when the page is 
   await picker(page).getByRole('textbox').fill('#0a7a3c')
   await others(page, 'leave')
   await expect(notSaved(page, '#0a7a3c')).toContainText('You went on before Enter.')
+  await expectSent(page)
+})
+
+test('nor is one gone without a word if Enter did nothing, because the server is away', async ({ page }) => {
+  await openYours(page, 'look', { theme: 'fleece' })
+  const field = picker(page).getByRole('textbox')
+  await field.fill('#0a7a3c')
+  await others(page, 'away', true)
+  await field.press('Enter')
+  await expect(field).toBeFocused()
+  await others(page, 'leave')
+  await expect(notSaved(page, '#0a7a3c')).toContainText('Not while Nonlinear doesn’t answer.')
   await expectSent(page)
 })
 
