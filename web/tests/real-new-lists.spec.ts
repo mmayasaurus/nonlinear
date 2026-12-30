@@ -287,6 +287,8 @@ test('Add a team lets you start Like another team by keyboard and copies its sta
   await page.keyboard.press('Enter')
   await expect(like).toContainText('Test')
   await expect(dialog.getByText(LIKE_NOTE)).toBeVisible()
+  // The list closes with a short fade, and only then does the button have the focus again.
+  await expect(like).toBeFocused()
 
   await page.keyboard.press('Tab')
   const prefix = dialog.getByRole('textbox', { name: 'What do its issues begin with?' })

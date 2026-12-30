@@ -67,9 +67,13 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     () => (lately ? latelyIssueIds(lately.addresses, store.calledNow) : []),
     [lately, store],
   )
+  // The names of files are asked for from the first ⌘K on. Before that nobody sees them, and one that
+  // is just going into the trash would only answer that it can't be found.
+  const [wasOpen, setWasOpen] = useState(isOpen)
+  if (isOpen && !wasOpen) setWasOpen(true)
   const latelyFiles = useMemo(
-    () => (lately ? latelyFileIds(lately.addresses, store.calledNow) : []),
-    [lately, store],
+    () => (lately && wasOpen ? latelyFileIds(lately.addresses, store.calledNow) : []),
+    [lately, wasOpen, store],
   )
   const fileAnswers = useLatelyFiles(latelyFiles)
   const needed = [...new Set([...(isOpen || here === undefined ? ids : [here]), ...latelyIds])]
@@ -203,6 +207,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     ]
   }, [lately, offered, basics, store, asked, fileAnswers, off, go])
 
+  const isChosen = about !== undefined && ('selected' in about || about.inList === true)
   const [typed, setTyped] = useState('')
   const canOpen = isBuilt('/issue/:issue')
   const issues = useMemo(() => (isOpen && canOpen ? findIn(all, typed) : []), [isOpen, canOpen, all, typed])
@@ -213,8 +218,8 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         onClose={onClose}
         isWaiting={isMissing && !isLate}
         groups={[
-          ...latelyGroup,
-          ...its,
+          // Whoever has chosen an issue in a list means that one. Elsewhere Enter goes back.
+          ...(isChosen ? [...its, ...latelyGroup] : [...latelyGroup, ...its]),
           ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
             if (does.what === 'go') go.to(does.address)
             else if (does.what === 'guide') openGuide()
