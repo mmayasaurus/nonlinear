@@ -33,3 +33,36 @@ pub fn wait_for_the_disk(file: &File) -> io::Result<()> {
         Ok(())
     }
 }
+
+/// Only these Mac file systems let one drive flush cover the earlier
+/// writeouts of separate files. An unknown disk gets the usual waits.
+pub(crate) fn can_batch(dir: &std::path::Path, copy: &File) -> bool {
+    #[cfg(target_os = "macos")]
+    if let Ok(disk) = rustix::fs::statfs(dir) {
+        use std::os::unix::fs::MetadataExt;
+        // A volume mounted inside the data folder needs its own flush.
+        let same_disk = dir
+            .metadata()
+            .and_then(|root| Ok(root.dev() == copy.metadata()?.dev()));
+        if !matches!(same_disk, Ok(true)) {
+            return false;
+        }
+        let name = disk.f_fstypename.map(|c| c as u8);
+        return name.starts_with(b"apfs\0") || name.starts_with(b"hfs\0");
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (dir, copy);
+    false
+}
+
+pub(crate) fn flush_state(root: &File, batch: bool) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    if batch && is_waited_for() {
+        // A fallback to plain fsync here would leave the whole save in cache.
+        rustix::fs::fcntl_fullfsync(root)?;
+        return Ok(());
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = batch;
+    wait_for_the_disk(root)
+}

@@ -181,7 +181,9 @@ impl Store {
                             AND m.kind='issue.outside' AND m.step <= events.id)",
                         "step",
                         "undoes",
-                        "AND events.kind <> 'draft.set' AND NOT (kind='issue.outside' AND before=after
+                        "AND events.kind <> 'draft.set'
+                         AND NOT (events.kind='note' AND events.op IS 'keep_state')
+                         AND NOT (kind='issue.outside' AND before=after
                             AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))",
                     )
                 };
