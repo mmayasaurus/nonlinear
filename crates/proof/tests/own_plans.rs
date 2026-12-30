@@ -784,13 +784,14 @@ fn two_questions_that_sound_alike_are_both_asked_and_odd_words_arrive_as_they_ar
     assert_eq!(issue["asks"][1]["question"], second[14..]);
     assert_eq!(issue["asks"][1]["pick"], "Yes");
 
-    // Another one that differs in one word is another question. In better words it is the same.
+    // Another one that differs in one word is another question. In better words it is the same, and
+    // the text of the issue has the new words.
     let more = "- Question 3: May agents write in the folders that you add?\n- Pick: No\n- Choice: Yes\n\n### 15/8";
     board.changes("issues.md", "### 15/8", more);
     let better = "- Question 1: Is it fine with you that agents look into folders of yours?";
     board.changes("issues.md", "- Question 1: May agents read", better);
     let said = board.brings(&[WINDOWS]);
-    assert!(said.contains("0 changed, 1 questions asked."), "{said}");
+    assert!(said.contains("1 changed, 1 questions asked."), "{said}");
     let asks = board.issues()["15 1"]["asks"].clone();
     assert_eq!(asks.as_array().unwrap().len(), 3);
     let third = "May agents write in the folders that you add?";
