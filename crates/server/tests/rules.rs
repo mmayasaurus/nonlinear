@@ -481,10 +481,17 @@ fn only_these_files_start_programs() {
     // It takes what could cost money out of a start that it is given.
     const PAID: &str = "crates/wire/src/paid.rs";
     let all = code();
-    // Whatever `Command` is called there, these two words lead to it.
+    // Whatever `Command` is called there, these two words lead to it. Leave out only
+    // the sign of life that says somebody gave a command.
     let starters: Vec<&str> = all
         .iter()
-        .filter(|(_, code)| has(code, "process") && has(code, "Command"))
+        .filter(|(_, code)| {
+            has(code, "process")
+                && has(
+                    &code.replace(".heard(session, Sign::Command)", ""),
+                    "Command",
+                )
+        })
         .map(|(name, _)| &**name)
         .collect();
     assert_eq!(
@@ -499,6 +506,8 @@ fn only_these_files_start_programs() {
             PROGRAMS,
             STAND_IN,
             PAID,
+            // The Mac's own /bin/ps, to see which programs still run.
+            "crates/wire/src/process.rs",
         ],
         "The server starts AI programs only in {PROGRAMS}. See \"The owner's AI programs\" in \
          AGENTS.md. If this is another program, add its file here and say which one it is."
@@ -551,7 +560,7 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 17] = [
+    const MAY: [(&str, &str); 18] = [
         // When somebody was last heard from.
         ("claims.rs", "asked_from heard looked_at note_change_in"),
         ("crew.rs", "asked_elsewhere session_for"),
@@ -578,6 +587,8 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("files.rs", "attach_from"),
         ("go_back.rs", "end_claims_in"),
         ("pulls.rs", "saw_pulls"),
+        // Which process `non run` started, and when to forget it. The shift's end has history.
+        ("runs.rs", "ends_without_a_word runs_as"),
         ("sent.rs", "forget_unattached note_sent"),
         ("store.rs", "word_for_names"),
         // The words of an answer in a chat as they come, and lines of Nonlinear's own there.

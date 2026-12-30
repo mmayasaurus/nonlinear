@@ -74,12 +74,13 @@ Read these before you change anything. The project owner is "the owner".
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
-  going back, which files were sent, that its database was put back from a
-  backup until the owner is told, and that no key from before opens anything
-  then, that the numbers in the copy of a backup go on above those given out
-  (one line in the history says that all the same), from which number on a
-  team goes on that a backup doesn't have, which table files built it, how far
-  the emptying of the trash has come, that the name of a folder goes with that once its agent has left,
+  going back, which process it is that `non run` started, which files were
+  sent, that its database was put back from a backup until the owner is told,
+  and that no key from before opens anything then, that the numbers in the copy
+  of a backup go on above those given out (one line in the history says that all
+  the same), from which number on a team goes on that a backup doesn't have,
+  which table files built it, how far the emptying of the trash has come, that
+  the name of a folder goes with that once its agent has left,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
@@ -413,8 +414,11 @@ Going back to a backup asks every page that can save, including hidden ones, bef
 the copy and again before stopping the server. Windows looking into a backup don't count.
 If anything isn't saved, the windows stay open and can save again. Only a page that stays
 silent on a second try within a minute can be passed over. It is asked again before the
-server stops, and if it answers, its answer counts. `crates/app/src/leaving.rs` says what was
-looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
+server stops, and if it answers, its answer counts. Once the server has stopped, each page is
+asked a last time, and a window with something written since then stays beside the new one, whether
+going back worked or not. The same goes for the red button while Nonlinear starts.
+`crates/app/src/leaving.rs` says what was looked up about this in tao, Tauri and AppKit. A
+screen has nothing to do for it.
 
 Nothing that a page saves in `pagehide` gets to the server when the app throws a window away.
 That was tried. So nothing may wait for `pagehide` to be saved in the app.

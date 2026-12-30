@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-use super::{Follow, NAME, Program, start};
+use nonlinear_wire::Process;
+
+use super::{Follow, NAME, Program, start, which_one};
 use crate::place;
 
 const LONG: Duration = Duration::from_secs(60);
@@ -28,6 +30,20 @@ fn the_end_of_a_program_is_noticed_at_once() {
     // This one is, and its waiting comes to an end.
     let this = Program::find(id().try_into().unwrap()).unwrap();
     assert!(!this.has_ended_within(Duration::from_millis(1)));
+}
+
+/// A program can run for only a moment. That it is gone by the first look doesn't mean that nobody
+/// can say which one it was, which would be in the log for the owner to read.
+#[test]
+fn a_program_that_is_gone_is_not_one_that_nobody_can_name() {
+    let mut sleeps = Command::new("sleep").arg("600").spawn().unwrap();
+    let pid = sleeps.id();
+    let named = which_one(Process::find_all(&[pid])).unwrap().unwrap();
+    assert_eq!(named.pid, pid);
+    sleeps.kill().unwrap();
+    sleeps.wait().unwrap();
+    assert_eq!(which_one(Process::find_all(&[pid])), None);
+    assert_eq!(which_one(None), Some(None));
 }
 
 #[test]
