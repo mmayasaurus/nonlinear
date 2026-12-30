@@ -553,7 +553,7 @@ test.describe('New issue', () => {
     // Esc still leads to where it was opened.
     await page.keyboard.press('Escape')
     await expect(page.locator('.veil')).toHaveCount(0)
-    expect(at(page).pathname).toBe(`/issue/${parent}`)
+    await expect.poll(() => at(page).pathname).toBe(`/issue/${parent}`)
     await press(page, 'Add a sub-issue')
     await press(page, '1 draft', dialog(page))
     await page.mouse.move(6, 6)
@@ -632,7 +632,7 @@ test.describe('New issue', () => {
     holds.shift()?.()
     await page.keyboard.type('c/?c/?', { delay: 30 })
     await expect(dialog(page)).toHaveCount(0)
-    expect(at(page).pathname).toBe('/drafts')
+    await expect.poll(() => at(page).pathname).toBe('/drafts')
     await expect(heading(page, 'Drafts')).toBeVisible()
     expect(await titles(nonlinear)).toEqual(['Dye the wools'])
   })

@@ -361,7 +361,7 @@ test.describe('projects', () => {
     await ask.getByRole('button', { name: 'Put it in the trash' }).click()
     await expect(ask).toHaveCount(0)
     await expect(heading(page, 'Look and feel')).toHaveCount(0)
-    expect(new URL(page.url()).pathname).not.toContain('/project/')
+    await expect.poll(() => new URL(page.url()).pathname).not.toContain('/project/')
     expect((await basics(nonlinear)).projects).toHaveLength(0)
   })
 })
