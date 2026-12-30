@@ -12,6 +12,7 @@ import { useSelected } from '../command/selected.ts'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { isAllAsSent, isOnlyAsSent } from '../issues/edits.ts'
+import { LookPanel, LookSaid, useLooking, type Looks } from '../issues/look.tsx'
 import { Look, RowInside } from '../issues/row.tsx'
 import { useRows, type Changing } from '../issues/rows.ts'
 import { SeveralBar } from '../issues/several.tsx'
@@ -44,6 +45,8 @@ export interface MyIssuesProps {
   /** Opens the question to which team. Without it the bar doesn't offer that. */
   onMove?: ((ids: string[]) => void) | undefined
   onCopy?: ((ids: string[]) => void) | undefined
+  /** What shows an issue in a look at it, for Space on a row: `LiveLook`. */
+  looks?: Looks | undefined
   /** The bar with the filter. */
   bar?: ReactNode
   /** Instead of the rows, if there are some and the filter lets none of them through. */
@@ -75,7 +78,7 @@ const nothing = () => undefined
 /** "My issues": what the owner owns, flagged or filed. The rows are those of every list of
     issues. The heads of the groups are lines of the same list, so an issue that goes to
     another group stays the same line, and keeps the focus. */
-export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onOpen, onNew, onEdit, onTrash, onMove, onCopy, bar, filtered, off }: MyIssuesProps) {
+export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onOpen, onNew, onEdit, onTrash, onMove, onCopy, looks, bar, filtered, off }: MyIssuesProps) {
   const lines = useMemo(
     () =>
       [
@@ -109,7 +112,7 @@ export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onOp
   return (
     <Screen title="My issues" sub="What you own, flagged or filed" right={make}>
       {bar}
-      <Lines {...{ lines, known, today, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, off }} />
+      <Lines {...{ lines, known, today, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, looks, off }} />
     </Screen>
   )
 }
@@ -117,8 +120,8 @@ export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onOp
 /** A part of its own, because `useLines` begins to listen when the list is there: not before
     the first issue is. */
 function Lines({
-  lines, known, today, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, off,
-}: Pick<MyIssuesProps, 'known' | 'today' | 'hrefOf' | 'onOpen' | 'onEdit' | 'onTrash' | 'onMove' | 'onCopy' | 'off'> & { lines: readonly (Head | IssueRow)[] }) {
+  lines, known, today, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, looks, off,
+}: Pick<MyIssuesProps, 'known' | 'today' | 'hrefOf' | 'onOpen' | 'onEdit' | 'onTrash' | 'onMove' | 'onCopy' | 'looks' | 'off'> & { lines: readonly (Head | IssueRow)[] }) {
   const place = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
   const rows = useMemo(() => lines.filter((line): line is IssueRow => !('count' in line)), [lines])
@@ -189,9 +192,11 @@ function Lines({
     wasChosen.current = false
   })
 
+  const looking = useLooking({ looks, rows })
   const { around, list } = useRows({
     groups: [{ id: 'mine', of: { by: 'nothing' }, rows }],
     known, today, show, showsProject: true, off, returnTo,
+    onLookKey: looking.onKey,
     onEdit: send,
     chosen,
     onChoose: (ids) => {
@@ -238,6 +243,8 @@ function Lines({
               }
             </GridList>
           </div>
+          {looks && <LookSaid>{looking.said}</LookSaid>}
+          {looks && looking.row && <LookPanel {...{ looks, known, today, line, returnTo }} around={place} {...looking.panel} row={looking.row} />}
         </Look>
         <SeveralBar
           rows={picked}

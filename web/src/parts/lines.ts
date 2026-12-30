@@ -362,7 +362,10 @@ export function useLines({ around, shown, isOwn, takes: given, nearest }: LinesP
       }
       scrolling.look()
       const isAway = scrolling.isAway()
-      const had = { list: list.id, box: (target as Element).closest(LIST), one: target }
+      const box = (target as Element).closest(LIST)
+      // A line can have left already, and its old list still draws it. That box stays the one of the
+      // old list: a line that comes right back would be looked for everywhere but there.
+      const had = { list: box !== null && box === line?.had.box ? line.had.list : list.id, box, one: target }
       at.current = { key, list: list.id, next: after(shown, key, nearest), hasFocus: true, had }
       // React puts the lines into their order, and the one with the focus loses it by that and has
       // it back in the same moment. Nobody went there, and whoever is scrolling away goes on.

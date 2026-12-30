@@ -1,8 +1,8 @@
 import { selectedNow, type Selected } from './selected.ts'
 
 /** What the command menu is about when it opens: the issues that are selected, the one that
-    somebody is at, or nothing. */
-export type About = { selected: Selected } | { issue: string } | undefined
+    somebody is at, or nothing. `inList`: that one is a line of the screen, and not its page. */
+export type About = { selected: Selected } | { issue: string; inList?: boolean } | undefined
 
 /** The issue whose page this is, by its address. */
 export const issueAt = (path: string) => /^\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)(?:\/|$)/.exec(path)?.[1]
@@ -13,7 +13,7 @@ export function aboutNow(path: string): About {
   if (selected) return { selected }
   const line = document.activeElement?.closest<HTMLElement>('[data-issue]')?.dataset['issue']
   const issue = line ?? issueAt(path)
-  return issue === undefined ? undefined : { issue }
+  return issue === undefined ? undefined : { issue, inList: line !== undefined }
 }
 
 /** What a menu or a question about these issues hangs on: the first of their lines that is on

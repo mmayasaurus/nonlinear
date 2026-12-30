@@ -1,10 +1,11 @@
+import { isKeyFor, type Does, type KeyPress } from '../../keys.ts'
 import type { Place } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Group, OfStatus } from './arrange.ts'
 import type { Known, SortBy, View } from './view.ts'
 
-// A card that somebody has picked up, with the pointer or with the keys. Until it is put down
-// nothing is changed. It stands where it is held, whatever agents do to it meanwhile, so it
+// A card that somebody holds, with the pointer or with the keys: with those for as long as ⌥ is
+// held. Until it is let go nothing is changed. It stands where it is held, whatever agents do to it meanwhile, so it
 // never jumps out of anybody's hand.
 
 export interface Carried {
@@ -68,6 +69,12 @@ export function withCarried(groups: readonly Group[], carried: Carried | null): 
 }
 
 export type Way = 'left' | 'right' | 'up' | 'down'
+
+const moves = { left: 'move-left', right: 'move-right', up: 'move-up', down: 'move-down' } as const satisfies Record<Way, Does>
+const ways = Object.keys(moves) as Way[]
+
+/** Which way a key moves a card, if it is one of those that do. */
+export const wayOf = (press: KeyPress): Way | undefined => ways.find((way) => isKeyFor(moves[way], press))
 
 /** One step with an arrow key. Up and down only where the order is by hand: else the column
     decides by itself where a card stands. The same object if it can go no further. */

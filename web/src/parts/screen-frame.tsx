@@ -49,7 +49,7 @@ export function ScreenFrame({ frame, path, panel, children, ...props }: FramePro
     }
   }, [frame, path, open])
   // Under the shade nothing can be seen, so neither the keys nor VoiceOver get there. The head
-  // stays: it isn't covered.
+  // stays: it isn't covered. What hangs over the page and stays open is covered too.
   useLayoutEffect(() => {
     const main = frame.current
     if (!main || !open || how !== 'over') return
@@ -66,6 +66,7 @@ export function ScreenFrame({ frame, path, panel, children, ...props }: FramePro
         const its = line
         below.push(...[...(line.parentElement?.children ?? [])].filter((one) => one !== its))
       }
+      below.push(...document.querySelectorAll('[data-of-page]'))
       for (const one of below) {
         if (!(one instanceof HTMLElement) || one.inert || one.matches('[data-guide-sign]')) continue
         one.inert = true
