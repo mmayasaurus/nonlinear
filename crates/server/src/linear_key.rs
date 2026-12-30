@@ -12,13 +12,19 @@ use crate::door::blocking;
 use crate::refusal::Refusal;
 use crate::{App, AskFor, NoSafe, NotTyped, Window};
 
-struct LinearKeys<'a>(&'a App);
+struct LinearKeys {
+    store: std::sync::Weak<nonlinear_core::Store>,
+    safe: Arc<dyn crate::Safe>,
+}
 
 impl App {
     /// Use on a blocking thread. Only the board that starts the copy has these keys.
-    pub fn linear_keys(&self) -> Option<impl Keys + '_> {
+    pub fn linear_keys(&self) -> Option<impl Keys + use<>> {
         match self.settings.window.as_ref()?.copy {
-            CopyKind::Everyday | CopyKind::Test => Some(LinearKeys(self)),
+            CopyKind::Everyday | CopyKind::Test => Some(LinearKeys {
+                store: Arc::downgrade(&self.store),
+                safe: self.safe.clone(),
+            }),
             CopyKind::Backup { .. } | CopyKind::Practice { .. } => None,
         }
     }
@@ -28,31 +34,37 @@ fn storage(error: Refusal) -> Error {
     Error::Storage(error.message)
 }
 
-impl LinearKeys<'_> {
+impl LinearKeys {
+    fn store(&self) -> Result<Arc<nonlinear_core::Store>, Refusal> {
+        self.store
+            .upgrade()
+            .ok_or_else(|| CoreError::Stopping.into())
+    }
+
     fn item(&self) -> Result<Option<crate::Secret>, Refusal> {
-        let Some(name) = self.0.store.linear_key_name()? else {
+        let Some(name) = self.store()?.linear_key_name()? else {
             return Ok(None);
         };
-        self.0.safe.get(&name).map_err(keychain)
+        self.safe.get(&name).map_err(keychain)
     }
 
     fn save(&self, key: &crate::Secret) -> Result<(), Refusal> {
-        let name = self.0.store.make_linear_key_name()?;
-        self.0.store.takes_changes()?;
-        self.0.safe.put(&name, key).map_err(keychain)
+        let name = self.store()?.make_linear_key_name()?;
+        self.store()?.takes_changes()?;
+        self.safe.put(&name, key).map_err(keychain)
     }
 
     fn remove(&self) -> Result<(), Refusal> {
-        let name = self.0.store.linear_key_name()?;
-        self.0.store.takes_changes()?;
+        let name = self.store()?.linear_key_name()?;
+        self.store()?.takes_changes()?;
         if let Some(name) = name {
-            self.0.safe.take_away(&name).map_err(keychain)?;
+            self.safe.take_away(&name).map_err(keychain)?;
         }
         Ok(())
     }
 }
 
-impl Keys for LinearKeys<'_> {
+impl Keys for LinearKeys {
     fn get(&self) -> Result<Option<Secret>, Error> {
         let Some(key) = self.item().map_err(storage)? else {
             return Ok(None);
@@ -184,18 +196,24 @@ pub(crate) async fn answer(app: Arc<App>, window: &Window, op: WindowOp) -> Resu
     } else {
         (turn, None)
     };
-    blocking(move || {
+    let live = app.live.clone();
+    let save = blocking(move || {
         let _turn = turn;
         app.in_place()?;
         if app.live.is_over() {
             return Err(CoreError::Stopping.into());
         }
-        let keys = LinearKeys(&app);
+        let keys = LinearKeys {
+            store: Arc::downgrade(&app.store),
+            safe: app.safe.clone(),
+        };
+        let since = app.store.now();
+        drop(app);
         if let Some((key, (whose, workspace))) = checked {
             let info = LinearKey {
                 whose,
                 workspace,
-                since: app.store.now(),
+                since,
             };
             // One Keychain write, even if the Mac answers after the timeout or the
             // app stops. A key never contains a newline. JSON escapes its own.
@@ -224,8 +242,11 @@ pub(crate) async fn answer(app: Arc<App>, window: &Window, op: WindowOp) -> Resu
                 )
             })?;
         Ok(json!(info))
-    })
-    .await?
+    });
+    tokio::select! {
+        result = save => result?,
+        () = live.over() => Err(CoreError::Stopping.into()),
+    }
 }
 
 pub(crate) fn no_linear() -> Refusal {

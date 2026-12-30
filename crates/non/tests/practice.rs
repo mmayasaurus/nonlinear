@@ -72,7 +72,19 @@ fn practice_never_falls_back_to_the_real_board() {
     let on = try_it(&["sign-on"]);
     assert_eq!(on.code, Some(0), "{}", on.err);
     assert!(on.out.starts_with("Practice"));
+    let created = try_it(&["create", "Practice issue"]);
+    assert_eq!(created.code, Some(0), "{}", created.err);
     let missing = try_it(&["view", "TST-999"]);
     assert!(missing.err.starts_with("Practice"), "{}", missing.err);
+    assert!(copy.close());
+    std::fs::write(
+        folder.join("practice.json"),
+        r#"{"since":1,"filled":"linear","agents":false,"after":0}"#,
+    )
+    .unwrap();
+    let copy = open();
+    let viewed = try_it(&["--agent", "agent-a", "view", "TST-1"]);
+    assert_eq!(viewed.code, Some(0), "{}", viewed.err);
+    assert!(!viewed.out.contains("Give your name"), "{}", viewed.out);
     assert!(copy.close());
 }

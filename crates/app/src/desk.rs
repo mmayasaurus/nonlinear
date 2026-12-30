@@ -38,6 +38,7 @@ pub trait Front: Send + Sync {
     fn look_inside(&self, copy: Opened) -> Result<(), String>;
     /// Closes the window on the copy at this port.
     fn close_copy(&self, port: u16);
+    fn before_closing_practice(&self, port: u16) -> Result<(), String>;
     /// Asks the pages while they can still save.
     fn before_going_back(&self) -> Result<Vec<String>, String>;
     /// Stops the server, puts the copy of a backup that is ready in the place of the data
@@ -64,7 +65,11 @@ impl Mac {
             return false;
         };
         let folder = place.parent().and_then(|folder| folder.canonicalize().ok());
-        folder.is_some_and(|folder| folder.starts_with(data))
+        folder.is_some_and(|folder| {
+            folder.starts_with(&data)
+                || folder.starts_with(nonlinear_wire::practice_folder(&data))
+                || folder.starts_with(nonlinear_wire::practice_unfinished(&data))
+        })
     }
 
     fn sign_in_with(&self, name: &str, words: &str) -> io::Result<PathBuf> {
@@ -320,6 +325,10 @@ impl Desk for Mac {
 
     fn look_inside(&self, copy: Opened) -> Result<(), String> {
         self.front.look_inside(copy)
+    }
+
+    fn before_closing_practice(&self, port: u16) -> Result<(), String> {
+        self.front.before_closing_practice(port)
     }
 
     fn close_copy(&self, port: u16) {

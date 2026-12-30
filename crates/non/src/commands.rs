@@ -296,6 +296,9 @@ impl Ready {
                 }
                 why
             })?;
+        if !may_work {
+            ready.name = Err(Unnamed::Refused);
+        }
         if let Some(from) = from {
             let (works, _) = ready.works_in()?;
             from.must_be_below(&works)?;

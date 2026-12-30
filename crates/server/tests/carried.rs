@@ -148,13 +148,16 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::LinearKey
             | WindowOp::ForgetLinearKey
             | WindowOp::PracticeOpen
-            | WindowOp::PracticeThrowAway
-            | WindowOp::PracticeAgents(_)
+            | WindowOp::PracticeThrowAway { .. }
+            | WindowOp::PracticeDiscard
+            | WindowOp::PracticeAgents { .. }
             | WindowOp::PracticeStart { .. }
             | WindowOp::PracticeChoose(_)
             | WindowOp::PracticeStop
             | WindowOp::PracticeLook
             | WindowOp::PracticeTeams
+            | WindowOp::PracticeSaveReport { .. }
+            | WindowOp::PracticeIssueUrl { .. }
             | WindowOp::PracticeReport
             | WindowOp::PracticeProgress
             | WindowOp::PickFolder { .. }

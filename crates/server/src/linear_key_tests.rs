@@ -158,7 +158,11 @@ async fn the_window_checks_before_it_replaces_a_key() {
         .unwrap()
         .keep(&Secret::new(KEY.into()).unwrap())
         .unwrap();
-    let (_, refused) = call(&board, "practice_teams").await;
+    let held = board.busy.with("Linear key").unwrap();
+    let ((_, refused), ()) = tokio::join!(call(&board, "practice_teams"), async {
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        drop(held);
+    });
     assert!(refused.to_string().contains("can't contact Linear"));
 
     let mut count = 0;

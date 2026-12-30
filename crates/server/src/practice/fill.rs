@@ -2,7 +2,7 @@
 //! database, so another start can use the same page markers and choices.
 use std::fs;
 use std::io::Seek;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, MutexGuard, PoisonError, mpsc};
 
@@ -13,19 +13,18 @@ use nonlinear_linear::{
     Error, Keys, Kind, Linear, Pages, Progress, RawRead, Stop, report, suggest, translate_until,
 };
 use nonlinear_wire::{
-    Choices, CopyKind, FolderId, PRACTICE_NOTE, PracticeChoices, PracticeFrom, PracticeName,
+    Choices, CopyKind, FolderId, Ms, PRACTICE_NOTE, PracticeChoices, PracticeFrom, PracticeName,
     PracticeNote, PracticePhase as Phase, PracticeProgress, PracticeTeam, WindowOp,
-    practice_folder,
+    practice_folder, practice_unfinished as unfinished,
 };
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Practice, close, everyday_only, note, problem, trash};
+use super::{Practice, close, everyday_only, expect_since, note, ordinary, problem, trash};
 use crate::{App, Desk, keyring, linear_key, refusal::Refusal};
 
 const RUN: &str = "run.json";
-const REPORT: &str = "comparison.md";
 const OWNER: Ctx = Ctx {
     actor: Actor::Owner,
     session: None,
@@ -84,6 +83,9 @@ impl Practice {
 
     fn finish(&self, result: Result<(), Refusal>) {
         self.update(|p| {
+            if p.phase == Phase::Done {
+                return;
+            }
             p.current = None;
             p.doing = None;
             p.choose = None;
@@ -109,38 +111,76 @@ fn failed(error: Error) -> Refusal {
     }
 }
 
-fn client(app: &App) -> Result<Linear, Refusal> {
-    let window = app.settings.window.as_ref().ok_or_else(everyday_only)?;
-    let _turn = app.busy.with("Linear key")?;
-    let key = app
-        .linear_keys()
-        .ok_or_else(everyday_only)?
-        .get()
-        .map_err(failed)?
-        .ok_or_else(|| Refusal::invalid("Paste a read-only Linear key first, then try again."))?;
+pub(crate) async fn begin(
+    app: &Arc<App>,
+    window: &crate::Window,
+    op: WindowOp,
+) -> Result<Value, Refusal> {
+    let keys = app.linear_keys().ok_or_else(everyday_only)?;
     let everyday = window.copy == CopyKind::Everyday && app.safe.is_keychain();
-    Linear::for_board(key, everyday, window.linear_port).ok_or_else(linear_key::no_linear)
+    let port = window.linear_port;
+    let turn = tokio::select! {
+        turn = app.busy.soon_with("Linear key") => turn?,
+        () = app.live.over() => return Err(CoreError::Stopping.into()),
+    };
+    let connect = crate::door::blocking(move || {
+        let _turn = turn;
+        let key = keys.get().map_err(failed)?.ok_or_else(|| {
+            Refusal::invalid("Paste a read-only Linear key first, then try again.")
+        })?;
+        Linear::for_board(key, everyday, port).ok_or_else(linear_key::no_linear)
+    });
+    let linear = tokio::select! {
+        answer = connect => answer?,
+        () = app.live.over() => return Err(CoreError::Stopping.into()),
+    };
+    if let WindowOp::PracticeStart { teams, since } = op {
+        let app = app.clone();
+        let desk = window.desk.clone();
+        return crate::door::blocking(move || start(&app, &desk, teams, since, linear)).await?;
+    }
+    let linear = linear?;
+    let stop = Stop::interactive();
+    let watching = stop.clone();
+    let ask = crate::door::blocking(move || linear.who(&watching));
+    let who = tokio::select! {
+        answer = ask => answer?.map_err(failed)?,
+        () = app.live.over() => {
+            stop.stop();
+            return Err(CoreError::Stopping.into());
+        }
+    };
+    let teams: Vec<_> = who
+        .teams
+        .into_iter()
+        .map(|team| PracticeTeam {
+            id: team.id,
+            key: team.key,
+            name: team.name,
+            issue_count: team.issue_count,
+            outside: true,
+        })
+        .collect();
+    Ok(json!(teams))
 }
 
-fn unfinished(data: &Path) -> PathBuf {
-    let mut name = practice_folder(data).into_os_string();
-    name.push(", unfinished");
-    name.into()
-}
-
-fn disk(_: std::io::Error) -> Refusal {
+pub(super) fn disk(_: impl std::error::Error) -> Refusal {
     failed(Error::Disk)
 }
 
 fn saved(folder: &Path) -> Result<Run, Refusal> {
-    if !folder.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+    if !ordinary(folder, true)? || !ordinary(&folder.join(RUN), false)? {
         return Err(problem().into());
     }
     let bytes = fs::read(folder.join(RUN)).map_err(|_| problem())?;
     serde_json::from_slice(&bytes).map_err(|_| problem().into())
 }
 
-fn write(folder: &Path, name: &str, value: &impl Serialize) -> Result<(), Refusal> {
+pub(super) fn write(folder: &Path, name: &str, value: &impl Serialize) -> Result<(), Refusal> {
+    if !ordinary(folder, true)? {
+        return Err(problem().into());
+    }
+    ordinary(&folder.join(name), false)?;
     let bytes = serde_json::to_vec(value).map_err(CoreError::from)?;
     keyring::write_in(folder, name, &bytes).map_err(disk)
 }
@@ -159,70 +199,125 @@ fn initial(teams: Vec<String>, phase: Phase) -> PracticeProgress {
     }
 }
 
+fn start(
+    app: &Arc<App>,
+    desk: &Arc<dyn Desk>,
+    mut teams: Vec<String>,
+    since: Option<Ms>,
+    linear: Result<Linear, Refusal>,
+) -> Result<Value, Refusal> {
+    app.in_place()?;
+    teams.sort();
+    teams.dedup();
+    if teams.is_empty() || teams.iter().any(|t| t.trim().is_empty()) {
+        return Err(failed(Error::Team));
+    }
+    let practice = &app.practice;
+    let _open = practice.open();
+    if practice.running() {
+        return Err(Refusal::invalid(
+            "Practice is being filled already. Look at its progress or stop it first.",
+        ));
+    }
+    let data = app.store.dir().to_owned();
+    let folder = practice_folder(&data);
+    let work = unfinished(&data);
+    let current = note(&folder)?;
+    expect_since(current.as_ref(), since)?;
+    let replaces = if ordinary(&folder, true)? {
+        current.ok_or_else(problem)?;
+        Some(FolderId::of(&folder).map_err(disk)?)
+    } else {
+        None
+    };
+    if cleanup(&data, desk)? {
+        // A retry after the exchange only finishes putting the previous copy away.
+        return Ok(Value::Null);
+    }
+    let resume = ordinary(&work, true)?;
+    let run = if resume {
+        let run = saved(&work)?;
+        if run.teams != teams {
+            return Err(Refusal::invalid(
+                "Continue with the same teams, or move the unfinished copy to the Trash first.",
+            ));
+        }
+        if run.replaces != replaces {
+            return Err(problem().into());
+        }
+        run
+    } else {
+        Run {
+            teams: teams.clone(),
+            choices: None,
+            replaces,
+        }
+    };
+    let linear = linear?;
+    let mut worker = practice
+        .worker
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if practice.stopping.load(Ordering::Acquire) {
+        return Err(CoreError::Stopping.into());
+    }
+    let stop = Stop::default();
+    let mut progress = initial(teams, Phase::Fetching);
+    progress.current = Some(0);
+    progress.doing = Some("teams".into());
+    *practice.job() = Some(Job {
+        progress,
+        stop: stop.clone(),
+        choose: None,
+    });
+    let (finished, wait) = mpsc::channel();
+    let parent = Arc::downgrade(app);
+    let state = practice.clone();
+    let desk = desk.clone();
+    let work_on_copy = move || {
+        let _finished = finished;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            fill(&parent, &state, &desk, run, resume, linear, &stop)
+        }))
+        .unwrap_or_else(|_| Err(Refusal::crashed()));
+        if let Err(why) = result {
+            state.finish(Err(why));
+        }
+    };
+    if std::thread::Builder::new()
+        .name("fill practice".into())
+        .spawn(work_on_copy)
+        .is_err()
+    {
+        *practice.job() = None;
+        return Err(Refusal::invalid(
+            "The copy couldn't start. Try again in a moment.",
+        ));
+    }
+    *worker = Some(wait);
+    Ok(Value::Null)
+}
+
 pub(super) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Result<Value, Refusal> {
     let practice = &app.practice;
     let folder = practice_folder(app.store.dir());
     let work = unfinished(app.store.dir());
     match op {
-        WindowOp::PracticeTeams => {
-            let who = client(app)?.who(&Stop::default()).map_err(failed)?;
-            let teams: Vec<_> = who
-                .teams
-                .into_iter()
-                .map(|team| PracticeTeam {
-                    id: team.id,
-                    key: team.key,
-                    name: team.name,
-                    issue_count: team.issue_count,
-                    outside: true,
-                })
-                .collect();
-            return Ok(json!(teams));
-        }
-        WindowOp::PracticeStart { mut teams } => {
-            teams.sort();
-            teams.dedup();
-            if teams.is_empty() || teams.iter().any(|t| t.trim().is_empty()) {
-                return Err(failed(Error::Team));
-            }
+        WindowOp::PracticeDiscard => {
             let _open = practice.open();
-            let mut job = practice.job();
-            if job.as_ref().is_some_and(Job::active) {
+            if practice.running() {
                 return Err(Refusal::invalid(
-                    "Practice is being filled already. Look at its progress or stop it first.",
+                    "Stop the copy before you put it in the Trash.",
                 ));
             }
-            if practice.stopping.load(Ordering::Acquire) {
-                return Err(CoreError::Stopping.into());
-            }
-            let stop = Stop::default();
-            let mut progress = initial(teams.clone(), Phase::Fetching);
-            progress.current = Some(0);
-            progress.doing = Some("teams".into());
-            *job = Some(Job {
-                progress,
-                stop: stop.clone(),
-                choose: None,
-            });
-            drop(job);
-            let (app, desk) = (app.clone(), desk.clone());
-            let worker = move || {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    fill(&app, &desk, teams, &stop)
-                }));
-                app.practice
-                    .finish(result.unwrap_or_else(|_| Err(Refusal::crashed())));
-            };
-            if std::thread::Builder::new()
-                .name("fill practice".into())
-                .spawn(worker)
-                .is_err()
-            {
-                *practice.job() = None;
+            if !ordinary(&work, true)? || replaced(&folder, &work)? {
                 return Err(Refusal::invalid(
-                    "The copy couldn't start. Try again in a moment.",
+                    "There is no unfinished copy. Look at Practice again.",
                 ));
             }
+            saved(&work)?;
+            trash(desk, &work)?;
+            *practice.job() = None;
         }
         WindowOp::PracticeChoose(choices) => {
             let send = practice
@@ -240,7 +335,8 @@ pub(super) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
             if let Some(p) = current {
                 return Ok(json!(p));
             }
-            if work.try_exists().map_err(disk)? && !replaced(&folder, &work)? {
+            let _open = practice.open();
+            if ordinary(&work, true)? && !replaced(&folder, &work)? {
                 let run = saved(&work)?;
                 let mut progress = initial(run.teams, Phase::Stopped);
                 // The app can stop between saving the selection and creating the tables.
@@ -249,13 +345,19 @@ pub(super) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
                 }
                 return Ok(json!(progress));
             }
+            if note(&folder)?.is_some_and(|n| n.filled == PracticeFrom::Linear) {
+                let run = saved(&folder)?;
+                let mut progress = initial(run.teams, Phase::Done);
+                counts(&super::read_only(&folder)?, &mut progress)?;
+                for step in &mut progress.steps {
+                    step.done = true;
+                }
+                return Ok(json!(progress));
+            }
         }
         WindowOp::PracticeReport => {
             let _open = practice.open();
-            if note(&folder)?.is_some_and(|n| n.filled == PracticeFrom::Linear) {
-                let report = fs::read_to_string(folder.join(REPORT)).map_err(|_| problem())?;
-                return Ok(json!({"theirs":report}));
-            }
+            return super::report::read(&folder);
         }
         _ => return Err(everyday_only()),
     }
@@ -265,66 +367,75 @@ pub(super) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
 // The exchange may have been the very last thing the previous process did.
 // Only its recorded predecessor can be waiting here for the Mac's Trash.
 fn replaced(folder: &Path, work: &Path) -> Result<bool, Refusal> {
-    if note(folder)?.is_none()
-        || !folder.join(RUN).try_exists().map_err(disk)?
-        || note(work)?.is_none()
-    {
+    if note(folder)?.is_none() || !ordinary(&folder.join(RUN), false)? || note(work)?.is_none() {
         return Ok(false);
     }
-    Ok(saved(folder)?
-        .replaces
-        .is_some_and(|id| FolderId::of(work).ok() == Some(id)))
+    Ok(saved(folder)?.replaces == Some(FolderId::of(work).map_err(disk)?))
 }
 
-fn fill(app: &App, desk: &Arc<dyn Desk>, teams: Vec<String>, stop: &Stop) -> Result<(), Refusal> {
-    let practice = &app.practice;
-    let folder = practice_folder(app.store.dir());
-    let work = unfinished(app.store.dir());
+pub(super) fn cleanup(data: &Path, desk: &Arc<dyn Desk>) -> Result<bool, Refusal> {
+    let work = unfinished(data);
+    if !ordinary(&work, true)? || !replaced(&practice_folder(data), &work)? {
+        return Ok(false);
+    }
+    trash(desk, &work)?;
+    Ok(true)
+}
+
+impl Practice {
+    pub(crate) fn clean_up(&self, data: &Path, desk: &Arc<dyn Desk>) {
+        let _open = self.open();
+        if !self.running() && !self.stopping.load(Ordering::Acquire) {
+            // If the Trash is still unavailable, the next start can try again.
+            let _ = cleanup(data, desk);
+        }
+    }
+}
+
+fn fill(
+    parent: &std::sync::Weak<App>,
+    practice: &Practice,
+    desk: &Arc<dyn Desk>,
+    mut run: Run,
+    resume: bool,
+    linear: Linear,
+    stop: &Stop,
+) -> Result<(), Refusal> {
+    let board = || parent.upgrade().ok_or(CoreError::Stopping);
+    let data = board()?.store.dir().to_owned();
+    let folder = practice_folder(&data);
+    let work = unfinished(&data);
     stop.check().map_err(failed)?;
-    let linear = client(app)?;
-    stop.check().map_err(failed)?;
-    let mut run = {
+    if !resume {
+        let who = linear.who(stop).map_err(failed)?;
+        if run
+            .teams
+            .iter()
+            .any(|id| !who.teams.iter().any(|t| &t.id == id))
+        {
+            return Err(failed(Error::Team));
+        }
+        stop.check().map_err(failed)?;
         let _open = practice.open();
-        app.in_place()?;
-        if work.try_exists().map_err(disk)? && replaced(&folder, &work)? {
-            trash(desk, &work)?;
-        }
-        if work.try_exists().map_err(disk)? {
-            let run = saved(&work)?;
-            if run.teams != teams {
-                practice.update(|p| p.teams = run.teams);
-                return Err(failed(Error::Selection));
-            }
-            run
-        } else {
-            let replaces = if folder.try_exists().map_err(disk)? {
-                note(&folder)?.ok_or_else(problem)?;
-                Some(FolderId::of(&folder).map_err(disk)?)
-            } else {
-                None
-            };
-            let run = Run {
-                teams,
-                choices: None,
-                replaces,
-            };
-            // The selection is there even if the first page never arrives.
-            let temp = tempfile::Builder::new()
-                .prefix(".practice-")
-                .tempdir_in(work.parent().ok_or_else(problem)?)
-                .map_err(disk)?;
-            write(temp.path(), RUN, &run)?;
-            renameat_with(CWD, temp.path(), CWD, &work, RenameFlags::NOREPLACE)
-                .map_err(|_| failed(Error::Disk))?;
-            let _ = temp.keep();
-            run
-        }
-    };
+        board()?.in_place()?;
+        // The selection is there even if the first page never arrives.
+        let temp = tempfile::Builder::new()
+            .prefix(".practice-")
+            .tempdir_in(work.parent().ok_or_else(problem)?)
+            .map_err(disk)?;
+        write(temp.path(), RUN, &run)?;
+        renameat_with(CWD, temp.path(), CWD, &work, RenameFlags::NOREPLACE)
+            .map_err(|_| failed(Error::Disk))?;
+        let _ = temp.keep();
+    }
     stop.check().map_err(failed)?;
+    if !ordinary(&work, true)? {
+        return Err(problem().into());
+    }
     let store = Store::open(Home::open(&work)?, Arc::new(SystemClock))?;
     store.start_worked()?;
     stop.check().map_err(failed)?;
-    seed(app, &store)?;
+    seed(&*board()?, &store)?;
     let raw = Pages {
         store: &store,
         ctx: &OWNER,
@@ -372,6 +483,9 @@ fn fill(app: &App, desk: &Arc<dyn Desk>, teams: Vec<String>, stop: &Stop) -> Res
             job.progress.choose = Some(choose);
         }
         run.choices = Some(receive.recv().map_err(|_| failed(Error::Stopped))?);
+        if !store.is_in_place() {
+            return Err(problem().into());
+        }
         write(&work, RUN, &run)?;
     }
     stop.check().map_err(failed)?;
@@ -401,14 +515,19 @@ fn fill(app: &App, desk: &Arc<dyn Desk>, teams: Vec<String>, stop: &Stop) -> Res
     let report =
         report::compare(&linear, &raw, &store, &fetched, &translated, stop).map_err(failed)?;
     stop.check().map_err(failed)?;
-    keyring::write_in(&work, REPORT, report.markdown().as_bytes()).map_err(disk)?;
-    let note = PracticeNote {
-        since: store.now(),
+    if !ordinary(&work, true)? || !store.is_in_place() {
+        return Err(problem().into());
+    }
+    super::report::keep(&work, &report)?;
+    let copy = PracticeNote {
+        since: store
+            .now()
+            .max(note(&folder)?.map_or(0, |old| old.since.saturating_add(1))),
         filled: PracticeFrom::Linear,
         agents: false,
         after: store.newest()?.event,
     };
-    write(&work, PRACTICE_NOTE, &note)?;
+    write(&work, PRACTICE_NOTE, &copy)?;
     let held = store.close().ok_or_else(|| failed(Error::Save))?;
     practice.update(|p| {
         p.steps[3]
@@ -427,20 +546,24 @@ fn fill(app: &App, desk: &Arc<dyn Desk>, teams: Vec<String>, stop: &Stop) -> Res
     });
     let mut open = practice.open();
     stop.check().map_err(failed)?;
-    app.in_place()?;
-    app.store.takes_changes()?;
-    let old = if let Some(id) = run.replaces
-        && folder.try_exists().map_err(disk)?
-    {
-        if FolderId::of(&folder).ok() != Some(id) {
+    board()?.in_place()?;
+    board()?.store.takes_changes()?;
+    let old = if let Some(id) = run.replaces {
+        if !ordinary(&folder, true)? || FolderId::of(&folder).ok() != Some(id) {
             return Err(problem().into());
         }
-        close(&mut open, desk)?;
+        close(&mut open, desk, true)?;
         Some(Home::open(&folder)?)
     } else {
         None
     };
-    if !held.is_the_folder_at(&work) {
+    if !ordinary(&work, true)?
+        || !held.is_the_folder_at(&work)
+        || ordinary(&folder, true)? != old.is_some()
+        || old
+            .as_ref()
+            .is_some_and(|held| !held.is_the_folder_at(&folder))
+    {
         return Err(problem().into());
     }
     let flags = if old.is_some() {
@@ -457,14 +580,27 @@ fn fill(app: &App, desk: &Arc<dyn Desk>, teams: Vec<String>, stop: &Stop) -> Res
             )
         })?;
     }
-    wait_for_the_disk(&fs::File::open(folder.parent().ok_or_else(problem)?).map_err(disk)?)
-        .map_err(disk)?;
-    if old.is_some() {
-        desk.to_the_trash(&work).map_err(|why| {
-            Refusal::invalid(format!(
-                "The new copy is in place. The old one couldn't go to the Trash. {why}"
-            ))
-        })?;
+    // After the exchange nothing can make this an unfinished copy again.
+    practice.finish(Ok(()));
+    let synced = folder
+        .parent()
+        .and_then(|dir| fs::File::open(dir).ok())
+        .is_some_and(|dir| wait_for_the_disk(&dir).is_ok());
+    if !synced {
+        practice.update(|p| {
+            p.problem =
+                Some("The new copy is in place. Check the disk before you close the app.".into())
+        });
+    } else if let Some(previous) = old
+        && (!ordinary(&work, true).unwrap_or(false)
+            || !previous.is_the_folder_at(&work)
+            || desk.to_the_trash(&work).is_err())
+    {
+        practice.update(|p| {
+            p.problem = Some(
+                "The new copy is in place. Nonlinear will try the Trash again next time you open the app.".into(),
+            );
+        });
     }
     Ok(())
 }
@@ -545,17 +681,64 @@ fn counts(db: &rusqlite::Connection, p: &mut PracticeProgress) -> Result<(), Cor
     Ok(())
 }
 
+pub(super) fn teams(db: &rusqlite::Connection) -> Result<Vec<PracticeTeam>, CoreError> {
+    let mut query = db.prepare(
+        "SELECT id,json ->> 'key',json ->> 'name',json ->> 'issueCount'
+        FROM import_raw WHERE source=?1 AND kind='teams' ORDER BY id",
+    )?;
+    let rows = query.query_map([nonlinear_core::LINEAR], |row| {
+        Ok(PracticeTeam {
+            id: row.get(0)?,
+            key: row.get(1)?,
+            name: row.get(2)?,
+            issue_count: row.get::<_, u32>(3)?.into(),
+            outside: true,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 fn choices(raw: &Pages<'_>) -> Result<PracticeChoices, Error> {
+    let (teams, people, statuses) = raw
+        .store
+        .read(|db| {
+            let mut people = std::collections::BTreeMap::new();
+            let mut statuses = std::collections::BTreeMap::new();
+            let mut query = db.prepare(
+                "SELECT json ->> '$.assignee.id', json ->> '$.state.id', count(*)
+             FROM import_raw WHERE source=?1 AND kind='issues'
+             AND json ->> 'trashed' IS NOT 1 GROUP BY 1,2",
+            )?;
+            let mut rows = query.query([nonlinear_core::LINEAR])?;
+            while let Some(row) = rows.next()? {
+                let count = row.get::<_, u32>(2)?;
+                if let Some(id) = row.get::<_, Option<String>>(0)? {
+                    *people.entry(id).or_insert(0u32) += count;
+                }
+                if let Some(id) = row.get::<_, Option<String>>(1)? {
+                    *statuses.entry(id).or_insert(0u32) += count;
+                }
+            }
+            Ok((teams(db)?, people, statuses))
+        })
+        .map_err(|_| Error::Save)?;
     let names = |kind: Kind| -> Result<Vec<PracticeName>, Error> {
         Ok(raw
             .records(kind)?
             .into_iter()
             .filter(|(_, row)| match kind {
-                Kind::State => row["type"] == "started",
+                Kind::State => true,
                 Kind::Label => row["isGroup"] == true,
                 _ => row["app"] != true,
             })
             .map(|(id, row)| PracticeName {
+                email: row["email"].as_str().map(str::to_owned),
+                kind: row["type"].as_str().map(str::to_owned),
+                issue_count: match kind {
+                    Kind::User => Some(*people.get(&id).unwrap_or(&0)),
+                    Kind::State => Some(*statuses.get(&id).unwrap_or(&0)),
+                    _ => None,
+                },
                 name: row["name"].as_str().unwrap_or(&id).to_owned(),
                 id,
                 team: row["team"]["id"].as_str().map(str::to_owned),
@@ -563,10 +746,17 @@ fn choices(raw: &Pages<'_>) -> Result<PracticeChoices, Error> {
             })
             .collect())
     };
+    let statuses = names(Kind::State)?;
     Ok(PracticeChoices {
+        teams,
+        started: statuses
+            .iter()
+            .filter(|s| s.kind.as_deref() == Some("started"))
+            .cloned()
+            .collect(),
+        statuses,
         suggested: suggest(raw)?,
         people: names(Kind::User)?,
-        started: names(Kind::State)?,
         groups: names(Kind::Label)?,
     })
 }

@@ -186,6 +186,14 @@ pub async fn serve_until(
     // After a hard end there can be copies from before. Large ones take a while to look at.
     // Also where a backup is looked into: that is a copy of it in a folder of its own, never
     // the backup itself.
+    if let Some(window) = &app.settings.window
+        && app.linear_keys().is_some()
+    {
+        let practice = app.practice.clone();
+        let desk = window.desk.clone();
+        let data = app.store.dir().to_owned();
+        task::spawn_blocking(move || practice.clean_up(&data, &desk));
+    }
     let clearing = {
         let app = Arc::clone(&app);
         task::spawn_blocking(move || {
@@ -234,11 +242,17 @@ pub async fn serve_until(
     });
     app.copies.give_way();
     // A backup that is looked into goes with the server that opened it.
+    let practice = app.practice.clone();
+    let desk = app
+        .settings
+        .window
+        .as_ref()
+        .map(|window| window.desk.clone());
+    let closing_practice = task::spawn_blocking(move || practice.end(desk.as_ref()));
     let closing = {
         let app = Arc::clone(&app);
         task::spawn_blocking(move || {
             let desk = app.settings.window.as_ref().map(|window| &window.desk);
-            app.practice.end(desk);
             app.inside
                 .end_with_the_server(desk, &app.settings.log, CLOSING);
         })
@@ -271,7 +285,10 @@ pub async fn serve_until(
         log.line("stopped without waiting any longer for what was still running");
     }
     // It gives up by itself, unless no thread was left for it.
-    let _ = timeout(2 * CLOSING, closing).await;
+    let _ = timeout(2 * CLOSING, async {
+        tokio::join!(closing, closing_practice)
+    })
+    .await;
     // A program that was asked something ends within a moment.
     let asked = Arc::clone(&app);
     let asking = task::spawn_blocking(move || asked.asked.wait());

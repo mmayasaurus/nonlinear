@@ -131,7 +131,7 @@ pub trait Desk: Send + Sync {
     /// Ends the app.
     fn quit(&self);
 
-    /// Opens a window on a copy of a backup, which another server of this program shows at
+    /// Opens a window on a backup or practice copy, which another server of this program shows at
     /// `http://127.0.0.1:<port>/`. The page there gets the key, and nobody else. When that
     /// window is gone, however it went, `closed` has to be called once: the copy's server and
     /// its folder only go then.
@@ -140,6 +140,11 @@ pub trait Desk: Send + Sync {
     /// Closes the window on the copy that is shown at this port, if there is one. `closed`
     /// is called as for any other way that the window goes.
     fn close_copy(&self, port: u16);
+
+    /// A replacement or the Trash must wait until the writable page has saved its drafts.
+    fn before_closing_practice(&self, _port: u16) -> Result<(), String> {
+        Ok(())
+    }
     /// Asks the pages to save while they still can. Gives back the labels of any that
     /// stayed silent on a second try, for the last check before the server stops.
     fn before_going_back(&self) -> Result<Vec<String>, String>;
@@ -153,13 +158,14 @@ pub trait Desk: Send + Sync {
     fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String>;
 }
 
-/// A copy of a backup that a window is wanted for.
+/// A backup or practice copy that a window is wanted for.
 #[derive(Clone)]
 pub struct Opened {
+    pub practice: bool,
     pub port: u16,
     /// The key of that window. It goes into its page and nowhere else.
     pub key: String,
-    /// When the backup was made.
+    /// When the backup or practice copy was made.
     pub of: Ms,
     /// To be called when the window is gone.
     pub closed: Arc<dyn Fn() + Send + Sync>,
@@ -425,6 +431,9 @@ pub enum AskedOfMac {
     LookInside {
         port: u16,
         of: Ms,
+    },
+    BeforeClosingPractice {
+        port: u16,
     },
     CloseCopy {
         port: u16,
@@ -704,6 +713,10 @@ impl Desk for StandIn {
     fn close_copy(&self, port: u16) {
         self.note(AskedOfMac::CloseCopy { port });
         self.close_window_of(port);
+    }
+
+    fn before_closing_practice(&self, port: u16) -> Result<(), String> {
+        self.done(AskedOfMac::BeforeClosingPractice { port })
     }
 
     fn before_going_back(&self) -> Result<Vec<String>, String> {

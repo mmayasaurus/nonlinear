@@ -109,22 +109,46 @@ pub(crate) async fn answer(
                 | WindowOp::Crew
                 | WindowOp::WorkOf { .. }
                 | WindowOp::WorkStats { .. }
+                | WindowOp::OpenLink { .. }
+                | WindowOp::OpenFile { .. }
+                | WindowOp::ShowInFinder { .. }
+                | WindowOp::SaveAs { .. }
+                | WindowOp::PracticeIssueUrl { .. }
                 | WindowOp::CloseCopy
         )
     {
         return Err(crate::practice::everyday_only());
     }
     match op {
-        WindowOp::PracticeTeams
-        | WindowOp::PracticeStart { .. }
+        WindowOp::PracticeSaveReport { since } => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("save as")?;
+            ask(
+                &app,
+                window,
+                turn,
+                move |app| crate::practice::for_saving(app, since),
+                |desk, from| {
+                    desk.save_as("Practice.md", from.path())
+                        .map(|to| json!(to.is_some()))
+                },
+            )
+            .await
+        }
+        WindowOp::PracticeTeams | WindowOp::PracticeStart { .. } => {
+            takes_its_time(link);
+            crate::practice::begin(&app, window, op).await
+        }
+        WindowOp::PracticeIssueUrl { .. }
         | WindowOp::PracticeChoose(_)
         | WindowOp::PracticeProgress
         | WindowOp::PracticeStop
         | WindowOp::PracticeReport
         | WindowOp::PracticeLook
         | WindowOp::PracticeOpen
-        | WindowOp::PracticeThrowAway
-        | WindowOp::PracticeAgents(_) => {
+        | WindowOp::PracticeThrowAway { .. }
+        | WindowOp::PracticeDiscard
+        | WindowOp::PracticeAgents { .. } => {
             takes_its_time(link);
             let desk = window.desk.clone();
             blocking(move || crate::practice::answer(&app, &desk, op)).await?
@@ -667,7 +691,13 @@ pub(crate) async fn answer(
             Ok(Value::Null)
         }
         WindowOp::CloseCopy => {
-            if !app.is_practice() {
+            if app.is_practice() {
+                let port = app.here.port;
+                let desk = window.desk.clone();
+                blocking(move || desk.before_closing_practice(port))
+                    .await?
+                    .map_err(Refusal::invalid)?;
+            } else {
                 only_in_a_copy(&app)?;
             }
             let (desk, port) = (Arc::clone(&window.desk), app.here.port);

@@ -297,18 +297,35 @@ pub enum WindowOp {
     /// PracticeLook, or null if there is no copy.
     PracticeLook,
     PracticeOpen,
-    PracticeThrowAway,
-    PracticeAgents(bool),
+    PracticeThrowAway {
+        since: crate::Ms,
+    },
+    PracticeAgents {
+        since: crate::Ms,
+        on: bool,
+    },
+    /// Send a stopped, unfinished copy to the Trash.
+    PracticeDiscard,
+    /// Save the comparison through the Mac's dialog. False on Cancel.
+    PracticeSaveReport {
+        since: crate::Ms,
+    },
+    /// Linear's address for a local issue such as TST-1, or null.
+    PracticeIssueUrl {
+        id: String,
+    },
     /// Linear's teams with their issue counts. All names come from outside.
     PracticeTeams,
+    /// Since is null for a first copy. Otherwise it identifies the copy to replace.
     PracticeStart {
+        since: Option<crate::Ms>,
         teams: Vec<String>,
     },
     PracticeChoose(crate::Choices),
     /// PracticeProgress, or null if no run has begun.
     PracticeProgress,
     PracticeStop,
-    /// The last comparison, as outside Markdown, or null.
+    /// The last comparison, with its outside Markdown and counts, or null.
     PracticeReport,
     /// Opens the program's own sign-in.
     SignIn {

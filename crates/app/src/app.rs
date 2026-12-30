@@ -638,7 +638,7 @@ impl Nonlinear {
     /// Every window with our page, also one that is hidden.
     fn pages(&self) -> Vec<(String, WebviewWindow)> {
         let all = self.app.webview_windows().into_iter();
-        all.filter(|(label, _)| pages::is_ours(label)).collect()
+        all.filter(|(label, _)| pages::can_edit(label)).collect()
     }
 
     /// The server can still answer a page while the main thread asks it to save.
@@ -911,7 +911,8 @@ impl Nonlinear {
     /// thread.
     fn look_into(self: &Arc<Self>, copy: Opened) -> Result<(), String> {
         let ours = Ours::on(copy.port);
-        let label = format!("{COPY}{}", copy.port);
+        let prefix = if copy.practice { pages::PRACTICE } else { COPY };
+        let label = format!("{prefix}{}", copy.port);
         let shows = ours.page("/").map(|url| Shows::Page {
             ours,
             key: copy.key,
@@ -935,7 +936,12 @@ impl Nonlinear {
 
     /// Closes the window on the copy that the server at this port shows.
     fn close_the_copy(&self, port: u16) {
-        let label = format!("{COPY}{port}");
+        let practice = format!("{}{port}", pages::PRACTICE);
+        let label = if self.copies().contains_key(&practice) {
+            practice
+        } else {
+            format!("{COPY}{port}")
+        };
         if let Some(window) = self.app.get_webview_window(&label) {
             let _ = window.destroy();
         }
@@ -1564,6 +1570,25 @@ impl Front for Windows {
         });
         said.recv_timeout(A_WINDOW)
             .unwrap_or_else(|_| Err("The window didn't open in time. Try again.".into()))
+    }
+
+    fn before_closing_practice(&self, port: u16) -> Result<(), String> {
+        let me = Nonlinear::of(&self.app);
+        let label = format!("{}{port}", pages::PRACTICE);
+        if !me.copies().contains_key(&label) {
+            return Ok(());
+        }
+        let left = tauri::async_runtime::block_on(me.ask_the_page(&label, true));
+        if matches!(left, Left::Done) {
+            return Ok(());
+        }
+        me.on_main(move |me| {
+            if let Some(window) = me.app.get_webview_window(&label) {
+                let _ = window.eval(leaving::script(How::Stayed, true));
+                let _ = me.bring_into_sight(&window);
+            }
+        });
+        Err("Practice still has work to save. Check its window and try again.".into())
     }
 
     fn close_copy(&self, port: u16) {

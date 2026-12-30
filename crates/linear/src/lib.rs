@@ -38,6 +38,8 @@ pub enum Error {
     Refused,
     #[error("Linear has trouble at the moment. Try again later.")]
     Server,
+    #[error("Linear has asked us to wait. Try again later.")]
+    Limited,
     #[error("This key can't read that list. Try a key with access to it.")]
     Hidden,
     /// The place for keys supplies its own words for the owner.
