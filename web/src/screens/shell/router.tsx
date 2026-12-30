@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useLayoutEffect, useMemo, type ReactNode } from 'react'
+import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { RouterProvider } from 'react-aria-components'
 import { BrowserRouter, matchRoutes, useHref, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router'
 import { isPressedForNow, leavesPage, listenForPresses } from '../../parts/hanging.ts'
@@ -29,13 +29,16 @@ const noteWhoGoes = () => {
 
 function ForLinks({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, key } = useLocation()
+  const before = useRef(pathname)
   useLayoutEffect(listenForPresses, [])
-  // Not for a choice of the same page. It comes with the new one, right before what went with the old one asks whose doing that was.
+  // It comes with the new page, right before what went with the old one asks whose doing that was.
+  // With a choice nothing of the page goes, but it is a step too, and the next one is another.
   useLayoutEffect(() => {
-    if (!comesByItself) leavesPage()
+    if (before.current !== pathname && !comesByItself) leavesPage()
+    before.current = pathname
     comesByItself = false
-  }, [pathname])
+  }, [pathname, key])
   return (
     <RouterProvider
       navigate={(address) => {
