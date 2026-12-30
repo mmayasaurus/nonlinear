@@ -18,6 +18,8 @@ const inLine = (line: HTMLElement) =>
 
 const linesOf = (plain: Element) => [...plain.querySelectorAll<HTMLElement>('[data-key]')].filter((line) => inLine(line) !== undefined)
 
+const isBefore = (one: Element, other: Element) => (one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
 /** While nothing on the page has the keyboard, the first of these keys goes to the line that
     somebody left last, or to the first one. J and K go where the arrows go, in every list. */
 export function useListKeys(main: RefObject<HTMLElement | null>) {
@@ -26,9 +28,10 @@ export function useListKeys(main: RefObject<HTMLElement | null>) {
 
   /** Says whether there was a list to go to. */
   const enter = (frame: HTMLElement): boolean => {
-    const was = last.current?.list.isConnected === true && frame.contains(last.current.list) ? last.current : undefined
-    const lists = [...frame.querySelectorAll<HTMLElement>(`${LIST}, ${PLAIN}`)]
-    const list = was?.list ?? lists.find((one) => one.matches(PLAIN) ? linesOf(one).length > 0 : one.querySelector('[data-key]') !== null)
+    const hasLines = (one: Element) => (one.matches(PLAIN) ? linesOf(one).length > 0 : one.querySelector('[data-key]') !== null)
+    // A column of the board can be empty since.
+    const was = last.current && frame.contains(last.current.list) && hasLines(last.current.list) ? last.current : undefined
+    const list = was?.list ?? [...frame.querySelectorAll(`${LIST}, ${PLAIN}`)].find(hasLines)
     if (!(list instanceof HTMLElement)) return false
     if (list.matches(PLAIN)) {
       const line = was?.line?.isConnected === true ? was.line : linesOf(list)[0]
@@ -48,8 +51,11 @@ export function useListKeys(main: RefObject<HTMLElement | null>) {
     if (!isUp && !isKeyFor('down', event, { repeats: true })) return
     // It has keys of its own.
     if (document.querySelector('.veil, .pop') !== null) return
+    // Under the guide nobody sees the list.
+    if (frame.closest('[data-guide=over]') !== null) return
     const at = document.activeElement
-    if (at === null || at === document.body || at === frame) {
+    // A plain list can have the focus as a whole, such as after its menu.
+    if (at === null || at === document.body || at === frame || at.matches(PLAIN)) {
       if (enter(frame)) event.preventDefault()
       return
     }
@@ -57,7 +63,9 @@ export function useListKeys(main: RefObject<HTMLElement | null>) {
     const plain = at.closest(PLAIN)
     if (plain) {
       const lines = linesOf(plain)
-      const next = lines[lines.findIndex((line) => line.contains(at)) + (isUp ? -1 : 1)]
+      const next = isUp
+        ? lines.findLast((line) => !line.contains(at) && isBefore(line, at))
+        : lines.find((line) => !line.contains(at) && isBefore(at, line))
       if (next) inLine(next)?.focus()
       event.preventDefault()
     } else if (event.key.length === 1 && at.closest(LIST)) {

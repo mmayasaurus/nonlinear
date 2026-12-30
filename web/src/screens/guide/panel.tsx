@@ -91,6 +91,11 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
         className="guide"
         aria-label="Guide"
         data-react-aria-top-layer={dialog || undefined}
+        // A press beside its text means the guide too: the next arrow is for that, and not for a list
+        // of the page.
+        onClick={() => {
+          if (document.activeElement === document.body) panel.current?.querySelector<HTMLElement>('.guide-scroll')?.focus()
+        }}
         onKeyDownCapture={(event) => {
           if (event.key !== 'Escape' || !event.currentTarget.contains(event.target as Node)) return
           event.preventDefault()
