@@ -2080,7 +2080,7 @@ test.describe('the first start', () => {
     await expect(page.getByText(/This folder is on the same disk/)).toBeVisible()
     await page.mouse.move(5, 5)
     await page.getByRole('button', { name: 'Use this folder' }).click()
-    await expect(heading(page, 'Your AI accounts')).toBeFocused()
+    await expect(heading(page, 'Your AI accounts')).toBeVisible()
     expect(readdirSync(copies).some((name) => name.startsWith('nonlinear-backup-'))).toBe(true)
     const signIn = page.getByRole('button', { name: 'Sign in… Claude' })
     await expect(signIn).toBeVisible()

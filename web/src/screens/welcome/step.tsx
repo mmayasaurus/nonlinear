@@ -68,14 +68,13 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
   // which another window went: whoever is in the middle of a word here meant another field.
   const wasMoved = useEffectEvent(() => isMoved?.() === true)
   useEffect(() => {
-    const heading = page.current?.querySelector<HTMLElement>('h1[tabindex]')
     if (wasMoved()) {
       restKeys()
-      ;(heading ?? page.current)?.focus()
+      page.current?.focus()
       return
     }
     const field = page.current?.querySelector<HTMLInputElement>('input:not([type="radio"], [type="checkbox"])')
-    ;(field ?? heading ?? page.current)?.focus()
+    ;(field ?? page.current)?.focus()
   }, [at])
   return (
     <div className="start">
@@ -121,7 +120,7 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
               if (canGo) onGo()
             }}
           >
-            <h1 tabIndex={steps[at].id === 'accounts' ? -1 : undefined}>{head}</h1>
+            <h1>{head}</h1>
             <p className="start-text">
               {text}
               {about}

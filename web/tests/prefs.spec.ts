@@ -1280,7 +1280,7 @@ for (const gap of gaps) {
     await pointAtEnd(page, 'Do this later', 'right')
     await twice(page, gap)
     await page.clock.runFor(110)
-    await expect(heading(page, 'Your AI accounts')).toBeFocused()
+    await expect(heading(page, 'Your AI accounts')).toBeVisible()
     expect((await asked(page)).slice(2)).toEqual(['no backup'])
 
     // Whoever has moved the pointer means what it is on now.
