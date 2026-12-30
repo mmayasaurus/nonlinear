@@ -110,9 +110,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
   const shown = useRef('')
   /** Those that float, as they lie over each other just now. */
   const above = useRef('')
-  const { leadTo, isLeading } = useLeadsTo()
-  /** The line that had the keyboard before it went, for as long as the keyboard is on its way. */
-  const lost = useRef<string>(undefined)
+  const { leadTo } = useLeadsTo()
   const done = useRef(doneHere)
   /** Waits until Dockview has given each floating chat its size. */
   const waiting = useRef<ResizeObserver>(null)
@@ -127,8 +125,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
     // itself too when its box gets another size, so that one stays as it is until then.
     if (!api || !box.current || isHeld) return
     const page = asDockview(view, room, hidden)
-    const has = document.activeElement
-    const had = has instanceof HTMLElement ? has.dataset['line'] ?? (has === document.body && isLeading() ? lost.current : undefined) : undefined
+    const had = document.activeElement instanceof HTMLElement ? document.activeElement.dataset['line'] : undefined
     if (shown.current === shape) {
       api.layout(room.width, room.height)
       setSizes(api, view)
@@ -161,10 +158,9 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
     }
     drawLines(box.current, view, nameOf)
     // Another window moved something while the keyboard was on a line: it stays on that one, or
-    // on another line, and without any it goes to the chat that was used last. If that one is gone
-    // too, now or before the keyboard is there, it goes to the page, as from a chat that is gone.
+    // on another line, and without any it goes to the chat that was used last. If there is
+    // none either, it goes to the page, as from a chat that is gone.
     if (had !== undefined && document.activeElement === document.body) {
-      lost.current = had
       const lines = Array.from(box.current.querySelectorAll<HTMLElement>('[data-line]'))
       const next = lines.find((one) => one.dataset['line'] === had) ?? lines[0]
       // An arrow would move another line than the one that somebody looks at.
