@@ -480,6 +480,18 @@ impl Copying<'_> {
             if kind == "issue" && self.claimed(*id)? {
                 return Ok(None);
             }
+            // Its kind decides whether the work in it is finished, so it waits for that work too.
+            if kind == "status" {
+                let held = self.tx.conn.query_row(
+                    "SELECT i.id FROM issues i JOIN claims c ON c.issue_id=i.id AND c.ended_at IS NULL
+                     WHERE i.status_id=?1 LIMIT 1",
+                    [id], |r| r.get(0)).optional()?;
+                if let Some(issue) = held
+                    && self.claimed(issue)?
+                {
+                    return Ok(None);
+                }
+            }
             if self.changed_here(kind, *id, *since)? {
                 let what = match kind {
                     "issue" => issues::issue_name(self.tx.conn, *id)?,
