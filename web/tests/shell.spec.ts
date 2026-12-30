@@ -1048,7 +1048,8 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'project ',
     'project ',
     'project ',
-    expect.stringMatching(/^agent-/),
+    // The letter of the picture comes first in the text. VoiceOver leaves it out.
+    expect.stringMatching(/^A?agent-/),
     'Crew and accounts',
     'Trash',
     'Preferences',
