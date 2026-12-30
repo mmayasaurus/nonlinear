@@ -73,6 +73,20 @@ impl Store {
     }
 }
 
+/// The copy before an upgrade and the new pages in the log both go on the data disk.
+/// A step can need more, or another program can fill the disk in the meantime. SQLite
+/// then takes back the whole upgrade.
+pub(crate) fn short_for_upgrade(
+    conn: &Connection,
+    folder: &Path,
+    keep_free: u64,
+) -> Result<Option<String>, CoreError> {
+    let needed = needed_on_each(size_of(conn)?, 1).saturating_add(keep_free);
+    Ok(free_space(folder)
+        .filter(|free| *free < needed)
+        .map(|_| about(needed)))
+}
+
 /// How much of a database of this size goes to each of one or two disks.
 fn needed_on_each(size: u64, disks: usize) -> u64 {
     // Measured: with two times its size it can fail, with two and a half it never did.

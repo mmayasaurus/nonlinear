@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use nonlinear_wire::{FolderId, Notice, NoticeAsk, Op, Place};
+use nonlinear_wire::{FolderId, Notice, NoticeAsk, Op, Place, SERVER_FILE};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -260,7 +260,7 @@ fn a_stop_after_the_key_was_found_is_a_change_only_if_the_lock_goes_too() {
     assert!(client.local_crew_key("agent-a").unwrap().is_some());
 
     // A normal stop takes only the server's file away.
-    fs::rename(home.join("server.json"), home.join("before")).unwrap();
+    fs::rename(home.join(SERVER_FILE), home.join("before")).unwrap();
     let sign_in = |client: &mut Client| client.sign_in(Some("agent-a"), Duration::ZERO);
     assert!(matches!(sign_in(&mut client), Err(ClientError::NotRunning)));
     fs::rename(home.join("nonlinear.lock"), home.join("old")).unwrap();
@@ -365,7 +365,7 @@ fn a_broken_or_unreadable_401_doesnt_settle_a_lost_request() {
             }
             fs::write(here.join("keys.json"), "?").unwrap();
             if broken {
-                fs::write(here.join("server.json"), "?").unwrap();
+                fs::write(here.join(SERVER_FILE), "?").unwrap();
                 Answer::Bytes(b"HTTP/1.1 401 No\r\nContent-Length: 20\r\n\r\n{".to_vec())
             } else {
                 Answer::Json(401, Value::Null)
@@ -663,7 +663,7 @@ fn without_a_server_it_gives_up_in_time() {
         // Far less than the 5 seconds that it waits otherwise.
         assert!(took < Duration::from_secs(4), "{what}: {took:?}");
     };
-    gives_up("no server.json", false);
+    gives_up(&format!("no {SERVER_FILE}"), false);
     let _silent = Fake::without_proof(home.path(), |_| Answer::Silence);
     gives_up("somebody who says nothing", true);
     let mut gone = _silent.file.clone();
@@ -675,7 +675,7 @@ fn without_a_server_it_gives_up_in_time() {
 #[test]
 fn a_server_that_goes_away_says_whether_a_call_was_on_its_way() {
     let home = home();
-    let path: PathBuf = home.path().join("server.json");
+    let path: PathBuf = home.path().join(SERVER_FILE);
     let _fake = Fake::on(home.path(), move |_| {
         let _ = fs::remove_file(&path);
         Answer::HangUp

@@ -3,15 +3,18 @@
 
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::Instant;
 
+use nonlinear_wire::SERVER_FILE;
 use rusqlite::{Connection, Transaction};
 use rusqlite_migration::HookResult;
 use tempfile::TempDir;
 
-use super::{MIGRATIONS, Store};
+use super::{DATABASE, LOG, MIGRATIONS, Store, copy_aside, how_many_aside};
 use crate::table_files::TableFile;
 use crate::testing::owner_ctx;
 use crate::{
@@ -24,7 +27,7 @@ fn open(dir: &TempDir, steps: &[TableFile]) -> Store {
     Store::open_with(home, Arc::new(SystemClock), Limits::default(), steps).unwrap()
 }
 
-/// The database's version, and whether the second step's table is in it.
+/// The database's version, and whether the extra step's table is in it.
 fn tables(file: &Path) -> (i64, i64) {
     let c = Connection::open(file).unwrap();
     let version = c
@@ -38,6 +41,19 @@ fn tables(file: &Path) -> (i64, i64) {
         )
         .unwrap();
     (version, extra)
+}
+
+/// The work that was only in the log when the old program stopped.
+fn newest_work(store: &Store) -> String {
+    store
+        .read(|c| {
+            Ok(
+                c.query_row("SELECT value FROM settings WHERE key = 'newest'", [], |r| {
+                    r.get(0)
+                })?,
+            )
+        })
+        .unwrap()
 }
 
 /// Every step that there is, and one more.
@@ -60,6 +76,211 @@ fn newest() -> i64 {
 /// What the copy from before the step after them is called.
 fn copy_of_newest() -> String {
     format!("before-upgrade-{}.db", newest())
+}
+
+/// A failed sync can leave the right name in sight. The next start must wait for it too.
+#[test]
+fn a_retry_waits_for_the_name_of_the_copy() {
+    let dir = TempDir::new().unwrap();
+    drop(open(&dir, MIGRATIONS));
+    let home = Home::open(dir.path()).unwrap();
+    let conn = Connection::open(dir.path().join(DATABASE)).unwrap();
+    for _ in 0..2 {
+        let result = copy_aside(&conn, &home, MIGRATIONS.len(), |folder| {
+            assert_eq!(tables(&folder.join(copy_of_newest())), (newest(), 0));
+            Err(io::ErrorKind::StorageFull.into())
+        });
+        assert_eq!(result.unwrap_err().to_string(), crate::error::DISK_FULL);
+        assert_eq!(how_many_aside(dir.path()), 1);
+    }
+}
+
+#[test]
+fn a_refused_upgrade_says_that_the_log_was_missing() {
+    let (dir, _, log) = cut_off();
+    fs::remove_file(dir.path().join(LOG)).unwrap();
+    fs::write(dir.path().join(SERVER_FILE), "{}").unwrap();
+    let bad = with(TableFile::and(
+        "CREATE TABLE extra(x REFERENCES teams)",
+        |tx| {
+            if tx.path().is_some_and(|path| !path.is_empty()) {
+                tx.execute("INSERT INTO extra VALUES(999)", [])?;
+            }
+            Ok(())
+        },
+    ));
+    for _ in 0..2 {
+        let home = Home::open(dir.path()).unwrap();
+        let result = Store::open_with(home, Arc::new(SystemClock), Limits::default(), &bad);
+        let why = result.err().expect("a refusal").to_string();
+        assert!(why.contains("pointed to nothing"), "{why}");
+        assert!(
+            why.contains("nonlinear.db-wal") && why.contains("newest work may be missing"),
+            "{why}"
+        );
+    }
+    // The notice still belongs in the database once a start works.
+    let store = open(&dir, &one_more());
+    store.start_worked().unwrap();
+    store.tell_cut_off().unwrap();
+    let asks = store.open_asks().unwrap();
+    assert_eq!(asks.len(), 1);
+    assert!(
+        asks[0]
+            .question
+            .contains("nonlinear.db-wal was gone or empty")
+    );
+    // If the log turns up, it still fits the database kept before that first try.
+    let recovered = TempDir::new().unwrap();
+    fs::copy(
+        dir.path().join("before-start/1").join(DATABASE),
+        recovered.path().join(DATABASE),
+    )
+    .unwrap();
+    fs::write(recovered.path().join(LOG), log).unwrap();
+    assert_eq!(newest_work(&open(&recovered, &one_more())), "work");
+}
+
+#[test]
+fn an_upgrade_asks_for_room_before_making_its_copy() {
+    let (dir, database, log) = cut_off();
+    let unfinished = dir.path().join("files/tmp/save-one");
+    fs::create_dir_all(unfinished.parent().unwrap()).unwrap();
+    fs::write(&unfinished, "half").unwrap();
+    let limits = Limits {
+        keep_free: u64::MAX,
+        ..Limits::default()
+    };
+    let home = Home::open(dir.path()).unwrap();
+    let result = Store::open_with(home, Arc::new(SystemClock), limits, &one_more());
+    let why = result.err().expect("not enough space").to_string();
+    assert!(
+        why.contains("Free up space") && why.contains("try again"),
+        "{why}"
+    );
+    assert_eq!(how_many_aside(dir.path()), 0);
+    assert!(!unfinished.exists(), "a retry can free some room");
+    assert!(fs::read(dir.path().join(DATABASE)).unwrap() == database);
+    assert!(fs::read(dir.path().join(LOG)).unwrap() == log);
+    // A start without an upgrade needs none of that room.
+    let home = Home::open(dir.path()).unwrap();
+    drop(Store::open_with(home, Arc::new(SystemClock), limits, MIGRATIONS).unwrap());
+}
+
+#[test]
+fn a_disk_that_fills_during_the_upgrade_leaves_the_old_version_whole() {
+    let (dir, _, _) = cut_off();
+    let steps = with(TableFile::and("CREATE TABLE extra(x BLOB)", |tx| {
+        if tx.path().is_some_and(|path| !path.is_empty()) {
+            tx.pragma_update_and_check(None, "max_page_count", 1, |_| Ok(()))?;
+            tx.execute("INSERT INTO extra VALUES(zeroblob(1000000))", [])?;
+        }
+        Ok(())
+    }));
+    let home = Home::open(dir.path()).unwrap();
+    let result = Store::open_with(home, Arc::new(SystemClock), Limits::default(), &steps);
+    assert_eq!(
+        result.err().expect("a full disk").to_string(),
+        crate::error::DISK_FULL
+    );
+    assert_eq!(tables(&dir.path().join(DATABASE)), (newest(), 0));
+    assert_eq!(newest_work(&open(&dir, MIGRATIONS)), "work");
+}
+
+#[test]
+fn the_old_program_can_open_the_copy_kept_when_a_backup_is_put_back() {
+    let (dir, _, _) = cut_off();
+    let old = open(&dir, MIGRATIONS);
+    old.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    let backup = old.back_up().unwrap();
+    drop(old);
+    let before = fs::read(backup.dir.join(DATABASE)).unwrap();
+    let restored = TempDir::new().unwrap();
+    crate::restore_into(&backup.dir, restored.path()).unwrap();
+    // Putting the backup back writes a note of its own after the upgrade. SQLite
+    // must be watching the ties again by then, or this change leaves one broken.
+    let steps = with(TableFile::new(
+        "CREATE TABLE extra(name TEXT REFERENCES settings(key) ON UPDATE CASCADE) STRICT;
+         INSERT INTO settings VALUES('before', '1');
+         INSERT INTO extra VALUES('before');
+         CREATE TRIGGER restored AFTER INSERT ON settings WHEN new.key = 'put_back'
+         BEGIN UPDATE settings SET key = 'after' WHERE key = 'before'; END;",
+    ));
+    let new = open(&restored, &steps);
+    let name: String = new
+        .read(|c| Ok(c.query_row("SELECT name FROM extra", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(
+        name, "after",
+        "foreign keys were still off after the upgrade"
+    );
+    assert_eq!(tables(&restored.path().join(DATABASE)), (newest() + 1, 1));
+    assert_eq!(newest_work(&new), "work");
+    let old = TempDir::new().unwrap();
+    fs::copy(
+        restored.path().join(copy_of_newest()),
+        old.path().join(DATABASE),
+    )
+    .unwrap();
+    assert_eq!(newest_work(&open(&old, MIGRATIONS)), "work");
+    assert!(fs::read(backup.dir.join(DATABASE)).unwrap() == before);
+}
+
+#[test]
+fn an_older_program_refuses_the_upgraded_database_and_its_log_unchanged() {
+    let (dir, _, _) = cut_off();
+    let steps = one_more();
+    drop(open(&dir, &steps));
+    let read = || [DATABASE, LOG].map(|name| fs::read(dir.path().join(name)).unwrap());
+    let before = read();
+    let home = Home::open(dir.path()).unwrap();
+    let error = Store::open(home, Arc::new(SystemClock))
+        .err()
+        .expect("too new");
+    assert!(matches!(
+        error,
+        crate::CoreError::CantUse {
+            why: crate::CantUse::Newer,
+            ..
+        }
+    ));
+    assert!(
+        error.to_string().contains("Update Nonlinear to open it."),
+        "{error}"
+    );
+    assert!(read() == before);
+    assert_eq!(newest_work(&open(&dir, &steps)), "work");
+}
+
+#[test]
+fn the_log_and_the_backup_each_go_with_their_own_version() {
+    let (dir, database, log) = cut_off();
+    let steps = one_more();
+    let new = open(&dir, &steps);
+    assert_eq!(newest_work(&new), "work");
+    let kept = dir
+        .path()
+        .join(new.found().copy.as_ref().unwrap().as_ref().unwrap());
+    let old = TempDir::new().unwrap();
+    for (name, bytes) in [(DATABASE, database), (LOG, log)] {
+        assert!(fs::read(kept.join(name)).unwrap() == bytes);
+        fs::copy(kept.join(name), old.path().join(name)).unwrap();
+    }
+    assert_eq!(newest_work(&open(&old, MIGRATIONS)), "work");
+    let backup = new.back_up().unwrap();
+    assert_eq!(tables(&backup.dir.join(DATABASE)), (newest() + 1, 1));
+    let elsewhere = TempDir::new().unwrap();
+    let target = elsewhere.path().join("restored");
+    let why = crate::restore_into(&backup.dir, &target)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        why.contains("newer version") && why.contains("Update Nonlinear"),
+        "{why}"
+    );
+    assert!(!target.exists());
+    drop(new);
+    assert_eq!(newest_work(&open(&dir, &steps)), "work");
 }
 
 #[test]
@@ -129,6 +350,111 @@ fn in_the_folder(
         }
         Ok(())
     }
+}
+
+/// The other program starts in the test's own folder. As a test on its own this does nothing.
+#[test]
+fn another_start() {
+    let Ok(when) = fs::read_to_string("upgrade-test") else {
+        return;
+    };
+    assert!(matches!(when.as_str(), "locked" | "during" | "after"));
+    let home = Home::open(Path::new("."));
+    if when == "locked" {
+        assert!(matches!(
+            home,
+            Err(crate::CoreError::CantUse {
+                why: crate::CantUse::AlreadyOpen,
+                ..
+            })
+        ));
+        fs::write("upgrade-test", "refused").unwrap();
+        return;
+    }
+    let home = home.unwrap();
+    let stop = when == "during";
+    let steps = with(TableFile::and(
+        "CREATE TABLE extra(x TEXT) STRICT",
+        in_the_folder(move || {
+            assert_eq!(tables(Path::new(&copy_of_newest())), (newest(), 0));
+            if stop {
+                std::process::abort();
+            }
+        }),
+    ));
+    let store = Store::open_with(home, Arc::new(SystemClock), Limits::default(), &steps).unwrap();
+    assert_eq!(newest_work(&store), "work");
+    std::process::abort();
+}
+
+fn start_in(dir: &Path, when: &str) -> Command {
+    fs::write(dir.join("upgrade-test"), when).unwrap();
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child
+        .args(["--exact", "store::upgrade_tests::another_start"])
+        .current_dir(dir);
+    child
+}
+
+#[test]
+fn a_hard_stop_during_or_after_the_upgrade_keeps_the_work_in_the_log() {
+    // Two known moments, and hard stops spread over the whole start, including the copy.
+    let mut whole = std::time::Duration::ZERO;
+    for at in 0..14 {
+        let (dir, _, _) = cut_off();
+        let when = if at == 0 { "during" } else { "after" };
+        let mut other = start_in(dir.path(), when);
+        let since = Instant::now();
+        let mut child = other.stdout(Stdio::null()).spawn().unwrap();
+        if at >= 2 {
+            std::thread::sleep(whole * (at - 1) / 13);
+            // It may already have stopped by itself.
+            let _ = child.kill();
+        }
+        let ended = child.wait().unwrap();
+        if at == 1 {
+            whole = since.elapsed();
+        }
+        assert!(matches!(ended.signal(), Some(6 | 9)), "{ended:?}");
+        // Look in a copy. Even closing a SQLite connection can fold in the log.
+        let look = TempDir::new().unwrap();
+        for name in [DATABASE, LOG] {
+            fs::copy(dir.path().join(name), look.path().join(name)).unwrap();
+        }
+        let (version, extra) = tables(&look.path().join(DATABASE));
+        assert!(extra == 0 || extra == 1);
+        assert_eq!(version, newest() + extra);
+        if at < 2 {
+            assert_eq!(extra, i64::from(at));
+        }
+        let store = open(&dir, &one_more());
+        assert_eq!(newest_work(&store), "work");
+        assert_eq!(tables(&dir.path().join(DATABASE)), (newest() + 1, 1));
+        assert_eq!(how_many_aside(dir.path()), 1);
+    }
+}
+
+#[test]
+fn two_programs_upgrade_once() {
+    let (dir, _, _) = cut_off();
+    let folder = dir.path().to_owned();
+    let steps = with(TableFile::and(
+        "CREATE TABLE extra(x TEXT) STRICT",
+        in_the_folder(move || {
+            let other = start_in(&folder, "locked").output().unwrap();
+            assert!(other.status.success(), "{other:?}");
+            assert_eq!(
+                fs::read_to_string(folder.join("upgrade-test")).unwrap(),
+                "refused"
+            );
+            // A second pass through this step would find the file already there.
+            fs::File::create_new(folder.join("ran")).unwrap();
+        }),
+    ));
+    drop(open(&dir, &steps));
+    assert!(dir.path().join("ran").is_file());
+    assert_eq!(newest_work(&open(&dir, &steps)), "work");
+    assert_eq!(how_many_aside(dir.path()), 1);
 }
 
 /// Every way out once the database is open, as far as one can be brought about.
@@ -213,7 +539,7 @@ fn a_start_that_is_refused_folds_nothing_in() {
 fn a_refusal_after_an_upgrade_forgets_nothing_that_has_to_be_told() {
     let (dir, _, _) = cut_off();
     fs::remove_file(dir.path().join("nonlinear.db-wal")).unwrap();
-    fs::write(dir.path().join("server.json"), "{}").unwrap();
+    fs::write(dir.path().join(SERVER_FILE), "{}").unwrap();
     let steps = one_more();
     let found = open(&dir, &steps).found().clone();
     assert_eq!(found.log, LastLog::Gone);

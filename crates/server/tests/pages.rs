@@ -166,7 +166,7 @@ fn every_screen_has_an_address_and_a_file_that_isnt_there_has_none() {
         "/Cargo.toml",
         "/nonlinear.db",
         "/owner.key",
-        "/server.json",
+        &format!("/{}", nonlinear_wire::SERVER_FILE),
     ] {
         let got = get(&s, address);
         let why = got.refused(404);

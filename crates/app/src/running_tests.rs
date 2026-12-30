@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{CantUse, Change, CoreError, Edit, Field, What};
 use nonlinear_server::{Desk, Log, Places, StandIn};
-use nonlinear_wire::ServerFile;
+use nonlinear_wire::{SERVER_FILE, ServerFile};
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -387,7 +387,7 @@ fn a_server_that_never_came_up_leaves_the_file_of_the_one_before_it() {
     let dir = TempDir::new().unwrap();
     let given = given(&dir, Some(0));
     let data = dir.path().join("data");
-    let file = data.join("server.json");
+    let file = data.join(SERVER_FILE);
     let begun = start(&given);
     let of_the_first = std::fs::read(&file).unwrap();
     begun.stop();
@@ -473,7 +473,7 @@ fn nothing_new_begins_unless_it_may() {
         let why = begin(&given, free(), false, desk, quiet(), |_| ()).err();
         let nothing = CantUse::NothingThere;
         assert!(matches!(why, Some(CoreError::CantUse { why, .. }) if why == nothing));
-        for made in ["nonlinear.db-wal", "keys.json", "server.json"] {
+        for made in ["nonlinear.db-wal", "keys.json", SERVER_FILE] {
             assert!(!data.join(made).exists(), "{made}");
         }
     };

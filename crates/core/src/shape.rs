@@ -24,9 +24,8 @@ use crate::table_files::TableFile;
 /// Where a database keeps the mark of the files that built it.
 const MARK: &str = "shape";
 
-/// What each table file that never changes any more makes together with those before it, the
-/// first one first. Empty until the first release. `a_frozen_table_file_never_changes` says
-/// what belongs here.
+/// SHA-256 of each released table file, first one first. Empty until the first release.
+/// The file also has starting data that the shape alone wouldn't catch.
 #[cfg(test)]
 const FROZEN: &[&str] = &[];
 
@@ -53,6 +52,8 @@ impl Shape {
     /// a step in Rust may do nothing but use the connection that it is given.
     fn after_each(steps: &[TableFile]) -> Result<Vec<Shape>, CoreError> {
         let mut conn = Connection::open_in_memory()?;
+        // A step that rebuilds a table needs the same rules here as on disk.
+        conn.pragma_update(None, "foreign_keys", false)?;
         let migrations = Migrations::from_iter(steps.iter().map(TableFile::step));
         let mut shapes = Vec::new();
         for version in 1..=steps.len() {
@@ -139,13 +140,6 @@ pub(crate) fn note(conn: &Connection, mark: &Option<String>) -> rusqlite::Result
         )?;
     }
     Ok(())
-}
-
-/// What the words of `FROZEN` are made of: a short mark of the shape after each step.
-#[cfg(test)]
-fn fingerprints(steps: &[TableFile]) -> Result<Vec<String>, CoreError> {
-    let shapes = Shape::after_each(steps)?;
-    Ok(shapes.iter().map(Shape::mark).collect())
 }
 
 /// The words that made something, as SQLite reads them: without comments, and with a space

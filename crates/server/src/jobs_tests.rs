@@ -69,7 +69,7 @@ fn telling_later(from_backup: bool) {
     let data = dir.path().join("data");
     fs::create_dir(&data).unwrap();
     fs::copy(from.join("nonlinear.db"), data.join("nonlinear.db")).unwrap();
-    fs::write(data.join("server.json"), "{}").unwrap();
+    fs::write(data.join(nonlinear_wire::SERVER_FILE), "{}").unwrap();
     fs::write(data.join("before-start"), "taken").unwrap();
     let home = Home::open(&data).unwrap();
     let clock = Arc::new(TestClock::new());

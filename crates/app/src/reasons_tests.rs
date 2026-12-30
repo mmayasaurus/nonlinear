@@ -48,7 +48,7 @@ fn cut_off() -> (TempDir, PathBuf) {
     let bench = at_work();
     let (dir, folder) = place();
     copy(bench.dir.path(), &folder);
-    fs::write(folder.join("server.json"), "{}").unwrap();
+    fs::write(folder.join(nonlinear_wire::SERVER_FILE), "{}").unwrap();
     assert!(fs::metadata(folder.join(LOG)).unwrap().len() > 0);
     (dir, folder)
 }
@@ -720,6 +720,28 @@ fn an_empty_database_is_in_the_place_of_theirs() {
         holds(problem);
     }
     assert!(fs::read(folder.join(DATABASE)).unwrap() == before);
+}
+
+#[test]
+fn an_update_without_room_says_how_much_and_keeps_the_warning() {
+    let remains = Remains::default();
+    for missing_log in [true, false] {
+        let reason = CantUse::UpgradeSpace {
+            needed: "200 MB".into(),
+            missing_log,
+        };
+        let problem = why(
+            &reason.because(String::new()),
+            &at(Path::new("/data"), &remains),
+            When::AtTheStart,
+        );
+        says(&problem, &["200 MB", "Free up space", "Try again"]);
+        assert_eq!(
+            problem.all_words().contains("newest work may be missing"),
+            missing_log
+        );
+        holds(&problem);
+    }
 }
 
 /// The ones that a test can't cause, or that come from a server that runs. `tests/tries.rs` has the

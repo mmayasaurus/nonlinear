@@ -650,6 +650,30 @@ fn cant_use(why: &CantUse, at: &Place, when: When) -> Problem {
             ]),
             at,
         ),
+        CantUse::UpgradeSpace {
+            needed,
+            missing_log,
+        } => {
+            let mut words = format!(
+                "To update your database, Nonlinear needs about {needed} free on the disk with \
+                 its data folder. The update hasn’t started."
+            );
+            if *missing_log {
+                words.push_str(
+                    " Part or all of the log nonlinear.db-wal was missing. Your newest work may \
+                     be missing too. Keep any copy of the log that turns up.",
+                );
+            }
+            page(
+                title(when),
+                words,
+                steps([
+                    "Free up space on that disk. Keep everything in Nonlinear’s folder.",
+                    TRY_AGAIN,
+                ]),
+                at,
+            )
+        }
         CantUse::UnsafeDisk => page(
             title(when),
             "The disk that its folder is on can’t keep your issues safe. That is so with some \

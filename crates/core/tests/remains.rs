@@ -183,7 +183,7 @@ fn whatever_nonlinear_left_is_something() {
         there
     };
     let a_file: &dyn Fn(&Path) = &|path| fs::write(path, "x").unwrap();
-    left("server.json", a_file);
+    left(nonlinear_wire::SERVER_FILE, a_file);
     // The keys of the agents, of the owner and of whoever only reads. A new one would write its own
     // in their place.
     for keys in ["keys.json", "owner.key", "read.key"] {
