@@ -13,7 +13,7 @@ import type { ShownIssues } from '../issues/another.ts'
 import { useAsked } from '../issues/claim-question.tsx'
 import { endings } from '../issues/ends.ts'
 import type { Known } from '../issues/view.ts'
-import { issues } from '../issues/words.tsx'
+import { issues, statusOf } from '../issues/words.tsx'
 import { asItWouldBe } from './as-it-would-be.ts'
 import { inNumbers } from './cells.tsx'
 import { TITLE, type Changes, type Plain, type ShownColumn } from './columns.ts'
@@ -97,6 +97,22 @@ export function anchorOf(find: () => HTMLElement | null): RefObject<Element | nu
   }
 }
 
+// The table draws some cells outside the window and behind the fixed headings and columns.
+function inSight(cell: HTMLElement | null) {
+  const table = cell?.closest('.table')
+  if (!cell || !table) return false
+  const box = table.getBoundingClientRect()
+  const top = box.top + table.clientTop
+  const left = box.left + table.clientLeft
+  const { scrollPaddingTop, scrollPaddingLeft } = getComputedStyle(table)
+  const rect = cell.getBoundingClientRect()
+  const x = (rect.left + rect.right) / 2
+  const y = (rect.top + rect.bottom) / 2
+  return rect.width > 0 && rect.height > 0
+    && y >= top + (Number.parseFloat(scrollPaddingTop) || 0) && y <= top + table.clientHeight
+    && x >= left + (Number.parseFloat(scrollPaddingLeft) || 0) && x <= left + table.clientWidth
+}
+
 export function sayNotSaved(column: string, id: string, text: string, isKept: boolean) {
   toast({ text: `What you wrote in ${column} of ${id} wasn’t saved.`, note: `${isKept ? 'It is kept as a draft. ' : ''}You wrote: “${text}”`, stays: true, wrong: true })
 }
@@ -104,6 +120,7 @@ export function sayNotSaved(column: string, id: string, text: string, isKept: bo
 /** The value of a cell in words: "High", "Dec 24", "12". */
 function inWords(change: Changes, row: IssueRow, known: Known, all: readonly IssueRow[], today: string): string {
   if (change.as === 'some') return ''
+  if (change.as === 'text') return asTyped(change.value(row))
   const value = change.as === 'one' ? change.value(row, known) : change.value(row)
   if (change.as === 'one') return change.choices([row], known, all).find(({ id }) => id === value)?.name ?? 'None'
   return sayPlain(change.as, value, today)
@@ -145,8 +162,8 @@ interface Saving {
 }
 
 /** One issue: if somebody else changed the value meanwhile, both are shown. Several: it is asked
-    first, and says how many really change. If a claim would end, the question about that is the
-    only one. */
+    first, and says how many really change. A question about a claim can stand in for that
+    only when it covers the whole change. */
 export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }: SavingProps): Saving {
   const { chosen, known, off, today, returnTo, onEdit } = its
   const change = useAsked()
@@ -155,15 +172,34 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
   const [both, setBoth] = useState<readonly BothAsked[]>([])
   /** The issue about whose claim it is asked. That question is the one of all lists. */
   const [claimOf, setClaimOf] = useState<string>()
+  const currentRows = useRef(rows)
+  useLayoutEffect(() => {
+    currentRows.current = rows
+  }, [rows])
   const at = ({ id, column }: Cell): At => ({ row: id, column })
   const columnOf = (cell: Cell | undefined) => columns.find(({ id }) => id === cell?.column)
   /** Everything goes out here. Only a status ends a claim, and nobody types that. */
   const send = (edits: Edit[], cell: Cell, then?: () => void) => {
+    const ends = endings(rows, edits, known)
+    const [first] = ends
     if (edits.length === 0) then?.()
-    else if (endings(rows, edits, known).length > 0) {
-      onAsk(cell.id)
-      setClaimOf(cell.id)
-      change(edits, anchorOf(() => find(at(cell))), () => { setClaimOf(undefined) })
+    else if (first) {
+      // Choose once. A claim can be far outside the rows the table draws.
+      const here = inSight(find(at(cell)))
+      const claimed = here && ends.some(({ row }) => row.id === cell.id)
+        ? cell.id
+        : ends.find(({ row }) => inSight(find({ row: row.id, column: cell.column })))?.row.id
+      const inEdits = edits.some(({ what }) => 'issue' in what && what.issue === cell.id)
+      let on = claimed ?? (here && inEdits ? cell.id : undefined)
+      const held = on ?? first.row.id
+      onAsk(held)
+      setClaimOf(held)
+      const anchor = anchorOf(() => {
+        // An issue that comes back is no longer part of this question.
+        if (on !== undefined && !currentRows.current.some((row) => row.id === on)) on = undefined
+        return on === undefined ? heading(cell.column) : find({ row: on, column: cell.column })
+      })
+      change(edits, anchor, () => { setClaimOf(undefined) })
     } else onEdit(edits, then)
   }
 
@@ -176,13 +212,19 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
   }
 
   /** Sends what stayed as seen, and sends whatever an agent changed meanwhile to `<Both>`. */
-  const apply = (targets: readonly IssueRow[], asked: Asked): Saved => {
+  const apply = (targets: readonly IssueRow[], asked: Asked, askSeveral: boolean): Saved => {
     const { same, other } = splitChanged(targets, asked.make, columnOf(asked.cell)?.change, asked.seen, known)
+    const sameEdits = asked.make(same)
+    const endsClaim = endings(rows, sameEdits, known).length > 0
+    // A claim on a row that goes to Both says nothing about the other rows.
+    if (askSeveral && (!endsClaim || other.length > 0)) {
+      onAsk(asked.cell.id)
+      setSeveral({ ...asked, ids: targets.map(({ id }) => id) })
+      return 'asked'
+    }
     const ownInSame = same.some(({ id }) => id === asked.cell.id)
     const ownInOther = other.some(({ id }) => id === asked.cell.id)
     if (!ownInSame && !ownInOther) asked.then?.()
-    const sameEdits = asked.make(same)
-    const endsClaim = endings(rows, sameEdits, known).length > 0
     if (sameEdits.length > 0) send(sameEdits, asked.cell, ownInSame ? asked.then : undefined)
     if (other.length > 0) {
       const { then, ...rest } = asked
@@ -210,13 +252,7 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
     }
     const seen = baseSeen(targets, column?.change, how.seen)
     const asked: Asked = { ...how, ...(seen && { seen }), name, cell, make, says }
-    const isAsked = endings(rows, edits, known).length > 0
-    if (targets.length > 1 && !isAsked) {
-      onAsk(cell.id)
-      setSeveral({ ...asked, ids: targets.map(({ id }) => id) })
-      return 'asked'
-    }
-    return apply(targets, asked)
+    return apply(targets, asked, targets.length > 1)
   }
 
   const now = several ? rows.filter(({ id }) => several.ids.includes(id)) : []
@@ -308,7 +344,7 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
               return
             }
             setSeveral(null)
-            apply(which === 'one' && own ? [own] : now, several)
+            apply(which === 'one' && own ? [own] : now, several, false)
           }}
         />
       )}
@@ -317,8 +353,8 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
           key={`${currentBoth.cell.id}:${currentBoth.cell.column}`}
           row={bothRow}
           column={bothColumn}
-          there={inWords(bothColumn.change, bothRow, known, its.rows, today)}
-          mine={currentBoth.says}
+          there={bothColumn.id === 'status' ? statusOf(bothRow, known) : inWords(bothColumn.change, bothRow, known, its.rows, today)}
+          mine={bothColumn.change.as === 'text' ? currentBoth.typed?.trim() ?? '' : currentBoth.says}
           off={off}
           returnTo={back(currentBoth.cell)}
           onClose={() => {

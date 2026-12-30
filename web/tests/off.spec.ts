@@ -82,13 +82,45 @@ test('the pointer shows why, and takes it away again', async ({ page }) => {
     await page.mouse.move(2, 2)
     await expect(tip(page), what).toHaveCount(0)
   }
-  // The words themselves can be pointed at, so they stay long enough to be read.
-  await all(page)['a button']?.hover()
-  await expect(tip(page)).toBeVisible()
-  const { x = 0, y = 0, height = 0 } = (await tip(page).boundingBox()) ?? {}
-  // Slowly, as a hand does it: there is a gap on the way.
-  await page.mouse.move(x + 20, y + height / 2, { steps: 25 })
-  await expect(tip(page)).toBeVisible()
+})
+
+test('the pointer can go onto the words that say why, and they stay as long as it is there', async ({ page }) => {
+  await openGallery(page)
+  for (const [what, one] of Object.entries(all(page))) {
+    // A tick's own box is hidden: what is seen of it is what is off.
+    const seen = one.locator('xpath=ancestor-or-self::*[@data-off][1]')
+    await seen.scrollIntoViewIfNeeded()
+    const from = await seen.boundingBox()
+    if (!from) throw new Error(`${what} isn’t there`)
+    await page.mouse.move(from.x + Math.min(from.width / 2, 30), from.y + from.height / 2)
+    await expect(tip(page), what).toHaveText(words)
+    const { x = 0, y = 0, width = 0, height = 0 } = (await tip(page).boundingBox()) ?? {}
+    // Slowly and straight, as a hand does it: there is a gap on the way.
+    await page.mouse.move(Math.min(Math.max(from.x + 10, x + 5), x + width - 5), y + height / 2, { steps: 25 })
+    await page.waitForTimeout(300)
+    await expect(tip(page), what).toBeVisible()
+    await page.mouse.move(2, 2)
+    await expect(tip(page), what).toHaveCount(0)
+  }
+})
+
+test('words that the keyboard shows stay until the focus goes, also after the pointer was on them', async ({ page }) => {
+  await openGallery(page)
+  const icon = all(page)['an icon']
+  if (!icon) throw new Error('No icon')
+  await all(page)['a button of words']?.focus()
+  await keys(page, 'Tab')
+  await expect(icon).toBeFocused()
+  await expect(tip(page)).toHaveText(words)
+  await tip(page).hover()
+  await page.mouse.move(2, 2)
+  await page.waitForTimeout(300)
+  await expect(tip(page)).toHaveText(words)
+  await expect(icon).toBeFocused()
+  await keys(page, 'Shift+Tab')
+  await expect(icon).not.toBeFocused()
+  await keys(page, 'Escape')
+  await expect(tip(page)).toHaveCount(0)
 })
 
 test('nothing that is off does anything', async ({ page }) => {

@@ -45,7 +45,7 @@ export function IssuePage(props: IssuePageProps) {
 
 function OneIssue(props: IssuePageProps) {
   const { issue, flags, history, choices, to, writing, off, onEdit } = props
-  const { crew, owner, talks } = props
+  const { crew, owner, talks, planning } = props
   const people = useMemo(() => ({ crew, owner }), [crew, owner])
   const days = useMemo(() => whatHappened(issue, history, talks), [issue, history, talks])
   const { page, top, isDown } = useScrolled()
@@ -152,6 +152,7 @@ function OneIssue(props: IssuePageProps) {
                   />
                   {waitsForYou && <OnlyYou issue={issue} />}
                 </div>
+                {planning?.top}
                 {open.map((ask) => (
                   <Question
                     key={ask.id}
@@ -197,7 +198,7 @@ function OneIssue(props: IssuePageProps) {
                 <Ties {...ties} />
                 <Files files={issue.attachments} to={to} writing={writing} onAttach={attach} />
                 <FirstTies {...ties} />
-                <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name, props.yours?.fields?.all)} />
+                <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name, { vote: planning?.vote, fields: props.yours?.fields?.all })} />
                 <Activity
                   commentIsGoing={commentOnItsWay(writing.unsaved, issue.id)}
                   days={days}
@@ -231,6 +232,7 @@ function OneIssue(props: IssuePageProps) {
               )}
             </div>
             <aside ref={aside} className="issue-aside" data-place="about" aria-label="About it">
+              {planning?.beside}
               <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onGive={props.onGive} />
               <ClaimQuestion
                 rows={rows}
@@ -242,7 +244,7 @@ function OneIssue(props: IssuePageProps) {
                   for (const { changes } of edits) for (const change of changes) onEdit(change, nothing)
                 }}
               >
-                <Facts issue={issue} choices={choices} people={people} spent={props.spent} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} />
+                <Facts issue={issue} choices={choices} people={people} spent={props.spent} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} />
               </ClaimQuestion>
             </aside>
           </div>

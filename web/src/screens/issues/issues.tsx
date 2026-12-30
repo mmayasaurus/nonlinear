@@ -48,6 +48,8 @@ interface IssuesProps extends Omit<RowsLook, 'show' | 'words'> {
   onOpenColumns?: ((open: OpenColumns) => void) | undefined
   /** At the right edge, beside the issues: the strip with an agent's work. */
   beside?: ReactNode
+  /** Above the issues, where they are: what moved on from a finished cycle. */
+  above?: ReactNode
   /** Instead of the list or the board, if the place has no issue at all: an `Empty`. */
   empty: ReactNode
   /** Another way to look at them, instead of the list and the board. */
@@ -61,10 +63,35 @@ const NARROW = 1000
 /** For so long, in milliseconds, what was sent from here counts as one’s own when it comes. */
 const OWN = 1_000
 
+interface Picture {
+  rows: readonly IssueRow[]
+  /** What is put away. */
+  asleep?: ReadonlyMap<string, unknown> | undefined
+  known: RowsLook['known']
+  today: string
+  isNarrow: boolean
+  view: View
+  columns: OpenColumns
+  movedOn: ReadonlyMap<string, number> | undefined
+}
+
+const sameMoved = (a: ReadonlyMap<string, number> | undefined, b: ReadonlyMap<string, number> | undefined) =>
+  a === b || (a !== undefined && b !== undefined && a.size === b.size && [...a].every(([id, times]) => b.get(id) === times))
+
+/** Whether all that changed since the last picture was changed here: the view, the columns or what
+    is searched for, and nothing else. */
+export function isOwnPicture(before: Picture, now: Picture, asked: { view?: View; columns?: OpenColumns }): boolean {
+  return (
+    now.rows === before.rows && now.asleep === before.asleep && now.known === before.known && now.today === before.today &&
+    now.isNarrow === before.isNarrow && sameMoved(now.movedOn, before.movedOn) &&
+    (now.view === before.view || now.view === asked.view) && (now.columns === before.columns || now.columns === asked.columns)
+  )
+}
+
 /** The issues of a project, of a team or of everything: the bar with the ways to look at
     them, what is filtered, the list or the board, and the bar for several at once. */
 export function Issues(props: IssuesProps) {
-  const { label, rows: all, view, usual, kept, known, today, showsProject, off, beside, empty, another } = props
+  const { label, rows: all, view, usual, kept, known, today, showsProject, movedOn, off, beside, above, empty, another } = props
   const { onMove, onCopy, snoozing } = props
   // What is put away is out of sight, unless the view asks for it.
   const rows = useMemo(() => {
@@ -135,21 +162,19 @@ export function Issues(props: IssuesProps) {
   const lines = useMemo(
     () =>
       isBoard
-        ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id), looks: group.rows.map((row) => cardLook(row, { show: view.show, known, showsProject })) }))
+        ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id), looks: group.rows.map((row) => cardLook(row, { show: view.show, known, showsProject, movedOn })) }))
         : [{ id: 'list', keys: shown.map(({ id }) => id) }],
-    [isBoard, seen, shown, view.show, known, showsProject],
+    [isBoard, seen, shown, view.show, known, showsProject, movedOn],
   )
   /** Whether all that changed since the last picture was changed here: the view, the columns
       or what is searched for, and nothing else. An agent's change always brings new rows. */
   const wasHere = useRef(false)
-  const was = useRef({ all, asleep: snoozing?.of, known, today, isNarrow, view, columns })
+  const was = useRef<Picture>({ rows: all, asleep: snoozing?.of, known, today, isNarrow, view, columns, movedOn })
   // Before the lists and what is chosen look at what shows now.
   useLayoutEffect(() => {
-    const before = was.current
-    wasHere.current =
-      all === before.all && snoozing?.of === before.asleep && known === before.known && today === before.today && isNarrow === before.isNarrow &&
-      (view === before.view || view === asked.current.view) && (columns === before.columns || columns === asked.current.columns)
-    was.current = { all, asleep: snoozing?.of, known, today, isNarrow, view, columns }
+    const now: Picture = { rows: all, asleep: snoozing?.of, known, today, isNarrow, view, columns, movedOn }
+    wasHere.current = isOwnPicture(was.current, now, asked.current)
+    was.current = now
   })
   /** Whether it was changed or put in the trash here, and that is why it is as it is now. Not
       if an agent did something to it in the same step. And not if what was sent never came:
@@ -316,6 +341,7 @@ export function Issues(props: IssuesProps) {
         )}
         <div className="issues-beside">
           <div className="issues-place" ref={place}>
+            {above}
             {instead ? (
               <div className="issues-empty">{instead}</div>
             ) : another ? (

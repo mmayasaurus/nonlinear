@@ -9,6 +9,7 @@ import { daysTo, later, weekBegins } from '../../parts/days.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, type Anchor } from '../../parts/hanging.ts'
 import { useLines } from '../../parts/lines.ts'
+import { bringIntoSight } from '../../parts/scrolled.ts'
 import { few } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
@@ -404,7 +405,7 @@ export function Calendar(props: CalendarProps) {
     },
     bring: () => {
       const now = seat()
-      if (now && !line.bring?.() && now !== seatBefore.current) now.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (now && !line.bring?.() && now !== seatBefore.current) bringIntoSight(now)
       seatBefore.current = now
       return now !== null
     },

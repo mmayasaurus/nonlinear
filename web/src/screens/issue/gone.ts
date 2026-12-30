@@ -1,5 +1,6 @@
 import { askOfDraft } from '../../parts/question.tsx'
 import { checkOfDraft } from '../../parts/verdict.tsx'
+import { voteOfDraft } from '../votes/drafts.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 
 /** Which check waits for the owner now: when the work was finished. `null`: none does. */
@@ -7,14 +8,19 @@ export type CheckNow = number | null
 
 /** Where a draft was written, if that place isn't on the page any more. Nothing for a draft
     whose place is still there. The words go on from "You were writing", as `YouWereWriting`
-    of the parts wants them. `fields`: those that somebody added. As long as nobody knows which ones
-    there are, none of them counts as gone. */
+    of the parts wants them. `vote`: the one that is open now. `fields`: those that somebody added.
+    As long as nobody knows which ones there are, none of them counts as gone. */
 export function goneFrom(
   issue: Pick<IssueView, 'done_means' | 'comments' | 'asks'>,
   check: CheckNow,
   name: string,
-  fields?: readonly { id: number }[],
+  { vote = null, fields }: { vote?: number | null | undefined; fields?: readonly { id: number }[] | undefined } = {},
 ): string | null {
+  const voted = voteOfDraft(name)
+  if (voted) {
+    if (voted.vote === vote) return null
+    return voted.kind === 'why' ? 'a reason for your size, in a vote that is over' : 'your size, in a vote that is over'
+  }
   const ask = askOfDraft(name)
   if (ask !== null) return issue.asks.some(({ id, answer }) => id === ask && answer === null) ? null : 'an answer to a question that is answered now'
   const checked = checkOfDraft(name)

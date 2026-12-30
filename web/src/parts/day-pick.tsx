@@ -123,15 +123,21 @@ type DayRangeProps = Common & {
   to: string | null
   /** It comes after each of the two. A beginning after the end takes the end away. */
   onChange: (range: { from: string | null; to: string | null }) => void
+  /** Which of the two is chosen first. Without it: the end, if there is a beginning. */
+  begin?: End
+  /** No day before this one can be picked. */
+  least?: string
+  /** It always has both days: neither can be taken away. A beginning after the end moves the end along. */
+  isWhole?: boolean
 }
 
 /** Two days that belong together: when something begins, and when it ends. It hangs on its
     button, and closes when the end is picked. */
-export function DayRange({ label, from, to, onChange, today, ...hung }: DayRangeProps) {
+export function DayRange({ label, from, to, onChange, today, begin, least, isWhole = false, ...hung }: DayRangeProps) {
   return (
     <Popup side="right top" {...hung} label={label} width={300}>
       {(close) => (
-        <TwoDays from={known(from)} to={known(to)} today={today} onChange={onChange} onEnd={close} />
+        <TwoDays from={known(from)} to={known(to)} today={today} begin={begin} least={least} isWhole={isWhole} onChange={onChange} onEnd={close} />
       )}
     </Popup>
   )
@@ -139,12 +145,15 @@ export function DayRange({ label, from, to, onChange, today, ...hung }: DayRange
 
 interface TwoDaysProps extends Pick<DayRangeProps, 'from' | 'to' | 'onChange'> {
   today: string | undefined
+  begin: End | undefined
+  least: string | undefined
+  isWhole: boolean
   onEnd: () => void
 }
 
 type End = 'from' | 'to'
 
-function TwoDays({ from, to, today: given, onChange, onEnd }: TwoDaysProps) {
+function TwoDays({ from, to, today: given, begin, least, isWhole, onChange, onEnd }: TwoDaysProps) {
   const today = useToday(given)
   const region = useLocale().locale
   const order = orderIn(region)
@@ -153,17 +162,23 @@ function TwoDays({ from, to, today: given, onChange, onEnd }: TwoDaysProps) {
   const wrong = useId()
   const press = usePress()
   /** The one that is being chosen. */
-  const [end, setEnd] = useState<End>(from === null ? 'from' : 'to')
+  const [end, setEnd] = useState<End>(begin ?? (from === null ? 'from' : 'to'))
   const value = end === 'to' ? to : from
 
   const isLate = (day: string | null | undefined) => typeof day !== 'string' || from === null || day >= from
+  const isEarly = (day: string | null | undefined) => typeof day === 'string' && least !== undefined && day < least
+  /** Neither a day that can't be picked, nor none if there has to be one. */
+  const isThere = ({ day }: Choice) => !isEarly(day) && !(isWhole && day === null)
   // An end comes after its beginning.
   const readEnd = (text: string) => typedDay(text, { today, order, since: latest(today, from) })
   const typings = {
     // A beginning may well lie behind us.
-    from: useTyping(starts(today), (text) => typedDay(text, { today, order, since: later(today, { months: -6 }) })),
+    from: useTyping(starts(today).filter(isThere), (text) => {
+      const day = typedDay(text, { today, order, since: least ?? later(today, { months: -6 }) })
+      return isEarly(day) ? undefined : day
+    }),
     to: useTyping(
-      ends(today).filter(({ day }) => isLate(day)),
+      ends(today).filter((one) => isLate(one.day) && isThere(one)),
       (text) => {
         const day = readEnd(text)
         return isLate(day) ? day : undefined
@@ -189,11 +204,16 @@ function TwoDays({ from, to, today: given, onChange, onEnd }: TwoDaysProps) {
     toOther()
   }, [end])
 
+  /** What becomes of the end with this beginning. */
+  const endAfter = (day: string | null) => {
+    if (day === null || to === null || to >= day) return to
+    return isWhole && from !== null ? later(day, { days: daysTo(to, from) }) : null
+  }
   const take = (day: string | null) => {
     press.rest()
     typing.clear()
     if (end === 'to') onChange({ from, to: day })
-    else onChange({ from: day, to: day !== null && to !== null && to < day ? null : to })
+    else onChange({ from: day, to: endAfter(day) })
   }
   const pick = (day: string | null) => {
     if (press.isSecond()) {
@@ -289,7 +309,7 @@ function TwoDays({ from, to, today: given, onChange, onEnd }: TwoDaysProps) {
         at={at}
         onAt={turn}
         elsewhere={typing.day}
-        least={end === 'to' ? (from ?? undefined) : undefined}
+        least={end === 'to' ? (from ?? undefined) : least}
         band={between}
         onPick={pick}
         foot={(looked) => {
@@ -303,7 +323,7 @@ function TwoDays({ from, to, today: given, onChange, onEnd }: TwoDaysProps) {
           return (
             <Foot
               takes
-              note={end === 'from' && to !== null ? `The end on ${plainly(to, today)} goes away.` : undefined}
+              note={end !== 'from' || to === null ? undefined : isWhole ? `The end moves to ${plainly(endAfter(looked), today)}.` : `The end on ${plainly(to, today)} goes away.`}
             >
               {`${end === 'from' ? 'From' : 'To'}: ${alone(looked, today)}`}
             </Foot>

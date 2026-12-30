@@ -228,6 +228,9 @@ export interface IssuePageProps {
   /** Below a comment: how far it got for whoever is named in it, as `HowFar` says it. */
   underComment?: (comment: CommentView) => ReactNode
 
+  /** What planning adds, if the team has it on. */
+  planning?: PlanningOfIssue | undefined
+
   /** One field of the issue, as `Edit` takes it. `then`: see `Writing`. */
   onEdit: (change: Change, then: () => void) => void
   onMeans: (change: MeansChange, then: () => void) => void
@@ -256,6 +259,18 @@ export interface IssuePageProps {
   onTrash: () => void
   /** `null`: closed without an answer. Both texts are still there then. */
   onTwo?: (stays: 'theirs' | 'mine' | 'both' | null) => void
+}
+
+/** The places of an issue page for estimates, votes, steps and cycles. */
+export interface PlanningOfIssue {
+  /** Lines of the column: `PlanFacts`. */
+  facts?: ReactNode
+  /** Above everything in the column: a vote that runs. */
+  beside?: ReactNode
+  /** Below the title: how a vote ended, or that the issue is too big. */
+  top?: ReactNode
+  /** The number of the vote that runs. What was written for another one is shown as lost. */
+  vote?: number | null
 }
 
 /** The newest version, and who added it. */

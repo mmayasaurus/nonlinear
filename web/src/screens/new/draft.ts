@@ -121,7 +121,10 @@ export function pastedLines(pasted: string): string[] {
     .filter((line) => line !== '')
 }
 
-/** A title has no second line. What is pasted may have. */
+/**
+ * A title has no second line. What is pasted may have. Each stretch of space is looked at once: a
+ * pattern with space on both sides of the line's end begins anew at every one of a hundred thousand.
+ */
 export function oneLine(text: string): string {
-  return text.replace(/\s*[\r\n]+\s*/g, ' ')
+  return text.replace(/\s+/g, (space) => (/[\r\n]/.test(space) ? ' ' : space))
 }

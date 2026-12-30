@@ -35,6 +35,8 @@ interface FactsProps {
   /** Until when it is put away, if it is. */
   snoozed?: ReactNode
   yours?: IssueYours | undefined
+  /** Its size, its step and its cycle, behind the owner. */
+  planned?: ReactNode
 }
 
 /** "Nobody", "None" and so on are choices too, with a name that no other one has. */
@@ -48,7 +50,7 @@ const BESIDE = 'left top'
 
 /** What the issue is set to. A press on a value opens the choices. Something that isn't one
     of them can't be typed. */
-export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoozed, yours }: FactsProps) {
+export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoozed, yours, planned }: FactsProps) {
   const { statuses, labels, projects } = choices
   const status = statuses.find(({ name }) => name === issue.status)
   const shown = statuses.filter((one) => !one.hidden || one === status)
@@ -143,6 +145,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoo
           }}
         />
       </Fact>
+      {planned}
       <Fact name="Labels" place="labels" writing={writing}>
         <Picker
           several
