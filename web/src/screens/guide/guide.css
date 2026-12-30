@@ -46,6 +46,11 @@
       border: 1px solid var(--line);
       border-radius: 10px;
 
+      @media (width >= 960px) {
+        body:not(:has(.veil:not(.veil-narrow))) & {
+          top: 13vh;
+        }
+      }
       @media (width >= 1140px) {
         top: 13vh;
       }
