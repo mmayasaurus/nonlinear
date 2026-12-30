@@ -74,8 +74,8 @@ fn copies(dir: &TempDir) -> Vec<String> {
 
 // ---- The shape ----
 
-/// While the table files are still changed in place, a database can have the same number and
-/// another shape. Nobody saves anything in one.
+/// A version from before the files were closed, or another program, can leave a database with the
+/// same number and another shape. Nobody saves anything in one.
 #[test]
 fn a_database_of_another_shape_is_refused_before_anything_is_written() {
     for (what, sql) in [
@@ -214,8 +214,8 @@ fn a_backup_of_another_shape_is_not_put_back() {
     assert!(why.to_string().contains("nothing was changed"), "{why}");
 }
 
-/// The table files that never change any more. On the day of the first release each of them
-/// gets its line in `FROZEN`. From then on this fails if one of them is changed.
+/// The table files never change: each has its line in `FROZEN`, and this fails if one of them is
+/// another one, or if a new one has no line yet.
 #[test]
 fn a_frozen_table_file_never_changes() {
     let shapes = super::Shape::after_each(MIGRATIONS).unwrap();
@@ -232,6 +232,11 @@ fn a_frozen_table_file_never_changes() {
              back as it was, and add a new numbered file with the change."
         );
     }
+    assert_eq!(
+        steps.count(),
+        0,
+        "A table file has no line in `FROZEN` yet. It says there how to add one."
+    );
     // The same tables with different starting data are a different file too.
     let other = TableFile::new("CREATE TABLE settings(key TEXT PRIMARY KEY);");
     let changed = TableFile::new(

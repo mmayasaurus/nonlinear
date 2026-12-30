@@ -1,13 +1,13 @@
 //! The shape of a database: its tables, its indexes and its guards.
 //!
 //! The number in a database says how many table files it has had. It doesn't say that they were
-//! the same files as here: until the first release they are still changed in place. So a start
+//! the same files as here: before 2026-12-30 they were changed in place. So a start
 //! compares two things before it writes anything. All that the files make has to be in the
 //! database, as they make it. And the database has a note of what the files made that built it,
 //! a short mark. What somebody else put in there as well is theirs, and no reason to refuse it.
 //!
-//! On the day of the first release the files that there are then get their line in `FROZEN`.
-//! From then on a test fails if one of them is changed, and every change is a new numbered file.
+//! Each file has its line in `FROZEN`. A test fails if one of them is changed: every change is a
+//! new numbered file.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -26,10 +26,19 @@ const MARK: &str = "shape";
 
 /// For each released step in order, the SHA-256 of the SQL file (including starting data)
 /// and the mark of the shape after all steps through this one (including their Rust parts).
-/// When closing a file, append ("", ""), run `cargo test -p nonlinear-core --lib
+/// For a new file, append ("28087c2350152afd83b6dd323fc206da7352935757037a58b9512dca739c49b4", "03b2e94406cb24dd8ce62e6bf0377473298710e0d8e6e5fa8d9fc4083824b7fd"), run `cargo test -p nonlinear-core --lib
 /// a_frozen_table_file_never_changes` and copy the pair on the left into that line.
 #[cfg(test)]
-const FROZEN: &[(&str, &str)] = &[];
+const FROZEN: &[(&str, &str)] = &[
+    (
+        "28087c2350152afd83b6dd323fc206da7352935757037a58b9512dca739c49b4",
+        "03b2e94406cb24dd8ce62e6bf0377473298710e0d8e6e5fa8d9fc4083824b7fd",
+    ),
+    (
+        "80faef027ea5dceb00039839503ee1578b48fc6a500701cfd27273dedfd1a61e",
+        "00345cc3f4f6e36dc359a5e3959b21a9a0e852f4d6caff77baf4e49fe846f114",
+    ),
+];
 
 /// Everything in a database by its kind and its name, with the words that made it.
 #[derive(Debug, Clone, PartialEq, Eq)]

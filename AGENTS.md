@@ -44,11 +44,11 @@ Read these before you change anything. The project owner is "the owner".
   behind with `Store::end_without_waiting`.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
-- **The table files** in `crates/core/src/migrations/` are still changed in place, and a start
-  refuses a database that other files built, before it writes anything. On the day of the first
-  release each file gets its line in `FROZEN` in `crates/core/src/shape.rs`: the test
-  `a_frozen_table_file_never_changes` holds it from then on, and every change is a new numbered
-  file. Such a file may build a table anew. SQLite doesn't watch what points to it meanwhile, and
+- **The table files** in `crates/core/src/migrations/` never change once they are in `main`: the
+  owner's real work is built with them, and a start refuses a database that other files built,
+  before it writes anything. Every change is a new numbered file. In the same pull request it gets
+  its line in `FROZEN` in `crates/core/src/shape.rs`, as its last commit, and the test
+  `a_frozen_table_file_never_changes` holds it from then on. Such a file may build a table anew. SQLite doesn't watch what points to it meanwhile, and
   all of that is looked at before anything is saved. It has to keep the highest number that the
   table ever gave out, or an old number comes to mean something new: a table made anew counts on
   from the rows that are left. So with `x_new` filled and `x` still there, the file also says
@@ -157,9 +157,10 @@ Read these before you change anything. The project owner is "the owner".
   documentation. The pinned versions are in `Cargo.toml` and `web/package.json`.
   Don't move `rusqlite` past 0.43 until `rusqlite_migration` accepts the newer
   version.
-- Until the first release, a change to the tables goes into `0001_init.sql` or
-  `0002_chats.sql` itself. Nobody has a database yet that was made with an older
-  one. From the first release on, each change is a new file.
+- A change to the tables is a new numbered file in `crates/core/src/migrations/`,
+  never a change of one that is there, not even of a comment. `0001_init.sql` and
+  `0002_chats.sql` were closed on 2026-12-30. Think of what is lost for good if it
+  isn't recorded from the first day on: that can't be made up for later.
 
 ## Finding your work
 
