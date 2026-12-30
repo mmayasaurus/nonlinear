@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useRows } from '../../store/hooks.tsx'
+import type { Hit } from '../../wire/Hit.ts'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept } from '../shell/around.ts'
 import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
 import { hitChoices, MOST, type Found, type HitChoice } from './hits.ts'
-import { leadsTo, placeOfHit } from './leads.ts'
+import { isFact, leadsTo, placeOfHit } from './leads.ts'
 import { useLook } from './look.ts'
 import { Search } from './search.tsx'
 
@@ -48,6 +49,16 @@ export function LiveSearch() {
 
   const [marked, setMarked] = useKept<string | undefined>('marked', undefined)
   const [choice, setChoice] = useKept<HitChoice>('kind', 'all')
+  // A line of the shared brain that is for no project stands on no page, so it opens in its place.
+  const isFolded = (hit: Hit) => isFact(hit) && leadsTo(hit, isBuilt) === undefined
+  const [unfolded, setUnfolded] = useKept<string | null>('unfolded', null)
+  const page = useLook(unfolded === null ? undefined : { window: { brain: { project: null, before: Number(unfolded) + 1, limit: 1 } } }, { parts: ['brain'] })
+  const fact = page?.answer?.lines[0]
+  const whole = unfolded === null ? undefined : {
+    id: unfolded,
+    text: String(fact?.id) === unfolded ? fact?.text : undefined,
+    problem: page?.problem ?? (page?.answer && String(fact?.id) !== unfolded ? 'It isn’t in the shared brain any more.' : undefined),
+  }
   return (
     <Search
       words={typed}
@@ -59,7 +70,13 @@ export function LiveSearch() {
       choice={hitChoices.find(({ id }) => id === choice)?.id ?? 'all'}
       onChoice={setChoice}
       crew={crew}
+      isFolded={isFolded}
+      whole={whole}
       onOpen={(hit) => {
+        if (isFolded(hit)) {
+          setUnfolded(unfolded === hit.id ? null : hit.id)
+          return
+        }
         const address = leadsTo(hit, isBuilt)
         if (address === undefined) {
           toast({ text: 'This version has no page for that yet.', note: 'A later one opens it from here.' })

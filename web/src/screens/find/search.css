@@ -146,6 +146,18 @@
   .search-title {
     font-weight: 600;
   }
+  .search-whole {
+    display: block;
+    white-space: pre-wrap;
+  }
+  .search-folds {
+    display: flex;
+    color: var(--mut);
+
+    &[data-open] {
+      transform: rotate(90deg);
+    }
+  }
   .search-where {
     color: var(--mut);
     font-size: 13px;

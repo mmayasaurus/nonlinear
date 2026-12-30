@@ -40,6 +40,10 @@ export interface SearchProps {
   onChoice?: ((choice: HitChoice) => void) | undefined
   crew: readonly CrewView[]
   onOpen: (hit: SearchHit) => void
+  /** Whether a hit has no page that shows it, so that `onOpen` folds it out in its place. */
+  isFolded?: ((hit: SearchHit) => boolean) | undefined
+  /** The one that is folded out: the hit's `id`, and all of its text once that is there. */
+  whole?: { id: string; text: string | undefined; problem?: string | undefined } | undefined
   /** Without it nothing offers a new issue. */
   onNewIssue?: ((title: string) => void) | undefined
   /** By Esc: back to where somebody came from. */
@@ -47,7 +51,7 @@ export interface SearchProps {
 }
 
 /** Search, as a whole page. */
-export function Search({ words, onWords, found, problem, marked, onMark, crew, onOpen, onNewIssue, onLeave, ...props }: SearchProps) {
+export function Search({ words, onWords, found, problem, marked, onMark, crew, onOpen, isFolded, whole, onNewIssue, onLeave, ...props }: SearchProps) {
   const [ownChoice, setOwnChoice] = useState<HitChoice>('all')
   const choice = props.choice ?? ownChoice
   const setChoice = props.onChoice ?? setOwnChoice
@@ -110,6 +114,8 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
         <p className={isSearching ? 'search-looking' : 'unseen'} role="status">
           {isSearching ? (problem === undefined ? 'Searching…' : <Words>{problem}</Words>) : hits.length > 0 && `${isMore ? 'More than ' : ''}${String(hits.length)} found`}
         </p>
+        {/* The keyboard stays in the field, so VoiceOver would hear nothing of it. */}
+        <p className="unseen" role="status">{whole && <Words>{whole.text ?? whole.problem ?? ''}</Words>}</p>
         {groups.length > 0 && (
           <ListBox aria-label="What was found" className="search-hits" data-place="found" shouldFocusWrap>
             {groups.map(({ id, name, hits: some }) => (
@@ -118,7 +124,9 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
                   {name}
                   <span>{some.length}</span>
                 </Header>
-                {some.map(({ key, hit }) => (
+                {some.map(({ key, hit }) => {
+                  const folds = isFolded?.(hit) === true
+                  return (
                   <ListBoxItem
                     key={key}
                     id={key}
@@ -128,9 +136,10 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
                       onOpen(hit)
                     }}
                   >
-                    <Line hit={hit} words={typed} crew={crew} isBackRef={key === comesBack ? isBack : undefined} lineKey={key} />
+                    <Line hit={hit} words={typed} crew={crew} isBackRef={key === comesBack ? isBack : undefined} lineKey={key} folds={folds} whole={folds && whole?.id === hit.id ? whole : undefined} />
                   </ListBoxItem>
-                ))}
+                  )
+                })}
               </ListBoxSection>
             ))}
           </ListBox>
@@ -179,9 +188,12 @@ interface LineProps {
   lineKey: string
   /** For the line that was marked when somebody left: whether it has its mark again. */
   isBackRef: RefObject<boolean> | undefined
+  /** It opens in its place. */
+  folds: boolean
+  whole: SearchProps['whole']
 }
 
-function Line({ hit, words, crew, lineKey, isBackRef }: LineProps) {
+function Line({ hit, words, crew, lineKey, isBackRef, folds, whole }: LineProps) {
   // It stands in the list, so it can say there which line is marked.
   const manager = use(ListStateContext)?.selectionManager
   useLayoutEffect(() => {
@@ -200,13 +212,18 @@ function Line({ hit, words, crew, lineKey, isBackRef }: LineProps) {
         {kind === 'issue' && row ? <StatusMark kind={row.status_kind} /> : <Icon name={leads[kind] ?? 'brain'} />}
       </span>
       <span className="search-words">
-        <span className="search-title">
-          <Title found={words}>{titleOf(hit)}</Title>
-        </span>
+        {whole?.text === undefined ? (
+          <span className="search-title">
+            <Title found={words}>{titleOf(hit)}</Title>
+          </span>
+        ) : (
+          <span className="search-whole"><Found words={words}>{whole.text}</Found></span>
+        )}
+        {whole?.problem !== undefined && <span className="search-where"><Words>{whole.problem}</Words></span>}
         {(snippet !== '' || reported) && (
           <span className="search-where">
-            {said !== undefined && `${said}: `}
-            {kind === 'file' ? <Words>{aboutFile(hit)}</Words> : <Found words={words}>{snippet}</Found>}
+            {said !== undefined && (whole?.text === undefined ? `${said}: ` : <>{said}, <When at={at} form="at" />.</>)}
+            {whole?.text === undefined && (kind === 'file' ? <Words>{aboutFile(hit)}</Words> : <Found words={words}>{snippet}</Found>)}
             {reported && ' An agent passed this on, and you haven’t confirmed it.'}
           </span>
         )}
@@ -222,6 +239,7 @@ function Line({ hit, words, crew, lineKey, isBackRef }: LineProps) {
         )}
       </span>
       <span className="search-when"><When at={at} /></span>
+      {folds && <span className="search-folds" data-open={whole !== undefined || undefined}><Icon name="chevron" size={14} label={whole ? 'Enter shows less of it' : 'Enter shows all of it'} /></span>}
     </>
   )
 }
