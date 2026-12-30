@@ -105,10 +105,12 @@ test('Waiting on you looks up an older finished issue so its link, title and tea
   })
 })
 
-test('Waiting on you fetches picture thumbnails for the open check, skips SVGs, and revokes object URLs', async () => {
+test('Waiting on you fetches picture thumbnails for the open check, skips SVGs, big or mismatched versions, and revokes object URLs', async () => {
   const waiting = { ...row('TST-2'), status: 13, status_kind: 'needs_check', flags: ['needs_your_check' as const] }
   const photo = { id: 10, name: 'screen.png', version: 2, newest: 2, outside: false }
   const svg = { id: 11, name: 'diagram.svg', version: 1, newest: 1, outside: false }
+  const big = { id: 12, name: 'huge.png', version: 1, newest: 1, outside: false }
+  const stale = { id: 13, name: 'old.png', version: 1, newest: 2, outside: false }
   const check: IssueView = {
     status_outside: false, project_outside: false, labels_outside: [], creator_is_person: true,
     id: 'TST-2', team: 'TST', title: 'Show thumbnails', description: '', status: 'Needs a check', status_kind: 'needs_check',
@@ -120,10 +122,14 @@ test('Waiting on you fetches picture thumbnails for the open check, skips SVGs, 
     done_means: [
       { id: 1, text: 'Picture works', met_at: 2, by: 'agent-a', proof: null, attachment: photo, gone_file: null },
       { id: 2, text: 'SVG stays icon', met_at: 2, by: 'agent-a', proof: null, attachment: svg, gone_file: null },
+      { id: 3, text: 'Big stays icon', met_at: 2, by: 'agent-a', proof: null, attachment: big, gone_file: null },
+      { id: 4, text: 'Missing version stays icon', met_at: 2, by: 'agent-a', proof: null, attachment: stale, gone_file: null },
     ],
     attachments: [
       { id: 10, name: 'screen.png', outside: false, versions: [{ version: 2, sha: 'sha-png-2', size: 12, author: 'agent-a', author_is_person: false, at: 2 }] },
       { id: 11, name: 'diagram.svg', outside: false, versions: [{ version: 1, sha: 'sha-svg-1', size: 12, author: 'agent-a', author_is_person: false, at: 2 }] },
+      { id: 12, name: 'huge.png', outside: false, versions: [{ version: 1, sha: 'sha-huge-1', size: 20 * 1024 * 1024 + 1, author: 'agent-a', author_is_person: false, at: 2 }] },
+      { id: 13, name: 'old.png', outside: false, versions: [{ version: 2, sha: 'sha-old-2', size: 12, author: 'agent-a', author_is_person: false, at: 2 }] },
     ],
     comments: [], asks: [], handoffs: [], links: [], pulls: [],
   }

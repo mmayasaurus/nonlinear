@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { Does } from '../../keys.ts'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
 import type { UnsavedOp } from '../../parts/on-its-way.ts'
 import type { Change } from '../../wire/Change.ts'
@@ -189,6 +190,13 @@ export type FoundIssue = Pick<IssueRow, 'id' | 'title' | 'status_kind' | 'outsid
 
 /** Which detail picker a keyboard shortcut opens on an issue’s page (`S`, `P`, `L`, `A`). */
 export type OpenFact = 'status' | 'priority' | 'labels' | 'owners'
+
+export const factKeys = [
+  ['status', 'status'],
+  ['priority', 'priority'],
+  ['label', 'labels'],
+  ['owner', 'owners'],
+] as const satisfies readonly (readonly [Does, OpenFact])[]
 
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {

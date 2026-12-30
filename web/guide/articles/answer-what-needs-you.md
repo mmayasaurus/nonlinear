@@ -4,7 +4,7 @@ chapter: Working with agents
 words: [reply, approve, accept, send back, question, check]
 files: [web/src/screens/waiting/live.tsx, web/src/screens/waiting/waiting.tsx, web/src/parts/question.tsx, web/src/parts/verdict.tsx, crates/core/src/asks.rs, crates/core/src/proof.rs]
 gallery: [WaitingAsk, WaitingCheck, WaitingNotice]
-checked: 2026-12-30 7046526b4
+checked: 2026-12-30 9ffb9fce2
 tried: not yet
 ---
 Agents pause and ask when they need a decision from you, and issues that need your sign-off wait for your check. You can answer both in `screen:/waiting` or directly on the issue’s page.

@@ -28,17 +28,17 @@ export function statusIn({ of }: Pick<Group, 'of'>, team: string, { teams }: Kno
 /** Whether cards can be moved by hand: the columns have to be statuses. */
 export const canCarry = ({ layout, groupBy }: View) => layout === 'board' && groupBy === 'status'
 
-const orderBy: Record<Exclude<SortBy, 'hand'>, string> = {
-  priority: 'priority',
-  updated: 'last changed',
-  created: 'newest',
-  due: 'due date',
-  title: 'title',
+const orderLead: Record<Exclude<SortBy, 'hand'>, string> = {
+  priority: 'The most urgent ones come first, so cards keep their places.',
+  updated: 'The last changed ones come first, so cards keep their places.',
+  created: 'The newest ones come first, so cards keep their places.',
+  due: 'What is due soonest comes first, so cards keep their places.',
+  title: 'Cards are in order by title, so they keep their places.',
 }
 
 /** Why cards can't be reordered inside a column. Nothing when the order is by hand. */
 export function orderWhy(sortBy: SortBy): string | undefined {
-  return sortBy === 'hand' ? undefined : `The order is by ${orderBy[sortBy]}. Choose “By hand” to change it.`
+  return sortBy === 'hand' ? undefined : `${orderLead[sortBy]} Choose “By hand” to change that.`
 }
 
 /** Picks a card up where it stands. */

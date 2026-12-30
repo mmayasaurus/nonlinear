@@ -1,12 +1,15 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { use, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { isKeyFor } from '../../keys.ts'
 import { Day, daysOver, useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { isComposing } from '../../parts/composing.ts'
 import { DayPick } from '../../parts/day-pick.tsx'
 import { Field as Line } from '../../parts/field.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { AllOff } from '../../parts/off.tsx'
 import { Picker, type PickerChoice } from '../../parts/picker.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { typeName } from '../said/said.ts'
@@ -16,7 +19,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import { useAsked } from '../issues/claim-question.tsx'
 import { labelInFull, onAndOff, pickedLabels } from '../issues/edits.ts'
 import { Face, type People } from './pieces.tsx'
-import { isOnItsWay, sentFrom, type Choices, type OpenFact, type Place, type To, type Writing } from './props.ts'
+import { factKeys, isOnItsWay, sentFrom, type Choices, type OpenFact, type Place, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
 
 /** For a change that has no words to put away. */
@@ -78,6 +81,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
   const ask = useAsked()
   const list = useRef<HTMLDListElement>(null)
   const statusAt = useRef<HTMLDivElement>(null)
+  const isOff = use(AllOff) !== undefined
   const [ownOpen, setOwnOpen] = useState<OpenFact | null>(null)
   const open = onOpenFact ? (openFact ?? null) : ownOpen
   const setOpen = onOpenFact ?? setOwnOpen
@@ -88,6 +92,18 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
       else if (open === fact) setOpen(null)
     },
   })
+  /** While focus sits on a value button, `Picker` would take `s`, `p`, `l` and `a` for its own
+      list instead of opening that field. Other letters stay with the picker. */
+  const onKeyDownCapture = (event: KeyboardEvent<HTMLDListElement>) => {
+    if (isOff || open !== null || isComposing(event.nativeEvent) || document.querySelector('.veil, .pop') !== null) return
+    const { target, currentTarget } = event
+    if (!(target instanceof HTMLElement) || !currentTarget.contains(target) || !target.matches('.picker-button')) return
+    const fact = factKeys.find(([does]) => isKeyFor(does, event.nativeEvent))?.[1]
+    if (fact === undefined) return
+    event.preventDefault()
+    event.stopPropagation()
+    setOpen(fact)
+  }
   useLayoutEffect(() => {
     if (open !== null) list.current?.querySelector(`[data-fact="${open}"] button`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [open])
@@ -132,7 +148,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
     ...people.crew.map(({ name }) => ({ id: name, name, icon: <Face of={name} people={people} size={20} /> })),
   ]
   return (
-    <dl ref={list} className="issue-facts">
+    <dl ref={list} className="issue-facts" onKeyDownCapture={onKeyDownCapture}>
       <Fact name="Status" place="status" writing={writing} at={statusAt}>
         <Picker
           label="Status"

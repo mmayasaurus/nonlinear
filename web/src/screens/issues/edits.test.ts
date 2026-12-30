@@ -107,7 +107,7 @@ test('which claims would end, of several issues', () => {
 test('a change is one’s own only if it came as it was sent, and nothing else with it', () => {
   const low = toPriority([free], 4)
   const done = toStatus([free], [7], known)
-  const finished = { ...free, status: 7, status_kind: 'done', finished_at: 1, updated_at: 2, flags: [] }
+  const finished = { ...free, status: 7, status_kind: 'done', finished_at: 1, updated_at: 2 }
   expect(isOnlyAsSent(free, { ...free, priority: 4, updated_at: 2 }, low)).toBe(true)
   // Not yet, and not if nothing was sent for it.
   expect(isOnlyAsSent(free, free, low)).toBe(false)
@@ -176,12 +176,14 @@ test('a new place in the column can come with a status, but not with a priority'
   expect(isOnlyAsSent(busy, { ...moved, priority: 3 }, toPriority([busy], 3))).toBe(false)
 })
 
-test('a flag can be changed here, or hidden and shown by finishing and reopening', () => {
+test('your flag stays when an issue finishes, and only changes when sent', () => {
   const off = { ...free, flags: [] }
   expect(isOnlyAsSent(free, off, toFlagged([free], false))).toBe(true)
   expect(isOnlyAsSent(off, free, toFlagged([off], true))).toBe(true)
-  const done = { ...off, status: 7, status_kind: 'done', finished_at: 1 }
+  const done = { ...free, status: 7, status_kind: 'done', finished_at: 1 }
+  expect(isOnlyAsSent(free, done, toStatus([free], [7], known))).toBe(true)
   expect(isOnlyAsSent(done, free, toStatus([done], [free.status], known))).toBe(true)
+  expect(isOnlyAsSent(done, { ...done, flags: [] }, toFlagged([done], false))).toBe(true)
   expect(isOnlyAsSent(free, { ...off, status: 4, status_kind: 'progress' }, toStatus([free], [4], known))).toBe(false)
   expect(isOnlyAsSent(off, { ...free, priority: 4 }, toPriority([off], 4))).toBe(false)
 })
@@ -252,7 +254,8 @@ test('a move explains only the flags that follow from the status or the claim it
   expect(move(quiet, 6, 'needs_check', ['needs_your_check'])).toBe(true)
   expect(move(row('TST-6'), 5, 'review', ['needs_owner'])).toBe(true)
   expect(move(row('TST-9'), 3, 'todo', ['waiting_on_you'])).toBe(true)
-  expect(move(stuck, 7, 'done', [])).toBe(true)
+  expect(move(stuck, 7, 'done', ['flagged'])).toBe(true)
+  expect(move(stuck, 7, 'done', [])).toBe(false)
   expect(move(stuck, 3, 'todo', ['waiting_on_you', 'flagged'])).toBe(false)
   expect(move(row('TST-9'), 3, 'todo', [])).toBe(false)
   expect(move(quiet, 3, 'todo', [flags.blocked])).toBe(false)
@@ -264,6 +267,7 @@ test('reopening can reveal a blocker or a question, but finishing cleared Stuck'
   const sent = toStatus([done], [3], known)
   const open = { ...done, status: 3, status_kind: 'todo', finished_at: null }
   expect(isOnlyAsSent(done, { ...open, flags: ['waiting_on_you', flags.blocked] }, sent)).toBe(true)
+  expect(isOnlyAsSent(done, { ...open, flags: ['flagged'] }, sent)).toBe(false)
   expect(isOnlyAsSent(done, { ...open, flags: ['stuck'] }, sent)).toBe(false)
 })
 

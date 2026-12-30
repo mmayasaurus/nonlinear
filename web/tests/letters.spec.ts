@@ -121,13 +121,13 @@ test('where the list can be searched, the letters stand in the line to search wi
   const labels = page.locator('[data-fact=labels] .picker-button')
   const stood = await labels.textContent()
   await labels.focus()
-  // Both at once: the second one comes before the list is there.
-  await page.keyboard.type('se')
+  // Both at once: the second one comes before the list is there. Not S/P/L/A, which open those fields.
+  await page.keyboard.type('bi')
   const search = page.getByRole('searchbox', { name: 'Find a label' })
-  await expect(search).toHaveValue('se')
+  await expect(search).toHaveValue('bi')
   await expect(search).toBeFocused()
-  await page.keyboard.type('c')
-  await expect(search).toHaveValue('sec')
+  await page.keyboard.type('g')
+  await expect(search).toHaveValue('big')
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await expect(page.locator('.pop')).toHaveCount(0)

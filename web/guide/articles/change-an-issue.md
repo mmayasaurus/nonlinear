@@ -4,7 +4,7 @@ chapter: Issues and the board
 words: [edit, update, status, priority, description, comment, branch]
 files: [web/src/screens/issue/screen.tsx, web/src/screens/issue/issue-page.tsx, web/src/screens/issue/in-place.tsx, web/src/screens/issue/facts.tsx, web/src/screens/issue/menu.tsx, web/src/screens/issue/activity.tsx]
 gallery: [issue?show=page, issue?show=free]
-checked: 2026-12-30 7046526b4
+checked: 2026-12-30 9ffb9fce2
 tried: not yet
 ---
 Every part of an issue can be edited directly on `screen:/issue/:issue`, with no separate edit mode. Changes save automatically when you pick a value or leave a text field.

@@ -10,18 +10,16 @@ import { asRow } from './as-row.ts'
 import { Facts } from './facts.tsx'
 import { Holder } from './holder.tsx'
 import { Means } from './means.tsx'
-import type { OpenFact, To, Writing } from './props.ts'
+import type { To, Writing } from './props.ts'
 
 const captured = new Map<string, readonly PickerChoice<string | number>[]>()
-const opened = new Map<string, boolean | undefined>()
 vi.mock('../../parts/picker.tsx', async (original) => {
   const actual = await original<typeof import('../../parts/picker.tsx')>()
   return {
     ...actual,
     Picker(props: Parameters<typeof actual.Picker>[0]) {
       captured.set(props.label, props.choices)
-      opened.set(props.label, props.isOpen)
-      return actual.Picker({ ...props, isOpen: false })
+      return actual.Picker(props)
     },
   }
 })
@@ -52,13 +50,12 @@ const base: IssueView = samples['page']?.issue ?? (() => { throw new Error('miss
 
 const text = (markup: string) => markup.replace(/<[^>]*>/g, '')
 
-function renderFacts(issue: IssueView, openFact: OpenFact | null = null) {
+function renderFacts(issue: IssueView) {
   captured.clear()
-  opened.clear()
   const { row, known } = asRow(issue, [], choices, crew)
   return renderToStaticMarkup(
     <ClaimQuestion rows={[row]} shown={[row]} known={known} returnTo={() => null} onEdit={nothing}>
-      <Facts issue={issue} choices={choices} people={people} spent={null} to={to} writing={writing} onEdit={nothing} openFact={openFact} onOpenFact={nothing} />
+      <Facts issue={issue} choices={choices} people={people} spent={null} to={to} writing={writing} onEdit={nothing} />
     </ClaimQuestion>,
   )
 }
@@ -118,13 +115,6 @@ describe('Checked by and agent-check copy', () => {
       <Means issue={working} to={to} writing={writing} onMeans={nothing} />,
     ))
     expect(means).toContain('. Then another agent checks it.')
-  })
-
-  test('Facts uses Checks in Checked by and opens the picker requested by a shortcut', () => {
-    renderFacts(base, 'priority')
-    expect(captured.get('Checked by')?.find(({ id }) => id === 'checks')?.name).toBe('Checks')
-    expect(opened.get('Priority')).toBe(true)
-    expect(opened.get('Status')).toBe(false)
   })
 
   test('activity comment headers let a long checker name wrap', () => {

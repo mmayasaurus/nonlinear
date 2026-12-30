@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
-import type { Does } from '../../keys.ts'
 import { lasting, useClock } from '../../parts/ago.tsx'
 import { clockNow } from '../../parts/clock.ts'
 import { restAfter } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { checkPlace, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
+import { checkPlace, factKeys, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
 import type { Store } from '../../store/store.ts'
@@ -155,8 +154,6 @@ function tie(id: string, kind: TieKind | 'duplicated_by', other: string, does: '
 /** The words of a change, exactly as they were sent. */
 const wordsOf = ({ field, to }: Change) => (field === 'touches' ? (to as string[]).join('\n') : field === 'title' || field === 'description' ? (to as string) : null)
 
-const factKeys: Partial<Record<Does, OpenFact>> = { status: 'status', priority: 'priority', label: 'labels', owner: 'owners' }
-
 function Page({ issue, name }: { issue: IssueView; name: string }) {
   const { id } = issue
   const store = useStore()
@@ -177,11 +174,10 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const found = useFound(typed)
   const [isMoving, setMoving] = useState(false)
   const [openFact, setOpenFact] = useState<OpenFact | null>(null)
-  if (openFact !== null && off !== undefined) setOpenFact(null)
   useScreenKeys(
     () => 'issue',
     (does) => {
-      const fact = factKeys[does]
+      const fact = factKeys.find(([key]) => key === does)?.[1]
       if (fact === undefined) return false
       if (off === undefined) setOpenFact(fact)
       return true

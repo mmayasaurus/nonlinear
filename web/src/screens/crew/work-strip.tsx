@@ -173,7 +173,7 @@ function Line({ row, note, href, pullHref, saidOf, statusName, showsProof = fals
         </Leads>
         {others.map((flag) => <Why key={flagKind(flag)} flag={flag} />)}
         {row.due_on !== null && row.finished_at === null && <Late on={row.due_on} />}
-        {row.flags.includes('flagged') && <Why flag="flagged" />}
+        {row.finished_at === null && row.flags.includes('flagged') && <Why flag="flagged" />}
         {showsProof && of > 0 && <Proof met={met} of={of} />}
         {row.pulls.map((pull) => (
           <Pull key={`${pull.repo} ${String(pull.number)}`} pull={pull} href={pullHref(pull)} said={saidOf?.(pull)} isOver={isOver} />

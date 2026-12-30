@@ -1436,6 +1436,29 @@ test.describe('at the right', () => {
     await button(page, /Checked by$/).click()
     await expect(page.getByRole('option', { name: /^As its team has it \(Another agent\)/ })).toBeVisible()
     await expect(page.getByRole('option', { name: /^Another agent/ })).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.pop')).toHaveCount(0)
+
+    // After clicking a value, S/P/L/A open their own picker instead of searching the focused one,
+    // while other letters stay with that picker.
+    await button(page, 'Medium Priority').click()
+    await page.getByRole('option', { name: 'High' }).click()
+    await expect(page.locator('.pop')).toHaveCount(0)
+    await expect(button(page, 'High Priority')).toBeFocused()
+    await lastCall(page, ['edit', { field: 'priority', from: 3, to: 2 }])
+    await page.keyboard.press('l')
+    const findLabel = page.getByRole('searchbox', { name: 'Find a label' })
+    await expect(findLabel).toBeFocused()
+    await expect(findLabel).toHaveValue('')
+    await expect(page.getByRole('option', { name: 'Low' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.pop')).toHaveCount(0)
+    await expect(button(page, 'High Priority')).toBeFocused()
+    await page.keyboard.press('u')
+    await expect(page.getByRole('option', { name: 'Urgent' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.pop')).toHaveCount(0)
+    await expect(button(page, 'High Priority')).toBeFocused()
   })
 
   test('the files that it changes are saved with what was seen, and Cancel keeps what was typed', async ({ page }) => {

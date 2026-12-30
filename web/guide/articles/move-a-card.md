@@ -4,7 +4,7 @@ chapter: Issues and the board
 words: [drag, drop, reorder, column, status, claim]
 files: [web/src/screens/issues/board.tsx, web/src/screens/issues/carry.ts, web/src/screens/issues/claim-question.tsx, web/src/screens/issues/ends.ts]
 gallery: [issues?layout=board]
-checked: 2026-12-30 7046526b4
+checked: 2026-12-30 9ffb9fce2
 tried: not yet
 ---
 On a board grouped by status, you can drag a card into another column to change its status, or drag it up and down within a column to set its order by hand. A status shows what stage a piece of work is in, such as **To do** or **In progress**.
