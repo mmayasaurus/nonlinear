@@ -4094,7 +4094,7 @@ fn a_window_without_a_size_gets_the_usual_one() {
 // ---- The first start of the everyday app, as far as a copy for tests can play it ----
 
 #[test]
-fn the_first_start_offers_a_link_to_non_and_the_second_doesnt() {
+fn the_page_makes_the_link_to_non_and_no_start_asks_for_it() {
     let mac = Mac::new();
     // The app looks for `non` beside itself, so it gets a place of its own.
     let inside = mac.dir.path().join("Nonlinear.app/Contents/MacOS");
@@ -4118,13 +4118,13 @@ fn the_first_start_offers_a_link_to_non_and_the_second_doesnt() {
     };
     let mut app = start();
     let page = app.page();
-    let alert = app.alert();
-    assert!(
-        alert["texts"].to_string().contains("~/.local/bin/non"),
-        "{alert}"
-    );
+    // The page asks for it together with the first agent, so nothing stands over the page.
+    thread::sleep(A_MOMENT);
+    assert!(app.does("alert").is_null());
     assert!(!link.exists());
-    app.press("Put the link there");
+    let made = app.call(&page, &json!({ "window": "link_non" }));
+    assert_eq!(made["body"]["ok"]["linked"], true, "{made}");
+    assert!(app.does("alert").is_null());
     let inside = inside.canonicalize().unwrap();
     until("the link", || {
         (fs::read_link(&link).ok()? == inside.join("non")).then_some(())
