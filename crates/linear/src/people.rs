@@ -5,6 +5,12 @@ use nonlinear_wire::{name_key, stripped};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+fn shown<'a>(row: &'a Value, other: &str) -> Option<&'a str> {
+    ["name", other]
+        .into_iter()
+        .find_map(|key| row[key].as_str().filter(|s| !s.trim().is_empty()))
+}
+
 #[derive(Default)]
 pub(crate) struct People {
     chosen: BTreeMap<String, (By, String)>,
@@ -60,28 +66,29 @@ impl People {
         links: &mut Links,
         report: &mut Translated,
     ) {
-        let name = row["name"]
-            .as_str()
-            .or_else(|| row["displayName"].as_str())
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| {
-                report.note(
-                    kind,
-                    id,
-                    "name",
-                    "The name is missing. Check the original record.",
-                );
-                "Unknown person"
-            });
+        let name = shown(row, "displayName").unwrap_or_else(|| {
+            report.note(
+                kind,
+                id,
+                "name",
+                "The name is missing. Check the original record.",
+            );
+            "Unknown person"
+        });
+        let name = report.line(kind, id, "name", name);
         if kind == Kind::User {
             if let Some(url) = row["url"].as_str() {
-                links
-                    .profiles
-                    .insert(url.trim_end_matches('/').into(), stripped(name, false));
+                links.profiles.insert(
+                    url.trim_end_matches('/').into(),
+                    (
+                        stripped(&name, false),
+                        !matches!(self.chosen.get(id), Some((By::Owner, _))),
+                    ),
+                );
             }
-            self.add(format!("user:{id}"), name);
+            self.add(format!("user:{id}"), &name);
         } else {
-            self.add(format!("external:{id}"), name);
+            self.add(format!("external:{id}"), &name);
         }
     }
 
@@ -112,15 +119,12 @@ impl People {
     pub fn author(&mut self, kind: Kind, id: &str, row: &Value, report: &mut Translated) -> By {
         let bot = &row["botActor"];
         if !bot.is_null() {
-            let name = bot["name"]
-                .as_str()
-                .or_else(|| bot["userDisplayName"].as_str())
-                .unwrap_or("Unknown program");
+            let name = shown(bot, "userDisplayName").unwrap_or("Unknown program");
             let key = match bot["id"].as_str() {
                 Some(id) => format!("bot:{id}"),
                 None => format!("bot:{}:{name}", bot["type"].as_str().unwrap_or_default()),
             };
-            return self.add(key, name);
+            return self.add(key, &report.line(kind, id, "bot name", name));
         }
         if let Some(id) = row["externalUserCreator"]["id"]
             .as_str()

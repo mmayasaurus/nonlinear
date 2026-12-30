@@ -48,6 +48,8 @@ https://github.com/{repo}/pull/{number} | only text, never called (crates/core/s
 https://linear.app/ | only text, never called (crates/linear/src/text.rs: match links to issues and people in a saved copy)
 https://linear.app/test/issue/* | only text, never called (crates/linear/tests/translate.rs: invented current, old and missing issue links)
 https://linear.app/test/profiles/captain | only text, never called (crates/linear/tests/translate.rs: an invented mention)
+https://linear.app/test/profiles/guest | only text, never called (crates/linear/tests/translate.rs: an invented outside mention)
+https://linear.app/test&#47;profiles/guest | only text, never called (crates/linear/tests/translate.rs: the same mention with an escaped slash)
 https://uploads.linear.app/ | only text, never called by the translator (crates/linear/src/text.rs: match a link to a file already saved in the copy)
 https://uploads.linear.app/a/* | only text, never called (crates/linear/tests/translate.rs: invented picture links with local test bytes or a missing file)
 uploads.linear.app | only text, never called by the translator (crates/linear/src/translate.rs: find issues whose file numbers are needed first)

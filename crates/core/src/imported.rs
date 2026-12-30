@@ -13,6 +13,16 @@ use crate::sizes::{self, SHORTER, at_most};
 use crate::{Actor, CoreError, Ctx, Field, Ms, Store, Tx, What, projects, search, teams};
 
 pub const LINEAR: &str = "linear";
+pub const IMPORT_LINE: usize = sizes::LINE;
+
+/// A bad old number must not cost an issue its current one.
+pub fn import_alias(id: &str) -> Option<String> {
+    let alias = issues::shown_id(id)?;
+    let (prefix, number) = alias.rsplit_once('-')?;
+    teams::clean_prefix(prefix).ok()?;
+    next(number.parse().ok()?).ok()?;
+    Some(alias)
+}
 
 #[derive(Clone, Default, Serialize)]
 pub struct Batch {
@@ -303,6 +313,47 @@ impl Store {
         })
     }
 
+    /// Walk the source index without holding a read transaction across a write.
+    pub fn raw_after(
+        &self,
+        source: &str,
+        kind: &str,
+        after: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, Value)>, CoreError> {
+        self.read(|conn| {
+            let mut statement = conn.prepare_cached(
+                "SELECT id,json FROM import_raw WHERE source=?1 AND kind=?2 AND id>?3 ORDER BY id LIMIT ?4"
+            )?;
+            let mut rows = statement.query((source, kind, after, i64::try_from(limit).unwrap_or(i64::MAX)))?;
+            let mut records = Vec::new();
+            while let Some(row) = rows.next()? {
+                records.push((row.get(0)?, serde_json::from_str(&row.get::<_, String>(1)?)?));
+            }
+            Ok(records)
+        })
+    }
+
+    /// Reread just one page in the order a caller needs, e.g. by comment time.
+    pub fn raw_by_id(
+        &self,
+        source: &str,
+        kind: &str,
+        ids: &[&str],
+    ) -> Result<Vec<(String, Value)>, CoreError> {
+        self.read(|conn| {
+            let mut statement = conn.prepare_cached(
+                "SELECT json FROM import_raw WHERE source=?1 AND kind=?2 AND id=?3",
+            )?;
+            ids.iter()
+                .map(|&id| {
+                    let json: String = statement.query_row((source, kind, id), |row| row.get(0))?;
+                    Ok((id.into(), serde_json::from_str(&json)?))
+                })
+                .collect()
+        })
+    }
+
     pub fn raw_record(
         &self,
         source: &str,
@@ -361,17 +412,26 @@ impl Store {
     }
 }
 
-fn record_error(kind: &str, id: &str, error: CoreError) -> CoreError {
-    let id = crate::given_back(&search::one_line(id));
+fn record_reason(error: CoreError) -> CoreError {
     match error {
-        CoreError::Invalid(why) | CoreError::NotFound(why) => {
-            CoreError::Invalid(format!("Check the {kind} {id:?}. {why}"))
+        CoreError::NotFound(why) => CoreError::Invalid(why),
+        CoreError::Internal(why) if why == crate::error::AGAINST_A_RULE => {
+            CoreError::Invalid("It conflicts with another record.".into())
         }
-        CoreError::Internal(why) if why == crate::error::AGAINST_A_RULE => CoreError::Invalid(
-            format!("Check the {kind} {id:?}. It conflicts with another record."),
-        ),
         other => other,
     }
+}
+
+fn missing_area(id: &str) -> String {
+    format!(
+        "The area of issue {:?} was left out. Choose an area the team already uses.",
+        crate::given_back(&search::one_line(id))
+    )
+}
+
+fn at_record(kind: &str, id: &str, why: &str) -> String {
+    let id = crate::given_back(&search::one_line(id));
+    format!("Check the {kind} {id:?}. {why}")
 }
 
 #[derive(Default, Serialize, Deserialize, PartialEq)]
@@ -408,13 +468,17 @@ impl Copying<'_> {
         if self.tx.conn.is_autocommit() {
             return result;
         }
-        let (value, left_out) = match result.map_err(|e| record_error(kind, id, e)) {
-            Ok(value) => (value, false),
+        // Keep the reason separate from the ID so reports can group equal refusals.
+        let (value, refusal) = match result.map_err(record_reason) {
+            Ok(value) => (value, None),
             Err(CoreError::Invalid(why)) => {
                 let mut lines = self.stays.borrow_mut();
                 lines.truncate(warnings);
-                lines.push(format!("The {kind} was left out. {why}"));
-                (T::default(), true)
+                lines.push(format!(
+                    "The {kind} was left out. {}",
+                    at_record(kind, id, &why)
+                ));
+                (T::default(), Some(why))
             }
             Err(e) => return Err(e),
         };
@@ -422,8 +486,8 @@ impl Copying<'_> {
             self.notes.borrow_mut().push(ImportNote {
                 kind: kind.into(),
                 theirs: id.into(),
-                why: why.clone(),
-                left_out,
+                why: refusal.as_ref().unwrap_or(why).clone(),
+                left_out: refusal.is_some(),
             });
         }
         Ok(value)
@@ -726,8 +790,12 @@ impl Store {
             .files
             .iter()
             .map(|file| {
-                self.checked(&file.sha)
-                    .map_err(|e| record_error("file", &file.theirs, e))
+                self.checked(&file.sha).map_err(|e| match record_reason(e) {
+                    CoreError::Invalid(why) => {
+                        CoreError::Invalid(at_record("file", &file.theirs, &why))
+                    }
+                    other => other,
+                })
             })
             .collect::<Result<Vec<_>, _>>()?;
         // A file gets a new time when something begins to name it: see `sent.rs`.
@@ -1256,6 +1324,14 @@ impl Copying<'_> {
             conn.execute("UPDATE issues SET area=?1 WHERE id=?2", (&spelling, id))?;
             missing.area = false;
             changed = true;
+        } else if missing.area {
+            // Keep it in the report on replay without warning the owner twice.
+            self.notes.borrow_mut().push(ImportNote {
+                kind: kind.into(),
+                theirs: theirs.into(),
+                why: missing_area(theirs),
+                left_out: false,
+            });
         }
         // Only the trash gives a missing link another try. A project may
         // have left the team, or the owner may have filled the group.
@@ -1558,10 +1634,7 @@ impl Copying<'_> {
                 spelling = issues::inside_spelling(self.tx.conn, team, area)?;
                 if spelling.is_none() {
                     missing.area = true;
-                    self.stays.borrow_mut().push(format!(
-                        "The area of issue {:?} was left out. Choose an area the team already uses.",
-                        crate::given_back(&search::one_line(&i.theirs))
-                    ));
+                    self.stays.borrow_mut().push(missing_area(&i.theirs));
                 }
                 spelling.as_deref()
             } else {

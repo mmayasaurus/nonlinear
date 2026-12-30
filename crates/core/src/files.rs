@@ -1908,6 +1908,26 @@ fn keep_version(
     Ok(())
 }
 
+impl crate::FileIn {
+    /// Leave room for a number before the extension, even for a long UTF-8 name.
+    pub fn numbered_name(given: &str, number: usize) -> String {
+        let cleaned = nonlinear_wire::stripped(given, false);
+        let clean: String = cleaned.trim().nfc().filter(|&c| !is_hidden(c)).collect();
+        let suffix = if number > 1 {
+            format!("-{number}")
+        } else {
+            String::new()
+        };
+        let (base, ext) = clean
+            .rfind('.')
+            .filter(|&at| at > 0 && clean.len() - at + suffix.len() < NAME_LIMIT)
+            .map_or((clean.as_str(), ""), |at| clean.split_at(at));
+        let end = base.floor_char_boundary(NAME_LIMIT - suffix.len() - ext.len());
+        file_name(&format!("{}{suffix}{ext}", &base[..end]))
+            .unwrap_or_else(|_| format!("File{suffix}"))
+    }
+}
+
 /// The blob was sent as usual. Its name and first version belong to the original
 /// author, and importing it must not touch the issue's date or add a local event.
 pub(crate) fn import_file(

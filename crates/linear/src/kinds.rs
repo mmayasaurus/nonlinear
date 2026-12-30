@@ -141,6 +141,14 @@ pub trait RawRead {
     /// In number order, then by ID for ties and records without a number.
     fn records(&self, kind: Kind) -> Result<Vec<(String, Value)>, Error>;
     fn get(&self, kind: Kind, id: &str) -> Result<Option<Value>, Error>;
+
+    /// Ascending by ID, excluding the last ID of the preceding page.
+    fn after(&self, kind: Kind, id: &str, limit: usize) -> Result<Vec<(String, Value)>, Error>;
+    fn by_id(&self, kind: Kind, ids: &[&str]) -> Result<Vec<(String, Value)>, Error> {
+        ids.iter()
+            .map(|&id| Ok((id.into(), self.get(kind, id)?.ok_or(Error::Changed)?)))
+            .collect()
+    }
 }
 
 /// The copy's own store and the owner who asked for the copy.
@@ -190,6 +198,16 @@ impl Raw for Pages<'_> {
 }
 
 impl RawRead for Pages<'_> {
+    fn after(&self, kind: Kind, id: &str, limit: usize) -> Result<Vec<(String, Value)>, Error> {
+        self.store
+            .raw_after(LINEAR, &kind.to_string(), id, limit)
+            .map_err(|_| Error::Save)
+    }
+    fn by_id(&self, kind: Kind, ids: &[&str]) -> Result<Vec<(String, Value)>, Error> {
+        self.store
+            .raw_by_id(LINEAR, &kind.to_string(), ids)
+            .map_err(|_| Error::Save)
+    }
     fn get(&self, kind: Kind, id: &str) -> Result<Option<Value>, Error> {
         self.store
             .raw_record(LINEAR, &kind.to_string(), id)

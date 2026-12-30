@@ -1,6 +1,10 @@
 //! An offline pass over a finished fetch. IDs in a Batch are Linear's own.
 //! Keep the small lookup tables between passes, never a second set of bodies.
-use crate::{Error, Kind, Progress, RawRead, people::People, text::Links};
+use crate::{
+    Error, Kind, Progress, RawRead,
+    people::People,
+    text::{Links, Text},
+};
 use nonlinear_core::{
     Actor, Batch, By, CommentIn, Ctx, FileIn, IssueIn, LINEAR, LabelIn, LinkIn, ParentIn, PastIn,
     ProjectIn, RelationIn, StatusIn, Store, TeamIn,
@@ -31,20 +35,26 @@ pub struct Choices {
 
 pub fn suggest(raw: &dyn RawRead) -> Result<Choices, Error> {
     let mut choices = Choices::default();
-    for (id, user) in raw.records(Kind::User)? {
-        if user["isMe"] == true && user["app"] != true {
-            choices.me = Some(id);
-        }
-    }
-    for (id, label) in raw.records(Kind::Label)? {
-        if label["isGroup"] == true {
-            match name_key(word(&label, "name")).as_str() {
-                "TYPE" => choices.type_group = Some(id),
-                "AREA" => choices.area_group = Some(id),
-                _ => {}
+    pages(raw, Kind::User, |rows| {
+        for (id, user) in rows {
+            if user["isMe"] == true && user["app"] != true {
+                choices.me = Some(id);
             }
         }
-    }
+        Ok(())
+    })?;
+    pages(raw, Kind::Label, |rows| {
+        for (id, label) in rows {
+            if label["isGroup"] == true {
+                match name_key(word(&label, "name")).as_str() {
+                    "TYPE" => choices.type_group = Some(id),
+                    "AREA" => choices.area_group = Some(id),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    })?;
     Ok(choices)
 }
 
@@ -68,12 +78,10 @@ pub struct Translated {
 
 impl Translated {
     pub(crate) fn note(&mut self, kind: Kind, id: &str, what: &str, why: &str) {
-        if let Some(old) = self
-            .odd
-            .iter_mut()
-            .find(|o| o.kind == kind && o.what == what)
-        {
-            old.count += 1;
+        if let Some(old) = self.odd.iter_mut().find(|o| {
+            o.kind == kind && o.what == what && (!what.starts_with("refused ") || o.why == why)
+        }) {
+            old.count = old.count.saturating_add(1);
         } else {
             self.odd.push(Odd {
                 kind,
@@ -86,7 +94,8 @@ impl Translated {
     }
 
     fn kept(&mut self, kind: Kind, id: &str, what: &str, why: &str) {
-        *self.kept_only.entry(kind).or_default() += 1;
+        let n = self.kept_only.entry(kind).or_default();
+        *n = n.saturating_add(1);
         self.note(kind, id, what, why);
     }
 
@@ -100,6 +109,27 @@ impl Translated {
                 self.note(kind, id, key, "Only the original record holds this field.");
             }
         }
+    }
+
+    pub(crate) fn line(&mut self, kind: Kind, id: &str, field: &str, original: &str) -> String {
+        let limit = if kind == Kind::Issue && field == "title" {
+            TITLE_LIMIT
+        } else {
+            nonlinear_core::IMPORT_LINE
+        };
+        let mut line: String = original.trim().chars().take(limit).collect();
+        if !is_readable_line(&line) {
+            line = stripped(&line, false);
+        }
+        if line != original || line.is_empty() {
+            self.note(
+                kind,
+                id,
+                field,
+                "This needed a shorter, readable line. See the original for the exact text.",
+            );
+        }
+        line
     }
 
     fn time(&mut self, kind: Kind, id: &str, v: &Value, key: &str) -> Option<i64> {
@@ -154,7 +184,9 @@ struct Copy<'a> {
     states: BTreeMap<String, String>,
     projects: BTreeMap<String, (String, Vec<String>)>,
     labels: BTreeMap<String, (String, String)>,
-    issues: BTreeSet<String>,
+    trash: BTreeSet<String>,
+    archived: BTreeSet<String>,
+    file_names: BTreeMap<String, BTreeSet<String>>,
     refused: BTreeSet<(Kind, String)>,
     edited: BTreeSet<String>,
     since: BTreeMap<String, (i64, String)>,
@@ -173,17 +205,17 @@ impl Copy<'_> {
                 people: chunk.to_vec(),
                 ..Default::default()
             };
-            self.write(Kind::User, batch)?;
+            self.write(Kind::User, batch, &[])?;
         }
         Ok(())
     }
 
     fn save(&mut self, kind: Kind, batch: &mut Batch) -> Result<(), Error> {
         self.people()?;
-        self.write(kind, std::mem::take(batch))
+        self.write(kind, std::mem::take(batch), &[])
     }
 
-    fn write(&mut self, kind: Kind, mut batch: Batch) -> Result<(), Error> {
+    fn write(&mut self, kind: Kind, mut batch: Batch, deferred: &[String]) -> Result<(), Error> {
         let n = batch.records();
         if n == 0 {
             return Ok(());
@@ -191,7 +223,13 @@ impl Copy<'_> {
         batch.source = LINEAR.into();
         let saved = self.store.import(&OWNER, batch).map_err(|_| Error::Save)?;
         for note in saved.notes {
+            // Count a partial omission once, when the final text goes in.
+            if !note.left_out && deferred.contains(&note.theirs) {
+                continue;
+            }
             let mut id = note.theirs.as_str();
+            let synthetic =
+                note.kind == "person" && !id.starts_with("external:") && !id.starts_with("user:");
             let source = match note.kind.as_str() {
                 "team" => Kind::Team,
                 "person" if id.starts_with("external:") => Kind::ExternalUser,
@@ -200,12 +238,21 @@ impl Copy<'_> {
             if note.kind == "person" || (kind == Kind::Relation && note.kind == "link") {
                 id = id.split_once(':').map_or(id, |(_, tail)| tail);
             }
-            self.report.note(source, id, &note.kind, &note.why);
-            if note.left_out && note.kind != "parent" {
+            let refused = note.left_out && note.kind != "parent";
+            let what = if refused {
+                format!("refused {}", note.kind)
+            } else {
+                note.kind
+            };
+            self.report.note(source, id, &what, &note.why);
+            if refused && !synthetic {
                 self.refused.insert((source, id.to_owned()));
                 match source {
+                    Kind::Team => {
+                        self.teams.remove(id);
+                    }
                     Kind::Issue => {
-                        self.issues.remove(id);
+                        self.links.issues.remove(id);
                     }
                     Kind::Project => {
                         self.projects.remove(id);
@@ -257,148 +304,251 @@ pub fn translate_with_files(
         states: BTreeMap::new(),
         projects: BTreeMap::new(),
         labels: BTreeMap::new(),
-        issues: BTreeSet::new(),
+        trash: BTreeSet::new(),
+        archived: BTreeSet::new(),
+        file_names: BTreeMap::new(),
         refused: BTreeSet::new(),
         edited: BTreeSet::new(),
         since: BTreeMap::new(),
     };
     let mut counts = BTreeMap::new();
-    let mut read = |kind| {
-        let rows = raw.records(kind)?;
-        counts.insert(kind, rows.len() as u32);
-        Ok::<_, Error>(rows)
-    };
-    let teams = read(Kind::Team)?;
-    for (id, team) in &teams {
-        copy.teams
-            .insert(id.clone(), word(team, "key").to_ascii_uppercase());
-        if let Some(key) = team["organization"]["urlKey"].as_str() {
-            copy.links.workspaces.insert(key.into());
-        }
+    let mut teams = Vec::new();
+    counts.insert(
+        Kind::Team,
+        pages(raw, Kind::Team, |rows| {
+            for (id, team) in rows {
+                copy.report
+                    .fields(Kind::Team, &id, &team, "key name issueCount organization");
+                copy.teams
+                    .insert(id.clone(), word(&team, "key").to_ascii_uppercase());
+                if let Some(key) = team["organization"]["urlKey"].as_str() {
+                    copy.links.workspaces.insert(key.into());
+                }
+                teams.push((id, word(&team, "name").to_owned()));
+            }
+            Ok(())
+        })?,
+    );
+    for kind in [Kind::User, Kind::ExternalUser] {
+        counts.insert(
+            kind,
+            pages(raw, kind, |rows| {
+                for (id, row) in rows {
+                    copy.report
+                        .fields(kind, &id, &row, "name displayName url isMe");
+                    copy.people
+                        .register(kind, &id, &row, &mut copy.links, &mut copy.report);
+                }
+                copy.people()
+            })?,
+        );
     }
     let mut highest = BTreeMap::new();
     let mut used = BTreeMap::<String, BTreeSet<String>>::new();
-    for (id, i) in read(Kind::Issue)? {
-        let Some(team) = reference(&i, "team") else {
-            continue;
-        };
-        let Some(prefix) = copy.teams.get(team) else {
-            continue;
-        };
-        let Some(number) = i["number"].as_i64().filter(|n| *n > 0 && *n < i64::MAX) else {
-            continue;
-        };
-        let high = highest.entry(team.to_owned()).or_insert(0);
-        *high = number.max(*high);
-        if i["trashed"] == true {
-            continue;
-        }
-        let name = format!("{prefix}-{number}");
-        for key in [id.as_str(), name.as_str()]
-            .into_iter()
-            .chain(ids(&i, "previousIdentifiers"))
-        {
-            copy.links.issues.insert(key.into(), name.clone());
-        }
-        copy.issues.insert(id);
-        for label in ids(&i, "labelIds") {
-            used.entry(label.into()).or_default().insert(team.into());
-        }
-    }
-    copy.teams_and_states(teams, read(Kind::State)?, &highest, choices)?;
-    copy.labels(Kind::Label, read(Kind::Label)?, &used)?;
-    copy.labels(
-        Kind::ProjectLabel,
-        read(Kind::ProjectLabel)?,
-        &BTreeMap::new(),
-    )?;
-    for kind in [Kind::User, Kind::ExternalUser] {
-        for (id, row) in read(kind)? {
-            copy.report
-                .fields(kind, &id, &row, "name displayName url isMe");
-            copy.people
-                .register(kind, &id, &row, &mut copy.links, &mut copy.report);
-        }
-        copy.people()?;
-    }
-    let goals = copy.projects(read(Kind::Project)?)?;
-    for (_, h) in read(Kind::History)? {
-        if let Some(issue) = reference(&h, "issue") {
-            // A grouped edit can have several writers. An empty list on a
-            // changed description is not evidence that only the owner wrote it.
-            let writers = match &h["descriptionUpdatedBy"] {
-                Value::Null => &[][..],
-                Value::Array(writers) => writers.as_slice(),
-                writer => std::slice::from_ref(writer),
-            };
-            let changed = h["updatedDescription"] == true || !writers.is_empty();
-            let only_owner = !writers.is_empty()
-                && writers.iter().all(|person| {
-                    person["id"]
-                        .as_str()
-                        .is_some_and(|id| Some(id) == choices.me.as_deref())
-                });
-            if changed && (!only_owner || !h["botActor"].is_null()) {
-                copy.edited.insert(issue.to_owned());
+    let mut order = Vec::new();
+    counts.insert(
+        Kind::Issue,
+        pages(raw, Kind::Issue, |rows| {
+            for (id, i) in rows {
+                let team = word(&i["team"], "id");
+                let number = i["number"].as_i64().filter(|n| *n > 0 && *n < i64::MAX);
+                if let Some(n) = number {
+                    let high = highest.entry(team.to_owned()).or_insert(0);
+                    *high = n.max(*high);
+                }
+                if i["trashed"] == true {
+                    copy.report.kept(
+                        Kind::Issue,
+                        &id,
+                        "trash",
+                        "The issue is in Linear's trash. Its number stays reserved.",
+                    );
+                    copy.trash.insert(id);
+                    continue;
+                }
+                if !i["archivedAt"].is_null() {
+                    copy.archived.insert(id.clone());
+                }
+                if !i["botActor"].is_null()
+                    || !i["externalUserCreator"].is_null()
+                    || reference(&i, "creator") != choices.me.as_deref()
+                    || choices.me.is_none()
+                    || copy.links.outside_mention(word(&i, "description"))
+                {
+                    copy.edited.insert(id.clone());
+                }
+                for label in ids(&i, "labelIds") {
+                    used.entry(label.into()).or_default().insert(team.into());
+                }
+                order.push((number.unwrap_or(0), id, team.to_owned()));
             }
-            if let Some(state) = h["toStateId"].as_str()
-                && let Ok(at) = word(&h, "createdAt").parse::<jiff::Timestamp>()
-            {
-                let when = at.as_millisecond();
-                if copy.since.get(issue).is_none_or(|(old, _)| when > *old) {
-                    copy.since.insert(issue.into(), (when, state.into()));
+            Ok(())
+        })?,
+    );
+    counts.insert(
+        Kind::State,
+        copy.teams_and_states(raw, teams, &highest, choices)?,
+    );
+    // Only accepted teams reserve numbers. Reserve all current numbers before
+    // considering any old ones, even when the old number occurs on an earlier page.
+    order.retain(|(number, id, team)| {
+        if let Some(prefix) = copy.teams.get(team).filter(|_| *number > 0) {
+            let name = format!("{prefix}-{number}");
+            copy.links.targets.insert(name.clone(), id.clone());
+            copy.links.issues.insert(id.clone(), name);
+            true
+        } else {
+            copy.report.kept(
+                Kind::Issue,
+                id,
+                "number",
+                "The number is missing or the team was not copied. Check the original issue.",
+            );
+            false
+        }
+    });
+    counts.insert(Kind::Label, copy.labels(raw, Kind::Label, &used)?);
+    drop(used);
+    counts.insert(
+        Kind::ProjectLabel,
+        copy.labels(raw, Kind::ProjectLabel, &BTreeMap::new())?,
+    );
+    let mut goals = Vec::new();
+    counts.insert(
+        Kind::Project,
+        pages(raw, Kind::Project, |rows| {
+            goals.extend(copy.projects(rows)?);
+            Ok(())
+        })?,
+    );
+    pages(raw, Kind::History, |rows| {
+        for (_, h) in rows {
+            if let Some(issue) = reference(&h, "issue") {
+                // A grouped edit can have several writers. An empty list on a
+                // changed description is not evidence that only the owner wrote it.
+                let writers = match &h["descriptionUpdatedBy"] {
+                    Value::Null => &[][..],
+                    Value::Array(writers) => writers.as_slice(),
+                    writer => std::slice::from_ref(writer),
+                };
+                let changed = h["updatedDescription"] == true || !writers.is_empty();
+                let only_owner = !writers.is_empty()
+                    && writers.iter().all(|person| {
+                        person["id"]
+                            .as_str()
+                            .is_some_and(|id| Some(id) == choices.me.as_deref())
+                    });
+                let by_owner = choices.me.is_some()
+                    && h["actorId"].as_str() == choices.me.as_deref()
+                    && h["botActor"].is_null();
+                let changed_title = !h["fromTitle"].is_null() || !h["toTitle"].is_null();
+                let changed_group = ["addedLabelIds", "removedLabelIds"]
+                    .into_iter()
+                    .flat_map(|field| ids(&h, field))
+                    .any(|label| {
+                        let group = copy.labels.get(label).map(|(g, _)| g);
+                        [&choices.type_group, &choices.area_group]
+                            .into_iter()
+                            .flatten()
+                            .any(|chosen| group.is_none_or(|g| g == chosen))
+                    });
+                if (changed && !only_owner)
+                    || (!by_owner && (changed || changed_title || changed_group))
+                {
+                    copy.edited.insert(issue.to_owned());
+                }
+                if let Some(state) = h["toStateId"].as_str()
+                    && let Ok(at) = word(&h, "createdAt").parse::<jiff::Timestamp>()
+                {
+                    let when = at.as_millisecond();
+                    if copy.since.get(issue).is_none_or(|(old, _)| when > *old) {
+                        copy.since.insert(issue.into(), (when, state.into()));
+                    }
                 }
             }
         }
-    }
-    copy.issues(read(Kind::Issue)?, choices)?;
+        Ok(())
+    })?;
+    // Only inside issues can establish a new spelling for an area.
+    order.sort_by_key(|(number, id, _)| {
+        (
+            choices.area_group.is_some() && copy.edited.contains(id),
+            *number,
+        )
+    });
+    copy.issues(raw, order, choices)?;
+    copy.edited.clear();
+    copy.since.clear();
     // A project must exist before its issues, but only now do we know
     // which of the issue links in the goal can be local.
     let mut batch = Batch::default();
-    for mut project in goals {
-        if copy.projects.contains_key(&project.theirs) {
-            project.goal = copy.links.rewrite(
-                &project.goal,
-                Kind::Project,
-                &project.theirs,
-                "",
-                &mut copy.report,
-            );
-            batch.projects.push(project);
-            if batch.projects.len() == BATCH {
-                copy.save(Kind::Project, &mut batch)?;
+    for page in goals.chunks_mut(BATCH) {
+        let ids: Vec<_> = page.iter().map(|p| p.theirs.as_str()).collect();
+        let rows = raw.by_id(Kind::Project, &ids)?;
+        for (project, (id, row)) in page.iter_mut().zip(rows) {
+            if copy.projects.contains_key(&id) {
+                let text = word(&row, "description");
+                project.goal = copy.links.rewrite(
+                    text,
+                    &copy.links.parse(text),
+                    Kind::Project,
+                    &id,
+                    "",
+                    &mut copy.report,
+                );
+                batch.projects.push(std::mem::take(project));
             }
         }
+        copy.save(Kind::Project, &mut batch)?;
     }
-    copy.save(Kind::Project, &mut batch)?;
-    copy.relations(read(Kind::Relation)?)?;
-    copy.comments(read(Kind::Comment)?)?;
-    copy.web_links(read(Kind::Link)?)?;
-    copy.history(read(Kind::History)?)?;
+    drop(goals);
+    counts.insert(
+        Kind::Relation,
+        pages(raw, Kind::Relation, |rows| copy.relations(rows))?,
+    );
+    copy.trash.clear();
+    counts.insert(Kind::Comment, copy.comments(raw)?);
+    copy.links.files.clear();
+    copy.file_names.clear();
+    copy.links.targets.clear();
+    copy.links.profiles.clear();
+    counts.insert(
+        Kind::Link,
+        pages(raw, Kind::Link, |rows| copy.web_links(rows))?,
+    );
+    counts.insert(
+        Kind::History,
+        pages(raw, Kind::History, |rows| copy.history(rows))?,
+    );
     for &kind in Kind::ALL {
         if counts.contains_key(&kind) || kind == Kind::File {
             continue;
         }
-        let rows = raw.records(kind)?;
-        if let Some((id, _)) = rows.first() {
-            copy.report.kept_only.insert(kind, rows.len() as u32);
+        let mut first = None;
+        let total = pages(raw, kind, |rows| {
+            if first.is_none() {
+                first = rows.into_iter().next().map(|(id, _)| id);
+            }
+            Ok(())
+        })?;
+        if let Some(id) = first {
+            copy.report.kept_only.insert(kind, total);
             copy.report.note(
                 kind,
-                id,
+                &id,
                 "records",
                 "There is no place for these yet. See the original records.",
             );
         }
     }
     for (kind, _) in copy.refused {
-        *copy.report.kept_only.entry(kind).or_default() += 1;
+        let n = copy.report.kept_only.entry(kind).or_default();
+        *n = n.saturating_add(1);
     }
     for (kind, n) in counts {
         let kept = copy.report.kept_only.get(&kind).copied().unwrap_or(0);
         if n > 0 {
-            copy.report
-                .made
-                .insert(kind, n.checked_sub(kept).ok_or(Error::Save)?);
+            copy.report.made.insert(kind, n.saturating_sub(kept));
         }
     }
     Ok(copy.report)
@@ -406,63 +556,89 @@ pub fn translate_with_files(
 
 type Records = Vec<(String, Value)>;
 
+fn pages(
+    raw: &dyn RawRead,
+    kind: Kind,
+    mut visit: impl FnMut(Records) -> Result<(), Error>,
+) -> Result<u32, Error> {
+    let mut after = String::new();
+    let mut count = 0u32;
+    loop {
+        let rows = raw.after(kind, &after, BATCH)?;
+        let Some((last, _)) = rows.last() else { break };
+        if last <= &after {
+            return Err(Error::Changed);
+        }
+        after.clone_from(last);
+        count = count.saturating_add(rows.len() as u32);
+        let done = rows.len() < BATCH;
+        visit(rows)?;
+        if done {
+            break;
+        }
+    }
+    Ok(count)
+}
+
 impl Copy<'_> {
     fn teams_and_states(
         &mut self,
-        teams: Records,
-        states: Records,
+        raw: &dyn RawRead,
+        teams: Vec<(String, String)>,
         highest: &BTreeMap<String, i64>,
         choices: &Choices,
-    ) -> Result<(), Error> {
+    ) -> Result<u32, Error> {
         let mut by_team = BTreeMap::<String, Vec<(f64, StatusIn)>>::new();
-        for (id, s) in states {
-            self.report
-                .fields(Kind::State, &id, &s, "team name position type");
-            let Some(team) = reference(&s, "team").filter(|t| self.teams.contains_key(*t)) else {
-                self.report.kept(
-                    Kind::State,
-                    &id,
-                    "team",
-                    "The team was not copied. Check the selection.",
-                );
-                continue;
-            };
-            let kind = match word(&s, "type") {
-                "unstarted" => "todo",
-                "started" => match choices.started.get(&id) {
-                    Some(StatusKind::Review) => "review",
-                    Some(StatusKind::NeedsCheck) => "needs_check",
-                    _ => "progress",
-                },
-                "completed" => "done",
-                other @ ("backlog" | "triage" | "duplicate" | "canceled") => other,
-                _ => {
-                    self.report.note(
+        let count = pages(raw, Kind::State, |states| {
+            for (id, s) in states {
+                self.report
+                    .fields(Kind::State, &id, &s, "team name position type");
+                let Some(team) = reference(&s, "team").filter(|t| self.teams.contains_key(*t))
+                else {
+                    self.report.kept(
                         Kind::State,
                         &id,
-                        "type",
-                        "This type is unknown. Check the status under To do.",
+                        "team",
+                        "The team was not copied. Check the selection.",
                     );
-                    "todo"
-                }
-            };
-            self.states.insert(id.clone(), word(&s, "name").into());
-            by_team.entry(team.into()).or_default().push((
-                s["position"].as_f64().unwrap_or_default(),
-                StatusIn {
-                    theirs: id,
-                    team: team.into(),
-                    name: word(&s, "name").into(),
-                    kind: kind.into(),
-                    position: 0,
-                },
-            ));
-        }
+                    continue;
+                };
+                let kind = match word(&s, "type") {
+                    "unstarted" => "todo",
+                    "started" => match choices.started.get(&id) {
+                        Some(StatusKind::Review) => "review",
+                        Some(StatusKind::NeedsCheck) => "needs_check",
+                        _ => "progress",
+                    },
+                    "completed" => "done",
+                    other @ ("backlog" | "triage" | "duplicate" | "canceled") => other,
+                    _ => {
+                        self.report.note(
+                            Kind::State,
+                            &id,
+                            "type",
+                            "This type is unknown. Check the status under To do.",
+                        );
+                        "todo"
+                    }
+                };
+                self.states.insert(id.clone(), word(&s, "name").into());
+                by_team.entry(team.into()).or_default().push((
+                    s["position"].as_f64().unwrap_or_default(),
+                    StatusIn {
+                        theirs: id,
+                        team: team.into(),
+                        name: word(&s, "name").into(),
+                        kind: kind.into(),
+                        position: 0,
+                    },
+                ));
+            }
+            Ok(())
+        })?;
         // Supply the real names before the core fills any missing statuses.
         let mut batch = Batch::default();
-        for (id, t) in teams {
-            self.report
-                .fields(Kind::Team, &id, &t, "key name issueCount organization");
+        for (id, name) in teams {
             let mut states = by_team.remove(&id).unwrap_or_default();
             // Linear has fractional positions. The core stores their order as integers.
             states.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -471,7 +647,7 @@ impl Copy<'_> {
             }
             batch.teams.push(TeamIn {
                 theirs: id.clone(),
-                name: word(&t, "name").into(),
+                name,
                 prefix: self.teams[&id].clone(),
                 highest: highest.get(&id).copied().unwrap_or(0),
             });
@@ -483,95 +659,108 @@ impl Copy<'_> {
                 }
             }
         }
-        self.save(Kind::State, &mut batch)
+        self.save(Kind::State, &mut batch)?;
+        Ok(count)
     }
 
     fn labels(
         &mut self,
+        raw: &dyn RawRead,
         kind: Kind,
-        rows: Records,
         used: &BTreeMap<String, BTreeSet<String>>,
-    ) -> Result<(), Error> {
+    ) -> Result<u32, Error> {
         let mut groups = BTreeMap::new();
-        for (id, v) in &rows {
-            if v["isGroup"] == true {
-                let one = match v["groupType"].as_str() {
-                    Some("multiSelect") => false,
-                    None | Some("singleSelect") => true,
-                    _ => {
-                        self.report.note(
-                            kind,
-                            id,
-                            "groupType",
-                            "The group type is unknown. Check the labels in this group.",
-                        );
-                        false
-                    }
-                };
-                groups.insert(id.clone(), (word(v, "name").to_owned(), one));
+        pages(raw, kind, |rows| {
+            for (id, v) in &rows {
+                if v["isGroup"] == true {
+                    let one = match v["groupType"].as_str() {
+                        Some("multiSelect") => false,
+                        None | Some("singleSelect") => true,
+                        _ => {
+                            self.report.note(
+                                kind,
+                                id,
+                                "groupType",
+                                "The group type is unknown. Check the labels in this group.",
+                            );
+                            false
+                        }
+                    };
+                    groups.insert(id.clone(), (word(v, "name").to_owned(), one));
+                }
             }
-        }
+            Ok(())
+        })?;
         let mut batch = Batch::default();
         let mut shown = BTreeSet::new();
-        for (id, v) in rows {
-            self.report
-                .fields(kind, &id, &v, "name team parent isGroup groupType color");
-            if groups.contains_key(&id) {
-                continue;
-            }
-            let parent = reference(&v, "parent");
-            let group = parent.and_then(|p| groups.get(p));
-            if parent.is_some() && group.is_none() {
-                self.report.note(
-                    kind,
-                    &id,
-                    "parent",
-                    "The label group is missing. The label stands on its own.",
-                );
-            }
-            let mut teams = BTreeSet::new();
-            match reference(&v, "team") {
-                None => {
-                    teams.insert(None);
+        let count = pages(raw, kind, |rows| {
+            for (id, v) in rows {
+                self.report
+                    .fields(kind, &id, &v, "name team parent isGroup groupType color");
+                if groups.contains_key(&id) {
+                    continue;
                 }
-                Some(team) => {
-                    if self.teams.contains_key(team) {
-                        teams.insert(Some(team.to_owned()));
+                let parent = reference(&v, "parent");
+                let group = parent.and_then(|p| groups.get(p));
+                if parent.is_some() && group.is_none() {
+                    self.report.note(
+                        kind,
+                        &id,
+                        "parent",
+                        "The label group is missing. The label stands on its own.",
+                    );
+                }
+                let mut teams = BTreeSet::new();
+                match reference(&v, "team") {
+                    None => {
+                        teams.insert(None);
                     }
-                    if let Some(others) = used.get(&id) {
-                        teams.extend(others.iter().cloned().map(Some));
+                    Some(team) => {
+                        if self.teams.contains_key(team) {
+                            teams.insert(Some(team.to_owned()));
+                        }
+                        if let Some(others) = used.get(&id) {
+                            teams.extend(
+                                others
+                                    .iter()
+                                    .filter(|t| self.teams.contains_key(*t))
+                                    .cloned()
+                                    .map(Some),
+                            );
+                        }
+                    }
+                }
+                if teams.is_empty() {
+                    self.report.kept(
+                        kind,
+                        &id,
+                        "team",
+                        "The label belongs to a team outside the copy.",
+                    );
+                    continue;
+                }
+                let name = word(&v, "name");
+                if let Some(parent) = parent {
+                    shown.insert(parent.to_owned());
+                }
+                self.labels
+                    .insert(id.clone(), (parent.unwrap_or_default().into(), name.into()));
+                for team in teams {
+                    batch.labels.push(LabelIn {
+                        theirs: id.clone(),
+                        team,
+                        name: name.into(),
+                        group: group.map(|(name, _)| name.clone()),
+                        pick_one: group.is_some_and(|(_, one)| *one),
+                        color: v["color"].as_str().map(String::from),
+                    });
+                    if batch.labels.len() == BATCH {
+                        self.save(kind, &mut batch)?;
                     }
                 }
             }
-            if teams.is_empty() {
-                self.report.kept(
-                    kind,
-                    &id,
-                    "team",
-                    "The label belongs to a team outside the copy.",
-                );
-                continue;
-            }
-            let name = word(&v, "name");
-            if let Some(parent) = parent {
-                shown.insert(parent.to_owned());
-            }
-            self.labels
-                .insert(id.clone(), (parent.unwrap_or_default().into(), name.into()));
-            for team in teams {
-                batch.labels.push(LabelIn {
-                    theirs: id.clone(),
-                    team,
-                    name: name.into(),
-                    group: group.map(|(name, _)| name.clone()),
-                    pick_one: group.is_some_and(|(_, one)| *one),
-                    color: v["color"].as_str().map(String::from),
-                });
-                if batch.labels.len() == BATCH {
-                    self.save(kind, &mut batch)?;
-                }
-            }
-        }
+            Ok(())
+        })?;
         for id in groups.keys() {
             if !shown.contains(id) {
                 self.report.kept(
@@ -582,7 +771,8 @@ impl Copy<'_> {
                 );
             }
         }
-        self.save(kind, &mut batch)
+        self.save(kind, &mut batch)?;
+        Ok(count)
     }
 
     fn labels_on(&mut self, kind: Kind, id: &str, row: &Value) -> Vec<String> {
@@ -651,7 +841,7 @@ impl Copy<'_> {
                 self.report.kept(
                     kind,
                     &id,
-                    "teams",
+                    "no copied teams",
                     "No team of this project was copied. Check the selection.",
                 );
                 continue;
@@ -688,7 +878,7 @@ impl Copy<'_> {
             };
             self.projects
                 .insert(id.clone(), (word(&v, "name").into(), teams.clone()));
-            let project = ProjectIn {
+            let mut project = ProjectIn {
                 name: word(&v, "name").into(),
                 goal: word(&v, "description").into(),
                 lead,
@@ -701,10 +891,11 @@ impl Copy<'_> {
                 labels: self.labels_on(kind, &id, &v),
                 theirs: id,
             };
-            if project.goal.contains("linear.app/") {
+            if Links::may_have_links(&project.goal) {
                 if self.ours("project", &project.theirs)?.is_none() {
                     batch.projects.push(project.clone());
                 }
+                project.goal = String::new();
                 goals.push(project);
             } else {
                 batch.projects.push(project);
@@ -721,24 +912,6 @@ impl Copy<'_> {
 impl Copy<'_> {
     fn issue(&mut self, id: &str, v: &Value, choices: &Choices) -> Option<IssueIn> {
         let kind = Kind::Issue;
-        if v["trashed"] == true {
-            self.report.kept(
-                kind,
-                id,
-                "trash",
-                "The issue is in Linear's trash. Its number stays reserved.",
-            );
-            return None;
-        }
-        if !self.issues.contains(id) {
-            self.report.kept(
-                kind,
-                id,
-                "number",
-                "The team or number is missing. Check the original issue.",
-            );
-            return None;
-        }
         self.report.fields(
             kind, id, v,
             "identifier number previousIdentifiers title description team state project priority \
@@ -746,21 +919,9 @@ impl Copy<'_> {
              sortOrder createdAt updatedAt completedAt canceledAt trashed relations inverseRelations attachments url",
         );
         let team = word(&v["team"], "id");
-        let original = word(v, "title");
-        let mut title: String = original.trim().chars().take(TITLE_LIMIT).collect();
-        if !is_readable_line(&title) {
-            title = stripped(&title, false);
-        }
+        let mut title = self.report.line(kind, id, "title", word(v, "title"));
         if name_key(&title).is_empty() {
             title = self.links.issues[id].clone();
-        }
-        if title != original {
-            self.report.note(
-                kind,
-                id,
-                "title",
-                "The title needed a shorter, readable line. See the original for the exact text.",
-            );
         }
         if v["identifier"].is_string() && v["identifier"] != self.links.issues[id] {
             self.report.note(
@@ -828,6 +989,35 @@ impl Copy<'_> {
             .report
             .time(kind, id, v, "completedAt")
             .or_else(|| self.report.time(kind, id, v, "canceledAt"));
+        let mut aliases = Vec::new();
+        for old in ids(v, "previousIdentifiers") {
+            let Some(alias) = nonlinear_core::import_alias(old) else {
+                self.report.note(
+                    kind,
+                    id,
+                    "invalid old ID",
+                    "An old number is not a valid issue ID. Check the original issue.",
+                );
+                continue;
+            };
+            if self.links.issues.contains_key(&alias)
+                || self
+                    .links
+                    .targets
+                    .get(&alias)
+                    .is_some_and(|other| other != id)
+            {
+                self.report.note(
+                    kind,
+                    id,
+                    "old ID in use",
+                    "An old number belongs to another issue. Use this issue's current number.",
+                );
+                continue;
+            }
+            self.links.targets.insert(alias.clone(), id.into());
+            aliases.push(alias);
+        }
         Some(IssueIn {
             theirs: id.into(),
             team: team.into(),
@@ -853,83 +1043,84 @@ impl Copy<'_> {
             estimate: v["estimate"].as_f64(),
             due_on: v["dueDate"].as_str().map(String::from),
             order: v["sortOrder"].as_f64().unwrap_or_default(),
-            aliases: ids(v, "previousIdentifiers").map(String::from).collect(),
+            aliases,
             description: word(v, "description").into(),
         })
     }
 
-    fn issues(&mut self, mut rows: Records, choices: &Choices) -> Result<(), Error> {
-        // Only an inside issue can introduce a new area. Establish those
-        // spellings first, or a replay could fill in more than the first run.
-        if choices.area_group.is_some() && choices.me.is_some() {
-            rows.sort_by_cached_key(|(id, v)| {
-                reference(v, "creator") != choices.me.as_deref()
-                    || !v["botActor"].is_null()
-                    || !v["externalUserCreator"].is_null()
-                    || self.edited.contains(id)
-            });
-        }
+    fn issues(
+        &mut self,
+        raw: &dyn RawRead,
+        order: Vec<(i64, String, String)>,
+        choices: &Choices,
+    ) -> Result<(), Error> {
         let mut parents = Vec::new();
         let mut later = Vec::new();
         let mut batch = Batch::default();
-        for (id, row) in rows {
-            let Some(issue) = self.issue(&id, &row, choices) else {
-                continue;
-            };
-            if let Some(parent) = reference(&row, "parent") {
-                parents.push(ParentIn {
-                    child: id.clone(),
-                    parent: Some(parent.into()),
-                });
-            }
-            if issue.description.contains("linear.app/") {
-                // A file needs its issue, and a link needs its target to have
-                // been accepted. Never put the old address back on a replay.
-                if self.ours("issue", &id)?.is_none() {
-                    batch.issues.push(issue.clone());
+        for page in order.chunks(ISSUES) {
+            let start = later.len();
+            let ids: Vec<_> = page.iter().map(|(_, id, _)| id.as_str()).collect();
+            for (id, row) in raw.by_id(Kind::Issue, &ids)? {
+                let Some(issue) = self.issue(&id, &row, choices) else {
+                    continue;
+                };
+                if let Some(parent) = reference(&row, "parent") {
+                    parents.push(ParentIn {
+                        child: id.clone(),
+                        parent: Some(parent.into()),
+                    });
                 }
-                later.push(issue);
-            } else {
+                if Links::may_have_links(&issue.description) {
+                    // Do not put an old address back, even briefly, on a replay.
+                    if self.ours("issue", &id)?.is_none() {
+                        batch.issues.push(issue);
+                    }
+                    later.push(id);
+                } else {
+                    batch.issues.push(issue);
+                }
+            }
+            self.people()?;
+            self.write(Kind::Issue, std::mem::take(&mut batch), &later[start..])?;
+        }
+        drop(order);
+        for page in later.chunks(ISSUES) {
+            let ids: Vec<_> = page
+                .iter()
+                .filter(|id| self.links.issues.contains_key(*id))
+                .map(String::as_str)
+                .collect();
+            let mut issues = Vec::new();
+            // The first pass already counted fields and corrections.
+            let report = std::mem::take(&mut self.report);
+            for (id, row) in raw.by_id(Kind::Issue, &ids)? {
+                if let Some(issue) = self.issue(&id, &row, choices) {
+                    let text = self.links.parse(&issue.description);
+                    issues.push((issue, text));
+                }
+            }
+            self.report = report;
+            self.files(
+                issues.iter().map(|(issue, text)| {
+                    (issue.theirs.as_str(), text, &issue.by, issue.created_at)
+                }),
+            )?;
+            for (mut issue, text) in issues {
+                issue.outside |= text.outside;
+                issue.description = self.links.rewrite(
+                    &issue.description,
+                    &text,
+                    Kind::Issue,
+                    &issue.theirs,
+                    &issue.theirs,
+                    &mut self.report,
+                );
                 batch.issues.push(issue);
             }
-            if batch.issues.len() == ISSUES {
-                self.save(Kind::Issue, &mut batch)?;
-            }
+            self.save(Kind::Issue, &mut batch)?;
         }
-        self.save(Kind::Issue, &mut batch)?;
-        let refused: BTreeSet<_> = self
-            .refused
-            .iter()
-            .filter(|(kind, _)| *kind == Kind::Issue)
-            .filter_map(|(_, id)| self.links.issues.get(id).cloned())
-            .collect();
-        self.links.issues.retain(|_, name| !refused.contains(name));
-        later.sort_by(|a, b| (a.number, &a.theirs).cmp(&(b.number, &b.theirs)));
-        for mut issue in later {
-            if !self.issues.contains(&issue.theirs) {
-                continue;
-            }
-            self.files(
-                &issue.theirs,
-                &issue.description,
-                &issue.by,
-                issue.created_at,
-            )?;
-            issue.description = self.links.rewrite(
-                &issue.description,
-                Kind::Issue,
-                &issue.theirs,
-                &issue.theirs,
-                &mut self.report,
-            );
-            batch.issues.push(issue);
-            if batch.issues.len() == ISSUES {
-                self.save(Kind::Issue, &mut batch)?;
-            }
-        }
-        self.save(Kind::Issue, &mut batch)?;
         for parent in parents {
-            if self.issues.contains(&parent.child) {
+            if self.links.issues.contains_key(&parent.child) {
                 batch.parents.push(parent);
                 if batch.parents.len() == BATCH {
                     self.save(Kind::Issue, &mut batch)?;
@@ -939,55 +1130,86 @@ impl Copy<'_> {
         self.save(Kind::Issue, &mut batch)
     }
 
-    fn files(&mut self, issue: &str, text: &str, by: &By, at: i64) -> Result<(), Error> {
-        if !text.contains("uploads.linear.app/") {
-            return Ok(());
-        }
-        let urls = crate::text::uploads(text).into_iter().collect::<Vec<_>>();
-        for chunk in urls.chunks(BATCH) {
-            let mut batch = Batch::default();
-            let mut pending = Vec::new();
-            for url in chunk {
-                if self
-                    .links
-                    .files
-                    .get(issue)
-                    .is_some_and(|links| links.contains_key(url))
+    fn files<'a>(
+        &mut self,
+        texts: impl Iterator<Item = (&'a str, &'a Text, &'a By, i64)>,
+    ) -> Result<(), Error> {
+        let mut seen = BTreeSet::new();
+        let mut pending = Vec::new();
+        let mut batch = Batch::default();
+        for (issue, text, by, at) in texts {
+            for url in text.uploads() {
+                if !seen.insert((issue, url))
+                    || self
+                        .links
+                        .files
+                        .get(issue)
+                        .is_some_and(|m| m.contains_key(url))
                 {
                     continue;
                 }
-                // Different uploads can have identical bytes. Keep the address
-                // out of the ID, which survives emptying the trash.
+                // Different uploads can have identical bytes. The ID survives emptying the trash.
                 let theirs = format!("{issue}:{}", hex(&Sha256::digest(url)));
-                if let Some(sha) = (self.saved)(url)? {
-                    let name = url
-                        .split(['?', '#'])
-                        .next()
-                        .and_then(|path| path.rsplit('/').next())
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or("File");
+                let sha = (self.saved)(url)?;
+                let known = if sha.is_none() {
+                    self.ours("file", &theirs)?
+                } else {
+                    None
+                };
+                if sha.is_none() && known.is_none() {
+                    continue;
+                }
+                let original = url
+                    .split(['?', '#'])
+                    .next()
+                    .and_then(|s| s.rsplit('/').next())
+                    .unwrap_or_default();
+                let names = self.file_names.entry(issue.into()).or_default();
+                let mut number = 1;
+                let mut name = FileIn::numbered_name(original, number);
+                while !names.insert(name_key(&name)) {
+                    number += 1;
+                    name = FileIn::numbered_name(original, number);
+                }
+                if name != original {
+                    self.report.note(
+                        Kind::File,
+                        issue,
+                        "name",
+                        "A file needed a new name. Check the files on this issue.",
+                    );
+                }
+                if let Some(sha) = sha {
                     batch.files.push(FileIn {
                         theirs: theirs.clone(),
                         issue: issue.into(),
-                        name: name.into(),
+                        name,
                         sha,
                         at,
                         by: by.clone(),
                         outside: true,
                     });
                 }
-                pending.push((url, theirs));
-            }
-            self.save(Kind::File, &mut batch)?;
-            for (url, theirs) in pending {
-                if let Some(number) = self.ours("file", &theirs)? {
-                    self.links
-                        .files
-                        .entry(issue.into())
-                        .or_default()
-                        .insert(url.clone(), number);
-                    *self.report.made.entry(Kind::File).or_default() += 1;
+                pending.push((issue, url, theirs, known));
+                if batch.files.len() == BATCH {
+                    self.save(Kind::File, &mut batch)?;
                 }
+            }
+        }
+        self.save(Kind::File, &mut batch)?;
+        for (issue, url, theirs, known) in pending {
+            let number = match known {
+                Some(n) => Some(n),
+                None => self.ours("file", &theirs)?,
+            };
+            if let Some(n) = number {
+                self.links
+                    .files
+                    .entry(issue.into())
+                    .or_default()
+                    .insert(url.into(), n);
+                let count = self.report.made.entry(Kind::File).or_default();
+                *count = count.saturating_add(1);
             }
         }
         Ok(())
@@ -1000,7 +1222,31 @@ impl Copy<'_> {
             self.report.fields(kind, &id, &v, "type issue relatedIssue");
             let from = word(&v["issue"], "id");
             let to = word(&v["relatedIssue"], "id");
-            let here = (self.issues.contains(from), self.issues.contains(to));
+            if self.trash.contains(from) || self.trash.contains(to) {
+                self.report.kept(
+                    kind,
+                    &id,
+                    "trash",
+                    "One issue is in Linear's trash. The relation stays in the original.",
+                );
+                continue;
+            }
+            if !v["archivedAt"].is_null()
+                && !self.archived.contains(from)
+                && !self.archived.contains(to)
+            {
+                self.report.kept(
+                    kind,
+                    &id,
+                    "archived relation",
+                    "The relation is archived separately from its issues. Check the original record.",
+                );
+                continue;
+            }
+            let here = (
+                self.links.issues.contains_key(from),
+                self.links.issues.contains_key(to),
+            );
             match here {
                 (true, true) => {
                     let relation = match word(&v, "type") {
@@ -1026,7 +1272,7 @@ impl Copy<'_> {
                 (false, false) => self.report.kept(
                     kind,
                     &id,
-                    "relation",
+                    "no copied issues",
                     "Neither issue was copied. Check the selection.",
                 ),
                 _ => {
@@ -1039,7 +1285,7 @@ impl Copy<'_> {
                         self.report.kept(
                             kind,
                             &id,
-                            "relation",
+                            "missing address",
                             "The other issue was not copied and has no web address.",
                         );
                         continue;
@@ -1054,12 +1300,13 @@ impl Copy<'_> {
                         theirs: format!("relation:{id}"),
                         issue: issue.into(),
                         url: url.into(),
-                        title: format!(
-                            "{} {}",
-                            word(away, "identifier"),
-                            stripped(word(away, "title"), false)
+                        title: self.report.line(
+                            kind,
+                            &id,
+                            "title",
+                            &format!("{} {}", word(away, "identifier"), word(away, "title")),
                         ),
-                        subtitle: Some(word(&v, "type").into()),
+                        subtitle: Some(self.report.line(kind, &id, "subtitle", word(&v, "type"))),
                         by: By::System,
                         outside: true,
                         at: self
@@ -1076,89 +1323,123 @@ impl Copy<'_> {
         self.save(kind, &mut batch)
     }
 
-    fn comments(&mut self, mut rows: Records) -> Result<(), Error> {
+    fn comments(&mut self, raw: &dyn RawRead) -> Result<u32, Error> {
         let kind = Kind::Comment;
         let mut authors = BTreeMap::new();
-        for (id, c) in &rows {
-            if let Some(issue) = c["issueId"].as_str().filter(|i| self.issues.contains(*i)) {
-                let by = self.people.author(kind, id, c, &mut self.report);
-                let at = self
-                    .report
-                    .time(kind, id, c, "createdAt")
-                    .unwrap_or_default();
-                authors.insert(id.clone(), (issue.to_owned(), by, at));
-            } else {
-                self.report.kept(
-                    kind,
-                    id,
-                    "issueId",
-                    "This comment is not on a copied issue. See the original record.",
-                );
-            }
-        }
-        // Use the source ID to break ties, including replies on another page.
-        rows.sort_by_key(|(id, _)| authors.get(id).map(|(_, _, at)| *at));
-        let mut batch = Batch::default();
-        for (id, c) in rows {
-            let Some((issue, by, at)) = authors.get(&id) else {
-                continue;
-            };
-            self.report.fields(
-                kind,
-                &id,
-                &c,
-                "issueId parentId quotedText body createdAt user externalUser botActor",
-            );
-            self.files(issue, word(&c, "body"), by, *at)?;
-            self.files(issue, word(&c, "quotedText"), by, *at)?;
-            let mut body = String::new();
-            if let Some(parent) = c["parentId"].as_str() {
-                let name = if let Some((_, who, _)) =
-                    authors.get(parent).filter(|(place, _, _)| place == issue)
-                {
-                    self.people.name(who)
-                } else {
-                    self.report.note(
+        let count = pages(raw, kind, |rows| {
+            for (id, c) in rows {
+                let Some(issue) = c["issueId"]
+                    .as_str()
+                    .filter(|i| self.links.issues.contains_key(*i))
+                else {
+                    self.report.kept(
                         kind,
                         &id,
-                        "parentId",
-                        "The earlier comment is missing. Check the original thread.",
+                        "issueId",
+                        "This comment is not on a copied issue. See the original record.",
                     );
-                    "an earlier comment"
+                    continue;
                 };
-                body.push_str(&format!("In reply to {}\n\n", stripped(name, false)));
+                if !c["archivedAt"].is_null() && !self.archived.contains(issue) {
+                    self.report.kept(
+                        kind,
+                        &id,
+                        "archived comment",
+                        "The comment is archived but its issue is not. Check the original thread.",
+                    );
+                    continue;
+                }
+                let by = self.people.author(kind, &id, &c, &mut self.report);
+                let at = self
+                    .report
+                    .time(kind, &id, &c, "createdAt")
+                    .unwrap_or_default();
+                authors.insert(id, (issue.to_owned(), by, at));
             }
-            if let Some(quote) = c["quotedText"].as_str() {
-                body.push_str("> ");
-                body.push_str(
-                    &self
-                        .links
-                        .rewrite(quote, kind, &id, issue, &mut self.report)
-                        .replace('\n', "\n> "),
+            self.people()
+        })?;
+        // Only IDs, authors and times survive the first pass. Replies can be
+        // on another page, or tied with their parent down to the millisecond.
+        let mut order: Vec<_> = authors
+            .iter()
+            .map(|(id, (_, _, at))| (*at, id.as_str()))
+            .collect();
+        order.sort_unstable();
+        let mut batch = Batch::default();
+        for page in order.chunks(BATCH) {
+            let ids: Vec<_> = page.iter().map(|(_, id)| *id).collect();
+            let mut comments = Vec::new();
+            for (id, c) in raw.by_id(kind, &ids)? {
+                let (issue, by, at) = &authors[&id];
+                self.report.fields(
+                    kind,
+                    &id,
+                    &c,
+                    "issueId parentId quotedText body createdAt user externalUser botActor",
                 );
-                body.push_str("\n\n");
+                let body = self.links.parse(word(&c, "body"));
+                let quote = self.links.parse(word(&c, "quotedText"));
+                comments.push((id, c, issue, by, *at, body, quote));
             }
-            let outside = !body.is_empty() || !c["onBehalfOf"].is_null();
-            body.push_str(&self.links.rewrite(
-                word(&c, "body"),
-                kind,
-                &id,
-                issue,
-                &mut self.report,
-            ));
-            batch.comments.push(CommentIn {
-                theirs: id,
-                issue: issue.clone(),
-                by: by.clone(),
-                body,
-                outside,
-                at: *at,
-            });
-            if batch.comments.len() == BATCH {
-                self.save(kind, &mut batch)?;
+            self.files(
+                comments
+                    .iter()
+                    .flat_map(|(_, _, issue, by, at, body, quote)| {
+                        [
+                            (issue.as_str(), body, *by, *at),
+                            (issue.as_str(), quote, *by, *at),
+                        ]
+                    }),
+            )?;
+            for (id, c, issue, by, at, text, quoted) in comments {
+                let mut body = String::new();
+                if let Some(parent) = c["parentId"].as_str() {
+                    let name = if let Some((_, who, _)) =
+                        authors.get(parent).filter(|(place, _, _)| place == issue)
+                    {
+                        self.people.name(who)
+                    } else {
+                        self.report.note(
+                            kind,
+                            &id,
+                            "parentId",
+                            "The earlier comment is missing. Check the original thread.",
+                        );
+                        "an earlier comment"
+                    };
+                    body.push_str(&format!("In reply to {}\n\n", stripped(name, false)));
+                }
+                if let Some(quote) = c["quotedText"].as_str() {
+                    body.push_str("> ");
+                    body.push_str(
+                        &self
+                            .links
+                            .rewrite(quote, &quoted, kind, &id, issue, &mut self.report)
+                            .replace('\n', "\n> "),
+                    );
+                    body.push_str("\n\n");
+                }
+                let outside = !body.is_empty() || !c["onBehalfOf"].is_null() || text.outside;
+                body.push_str(&self.links.rewrite(
+                    word(&c, "body"),
+                    &text,
+                    kind,
+                    &id,
+                    issue,
+                    &mut self.report,
+                ));
+                batch.comments.push(CommentIn {
+                    theirs: id,
+                    issue: issue.clone(),
+                    by: by.clone(),
+                    body,
+                    outside,
+                    at,
+                });
             }
+            self.save(kind, &mut batch)?;
         }
-        self.save(kind, &mut batch)
+        Ok(count)
     }
 
     fn web_links(&mut self, rows: Records) -> Result<(), Error> {
@@ -1171,7 +1452,8 @@ impl Copy<'_> {
                 &v,
                 "issue title subtitle url creator externalUserCreator createdAt",
             );
-            let Some(issue) = reference(&v, "issue").filter(|i| self.issues.contains(*i)) else {
+            let Some(issue) = reference(&v, "issue").filter(|i| self.links.issues.contains_key(*i))
+            else {
                 self.report.kept(
                     kind,
                     &id,
@@ -1180,13 +1462,25 @@ impl Copy<'_> {
                 );
                 continue;
             };
+            if !v["archivedAt"].is_null() && !self.archived.contains(issue) {
+                self.report.kept(
+                    kind,
+                    &id,
+                    "archived link",
+                    "The link is archived but its issue is not. Check the original record.",
+                );
+                continue;
+            }
             batch.links.push(LinkIn {
                 issue: issue.into(),
                 url: word(&v, "url").into(),
-                title: word(&v, "title").into(),
-                subtitle: v["subtitle"].as_str().map(String::from),
+                title: self.report.line(kind, &id, "title", word(&v, "title")),
+                subtitle: v["subtitle"]
+                    .as_str()
+                    .map(|s| self.report.line(kind, &id, "subtitle", s)),
                 by: self.people.author(kind, &id, &v, &mut self.report),
-                outside: false,
+                // A program can supply both texts on a link added by the owner.
+                outside: true,
                 at: self
                     .report
                     .time(kind, &id, &v, "createdAt")
@@ -1206,7 +1500,8 @@ impl Copy<'_> {
         let kind = Kind::History;
         let mut batch = Batch::default();
         for (id, v) in rows {
-            let Some(issue) = reference(&v, "issue").filter(|i| self.issues.contains(*i)) else {
+            let Some(issue) = reference(&v, "issue").filter(|i| self.links.issues.contains_key(*i))
+            else {
                 self.report.kept(
                     kind,
                     &id,
@@ -1274,7 +1569,9 @@ impl Copy<'_> {
                     }
                 };
                 if value.as_array().is_some_and(Vec::is_empty)
-                    || (field.is_none() && value == false)
+                    || (field.is_none()
+                        && value == false
+                        && !matches!(key.as_str(), "archived" | "trashed"))
                 {
                     continue;
                 }
