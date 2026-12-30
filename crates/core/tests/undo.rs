@@ -178,6 +178,20 @@ fn every_kind_of_edit_goes_back_and_there_again() {
     };
     says(&|| drop(rename().unwrap()), &[]);
 
+    let (canvas, _) = common::bin::annotated(&b, &first);
+    let drawing =
+        json!({"canvas":canvas,"seen":0,"steps":[{"add":{"type":"rectangle","x":0,"y":0}}]});
+    says(
+        &|| {
+            b.store
+                .draw(
+                    &owner_ctx(),
+                    serde_json::from_value(drawing.clone()).unwrap(),
+                )
+                .unwrap();
+        },
+        &[],
+    );
     let missed: Vec<String> = all_kinds()
         .into_iter()
         .filter(|kind| can_go_back(kind) && !OF_THE_TRASH.contains(&**kind))
@@ -189,7 +203,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 }
 
 /// Every kind of event that can be taken back, if somebody made it by hand.
-const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brain.text comment.body
+const GO_BACK: &str = "canvas.change account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
     issue.label issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
@@ -201,7 +215,7 @@ const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brai
     team.name team.proof_rules team.related_by_name team.repos team.who_checks";
 
 /// Those of the trash go back too. `trash.rs` holds how.
-const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back brain.trash
+const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_back attachment.put_back attachment.trash brain.put_back brain.trash
     chat.put_back chat.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
     issue.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash";
@@ -211,7 +225,7 @@ const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back 
 const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
-const STAY: &str = "account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
+const STAY: &str = "canvas.new note.add note.answer note.seen note.settle account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add

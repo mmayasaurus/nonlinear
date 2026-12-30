@@ -134,6 +134,33 @@ pub fn names_its_run(program: &str) -> bool {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Op {
+    /// Look for activity after an event, or start with notes that are still waiting.
+    Wait {
+        canvas: Option<i64>,
+        after: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hold_ms: Option<u32>,
+    },
+    Canvas {
+        id: i64,
+        at: Option<i64>,
+    },
+    CanvasList(crate::CanvasOf),
+    CanvasNew(crate::NewCanvas),
+    CanvasDraw(crate::Draw),
+    CanvasUndo {
+        canvas: i64,
+        change: Option<i64>,
+        anyway: Option<String>,
+    },
+    Notes(crate::NotesOf),
+    AddNote(crate::NewNote),
+    AnswerNote {
+        note: i64,
+        text: String,
+        did: bool,
+        change_ref: Option<String>,
+    },
     /// Answers `Me`.
     Whoami,
     /// For somebody whose name the crew doesn't have. Answers the line that they have to
@@ -437,6 +464,10 @@ impl<'de> Deserialize<'de> for EmptyTrash {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OwnerOp {
+    SettleNote {
+        note: i64,
+        settled: bool,
+    },
     /// Answers the team's number.
     AddTeam {
         prefix: String,

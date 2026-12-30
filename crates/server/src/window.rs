@@ -77,7 +77,8 @@ pub(crate) async fn answer(
     if app.is_practice()
         && !matches!(
             &op,
-            WindowOp::Rows(_)
+            WindowOp::CanvasSince { .. }
+                | WindowOp::Rows(_)
                 | WindowOp::WaitingOnYou
                 | WindowOp::Basics
                 | WindowOp::NamedIn { .. }
@@ -211,6 +212,19 @@ pub(crate) async fn answer(
         }
         WindowOp::Chats(op) => {
             at_the_store(app, move |app| crate::chats::answer(app, &ctx, op)).await
+        }
+        WindowOp::CanvasSince { canvas, since } => {
+            at_the_store(app, move |app| value(app.store.canvas_since(canvas, since))).await
+        }
+        WindowOp::FinishShapes {
+            canvas,
+            seen,
+            whole,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.finish_shapes(canvas, seen, whole))
+            })
+            .await
         }
         WindowOp::Rows(which) => at_the_store(app, move |app| value(app.store.rows(which))).await,
         WindowOp::WaitingOnYou => {

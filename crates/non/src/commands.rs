@@ -131,6 +131,12 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
 pub(crate) fn changes(command: &Command) -> bool {
     match command {
         Command::Whoami
+        | Command::Wait { .. }
+        | Command::Notes { .. }
+        | Command::Canvas {
+            what: None | Some(args::CanvasCommand::List { .. }),
+            ..
+        }
         | Command::Hooks { .. }
         | Command::Hook { .. }
         | Command::Mcp
@@ -148,7 +154,9 @@ pub(crate) fn changes(command: &Command) -> bool {
             what: Some(Asks::List),
             ..
         } => false,
-        Command::SignOn { .. }
+        Command::Canvas { .. }
+        | Command::Note { .. }
+        | Command::SignOn { .. }
         | Command::SignOff
         | Command::Run { .. }
         | Command::Claim { .. }
@@ -173,7 +181,10 @@ pub(crate) fn changes(command: &Command) -> bool {
 fn is_about_me(command: &Command) -> bool {
     matches!(
         command,
-        Command::Next { .. } | Command::Mine | Command::List { mine: true, .. }
+        Command::Wait { .. }
+            | Command::Next { .. }
+            | Command::Mine
+            | Command::List { mine: true, .. }
     )
 }
 
@@ -453,7 +464,7 @@ impl Ready {
     }
 
     /// Asks for something that changes nothing, and shows what came.
-    fn look<T: DeserializeOwned>(
+    pub(crate) fn look<T: DeserializeOwned>(
         &mut self,
         command: &Command,
         op: Op,
@@ -554,6 +565,75 @@ impl Ready {
         })
     }
 
+    fn wait_for_canvas(
+        &mut self,
+        command: &Command,
+        canvas: Option<i64>,
+        duration: Option<&str>,
+    ) -> Result<Done, Failed> {
+        use std::time::{Duration, Instant};
+        let (usual, max) = if self.show.by_a_tool {
+            (50, 1500)
+        } else {
+            (100, 3600)
+        };
+        let seconds = match duration {
+            None => usual,
+            Some(value) => {
+                let (time, scale) = if let Some(minutes) = value.strip_suffix('m') {
+                    (minutes, 60)
+                } else {
+                    (value.strip_suffix('s').unwrap_or(value), 1)
+                };
+                time.parse::<u64>()
+                    .ok()
+                    .and_then(|n| n.checked_mul(scale))
+                    .filter(|n| *n <= max)
+                    .ok_or_else(|| {
+                        Failed::new(format!(
+                            "Use a time up to {} minutes, like 30s or 5m.",
+                            max / 60
+                        ))
+                    })?
+            }
+        };
+        let start = Instant::now();
+        let limit = Duration::from_secs(seconds);
+        self.client.allow_for_wait(limit);
+        let mut after = None;
+        loop {
+            let remaining = limit.saturating_sub(start.elapsed()).as_millis();
+            let hold_ms = after.and_then(|_| u32::try_from(remaining.min(10_000)).ok());
+            let Reply { ok, notice, .. } = self.call(
+                command,
+                Op::Wait {
+                    canvas,
+                    after,
+                    hold_ms,
+                },
+            )?;
+            let news: nonlinear_wire::CanvasNews = found(&ok, notice.as_ref())?;
+            let text = match (news.canvas, news.note) {
+                (Some(id), Some(note)) => {
+                    format!("Note {note} changed. Read it with non notes --canvas {id}.")
+                }
+                (Some(id), None) => format!("Canvas {id} changed. Read it with non canvas {id}."),
+                _ if start.elapsed() >= limit => "No changes while you waited.".into(),
+                _ => {
+                    after = Some(news.at);
+                    continue;
+                }
+            };
+            return Ok(Done {
+                ok,
+                text,
+                notice,
+                more: None,
+                held: None,
+            });
+        }
+    }
+
     fn ask_for(&mut self, command: &Command) -> Result<Done, Failed> {
         match command {
             Command::SignOn { take_over } => self.sign_on(command, *take_over),
@@ -563,6 +643,31 @@ impl Ready {
                     .into()
             }),
             Command::Whoami => self.look(command, Op::Whoami, whoami),
+            Command::Canvas { what, id } => self.drawing(command, what.as_ref(), *id),
+            Command::Notes { canvas } => self.threads(command, *canvas),
+            Command::Note {
+                what: Some(what), ..
+            } => self.new_note(command, what),
+            Command::Note {
+                id: Some(note),
+                text: Some(text),
+                did,
+                change,
+                ..
+            } => self.change(
+                command,
+                Op::AnswerNote {
+                    note: *note,
+                    text: text.clone(),
+                    did: *did,
+                    change_ref: change.map(|n| n.to_string()),
+                },
+                |_, _: i64| format!("Replied to note {note}."),
+            ),
+            Command::Note { .. } => Err(Failed::new("Give the note number and your reply.")),
+            Command::Wait { canvas, duration } => {
+                self.wait_for_canvas(command, *canvas, duration.as_deref())
+            }
             Command::Next { area, limit } => {
                 let mut all = String::from("non next --limit 0");
                 with_option(&mut all, "--area", area.as_deref());

@@ -288,6 +288,7 @@ fn putting_back_restores_every_link() {
     let label = basics(&b).labels[0].id;
     // A chat with a model is in no team, and goes and comes back like the rest.
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
+    let (canvas, note) = common::bin::annotated(&b, &id);
     b.store.chat_say(&owner_ctx(), chat, "Hello?", &[]).unwrap();
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
@@ -317,6 +318,8 @@ fn putting_back_restores_every_link() {
         (TrashKind::Team, "TST".into()),
         (TrashKind::Team, "oth".into()),
         (TrashKind::Chat, chat.to_string()),
+        (TrashKind::Canvas, canvas.to_string()),
+        (TrashKind::Note, note.to_string()),
         (TrashKind::Crew, a.id.to_string()),
     ] {
         kinds.push(kind);

@@ -698,6 +698,15 @@ impl Going {
                      OR trashed_with IN (SELECT value FROM json_each(:projects))",
             ),
             (
+                TrashKind::Canvas,
+                "SELECT id FROM canvases WHERE issue_id IN (SELECT value FROM json_each(:issues))
+                     OR project_id IN (SELECT value FROM json_each(:projects))",
+            ),
+            (
+                TrashKind::Note,
+                "SELECT id FROM notes WHERE pin_kind='canvas' AND pin_ref IN (SELECT value FROM json_each(:canvases))",
+            ),
+            (
                 TrashKind::Fact,
                 "SELECT id FROM brain WHERE team_id IN (SELECT value FROM json_each(:teams))
                      OR project_id IN (SELECT value FROM json_each(:projects))",
@@ -725,6 +734,7 @@ impl Going {
                 (":teams", TrashKind::Team),
                 (":projects", TrashKind::Project),
                 (":issues", TrashKind::Issue),
+                (":canvases", TrashKind::Canvas),
             ] {
                 if let Some(at) = statement.parameter_index(name)? {
                     statement.raw_bind_parameter(at, going.list(of))?;
@@ -855,6 +865,7 @@ fn empty(
              sha IN (SELECT value FROM json_each(?2))
          AND NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM chat_files WHERE sha = file_senders.sha)
+         AND NOT EXISTS(SELECT 1 FROM canvas_files WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM sent_files WHERE sha = file_senders.sha AND at > ?1))",
         params![
             tx.now - crate::sent::UNATTACHED,
@@ -1094,6 +1105,14 @@ const BLANK: &[(TrashKind, &str)] = &[
         "UPDATE statuses SET name = ' ' || id
          WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
+    (TrashKind::Note, "UPDATE notes SET pin='{}',picture=NULL,body='',trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Note, "DELETE FROM note_seen WHERE note_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Note, "DELETE FROM note_replies WHERE note_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Note, "DELETE FROM canvas_files WHERE note_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Canvas, "UPDATE canvases SET title='',trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Canvas, "DELETE FROM canvas_things WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Canvas, "DELETE FROM canvas_changes WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Canvas, "DELETE FROM canvas_files WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (
         // Where its model was stays: that is no word of it. The name of the model can be one.
         TrashKind::Chat,
@@ -1606,9 +1625,16 @@ fn its_files(conn: &Connection, going: &Going) -> Result<Vec<String>, CoreError>
         "SELECT sha FROM attachment_versions
          WHERE attachment_id IN (SELECT value FROM json_each(?1))
          UNION SELECT sha FROM chat_files WHERE said_id IN (SELECT id FROM chat_said
-             WHERE chat_id IN (SELECT value FROM json_each(?2)))",
+             WHERE chat_id IN (SELECT value FROM json_each(?2)))
+         UNION SELECT sha FROM canvas_files WHERE canvas_id IN (SELECT value FROM json_each(?3))
+             OR note_id IN (SELECT value FROM json_each(?4))",
     )?;
-    let lists = [going.list(TrashKind::File), going.list(TrashKind::Chat)];
+    let lists = [
+        going.list(TrashKind::File),
+        going.list(TrashKind::Chat),
+        going.list(TrashKind::Canvas),
+        going.list(TrashKind::Note),
+    ];
     Ok(statement
         .query_map(lists, |r| r.get(0))?
         .collect::<Result<_, _>>()?)
@@ -2084,6 +2110,8 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         TrashKind::Label,
         TrashKind::Fact,
         TrashKind::Team,
+        TrashKind::Canvas,
+        TrashKind::Note,
         // Those of a chat have its number and no word. They go like the others, so that
         // every line about something that is gone says the same.
         TrashKind::Chat,

@@ -1,0 +1,230 @@
+//! The parent decides which team can see a drawing. Read it and check it in the same
+//! transaction, since an issue can move while an agent is drawing.
+mod draw;
+mod find_again;
+pub(crate) mod spots;
+mod undo;
+
+use nonlinear_wire::{CanvasChange, CanvasOf, CanvasRow, CanvasThing, CanvasView, NewCanvas};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+
+use crate::claims::may_work_in;
+use crate::issues::{clean_title, find_issue, issue_name};
+use crate::views::shown;
+use crate::{Actor, CoreError, Ctx, Store};
+pub use find_again::find_again;
+pub(crate) use undo::undo_event;
+
+pub(crate) fn allowed(conn: &Connection, actor: Actor, team: i64) -> Result<bool, CoreError> {
+    match actor {
+        Actor::Crew(id) => may_work_in(conn, id, team),
+        _ => Ok(true),
+    }
+}
+
+fn missing() -> CoreError {
+    CoreError::NotFound("This canvas isn’t available. Check the canvas list.".into())
+}
+
+const PARENT: &str = " FROM canvases c LEFT JOIN issues i ON i.id=c.issue_id
+    LEFT JOIN projects p ON p.id=c.project_id
+    JOIN teams t ON t.id=coalesce(i.team_id,p.team_id)
+    WHERE c.trashed_at IS NULL AND i.trashed_at IS NULL AND p.trashed_at IS NULL
+    AND t.trashed_at IS NULL";
+
+pub(crate) struct Canvas {
+    pub row: CanvasRow,
+    pub team: i64,
+    pub issue: Option<i64>,
+    pub project: Option<i64>,
+}
+
+pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, CoreError> {
+    let sql = format!(
+        "SELECT c.title,c.change_no,t.id,c.issue_id,coalesce(c.project_id,i.project_id) {PARENT} AND c.id=?1"
+    );
+    let (title, change, team, issue, project): (String, i64, i64, Option<i64>, Option<i64>) = conn
+        .prepare_cached(&sql)?
+        .query_row([id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
+        .optional()?
+        .ok_or_else(missing)?;
+    if !allowed(conn, actor, team)? {
+        return Err(missing());
+    }
+    let of = match issue {
+        Some(issue) => CanvasOf::Issue(issue_name(conn, issue)?),
+        None => CanvasOf::Project(project.ok_or_else(missing)?),
+    };
+    Ok(Canvas {
+        row: CanvasRow {
+            id,
+            of,
+            title,
+            change,
+        },
+        team,
+        issue,
+        project,
+    })
+}
+
+impl Store {
+    pub fn add_canvas(&self, ctx: &Ctx, new: NewCanvas) -> Result<i64, CoreError> {
+        self.write(ctx, "canvas_new", &new, |tx| {
+            let title = clean_title(&new.title)?;
+            let (team, issue, project) = match &new.of {
+                CanvasOf::All => return Err(CoreError::Invalid("Choose an issue or project for this canvas.".into())),
+                CanvasOf::Issue(id) => {
+                    let i = find_issue(tx.conn, id)?;
+                    (i.team, Some(i.id), None)
+                }
+                CanvasOf::Project(id) => {
+                    let team = tx
+                        .conn
+                        .query_row(
+                            "SELECT p.team_id FROM projects p JOIN teams t ON t.id=p.team_id
+                        WHERE p.id=?1 AND p.trashed_at IS NULL AND t.trashed_at IS NULL",
+                            [id],
+                            |r| r.get(0),
+                        )
+                        .optional()?
+                        .ok_or_else(|| CoreError::NotFound("Choose an available project.".into()))?;
+                    (team, None, Some(*id))
+                }
+            };
+            if !allowed(tx.conn, ctx.actor, team)? {
+                return Err(missing());
+            }
+            tx.conn.execute(
+                "INSERT INTO canvases(project_id,issue_id,title,created_by,created_at) VALUES(?1,?2,?3,?4,?5)",
+                params![project, issue, title, ctx.actor.author()?, tx.now],
+            )?;
+            let id = tx.conn.last_insert_rowid();
+            tx.event("canvas.new", issue, Value::Null, json!({"canvas":id}))?;
+            Ok(id)
+        })
+    }
+
+    pub fn canvases(&self, actor: Actor, of: CanvasOf) -> Result<Vec<CanvasRow>, CoreError> {
+        self.read(|conn| {
+            let (issue, project) = match of {
+                CanvasOf::All => (None, None),
+                CanvasOf::Issue(id) => (Some(find_issue(conn, &id)?.id), None),
+                CanvasOf::Project(id) => (None, Some(id)),
+            };
+            let sql = format!(
+                "SELECT c.id,t.id {PARENT} AND (?1 IS NULL OR c.issue_id=?1)
+                AND (?2 IS NULL OR c.project_id=?2) ORDER BY c.id DESC"
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            let mut rows = stmt.query(params![issue, project])?;
+            let mut list = Vec::new();
+            while let Some(r) = rows.next()? {
+                if allowed(conn, actor, r.get(1)?)? {
+                    list.push(get(conn, actor, r.get(0)?)?.row)
+                }
+            }
+            Ok(list)
+        })
+    }
+
+    pub fn canvas(&self, actor: Actor, id: i64, at: Option<i64>) -> Result<CanvasView, CoreError> {
+        self.read(|conn| view(conn, get(conn, actor, id)?.row, at, None))
+    }
+
+    pub fn canvas_since(&self, id: i64, since: i64) -> Result<CanvasView, CoreError> {
+        self.read(|conn| view(conn, get(conn, Actor::Owner, id)?.row, None, Some(since)))
+    }
+
+    // The window's expansion is a disposable rendering cache. It never replaces the
+    // original, makes history, or follows a thing into its next revision.
+    pub fn finish_shapes(&self, id: i64, seen: i64, whole: Vec<Value>) -> Result<(), CoreError> {
+        self.without_history(|tx| {
+            let row = get(tx.conn, Actor::Owner, id)?.row;
+            if row.change != seen {
+                return Ok(());
+            }
+            for mut body in whole {
+                let key = draw::id_of(&body)?.to_owned();
+                let Some(old) = thing(tx.conn, id, &key)? else { continue };
+                if old.whole || old.gone || old.id != key || body["type"] != old.body["type"] {
+                    continue;
+                }
+                draw::validate(&body, true)?;
+                for field in ["version", "versionNonce", "name", "fileId"] {
+                    if let Some(value) = old.body.get(field) {
+                        body[field] = value.clone();
+                    }
+                }
+                tx.conn
+                    .execute("UPDATE canvas_things SET finished=?1 WHERE canvas_id=?2 AND id=?3 AND finished IS NULL", params![body.to_string(), id, key])?;
+            }
+            Ok(())
+        })
+    }
+}
+
+pub(crate) fn thing(
+    conn: &Connection,
+    id: i64,
+    key: &str,
+) -> Result<Option<CanvasThing>, CoreError> {
+    let n = key.strip_prefix('#').and_then(|s| s.parse::<u32>().ok());
+    let sql = "SELECT thing FROM canvas_things WHERE canvas_id=?1 AND
+        (id=?2 OR n=?3 OR name_key=?4) ORDER BY n=?3 DESC,id=?2 DESC LIMIT 1";
+    let value: Option<String> = conn
+        .prepare_cached(sql)?
+        .query_row(params![id, key, n, nonlinear_wire::name_key(key)], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    Ok(value.map(|v| serde_json::from_str(&v)).transpose()?)
+}
+
+pub(crate) fn view(
+    conn: &Connection,
+    mut canvas: CanvasRow,
+    at: Option<i64>,
+    since: Option<i64>,
+) -> Result<CanvasView, CoreError> {
+    let id = canvas.id;
+    let end = at.unwrap_or(canvas.change);
+    let start = since.unwrap_or(0);
+    if start < 0 || end < start || end > canvas.change {
+        return Err(CoreError::Invalid(format!(
+            "Choose a change from 0 to {}.",
+            canvas.change
+        )));
+    }
+    let mut things = undo::as_of(conn, &canvas, end, since)?;
+    for item in &mut things {
+        item.by = shown(conn, std::mem::take(&mut item.by))?;
+    }
+    let mut query = conn.prepare(
+        "SELECT c.n,c.event,e.at,e.actor,c.say,c.note_id,c.undoes,c.things
+        FROM canvas_changes c JOIN events e ON e.id=c.event WHERE c.canvas_id=?1 AND c.n>?2 AND c.n<=?3 ORDER BY c.n",
+    )?;
+    let mut rows = query.query(params![id, start, end])?;
+    let mut changes = Vec::new();
+    while let Some(r) = rows.next()? {
+        changes.push(CanvasChange {
+            n: r.get(0)?,
+            event: r.get(1)?,
+            at: r.get(2)?,
+            by: shown(conn, r.get(3)?)?,
+            say: r.get(4)?,
+            note: r.get(5)?,
+            undoes: r.get(6)?,
+            things: serde_json::from_str(&r.get::<_, String>(7)?)?,
+        });
+    }
+    canvas.change = end;
+    Ok(CanvasView {
+        canvas,
+        things,
+        changes,
+    })
+}

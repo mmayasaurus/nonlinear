@@ -71,6 +71,18 @@ fn rule(op: &Op) -> (&'static str, Needs) {
     use Needs::{Looks, Owner, Sets, Shift, Shows, Stores, Works};
     use nonlinear_wire::ChatOp;
     match op {
+        Op::Wait { .. } => ("wait", Looks),
+        Op::Canvas { .. } => ("canvas", Looks),
+        Op::CanvasList(_) => ("canvas list", Looks),
+        Op::CanvasNew(_) => ("canvas new", Works),
+        Op::CanvasDraw(_) => ("canvas draw", Works),
+        Op::CanvasUndo { .. } => ("canvas undo", Works),
+        Op::Notes(_) => ("notes", Looks),
+        Op::AddNote(_) => ("add note", Works),
+        Op::AnswerNote { .. } => ("answer note", Works),
+        Op::Owner(OwnerOp::SettleNote { .. }) => ("settle note", Owner),
+        Op::Window(WindowOp::CanvasSince { .. }) => ("canvas since", Shows),
+        Op::Window(WindowOp::FinishShapes { .. }) => ("finish shapes", Sets),
         Op::Whoami => ("whoami", Looks),
         Op::LeftOut { .. } => ("left_out", Looks),
         Op::RunsOn => ("runs on", Looks),
@@ -377,7 +389,15 @@ pub(crate) async fn answer(
     if app.is_practice()
         && matches!(
             &call.op,
-            Ok(Op::Run(_) | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. }))
+            Ok(Op::Window(WindowOp::FinishShapes { .. })
+                | Op::CanvasNew(_)
+                | Op::CanvasDraw(_)
+                | Op::CanvasUndo { .. }
+                | Op::AddNote(_)
+                | Op::AnswerNote { .. }
+                | Op::Owner(OwnerOp::SettleNote { .. })
+                | Op::Run(_)
+                | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. }))
         )
     {
         return Err(crate::practice::everyday_only());
@@ -430,6 +450,18 @@ pub(crate) async fn answer(
         }
         (_, _, call) => call,
     };
+    // A wait must hold neither a place in the store nor a turn for the agent.
+    if let Ok(Op::Wait {
+        after: Some(at),
+        hold_ms: Some(ms),
+        ..
+    }) = &call.op
+        && *ms > 0
+    {
+        let limit = Duration::from_millis(u64::from((*ms).min(10_000)));
+        // A timeout asks the same question once more, including any pending note.
+        let _ = timeout(limit, app.live.after(*at)).await;
+    }
     // Where it comes from is looked up while nobody waits for it.
     let visitor = visitor(app, caller, &call.place).await;
     if let Ok(Some(who)) = &visitor {
@@ -891,6 +923,39 @@ impl Asked<'_> {
     ) -> Result<Value, Refusal> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
+            Op::Wait { canvas, after, .. } => value(store.canvas_news(ctx.actor, canvas, after)),
+            Op::Canvas { id, at } => value(store.canvas(ctx.actor, id, at)),
+            Op::CanvasList(of) => value(store.canvases(ctx.actor, of)),
+            Op::CanvasNew(new) => value(store.add_canvas(ctx, new)),
+            Op::CanvasDraw(draw) => {
+                if self.caller != Caller::Window
+                    && draw
+                        .steps
+                        .iter()
+                        .any(|s| matches!(s, nonlinear_wire::CanvasStep::Whole(_)))
+                {
+                    return Err(only_the_window());
+                }
+                value(store.draw(ctx, draw))
+            }
+            Op::CanvasUndo {
+                canvas,
+                change,
+                anyway,
+            } => value(store.canvas_undo(ctx, canvas, change, anyway.as_deref())),
+            Op::Notes(of) => value(store.notes(ctx.actor, of)),
+            Op::AddNote(new) => {
+                if self.caller != Caller::Window && new.picture.is_some() {
+                    return Err(only_the_window());
+                }
+                value(store.add_note(ctx, new))
+            }
+            Op::AnswerNote {
+                note,
+                text,
+                did,
+                change_ref,
+            } => value(store.answer_note(ctx, note, &text, did, change_ref.as_deref())),
             Op::Whoami => value(store.whoami(ctx)),
             Op::LeftOut { name } => value(store.left_out_by_going_back(&name)),
             Op::Retired { name, crew } => value(store.retired_name(&name, crew)),
@@ -1133,6 +1198,7 @@ impl Asked<'_> {
             OwnerOp::AddTeamLike { prefix, name, like } => {
                 value(store.add_team_like(ctx, &prefix, &name, &like))
             }
+            OwnerOp::SettleNote { note, settled } => value(store.settle_note(ctx, note, settled)),
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),
             OwnerOp::NotRelated { from, to } => value(store.not_related(ctx, &from, &to)),
             OwnerOp::AddStatus { team, name, kind } => {

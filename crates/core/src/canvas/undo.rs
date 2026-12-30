@@ -1,0 +1,207 @@
+//! A move of a long stroke saves just its previous position. Walking back to an
+//! earlier change never needs a second copy of the points.
+use std::collections::BTreeMap;
+
+use nonlinear_wire::{CanvasRow, CanvasThing, Drawn};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use super::{draw::Save, get};
+use crate::{Actor, ChangedSince, CoreError, Ctx, Store, Tx, undo::mark_of, views::shown};
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Before {
+    n: u32,
+    change: i64,
+    by: String,
+    gone: bool,
+    whole: bool,
+    fields: Map<String, Value>,
+    absent: Vec<String>,
+}
+
+impl Before {
+    pub(super) fn of(old: Option<&CanvasThing>, new: &CanvasThing) -> Self {
+        let mut before = Self {
+            n: new.n,
+            change: 0,
+            by: String::new(),
+            gone: true,
+            whole: false,
+            fields: Map::new(),
+            absent: Vec::new(),
+        };
+        if let Some(old) = old {
+            before.change = old.change;
+            before.by = old.by.clone();
+            before.whole = old.whole;
+            before.gone = old.gone;
+            for (k, v) in old.body.as_object().into_iter().flatten() {
+                if new.body.get(k) != Some(v) {
+                    before.fields.insert(k.clone(), v.clone());
+                }
+            }
+            for k in new.body.as_object().into_iter().flat_map(|o| o.keys()) {
+                if old.body.get(k).is_none() {
+                    before.absent.push(k.clone());
+                }
+            }
+        }
+        before
+    }
+
+    fn restore(self, item: &mut CanvasThing) {
+        item.change = self.change;
+        item.by = self.by;
+        item.gone = self.gone;
+        item.whole = self.whole;
+        if let Some(body) = item.body.as_object_mut() {
+            for key in self.absent {
+                body.remove(&key);
+            }
+            body.extend(self.fields);
+        }
+        item.name = item.body["name"].as_str().unwrap_or_default().trim().into();
+    }
+}
+
+pub(super) fn as_of(
+    conn: &Connection,
+    row: &CanvasRow,
+    end: i64,
+    since: Option<i64>,
+) -> Result<Vec<CanvasThing>, CoreError> {
+    let mut things = BTreeMap::new();
+    let mut stmt = conn.prepare(
+        "SELECT thing,finished FROM canvas_things WHERE canvas_id=?1 AND change_no>?2
+        AND (gone=0 OR ?3 OR change_no>?4)",
+    )?;
+    let mut rows = stmt.query(params![row.id, since.unwrap_or(0), since.is_some(), end])?;
+    while let Some(r) = rows.next()? {
+        let mut item: CanvasThing = serde_json::from_str(&r.get::<_, String>(0)?)?;
+        if end == row.change
+            && let Some(finished) = r.get::<_, Option<String>>(1)?
+        {
+            item.body = serde_json::from_str(&finished)?;
+            item.whole = true;
+        }
+        things.insert(item.n, item);
+    }
+    rewind(conn, row.id, end, &mut things)?;
+    Ok(things
+        .into_values()
+        .filter(|i| since.is_some() || !i.gone)
+        .collect())
+}
+
+fn rewind(
+    conn: &Connection,
+    id: i64,
+    end: i64,
+    things: &mut BTreeMap<u32, CanvasThing>,
+) -> Result<(), CoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT touched FROM canvas_changes WHERE canvas_id=?1 AND n>?2 ORDER BY n DESC",
+    )?;
+    let mut rows = stmt.query(params![id, end])?;
+    while let Some(row) = rows.next()? {
+        let old: Vec<Before> = serde_json::from_str(&row.get::<_, String>(0)?)?;
+        for before in old {
+            if let Some(item) = things.get_mut(&before.n) {
+                before.restore(item)
+            }
+        }
+    }
+    Ok(())
+}
+
+impl Store {
+    pub fn canvas_undo(
+        &self,
+        ctx: &Ctx,
+        id: i64,
+        change: Option<i64>,
+        anyway: Option<&str>,
+    ) -> Result<Drawn, CoreError> {
+        self.write(ctx, "canvas_undo", &(id, change, anyway), |tx| {
+            get(tx.conn, ctx.actor, id)?;
+            let sql = "SELECT c.event,c.n FROM canvas_changes c JOIN events e ON e.id=c.event
+                WHERE c.canvas_id=?1 AND ((?2 AND ?3 IS NOT NULL AND c.n=?3) OR
+                ((NOT ?2 OR ?3 IS NULL) AND e.actor=?4 AND c.undoes IS NULL
+                AND NOT EXISTS(SELECT 1 FROM canvas_changes u WHERE u.canvas_id=c.canvas_id AND u.undoes=c.n)))
+                ORDER BY c.n DESC LIMIT 1";
+            let (event, n): (i64, i64) = tx
+                .conn
+                .query_row(sql, params![id, ctx.actor == Actor::Owner, change, ctx.actor.author()?], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()?
+                .ok_or_else(|| CoreError::Invalid("There’s no drawing change to undo.".into()))?;
+            if change.is_some_and(|wanted| wanted != n) {
+                return Err(CoreError::Forbidden("You can only undo your own latest drawing change.".into()));
+            }
+            let tx = Tx {
+                call: tx.call.map(|mut call| {
+                    call.undoes = Some(event);
+                    call
+                }),
+                ..*tx
+            };
+            undo_event(&tx, event, anyway)
+        })
+    }
+}
+
+pub(crate) fn undo_event(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Drawn, CoreError> {
+    let (id, n, numbers): (i64, i64, String) = tx
+        .conn
+        .query_row(
+            "SELECT canvas_id,n,things FROM canvas_changes WHERE event=?1",
+            [event],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?
+        .ok_or_else(super::missing)?;
+    let canvas = get(tx.conn, tx.ctx.actor, id)?;
+    let mut current = BTreeMap::new();
+    let mut query = tx.conn.prepare("SELECT thing FROM canvas_things WHERE canvas_id=?1 AND n IN (SELECT value FROM json_each(?2))")?;
+    let mut rows = query.query(params![id, numbers])?;
+    while let Some(r) = rows.next()? {
+        let item: CanvasThing = serde_json::from_str(&r.get::<_, String>(0)?)?;
+        current.insert(item.n, item);
+    }
+    let mut back = current.clone();
+    rewind(tx.conn, id, n - 1, &mut back)?;
+    let mut over = Vec::new();
+    for item in current.values().filter(|t| t.change != n) {
+        let old = &back[&item.n];
+        let at = tx
+            .conn
+            .query_row("SELECT e.at FROM canvas_changes c JOIN events e ON e.id=c.event WHERE c.canvas_id=?1 AND c.n=?2", params![id, item.change], |r| {
+                r.get(0)
+            })?;
+        over.push(ChangedSince {
+            what: format!("Shape #{} on canvas {id}", item.n),
+            field: None,
+            called: "drawing".into(),
+            now: (!item.gone).then(|| item.body.to_string()),
+            back: (!old.gone).then(|| old.body.to_string()),
+            by: Some(shown(tx.conn, item.by.clone())?),
+            at: Some(at),
+            also: None,
+        });
+    }
+    if !over.is_empty() {
+        let shown = mark_of(&over, Some(event), vec![canvas.row.change.to_string()]);
+        if tx.ctx.actor != Actor::Owner || anyway != Some(&shown) {
+            return Err(CoreError::ChangedSince {
+                changed: over,
+                shown,
+            });
+        }
+    }
+    let mut save = Save::new(tx, &canvas)?;
+    for (num, item) in back {
+        save.put(current.get(&num), item)?;
+    }
+    save.finish("", None, Some(n))
+}

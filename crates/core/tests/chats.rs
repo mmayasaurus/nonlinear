@@ -3068,11 +3068,13 @@ fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
     let events = [
         "attachment",
         "brain",
+        "canvas",
         "chat",
         "comment",
         "issue",
         "label",
         "link",
+        "note",
         "project",
         "team",
     ];
@@ -3083,8 +3085,8 @@ fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
     let plan = common::plan(
         &b,
         "SELECT kind, issue_id, before, actor FROM events
-         WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
-             'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'team.trash')
+         WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash', 'chat.trash', 'comment.trash',
+             'issue.trash', 'label.trash', 'link.trash', 'note.trash', 'project.trash', 'team.trash')
          ORDER BY id",
         None,
     );

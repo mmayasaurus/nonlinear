@@ -409,6 +409,8 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         }
         // A page can't be put in the trash yet. The piece that lets it gives it a kind here.
         "page" => return Ok(Absent),
+        "canvas" => TrashKind::Canvas,
+        "note" => TrashKind::Note,
         "comment" => TrashKind::Comment,
         "fact" => TrashKind::Fact,
         "label" => TrashKind::Label,

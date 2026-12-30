@@ -25,6 +25,15 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
     vec![
         WindowOp::Rows(Rows::These(vec![word.into()])),
         WindowOp::Basics,
+        WindowOp::CanvasSince {
+            canvas: 0,
+            since: 0,
+        },
+        WindowOp::FinishShapes {
+            canvas: 0,
+            seen: 0,
+            whole: vec![json!({"type":"text","id":"one","text":word})],
+        },
         WindowOp::AskLinearKey,
         WindowOp::LinearKey,
         WindowOp::ForgetLinearKey,

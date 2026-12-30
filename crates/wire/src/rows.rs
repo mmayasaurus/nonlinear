@@ -150,6 +150,8 @@ pub enum MadeNow {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum Part {
+    Canvases,
+    Notes,
     /// With their statuses.
     Teams,
     Projects,
@@ -178,7 +180,9 @@ pub enum Part {
 }
 
 impl Part {
-    pub const ALL: [Part; 15] = [
+    pub const ALL: [Part; 17] = [
+        Part::Canvases,
+        Part::Notes,
         Part::Teams,
         Part::Projects,
         Part::Labels,
