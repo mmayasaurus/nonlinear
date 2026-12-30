@@ -322,7 +322,6 @@ export class NewIssues {
         const draft = this.draft(id)
         // The same contents can go along under two names.
         if (!draft.files.some((one) => one.sha === sha && one.name === name)) this.change({ ...draft, files: [...draft.files, { sha, name }] })
-        return undefined
       }
       // Whoever wrote there threw it away since, or another window has filed it. With the file
       // alone it would be a draft that nobody wrote. What stood there goes in more than one step,
@@ -331,10 +330,12 @@ export class NewIssues {
         return this.#filedSoon(before.known, before.since).then((its) => {
           if (its !== undefined) throw new Error(`${its} was filed meanwhile. Attach it there.`)
           if (isNothing(this.#textsOf(id))) throw new Error('The draft that it was for isn’t there any more.')
-          return comes()
+          comes()
+          return undefined
         })
       }
-      return comes()
+      comes()
+      return undefined
     },
   })
 
