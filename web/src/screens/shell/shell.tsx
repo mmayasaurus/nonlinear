@@ -1,12 +1,15 @@
-import { flushSync } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NotSaved } from '../../not-saved.tsx'
 import { Button } from '../../parts/button.tsx'
 import { LinksProvider } from '../../parts/link.tsx'
+import { ScreenFrame } from '../../parts/screen-frame.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useIssue, useNotNow, usePref, useRow, useRows, useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
+import { Panel } from '../guide/panel.tsx'
+import { useGuide } from '../guide/use-guide.ts'
 import { useShortcuts, WRITING } from '../shortcuts/use-shortcuts.ts'
 import { NameChanged } from '../preferences/name-changed.tsx'
 import { useIsStarting } from '../welcome/how-far.ts'
@@ -155,6 +158,14 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // ---- Its name ----
 
   const titled = isOver ? here : shown
+  const guide = useGuide(titled)
+  const { isOpen, toggle } = guide
+  const panel = isOpen && (
+    <Panel guide={guide} at={titled.to === 'screen' ? titled.at : {}} canOpen={(path) => !!find(offered, path)} />
+  )
+  useLayoutEffect(() => {
+    if (isOpen) document.querySelector<HTMLElement>('.guide h2')?.focus()
+  }, [isOpen])
   const row = useRow(titled.to === 'screen' ? (titled.at.issue ?? '') : '')
   /** The ID of an issue that the server says there isn't. Only it knows. */
   const [gone, setGone] = useState<string>()
@@ -202,6 +213,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         if (cancelSetting.current === stop) cancelSetting.current = undefined
       }
     }
+    if (document.activeElement?.closest('.guide')) return
     if (address.came === 'back') return bringBack(frame, address.entry)
     // A new screen: the focus goes to where it begins, unless the screen took it itself.
     if (!frame.contains(document.activeElement)) frame.focus()
@@ -263,9 +275,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const newWindow = useCallback((to: string) => store.call({ window: { new_window: { address: to } } }), [store])
   useOwnKeys({ ...go, newWindow })
   useShortcuts(
-    () => keys.current?.where() ?? 'page',
+    () => document.activeElement?.closest('.guide') ? 'page' : keys.current?.where() ?? 'page',
     (does) => {
-      if (keys.current?.act(does) === true) return true
+      if (!document.activeElement?.closest('.guide') && keys.current?.act(does) === true) return true
       if (does === 'back' && isSettings && !isOver && !isAlone) {
         const active = document.activeElement
         if (active instanceof Element && main.current?.contains(active) === true && active.closest(WRITING) !== null) {
@@ -314,9 +326,12 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }, [])
   const isThere = useCallback((of: string) => built.some((line) => line.address === of), [built])
   const instead = address.came === 'instead'
-  const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, instead, takeKeys, isBuilt: isThere }), [below.entry, instead, takeKeys, isThere])
+  const around = useMemo<AroundAScreen>(() => ({
+    entry: below.entry, instead, takeKeys, isBuilt: isThere, guide: { isOpen, toggle },
+  }), [below.entry, instead, takeKeys, isThere, isOpen, toggle])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
   const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere }), [address.entry, instead, isThere])
+  const over = useMemo<AroundAScreen>(() => ({ ...aroundOver, guide: { isOpen, toggle, dialog: true } }), [aroundOver, isOpen, toggle])
   /** What had the focus is gone. Without this one would begin at the top of the window again. */
   const onTurned = () => {
     if (document.activeElement === document.body) main.current?.focus()
@@ -368,9 +383,11 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   onWidth={onWidth}
                 />
               ))}
-            <main
+            <ScreenFrame
               id="content"
-              ref={main}
+              frame={main}
+              path={shownPath}
+              panel={!isOver && panel}
               className={isAlone ? 'main main-alone' : 'main'}
               tabIndex={-1}
               aria-label={name}
@@ -387,12 +404,15 @@ function Window({ lines, copy: madeUp }: ShellProps) {
               <ChoicesBelow value={isOver ? under.choices : undefined}>
                 <Shown key={shownPath} leads={shown} path={shownPath} choices={below.choices} home={homeNamed} close={close} onGone={setGone} onTurned={onTurned} />
               </ChoicesBelow>
-            </main>
+            </ScreenFrame>
           </div>
         </div>
       </Around>
-      <Around value={aroundOver}>
+      <Around value={over}>
         {isOver && <Shown key={address.path} leads={here} path={address.path} choices={address.choices} home={homeNamed} close={close} onGone={setGone} isOver />}
+        {isOver && panel && createPortal(panel, document.body)}
+      </Around>
+      <Around value={aroundOver}>
         {always.map(({ name: piece, always: Piece }) => {
           const onClose = () => {
             setOpen((now) => (now === piece ? undefined : now))
