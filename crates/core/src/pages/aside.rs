@@ -4,7 +4,7 @@
 //! lies a stretch. Where something is wrong, the first one's stretch stays as it is, the second
 //! one's lies beside it as one place, and all the rest is joined.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::check::Wrong;
 use super::compare::{Compared, Part, Side, in_order, plain_ends};
@@ -163,15 +163,227 @@ impl<'s, 't> Stretches<'s, 't> {
         stretches
     }
 
+    /// The final check has no record of moves. Keep everything outside
+    /// the nearest posts that enclose the passages or disputed points on
+    /// all four pages. Inside, show the first version and ask about both.
+    pub fn ask_about(
+        &self,
+        now: &Side,
+        joined: &Joined,
+        words: &HashSet<String>,
+        doubled: Option<[std::ops::Range<usize>; 4]>,
+    ) -> Option<Joined> {
+        let pages = [self.side(BASE), self.side(FIRST), self.side(SECOND), now];
+        // A point with the same words under another heading needn't
+        // widen the question if all four pages agree on it there.
+        let mut copies = HashMap::new();
+        for (i, page) in pages.iter().enumerate() {
+            let mut title = None;
+            for part in &page.parts {
+                if matches!(part.kind, PieceKind::Heading(_)) {
+                    title = Some(part.words);
+                } else if matches!(part.kind, PieceKind::Item { .. })
+                    && words.contains(&super::places::words(part))
+                {
+                    copies.entry((title, part.words)).or_insert([0; 4])[i] += 1;
+                }
+            }
+        }
+        copies.retain(|_, n| n.iter().any(|&count| count != n[0]));
+        let titles: HashSet<_> = copies.keys().map(|(title, _)| title).collect();
+        let mut spans = pages.map(|page| {
+            let mut heading = None;
+            let mut title = None;
+            let mut span = page.parts.len()..0;
+            for (at, part) in page.parts.iter().enumerate() {
+                if matches!(part.kind, PieceKind::Heading(_)) {
+                    title = Some(part.words);
+                    heading = (titles.len() > 1).then_some(at);
+                } else if copies.contains_key(&(title, part.words)) {
+                    span.start = span.start.min(heading.unwrap_or(at));
+                    span.end = at + 1;
+                }
+            }
+            span
+        });
+        if let Some(doubled) = doubled {
+            for (span, passage) in spans.iter_mut().zip(doubled) {
+                span.start = span.start.min(passage.start);
+                span.end = span.end.max(passage.end);
+            }
+        }
+        let mut once = HashMap::new();
+        for (at, part) in now.parts.iter().enumerate() {
+            once.entry(plain_ends(part.words))
+                .and_modify(|one| *one = None)
+                .or_insert(Some(at));
+        }
+        let pairs: Vec<_> = self
+            .posts
+            .iter()
+            .enumerate()
+            .filter_map(|(i, post)| {
+                let name = plain_ends(pages[BASE].parts[post[BASE]].words);
+                Some((i, (*once.get(&name)?)?))
+            })
+            .collect();
+        let posts: Vec<_> = in_order(&pairs)
+            .iter()
+            .map(|&(i, at)| {
+                let [b, a, c] = self.posts[i];
+                [b, a, c, at]
+            })
+            .collect();
+        // A move can cross what looked like a safe cut. A word that
+        // occurs once on each side must stay on the same side of the
+        // cut, even in a paragraph whose other words have changed.
+        let mut locations = HashMap::new();
+        for (i, page) in pages.iter().enumerate() {
+            for (at, part) in page.parts.iter().enumerate() {
+                for word in words_of(part.words) {
+                    let line = &mut locations.entry(word).or_insert([None; 4])[i];
+                    *line = Some(if line.is_some() { usize::MAX } else { at });
+                }
+            }
+        }
+        let mut crossed = vec![0; posts.len() + 1];
+        for line in locations.values() {
+            let stops = line.iter().enumerate().filter_map(|(i, &at)| {
+                let at = at.filter(|&pos| pos != usize::MAX)?;
+                Some(posts.partition_point(|post| post[i] <= at))
+            });
+            if let Some(from) = stops.clone().min()
+                && let Some(to) = stops.max()
+            {
+                crossed[from] = crossed[from].max(to);
+            }
+        }
+        let mut start = [0; 4];
+        let mut end = pages.map(|page| page.parts.len());
+        let mut until = 0;
+        for (i, post) in posts.into_iter().enumerate() {
+            until = until.max(crossed[i]);
+            if i < until {
+                continue;
+            }
+            if post.iter().zip(&spans).all(|(&i, span)| i < span.start) {
+                start = post.map(|i| i + 1);
+            } else if post.iter().zip(&spans).all(|(&i, span)| i >= span.end) {
+                end = post;
+                break;
+            }
+        }
+        if start[3] > end[3] {
+            return None;
+        }
+        // A change just before the list can belong to the other writer.
+        // Leave it alone if the page already has that change.
+        if (0..4).all(|i| {
+            start[i] + 1 < end[i]
+                && start[i] < spans[i].start
+                && pages[i].parts[start[i]].kind == PieceKind::Text
+                && matches!(pages[i].parts[start[i] + 1].kind, PieceKind::Item { .. })
+        }) {
+            let [base, first, second, now] =
+                std::array::from_fn(|i| pages[i].parts[start[i]].words);
+            let moved = locations.values().any(|line| {
+                let mut before = line.iter().enumerate().filter_map(|(i, &at)| {
+                    at.filter(|&pos| pos != usize::MAX)
+                        .map(|pos| pos <= start[i])
+                });
+                before.next().is_some_and(|one| before.any(|b| b != one))
+            });
+            if !moved && (base == first && second == now || base == second && first == now) {
+                start = start.map(|at| at + 1);
+            }
+        }
+        let said = |i: usize| spoken(pages[i], &(start[i]..end[i]).collect::<Vec<_>>());
+        let (first, second) = (said(FIRST), said(SECOND));
+        if first.as_deref().map(plain_ends) == second.as_deref().map(plain_ends) {
+            return None;
+        }
+        let mut text = String::new();
+        for (page, range) in [
+            (now, 0..start[3]),
+            (pages[FIRST], start[FIRST]..end[FIRST]),
+            (now, end[3]..now.parts.len()),
+        ] {
+            for i in range {
+                text.push_str(page.gaps[i]);
+                text.push_str(page.parts[i].words);
+            }
+        }
+        text.push_str(now.gaps.last()?);
+        let old = numbers_of(&pieces(&joined.text));
+        let numbers = numbers_of(&pieces(&text));
+        let inserted = end[FIRST] - start[FIRST];
+        if numbers.len() != start[3] + inserted + old.len() - end[3] {
+            return None;
+        }
+        // Piece numbers include the gaps, which can have changed too.
+        let remap = |piece: u32| {
+            let i = old.binary_search(&piece).ok()?;
+            if i < start[3] {
+                Some(numbers[i])
+            } else if i >= end[3] {
+                Some(numbers[start[3] + inserted + (i - end[3])])
+            } else {
+                None
+            }
+        };
+        let mut places = Vec::new();
+        for place in &joined.places {
+            // A smaller question must lie entirely inside or entirely outside.
+            let mut inside = false;
+            let mut outside = false;
+            for (parts, i) in place.parts.iter().zip([FIRST, SECOND]) {
+                for at in parts {
+                    if (start[i]..end[i]).contains(at) {
+                        inside = true;
+                    } else {
+                        outside = true;
+                    }
+                }
+            }
+            if inside && outside {
+                return None;
+            }
+            if !inside {
+                let mut kept = place.clone();
+                if let Some(piece) = place.piece {
+                    kept.piece = Some(remap(piece)?);
+                }
+                places.push(kept);
+            }
+        }
+        places.push(Place {
+            parts: [FIRST, SECOND].map(|i| (start[i]..end[i]).collect()),
+            piece: first.as_ref().and_then(|_| numbers.get(start[3]).copied()),
+            was: said(BASE),
+            first,
+            second,
+        });
+        places.sort_by_key(|p| p.piece.unwrap_or(u32::MAX));
+        Some(Joined {
+            text,
+            places,
+            second: joined.second.iter().copied().filter_map(remap).collect(),
+        })
+    }
+
     /// The second text with these stretches as the base has them, and what isn't joined by that.
     pub fn set_aside(
         &self,
         stretches: BTreeSet<usize>,
         compared: [&Compared; 2],
-    ) -> (String, Vec<Aside>) {
+    ) -> Option<super::join::Without> {
+        if stretches.is_empty() {
+            return None;
+        }
         let stretches = self.with_moved(stretches, compared);
         let mut text = String::new();
         let mut all = Vec::new();
+        let mut written = Vec::new();
         for stretch in 0..=self.posts.len() {
             let is_aside = stretches.contains(&stretch);
             let from = if is_aside { BASE } else { SECOND };
@@ -179,10 +391,13 @@ impl<'s, 't> Stretches<'s, 't> {
             for at in self.range(from, stretch) {
                 text.push_str(side.gaps[at]);
                 text.push_str(side.parts[at].words);
+                written.push((from, &side.parts[at]));
             }
             if let Some(post) = self.posts.get(stretch) {
                 text.push_str(side.gaps[post[from]]);
-                text.push_str(self.sides.second.parts[post[SECOND]].words);
+                let part = &self.sides.second.parts[post[SECOND]];
+                text.push_str(part.words);
+                written.push((SECOND, part));
             } else {
                 text.push_str(side.gaps.last().copied().unwrap_or_default());
             }
@@ -203,6 +418,11 @@ impl<'s, 't> Stretches<'s, 't> {
                     is_in_first: first.is_some(),
                     place: Place {
                         piece: None,
+                        parts: [FIRST, SECOND].map(|i| {
+                            self.range(i, stretch)
+                                .map(|at| self.side(i).parts[at].original)
+                                .collect()
+                        }),
                         was: said(BASE),
                         first,
                         second,
@@ -210,7 +430,20 @@ impl<'s, 't> Stretches<'s, 't> {
                 });
             }
         }
-        (text, all)
+        // A different list number can pull the next paragraph into the point.
+        // Then the part numbers below it would name the wrong lines.
+        let again = Side::of(&text);
+        if again.parts.len() != written.len() {
+            return None;
+        }
+        let mut original = Vec::new();
+        for ((from, part), read) in written.into_iter().zip(&again.parts) {
+            if part.words != read.words || !super::compare::same_kind(part, read) {
+                return None;
+            }
+            original.push((from == SECOND).then_some(part.original));
+        }
+        Some((text, all, original))
     }
 }
 

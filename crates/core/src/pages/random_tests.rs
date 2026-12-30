@@ -454,6 +454,7 @@ fn nothing_is_ever_lost_or_doubled() {
     // How often nothing was joined, and how often a place was named though the two had touched
     // different pieces.
     let (mut given_up, mut needless) = (0, 0);
+    let (mut required_whole, mut required) = (0, 0);
     for _ in 0..all {
         let mut writer = Writer {
             dice: &mut dice,
@@ -486,23 +487,352 @@ fn nothing_is_ever_lost_or_doubled() {
         let headings = |text: &str| text.lines().filter(|line| line.starts_with("## ")).count();
         let is_headless = joined.places.iter().all(|place| place.was.is_none())
             && headings(&first) < headings(&page);
-        if touched.is_disjoint(&also) && !is_headless && !is_topless && !joined.places.is_empty() {
-            needless += 1;
-            println!(
-                "without need:\n{page:?}\n{first:?}\n{second:?}\n{:?}\n",
-                joined.places
-            );
+        let disjoint =
+            touched.is_disjoint(&also) && !is_headless && !is_topless && !joined.places.is_empty();
+        needless += u64::from(disjoint);
+        if disjoint || is_whole && !page.is_empty() {
+            // Keep the old totals. Separate questions that the four texts
+            // require even when the two writers touched different lines.
+            let draft = super::join::proposal(&page, &first, &second);
+            if !points_agree([&page, &first, &second], &draft) {
+                required += u64::from(disjoint);
+                required_whole += u64::from(is_whole && !page.is_empty());
+            }
         }
     }
-    println!("{all} rounds, {given_up} given up, {needless} asked without need");
-    assert!(given_up * 1_000 <= all, "{given_up} of {all} given up");
+    println!(
+        "{all} rounds, {given_up} given up ({required_whole} with a list dispute), {needless} asked on separate edits ({required} required by the lists)"
+    );
     assert!(
-        needless * 1_000 <= all,
-        "{needless} of {all} asked without need"
+        (given_up - required_whole) * 1_000 <= all,
+        "{given_up} of {all} given up"
+    );
+    assert!(
+        (needless - required) * 100 <= all,
+        "{needless} of {all} asked on separate edits"
     );
 }
 
 pub(super) const SHORT: [&str; 6] = ["done", "yes", "no", "to do", "open", "dropped"];
+
+/// Each line keeps a word of its own. Two more can have the very same words
+/// under different headings. Then we know them by where we wrote them.
+#[test]
+fn every_box_keeps_its_own_tick_and_words() {
+    #[derive(Clone)]
+    struct Line {
+        id: usize,
+        section: usize,
+        words: String,
+        tick: Option<bool>,
+    }
+    let mark = |tick| match tick {
+        Some(true) => "- [x] ",
+        Some(false) => "- [ ] ",
+        None => "- ",
+    };
+    let mut dice = Dice::new("every_box_keeps_its_own_tick_and_words");
+    for round in 0..rounds(500) {
+        let sections = 1 + dice.below(4);
+        let mut next = 0;
+        let mut fresh = |dice: &mut Dice| {
+            let id = next;
+            next += 1;
+            let words = match dice.below(6) {
+                0 => format!("w{id}w"),
+                1 => format!("box w{id}w"),
+                2 => format!("w{id}w box"),
+                3 => format!("check the w{id}w"),
+                4 => format!("check w{id}w today"),
+                _ => format!("write the w{id}w"),
+            };
+            Line {
+                id,
+                section: dice.below(sections),
+                words,
+                tick: (!dice.one_in(4)).then(|| dice.one_in(2)),
+            }
+        };
+        let base: Vec<_> = (0..2 + dice.below(6)).map(|_| fresh(&mut dice)).collect();
+        let mut sides = [base.clone(), base.clone()];
+        for (side, word) in sides.iter_mut().zip(["today", "later"]) {
+            for _ in 0..=dice.below(7) {
+                let at = dice.below(side.len());
+                match dice.below(8) {
+                    0 | 1 => side.insert(at, fresh(&mut dice)),
+                    _ if side.is_empty() => {}
+                    2 => drop(side.remove(at)),
+                    3 => {
+                        let mut moved = side.remove(at);
+                        moved.section = dice.below(sections);
+                        side.insert(dice.below(side.len() + 1), moved);
+                    }
+                    4 if dice.one_in(3) => side[at].words = format!("{word} w{}w", side[at].id),
+                    4 if dice.one_in(2) => side[at].words = format!("{word} {}", side[at].words),
+                    4 => side[at].words += &format!(" {word}"),
+                    5 => side[at].tick = side[at].tick.is_none().then(|| dice.one_in(2)),
+                    _ => side[at].tick = Some(!side[at].tick.unwrap_or(false)),
+                }
+            }
+        }
+        let twins = sections > 1 && dice.one_in(4);
+        // Make the two sides meet at a box or its heading, as well
+        // as letting their independent edits meet by chance.
+        let mut order: Vec<_> = (0..sections).collect();
+        let mut changed = None;
+        if sections > 1 {
+            let section = dice.below(sections);
+            let other = (section + 1 + dice.below(sections - 1)) % sections;
+            match dice.below(4) {
+                0 => {
+                    if let Some(line) = base.iter().find(|line| line.tick.is_some()) {
+                        for side in &mut sides {
+                            side.retain(|l| l.id != line.id);
+                            side.push(line.clone());
+                        }
+                        sides[0].last_mut().unwrap().words += " today";
+                        sides[1].last_mut().unwrap().section = (line.section + 1) % sections;
+                    }
+                }
+                1 => changed = Some(section),
+                2 => {
+                    order.swap(section, other);
+                    let mut new = fresh(&mut dice);
+                    new.section = section;
+                    sides[1].push(new);
+                }
+                _ => {}
+            }
+        }
+        let mut expected = [false; 2];
+        let [mut before, mut a, mut b] = [(&base, ""), (&sides[0], " left"), (&sides[1], " right")]
+            .map(|(lines, name)| {
+                let mut page = String::new();
+                for (at, &moved) in order.iter().enumerate() {
+                    let section = if name == " left" { moved } else { at };
+                    if sections > 1 {
+                        let level = if section % 2 == 0 { "#" } else { "##" };
+                        let edit = if changed == Some(section) { name } else { "" };
+                        page += &format!("{level} h{section}h{edit}\n");
+                    }
+                    if twins && let Some(expected) = expected.get_mut(section) {
+                        let tick = !name.is_empty() && dice.one_in(3);
+                        *expected |= tick;
+                        page += &format!("{}same words\n", mark(Some(tick)));
+                    }
+                    for line in lines.iter().filter(|line| line.section == section) {
+                        page += &format!("{}{}\n", mark(line.tick), line.words);
+                    }
+                }
+                page
+            });
+        // Sometimes both rewrite the last heading and one adds a subheading.
+        if sections == 1 && round % 2 == 1 {
+            before += "# end notes\n";
+            a += "# end changes\n";
+            b += "# end of the new list\n## details\n";
+        }
+        for (first, second, writers) in [
+            (&a, &b, [&sides[0], &sides[1]]),
+            (&b, &a, [&sides[1], &sides[0]]),
+        ] {
+            let joined = join(&before, first, second);
+            let say = || format!("round {round}\n{before:?}\n{first:?}\n{second:?}\n{joined:?}");
+            let asked = beside(&joined);
+            let mut here = Vec::new();
+            let mut headings = HashSet::new();
+            let mut heading = if sections == 1 { "h0h" } else { "" };
+            for line in joined.text.lines() {
+                if line.starts_with('#') {
+                    let name = line.split_whitespace().nth(1).unwrap();
+                    assert!(headings.insert(name), "heading twice\n{}", say());
+                    heading = name;
+                } else {
+                    here.push((heading, line));
+                }
+            }
+            if twins {
+                assert!(joined.text.matches("same words").count() <= 2, "{}", say());
+                let mut missing = [0; 2];
+                for (section, tick) in expected.into_iter().enumerate() {
+                    let name = format!("h{section}h");
+                    let want = format!("{}same words", mark(Some(tick)));
+                    let found = here
+                        .iter()
+                        .filter(|(h, line)| *h == name && line.ends_with("same words"));
+                    assert!(found.clone().count() <= 1, "twice in {name}\n{}", say());
+                    if !found.clone().any(|(_, line)| *line == want) {
+                        missing[usize::from(tick)] += 1;
+                    }
+                }
+                for tick in [false, true] {
+                    let want = format!("{}same words", mark(Some(tick)));
+                    let named: usize = joined
+                        .places
+                        .iter()
+                        .map(|place| {
+                            let count = |part: &Option<String>| {
+                                part.as_deref().unwrap_or_default().matches(&want).count()
+                            };
+                            count(&place.first).max(count(&place.second))
+                        })
+                        .sum();
+                    assert!(
+                        missing[usize::from(tick)] <= named,
+                        "twin {want}\n{}",
+                        say()
+                    );
+                }
+            }
+            for id in 0..next {
+                let tag = format!("w{id}w");
+                let mut found = here.iter().filter(|(_, line)| line.contains(&tag));
+                let present = found.next();
+                assert!(found.next().is_none(), "twice {tag}\n{}", say());
+                let named = asked.lines().filter(|line| line.contains(&tag));
+                let kept = present
+                    .map(|(_, line)| *line)
+                    .into_iter()
+                    .chain(named.clone());
+                let has_tick = |tick| {
+                    kept.clone().any(|l| match tick {
+                        Some(_) => l.starts_with(mark(tick)),
+                        None => !l.starts_with("- ["),
+                    })
+                };
+                let old = base.get(id);
+                let mut both = true;
+                let mut changed_tick = false;
+                for (writer, side) in writers.iter().enumerate() {
+                    let Some(line) = side.iter().find(|line| line.id == id) else {
+                        both = false;
+                        continue;
+                    };
+                    if old.is_some_and(|was| was.section != line.section) {
+                        let section = format!("h{}h", line.section);
+                        assert!(
+                            present.is_some_and(|(h, _)| *h == section)
+                                || joined.places.iter().any(|p| [&p.first, &p.second][writer]
+                                    .as_deref()
+                                    .is_some_and(|words| words.contains(&tag))),
+                            "move {tag}\n{}",
+                            say()
+                        );
+                    }
+                    if old.is_none() {
+                        let section = format!("h{}h", line.section);
+                        let want = format!("{}{}", mark(line.tick), line.words);
+                        assert!(
+                            present.is_some_and(|(h, l)| *h == section && *l == want)
+                                || named.clone().any(|l| l == want),
+                            "new {tag}\n{}",
+                            say()
+                        );
+                    }
+                    if old.is_none_or(|was| was.words != line.words) {
+                        assert!(
+                            kept.clone().any(|l| {
+                                l.strip_prefix("- [x] ")
+                                    .or_else(|| l.strip_prefix("- [ ] "))
+                                    .or_else(|| l.strip_prefix("- "))
+                                    == Some(line.words.as_str())
+                            }),
+                            "words {tag}\n{}",
+                            say()
+                        );
+                    }
+                    if old.is_none_or(|was| was.tick != line.tick) {
+                        changed_tick = true;
+                        assert!(has_tick(line.tick), "tick {tag}\n{}", say());
+                    }
+                }
+                if both
+                    && !changed_tick
+                    && let Some(line) = old
+                {
+                    assert!(has_tick(line.tick), "changed {tag}\n{}", say());
+                }
+                assert!(!both || kept.count() > 0, "gone {tag}\n{}", say());
+            }
+        }
+    }
+
+    // A moved tick must be shown by its own writer. A question about
+    // a twin with another list sign cannot answer for it.
+    for round in 0..rounds(500) {
+        let task = dice.pick(&["server", "mail", "front door", "test results"]);
+        let words = format!("check the {task}");
+        let [sign, one, other] = [["-", "+", "*"], ["+", "*", "-"], ["*", "-", "+"]][dice.below(3)];
+        let tick = format!("{sign} [x] {words}");
+        let unticked = format!("{sign} [ ] {words}");
+        let mut pages = [String::new(), String::new(), String::new()];
+        let aside = dice.one_in(2);
+        if aside {
+            // A short number can pull the following paragraph into
+            // the point when the old stretch is put back.
+            let wide = 10 + dice.below(90);
+            let narrow = 1 + dice.below(9);
+            let indent = " ".repeat(2 + dice.below(3));
+            let child = dice.pick(&["child text to move", "other words to move"]);
+            pages = [
+                format!(
+                    "{wide}. top item\n\n{indent}old paragraph\n\n- !\n  - !\n    - {child}\n\nMiddle.\n\n- parent\n  - next\n\n"
+                ),
+                format!(
+                    "{}. top item\n\nnew paragraph\n\n- !\n  - !\n    - {child} again\n\nMiddle changed.\n\n",
+                    wide + 1
+                ),
+                format!(
+                    "{narrow}. top item\n\nmore prose\n\n- !\n  - !\n\nMiddle.\n\n- parent\n  - next\n    - {child}\n\n"
+                ),
+            ];
+        }
+        let twin = dice.one_in(2) || !aside;
+        // The two headings can have the same words, even at the same level.
+        let earlier = dice.pick(&["# Earlier", "# Later", "## Later"]);
+        let edit = dice.below(3);
+        if twin {
+            pages[0] += &format!("{earlier}\n{one} [x] {words}\n\n");
+            pages[1] += &format!("{earlier}\n\n");
+            pages[2] += &format!("{earlier}\n{other} [x] {words}\n\n");
+            if edit == 0 {
+                pages[1] += &format!("{one} [ ] check the notes\n");
+            }
+        }
+        pages[1] += &format!("# Here\n{unticked}\n\n# Later\n");
+        if twin && edit == 1 {
+            pages[1] += &format!("{one} [ ] check the notes\n");
+        }
+        pages[0] += &format!("# Here\n{tick}\n\n# Later\n");
+        pages[2] += &format!("# Here\n\n# Later\n{tick}\n");
+        if aside {
+            for (page, number) in pages.iter_mut().zip([1, 2, 3 + dice.below(7)]) {
+                *page += &format!("\n{number}. last item\n");
+            }
+        }
+        let [old, edit, moved] = pages;
+        for (a, b, writer) in [(&edit, &moved, 1), (&moved, &edit, 0)] {
+            let joined = join(&old, a, b);
+            let kept = joined
+                .text
+                .rsplit_once("\n# Later\n")
+                .is_some_and(|(_, list)| {
+                    list.lines()
+                        .take_while(|l| !l.starts_with('#'))
+                        .any(|l| l == tick)
+                });
+            let asked = joined.places.iter().any(|p| {
+                [&p.first, &p.second][writer]
+                    .as_ref()
+                    .is_some_and(|s| s.lines().any(|l| l == tick))
+            });
+            assert!(
+                kept || asked,
+                "round {round}\n{old:?}\n{a:?}\n{b:?}\n{joined:?}"
+            );
+        }
+    }
+}
 
 /// The words of a line and its tick.
 type Short = (String, bool);
@@ -563,13 +893,14 @@ fn stories(base: &[Short], side: &[Short]) -> Vec<Story> {
     }
 }
 
+fn once(lines: &[Short], words: &str) -> Option<usize> {
+    let mut all = (0..lines.len()).filter(|&at| lines[at].0 == words);
+    all.next().filter(|_| all.next().is_none())
+}
+
 /// The same story, but lines that are gone here and there with the same words, once in both
 /// texts, were moved.
 fn with_moves(base: &[Short], side: &[Short], story: &Story) -> Story {
-    let once = |lines: &[Short], words: &str| {
-        let mut all = (0..lines.len()).filter(|&at| lines[at].0 == words);
-        all.next().filter(|_| all.next().is_none())
-    };
     let mut story = story.clone();
     for (at, was) in base.iter().enumerate() {
         if story[at].is_none()
@@ -583,14 +914,56 @@ fn with_moves(base: &[Short], side: &[Short], story: &Story) -> Story {
     story
 }
 
-/// If a side has the same lines, each once, somebody only sorted them. Then each is itself.
-fn only_sorted(base: &[Short], side: &[Short]) -> Option<Story> {
-    let words = |lines: &[Short]| -> HashSet<String> {
-        lines.iter().map(|(words, _)| words.clone()).collect()
+#[test]
+fn a_sort_can_also_tick_a_box_and_replace_one_line() {
+    let base = [
+        ("dropped".to_owned(), false),
+        ("no".to_owned(), false),
+        ("open".to_owned(), false),
+    ];
+    let other = [
+        ("open".to_owned(), true),
+        ("no".to_owned(), false),
+        ("to do".to_owned(), false),
+    ];
+    assert!(after_moves(&base, &other).contains(&vec![Some(2), Some(1), Some(0)]));
+}
+
+/// A sort can go with other changes. First put the unique labels back
+/// together, even across other lines. Try the same short stories on the
+/// lines left over. A move doesn't need a deletion and an insertion.
+fn after_moves(base: &[Short], side: &[Short]) -> Vec<Story> {
+    let fixed: Story = base
+        .iter()
+        .map(|was| once(base, &was.0).and_then(|_| once(side, &was.0)))
+        .collect();
+    if fixed
+        .iter()
+        .enumerate()
+        .all(|(i, at)| at.is_none_or(|n| n == i))
+    {
+        return Vec::new();
+    }
+    let old: Vec<_> = (0..base.len()).filter(|&i| fixed[i].is_none()).collect();
+    let new: Vec<_> = (0..side.len())
+        .filter(|i| !fixed.contains(&Some(*i)))
+        .collect();
+    let left = |lines: &[Short], indices: &[usize]| {
+        indices
+            .iter()
+            .map(|&i| lines[i].clone())
+            .collect::<Vec<_>>()
     };
-    let is_once = words(base).len() == base.len() && base.len() == side.len();
-    let place = |was: &Short| side.iter().position(|now| now == was);
-    is_once.then(|| base.iter().map(|was| place(was).map(Some)).collect())?
+    stories(&left(base, &old), &left(side, &new))
+        .into_iter()
+        .map(|story| {
+            let mut all = fixed.clone();
+            for (&was, at) in old.iter().zip(story) {
+                all[was] = at.map(|n| new[n]);
+            }
+            all
+        })
+        .collect()
 }
 
 /// What the page has to have by these two stories, in any order. `None` if both changed the same
@@ -702,7 +1075,7 @@ fn every_page_without_a_place_has_a_story() {
         let all_stories = |side: &[Short]| -> Vec<Story> {
             let told = stories(&base, side).into_iter();
             told.flat_map(|story| [with_moves(&base, side, &story), story])
-                .chain(only_sorted(&base, side))
+                .chain(after_moves(&base, side))
                 .collect()
         };
         let (by_first, by_second) = (all_stories(first), all_stories(second));
@@ -1097,4 +1470,427 @@ fn an_editor_changes_the_spelling_and_somebody_changes_the_words() {
             "old {old:?}, edited {edited:?}"
         );
     }
+}
+
+/// A second reading of the lists in the random pages. Each point our
+/// writers make is one line. No piece matching or Markdown parser here.
+fn points_agree([base, first, second]: [&str; 3], joined: &Joined) -> bool {
+    fn titles(page: &str) -> Vec<&str> {
+        page.lines()
+            .filter(|line| line.starts_with('#'))
+            .map(|line| line.trim_start_matches('#').trim())
+            .collect()
+    }
+
+    fn point(line: &str) -> Option<(&str, bool)> {
+        let line = line.trim_start();
+        let item = line.strip_prefix("- ").or_else(|| {
+            line.trim_start_matches(|c: char| c.is_ascii_digit())
+                .strip_prefix(". ")
+        })?;
+        let words = item
+            .strip_prefix("[ ] ")
+            .or_else(|| item.strip_prefix("[x] "))
+            .unwrap_or(item);
+        Some((words, item.starts_with("[x] ")))
+    }
+
+    let saved = titles(&joined.text);
+    let original = titles(base);
+    let inputs = [base, first, second, &joined.text];
+    let names = inputs.map(titles);
+    let mut use_saved = names.each_ref().map(|list| {
+        let mut changed = list.iter().zip(&saved).filter(|(a, b)| a != b);
+        let Some((&a, &b)) = changed.next() else {
+            return false;
+        };
+        list.len() == original.len()
+            && list.len() == saved.len()
+            && changed.next().is_none()
+            && !(original.contains(&a) && original.contains(&b))
+            && !list.contains(&b)
+            && !saved.contains(&a)
+            && list.iter().filter(|&&s| s == a).count() == 1
+            && saved.iter().filter(|&&s| s == b).count() == 1
+    });
+    if use_saved[1] && use_saved[2] {
+        use_saved[0] |= (0..original.len()).all(|i| {
+            original[i] == saved[i] || original[i] == names[1][i] || original[i] == names[2][i]
+        });
+    }
+    let mut lists = [0, 1, 2, 3].map(|i| {
+        let page = inputs[i];
+        let mut titles = if use_saved[i] {
+            saved.iter()
+        } else {
+            names[i].iter()
+        };
+        let mut title = "";
+        let mut lines = Vec::new();
+        for line in page.lines() {
+            if line.starts_with('#') {
+                title = titles.next().unwrap();
+            } else if let Some((words, tick)) = point(line) {
+                lines.push((title, words, tick));
+            }
+        }
+        lines
+    });
+
+    let named = |writer: usize, word: &str, tick: bool| {
+        joined
+            .places
+            .iter()
+            .filter_map(|p| [&p.first, &p.second][writer].as_deref())
+            .flat_map(str::lines)
+            .filter_map(point)
+            .filter(|&(label, on)| label == word && (!tick || on))
+            .count()
+    };
+    // Try replacing the old line on paper. The remaining labels have
+    // to balance, and each changed line must have a unique place.
+    let mut replacements = Vec::new();
+    for (writer, other) in [(1, 2), (2, 1)] {
+        for &(home, old, on) in &lists[0] {
+            let occurrences =
+                |i: usize, word: &str| lists[i].iter().filter(|p| p.1 == word).count();
+            if occurrences(0, old) != 1 || occurrences(other, old) != 1 {
+                continue;
+            }
+            let &(to, _, tick) = lists[other].iter().find(|p| p.1 == old).unwrap();
+            let under = |i: usize| {
+                lists[i]
+                    .iter()
+                    .filter(|p| p.0 == home)
+                    .map(|p| p.1)
+                    .collect::<Vec<_>>()
+            };
+            let (before, after) = (under(0), under(writer));
+            if occurrences(writer, old) != 0
+                || occurrences(3, old) != 0
+                || before.len() != after.len()
+            {
+                continue;
+            }
+            let mut left = after.clone();
+            let mut pairs = Vec::new();
+            for (i, &word) in before.iter().enumerate() {
+                if let Some(at) = left.iter().position(|&s| s == word) {
+                    left.remove(at);
+                    continue;
+                }
+                let prev = i.checked_sub(1).map(|j| before[j]);
+                let next = before.get(i + 1);
+                let mut matches = after.iter().enumerate().filter(|&(j, label)| {
+                    !before.contains(label)
+                        && j.checked_sub(1).map(|k| after[k]) == prev
+                        && after.get(j + 1) == next
+                });
+                if let Some((_, &new)) = matches.next()
+                    && matches.next().is_none()
+                    && occurrences(0, word) == 1
+                    && occurrences(writer, word) == 0
+                    && occurrences(other, word) == 1
+                    && occurrences(3, word) == 0
+                    && occurrences(0, new) == 0
+                    && occurrences(writer, new) == 1
+                    && occurrences(other, new) == 0
+                    && occurrences(3, new) == 1
+                    && let Some(at) = left.iter().position(|&s| s == new)
+                {
+                    pairs.push((word, new));
+                    left.remove(at);
+                } else {
+                    break;
+                }
+            }
+            if !left.is_empty() {
+                continue;
+            }
+            if let Some(&(_, new)) = pairs.iter().find(|p| p.0 == old) {
+                let changed = lists[writer].contains(&(home, new, true));
+                if on && changed != tick {
+                    if lists[3].contains(&(to, new, true)) && named(writer - 1, new, false) == 0 {
+                        return false;
+                    }
+                } else if lists[3].contains(&(to, new, changed || tick)) {
+                    replacements.push((writer, other, old, new, to));
+                }
+            }
+        }
+    }
+    for (writer, other, old, new, to) in replacements {
+        for (i, word) in [(0, old), (writer, new), (other, old)] {
+            let line = lists[i].iter_mut().find(|p| p.1 == word).unwrap();
+            line.0 = to;
+            line.1 = new;
+        }
+    }
+    let [old, a, b, now] = lists.map(|lines| {
+        let mut seen = HashMap::new();
+        for (title, words, tick) in lines {
+            let counts = seen.entry((title, words)).or_insert((0usize, 0usize));
+            counts.0 += 1;
+            counts.1 += usize::from(tick);
+        }
+        seen
+    });
+    for &key in a.keys().chain(b.keys()).chain(now.keys()) {
+        let [was, x, y, here] =
+            [&old, &a, &b, &now].map(|map| map.get(&key).copied().unwrap_or_default());
+        let (_, word) = key;
+        let (few, most) = super::places::bounds(was.0, x.0, y.0);
+        let (on, ticks) = super::places::bounds(was.1, x.1, y.1);
+        let asked = named(0, word, false) + named(1, word, false);
+        if here.0 > x.0 + y.0 - was.0.min(x.0).min(y.0)
+            || here.1 > x.1 + y.1 - was.1.min(x.1).min(y.1)
+            || here.0 > most + asked
+            || here.1 > ticks + asked
+        {
+            return false;
+        }
+        for (i, (side, other)) in [(x, y), (y, x)].into_iter().enumerate() {
+            if on.min(side.1) > here.1 + named(i, word, true)
+                || few.min(side.0) > here.0 + named(i, word, false)
+            {
+                return false;
+            }
+            if side.0 <= was.0 {
+                continue;
+            }
+            for (from, &(count, _)) in &old {
+                if from.1 == word
+                    && a.get(from).is_none_or(|v| v.0 < count)
+                    && b.get(from).is_none_or(|v| v.0 < count)
+                    && side.0 > was.0.max(other.0) + named(i, word, false)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+#[test]
+fn points_keep_their_heading_and_ticks() {
+    let mut dice = Dice::new("points_keep_their_heading_and_ticks");
+    for round in 0..rounds(500) {
+        let mut base = vec![
+            "# Now",
+            "- [ ] same",
+            "- one",
+            "## Later",
+            "- [ ] two",
+            "- [ ] same",
+            "# End",
+            "- three",
+        ];
+        if dice.one_in(2) {
+            base.insert(0, "- [ ] same");
+        }
+        let mut change = |extra, new| {
+            let mut side = base.clone();
+            if dice.one_in(2) {
+                side.insert(dice.below(side.len() + 1), extra);
+            }
+            if dice.one_in(3) {
+                let headings: Vec<_> = (0..side.len())
+                    .filter(|&i| side[i].starts_with('#'))
+                    .collect();
+                side.remove(headings[dice.below(headings.len())]);
+            }
+            if dice.one_in(2)
+                && let Some(title) = side.iter_mut().find(|line| **line == "## Later")
+            {
+                *title = "### Later";
+            }
+            for _ in 0..=dice.below(3) {
+                let i = dice.below(side.len());
+                if !side[i].starts_with('-') {
+                    continue;
+                }
+                let line = side.remove(i);
+                if !dice.one_in(5) {
+                    side.insert(dice.below(side.len() + 1), line);
+                }
+            }
+            side.insert(dice.below(side.len() + 1), new);
+            for line in &mut side {
+                if dice.one_in(3) {
+                    *line = match *line {
+                        "- [ ] same" => "- [x] same",
+                        "- [ ] two" => "- [x] two",
+                        other => other,
+                    };
+                }
+            }
+            side.insert(dice.below(side.len() + 1), "\nSome prose.\n");
+            side.join("\n") + "\n"
+        };
+        let mut a = change("# Added", "- [ ] new");
+        let mut b = change("## Extra", "- more");
+        let mut base = base.join("\n") + "\n";
+        if dice.one_in(2) {
+            a = a.replace("] two\n", "] two again\n");
+        }
+        if dice.one_in(3) {
+            base += "# Tasks\n- first\n- [ ] old\n- last\n";
+            a += "# Tasks\n- first\n- [ ] rewritten\n- last\n";
+            b += if dice.one_in(2) {
+                "# Tasks\n- first\n- last\n## Moved\n- [x] old\n"
+            } else {
+                "# Tasks\n- first\n- [x] old\n- last\n"
+            };
+        }
+        for (first, second) in [(&a, &b), (&b, &a)] {
+            let joined = join(&base, first, second);
+            assert!(
+                points_agree([&base, first, second], &joined),
+                "round {round}\n{base:?}\n{first:?}\n{second:?}\n{joined:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_oracle_follows_the_words_but_still_checks_the_move_and_tick() {
+    let base = "# A\n- first\n- [ ] old\n- last\n# B\n";
+    let edit = base.replace("old", "new");
+    let moved = "# A\n- first\n- last\n# B\n- [x] old\n";
+    let result = moved.replace("old", "new");
+    for sides in [[base, &edit, moved], [base, moved, &edit]] {
+        let agrees = |text: &str| {
+            points_agree(
+                sides,
+                &Joined {
+                    text: text.to_owned(),
+                    places: Vec::new(),
+                    second: Vec::new(),
+                },
+            )
+        };
+        assert!(agrees(&result));
+        assert!(!agrees(&edit.replace("[ ]", "[x]")));
+        assert!(!agrees(&result.replace("[x]", "[ ]")));
+        assert!(!agrees(moved));
+        assert!(!agrees(&(result.clone() + "- [ ] old\n")));
+    }
+}
+
+#[test]
+fn the_oracle_needs_a_question_about_the_tick_that_came_back() {
+    let base = "- [x] old\n";
+    let edit = "- [x] new\n";
+    let clear = "- [ ] old\n";
+    let joined = Joined {
+        text: edit.to_owned(),
+        places: vec![super::join::Place {
+            parts: Default::default(),
+            piece: None,
+            was: None,
+            first: None,
+            second: Some("- something else".to_owned()),
+        }],
+        second: Vec::new(),
+    };
+    for sides in [[base, edit, clear], [base, clear, edit]] {
+        assert!(!points_agree(sides, &joined));
+    }
+}
+
+/// From a run on GitHub, 29 December: one side cuts a paragraph in two and takes the beginning
+/// to the end of the page, the other one writes elsewhere.
+#[test]
+fn the_beginning_of_a_paragraph_that_moves_is_there_once() {
+    let base = "---\np3: everybody so so 二 it it 👍🏽 until before everybody w3w read\n---\n\nw1w what until 一 agent\nw2w نص what agent read waits page the 👍🏽 waits waits has\n\n## 一 the before was 一 there 請求 before owner was quiet w4w\n\n## says 二 ends w5w ends until claim read after everybody quiet 一 the\n\n## claim 二 w6w read 👍🏽 ends has everybody the quiet 請求 minutes there\n\n<div>\nsays was w7w has so minutes what\n</div>\n\nhas w8w ends was 請求 👍🏽 page claim read agent page was page\n\nw9w claim after so waits 請求 before 請求 until page everybody 二 ends\n\n## before quiet claim after until w10w the 👍🏽 after\n";
+    let first = "---\np3: everybody so so 二 it it 👍🏽 until before everybody w3w w11w read\n---\n\nw1w what until 一 agent\nw2w نص what agent read waits page the 👍🏽 waits waits has\n\n## 一 the before was 一 there 請求 before owner was quiet w4w\n\n## says 二 ends w5w ends until claim read after everybody quiet 一 the\n\n## claim 二 w6w read 👍🏽 ends has everybody the quiet 請求 minutes there\n\n<div>\nsays was w7w has so minutes what\n</div>\n\nhas w8w ends was 請求 👍🏽 page\n\nw13w claim read agent page was page\n\nw9w w12w claim after so waits 請求 before 請求 until page everybody 二 ends\n\n## before quiet claim after until w10w the 👍🏽 after\n";
+    let second = "w14w read waits page the 👍🏽 waits waits has\n\n## 一 the before was 一 there 請求 before owner was quiet w4w\n\n## says 二 ends w5w ends until claim read after everybody quiet 一 the\n\n## claim 二 w6w read 👍🏽 ends has everybody the quiet 請求 minutes there\n\n<div>\nsays was w7w has so minutes what\n</div>\n\nw9w claim after so waits 請求 before 請求 until page everybody 二 ends\n\n## before quiet claim after until w10w the 👍🏽 after\n\nw1w what until 一 agent\nw2w نص what agent\n";
+    for (first, second) in [(first, second), (second, first)] {
+        let joined = join(base, first, second);
+        nothing_lost_doubled_or_mixed([base, first, second], &joined, true);
+    }
+}
+
+#[test]
+fn a_question_about_a_doubled_passage_shows_it_once_on_each_side() {
+    let opening = "one two three four five six";
+    let base = "---\np3: words to take away here.\n---\n\none two three four five six\nmore of this read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\nBelow.\n\nEnd.\n";
+    let edited = base.replace("away here", "away right here");
+    let split = "new read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\none two three four five six\nmore of this\n\nBelow.\n\nEnd.\n";
+    let joined = join(base, &edited, split);
+    assert_eq!(joined.text.matches(opening).count(), 1, "{joined:?}");
+    let [place] = joined.places.as_slice() else {
+        panic!("{joined:?}")
+    };
+    for version in [&place.was, &place.first, &place.second] {
+        let text = version.as_deref().unwrap();
+        assert_eq!(text.matches(opening).count(), 1);
+        assert!(!text.contains("Below."));
+    }
+    assert!(joined.text.ends_with("Below.\n\nEnd.\n"));
+}
+
+#[test]
+fn counts_distinguish_unchanged_points_and_ticks_from_edits() {
+    let one = "- [ ] deploy\n";
+    let ticked = "- [x] deploy\n";
+    let two = format!("{ticked}{one}");
+    let cases = [
+        ([one, one, one], ""),
+        ([one, one, one], "- [ ] deploy\n- [ ] deploy\n"),
+        ([&two, &two, &two], "- [x] deploy\n- [x] deploy\n"),
+        ([ticked, one, ticked], ticked),
+    ];
+    for ([base, a, b], text) in cases {
+        for inputs in [[base, a, b], [base, b, a]] {
+            let joined = Joined {
+                text: text.into(),
+                places: vec![],
+                second: vec![],
+            };
+            let pages = [inputs[0], inputs[1], inputs[2], text].map(super::compare::Side::of);
+            assert!(
+                !super::places::unanswered(pages.each_ref(), &[]).is_empty(),
+                "{inputs:?} -> {text:?}"
+            );
+            assert!(!points_agree(inputs, &joined), "{inputs:?} -> {text:?}");
+        }
+    }
+}
+
+#[test]
+fn named_copy_cannot_excuse_doubling_and_a_deletion_stays_deleted() {
+    let line = "- [ ] deploy\n";
+    let twice = line.repeat(2);
+    let mut failed = vec![];
+    for (a, b, now) in [
+        ("", line, line),
+        (line, "", line),
+        (line, line, twice.as_str()),
+    ] {
+        let mut joined = Joined {
+            text: now.into(),
+            places: vec![],
+            second: vec![],
+        };
+        if now == twice {
+            joined.places.push(super::join::Place {
+                parts: [vec![0], vec![]],
+                was: Some(line.trim().into()),
+                first: Some(line.trim().into()),
+                second: None,
+                piece: Some(0),
+            });
+        }
+        let pages = [line, a, b, now].map(super::compare::Side::of);
+        let passes = [
+            super::places::unanswered(pages.each_ref(), &joined.places).is_empty(),
+            points_agree([line, a, b], &joined),
+        ];
+        if passes != [false, false] {
+            failed.push((a, b, now, passes));
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
 }

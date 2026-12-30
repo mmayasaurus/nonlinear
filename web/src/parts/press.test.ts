@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import { lineOf } from './press.ts'
 
 interface Rect { left: number; right: number; top: number; bottom: number }
 
@@ -103,6 +104,9 @@ async function harness() {
     }
 
     matches(selector: string): boolean {
+      // How `lineOf` asks: a line, and not a cell in it.
+      const line = /^\[data-key\]:not\((.*)\)$/.exec(selector)
+      if (line) return this.attrs.has('data-key') && !line[1]?.includes(`[role=${this.attrs.get('role')}]`)
       return selector.split(',').some((part) => {
         const s = part.trim()
         if (s === 'button') return this.tagName === 'BUTTON'
@@ -621,4 +625,37 @@ test('a stale note from an earlier pointer place cannot erase a newer restPresse
   // Press at (70, 60) must still be held back.
   h.advance(50)
   expect(h.pointer('pointerdown', at(1), 70, 60)).toBe(false)
+})
+
+/** As much of an element as `lineOf` asks: what it is, and what it stands in. */
+class One {
+  dataset: Record<string, string>
+  role: string
+  within: One | undefined
+  constructor(role: string, key: string | null, within?: One) {
+    this.role = role
+    this.within = within
+    this.dataset = key === null ? {} : { key }
+  }
+  closest(asked: string): One | null {
+    expect(asked.startsWith('[data-key]:not(')).toBe(true)
+    const isLeftOut = asked.includes(`[role=${this.role}]`)
+    return this.dataset['key'] !== undefined && !isLeftOut ? this : (this.within?.closest(asked) ?? null)
+  }
+}
+const line = (one: One) => lineOf(one as unknown as Element)
+
+test('the line of a cell in a table is its row, and not the cell', () => {
+  const row = new One('row', 'TST-14', new One('grid', null))
+  const cell = new One('gridcell', 'TST-14:due', row)
+  expect(line(cell)).toBe('TST-14')
+  expect(line(new One('textbox', null, cell))).toBe('TST-14')
+  expect(line(new One('rowheader', 'TST-14:title', row))).toBe('TST-14')
+  expect(line(row)).toBe('TST-14')
+})
+
+test('a heading is in no line, and a line of a menu is one itself', () => {
+  expect(line(new One('columnheader', 'due', new One('row', null, new One('grid', null))))).toBeNull()
+  expect(line(new One('menuitemradio', '10', new One('menu', null)))).toBe('10')
+  expect(lineOf(null)).toBeNull()
 })
