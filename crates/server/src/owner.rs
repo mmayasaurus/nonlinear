@@ -87,13 +87,9 @@ pub(crate) fn ask(home: &Path, call: &OsStr) -> Result<(), CoreError> {
         .send(serde_json::to_vec(&call)?)
         .map_err(lost)?;
     let text = answer.body_mut().read_to_string().map_err(lost)?;
-    let printed = if answer.status().is_success() {
-        serde_json::from_str::<Reply>(&text).map(|reply| say_json(&reply))
-    } else {
-        serde_json::from_str::<ErrorBody>(&text).map(|error| say_json(&error))
-    };
-    printed
-        .or_else(|_| serde_json::from_str::<serde_json::Value>(&text).map(|value| say_json(&value)))
+    // As it came: a server of another version can say more than this one knows.
+    serde_json::from_str::<serde_json::Value>(&text)
+        .map(|value| say_json(&value))
         .unwrap_or_else(|_| say(text_shown(&text)))
         .map_err(|_| {
             CoreError::Internal(

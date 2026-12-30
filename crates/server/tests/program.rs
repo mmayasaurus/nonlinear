@@ -587,7 +587,7 @@ fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
     server.signal("-KILL");
     server.ends_with();
     let (port, folder) = (there.port, there.folder);
-    let answer = json!({"other": "a\u{200b}b"});
+    let answer = json!({"ok": "a\u{200b}b", "more": {"size": 1.5}});
     let body = answer.to_string();
     let (_, hears) = listens(port, move |asked| {
         if asked.starts_with("POST ") {
@@ -611,7 +611,7 @@ fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
     assert_eq!(heard.len(), 2, "{heard:?}");
     assert!(heard[1].contains(&key));
 
-    // Even an answer of an unfamiliar shape must reach a program whole.
+    // A server of another version can say more than we know. A program gets all of it.
     let printed: Value = serde_json::from_slice(&asked.stdout).unwrap();
     assert_eq!(printed, answer);
     assert!(text(&asked.stdout).contains(r"a\u200bb"));
