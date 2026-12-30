@@ -599,7 +599,7 @@ test('what can’t be kept says why, and the field stays open with the words in 
   const its = field(page, 'Hours saved of TST-14')
   await its.fill('many')
   await page.keyboard.press('Enter')
-  await expect(page.getByText('Write a number, such as 12 or 3.5.')).toBeVisible()
+  await expect(page.getByText('Write a number, such as 4 or 2.5.')).toBeVisible()
   await expect(its).toHaveValue('many')
   await expect(its).toBeFocused()
   expect(await sent(page)).toEqual([])
