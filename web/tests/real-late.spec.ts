@@ -640,11 +640,14 @@ test.describe('an issue that goes while somebody writes on its page', () => {
 
   test('removed for good: that is said, and the words can still be copied', async ({ nonlinear, openWindow }) => {
     const { id, page } = await opened(nonlinear, openWindow)
+    // The words are only in this window yet. With a draft the server would ask before it empties.
+    const draft = await hold(page, '"set_draft"', { times: 9 })
     await writes(page)
     await trash(nonlinear, id)
     await expect(button(page, 'Put it back')).toBeVisible()
     const { items } = await nonlinear.call({ window: 'trash' })
     await nonlinear.call({ owner: { empty_trash: items.map((one) => ({ kind: one.kind, id: one.id, event: one.event })) } })
+    draft.go('on')
     await expect(page.getByRole('heading', { name: `${id} was removed for good` })).toBeVisible()
     await expect(button(page, 'Put it back')).toHaveCount(0)
     await expect(kept(page)).toContainText('With indigo and a lot of salt.')

@@ -5,10 +5,11 @@ import { copyLater } from '../copying.ts'
 import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
 import { useAddress, useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
+import { useHowFar, useIsStarting } from '../welcome/how-far.ts'
 import { isEmpty } from './draft.ts'
 import { DraftsPage, type DraftOnPage } from './drafts-page.tsx'
 import { draftIn, idOfNew, textsIn } from './kept.ts'
-import { isIssue, keptThings, saidOf, type KeptThing } from './kept-things.ts'
+import { isIssue, keptThings, saidOf, type KeptThing, type Said } from './kept-things.ts'
 import { throwing, useNewIssues } from './live.tsx'
 
 /** All drafts as a page: what each belongs to, and the way there. */
@@ -21,6 +22,11 @@ export function LiveDrafts() {
   const { step } = useAddress()
   const isBuilt = useIsBuilt()
   const store = useStore()
+  const isStarting = useIsStarting()
+  const howFar = useHowFar()
+  const welcome = isStarting ? howFar : 'over'
+  // In a backup copy that is only looked into, no screen lets anybody go on writing.
+  const isStill = typeof basics.copy === 'object' && 'backup' in basics.copy
   useScreenKeys(() => 'page', (does) => {
     if (does !== 'back') return false
     if (step === 0) go.to('/')
@@ -32,10 +38,10 @@ export function LiveDrafts() {
   const gone = useGone(things.flatMap(({ about }) => (isIssue(about) ? [about] : [])))
   const drafts = things.map((thing): DraftOnPage => {
     const { id, about, at } = thing
-    const said = saidOf(thing, basics, now.begins)
+    const said = saidOf(thing, basics, now.begins, welcome)
     const isGone = said.isGone === true || gone.includes(about)
     const isNew = idOfNew(about) !== undefined
-    const to = said.at && isBuilt(said.at.screen) && !isGone ? addressOf(said.at.screen, said.at.parts) : undefined
+    const to = isStill || isGone ? undefined : destinationOf(said.at, isBuilt)
     return {
       id, title: said.title, words: said.words, savedAt: at,
       refused: now.refused[id],
@@ -53,12 +59,21 @@ export function LiveDrafts() {
       onCopy={(id) => {
         const thing = things.find((one) => one.id === id)
         if (!thing) return
-        const { title, words } = saidOf(thing, store.basics() ?? basics, now.begins)
+        const { title, words } = saidOf(thing, store.basics() ?? basics, now.begins, welcome)
         copyLater(title, Promise.resolve(words))
       }}
       {...throwing(its, all)}
     />
   )
+}
+
+function destinationOf(at: Said['at'], isBuilt: (address: string, page?: string) => boolean): string | undefined {
+  if (!at) return undefined
+  const page = typeof at.parts?.['page'] === 'string' ? at.parts['page'] : undefined
+  if (!isBuilt(at.screen, page)) return undefined
+  const path = addressOf(at.screen, at.parts)
+  const query = at.choices ? new URLSearchParams(at.choices).toString() : ''
+  return query === '' ? path : `${path}?${query}`
 }
 
 /** A new issue that is on its way to the server is no draft now, and one with nothing but a team

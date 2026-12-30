@@ -821,6 +821,60 @@ test.describe('Drafts', () => {
     await expect(title(page)).toHaveValue('Dye the wool')
     await expect(title(page)).toBeFocused()
   })
+
+  test('a project draft keeps its team when opened from Drafts while another team is shown', async ({ nonlinear, openWindow }) => {
+    await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+    const page = await openWindow(start)
+    await isThere(page)
+    // Begin a project in the first team (Test), then cancel.
+    await page.getByRole('link', { name: 'Add a project' }).click()
+    const projectDialog = page.getByRole('dialog', { name: 'Make a project' })
+    await expect(projectDialog.getByRole('textbox', { name: 'Name' })).toBeFocused()
+    await page.keyboard.type('Night shift')
+    await projectDialog.getByRole('textbox', { name: 'What it is for' }).fill('In the morning I see what they did.')
+    await kept(nonlinear, 'new project name').toEqual(['Night shift'])
+    await press(page, 'Cancel', projectDialog)
+    await expect(page.locator('.veil')).toHaveCount(0)
+    const entry = page.getByRole('listitem', { name: 'A new project in Test' })
+    await expect(entry).toContainText('Night shift')
+    // Choose the other team (Website) in the sidebar.
+    await press(page, 'Test, go to another team')
+    await page.mouse.move(3, 3)
+    await page.getByRole('menuitemradio', { name: /Website/ }).click()
+    await expect(page.locator('.pop')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Website, go to another team' })).toBeVisible()
+    // "Go on writing" in Drafts opens the form for Test with its words, and makes the project in Test.
+    await press(page, 'Go on writing', entry)
+    await expect(projectDialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Night shift')
+    await expect(projectDialog.getByRole('textbox', { name: 'What it is for' })).toHaveValue('In the morning I see what they did.')
+    expect(at(page).pathname).toBe('/projects/new')
+    expect(at(page).search).toBe('?team=TST')
+    await press(page, 'Make it', projectDialog)
+    await expect(projectDialog).toHaveCount(0)
+    await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).projects).toMatchObject([
+      { team: 'TST', name: 'Night shift', goal: 'In the morning I see what they did.' },
+    ])
+    await expect.poll(() => drafts(nonlinear)).toEqual([])
+  })
+
+  test('drafts whose page can’t show their words keep Copy it, and project agreement opens Shared brain', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Wool', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+    const set = (key: string, value: string) => nonlinear.call({ window: { set_draft: { key, there: null, value: { from: '', text: value } } } })
+    await set(`draft.project-${String(project)}.agreement`, 'Ask before dyeing')
+    await set(`draft.${id}.done_means`, 'It is blue')
+    await set('draft.welcome.team', 'Leftover')
+    const page = await openWindow(start)
+    await isThere(page)
+    for (const name of [`The list of what done means of ${id}`, 'Your first team']) {
+      const item = page.getByRole('listitem', { name })
+      await expect(item.getByRole('button', { name: 'Copy it' })).toBeVisible()
+      await expect(item.getByRole('button', { name: 'Go on writing' })).toHaveCount(0)
+    }
+    await press(page, 'Go on writing', page.getByRole('listitem', { name: 'The text “How to work here” of Wool' }))
+    await expect.poll(() => at(page).pathname).toBe(`/project/${String(project)}/brain`)
+    await expect(page.getByText('What you wrote isn’t saved yet.')).toBeVisible()
+  })
 })
 
 test.describe('the command menu', () => {
