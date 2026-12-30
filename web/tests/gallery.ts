@@ -232,7 +232,8 @@ export async function expectNoBarriers(page: Page, inside?: string, { onlyColors
   const look = async () => {
     // What React Aria has just read out stays in the page for seven seconds, also if the button that
     // it was about is gone.
-    const axe = new AxeBuilder({ page }).exclude('[data-live-announcer]')
+    // The words of a PDF are ink on a canvas. Over them lie the same ones without a color, to mark.
+    const axe = new AxeBuilder({ page }).exclude('[data-live-announcer]').exclude('.pdf-text')
     if (onlyColors) axe.withRules(COLOR_RULES)
     if (inside) {
       axe.include(inside)
