@@ -74,12 +74,13 @@ Read these before you change anything. The project owner is "the owner".
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
-  going back, which files were sent, that its database was put back from a
-  backup until the owner is told, and that no key from before opens anything
-  then, that the numbers in the copy of a backup go on above those given out
-  (one line in the history says that all the same), from which number on a
-  team goes on that a backup doesn't have, which table files built it, how far
-  the emptying of the trash has come, that the name of a folder goes with that once its agent has left,
+  going back, which process it is that `non run` started, which files were
+  sent, that its database was put back from a backup until the owner is told,
+  and that no key from before opens anything then, that the numbers in the copy
+  of a backup go on above those given out (one line in the history says that all
+  the same), from which number on a team goes on that a backup doesn't have,
+  which table files built it, how far the emptying of the trash has come, that
+  the name of a folder goes with that once its agent has left,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
@@ -413,8 +414,11 @@ Going back to a backup asks every page that can save, including hidden ones, bef
 the copy and again before stopping the server. Windows looking into a backup don't count.
 If anything isn't saved, the windows stay open and can save again. Only a page that stays
 silent on a second try within a minute can be passed over. It is asked again before the
-server stops, and if it answers, its answer counts. `crates/app/src/leaving.rs` says what was
-looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
+server stops, and if it answers, its answer counts. Once the server has stopped, each page is
+asked a last time, and a window with something written since then stays beside the new one, whether
+going back worked or not. The same goes for the red button while Nonlinear starts.
+`crates/app/src/leaving.rs` says what was looked up about this in tao, Tauri and AppKit. A
+screen has nothing to do for it.
 
 Nothing that a page saves in `pagehide` gets to the server when the app throws a window away.
 That was tried. So nothing may wait for `pagehide` to be saved in the app.
@@ -1040,6 +1044,24 @@ When you build a screen:
   picture or two after somebody closed a menu, nothing has the focus. A key in that
   moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
   focus, as after the page opens: a key is for the whole window then.
+- **A row with cells of its own,** as in the table of issues: the line of a cell is its row, so
+  `useLines` and all that goes by lines works there too. Give it `takes`, which says what part of
+  a row takes the focus that comes back: the cell of the column that somebody is in. A `Table` of
+  React Aria has no `disallowTypeAhead`: it goes to a row by the text of its heading cell. So
+  that text begins with a sign that nobody types, see `SILENT` in `web/src/screens/table/table.tsx`.
+- **Another way to look at the issues of a place** goes into `another` of `Issues`
+  (`web/src/screens/issues/another.ts`): search, filter, the bar for several, the question about
+  claims and the focus are there already. `useTable` is the example. Its columns are one list,
+  `web/src/screens/table/columns.ts`: another column is another entry, and nothing more.
+- **Lines that somebody puts in another order** are a `GridList` of React Aria with all that `useMoving`
+  gives back, and a `MoveGrip` in each line, from `web/src/screens/table/moving.tsx`: the pointer, the
+  keys and VoiceOver work then. A list with `keyboardNavigationBehavior="tab"` lets no key but Tab out
+  of a line, and so a small window around it would never hear Esc. `useMoving` sees to that, and to
+  a line that goes away while it is moved. In a test go to the line itself first and then with Tab
+  to its grip, as a person does. React Aria begins to move at the line that had the focus last,
+  and a `focus()` on the grip isn't that.
+- **A question that closes by itself** says so: `onClose` of `Ask` is given `true` then. Nothing was
+  changed, and whoever was asked may not have seen it go.
 - **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what

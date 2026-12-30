@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use common::fake::{Answer, Fake};
 use common::{non, run, to_start};
-use nonlinear_wire::EVERYDAY_FOLDER;
+use nonlinear_wire::{EVERYDAY_FOLDER, Process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -123,8 +123,9 @@ fn the_companion_of_non_run_looks_where_non_run_did() {
     fs::create_dir_all(&data).unwrap();
     let keys = json!({ "AGENT-A": "key" }).to_string();
     fs::write(data.join("keys.json"), keys).unwrap();
-    let fake = Fake::on(&data, |_| {
-        Answer::ok(json!({ "known": true, "issues": [] }))
+    let fake = Fake::on(&data, |seen| match seen.json()["op"].get("runs_as") {
+        Some(_) => Answer::ok(json!(true)),
+        None => Answer::ok(json!({ "known": true, "issues": [] })),
     });
     let ops = || -> Vec<Value> {
         let asked = fake.asked();
@@ -147,9 +148,15 @@ fn the_companion_of_non_run_looks_where_non_run_did() {
     to_start();
     let mut program = Running(Some(command.spawn().unwrap()));
     until("the program runs", || user.join("runs").exists());
-    // Until here only `non run` has said something.
+    // `non run` signs on and becomes the program. Its companion says which process that is, and
+    // nobody can say whether that comes before the program's first words or after them.
     let on = json!({ "hooked": false, "wrapped": true, "take_over": false });
-    let before = [json!("runs_on"), json!({ "sign_on": on })];
+    let process = Process::find(program.0.as_ref().unwrap().id()).unwrap();
+    let runs_as = json!({ "runs_as": { "process": process } });
+    let before = [json!("runs_on"), json!({ "sign_on": on }), runs_as];
+    until("the companion says which process it is", || {
+        ops().len() >= before.len()
+    });
     assert_eq!(ops(), before);
     fs::write(user.join("go"), "").unwrap();
     let output = program.0.take().unwrap().wait_with_output().unwrap();

@@ -123,6 +123,14 @@ impl Gh {
         symlink(started(), self.path()).unwrap();
     }
 
+    /// Under another name first, because nobody may start half of it.
+    fn install_as(&self, script: &str) {
+        let new = self.dir.path().join("new");
+        fs::write(&new, script).unwrap();
+        fs::set_permissions(&new, Permissions::from_mode(0o755)).unwrap();
+        fs::rename(new, self.path()).unwrap();
+    }
+
     fn prints_with(&self, address: &str, tag: Option<&str>, exit: i32, printed: &str) {
         let plain = |c: char| if c.is_ascii_alphanumeric() { c } else { '_' };
         let answers = self.dir.path().join("answers");
@@ -1534,4 +1542,35 @@ fn the_stand_in_answers_as_the_real_one() {
     assert_eq!(same.stderr, b"unexpected end of JSON input\n");
     std::io::stdout().flush().unwrap();
     assert!(Path::new(&gh.path()).exists());
+}
+
+/// The same for one that GitHub is so slow about that nobody waits for the answer to its end,
+/// each time anew.
+#[test]
+fn one_that_is_always_too_slow_holds_up_no_other() {
+    let gh = Gh::new();
+    let slow = "somebody/slow";
+    // Only for this one no answer comes while somebody waits for it. Every other question has one
+    // at once. The last one that is asked outlives the test for a moment, so it isn't long.
+    let script = SCRIPT.replacen(
+        "a=\"$d/answers/",
+        "case \"$7\" in repos/somebody/slow/*) exec sleep 30;; esac\na=\"$d/answers/",
+        1,
+    );
+    assert_ne!(script, SCRIPT);
+    gh.install_as(&script);
+    // It is asked to end at once then, because only one is ever at work.
+    let s = open_with(&gh, |asking| {
+        asking.patience = Duration::from_secs(3);
+        asking.gives_up = asking.patience;
+    });
+    let id = s.issue("One");
+    gh.has(REPO, &[pull(7, "tst-1-one", BEFORE)]);
+    link(&s, &[], &[slow, REPO]);
+    until("the second to be seen", || status(&s, &id) == "review");
+    let asked = || gh.asked("repos/somebody/slow/");
+    assert!(asked() > 0, "it was the first");
+    // It isn't forgotten either.
+    let before = asked();
+    until("the slow one to be asked again", || asked() > before);
 }
