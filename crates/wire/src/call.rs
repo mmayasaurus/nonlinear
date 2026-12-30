@@ -276,6 +276,14 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         blocked_by: Vec<String>,
     },
+    /// File a list in one step. Answers the IDs in order. Each entry in `under` is
+    /// null or the zero-based index of an earlier issue in the list.
+    CreateMany {
+        issues: Vec<NewIssue>,
+        under: Vec<Option<usize>>,
+        #[serde(default)]
+        anyway: bool,
+    },
     /// All of these changes or none. An agent may change some fields of an issue that it
     /// works on, or that it filed and nobody else has, as long as that one neither waits
     /// for a check nor is finished. Answers the numbers of the events that can be taken

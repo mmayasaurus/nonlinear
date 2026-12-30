@@ -734,3 +734,30 @@ fn the_trash_and_an_undo_look_like_this() {
         "It came with file number 3, which was removed for good."
     );
 }
+
+#[test]
+fn a_list_is_a_separate_call_and_old_filings_still_read() {
+    for bad in [
+        json!({"create":{"issue":{}}}),
+        json!({"create":{"issue":{"title":"One"},"from":"Two"}}),
+        json!({"create_many":{"issues":[],"under":[],"title":"One"}}),
+    ] {
+        assert!(from_value::<Op>(bad).is_err());
+    }
+    let single = json!({"create":{"issue":{"title":"Old"}}});
+    assert!(matches!(from_value::<Op>(single), Ok(Op::Create { .. })));
+    let many =
+        json!({"create_many":{"issues":[{"title":"One"},{"title":"Part"}],"under":[null,0]}});
+    let read: Op = from_value(many.clone()).unwrap();
+    let written = to_value(read).unwrap();
+    assert_eq!(written["create_many"]["anyway"], false);
+    assert_eq!(written["create_many"]["under"], json!([null, 0]));
+    let mut unknown = many;
+    unknown["create_many"]["extra"] = json!(true);
+    assert!(from_value::<Op>(unknown).is_err());
+    let preview = json!({"window":{"read_list":{"team":"TST","text":"One\nTwo"}}});
+    assert_eq!(
+        to_value(from_value::<Op>(preview.clone()).unwrap()).unwrap(),
+        preview
+    );
+}
