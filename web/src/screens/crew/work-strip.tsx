@@ -25,6 +25,10 @@ interface WorkStripProps {
   /** The crew list brings about 20 issues of each agent. `WindowOp::WorkOf` brings all of them, so
       ask that for the one whose strip is open. As long as some are missing, the strip says so. */
   member: CrewMember
+  /** Whether even the crew list has said what this agent is doing. */
+  isKnown?: boolean
+  /** All of its work isn't there: it is on its way, or why it couldn't be loaded. */
+  missing?: 'loading' | { problem: string } | undefined
   links: Pick<CrewLinks, 'issue' | 'pull' | 'questions'>
   /** What GitHub says about a pull request. Without it only how far along it is shows. A pull
       request goes with its issue, never with a name at GitHub. */
@@ -47,7 +51,7 @@ export function WorkStrip(props: WorkStripProps) {
   return <Strip key={props.member.crew.id} {...props} />
 }
 
-function Strip({ member, links, saidOf, statusName, isAskedToStop, onClose, place }: WorkStripProps) {
+function Strip({ member, isKnown = true, missing, links, saidOf, statusName, isAskedToStop, onClose, place }: WorkStripProps) {
   const { crew, last_heard, work } = member
   const now = doingNow(work, crew.on_shift, isAskedToStop)
   const line = (row: IssueRow, note: ReactNode, some: Partial<LineProps> = {}) => (
@@ -66,9 +70,11 @@ function Strip({ member, links, saidOf, statusName, isAskedToStop, onClose, plac
             <h2>
               <Words>{crew.name}</Words> <small>{crew.family}</small>
             </h2>
-            <p>
-              <Heard word={now.word} color={now.color} isOnShift={crew.on_shift} at={last_heard} />
-            </p>
+            {isKnown && (
+              <p>
+                <Heard word={now.word} color={now.color} isOnShift={crew.on_shift} at={last_heard} />
+              </p>
+            )}
           </div>
           {onClose && (
             <span className="work-close">
@@ -85,7 +91,7 @@ function Strip({ member, links, saidOf, statusName, isAskedToStop, onClose, plac
             </span>
           </Asks>
         )}
-        {isIdle && (
+        {isKnown && isIdle && (
           <Empty title={`${crew.name} has nothing now`}>
             {crew.on_shift
               ? 'It can take one by itself. You can also make it the owner of one.'
@@ -102,6 +108,11 @@ function Strip({ member, links, saidOf, statusName, isAskedToStop, onClose, plac
           ))}
         </Part>
         {work.all > shown && <p className="work-rest">Only {shown} of {work.all} issues are shown here.</p>}
+        {/* It is there before it says something, or VoiceOver wouldn't read it. */}
+        <div role="status">
+          {missing === 'loading' && <p className="work-rest work-soon">Looking up what else it owns and did…</p>}
+          {typeof missing === 'object' && <p className="work-rest"><Words>{`What else it owns and did couldn’t be loaded. ${missing.problem}`}</Words></p>}
+        </div>
       </Scroller>
     </aside>
   )

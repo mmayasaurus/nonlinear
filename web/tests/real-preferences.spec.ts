@@ -2242,6 +2242,7 @@ test.describe('the first start', () => {
     await macSays(page, 'pick_folder', () => testInfo.outputDir)
     await page.getByRole('button', { name: 'Choose a folder…', exact: true }).press('Enter')
     const use = page.getByRole('button', { name: 'Use this folder' })
+    await expect(use).toBeFocused()
     await use.press('Enter')
     await expect(page.getByRole('alert')).toContainText('Nonlinear ran into a fault.')
     // The same folder, picked once more.

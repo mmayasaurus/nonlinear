@@ -68,17 +68,17 @@ function useMembers() {
 /** A portrait on a row or card opens the same strip as the crew list. Keep the number so that
     it follows a rename and never opens for somebody else with the old name. */
 export function useWorkBeside() {
-  const { members, answer } = useMembers()
+  const { members } = useMembers()
   const [id, choose] = useKept<number | null>('work', null)
   const member = members.find((one) => one.crew.id === id)
   useEffect(() => {
     if (id !== null && !member) choose(null)
   }, [id, member, choose])
   return {
-    onWho: answer && ((name: string) => {
+    onWho: (name: string) => {
       const next = members.find((one) => one.crew.name === name)?.crew.id
       choose(next === id ? null : next ?? null)
-    }),
+    },
     whoIsOpen: member?.crew.name,
     beside: member && <Beside member={member} onClose={() => { choose(null) }} />,
   }
@@ -179,9 +179,15 @@ export function LiveCrew() {
     and when they were last heard from, is as the list has it, so the two never disagree. */
 function Beside({ member, onClose }: { member: CrewMember; onClose: () => void }) {
   const { teams } = useBasics()
-  const { answer } = useAnswer({ window: { work_of: { crew: member.crew.id } } }, byWork)
+  const { answer, problem } = useAnswer({ window: { work_of: { crew: member.crew.id } } }, byWork)
+  // An answer from before stays while the next one is on its way, also if that one fails.
+  const missing = problem !== undefined ? { problem } : answer ? undefined : 'loading'
+  // Beside an issue the full answer can come before the crew list knows this agent.
+  const shown = member.work === noWork && answer
+    ? { ...answer, crew: { ...member.crew, on_shift: answer.crew.on_shift } }
+    : { ...member, work: answer?.work ?? member.work }
   const names = useMemo(() => new Map(teams.flatMap(({ statuses }) => statuses).map(({ id, name }) => [id, name])), [teams])
-  return <WorkStrip member={{ ...member, work: answer?.work ?? member.work }} links={useCrewLinks()} statusName={({ status }) => names.get(status)} onClose={onClose} place="crew-work" />
+  return <WorkStrip member={shown} isKnown={shown.work !== noWork} missing={missing} links={useCrewLinks()} statusName={({ status }) => names.get(status)} onClose={onClose} place="crew-work" />
 }
 
 interface FormProps {

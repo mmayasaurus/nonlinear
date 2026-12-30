@@ -113,6 +113,7 @@ export function StartTeam({ name, onName, prefix: own, onPrefix, onGo, ...rest }
 export interface ChosenFolder {
   path: string
   isChecking?: boolean
+  problem?: string | undefined
   /** It is on the disk where Nonlinear's own backups are. */
   isSameDisk: boolean
 }
@@ -123,21 +124,21 @@ export interface StartBackupProps extends StepProps {
       for a folder has it. */
   cloud: 'on' | 'off' | 'unknown' | null
   folder: ChosenFolder | null
+  onChange?: () => void
   /** Opens the Mac's window to choose a folder. It comes back as `folder`. */
   onChooseFolder: () => void
   onGo: (where: { cloud: true } | { folder: string }) => void
   onLater: () => void
 }
 
-export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: StartBackupProps) {
+export function StartBackup({ cloud, folder, onChange, onChooseFolder, onGo, ...rest }: StartBackupProps) {
   // The first answer can come after the step opens. A folder picked here or kept as a draft wins.
   const [place, setPlace] = useState<'cloud' | 'folder' | null>(null)
-  // iCloud Drive can be turned off while this step is open. Then it isn't what is picked. When
-  // it is on again it may be, but never over a folder that somebody has chosen: Enter would put
-  // copies on the internet that nobody wanted there.
-  if (place === 'cloud' && (cloud === 'off' || cloud === null) && folder !== null) setPlace('folder')
+  // If iCloud Drive goes away, don't pick it again behind someone's back.
+  if (place === 'cloud' && (cloud === 'off' || cloud === null)) setPlace('folder')
   const isCloud = place === null ? cloud === 'on' && folder === null : place === 'cloud' && cloud !== 'off' && cloud !== null
   const checking = !isCloud && folder?.isChecking === true
+  const problem = isCloud ? undefined : folder?.problem
   return (
     <Step
       {...rest}
@@ -145,7 +146,14 @@ export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: St
       title="A second backup folder"
       text="Nonlinear makes a backup on this Mac every hour. With a second folder somewhere else, your work is safe even if this Mac is lost."
       go={isCloud ? 'Use iCloud Drive' : checking ? 'Checking the folder…' : folder ? 'Use this folder' : 'Choose a folder…'}
-      isWaiting={checking}
+      isChecking={checking}
+      goOff={problem}
+      error={problem ?? rest.error}
+      onFocus={() => {
+        // Once someone reaches the choices or buttons, a late answer mustn't turn Enter into
+        // permission to put copies on the internet.
+        if (place === null) setPlace(isCloud ? 'cloud' : 'folder')
+      }}
       onGo={() => {
         if (isCloud) onGo({ cloud: true })
         else if (folder) onGo({ folder: folder.path })
@@ -159,7 +167,10 @@ export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: St
         label="A second backup folder"
         hideLabel
         value={isCloud ? 'cloud' : 'folder'}
-        onChange={setPlace}
+        onChange={(value) => {
+          setPlace(value)
+          onChange?.()
+        }}
         off={rest.isGoing ? SAVING : undefined}
         choices={[
           ...(cloud === null

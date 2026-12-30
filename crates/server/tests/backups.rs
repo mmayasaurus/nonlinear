@@ -165,6 +165,7 @@ fn the_second_folder_is_looked_at_before_it_is_chosen_and_after() {
     let in_the_cloud = look_at(&cloud.join("Nonlinear"));
     assert_eq!(in_the_cloud["kind"], json!("cloud"));
     assert_eq!(in_the_cloud["name"], json!("iCloud Drive"));
+    assert_eq!(in_the_cloud["state"], json!("works"));
     assert_eq!(look_at(&top.join("nothing there"))["state"], json!("away"));
     // What can't be chosen says so, and why, before anybody chooses it: the data folder
     // itself, a folder in it or around it, and what isn't a folder.

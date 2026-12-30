@@ -129,6 +129,7 @@ test.describe('the crew', () => {
     const face = button(page, 'What agent-a is working on')
     const work = strip(page, 'agent-a')
     await face.click()
+    expect(await work.textContent()).not.toContain('has nothing now')
     await expect(face).toHaveAttribute('aria-pressed', 'true')
     await expect(work).toContainText('Dye the wool')
     await work.getByRole('button', { name: 'Close' }).click()

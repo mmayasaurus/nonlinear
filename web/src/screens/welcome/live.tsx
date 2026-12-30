@@ -214,7 +214,7 @@ function Team({ onNext, ...shared }: Shared) {
 
 function Backup({ onNext, ...shared }: Shared) {
   const store = useStore()
-  const { send, isSaving, refused, forget, textOf, write, putAway } = useStep()
+  const { send, isSaving, refused, changed, forget, textOf, write, putAway } = useStep()
   const off = useNotNow()
   const path = textOf('folder')
   const { answer, problem: why } = useAnswer(BACKUPS, { parts: ['backups'] })
@@ -248,10 +248,19 @@ function Backup({ onNext, ...shared }: Shared) {
     <StartBackup
       {...shared}
       isGoing={isSaving}
-      error={refused ?? problem ?? place?.problem ?? why ?? null}
+      error={refused ?? problem ?? why ?? null}
       off={off}
       cloud={drive !== undefined ? 'on' : cloud === 'off' ? 'off' : null}
-      folder={path === undefined ? null : { path, isSameDisk: place?.answer?.state === 'same_disk', isChecking: !place?.answer && !place?.problem }}
+      folder={path === undefined ? null : {
+        path,
+        isSameDisk: place?.answer?.state === 'same_disk',
+        isChecking: !place?.answer && !place?.problem,
+        problem: place?.problem ?? place?.answer?.why ?? undefined,
+      }}
+      onChange={() => {
+        changed()
+        setProblem(null)
+      }}
       onChooseFolder={onChooseFolder}
       onGo={(where) => {
         const folder = 'folder' in where ? where.folder : drive

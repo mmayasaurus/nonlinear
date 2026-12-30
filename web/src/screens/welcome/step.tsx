@@ -45,6 +45,10 @@ interface AroundProps extends StepProps {
   go: string
   /** Something here is still missing. */
   isWaiting?: boolean
+  /** While a folder is checked, only the main button waits. It keeps the focus. */
+  isChecking?: boolean
+  goOff?: string | undefined
+  onFocus?: () => void
   onGo: () => void
   /** Leaves this step for later. Without it there is no such button. */
   onLater?: () => void
@@ -52,8 +56,10 @@ interface AroundProps extends StepProps {
 
 /** One step of the first start, alone in the window. The four of them stand at the left, with
     the marks that issues have too. */
-export function Step({ at, title: head, text, about, children, go, isWaiting = false, isGoing, error, off, left = [], isMoved, onGo, onLater }: AroundProps) {
+export function Step({ at, title: head, text, about, children, go, isWaiting = false, isChecking = false, goOff, isGoing, error, off, left = [], isMoved, onFocus, onGo, onLater }: AroundProps) {
   const page = useRef<HTMLDivElement>(null)
+  const canGo = !isWaiting && !isChecking && !isGoing && off === undefined && goOff === undefined
+  const space = useRef<string>(undefined)
   // The first field has the focus, at once: whoever types on after Enter loses no letter. With
   // `autoFocus` it would come a picture later, because the Enter that sends a form presses its
   // button, and React Aria takes that for a press by VoiceOver. A step without a field gives the
@@ -98,9 +104,19 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
             // those of the step before, and mean something else.
             key={at}
             className="start-step"
+            onFocus={onFocus}
+            // Holding Enter mustn't confirm the folder it just chose. Space presses the button
+            // on the way up, when the check may have finished or iCloud Drive gone away.
+            onKeyDownCapture={(event) => {
+              if (event.key === 'Enter' && event.repeat) event.preventDefault()
+              if (event.key === ' ' && !event.repeat) space.current = canGo ? go : undefined
+            }}
+            onKeyUpCapture={(event) => {
+              if (event.key === ' ' && event.target instanceof HTMLButtonElement && event.target.type === 'submit' && space.current !== go) event.preventDefault()
+            }}
             onSubmit={(event) => {
               event.preventDefault()
-              if (!isWaiting && !isGoing && off === undefined) onGo()
+              if (canGo) onGo()
             }}
           >
             <h1>{head}</h1>
@@ -111,7 +127,7 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
             {children}
             {error !== null && <Refused>{error}</Refused>}
             <div className="start-go">
-              <Button type="submit" look="primary" size="large" isDisabled={isWaiting} isPending={isGoing} off={off}>
+              <Button type="submit" look="primary" size="large" isDisabled={isWaiting} isPending={isGoing || isChecking} off={off ?? goOff}>
                 {go}
               </Button>
               {onLater && (
