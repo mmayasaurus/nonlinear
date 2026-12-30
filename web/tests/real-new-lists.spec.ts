@@ -15,15 +15,16 @@ const asks = (title: string, more: Partial<NewIssue> = {}): NewIssue => ({
 const file = (call: Asks['call'], title: string, more?: Partial<NewIssue>) => call({ create: { issue: asks(title, more), anyway: true } })
 const currentRows = (nonlinear: Nonlinear, team = 'TST') => nonlinear.call({ window: { rows: { current: { team } } } })
 const paste = async (page: Page, text: string) => {
-  const allowed = await page.evaluate((it) => {
-    const el = document.activeElement
-    if (!el) return false
+  await page.evaluate((it) => {
     const data = new DataTransfer()
     data.setData('text/plain', it)
-    return el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    // The browser puts the text into the field in the same moment, unless the page says no.
+    const field = document.activeElement as HTMLInputElement | HTMLTextAreaElement
+    if (field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))) {
+      field.setRangeText(it, field.selectionStart ?? 0, field.selectionEnd ?? 0, 'end')
+      field.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true }))
+    }
   }, text)
-  // Native paste inserts the text into the focused field right after an unprevented paste event.
-  if (allowed) await page.keyboard.insertText(text)
 }
 
 test('pasting a list into New issue lets you toggle parents and parts, keep a draft, add with ⌘Enter and undo all at once by keyboard', async ({ nonlinear, openWindow }) => {

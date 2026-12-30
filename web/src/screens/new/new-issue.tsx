@@ -228,8 +228,9 @@ interface PendingPaste {
   raw: string
   expectedTitle: string
   expectedDesc: string
-  /** True once the native paste has populated the field, so clearing it afterwards cancels it. */
-  matched: boolean
+  /** What the fields held right after the paste. Nobody guesses what the browser makes of it, and
+      whatever is changed after that cancels it. */
+  landed: boolean
 }
 
 function Writing({
@@ -272,10 +273,7 @@ function Writing({
   const hasLoaded = loaded !== null && loaded.draftId === draft.id && loaded.team === draft.team && loaded.text === draft.description
   const lines: readonly ListPreview[] = listState ? (listState.lines ?? NO_LINES) : (hasLoaded ? loaded.lines : NO_LINES)
   const dupTitles: Readonly<Record<string, string>> = listState ? (listState.titles ?? NO_TITLES) : (hasLoaded ? loaded.titles : NO_TITLES)
-  const ticks = useMemo<readonly boolean[]>(
-    () => (listState ? staticTicks.ticks : hasLoaded ? resolveTicks(loaded.lines, draft.listTicks) : NO_TICKS),
-    [listState, staticTicks.ticks, hasLoaded, loaded, draft.listTicks],
-  )
+  const ticks: readonly boolean[] = listState ? staticTicks.ticks : hasLoaded ? resolveTicks(loaded.lines, draft.listTicks) : NO_TICKS
   const canReadList = onReadList !== undefined
   const readProblem = listState ? listState.problem : (readError?.key === listKey ? readError.says : undefined)
   const isReading = listState ? listState.loading === true : (isList && !hasLoaded && readProblem === undefined && canReadList)
@@ -295,24 +293,12 @@ function Writing({
     draft.team === pendingPaste.team &&
     draft.title === pendingPaste.expectedTitle &&
     draft.description === pendingPaste.expectedDesc
-  if (isPasteMatching && !pendingPaste.matched) {
-    setPendingPaste({ ...pendingPaste, matched: true })
+  if (pendingPaste !== null) {
+    const { landed } = pendingPaste
+    if (!landed && (draft.title !== '' || draft.description !== '')) setPendingPaste({ ...pendingPaste, landed: true, expectedTitle: draft.title, expectedDesc: draft.description })
+    else if (!landed || !isPasteMatching) setPendingPaste(null)
   }
-  const isWaitingForPasteInput =
-    isOpen &&
-    pendingPaste !== null &&
-    !pendingPaste.matched &&
-    !isList &&
-    draft.list === undefined &&
-    draft.id === pendingPaste.id &&
-    draft.team === pendingPaste.team &&
-    // The browser can put it in piece by piece.
-    pendingPaste.expectedTitle.startsWith(draft.title) &&
-    pendingPaste.expectedDesc.startsWith(draft.description)
-  if (pendingPaste !== null && !isPasteMatching && !isWaitingForPasteInput) {
-    setPendingPaste(null)
-  }
-  const readyPaste = isPasteMatching && pendingPaste.matched ? pendingPaste : null
+  const readyPaste = isPasteMatching && pendingPaste.landed ? pendingPaste : null
 
   const askList = useEffectEvent((team: string, body: string) => onReadList?.(team, body))
   const finishPaste = useEffectEvent((paste: PendingPaste, found: readonly ListPreview[], titles: Readonly<Record<string, string>>) => {
@@ -454,15 +440,10 @@ function Writing({
     if (draft.title !== '' || draft.description !== '') return
     const raw = event.clipboardData.getData('text/plain')
     if (!hasLineBreak(raw)) return
-    const normalized = raw.replace(/\r\n?/g, '\n')
-    setPendingPaste({
-      id: draft.id,
-      team: draft.team,
-      from,
-      raw: normalized,
-      expectedTitle: from === 'title' ? oneLine(normalized) : '',
-      expectedDesc: from === 'description' ? normalized : '',
-      matched: false,
+    const paste = { id: draft.id, team: draft.team, from, raw: raw.replace(/\r\n?/g, '\n'), expectedTitle: '', expectedDesc: '', landed: false }
+    // The field has it once this event is over.
+    setTimeout(() => {
+      setPendingPaste(paste)
     })
   }
 
