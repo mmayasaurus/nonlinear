@@ -119,14 +119,22 @@ fn add_agent(server: &Running, name: &str) {
     assert_eq!(status, 200, "{answer}");
 }
 
-/// Work that an older database doesn't have: another agent, and two issues that are stuck.
-/// What searches go by must stay as it is meanwhile. If only a part of that is in a pair,
-/// SQLite finds it damaged, and more in the log doesn't put that right.
-fn works_after_the_older_one(server: &Running, agent: &str, stuck: [&str; 2]) {
+/// Work that an older database doesn't have: another agent, and two issues with another
+/// priority. What searches go by must stay as it is meanwhile, and so must every index that
+/// later comments leave alone, such as the one of stuck issues. If only a part of that is in
+/// a pair, SQLite finds it damaged, and more in the log doesn't put that right.
+fn works_after_the_older_one(
+    server: &Running,
+    agent: &str,
+    issues: [&str; 2],
+    [from, to]: [u8; 2],
+) {
     add_agent(server, agent);
-    for id in stuck {
-        let stuck = json!({ "stuck": { "id": id, "why": format!("it waits for {agent}") } });
-        assert_eq!(server.ask(stuck).0, 200);
+    for id in issues {
+        let change = json!({ "field": "priority", "from": from, "to": to });
+        let edit = json!({ "edit": [{ "what": { "issue": id }, "changes": [change] }] });
+        let (status, answer) = server.ask(edit);
+        assert_eq!(status, 200, "{answer}");
     }
 }
 
@@ -196,7 +204,8 @@ impl Swapped {
 
         // What the older database doesn't have. A copy from then would be the wrong one.
         let server = Running::start(&place.top);
-        works_after_the_older_one(&server, "agent-b", [&issues[3], &issues[11]]);
+        let two = [issues[3].as_str(), &issues[11]];
+        works_after_the_older_one(&server, "agent-b", two, [0, 2]);
         fs::copy(place.data.join(LOG), old.join(LOG)).unwrap();
         drop(server);
         Running::start(&place.top).stops();
@@ -618,7 +627,10 @@ fn a_second_time_counts_from_when_that_file_was_taken_away() {
         Running::start(&place).stops();
         fs::copy(swapped.place.data.join(DATABASE), &old).unwrap();
         let server = Running::start(&place);
-        works_after_the_older_one(&server, &format!("agent-c{n}"), ["TST-4", "TST-12"]);
+        let agent = format!("agent-c{n}");
+        let mut priority = [2, 4];
+        priority.rotate_left(n % 2);
+        works_after_the_older_one(&server, &agent, ["TST-4", "TST-12"], priority);
         server.stops();
         let server = Running::start(&place);
         for more in 0..=n {

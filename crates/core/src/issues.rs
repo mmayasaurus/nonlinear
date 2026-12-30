@@ -690,7 +690,7 @@ fn insert_issue(
     if !anyway {
         refuse_copy(tx.conn, tx.now, team, title, parent)?;
     }
-    not_filed_around(tx, team, new.project, kind.as_deref(), title, parent)?;
+    not_filed_around(tx, team, project, kind.as_deref(), title, parent)?;
 
     let (number, prefix): (i64, String) = tx.conn.query_row(
         "UPDATE teams SET next_number = next_number + 1 WHERE id = ?1
