@@ -106,7 +106,7 @@ pub use usage::{
 };
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ChecksIt, ClaimReply, ClaimView, CommentView,
-    DoneMeans, FileView, Handoff, HeldForOwner, HeldIssue, Hit, IssueView, Link, Me, Next,
+    DoneMeans, FileView, Handoff, HeldForOwner, HeldIssue, Hit, IssueView, Link, Me, NamedIn, Next,
     NextItem, NextKind, Notice, NoticeAsk, NoticeMove, NoticeNews, Outcome, Overlap, ProjectLine,
     Reported, Role, STATUSES, Shift, Snapshot, VersionView, WebLink, status_word,
 };

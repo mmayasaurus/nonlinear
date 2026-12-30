@@ -81,6 +81,7 @@ impl Store {
             let given = given?;
             let place = Destination::of(tx, &new)?;
             let (issue, event) = insert_issue(tx, &new, given, place, anyway)?;
+            crate::named_in::issue(tx.conn, issue.id)?;
             set_relations(tx, &issue, "blocks", blocked_by, &[])?;
             // Keep the whole answer with the request. The issue may be in the trash
             // by the time the window hears it.
@@ -157,6 +158,10 @@ impl Store {
                 }
                 let (issue, _) = insert_issue(tx, &issues[i], line, place, true)?;
                 made.push(issue);
+            }
+            // A line can name one filed later in the same list.
+            for issue in &made {
+                crate::named_in::issue(tx.conn, issue.id)?;
             }
             Ok(made.into_iter().map(|issue| issue.name).collect())
         })
@@ -863,6 +868,7 @@ pub(crate) fn add_comment(
     )?;
     let comment = tx.conn.last_insert_rowid();
     search::add_row(tx.conn, "comment", comment, "", body)?;
+    crate::named_in::comment(tx.conn, issue, comment, body, tx.now)?;
     touch(tx, issue)?;
     tx.event(
         "comment.add",

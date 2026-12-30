@@ -268,6 +268,33 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 said.also.push((None, so));
                 went_too.extend(more);
             }
+            Way::NotRelated => {
+                let to = event.issue.unwrap_or_default();
+                let side = if event.before.is_null() {
+                    &event.after
+                } else {
+                    &event.before
+                };
+                let from = side["from"].as_i64().unwrap_or_default();
+                let target = issue_name(tx.conn, to)?;
+                crate::issues::find_issue(tx.conn, &target)?;
+                let source = issue_name(tx.conn, from)?;
+                // A hidden source can come back. An emptied one must never acquire a tie again.
+                if tx.conn.query_row(
+                    "SELECT emptied_at IS NOT NULL FROM issues WHERE id = ?1",
+                    [from],
+                    |row| row.get::<_, bool>(0),
+                )? {
+                    return Err(CoreError::NotFound(crate::issues::why_hidden(
+                        tx.conn, from, &source,
+                    )?));
+                }
+                crate::named_in::except(tx, from, to, !event.before.is_null())?;
+                said.also.push((
+                    Some(target),
+                    format!("Took back the choice about mentions in {source}."),
+                ));
+            }
             Way::Untie | Way::Tie => {
                 let again = *way == Way::Tie;
                 let side = if again { &event.before } else { &event.after };

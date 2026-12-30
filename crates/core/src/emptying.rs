@@ -940,6 +940,20 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Issue,
+        "DELETE FROM named WHERE from_issue IN (SELECT value FROM json_each(:these))
+             OR to_issue IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Comment,
+        "DELETE FROM named WHERE comment_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM not_related WHERE from_issue IN (SELECT value FROM json_each(:these))
+             OR to_issue IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
         "DELETE FROM relations WHERE from_id IN (SELECT value FROM json_each(:these))
              OR to_id IN (SELECT value FROM json_each(:these))",
     ),
@@ -1068,7 +1082,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         // Which agents are limited to it stays, or they could work in every team.
         TrashKind::Team,
-        "UPDATE teams SET name = '', repos = '[]', proof_rules = '{}', emptied_at = :now,
+        "UPDATE teams SET name = '', related_by_name = 0, repos = '[]', proof_rules = '{}', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),

@@ -357,7 +357,7 @@ Those of `AGENTS.md`, 1b, 9e, 11, 12b and 13, and:
 - **Rights are checked in the core.** Full access, a new AI program, trust and "Turn it on anyway" need the pane or the Mac.
 - **Nothing is lost.** A `.nladdon` lies in `files/`, named by `FileTable::Addons`, so backups have it. `addons` and `addons-dev` stand in `ONCE_THERE_IS_ONE`.
 - **Each change is one transaction with an event.** Two are without: when a list was fetched (`last_checked_at`, `etag`), and `addon_data`. Both go into the list in `AGENTS.md`.
-- **The walls of the window stay,** but for the two changes under 1. New tries go into the job `page` in `ci.yml`.
+- **The walls of the window stay,** but for the two changes under 1. New tries go into the job `mac` in `ci.yml`.
 - **No test starts the real `gh`.** `is_known` in `gh.rs` stays for looking. The commands of "Share with everybody" are a closed list of their own.
 
 ## Review Focus

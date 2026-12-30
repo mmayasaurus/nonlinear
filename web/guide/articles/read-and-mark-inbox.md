@@ -7,7 +7,7 @@ gallery: [Inbox, InboxEmpty]
 checked: 2026-12-30 7046526b4
 tried: not yet
 ---
-Your `screen:/inbox` keeps a running list of finished work, stuck issues, merged pull requests (sets of code changes combined into a project), and hand-backs, with a dot marking each unread line. You can read them one by one or clear the whole list at once.
+Your `screen:/inbox` keeps a running list of finished work, stuck issues, merged `word:pull request|pull requests`, and hand-backs, with a dot marking each unread line. You can read them one by one or clear the whole list at once.
 
 ## Steps
 

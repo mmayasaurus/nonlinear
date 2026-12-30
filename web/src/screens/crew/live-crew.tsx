@@ -29,10 +29,17 @@ import { WorkStrip } from './work-strip.tsx'
 
 // The page "Crew" with what the store has.
 
+interface SignOn {
+  what: 'sign-on'
+  crew: CrewView
+  isNew?: true
+  returnTo?: ReturnTo
+}
 type Open =
   | { what: 'add' }
-  | { what: 'change'; id: number }
-  | { what: 'sign-on'; crew: CrewView; isNew?: true; returnTo?: ReturnTo }
+  /** `before`: the page that led to this form, and that comes back after it. */
+  | { what: 'change'; id: number; before?: SignOn }
+  | SignOn
   | { what: 'retire'; crew: CrewView; returnTo: ReturnTo }
 
 /** Of somebody who is new, until their work is asked for as well. */
@@ -76,6 +83,10 @@ export function LiveCrew() {
   const [open, setOpen] = useState<Open | null>(null)
   /** Only this window. A yes may come when another one is open. */
   const close = () => { setOpen((now) => (now === open ? null : now)) }
+  /** After the form of an agent. One that was retired meanwhile signs on nowhere. */
+  const closeChange = ({ id, before }: { id: number; before?: SignOn }) => {
+    setOpen((now) => (now === open ? (crew.some((one) => one.id === id) && before) || null : now))
+  }
   useClosesWithItsData(open?.what === 'retire', close)
 
   if (!answer) {
@@ -117,13 +128,16 @@ export function LiveCrew() {
           }}
         />
       )}
-      {open?.what === 'change' && <Changing key={open.id} id={open.id} form={form} />}
+      {open?.what === 'change' && <Changing key={open.id} id={open.id} form={{ ...form, onClose: () => { closeChange(open) } }} />}
       {open?.what === 'sign-on' && (
         <AgentSignOn
           crew={crew.find(({ id }) => id === open.crew.id) ?? open.crew}
           accounts={accounts}
           accountsHref={links.accounts}
           isNew={open.isNew ?? false}
+          // The button that has the focus then is gone by the time this page is back.
+          onChooseAccount={() => { setOpen({ what: 'change', id: open.crew.id, before: { returnTo: () => agentLine(open.crew.id), ...open } }) }}
+          off={off}
           onClose={close}
           {...(open.returnTo && { returnTo: open.returnTo })}
         />

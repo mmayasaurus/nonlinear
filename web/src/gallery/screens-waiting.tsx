@@ -19,6 +19,7 @@ import { aboutOf } from '../screens/panes/store.ts'
 import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
 import { ProjectSettings } from '../screens/project/settings.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
+import { TeamGitHub } from '../screens/team/github.tsx'
 import { Proof } from '../screens/team/proof.tsx'
 import { TeamSwitch } from '../screens/team/switch.tsx'
 import { countWaiting } from '../screens/waiting/sort.ts'
@@ -66,7 +67,7 @@ const crew: CrewView[] = (
 const statuses = [
   ['todo', 'To do'], ['progress', 'In progress'], ['review', 'In review'], ['merged', 'Needs a check'], ['done', 'Done'],
 ].map(([kind = '', name = ''], id) => ({ id, name, kind, hidden: false }))
-const teams: TeamView[] = [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] }]
+const teams: TeamView[] = [{ id: 1, prefix: 'TST', name: 'Test', statuses, related_by_name: false, proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] }]
 
 const titles: Record<string, string> = {
   'TST-3': 'Copy the database off the Mac every night',
@@ -146,7 +147,7 @@ const check: IssueView = {
   parent: null, labels: [], claim: null, needs_owner: false, owners: [], blocked_by: [], attachments: [], touches: [],
   proof_level: 'owner', own_proof_level: 'owner', owner_accepts: true, waiting_check_by: null, outside: false, handoffs: [], asks: [], waiting: false,
   who_checks: { who: 'other_kind', from: 'team', set_for: 'the team TST' },
-  branch_name: '', links: [], pulls: [], created_by: 'agent-a', created_at: yesterday - DAY, status_since: yesterday - DAY, updated_at: yesterday, finished_at: null,
+  branch_name: '', links: [], named_in: [], named_in_total: 0, related_by_name: 0, pulls: [], created_by: 'agent-a', created_at: yesterday - DAY, status_since: yesterday - DAY, updated_at: yesterday, finished_at: null,
   done_means: [
     { id: 1, text: 'Every change in the history has an Undo', met_at: yesterday, proof: null, by: 'agent-a', attachment: film, gone_file: null },
     { id: 2, text: 'An undo can be undone', met_at: yesterday, proof: '40 changes, each one back and forth.', by: 'agent-a', attachment: null, gone_file: null },
@@ -766,7 +767,7 @@ function NewNow() {
   })
   return (
     <div className="one-screen-alone">
-      <Button onPress={() => { setOpen(true) }}>{isMakingProject(ofTeam) ? 'Go on writing the project' : 'Make a project'}</Button>
+      <Button onPress={() => { setOpen(true) }}>{isMakingProject(ofTeam) ? 'Go on writing the project' : 'Add a project'}</Button>
       <ul aria-label="What was made">{made.map((name) => <li key={name}>{name}</li>)}</ul>
       <ProjectNew {...store} off={off} team={team} crew={crew} isOpen={isOpen} onClose={() => { setOpen(false) }} />
     </div>
@@ -797,7 +798,7 @@ function SwitchNow() {
     `?lines=none` it has only its own. */
 const proofTeam: TeamView = {
   id: 1, prefix: 'TST', name: 'Test', statuses, repos: [],
-  proof_rules: { '*': 'agent', docs: 'checks', chore: 'checks' },
+  related_by_name: false, proof_rules: { '*': 'agent', docs: 'checks', chore: 'checks' },
   who_checks: [
     { project: null, type: null, issues: 'other_kind', pulls: null },
     ...(asked.get('lines') === 'none'
@@ -850,6 +851,37 @@ function ProofNow() {
   )
 }
 
+function GitHubNow() {
+  const [repos, setRepos] = useState<string[]>(asked.has('linked') ? ['somebody/app'] : [])
+  const [isChoosing, setChoosing] = useState(asked.has('open'))
+  const { off, isElsewhere } = useMade(() => undefined)
+  const choices = [
+    { name: 'somebody/app', pushed_at: now - 2 * HOUR, private: false },
+    { name: 'somebody/docs', pushed_at: now - 3 * DAY, private: false },
+    { name: 'somebody/site', pushed_at: now - 10 * DAY, private: true },
+    { name: 'somebody/scripts', pushed_at: null, private: false },
+  ]
+  if (isElsewhere) return elsewhere
+  return (
+    <div className="screen">
+      <div className="screen-inside">
+        <PageHead title="Settings of Test" />
+        <TeamGitHub
+          team={{ ...proofTeam, repos }}
+          now={{ gh: 'fine', repos: repos.map((name) => ({ name, looked_at: now - MIN, gone: false, trouble: null })) }}
+          choices={isChoosing ? choices : undefined}
+          isChoosing={isChoosing}
+          onChoosing={setChoosing}
+          onSignIn={() => { toast({ text: 'GitHub sign-in would open in Terminal.' }) }}
+          onLookAgain={() => { toast({ text: 'Looked at GitHub again.' }) }}
+          onRepos={setRepos}
+          off={off}
+        />
+      </div>
+    </div>
+  )
+}
+
 const beside: Record<string, () => ReactNode> = { TeamSwitch: () => <SwitchNow /> }
 const known = { teams, projects, labels, crew }
 export const screens: Record<string, () => ReactNode> = {
@@ -880,6 +912,7 @@ export const screens: Record<string, () => ReactNode> = {
   ProjectNew: () => <NewNow />,
   ProjectSettings: () => <SettingsNow />,
   TeamProof: () => <ProofNow />,
+  TeamGitHub: () => <GitHubNow />,
 }
 
 /** One of them alone, in a frame as large as the window's. Nothing if there is none. `show`: a

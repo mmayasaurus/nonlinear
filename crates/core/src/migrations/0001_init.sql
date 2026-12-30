@@ -15,7 +15,7 @@ CREATE TABLE prefs(key TEXT PRIMARY KEY, value TEXT NOT NULL,  -- what the owner
   updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE teams(id INTEGER PRIMARY KEY AUTOINCREMENT, prefix TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
   next_number INTEGER NOT NULL DEFAULT 1, proof_rules TEXT NOT NULL,
-  repos TEXT NOT NULL DEFAULT '[]', trashed_at INTEGER, emptied_at INTEGER) STRICT;
+  repos TEXT NOT NULL DEFAULT '[]', related_by_name INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER, emptied_at INTEGER) STRICT;
 CREATE TABLE statuses(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK(kind IN ('triage','backlog','todo','progress','review','needs_check','done','canceled','duplicate')),
   position INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, UNIQUE(team_id, name)) STRICT;
@@ -153,6 +153,14 @@ CREATE TABLE comments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT
 CREATE INDEX comments_by_issue ON comments(issue_id, trashed_at);  -- both, so that they are counted without being read
 CREATE INDEX done_means_by_issue ON done_means(issue_id);
 CREATE INDEX relations_by_to ON relations(to_id);
+-- A null comment stands for the issue's own words, including Done means and answers.
+CREATE TABLE named(from_issue INTEGER NOT NULL REFERENCES issues, comment_id INTEGER REFERENCES comments,
+  to_issue INTEGER NOT NULL REFERENCES issues, times INTEGER NOT NULL, named_at INTEGER NOT NULL) STRICT;
+CREATE INDEX named_by_to ON named(to_issue, from_issue, comment_id, times, named_at);
+CREATE INDEX named_by_from ON named(from_issue, comment_id);
+CREATE INDEX named_by_comment ON named(comment_id) WHERE comment_id IS NOT NULL;
+CREATE TABLE not_related(from_issue INTEGER NOT NULL REFERENCES issues, to_issue INTEGER NOT NULL REFERENCES issues,
+  PRIMARY KEY(from_issue, to_issue)) STRICT;
 CREATE TABLE handoffs(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, claim_id INTEGER REFERENCES claims,
   tried TEXT NOT NULL DEFAULT '', works TEXT NOT NULL DEFAULT '', next TEXT NOT NULL DEFAULT '', branch TEXT,
   reason TEXT,                                                -- why the agent let go, if it said so
@@ -195,6 +203,12 @@ CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they 
   sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE(attachment_id, version)) STRICT;
 CREATE INDEX attachments_by_issue ON attachments(issue_id);   -- also looked up for every issue in a list
 CREATE INDEX versions_by_sha ON attachment_versions(sha);      -- every attach asks what size a hash has
+-- A backup keeps the list even when it doesn't have the files. A later chat
+-- or message may be absent when these rows come along with a restore.
+CREATE TABLE file_states(id INTEGER PRIMARY KEY AUTOINCREMENT, folder TEXT NOT NULL, number INTEGER NOT NULL,
+  at INTEGER NOT NULL, why TEXT NOT NULL CHECK(why IN ('first','before','after','now')), chat INTEGER, said INTEGER,
+  list_sha TEXT NOT NULL, list BLOB NOT NULL, whole INTEGER NOT NULL CHECK(whole IN (0,1)), gone_at INTEGER,
+  UNIQUE(folder, number)) STRICT;
 -- For what the screens read. These lines stand apart from the tables that they are about, because several branches
 -- change those at the same time. Fold them into the tables before the first release.
 CREATE INDEX issues_by_filer ON issues(created_by);            -- whose rows say another name after a rename

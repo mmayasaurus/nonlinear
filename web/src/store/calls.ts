@@ -34,6 +34,7 @@ import type { InSettings } from '../wire/InSettings.ts'
 import type { InboxKind } from '../wire/InboxKind.ts'
 import type { InboxPage } from '../wire/InboxPage.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
+import type { NamedIn } from '../wire/NamedIn.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
@@ -138,6 +139,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   add_crew: number
   rename_crew: null
   answer: null
+  not_related: number[]
   reject_report: null
   mark_read: number
   end_claim: null
@@ -185,6 +187,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   rows: RowsPage
   basics: Basics
   waiting_on_you: WaitingOnYou
+  named_in: NamedIn[]
   history: HistoryLine[]
   can_go_back: CanGoBack
   has_event: boolean
@@ -328,6 +331,7 @@ const ownerKinds = {
   add_crew: 'changes',
   rename_crew: 'changes',
   answer: 'changes',
+  not_related: 'changes',
   reject_report: 'changes',
   mark_read: 'changes',
   end_claim: 'changes',
@@ -375,6 +379,7 @@ const windowKinds = {
   rows: 'looks',
   basics: 'looks',
   waiting_on_you: 'looks',
+  named_in: 'looks',
   history: 'looks',
   can_go_back: 'looks',
   has_event: 'looks',

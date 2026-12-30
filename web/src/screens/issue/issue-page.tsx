@@ -79,7 +79,7 @@ function OneIssue(props: IssuePageProps) {
 
   const snooze = useIssueSnooze({ issue, people, writing, snooze: props.yours?.snooze, off })
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
-  const ties = { issue, statuses: choices.statuses, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
+  const ties = { onNotRelated: props.onNotRelated, onAllMentions: props.onAllMentions, moreMentions: props.moreMentions, issue, statuses: choices.statuses, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
   const attach = (files: File[]) => {
     if (mayAttach(files, 0, off)) uploads.onAttach(files)

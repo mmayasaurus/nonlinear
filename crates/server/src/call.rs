@@ -118,6 +118,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::AddTeam { .. }) => ("add team", Owner),
         Op::Owner(OwnerOp::AddTeamLike { .. }) => ("add team like", Owner),
         Op::Owner(OwnerOp::AddProject(_)) => ("add project", Owner),
+        Op::Owner(OwnerOp::NotRelated { .. }) => ("not related", Owner),
         Op::Owner(OwnerOp::AddStatus { .. }) => ("add status", Owner),
         Op::Owner(OwnerOp::AddLabelToTeam(_)) => ("add label to team", Owner),
         Op::Owner(OwnerOp::Place { .. }) => ("place", Owner),
@@ -168,6 +169,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
         Op::Window(WindowOp::WaitingOnYou) => ("waiting on you", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
+        Op::Window(WindowOp::NamedIn { .. }) => ("named in", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
         Op::Window(WindowOp::CanGoBack { .. }) => ("can go back", Shows),
         Op::Window(WindowOp::HasEvent(_)) => ("has event", Shows),
@@ -1063,6 +1065,7 @@ impl Asked<'_> {
                 value(store.add_team_like(ctx, &prefix, &name, &like))
             }
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),
+            OwnerOp::NotRelated { from, to } => value(store.not_related(ctx, &from, &to)),
             OwnerOp::AddStatus { team, name, kind } => {
                 value(store.add_status(ctx, &team, &name, &kind))
             }

@@ -87,13 +87,13 @@ pub(crate) fn begins_with(branch: &str) -> Option<Named> {
     (at == 0).then_some(named)
 }
 
-fn seen(text: &str) -> String {
+pub(crate) fn seen(text: &str) -> String {
     text.chars().filter(|c| !is_invisible(*c)).collect()
 }
 
 /// Everything in a text that is written as an ID, with where it begins: letters, a dash and a
 /// number, with neither a letter nor a digit before it or after it.
-fn ids(text: &str) -> impl Iterator<Item = (usize, Named)> {
+pub(crate) fn ids(text: &str) -> impl Iterator<Item = (usize, Named)> {
     let is_word = |c: char| c.is_alphanumeric();
     text.match_indices('-').filter_map(move |(dash, _)| {
         let (before, after) = (&text[..dash], &text[dash + 1..]);

@@ -361,6 +361,19 @@ impl Show {
                 .collect();
             parts.push(format!("## Other issues\n{}", links.join("\n")));
         }
+        if issue.named_in_total > 0 {
+            let first: Vec<_> = issue
+                .named_in
+                .iter()
+                .take(2)
+                .map(|line| line.id.as_str())
+                .collect();
+            let mut line = format!("Named in {}", first.join(", "));
+            if issue.named_in_total > 2 {
+                line.push_str(&format!(" and {} more", issue.named_in_total - 2));
+            }
+            parts.push(line);
+        }
         if !issue.pulls.is_empty() {
             let pulls: Vec<String> = issue
                 .pulls

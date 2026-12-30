@@ -58,13 +58,18 @@ const member = (crew: CrewView, heard: number, some: Partial<AgentWork>, on_shif
   crew: { ...crew, on_shift }, working: on_shift && (some.has ?? []).length + (some.checks ?? []).length > 0, last_heard: before(heard), work: work(some),
 })
 
-export const accounts: AccountView[] = [
+const accountSeeds: readonly (Pick<AccountView, 'label' | 'program' | 'family' | 'signed_in' | 'own_folder'> & Partial<AccountView>)[] = [
   { label: 'Claude, account 1', program: 'claude', family: 'Claude', signed_in: 'plan', own_folder: false },
   { label: 'Claude, account 2', program: 'claude', family: 'Claude', signed_in: 'plan', own_folder: true },
   { label: 'Codex', program: 'codex', family: 'Codex', signed_in: 'plan', own_folder: false },
   { label: 'Gemini, in Antigravity', program: 'antigravity', family: 'Gemini', signed_in: 'no', own_folder: false },
   { label: 'GLM', program: 'claude', family: 'GLM', signed_in: 'no', own_folder: true, own_key: true, guide: 'https://example.com/guide' },
-].map((one, i) => ({ id: one.own_folder ? i : null, installed: true, version: '2.1.354', own_key: false, guide: null, ...one }) as AccountView)
+]
+
+export const accounts: AccountView[] = accountSeeds.map((one, i): AccountView => ({
+  id: one.own_folder ? i : null, installed: true, version: '2.1.354', own_key: false, guide: null,
+  at_work: [], held: null, sign_out_warning: null, ...one,
+}))
 
 export const members: CrewMember[] = [
   member(agent(1, 'a', 'Claude', 'sheep-white', 'Tricky logic, databases', 'Claude, account 1'), 0.3, {

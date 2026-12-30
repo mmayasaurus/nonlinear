@@ -269,6 +269,7 @@ pub struct TeamView {
     pub who_checks: Vec<WhoChecksLine>,
     /// The repositories that are linked to it.
     pub repos: Vec<String>,
+    pub related_by_name: bool,
 }
 
 /// Who checks an agent's work.

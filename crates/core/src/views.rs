@@ -19,6 +19,11 @@ use crate::{
     Handoff, IssueView, Link, ListFilter, Ms, Store, VersionView,
 };
 
+/// As in may_work_in, for the issues that name another one. Real ties are shown to everybody:
+/// an agent that isn't told what blocks its issue would begin too early.
+pub(crate) const VISIBLE_TEAMS: &str = "(NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?2)
+    OR EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?2 AND team_id = i.team_id))";
+
 const BRANCH_LIMIT: usize = 60;
 /// The latest handoff, and up to four before it that say something.
 const HANDOFFS_SHOWN: usize = 5;
@@ -49,7 +54,12 @@ impl Store {
             .flatten();
         let quiet_before = quiet_before(conn, self.now(), self.limits())?;
         let issue = find_issue(conn, id)?.id;
-        let view = issue_view(conn, issue, quiet_before)?;
+        let view = issue_view(
+            conn,
+            issue,
+            quiet_before,
+            ctx.map_or(Actor::Owner, |ctx| ctx.actor),
+        )?;
         crate::brief::Read::note(conn, read, issue, None)?;
         Ok(view)
     }
@@ -106,7 +116,7 @@ impl Store {
                 if area.is_some() && at.as_deref().map(name_key) != area {
                     continue;
                 }
-                issues.push(issue_view(conn, issue, quiet_before)?);
+                issues.push(issue_view(conn, issue, quiet_before, ctx.actor)?);
                 if issues.len() == limit {
                     break;
                 }
@@ -147,7 +157,22 @@ pub(crate) fn issue_view(
     conn: &Connection,
     issue: i64,
     quiet_before: Ms,
+    actor: Actor,
 ) -> Result<IssueView, CoreError> {
+    issue_view_for(conn, issue, quiet_before, actor, crate::named_in::For::Page)
+}
+
+pub(crate) fn issue_view_for(
+    conn: &Connection,
+    issue: i64,
+    quiet_before: Ms,
+    actor: Actor,
+    names: crate::named_in::For,
+) -> Result<IssueView, CoreError> {
+    let crew = match actor {
+        Actor::Crew(id) => Some(id),
+        _ => None,
+    };
     let (mut view, touches, created_by) = conn.query_row(
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
@@ -215,6 +240,9 @@ pub(crate) fn issue_view(
                 waiting: false,
                 branch_name: String::new(),
                 links: Vec::new(),
+                named_in: Vec::new(),
+                named_in_total: 0,
+                related_by_name: 0,
                 pulls: Vec::new(),
                 created_by: String::new(),
                 described_by: None,
@@ -248,6 +276,8 @@ pub(crate) fn issue_view(
     view.owners = owners(conn, issue)?;
     view.blocked_by = blockers(conn, issue)?;
     view.links = links(conn, issue)?;
+    (view.named_in, view.named_in_total, view.related_by_name) =
+        crate::named_in::read(conn, issue, crew, names)?;
     view.pulls = pulls_on(conn, issue)?;
     view.comments = comments(conn, issue)?;
     view.attachments = attachments(conn, issue)?;

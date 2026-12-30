@@ -224,12 +224,12 @@ interface Group { …; inside: readonly Group[]; parts: number }
 
 ### Task 10: Named in
 
-**Files:** Create: `crates/core/src/named_in.rs` (9f's Task 6 needs the name `named.rs`), `NNNN_named.sql`. Modify: `pull_ids.rs` (its `ids` is shared), `issues.rs`, `views.rs`, `brief_parts.rs`, `trash.rs`, `team_settings.rs`, `ties.tsx`. Test: `crates/core/tests/named_in.rs`. **Waits for:** nothing; its page for 1b's Task 10; pages join with stage 7's Task 5
+**Files:** Create: `crates/core/src/named_in.rs` (9f's Task 6 needs the name `named.rs`). Modify: `crates/core/src/migrations/0001_init.sql`, `pull_ids.rs` (its `ids` is shared), `issues.rs`, `views.rs`, `brief_parts.rs`, `trash.rs`, `team_settings.rs`, `ties.tsx`. Test: `crates/core/tests/named_in.rs`. **Waits for:** nothing; its page for 1b's Task 10; pages join with stage 7's Task 5
 
 **Interfaces. Produces:** `named(from_issue, comment_id, to_issue)`, made anew with each text; `IssueView.named_in: Vec<NamedIn { id, title, times: u32, outside: bool, related: bool }>`; the team's setting `related_by_name`; `OwnerOp::NotRelated { from, to }`, kept in `not_related`.
 
-- [ ] **Step 1: Write the failing tests:** `ten_comments_are_one_line_with_a_number`; `a_number_taken_out_of_the_text_is_gone`; `an_old_number_finds_the_issue`; `the_brief_leaves_it_out`; `an_agent_sees_only_issues_of_its_teams`; `a_text_in_the_trash_names_nothing`; `from_outside_it_is_marked_and_never_related`; `make_it_related_is_a_relation_like_any_other`; `with_the_setting_on_it_counts_as_related_until_taken_away` (and doesn't come back with the next comment; `relations` itself holds only what somebody said).
-- [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: show where an issue is named"`
+- [x] **Step 1: Write the failing tests:** `ten_comments_are_one_line_with_a_number`; `a_number_taken_out_of_the_text_is_gone`; `an_old_number_finds_the_issue`; `the_brief_leaves_it_out`; `an_agent_sees_only_issues_of_its_teams`; `a_text_in_the_trash_names_nothing`; `from_outside_it_is_marked_and_never_related`; `make_it_related_is_a_relation_like_any_other`; `with_the_setting_on_it_counts_as_related_until_taken_away` (and doesn't come back with the next comment; `relations` itself holds only what somebody said).
+- [x] **Step 2: Run, implement, run.** Commit by the owner. `git commit -m "core, web: show where an issue is named"`
 
 ### Task 11: A new team like another one
 

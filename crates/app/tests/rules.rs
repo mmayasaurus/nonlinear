@@ -256,9 +256,11 @@ fn nothing_lies_in_the_folder_that_nobody_expects() {
         let folder = here().join(folder);
         let all = fs::read_dir(&folder).unwrap();
         let all = all.map(|entry| entry.unwrap().file_name().into_string().unwrap());
-        // Tools leave empty hidden folders. A folder with settings must still count.
+        // Tools leave empty hidden folders. CI gives Tauri an empty folder to watch.
+        // A folder with settings must still count.
         let empty = |name: &String| {
-            name.starts_with('.')
+            (name.starts_with('.')
+                || (folder == here() && name == "capabilities" && !folder.join(name).is_symlink()))
                 && fs::read_dir(folder.join(name)).is_ok_and(|mut dir| dir.next().is_none())
         };
         let all =
@@ -515,7 +517,7 @@ fn apples_notices_are_in_one_file_that_no_try_has() {
     assert_eq!(names, ["notice_center.rs"]);
     only_in("currentNotificationCenter", &[("notice_center.rs", 1)]);
     let main = &sources()["main.rs"];
-    let left_out = "#[cfg(not(feature = \"trial\"))]\nmod notice_center;";
+    let left_out = "#[cfg(any(test, not(feature = \"trial\")))]\nmod notice_center;";
     assert!(main.contains(left_out), "{main}");
     // Whoever starts it looks first whether this is an app, or the Mac ends the program.
     let center = &sources()["notice_center.rs"];

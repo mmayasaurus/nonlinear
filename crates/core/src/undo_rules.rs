@@ -23,6 +23,7 @@ pub(crate) enum Way {
     Outside,
     /// Two issues are no longer tied to each other.
     Untie,
+    NotRelated,
     /// They are again.
     Tie,
     /// An issue goes back to its team.
@@ -86,6 +87,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("trash", Ok(())),
     ("undo", Ok(())),
     ("unrelate", Ok(())),
+    ("not_related", Ok(())),
     // ---- An agent went on from there ----
     (
         "answer",
@@ -243,10 +245,12 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("backup.failed", Err(OWN)),
     ("backup.made", Err(OWN)),
     ("backup.told", Err(OWN)),
+    ("bring_states", Err(OWN)),
     ("cut_off", Err(OWN)),
     ("finish_emptying", Err(OWN)),
     ("forget_old_replies", Err(OWN)),
     ("go_back", Err(OWN)),
+    ("keep_state", Err(OWN)),
     ("note_hooks", Err(HOOKS)),
     ("note_watched", Err(OWN)),
     ("name_in_folder", Err(OWN)),
@@ -296,6 +300,7 @@ pub(crate) fn way(kind: &str) -> Way {
     }
     match kind {
         "issue.relate" => Way::Untie,
+        "issue.not_related" => Way::NotRelated,
         "issue.unrelate" => Way::Tie,
         "issue.team" => Way::Team,
         "account.rename" => Way::Account,

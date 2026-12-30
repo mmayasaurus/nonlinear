@@ -212,6 +212,7 @@ const deeds: Record<string, string> = {
   'label.pick_one': 'changed how many labels of a group an issue can have',
   'brain.check_again_on': 'changed the day on which an entry of the shared brain is checked again',
   'brain.checked_by': 'changed who checked an entry of the shared brain',
+  'team.related_by_name': 'changed whether issues that name each other count as tied',
   'team.who_checks': 'changed who checks an agent’s work in a team',
   'team.proof_rules': 'changed the proof that the work of a team needs',
 }
@@ -243,6 +244,9 @@ export function knownInWords({ what, by, before, after, imported }: Pick<PastLin
     }
   }
   const [thing = '', deed = ''] = what.split('.')
+  if (what === 'issue.not_related') {
+    return after ? `${who} took away the tie to ${after}` : `${who} put the tie to ${before ?? 'the other issue'} back`
+  }
   if (what === 'claim.end' && (by === 'owner' || by === 'system')) return `${who} ended the claim`
   if (what === 'pref.set') return `${who} changed ${settingOf(after ?? before ?? '')}`
   const known = deeds[what]
@@ -278,7 +282,7 @@ export function hasValues({ what, before, after }: Pick<PastLine, 'what' | 'befo
   // Of a draft and of a setting the server gives only the key that it is kept under, which says nothing to anybody.
   if (what === 'draft.set' || what === 'pref.set') return false
   // The sentence says all of it.
-  if (what === 'issue.outside') return false
+  if (what === 'issue.outside' || what === 'issue.not_related') return false
   const deed = what.split('.')[1] ?? ''
   return deed !== 'trash' && deed !== 'put_back' && (before !== null || after !== null)
 }

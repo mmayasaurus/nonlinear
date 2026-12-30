@@ -238,6 +238,7 @@ impl Store {
 
 /// The local events that have a line. Nobody chose the others: a window saves them by itself.
 const SHOWN: &str = "AND events.kind <> 'draft.set'
+    AND NOT (events.kind='note' AND events.op IS 'keep_state')
     AND NOT (kind='pref.set' AND iif(json_valid(after), after ->> 'pref' IS 'inbox.visited', 0))
     AND NOT (kind='issue.outside' AND before=after
         AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))";
@@ -560,6 +561,7 @@ fn words(
         "repo.name" => text("name"),
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
+        "issue.not_related" => text("name"),
         "issue.relate" | "issue.unrelate" => relation(side),
         "issue.team" => text("issue"),
         "label.create" => text("name").map(|name| in_group(text("group").as_deref(), &name)),

@@ -384,6 +384,12 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("issue_labels", &["id"], "issue_id, label_id"),
         ("labels", &[], "id"),
         ("relations", &["id"], "from_id, to_id, kind"),
+        (
+            "named",
+            &["named_at"],
+            "from_issue, comment_id, to_issue, times",
+        ),
+        ("not_related", &[], "from_issue, to_issue"),
         ("links", &[], "id"),
         ("project_teams", &[], "project_id, team_id"),
         ("people", &[], "id"),

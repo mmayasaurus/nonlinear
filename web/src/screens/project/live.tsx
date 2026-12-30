@@ -60,7 +60,7 @@ export function NewProject({ close }: ScreenProps) {
     const hasAny = teams.length > 0
     return (
       <Dialog
-        title="Make a project"
+        title="Add a project"
         isOpen
         onClose={close}
         width={480}

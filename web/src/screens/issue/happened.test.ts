@@ -119,7 +119,7 @@ describe('one change', () => {
 })
 
 it('what this page has no sentence of its own for is said as the history says it', () => {
-  for (const what of ['pull.new', 'pull.change', 'attachment.trash', 'comment.put_back']) {
+  for (const what of ['pull.new', 'pull.change', 'attachment.trash', 'comment.put_back', 'issue.not_related']) {
     const one = line(what, { by: 'owner' })
     expect(sentence(one), what).toBe(pastInWords(one))
   }

@@ -363,9 +363,20 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours, planni
     onSearch: setTyped,
     onTie: (kind, other) => {
       note('tie', kind, other)
-      const one = found.find(({ id }) => id === other)
-      does('ties', ({ links }) => ({
-        links: [...links, { kind, issue: other, title: one?.title ?? '', status: 'To do', status_kind: 'todo', status_outside: false, open: true, outside: one?.outside ?? false }],
+      const mention = kind === 'related' ? issue.named_in.find(({ id }) => id === other) : undefined
+      const one = mention ?? found.find(({ id }) => id === other)
+      does('ties', ({ links, named_in, named_in_total, related_by_name }) => ({
+        links: [...links, { kind, issue: other, title: one?.title ?? '', status: mention?.status ?? 'To do', status_kind: one?.status_kind ?? 'todo', status_outside: false, open: true, outside: one?.outside ?? false }],
+        named_in: named_in.filter((line) => line !== mention),
+        named_in_total: named_in_total - Number(Boolean(mention)),
+        related_by_name: related_by_name - Number(mention?.related === true),
+      }))
+    },
+    onNotRelated: (from) => {
+      note('untied', from)
+      does('ties', ({ named_in, related_by_name }) => ({
+        named_in: named_in.map((line) => line.id === from ? { ...line, related: false } : line),
+        related_by_name: related_by_name - 1,
       }))
     },
     onUntie: (link) => {

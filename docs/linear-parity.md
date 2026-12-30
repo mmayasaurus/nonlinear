@@ -32,7 +32,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Comment threads that can be settled | 5 |
 | Comments on a piece of the description | 9h, Task 18. Quoting some words in a comment: 9h, Task 9 |
 | An issue made out of a comment | 5 |
-| An issue that is named in a text becomes "related" by itself | 9h, Task 10: it stands under "Named in". That it counts as related is a choice for each team |
+| An issue that is named in a text becomes "related" by itself | **done**. It stands under "Named in". Each team chooses whether it counts as related |
 | Many issues from one pasted list | 9h, Task 3. Out of pasted notes: 6a |
 | An issue with sub-issues becomes a project | 9h, Task 27 |
 | Quiet issues close by themselves; a parent closes with its last sub-issue, or the other way round | Two recipes in 9b, off at first: once a month a list of quiet ones (Task 5), and a parent whose last part has ended goes to "Needs a check" (Task 2). Closing by itself, and what becomes of open parts: 9h, Task 29, off at first too |

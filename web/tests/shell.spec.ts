@@ -1043,7 +1043,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'Waiting on you',
     'Inbox',
     'All issues',
-    'Make a project',
+    'Add a project',
     'project ',
     'project ',
     'project ',
