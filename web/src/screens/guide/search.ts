@@ -61,7 +61,7 @@ export function findArticles(all: readonly Article[], typed: string, { inBody = 
     else if (other) hit(3, `Called “${other}” in other apps`)
     else if (matches(terms, words)) hit(4, 'In the title and search words')
     else if (heading) hit(5, `In “${heading}”`)
-    else if (matches([terms, ...headings].join(' '), words)) hit(6, 'In the headings')
+    else if (matches([terms, ...headings].join(' '), words)) hit(6, 'In the title, search words and headings')
     else if (inBody) {
       if (matches(terms + ' ' + first, words)) hit(7, 'In the first paragraph')
       else if (matches([terms, first, rest].join(' '), words)) hit(8, 'In the article')

@@ -52,13 +52,13 @@ export function Shortcuts({ isOpen, onClose, isThere = () => true, onGuide }: Sh
           ))}
         </div>
       </Scroller>
-      <footer className="shortcuts-guide">
-        <Icon name="help" size={20} color="acc" />
-        <div className="shortcuts-guide-words">
-          <strong>Looking for how something works?</strong>
-          <span>Open the guide for this screen.</span>
-        </div>
-        {onGuide && (
+      {onGuide && (
+        <footer className="shortcuts-guide">
+          <Icon name="help" size={20} color="acc" />
+          <div className="shortcuts-guide-words">
+            <strong>Looking for how something works?</strong>
+            <span>Open the guide for this screen.</span>
+          </div>
           <Button
             look="secondary"
             size="medium"
@@ -70,8 +70,8 @@ export function Shortcuts({ isOpen, onClose, isThere = () => true, onGuide }: Sh
             Open the guide
             <Keys press={capsFor('guide')} silent />
           </Button>
-        )}
-      </footer>
+        </footer>
+      )}
     </Dialog>
   )
 }
