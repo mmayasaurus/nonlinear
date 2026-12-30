@@ -324,6 +324,7 @@ for (const [what, text] of [
   ['one line of 200 KB', 'word '.repeat(40_000)],
 ] as const) {
   test(`an answer of 200 KB doesn’t make the page stand still: ${what}`, { tag: '@clock' }, async ({ page }, { annotations }) => {
+    if (process.env['MEND']) await page.addInitScript(() => { (globalThis as unknown as { MEND: boolean }).MEND = true })
     await open(page, 'chats/writes')
     // It comes in 50 pieces, as fast as the page takes them.
     const longest = await page.evaluate(async (all) => {
@@ -339,6 +340,10 @@ for (const [what, text] of [
       return longest
     }, text)
     annotations.push({ type: 'at the most', description: `${String(Math.round(longest))} ms` })
+    await page.waitForTimeout(1500)
+    const trace = await page.evaluate(() => (globalThis as unknown as { trace: unknown[][] }).trace)
+    const up = trace.findIndex(([what]) => what === 'UP')
+    console.log('TRACE', process.env['MEND'] ?? 'as it is', what, 'left', await toEnd(page), 'ups', trace.filter(([what]) => what === 'UP').length, JSON.stringify(trace.slice(Math.max(0, up - 8), up + 5)))
     expect(longest).toBeLessThan(MOST)
     await expect.poll(() => toEnd(page)).toBeLessThan(5)
     // What was read already stays as it is when the answer is over, and isn't read again.
