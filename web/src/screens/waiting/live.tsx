@@ -96,11 +96,13 @@ export function WaitingOnYou() {
 }
 
 const MOST_THUMB = 20 * 1024 * 1024
+const MOST_THUMBS = 100 * 1024 * 1024
 const pictureKey = ({ id, version }: Pick<AttachmentView, 'id' | 'version'>) => `${String(id)}:${String(version)}`
 const waitingOrder = ['notice', 'question', 'check', 'said', 'over'] as const
 
 /** Fetches picture thumbnails for the proof files of the open check, and revokes them when
-    another item opens or the screen leaves. SVGs and pictures above 20 MB stay as icons. */
+    another item opens or the screen leaves. SVGs and pictures above 20 MB stay as icons,
+    and so does what would make them more than 100 MB together. */
 function useCheckPictures(asks: readonly AskView[], checks: readonly IssueView[], open: string | null, isAway: boolean): (file: AttachmentView) => string | undefined {
   const store = useStore()
   const sorted = useMemo(() => sortWaiting(asks, checks), [asks, checks])
@@ -114,13 +116,16 @@ function useCheckPictures(asks: readonly AskView[], checks: readonly IssueView[]
   const wanted = useMemo(() => {
     if (!shown) return []
     const byKey = new Map<string, { key: string; sha: string; name: string }>()
+    let left = MOST_THUMBS
     for (const { attachment } of shown.done_means) {
       if (!attachment || fileKind(attachment.name) !== 'picture') continue
       const key = pictureKey(attachment)
       if (byKey.has(key)) continue
       const file = shown.attachments.find(({ id }) => id === attachment.id)
       const version = file?.versions.find((one) => one.version === attachment.version)
-      if (version && version.size <= MOST_THUMB) byKey.set(key, { key, sha: version.sha, name: attachment.name })
+      if (!version || version.size > Math.min(MOST_THUMB, left)) continue
+      left -= version.size
+      byKey.set(key, { key, sha: version.sha, name: attachment.name })
     }
     return [...byKey.values()]
   }, [shown])
