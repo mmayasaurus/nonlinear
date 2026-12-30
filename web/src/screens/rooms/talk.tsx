@@ -21,7 +21,7 @@ import { called } from '../issue/happened.ts'
 import { LostAmongAll, overAnswer } from '../waiting/lost.tsx'
 import { KeepsPlace, useAtEnd } from './at-end.ts'
 import { becomeDraft } from './become.tsx'
-import { seenUpTo, useInSight } from './in-sight.ts'
+import { MOST, seenUpTo, useInSight } from './in-sight.ts'
 import type { AgentNow, CircleView, MadeOf, Name, NamedView, SaidView } from './made-of.ts'
 import { whoCanBeNamed } from './naming.ts'
 import { newsOf } from './news.ts'
@@ -35,7 +35,7 @@ import './rooms.css'
 /** What was said in a room, and the line to write in. It is the same in the list of rooms, in the
     tab of a project and beside anything else: `small` for a narrow column. */
 export function RoomTalk(props: TalkProps & { small?: boolean }) {
-  return <RoomTalkOf key={roomKey(props.here.room)} {...props} />
+  return <RoomTalkOf key={props.sameRoom ?? roomKey(props.here.room)} {...props} />
 }
 
 function RoomTalkOf(props: TalkProps & { small?: boolean }) {
@@ -45,7 +45,7 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
   const can = useMemo(() => whoCanBeNamed(here.room, here.agents, others), [here.room, here.agents, others])
   const reply = writing.drafts['room reply']?.text
   const answers = reply && /^[cm][1-9][0-9]*$/.test(reply) ? (reply.startsWith('c') ? { comment: Number(reply.slice(1)) } : { message: Number(reply.slice(1)) }) : null
-  const parent = page?.lines.find((line) => 'said' in line && saidKey(line.said.id) === reply)
+  const parent = useMemo(() => reply && page?.lines.find((line) => 'said' in line && saidKey(line.said.id) === reply), [page, reply])
   const both = typeof here.room === 'object' && 'pair' in here.room ? here.room.pair : null
   // A letter in the field is a change of the drafts, and all messages would be drawn anew before it
   // shows. So they follow a moment later, and the next letter goes before them.
@@ -53,7 +53,7 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
   return (
     <section className={small ? 'room-talk room-talk-small' : 'room-talk'} aria-label="What was said" aria-busy={page === null || undefined}>
       <AllThatWasSaid {...later} toField={toField} />
-      {answers && <Note icon="comment" right={<Button look="text" onPress={() => { writing.throwAway('room reply') }}>Cancel reply</Button>}><Words>{parent && 'said' in parent ? `Replying to ${isOwn(parent.said) ? 'your message' : parent.said.by} · ${beginning(parent.said.text)}` : `Replying to ${reply ?? ''}`}</Words></Note>}
+      {answers && <Note icon="comment" right={<Button look="text" onPress={() => { writing.throwAway('room reply'); field.current?.focus() }}>Cancel reply</Button>}><Words>{parent && 'said' in parent ? `Replying to ${isOwn(parent.said) ? 'your message' : parent.said.by} · ${beginning(parent.said.text)}` : `Replying to ${reply ?? ''}`}</Words></Note>}
       <Write
         here={here}
         can={can}
@@ -90,6 +90,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
     watch: shown,
     wrote,
     onVisible: (at) => {
+      if (off !== undefined) return
       const seen = seenUpTo(lines, shown, reported.current, (key, folded) => isShownIn(at, key, folded))
       if (!seen) return
       reported.current = { key: saidKey(seen.id), at: seen.at }
@@ -167,7 +168,7 @@ const MOST_NEWS = 3
 /** What VoiceOver says when something happens here, also what isn't in sight. Each piece is an
     element of its own: the same words twice are two pieces of news, and both are read. */
 function News({ page }: Pick<TalkProps, 'page'>) {
-  const entries = useMemo(() => (page === null ? null : talksOf(page.lines)), [page])
+  const entries = useMemo(() => (page === null ? null : talksOf(page.lines.slice(-MOST))), [page])
   const [now, setNow] = useState<{ entries: readonly Entry[] | null; told: { key: number; says: string }[] }>({ entries, told: [] })
   if (now.entries !== entries) {
     // The first page of a room is no news.

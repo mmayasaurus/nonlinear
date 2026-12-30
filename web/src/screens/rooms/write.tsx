@@ -89,6 +89,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
   } })
   const pasted = useRef(false)
   const keep = (now: string, counts: readonly Mention[]) => {
+    saying.changed?.()
     if (now === '') writing.throwAway(WORDS)
     else writing.write(WORDS, now)
     const was = textOf(writing, NAMES)

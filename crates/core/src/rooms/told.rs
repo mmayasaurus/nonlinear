@@ -6,6 +6,7 @@ use crate::inbox::{self, About};
 use crate::store::newest_event;
 use crate::{InboxKind, Name, Named, NamedView, NoMore, RoomWait};
 use rusqlite::named_params;
+use std::collections::HashMap;
 
 const HOUR: Ms = 3_600_000;
 
@@ -46,11 +47,17 @@ fn full(conn: &Connection, crew: i64, now: Ms) -> Result<bool, CoreError> {
     Ok(false)
 }
 
-fn circles(tx: &Tx, place: &Place, from: i64, to: i64) -> Result<Option<bool>, CoreError> {
+fn circles(
+    tx: &Tx,
+    place: &Place,
+    from: i64,
+    to: i64,
+    current: Option<i64>,
+) -> Result<Option<bool>, CoreError> {
     // Count changes of speaker, not messages. A status change, handoff, proof
     // or a word from the owner starts a fresh conversation.
     let since: i64 = match place {
-        Place::Issue(i, _) => tx.conn.query_row(
+        Place::Issue(i) => tx.conn.query_row(
             "SELECT coalesce(max(id),0) FROM events WHERE issue_id=?1 AND
             (kind IN ('handoff.add','proof.add','issue.status','check.pass','check.fail','claim.start','claim.end')
              OR (kind='comment.add' AND actor='owner'))",
@@ -58,17 +65,31 @@ fn circles(tx: &Tx, place: &Place, from: i64, to: i64) -> Result<Option<bool>, C
             |r| r.get(0),
         )?,
         Place::Room(room) => tx.conn.query_row(
-            "SELECT coalesce(max(id),0) FROM events WHERE kind='room.say'
-            AND actor='owner' AND after->>'room'=?1",
+            "SELECT coalesce(max(id),0) FROM messages WHERE room_id=?1 AND trashed_at IS NULL AND author='owner'",
             [room],
             |r| r.get(0),
         )?,
     };
-    let mut q = tx.conn.prepare(
-        "SELECT by_crew,no_more FROM room_names WHERE room_id IS ?1 AND issue_id IS ?2 AND event_id>?3
-        AND ((by_crew=?4 AND crew_id=?5) OR (by_crew=?5 AND crew_id=?4)) ORDER BY event_id DESC",
-    )?;
-    let mut rows = q.query(params![place.room(), place.issue(), since, from, to])?;
+    let after = if place.issue().is_some() {
+        "event_id"
+    } else {
+        "message_id"
+    };
+    // An untold holder follows the claim. A new claim also resets the turns.
+    let mut q = tx.conn.prepare_cached(&format!(
+        "SELECT by_crew,no_more FROM room_names WHERE room_id IS ?1 AND issue_id IS ?2 AND {after}>?3
+        AND who IN ('crew','holder')
+        AND ((by_crew=?4 AND coalesce(crew_id,?6)=?5) OR (by_crew=?5 AND coalesce(crew_id,?6)=?4))
+        ORDER BY event_id DESC"
+    ))?;
+    let mut rows = q.query(params![
+        place.room(),
+        place.issue(),
+        since,
+        from,
+        to,
+        current
+    ])?;
     let mut next = to;
     let mut turns = 0;
     while let Some(r) = rows.next()? {
@@ -145,23 +166,29 @@ pub(super) fn address(tx: &Tx, place: &Place, id: SaidId, say: &Say) -> Result<(
         }
     }
     let event = newest_event(tx.conn)?;
+    // Resolve the holder for delivery limits only. The recipient isn't
+    // fixed until the notice arrives.
+    let current = match (from, place.issue()) {
+        (Some(_), Some(i)) => holder(tx.conn, i)?.map(|h| h.crew),
+        _ => None,
+    };
     let mut added = Vec::new();
     for (name, to) in recipients {
         if added.contains(&name) {
             continue;
         }
         added.push(name);
-        let (who, circle) = match name {
-            Name::Owner => ("owner", None),
-            Name::Holder => ("holder", None),
-            Name::Crew(to) => (
-                "crew",
-                match from {
-                    Some(from) => circles(tx, place, from, to)?,
-                    None => None,
-                },
-            ),
+        let who = match name {
+            Name::Owner => "owner",
+            Name::Holder => "holder",
+            Name::Crew(_) => "crew",
             Name::Everybody => continue,
+        };
+        let recipient = if name == Name::Holder { current } else { to };
+        let circle = match (from, recipient) {
+            (Some(a), Some(b)) if a == b => continue,
+            (Some(a), Some(b)) => circles(tx, place, a, b, current)?,
+            _ => None,
         };
         let (comment, message) = parts(id);
         tx.conn.execute(
@@ -191,20 +218,32 @@ fn parts(id: SaidId) -> (Option<i64>, Option<i64>) {
     }
 }
 
-pub(super) fn names(conn: &Connection, id: SaidId, now: Ms) -> Result<Vec<NamedView>, CoreError> {
-    let mut q = conn.prepare_cached(
-        "SELECT who,crew_id,told_at,read_at,no_more,issue_id,by_crew FROM room_names
-        WHERE comment_id=?1 OR message_id=?2 ORDER BY id",
-    )?;
-    let mut rows = q.query(parts(id))?;
-    let mut all = Vec::new();
+pub(super) fn names(
+    conn: &Connection,
+    place: &Place,
+    ids: &[i64],
+    now: Ms,
+) -> Result<HashMap<i64, Vec<NamedView>>, CoreError> {
+    let post = place.post_column();
+    let mut q = conn.prepare_cached(&format!(
+        "SELECT who,crew_id,told_at,read_at,no_more,{post},by_crew FROM room_names
+        WHERE {post} IN (SELECT value FROM json_each(?1)) ORDER BY id"
+    ))?;
+    let mut rows = q.query([serde_json::to_string(ids)?])?;
+    let mut all = HashMap::<i64, Vec<NamedView>>::new();
+    let mut limits = HashMap::new();
+    let mut current = None;
     while let Some(r) = rows.next()? {
         let mut to: Option<i64> = r.get(1)?;
         let who = match r.get::<_, String>(0)?.as_str() {
             "owner" => Name::Owner,
             "holder" | "comment" => {
                 if to.is_none() {
-                    to = holder(conn, r.get(5)?)?.map(|h| h.crew);
+                    if current.is_none() {
+                        current =
+                            Some(holder(conn, place.issue().ok_or_else(missing)?)?.map(|h| h.crew));
+                    }
+                    to = current.flatten();
                 }
                 Name::Holder
             }
@@ -218,13 +257,21 @@ pub(super) fn names(conn: &Connection, id: SaidId, now: Ms) -> Result<Vec<NamedV
             Named::NotTold(NoMore::Rounds)
         } else if let Some(c) = to
             && r.get::<_, Option<i64>>(6)?.is_some()
-            && full(conn, c, now)?
         {
-            Named::Waits(RoomWait::Full)
+            if let std::collections::hash_map::Entry::Vacant(entry) = limits.entry(c) {
+                entry.insert(full(conn, c, now)?);
+            }
+            Named::Waits(if limits[&c] {
+                RoomWait::Full
+            } else {
+                RoomWait::Working
+            })
         } else {
             Named::Waits(RoomWait::Working)
         };
-        all.push(NamedView { who, to, state });
+        all.entry(r.get(5)?)
+            .or_default()
+            .push(NamedView { who, to, state });
     }
     Ok(all)
 }
@@ -255,7 +302,7 @@ pub(super) fn pending(
         LEFT JOIN issues i ON i.id=n.issue_id LEFT JOIN teams t ON t.id=i.team_id LEFT JOIN rooms r ON r.id=n.room_id
         WHERE {FOR_ME} AND n.by_crew IS NOT ?1 AND c.trashed_at IS NULL AND m.trashed_at IS NULL
         AND i.trashed_at IS NULL AND t.trashed_at IS NULL AND (?2 OR
-          (n.no_more IS NULL AND ((n.told_at IS NULL AND n.who<>'comment') OR
+          (n.no_more IS NULL AND n.who<>'comment' AND (n.told_at IS NULL OR
            (n.by_crew IS NULL AND n.again_at IS NULL AND n.told_at<=?3)))) ORDER BY (NOT ?2 AND n.by_crew IS NOT NULL), n.id"
     ))?;
     let mut rows = q.query((crew, reading, now - 600_000))?;
@@ -357,11 +404,7 @@ pub(super) fn mark_read(tx: &Tx, place: &Place, n: i64, through: bool) -> Result
     };
     let op = if through { "<=" } else { "=" };
     let (table, col, key) = place.posts();
-    let post = if place.issue().is_some() {
-        "comment_id"
-    } else {
-        "message_id"
-    };
+    let post = place.post_column();
     Ok(tx.conn.execute(
         &format!(
             "UPDATE room_names AS n SET read_at=?2, crew_id=?1 WHERE {who}

@@ -470,6 +470,13 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     };
     settled.ended = end_all_after_going_back(&step_tx, &claim_note, claim_through)?;
     crew::end_everybodys(&step_tx, session_ids, after_event)?;
+    // Keep unread messages, but don't repeat a notice from the backup's day.
+    // A delayed restore can already have newer deliveries.
+    step_tx.conn.execute(
+        "UPDATE room_names SET again_at=?1 WHERE by_crew IS NULL AND told_at IS NOT NULL
+         AND read_at IS NULL AND again_at IS NULL AND (?2 IS NULL OR batch<=?2)",
+        (tx.now, after_event),
+    )?;
     if let Way::GoBack { to, current, .. } = &way {
         // Only `GoBack` knows who held claims or was in the crew in the replaced database.
         let carried = carry_over(&step_tx, current, *to)?;

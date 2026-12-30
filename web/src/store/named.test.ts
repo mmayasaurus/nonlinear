@@ -90,6 +90,10 @@ test('only the new team’s prefix and name are written and kept as drafts', () 
 
 test('whatever somebody wrote is found in a call, and nothing else is', () => {
   const texts = (op: Op) => writtenIn(op).map(({ key, text }) => [nameOfKey(key), text])
+  expect(draftsOf({ say: { room: 'everyone', text: 'Keep this', names: ['owner'], answers: null, files: [] } })).toEqual([
+    { about: 'room-everyone', name: 'comment', draft: { from: '', text: 'Keep this' } },
+  ])
+  expect(texts({ window: { seen_room: { room: 'everyone', upto: { message: 1 } } } })).toEqual([])
   // Nobody wrote any of this: a place for hooks, and the mark of a file.
   expect(texts({ window: { change_hooks: { place: 'codex', does: 'add', seen: 'a1b2' } } })).toEqual([])
   expect(texts({ window: { add_account: { label: 'Codex, account 2', program: 'codex', own_key: false, usual: false } } })).toEqual([['label', 'Codex, account 2']])

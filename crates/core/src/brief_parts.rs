@@ -191,10 +191,11 @@ impl About<'_> {
             if !(owner && recent <= 2 || pending.contains(&c.id)) {
                 continue;
             }
-            let line = field(
+            let line = field_by(
                 &format!("From {}, c{}", author(&c.author, c.author_is_person), c.id),
                 &c.body,
-                c.outside || self.view.outside,
+                c.outside,
+                self.another(&c.author),
             );
             let count = line.split_whitespace().count();
             if count > left || line.len() > 4000 {

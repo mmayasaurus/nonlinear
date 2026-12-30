@@ -438,6 +438,10 @@ pub struct ProjectView {
     pub orchestrator: Option<String>,
     /// What that crew member is called in this project only.
     pub shown_name: Option<String>,
+    // Other teams that share the project, by prefix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub partner_teams: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -52,6 +52,7 @@ export function commentOnItsWay(unsaved: readonly UnsavedOp[], issue: string): b
     the words can be others by the time that somebody comes back to it. */
 function fieldOf(op: Op): string {
   if (typeof op === 'object') {
+    if ('say' in op && typeof op.say.room === 'object' && 'issue' in op.say.room) return `comment ${op.say.room.issue}`
     if ('comment' in op) return `comment ${op.comment.id}`
     if ('learn' in op) return `${op.learn.kind} ${String(op.learn.project)}`
     if ('owner' in op && typeof op.owner === 'object') {

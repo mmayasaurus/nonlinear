@@ -1010,6 +1010,12 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Project,
+        "DELETE FROM inbox WHERE event_id IN
+         (SELECT n.event_id FROM rooms r JOIN room_names n ON n.room_id=r.id
+          WHERE r.project_id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Project,
         "UPDATE messages SET body = '', trashed_at = :now WHERE room_id IN
          (SELECT id FROM rooms WHERE project_id IN (SELECT value FROM json_each(:these)))",
     ),
@@ -2105,6 +2111,14 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
                  IN (SELECT value FROM json_each(?2))"
         );
         blank(conn, &condition, going.list(kind))?;
+    }
+    if going.of(TrashKind::Project).next().is_some() {
+        blank(
+            conn,
+            "kind LIKE 'room.%' AND after ->> 'room' IN
+                 (SELECT id FROM rooms WHERE project_id IN (SELECT value FROM json_each(?2)))",
+            going.list(TrashKind::Project),
+        )?;
     }
     if going.of(TrashKind::Team).next().is_some() {
         blank(

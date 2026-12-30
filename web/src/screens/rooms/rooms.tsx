@@ -45,7 +45,7 @@ export function Rooms({ list, room: given }: { list: RoomsProps; room: RoomProps
         {room ? <RoomHead {...room} mark={<RoomMark room={room.here.room} {...list} size={20} />} /> : <header className="room-head"><h1>Rooms</h1></header>}
         <div className="rooms-body">
           <RoomList {...list} open={open} />
-          {room && <Room key={roomKey(room.here.room)} {...room} />}
+          {room && <Room {...room} />}
         </div>
       </div>
     </div>
@@ -72,7 +72,7 @@ function useSpaceForBoth(): [boolean, (screen: HTMLElement | null) => (() => voi
 
 /** One room without its list: the tab "Room" of a project. */
 export function Room(props: RoomProps) {
-  return <RoomOf key={roomKey(props.here.room)} {...props} />
+  return <RoomOf key={props.sameRoom ?? roomKey(props.here.room)} {...props} />
 }
 
 function RoomOf(props: RoomProps) {

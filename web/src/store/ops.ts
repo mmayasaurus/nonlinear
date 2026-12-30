@@ -3,6 +3,7 @@ import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Had } from '../wire/Had.ts'
 import type { Op } from '../wire/Op.ts'
+import type { RoomId } from '../wire/RoomId.ts'
 import type { What } from '../wire/What.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
@@ -10,6 +11,16 @@ import { callName } from './calls.ts'
 import type { Draft } from './store.ts'
 
 // What a call is about, and what of it can be changed before it is sent.
+
+/** A room as one word: the key of a line, and what its drafts are about. An issue's room has the
+    drafts of its issue, because what is written there is a comment on it. */
+export function roomKey(room: RoomId): string {
+  if (room === 'everyone') return 'room-everyone'
+  if ('project' in room) return `room-project-${String(room.project)}`
+  if ('issue' in room) return room.issue
+  if ('one' in room) return `room-one-${String(room.one)}`
+  return `room-pair-${room.pair.toSorted((a, b) => a - b).join('-')}`
+}
 
 function placeOf(op: Op) {
   return typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'place' in op.owner
@@ -395,7 +406,7 @@ export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(f
 /** Where a call has something that was picked and not written. Whatever isn't in here counts as
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
-  'id', 'ids', 'issue', 'team', 'teams', 'like', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
+  'id', 'ids', 'issue', 'room', 'names', 'team', 'teams', 'like', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
   'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'program', 'seen', 'crew', 'held_by', ...ties,
 ])
 
@@ -435,6 +446,9 @@ export function draftsOf(op: Op): { about: string; name: string; draft: { from: 
     })
   }
   const written = writtenIn(op)
+  if (typeof op === 'object' && 'say' in op) {
+    return written.map(({ text }) => ({ about: roomKey(op.say.room), name: 'comment', draft: { from: '', text } }))
+  }
   const { id, issue } = insideOf(op)
   const name = callName(op)
   const about = [id, issue].find((one) => typeof one === 'string') ?? name

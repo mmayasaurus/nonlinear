@@ -36,6 +36,8 @@ export type IssueOf = (id: string) => { title: string; href: string; status: str
     room. */
 export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved' | 'write'> {
   here: RoomHere
+  /** Stays the same when the issue moves to another team. */
+  sameRoom?: string
   /** Those of the crew who could be named and aren't in this room. */
   others: readonly AgentNow[]
   /** The name of the owner, for the letter in their portrait. */
