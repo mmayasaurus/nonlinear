@@ -11,6 +11,7 @@ import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { useChooseSecond } from '../backups/second-folder.ts'
+import { foldersHref } from '../crew/live-folders.tsx'
 import { fileKind, typed } from '../files/kinds.ts'
 import { useLook } from '../find/look.ts'
 import { Goes } from '../goes.tsx'
@@ -88,6 +89,7 @@ export function WaitingOnYou() {
       open={open === '' ? null : open}
       onOpen={setOpen}
       pull={(issue) => pullOf(store.row(issue))}
+      foldersHref={isBuilt('/crew/:page?', 'folders') ? foldersHref : undefined}
       boardHref={team !== undefined && isBuilt('/team/:team/issues') ? `${addressOf('/team/:team/issues', { team })}?view=board` : undefined}
     />
   )

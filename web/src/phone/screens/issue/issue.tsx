@@ -310,6 +310,8 @@ function Entry({ one, crew, around, proof, onFetch, onOpen }: { one: Happened; c
       </>
     ))
   }
+  // The phone isn't given what two agents said to each other about it.
+  if (one.is === 'talk') return null
   const { body, attachment, outside, kind } = one.comment
   const file = attachment && <Proof name={attachment.name} state={proof(attachment)} mac={around.mac} onFetch={() => { onFetch(attachment) }} onOpen={(url) => { onOpen(attachment, url) }} look="small" />
   if (by === 'owner') {

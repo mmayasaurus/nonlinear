@@ -31,8 +31,12 @@ interface WorkStripProps {
   saidOf?: (pull: PullMark) => PullSaid | undefined
   /** What a team calls the status of an issue. Without it the mark says its usual name. */
   statusName?: (row: IssueRow) => string | undefined
+  /** It was asked to stop and hasn't stopped yet. */
+  isAskedToStop?: boolean
   /** Puts a button to close it at its top. Beside a chat it has none. */
   onClose?: () => void
+  /** The name by which the window keeps how far it was scrolled. */
+  place?: string
 }
 
 /** What an agent is working on: its issues and their pull requests. It is 320 pixels wide
@@ -43,9 +47,9 @@ export function WorkStrip(props: WorkStripProps) {
   return <Strip key={props.member.crew.id} {...props} />
 }
 
-function Strip({ member, links, saidOf, statusName, onClose }: WorkStripProps) {
+function Strip({ member, links, saidOf, statusName, isAskedToStop, onClose, place }: WorkStripProps) {
   const { crew, last_heard, work } = member
-  const now = doingNow(work, crew.on_shift)
+  const now = doingNow(work, crew.on_shift, isAskedToStop)
   const line = (row: IssueRow, note: ReactNode, some: Partial<LineProps> = {}) => (
     <Line key={row.id} row={row} note={note} href={links.issue(row.id)} pullHref={links.pull} saidOf={saidOf} statusName={statusName?.(row)} {...some} />
   )
@@ -55,7 +59,7 @@ function Strip({ member, links, saidOf, statusName, onClose }: WorkStripProps) {
   const shown = work.has.length + work.checks.length + work.owns.length + work.lately.length
   return (
     <aside className="work-strip" aria-label={`What ${crew.name} is working on`}>
-      <Scroller className="work-all" label={`What ${crew.name} is working on`}>
+      <Scroller className="work-all" place={place} label={`What ${crew.name} is working on`}>
         <header className="work-head">
           <Portrait name={crew.name} face={crew.portrait} size={40} silent />
           <div className="work-who">
@@ -73,14 +77,13 @@ function Strip({ member, links, saidOf, statusName, onClose }: WorkStripProps) {
           )}
         </header>
         {work.waiting_on_you > 0 && (
-          <Leads href={links.questions(crew)} className="work-asks">
+          <Asks href={links.questions(crew)}>
             <Icon name="waiting" size={17} color="ask" />
             <span>
               <Words>{crew.name}</Words> asks you{' '}
               {work.waiting_on_you === 1 ? 'something' : `${String(work.waiting_on_you)} things`}
             </span>
-            <span className="work-answer">Answer</span>
-          </Leads>
+          </Asks>
         )}
         {isIdle && (
           <Empty title={`${crew.name} has nothing now`}>
@@ -101,6 +104,17 @@ function Strip({ member, links, saidOf, statusName, onClose }: WorkStripProps) {
         {work.all > shown && <p className="work-rest">Only {shown} of {work.all} issues are shown here.</p>}
       </Scroller>
     </aside>
+  )
+}
+
+/** The way to its questions, if there is one. */
+function Asks({ href, children }: { href: string | undefined; children: ReactNode }) {
+  if (href === undefined) return <p className="work-asks">{children}</p>
+  return (
+    <Leads href={href} className="work-asks">
+      {children}
+      <span className="work-answer">Answer</span>
+    </Leads>
   )
 }
 
@@ -146,7 +160,7 @@ function Became({ what, at }: Pick<Lately, 'what' | 'at'>) {
 interface LineProps {
   row: IssueRow
   note: ReactNode
-  href: string
+  href: string | undefined
   pullHref: CrewLinks['pull']
   saidOf: WorkStripProps['saidOf']
   statusName?: string | undefined
@@ -160,17 +174,20 @@ function Line({ row, note, href, pullHref, saidOf, statusName, showsProof = fals
   const [met, of] = row.done_means
   // "Overdue" comes from the window itself, and stands before the owner's own flag.
   const others = row.flags.filter((flag) => flag !== 'flagged')
+  const words = (
+    <>
+      <span className="work-title"><Words>{row.title}</Words></span>
+      <span className="work-note">
+        {row.id}
+        {note && <>, {note}</>}
+      </span>
+    </>
+  )
   return (
     <li className={isOver ? 'work-line work-over' : 'work-line'}>
       <StatusMark kind={row.status_kind} {...(statusName !== undefined && { name: statusName })} />
       <div>
-        <Leads href={href} className="work-issue">
-          <span className="work-title"><Words>{row.title}</Words></span>
-          <span className="work-note">
-            {row.id}
-            {note && <>, {note}</>}
-          </span>
-        </Leads>
+        {href === undefined ? <div className="work-issue">{words}</div> : <Leads href={href} className="work-issue">{words}</Leads>}
         {others.map((flag) => <Why key={flagKind(flag)} flag={flag} />)}
         {row.due_on !== null && row.finished_at === null && <Late on={row.due_on} />}
         {row.finished_at === null && row.flags.includes('flagged') && <Why flag="flagged" />}

@@ -1291,6 +1291,8 @@ fn whoever_does_not_take_what_it_asked_for_is_silent() {
     let mut stream = s.connect();
     let head = s.head(&format!("GET /v1/blobs/{sha}"), &s.key, "");
     write!(stream, "{head}\r\n").unwrap();
+    // The server reads the whole file before its first byte, which takes long on a busy disk.
+    stream.peek(&mut [0]).unwrap();
     thread::sleep(3 * silence);
     let mut got = Vec::new();
     let _ = stream.read_to_end(&mut got);

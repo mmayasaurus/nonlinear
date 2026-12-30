@@ -1,23 +1,23 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { whileAway } from '../../parts/away.ts'
 import { Icon } from '../../icons/icon.tsx'
-import { Flag, flagKind, FlagMark, StatusMark } from '../../icons/marks.tsx'
+import { Flag, flagKind, FlagMark, FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Overdue, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
-import { textOf } from '../../parts/drafts.ts'
+import { textOf, type Sending } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
 import { flagWords } from '../../parts/flag-words.ts'
-import { restKeys, useGoesAway, useSentIt } from '../../parts/hanging.ts'
+import { restKeys, useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { Markdown } from '../../parts/markdown.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
-import type { InboxLine } from '../../wire/InboxLine.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
@@ -26,16 +26,19 @@ import { EndClaimQuestion } from '../issue/end-claim.tsx'
 import { crewNowOf, GiveMenu } from '../issue/holder.tsx'
 import type { CrewNow } from '../issue/props.ts'
 import { flagsOf } from '../issues/flags.ts'
-import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup } from '../panes/panes.tsx'
+import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
-import { sayInbox, sayNow, sortInbox } from './lines.ts'
+import type { CircleView } from '../rooms/made-of.ts'
+import { useSentOnce } from '../rooms/taken.ts'
+import { circleSaid, circleWhy, roomKey, saidKey, writerOf } from '../rooms/words.ts'
+import { sayInbox, sayNow, sortInbox, type NewsLine } from './lines.ts'
 import './inbox.css'
 
 /** The name of the draft of a comment, among the drafts of its issue. */
 export const COMMENT = 'comment'
 
 export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useAllDrafts' | 'write'> {
-  lines: readonly InboxLine[]
+  lines: readonly NewsLine[]
   /** When the owner was here before. `null`: never. */
   since: number | null
   /** When this visit began. It has to stay the same for as long as the visit lasts, or the lines
@@ -69,6 +72,13 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** Gives the issue to `to`, ending `from`'s claim if one was shown. Without it there is no button. */
   onGive?: (issue: string, to: string, from: { crew: string; since: number } | null) => unknown
   waitingHref: string
+  /** Where the room is in which two agents went back and forth. */
+  roomHref?: (circle: CircleView) => string
+  /** "Leave it", at such a line: it is fine as it is. */
+  onLeaveCircle?: (circle: CircleView, then: () => void) => void
+  /** How far that has come, by `roomKey` of the room, also if it was sent before somebody looked at
+      another line and came back. */
+  leaving?: Readonly<Record<string, Sending>>
   off?: string | undefined
 }
 
@@ -81,6 +91,15 @@ export function Inbox(props: InboxProps) {
   const shown = all.find(({ id }) => String(id) === isOpen)
   const sub = 'What happened. Nothing here waits for an answer.'
   const lost = <Lost {...props} />
+  const list = useRef<PaneListRef>(null)
+  // "Leave it" takes its line away. The line after it has the focus then, or the one before.
+  const goOn: ReturnTo = () => {
+    const at = all.findIndex(({ id }) => id === shown?.id)
+    const next = all[at + 1] ?? all[at - 1]
+    if (next) list.current?.focusOn(String(next.id))
+    const has = document.activeElement
+    return has instanceof HTMLElement && has !== document.body ? has : null
+  }
 
   if (all.length === 0) {
     return (
@@ -96,7 +115,7 @@ export function Inbox(props: InboxProps) {
     )
   }
 
-  const group = (key: string, title: string, some: readonly InboxLine[], more: Partial<PaneGroup>): PaneGroup[] =>
+  const group = (key: string, title: string, some: readonly NewsLine[], more: Partial<PaneGroup>): PaneGroup[] =>
     some.length === 0
       ? []
       : [{ key, title, note: some.length, ...more, items: some.map((line) => ({ key: String(line.id), said: lineSaid(line, props), content: <Line line={line} row={rowOf(line, props)} /> })) }]
@@ -128,6 +147,7 @@ export function Inbox(props: InboxProps) {
       <Panes>
         <div className="inbox-list">
           <PaneList
+            ref={list}
             label="What happened"
             groups={groups}
             open={shown ? String(shown.id) : null}
@@ -147,7 +167,7 @@ export function Inbox(props: InboxProps) {
           {problem !== undefined && <Refused what="The Inbox couldn’t be read just now.">{problem}</Refused>}
           {hasMore && onMore && <More onMore={onMore} isLoading={isLoading} />}
         </div>
-        {shown ? <Shown {...props} key={shown.id} line={shown} /> : (
+        {shown?.circle ? <Circle {...props} key={shown.id} circle={shown.circle} returnTo={goOn} /> : shown ? <Shown {...props} key={shown.id} line={shown} /> : (
           <Quiet><Empty title="This isn’t here any more.">Choose something else at the left.</Empty></Quiet>
         )}
       </Panes>
@@ -190,14 +210,16 @@ function Lost({ lines, useAllDrafts, write }: InboxProps) {
   )
 }
 
-const rowOf = ({ issue }: InboxLine, { row }: Pick<InboxProps, 'row'>) => (issue === null ? undefined : row(issue))
+const rowOf = ({ issue }: NewsLine, { row }: Pick<InboxProps, 'row'>) => (issue === null ? undefined : row(issue))
 
-function lineSaid(line: InboxLine, props: InboxProps) {
+function lineSaid(line: NewsLine, props: InboxProps) {
   const row = rowOf(line, props)
-  return [line.read_at === null ? 'New' : '', sayInbox(line), line.issue, row?.title, sayNow(line, row)].filter(Boolean).join(', ')
+  return [line.read_at === null ? 'New' : '', sayInbox(line), ...(line.circle ? [inTheRoom(line.circle)] : [line.issue, row?.title]), sayNow(line, row)].filter(Boolean).join(', ')
 }
 
-function Line({ line, row }: { line: InboxLine; row: IssueRow | undefined }) {
+const inTheRoom = ({ between: [a, b], room_name: name }: CircleView) => `${a} and ${b}, in the room of ${name}`
+
+function Line({ line, row }: { line: NewsLine; row: IssueRow | undefined }) {
   const isNew = line.read_at === null
   const now = sayNow(line, row)
   return (
@@ -209,7 +231,7 @@ function Line({ line, row }: { line: InboxLine; row: IssueRow | undefined }) {
           <span className="news-when"><When at={line.at} /></span>
         </span>
         <span className="news-second">
-          <span className="news-about"><Title>{row ? `${row.id}, ${row.title}` : (line.issue ?? 'No issue')}</Title></span>
+          <span className="news-about"><Title>{line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? 'No issue')}</Title></span>
           {now !== null && <span className="news-now"><Words>{now}</Words></span>}
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
@@ -218,18 +240,19 @@ function Line({ line, row }: { line: InboxLine; row: IssueRow | undefined }) {
   )
 }
 
-function NewsMark({ line: { kind } }: { line: InboxLine }) {
+function NewsMark({ line: { kind } }: { line: NewsLine }) {
   switch (kind) {
     case 'finished': return <StatusMark kind="done" size={17} silent />
     case 'sent_back': return <Icon name="undo" size={17} color="prog" />
     case 'pull_merged': return <Icon name="pr" size={17} color="rev" />
+    case 'went_in_circles': return <Icon name="rooms" size={17} color="prog" />
     case 'needs_somebody': return <FlagMark kind="needs_owner" size={17} silent />
     case 'other': return <Icon name="inbox" size={17} />
     default: return <FlagMark kind="stuck" size={17} silent />
   }
 }
 
-function Shown({ line, crew, teams, crewNow, row: rowNamed, hrefOf, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: InboxLine }) {
+function Shown({ line, crew, teams, crewNow, row: rowNamed, hrefOf, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: NewsLine }) {
   const row = rowOf(line, { row: rowNamed })
   // The server has the ID of today, and the window can have a newer one.
   const issue = row?.id ?? line.issue
@@ -361,6 +384,49 @@ function GiveIssue({ row, crew, statuses, onGive, off }: {
 function Comment({ id, useDrafts, ...rest }: Omit<WritesProps, 'issue' | 'writing'> & Pick<InboxProps, 'useDrafts'> & { id: string }) {
   const writing = useDrafts(id)
   return (rest.has !== undefined || textOf(writing, COMMENT) !== '') && <Writes issue={id} writing={writing} {...rest} />
+}
+
+/** Two agents went back and forth, and nothing changed. The last of what they said, and what the
+    owner can do: a word in their room, or nothing. */
+function Circle({ circle, crew, row: rowOf, hrefOf, roomHref, onLeaveCircle, leaving, off, returnTo }: InboxProps & { circle: CircleView; returnTo: ReturnTo }) {
+  const { isSaving, refused } = leaving?.[roomKey(circle.room)] ?? { isSaving: false, refused: undefined }
+  const { isBusy, isOwn: isTheirs, send } = useSentOnce({ isSaving })
+  const acts = useGoesAway<HTMLDivElement>(returnTo, isTheirs)
+  const issue = typeof circle.room === 'object' && 'issue' in circle.room ? circle.room.issue : undefined
+  const title = issue === undefined ? undefined : rowOf(issue)?.title
+  const faceOf = (one: string) => crew.find(({ name }) => name === one)?.portrait
+  return (
+    <Opened
+      face={<span className="opened-face room-two">{circle.between.map((one) => <Portrait key={one} name={one} face={faceOf(one)} size={48} silent />)}</span>}
+      who={<h2><Words>{circleSaid(circle)}</Words></h2>}
+      about={
+        <TextLink href={issue === undefined ? (roomHref?.(circle) ?? '') : hrefOf(issue)}>
+          <Words>{title === undefined ? circle.room_name : `${circle.room_name}, ${title}`}</Words>
+        </TextLink>
+      }
+    >
+      <p className="news-why"><Words>{circleWhy(circle)}</Words></p>
+      <ol className="news-circle" aria-label="The last messages">
+        {circle.said.map((one) => (
+          <li key={saidKey(one.id)}>
+            <Portrait name={one.by} face={writerOf(one, crew)?.portrait} size={26} silent />
+            <div>
+              <p><strong><Words>{one.by}</Words></strong> <span className="news-when"><When at={one.at} form="time" /></span>{one.outside && <> <FromOutside /></>}</p>
+              <Markdown text={one.text} outside={one.outside} />
+            </div>
+          </li>
+        ))}
+      </ol>
+      <div ref={acts} className="news-write">
+        <div className="opened-acts">
+          {roomHref && <Button look="primary" icon="comment" href={roomHref(circle)}>Say something</Button>}
+          {onLeaveCircle && <Button isPending={isBusy} off={off} onPress={() => { send((then) => { onLeaveCircle(circle, then) }) }}>Leave it</Button>}
+        </div>
+        <Refused what="Not left.">{refused}</Refused>
+        <p className="opened-note">A word from you, and they hear of each other again.</p>
+      </div>
+    </Opened>
+  )
 }
 
 interface WritesProps extends Pick<InboxProps, 'useSend' | 'useUnsaved' | 'off'> {

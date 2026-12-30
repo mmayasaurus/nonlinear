@@ -22,6 +22,8 @@ interface HolderProps {
   /** Those of its team, for their names. */
   statuses: readonly StatusView[]
   writing: Writing
+  /** While it is put away: when agents find it again. */
+  findsAgain?: string | undefined
   onEndClaim: (whose: string) => void
   onGive: (to: string, from: string | null) => void
 }
@@ -86,7 +88,7 @@ export function finishedBy({ comments }: IssueView) {
 const ONLY_A_CHECK = 'It can’t be given to anybody: the work is finished and only needs a check.'
 
 /** Who has it, and what you can do about that. */
-export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }: HolderProps) {
+export function Holder({ issue, people, statuses, writing, findsAgain, onEndClaim, onGive }: HolderProps) {
   const { claim, id, status_kind: kind } = issue
   /** The question that is open: about whose claim, and who is to get the issue instead. */
   const [asks, setAsks] = useState<{ crew: string; since: number; to: string | null } | null>(null)
@@ -228,6 +230,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
     if (issue.owner_accepts) return alone(empty, 'Nobody has it', 'It waits for you', 'You can accept it or send it back.')
     return alone(empty, 'Nobody has it', 'It waits for a check', 'An agent that didn’t work on it finds it when it asks what it could do.', undefined, why)
   }
+  if (findsAgain !== undefined) return alone(empty, 'Nobody has it', 'No agent is offered it now', findsAgain, give || undefined, why)
   return alone(empty, 'Nobody has it', 'An agent can claim it', 'Agents find it when they ask what they could do. Only one of them can have it.', give || undefined, why)
 }
 

@@ -9,6 +9,7 @@ import type { InboxLine } from '../../wire/InboxLine.ts'
 import type { InboxPage } from '../../wire/InboxPage.ts'
 import { STEP } from '../history/reader.ts'
 import { useOlderRows } from '../history/titles.ts'
+import { byWork, CREW } from '../crew/live-asks.ts'
 import { crewNowOf } from '../issue/holder.tsx'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
@@ -84,7 +85,7 @@ export function WhatHappened() {
   const { crew, teams } = useBasics()
   const off = useNotNow()
   const unreadCount = useHowManyUnread()
-  const { answer: members } = useAnswer({ window: 'crew' }, { parts: ['crew'], anyIssue: true })
+  const { answer: members } = useAnswer(CREW, byWork)
   const [count, setCount] = useKept('lines', STEP)
   const { parts, answers, lines, hasMore, isLoading, problem } = useLines(count)
   const [isMore, setIsMore] = useState(false)

@@ -200,7 +200,8 @@ function Lines({
     },
     onOpen: onOpen ?? nothing,
     onChange: (what, row) => {
-      setOpen({ what, on: picked.length > 0 ? null : row.id })
+      // Nothing can be put away from this list, so its key never gets here.
+      if (what !== 'snooze') setOpen({ what, on: picked.length > 0 ? null : row.id })
     },
   })
   const single = open?.on === undefined || open.on === null ? undefined : rows.find(({ id }) => id === open.on)

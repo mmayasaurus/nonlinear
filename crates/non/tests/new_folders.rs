@@ -25,7 +25,7 @@ use tempfile::TempDir;
 
 const YES: &str = "Yes, that is them";
 
-/// A team whose owner has turned on that they are asked about new folders.
+/// A team whose owner is asked about new folders, as at first. The other tests turn that off.
 fn team() -> Team {
     let server = Server::start();
     server.store.ask_about_folders(&owner_ctx(), true).unwrap();
@@ -64,6 +64,16 @@ fn owner_says(team: &Team, answer: &str) {
     };
     let store = &team.server.store;
     store.answer(&owner_ctx(), asked.id, answer).unwrap();
+}
+
+/// The owner answers in the list of all folders, about the one that was asked about last. They see
+/// which answer is there.
+fn owner_changes(team: &Team, counts: bool) {
+    let its = folders(team).remove(0);
+    let store = &team.server.store;
+    store
+        .answer_name_folder(&owner_ctx(), its.id, counts, its.answered_at)
+        .unwrap();
 }
 
 /// How many are on shift.
@@ -156,9 +166,7 @@ fn after_a_no_the_name_counts_as_none() {
     assert!(refused.contains(&names(&there)), "{refused}");
     assert_eq!((open(&team).len(), on_shift(&team)), (0, 0));
     // They can change their mind.
-    let row = folders(&team)[0].id;
-    let store = &team.server.store;
-    store.answer_name_folder(&owner_ctx(), row, true).unwrap();
+    owner_changes(&team, true);
     there.does(&["claim", &id]);
 }
 
@@ -361,9 +369,7 @@ fn a_session_hears_a_no_once_and_a_later_yes_too() {
     assert_eq!(uses_a_tool(&there, second), None);
     assert_eq!((open(&team).len(), on_shift(&team)), (0, 0));
 
-    let row = folders(&team)[0].id;
-    let store = &team.server.store;
-    store.answer_name_folder(&owner_ctx(), row, true).unwrap();
+    owner_changes(&team, true);
     let said = context(uses_a_tool(&there, second));
     assert!(said.contains("on shift there as \"agent-a\""), "{said}");
     // The other one is another run, and hears that somebody is there by now.
@@ -412,12 +418,9 @@ fn whoever_comes_and_goes_between_two_hooks_isnt_signed_on_again() {
         assert_eq!(on_shift(&team), 0, "{run:?}");
 
         // Whoever only looks isn't on shift by that, so the hooks still have to bring it there.
-        let row = folders(&team)[0].id;
-        let store = &team.server.store;
-        let says = |counts| store.answer_name_folder(&owner_ctx(), row, counts).unwrap();
-        says(false);
+        owner_changes(&team, false);
         assert_eq!(starts(&there, second), None);
-        says(true);
+        owner_changes(&team, true);
         there.with("CLAUDE_CODE_SESSION_ID", "run-2").ok(&["mine"]);
         assert_eq!(on_shift(&team), 0, "{run:?}");
         let said = context(uses_a_tool(&there, second));
@@ -591,9 +594,7 @@ fn a_program_starts_without_the_name_until_the_owner_says_yes() {
     );
     assert!(said.err.ends_with("\nNothing was started.\n"), "{said:?}");
 
-    let row = folders(&team)[0].id;
-    let store = &team.server.store;
-    store.answer_name_folder(&owner_ctx(), row, true).unwrap();
+    owner_changes(&team, true);
     let said = said_by(&there, SHOW);
     let out = said.out.trim_end();
     assert!(

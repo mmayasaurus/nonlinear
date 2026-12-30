@@ -56,7 +56,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   // No page of this window shows the links of an issue yet.
   add_link: isNew(),
   resolve: isNew(),
-  add_crew: isNew(),
+  add_crew: isNew('Retire them instead.'),
   add_account: isNew(),
 
   answer: wentOn('Leave a comment if something else is right.'),

@@ -1,11 +1,11 @@
 import type { SettingsPageMeta } from '../shell/settings-find.ts'
 
 /** The pages of Crew and accounts, shared by `all.ts`, the settings list, and each page's head. */
-export const crewPages = { crew: 'Crew', accounts: 'AI accounts', hooks: 'Hooks' } as const
+export const crewPages = { crew: 'Crew', accounts: 'AI accounts', hooks: 'Hooks', folders: 'Names in folders' } as const
 export type CrewPageId = keyof typeof crewPages
 
 /** Searchable words and settings for each page of Crew and accounts, standing beside its pages. */
-export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta>> = {
+export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta & { behindPage?: CrewPageId }>> = {
   crew: {
     words: ['agents', 'who is there', 'shift', 'members', 'money', 'paid key'],
     settings: [
@@ -43,6 +43,14 @@ export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta>> = {
         words: ['claude', 'codex', 'glm', 'approve', 'terminal', 'signs', 'busy'],
         focusLabel: 'Hooks',
       },
+    ],
+  },
+  folders: {
+    behindPage: 'crew',
+    words: ['is this one of your agents', 'who is who', '.fleet-agent', 'worktree', 'repository', 'project'],
+    settings: [
+      { id: 'ask-about-folders', name: 'Ask once for each new folder', words: ['question', 'file', 'name', 'turn off', 'trust'] },
+      { id: 'folders', name: 'Folders', words: ['answers', 'yes', 'no', 'change'], ifMissing: 'Nonlinear hasn’t asked you about a folder yet.' },
     ],
   },
 }

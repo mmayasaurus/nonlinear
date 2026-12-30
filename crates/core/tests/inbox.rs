@@ -1597,6 +1597,7 @@ fn which_kinds_make_a_notice_on_the_mac_is_a_preference() {
         InboxKind::Stuck,
         InboxKind::NeedsYourCheck,
         InboxKind::FromNonlinear,
+        InboxKind::NewFolder,
     ];
     assert_eq!(b.store.mac_notice_kinds().unwrap(), at_first);
 
@@ -1647,7 +1648,8 @@ fn which_kinds_make_a_notice_on_the_mac_is_a_preference() {
             InboxKind::Asked,
             InboxKind::Stuck,
             InboxKind::NeedsYourCheck,
-            InboxKind::NeedsSomebody
+            InboxKind::NeedsSomebody,
+            InboxKind::NewFolder
         ]
     );
     b.clock.advance(11 * MINUTE);

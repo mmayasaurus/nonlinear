@@ -68,10 +68,6 @@
     .command-foot-actions {
       margin-left: auto;
       gap: 6px;
-
-      .button {
-        font-size: 13px;
-      }
     }
   }
 }

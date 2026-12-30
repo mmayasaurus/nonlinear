@@ -66,24 +66,27 @@ pub const HELP: &str = "Help";
 
 /// Tells the window in front to open or close the guide (`false` = toggle). If no window is in
 /// front or its page doesn't listen yet, opens a window first and keeps asking it to open
-/// (`true`) until the page takes it, `wait` says stop, or `tries` runs out.
+/// (`true`) until the page takes it or `tries` runs out. `is_latest` is asked before each of
+/// these: a window can take seconds, and somebody may have asked again and closed the guide since.
 pub fn open_guide(
     mut tell: impl FnMut(&str, bool) -> bool,
     open_window: impl FnOnce(),
-    mut wait: impl FnMut() -> bool,
+    is_latest: impl Fn() -> bool,
+    mut wait: impl FnMut(),
     tries: usize,
 ) -> bool {
     if tell(GUIDE, false) {
         return true;
     }
     open_window();
-    for attempt in 0..tries {
+    for _ in 0..tries {
+        if !is_latest() {
+            return false;
+        }
         if tell(GUIDE, true) {
             return true;
         }
-        if attempt + 1 < tries && !wait() {
-            return false;
-        }
+        wait();
     }
     false
 }

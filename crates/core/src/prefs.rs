@@ -113,13 +113,13 @@ impl Store {
                 }
                 // As a window is shown it.
                 let now = stored.map(stored_draft);
-                let text_now = now.as_ref().and_then(as_draft).map(|(_, text)| text);
+                let text_now = now.as_ref().and_then(as_draft).map(|draft| draft.text);
                 // The issue can have moved back since the window saw the copy.
                 // Check both texts in the transaction that puts the old one away.
                 let copied = match copied_to {
                     Some((copy, expected)) => {
                         let saved = stored_now(tx.conn, copy)?.map(stored_draft);
-                        saved.as_ref().and_then(as_draft).map(|(_, text)| text)
+                        saved.as_ref().and_then(as_draft).map(|draft| draft.text)
                             == Some(expected.as_str())
                     }
                     None => true,
@@ -244,7 +244,7 @@ pub(crate) fn files_in_drafts(
         }
         if key.ends_with(PICKS) {
             let draft = stored_draft(stored.into_owned());
-            let (_, picks) = as_draft(&draft).unwrap_or_default();
+            let picks = as_draft(&draft).map_or("", |draft| draft.text);
             for sha in picks.lines().filter_map(file_in) {
                 files
                     .entry(sha.to_owned())
@@ -280,10 +280,22 @@ fn stored_draft(stored: String) -> Value {
 
 /// What a draft is: the text that somebody began to write, and the text that stood there
 /// before, so that an edit can say later what it expects to find.
-fn as_draft(value: &Value) -> Option<(&str, &str)> {
+struct Draft<'a> {
+    from: &'a str,
+    text: &'a str,
+    /// When it was chosen, for what is picked and not written. Of two choices for one thing the
+    /// newer one stays, where two texts are joined.
+    chosen: Option<i64>,
+}
+
+fn as_draft(value: &Value) -> Option<Draft<'_>> {
     let all = value.as_object()?;
     let (from, text) = (all.get("from")?.as_str()?, all.get("text")?.as_str()?);
-    (all.len() == 2).then_some((from, text))
+    let chosen = match all.get("chosen") {
+        Some(at) => Some(at.as_i64()?),
+        None => None,
+    };
+    (all.len() == 2 + usize::from(chosen.is_some())).then_some(Draft { from, text, chosen })
 }
 
 fn removed(conn: &Connection, key: &str) -> Result<bool, CoreError> {
@@ -347,6 +359,44 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
             .optional()?;
         return Ok(id.map_or(Absent, |id| Item(TrashKind::Team, id)));
     }
+    if kind == "room" {
+        // `room-project-2` goes with its project. The room of everyone, `room-one-4` and
+        // `room-pair-4-5` go with nothing that the trash can hold. The room of an issue has the
+        // issue's own ID. Any other kind is one that nobody knows here yet.
+        let is_number = |id: &str| id.parse::<i64>().is_ok();
+        return Ok(match name.split_once('-') {
+            None if name == "everyone" => Absent,
+            Some(("project", id)) => id
+                .parse()
+                .map_or(Unknown, |id| Item(TrashKind::Project, id)),
+            Some(("one", id)) if is_number(id) => Absent,
+            Some(("pair", both))
+                if both
+                    .split_once('-')
+                    .is_some_and(|(a, b)| is_number(a) && is_number(b)) =>
+            {
+                Absent
+            }
+            _ => Unknown,
+        });
+    }
+    if matches!(kind, "template" | "rules") {
+        // `template-1-new`, `template-1-7` and `rules-1` begin with the number of the team.
+        let first = name.split('-').next().unwrap_or_default();
+        let Ok(id) = first.parse::<i64>() else {
+            return Ok(Unknown);
+        };
+        let is_there = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM teams WHERE id = ?1)",
+            [id],
+            |r| r.get::<_, bool>(0),
+        )?;
+        return Ok(if is_there {
+            Item(TrashKind::Team, id)
+        } else {
+            Absent
+        });
+    }
     let Ok(id) = name.parse::<i64>() else {
         return Ok(Unknown);
     };
@@ -397,8 +447,11 @@ fn issue_draft(conn: &Connection, name: &str, field: &str) -> Result<Subject, Co
         Err(CoreError::Invalid(_)) => return Ok(Subject::Unknown),
         Err(e) => return Err(e),
     };
-    if let Some(comment) = without_copy_number(field)
+    // A comment that is changed, or that becomes a decision or a fact: both begin with a copy of it.
+    let field = without_copy_number(field);
+    if let Some(comment) = field
         .strip_prefix("comment ")
+        .or_else(|| field.strip_prefix("become c"))
         .and_then(|n| n.parse::<i64>().ok())
     {
         let belongs = conn.query_row(
@@ -458,6 +511,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.TST-1.comment 1-2",
                 "draft.TST-1.comment 1-2-2",
                 "draft.comment-1.body",
+                "draft.TST-1.become c1",
+                "draft.TST-1.become c1-2",
             ],
         ),
         (
@@ -470,6 +525,16 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.team-TST.new project mark",
                 "draft.team-TST.new project lead",
                 "draft.status-1.name",
+                "draft.template-1-new.Title",
+                "draft.template-1-new.Text",
+                "draft.template-1-new.Done means",
+                "draft.template-1-new.Sub-issues",
+                "draft.template-1-new.Name",
+                "draft.template-1-7.Text",
+                "draft.rules-1.new",
+                "draft.rules-1.7",
+                "draft.rules-1.other 7",
+                "draft.rules-1.hand on",
             ],
         ),
         (
@@ -482,6 +547,9 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.project-2.new rule",
                 "draft.project-2.new decision",
                 "draft.project-2.new learned",
+                "draft.room-project-2.comment",
+                "draft.room-project-2.comment names",
+                "draft.room-project-2.become m41",
             ],
         ),
         (Item(Fact, 3), &["draft.fact-3.text", "draft.fact-3.text.2"]),
@@ -491,6 +559,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             Absent,
             &[
                 "draft.TST-1.comment 99",
+                "draft.TST-1.become c99",
                 "draft.ask-8.answer 8",
                 "draft.owner.name",
                 "draft.owner.name-2",
@@ -501,6 +570,15 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.welcome.prefix",
                 "draft.welcome.folder",
                 "draft.welcome.agent",
+                "draft.template-99-new.Title",
+                "draft.rules-99.new",
+                "draft.room-everyone.comment",
+                "draft.room-everyone.comment names",
+                "draft.room-everyone.become m41",
+                "draft.room-one-4.comment",
+                "draft.room-one-4.comment names",
+                "draft.room-one-4.become m41",
+                "draft.room-pair-4-5.comment",
                 "draft.add-team.name",
                 "draft.add-team.name-2",
                 "draft.add-team.prefix",
@@ -541,7 +619,6 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.crew-4.name",
                 "draft.crew-4.account",
                 "draft.crew-4.family",
-                "draft.crew.agent 4 was",
                 "draft.crew.agent 4 name",
                 "draft.crew.agent 4 strengths",
                 "draft.crew.agent 4 portrait",
@@ -557,6 +634,19 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             ],
         ),
     ];
+    // A kind of room that nobody knows yet could keep a copy of anything.
+    b.store.read(|conn| {
+        for name in [
+            "draft.room-later-1.comment",
+            "draft.room-everyone-2.comment",
+            "draft.room-one-x.comment",
+            "draft.room-pair-4.comment",
+            "draft.room-project-x.comment",
+        ] {
+            assert_eq!(draft_of(conn, name)?, Unknown, "{name}");
+        }
+        Ok(())
+    })?;
     // Before the issue and comment existed, and with a missing team and status,
     // none of those names should be mistaken for an unfamiliar format.
     b.store.read(|conn| {
@@ -632,7 +722,7 @@ pub(crate) fn remove_drafts(
             .split_once('.')
             .map_or("", |(_, field)| without_copy_number(field));
         let draft = stored_draft(row.get(1)?);
-        let pair = as_draft(&draft);
+        let pair = as_draft(&draft).map(|draft| (draft.from, draft.text));
         // An unknown format can have copied words in either half.
         if subject == Subject::Unknown
             && pair.is_some_and(|(from, text)| {
@@ -701,7 +791,12 @@ fn about_draft(conn: &Connection, subject: Subject, field: &str) -> Result<Strin
         }
         TrashKind::Comment => match item.issue {
             Some(issue) => format!(
-                "change a comment on {}",
+                "{} {}",
+                if field.starts_with("become ") {
+                    "make something of a comment on"
+                } else {
+                    "change a comment on"
+                },
                 crate::issues::issue_name(conn, issue)?
             ),
             None => format!("change {}", item.name),
@@ -719,9 +814,10 @@ fn about_draft(conn: &Connection, subject: Subject, field: &str) -> Result<Strin
 /// What the owner has begun to write for an issue goes with it when it gets another ID,
 /// in the same step, and back with it too. Nothing is written over. Where a draft of that
 /// name is there already, the text that comes is added below it, and to a title behind
-/// it. Where something is there that is no draft, or can't be read any more, that stays
-/// as it is, and the draft that comes is kept beside it under a name of its own: it may be
-/// somebody's words all the same. What is no draft by its form stays where it is.
+/// it. Of two choices the newer one stays. Where something is there that is no draft, or can't
+/// be read any more, that stays as it is, and the draft that comes is kept beside it under a
+/// name of its own: it may be somebody's words all the same. What is no draft by its form
+/// stays where it is.
 pub(crate) fn take_drafts_along(tx: &Tx, old: &str, new: &str) -> Result<(), CoreError> {
     let (from, end) = (format!("{DRAFT}{old}."), format!("{DRAFT}{old}/"));
     let mut statement = tx
@@ -734,7 +830,7 @@ pub(crate) fn take_drafts_along(tx: &Tx, old: &str, new: &str) -> Result<(), Cor
         let name = &key[from.len()..];
         let there = format!("{DRAFT}{new}.{name}");
         let coming: Option<Value> = serde_json::from_str(&stored).ok();
-        let Some((_, text)) = coming.as_ref().and_then(as_draft) else {
+        let Some(Draft { text, chosen, .. }) = coming.as_ref().and_then(as_draft) else {
             continue;
         };
         // As it is kept, and not as far as it can be read: what can't be read is there too.
@@ -742,14 +838,19 @@ pub(crate) fn take_drafts_along(tx: &Tx, old: &str, new: &str) -> Result<(), Cor
         let kept: Option<Option<Value>> = kept.map(|kept| serde_json::from_str(&kept).ok());
         let goes_to = match kept.as_ref().map(|kept| kept.as_ref().and_then(as_draft)) {
             None => Some(there),
-            // A draft with nothing in it has nothing to lose. It makes room.
-            Some(Some((_, kept))) if kept.trim().is_empty() => {
+            // A draft with nothing in it has nothing to lose. It makes room, and so does an
+            // older choice for a newer one.
+            Some(Some(kept)) if kept.text.trim().is_empty() || chosen > kept.chosen => {
                 tx.conn
                     .execute("DELETE FROM prefs WHERE key = ?1", [&there])?;
                 Some(there)
             }
-            Some(Some((before, kept))) => {
-                if !has_each_line(kept, text) {
+            Some(Some(Draft {
+                from: before,
+                text: kept,
+                chosen: there_since,
+            })) => {
+                if there_since.is_none() && !has_each_line(kept, text) {
                     let both = match name {
                         "title" => format!("{kept} {text}"),
                         _ => format!("{}\n\n{text}", kept.trim_end()),

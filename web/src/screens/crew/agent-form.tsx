@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { whileAway } from '../../parts/away.ts'
 import { faceName, faceNames, Portrait, type FaceName } from '../../icons/portraits.tsx'
 import { BothValues } from '../../parts/both-values.tsx'
@@ -18,7 +18,7 @@ import type { RetiredView } from '../../wire/RetiredView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { No } from './no.tsx'
 import { HowItRuns, stateOf } from './account-state.tsx'
-import { agentDraft, asItWas, isLimited, isWritingAbout, NO_ACCOUNT, shownOf, teamsDraft, toSend, unwritten, WRITTEN, type FormPart } from './agent-draft.ts'
+import { agentDraft, asItWas, isLimited, kindOfPart, NO_ACCOUNT, shownOf, standsAs, teamsDraft, toSend, unwritten, WRITTEN, type FormPart } from './agent-draft.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
 import { nameTrouble } from './words.ts'
 import './agent.css'
@@ -38,13 +38,17 @@ export interface ChangedMeanwhile {
 interface Common {
   crew: readonly CrewView[]
   retired: readonly Pick<RetiredView, 'id' | 'name' | 'portrait'>[]
-  accounts: readonly AccountView[]
+  /** Nothing while the programs are still being asked: that takes a few seconds. */
+  accounts: readonly AccountView[] | undefined
   teams: readonly Pick<TeamView, 'prefix' | 'name'>[]
   /** The page "AI accounts". */
   accountsHref: string
   /** The drafts of the page. Everything that is written or chosen here is kept in them, under
       the names that `agentDraft` gives, also after "Cancel" and after a link in here. */
   writing: Drafting
+  /** Throws written words away, by the name of their draft, with an Undo: what the page's
+      `useThrowAway` gave. The Undo stays when this form is closed. */
+  drop: (name: string) => void
   /** What the server said against it, in its own words. It may be about anything. It belongs to
       what this window sent: drop it when the window closes and when it sends again, or it stands
       in the next one. A sender for each window, which goes with it, does that by itself. */
@@ -53,6 +57,9 @@ interface Common {
       nothing. Both are shown, and neither goes without a word. Drop it like `refused`. If it
       comes when the form is closed already, keep it: the form about that agent shows it. */
   changed?: ChangedMeanwhile | undefined
+  /** One of the two values was chosen, so that answer is over: forget it. What was chosen goes on
+      in the form, and "Use mine" sends it at once. */
+  onChosen?: () => void
   /** It is on its way to the server. Set it in the same moment as `onAdd` or `onChange` is
       called: a second press that comes before it would send it twice. */
   isSaving?: boolean
@@ -68,10 +75,10 @@ export type AgentFormProps = Common &
         onAdd: (agent: NewCrew, then: () => void) => void
       }
     | {
-        /** The agent that is changed. */
+        /** The agent that is changed, as it is now. */
         was: CrewView
-        /** Only what is different from the agent as it stood when the writing began, each with
-            what stood there then. Call `then` after the server's yes. */
+        /** Only what was changed here, each with what stood there when that was begun. Call
+            `then` after the server's yes. */
         onChange: (changes: Change[], then: () => void) => void
       }
   )
@@ -84,40 +91,31 @@ export function AgentForm(props: AgentFormProps) {
 }
 
 function Form(props: AgentFormProps) {
-  const { crew, retired, accounts, teams, accountsHref, writing, refused, changed: given, isSaving = false, off, onClose } = props
-  // As it was when the form opened. The one that is given goes on changing while it is open.
-  const [opened] = useState(props.was)
-  const id = opened?.id
+  const { crew, retired, accounts: known, teams, accountsHref, writing, drop, refused, changed: given, onChosen, isSaving = false, off, onClose } = props
+  const accounts = known ?? []
+  // As it is now. That goes on changing while the form is open, and what nobody has touched
+  // here goes along with it.
+  const now = props.was
+  const id = now?.id
   // What the server found at another agent isn't said here.
   const changed = given?.agent === id ? given : undefined
   const draft = (part: FormPart) => agentDraft(id, part)
-  // If the writing began earlier, as it was then. What goes to the server says what stood
-  // there when the writing began, so that the server can tell if somebody changed it since.
-  const [was, setWas] = useState(() => (opened ? asItWas(writing.drafts, opened) : undefined))
-  // The answer can come after more typing, even after the form has closed.
-  const latest = useRef(writing.drafts)
-  useLayoutEffect(() => { latest.current = writing.drafts }, [writing.drafts])
-  const keepBase = (next: CrewView, isKept: boolean) => {
-    setWas(next)
-    if (isKept) writing.write(draft('was'), JSON.stringify(next))
-    else writing.throwAway(draft('was'))
-  }
+  // What goes to the server says what stood there when the writing began, so that the server
+  // can tell if somebody changed it since.
+  const was = now && asItWas(writing.drafts, now)
   const form = useId()
 
   const taken = [...crew, ...retired].filter((one) => one.id !== id).map(({ portrait }) => portrait)
   const faces = faceNames.filter((face) => !taken.includes(face))
-  const usual = unwritten(was, { faces, accounts })
+  const usual = unwritten(now, { faces, accounts })
   const shown = shownOf(writing.drafts, was, { faces, accounts })
-  const write = (part: (typeof WRITTEN)[number], text: string) => {
-    if (text !== usual[part]) {
-      // With the first thing that is written: one that was left lying from before is written over.
-      if (was && !isWritingAbout(writing.drafts, id)) writing.write(draft('was'), JSON.stringify(was))
-      writing.write(draft(part), text)
-      return
-    }
-    // Put back by hand to what it was: then nothing is written.
-    writing.throwAway(draft(part))
-    if (!WRITTEN.some((other) => other !== part && writing.drafts[draft(other)] !== undefined)) writing.throwAway(draft('was'))
+  const before = unwritten(was, { faces, accounts })
+  const write = (part: FormPart, text: string) => {
+    // Put back by hand to what is there: then nothing is written. While it is being saved, what
+    // was sent shows as if it were there. That stays a draft until the yes: after a no it is
+    // nowhere else.
+    if (text === usual[part] && (!isSaving || text === before[part])) writing.throwAway(draft(part))
+    else writing.write(draft(part), text, now && standsAs(now)[part], kindOfPart(part))
   }
 
   const isGone = was !== undefined && !crew.some((one) => one.id === was.id)
@@ -129,23 +127,20 @@ function Form(props: AgentFormProps) {
   const isNowhere = was !== undefined && was.teams.length === 0 && isLimited(was)
   const staysNowhere = isNowhere && shown.isLimited && shown.only.length === 0
   const waits = wanted === '' || trouble !== undefined || (shown.isLimited && shown.only.length === 0 && !staysNowhere)
-  const lacks = shown.account === null ? 'Choose what it runs on first' : isGone ? 'Not while it is retired' : undefined
+  // One that isn't in the list is never sent. An agent that has it already can keep it.
+  const isKnown = shown.account === NO_ACCOUNT || account !== undefined
+  const hasIt = now !== undefined && shown.account === (now.account ?? NO_ACCOUNT)
+  const lacks = !isKnown && !hasIt ? (known ? 'Choose what it runs on first' : 'Not before your AI programs have answered') : isGone ? 'Not while it is retired' : undefined
   const send = (from: CrewView | undefined) => {
-    const { agent, changes } = toSend(shown, from, accounts)
+    const { agent, changes } = toSend(shown, from, accounts, now)
     const sent = WRITTEN.map((part) => [part, writing.drafts[draft(part)]?.text] as const)
+    // How the server has it after a yes. Whoever has written on goes on from there.
+    const next = from && { ...from, ...Object.fromEntries((changes ?? []).map(({ field, to }) => [field, to])) }
+    // Only choosing every team lets go of those in the trash too.
+    if (next && changes?.some(({ field }) => field === 'teams') && next.teams.length === 0) next.teams_in_trash = []
+    const saved = next && standsAs(next)
     const then = () => {
-      const hasMore = sent.some(([part, text]) => {
-        const now = latest.current[draft(part)]
-        return now !== undefined && now.text !== text
-      })
-      for (const [part, text] of sent) if (text !== undefined) writing.putAway(draft(part), text)
-      if (from && changes) {
-        // Only what we sent is known. Other fields may have changed in another window.
-        const next = { ...from, ...Object.fromEntries(changes.map(({ field, to }) => [field, to])) }
-        // Only choosing every team lets go of those in the trash too.
-        if (changes.some(({ field }) => field === 'teams') && next.teams.length === 0) next.teams_in_trash = []
-        keepBase(next, hasMore)
-      }
+      for (const [part, text] of sent) if (text !== undefined) writing.putAway(draft(part), text, saved?.[part])
     }
     if (props.was === undefined) props.onAdd(agent, then)
     else if (changes === null || changes.length === 0) {
@@ -165,12 +160,16 @@ function Form(props: AgentFormProps) {
   }
   /** Of its teams, those that are in the trash by now. */
   const inTrashNow = props.was?.teams_in_trash ?? []
-  /** From now on the form goes on from what is there. `isKept`: something is still written
-      about it, so that is kept for the next time too. */
-  const goOnFrom = ({ field, there }: ChangedMeanwhile, isKept = true): CrewView | undefined => {
+  /** From now on what is written here goes over what is there. */
+  const goOnFrom = ({ field, there }: ChangedMeanwhile): CrewView | undefined => {
     if (!was) return undefined
     const next = { ...was, [field]: there, ...(field === 'teams' && { teams_in_trash: inTrashNow }) }
-    keepBase(next, isKept)
+    const mine = field === 'family' ? undefined : writing.drafts[draft(field)]?.text
+    if (field !== 'family' && mine !== undefined) {
+      // Begun anew, so that it takes what is there as its `from`.
+      writing.throwAway(draft(field))
+      writing.write(draft(field), mine, standsAs(next)[field], kindOfPart(field))
+    }
     return next
   }
   // While it is being saved nobody would hear whether it worked.
@@ -189,13 +188,13 @@ function Form(props: AgentFormProps) {
   ) : was ? undefined : (
     'You can change all of this later.'
   )
-  const known = accounts.map((one) => {
+  const choices = accounts.map((one) => {
     const { is, words } = stateOf(one)
     const note = is === 'paid' ? 'Runs on a paid key. Each request costs money.' : is === 'plan' || is === 'own' ? undefined : words
     return { id: one.label, name: one.label, ...(note !== undefined && { note }) }
   })
   const unknown = shown.account !== null && shown.account !== NO_ACCOUNT && !account
-    ? [{ id: shown.account, name: shown.account, note: 'Nonlinear doesn’t know this account' }]
+    ? [{ id: shown.account, name: shown.account, ...(known && { note: 'Nonlinear doesn’t know this account' }) }]
     : []
   return (
     <Dialog
@@ -238,11 +237,14 @@ function Form(props: AgentFormProps) {
             showLabel
             look="field"
             none="Choose an account"
-            choices={[...known, ...unknown, { id: NO_ACCOUNT, name: 'No account yet', note: 'It can’t start before it has one' }]}
+            choices={[...choices, ...unknown, { id: NO_ACCOUNT, name: 'No account yet', note: 'It can’t start before it has one' }]}
             value={shown.account}
             onChange={(label) => { write('account', label) }}
+            error={known && shown.account !== null && !isKnown && !hasIt && 'Nonlinear doesn’t know this account. Choose another.'}
             hint={account ? (
               <HowItRuns account={account} href={accountsHref} />
+            ) : !known ? (
+              'Asking your AI programs how they are signed in…'
             ) : accounts.length === 0 ? (
               <TextLink href={accountsHref} look="words">Add an account first</TextLink>
             ) : shown.account === null ? (
@@ -250,7 +252,7 @@ function Form(props: AgentFormProps) {
                 None of your accounts is signed in with a plan.{' '}
                 <TextLink href={accountsHref} look="words">Look at AI accounts</TextLink>
               </>
-            ) : undefined}
+            ) : hasIt && !isKnown ? 'Nonlinear doesn’t know this account.' : undefined}
           />
         </div>
         <Field
@@ -291,13 +293,18 @@ function Form(props: AgentFormProps) {
           was={was}
           changed={changed}
           inTrashNow={inTrashNow}
-          mine={toSend(shown, was, accounts).changes?.find(({ field }) => field === changed.field)?.to as ChangedMeanwhile['there']}
+          mine={toSend(shown, was, accounts, now).changes?.find(({ field }) => field === changed.field)?.to as ChangedMeanwhile['there']}
           onTheirs={() => {
+            onChosen?.()
             const { field } = changed
-            goOnFrom(changed, WRITTEN.some((part) => part !== field && writing.drafts[draft(part)] !== undefined))
-            if (field !== 'family') writing.throwAway(draft(field))
+            if (field === 'name' || field === 'strengths') drop(draft(field))
+            // What was only picked can be picked again.
+            else if (field !== 'family') writing.throwAway(draft(field))
           }}
-          onMine={() => { sendIfItCan(goOnFrom(changed)) }}
+          onMine={() => {
+            onChosen?.()
+            sendIfItCan(goOnFrom(changed))
+          }}
         />
       )}
     </Dialog>

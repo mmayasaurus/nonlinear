@@ -167,6 +167,16 @@
     font-weight: 600;
     white-space: nowrap;
   }
+  .prefs-theme-mine {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+
+    .title {
+      white-space: normal;
+    }
+  }
   .prefs-halves {
     display: flex;
     height: 70px;

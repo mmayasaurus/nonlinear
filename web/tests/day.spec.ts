@@ -168,6 +168,25 @@ test('a value that is no day is none', async ({ page }) => {
   expect(said).toEqual([])
 })
 
+test('for something that comes back, only a day after today can be picked, typed or pressed', async ({ page }) => {
+  await openGallery(page)
+  await open(page, 'It comes back')
+  await expect(choices(page)).toHaveText(['TomorrowSun, December 27', 'End of the weekFri, January 1', 'In a weekSat, January 2', 'Until somebody writes'])
+  await expect(day(page, 'Saturday, December 26, 2026, today')).toBeDisabled()
+  for (const words of ['today', 'Dec 26', 'yesterday']) {
+    await line(page).fill(words)
+    await keys(page, 'Enter')
+    await expect(page.locator('.day-odd')).toContainText('That isn’t after today.')
+    await expect(page.getByRole('dialog')).toBeVisible()
+  }
+  await line(page).fill('tuesday')
+  await keys(page, 'Enter')
+  await expect(part(page).getByRole('button', { name: '2026-12-29' })).toBeFocused()
+  await open(page, '2026-12-29')
+  await keys(page, 'u', 'Enter')
+  await expect(part(page).getByRole('button', { name: 'It comes back' })).toBeFocused()
+})
+
 test('nobody is told that it is no day while they are still writing', async ({ page }) => {
   await page.clock.install()
   await openGallery(page)

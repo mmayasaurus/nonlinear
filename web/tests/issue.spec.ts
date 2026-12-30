@@ -2154,6 +2154,22 @@ test('a folder that is dropped on the page isn’t attached, and the files besid
   expect((await calls(page)).at(-1)).toEqual(['attach', [expect.stringMatching(/^Pasted .*\.png$/)]])
 })
 
+test('whoever writes a comment from outside looks neither like the owner nor like an agent', async ({ page }) => {
+  await open(page, 'page')
+  await page.evaluate(() => {
+    window.madeUp.change(({ comments }) => ({
+      comments: [...comments, ...['owner', 'agent-a'].map((author, i) => ({ id: 60 + i, author, author_is_person: true, check_mark: null, kind: 'comment', body: `Written outside by ${author}.`, outside: true, at: Date.now(), attachment: null }))],
+    }))
+  })
+  for (const name of ['owner', 'agent-a']) {
+    const said = page.locator('.issue-said').filter({ hasText: `Written outside by ${name}.` })
+    await expect(said.locator('.issue-said-head')).toHaveText(new RegExp(`^${name}.*From outside$`))
+    // A letter in the place of a face, and not that of the owner.
+    await expect(said.locator('.portrait text, svg text').first()).toHaveText(name.charAt(0).toUpperCase())
+    await expect(said).not.toContainText('You')
+  }
+})
+
 test('what somebody outside wrote is marked, each line of it', async ({ page }) => {
   await open(page, 'outside')
   const mark = 'From outside'
@@ -2235,3 +2251,49 @@ test('a file that showed something and isn’t there any more says so at its lin
   await expect(page.locator('.issue-said', { hasText: 'I filmed it' })).toContainText(/It came with\s+a file that was removed for good/)
   await expect(page.locator('.issue-said', { hasText: 'Show me the 200' })).not.toContainText('It came with')
 })
+
+test('the talk of two agents about the issue is there to read, folds away by keyboard, and leads to their room', async ({ page }) => {
+  const complaints = await open(page, 'page', { talk: '1' })
+  const fold = button(page, /agent-a and agent-e talk about this/)
+  const talk = page.locator('.pair-here')
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  await expect(talk.getByRole('listitem').first()).toBeVisible()
+  await expect(talk).toContainText('You see this here. Other agents don’t.')
+  await expect(talk.getByRole('link', { name: 'Open their talk' })).toHaveAttribute('href', '#talk')
+  // It is to read: nobody writes to the two from here.
+  await expect(talk.getByRole('textbox')).toHaveCount(0)
+  await fold.focus()
+  await page.keyboard.press('Enter')
+  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await expect(talk.getByRole('listitem')).toHaveCount(0)
+  await expect(fold).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(talk.getByRole('listitem').first()).toBeVisible()
+  expect(complaints).toEqual([])
+})
+
+test('what the owner wrote to two agents is theirs on the issue too', async ({ page }) => {
+  await open(page, 'page', { talk: '1' })
+  const own = page.locator('.pair-here li').last()
+  await expect(own).toContainText('Both of you: write it down')
+  await expect(own.locator('strong').first()).toHaveText('You')
+  const whole = (one: Locator) => one.evaluate((face) => `${face.style.background} ${face.textContent}`)
+  expect(await whole(own.locator('svg.portrait'))).toBe(await whole(page.locator('.issue-said', { hasText: 'Show me the 200' }).locator('svg.portrait').first()))
+})
+
+test('below the owner’s comment stands how far it got', async ({ page }) => {
+  // Right after midnight ten minutes ago was yesterday.
+  await page.clock.install({ time: new Date(2026, 11, 29, 14, 55, 30) })
+  await open(page, 'page', { talk: '1' })
+  await expect(page.locator('.issue-said', { hasText: 'Show me the 200' })).toContainText(/agent-a read it at /)
+})
+
+for (const mode of ['light', 'dark'] as const) {
+  test(`the talk on the issue can be read, in a small window too, ${mode}`, async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 640 })
+    await open(page, 'page', { talk: '1', mode })
+    await page.locator('.pair-here').scrollIntoViewIfNeeded()
+    await expectNoBarriers(page)
+    expect(await page.locator('.pair-here').evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0)
+  })
+}

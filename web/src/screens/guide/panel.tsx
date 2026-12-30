@@ -98,7 +98,7 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
           close()
         }}
       >
-        {guide.takesFocus && <TakesFocus onFree={() => {
+        {guide.takesFocus && <TakesFocus inDialog={dialog} onFree={() => {
           panel.current?.querySelector('h2')?.focus()
           guide.tookFocus()
         }} />}
@@ -243,9 +243,10 @@ function ArticleList({ list, choose, related = false }: { list: Written[]; choos
   )
 }
 
-/** The command menu and the list of shortcuts hold the focus until they have left the page. */
-function TakesFocus({ onFree }: { onFree: () => void }) {
-  const isFree = useVeilIsGone()
+/** The command menu and the list of shortcuts hold the focus until they have left the page.
+    A dialog that the guide is read beside stays. */
+function TakesFocus({ inDialog, onFree }: { inDialog: boolean; onFree: () => void }) {
+  const isFree = useVeilIsGone(inDialog ? 1 : 0)
   const free = useEffectEvent(onFree)
   useEffect(() => {
     if (isFree) free()

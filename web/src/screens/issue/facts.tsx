@@ -17,7 +17,10 @@ import type { Change } from '../../wire/Change.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { useAsked } from '../issues/claim-question.tsx'
+import type { IssueYours } from '../yours/of-issue.ts'
+import { OwnFields } from '../yours/own-fields.tsx'
 import { labelInFull, onAndOff, pickedLabels } from '../issues/edits.ts'
+import { useAsSeen } from './as-seen.ts'
 import { Face, type People } from './pieces.tsx'
 import { factKeys, isOnItsWay, sentFrom, type Choices, type OpenFact, type Place, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
@@ -33,6 +36,9 @@ interface FactsProps {
   to: To
   writing: Writing
   onEdit: (change: Change, then: () => void) => void
+  /** Until when it is put away, if it is. */
+  snoozed?: ReactNode
+  yours?: IssueYours | undefined
   /** Its size, its step and its cycle, behind the owner. */
   planned?: ReactNode
   /** Which detail picker a shortcut opened. */
@@ -52,34 +58,19 @@ const agentNote = {
 const levelName = (level: string) => (Object.hasOwn(levels, level) ? levels[level as keyof typeof levels] : level)
 
 
-/** A value as it was when its choices opened. An agent can change it while they are open, and
-    then the change still says what the owner saw, so that the server can ask about it. Also if
-    the owner chooses just what they saw: that is a change by then. */
-function useAsSeen<T>(value: T, isOpen?: boolean) {
-  const [seen, setSeen] = useState<{ value: T } | null>(null)
-  if (isOpen === true && seen === null) setSeen({ value })
-  else if (isOpen === false && seen !== null) setSeen(null)
-  return {
-    from: seen ? seen.value : value,
-    onOpenChange: (next: boolean) => {
-      setSeen(next ? { value } : null)
-    },
-  }
-}
-
 /** The lines of the column stay in sight while a value is chosen: its choices hang beside it. */
 const BESIDE = 'left top'
 
 /** What the issue is set to. A press on a value opens the choices. Something that isn't one
     of them can't be typed. */
-export function Facts({ issue, choices, people, spent, to, writing, onEdit, planned, openFact, onOpenFact }: FactsProps) {
+export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoozed, yours, planned, openFact, onOpenFact }: FactsProps) {
   const { statuses, labels, projects } = choices
   const status = statuses.find(({ name }) => name === issue.status)
   const shown = statuses.filter((one) => !one.hidden || one === status)
   const own = labels.filter((label) => issue.labels.includes(labelInFull(label))).map(({ id }) => id)
   /** Before a status ends the claim of whoever has it, that is asked: as the list does it. */
   const ask = useAsked()
-  const list = useRef<HTMLDListElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   const statusAt = useRef<HTMLDivElement>(null)
   const isOff = use(AllOff) !== undefined
   const [ownOpen, setOwnOpen] = useState<OpenFact | null>(null)
@@ -94,7 +85,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
   })
   /** While focus sits on a value button, `Picker` would take `s`, `p`, `l` and `a` for its own
       list instead of opening that field. Other letters stay with the picker. */
-  const onKeyDownCapture = (event: KeyboardEvent<HTMLDListElement>) => {
+  const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
     if (isOff || open !== null || isComposing(event.nativeEvent) || document.querySelector('.veil, .pop') !== null) return
     const { target, currentTarget } = event
     if (!(target instanceof HTMLElement) || !currentTarget.contains(target) || !target.matches('.picker-button')) return
@@ -147,8 +138,8 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
     { id: 'owner', name: 'You', icon: <Face of="owner" people={people} size={20} /> },
     ...people.crew.map(({ name }) => ({ id: name, name, icon: <Face of={name} people={people} size={20} /> })),
   ]
-  return (
-    <dl ref={list} className="issue-facts" onKeyDownCapture={onKeyDownCapture}>
+  const first = (
+    <>
       <Fact name="Status" place="status" writing={writing} at={statusAt}>
         <Picker
           label="Status"
@@ -253,6 +244,21 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
           }}
         />
       </Fact>
+      {yours?.starts && (
+        <Fact name="Starts on" place="starts_on" writing={writing}>
+          <Starts {...yours.starts} />
+        </Fact>
+      )}
+      {snoozed && (
+        <div className="issue-about" data-fact="snooze">
+          <dt>Snoozed</dt>
+          <dd>{snoozed}</dd>
+        </div>
+      )}
+    </>
+  )
+  const last = (
+    <>
       <Fact name="Checked by" place="proof_level" writing={writing}>
         <Picker
           label="Checked by"
@@ -302,7 +308,21 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
           </dd>
         </div>
       )}
-    </dl>
+    </>
+  )
+  // The owner's own fields stand by themselves, so the column is in two parts then. The letters
+  // count in all of it.
+  const ownFields = yours?.fields?.all.length ? yours.fields : undefined
+  return (
+    <div ref={list} className="issue-facts-all" onKeyDownCapture={onKeyDownCapture}>
+      <dl className="issue-facts">{first}{!ownFields && last}</dl>
+      {ownFields && (
+        <>
+          <OwnFields fields={ownFields} people={people} writing={writing} />
+          <dl className="issue-facts">{last}</dl>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -355,9 +375,32 @@ function Due({ issue: { due_on: on, finished_at: finished }, onChange }: { issue
   )
 }
 
+/** The day on which it is meant to begin. */
+function Starts({ on, onChange }: NonNullable<IssueYours['starts']>) {
+  const seen = useAsSeen(on)
+  return (
+    <span className={on === null ? 'issue-value issue-value-none' : 'issue-value'}>
+      <DayPick
+        label="Starts on"
+        value={on}
+        onOpenChange={seen.onOpenChange}
+        onChange={(to) => {
+          if (to !== on) onChange(seen.from, to)
+        }}
+        button={
+          <Button look="plain" size="small" {...(on !== null && { icon: 'calendar' })}>
+            <span className="unseen">Starts on: </span>
+            {on === null ? 'No date' : <Day on={on} form="plain" />}
+          </Button>
+        }
+      />
+    </span>
+  )
+}
+
 /** Whoever opens the list wants to add to it, so the caret stands behind the last path. One
     and the same function, or it would move the caret with each letter. */
-function caretAtEnd(field: HTMLTextAreaElement | null) {
+export function caretAtEnd(field: HTMLTextAreaElement | null) {
   field?.setSelectionRange(field.value.length, field.value.length)
 }
 

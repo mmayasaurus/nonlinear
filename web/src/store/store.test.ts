@@ -9,7 +9,7 @@ import type { Reply } from '../wire/Reply.ts'
 import { asksOthers, callName } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { fewBasics, filing, Listed, row, type Held } from './listed.ts'
-import { asKept, changesLinks, isKeptIn, prefOf, textOf, writtenIn } from './ops.ts'
+import { asKept, changesLinks, insideOf, isKeptIn, prefOf, textOf, writtenIn } from './ops.ts'
 import { basicsWith, rowWith, same, viewWith } from './shown.ts'
 import { Store, type Patience, type PutAway } from './store.ts'
 import { words } from './words.ts'
@@ -403,6 +403,148 @@ test('a later title leaves refused links in the list', async () => {
     expect(store.unsaved()).toMatchObject([{ state: 'refused', op: { edit_issue: ties } }])
     store.unsaved()[0]?.again()
     expect(held(server).call.op).toEqual({ edit_issue: { ...ties, changes: [] } })
+  }
+})
+
+const listOf = { window: 'name_folders' } as const satisfies Op
+const toFolder = (id: number, counts: boolean, seen: number | null = null) => ({ window: { answer_name_folder: { id, counts, seen } } }) satisfies Op
+const asking = (on: boolean) => ({ window: { ask_about_folders: { on } } }) satisfies Op
+
+/** A window that shows the folders, with a server that keeps what is said about them. No news of a
+    change comes to the window: it has to ask by itself. */
+async function withFolders() {
+  const server = one()
+  const now = { ask: true, folders: [{ id: 3, counts: null as boolean | null }, { id: 4, counts: null as boolean | null }] }
+  server.answers = {
+    name_folders: () => structuredClone(now),
+    ask_list: () => [],
+    answer_name_folder: (op) => {
+      const { id, counts } = insideOf(op) as { id: number; counts: boolean }
+      now.folders = now.folders.map((one) => (one.id === id ? { id, counts } : one))
+      return null
+    },
+    ask_about_folders: (op) => {
+      now.ask = insideOf(op)['on'] === true
+      return null
+    },
+  }
+  const store = await open(server)
+  store.watch(listOf, { parts: ['asks', 'prefs', 'crew'] })
+  const shown = () => store.answered(listOf).answer as unknown as typeof now | undefined
+  await until('the folders', () => shown() !== undefined)
+  return { server, store, shown }
+}
+
+test('what is said about a folder stays in the line until the window shows it, and is asked for by itself', async () => {
+  for (const [op, isShown] of [
+    [toFolder(3, true), (now: { folders: { id: number; counts: boolean | null }[] }) => now.folders[0]?.counts === true],
+    [asking(false), (now: { ask: boolean }) => !now.ask],
+  ] as const) {
+    const { server, store, shown } = await withFolders()
+    server.byHand.add('name_folders')
+    await store.call(op)
+    // The server has it, and the window still shows what was there before.
+    expect(store.unsaved()).toMatchObject([{ op, state: 'said', needsYou: false }])
+    await until('the window to ask', () => server.held.length > 0)
+    const now = shown()
+    expect(now && isShown(now)).toBe(false)
+    // Both in one step: there is no moment in which neither says it.
+    const steps: [isInLine: boolean, isShown: boolean][] = []
+    store.subscribe(() => {
+      const then = shown()
+      steps.push([store.unsaved().length > 0, then !== undefined && isShown(then)])
+    })
+    held(server).answer()
+    await until('it to be over', () => store.unsaved().length === 0)
+    expect(steps.at(-1)).toEqual([false, true])
+    expect(steps.filter(([isInLine, isThere]) => !isInLine && !isThere)).toEqual([])
+  }
+})
+
+/** What the server says to an answer that hasn't seen the newest one. */
+const newer = (counts: boolean, answered_at: number) => ({
+  message: `Meanwhile you also answered "${counts ? 'Yes' : 'No'}". It stays so until you answer again.`,
+  detail: { folder: 3, counts, answered_at },
+})
+
+test('an answer that waited in a window without a connection doesn’t win over a later one', async () => {
+  for (const late of [true, false]) {
+    const server = one()
+    const took: boolean[] = []
+    let now: { counts: boolean | null; answered_at: number | null } = { counts: null, answered_at: null }
+    server.answers = {
+      name_folders: () => ({ ask: true, folders: [{ id: 3, ...now }] }),
+      answer_name_folder: (op) => {
+        const { counts, seen } = insideOf(op) as { counts: boolean; seen: number | null }
+        if (now.counts !== null && now.counts !== counts && seen !== now.answered_at) {
+          const { message, detail } = newer(now.counts, now.answered_at ?? 0)
+          throw new Refused(409, { message, detail, life: server.life })
+        }
+        took.push(counts)
+        now = { counts, answered_at: (now.answered_at ?? 0) + 5 }
+        return null
+      },
+    }
+    const way = wayOf(server)
+    const [mine, theirs] = [await open(way.carrier), await open(server)]
+    mine.watch(listOf, { parts: ['asks'] })
+    // The connection breaks as the owner answers here, and they say the other thing over there.
+    way.away()
+    const waited = outcome(mine.call(toFolder(3, late)))
+    await until('the window to notice', () => mine.standing().is === 'away')
+    expect(mine.unsaved()).toMatchObject([{ needsYou: false }])
+    await theirs.call(toFolder(3, !late))
+    way.back()
+    expect(await waited).toBeInstanceOf(Refused)
+    expect(took).toEqual([!late])
+    expect(mine.unsaved()).toMatchObject([{ needsYou: true, says: newer(!late, 5).message, mayBeDone: false }])
+    // Whoever saves it again has read which answer is there. So that counts, once.
+    mine.unsaved()[0]?.again()
+    await until('it to be saved', () => mine.unsaved().length === 0)
+    expect(took).toEqual([!late, late])
+  }
+})
+
+test('after going back to a backup an answer about a folder can only be let go: its number can be another folder’s', async () => {
+  const server = one()
+  const took: Op[] = []
+  server.answers = { answer_name_folder: (op) => { took.push(op); return null }, comment: () => 1 }
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const waited = [outcome(store.call(toFolder(3, true))), outcome(store.call({ comment: { id: 'TST-1', body: 'Some words' } }))]
+  server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+  expect(await Promise.all(waited)).toEqual([new Lost(words.otherData), new Lost(words.otherData)])
+  await until('the window to be here', () => store.standing().is === 'here')
+  const [answer, comment] = store.unsaved()
+  expect(answer).toMatchObject({ op: toFolder(3, true), needsYou: true, canDrop: true, canAgain: false, says: words.otherFolder })
+  expect(answer?.says).toContain('“Waiting on you”')
+  // Everything else is as it was.
+  expect(comment).toMatchObject({ canAgain: true, says: words.otherData })
+  answer?.again()
+  await store.call(asking(false))
+  expect(took).toEqual([])
+  answer?.drop()
+  expect(store.unsaved().map(({ op }) => op)).not.toContainEqual(toFolder(3, true))
+})
+
+test('a later answer to the same folder replaces the one that the server didn’t take, and no other', async () => {
+  for (const [first, again, other] of [
+    [toFolder(3, true), toFolder(3, false), toFolder(4, true)],
+    [asking(false), asking(true), toFolder(3, true)],
+  ] as const) {
+    const { server, store } = await withFolders()
+    server.byHand.add(callName(first))
+    const refused = outcome(store.call(first))
+    held(server).refuse(400, 'Not now.')
+    await refused
+    server.byHand.clear()
+    expect(store.unsaved()).toMatchObject([{ op: first, needsYou: true }])
+    await store.call(other)
+    expect(store.unsaved().some(({ op, needsYou }) => needsYou && same(op, first))).toBe(true)
+    await store.call(again)
+    expect(store.unsaved().some(({ needsYou }) => needsYou)).toBe(false)
+    await until('all to be here', () => store.unsaved().length === 0)
   }
 })
 
@@ -1217,6 +1359,13 @@ test('an agent whose session ran out leaves shift without an event, once a minut
   expect(server.names().filter((name) => name === 'accounts').length).toBe(sentBefore)
   store.watch({ window: 'accounts' }, { parts: ['crew'] })
   await until('accounts refreshed on return', () => server.names().filter((name) => name === 'accounts').length === sentBefore + 1)
+  // Each time that would start the owner's AI programs. So the clock alone never does it.
+  for (let i = 0; i < 5; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.names().filter((name) => name === 'accounts').length).toBe(sentBefore + 1)
 })
 
 test('without a crew nothing is asked each minute', async () => {
@@ -2669,7 +2818,7 @@ test('what waits beside the line counts like the rest: the window stays for it, 
   const other = store.keepsBeside()
   expect(other.key).not.toBe(beside.key)
   other.is({ ...waits, state: 'refused', says: 'No.', needsYou: true, canDrop: true })
-  expect(store.unshown()).toMatchObject([{ first: other.key, says: 'No.' }])
+  expect(store.unshown()).toMatchObject([{ first: other.key, says: 'No.', canAgain: true }])
   // Also once it is let go: whoever wanted to close hasn't read it yet.
   other.is(undefined)
   expect(store.leave('ask')).toBe('needs_you')
@@ -2858,6 +3007,54 @@ test('a draft is put away by the text that was sent, so what somebody wrote sinc
   store.putAway('TST-2', 'comment', 'Half of the second')
   expect(store.drafts('TST-2').drafts['comment']).toBeUndefined()
   await until('no draft', () => !server.drafts.has('draft.TST-2.comment'))
+})
+
+for (const [what, about, name, was] of [
+  ['a changed rule', 'rules-1', '2', 'Old'],
+  ['a new rule', 'rules-1', 'new', ''],
+  ['the title of a template', 'template-1-3', 'Title', 'Old'],
+] as const) {
+  test(`whoever writes on after ${what} was sent goes on from what was saved`, async () => {
+    const server = one()
+    const store = await open(server)
+    store.write(about, name, 'Mine', was)
+    store.write(about, name, 'Mine, and more', was)
+    store.putAway(about, name, 'Mine')
+    expect(store.drafts(about).drafts).toEqual({ [name]: { from: 'Mine', text: 'Mine, and more' } })
+    // The next letter doesn't bring the old one back, and the server and another window know it too.
+    store.write(about, name, 'Mine, and more of it', was)
+    expect(store.drafts(about).drafts[name]).toEqual({ from: 'Mine', text: 'Mine, and more of it' })
+    await until('the draft to be saved', () => same(server.drafts.get(`draft.${about}.${name}`)?.value, { from: 'Mine', text: 'Mine, and more of it' }))
+    expect((await open(server)).drafts(about).drafts[name]).toEqual({ from: 'Mine', text: 'Mine, and more of it' })
+    // A yes to just these words takes them away, and one to words that aren't there does nothing.
+    store.putAway(about, name, 'Mine, and more of it')
+    expect(store.drafts(about).drafts).toEqual({})
+    store.putAway(about, name, 'Mine')
+    expect(store.drafts(about).drafts).toEqual({})
+  })
+}
+
+test('what was written on is saved at once after a yes, and leaving its field still sends it', async () => {
+  const server = new Listed([row('TST-1', { title: 'Mine' })])
+  // A pause that never comes: a yes doesn't wait for it.
+  const store = await open(server, { typing: 60_000 })
+  store.write('TST-1', 'title', 'Mine, and more', 'As it was')
+  store.putAway('TST-1', 'title', 'Mine')
+  await until('the draft to be saved', () => same(server.drafts.get('draft.TST-1.title')?.value, { from: 'Mine', text: 'Mine, and more' }))
+  store.saveField({ issue: 'TST-1' }, 'title', 'typed')?.catch(() => undefined)
+  await until('the rest to be saved', () => server.rows.get('TST-1')?.title === 'Mine, and more')
+})
+
+test('a page that puts its text away after both were kept leaves the draft on top of both', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  const asked = await asksAboutTheTitle(server, store)
+  store.write('TST-1', 'title', 'What I wrote after that', 'As it was')
+  asked.answer('both', 'Theirs')
+  await until('both to be saved', () => server.rows.get('TST-1')?.title === 'Theirs Mine' && store.unsaved().length === 0)
+  // As the page of the issue does it once its edit is saved.
+  store.putAway('TST-1', 'title', 'Mine')
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Theirs Mine', text: 'What I wrote after that' })
 })
 
 test('the store keeps what a field showed at the first letter, and the edit goes by that', async () => {
@@ -3340,6 +3537,68 @@ test('two windows begin the same draft while Nonlinear is away: both texts are i
   b.write('TST-1', 'comment', `${both}, and more`)
   await until('the longer text', () => draftOn(server, 'draft.TST-1.comment') === `${both}, and more`)
   expect(server.names().slice(before).filter((name) => name === 'set_draft')).toHaveLength(1)
+})
+
+test('of two choices for one thing the newer one stays, whichever window comes first, and they are never joined', async () => {
+  for (const isFirstNewer of [true, false]) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const server = one()
+    const ways = [wayOf(server), wayOf(server)] as const
+    const [a, b] = [await open(ways[0].carrier), await open(ways[1].carrier)]
+    for (const way of ways) way.away()
+    await until('both to be away', () => a.standing().is === 'away' && b.standing().is === 'away')
+    // The newer one can be the shorter one, and stand whole in the other.
+    vi.setSystemTime(Date.now() + (isFirstNewer ? 2_000 : 1_000))
+    a.write('crew', 'agent 3 account', 'Codex', 'Gemini', 'choice')
+    vi.setSystemTime(Date.now() + (isFirstNewer ? -1_000 : 1_000))
+    b.write('crew', 'agent 3 account', 'Codex, account 2', 'Claude', 'choice')
+    vi.useRealTimers()
+    const newer = isFirstNewer ? { from: 'Gemini', text: 'Codex' } : { from: 'Claude', text: 'Codex, account 2' }
+    ways[0].back()
+    a.tryNow()
+    await until('the first one', () => draftOn(server, 'draft.crew.agent 3 account') === 'Codex')
+    ways[1].back()
+    b.tryNow()
+    for (const store of [a, b]) {
+      await until('the newer one', () => store.unsaved().length === 0 && store.drafts('crew').drafts['agent 3 account']?.text === newer.text)
+      // With what stood there when that one was chosen.
+      expect(store.drafts('crew').drafts['agent 3 account']).toMatchObject(newer)
+    }
+    expect(draftOn(server, 'draft.crew.agent 3 account')).toBe(newer.text)
+  }
+})
+
+test('a choice that comes along to another ID gives way to a newer one there, and takes the place of an older one', async () => {
+  for (const isLateNewer of [true, false]) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const server = one()
+    const store = await open(server, { typing: 60_000 })
+    const other = await open(server)
+    vi.setSystemTime(Date.now() + (isLateNewer ? 2_000 : 1_000))
+    store.write('TST-1', 'pick', 'Late', '', 'choice')
+    store.saveDrafts()
+    await until('the late one', () => server.drafts.has('draft.TST-1.pick'))
+    vi.setSystemTime(Date.now() + (isLateNewer ? -1_000 : 1_000))
+    other.write('OTH-1', 'pick', 'There', '', 'choice')
+    vi.useRealTimers()
+    await until('the other one', () => store.drafts('OTH-1').drafts['pick'] !== undefined)
+    await learnsTheNewId(server, store)
+    await until('the old one to be gone', () => !server.drafts.has('draft.TST-1.pick'))
+    expect(draftOn(server, 'draft.OTH-1.pick')).toBe(isLateNewer ? 'Late' : 'There')
+  }
+})
+
+test('what was written on after sending goes on from what was saved, also in the line and in the list of all drafts', async () => {
+  const server = one()
+  const store = await open(server)
+  store.write('crew', 'agent 3 strengths', 'Mine', 'Before')
+  store.write('crew', 'agent 3 strengths', ' Mine and more')
+  // The server keeps it without the space at its end.
+  store.putAway('crew', 'agent 3 strengths', 'Mine ', 'Mine')
+  expect(store.drafts('crew').drafts['agent 3 strengths']).toEqual({ from: 'Mine', text: ' Mine and more' })
+  await until('the server to have it', () => same(server.drafts.get('draft.crew.agent 3 strengths')?.value, { from: 'Mine', text: ' Mine and more' }))
+  store.putAway('crew', 'agent 3 strengths', ' Mine and more', 'Mine and more')
+  await until('it to be gone', () => !server.drafts.has('draft.crew.agent 3 strengths'))
 })
 
 test('a draft that one window puts away after its send stays if another window has written on in it', async () => {
@@ -4106,7 +4365,7 @@ for (const chats of ['mac_models', 'mac_engines', { mac_before: { model: 1 } }] 
   })
 }
 
-test('what has to ask other programs holds nothing else up', async () => {
+test('what has to ask other programs holds nothing else up, and its last answer counts', async () => {
   const server = one()
   const store = await open(server)
   const op = { window: 'accounts' } as const
@@ -4119,8 +4378,31 @@ test('what has to ask other programs holds nothing else up', async () => {
   server.change('TST-1', { title: 'Another' })
   await until('the row is there all the same', () => store.row('TST-1')?.title === 'Another')
   expect(store.basics()?.owner_name).toBe('A new name')
+  server.changePart('crew', { owner_name: 'Another name' })
+  await until('the second change', () => store.basics()?.owner_name === 'Another name')
+  expect(server.held).toHaveLength(1)
   held(server).answer(2)
   await until('the next answer', () => store.answered(op).answer === 2)
+  await until('it is asked once more', () => server.held.length === 1)
+  held(server).answer(3)
+  await until('the newer answer', () => store.answered(op).answer === 3)
+})
+
+test('when two checks of the hooks overlap, an older answer never replaces the newer one', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: 'hooks' } as const
+  server.byHand.add('hooks')
+  store.watch(op, { parts: ['crew'] })
+  const older = held(server)
+  const again = store.askAgain(op)
+  expect(server.held).toHaveLength(2)
+  server.held[1]?.answer(3)
+  await again
+  expect(store.answered(op).answer).toBe(3)
+  older.answer(2)
+  await settled()
+  expect(store.answered(op).answer).toBe(3)
 })
 
 /** The streams that a window has opened since. */
