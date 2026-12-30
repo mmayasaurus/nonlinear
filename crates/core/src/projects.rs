@@ -142,7 +142,7 @@ pub(crate) fn now(conn: &Connection, project: &Thing, field: Field) -> Result<Va
 
 const LEAD: &str = "lead_crew_id";
 
-/// Refuses a project that isn't there, or is another team's than the issue that goes into it.
+/// The issue's team must lead the project or be one of its other teams.
 pub(crate) fn in_this_team(
     conn: &Connection,
     project: i64,
@@ -150,7 +150,13 @@ pub(crate) fn in_this_team(
     issue: &str,
 ) -> Result<(), CoreError> {
     let project = Thing::find(conn, &What::Project(project))?;
-    if project.team == team {
+    if project.team == team
+        || conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM project_teams WHERE project_id=?1 AND team_id=?2)",
+            (project.id, team),
+            |r| r.get::<_, bool>(0),
+        )?
+    {
         return Ok(());
     }
     Err(of_another_team(&project, issue))

@@ -691,6 +691,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Projects
             | Op::Mine
             | Op::View { .. }
+            | Op::Links { .. }
             | Op::Comments { .. }
             | Op::File { .. }
             | Op::Search { .. }
@@ -744,7 +745,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::BackUpNow => "nothing",
             },
             Op::Window(one) => match one {
-                WindowOp::Rows(_)
+                WindowOp::AddLink { .. }
+                | WindowOp::Rows(_)
                 | WindowOp::Basics
                 | WindowOp::History { .. }
                 | WindowOp::ChangesSince { .. }

@@ -163,6 +163,7 @@ fn the_trash_says_what_a_person_wants_to_know() {
             // What went along has its lines after that.
             event: before + 1,
             holds: Holds::default(),
+            shared_projects: vec![],
             on: None,
             author: None,
             fact: None,
@@ -174,11 +175,13 @@ fn the_trash_says_what_a_person_wants_to_know() {
         wanted.insert(0, item);
     };
     put(TrashKind::Issue, id.clone(), "A second layout", &|item| {
+        item.author = Some("owner".into());
         item.holds.files = 2;
         item.holds.comments = 3;
         item.outside = true;
     });
     put(TrashKind::File, file.to_string(), "old.csv", &|item| {
+        item.author = Some("owner".into());
         item.holds.versions = 2;
         item.on = Some(other.clone());
     });
@@ -265,6 +268,10 @@ fn putting_back_restores_every_link() {
     b.store
         .prove(&owner_ctx(), &id, Some(1), "Look.", Some(proof))
         .unwrap();
+    let link = b
+        .store
+        .add_link(&owner_ctx(), &id, "https://example.org", "More")
+        .unwrap();
     let comment = b.store.comment(&owner_ctx(), &id, "Hm.").unwrap();
     set(
         &b,
@@ -302,6 +309,7 @@ fn putting_back_restores_every_link() {
     for (kind, one) in [
         (TrashKind::Issue, id.clone()),
         (TrashKind::File, file.to_string()),
+        (TrashKind::Link, link.to_string()),
         (TrashKind::Comment, comment.to_string()),
         (TrashKind::Fact, fact.to_string()),
         (TrashKind::Label, label.to_string()),
@@ -1872,6 +1880,17 @@ fn every_column_with_a_text_is_thought_of() {
     ];
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
+        // The imported issue test checks the raw records, history and links together
+        // on disk. People and source IDs are shared, as crew and issue IDs are.
+        ("people", "name source theirs"),
+        ("imported_ids", "kind source theirs"),
+        ("import_waiting", "kind source theirs parts"),
+        ("imported_history", "source who what before after theirs"),
+        ("links", "title subtitle url author"),
+        ("import_raw", "source kind id json"),
+        ("import_refs", "source kind id parent"),
+        ("import_removed", "source kind id"),
+        ("import_marks", "source kind of cursor"),
         // The words of a fact are gone. Who looked at them isn't.
         // Nor who had them in a brief last.
         ("brain", "author checked_by kind last_used_by"),

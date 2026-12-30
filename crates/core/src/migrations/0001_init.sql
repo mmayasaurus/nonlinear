@@ -68,8 +68,8 @@ CREATE TABLE issue_labels(id INTEGER PRIMARY KEY,              -- the order they
 CREATE TABLE project_labels(id INTEGER PRIMARY KEY,            -- as in issue_labels
   project_id INTEGER NOT NULL REFERENCES projects, label_id INTEGER NOT NULL REFERENCES labels,
   UNIQUE(project_id, label_id)) STRICT;
-CREATE TABLE relations(from_id INTEGER NOT NULL REFERENCES issues, to_id INTEGER NOT NULL REFERENCES issues,
-  kind TEXT NOT NULL CHECK(kind IN ('blocks','related','duplicate')), PRIMARY KEY(from_id, to_id, kind)) STRICT;
+CREATE TABLE relations(id INTEGER PRIMARY KEY AUTOINCREMENT, from_id INTEGER NOT NULL REFERENCES issues, to_id INTEGER NOT NULL REFERENCES issues,
+  kind TEXT NOT NULL CHECK(kind IN ('blocks','related','duplicate')), UNIQUE(from_id, to_id, kind)) STRICT;
 CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES crew, program TEXT NOT NULL,
   folder TEXT NOT NULL, worktree TEXT, external_id TEXT, hooked INTEGER NOT NULL DEFAULT 0, wrapped INTEGER NOT NULL DEFAULT 0,
   watched INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL, last_moved INTEGER NOT NULL,
@@ -188,6 +188,14 @@ CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT
 -- With no id given, NEW.id is undefined here (-1 in practice), which the CHECK keeps out of the table.
 CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FROM events WHERE id = NEW.id)
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
+-- Look up the newest local edit without reading unrelated events on every import.
+CREATE INDEX edits_of_team ON events(after ->> 'team') WHERE kind='team.name';
+CREATE INDEX edits_of_status ON events(after ->> 'status') WHERE kind GLOB 'status.*';
+CREATE INDEX label_choices ON events(id) WHERE kind='label.pick_one';
+CREATE INDEX edits_of_label ON events(after ->> 'label') WHERE kind GLOB 'label.*';
+CREATE INDEX edits_of_project ON events(after ->> 'project') WHERE kind GLOB 'project.*';
+CREATE INDEX events_by_time ON events(at DESC,id DESC);
+CREATE INDEX issue_time ON events(issue_id,at DESC,id DESC);
 CREATE INDEX events_by_request ON events(request_id) WHERE request_id IS NOT NULL;  -- after a reply was forgotten
 CREATE INDEX events_by_issue ON events(issue_id) WHERE issue_id IS NOT NULL;  -- the history of one issue
 -- Each group, owner or crew, is already in event order by rowid.
@@ -201,7 +209,7 @@ CREATE INDEX taken_back ON events(undoes) WHERE undoes IS NOT NULL;  -- whether 
 CREATE INDEX clock_gaps ON events(kind) WHERE kind = 'clock.gap';  -- what time spent leaves out
 CREATE INDEX second_folder_events ON events(kind) WHERE kind = 'backup.second_folder';
 CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'comment.trash', 'issue.trash',
-  'label.trash', 'project.trash', 'team.trash');              -- who put each thing in the trash
+  'label.trash', 'link.trash', 'project.trash', 'team.trash');              -- who put each thing in the trash
 CREATE INDEX trashed_issues ON issues(trashed_at) WHERE trashed_at IS NOT NULL;            -- these three: what is in it,
 CREATE INDEX trashed_comments ON comments(trashed_at) WHERE trashed_at IS NOT NULL;        -- without reading every text
 CREATE INDEX trashed_attachments ON attachments(trashed_at) WHERE trashed_at IS NOT NULL;
@@ -214,6 +222,50 @@ CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT, actor TEXT NOT NULL, input_h
 CREATE INDEX replies_by_age ON requests(at) WHERE reply IS NOT NULL;
 -- lines: what "done" means for an issue, apart from its description, so that a hit can say in which of them it is.
 CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, lines, tokenize = 'porter unicode61');
+
+-- A page and the place to go on from are saved together, before translation.
+CREATE TABLE import_raw(source TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, fetched_at INTEGER NOT NULL,
+  PRIMARY KEY(source, kind, id)) STRICT;
+-- A record can also hold the first page of another list.
+CREATE TABLE import_refs(source TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, parent TEXT NOT NULL,
+  PRIMARY KEY(source, kind, id, parent), FOREIGN KEY(source, kind, id) REFERENCES import_raw ON DELETE CASCADE) STRICT;
+CREATE INDEX raw_by_parent ON import_refs(source, parent, kind, id);
+-- Keep only source IDs, including history lines that have no local row left.
+CREATE TABLE import_removed(source TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(source, kind, id)) STRICT;
+CREATE TABLE import_marks(source TEXT NOT NULL, kind TEXT NOT NULL, of TEXT NOT NULL DEFAULT '', cursor TEXT, done INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(source, kind, of)) STRICT;
+CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, theirs TEXT NOT NULL, name TEXT NOT NULL,
+  UNIQUE(source, theirs)) STRICT;
+-- The hash is of the translated record. Replaying a page must not overwrite later local edits.
+-- A label shared by the whole workspace has no team.
+CREATE TABLE imported_ids(source TEXT NOT NULL, kind TEXT NOT NULL, theirs TEXT NOT NULL,
+  team_id INTEGER REFERENCES teams, ours INTEGER NOT NULL, hash BLOB NOT NULL,
+  event INTEGER NOT NULL) STRICT;  -- the newest event when it was copied: what is newer was done here
+CREATE UNIQUE INDEX imported_once ON imported_ids(source, kind, theirs, ifnull(team_id, 0));
+CREATE INDEX imported_from ON imported_ids(kind, ours);
+-- Only local numbers and an area flag, never the words of the record.
+-- A relation with an unavailable end has no row of its own to hold its hash yet.
+CREATE TABLE import_waiting(source TEXT NOT NULL, kind TEXT NOT NULL, theirs TEXT NOT NULL,
+  parts TEXT, relation_hash BLOB, PRIMARY KEY(source, kind, theirs)) STRICT;
+-- One event per batch, also found from the history of each issue it changed.
+CREATE TABLE import_issues(issue_id INTEGER NOT NULL REFERENCES issues, event INTEGER NOT NULL REFERENCES events,
+  at INTEGER NOT NULL, PRIMARY KEY(issue_id, event)) STRICT;
+CREATE INDEX batches_by_time ON import_issues(issue_id, at, event);
+CREATE TABLE imported_history(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
+  at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, before TEXT, after TEXT,
+  outside INTEGER NOT NULL DEFAULT 1, source TEXT NOT NULL, theirs TEXT NOT NULL, emptied_at INTEGER) STRICT;
+CREATE UNIQUE INDEX imported_history_once ON imported_history(source, issue_id, theirs, what) WHERE emptied_at IS NULL;
+CREATE INDEX imported_history_by_issue ON imported_history(issue_id, at DESC, id) WHERE emptied_at IS NULL;
+CREATE INDEX imported_history_by_time ON imported_history(at DESC, id) WHERE emptied_at IS NULL;
+CREATE TABLE links(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
+  url TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT, author TEXT NOT NULL,
+  outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER, emptied_at INTEGER) STRICT;
+CREATE UNIQUE INDEX one_link ON links(issue_id, url) WHERE emptied_at IS NULL;
+CREATE INDEX links_by_issue ON links(issue_id);
+CREATE INDEX trashed_links ON links(trashed_at) WHERE trashed_at IS NOT NULL;
+-- The first team is on the project itself.
+CREATE TABLE project_teams(project_id INTEGER NOT NULL REFERENCES projects, team_id INTEGER NOT NULL REFERENCES teams,
+  was_lead INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(project_id, team_id)) STRICT;
 
 -- ---- GitHub: pull requests, and the issues that they are about ----
 CREATE TABLE repos(id INTEGER PRIMARY KEY AUTOINCREMENT,

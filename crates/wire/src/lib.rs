@@ -80,7 +80,7 @@ pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_
 pub use time::Times;
 pub use trash::{
     BeforeTrash, CameBack, ChatFolder, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds,
-    RetiredView, ShownInTrash, ToTrash, Trash, TrashId, TrashItem, TrashKind,
+    RetiredView, SharedProject, ShownInTrash, ToTrash, Trash, TrashId, TrashItem, TrashKind,
 };
 pub use undone::{ChangedSince, HadIt, Undone};
 pub use usage::{
@@ -92,7 +92,8 @@ pub use usage::{
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
-    NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
+    NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, STATUSES, Shift, Snapshot,
+    VersionView, WebLink, status_word,
 };
 pub use walk::{
     Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,

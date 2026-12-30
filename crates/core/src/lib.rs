@@ -54,6 +54,7 @@ mod history;
 mod history_fields;
 mod home;
 mod hooks;
+mod imported;
 mod issues;
 mod keys;
 mod label_join;
@@ -63,6 +64,7 @@ mod labels;
 mod left_out;
 mod limits;
 mod lines;
+mod links;
 mod made_here;
 mod moved;
 mod moved_issues;
@@ -145,6 +147,7 @@ pub use go_back::{
 #[cfg(feature = "testing")]
 pub use go_back::{go_back_with, take_away_leftover_with};
 pub use home::Home;
+pub use imported::*;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
 pub use limits::{Reading, runs_out};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
@@ -165,9 +168,10 @@ pub use nonlinear_wire::{
     Lately, Link, ListFilter, MAX_FILE, Me, Ms, NameCounts, NameFolder, NameFolders, NewAccount,
     NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind,
     Notice, NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile,
-    PullMark, PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage, Shift,
-    ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem,
-    TrashKind, Undone, UsualSignIn, VersionView, What, WhichAccount,
+    PullMark, PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage,
+    SharedProject, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash,
+    Trash, TrashId, TrashItem, TrashKind, Undone, UsualSignIn, VersionView, WebLink, What,
+    WhichAccount,
 };
 // Chats with AI models.
 pub use nonlinear_wire::{

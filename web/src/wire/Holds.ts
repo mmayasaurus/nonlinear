@@ -4,7 +4,11 @@ import type { ChatFolder } from "./ChatFolder.ts";
 /**
  * How many things of each kind go along with something, or have a label.
  */
-export type Holds = { open_issues: number, finished_issues: number, projects: number, labels: number, files: number, 
+export type Holds = { open_issues: number, finished_issues: number, projects: number, 
+/**
+ * A shared project stays with this team instead of going along.
+ */
+project_leads: Array<[number, string]>, labels: number, files: number, 
 /**
  * Of one file. For everything else it is 0.
  */

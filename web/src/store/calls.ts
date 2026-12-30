@@ -55,6 +55,7 @@ import type { Spent } from '../wire/Spent.ts'
 import type { Tokens } from '../wire/Tokens.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
+import type { WebLink } from '../wire/WebLink.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { WorkStats } from '../wire/WorkStats.ts'
 
@@ -85,6 +86,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   mine: IssueView[]
   view: IssueView
   comments: CommentView[]
+  links: WebLink[]
   file: AttachedFile
   search: Hit[]
   brief: string
@@ -168,6 +170,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   time_spent: Spent
   as_text: string
   in_settings: InSettings
+  add_link: number
   trash: Trash
   before_trash: BeforeTrash
   before_join: Joining
@@ -254,6 +257,7 @@ const kinds = {
   mine: 'looks',
   view: 'looks',
   comments: 'looks',
+  links: 'looks',
   file: 'looks',
   search: 'looks',
   brief: 'looks',
@@ -335,6 +339,7 @@ const windowKinds = {
   time_spent: 'looks',
   as_text: 'looks',
   in_settings: 'looks',
+  add_link: 'changes',
   trash: 'looks',
   before_trash: 'looks',
   before_join: 'looks',

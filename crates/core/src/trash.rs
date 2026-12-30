@@ -184,6 +184,7 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
     match kind {
         TrashKind::Issue => ["issue", "issues", "issue"],
         TrashKind::Comment => ["comment", "comments", "comment"],
+        TrashKind::Link => ["link", "links", "link"],
         TrashKind::File => ["attachment", "attachments", "file"],
         TrashKind::Project => ["project", "projects", "project"],
         TrashKind::Label => ["label", "labels", "label"],
@@ -245,6 +246,7 @@ impl Binned {
                  project_id, team_id, trashed_with, emptied_at"
             }
             TrashKind::Comment => "'', issue_id, NULL, NULL, NULL, emptied_at",
+            TrashKind::Link => "title, issue_id, NULL, NULL, NULL, emptied_at",
             TrashKind::File => "name, issue_id, NULL, NULL, NULL, emptied_at",
             TrashKind::Project => "name, NULL, NULL, team_id, NULL, emptied_at",
             TrashKind::Label => "name, NULL, NULL, team_id, NULL, emptied_at",
@@ -273,6 +275,7 @@ impl Binned {
                     TrashKind::Issue => name,
                     TrashKind::Comment => format!("comment number {id}"),
                     TrashKind::Fact => format!("fact number {id}"),
+                    TrashKind::Link => format!("link number {id}"),
                     TrashKind::File => format!("the file \"{name}\""),
                     TrashKind::Project => format!("the project \"{name}\""),
                     TrashKind::Label => format!("the label \"{name}\""),
@@ -289,7 +292,22 @@ impl Binned {
         let mut found = found.optional()?.ok_or_else(|| {
             CoreError::NotFound(format!("There is no {} number {id}.", word(kind)))
         })?;
-        if kind == TrashKind::Label {
+        if matches!(kind, TrashKind::Label | TrashKind::Project)
+            && crate::imported::from_outside(conn, word(kind), id)?
+        {
+            found.name = format!("the {} number {id}", word(kind));
+        } else if kind == TrashKind::File
+            && conn.query_row(
+                &format!(
+                    "SELECT {} FROM attachments WHERE id = ?1",
+                    crate::views::file_is_outside("attachments")
+                ),
+                [id],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            found.name = format!("the file number {id}");
+        } else if kind == TrashKind::Label {
             let sql = "SELECT grp, name FROM labels WHERE id = ?1";
             let (group, name): (Option<String>, String) =
                 conn.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -460,6 +478,71 @@ fn held_words(what: &[String], held: &[HeldIssue]) -> String {
     )
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Lead<'a> {
+    Trash,
+    PutBack,
+    Empty(&'a str),
+}
+
+/// The next team in the order in which the project named them.
+pub(crate) fn next_leads(
+    conn: &Connection,
+    team: i64,
+    change: Lead<'_>,
+) -> Result<Vec<(i64, i64, String)>, CoreError> {
+    let sql = if matches!(change, Lead::PutBack) {
+        "SELECT p.id,t.id,t.prefix FROM project_teams m JOIN projects p ON p.id=m.project_id
+         JOIN teams t ON t.id=p.team_id WHERE m.team_id=?1 AND m.was_lead AND p.emptied_at IS NULL ORDER BY p.id"
+    } else {
+        "SELECT p.id,t.id,t.prefix FROM projects p JOIN teams t ON t.id=(
+            SELECT m.team_id FROM project_teams m JOIN teams other ON other.id=m.team_id
+            WHERE m.project_id=p.id AND m.team_id<>p.team_id AND other.emptied_at IS NULL
+              AND (other.trashed_at IS NULL OR ?2 IS NOT NULL)
+              AND other.id NOT IN (SELECT value FROM json_each(?2))
+            ORDER BY m.rowid LIMIT 1)
+         WHERE p.team_id=?1 AND p.emptied_at IS NULL ORDER BY p.id"
+    };
+    let mut statement = conn.prepare(sql)?;
+    let mut rows = match change {
+        Lead::PutBack => statement.query([team])?,
+        Lead::Trash => statement.query((team, None::<&str>))?,
+        Lead::Empty(chosen) => statement.query((team, chosen))?,
+    };
+    let mut leads = Vec::new();
+    while let Some(row) = rows.next()? {
+        leads.push((row.get(0)?, row.get(1)?, row.get(2)?));
+    }
+    Ok(leads)
+}
+
+// Swap the two seats, keeping the order for the next change and for Undo.
+pub(crate) fn pass_projects(
+    conn: &Connection,
+    team: i64,
+    change: Lead<'_>,
+) -> Result<(), CoreError> {
+    let back = matches!(change, Lead::PutBack);
+    for (project, other, _) in next_leads(conn, team, change)? {
+        let (from, to) = if back { (other, team) } else { (team, other) };
+        // An earlier import could also list the lead as its own partner.
+        conn.execute(
+            "DELETE FROM project_teams WHERE project_id=?1 AND team_id=?2",
+            (project, from),
+        )?;
+        conn.execute(
+            "UPDATE project_teams SET team_id=?1,was_lead=?4 WHERE project_id=?2 AND team_id=?3",
+            (from, project, to, !back),
+        )?;
+        conn.execute("UPDATE projects SET team_id=?1 WHERE id=?2", [to, project])?;
+        conn.execute(
+            "UPDATE imported_ids SET team_id=?1 WHERE kind='project' AND ours=?2",
+            [to, project],
+        )?;
+    }
+    Ok(())
+}
+
 /// Puts one thing in. That nobody works there is clear by now, or that the claim on an issue
 /// may end. `again` is the event that put it back, if that is taken back.
 pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(), CoreError> {
@@ -478,11 +561,12 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
             }
             return Ok(());
         }
+        TrashKind::Team => pass_projects(tx.conn, one.id, Lead::Trash)?,
         TrashKind::Issue
         | TrashKind::Comment
+        | TrashKind::Link
         | TrashKind::File
         | TrashKind::Label
-        | TrashKind::Team
         | TrashKind::Chat => {}
     }
     if one.kind == TrashKind::Issue {
@@ -495,6 +579,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
     let kind = match one.kind {
         TrashKind::Issue => "issue.trash",
         TrashKind::Comment => "comment.trash",
+        TrashKind::Link => "link.trash",
         TrashKind::File => "attachment.trash",
         TrashKind::Label => "label.trash",
         TrashKind::Chat => "chat.trash",
@@ -559,10 +644,14 @@ fn take_out(tx: &Tx, one: &Binned, over: &mut Vec<ChangedSince>) -> Result<(), C
         }
         TrashKind::Issue => "issue.put_back",
         TrashKind::Comment => "comment.put_back",
+        TrashKind::Link => "link.put_back",
         TrashKind::File => "attachment.put_back",
         TrashKind::Project => "project.put_back",
         TrashKind::Fact => "brain.put_back",
-        TrashKind::Team => "team.put_back",
+        TrashKind::Team => {
+            pass_projects(conn, one.id, Lead::PutBack)?;
+            "team.put_back"
+        }
         TrashKind::Chat => "chat.put_back",
     };
     one.mark(tx, None)?;
@@ -589,6 +678,17 @@ fn take_out(tx: &Tx, one: &Binned, over: &mut Vec<ChangedSince>) -> Result<(), C
         }
         TrashKind::Team => {
             team = Some(one.id);
+            // The lead could have gone into the trash while every other
+            // team was there too. Now there is somebody to take over.
+            let leads = conn.prepare(
+                "SELECT DISTINCT p.team_id FROM project_teams m JOIN projects p ON p.id=m.project_id
+                 JOIN teams t ON t.id=p.team_id WHERE m.team_id=?1 AND t.trashed_at IS NOT NULL
+                 AND p.emptied_at IS NULL")?
+                .query_map([one.id], |r| r.get::<_,i64>(0))?
+                .collect::<Result<Vec<_>,_>>()?;
+            for lead in leads {
+                pass_projects(conn, lead, Lead::Trash)?;
+            }
             for (table, on) in [
                 ("issues", On::Issue as fn(i64) -> On),
                 ("projects", On::Project),

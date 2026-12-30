@@ -15,6 +15,7 @@ pub enum TrashKind {
     Issue,
     Comment,
     File,
+    Link,
     /// Its issues go along.
     Project,
     Label,
@@ -30,10 +31,11 @@ pub enum TrashKind {
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 9] = [
+    pub const ALL: [TrashKind; 10] = [
         TrashKind::Issue,
         TrashKind::Comment,
         TrashKind::File,
+        TrashKind::Link,
         TrashKind::Project,
         TrashKind::Label,
         TrashKind::Fact,
@@ -85,6 +87,18 @@ impl From<TrashId> for ToTrash {
     }
 }
 
+/// This project goes only when all the listed teams are removed together.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct SharedProject {
+    pub id: i64,
+    /// A title from outside.
+    pub title: String,
+    /// Team prefixes, in alphabetical order.
+    pub teams: Vec<String>,
+}
+
 /// One thing in the trash as the list showed it, for removing it for good. If it was put back
 /// and went there again since then, there can be more on it than anybody has seen.
 ///
@@ -98,6 +112,9 @@ pub struct ShownInTrash {
     pub id: String,
     /// `TrashItem::event`
     pub event: i64,
+    /// Return the list as shown, before choosing which teams to remove.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_projects: Vec<SharedProject>,
 }
 
 /// Files in a chat's own folder that go with it when the trash is emptied.
@@ -115,6 +132,8 @@ pub struct Holds {
     pub open_issues: u32,
     pub finished_issues: u32,
     pub projects: u32,
+    /// A shared project stays with this team instead of going along.
+    pub project_leads: Vec<(i64, String)>,
     pub labels: u32,
     pub files: u32,
     /// Of one file. For everything else it is 0.
@@ -143,6 +162,8 @@ pub struct TrashItem {
     /// The number of the line in the history that says so, for `ShownInTrash`.
     pub event: i64,
     pub holds: Holds,
+    /// On teams only. Count each project once if all its teams are chosen.
+    pub shared_projects: Vec<SharedProject>,
     /// The ID of the issue that a comment or a file is on.
     pub on: Option<String>,
     /// Who wrote a comment or a fact.

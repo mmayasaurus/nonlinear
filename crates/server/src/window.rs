@@ -142,6 +142,12 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::AddLink { id, url, title } => {
+            at_the_store(app, move |app| {
+                value(app.store.add_link(&ctx, &id, &url, &title))
+            })
+            .await
+        }
         WindowOp::BeforeJoin { from, into } => {
             at_the_store(app, move |app| value(app.store.before_join(from, into))).await
         }

@@ -969,7 +969,7 @@ fn the_projects_of_ones_teams_are_listed_with_their_numbers() {
              one: non edit ID --project NUMBER\n"
         )
     );
-    let line = json!({ "id": beta, "team": "TST", "name": "Beta", "state": "started", "open": 2 });
+    let line = json!({ "id": beta, "team": "TST", "name": "Beta", "state": "started", "open": 2, "outside": false });
     assert_eq!(a.ok(&["projects"])[1], line);
     // Whoever has no name only looks, and sees those of every team.
     let all = team.nobody().ok(&["projects"]);

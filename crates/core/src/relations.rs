@@ -168,23 +168,7 @@ fn insert_relation(tx: &Tx, tie: &Tie) -> Result<(), CoreError> {
     if recorded {
         return Ok(());
     }
-    if *kind != "related"
-        && let Some(chain) = chain(tx.conn, kind, to.id, from.id)?
-    {
-        let verb = if *kind == "blocks" {
-            "blocks"
-        } else {
-            "is a duplicate of"
-        };
-        let mut message = format!("That would make a circle: {} {verb} {}", from.name, to.name);
-        // The chain starts at `to`, which the message has named already.
-        for id in &chain[1..] {
-            message.push_str(&format!(", which {verb} "));
-            message.push_str(&issue_name(tx.conn, *id)?);
-        }
-        message.push('.');
-        return Err(CoreError::Invalid(message));
-    }
+    check_circle(tx.conn, kind, from.id, to.id)?;
     tx.conn.execute(
         "INSERT INTO relations(from_id, to_id, kind) VALUES(?1, ?2, ?3)",
         values,
@@ -248,6 +232,36 @@ pub(crate) fn set_relations(
     }
     for tie in &on {
         insert_relation(tx, tie)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn check_circle(
+    conn: &Connection,
+    kind: &str,
+    from: i64,
+    to: i64,
+) -> Result<(), CoreError> {
+    if kind != "related"
+        && let Some(chain) = chain(conn, kind, to, from)?
+    {
+        let verb = if kind == "blocks" {
+            "blocks"
+        } else {
+            "is a duplicate of"
+        };
+        let mut message = format!(
+            "That would make a circle: {} {verb} {}",
+            issue_name(conn, from)?,
+            issue_name(conn, to)?
+        );
+        // The chain starts at `to`, which the message has named already.
+        for id in &chain[1..] {
+            message.push_str(&format!(", which {verb} "));
+            message.push_str(&issue_name(conn, *id)?);
+        }
+        message.push('.');
+        return Err(CoreError::Invalid(message));
     }
     Ok(())
 }

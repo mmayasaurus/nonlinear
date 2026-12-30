@@ -154,6 +154,7 @@ pub(crate) struct Call<'a> {
     pub step: i64,
     /// The step that it takes back, if it does that.
     pub undoes: Option<i64>,
+    pub rolled_back: &'a std::cell::Cell<u64>,
 }
 
 /// One change in progress.
@@ -169,6 +170,31 @@ pub struct Tx<'a> {
 }
 
 impl<'a> Tx<'a> {
+    // SQLite's total_changes includes writes rolled back to a savepoint.
+    // Subtract only those writes when checking that the call left history.
+    pub(crate) fn try_record<T>(
+        &self,
+        save: impl FnOnce() -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        let before = self.conn.total_changes();
+        self.conn.execute_batch("SAVEPOINT record")?;
+        let result = save();
+        // If SQLite rolled back the whole transaction, the next record
+        // would run outside it. Only a successful partial rollback may continue.
+        if self.conn.is_autocommit() {
+            return result;
+        }
+        if result.is_err() {
+            self.conn.execute_batch("ROLLBACK TO record")?;
+            if let Some(call) = self.call {
+                call.rolled_back
+                    .set(call.rolled_back.get() + (self.conn.total_changes() - before));
+            }
+        }
+        self.conn.execute_batch("RELEASE record")?;
+        result
+    }
+
     fn new(
         conn: &'a Connection,
         ctx: &'a Ctx,
@@ -830,6 +856,12 @@ impl Store {
         if ctx.actor != Actor::System {
             self.takes_changes()?;
         }
+        if matches!(asked.op, "import" | "keep_raw") {
+            // The header, then one frame per page up to the usual checkpoint.
+            let page: i64 = outer.query_row("PRAGMA page_size", [], |r| r.get(0))?;
+            self.home
+                .room_in_log((32 + LONG_LOG * (24 + page)) as u64)?;
+        }
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.
         let shifts = RefCell::default();
         housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits, &shifts))?;
@@ -990,7 +1022,9 @@ fn change<T: Serialize>(
 ) -> Result<T, CoreError> {
     let before = tx.conn.total_changes();
     let history = newest_event(tx.conn)?;
+    let rolled_back = std::cell::Cell::new(0);
     let call = Call {
+        rolled_back: &rolled_back,
         op: asked.op,
         step: history + 1,
         undoes: None,
@@ -1013,7 +1047,7 @@ fn change<T: Serialize>(
     }
     let value = outcome?;
     // Ask the table: a row the change added may have been rolled back since.
-    if tx.conn.total_changes() > before && newest_event(tx.conn)? <= history {
+    if tx.conn.total_changes() > before + rolled_back.get() && newest_event(tx.conn)? <= history {
         return Err(CoreError::Internal(
             "A change was made without saying so in the history, so nothing was saved. \
              This is a bug in Nonlinear."

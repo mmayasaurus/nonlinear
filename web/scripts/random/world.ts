@@ -616,6 +616,7 @@ export class World {
     const other = this.data.issueOf.get(row.id) === 1 ? 2 : this.data.issueOf.get(row.id) === 2 ? 1 : 0
     const link = this.data.rows.get(this.data.idOf.get(other) ?? '')
     return {
+      status_outside: false, project_outside: false, labels_outside: [], creator_is_person: false,
       id: row.id, team: row.team, title: row.title, description: this.data.descriptions.get(row.id) ?? '', priority: row.priority,
       type: row.type, pulls: [], stuck: null, stuck_at: null, stuck_by: null, estimate: null, due_on: row.due_on,
       project: row.project, parent: row.parent, claim: row.claim, needs_owner: false, blocked_by: [], attachments: [],
@@ -624,9 +625,9 @@ export class World {
       area: row.area, status: status?.name ?? '', status_kind: status?.kind ?? '', labels: [], owners: [],
       done_means: this.data.lines.get(row.id) ?? [], touches: this.data.files.get(row.id) ?? [],
       comments: this.data.comments.filter(({ issue }) => issue === id).map(({ id: number, body }) => ({
-        id: number, body, author: 'owner', kind: 'comment', at: number, outside: false, attachment: null, gone_file: null,
+        id: number, body, author: 'owner', author_is_person: false, kind: 'comment', at: number, outside: false, attachment: null, gone_file: null,
       })),
-      links: link ? [{ kind: 'related', issue: link.id, title: link.title, status: statusOf(link.status)?.name ?? '', open: link.status !== 4, outside: false }] : [],
+      links: link ? [{ kind: 'related', issue: link.id, title: link.title, status_outside: false, status_kind: statusOf(link.status)?.kind ?? '', status: statusOf(link.status)?.name ?? '', open: link.status !== 4, outside: false }] : [],
       finished_at: null,
     }
   }

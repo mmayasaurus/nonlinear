@@ -163,7 +163,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             crew: vec![1],
             account: WhichAccount { id: None, ..SECOND },
         },
-        // Last, when nobody needs it any more.
+        // After the calls that need this account.
         WindowOp::RemoveAccount {
             account: SECOND,
             moves: Vec::new(),
@@ -211,6 +211,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::ReadList {
             team: "TST".into(),
             text: word.into(),
+        },
+        WindowOp::AddLink {
+            id: "TST-1".into(),
+            url: "https://example.org".into(),
+            title: word.into(),
         },
     ]
 }

@@ -260,6 +260,12 @@ fn free_name(conn: &Connection, team: i64, name: &str, own: Option<i64>) -> Resu
     let key = name_key(name);
     for status in statuses(conn, team)? {
         if Some(status.id) != own && name_key(&status.name) == key {
+            if crate::imported::from_outside(conn, "status", status.id)? {
+                return Err(CoreError::Invalid(format!(
+                    "Status number {} already has that name. Choose another.",
+                    status.id
+                )));
+            }
             return Err(CoreError::Invalid(format!(
                 "This team has a status called \"{}\" already.",
                 status.name
@@ -349,6 +355,13 @@ fn can_be_hidden(conn: &Connection, team: i64, status: &Thing) -> Result<(), Cor
     let another = |one: &Status| one.id != own.id && one.kind == own.kind && !one.hidden;
     if !NEEDED.contains(&own.kind.as_str()) || all.iter().any(another) {
         return Ok(());
+    }
+    if crate::imported::from_outside(conn, "status", own.id)? {
+        return Err(CoreError::Invalid(format!(
+            "Status number {} has to show, because no other one of its kind does. Without it an \
+             issue would have nowhere to go.",
+            own.id
+        )));
     }
     Err(CoreError::Invalid(format!(
         "The status \"{}\" has to show, because no other one of its kind does. Without it an \

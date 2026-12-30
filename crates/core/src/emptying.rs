@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use rusqlite::types::FromSql;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{CachedStatement, Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
@@ -254,9 +254,13 @@ impl Store {
             }
             let (mut chosen, mut came_again) = (Vec::new(), Vec::new());
             let went_there = who_put_it_there(tx.conn)?;
-            for ShownInTrash { kind, id, event } in these {
+            let mut teams = BTreeMap::new();
+            for ShownInTrash { kind, id, event, shared_projects } in these {
                 let one = Binned::find(tx.conn, *kind, id)?.inside()?;
                 can_be_removed(tx.conn, &one)?;
+                if one.kind == TrashKind::Team {
+                    teams.insert(crate::claims::team_prefix(tx.conn, one.id)?, shared_projects);
+                }
                 let last = went_there.get(&(one.kind, one.id));
                 if last.map_or(0, |(last, _)| *last) != *event {
                     came_again.push(one.name.clone());
@@ -270,6 +274,34 @@ impl Store {
             }
             if chosen.is_empty() {
                 return Ok(0);
+            }
+            if !teams.is_empty() {
+                let current = crate::trash_list::shared_projects(tx.conn)?;
+                for project in &current {
+                    if project.teams.iter().all(|t| teams.contains_key(t))
+                        && project.teams.iter().any(|t| !teams[t].contains(project))
+                    {
+                        return Err(CoreError::Invalid(format!(
+                            "Nothing was removed. The list has changed for project number {}. Look at the trash again, then choose what goes.",
+                            project.id
+                        )));
+                    }
+                }
+                // A former partner may now be the only team. A put-back
+                // and a second trashing can have the same time as the first.
+                if came_again.is_empty() {
+                    for (team, shown) in &teams {
+                        if shown.iter().any(|p| !current.contains(p)) {
+                            came_again.push(team.clone());
+                        }
+                    }
+                }
+            }
+            if !came_again.is_empty() && !teams.is_empty() {
+                return Err(CoreError::Invalid(format!(
+                    "Nothing was removed. The list has changed for {}. Look at the trash again, then choose what goes.",
+                    came_again.join(", ")
+                )));
             }
             if !came_again.is_empty() {
                 return Err(CoreError::Invalid(format!(
@@ -641,6 +673,10 @@ impl Going {
                  WHERE issue_id IN (SELECT value FROM json_each(:issues))",
             ),
             (
+                TrashKind::Link,
+                "SELECT id FROM links WHERE issue_id IN (SELECT value FROM json_each(:issues))",
+            ),
+            (
                 TrashKind::Comment,
                 "SELECT id FROM comments WHERE issue_id IN (SELECT value FROM json_each(:issues))",
             ),
@@ -720,6 +756,20 @@ fn empty(
     these: &[ShownInTrash],
     anyway: Option<&str>,
 ) -> Result<(), CoreError> {
+    // A team still in the trash can come back with its shared projects.
+    let teams: Vec<_> = chosen
+        .iter()
+        .filter(|one| one.kind == TrashKind::Team)
+        .map(|one| one.id)
+        .collect();
+    if !teams.is_empty() {
+        let leaving = json!(teams).to_string();
+        for team in teams {
+            crate::trash::pass_projects(tx.conn, team, crate::trash::Lead::Empty(&leaving))?;
+        }
+        // Whoever looked before that saw the project with both teams, so they have to look again:
+        // `empty_trash_with` compares what was shown.
+    }
     let going = Going::from(tx.conn, chosen)?;
     going.all_chosen(tx.conn, chosen)?;
     crate::prefs::remove_drafts(tx.conn, these, anyway, |kind, id| {
@@ -750,6 +800,7 @@ fn empty(
         labels: going.list(TrashKind::Label),
     };
     gone.note_what_stays_without_it(tx)?;
+    imported_words(tx.conn, &going)?;
     for (kind, sql) in BLANK {
         let list = going.list(*kind);
         let values: &[(&str, &dyn rusqlite::ToSql)] = &[(":these", &list), (":now", &tx.now)];
@@ -818,6 +869,17 @@ fn empty(
 /// The row stays, with its number, who made it and when. A test goes through every column of
 /// the database that has text in it, so nobody can add one and forget it here.
 const BLANK: &[(TrashKind, &str)] = &[
+    (
+        TrashKind::Issue,
+        "UPDATE imported_history SET who = '', what = '', before = NULL, after = NULL, theirs = '',
+             emptied_at = :now
+         WHERE issue_id IN (SELECT value FROM json_each(:these)) AND emptied_at IS NULL",
+    ),
+    (
+        TrashKind::Link,
+        "UPDATE links SET url='',title='',subtitle=NULL,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
     (
         TrashKind::Issue,
         "UPDATE issues SET parent_id = NULL
@@ -904,6 +966,14 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Project,
         "UPDATE project_roles SET shown_name = NULL
          WHERE project_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Team,
+        "DELETE FROM project_teams WHERE team_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "DELETE FROM project_teams WHERE project_id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Project,
@@ -1411,6 +1481,429 @@ fn blank(conn: &Connection, condition: &str, of: impl rusqlite::ToSql) -> Result
     Ok(())
 }
 
+// The same link or relation can be on a page of its own and inside another
+// issue's first page. Keep the other issue, without that copy of the words.
+fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
+    // Follow references only within the source that supplied the ID.
+    let mut pending: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    // A separate history record can identify the issue only through its translation.
+    let mut history = conn.prepare(
+        "SELECT source,theirs FROM imported_history
+         WHERE issue_id IN (SELECT value FROM json_each(?1)) AND emptied_at IS NULL",
+    )?;
+    let mut rows = history.query([going.list(TrashKind::Issue)])?;
+    while let Some(row) = rows.next()? {
+        pending
+            .entry(row.get(0)?)
+            .or_default()
+            .push(("history".into(), row.get(1)?));
+    }
+    for (kind, of) in [
+        (TrashKind::Issue, "issue"),
+        (TrashKind::Comment, "comment"),
+        (TrashKind::Link, "link"),
+        (TrashKind::File, "file"),
+        (TrashKind::Team, "team"),
+        (TrashKind::Project, "project"),
+        (TrashKind::Label, "label"),
+    ] {
+        let mut statement = conn.prepare_cached(
+            "SELECT source,theirs FROM imported_ids WHERE kind=?1
+            AND ours IN (SELECT value FROM json_each(?2))",
+        )?;
+        let list = going.list(kind);
+        let mut rows = statement.query((of, &list))?;
+        let mut found = false;
+        while let Some(row) = rows.next()? {
+            let source: String = row.get(0)?;
+            let id: String = row.get(1)?;
+            // Two teams can have a label from the same record. It goes with the last of them.
+            if kind == TrashKind::Label && other_copy(conn, &source, of, &id, &list)? {
+                continue;
+            }
+            pending.entry(source).or_default().push((of.into(), id));
+            found = true;
+        }
+        if found {
+            // Going already includes the issues and projects that go with a team.
+            conn.execute(
+                "DELETE FROM import_waiting WHERE (source,kind,theirs) IN
+                 (SELECT source,kind,theirs FROM imported_ids WHERE kind=?1
+                  AND ours IN (SELECT value FROM json_each(?2)))",
+                (of, &list),
+            )?;
+        }
+    }
+    let none = BTreeSet::new();
+    let labels = going.0.get(&TrashKind::Label).unwrap_or(&none);
+    let projects = going.0.get(&TrashKind::Project).unwrap_or(&none);
+    if !labels.is_empty() || !projects.is_empty() {
+        // Keep unrelated parts, such as an area the team may start using.
+        let mut q =
+            conn.prepare("SELECT rowid,parts FROM import_waiting WHERE parts IS NOT NULL")?;
+        let rows = q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        let mut prune = Vec::new();
+        for row in rows {
+            let (id, parts) = row?;
+            let mut missing: crate::imported::Missing = serde_json::from_str(&parts)?;
+            let before = missing.labels.len();
+            missing.labels.retain(|l| !labels.contains(l));
+            if missing.project.is_some_and(|p| projects.contains(&p)) {
+                missing.project = None;
+            } else if before == missing.labels.len() {
+                continue;
+            }
+            prune.push((id, missing));
+        }
+        for (id, missing) in prune {
+            if missing == crate::imported::Missing::default() {
+                conn.execute("DELETE FROM import_waiting WHERE rowid=?1", [id])?;
+            } else {
+                conn.execute(
+                    "UPDATE import_waiting SET parts=?1 WHERE rowid=?2",
+                    (serde_json::to_string(&missing)?, id),
+                )?;
+            }
+        }
+    }
+    for (source, records) in pending {
+        forget_raw(conn, &source, &mut Removed::new(), records)?;
+    }
+    Ok(())
+}
+
+// The source may have moved a record to a team we emptied. Only
+// emptying the local record itself can remove its ID for good.
+pub(crate) fn has_copy(
+    conn: &Connection,
+    source: &str,
+    kind: &str,
+    id: &str,
+) -> Result<bool, CoreError> {
+    other_copy(conn, source, kind, id, "[]")
+}
+
+/// The same, besides those that go right now: a list of our own numbers as JSON.
+fn other_copy(
+    conn: &Connection,
+    source: &str,
+    kind: &str,
+    id: &str,
+    going: &str,
+) -> Result<bool, CoreError> {
+    let table = match kind {
+        "issue" => "issues",
+        "project" => "projects",
+        "label" => "labels",
+        _ => return Ok(false),
+    };
+    let sql = format!(
+        "SELECT EXISTS(SELECT 1 FROM imported_ids m JOIN {table} it ON it.id=m.ours
+        WHERE m.kind=?1 AND m.theirs=?2 AND m.source=?3 AND it.emptied_at IS NULL
+          AND it.id NOT IN (SELECT value FROM json_each(?4)))"
+    );
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_row((kind, id, source, going), |r| r.get(0))?)
+}
+
+fn raw_of(kind: &str) -> &str {
+    match kind {
+        "project labels" => "label",
+        other => other.trim_end_matches('s'),
+    }
+}
+
+// Comments can name the content, which has its own ID.
+fn dropped(kind: &str, id: &str, value: &Value) -> Vec<(String, String)> {
+    let mut ids = vec![(raw_of(kind).to_owned(), id.to_owned())];
+    let content = match kind {
+        "documents" => value["documentContentId"].as_str(),
+        "issues" | "projects" | "milestones" => value["documentContent"]["id"].as_str(),
+        _ => None,
+    };
+    if let Some(content) = content {
+        ids.push(("document content".into(), content.into()));
+    }
+    ids
+}
+
+// A later page can name an update before we know the project it belongs
+// to. Follow the same index here and at emptying, one generation at a time.
+pub(crate) fn forget_raw(
+    conn: &Connection,
+    source: &str,
+    gone: &mut Removed,
+    mut pending: Vec<(String, String)>,
+) -> Result<(), CoreError> {
+    let mut find = conn.prepare_cached(
+        "SELECT kind,id,json FROM import_raw WHERE source=?1 AND (kind,id) IN
+           (SELECT kind,id FROM import_refs WHERE source=?1 AND parent=?2)",
+    )?;
+    // These can speak of a project without naming it in a field of its own.
+    let mut speaks = conn.prepare_cached(
+        "SELECT kind,id,json FROM import_raw
+         WHERE source=?1 AND kind IN ('initiatives','initiative updates','projects')
+           AND (kind<>'projects' OR instr(json,?2)>0)",
+    )?;
+    while !pending.is_empty() {
+        let mut changed = BTreeMap::new();
+        for (of, id) in std::mem::take(&mut pending) {
+            if !gone.entry(of.clone()).or_default().insert(id.clone()) {
+                continue;
+            }
+            conn.prepare_cached("INSERT OR IGNORE INTO import_removed VALUES(?1,?2,?3)")?
+                .execute((source, &of, &id))?;
+            let mut look = |statement: &mut CachedStatement| -> Result<(), CoreError> {
+                let mut rows = statement.query((source, &id))?;
+                while let Some(row) = rows.next()? {
+                    changed.insert(
+                        (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
+                        row.get::<_, String>(2)?,
+                    );
+                }
+                Ok(())
+            };
+            look(&mut find)?;
+            if of == "project" {
+                look(&mut speaks)?;
+            }
+        }
+        for ((kind, id), text) in changed {
+            let mut value = serde_json::from_str(&text)?;
+            if !keep_record(conn, source, &kind, &id, &mut value, gone, None)? {
+                let of = raw_of(&kind);
+                if gone.get(of).is_some_and(|ids| ids.contains(&id))
+                    || !has_copy(conn, source, of, &id)?
+                {
+                    pending.extend(dropped(&kind, &id, &value));
+                }
+                conn.execute(
+                    "DELETE FROM import_raw WHERE source=?1 AND kind=?2 AND id=?3",
+                    (source, kind, id),
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn keep_fetched(
+    conn: &Connection,
+    source: &str,
+    kind: &str,
+    id: &str,
+    value: &Value,
+    gone: &mut Removed,
+    at: Ms,
+) -> Result<bool, CoreError> {
+    if keep_record(conn, source, kind, id, &mut value.clone(), gone, Some(at))? {
+        return Ok(true);
+    }
+    if !has_copy(conn, source, raw_of(kind), id)? {
+        forget_raw(conn, source, gone, dropped(kind, id, value))?;
+    }
+    Ok(false)
+}
+
+pub(crate) type Removed = BTreeMap<String, HashSet<String>>;
+
+pub(crate) fn removed_records(conn: &Connection, source: &str) -> Result<Removed, CoreError> {
+    let mut gone = Removed::new();
+    let mut statement = conn.prepare("SELECT kind,id FROM import_removed WHERE source=?1")?;
+    let mut rows = statement.query([source])?;
+    while let Some(row) = rows.next()? {
+        gone.entry(row.get(0)?).or_default().insert(row.get(1)?);
+    }
+    Ok(gone)
+}
+
+/// What Linear wrote about a change can name a project that was removed for good, and its schema
+/// doesn't say where. An initiative's changes are about its projects, so none of them stays.
+/// Those of another project only go if they name the ID.
+fn without_words_on(kind: &str, v: &mut Value, projects: Option<&HashSet<String>>) {
+    let Some(projects) = projects.filter(|projects| !projects.is_empty()) else {
+        return;
+    };
+    if kind == "initiative updates" {
+        for key in ["diff", "diffMarkdown"] {
+            if let Some(words) = v.get_mut(key) {
+                *words = Value::Null;
+            }
+        }
+    }
+    if matches!(kind, "initiatives" | "projects")
+        && let Some(nodes) = v
+            .get_mut("history")
+            .and_then(|list| list.get_mut("nodes"))
+            .and_then(Value::as_array_mut)
+    {
+        for entries in nodes.iter_mut().filter_map(|node| node.get_mut("entries")) {
+            if kind == "initiatives" || names_one_of(entries, projects) {
+                *entries = Value::Null;
+            }
+        }
+    }
+}
+
+fn names_one_of(value: &Value, ids: &HashSet<String>) -> bool {
+    match value {
+        Value::String(text) => ids.contains(text),
+        Value::Array(all) => all.iter().any(|one| names_one_of(one, ids)),
+        Value::Object(all) => all
+            .iter()
+            .any(|(key, one)| ids.contains(key) || names_one_of(one, ids)),
+        _ => false,
+    }
+}
+
+// Record each reference where we check it. Otherwise emptying and a later
+// page can disagree about which words go with an issue.
+fn keep_record(
+    conn: &Connection,
+    source: &str,
+    kind: &str,
+    id: &str,
+    v: &mut Value,
+    gone: &Removed,
+    fetched: Option<Ms>,
+) -> Result<bool, CoreError> {
+    let mut refs = BTreeSet::new();
+    let mut has = |of: &str, id: &str| {
+        refs.insert(id.to_owned());
+        gone.get(of).is_some_and(|ids| ids.contains(id))
+    };
+    if has(raw_of(kind), id) {
+        return Ok(false);
+    }
+    // A project still belongs to the teams that remain.
+    if kind == "projects"
+        && let Some(teams) = v
+            .get_mut("teams")
+            .and_then(|t| t.get_mut("nodes"))
+            .and_then(Value::as_array_mut)
+        && !teams.is_empty()
+    {
+        teams.retain(|t| !t["id"].as_str().is_some_and(|id| has("team", id)));
+        if teams.is_empty() {
+            return Ok(false);
+        }
+    }
+    let mut about = |of: &str, id: &Value| id.as_str().is_some_and(|id| has(of, id));
+    if about("team", &v["team"]["id"])
+        || about("team", &v["teamId"])
+        || about("project update", &v["projectUpdateId"])
+        || about("document content", &v["documentContentId"])
+    {
+        return Ok(false);
+    }
+    // A customer's request stays as long as its issue does, whatever else it names. One
+    // without an issue belongs to its project.
+    if kind == "customer needs" {
+        let has_issue = v["issue"]["id"].is_string();
+        let its_project_went = about("project", &v["project"]["id"]);
+        if about("issue", &v["issue"]["id"]) || its_project_went && !has_issue {
+            return Ok(false);
+        }
+        if its_project_went {
+            v["project"] = Value::Null;
+        }
+        if about("comment", &v["comment"]["id"]) {
+            v["comment"] = Value::Null;
+        }
+        if about("link", &v["attachment"]["id"]) {
+            // `body` was typed by hand. Without it the words came from the link.
+            if v["body"].as_str().is_none_or(|body| body.trim().is_empty()) {
+                return Ok(false);
+            }
+            v["attachment"] = Value::Null;
+            v["url"] = Value::Null;
+            v["content"] = v["body"].clone();
+        }
+    }
+    without_words_on(kind, v, gone.get("project"));
+    let mut hangs = |v: &Value| {
+        [&v["issueId"], &v["issue"]["id"], &v["relatedIssue"]["id"]]
+            .iter()
+            .any(|id| about("issue", id))
+            || [
+                &v["projectId"],
+                &v["project"]["id"],
+                &v["relatedProject"]["id"],
+            ]
+            .iter()
+            .any(|id| about("project", id))
+            || [
+                &v["projectMilestone"]["id"],
+                &v["relatedProjectMilestone"]["id"],
+            ]
+            .iter()
+            .any(|id| about("milestone", id))
+            || about("team", &v["team"]["id"])
+            || about("team", &v["teamId"])
+            || about("cycle", &v["cycle"]["id"])
+            || about("document", &v["parentDocument"]["id"])
+            || about("link", &v["attachment"]["id"])
+            || about("comment", &v["comment"]["id"])
+    };
+    if !matches!(kind, "issues" | "projects") && hangs(v) {
+        return Ok(false);
+    }
+    let rel = if kind == "projects" {
+        "project relation"
+    } else {
+        "relation"
+    };
+    for (key, of) in [
+        ("relations", rel),
+        ("inverseRelations", rel),
+        ("attachments", "link"),
+        ("history", "history"),
+    ] {
+        if let Some(nodes) = v
+            .get_mut(key)
+            .and_then(|list| list.get_mut("nodes"))
+            .and_then(Value::as_array_mut)
+        {
+            nodes.retain(|child| {
+                !hangs(child)
+                    && !child["id"]
+                        .as_str()
+                        .is_some_and(|id| gone.get(of).is_some_and(|ids| ids.contains(id)))
+            });
+        }
+    }
+    for key in ["attachments", "history"] {
+        if let Some(nodes) = v[key]["nodes"].as_array() {
+            refs.extend(
+                nodes
+                    .iter()
+                    .filter_map(|n| n["id"].as_str().map(str::to_owned)),
+            );
+        }
+    }
+    let text = serde_json::to_string(v)?;
+    if let Some(at) = fetched {
+        conn.prepare_cached(
+            "INSERT INTO import_raw(source,kind,id,json,fetched_at) VALUES(?1,?2,?3,?4,?5)
+            ON CONFLICT(source,kind,id) DO UPDATE SET json=excluded.json,fetched_at=excluded.fetched_at",
+        )?
+        .execute((source, kind, id, &text, at))?;
+    } else {
+        conn.execute(
+            "UPDATE import_raw SET json=?1 WHERE source=?2 AND kind=?3 AND id=?4",
+            (&text, source, kind, id),
+        )?;
+    }
+    conn.prepare_cached("DELETE FROM import_refs WHERE source=?1 AND kind=?2 AND id=?3")?
+        .execute((source, kind, id))?;
+    let mut add = conn.prepare_cached("INSERT INTO import_refs VALUES(?1,?2,?3,?4)")?;
+    for parent in refs {
+        add.execute((source, kind, id, parent))?;
+    }
+    Ok(true)
+}
+
 fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     let conn = tx.conn;
     // What says who made a fact and who put it in the trash has only its number, and the fact
@@ -1430,6 +1923,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
             "(kind LIKE 'comment.%' OR kind LIKE 'check.%' OR kind = 'proof.add')",
         ),
         (TrashKind::File, "kind LIKE 'attachment.%'"),
+        (TrashKind::Link, "kind LIKE 'link.%'"),
     ] {
         let condition = format!(
             "{} AND {kinds} AND {}",

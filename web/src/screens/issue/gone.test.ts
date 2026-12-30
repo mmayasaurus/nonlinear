@@ -9,7 +9,7 @@ const ask = (id: number, answer: string | null): AskView => ({
   id, issue: 'TST-1', crew: 'agent-a', question: 'Which one?', choices: [], pick: null, reason: null, meanwhile: null,
   asked_at: 1, answer, answered_at: answer === null ? null : 2, reported_by: null, reopened_at: null,
 })
-const comment: CommentView = { id: 7, author: 'owner', kind: 'comment', body: 'Fine', outside: false, at: 1, attachment: null, gone_file: null }
+const comment: CommentView = { id: 7, author_is_person: false, author: 'owner', kind: 'comment', body: 'Fine', outside: false, at: 1, attachment: null, gone_file: null }
 const issue = { done_means: [line(1, null), line(2, 5)], comments: [comment], asks: [ask(3, null), ask(4, 'Yes')] }
 
 test('a draft whose place is on the page has gone nowhere', () => {

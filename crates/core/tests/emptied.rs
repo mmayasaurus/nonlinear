@@ -2151,6 +2151,7 @@ fn fails_on_the_way(folder: &Path) {
         kind: one.kind,
         id: one.id.clone(),
         event: one.event,
+        shared_projects: one.shared_projects.clone(),
     }];
     assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
     assert_eq!((heard.load(Ordering::SeqCst), log()), (1, 0));

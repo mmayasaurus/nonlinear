@@ -200,7 +200,7 @@ const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brai
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back brain.trash
     chat.put_back chat.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
-    issue.trash label.put_back label.trash project.put_back project.trash team.put_back
+    issue.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash";
 
 /// That an issue was filed has no way back in the history. Whoever has just filed it can
@@ -209,9 +209,9 @@ const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
 const STAY: &str = "account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
-    backup.not_copied backup.second_folder board.renumber brain.add check.fail
+    import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
-    crew.key draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add
+    crew.key draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away label.create pref.set project.add
     proof.add pull.change pull.new repo.name
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
@@ -234,6 +234,13 @@ fn every_kind_and_every_call_is_thought_of() {
         .map(Into::into)
         .collect();
     assert_eq!(all_kinds(), known);
+    assert_eq!(
+        known.len(),
+        [GO_BACK, OF_THE_TRASH, NOT_OFFERED, STAY]
+            .iter()
+            .flat_map(|kinds| kinds.split_whitespace())
+            .count()
+    );
 
     // By a call that can be taken back, and still there are kinds that can't.
     let b = Bench::quick();

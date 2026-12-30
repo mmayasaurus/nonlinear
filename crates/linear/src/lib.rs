@@ -11,7 +11,7 @@ pub use ask::key::{Keychain, Keys, Secret};
 pub use ask::{Linear, Stop};
 pub use fetch::{Fetched, Hidden, Progress, Team, Who};
 
-pub use kinds::{Kind, Mark, Page, Raw, RawRead};
+pub use kinds::{Kind, Mark, Page, Pages, Raw, RawRead};
 #[cfg(feature = "testing")]
 pub use stand_in::memory::Memory;
 

@@ -596,6 +596,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             kind: TrashKind::Fact,
             id: "1".into(),
             event: 1,
+            shared_projects: vec![],
         }])),
         OwnerOp::CallOwner {
             name: Some("Skipper".into()),
@@ -922,6 +923,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             false,
         ),
+        (Op::Links { id: id() }, true),
     ]
 }
 
@@ -3309,6 +3311,7 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::Usual { .. } => true,
         },
         WindowOp::SetPref { .. }
+        | WindowOp::AddLink { .. }
         | WindowOp::SetDraft { .. }
         | WindowOp::AddAccount(_)
         | WindowOp::RenameAccount { .. }
@@ -3327,7 +3330,12 @@ fn sets_something(op: &WindowOp) -> bool {
         WindowOp::Rows(_)
         | WindowOp::Basics
         | WindowOp::History { .. }
+        | WindowOp::HasEvent(_)
         | WindowOp::ChangesSince { .. }
+        | WindowOp::Brain { .. }
+        | WindowOp::Alike { .. }
+        | WindowOp::TimeSpent { .. }
+        | WindowOp::AsText { .. }
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
         | WindowOp::OpenLink { .. }
@@ -3349,11 +3357,6 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::DraftsNamed { .. }
         | WindowOp::MacShows
         | WindowOp::OpenNoticeSettings
-        | WindowOp::Alike { .. }
-        | WindowOp::TimeSpent { .. }
-        | WindowOp::AsText { .. }
-        | WindowOp::Brain { .. }
-        | WindowOp::HasEvent(_)
         | WindowOp::Limits
         | WindowOp::Tokens { .. }
         | WindowOp::SessionFolders

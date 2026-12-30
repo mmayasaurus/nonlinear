@@ -231,9 +231,15 @@ fn what_the_window_asks_reads_no_long_table_through() {
     let history = |issue| b.store.history(issue, None, 5).unwrap().len();
     assert_eq!((history(Some("TST-1")), history(None)), (5, 5));
 
+    b.store.write(&owner_ctx(), "seed", &0, |tx| {
+        tx.conn.execute("INSERT INTO imported_history(source,issue_id,at,who,what,theirs) VALUES(?1,1,1,'system','x','y')", [nonlinear_core::LINEAR])?;
+        tx.event("import.batch", None, json!(null), json!({"count":1}))
+    }).unwrap();
+    assert_eq!((history(Some("TST-1")), history(None)), (5, 5));
     let heard = std::mem::take(&mut *heard.lock().unwrap());
     assert!(heard.len() > 30, "it was listened to");
     let mut counted = false;
+    let mut history_lookups = 0;
     let with_values = |sql| [plan(&b, sql, None), plan(&b, sql, Some(1))].concat();
     for sql in &heard {
         for step in with_values(sql) {
@@ -241,10 +247,25 @@ fn what_the_window_asks_reads_no_long_table_through() {
             assert!(short || !step.starts_with("SCAN"), "{step}\n{sql}");
             // An index that is made for one look reads all of it too.
             assert!(!step.contains("AUTOMATIC"), "{step}\n{sql}");
-            // So does looking for one issue's events from the newest event on.
-            let of_one = sql.contains("FROM events") && sql.contains("WHERE issue_id =");
-            let by_issue = step.contains("events_by_issue (issue_id=? AND rowid<?)");
-            assert!(!of_one || by_issue || !step.contains("events"), "{step}");
+            // By event number for local history, by time when there are earlier lines.
+            if let Some(table) =
+                ["events", "import_issues", "imported_history"]
+                    .iter()
+                    .find(|table| {
+                        sql.contains(&format!("AND {table}.issue_id = ?4"))
+                            && step.starts_with(&format!("SEARCH {table} "))
+                    })
+            {
+                history_lookups += 1;
+                let range = if sql.contains(".at<=") {
+                    "(issue_id=? AND at<?)"
+                } else if *table == "import_issues" {
+                    "(issue_id=? AND event<?)"
+                } else {
+                    "events_by_issue (issue_id=? AND rowid<?)"
+                };
+                assert!(step.contains(range), "{step}\n{sql}");
+            }
             // An issue's comments are only counted, which takes none of their text.
             let of_issue = step.contains("SEARCH comments") && step.contains("(issue_id=?");
             assert!(!of_issue || step.contains("COVERING INDEX"), "{step}");
@@ -252,6 +273,8 @@ fn what_the_window_asks_reads_no_long_table_through() {
         }
     }
     assert!(counted, "nobody counted the comments");
+    // Two local lookups, then the same two and the earlier history, each planned twice.
+    assert_eq!(history_lookups, 10);
 }
 
 /// Nor does whoever opens the trash, though it is looked for in everything.

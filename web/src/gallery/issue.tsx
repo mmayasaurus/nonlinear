@@ -107,7 +107,7 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
   }
 
   const onHears = useEffectEvent(() => {
-    setHeard([{ event: 1_000_000, at: Date.now(), by: 'system', issue: about, what: 'ask.told', before: null, after: 'agent-c', can_undo: false, outside: false, step: null, together: 0, undone: false, undone_by: null, why_not: null }])
+    setHeard([{ event: 1_000_000, at: Date.now(), by: 'system', by_person: false, issue: about, what: 'ask.told', before: null, after: 'agent-c', can_undo: false, outside: false, step: null, together: 0, undone: false, undone_by: null, why_not: null, imported: false }])
   })
   const onPassedOn = useEffectEvent(() => {
     setIssue((now) => ({ asks: now.asks.map((ask) => ({ ...ask, answer: 'Hand it over', answered_at: Date.now(), reported_by: 'agent-b' })) }))
@@ -286,7 +286,7 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
       does(
         'comment',
         ({ comments }) => ({
-          comments: [...comments, { id: 100 + comments.length, author: 'owner', kind: 'comment', body, outside: false, at: Date.now(), attachment: null, gone_file: null }],
+          comments: [...comments, { id: 100 + comments.length, author: 'owner', kind: 'comment', author_is_person: false, body, outside: false, at: Date.now(), attachment: null, gone_file: null }],
         }),
         then,
         body,
@@ -327,7 +327,7 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
       note('tie', kind, other)
       const one = found.find(({ id }) => id === other)
       does('ties', ({ links }) => ({
-        links: [...links, { kind, issue: other, title: one?.title ?? '', status: 'To do', open: true, outside: one?.outside ?? false }],
+        links: [...links, { kind, issue: other, title: one?.title ?? '', status: 'To do', status_kind: 'todo', status_outside: false, open: true, outside: one?.outside ?? false }],
       }))
     },
     onUntie: (link) => {

@@ -49,7 +49,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
         Op::Projects => what_is_added_to_a_team,
-        Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
+        Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Create { .. } => a_new_issue,
         Op::CreateMany { .. } => a_pasted_list,
         Op::Claim { .. } | Op::Unclaim { .. } => taking_and_letting_go,
@@ -93,7 +93,8 @@ fn seen_by(op: &Op) -> fn() {
         },
         Op::Window(op) => match op {
             WindowOp::Chats(_) => what_is_said_in_a_chat,
-            WindowOp::Rows(_)
+            WindowOp::AddLink { .. }
+            | WindowOp::Rows(_)
             | WindowOp::Basics
             | WindowOp::History { .. }
             | WindowOp::HasEvent(_)
@@ -1469,6 +1470,7 @@ async fn what_is_added_to_a_team() {
     let number: i64 = owner(&s, OwnerOp::AddProject(project)).await;
     let there: Vec<ProjectLine> = ask(&s, &s.owner(), Op::Projects).await;
     let line = ProjectLine {
+        outside: false,
         id: number,
         team: "TST".into(),
         name: "The project".into(),
@@ -1930,9 +1932,19 @@ async fn what_goes_away() {
     // Exactly as the list has it.
     let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
     let shown = |event| {
-        let TrashItem { kind, id, .. } = trash.items[0].clone();
+        let TrashItem {
+            kind,
+            id,
+            shared_projects,
+            ..
+        } = trash.items[0].clone();
         Op::Owner(OwnerOp::EmptyTrash(nonlinear_wire::EmptyTrash::These(
-            vec![ShownInTrash { kind, id, event }],
+            vec![ShownInTrash {
+                kind,
+                id,
+                event,
+                shared_projects,
+            }],
         )))
     };
     let event = trash.items[0].event;
@@ -2081,7 +2093,6 @@ async fn what_the_window_shows() {
     let changes: Changes = ask(&s, &window, Op::Window(since)).await;
     assert_eq!((changes.at, changes.parts), (after.at, vec![Part::Prefs]));
     assert_eq!(changes.issues, [""; 0]);
-
     let write = WindowOp::SetDraft {
         key: "draft.TST-1.comment".into(),
         copied_to: None,
@@ -2124,6 +2135,17 @@ async fn what_the_window_shows() {
     let again: Basics = ask(&s, &window, Op::Window(WindowOp::Basics)).await;
     assert_eq!(again.prefs, after.prefs);
     assert_eq!(changes.issues, [""; 0]);
+
+    let add = WindowOp::AddLink {
+        id: ids[0].clone(),
+        url: "https://example.org".into(),
+        title: "More".into(),
+    };
+    let link: i64 = ask(&s, &window, Op::Window(add)).await;
+    let links: Vec<nonlinear_wire::WebLink> =
+        ask(&s, &window, Op::Links { id: ids[0].clone() }).await;
+    assert_eq!(links[0].id, link);
+    assert_eq!(links[0].title, "More");
 }
 
 #[tokio::test]
@@ -2242,7 +2264,6 @@ async fn a_pasted_list() {
     assert_eq!(lines[1]["line"]["under"], 0);
     assert_eq!(lines[1]["line"]["ticked"], true);
 }
-
 #[tokio::test]
 async fn what_the_screens_read() {
     let (s, window, _) = with_a_window(CopyKind::Test);

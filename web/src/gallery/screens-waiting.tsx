@@ -104,6 +104,7 @@ const film = file(1, 'undo-on-the-board.mov')
 const both = file(2, 'both-values.png')
 const yesterday = now - DAY
 const check: IssueView = {
+  status_outside: false, project_outside: false, labels_outside: [], creator_is_person: false,
   id: 'TST-6', team: 'TST', title: titles['TST-6'] ?? '', description: '', type: 'feature', area: null, status: 'Needs a check',
   status_kind: 'merged', stuck: null, stuck_at: null, stuck_by: null, priority: 2, estimate: null, due_on: null, project: 1,
   parent: null, labels: [], claim: null, needs_owner: false, owners: [], blocked_by: [], attachments: [], touches: [],
@@ -115,7 +116,7 @@ const check: IssueView = {
     { id: 3, text: 'If it has changed since, both values are shown', met_at: yesterday, proof: null, by: 'agent-a', attachment: both, gone_file: null },
   ],
   comments: [{
-    id: 1, author: 'agent-a', kind: 'resolution', outside: false, at: yesterday, attachment: null, gone_file: null,
+    id: 1, author: 'agent-a', kind: 'resolution', author_is_person: false, outside: false, at: yesterday, attachment: null, gone_file: null,
     body: 'Every change in the history has an Undo now. Claims and answers don’t, because an agent went on from there.',
   }],
 }
@@ -235,7 +236,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
       setChecks([])
     },
     'check-anew': () => {
-      const again = { id: 2, author: 'agent-a', kind: 'resolution', outside: false, at: Date.now(), attachment: null, gone_file: null, body: 'Now with the claims too.' }
+      const again = { id: 2, author: 'agent-a', kind: 'resolution', author_is_person: false, outside: false, at: Date.now(), attachment: null, gone_file: null, body: 'Now with the claims too.' }
       // One of its lines was changed since, so nobody has shown that one.
       const lines = check.done_means.map((line) => (line.id === 3 ? { ...line, met_at: null, by: null, attachment: null } : line))
       setChecks([{ ...check, outside: true, done_means: lines, comments: [...check.comments, again] }])

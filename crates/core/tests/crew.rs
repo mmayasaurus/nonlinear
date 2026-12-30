@@ -204,6 +204,7 @@ fn names_are_trimmed_and_awkward_ones_refused() {
         "   ",
         long.as_str(),
         "agent\nb",
+        "agent-b (from outside)",
         "agent\tb",
         "agent\u{7}b",
         "agent\u{2028}b",

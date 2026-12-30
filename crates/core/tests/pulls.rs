@@ -3181,3 +3181,56 @@ fn an_edit_of_the_links_is_still_an_edit() {
     set(&b, &id, Field::Title, json!("One"), json!("Two")).unwrap();
     let _: Value = json!(null);
 }
+
+#[test]
+fn an_imported_address_is_only_a_link_until_the_repository_names_the_issue() {
+    use nonlinear_core::{Batch, By, IssueIn, LinkIn, StatusIn, TeamIn};
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = Batch {
+        source: "test".into(),
+        teams: vec![TeamIn {
+            theirs: "t".into(),
+            prefix: "TST".into(),
+            name: "Test".into(),
+            highest: 1,
+        }],
+        statuses: vec![StatusIn {
+            theirs: "s".into(),
+            team: "t".into(),
+            name: "Todo".into(),
+            kind: "todo".into(),
+            position: 1,
+        }],
+        issues: vec![IssueIn {
+            theirs: "i".into(),
+            team: "t".into(),
+            status: "s".into(),
+            number: 1,
+            title: "An issue".into(),
+            ..Default::default()
+        }],
+        links: vec![LinkIn {
+            theirs: "l".into(),
+            issue: "i".into(),
+            by: By::System,
+            url: format!("https://github.com/{REPO}/pull/1"),
+            title: "A link".into(),
+            subtitle: None,
+            at: 1,
+            outside: true,
+        }],
+        ..Default::default()
+    };
+    let copy = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert!(copy.warnings.is_empty(), "{copy:?}");
+    assert_eq!(s.links("TST-1").unwrap().len(), 1);
+    assert_eq!(count(&b, "SELECT count(*) FROM issue_pulls"), 0);
+    link(&b, "TST", &[], &[REPO]);
+    look(&b, &[pull(1, "tst-1-a-change", 1)]);
+    assert_eq!(shown(&b, "TST-1"), [(1, Open)]);
+    d.links[0].title = "Another title".into();
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
+    assert_eq!(shown(&b, "TST-1"), [(1, Open)]);
+    assert_eq!(count(&b, "SELECT count(*) FROM issue_pulls"), 1);
+}

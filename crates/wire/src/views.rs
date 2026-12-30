@@ -10,6 +10,11 @@ use crate::{GoneFile, Ms, NameFolder, PullView};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct IssueView {
+    pub status_outside: bool,
+    pub project_outside: bool,
+    /// In the order of labels.
+    pub labels_outside: Vec<bool>,
+    pub creator_is_person: bool,
     /// Such as `ABC-12`.
     pub id: String,
     /// The team's prefix.
@@ -75,10 +80,25 @@ pub struct IssueView {
     pub finished_at: Option<Ms>,
 }
 
+/// A web address on an issue, separate from ties between issues.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WebLink {
+    pub id: i64,
+    pub url: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub author: String,
+    pub at: Ms,
+    pub outside: bool,
+}
+
 /// Another issue that this one is tied to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Link {
+    pub status_outside: bool,
+    pub status_kind: String,
     /// `parent`, `child`, `blocked_by`, `blocks`, `related`, `duplicate_of` or
     /// `duplicated_by`.
     pub kind: String,
@@ -191,6 +211,7 @@ pub struct DoneMeans {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CommentView {
+    pub author_is_person: bool,
     pub id: i64,
     pub author: String,
     pub kind: String,
@@ -252,6 +273,7 @@ pub struct FileView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct VersionView {
+    pub author_is_person: bool,
     pub version: u32,
     /// What `blob_path` takes.
     pub sha: String,
@@ -345,6 +367,8 @@ pub struct ClaimReply {
     /// The agent may already have the issue when the owner pauses the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused_project: Option<String>,
+    #[serde(default)]
+    pub paused_project_outside: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -363,6 +387,7 @@ pub struct NextItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ProjectLine {
+    pub outside: bool,
     /// The number that `NewIssue` and an edit take.
     pub id: i64,
     /// The prefix of its team.
@@ -423,6 +448,7 @@ fn unmarked_name() -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Hit {
+    pub by_person: bool,
     /// `issue`, `comment`, `file`, `decision`, `learned` or `rule`.
     pub kind: String,
     /// The issue's ID, also for a comment and for a file. The row's number for the others.
@@ -518,4 +544,25 @@ pub struct Shift {
     pub folder: PathBuf,
     pub worktree: Option<PathBuf>,
     pub since: Ms,
+}
+
+/// A new team's statuses, in order: name, kind, hidden. Rules go by the kind,
+/// never the name.
+pub const STATUSES: [(&str, &str, bool); 9] = [
+    ("Triage", "triage", true),
+    ("Backlog", "backlog", false),
+    ("To do", "todo", false),
+    ("In progress", "progress", false),
+    ("In review", "review", false),
+    ("Needs a check", "needs_check", false),
+    ("Done", "done", false),
+    ("Canceled", "canceled", false),
+    ("Duplicate", "duplicate", false),
+];
+
+pub fn status_word(kind: &str) -> &'static str {
+    STATUSES
+        .iter()
+        .find(|(_, k, _)| *k == kind)
+        .map_or("Unknown", |(name, _, _)| *name)
 }

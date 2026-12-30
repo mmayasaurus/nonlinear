@@ -23,6 +23,12 @@ use crate::{AccountMove, HookDoes, NewAccount, Newest, Rows, TrashId, WhichAccou
 pub enum WindowOp {
     /// Only a window can see a chat or send a message.
     Chats(crate::ChatOp),
+    /// Put a web link on an issue. Answers its number.
+    AddLink {
+        id: String,
+        url: String,
+        title: String,
+    },
     /// Answers a `RowsPage`.
     Rows(Rows),
     /// Answers `Basics`.
