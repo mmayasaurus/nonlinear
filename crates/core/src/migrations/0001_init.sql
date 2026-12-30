@@ -115,6 +115,9 @@ CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT N
   end_untold INTEGER) STRICT;                                 -- 1 for a loss the agent hasn't heard of. A live claim
                                                               -- can carry it when the owner gives the issue back.
 CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
+-- Whose an answer was is asked for each one, also long after the claim has ended. Usage looks back to when it was sent.
+-- It stands before the live ones: of two that seem equally good, SQLite takes the one that was made last.
+CREATE INDEX claims_by_session ON claims(session_id, started_at);
 -- What every write, tick and sign looks up. Without what has ended, it stays quick as that piles up.
 CREATE INDEX live_claims_by_session ON claims(session_id) WHERE ended_at IS NULL;
 CREATE INDEX live_claims_by_expiry ON claims(expires_at) WHERE ended_at IS NULL;
@@ -357,9 +360,6 @@ CREATE TABLE limit_readings(account TEXT NOT NULL,             -- the program, a
   window_minutes INTEGER, full_again INTEGER, at INTEGER NOT NULL, PRIMARY KEY(account, name, at)) STRICT, WITHOUT ROWID;
 -- Who checked something, and which issues were stuck. Whoever asks for it has to name the same three kinds.
 CREATE INDEX work_events ON events(kind) WHERE kind IN ('check.fail', 'check.pass', 'issue.stuck');
--- Whose an answer was is asked for each one, also long after the claim has ended.
--- Usage looks back to when it was sent. For a sign of life SQLite prefers the smaller live index.
-CREATE INDEX claims_by_session ON claims(session_id, started_at);
 -- Which runs a session ever was. It forgets the name of a run once that has ended, and only then is it counted.
 -- pid, began: the process of what non run started, until its end is known. began: when that process began, as the
 -- system says it. They stand here and not in the session, which can be in a newer run by now.
