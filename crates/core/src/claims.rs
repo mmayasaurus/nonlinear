@@ -19,7 +19,7 @@ use crate::crew;
 use crate::issues::{Found, find_issue, is_there, issue_name, optional, shown_id};
 use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
-use crate::proof::may_take_check;
+use crate::proof::{begun, may_take_check};
 use crate::pull_moves::MOVED;
 use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
@@ -257,15 +257,15 @@ impl Store {
             if !needs_check
                 && let Some(waiting) = crate::waits_for_me::held(tx.conn, limit)?
                 && crate::next::news(tx.conn, issue.id, crew)?.is_none()
-                && !crate::next::sent_back(tx.conn, issue.id)?
+                && !begun(tx.conn, issue.id)?
             {
                 let reason = nonlinear_wire::waiting_for_owner(waiting);
                 return Err(CoreError::StandDown {
                     code: StandDownCode::WaitsForMe,
                     message: format!(
-                        "{reason} No new work. Continue your claims, check finished work, \
-                         fix what was sent back or follow up on answers. Otherwise stop until \
-                         the owner lifts the hold."
+                        "{reason} Take no new work. Work that has begun goes on. \
+                         Continue it, check finished work or follow up on answers. \
+                         Otherwise stop until the owner lifts the hold."
                     ),
                     detail: json!({ "waiting": waiting }),
                 });

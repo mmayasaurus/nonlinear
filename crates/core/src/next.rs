@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::claims::{NEEDS_CHECK, awake_until, holder, may_work_in, own_session, quiet_before};
 use crate::issues::{Found, area_key};
 use crate::overlaps::overlaps;
-use crate::proof::may_take_check;
+use crate::proof::{begun, may_take_check};
 use crate::views::{BY_URGENCY, blockers, issue_view};
 use crate::{Actor, CoreError, Ctx, Ms, NextItem, NextKind, Store};
 
@@ -65,7 +65,7 @@ impl Store {
                 if let Some(rank) = rank(conn, now, crew, &mut candidate)? {
                     if waiting.is_some()
                         && rank.0 == NextKind::Work
-                        && !sent_back(conn, candidate.issue.id)?
+                        && !begun(conn, candidate.issue.id)?
                     {
                         continue;
                     }
@@ -112,34 +112,6 @@ impl Store {
             Ok(Next { items, held })
         })
     }
-}
-
-/// Moving a check back to active work by hand says no too. Finishing it
-/// again or putting it aside ends the mend, even if it is opened later.
-pub(crate) fn sent_back(conn: &Connection, issue: i64) -> Result<bool, CoreError> {
-    // Read the original decisions, newest first. Taking back a team move
-    // can itself put the issue aside without a separate status change.
-    let sql = "SELECT iif(kind = 'issue.team', NULL, step),
-                      kind = 'check.fail' OR
-                      (kind = 'issue.status' AND after ->> 'kind' IN ('todo', 'progress', 'review'))
-               FROM events WHERE issue_id = ?1 AND (
-                   (undoes IS NULL AND (kind IN ('check.fail', 'check.pass') OR
-                       (kind = 'issue.status' AND (before ->> 'kind' = 'needs_check'
-                           OR after ->> 'kind' NOT IN ('todo', 'progress', 'review')))))
-                   OR (kind = 'issue.team' AND (SELECT kind FROM statuses WHERE id = after ->> 'status')
-                       NOT IN ('todo', 'progress', 'review')))
-               ORDER BY id DESC";
-    let mut statement = conn.prepare_cached(sql)?;
-    let mut rows = statement.query([issue])?;
-    while let Some(row) = rows.next()? {
-        if let Some(step) = row.get(0)?
-            && !crate::undo_rules::held_after(conn, step, i64::MAX)?
-        {
-            continue;
-        }
-        return Ok(row.get(1)?);
-    }
-    Ok(false)
 }
 
 /// The issues that are ready for somebody, urgent first: started on purpose, not

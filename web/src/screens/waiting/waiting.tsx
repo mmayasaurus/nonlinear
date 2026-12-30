@@ -186,11 +186,10 @@ function HowMany({ summary, since }: { summary: WaitingOnYou; since: number | un
       ? 'No agent is working.'
       : agents === 1 ? '1 agent is on hold.' : `${String(agents)} agents are on hold.`
     const waits = count === 1 ? '1 thing waits' : `${String(count)} things wait`
-    if (limit === 0) {
-      const waiting = count === 0 ? '' : `${waits} for you. `
-      return `${waiting}New work is paused. ${held}`
-    }
-    return `No new work while ${waits} for you. ${held}`
+    const why = limit === 0
+      ? `${count === 0 ? '' : `${waits} for you. `}New work is paused.`
+      : `No new work while ${waits} for you.`
+    return `${why} Work that has begun goes on. ${held}`
   }
   if (count === 0) return 'Nothing needs you now'
   if (since === undefined) return count === 1 ? '1 thing' : `${String(count)} things`

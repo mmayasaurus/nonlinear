@@ -5,9 +5,9 @@ mod common;
 
 use common::asked::{undo, undo_anyway};
 use common::edits::set;
-use common::{newest_event, question, seed};
+use common::{newest_event, question};
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{CoreError, Field, NextKind, TrashKind};
+use nonlinear_core::{CoreError, Field, NewHandoff, NextKind, StandDownCode, TrashKind};
 use serde_json::json;
 
 fn limit(b: &Bench, n: Option<u32>) {
@@ -62,20 +62,24 @@ fn at_the_limit_next_offers_checks_mends_and_answers_and_no_new_issue() {
     }
     assert!(b.store.claim(&a.ctx(), &new, true, &[]).is_err());
 
-    // An old answer and an old failure are no way to start fresh work.
+    // The answer was seen. The finished issue still has work behind it.
     b.store.unclaim(&a.ctx(), &answered, None).unwrap();
     b.store.done(&a.ctx(), &mend, "Fixed it.").unwrap();
     b.store
         .check(&owner_ctx(), &mend, true, "Looks good.")
         .unwrap();
     b.store.set_status(&owner_ctx(), &mend, "todo").unwrap();
-    assert!(b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
-    for id in [&answered, &mend] {
-        assert!(matches!(
-            b.store.claim(&a.ctx(), id, false, &[]),
-            Err(CoreError::StandDown { .. })
-        ));
-    }
+    let next = b.store.next(&a.ctx(), None, 0).unwrap();
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].issue.id, mend);
+    b.store.claim(&a.ctx(), &mend, false, &[]).unwrap();
+    assert!(matches!(
+        b.store.claim(&a.ctx(), &answered, false, &[]),
+        Err(CoreError::StandDown {
+            code: StandDownCode::WaitsForMe,
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -89,6 +93,7 @@ fn what_the_owner_gives_by_hand_always_starts() {
     let refusal = b.store.claim(&a.ctx(), &given, false, &[]).unwrap_err();
     assert!(matches!(refusal, CoreError::StandDown { .. }));
     assert!(refusal.to_string().contains("owner"));
+    assert!(refusal.to_string().contains("Work that has begun goes on."));
     b.store
         .end_claim(&owner_ctx(), &given, Some(a.id), None)
         .unwrap();
@@ -245,192 +250,119 @@ fn unreadable_limits_leave_the_rest_of_history_alone() {
 }
 
 #[test]
-fn a_check_sent_back_by_hand_lasts_only_until_it_is_finished_again() {
+fn begun_work_can_be_picked_up_after_a_return_or_a_spell_in_the_backlog() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
-    let id = b.issue("Needs changes");
-    let move_to = |status| b.store.set_status(&owner_ctx(), &id, status).unwrap();
-    let offered = || {
-        b.store
-            .next(&a.ctx(), None, 0)
-            .unwrap()
-            .iter()
-            .any(|item| item.issue.id == id)
-    };
-    b.store.done(&a.ctx(), &id, "Look at this.").unwrap();
-    limit(&b, Some(0));
-    move_to("todo");
-    assert!(offered());
-    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
-    b.store.done(&a.ctx(), &id, "Mended.").unwrap();
-    b.store.check(&owner_ctx(), &id, true, "It works.").unwrap();
-    move_to("todo");
-    assert!(!offered());
-    assert!(matches!(
-        b.store.claim(&a.ctx(), &id, false, &[]),
-        Err(CoreError::StandDown { .. })
-    ));
-}
-
-#[test]
-fn putting_a_mend_in_the_backlog_ends_it() {
-    let b = Bench::quick();
-    let a = b.agent("agent-a", "one");
-    let id = b.issue("Leave it for later");
-    b.store.done(&a.ctx(), &id, "Look at this.").unwrap();
+    let z = b.agent("agent-b", "two");
+    let returned = b.issue("Sent back by hand");
+    b.store.done(&z.ctx(), &returned, "Look at this.").unwrap();
+    b.store.set_status(&owner_ctx(), &returned, "todo").unwrap();
+    let failed = b.issue("Only the failed check shows work");
     b.store
-        .check(&owner_ctx(), &id, false, "Try again.")
+        .set_status(&owner_ctx(), &failed, "needs_check")
         .unwrap();
-    limit(&b, Some(0));
-    for status in ["backlog", "todo"] {
-        b.store.set_status(&owner_ctx(), &id, status).unwrap();
-    }
-    assert!(b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
-}
-
-#[test]
-fn taking_back_a_move_away_restores_the_mend_each_time() {
-    for failed in [false, true] {
-        for away in ["backlog", "done", "canceled", "triage", "needs_check"] {
-            let b = Bench::quick();
-            seed(
-                &b,
-                "seed",
-                "UPDATE statuses SET hidden = 0 WHERE kind = 'triage'",
-            );
-            let a = b.agent("agent-a", "one");
-            let id = b.issue("Needs changes");
-            let move_to = |kind| b.store.set_status(&owner_ctx(), &id, kind).unwrap();
-            let offered = || !b.store.next(&a.ctx(), None, 0).unwrap().is_empty();
-            b.store.done(&a.ctx(), &id, "Look at this.").unwrap();
-            if failed {
-                b.store
-                    .check(&owner_ctx(), &id, false, "Try again.")
-                    .unwrap();
-            } else {
-                move_to("todo");
-            }
-            limit(&b, Some(0));
-            assert!(offered());
-            move_to(away);
-            let back = undo(&b, newest_event(&b)).unwrap();
-            let first = offered();
-            let again = undo(&b, back.events[0]).unwrap();
-            let second = offered();
-            undo(&b, again.events[0]).unwrap();
-            assert_eq!(
-                [first, second, offered()],
-                [true, false, true],
-                "{away}, failed check: {failed}"
-            );
-            b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store
+        .check(&owner_ctx(), &failed, false, "Try again.")
+        .unwrap();
+    let aside = b.issue("Left for later");
+    b.store
+        .handoff(
+            &z.ctx(),
+            &aside,
+            NewHandoff {
+                tried: "Built the first part.".into(),
+                ..NewHandoff::default()
+            },
+        )
+        .unwrap();
+    for id in [&failed, &aside] {
+        for kind in ["backlog", "todo"] {
+            b.store.set_status(&owner_ctx(), id, kind).unwrap();
         }
     }
+    limit(&b, Some(0));
+    let next = b.store.next(&a.ctx(), None, 0).unwrap();
+    for id in [&returned, &failed, &aside] {
+        assert!(next.iter().any(|one| one.issue.id == *id), "{id}");
+        b.store.claim(&a.ctx(), id, false, &[]).unwrap();
+    }
 }
 
 #[test]
-fn doing_a_manual_return_again_allows_the_mend() {
+fn moving_an_issue_or_taking_the_move_back_neither_begins_nor_erases_work() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
-    let id = b.issue("Check this");
-    limit(&b, Some(0));
-    let offered = || !b.store.next(&a.ctx(), None, 0).unwrap().is_empty();
+    let new = b.issue("Never begun");
+    let begun = b.issue("Already begun");
+    b.store.done(&a.ctx(), &begun, "Look at this.").unwrap();
     b.store
-        .set_status(&owner_ctx(), &id, "needs_check")
+        .set_status(&owner_ctx(), &new, "needs_check")
         .unwrap();
-    let back = undo(&b, newest_event(&b)).unwrap();
-    assert!(
-        !offered(),
-        "undoing an accidental move isn't a failed check"
-    );
-    undo(&b, back.events[0]).unwrap();
-    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
-    let back = undo(&b, newest_event(&b)).unwrap();
-    undo(&b, back.events[0]).unwrap();
-    assert!(offered());
-    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
-    b.store.done(&a.ctx(), &id, "Mended.").unwrap();
-    b.store.check(&owner_ctx(), &id, true, "It works.").unwrap();
-    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
-    assert!(!offered());
+    limit(&b, Some(0));
+    for id in [&begun, &new] {
+        b.store.set_status(&owner_ctx(), id, "todo").unwrap();
+        b.store.set_status(&owner_ctx(), id, "backlog").unwrap();
+        undo(&b, newest_event(&b)).unwrap();
+    }
+    let next = b.store.next(&a.ctx(), None, 0).unwrap();
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].issue.id, begun);
+    b.store.claim(&a.ctx(), &begun, false, &[]).unwrap();
     assert!(matches!(
-        b.store.claim(&a.ctx(), &id, false, &[]),
-        Err(CoreError::StandDown { .. })
+        b.store.claim(&a.ctx(), &new, true, &[]),
+        Err(CoreError::StandDown {
+            code: StandDownCode::WaitsForMe,
+            ..
+        })
     ));
 }
 
 #[test]
-fn a_second_failed_check_counts_after_the_first_was_taken_back() {
+fn a_claim_given_straight_back_without_a_word_does_not_begin_work() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
-    let id = b.issue("Two checks");
-    b.store.done(&a.ctx(), &id, "Look at this.").unwrap();
-    limit(&b, Some(0));
-    let fail = || {
-        b.store
-            .check(&owner_ctx(), &id, false, "Try again.")
-            .unwrap()
-    };
-    fail();
-    // The window can't undo a verdict. Give the reader that history directly.
-    let error = undo(&b, newest_event(&b)).unwrap_err();
-    assert!(
-        error.to_string().contains("A check can't be taken back"),
-        "{error}"
-    );
-    seed(
-        &b,
-        "seed",
-        "UPDATE issues SET status_id = (SELECT id FROM statuses WHERE kind = 'needs_check');
-        INSERT INTO events(at, actor, op, step, undoes, kind, issue_id, before, after)
-        SELECT at, 'owner', 'undo', id + 1, step, 'issue.status', issue_id,
-               json_object('kind','todo'), json_object('kind','needs_check')
-        FROM events WHERE kind = 'check.fail'",
-    );
-    assert!(b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
-    fail();
-    assert_eq!(b.store.next(&a.ctx(), None, 0).unwrap()[0].issue.id, id);
-
-    // What the owner can do in the window is put it back for another check.
+    let z = b.agent("agent-b", "two");
+    let silent = b.issue("Taken by mistake");
+    let explained = b.issue("Left a reason");
+    let said = b.issue("Left a comment");
+    let kept = b.issue("Worked for a while");
+    let checked = b.issue("Spent time checking");
     b.store
-        .set_status(&owner_ctx(), &id, "needs_check")
+        .set_status(&owner_ctx(), &checked, "needs_check")
         .unwrap();
-    assert!(b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
-    fail();
-    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
-}
-
-#[test]
-fn taking_a_team_move_back_to_inactive_work_ends_a_mend() {
-    for away in ["backlog", "done"] {
-        let b = Bench::quick();
-        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
-        let a = b.agent("agent-a", "one");
-        let id = b.issue("Moved");
-        let move_to = |kind| b.store.set_status(&owner_ctx(), &id, kind).unwrap();
-        move_to(away);
-        let ids = std::slice::from_ref(&id);
-        let moved = b
-            .store
-            .move_to_team(&owner_ctx(), ids, "OTH", &b.shown_all(ids))
-            .unwrap();
-        move_to("todo");
-        b.store.done(&a.ctx(), &id, "Look at this.").unwrap();
-        b.store
-            .check(&owner_ctx(), &id, false, "Try again.")
-            .unwrap();
-        limit(&b, Some(0));
-        assert!(!b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
-        undo_anyway(&b, moved.events[0]).unwrap();
-        assert_eq!(b.store.view_issue(&id).unwrap().status_kind, away);
-        move_to("todo");
-        assert!(
-            b.store.next(&a.ctx(), None, 0).unwrap().is_empty(),
-            "{away}"
-        );
+    for id in [&silent, &explained, &said, &kept, &checked] {
+        b.store.claim(&z.ctx(), id, false, &[]).unwrap();
+        if id == &said {
+            b.store
+                .comment(&z.ctx(), id, "The first part works.")
+                .unwrap();
+        }
+        b.pass(if id == &kept || id == &checked {
+            1_000
+        } else {
+            250
+        });
+        let reason = (id == &explained).then_some("Half done.");
+        b.store.unclaim(&z.ctx(), id, reason).unwrap();
+    }
+    b.store.set_status(&owner_ctx(), &checked, "todo").unwrap();
+    let off = b.issue("Shift ended at once");
+    b.store.claim(&z.ctx(), &off, false, &[]).unwrap();
+    b.store.sign_off(&z.ctx()).unwrap();
+    limit(&b, Some(0));
+    let next = b.store.next(&a.ctx(), None, 0).unwrap();
+    for id in [&silent, &off] {
+        assert!(!next.iter().any(|one| one.issue.id == *id), "{id}");
         assert!(matches!(
-            b.store.claim(&a.ctx(), &id, false, &[]),
-            Err(CoreError::StandDown { .. })
+            b.store.claim(&a.ctx(), id, false, &[]),
+            Err(CoreError::StandDown {
+                code: StandDownCode::WaitsForMe,
+                ..
+            })
         ));
+    }
+    for id in [&checked, &explained, &said, &kept] {
+        assert!(next.iter().any(|one| one.issue.id == *id), "{id}");
+        b.store.claim(&a.ctx(), id, false, &[]).unwrap();
     }
 }

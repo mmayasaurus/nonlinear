@@ -41,6 +41,8 @@ test('the_top_of_waiting_on_you_says_how_many_agents_it_holds', () => {
   const page = screen(7, false, 2, 6, 'question')
   expect(page).toContain('No new work while 7 things wait for you')
   expect(page).toContain('2 agents')
+  expect(page).toContain('Work that has begun goes on.')
+  expect(screen(0, true, 1, 0)).toContain('Work that has begun goes on.')
   expect(screen(1, false, 1, 1)).toContain('No new work while 1 thing waits for you')
   expect(screen(1, false, 1, 1)).toContain('1 agent ')
   expect(screen(0, true, 1, 0)).toContain('1 agent ')

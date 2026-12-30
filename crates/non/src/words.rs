@@ -255,7 +255,7 @@ pub(crate) fn held_for_owner(
         let why = match first.why {
             nonlinear_wire::NextKind::Check => "needs a check",
             nonlinear_wire::NextKind::Answered => "has an answer",
-            nonlinear_wire::NextKind::Work => "was sent back for changes",
+            nonlinear_wire::NextKind::Work => "can continue",
         };
         if held.waiting > 0 {
             text.push_str(" Until they have looked:");
@@ -272,13 +272,11 @@ pub(crate) fn held_for_owner(
             row.id, row.id
         ));
     }
+    text.push_str("\nTake no new work. Work that has begun goes on. ");
     if in_an_area && items.is_empty() {
-        text.push_str("\nTake no new work. ");
         text.push_str(&nothing_next(true));
     } else {
-        text.push_str(
-            "\nTake no new work. If nothing here needs you, stop until the owner lifts the hold.",
-        );
+        text.push_str("If nothing here needs you, stop until the owner lifts the hold.");
     }
     text
 }
