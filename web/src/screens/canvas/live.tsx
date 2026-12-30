@@ -37,7 +37,8 @@ interface Kept {
 }
 interface Hears {
   drawn: (drawn: Drawn, said: string) => void
-  sent: (answer: Promise<unknown>) => void
+  /** For ⌘Z, which hears of each save. */
+  said: (answer: Promise<unknown>) => void
 }
 const all = new WeakMap<Store, Map<string, Kept>>()
 
@@ -66,7 +67,7 @@ function keptFor(store: Store, id: number, data: number): Kept {
         // After going back to a backup the same number can be another canvas.
         if (store.whichData() !== data) throw new Error('Nonlinear went back to a backup, so this drawing can’t be saved there anymore.')
         const { key, answer } = store.send({ canvas_draw: draw })
-        page?.sent(answer)
+        page?.said(answer)
         try {
           return await answer
         } catch (why) {
@@ -149,7 +150,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
     const about = issue === undefined ? [] : [issue]
     return kept.hears({
       drawn: ({ event }, said) => { undoing.noted([event], about, said === '' ? undefined : `${said}.`) },
-      sent: undoing.sent,
+      said: undoing.sent,
     })
   }, [kept, undoing, issue])
   const askable = crew

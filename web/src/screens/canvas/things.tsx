@@ -88,7 +88,8 @@ export function Things({ things, notes, people, onShow, onNote, onName, onMove, 
     <div
       className="canvas-things"
       ref={around}
-      onKeyDown={(event) => {
+      // Before the list, which takes the arrows to the right and left for itself.
+      onKeyDownCapture={(event) => {
         const id = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-key]')?.dataset['key'] : undefined
         const thing = things.find((one) => one.id === id)
         if (!event.currentTarget.contains(event.target as Node) || !thing || event.metaKey || event.ctrlKey) return

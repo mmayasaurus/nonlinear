@@ -588,6 +588,10 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.page-100.text",
                 "draft.page-100.how",
                 "draft.page-100.wrong",
+                "draft.canvas-99.note",
+                "draft.canvas-99.note place",
+                "draft.canvas-99.note for",
+                "draft.note-99.answer",
             ],
         ),
         // New items and draftsOf's fallback for a new call.

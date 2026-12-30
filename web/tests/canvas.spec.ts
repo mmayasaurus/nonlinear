@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { CanvasServer } from '../src/gallery/canvas-server.ts'
 import type { Sync } from '../src/screens/canvas/sync.ts'
-import { expectNoBarriers, openGallery } from './gallery.ts'
+import { expectNoBarriers } from './gallery.ts'
 
 /** What the gallery page of the canvas keeps for the tests, see `src/gallery/canvas.tsx`. */
 declare global {
@@ -11,7 +11,11 @@ declare global {
 test.use({ viewport: { width: 1194, height: 826 } })
 
 const open = async (page: Page, more: Record<string, string> = {}) => {
-  const said = await openGallery(page, { only: 'canvas', ...more })
+  const said: string[] = []
+  page.on('console', (message) => { said.push(`${message.type()}: ${message.text()}`) })
+  page.on('pageerror', (error) => { said.push(`error: ${error.message}`) })
+  page.on('requestfailed', (request) => { said.push(`failed: ${request.url()}`) })
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${new URLSearchParams({ mode: 'light', only: 'canvas', ...more }).toString()}`)
   await expect(page.locator('.canvas-drawing:not([data-hidden]) canvas.interactive')).toBeVisible()
   return said
 }
@@ -29,7 +33,7 @@ const saved = (page: Page) => page.locator('.canvas-saved')
 test('what is drawn is saved, an undo leaves what an agent drew, and the window keeps its keys', async ({ page }) => {
   const said = await open(page, { has: 'empty' })
   await page.getByRole('button', { name: 'Draw by hand (P)' }).click()
-  await drag(page, [200, 250], [360, 330])
+  await drag(page, [400, 250], [560, 330])
   await expect(saved(page)).toHaveText('Saved')
   await expect.poll(() => things(page)).toEqual(['freedraw by owner'])
   // An agent's box comes whole, with its words, and is nothing that was drawn here.
@@ -42,7 +46,7 @@ test('what is drawn is saved, an undo leaves what an agent drew, and the window 
   // Away: drawing goes on, and is saved once the server is back.
   await page.evaluate(() => { window.canvased.setOff('Not while Nonlinear doesn’t answer') })
   await page.keyboard.press('r')
-  await drag(page, [150, 480], [260, 560])
+  await drag(page, [400, 480], [510, 560])
   await expect(saved(page)).toHaveText('1 change not saved yet')
   await page.evaluate(() => { window.canvased.setOff(undefined) })
   await expect(saved(page)).toHaveText('Saved')
@@ -94,6 +98,8 @@ test('with the keyboard alone: add a box, name it, move it, write a note on it, 
   const x = () => page.evaluate(() => [...window.canvased.server.things.values()].filter(({ body }) => (body as { type: string }).type === 'rectangle').map(({ body, name, gone }) => [Math.round((body as { x: number }).x), name, gone])[0])
   const [before] = (await x()) ?? []
   await line.focus()
+  // The keys rest for a moment after a line has come.
+  await page.waitForTimeout(500)
   await page.keyboard.press('Alt+ArrowRight')
   await expect.poll(async () => (await x())?.[0]).toBe(Number(before) + 8)
   await page.keyboard.press('Enter')
@@ -106,7 +112,8 @@ test('with the keyboard alone: add a box, name it, move it, write a note on it, 
   await page.getByRole('textbox', { name: 'What do you think?' }).fill('Say more here.')
   await page.keyboard.press('Meta+Enter')
   await expect.poll(() => page.evaluate(() => window.canvased.server.notes.map(({ body, pin, picture }) => [body, pin.canvas.spot.on.length, picture !== null]))).toEqual([['Say more here.', 1, true]])
-  await expectNoBarriers(page)
+  // What is ours. Excalidraw's own menus have names that axe doesn't like.
+  await expectNoBarriers(page, '.canvas-side')
   await page.getByRole('radio', { name: 'Things' }).click()
   await page.getByRole('row', { name: /First step/ }).focus()
   await page.keyboard.press('Backspace')
