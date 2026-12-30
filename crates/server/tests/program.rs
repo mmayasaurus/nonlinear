@@ -125,6 +125,11 @@ impl Drop for Running {
     }
 }
 
+/// The server's answer as `non` prints it. The order of its parts means nothing.
+fn told(asked: &Output) -> Value {
+    serde_json::from_slice(&asked.stdout).unwrap()
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
@@ -357,7 +362,7 @@ fn the_owner_can_ask_from_the_command_line() {
     let team = json!({ "add_team": { "prefix": "TST", "name": "Test" } });
     let added = place.owner(&team);
     assert!(added.status.success(), "{}", text(&added.stderr));
-    assert_eq!(text(&added.stdout), "{\"ok\":1,\"notice\":null}\n");
+    assert_eq!(told(&added), json!({ "ok": 1, "notice": null }));
     let twice = place.owner(&team);
     assert_eq!(twice.status.code(), Some(1));
     let refused: Value = serde_json::from_slice(&twice.stdout).unwrap();
@@ -527,10 +532,10 @@ fn a_call_for_a_copied_folder_never_reaches_the_original() {
     // The original never heard of it, and with a server of its own the copy
     // takes the same call.
     let added = original.owner(&add("CPY"));
-    assert_eq!(text(&added.stdout), "{\"ok\":2,\"notice\":null}\n");
+    assert_eq!(told(&added), json!({ "ok": 2, "notice": null }));
     let _own = copied.start();
     let added = copied.owner(&add("CPY"));
-    assert_eq!(text(&added.stdout), "{\"ok\":2,\"notice\":null}\n");
+    assert_eq!(told(&added), json!({ "ok": 2, "notice": null }));
 }
 
 /// The same with hard links: the files have a second name and are no copies, the
@@ -619,7 +624,7 @@ fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
     // And the original is as it was.
     let _server = original.start();
     let added = original.owner(&add("CPY"));
-    assert_eq!(text(&added.stdout), "{\"ok\":2,\"notice\":null}\n");
+    assert_eq!(told(&added), json!({ "ok": 2, "notice": null }));
 }
 
 // ---- With a page for a browser ----
