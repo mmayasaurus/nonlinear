@@ -1,4 +1,4 @@
-//! Look only at the four pages. Nothing here knows which pieces were paired.
+//! Count labels and ticks under each heading, including repeated points.
 //! Code blocks aren't list points. When neither writer kept the old words
 //! there is no way to follow that point through the two rewrites.
 
@@ -11,7 +11,7 @@ use super::pieces::PieceKind;
 use super::words::words_of;
 
 // None stands for the text before the first heading.
-pub(super) type Heading<'t> = Option<(&'t str, u8, usize)>;
+type Heading = Option<(usize, usize)>;
 
 pub(super) fn words(part: &super::compare::Part) -> String {
     label(&says(part))
@@ -20,23 +20,15 @@ pub(super) fn words(part: &super::compare::Part) -> String {
         .join(" ")
 }
 
-fn title(words: &str) -> &str {
-    words
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .trim_start_matches([' ', '>', '#'])
-        .trim()
-}
-
 #[derive(Default, Clone, Copy)]
 struct Count {
     points: usize,
     ticks: usize,
 }
 
-struct Point<'t> {
-    heading: Heading<'t>,
+struct Point {
+    at: usize,
+    heading: Heading,
     words: String,
     ticked: bool,
 }
@@ -136,107 +128,110 @@ pub(super) fn bounds(old: usize, a: usize, b: usize) -> (usize, usize) {
 }
 
 #[cfg(test)]
-pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<String> {
-    inspect(pages, questions, &mut Vec::new()).0
+pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> Option<[Range<usize>; 4]> {
+    // These tests supply an arbitrary fourth page, without a draft.
+    // Compare it with each input to give the headings their numbers.
+    use super::compare::{Fate, Names, compare};
+    let mut names = Names::default();
+    let keys = pages.map(|p| names.of(p));
+    let mut sources = super::law::Sources {
+        rows: vec![[None; 3]; pages[3].parts.len()],
+        ..Default::default()
+    };
+    for i in 0..3 {
+        let by = compare(pages[3], &keys[3], pages[i], &keys[i]);
+        for (row, fate) in sources.rows.iter_mut().zip(by.fates) {
+            row[i] = match fate {
+                Fate::Same(at) | Fate::Moved(at) => Some(at),
+                Fate::Changed(c) => by.changes[c].now.first().copied(),
+            };
+        }
+    }
+    inspect(pages, questions, &sources)
 }
 
-/// Each writer can rename one heading in an otherwise unchanged sequence of headings.
 pub(super) fn inspect(
     pages: [&Side; 4],
     questions: &[Place],
-    order: &mut Vec<[[usize; 4]; 2]>,
-) -> (HashSet<String>, Option<[Range<usize>; 4]>) {
-    let titles = pages.map(|page| {
-        page.parts
+    sources: &super::law::Sources,
+) -> Option<[Range<usize>; 4]> {
+    if !pages.iter().any(|p| {
+        p.parts
             .iter()
-            .filter(|p| matches!(p.kind, PieceKind::Heading(_)))
-            .map(|p| title(p.words))
+            .any(|part| matches!(part.kind, PieceKind::Item { .. }))
+    }) {
+        return None;
+    }
+    let mut homes = [0, 1, 2, 3].map(|i| {
+        pages[i]
+            .parts
+            .iter()
+            .enumerate()
+            .map(|(at, part)| matches!(part.kind, PieceKind::Heading(_)).then_some((i, at)))
             .collect::<Vec<_>>()
     });
-    let mut lines = [const { Vec::new() }; 4];
-    // Keep the counts under their original headings when merging two
-    // lists would make equal points indistinguishable.
+    // Keep the old section separate if removing a heading would mix
+    // two lists with the same label.
     let mut labels = HashSet::new();
     let distinct = pages[0]
         .parts
         .iter()
         .filter(|p| matches!(p.kind, PieceKind::Item { .. }))
         .all(|p| labels.insert(words(p)));
-    let renamed = titles.each_ref().map(|names| {
-        let mut changes = names.iter().zip(&titles[3]).filter(|(a, b)| a != b);
-        match (changes.next(), changes.next()) {
-            (Some((&from, &to)), None)
-                if names.len() == titles[3].len()
-                    && names.len() == titles[0].len()
-                    && !(titles[0].contains(&from) && titles[0].contains(&to))
-                    && !names.contains(&to)
-                    && !titles[3].contains(&from)
-                    && !(distinct
-                        && titles[1..3]
-                            .iter()
-                            .any(|side| side.contains(&from) && side.contains(&to)))
-                    && names.iter().filter(|&&n| n == from).count() == 1
-                    && titles[3].iter().filter(|&&n| n == to).count() == 1 =>
-            {
-                Some((from, to))
-            }
-            _ => None,
-        }
+    let title = |i: usize, n: usize| super::compare::title(&pages[i].parts[n]);
+    // When some lists have indistinguishable points, an edited title
+    // can carry their counts only if the headings still line up.
+    let matched = [0, 1, 2].map(|i| {
+        let mut headings = homes[i].iter().flatten();
+        let mut edited = false;
+        homes[3].iter().flatten().all(|&(_, n)| {
+            let Some(&(_, at)) = headings.next() else {
+                return false;
+            };
+            let changed = title(i, at) != title(3, n);
+            let same =
+                sources.rows.get(n).is_some_and(|row| row[i] == Some(at)) && !(edited && changed);
+            edited |= changed;
+            same
+        }) && headings.next().is_none()
     });
-    // The base can differ twice when each writer renamed a different
-    // heading. Both changes must be visible separately on the two sides.
-    let both = titles[0].len() == titles[3].len()
-        && titles[0]
-            .iter()
-            .zip(&titles[3])
-            .all(|(&from, &to)| from == to || renamed[1..3].contains(&Some((from, to))));
-    let mut homes = [const { Vec::new() }; 4];
-    let surviving: HashSet<_> = titles[3].iter().copied().collect();
-    let old: HashSet<_> = titles[0].iter().copied().collect();
-    let promoted: HashSet<_> = surviving.difference(&old).copied().collect();
-    for (text, page) in pages.iter().enumerate() {
-        let names = if renamed[text].is_some() || text == 0 && both {
-            &titles[3]
-        } else {
-            &titles[text]
-        };
-        // A heading can change level. Only repeated titles need the level
-        // and their order within that level to tell their lists apart.
-        let mut counts = HashMap::new();
-        for &name in names {
-            *counts.entry(name).or_insert(0) += 1;
-        }
-        let mut seen = HashMap::new();
-        let mut names = names.iter().copied();
-        let mut heading = None;
-        for part in &page.parts {
-            match part.kind {
-                PieceKind::Heading(level) => {
-                    heading = names.next().and_then(|name| {
-                        if distinct && old.contains(name) && !surviving.contains(name) {
-                            return heading;
-                        }
-                        if counts[name] == 1 {
-                            return Some((name, 0, 0));
-                        }
-                        let n = seen.entry((name, level)).or_insert(0);
-                        *n += 1;
-                        Some((name, level, *n))
-                    });
+    if distinct {
+        for (n, &[a, b]) in sources.old.iter().enumerate() {
+            if matches!(pages[0].parts[n].kind, PieceKind::Heading(_)) {
+                for (i, at) in [Some(n), a, b].into_iter().enumerate() {
+                    if let Some(at) = at {
+                        homes[i][at] = None;
+                    }
                 }
-                PieceKind::Text if promoted.contains(part.words) => {
-                    heading = Some((part.words, 0, 0));
-                }
-                PieceKind::Item { tick, .. } => {
-                    lines[text].push(Point {
-                        heading,
-                        words: words(part),
-                        ticked: tick == Some(true),
-                    });
-                }
-                _ => {}
             }
-            homes[text].push(heading);
+        }
+    }
+    for (n, row) in sources.rows.iter().enumerate() {
+        if homes[3].get(n).is_some_and(Option::is_some) {
+            for (i, &at) in row.iter().enumerate() {
+                if let Some(at) = at
+                    && let Some(home) = homes[i].get_mut(at)
+                    && (distinct || matched[0] && matched[i] || title(3, n) == title(i, at))
+                {
+                    *home = Some((3, n));
+                }
+            }
+        }
+    }
+    let mut lines = [const { Vec::new() }; 4];
+    for (i, page) in pages.iter().enumerate() {
+        let mut heading = None;
+        for (at, part) in page.parts.iter().enumerate() {
+            heading = homes[i][at].or(heading);
+            homes[i][at] = heading;
+            if let PieceKind::Item { tick, .. } = part.kind {
+                lines[i].push(Point {
+                    at,
+                    heading,
+                    words: words(part),
+                    ticked: tick == Some(true),
+                });
+            }
         }
     }
     let mut points = HashMap::new();
@@ -312,11 +307,22 @@ pub(super) fn inspect(
             extra = extra.saturating_sub(said.points);
         }
         if short || extra > 0 {
-            wrong.insert(key.1);
+            wrong.insert((heading, words));
         }
     }
-    let spans = super::law::wrong(pages, &homes, questions, &clear, order);
-    (wrong, spans)
+    if wrong.is_empty() {
+        return None;
+    }
+    let mut spans = pages.map(|page| page.parts.len()..0);
+    for (span, page) in spans.iter_mut().zip(&lines) {
+        for point in page {
+            if wrong.contains(&(point.heading, point.words.as_str())) {
+                span.start = span.start.min(point.at);
+                span.end = point.at + 1;
+            }
+        }
+    }
+    Some(spans)
 }
 
 /// In some languages a word is one letter. Keep going until the
@@ -402,7 +408,7 @@ pub(super) fn doubled(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
 mod tests {
     use super::*;
 
-    fn check(pages: [&Side; 4]) -> HashSet<String> {
+    fn check(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
         unanswered(pages, &[])
     }
 
@@ -421,7 +427,7 @@ mod tests {
                     for now in 0..=6 {
                         let rows = [old, a, b, now].map(|n| "- [x] same\n".repeat(n));
                         assert_eq!(
-                            check(rows.each_ref().map(|s| Side::of(s)).each_ref()).is_empty(),
+                            check(rows.each_ref().map(|s| Side::of(s)).each_ref()).is_none(),
                             (few..=many).contains(&now),
                             "{old} {a} {b} -> {now}"
                         );
@@ -434,7 +440,7 @@ mod tests {
     fn rejects([base, a, b]: [&str; 3], page: &str) {
         for (first, second) in [(a, b), (b, a)] {
             let sides = [base, first, second, page].map(Side::of);
-            assert!(!check(sides.each_ref()).is_empty(), "{page}");
+            assert!(check(sides.each_ref()).is_some(), "{page}");
         }
     }
 
@@ -473,7 +479,7 @@ mod tests {
             let saved = moved.replace("old", "new");
             for (a, b) in [(&edit, &moved), (&moved, &edit)] {
                 let pages = [base, a, b, &saved].map(Side::of);
-                assert!(check(pages.each_ref()).is_empty(), "{saved}");
+                assert!(check(pages.each_ref()).is_none(), "{saved}");
             }
             rejects([base, &edit, &moved], &saved.replace("[x]", "[ ]"));
             rejects([base, &edit, &moved], &moved);
@@ -528,7 +534,7 @@ mod tests {
         let saved = edit.replace("[ ]", "[x]");
         for (first, second) in [(edit, ticked.as_str()), (ticked.as_str(), edit)] {
             let pages = [base, first, second, &saved].map(Side::of);
-            assert!(check(pages.each_ref()).is_empty());
+            assert!(check(pages.each_ref()).is_none());
         }
     }
 
@@ -597,7 +603,7 @@ mod tests {
         rejects([base, moved, &ticked], &moved.replacen("[ ]", "[x]", 1));
         let right = "## Tasks\n- [ ] same\n# Tasks\n- [x] same\n";
         let pages = [base, moved, &ticked, right].map(Side::of);
-        assert!(check(pages.each_ref()).is_empty());
+        assert!(check(pages.each_ref()).is_none());
     }
 
     #[test]
@@ -613,7 +619,7 @@ mod tests {
             first: Some("- [x] same".into()),
             second: None,
         };
-        assert!(!unanswered(pages.each_ref(), &[place]).is_empty());
+        assert!(unanswered(pages.each_ref(), &[place]).is_some());
     }
 
     #[test]
@@ -629,7 +635,7 @@ mod tests {
             first: Some("- [x] same".into()),
             second: None,
         };
-        assert!(!unanswered(pages.each_ref(), &[place]).is_empty());
+        assert!(unanswered(pages.each_ref(), &[place]).is_some());
     }
 
     #[test]
@@ -638,6 +644,6 @@ mod tests {
         let renamed = base.replace("# Before", "## Today");
         let code = format!("{renamed}\n```\n# Inside\n- [x] one\n```\n");
         let pages = [base, base, &renamed, &code].map(Side::of);
-        assert!(check(pages.each_ref()).is_empty());
+        assert!(check(pages.each_ref()).is_none());
     }
 }

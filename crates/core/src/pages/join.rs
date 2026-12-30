@@ -15,8 +15,9 @@ use super::compare::{
     Change, Compared, Fate, Names, Origin, Part, Side, compare, only_line_end, same_box, says,
     says_enough, tick, tick_at, with_ends,
 };
+use super::law::Sources;
 use super::pieces::{PieceKind, pieces};
-use super::{numbers, places};
+use super::{law, numbers, places};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Joined {
@@ -45,89 +46,111 @@ pub struct Place {
 /// one's words. The page keeps the line ends that it has: a program that writes others didn't
 /// change every line.
 pub fn join(base: &str, first: &str, second: &str) -> Joined {
-    let joined = proposal(base, first, second);
-    checked(base, first, second, joined)
+    let (joined, sources) = propose(base, first, second);
+    checked(base, first, second, joined, sources)
 }
 
-pub(super) fn checked(base: &str, first: &str, second: &str, mut joined: Joined) -> Joined {
-    // A verbatim copy of the only change already has that writer's
-    // headings and order. Check the text itself before taking this shortcut.
+pub(super) fn checked(
+    base: &str,
+    first: &str,
+    second: &str,
+    joined: Joined,
+    sources: Sources,
+) -> Joined {
+    // The only change was copied verbatim, or the whole page is already a question.
     if (second == base || first == second) && joined.text == first
         || first == base && joined.text == with_ends(second, only_line_end(first))
+        || joined.places.len() == 1
+            && joined.places[0].second.as_deref() == Some(second)
+            && joined.text == first
+            && joined.places[0].first.as_deref() == Some(first)
     {
         return joined;
     }
-    // Look at the original pages, even if the join reordered whole lists
-    // or set something aside. Never retry a move that fails this check.
-    let sides = Sides::of(cut_all([base, first, second]));
+    let [old, a, b] = &cut_all([base, first, second]);
     let now = Side::of(&joined.text);
-    let inspect = |now: &Side, questions: &mut Vec<Place>| {
-        let pages = [&sides.base, &sides.first, &sides.second, now];
-        let mut order = Vec::new();
-        let (wrong, mut spans) = places::inspect(pages, questions, &mut order);
-        let prior = questions.len();
-        for &[row, _] in &order {
-            // The line itself can read alike. Show where each writer had it.
-            let parts = row.map(|at| (at.saturating_sub(1)..=at).collect::<Vec<_>>());
-            let [was, first, second] = [0, 1, 2].map(|i| super::draft::spoken(pages[i], &parts[i]));
-            if first == second {
-                // Identical words at the line need both ends of the
-                // reversal in one question. Keep the edits outside it.
-                questions.truncate(prior);
-                let spans = spans.get_or_insert_with(|| pages.map(|p| p.parts.len()..0));
-                for pair in order.iter().flatten() {
-                    for (span, &at) in spans.iter_mut().zip(pair) {
-                        span.start = span.start.min(at);
-                        span.end = span.end.max(at + 1);
-                    }
-                }
-                break;
-            }
-            questions.push(Place {
-                piece: Some(now.parts[row[3]].piece),
-                parts: [parts[1].clone(), parts[2].clone()],
-                was,
-                first,
-                second,
-            });
+    let pages = [old, a, b, &now];
+    let failures = [
+        places::inspect(pages, &joined.places, &sources),
+        law::wrong(pages, &joined.places, &sources),
+        places::doubled(pages),
+    ];
+    let Some(spans) = failures.into_iter().flatten().reduce(|mut spans, other| {
+        for (span, part) in spans.iter_mut().zip(other) {
+            span.start = span.start.min(part.start);
+            span.end = span.end.max(part.end);
         }
-        (wrong, spans.or_else(|| places::doubled(pages)))
-    };
-    let (wrong, spans) = inspect(&now, &mut joined.places);
-    if wrong.is_empty() && spans.is_none() {
+        spans
+    }) else {
         return joined;
-    }
-    let stretches = Stretches::of(&sides, Posts::Any);
-    if let Some(mut asked) = stretches.ask_about(&now, &joined, &wrong, spans) {
-        let page = Side::of(&asked.text);
-        let (wrong, spans) = inspect(&page, &mut asked.places);
-        if spans.is_none()
-            && wrong.is_empty()
-            && check::look([&sides.base, &sides.first, &sides.second], &asked, &page).is_empty()
-        {
-            return asked;
+    };
+    // Putting the first lines back can bring a second copy of a
+    // point whose twin stood outside the question. In that case keep
+    // the list together, without taking in the paragraphs around it.
+    for in_list in [true, false] {
+        let mut repaired = sources.clone();
+        if let Some(asked) = aside::ask_about(pages, &joined, &spans, &mut repaired, in_list) {
+            let page = Side::of(&asked.text);
+            let pages = [old, a, b, &page];
+            if places::inspect(pages, &asked.places, &repaired).is_none()
+                && law::wrong(pages, &asked.places, &repaired).is_none()
+                && places::doubled(pages).is_none()
+                && check::look([old, a, b], &asked, &page).is_empty()
+            {
+                return asked;
+            }
         }
     }
     whole(base, first, second)
 }
 
-/// What the join would save before the independent checks of the four pages.
-pub(super) fn proposal(base: &str, first: &str, second: &str) -> Joined {
-    join_if(base, first, second, |sides, joined, now| {
+pub(super) fn propose(base: &str, first: &str, second: &str) -> (Joined, Sources) {
+    joining(base, first, second, |sides, joined, now| {
         check::look(sides, joined, now)
     })
 }
 
-/// How often it tries again with one thing less of the second one's.
-const TRIES: usize = 24;
+#[cfg(test)]
+pub(super) fn proposal(base: &str, first: &str, second: &str) -> Joined {
+    propose(base, first, second).0
+}
 
-/// What `join` does, with a check of the caller's.
+#[cfg(test)]
 pub(super) fn join_if(
     base: &str,
     first: &str,
     second: &str,
     check: impl Fn([&Side; 3], &Joined, &Side) -> Vec<Wrong>,
 ) -> Joined {
+    joining(base, first, second, check).0
+}
+
+/// How often it tries again with one thing less of the second one's.
+const TRIES: usize = 24;
+
+fn joining(
+    base: &str,
+    first: &str,
+    second: &str,
+    check: impl Fn([&Side; 3], &Joined, &Side) -> Vec<Wrong>,
+) -> (Joined, Sources) {
+    if second == base || first == second {
+        return (
+            Joined {
+                text: first.to_owned(),
+                places: vec![],
+                second: vec![],
+            },
+            Sources::default(),
+        );
+    }
+    if first == base {
+        let sides = Sides::of(cut_all([base, first, second]));
+        return (
+            only_second(&sides, &with_ends(second, only_line_end(first))),
+            Sources::default(),
+        );
+    }
     // If a stretch can't be joined, only that one isn't. The longer they are, the surer it is.
     'retry: for posts in [Posts::Any, Posts::Headings] {
         let (rest, all_aside, original) = match try_to_join([base, first, second], posts, &check) {
@@ -135,7 +158,7 @@ pub(super) fn join_if(
             Err(Some(without)) => without,
             Err(None) => continue,
         };
-        if let Ok(mut joined) = try_to_join([base, first, &rest], posts, &check) {
+        if let Ok((mut joined, mut sources)) = try_to_join([base, first, &rest], posts, &check) {
             // Parts put back from the base have no place on the second page.
             for place in &mut joined.places {
                 for at in &mut place.parts[1] {
@@ -145,15 +168,21 @@ pub(super) fn join_if(
                     *at = source;
                 }
             }
+            for row in &mut sources.rows {
+                row[2] = row[2].and_then(|at| original[at]);
+            }
+            for pair in &mut sources.old {
+                pair[1] = pair[1].and_then(|at| original[at]);
+            }
             aside::name(&mut joined, all_aside);
             let [base, first, second] = &cut_all([base, first, second]);
             let now = Side::of(&joined.text);
             if check([base, first, second], &joined, &now).is_empty() {
-                return joined;
+                return (joined, sources);
             }
         }
     }
-    whole(base, first, second)
+    (whole(base, first, second), Sources::default())
 }
 
 /// The second text without what can't be joined, and that.
@@ -164,22 +193,9 @@ fn try_to_join(
     texts: [&str; 3],
     posts: Posts,
     check: &impl Fn([&Side; 3], &Joined, &Side) -> Vec<Wrong>,
-) -> Result<Joined, Option<Without>> {
+) -> Result<(Joined, Sources), Option<Without>> {
     let [base, first, second] = texts;
-    if second == base || first == second {
-        return Ok(Joined {
-            text: first.to_owned(),
-            places: Vec::new(),
-            second: Vec::new(),
-        });
-    }
     let mut sides = Sides::of(cut_all(texts));
-    if first == base {
-        return Ok(only_second(
-            &sides,
-            &with_ends(second, only_line_end(first)),
-        ));
-    }
     sides.order_lists();
     let work = Work::new(&sides, [first, base, second]);
     let mut left_out = BTreeSet::new();
@@ -206,7 +222,7 @@ fn try_to_join(
                         }
                     }
                 }
-                return Ok(made);
+                return Ok((made, draft.sources(&work)));
             }
             let deeds = found.iter().filter_map(|wrong| match *wrong {
                 Wrong::There(at) => draft.nearest_deed(at, posts),

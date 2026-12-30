@@ -458,7 +458,7 @@ fn a_dispute_can_be_about_a_note_alone() {
             places: vec![],
             second: vec![],
         };
-        assert!(heading_dispute([middle, a, b], &draft));
+        assert!(heading_or_order_dispute([middle, a, b], &draft));
     }
     let base = "## Start\n\none\n\n## End\n\ntwo\n";
     let first = base.replace("one", "one\n\nnote");
@@ -471,14 +471,29 @@ fn a_dispute_can_be_about_a_note_alone() {
             places: vec![],
             second: vec![],
         };
-        assert!(heading_dispute(inputs, &draft));
-        assert!(!heading_dispute(inputs, &join(base, a, b)));
+        assert!(heading_or_order_dispute(inputs, &draft));
+        assert!(!heading_or_order_dispute(inputs, &join(base, a, b)));
+    }
+}
+
+#[test]
+fn a_new_line_can_disagree_with_a_move_on_the_other_page() {
+    let base = "## A\n\none\n\ntwo\n";
+    let added = "## A\n\none\n\nnew\n\ntwo\n";
+    let moved = "## A\n\ntwo\n\none\n";
+    let draft = Joined {
+        text: format!("{moved}\nnew\n"),
+        places: vec![],
+        second: vec![],
+    };
+    for (a, b) in [(added, moved), (moved, added)] {
+        assert!(heading_or_order_dispute([base, a, b], &draft));
     }
 }
 
 // Count a question as necessary only with evidence from the pages.
 // Here the random writers use ## headings and give each line its own words.
-fn heading_dispute([base, a, b]: [&str; 3], draft: &Joined) -> bool {
+fn heading_or_order_dispute([base, a, b]: [&str; 3], draft: &Joined) -> bool {
     let saved = draft.text.as_str();
     let surviving: HashSet<_> = saved.lines().filter(|s| s.starts_with("## ")).collect();
     let [old, left, right, now] = [base, a, b, saved].map(|text| {
@@ -492,16 +507,41 @@ fn heading_dispute([base, a, b]: [&str; 3], draft: &Joined) -> bool {
         }
         lines
     });
-    now.iter().any(|&(line, home)| {
-        if line.starts_with("## ") && base.lines().any(|s| s == line)
-            || draft
-                .places
-                .iter()
-                .flat_map(|p| [&p.first, &p.second])
-                .flatten()
-                .any(|s| s.lines().any(|l| l == line))
-        {
+    let named = |line: &str| {
+        draft
+            .places
+            .iter()
+            .flat_map(|p| [&p.first, &p.second])
+            .flatten()
+            .any(|s| s.lines().any(|l| l == line))
+    };
+    now.iter().enumerate().any(|(i, &(line, home))| {
+        if line.starts_with("## ") && base.lines().any(|s| s == line) || named(line) {
             return false;
+        }
+        // A move can cross a line that only the other writer added.
+        // Try every pair independently on these short pages.
+        if !line.starts_with("## ")
+            && now[..i].iter().any(|&(earlier, title)| {
+                if title != home || earlier.starts_with("## ") || named(earlier) {
+                    return false;
+                }
+                let mut together = false;
+                for page in [&old, &left, &right] {
+                    if let (Some(x), Some(y)) = (
+                        page.iter().rposition(|p| p.0 == line),
+                        page.iter().position(|p| p.0 == earlier),
+                    ) {
+                        if x >= y {
+                            return false;
+                        }
+                        together = true;
+                    }
+                }
+                together
+            })
+        {
+            return true;
         }
         let [was, first, second] =
             [&old, &left, &right].map(|page| page.iter().find(|p| p.0 == line).map(|p| p.1));
@@ -584,7 +624,7 @@ fn nothing_is_ever_lost_or_doubled() {
             // require even when the two writers touched different lines.
             let draft = super::join::proposal(&page, &first, &second);
             if !points_agree([&page, &first, &second], &draft)
-                || heading_dispute([&page, &first, &second], &draft)
+                || heading_or_order_dispute([&page, &first, &second], &draft)
             {
                 required += u64::from(disjoint);
                 required_whole += u64::from(is_whole && !page.is_empty());
@@ -592,7 +632,7 @@ fn nothing_is_ever_lost_or_doubled() {
         }
     }
     println!(
-        "{all} rounds, {given_up} given up ({required_whole} with a list or heading dispute), {needless} asked on separate edits ({required} required by the lists or headings)"
+        "{all} rounds, {given_up} given up ({required_whole} with a list, heading or order dispute), {needless} asked on separate edits ({required} required by the lists, headings or order)"
     );
     assert!(
         (given_up - required_whole) * 1_000 <= all,
@@ -1979,7 +2019,7 @@ fn counts_distinguish_unchanged_points_and_ticks_from_edits() {
             };
             let pages = [inputs[0], inputs[1], inputs[2], text].map(super::compare::Side::of);
             assert!(
-                !super::places::unanswered(pages.each_ref(), &[]).is_empty(),
+                super::places::unanswered(pages.each_ref(), &[]).is_some(),
                 "{inputs:?} -> {text:?}"
             );
             assert!(!points_agree(inputs, &joined), "{inputs:?} -> {text:?}");
@@ -2013,7 +2053,7 @@ fn named_copy_cannot_excuse_doubling_and_a_deletion_stays_deleted() {
         }
         let pages = [line, a, b, now].map(super::compare::Side::of);
         let passes = [
-            super::places::unanswered(pages.each_ref(), &joined.places).is_empty(),
+            super::places::unanswered(pages.each_ref(), &joined.places).is_none(),
             points_agree([line, a, b], &joined),
         ];
         if passes != [false, false] {

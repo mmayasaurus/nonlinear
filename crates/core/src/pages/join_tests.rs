@@ -936,6 +936,16 @@ fn a_moved_box_stays_before_the_new_box_beside_it() {
     );
 }
 
+// Give the last check a deliberately scrambled draft, moving its sources with it.
+fn check_order(base: &str, first: &str, second: &str, draft: Joined, order: &[usize]) -> Joined {
+    let (_, mut sources) = super::join::propose(base, first, second);
+    if !order.is_empty() {
+        sources.rows = order.iter().map(|&n| sources.rows[n]).collect();
+    }
+    assert_eq!(Side::of(&draft.text).parts.len(), sources.rows.len());
+    super::join::checked(base, first, second, draft, sources)
+}
+
 #[test]
 fn the_last_check_catches_a_lost_move_and_a_reversed_pair() {
     let base = "## A\n\nfirst\n\nsecond\n\nthird\n\n## B\n\nlast\n";
@@ -944,8 +954,8 @@ fn the_last_check_catches_a_lost_move_and_a_reversed_pair() {
         .replace("second\n\n", "")
         .replace("last", "second\n\nlast");
     let added = base.replace("first", "first\n\nnew");
-    for (other, wrong, line) in [
-        (&b, a.clone(), "second"),
+    for (other, wrong, line, order) in [
+        (&b, a.clone(), "second", &[0, 1, 4, 2, 3, 5][..]),
         (
             &added,
             a.replace(
@@ -953,8 +963,9 @@ fn the_last_check_catches_a_lost_move_and_a_reversed_pair() {
                 "third\n\nnew\n\nsecond\n\nfirst",
             ),
             "first",
+            &[0, 4, 2, 3, 1, 5, 6],
         ),
-        (&added, format!("{a}\nnew\n"), "new"),
+        (&added, format!("{a}\nnew\n"), "new", &[0, 1, 3, 4, 5, 6, 2]),
     ] {
         for (first, second) in [(&a, other), (other, &a)] {
             let draft = Joined {
@@ -962,7 +973,7 @@ fn the_last_check_catches_a_lost_move_and_a_reversed_pair() {
                 places: vec![],
                 second: vec![],
             };
-            let joined = super::join::checked(base, first, second, draft);
+            let joined = check_order(base, first, second, draft, order);
             assert!(
                 joined.places.iter().any(|p| [&p.first, &p.second]
                     .into_iter()
@@ -988,7 +999,7 @@ fn a_copy_elsewhere_cant_hide_a_reversed_pair() {
             places: Vec::new(),
             second: Vec::new(),
         };
-        let joined = super::join::checked(base, first, second, draft);
+        let joined = check_order(base, first, second, draft, &[0, 2, 1, 3, 4, 5, 6]);
         assert!(!joined.places.is_empty(), "{joined:?}");
     }
 }
@@ -1092,7 +1103,7 @@ fn a_copy_elsewhere_cant_hide_two_different_moves() {
             places: vec![],
             second: vec![],
         };
-        let joined = super::join::checked(base, first, second, draft);
+        let joined = check_order(base, first, second, draft, &[]);
         assert!(!joined.places.is_empty(), "{joined:?}");
         assert_eq!(joined.text.matches("note").count(), 2);
     }
@@ -4219,5 +4230,346 @@ fn a_moved_tick_cannot_be_answered_under_another_heading_of_the_same_name() {
                 .is_some_and(|(_, items)| items.lines().any(|l| l == "- [x] deploy the app"));
             assert!(shown || kept, "{joined:?}");
         }
+    }
+}
+
+#[test]
+fn origins_order_question_shows_both_ends_in_the_first_order() {
+    let page = |order: &str| {
+        let list: String = order.chars().map(|c| format!("- [ ] {c}\n")).collect();
+        format!("## List\n\n{list}")
+    };
+    let [base, a, b] = ["MPQXY", "PQXYM", "MXPQY"].map(page);
+    for (first, second) in [(&a, &b), (&b, &a)] {
+        let saved = join(&base, first, second);
+        if first == &b && saved.places.is_empty() {
+            assert_eq!(saved.text, page("XPQYM"));
+        } else {
+            assert_eq!(saved.text, *first, "{saved:?}");
+            assert_eq!(saved.places.len(), 1);
+        }
+        let draft = Joined {
+            text: page("PQYMX"),
+            places: vec![],
+            second: vec![],
+        };
+        let joined = check_order(
+            &base,
+            first,
+            second,
+            draft,
+            if first == &a {
+                &[]
+            } else {
+                &[0, 2, 3, 4, 5, 1]
+            },
+        );
+        let [place] = joined.places.as_slice() else {
+            panic!("{joined:?}")
+        };
+        assert_eq!(joined.text, *first, "{joined:?}");
+        assert_eq!(place.piece, Some(2));
+        for (words, page) in [
+            (&place.was, &base),
+            (&place.first, first),
+            (&place.second, second),
+        ] {
+            assert_eq!(
+                words.as_deref(),
+                page.trim_end().strip_prefix("## List\n\n")
+            );
+        }
+    }
+}
+
+#[test]
+fn origins_a_long_shuffle_doesnt_invent_a_reversal() {
+    let page = |order: Vec<usize>| {
+        let list: String = order.iter().map(|n| format!("- [ ] {n}\n")).collect();
+        format!("## List\n\n{list}")
+    };
+    let base = page((0..=34).collect());
+    let a = page((0..=32).rev().chain([33, 34]).collect());
+    let b = page([34].into_iter().chain(0..34).collect());
+    let want = page([34].into_iter().chain((0..=32).rev()).chain([33]).collect());
+    let joined = join(&base, &a, &b);
+    assert!(joined.places.is_empty(), "{joined:?}");
+    assert_eq!(nonempty_lines(&joined.text), nonempty_lines(&want));
+    // Both orders of 34 and the reversed block occur in the originals.
+    let other = join(&base, &b, &a);
+    assert!(other.places.is_empty(), "{other:?}");
+    assert_eq!(other.text.matches("- [ ] 34\n").count(), 1);
+    assert_eq!(
+        nonempty_lines(&other.text.replace("- [ ] 34\n", "")),
+        nonempty_lines(&a.replace("- [ ] 34\n", ""))
+    );
+}
+
+#[test]
+fn origins_an_edit_doesnt_follow_a_neighbour_both_moved() {
+    let page = |order: &str| {
+        let body: String = order
+            .chars()
+            .map(|c| format!("\np{c} has four words\n"))
+            .collect();
+        format!("## A\n\np2 has four words\n\n## B\n{body}")
+    };
+    let base = page("345").replace("p2", "p1 has four words\n\np2");
+    let edit = |s: &str| s.replace("p5 has four words\n", "p5 has four words edited\n");
+    let a = page("1345");
+    let b = edit(&page("3415"));
+    for (first, second) in [(&a, &b), (&b, &a)] {
+        let joined = join(&base, first, second);
+        assert!(joined.places.is_empty(), "{joined:?}");
+        assert_eq!(nonempty_lines(&joined.text), nonempty_lines(&edit(first)));
+    }
+}
+
+#[test]
+fn origins_each_can_append_a_section() {
+    for base in ["## Intro\n\nhello\n", "hello\n", ""] {
+        let a = "## First section\n\none\n";
+        let b = "## Second section\n\ntwo\n";
+        for (first, second) in [(a, b), (b, a)] {
+            let joined = join(
+                base,
+                &format!("{base}\n{first}"),
+                &format!("{base}\n{second}"),
+            );
+            assert!(joined.places.is_empty(), "{joined:?}");
+            assert_eq!(
+                nonempty_lines(&joined.text),
+                nonempty_lines(&format!("{base}{first}{second}"))
+            );
+        }
+    }
+}
+
+#[test]
+fn origins_a_new_intro_doesnt_change_which_line_was_edited() {
+    same_lines_both_ways(
+        "hello\n",
+        "## Title\n\nhello\n",
+        "intro\n\nhello edited\n",
+        "intro\n\n## Title\n\nhello edited\n",
+    );
+    let base = "## Intro\n\nhello\n\n## S1\n\np1\n\np2\n\np3\n";
+    let a = base.replace("p2", "### Part 2\n\np2");
+    let edit = |s: &str| {
+        s.replace("hello", "hello\n\nextra")
+            .replace("p2", "p2 edited\n\nnote")
+    };
+    same_lines_both_ways(base, &a, &edit(base), &edit(&a));
+}
+
+#[test]
+fn origins_two_splits_keep_a_note_beside_its_line() {
+    let base = "## S1\n\np1\n\np2\n\np3\n";
+    let a = base.replace("p2", "### Split\n\np2");
+    let edit = |s: &str| {
+        s.replace("p1", "### Details\n\np1")
+            .replace("p2", "p2\n\nnote")
+    };
+    same_lines_both_ways(base, &a, &edit(base), &edit(&a));
+}
+
+#[test]
+fn origins_only_the_disputed_copy_is_a_question() {
+    let base =
+        "## A\n\n- [ ] same\n- keep\n- [ ] same\n\nUnrelated paragraph.\n\n## B\n\n- [ ] same\n";
+    let a = base.replace("keep\n- [ ]", "keep\n- [x]");
+    let b = base
+        .replace("keep\n- [ ] same", "keep")
+        .replace("paragraph.", "paragraph edited.");
+    let tick = Some("- [x] same");
+    for (first, second, ours, theirs) in [(&a, &b, tick, None), (&b, &a, None, tick)] {
+        asks(
+            [base, first, second],
+            &first.replace("paragraph.", "paragraph edited."),
+            [Some("- [ ] same"), ours, theirs],
+        );
+    }
+}
+
+#[test]
+fn origins_a_paragraph_can_have_the_words_of_a_new_heading() {
+    let base = "## A\n\nNotes\n\np1\n\np2\n";
+    let a = base.replace("p2", "## Notes\n\np2");
+    let edit = |s: &str| s.replacen("Notes", "Notes\n\nnew", 1);
+    same_lines_both_ways(base, &a, &edit(base), &edit(&a));
+    let base = "## A\n\nintro\n\n- [ ] task 1\n\n## B\n\n- [ ] task 2\n";
+    let a = base.replacen("[ ]", "[x]", 1) + "\n## Notes\n\n- [ ] task 3\n";
+    same_lines_both_ways(
+        base,
+        &a,
+        &base.replace("intro", "Notes"),
+        &a.replace("intro", "Notes"),
+    );
+}
+
+#[test]
+fn origins_an_extra_copy_cant_hide_a_disputed_move() {
+    let base = "# A\n\nnote\n\n# B\n\nleft\n\n# C\n\nright\n\n# D\n\nnote\n";
+    let moved = |after: &str| {
+        base.replacen("note\n\n", "", 1)
+            .replace(after, &format!("{after}\n\nnote"))
+    };
+    let a = moved("left") + "\nnote\n";
+    let b = moved("right");
+    for (first, second) in [(&a, &b), (&b, &a)] {
+        let saved = join(base, first, second);
+        assert_eq!(saved.places.len(), 1, "{saved:?}");
+        assert_eq!(saved.text.matches("note").count(), 3, "{saved:?}");
+        assert!(
+            saved.places[0].first.is_some() && saved.places[0].second.is_some(),
+            "{saved:?}"
+        );
+        let draft = Joined {
+            text: a.clone(),
+            places: vec![],
+            second: vec![],
+        };
+        let joined = check_order(
+            base,
+            first,
+            second,
+            draft,
+            if first == &a {
+                &[]
+            } else {
+                &[0, 1, 2, 5, 3, 4, 6, 7, 8]
+            },
+        );
+        let [place] = joined.places.as_slice() else {
+            panic!("{joined:?}")
+        };
+        assert!(!place.first.as_ref().unwrap().contains("# D"), "{joined:?}");
+        assert!(
+            !place.second.as_ref().unwrap().contains("# D"),
+            "{joined:?}"
+        );
+        assert_eq!(joined.text.matches("note").count(), 3);
+        assert!(joined.text.contains(place.first.as_ref().unwrap()));
+    }
+}
+
+#[test]
+fn origins_inserting_before_many_removed_lines_takes_one_walk() {
+    let n = if cfg!(debug_assertions) {
+        2_000
+    } else {
+        50_000
+    };
+    let lines = |letter| {
+        (0..n)
+            .map(|i| format!("\n{letter}{i}\n"))
+            .collect::<String>()
+    };
+    let a = "## A\n";
+    let old = lines('p');
+    let want = format!("{a}{}", lines('n'));
+    let base = format!("{a}{old}");
+    let b = format!("{want}{old}");
+    for (first, second) in [(a, b.as_str()), (b.as_str(), a)] {
+        let start = Instant::now();
+        let joined = join(&base, first, second);
+        let elapsed = start.elapsed();
+        println!("{n} removals and additions in {elapsed:?}");
+        assert!(joined.places.is_empty() && joined.text == want);
+        assert!(
+            cfg!(debug_assertions) || elapsed < Duration::from_secs(1),
+            "{elapsed:?}"
+        );
+    }
+}
+
+#[test]
+fn origins_a_heading_clash_can_use_a_removed_title() {
+    let base = "## Keep\n\nk1\n\n## Old\n\no1\n\n## Gone\n\ng1\n";
+    let a = "## Keep\n\nk1\n\n## First\n\no1\n";
+    let b = base.replace("## Old", "## Gone");
+    for (first, second, ours, theirs) in [
+        (a, b.as_str(), "## First", "## Gone"),
+        (b.as_str(), a, "## Gone", "## First"),
+    ] {
+        asks(
+            [base, first, second],
+            &a.replace("## First", ours),
+            [Some("## Old"), Some(ours), Some(theirs)],
+        );
+    }
+}
+
+#[test]
+fn origins_check_the_numbers_and_keep_the_neighbouring_edits() {
+    let base = "head\n\nleft\n\nfirst\n\nsecond\n\nright\n\ntail\n";
+    let a = base.replace("head", "start").replace("first", "one");
+    let b = base.replace("left", "before").replace("right", "after");
+    for (first, second) in [(&a, &b), (&b, &a)] {
+        let (mut draft, sources) = super::join::propose(base, first, second);
+        let keep = draft
+            .text
+            .replace("one", if first == &a { "one" } else { "first" });
+        draft.text = draft.text.replace("one", "invented");
+        let joined = super::join::checked(base, first, second, draft, sources);
+        assert_eq!(joined.places.len(), 1, "{joined:?}");
+        assert_eq!(joined.text, keep, "{joined:?}");
+        let (draft, mut sources) = super::join::propose(base, first, second);
+        sources.rows[2][0] = Some(3);
+        sources.rows[3][0] = Some(2);
+        let joined = super::join::checked(base, first, second, draft, sources);
+        assert!(!joined.places.is_empty(), "{joined:?}");
+    }
+}
+
+#[test]
+fn origins_cannot_restore_a_deletion_or_choose_between_two_edits() {
+    let base = "start\n\nold\n\nend\n";
+    for (a, b) in [
+        (base.to_owned(), "start\n\nend\n".to_owned()),
+        (base.replace("old", "one"), base.replace("old", "two")),
+    ] {
+        for (first, second) in [(&a, &b), (&b, &a)] {
+            let pages = [base, first, second, &a].map(Side::of);
+            let mut sources = super::law::Sources::default();
+            for i in 0..3 {
+                let [x, y] = [first, second].map(|s| {
+                    if s.contains("old") || s.contains("one") || s.contains("two") {
+                        Some(i)
+                    } else {
+                        [Some(0), None, Some(1)][i]
+                    }
+                });
+                sources.old.push([x, y]);
+                sources.rows.push([Some(i), x, y]);
+            }
+            assert!(
+                super::law::wrong(pages.each_ref(), &[], &sources).is_some(),
+                "{first:?} {second:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn origins_a_question_in_the_middle_keeps_both_additions() {
+    let base = "old words here\n";
+    let a = "edited words here\n";
+    let b = "new beginning\n\nold words here\n\nnew ending\n";
+    for (first, second, middle) in [(a, b, "edited words here"), (b, a, "old words here")] {
+        let (mut draft, sources) = super::join::propose(base, first, second);
+        assert!(draft.places.is_empty(), "{draft:?}");
+        draft.text = draft.text.replace("edited words here", "invented");
+        let joined = super::join::checked(base, first, second, draft, sources);
+        assert_eq!(
+            joined.text,
+            b.replace("old words here", middle),
+            "{joined:?}"
+        );
+        let [place] = joined.places.as_slice() else {
+            panic!("{joined:?}")
+        };
+        assert_eq!(place.first.as_deref(), Some(middle));
+        assert_eq!(place.was.as_deref(), Some("old words here"));
     }
 }

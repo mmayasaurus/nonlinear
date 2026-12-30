@@ -42,12 +42,16 @@ struct Chain<'a> {
     /// Where each part of the base stands now, or where it stood.
     of_base: Vec<usize>,
     of_first: Vec<usize>,
+    skipped: Option<(usize, usize)>,
 }
 
 const START: usize = 0;
 
 impl<'a> Chain<'a> {
     fn put_behind(&mut self, before: usize, mut node: Node<'a>) -> usize {
+        if !self.nodes[before].is_there {
+            self.skipped = None;
+        }
         let at = self.nodes.len();
         node.next = self.nodes[before].next.replace(at);
         self.nodes.push(node);
@@ -225,6 +229,7 @@ impl<'a, 't> Work<'a, 't> {
             nodes: vec![empty.clone()],
             of_base: vec![START; self.sides.base.parts.len()],
             of_first: vec![START; self.sides.first.parts.len()],
+            skipped: None,
         };
         let mut last = START;
         for step in &self.by_first.steps {
@@ -232,6 +237,7 @@ impl<'a, 't> Work<'a, 't> {
                 Step::Gone(was) => {
                     let node = Node {
                         base: Some(was),
+                        kind: self.sides.base.parts[was].kind,
                         ..empty.clone()
                     };
                     let at = chain.put_behind(last, node);
@@ -388,7 +394,7 @@ impl<'a, 't> Work<'a, 't> {
                         .trim()
                         != self.sides.base.parts[change.was[0]].words.trim()
                     || now > 0
-                        && matches!(self.by_second.origins[now - 1], Origin::Moved(was) if was + 1 != change.was[0])
+                        && matches!(self.by_second.origins[now - 1], Origin::Moved(was) if self.movable.contains(&was) && was + 1 != change.was[0])
             };
         (change.is_moved || follows_move)
             && matches!(self.by_first.fates[change.was[0]], Fate::Same(_))
@@ -461,7 +467,8 @@ impl<'a, 't> Work<'a, 't> {
                     let was = self.by_second.changes[change].was[0];
                     let mut node = self.node_of_second(now, Deed::Change(change));
                     let is_one = self.by_second.changes[change].was.len() == 1;
-                    node.base = is_one.then_some(was);
+                    node.base =
+                        (is_one && self.by_second.changes[change].now[0] == now).then_some(was);
                     let before = chain.spot(last, &node);
                     twins.know(last, &node);
                     last = chain.put_behind(before, node);
@@ -477,6 +484,15 @@ impl<'a, 't> Work<'a, 't> {
                     } else {
                         chain.of_base[was]
                     };
+                }
+                // A disputed move stays at the first writer's spot. The
+                // lines that follow it mustn't move back there with it.
+                Origin::Changed(c)
+                    if self.by_second.changes[c].is_moved
+                        && self.verdicts[c] == Verdict::Clash
+                        && !matches!(kind, PieceKind::Heading(_)) =>
+                {
+                    continue;
                 }
                 Origin::Same(_) | Origin::Changed(_) => {
                     last = of_second[now].unwrap_or(last);
@@ -801,7 +817,9 @@ impl Twins {
                 && chain.nodes[at].second == Some(now);
             if is_done && let Some(twin) = self.find(work, now, self.tables[at]) {
                 chain.nodes[at].is_there = false;
-                chain.nodes[chain.of_first[twin]].second = Some(now);
+                let kept = chain.of_first[twin];
+                chain.nodes[kept].base = chain.nodes[at].base;
+                chain.nodes[kept].second = Some(now);
             }
         }
     }
@@ -813,16 +831,22 @@ impl Chain<'_> {
     /// Behind which node something new goes that hangs on `before`. If the first one wrote
     /// something there too, that stands in front, unless the new one belongs closer: a row to
     /// its table, a point to its list, words to the heading above them.
-    fn spot(&self, before: usize, new: &Node) -> usize {
+    fn spot(&mut self, before: usize, new: &Node) -> usize {
+        // Insert before the removed lines. A later part can still hang
+        // on one of them. Remember the run for the next insertion here.
         let hook = &self.nodes[before];
         let close = closeness(hook, before == START, new);
-        let mut at = self.behind_the_whole(before, new);
-        let mut cursor = at;
+        let skip = match self.skipped {
+            Some((from, to)) if hook.next == Some(from) => to,
+            _ => before,
+        };
+        let mut cursor = self.behind_the_whole(skip, new);
+        let mut at = if cursor == skip { before } else { cursor };
         while let Some(next) = self.nodes[cursor].next {
             let node = &self.nodes[next];
             cursor = next;
-            // A removed line can hide a new one just behind it.
             if !node.is_there && !matches!(node.kind, PieceKind::Heading(_)) {
+                self.skipped = self.nodes[at].next.map(|first| (first, next));
                 continue;
             }
             // A heading must leave a line moved to the end of this section in it.
@@ -1036,6 +1060,58 @@ impl Draft<'_> {
     /// What the second one did to a part of the first text.
     pub fn deed_at(&self, part: usize) -> Option<Deed> {
         self.chain.nodes[self.chain.of_first[part]].deed
+    }
+
+    /// A move can leave one of the node's numbers behind. Take it from
+    /// the comparison, before the list order and the removed nodes go away.
+    pub fn sources(&self, work: &Work) -> super::law::Sources {
+        let sides = [&work.sides.base, &work.sides.first, &work.sides.second];
+        let mut old = vec![[None; 2]; sides[0].parts.len()];
+        for (i, by) in [&work.by_first, &work.by_second].into_iter().enumerate() {
+            for (base, fate) in by.fates.iter().enumerate() {
+                // In a split only the first part takes the old number.
+                // The other parts still have their own writer's numbers.
+                let at = match *fate {
+                    Fate::Same(at) | Fate::Moved(at) => Some(at),
+                    Fate::Changed(c) if by.changes[c].was.len() == 1 => {
+                        by.changes[c].now.first().copied()
+                    }
+                    _ => None,
+                };
+                old[sides[0].parts[base].original][i] =
+                    at.map(|at| sides[i + 1].parts[at].original);
+            }
+        }
+        let mut shared = vec![None; sides[1].parts.len()];
+        for (c, change) in work.by_second.changes.iter().enumerate() {
+            if work.verdicts[c] == Verdict::Done
+                && !change.now.is_empty()
+                && !change.is_one_for_one()
+            {
+                let ours = version(&work.by_first, &change.was);
+                for (a, &b) in ours.into_iter().zip(&change.now) {
+                    shared[a] = Some(b);
+                }
+            }
+        }
+        let rows = self
+            .there
+            .iter()
+            .map(|&at| {
+                let node = &self.chain.nodes[at];
+                let base = node.base.map(|n| sides[0].parts[n].original);
+                let [a, b] = base.map_or([None; 2], |n| old[n]);
+                [
+                    base,
+                    node.first.map(|n| sides[1].parts[n].original).or(a),
+                    node.second
+                        .or_else(|| node.first.and_then(|n| shared[n]))
+                        .map(|n| sides[2].parts[n].original)
+                        .or(b),
+                ]
+            })
+            .collect();
+        super::law::Sources { rows, old }
     }
 
     pub fn finish(&self, cut: &[Piece]) -> Joined {
