@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::Method;
-use common::window_ops::{places, window_ops};
+use common::window_ops::{all_calls, call_name, places, window_ops};
 use common::{Agent, Answer, PORT, Server, request};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
@@ -636,43 +636,15 @@ fn owner_ops() -> Vec<OwnerOp> {
     ]
 }
 
-/// The place of each of the owner's calls in the list above. A new one doesn't
-/// compile here until it has one.
-fn owner_place(op: &OwnerOp) -> usize {
-    match op {
-        OwnerOp::AddTeam { .. } => 0,
-        OwnerOp::AddCrew(_) => 1,
-        OwnerOp::RenameCrew { .. } => 2,
-        OwnerOp::Answer { .. } => 3,
-        OwnerOp::RejectReport { .. } => 4,
-        OwnerOp::EndClaim { .. } => 5,
-        OwnerOp::MarkDone { .. } => 6,
-        OwnerOp::SetSecondBackupFolder { .. } => 7,
-        OwnerOp::BackUpNow => 8,
-        OwnerOp::AddProject(_) => 9,
-        OwnerOp::AddStatus { .. } => 10,
-        OwnerOp::AddLabelToTeam(_) => 11,
-        OwnerOp::Place { .. } => 12,
-        OwnerOp::MoveToTeam { .. } => 13,
-        OwnerOp::Undo { .. } => 14,
-        OwnerOp::Trash(_) => 15,
-        OwnerOp::PutBack(_) => 16,
-        OwnerOp::EmptyTrash(_) => 17,
-        OwnerOp::CallOwner { .. } => 18,
-        OwnerOp::JoinLabels { .. } => 19,
-        OwnerOp::FileIssue { .. } => 20,
-        OwnerOp::AddTeamLike { .. } => 21,
-    }
-}
-
 #[tokio::test]
 async fn an_agent_cannot_use_owner_ops() {
     let s = Server::new();
     s.issue("one").await;
     let a = s.agent("agent-a").await;
     let before: i64 = s.one("SELECT count(*) FROM events");
-    for (at, op) in owner_ops().into_iter().enumerate() {
-        assert_eq!(owner_place(&op), at);
+    let mut not_tried = all_calls::<OwnerOp>();
+    for op in owner_ops() {
+        not_tried.remove(&call_name(&op));
         let op = serde_json::to_value(Op::Owner(op)).unwrap();
         // The door says so itself. The core would too, for most of them.
         for (who, words) in [(&a, "Only the owner can do that."), (&s.reader(), LOOKS)] {
@@ -681,6 +653,7 @@ async fn an_agent_cannot_use_owner_ops() {
         }
     }
     assert_eq!(s.one::<i64>("SELECT count(*) FROM events"), before);
+    assert!(not_tried.is_empty(), "{not_tried:?}");
     assert_eq!(s.sessions(), 0);
 }
 
@@ -952,56 +925,6 @@ fn agent_ops() -> Vec<(Op, bool)> {
     ]
 }
 
-/// The place of each call in the list above. A new one doesn't compile here
-/// until it has one.
-fn agent_place(op: &Op) -> usize {
-    match op {
-        Op::Whoami => 0,
-        Op::Next { .. } => 1,
-        Op::List(_) => 2,
-        Op::Areas { .. } => 3,
-        Op::Mine => 4,
-        Op::View { .. } => 5,
-        Op::Comments { .. } => 6,
-        Op::Search { .. } => 7,
-        Op::Brief { .. } => 8,
-        Op::AskList => 9,
-        Op::SignOn { .. } => 10,
-        Op::Claim { .. } => 11,
-        Op::Heard { .. } => 12,
-        Op::Told { .. } => 13,
-        Op::Comment { .. } => 14,
-        Op::Handoff { .. } => 15,
-        Op::Attach { .. } => 16,
-        Op::Prove { .. } => 17,
-        Op::Ask(_) => 18,
-        Op::AskAnswered { .. } => 19,
-        Op::Stuck { .. } => 20,
-        Op::Create { .. } => 21,
-        Op::Resolve { .. } => 22,
-        Op::Learn { .. } => 23,
-        Op::Done { .. } => 24,
-        Op::Check { .. } => 25,
-        Op::Unclaim { .. } => 26,
-        Op::SignOff => 27,
-        Op::File { .. } => 28,
-        Op::Edit(_) => 29,
-        Op::Relate { .. } => 30,
-        Op::Unrelate { .. } => 31,
-        Op::Run(_) => 32,
-        Op::WhoseRun => 33,
-        Op::Retired { .. } => 34,
-        Op::RunsOn => 35,
-        Op::EditIssue { .. } => 36,
-        Op::Projects => 37,
-        Op::LeftOut { .. } => 38,
-        Op::NameInFolder { .. } => 39,
-        Op::RunsAs { .. } => 40,
-        Op::CreateMany { .. } => 41,
-        Op::Owner(_) | Op::Window(_) => usize::MAX,
-    }
-}
-
 /// Makes the issue that these calls are about, with a file on it.
 async fn with_a_file(s: &Server) {
     let id = s.issue("one").await;
@@ -1015,8 +938,10 @@ async fn the_read_only_key_can_read_but_not_change() {
     with_a_file(&s).await;
     let reader = s.reader();
     let before: i64 = s.one("SELECT count(*) FROM events");
-    for (at, (op, looks)) in agent_ops().into_iter().enumerate() {
-        assert_eq!(agent_place(&op), at);
+    let mut not_tried = all_calls::<Op>();
+    not_tried.retain(|name| name != "owner" && name != "window");
+    for (op, looks) in agent_ops() {
+        not_tried.remove(&call_name(&op));
         let answer = s.call(&reader, serde_json::to_value(&op).unwrap()).await;
         match (&op, looks) {
             // It isn't on shift, so there is nothing to offer it.
@@ -1028,6 +953,7 @@ async fn the_read_only_key_can_read_but_not_change() {
             }
         }
     }
+    assert!(not_tried.is_empty(), "{not_tried:?}");
     assert_eq!(s.one::<i64>("SELECT count(*) FROM events"), before);
 }
 
